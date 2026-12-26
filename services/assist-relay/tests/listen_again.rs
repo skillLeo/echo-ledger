@@ -2031,7 +2031,6 @@ async fn a_number_with_its_own_thing_takes_no_yes_away() {
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals. One moment please."),
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and one more thing."),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور ایک بات اور۔"),
-        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals. The salary is 2000 riyals."),
         // The ears have that number too, further on in the line.
         ("en", "The rent is 5000 riyals and for the rest of the shops 900.", "5000", "The rent is 5000 riyals and for the rest 900."),
         ("en", "We meet at 5 pm.", "5", "We meet at 5 pm for 2 hours."),
@@ -2249,21 +2248,40 @@ async fn a_correction_in_any_words_takes_the_yes_away() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// "And the deposit is 900 riyals": something new with a price of its own. It takes no yes away.
+/// A second number of the same sort that only the third engine has written: whatever the words between say, whatever it counts and however big it
+/// is, nobody has confirmed the first one, and our user must see that.
 #[tokio::test(start_paused = true)]
-async fn a_new_thing_with_its_own_price_behind_an_and_takes_no_yes_away() {
+async fn a_second_number_that_ear_1_has_not_written_is_red() {
     let mut wrong = Vec::new();
     for (lang, line, unsure, third) in [
+        // The thing belongs to the first number.
+        ("en", "I can pay 5000 riyals deposit.", "5000", "I can pay 5000 riyals deposit, I mean 7000 riyals."),
+        ("en", "I can pay 5000 riyals deposit.", "5000", "I can pay 5000 riyals deposit, let me check, 7000 riyals."),
+        ("en", "I can pay 5000 riyals rent.", "5000", "I can pay 5000 riyals rent, maybe 7000 riyals."),
+        ("en", "I can give 15 percent discount.", "15", "I can give 15 percent discount, I mean 50 percent."),
+        ("ar", "أدفع 5000 ريال عربون.", "5000", "أدفع 5000 ريال عربون، يعني 7000 ريال."),
+        ("ar", "أعطيك 15 بالمئة خصم.", "15", "أعطيك 15 بالمئة خصم، يعني 50 بالمئة."),
+        ("ur", "15 فیصد ڈسکاؤنٹ ہے۔", "15", "15 فیصد ڈسکاؤنٹ ہے، میرا مطلب 50 فیصد۔"),
+        ("ur", "5000 روپے کرایہ ہے۔", "5000", "5000 روپے کرایہ ہے، یعنی 7000 روپے۔"),
+        // Something new with a price of its own.
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and the deposit is 900 riyals."),
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and the salary is 2000 riyals."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals. The salary is 2000 riyals."),
         ("en", "The price is 5000 riyals.", "5000", "The deposit is 900 riyals and the price is 5000 riyals."),
-        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals, the salary 2000 riyals."),
         ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال والعربون 900 ريال."),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور ایڈوانس 900 روپے۔"),
+        // A count, a day in another form, much more, and many words between.
+        ("en", "I need 15 workers.", "15", "I need 15 workers, I mean 50 people."),
+        ("en", "I need 15 boxes.", "15", "I need 15 boxes, I mean 50 pieces."),
+        ("en", "We meet tomorrow.", "tomorrow.", "We meet tomorrow, I mean Tuesday."),
+        ("en", "We meet on Monday.", "Monday.", "We meet on Monday, I mean March 16."),
+        ("ar", "نلتقي بكرة.", "بكرة.", "نلتقي بكرة، يعني الثلاثاء."),
+        ("en", "It costs 5 dirhams.", "5", "It costs 5 dirhams, let me check, 5000 dirhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, in fact it is now 7000 dirhams."),
     ] {
         for (unsure, sound, late) in ways(unsure) {
             let end = the_end(lang, (line, unsure, sound), line, third, late).await;
-            if end.was_red || end.states.iter().any(|state| state != "clear") {
+            if !end.was_red || end.was_clear {
                 wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
             }
         }
@@ -2271,14 +2289,178 @@ async fn a_new_thing_with_its_own_price_behind_an_and_takes_no_yes_away() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// The times of an engine's words go the whole way, from the word times of ear 1 and the clip of the ring to the end of the check: a number that
-/// begins a second later is another one, and what stands at the very moment of the number in doubt is what counts.
+/// The ears do not agree, and the third engine wrote one of the two with a correction behind it. That is a vote for nobody.
+#[tokio::test(start_paused = true)]
+async fn a_corrected_number_decides_nothing_between_two_ears() {
+    for (lang, one, two, third) in [
+        ("en", "I can pay 5000 riyals deposit.", "I can pay 9000 riyals deposit.", "I can pay 5000 riyals deposit, I mean 7000 riyals."),
+        ("ar", "أدفع 5000 ريال عربون.", "أدفع 9000 ريال عربون.", "أدفع 5000 ريال عربون، يعني 7000 ريال."),
+        ("ur", "5000 روپے کرایہ ہے۔", "9000 روپے کرایہ ہے۔", "5000 روپے کرایہ ہے، یعنی 7000 روپے۔"),
+    ] {
+        let end = the_end(lang, (one, "", None), two, third, false).await;
+        assert_eq!((&end.states[..], end.was_clear, end.texts().len()), (&["ask".to_owned()][..], false, 2), "{third}: {}", end.line);
+    }
+}
+
+/// What the person says next, and when: so many milliseconds after the end of the first line it begins, and it is here two and a half seconds later.
+struct Next {
+    side: Side,
+    after_ms: u64,
+    text: &'static str,
+    /// The app takes that line back at once.
+    is_gone: bool,
+}
+
+/// The states of the first fact of the first line, each with its time after that line, when `third` is what other engines write for it.
+async fn goes_on(lang: &str, (line, unsure, sound): (&'static str, &str, Option<&'static str>), ear2_ms: u64, third: &'static str, next: Next) -> Vec<(u64, String)> {
+    let relay = relay();
+    relay.stage.does_first("mai-2.5", &[says(ear2_ms, line), says(600, next.text)]);
+    // Who is asked in the place of a second ear that is late has no answer.
+    let nobody = fails(0, EngineError::BadAnswer);
+    for other in ["groq-whisper", "gpt-transcribe"] {
+        let then = says(700, third);
+        relay.stage.does_first(other, &if ear2_ms > 1_000 { vec![nobody, then, then] } else { vec![then] });
+    }
+    let mut app = App::new(&relay, AGAIN).await;
+    app.sound = sound;
+    app.line(line, lang, unsure).await;
+    let ended = app.at_ms();
+    app.sound = None;
+    // The line comes half a second after its end.
+    app.pass(next.after_ms - 500).await;
+    app.line_of(next.side, next.text, lang, "").await;
+    let id = app.now_shown()["id"].clone();
+    if next.is_gone {
+        app.send(&json!({"type": "line.gone", "call": RECORD, "at_ms": app.at_ms(), "data": {"line_id": id, "reason": "echo"}})).await;
+    }
+    app.pass(8_000).await;
+    let mut states: Vec<(u64, String)> = Vec::new();
+    for (_, message) in &app.seen {
+        let Some(line) = message.pointer("/data/line").filter(|line| line["id"] == "them-1") else { continue };
+        let Some(state) = line.pointer("/facts/0/state").and_then(Value::as_str) else { continue };
+        if states.last().is_none_or(|(_, last)| last != state) {
+            states.push((message["at_ms"].as_u64().unwrap().saturating_sub(ended), state.to_owned()));
+        }
+    }
+    states
+}
+
+const WITH_DEPOSIT: [(&str, &str, &str, &str); 5] = [
+    ("en", "The price is 5000 riyals.", "The price is 5000 riyals and the deposit is 900 riyals.", "And the deposit is 900 riyals."),
+    ("en", "The price is 5000 riyals.", "The price is 5000 riyals, I mean 7000 riyals.", "I mean 7000 riyals."),
+    ("en", "The price is 5000 riyals.", "The price is 5000 riyals. The deposit is 900.", "The deposit is 900 riyals and we start on Monday."),
+    ("ar", "السعر 5000 ريال.", "السعر 5000 ريال والعربون 900 ريال.", "والعربون 900 ريال."),
+    ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے اور ایڈوانس 900 روپے۔", "اور ایڈوانس 900 روپے۔"),
+];
+
+/// Ear 1 writes the second number in the next line of the same person: our user sees both, and the first one is clear, also when the red line was
+/// there meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_second_number_in_the_next_line_of_ear_1_leaves_the_first_one_clear() {
+    let mut wrong = Vec::new();
+    for (lang, line, third, text) in WITH_DEPOSIT {
+        for (unsure, sound) in [("5000", None), ("", Some("quiet"))] {
+            // The second ear is in time; or so late that the next line is there before anybody listens again.
+            // The clip ends 1.8 seconds after the line, and that is as late as the next one may begin.
+            for (ear2_ms, after_ms) in [(600, 500), (600, 1_800), (1_400, 500), (3_000, 500)] {
+                let next = Next { side: Side::Them, after_ms, text, is_gone: false };
+                let states = goes_on(lang, (line, unsure, sound), ear2_ms, third, next).await;
+                let was_red = states.iter().any(|(_, state)| state == "checking");
+                let is_right = states.last().is_some_and(|(_, state)| state == "clear") && !states.iter().any(|(_, state)| state == "not_checked");
+                // The next line takes two and a half seconds: only when it is there before the third engine answers nobody sees a red one.
+                if !is_right || was_red != (ear2_ms < 2_500) {
+                    wrong.push(format!("{third} / {text}, {sound:?}, ear 2 after {ear2_ms}, next after {after_ms}: {states:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// It has no such number, the other person says it, the app takes it back, or it comes when the six seconds are over: the first number is red and
+/// never clear.
+#[tokio::test(start_paused = true)]
+async fn a_next_line_that_does_not_count_makes_nothing_clear() {
+    let mut wrong = Vec::new();
+    for (lang, line, third, text) in WITH_DEPOSIT {
+        for (what, side, after_ms, text, is_gone, ear2_ms) in [
+            ("no number", Side::Them, 500, "Okay.", false, 600),
+            ("the other person", Side::Me, 500, text, false, 600),
+            // The third engine heard 1.8 seconds more than the line, so it has nothing of this one.
+            ("begins when the clip is over", Side::Them, 1_900, text, false, 600),
+            ("too late", Side::Them, 5_000, text, false, 600),
+            ("taken back before anybody listens again", Side::Them, 500, text, true, 3_000),
+            // The third engine answers 700 ms after the second ear.
+            ("taken back while the third engine listens", Side::Them, 500, text, true, 1_900),
+        ] {
+            let states = goes_on(lang, (line, "5000", None), ear2_ms, third, Next { side, after_ms, text, is_gone }).await;
+            let names: Vec<&str> = states.iter().map(|(_, state)| state.as_str()).collect();
+            if names.contains(&"clear") || !names.contains(&"checking") {
+                wrong.push(format!("{what}: {third} / {text}: {states:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Two numbers of one line, each with another one behind it. Each of them is clear only when ear 1 has its own one too.
+#[tokio::test(start_paused = true)]
+async fn two_numbers_of_one_line_wait_for_the_next_line_each_for_its_own() {
+    let line = "The price is 5000 riyals and we take 15 percent.";
+    let third = "The price is 5000 riyals and we take 15 percent, I mean 7000 riyals and 50 percent.";
+    for (text, want) in [
+        ("I mean 7000 riyals and 50 percent.", ["clear", "clear"]),
+        ("I mean 7000 riyals.", ["clear", "not_checked"]),
+        ("50 percent.", ["not_checked", "clear"]),
+        ("Okay.", ["not_checked", "not_checked"]),
+    ] {
+        let relay = relay();
+        relay.stage.does_first("mai-2.5", &[says(600, line), says(600, text)]);
+        for other in ["groq-whisper", "gpt-transcribe"] {
+            relay.stage.does(other, says(700, third));
+        }
+        let mut app = App::new(&relay, AGAIN).await;
+        app.sound = Some("quiet");
+        app.line(line, "en", "").await;
+        app.sound = None;
+        app.line(text, "en", "").await;
+        app.pass(8_000).await;
+        let first = app.seen.iter().rev().filter_map(|(_, message)| message.pointer("/data/line")).find(|line| line["id"] == "them-1").expect("the first line");
+        let states = [&first["facts"][0]["state"], &first["facts"][1]["state"]];
+        assert_eq!(states, want, "{text}: {first}");
+    }
+}
+
+/// The line itself is taken back, or the person hangs up, while its number waits for the next one: nothing more is said about it.
+#[tokio::test(start_paused = true)]
+async fn a_line_that_goes_away_while_it_waits_is_never_clear() {
+    let (_, line, third, text) = WITH_DEPOSIT[0];
+    let relay = relay();
+    relay.stage.does("mai-2.5", says(600, line));
+    for other in ["groq-whisper", "gpt-transcribe"] {
+        relay.stage.does(other, says(700, third));
+    }
+    let mut app = App::new(&relay, AGAIN).await;
+    app.line(line, "en", "5000").await;
+    let id = app.now_shown()["id"].clone();
+    app.pass(2_500).await;
+    assert_eq!(names(&app).last().map(String::as_str), Some("checking"), "it waits: {:?}", app.states());
+    app.send(&json!({"type": "line.gone", "call": RECORD, "at_ms": app.at_ms(), "data": {"line_id": id, "reason": "echo"}})).await;
+    app.line(text, "en", "").await;
+    app.pass(8_000).await;
+    let says_clear = |(_, message): &&(u64, Value)| message.pointer("/data/line/id") == Some(&id) && message.pointer("/data/line/facts/0/state") == Some(&json!("clear"));
+    assert_eq!(app.seen.iter().filter(says_clear).count(), 0);
+}
+
+/// The times of an engine's words go the whole way, from the word times of ear 1 and the clip of the ring to the end of the check: what stands at
+/// the very moment of the number in doubt is what counts.
 #[tokio::test(start_paused = true)]
 async fn the_moment_of_a_number_says_which_one_it_is() {
     // Ear 1 heard the number in the first 400 ms of its line, or from 1,200 to 1,600; a clip begins 300 ms before the line.
     let mut wrong = Vec::new();
     for (lang, line, from, unsure, third, want) in [
-        ("en", "5000 riyals is the price.", 0, "5000", "|300 5000 riyals is the price |1300 and the rest 900.", "clear"),
+        // Also a second later: ear 1 has not written the 900.
+        ("en", "5000 riyals is the price.", 0, "5000", "|300 5000 riyals is the price |1300 and the rest 900.", "not_checked"),
         ("en", "5000 riyals is the price.", 0, "5000", "|300 5000 riyals and the rest 900.", "not_checked"),
         ("en", "5000 riyals is the price.", 0, "5000", "5000 riyals is the price and the rest 900.", "not_checked"),
         ("en", "5000 riyals is the price.", 0, "5000", "|300 5000 riyals, |1000 let me check, |1900 7000 riyals.", "not_checked"),
@@ -2305,7 +2487,7 @@ async fn the_moment_of_a_number_says_which_one_it_is() {
             app.pass(10_000).await;
             let states = names(&app);
             let is_red = states.contains(&"checking".to_owned());
-            if states.last().map(String::as_str) != Some(want) || is_red == (want == "clear") {
+            if states.last().map(String::as_str) != Some(want) || !is_red {
                 wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {states:?} {}", shown(&app)));
             }
         }

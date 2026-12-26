@@ -34,12 +34,12 @@ use madad_record::record::{Also, Fact, Line as Record, Reading, Sound, State};
 use madad_sound::{Clip, Side};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use super::ears::{Names, Speech};
 use super::limits::Hold;
-use super::lines::{Answer, MAX_ID_BYTES};
+use super::lines::{Answer, Lines, MAX_ID_BYTES};
 use super::money::Money;
 
 /// The sound a longer clip has around the line, on both sides.
@@ -1210,7 +1210,13 @@ impl Cut {
     }
 }
 
-impl Clips for Cut {
+/// What a loop gets of the call: the sound around its line, and what ear 1 writes in the next line of the same person.
+struct Around {
+    cut: Arc<Cut>,
+    next_line: watch::Receiver<Option<String>>,
+}
+
+impl Clips for Around {
     // It is the sound of the line's own side: there is no other in it.
     fn clip(
         &self,
@@ -1218,11 +1224,19 @@ impl Clips for Cut {
         from_ms: i64,
         to_ms: i64,
     ) -> Pending<'_, Option<madad_engines::Clip>> {
-        Box::pin(std::future::ready(self.part(from_ms, to_ms)))
+        Box::pin(std::future::ready(self.cut.part(from_ms, to_ms)))
     }
 
     fn begins_ms(&self, _: engines_again::Side, from_ms: i64) -> i64 {
-        from_ms.max(self.from_ms)
+        from_ms.max(self.cut.from_ms)
+    }
+
+    fn next_line(&self, _: engines_again::Side) -> Pending<'_, String> {
+        let mut next_line = self.next_line.clone();
+        Box::pin(async move {
+            let there = next_line.wait_for(Option::is_some).await;
+            there.map_or_else(|_| String::new(), |text| text.clone().unwrap_or_default())
+        })
     }
 }
 
@@ -1244,6 +1258,7 @@ struct Running {
     open: Open,
     stop: AbortHandle,
     names: Arc<Names>,
+    next_line: watch::Sender<Option<String>>,
 }
 
 /// What a call has to say after a loop spoke.
@@ -1337,6 +1352,7 @@ impl Again {
         open: Open,
         place: Place,
         cut: Arc<Cut>,
+        next_line: Option<String>,
         names: Arc<Names>,
         listeners: Listeners,
     ) {
@@ -1344,11 +1360,13 @@ impl Again {
         let number = self.number;
         let (limit, tell) = (self.limit.clone(), self.tell.clone());
         let listen_for = names.to_listen_for(&Speech::of(Some(&place.language), &place.ear1.text, None));
+        let (next_line, known) = watch::channel(next_line);
+        let around = Around { cut, next_line: known };
         let listening: Loop = Box::pin(async move {
             let again = engines_again::Again::new(listeners.engines, listeners.judges)
                 .show_words(listeners.show_words);
             let call = InCall {
-                clips: &*cut,
+                clips: &around,
                 names: &listen_for,
                 limit: &limit,
             };
@@ -1367,7 +1385,15 @@ impl Again {
             open,
             stop,
             names,
+            next_line,
         });
+    }
+
+    /// The lines of the call have changed: each loop gets the one that comes after its own now ([`Lines::after`]).
+    pub(super) fn go_on(&self, lines: &Lines, now: Instant) {
+        for running in &self.running {
+            running.next_line.send_replace(lines.after(&running.open.line_id, now));
+        }
     }
 
     /// The next thing a loop has to say; never, while none runs.

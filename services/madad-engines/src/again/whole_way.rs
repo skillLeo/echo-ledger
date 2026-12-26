@@ -37,6 +37,10 @@ impl Clips for Tape {
     fn begins_ms(&self, _: Side, from_ms: i64) -> i64 {
         from_ms
     }
+
+    fn next_line(&self, _: Side) -> Pending<'_, String> {
+        now_ready(String::new())
+    }
 }
 
 fn now_ready<'a, T: Send + 'a>(value: T) -> Pending<'a, T> {

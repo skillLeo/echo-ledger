@@ -22,6 +22,8 @@
 //! - One loop is one future and starts no task of its own: drop it, or stop its [`Limit`], and it is over. What a vendor
 //!   keeps is still deleted, by its driver.
 //! - The user's own "Listen again" is the same loop with a higher [`Place::round`].
+//! - An engine that wrote the ears' number and one more of the same sort says yes only when ear 1 has that one too, in this line or in the next
+//!   one of the same person ([`Clips::next_line`]). When that line is not there yet, it is awaited within the same six seconds.
 //! - The file of the other person has no way in: neither [`Place`] nor [`JudgeAsk`] has a field for it.
 
 mod ballot;
@@ -35,7 +37,7 @@ mod whole_way;
 use std::fmt;
 use std::future::poll_fn;
 use std::sync::{Arc, OnceLock};
-use std::task::Poll;
+use std::task::{Context, Poll, Waker};
 
 use madad_core::key_facts::Fact;
 use madad_core::listen_again::{Action, Data, Doubt, LIMIT_MS, Options, Step};
@@ -154,8 +156,17 @@ impl Reply {
 /// What the loop waits for.
 enum Event {
     Reply(usize, Reply),
+    /// What ear 1 wrote in the next line.
+    NextLine(String),
     TimeIsUp,
     Stopped,
+}
+
+/// An answer that is a yes only when ear 1's next line has the other number in it ([`place::NoVote::NextLine`]).
+struct Waits {
+    voter: String,
+    row: Option<usize>,
+    written: place::Written,
 }
 
 /// One loop.
@@ -180,6 +191,7 @@ struct Round<'a> {
     only_no: Vec<String>,
     /// An engine wrote other numbers, and nobody can say which one is meant ([`place::NoVote::OtherNumbers`]): nothing is clear any more.
     others: bool,
+    waits: Vec<Waits>,
 }
 
 impl<'a> Round<'a> {
@@ -218,6 +230,7 @@ impl<'a> Round<'a> {
             closed: Vec::new(),
             only_no: Vec::new(),
             others: false,
+            waits: Vec::new(),
         };
         round.plan();
         round
@@ -274,13 +287,25 @@ impl<'a> Round<'a> {
         // From here on the red line comes as soon as an engine hears something else, except under an ordinary word.
         self.doubt.silent = self.place.is_ordinary() && !self.again.show_words;
         self.act(first, tell);
-        while self.doubt.state == "checking" {
-            if self.running.is_empty() {
+        loop {
+            if self.doubt.state == "checking" && self.running.is_empty() {
                 // Nobody is left who could be asked.
                 self.doubt.give_up(clock.now_ms());
-                break;
             }
-            let event = next(&mut self.running, &mut time_is_up, &mut stopped).await;
+            let is_over = self.doubt.state != "checking";
+            if is_over {
+                if self.waits.is_empty() || self.others || self.is_clear() {
+                    break;
+                }
+                // Only the next line can still make it clear. Until it is there our user sees that it is not.
+                if !self.doubt.red {
+                    self.doubt.red = true;
+                    tell(Checking { tries: self.tries() });
+                }
+            }
+            let mut next_line = (!self.waits.is_empty()).then(|| self.call.clips.next_line(self.place.side));
+            let running = if is_over { &mut [][..] } else { &mut self.running[..] };
+            let event = next(running, next_line.as_mut(), &mut time_is_up, &mut stopped).await;
             let now = clock.now_ms();
             let actions = match event {
                 Event::Stopped => return self.not_checked(Why::Stopped),
@@ -291,11 +316,15 @@ impl<'a> Round<'a> {
                     self.count(late.row, now, reply.micro_usd, "late");
                     self.doubt.tick(now)
                 }
-                Event::TimeIsUp => {
+                Event::NextLine(text) if now <= end => self.goes_on(&text, now),
+                Event::NextLine(_) | Event::TimeIsUp => {
                     time_is_up = clock.sleep_until(end);
                     self.doubt.tick(now)
                 }
             };
+            if now >= end {
+                self.waits.clear();
+            }
             self.act(actions, tell);
         }
         self.finish()
@@ -418,47 +447,89 @@ impl<'a> Round<'a> {
         self.sent |= price.get().is_some();
         self.refused |= matches!(reply.said, Said::Nothing("no_money" | "no_price"));
         let [one, two] = readings;
-        let mut is_only_a_no = false;
         let vote = match reply.said {
-            Said::Words(written) => match place::heard_at(self.place, &written) {
-                Ok(heard) => {
-                    is_only_a_no = heard.is_only_a_no;
-                    Ok(heard.vote)
-                }
-                Err(why) => {
-                    self.others |= why == place::NoVote::OtherNumbers;
-                    Err(why.name())
-                }
-            },
-            Said::Chose(Choice::A) => Ok(one),
-            Said::Chose(Choice::B) => Ok(two),
+            Said::Words(written) => {
+                let next_line = self.next_line();
+                self.read(&voter, row, written, next_line.as_deref())
+            }
+            Said::Chose(Choice::A) => Ok((one, false)),
+            Said::Chose(Choice::B) => Ok((two, false)),
             // Counted, so that we see how often it was right, but never a vote.
             Said::Chose(Choice::Other(_)) => Err("other"),
             Said::Chose(Choice::CannotTell) => Err("cannot_tell"),
             Said::Nothing(why) | Said::NotSent(why) => Err(why),
         };
+        let (answer, value) = self.take(&voter, vote);
+        self.count(row, now, reply.micro_usd, answer);
+        let ok = value.is_some();
+        self.doubt.heard(&voter, value.flatten(), now, ok)
+    }
+
+    /// What an engine's words say about the place, and whether that is only a "no" to the others. One that needs ear 1's next line is kept
+    /// until that is there.
+    fn read(&mut self, voter: &str, row: Option<usize>, written: place::Written, next_line: Option<&str>) -> Result<(Option<Fact>, bool), &'static str> {
+        let heard = place::heard_at(self.place, &written, next_line);
+        // It listened once more: what it said before counts no more.
+        self.waits.retain(|other| other.voter != voter);
+        heard.map(|heard| (heard.vote, heard.is_only_a_no)).map_err(|why| {
+            self.others |= why == place::NoVote::OtherNumbers;
+            if why == place::NoVote::NextLine {
+                self.waits.push(Waits { voter: voter.to_owned(), row, written });
+            }
+            why.name()
+        })
+    }
+
+    /// Ear 1's next line, when it is there at this moment. Asked for anew each time: a line may be taken back.
+    fn next_line(&self) -> Option<String> {
+        let mut next_line = self.call.clips.next_line(self.place.side);
+        match next_line.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(text) => Some(text),
+            Poll::Pending => None,
+        }
+    }
+
+    /// The next line is there: who waited for it has a vote now, or none.
+    fn goes_on(&mut self, next_line: &str, now: i64) -> Vec<Action> {
+        let mut actions = Vec::new();
+        for Waits { voter, row, written } in std::mem::take(&mut self.waits) {
+            if self.is_clear() {
+                break; // a later vote moves nothing any more
+            }
+            let vote = self.read(&voter, row, written, Some(next_line));
+            let (answer, value) = self.take(&voter, vote);
+            let Some(value) = value else { continue };
+            if let Some(listen) = row.and_then(|row| self.listens.get_mut(row)) {
+                listen.answer = answer;
+            }
+            self.doubt.state = "checking";
+            actions.extend(self.doubt.heard(&voter, value, now, true));
+        }
+        actions
+    }
+
+    /// Puts a vote among the others. Gives the word for the counts, and the value that the rules hear: none when it is no vote.
+    fn take(&mut self, voter: &str, vote: Result<(Option<Fact>, bool), &'static str>) -> (&'static str, Option<Option<Value>>) {
         let mut answer = "vote";
         let mut value = None;
         match vote {
-            Ok(vote) => {
-                self.ballot.put(&voter, vote);
+            Ok((vote, is_only_a_no)) => {
+                self.ballot.put(voter, vote);
                 // One engine, one vote: what it said before counts no more.
-                self.only_no.retain(|name| *name != voter);
+                self.only_no.retain(|name| name != voter);
                 if is_only_a_no {
-                    self.only_no.push(voter.clone());
+                    self.only_no.push(voter.to_owned());
                 }
                 self.doubt.votes = self.ballot.values();
                 self.doubt.shown = self.ballot.value_of(&self.place.ear1.fact);
-                match self.doubt.votes.iter().find(|(name, _)| *name == voter) {
+                match self.doubt.votes.iter().find(|(name, _)| name == voter) {
                     Some((_, own)) => value = Some(own.clone()),
                     None => answer = "fits_both",
                 }
             }
             Err(why) => answer = why,
         }
-        self.count(row, now, reply.micro_usd, answer);
-        let ok = value.is_some();
-        self.doubt.heard(&voter, value.flatten(), now, ok)
+        (answer, value)
     }
 
     fn count(&mut self, row: Option<usize>, now: i64, micro_usd: u64, answer: &'static str) {
@@ -469,6 +540,23 @@ impl<'a> Round<'a> {
         }
     }
 
+    /// The reading that has won by the rules.
+    fn winner(&self) -> Option<Group<'_>> {
+        (self.doubt.state == "clear").then(|| self.ballot.group(&self.doubt.shown)).flatten()
+    }
+
+    /// Whether the place is clear. The rules end a check as clear when nobody disagrees, also when nobody else has answered. Here that is "not
+    /// checked": the votes that the place needs must be there, and never the judge's alone.
+    fn is_clear(&self) -> bool {
+        let groups = self.ballot.groups();
+        // Who wrote a number with another one beside it has said no to the ears, and does not count for its own number.
+        let sure = |group: &Group<'_>| group.voters.iter().filter(|voter| !self.only_no.iter().any(|name| name == *voter)).count();
+        let rival = |group: &Group<'_>| groups.iter().filter(|other| other.voters != group.voters).map(|other| other.voters.len()).max();
+        let leads = |group: &Group<'_>| rival(group).is_none_or(|rival| sure(group) >= rival + self.doubt.need_lead);
+        let enough = |group: &Group<'_>| sure(group) >= self.doubt.need_votes && leads(group) && group.voters.iter().any(|voter| *voter != JUDGE);
+        !self.others && self.winner().is_some_and(|group| enough(&group) && !group.fact(self.ballot.sameness()).as_ref().is_some_and(is_unreadable))
+    }
+
     /// The loop is over: what is true now, in the words of the record.
     fn finish(&mut self) -> Done {
         self.sent |= self.running.iter().any(|late| late.price.get().is_some());
@@ -477,21 +565,13 @@ impl<'a> Round<'a> {
         }
         let groups = self.ballot.groups();
         let sameness = self.ballot.sameness();
-        let clear = (self.doubt.state == "clear").then(|| self.ballot.group(&self.doubt.shown)).flatten();
+        let clear = self.winner();
         let fact = clear.as_ref().and_then(|group| group.fact(sameness));
-        // The rules end a check as clear when nobody disagrees, also when nobody else has answered. Here that is "not
-        // checked": the votes that the place needs must be there, and never the judge's alone.
-        // Who wrote a number with another one beside it has said no to the ears, and does not count for its own number.
-        let sure = |group: &Group<'_>| group.voters.iter().filter(|voter| !self.only_no.iter().any(|name| name == *voter)).count();
-        let rival = |group: &Group<'_>| groups.iter().filter(|other| other.voters != group.voters).map(|other| other.voters.len()).max();
-        let leads = |group: &Group<'_>| rival(group).is_none_or(|rival| sure(group) >= rival + self.doubt.need_lead);
-        let enough = |group: &Group<'_>| sure(group) >= self.doubt.need_votes && leads(group) && group.voters.iter().any(|voter| *voter != JUDGE);
-        let unreadable = |fact: &Fact| matches!(fact.kind.as_str(), "amount" | "number") && fact.value.num().is_none();
-        let state = match (self.doubt.state, &clear) {
-            ("clear", Some(group)) if !self.others && enough(group) && !fact.as_ref().is_some_and(unreadable) => State::Clear,
+        let state = match &clear {
+            Some(_) if self.is_clear() => State::Clear,
             _ if groups.len() > 1 && self.place.is_ordinary() => State::Unsure,
             _ if groups.len() > 1 => State::Ask,
-            _ if fact.as_ref().is_some_and(unreadable) => return self.not_checked(Why::Unreadable),
+            _ if fact.as_ref().is_some_and(is_unreadable) => return self.not_checked(Why::Unreadable),
             _ => return self.not_checked(Why::NoOtherEar),
         };
         let mut news = self.news(state);
@@ -551,14 +631,24 @@ impl<'a> Round<'a> {
     }
 }
 
+fn is_unreadable(fact: &Fact) -> bool {
+    matches!(fact.kind.as_str(), "amount" | "number") && fact.value.num().is_none()
+}
+
 const NORMAL: &str = "normal";
 const LONGER: &str = "longer";
 
 /// The next thing that happens. Answers that came at the same moment are heard in the order they were asked for.
-async fn next(running: &mut [Try<'_>], time_is_up: &mut Pending<'_, ()>, stopped: &mut Pending<'_, ()>) -> Event {
+/// `next_line`: only when an answer waits for it.
+async fn next(running: &mut [Try<'_>], mut next_line: Option<&mut Pending<'_, String>>, time_is_up: &mut Pending<'_, ()>, stopped: &mut Pending<'_, ()>) -> Event {
     poll_fn(|cx| {
         if stopped.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Event::Stopped);
+        }
+        if let Some(line) = &mut next_line
+            && let Poll::Ready(text) = line.as_mut().poll(cx)
+        {
+            return Poll::Ready(Event::NextLine(text));
         }
         for (at, listen) in running.iter_mut().enumerate() {
             if let Poll::Ready(reply) = listen.reply.as_mut().poll(cx) {

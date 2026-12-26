@@ -1084,6 +1084,7 @@ impl Call {
             Heard::Ticket(ticket) => self.on_ticket(&ticket, now).await,
             Heard::Other => {}
         }
+        self.again.go_on(&self.lines, now);
         if let Some(line) = early {
             let open = self.lines.settled_early(line);
             self.listen_again(open, now).await;
@@ -1406,8 +1407,9 @@ impl Call {
         };
         let begins = open.begins();
         let line_id = open.line_id.clone();
+        let next_line = self.lines.after(&line_id, now);
         self.again
-            .start(*open, place, Arc::clone(cut), names, listeners);
+            .start(*open, place, Arc::clone(cut), next_line, names, listeners);
         self.say_fact(&line_id, begins).await;
         Ok(())
     }

@@ -16,11 +16,13 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
 
-use super::again::{self, Known, Open, Wrote};
+use super::again::{self, AROUND_MS, Known, Open, Wrote};
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
 const KEPT_FOR: Duration = Duration::from_secs(90);
+/// A line that began right behind another one is finished and here so long after that one: no clip is longer than 20 seconds.
+const NEXT_LINE_COMES: Duration = Duration::from_secs(30);
 /// What is kept of the lines of one call at most: nobody speaks 100 lines in 90 seconds, and their words with the results
 /// made from them are a few thousand bytes.
 const MAX_LINES: usize = 100;
@@ -756,6 +758,27 @@ impl Lines {
         lines.sort_by_key(|line| line.start_ms);
         let last = lines.split_off(lines.len().saturating_sub(most));
         Some(last.into_iter().map(|line| line.heard.as_str()).collect())
+    }
+
+    /// What ear 1 wrote in the next line of the same person. `None`: that line may still come. Empty: there is none that counts, and none will come.
+    /// One that was taken back is none, and one that began when the longest clip of this line was over has nothing of what was heard in that clip.
+    pub(super) fn after(&self, id: &str, now: Instant) -> Option<String> {
+        let Some(this) = self.0.iter().find(|kept| kept.line.id == id) else {
+            return Some(String::new());
+        };
+        let is_after = |kept: &&Kept| {
+            kept.work != Work::Gone
+                && kept.line.side == this.line.side
+                && kept.line.start_ms > this.line.start_ms
+        };
+        let next = self.0.iter().filter(is_after).map(|kept| &kept.line);
+        match next.min_by_key(|line| line.start_ms) {
+            Some(next) if next.start_ms <= this.line.end_ms.saturating_add(AROUND_MS) => {
+                Some(next.heard.clone())
+            }
+            None if now.saturating_duration_since(this.since) < NEXT_LINE_COMES => None,
+            _ => Some(String::new()),
+        }
     }
 
     /// Whose model wrote its words live, as the app says it.
@@ -1722,5 +1745,58 @@ mod tests {
             assert!(lines.0.iter().map(Kept::bytes).sum::<usize>() <= MAX_LINES_BYTES);
         }
         assert!(lines.find("them-29").is_some());
+    }
+
+    #[test]
+    fn the_next_line_is_the_first_one_after_it_of_the_same_person() {
+        let mut lines = Lines::default();
+        let now = Instant::now();
+        let put = |lines: &mut Lines, id: &str, side: Side, start_ms: u64| {
+            let line = Line {
+                id: id.into(),
+                rev: 1,
+                side,
+                start_ms,
+                end_ms: start_ms + 900,
+                lang: Some("en".into()),
+                heard: format!("words of {id}"),
+            };
+            lines.keep(line, now);
+        };
+        let next = |lines: &Lines, id: &str| lines.after(id, now);
+        let is = |words: &str| Some(words.to_owned());
+        // It ends at 1,900, so its longest clip ends at 3,700.
+        put(&mut lines, "them-1", Side::Them, 1_000);
+        put(&mut lines, "me-1", Side::Me, 2_000);
+        assert_eq!(next(&lines, "them-1"), None, "the other person has another line");
+        put(&mut lines, "them-3", Side::Them, 3_700);
+        put(&mut lines, "them-2", Side::Them, 2_000);
+        assert_eq!(next(&lines, "them-1"), is("words of them-2"));
+        assert_eq!(next(&lines, "them-3"), None, "what came before it does not count");
+        lines.remove("them-2");
+        assert_eq!(next(&lines, "them-1"), is("words of them-3"));
+        lines.remove("them-3");
+        put(&mut lines, "them-4", Side::Them, 3_701);
+        assert_eq!(next(&lines, "them-1"), is(""), "nobody heard that one in the clip");
+        assert_eq!(next(&lines, "them-9"), is(""), "nobody knows that line here");
+    }
+
+    #[test]
+    fn nobody_waits_for_a_next_line_when_the_line_itself_is_old() {
+        let mut lines = Lines::default();
+        let came = Instant::now();
+        let line = Line {
+            id: "them-1".into(),
+            rev: 1,
+            side: Side::Them,
+            start_ms: 1_000,
+            end_ms: 1_900,
+            lang: Some("en".into()),
+            heard: "words".into(),
+        };
+        lines.keep(line, came);
+        let after = |secs: u64| lines.after("them-1", came + Duration::from_secs(secs));
+        assert_eq!((after(0), after(29)), (None, None));
+        assert_eq!((after(30), after(600)), (Some(String::new()), Some(String::new())));
     }
 }
