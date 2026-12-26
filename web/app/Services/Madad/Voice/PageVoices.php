@@ -313,14 +313,14 @@ class PageVoices
             }
             $voice->update(['state' => ClientAgreementVoice::HEARING]);
             $this->store->decryptToFile($voice->path, $plain, $voice->id);
-            $seconds = $this->audio->decodedSeconds($plain, self::SECONDS + 2 * self::SLACK_SECONDS);
+            // What is measured is what the engines get.
+            $seconds = $this->audio->soundUpTo($plain, self::SECONDS + 2 * self::SLACK_SECONDS, $wav);
             if ($seconds === null || $seconds <= 0.0) {
                 throw new NotClear('voice_again');
             }
             if ($seconds > self::SECONDS + self::SLACK_SECONDS) {
                 throw new NotClear('voice_long');
             }
-            $this->audio->extractChannel($plain, null, $wav);
             $texts = $this->ears->hear($wav, $seconds, $voice->workspace_id, $voice->user_id,
                 static fn (SttProviderKey $engine, int $ms) => app(UsageLedger::class)->recordPageVoice($voice->user_id, $voice->workspace_id, $voice->id, $engine, $ms)) ?? throw new NotClear('voice_again');
             if (in_array('', $texts, true)) {

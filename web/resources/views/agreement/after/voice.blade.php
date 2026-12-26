@@ -21,6 +21,8 @@
 <style>
     .voice > .btn, .voice .rec > .btn, .voice > .card > .btn { margin-top: 10px; }
     .voice h1 + .t2 { margin-top: 4px; }
+    .page > .voice > h1 { padding: 0; }
+    .voice > .warn { margin-top: 14px; }
     .rec { margin: 18px 0 14px; padding: 22px 16px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); text-align: center; }
     .mic { display: flex; align-items: center; justify-content: center; width: 88px; height: 88px; margin: 0 auto; padding: 0; border: 0; border-radius: 50%; background: var(--acc); color: var(--on); cursor: pointer; -webkit-appearance: none; appearance: none; }
     .mic svg { width: 38px; height: 38px; }
@@ -41,7 +43,7 @@
     .voice .words q { display: block; }
     .voice h2 { margin-top: 18px; font-size: 1.125rem; }
     .voice .card h2 { margin-top: 0; }
-    .question { border: 1.5px solid var(--acc); }
+    .question { margin-top: 14px; border: 1.5px solid var(--acc); }
     .question .k { margin-bottom: 4px; }
     .question .said { margin-top: 4px; }
     .question form { margin-top: 10px; }
@@ -52,8 +54,8 @@
     .left .t2 { margin-top: 8px; }
     [lang="ur"] .voice h2 { line-height: 2; }
 </style>
+<form id="edit" method="post" action="{{ $toPage }}">@include('agreement.after.voice-kept')</form>
 <div class="page">
-    <form id="edit" method="post" action="{{ $toPage }}">@include('agreement.after.voice-kept')</form>
     {{-- The language is a press here too: what they said stands in the page and not in an address. --}}
     @include('agreement.after.top', ['isDrawn' => false, 'step' => 'change'])
     <main class="changes voice">
@@ -61,13 +63,13 @@
             @if ($note !== null)
                 <p class="note" role="alert">{{ $say($note) }}</p>
             @endif
-            <h1>{{ $say('say_title') }}</h1>
+            <h1>{{ $say($note === 'voice_write' ? 'different' : 'say_title') }}</h1>
             @if ($step === 'later')
                 <form method="post" action="{{ $here(['lang' => $language]) }}">
                     @include('agreement.after.voice-kept')
                     <button class="btn main" name="do" value="hear:{{ $voice?->id }}">@include('agreement.after.icon', ['icon' => 'again'])<span>{{ $say('try_again') }}</span></button>
                 </form>
-            @else
+            @elseif ($note !== 'voice_write')
                 <p class="t2">{{ $say('say_text') }}</p>
                 <p class="note" role="alert" id="voice-note" hidden></p>
                 <section class="rec" id="can" hidden>
@@ -160,13 +162,6 @@
                     <button class="btn" form="voice" name="do" value="stay:{{ $ask['id'] }}">{{ $say('stays') }}</button>
                 </section>
             @endif
-            @if ($count > 0)
-                <h2>{{ $isNew ? $counted('understood', $count) : $say('your_changes') }}</h2>
-                @include('agreement.after.marks', ['canEdit' => $ask === null])
-            @elseif ($ask === null && $said->question === '')
-                <h2>{{ $say('none') }}</h2>
-                <p class="t2">{{ $say('none_text') }}</p>
-            @endif
             @if ($said->question !== '')
                 <section class="card left">
                     <h2>{{ $say('only_asks') }}</h2>
@@ -178,6 +173,13 @@
                         <button class="btn" name="do" value="question">{{ $say('ask_it') }}</button>
                     </form>
                 </section>
+            @endif
+            @if ($count > 0)
+                <h2>{{ $isNew ? $counted('understood', $count) : $say('your_changes') }}</h2>
+                @include('agreement.after.marks', ['canEdit' => $ask === null])
+            @elseif ($ask === null && $said->question === '')
+                <h2>{{ $say('none') }}</h2>
+                <p class="t2">{{ $say('none_text') }}</p>
             @endif
             @if ($said->left !== [])
                 <section class="card left">
@@ -201,7 +203,7 @@
         @endif
     </main>
 </div>
-@includeWhen($step === 'say', 'agreement.after.voice-script')
+@includeWhen($step === 'say' && $note !== 'voice_write', 'agreement.after.voice-script')
 @includeWhen($isHeard && $ask === null && $count > 0, 'agreement.after.script')
 </body>
 </html>

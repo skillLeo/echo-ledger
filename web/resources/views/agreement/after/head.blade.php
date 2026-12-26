@@ -182,6 +182,7 @@
         .with b { flex: none; min-width: 3rem; margin-left: 12px; }
         .cells { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-gap: 10px 12px; margin-top: 12px; }
         .t2 + .ask, .field + .ask { margin-top: 12px; }
+        .speak { margin: 12px 0; }
         .only { margin-top: 14px; }
         .only summary { display: flex; align-items: center; min-height: 48px; padding: 8px 14px; border: 1px dashed var(--line2); border-radius: 14px; color: var(--acc); font-weight: 600; cursor: pointer; list-style: none; }
         .only summary::-webkit-details-marker { display: none; }

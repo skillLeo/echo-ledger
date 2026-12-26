@@ -63,6 +63,7 @@ final class SaidChanges
     private function __construct(public PageChanges $list, private readonly Heard $heard, private readonly array $answers, private readonly string $reader, private readonly string $lang, private readonly string $today)
     {
         $this->ears = new BothEars($heard);
+        $had = $list;
         $wishes = $this->wishes();
         $free = $this->free($wishes);
         do {
@@ -84,7 +85,7 @@ final class SaidChanges
                 $this->leave($n, $wishes[$n]); // two that wait for each other
             }
         }
-        $this->restOf($wishes, $free);
+        $this->restOf($wishes, $free, $this->asks === [] && $this->list->isSame($had));
     }
 
     /**
@@ -462,8 +463,9 @@ final class SaidChanges
      *
      * @param  array<int, Wish>  $wishes
      * @param  list<Fact>  $free
+     * @param  bool  $isOnlyAsked  he changes nothing, so his question goes to the owner as one
      */
-    private function restOf(array $wishes, array $free): void
+    private function restOf(array $wishes, array $free, bool $isOnlyAsked): void
     {
         $asked = array_map(static fn (Ask $ask): string => $ask->said, $this->asks);
         $used = array_map(static fn (int $n): string => $wishes[$n]['places'][0]->sentence(PHP_INT_MAX)->text(), array_keys(array_intersect_key($wishes, $this->done)));
@@ -480,7 +482,6 @@ final class SaidChanges
                 $this->left[] = $this->ears->sentenceOfSecond($fact);
             }
         }
-        $isOnlyAsked = $this->list->changes === [] && $this->asks === [];
         $this->question = $isOnlyAsked ? $question : '';
         if (! $isOnlyAsked && $question !== '') {
             $this->left[] = $question;

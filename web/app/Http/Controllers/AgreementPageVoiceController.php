@@ -179,7 +179,8 @@ final class AgreementPageVoiceController extends Controller
             'named' => is_string($request->post('name')) ? mb_substr(mb_scrub($request->post('name')), 0, self::LETTERS) : '',
             'isForTwo' => $page->page->others === [$person],
             'letters' => self::LETTERS,
-        ], in_array($note, [null, 'voice_later'], true) ? 200 : 422);
+            // Whoever is asked to say it again can: only an answer that is no refusal may use the microphone (SecurityHeaders).
+        ], $note === 'voice_write' ? 422 : 200);
     }
 
     /**

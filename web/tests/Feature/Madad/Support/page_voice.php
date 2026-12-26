@@ -37,7 +37,11 @@ final class PretendVoice
 
     public bool $areThere = true;
 
-    public string $log = 'time=00:00:14.00';
+    /** How long the sound is; null: it is none. */
+    public ?float $seconds = 14.0;
+
+    /** @var list<string> what the sound tool was told */
+    public array $told = [];
 
     public int $heard = 0;
 
@@ -55,11 +59,13 @@ function voiceOn(string $first = '', ?string $second = null, array $points = [],
     $says = new PretendVoice;
     [$says->hears, $says->points, $says->question] = [[$first, $second ?? $first], $points, $question];
     app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), function (array $args) use ($says): array {
-        if (end($args) !== '-') {
-            file_put_contents((string) end($args), str_repeat('.', 44 + 32_000));
+        $says->told = $args;
+        if ($says->seconds === null) {
+            throw new RuntimeException('ffmpeg failed: '.VOICE_BYTES);
         }
+        file_put_contents((string) end($args), str_repeat("\0", 44 + (int) ($says->seconds * 32_000)));
 
-        return [0, $says->log];
+        return [0, ''];
     }));
     app()->instance(VoiceEars::class, new class($says) extends VoiceEars
     {

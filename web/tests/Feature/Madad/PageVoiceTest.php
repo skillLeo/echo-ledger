@@ -34,6 +34,7 @@ use Livewire\Livewire;
 | and words only.
 */
 
+require_once __DIR__.'/Support/page_files.php';
 require_once __DIR__.'/Support/page_voice.php';
 
 const VOICE_LOWER = 'The price should be 4,500.';
@@ -99,7 +100,9 @@ it('is not there when the switch is off, and only its own answer may use the mic
     $token = pageLink(pageWorld());
     $page = voicePress($token);
     expect($page->headers->get('Permissions-Policy'))->toBe(SecurityHeaders::MICROPHONE_POLICY)
-        ->and(pageGet($token)->headers->get('Permissions-Policy'))->toBe(SecurityHeaders::PERMISSIONS_POLICY);
+        ->and(pageGet($token)->headers->get('Permissions-Policy'))->toBe(SecurityHeaders::PERMISSIONS_POLICY)
+        ->and(pageGet($token, '/voice')->headers->get('Permissions-Policy'))->toBe(SecurityHeaders::PERMISSIONS_POLICY)
+        ->and(pageTap($token, pageGet($token), 'step', 'change')->headers->get('Permissions-Policy'))->toBe(SecurityHeaders::PERMISSIONS_POLICY);
 
     pageSwitch(false);
     $form = pageForm($page);
@@ -161,19 +164,22 @@ it('takes no sound that is cut, too big, none, or longer than two minutes, and k
     $page = voicePress($token);
     $answer = $send($token, $page, $says);
 
-    expect($answer->status())->toBe(422)->and($answer->headers->get('Content-Type') === 'application/json' ? $answer->json('note') : pageText($answer))->toContain($note)->and(voiceKept())->toBe([])->and($says->asked)->toBe(0);
+    $isSound = $answer->headers->get('Content-Type') === 'application/json';
+    expect($isSound ? $answer->json('note') : pageText($answer))->toContain($note)->and(voiceKept())->toBe([])->and($says->asked)->toBe(0);
+    // Whoever is asked to say it again can: the browser gives the microphone only to an answer that is no refusal.
+    $isSound ? $answer->assertUnprocessable() : expect($answer->assertOk()->headers->get('Permissions-Policy'))->toBe(SecurityHeaders::MICROPHONE_POLICY);
 })->with([
     'a cut one' => [fn (string $token, $page) => voiceUp($token, $page, headers: ['Upload-Chunk-Sha256' => hash('sha256', 'whole')]), 'voice_again'],
     'nothing at all' => [fn (string $token, $page) => voiceUp($token, $page, ''), 'voice_again'],
     'a page of text' => [fn (string $token, $page) => voiceUp($token, $page, '<html>not a sound</html>'), 'voice_again'],
     'far too big' => [fn (string $token, $page) => voiceUp($token, $page, VOICE_BYTES.str_repeat('x', 21 * 1024 * 1024)), 'voice_long'],
     'too long' => [function (string $token, $page, PretendVoice $says) {
-        $says->log = 'time=00:02:04.00';
+        $says->seconds = 124.0;
 
         return voiceHear($token, $page, voiceUp($token, $page)->json('id'));
     }, 'longer than 2 minutes'],
     'not to be read' => [function (string $token, $page, PretendVoice $says) {
-        $says->log = 'no sound in it';
+        $says->seconds = null;
 
         return voiceHear($token, $page, voiceUp($token, $page)->json('id'));
     }, 'That did not work'],
@@ -201,9 +207,10 @@ it('takes no sound that is cut, too big, none, or longer than two minutes, and k
 
 it('takes two minutes and the moment that a recorder stops late', function (): void {
     $says = voiceOn(VOICE_LOWER);
-    $says->log = 'time=00:02:02.50';
+    $says->seconds = 122.5;
     voiceSpoken(pageLink(pageWorld()))->assertOk();
-    expect($says->heard)->toBe(1);
+    // Never more than 126 seconds of samples are written, whatever times the file claims, and no other file is read.
+    expect($says->heard)->toBe(1)->and(implode(' ', $says->told))->toContain('atrim=end_sample=2016000')->toContain('-protocol_whitelist file');
 });
 
 it('erases the sound when whoever hears it dies, and does not hear it twice', function (): void {
@@ -215,7 +222,7 @@ it('erases the sound when whoever hears it dies, and does not hear it twice', fu
     voiceRow()->update(['state' => ClientAgreementVoice::HEARING]);
     expect(voiceKept())->toHaveCount(1);
 
-    expect(pageText(voiceHear($token, $page, $id)->assertUnprocessable()))->toContain('That did not work')
+    expect(pageText(voiceHear($token, $page, $id)->assertOk()))->toContain('That did not work')
         ->and(voiceKept())->toBe([])->and(voiceRow())->state->toBe('failed')->path->toBeNull()->and($says->heard)->toBe(0);
 });
 
@@ -347,7 +354,8 @@ it('only asks to write when the money ends between two messages', function (stri
     $says = voiceOn(VOICE_LOWER);
     $says->points = new NotRead($why, later: true, asked: false);
     $answer = pageText(voiceSpoken(pageLink(pageWorld()))->assertUnprocessable());
-    expect($answer)->toContain('Please write it.')->not->toMatch('/limit|budget|money|credit|plan\b/i')->and(voiceKept())->toBe([]);
+    // And no recorder that would only say the same again.
+    expect($answer)->toContain('Please write it.')->not->toContain('Start speaking')->not->toMatch('/limit|budget|money|credit|plan\b/i')->and(voiceKept())->toBe([]);
 })->with(['money', 'key', 'refused', 'cut', 'shape']);
 
 it('asks once where it is not sure, and takes a button, what they write, or nothing', function (string $press, array $typed, string $sees): void {
@@ -402,6 +410,18 @@ it('brings only a question to the sheet for a question, with their words in it',
     expect(pageText($page))->toContain('This is a question')->and(pageHas($page, 'answer', 'changes'))->toBeFalse();
     $sheet = pageTap($token, $page, 'do', 'question')->assertOk();
     expect(pageText($sheet))->toContain('Your question to Khalid')->and(pageDocument($sheet)->getElementById('words')->textContent)->toBe($words);
+});
+
+it('offers a question as a question too when they had changes before, and leaves those as they are', function (): void {
+    $words = 'Can we do it on Tuesday the 19th?';
+    voiceOn($words, points: [voiceAt('2', 'Tuesday the 19th')], question: $words);
+    $token = pageLink(pageWorld());
+    $list = filePage($token);
+    $page = pageTap($token, $list, 'do', 'say:');
+    $heard = voiceHear($token, $page, voiceUp($token, $page)->json('id'))->assertOk();
+    expect(pageText($heard))->toContain('This is a question')->not->toContain('What Madad left out')->and(pageDocument($heard)->querySelectorAll('.marks li')->length)->toBe(1);
+    $sheet = pageTap($token, $heard, 'do', 'question')->assertOk();
+    expect(pageDocument($sheet)->getElementById('words')->textContent)->toBe($words)->and(pageDocument($sheet)->querySelector('input[name="changes"]')->getAttribute('value'))->toBe(pageDocument($list)->querySelector('input[name="changes"]')->getAttribute('value'));
 });
 
 it('goes on from the list they had, in every language, and loses nothing of it on the way', function (): void {
@@ -504,5 +524,5 @@ it('asks to say it again when the first press takes too long, and hears nothing 
     $id = voiceUp($token, $page)->json('id');
     expect(Cache::lock('page-voice:'.$id, 180)->get())->toBeTrue();
     Sleep::fake(syncWithCarbon: true);
-    expect(pageText(voiceHear($token, $page, $id)->assertUnprocessable()))->toContain('That did not work')->and($says->heard)->toBe(0);
+    expect(pageText(voiceHear($token, $page, $id)->assertOk()))->toContain('That did not work')->and($says->heard)->toBe(0);
 });
