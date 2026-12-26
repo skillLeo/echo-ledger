@@ -230,6 +230,8 @@ async fn a_new_connection_gets_the_list_again_and_a_relay_that_knows_nothing_of_
     assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
     let (other, files) = world().await;
     files.has("p_1", zentrix());
+    // A relay takes a new connection of the same call only after a second.
+    app.pass(1_100).await;
     for relay in [&relay, &other] {
         app.moves_to(relay, &with_file(1, "p_1")).await;
         app.pass(SOON).await;
@@ -270,6 +272,13 @@ async fn a_ticket_without_the_checks_brings_no_names_and_all_is_as_before() {
     app.pass(SOON).await;
     assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, Vec::<String>::new());
     assert_eq!((told(&mut app), marks(&app)), (vec![], vec![]));
+    // The app's own names count as before, and it hears nothing of them: not when it says them, and not when the file goes.
+    let own = json!({"names": [{"id": "p1", "kind": "person", "forms": ["Faisal"]}]});
+    app.send(&json!({"type": "names", "call": RECORD, "at_ms": 1, "data": own})).await;
+    assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Faisal"]);
+    relay.calls.take_file(CALL, 1);
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), []);
 }
 
 /// The right goes in the middle of the call: the names go with everything else that was known of the file, also those of a pack
@@ -297,11 +306,11 @@ async fn when_the_right_to_the_checks_goes_in_a_call_the_names_of_the_file_go_to
 
     let (relay, files) = world().await;
     files.has("p_1", zentrix());
-    files.takes_ms.store(1_000, Ordering::SeqCst);
+    files.takes_ms.store(200, Ordering::SeqCst);
     let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
-    app.pass(100).await;
+    app.pass(50).await;
     app.renew(&without(2)).await;
-    app.pass(1_100).await;
+    app.pass(SOON).await;
     assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, [""; 0]);
     assert_eq!(told(&mut app), []);
 }

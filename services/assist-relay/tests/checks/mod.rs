@@ -270,7 +270,10 @@ impl World {
             Some(file_id) if self.tells_the_file(claims, file_id) => file_is_there(&mut app, file_id).await,
             _ => app.stay(A_MOMENT).await,
         };
-        assert!(came.iter().all(|message| message["of"] == "agreed"), "{came:?}");
+        // And the names of this file, never of another one (`names_of_the_file.rs`).
+        let is_its_names = |message: &Value| message["type"] == "names" && message["file_id"].as_str() == claims.file_id.as_deref();
+        assert!(came.iter().all(|message| message["of"] == "agreed" || is_its_names(message)), "{came:?}");
+        assert!(came.iter().filter(|message| message["type"] == "names").count() <= 1, "told once: {came:?}");
         app
     }
 
