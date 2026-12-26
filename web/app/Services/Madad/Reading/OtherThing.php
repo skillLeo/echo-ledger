@@ -53,7 +53,7 @@ final readonly class OtherThing
     public static function has(Span $value, array $names, NamedTopic $topic): bool
     {
         $it = self::in($value, $names, $topic);
-        $head = $it->inFront($value->from) ?? $it->behind($value->to) ?? $it->inPartBefore($value->from);
+        $head = $it->paidFor($value) ?? $it->inFront($value->from) ?? $it->behind($value->to) ?? $it->inPartBefore($value->from);
 
         return $head !== null && $it->kind($head) === 'thing';
     }
@@ -93,6 +93,37 @@ final readonly class OtherThing
         $own = array_filter($own, static fn (string $word): bool => ! Nearby::isOnly(['before_thing', 'says_which', 'of_it'], $word, $lang));
 
         return new self($line, $lang, $words, $parts, $names, array_values(array_unique([...$own, ...array_merge(...array_map(static fn (string $word): array => Words::oneAndMany($word, $lang), array_values($own)))])), $topic->isWork);
+    }
+
+    /** "Omar pays 5,000 for the website", «ویب سائٹ کے لیے عمر پانچ ہزار دے گا»: who gives or takes the money is no thing with a price. */
+    private function paidFor(Span $value): ?int
+    {
+        $i = array_find_key(array_reverse($this->words, true), static fn (array $word): bool => $word[1] <= $value->from) ?? -1;
+        if ($this->isUrdu()) {
+            for (; $i >= 0 && ! $this->begins($i) && ! $this->isIn($i, 'for_thing_behind') && ! in_array($this->kind($i), ['name', 'number'], true); $i--);
+
+            return $this->isIn($i, 'for_thing_behind') && $this->isGivenFor($i) ? $this->head($i) : null;
+        }
+        for (; $i >= 0 && ! $this->begins($i) && ! $this->isIn($i, 'he_pays') && $this->kind($i) === 'small'; $i--);
+
+        return $this->isIn($i, 'he_pays') ? $this->behind($value->to) : null;
+    }
+
+    /** «… کے لیے *عمر پانچ ہزار دے گا*»: behind the "for" at [$i] stands one who gives the money, and no thing. */
+    private function isGivenFor(int $i): bool
+    {
+        for ($first = ++$i, $isTold = false; $this->isHere($i) && $this->kind($i) !== 'number'; $i++) {
+            if (in_array($this->kind($i), ['name', 'same', 'which'], true) || ($isTold && ! $this->isIn($i, 'roughly', 'filler'))) {
+                return false;
+            }
+            $isTold = $isTold || $this->kind($i) === 'thing';
+        }
+        if ($i === $first) {
+            return false; // Nobody: «ویب سائٹ کے لیے پانچ ہزار دیں گے».
+        }
+        for (; $this->isHere($i) && $this->kind($i) === 'number'; $i++);
+
+        return $this->isHere($i) && $this->isIn($i, 'he_pays');
     }
 
     /** What the words before the value name, in its own part of the sentence: the place of the word that says it. */
@@ -248,7 +279,7 @@ final readonly class OtherThing
     private function behindOf(int $i): ?int
     {
         for ($next = $i + 1; $this->isHere($next) && $this->isIn($next, 'of_it', 'for_thing_behind'); $next++);
-        if ($next === $i + 1) {
+        if ($next === $i + 1 || $this->isGivenFor($next - 1)) {
             return null;
         }
         while ($this->isHere($next) && in_array($this->kind($next), ['same', 'which'], true)) {
@@ -292,12 +323,13 @@ final readonly class OtherThing
     {
         [$from, $to, $word, $text] = $this->words[$i];
         $isLatin = preg_match('/^[a-z]/', $word) === 1;
+        $isNumber = array_any($this->line->facts(), static fn (Fact $fact): bool => ! in_array($fact->kind, ['not', 'per', 'event'], true) && $fact->start < $to && $fact->end > $from);
 
         return match (true) {
-            // A topic can be called "the price".
-            $this->isIn($i, 'fee') => 'same',
+            // A topic can be called "the price", and «ریال» stands in the value.
+            $this->isIn($i, 'fee') => $isNumber ? 'number' : 'same',
             array_any($this->names, static fn (Named $one): bool => $one->from < $to && $one->to > $from), in_array($word, $this->own, true), in_array($this->bare($i), $this->own, true) => 'name',
-            array_any($this->line->facts(), static fn (Fact $fact): bool => ! in_array($fact->kind, ['not', 'per', 'event'], true) && $fact->start < $to && $fact->end > $from) => 'number',
+            $isNumber => 'number',
             $this->isIn($i, 'work_on') => $this->isWork ? 'same' : 'thing',
             $this->isIn($i, ...self::OWN) => 'thing',
             $this->isIn($i, ...self::SAME) => 'same',
