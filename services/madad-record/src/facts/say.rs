@@ -67,6 +67,10 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
             // "4 to 5 thousand riyals": the unit is said once, at the other end
             let partner = piece.range.and_then(|(other, _)| pieces.get(other));
             let unit = unit_words(text, piece.at).or_else(|| unit_words(text, partner?.at));
+            let has_none = unit.as_ref().is_none_or(|(before, after)| before.is_empty() && after.is_empty());
+            if let Some(coin) = joined_coin(piece, v, &heard()).filter(|_| has_none) {
+                return format!("{} {coin}", money(v));
+            }
             match unit {
                 Some((before, after)) if piece.kind == "amount" => format!("{before}{}{after}", money(v)),
                 Some((before, after)) => format!("{before}{}{after}", digits(v, false)),
@@ -74,6 +78,17 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
             }
         }
     }
+}
+
+/// The coin of a price that an engine wrote in two pieces, as it stands among them: "4000 riyals and 5 hundred", "4000 and 5 hundred reels".
+fn joined_coin(piece: &Piece, v: f64, words: &str) -> Option<String> {
+    let core = piece.core.as_ref().filter(|core| core.kind == "amount")?;
+    core.pieces.as_ref().filter(|p| core.start <= p.at.0 && p.value == v)?;
+    let lang = madad_core::key_facts::guess_lang(words);
+    let (units, toks) = (&lists().of(lang).units, madad_core::text::tokens(words, lang));
+    let coin = (0..toks.len()).find_map(|k| units.at(&toks, k).map(|(_, n)| (k, k + n - 1)));
+    let chars: Vec<char> = words.chars().collect();
+    coin.map(|(from, to)| chars[toks[from].start..toks[to].end].iter().collect()).or_else(|| maybe_coin(words, core.unit.as_deref()?))
 }
 
 /// The words of a unit before and behind the number, with the space between them. `None`: no unit stands there by itself

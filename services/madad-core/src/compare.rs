@@ -542,8 +542,9 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
             // "3000 and 5 hundred" beside "3000 and 6 hundred": two whole prices, and no clear 3,000
             Some(q) if hundreds(q) && same_thousands(p.value, q.value) => Some(None),
             _ => {
-                // ... and beside "3,600"
-                let another = |v: f64| p.alone && p.or == Or::Hundreds && same_thousands(p.value, v) && v % 1000.0 != 0.0;
+                // ... and beside "3,600", or beside "3,000" alone
+                let is_only = || other.every.iter().filter(near).count() == 1;
+                let another = |v: f64| p.alone && p.or == Or::Hundreds && same_thousands(p.value, v) && (v % 1000.0 != 0.0 || is_only());
                 g.value.num().is_some_and(|v| v == p.value || another(v)).then_some(None)
             }
         });
@@ -575,7 +576,7 @@ fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
         if f.unit.is_none() && first.kind == "amount" {
-            (f.kind, f.unit) = (first.kind, first.unit); // "$9 to 7,000"
+            (f.kind, f.unit, f.late) = (first.kind, first.unit, f.late || first.late); // "$9 to 7,000"
         }
         if whole {
             f.value = Value::Num(p.value);

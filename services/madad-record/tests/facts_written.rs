@@ -303,6 +303,12 @@ fn a_thousand_and_hundreds_in_every_ear_are_one_question() {
         ("ur", "قیمت 4000 اور 5 سو روپے ہے۔", "قیمت 4000 اور 5 سو روپے ہے۔", "en", "4000 اور 5 سو روپے یا 4,500 روپے؟", "4,000, 500 rupees or 4,500 rupees?"),
         ("en", "We can pay SAR 4000 and 5 hundred.", "We can pay SAR 4000 and 5 hundred.", "ar", "SAR 4000 and 5 hundred or SAR 4,500?", "4,000، 500 ريال سعودي أو 4,500 ريال سعودي؟"),
         ("en", "I can give you 4000 and 5 hundred tomorrow.", "I can give you 4000 and 5 hundred tomorrow.", "ar", "4000 and 5 hundred or 4,500?", "4,000، 500 أو 4,500؟"),
+        ("en", "The price is 4000 and 5 hundred reels.", "The price is 4000 and 5 hundred reels.", "ar", "4000 and 5 hundred or 4,500 reels?", "4,000، 500 أو 4,500 reels؟"),
+        ("ar", "السعر 4000 و5 مئة درام.", "السعر 4000 و5 مئة درام.", "en", "4000 و5 مئة أو 4,500 درام؟", "4,000, 500 or 4,500 درام?"),
+        ("en", "The price is 4000, and 5 hundred riyals.", "The price is 4000, and 5 hundred riyals.", "ar", "4000, and 5 hundred riyals or 4,500 riyals?", "4,000، 500 ريال أو 4,500 ريال؟"),
+        ("en", "The price is 4000 riyals and 5 hundred.", "The price is 4000 riyals and 5 hundred.", "ar", "4000 riyals and 5 hundred or 4,500 riyals?", "4,000، 500 ريال أو 4,500 ريال؟"),
+        ("en", "The price is four thousand riyals and five hundred riyals.", "The price is four thousand riyals and five hundred riyals.", "ar", "Four thousand riyals and five hundred riyals or 4,500 riyals?", "4,000، 500 ريال أو 4,500 ريال؟"),
+        ("ur", "قیمت 4000 روپے اور 5 سو ہے۔", "قیمت 4000 روپے اور 5 سو ہے۔", "en", "4000 روپے اور 5 سو یا 4,500 روپے؟", "4,000, 500 rupees or 4,500 rupees?"),
         ("en", "The price is 3000 and 5 hundred riyals.", "The price is 3000 and 6 hundred riyals.", "ar", "Thirty-five or thirty-six hundred?", "3,500 أو 3,600 ريال؟"),
     ] {
         for late in [false, true] {

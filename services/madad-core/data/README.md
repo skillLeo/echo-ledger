@@ -37,6 +37,7 @@ In `number_words.json`:
 | `units.late_money` | words that are money only behind a number ("750 reals"); `only_before` holds what must follow a word that also counts things ("8,200 real a year", not "8,200 real people") |
 | `units.coin_on_screen` | how the coin stands on the screen when the engine wrote it in its own way |
 | `when.month_link` | what may stand between a day and its month; `joined` is written into the month (7 ليونيو) |
+| `units.second_price` | words behind "4000 riyals, and 5 hundred" that tell that the hundreds are another price: "is the deposit", but not "is the price" |
 | `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
 | `units.three_decimals` | money with three digits after the point (Kuwait, Bahrain, Oman): 12.500 KWD is 12.5. "12.500 riyals" stays 12,500 |
 | `units.three_decimals_maybe` | a dinar with no country: 750.000 is 750,000 or 750, both readings stay, and two ears that wrote it are a question |

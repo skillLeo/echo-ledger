@@ -3421,6 +3421,45 @@
     }
    }
   },
+  "second_price": {
+   "about": "'4000 riyals, and 5 hundred is the deposit' are two prices: one of `is` and one of `whose` stand behind the hundreds, and none of `whole` in the two words after them: '4000 riyals and 5 hundred is the price' is one",
+   "is": [
+    "is",
+    "was",
+    "are",
+    "were"
+   ],
+   "whose": [
+    "the",
+    "my",
+    "your",
+    "our",
+    "his",
+    "her",
+    "their",
+    "for"
+   ],
+   "whole": [
+    "price",
+    "total",
+    "cost",
+    "amount",
+    "offer",
+    "rent",
+    "salary",
+    "budget",
+    "final",
+    "best",
+    "last",
+    "lowest",
+    "highest",
+    "limit",
+    "maximum",
+    "minimum",
+    "most",
+    "least"
+   ]
+  },
   "whole_price": {
    "about": "خمسة آلاف ريال وخمسمية ريال is one price, 5,500, at the end of a part of the line or in front of these words; a noun there is what the second price is for (توصيل), and للتوصيل can be both",
    "words": [

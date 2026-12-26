@@ -19434,6 +19434,127 @@
     ]
    ],
    "note": "two counts"
+  },
+  {
+   "id": "R1524",
+   "lang": "en",
+   "text": "The price is between 4 thousand and 5 hundred riyals",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1525",
+   "lang": "en",
+   "text": "The price is between SAR 4 thousand and 5 hundred",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "SAR"
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1526",
+   "lang": "ar",
+   "text": "السعر بين 4 آلاف و5 مئة ريال",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1527",
+   "lang": "ur",
+   "text": "قیمت 2 ہزار اور 5 سو روپے کے درمیان ہے",
+   "facts": [
+    [
+     "number",
+     2000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1528",
+   "lang": "en",
+   "text": "between 2 million and 5 hundred thousand riyals",
+   "facts": [
+    [
+     "number",
+     2000000,
+     null
+    ],
+    [
+     "amount",
+     500000,
+     "riyal"
+    ]
+   ],
+   "note": "two ends"
+  },
+  {
+   "id": "R1529",
+   "lang": "en",
+   "text": "between 4 thousand and 5 hundred and 6 thousand riyals",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "riyal"
+    ],
+    [
+     "amount",
+     6000,
+     "riyal"
+    ]
+   ],
+   "note": "the first end is one number"
+  },
+  {
+   "id": "R1530",
+   "lang": "en",
+   "text": "We start from 4 thousand and 5 hundred riyals",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "riyal"
+    ]
+   ],
+   "note": "\"from\" with no \"to\" behind it has one end"
   }
  ],
  "compare": [

@@ -188,3 +188,41 @@ fn ones_in_front_of_the_thousands_are_never_added_in_silence() {
         }
     }
 }
+
+/// A thousand with hundreds behind it, in every order that an engine writes: the number, its coin, a comma, an "and", the hundreds. In both
+/// ears, and each way beside each other one, nobody gets a clear 4,000: it is 4,500 or a question.
+#[test]
+fn hundreds_behind_a_thousand_are_never_silent() {
+    let forms = [
+        ("en", "The price is", ["4000", "4,000", "4 thousand", "four thousand"], ["5 hundred", "five hundred"], "and ", "riyals", "SAR", ["", " tomorrow", " a month", " only"]),
+        ("ar", "السعر", ["4000", "4,000", "4 آلاف", "أربعة آلاف"], ["5 مئة", "خمسمئة"], "و", "ريال", "SAR", ["", " بكرة", " في الشهر", " فقط"]),
+        ("ur", "قیمت", ["4000", "4,000", "4 ہزار", "چار ہزار"], ["5 سو", "پانچ سو"], "اور ", "روپے", "روپے", ["", " ہے", " کل", " دیں گے"]),
+        ("ur-Latn", "qeemat", ["4000", "4,000", "4 hazar", "char hazar"], ["5 sau", "paanch sau"], "aur ", "rupay", "rupay", ["", " hai", " kal", " denge"]),
+    ];
+    for (lang, front, thousands, hundreds, and, coin, first_coin, ends) in forms {
+        for end in ends {
+            let mut all: Vec<String> = vec![format!("{front} 4,500 {coin}{end}")];
+            for (x, y) in thousands.iter().flat_map(|x| hundreds.map(|y| (x, y))) {
+                for (gap, and) in [(" ", and), (", ", and), (" ", ""), (", ", "")] {
+                    let gap = if lang.starts_with("en") || lang == "ur-Latn" { gap } else { &gap.replace(',', "،") };
+                    all.push(format!("{front} {x}{gap}{and}{y} {coin}{end}"));
+                    all.push(format!("{front} {x} {coin}{gap}{and}{y}{end}"));
+                    all.push(format!("{front} {x} {coin}{gap}{and}{y} {coin}{end}"));
+                    all.push(format!("{front} {first_coin} {x}{gap}{and}{y}{end}"));
+                }
+            }
+            for (k, one) in all.iter().enumerate() {
+                for two in [one, &all[0], &all[(k * 7 + 3) % all.len()], &all[(k * 11 + 5) % all.len()]] {
+                    for (one, two) in [(one, two), (two, one)] {
+                        let s = settle(one, Some(two), lang, &[], None, None);
+                        let clear = |v: f64| s.clear.iter().any(|f| f.value == Value::Num(v));
+                        assert!(!clear(4000.0) && !clear(500.0), "{one} / {two}: in silence: {:?}", s.clear);
+                        // written in two ways, 4,500 waits for its quiet check
+                        let one_price = clear(4500.0) || s.quiet.iter().any(|f| f.value == Value::Num(4500.0));
+                        assert!(one_price || !s.doubts.is_empty(), "{one} / {two}: nobody is asked: {:?}", s.facts);
+                    }
+                }
+            }
+        }
+    }
+}

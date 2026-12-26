@@ -624,7 +624,7 @@ final class Reader
             $next = $this->look($j + 1);
             $nextKind = $next[0] ?? '';
             if ($kind === 'and') {
-                $digits = $nextKind === 'digits' && $cur === null && $this->digitsGoOn($j + 1, $lastScale);
+                $digits = $nextKind === 'digits' && $cur === null && $this->digitsGoOn($i, $j + 1, $lastScale);
                 if (($total == 0 && $cur === null) || (! $digits && in_array($nextKind, ['', 'and', 'digits', 'before_part'], true))) {
                     break;
                 }
@@ -1091,9 +1091,12 @@ final class Reader
     /**
      * Digits behind an "and" that belong to the number before it: "38 thousand and 880", "2 million and 500 thousand", "4 thousand
      * and 5 hundred", ألف و50 ريال. Only a part smaller than the last thousand, and from a hundred on, right behind its و, or before money. What
-     * has a percent, a length of time, an hour or a month behind it is a number of its own: 50 ألف و3 شهور.
+     * has a percent, a length of time, an hour or a month behind it is a number of its own: 50 ألف و3 شهور. So are the two ends of
+     * "between 4 thousand and 5 hundred".
+     *
+     * @param  int  $i  where the number begins
      */
-    private function digitsGoOn(int $at, int|float|null $lastScale): bool
+    private function digitsGoOn(int $i, int $at, int|float|null $lastScale): bool
     {
         $read = self::readDigits($this->word($at));
         if ($lastScale === null || $read === null) {
@@ -1108,8 +1111,30 @@ final class Reader
         $value = $read[0] * ($size ?? 1);
         $next = $size === null ? $at + 1 : $at + 2;
 
-        return $value < $lastScale && ! $this->isAny(['percent', 'duration', 'clock_after', 'month'], $next) && $this->partOfDay($next) === null
+        return $value < $lastScale && ! $this->isAny(['percent', 'duration', 'clock_after', 'month'], $next) && $this->partOfDay($next) === null && ! $this->hasTwoEnds($i, $next)
             && ($value >= 100 || $this->toks[$at]->gap === '' || $this->at('currency', $next) !== null);
+    }
+
+    /**
+     * "between 4 thousand and 5 hundred riyals", "2 ہزار اور 5 سو روپے کے درمیان". "Between 4 thousand and 5 hundred and 6 thousand" has its
+     * second end behind the next "and".
+     *
+     * @param  int  $next  the word behind the number
+     */
+    private function hasTwoEnds(int $i, int $next): bool
+    {
+        $between = fn (int $n): bool => isset(Lists::all()->between[$this->word($n)]);
+        $coin = fn (int $n): int => $this->at('currency', $n)[1] ?? 0;
+        $begin = $i > 0 && $coin($i - 1) === 1 ? $i - 1 : $i;
+        $behind = $next + $coin($next);
+        foreach ([$next, $behind] as $n) {
+            $and = $this->look($n);
+            if ($and !== null && ($and[2] || ($and[0] === 'and' && ($this->look($n + 1)[0] ?? 'and') !== 'and'))) {
+                return false;
+            }
+        }
+
+        return ($begin > 0 && $between($begin - 1)) || $between($behind) || $between($behind + 1);
     }
 
     /**
