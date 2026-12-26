@@ -1,0 +1,17 @@
+{
+ "about": "Words for the rules that prepare a page after a call (App\\Services\\Madad\\Agreed\\Draft). Only the server reads them. A native reader must check Arabic and Urdu.",
+ "day_in_front": {
+  "about": "Right in front of a day they say that it is another day, a day that is over, or no single day: \"before Thursday\", \"last Thursday\", \"every Thursday\".",
+  "en": ["last", "past", "before", "after", "since", "except", "every", "each", "until", "till", "from", "between", "around", "other than", "any day but"],
+  "ar": ["قبل", "بعد", "منذ", "من", "كل", "لين", "حتى", "إلى", "الى", "غير", "إلا", "ما عدا", "بين", "حوالي"],
+  "ur": ["پچھلے", "پچھلی", "پچھلا", "گزشتہ", "گذشتہ", "ہر", "سوائے", "تقریبا", "تقریباً"],
+  "ur-Latn": ["pichle", "pichli", "pichla", "guzishta", "har", "siwaye", "taqreeban"]
+ },
+ "day_behind": {
+  "about": "The same right behind it: جمعرات سے پہلے, الخميس الماضي.",
+  "en": ["before", "after", "at the latest", "or earlier", "or later", "ago", "onwards", "onward"],
+  "ar": ["الماضي", "الماضية", "الفائت", "الفائتة", "اللي فات", "اللي راح", "كحد أقصى", "على الأكثر"],
+  "ur": ["سے پہلے", "کے بعد", "سے", "تک", "کے علاوہ"],
+  "ur-Latn": ["se pehle", "se pehlay", "ke baad", "se", "tak", "ke ilawa"]
+ }
+}
