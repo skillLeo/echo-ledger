@@ -49,6 +49,7 @@ it('keeps a share of a price as a rule of the deal, with its row', function (str
     'Urdu' => ['کام: جلدی کا کام | نیا ریٹ: 30 فیصد زیادہ', '30 فیصد زیادہ', 'condition', 'کام: جلدی کا کام | نیا ریٹ: 30 فیصد زیادہ'],
     'a price with its share' => ['Rush job: 500 SAR, 30% more', '500 SAR, 30% more', 'price', '500 SAR, 30% more'],
     'a price' => ['Work: Door | Price: 500', '500', 'price', '500'],
+    'words that do not stand there' => ['Work: Rush job | Price: 30 percent more', '80 percent more', 'price', '80 percent more'],
 ]);
 
 it('keeps the afternoon of an hour on a paper', function (string $text, string $quote, int $value, array $words) {

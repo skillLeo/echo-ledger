@@ -277,6 +277,19 @@ describe('a PDF', function (): void {
             ->and(paperState($paper)['state'])->toBe('read')->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1]);
     });
 
+    it('lets a rule wait whose number only one of the two readers saw', function (string $line, string $seen, string $state) {
+        $paper = paperOf($this->w, pagePdf([paperSheet($line)]));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', rtrim($line, '.'), 'condition', 'offered')];
+
+        readPaper($this->w, $paper, paperReader($this->model, [[seenPage(1, [$seen])]]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->get(['kind', 'value', 'proof_state'])->toArray())->toBe([['kind' => 'condition', 'value' => null, 'proof_state' => $state]]);
+    })->with([
+        'both saw it' => ['The guarantee holds for 5 years.', '5 years', 'ok'],
+        'the picture says another one' => ['The guarantee holds for 5 years.', '15 years', 'waiting'],
+        'a share' => ['Rush work costs 30 percent more.', '80 percent', 'waiting'],
+    ]);
+
     it('is read five pages at a time, with the lines before them, and nothing is found twice', function () {
         $paper = paperOf($this->w, pagePdf(array_map(static fn (int $n): string => paperSheet("The website is {$n},000 riyals."), range(1, 12))));
         $numbers = array_map(static fn (array $pages): array => array_map(static fn (int $n): array => seenPage($n, ["{$n},000"]), $pages), array_chunk(range(1, 12), 5));

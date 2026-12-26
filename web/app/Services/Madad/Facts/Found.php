@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\Text;
+
 /** A fact that passed its gates. Everything in it is cut from our own text or read from it by code. */
 final readonly class Found
 {
@@ -29,6 +32,19 @@ final readonly class Found
     public function toLookAt(): self
     {
         return new self($this->source, $this->kind, $this->status, $this->topic, $this->quote, $this->value, $this->yes, $this->reader, $this->changes, look: true);
+    }
+
+    /**
+     * Whether its words hold a number or a day that not every reader of the paper saw. A rule has no value of its own, so nothing else
+     * asks: "five years of guarantee" is as wrong as a price when it was fifteen.
+     */
+    public function hasUnseenNumber(): bool
+    {
+        $line = $this->quote->line;
+        $seen = array_map(Text::key(...), $line->numbers ?? []);
+
+        return $line->written && $this->value === null && array_any($line->facts(), fn (Fact $fact): bool => $fact->value !== null && $this->quote->touches($fact->start, $fact->end)
+            && preg_match('/\p{Nd}/u', $fact->value.$fact->text) === 1 && ! in_array(Text::key($fact->value), $seen, true));
     }
 
     /** Whether nobody has to look at it: its line was read without doubt, and so was its value. */

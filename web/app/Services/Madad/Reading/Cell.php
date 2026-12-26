@@ -6,6 +6,8 @@ namespace App\Services\Madad\Reading;
 
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\Span;
 use App\Services\Madad\KeyFacts\KeyFacts;
 
 /**
@@ -33,7 +35,7 @@ final class Cell
      */
     public static function asRule(Claim $claim, ?Line $line): Claim
     {
-        if ($claim->kind !== 'price' || $line === null || ! $line->written || trim($claim->quote) === '') {
+        if ($claim->kind !== 'price' || $line === null || ! $line->written || ! QuoteGate::find($line, $claim->quote) instanceof Span) {
             return $claim;
         }
         $kinds = array_column(KeyFacts::read($claim->quote, $line->lang()), 'kind');

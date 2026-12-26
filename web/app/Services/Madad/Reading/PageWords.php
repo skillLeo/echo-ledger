@@ -118,7 +118,7 @@ class PageWords extends PageQuestion
      */
     private function halves(array $read, array $pictures, Closure $pay, ?Carbon $until): array
     {
-        $halves = [];
+        $halves = $orders = [];
         foreach ($pictures as $page => $picture) {
             foreach (self::cut(isset($this->turned[$page]) ? self::turn($picture, $this->turned[$page]) ?? $picture : $picture) as $n => $half) {
                 $halves[] = [$page, $n, $half];
@@ -140,13 +140,15 @@ class PageWords extends PageQuestion
 
                 break;
             }
+            $orders += array_fill_keys(array_map(static fn (int $n): int => $asked[$n][0], array_keys(self::orders($answer))), true);
             foreach ($asked as $n => [$page, $half]) {
                 $read[$page] ??= [null, null];
                 $read[$page][$half] = self::text($answer[$n] ?? []);
             }
         }
 
-        return $read;
+        // Orders in one half may have told the reader of the other one too what to write.
+        return array_replace($read, array_fill_keys(array_keys($orders), null));
     }
 
     /**
@@ -177,6 +179,17 @@ class PageWords extends PageQuestion
     }
 
     /**
+     * The pages that hold words for a program, or of which the answer does not say that they do not.
+     *
+     * @param  array<int, array<array-key, mixed>>  $answer
+     * @return array<int, true>
+     */
+    private static function orders(array $answer): array
+    {
+        return array_map(static fn (): bool => true, array_filter($answer, static fn (array $row): bool => ($row['orders'] ?? null) !== false));
+    }
+
+    /**
      * What an answer says stands on a page; null without it, or when the page gives orders.
      *
      * @param  array<array-key, mixed>  $row
@@ -196,9 +209,10 @@ class PageWords extends PageQuestion
     private function read(array $words, array $pictures, Closure $pay, ?Carbon $until): array
     {
         $this->turned = [];
-        [$words, $tops] = $this->askFor($words, $pictures, $pay);
+        [$words, $tops, $orders] = $this->askFor($words, $pictures, $pay);
         $turned = [];
-        $degrees = array_filter(array_map(static fn (string $top): int => self::TURNS[$top] ?? 0, $tops));
+        // A page that gave orders is not asked about again: another answer would not take them back.
+        $degrees = array_diff_key(array_filter(array_map(static fn (string $top): int => self::TURNS[$top] ?? 0, $tops)), $orders);
         foreach ($degrees as $page => $of) {
             $picture = self::turn($pictures[$page], $of);
             $turned += $picture === null ? [] : [$page => $picture];
@@ -208,14 +222,16 @@ class PageWords extends PageQuestion
         }
         // It lies on its side: read once more, upright. When that does not work, what was read of the page as it lies stands.
         try {
-            [$again, $tops] = $this->askFor(array_fill_keys(array_keys($turned), null), $turned, $pay);
+            [$again, $tops, $orders] = $this->askFor(array_fill_keys(array_keys($turned), null), $turned, $pay);
         } catch (Throwable $e) {
             Log::warning('A page that lies on its side was not read again', ['error' => $e::class]);
 
             return $words;
         }
         foreach ($again as $page => $text) {
-            if ($text !== null && ($tops[$page] ?? null) === 'up') {
+            if (isset($orders[$page])) {
+                $words[$page] = null; // Seen upright, it gives orders: they stood there the first time too.
+            } elseif ($text !== null && ($tops[$page] ?? null) === 'up') {
                 $words[$page] = $text;
                 $this->turned[$page] = $degrees[$page];
             }
@@ -244,22 +260,22 @@ class PageWords extends PageQuestion
      * @param  array<int, string|null>  $words  null for each page that was asked for
      * @param  array<int, string>  $pictures
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @return array{0: array<int, string|null>, 1: array<int, string>} the words, and where the top of each page is
+     * @return array{0: array<int, string|null>, 1: array<int, string>, 2: array<int, true>} the words, where the top of each page is, and the pages that give orders
      */
     private function askFor(array $words, array $pictures, Closure $pay): array
     {
         if ($pictures === []) {
-            return [$words, []];
+            return [$words, [], []];
         }
         try {
             $answer = $pay(self::worst(count($pictures)), fn (): array => $this->ask($pictures))['pages'];
         } catch (ApiError $e) {
             throw $e;
         } catch (UnusableAnswer) {
-            return [$words, []]; // Paid, and no use: not asked again.
+            return [$words, [], []]; // Paid, and no use: not asked again.
         } catch (Throwable $e) {
             if (PaidCall::lostOnTheWay($e)) {
-                return [$words, []]; // Maybe paid.
+                return [$words, [], []]; // Maybe paid.
             }
 
             // Its text can hold what was sent.
@@ -269,7 +285,7 @@ class PageWords extends PageQuestion
             $words[$page] = self::text($row);
         }
 
-        return [$words, array_filter(array_map(static fn (array $row): mixed => $row['top'] ?? 'up', $answer), is_string(...))];
+        return [$words, array_filter(array_map(static fn (array $row): mixed => $row['top'] ?? 'up', $answer), is_string(...)), self::orders($answer)];
     }
 
     protected static function answer(): array
