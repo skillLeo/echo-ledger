@@ -481,13 +481,15 @@ fn a_correction_that_is_late_takes_the_old_card_with_it() {
 /// The agreed price again, and nobody has read it: no card about our user's limit comes with the old price.
 #[test]
 fn the_agreed_price_again_brings_no_card_of_the_limit() {
-    for in_time in [false, true] {
-        let mut checks = with_a_rule();
-        first(&mut checks, LESS, in_time);
-        checks.shown("card-them-1-1");
-        let (two, out) = slow(&mut checks, "them-2", 3_000, "Sorry, 5,000 riyals.");
-        assert_eq!(cards(&out), ["gone card-them-1-1"], "in time: {in_time}");
-        assert_eq!(cards(&sent(checks.no_look(&two))), [""; 0], "in time: {in_time}");
+    for then in ["Sorry, 5,000 riyals.", "Yes, you are right, five thousand.", "Yes. Five thousand for the website.", "Sorry, 5,000."] {
+        for in_time in [false, true] {
+            let mut checks = with_a_rule();
+            first(&mut checks, LESS, in_time);
+            checks.shown("card-them-1-1");
+            let (two, out) = slow(&mut checks, "them-2", 3_000, then);
+            assert_eq!(cards(&out), ["gone card-them-1-1"], "{then} in time: {in_time}");
+            assert_eq!(cards(&sent(checks.no_look(&two))), [""; 0], "{then} in time: {in_time}");
+        }
     }
 }
 
@@ -764,64 +766,76 @@ fn a_wrong_price_and_a_yes_to_the_right_one() {
     }
 }
 
-/// The line has more than one price, or the "too much" is about something else, or it is no complaint at all: 4,500 is what they want.
+/// The "too much" is about something else, or it is no complaint at all: 4,500 is what they want. And where it may be a yes or a no, the
+/// older price goes and nothing says "now 4,500". Never read, in time or late: the 4,000 does not stay.
 #[test]
-fn a_price_beside_a_complaint_is_still_a_price() {
-    let rows = [
+fn a_price_beside_a_complaint_never_leaves_the_older_one() {
+    let theirs = [
         ("The website is 4,500 riyals but the hosting is too expensive.", "statement"),
         ("4,500 riyals is not too much for me.", "statement"),
         ("The website is 4,500 riyals because my budget is too low.", "statement"),
         ("4,500 ريال مو كثير علي.", "statement"),
         ("ویب سائٹ 4,500 ریال ہے لیکن ہوسٹنگ بہت مہنگی ہے۔", "statement"),
         ("الموقع بـ 4,500 ريال بس الاستضافة غالية.", "statement"),
+        ("The website is 4,500 riyals the mobile app is too expensive.", "statement"),
         ("No, the website is 4,500 riyals because the work is too much.", "refuse"),
         // "Not more", "you are wrong": the no is not about the number.
-        ("No, the website is 4,500 riyals I can't pay more.", "refuse"),
         ("لا، الموقع 4,500 ريال ما أقدر أدفع أكثر.", "refuse"),
-        ("No, 4,500 riyals nobody pays more.", "refuse"),
         ("No that is wrong the website is 4,500 riyals.", "refuse"),
         ("No way it is 4,500 riyals for the website.", "refuse"),
         ("Forget it 4,500 riyals is my price.", "refuse"),
         ("No, 4,500 riyals insane work costs that.", "refuse"),
-        // A lot, and they pay it.
+    ];
+    let in_doubt = [
+        // "I can't" and "nobody" keep the card of this line quiet, as before.
+        ("No, the website is 4,500 riyals I can't pay more.", "refuse"),
+        ("No, 4,500 riyals nobody pays more.", "refuse"),
+        // A lot, and perhaps they pay it.
         ("4,500 riyals is a lot but I will pay it.", "statement"),
         ("4,500 riyals is a lot, but I will pay it.", "statement"),
         ("4,500 riyals is expensive but we can do it.", "statement"),
         ("4,500 riyals is a lot but let's go with it.", "statement"),
         ("4,500 ريال غالي بس بدفع.", "statement"),
-        // Another thing is too expensive.
-        ("The website is 4,500 riyals the mobile app is too expensive.", "statement"),
+        ("4,500 ریال بہت زیادہ ہے لیکن دے دوں گا۔", "statement"),
+        ("4,500 riyals is a lot but I will pay it in 2 parts.", "statement"),
+        ("4,500 riyals is a lot, but fine, 30 days.", "statement"),
+        ("4,500 riyals is a lot, I can do it.", "statement"),
+        ("4,500 riyals is a lot. I can do it.", "statement"),
+        ("I will pay 4,500 riyals it is a lot of money.", "statement"),
+        // And perhaps not.
+        ("4,500 riyals is too much but I like your work.", "statement"),
+        ("That much we can't pay, 4,500 riyals.", "refuse"),
+        ("We can't pay, 4,500 riyals.", "refuse"),
+        ("If you can't do 4,500 riyals we go to somebody else.", "refuse"),
     ];
-    for (then, act) in rows {
-        for in_time in [true, false] {
-            let mut checks = on_the_screen(false);
-            let out = if in_time {
-                say(&mut checks, &line("them-2", 3_000, then), about_its_price(then, act))
-            } else {
-                let (two, mut out) = slow(&mut checks, "them-2", 3_000, then);
-                out.extend(comes(&mut checks, &two, about_its_price(then, act)));
-                out
-            };
-            let last = out.iter().rev().find_map(|one| one.get("card")).map(|card| &card["item"]["vars"]["now"]["value"]);
-            // "I can't" and "nobody" in the line keep its own card quiet, as before. The old price goes all the same.
-            if then.contains("pay more") || then.contains("pays more") {
-                assert_eq!((last, cards(&out).last().map(String::as_str)), (None, Some("gone card-them-1-1")), "{then} in time: {in_time}");
-            } else {
-                assert_eq!(last, Some(&json!(4_500)), "{then} in time: {in_time}: {out:?}");
+    for (rows, is_theirs) in [(&theirs[..], true), (&in_doubt[..], false)] {
+        for (then, act) in rows {
+            for way in ["in time", "late", "never"] {
+                let mut checks = on_the_screen(false);
+                let out = if way == "in time" {
+                    say(&mut checks, &line("them-2", 3_000, then), about_its_price(then, act))
+                } else {
+                    let (two, mut out) = slow(&mut checks, "them-2", 3_000, then);
+                    out.extend(if way == "late" { comes(&mut checks, &two, about_its_price(then, act)) } else { sent(checks.no_look(&two)) });
+                    out
+                };
+                let last = out.iter().rev().find_map(|one| one.get("card")).map(|card| &card["item"]["vars"]["now"]["value"]);
+                if is_theirs && way != "never" {
+                    assert_eq!(last, Some(&json!(4_500)), "{then} {way}: {out:?}");
+                } else {
+                    assert!(cards(&out).contains(&"gone card-them-1-1".to_owned()), "{then} {way}: {out:?}");
+                    assert!(last.is_none_or(|now| is_theirs && *now == json!(4_500)), "{then} {way}: {out:?}");
+                }
             }
         }
     }
+    // Our user's limit says nothing about it either.
+    let mut checks = with_a_rule();
+    assert_eq!(cards(&say(&mut checks, &line("them-1", 1_000, "4,000 riyals is a lot but I like your work."), website("statement"))), [""; 0]);
     // A lot, and yes all the same: the agreed price is said again.
     for then in ["5,000 riyals is a lot but okay.", "5,000 riyals is a lot but I will pay it."] {
         let mut checks = on_the_screen(false);
         assert_eq!(cards(&say(&mut checks, &line("them-2", 3_000, then), website("statement"))), ["gone card-them-1-1"], "{then}");
-    }
-    // Nobody ever reads it: the old price does not stay.
-    for (then, _) in rows {
-        let mut checks = on_the_screen(false);
-        let (two, mut out) = slow(&mut checks, "them-2", 3_000, then);
-        out.extend(sent(checks.no_look(&two)));
-        assert!(cards(&out).contains(&"gone card-them-1-1".to_owned()), "{then}: {:?}", cards(&out));
     }
     // The first price is refused, the second one is theirs.
     let mut checks = on_the_screen(false);
@@ -859,6 +873,13 @@ fn a_no_with_a_number_we_do_not_offer_is_their_price() {
         let out = say(&mut checks, &line("them-2", 6_000, then), about_its_price(then, "refuse"));
         assert_eq!(cards(&out).first().map(String::as_str), Some("gone card-them-1-1"), "{ours}");
     }
+    // We only asked about 3,500: with their no it is what they want.
+    let mut checks = on_the_screen(false);
+    say(&mut checks, &line("me-1", 3_000, "Is it 3,500 riyals for the website now?"), website("question"));
+    let less = "No no, the website is 3,500 riyals.";
+    let out = say(&mut checks, &line("them-2", 6_000, less), about_its_price(less, "refuse"));
+    let last = out.iter().rev().find_map(|one| one.get("card")).map(|card| &card["item"]["vars"]["now"]["value"]);
+    assert_eq!(last, Some(&json!(3_500)), "{out:?}");
     // We said 4,000 first and then the right price: with their no they want the old one.
     let mut checks = open_call();
     say(&mut checks, &line("them-1", 500, "The website is 4,500 riyals."), website("offer"));
@@ -872,7 +893,7 @@ fn a_no_with_a_number_we_do_not_offer_is_their_price() {
 /// A discount, a transfer or a "not more" somewhere in the line does not make its price a difference.
 #[test]
 fn a_price_with_a_coin_takes_the_card_away_before_anybody_reads_it() {
-    for then in ["Give me a discount, 3,500 riyals.", "Sorry, it is 4,500 riyals, not more.", "I can transfer 3,500 riyals for the website.", "With the discount it is 3,500 riyals.", "Not more than 3,500 riyals."] {
+    for then in ["Give me a discount, 3,500 riyals.", "Sorry, it is 4,500 riyals, not more.", "I can transfer 3,500 riyals for the website.", "With the discount it is 3,500 riyals.", "Not more than 3,500 riyals.", "4,500 riyals more or less.", "We can pay 3,500 riyals at the end."] {
         let mut checks = on_the_screen(false);
         assert_eq!(cards(&slow(&mut checks, "them-2", 3_000, then).1), ["gone card-them-1-1"], "{then}");
     }

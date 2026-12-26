@@ -53,7 +53,7 @@
    "ur-Latn": ["kam", "discount", "ka discount", "ki riayat", "ki kami", "ka farq", "riayat", "kami", "zyada", "ziyada", "mazeed", "off", "izafa", "barh", "farq"]
   },
   "part": {
-   "en": ["deposit", "deposit of", "advance", "in advance", "advance of", "upfront", "up front", "down payment", "first payment", "second payment", "final payment", "instalment", "installment", "instalments", "installments", "the rest", "remaining", "balance", "part payment", "now and", "on delivery", "when we start", "before we start", "to start with", "i will transfer", "i'll transfer", "i transfer", "transfer you", "at the end", "at the start", "when we sign", "on signing", "half now"],
+   "en": ["deposit", "advance", "upfront", "up front", "down payment", "first payment", "second payment", "final payment", "instalment", "installment", "instalments", "installments", "the rest", "remaining", "balance", "part payment", "now and", "on delivery", "when we start", "before we start", "to start with", "i will transfer", "i'll transfer", "i transfer", "transfer you", "at the end", "at the start", "when we sign", "on signing", "half now"],
    "ar": ["مقدم", "مقدما", "دفعة", "دفعات", "عربون", "قسط", "أقساط", "الباقي", "المتبقي", "باقي", "أحول لك", "بحول لك", "نحول لك", "الحين و", "الحين والباقي", "عند التسليم", "عند التوقيع", "عشان نبدأ", "قبل نبدأ", "في البداية", "في النهاية", "كدفعة"],
    "ur": ["ایڈوانس", "پیشگی", "قسط", "قسطیں", "قسطوں", "بقایا", "باقی", "بیعانہ", "پہلی ادائیگی", "ابھی اور", "کام کے بعد", "ڈیلیوری پر", "بھیج دیتا ہوں", "بھیج دیتے ہیں", "ٹرانسفر", "شروع میں", "آخر میں", "سائن کرتے"],
    "ur-Latn": ["advance", "peshgi", "qist", "qistein", "qiston", "baqaya", "baqi", "baaki", "bayana", "deposit", "pehli payment", "abhi aur", "kaam ke baad", "delivery par", "bhej deta hoon", "bhej dete hain", "transfer", "shuru mein", "aakhir mein", "sign karte"]
@@ -250,11 +250,11 @@
    "ur": ["ناممکن", "نا ممکن", "ناقابل قبول", "ناممکن ہے", "غلط", "غلط ہے", "پہنچ سے باہر", "پہنچ سے باہر ہے", "بجٹ سے باہر", "بجٹ سے باہر ہے", "بھول جائیں", "بھول جاؤ"],
    "ur-Latn": ["namumkin", "namumkin hai", "na mumkin", "ghalat", "ghalat hai", "galat", "galat hai", "pohanch se bahar", "pohanch se bahar hai", "budget se bahar", "budget se bahar hai", "bhool jaein", "bhool jao"]
   },
-  "all_the_same": {
-   "en": ["but", "however", "still", "anyway", "i will pay", "i'll pay", "we will pay", "we'll pay", "i can pay", "we can pay", "i accept", "we accept", "i agree", "we agree", "let's"],
-   "ar": ["بس", "لكن", "ومع ذلك", "بدفع", "راح أدفع", "راح ندفع"],
-   "ur": ["لیکن", "مگر", "پھر بھی", "دے دوں گا", "دے دیں گے"],
-   "ur-Latn": ["lekin", "magar", "phir bhi", "de doon ga", "de denge"]
+  "beside_a_refusal": {
+   "en": ["for me", "for us", "to me", "i", "we", "you", "me", "us", "sir", "brother", "bro", "my friend", "very", "way", "far", "money", "honestly", "sorry", "man"],
+   "ar": ["علي", "علينا", "لنا", "لي", "بالنسبة لي", "بالنسبة لنا", "مرة", "جدا", "والله", "أنا", "احنا", "نحن", "آسف"],
+   "ur": ["میرے لیے", "ہمارے لیے", "مجھے", "ہمیں", "میں", "ہم", "جی", "بھائی", "معاف کریں"],
+   "ur-Latn": ["mere liye", "hamare liye", "mujhe", "hamein", "main", "hum", "ji", "bhai", "sorry"]
   },
   "links": {
    "en": ["be", "is", "are", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that"],

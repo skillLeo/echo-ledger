@@ -104,7 +104,11 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
-            ("refused", is_refused(known, at, pointed.fact)),
+            ("refused", match refused(known, at, pointed.fact) {
+                Refused::Surely => true,
+                Refused::Perhaps => has_a_better_one(known, at, pointed.fact),
+                Refused::No => false,
+            }),
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
             ("day_in_the_past", fact.kind == "date" && seen.holds(List::Past)),
         ];
@@ -138,55 +142,74 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
     pointed.is == Is::Total || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
 }
 
-/// "4,500 riyals is too much for me", and a plain no to a number of ours: they name it only because they do not take it. With "too much"
-/// behind it that holds whatever the first look makes of the line, and before anybody has read it.
-///
-/// Only when the line leaves no doubt. In doubt the number counts: then the card with the older one goes, and no old price stays.
-pub(crate) fn is_refused(known: &Known, at: usize, fact: usize) -> bool {
+/// Whether they name a number only because they do not take it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    No,
+    /// "4,500 is a lot but I will pay it", "4,500 is too much but I like your work": no code can tell the two apart. An older price goes
+    /// for it, because it may be the newer one, and it has no card of its own.
+    Perhaps,
+    /// The whole line only refuses this number: "4,500 riyals is too much for me". What they want is what it was before.
+    Surely,
+}
+
+/// "Too much" that belongs to the number says so whatever the first look makes of the line, and before anybody has read it. When it
+/// calls the line a refusal, "impossible", "we can't pay you 4,500" and a plain no to a number of ours do it too.
+pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Refused {
     let seen = &known.lines[at];
     let act = seen.answer().map(|answer| answer.act);
     if seen.line.side != Side::Them || !matches!(act, None | Some(Act::Refuse | Act::Statement)) || rules::is_a_limit(seen, fact) {
-        return false;
+        return Refused::No;
     }
-    let (place, number, is_a_no) = (&seen.places[fact], &seen.line.facts[fact], act == Some(Act::Refuse));
+    let (place, is_a_no) = (&seen.places[fact], act == Some(Act::Refuse));
     let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
     let clause = seen.clause(place);
     let places = |lists: &[List]| -> Vec<Range<usize>> { words::places(lists, &seen.words, seen.lang).collect() };
-    let judges = places(&[List::Judges]);
-    let is_too_much = |word: &Range<usize>| judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
     // "135 riyals because wood is expensive", "4,500 the app is too expensive": the word belongs to something else.
     let mut ties = places(&[List::Plain, List::Links, List::Fee]);
     let named = known.named(seen);
     let is_its_own = |name: &Named| topic.map_or_else(|| named.iter().all(|other| other.topic.id == name.topic.id), |topic| name.topic.id == *topic);
     ties.extend(named.iter().filter(|name| is_its_own(name)).map(|name| name.words.clone()));
     let is_tied = |word: &Range<usize>| word.start >= place.end && clause.contains(&word.start) && words::are_all_in(place.end..word.start, &ties);
-    // "5,000 is a lot but I will pay it". Not "4,500 is too much but 4,200 is fine".
-    let yeses = places(&[List::AllTheSame, List::YesWeak, List::YesStrong]);
-    let has_another = |from: usize| seen.numbers().any(|(other, that)| seen.places[other].start >= from && that.value != number.value);
-    let may_take_it = |word: &Range<usize>| yeses.iter().any(|yes| word.end <= yes.start) && !has_another(word.end);
-    if places(&[List::Rejected]).iter().any(|word| is_too_much(word) && is_tied(word) && !may_take_it(word)) {
-        return true;
-    }
-    // "4,500 is impossible", "we can't pay you 4,500". Not "4,500, I can't pay more" and not "that is wrong, it is 4,500".
+    let judges = places(&[List::Judges]);
+    let is_too_much = |word: &Range<usize>| is_tied(word) && judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
+    // Not "4,500 I can't pay more", and not "that is wrong, it is 4,500".
     let is_the_last_word = |word: &Range<usize>| is_tied(word) && word.end == clause.end;
-    if is_a_no && (places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(|word| word.end == place.start)) {
-        return true;
+    let is_before = |word: &Range<usize>| word.end == place.start;
+    let is_a_no_to_it = || places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(is_before) || is_our_number(known, at, fact, topic);
+    if !places(&[List::Rejected]).iter().any(is_too_much) && !(is_a_no && is_a_no_to_it()) {
+        return Refused::No;
     }
-    // Our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.
-    let is_ours = || {
-        let ours = |before: &Seen| {
-            if before.answer().is_some() {
-                let mut same = before.said.iter().filter(|said| topic == Some(&said.topic.id)).peekable();
-                same.peek()?;
-                return Some(same.any(|said| said.value.value == number.value));
-            }
-            let denied = before.denied();
-            let mut same = before.numbers().filter(|(at, ours)| ours.kind == number.kind && ours.value == number.value && !denied.contains(at) && !before.is_asked(&before.places[*at], false));
-            same.next().map(|_| true)
-        };
-        known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours) == Some(true)
+    // One word more, and it may be anything: "but", "I'll pay it", "if", "that much we can't pay, 4,500".
+    let mut all = ties;
+    all.push(place.clone());
+    all.extend(places(&[List::Rejected, List::RefusedBehind, List::RefusedBefore, List::BesideARefusal, List::No, List::Filler]));
+    let is_all = words::are_all_in(0..seen.words.len(), &all);
+    let is_cut = places(&[List::RefusedBefore]).iter().any(is_before) && seen.begins_a_part(place.start);
+    if is_all && !is_cut { Refused::Surely } else { Refused::Perhaps }
+}
+
+/// It is our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.
+fn is_our_number(known: &Known, at: usize, fact: usize, topic: Option<&String>) -> bool {
+    let number = &known.lines[at].line.facts[fact];
+    let ours = |before: &Seen| {
+        if before.answer().is_some() {
+            let mut same = before.said.iter().filter(|said| topic == Some(&said.topic.id) && !said.asked).peekable();
+            same.peek()?;
+            return Some(same.any(|said| said.value.value == number.value));
+        }
+        let denied = before.denied();
+        let is_it = |at: usize, ours: &Fact| ours.kind == number.kind && ours.value == number.value && !denied.contains(&at) && !before.is_asked(&before.places[at], false);
+        before.numbers().any(|(at, ours)| is_it(at, ours)).then_some(true)
     };
-    is_a_no && is_ours()
+    known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours) == Some(true)
+}
+
+/// "4,500 is too much but 4,200 is fine": the other price of the line is the one they want.
+fn has_a_better_one(known: &Known, at: usize, fact: usize) -> bool {
+    let seen = &known.lines[at];
+    let number = &seen.line.facts[fact];
+    seen.numbers().any(|(other, that)| that.kind == number.kind && that.value != number.value && refused(known, at, other) == Refused::No)
 }
 
 /// Whether a percent can be the value of this topic: a payment, something both sides gave a percent to, or what its own name calls a
