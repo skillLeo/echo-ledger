@@ -60,7 +60,7 @@ final class PageSays
 
     private const ARABIC_FOR = '/^[لو]\p{L}{3}/u';
 
-    /** @var array<string, array{price: Phrases, no_thing: array<string, true>, thing: array<string, true>, total: array<string, true>, takes_back: Phrases, takes_back_from: list<string>, the_deal: Phrases, the_deal_from: list<string>, coins: list<string>}> by language */
+    /** @var array<string, array{price: Phrases, no_thing: array<string, true>, thing: array<string, true>, total: array<string, true>, takes_back: Phrases, takes_back_from: list<string>, the_deal: Phrases, the_deal_from: list<string>, not: Phrases, leaves_out: Phrases, leans: array<string, true>, coins: list<string>}> by language */
     private static array $words = [];
 
     /**
@@ -116,8 +116,9 @@ final class PageSays
     }
 
     /**
-     * Whether the words take the value back or make it depend on something: "the price is not agreed yet", "cancelled". They are
-     * asked when they hold a word for a price or for the deal: "the website, no logo" says what the price is for.
+     * Whether the words take the value back or make it depend on something: "cancelled", "if the boss says yes", "nobody wants
+     * it". Of all the words with a "not" only "no logo" and "without hosting" say what the value is for, and beside a word for a
+     * price or for the deal these too are refused: "the price is not agreed", "no price yet".
      *
      * @param  list<Fact>  $facts
      */
@@ -131,7 +132,21 @@ final class PageSays
             $says = static fn (string $list): bool => array_any($tokens, static fn (Token $token, int $at): bool => $words[$list]->at($tokens, $at) !== null || ($as === 'ar' && $words[$list]->at($tokens, $at, strip: true) !== null)
                 || array_any(self::forms($token, $as), static fn (string $form): bool => array_any($words[$list.'_from'], static fn (string $beginning): bool => str_starts_with($form, $beginning))));
 
-            return ($isAsked || $says('the_deal')) && ($says('takes_back') || array_any($facts, static fn (Fact $fact): bool => $fact->kind === 'not'));
+            $nots = [...array_filter($facts, static fn (Fact $fact): bool => $fact->kind === 'not'), ...array_filter($tokens, static fn (Token $token, int $at): bool => $words['not']->at($tokens, $at) !== null, ARRAY_FILTER_USE_BOTH)];
+            $leftOut = [];
+            foreach ($tokens as $at => $token) {
+                $last = $at + ($words['leaves_out']->at($tokens, $at)[1] ?? 0) - 1;
+                $next = $tokens[$last + 1] ?? null;
+                // کے بغیر has its thing in front of it, "without" behind it: "Hosting, no" says no to the hosting.
+                if ($last > $at || ($last === $at && $next !== null && trim($next->gap) === '')) {
+                    $leftOut[] = [$token->start, $tokens[$last]->end];
+                }
+            }
+            if (array_any($nots, static fn (Fact|Token $not): bool => ! array_any($leftOut, static fn (array $span): bool => $not->start >= $span[0] && $not->end <= $span[1]))) {
+                return true;
+            }
+
+            return ($isAsked || $says('the_deal')) && ($says('takes_back') || $nots !== []) || isset($words['leans'][end($tokens)->word ?? '']);
         });
     }
 
@@ -252,7 +267,7 @@ final class PageSays
         return $looks === 'ur' || ($lang === 'en' && $looks === 'ar') ? $looks : $lang;
     }
 
-    /** @return array{price: Phrases, no_thing: array<string, true>, thing: array<string, true>, total: array<string, true>, takes_back: Phrases, takes_back_from: list<string>, the_deal: Phrases, the_deal_from: list<string>, coins: list<string>} */
+    /** @return array{price: Phrases, no_thing: array<string, true>, thing: array<string, true>, total: array<string, true>, takes_back: Phrases, takes_back_from: list<string>, the_deal: Phrases, the_deal_from: list<string>, not: Phrases, leaves_out: Phrases, leans: array<string, true>, coins: list<string>} */
     private static function words(string $lang): array
     {
         if (! isset(self::$words[$lang])) {
@@ -265,15 +280,17 @@ final class PageSays
             $isBeginning = static fn (string $word): bool => str_ends_with($word, '*');
             $whole = static fn (array $words): array => array_values(array_filter($words, static fn (string $word): bool => ! $isBeginning($word)));
             $beginnings = static fn (array $words): array => array_map(static fn (string $word): string => Text::fold(rtrim($word, '*'), $lang), array_values(array_filter($words, $isBeginning)));
-            $takesBack = [...$of('takes_back'), ...$all(array_intersect_key($meaning['negation'], ['en' => 0, 'ur-Latn' => 0, $lang => 0]))];
             $price = $all(array_intersect_key($units['late_money'], ['price_before' => 0, 'price_behind' => 0]));
             self::$words[$lang] = [
                 'price' => $phrases($price),
                 'no_thing' => $folded([...$of('no_thing_counted'), ...$all(array_column($units['small_money'], 'words'))]),
                 'thing' => $folded($of('thing_counted')),
                 'total' => $folded($all($when['kal_total'])),
-                'takes_back' => $phrases($whole($takesBack)),
-                'takes_back_from' => $beginnings($takesBack),
+                'takes_back' => $phrases($whole($of('takes_back'))),
+                'takes_back_from' => $beginnings($of('takes_back')),
+                'not' => $phrases($all(array_intersect_key($meaning['negation'], ['en' => 0, 'ur-Latn' => 0, $lang => 0]))),
+                'leaves_out' => $phrases($of('leaves_out')),
+                'leans' => $folded($of('leans')),
                 'the_deal' => $phrases($whole($of('the_deal'))),
                 'the_deal_from' => $beginnings($of('the_deal')),
                 'coins' => array_values(array_filter(array_map(strval(...), array_keys($folded($all($units['currency'])))), static fn (string $coin): bool => ! str_contains($coin, ' ') && mb_strlen($coin) >= self::COIN_LETTERS)),

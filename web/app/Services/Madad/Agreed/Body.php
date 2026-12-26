@@ -87,6 +87,10 @@ final class Body
             if (($line['tag'] ?? null) === self::STANDARD && $before !== [] && ! self::saysTheSame($line, $before[$line['id']] ?? [], ['tag' => 0])) {
                 unset($line['tag']);
             }
+            $words = ['label' => 0, 'text' => 0, 'note' => 0];
+            if (isset($before[$line['id']]) && (isset($line['value']) || isset($before[$line['id']]['value'])) && ! self::same(array_intersect_key($line, $words), array_intersect_key($before[$line['id']], $words))) {
+                throw new Refused(Reason::WordsDiffer); // the owner takes such a line out and writes a new one
+            }
             $points[$line['id']] = $line;
         }
 
@@ -250,10 +254,6 @@ final class Body
 
                 continue;
             }
-            // Only the value of a line changes, never its words: "5,000 SAR" with "that wasnt agreed" beside it is no price.
-            if (isset($change['text']) && (isset($change['value']) || isset($body['points'][$at]['value']))) {
-                throw new Refused(Reason::WordsDiffer);
-            }
             $line = [...$body['points'][$at], ...array_intersect_key($change, ['text' => 0])];
             if (($line['tag'] ?? null) === self::STANDARD) {
                 unset($line['tag']);
@@ -266,6 +266,12 @@ final class Body
         }
         if ($body['points'] === []) {
             throw new Refused(Reason::EmptyPage);
+        }
+        // A line that has a value in the end, from whichever of these changes, keeps its words: "5,000 SAR" with "that wasnt agreed"
+        // beside it is no price.
+        $reworded = array_flip(array_column(array_filter($changes, static fn (array $change): bool => isset($change['text'])), 'line'));
+        if (array_any($body['points'], static fn (array $line): bool => isset($reworded[$line['id']], $line['value']))) {
+            throw new Refused(Reason::WordsDiffer);
         }
 
         return self::settledValues(self::sameDays($body, $before, $changes), $before);
