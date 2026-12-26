@@ -293,6 +293,38 @@ fn the_screen_and_the_question_have_no_coin_that_nobody_heard() {
     assert_eq!(late.shown.text, many, "the line has settled with these words");
 }
 
+/// "4000 and 5 hundred riyals" in every ear is one question, in time and late, and nobody sees a clear 4,000. The same when the ears differ
+/// in the hundreds.
+#[test]
+fn a_thousand_and_hundreds_in_every_ear_are_one_question() {
+    for (from, one, two, me, asked, meaning) in [
+        ("en", "The price is 4000 and 5 hundred riyals.", "The price is 4000 and 5 hundred riyals.", "ar", "4000 and 5 hundred riyals or 4,500 riyals?", "4,000، 500 ريال أو 4,500 ريال؟"),
+        ("ar", "السعر 4000 و5 مئة ريال.", "السعر 4000 و5 مئة ريال.", "en", "4000 و5 مئة ريال أو 4,500 ريال؟", "4,000, 500 riyals or 4,500 riyals?"),
+        ("ur", "قیمت 4000 اور 5 سو روپے ہے۔", "قیمت 4000 اور 5 سو روپے ہے۔", "en", "4000 اور 5 سو روپے یا 4,500 روپے؟", "4,000, 500 rupees or 4,500 rupees?"),
+        ("en", "We can pay SAR 4000 and 5 hundred.", "We can pay SAR 4000 and 5 hundred.", "ar", "SAR 4000 and 5 hundred or SAR 4,500?", "4,000، 500 ريال سعودي أو 4,500 ريال سعودي؟"),
+        ("en", "I can give you 4000 and 5 hundred tomorrow.", "I can give you 4000 and 5 hundred tomorrow.", "ar", "4000 and 5 hundred or 4,500?", "4,000، 500 أو 4,500؟"),
+        ("en", "The price is 3000 and 5 hundred riyals.", "The price is 3000 and 6 hundred riyals.", "ar", "Thirty-five or thirty-six hundred?", "3,500 أو 3,600 ريال؟"),
+    ] {
+        for late in [false, true] {
+            let mut call = Call::new(from, me, &[]);
+            if late {
+                call.end_sure(one, from);
+                call.until(3_600);
+            } else {
+                call.end(one, from);
+            }
+            call.heard(if late { 3_700 } else { 2_900 }, two);
+            call.until(30_000);
+            let line = call.now();
+            let prices: Vec<&Value> = line["facts"].as_array().expect("facts").iter().filter(|fact| ["amount", "number"].contains(&fact["kind"].as_str().unwrap_or(""))).collect();
+            let [price] = prices.as_slice() else { panic!("one question, late {late}: {line}") };
+            let question = &price["question"];
+            let got = (price["state"].as_str(), question["text"].as_str(), question["meaning"]["text"].as_str());
+            assert_eq!(got, (Some("ask"), Some(asked), Some(meaning)), "late {late}: {line}");
+        }
+    }
+}
+
 /// "Two hundred and fifty dirhams" as an engine writes it, "200 and 50 dirhams", is one price as soon as ear 2 wrote 250: on the screen, and
 /// as one fact with the words of both pieces. When both ears wrote the pieces somebody has to say it, see `both_ears_wrote_pieces`.
 #[test]
@@ -304,6 +336,9 @@ fn a_number_in_two_pieces_is_one() {
         ("en", "The rent is 9 to 7,000 rupees.", "The rent is 97,000 rupees.", "The rent is 97,000 rupees.", "clear 97000 «97,000 rupees» of «9 to 7,000 rupees»"),
         ("ar", "السعر 8 40,000 ريال.", "السعر 48 ألف ريال.", "السعر 48,000 ريال.", "clear 48000 «48,000 ريال» of «8 40,000 ريال»"),
         ("en", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "not_checked 1200 «1,200 reels» of «1,200 reels»"),
+        ("en", "The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals.", "The price is 4500 riyals.", "clear 4500 «4500 riyals» of «4000 and 5 hundred riyals»"),
+        ("ar", "السعر 4000 وخمسمئة ريال.", "السعر 4,500 ريال.", "السعر 4500 ريال.", "clear 4500 «4500 ريال» of «4000 وخمسمئة ريال»"),
+        ("ur", "قیمت 4000 اور 5 سو روپے ہے۔", "قیمت 4,500 روپے ہے۔", "قیمت 4500 روپے ہے۔", "clear 4500 «4500 روپے» of «4000 اور 5 سو روپے»"),
     ] {
         let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
         call.end(one, from);
@@ -330,6 +365,8 @@ fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
         ("en", "That is 7,000, 200 rupees.", "That is 7,200 rupees.", "clear 7200 «7,000, 200 rupees»"),
         ("en", "The rent is 9 to 7,000 rupees.", "The rent is 97,000 rupees.", "clear 97000 «9 to 7,000 rupees»"),
         ("ar", "السعر 8، و20,000 ريال.", "السعر 28 ألف ريال.", "clear 28000 «8، و20,000 ريال»"),
+        ("en", "The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals.", "clear 4500 «4000 and 5 hundred riyals»"),
+        ("ur", "قیمت 4000 اور 5 سو روپے ہے۔", "قیمت 4,500 روپے ہے۔", "clear 4500 «4000 اور 5 سو روپے»"),
     ] {
         let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
         call.end_sure(one, from);

@@ -19273,6 +19273,167 @@
      "dirham"
     ]
    ]
+  },
+  {
+   "id": "R1514",
+   "lang": "en",
+   "text": "The price is 4 thousand and 5 hundred riyals",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "riyal"
+    ]
+   ]
+  },
+  {
+   "id": "R1515",
+   "lang": "en",
+   "text": "The rent is 38 thousand and 7 hundred dirhams a year",
+   "facts": [
+    [
+     "amount",
+     38700,
+     "dirham"
+    ],
+    [
+     "per",
+     "year",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1516",
+   "lang": "ur",
+   "text": "قیمت 4 ہزار اور 5 سو روپے ہے",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1517",
+   "lang": "ur-Latn",
+   "text": "qeemat 4 hazar aur 5 sau rupay hai",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "rupee"
+    ]
+   ]
+  },
+  {
+   "id": "R1518",
+   "lang": "en",
+   "text": "We pay 1 thousand and 12 hundred riyals",
+   "facts": [
+    [
+     "number",
+     1000,
+     null
+    ],
+    [
+     "amount",
+     1200,
+     "riyal"
+    ]
+   ],
+   "note": "12 hundred is no part of a thousand"
+  },
+  {
+   "id": "R1519",
+   "lang": "en",
+   "text": "The price is 4000 and 5 hundred riyals",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "one text says two numbers, two ears make one price or a question of it, see settle.json"
+  },
+  {
+   "id": "R1520",
+   "lang": "ar",
+   "text": "السعر 4000 و5 مئة ريال",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "one text says two numbers, two ears make one price or a question of it, see settle.json"
+  },
+  {
+   "id": "R1521",
+   "lang": "ur",
+   "text": "قیمت 4000 اور 5 سو روپے ہے",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "one text says two numbers, two ears make one price or a question of it, see settle.json"
+  },
+  {
+   "id": "R1522",
+   "lang": "en",
+   "text": "We need 4000 and 5 hundred chairs",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "note": "two counts"
+  },
+  {
+   "id": "R1523",
+   "lang": "en",
+   "text": "We need 4000 and 5 shops",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "number",
+     5,
+     null
+    ]
+   ],
+   "note": "two counts"
   }
  ],
  "compare": [

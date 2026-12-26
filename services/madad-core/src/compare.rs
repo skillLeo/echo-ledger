@@ -76,7 +76,7 @@ fn units_fit(a: &Fact, b: &Fact) -> bool {
     a.unit == b.unit || a.unit.is_none() || b.unit.is_none()
 }
 
-fn same_money(a: &Fact, b: &Fact) -> bool {
+pub(crate) fn same_money(a: &Fact, b: &Fact) -> bool {
     let pair: HashSet<String> = [a.unit.clone().unwrap_or_default(), b.unit.clone().unwrap_or_default()].into_iter().collect();
     a.unit == b.unit || lists().same_money.contains(&pair)
 }
@@ -535,13 +535,25 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
         let Some(p) = b.pieces.as_ref().filter(|p| is_free && a.start <= p.at.0 && a.end > p.at.0) else { continue };
         let r = span(&own.toks, a).start..span(&own.toks, b).end;
         let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
+        // "3000 and 5 hundred" beside "3,000 and 500": who wrote the hundreds as they are said decides for both
+        let hundreds = |q: &Pieces| (p.alone && p.or == Or::Hundreds) || (q.alone && q.or == Or::Hundreds);
         let there = other.every.iter().filter(near).find_map(|g| match &g.pieces {
-            Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
-            _ => (g.value.num() == Some(p.value)).then_some(None),
+            Some(q) if q.value == p.value => (p.alone && q.alone || hundreds(q)).then_some(Some(or_of_two(p.or, q.or))),
+            // "3000 and 5 hundred" beside "3000 and 6 hundred": two whole prices, and no clear 3,000
+            Some(q) if hundreds(q) && same_thousands(p.value, q.value) => Some(None),
+            _ => {
+                // ... and beside "3,600"
+                let another = |v: f64| p.alone && p.or == Or::Hundreds && same_thousands(p.value, v) && v % 1000.0 != 0.0;
+                g.value.num().is_some_and(|v| v == p.value || another(v)).then_some(None)
+            }
         });
         out.extend(there.map(|both| Broken { at, pieces: p.clone(), both }));
     }
     out
+}
+
+fn same_thousands(x: f64, y: f64) -> bool {
+    (x / 1000.0).floor() == (y / 1000.0).floor()
 }
 
 /// What two pieces may be when each ear wrote them in its own way, "6 to 7,000" and "60 7,000": the same for both ears, so that always one

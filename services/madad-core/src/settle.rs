@@ -413,7 +413,7 @@ fn settle_parted(
             let two_ears = |f: &Fact| matches!(f.kind.as_str(), "not" | "date" | "time");
             // "5000 and 600 dirhams" may be one price that the engine wrote in two pieces: only another ear knows
             let pieces: Vec<(i64, i64)> = facts.iter().filter_map(|f| f.pieces.as_ref().map(|p| (p.at.0, f.end))).collect();
-            let in_two = |f: &Fact| pieces.iter().any(|(start, end)| *start <= f.start && f.end <= *end);
+            let in_two = |f: &Fact| pieces.iter().any(|(start, end)| *start < f.end && f.end <= *end); // "SAR 4000" begins in front of its piece
             let waits = |f: &Fact| nothing || unsure(f) || two_ears(f) || in_two(f) || f.bare || f.odd || f.late || f.with_one.is_some() || unread(f) || sounds_like_another(f, lang);
             let mut table = Table { shown: usual_words(write(ear1), ear1, lang, &facts, &[], &|_| false), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
             facts.iter().for_each(|f| table.add(if waits(f) { State::Held } else { State::Clear }, Some(f.clone()), None, None));
