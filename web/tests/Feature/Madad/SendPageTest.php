@@ -449,6 +449,10 @@ it('offers no other number than the one it went to, and a second message changes
     $again = ['seen' => Str::match('/name="seen" value="([0-9a-f]{64})"/', $page->getContent()), 'press' => 'no', 'how' => 'whatsapp', 'to' => 'james', 'language' => 'en', 'phone' => ['james' => '']];
     $this->actingAs($w['user'], 'web')->post('/madad/pages/'.$w['page'].'/send', $again)->assertStatus(303)->assertRedirectContains('https://wa.me/?text=');
     expect(sendToken($w))->toBe($token)->and(sendLink($w)->last4)->toBe('4711');
+    // In the form an empty number is another chat, picked in WhatsApp: what went to the first number ends.
+    sendPress($w, ['phone' => ['james' => '']])->assertStatus(303)->assertRedirectContains('https://wa.me/?text=');
+    pageGet($token)->assertNotFound();
+    pageGet(sendToken($w))->assertOk();
     // The number of the project is offered where it is the one that was used.
     sendPress($w, ['phone' => ['james' => '+44 7700 900111']])->assertStatus(303);
     $this->travel(25)->hours();
