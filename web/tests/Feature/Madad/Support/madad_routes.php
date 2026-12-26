@@ -8,6 +8,7 @@ use App\Models\Device;
 use App\Models\Workspace;
 use App\Providers\MadadServiceProvider;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\PageSwitch;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Log\Events\MessageLogged;
@@ -180,7 +181,7 @@ function madadOneRouteFaults(RouteDefinition $route, string $kind, ?array $case)
             if ($kind !== 'relay' || $route->parameterNames() !== []) {
                 $faults[] = 'only an address of the relay that names nothing may be nobody\'s';
             }
-        } elseif ($flags === [] || array_diff($flags, preg_grep('/^(gt|md)_/', InterfaceFlags::all()) ?: []) !== []) {
+        } elseif ($flags === [] || array_diff($flags, preg_grep('/^(gt|md)_/', InterfaceFlags::all()) ?: [], [PageSwitch::FLAG]) !== []) {
             $faults[] = 'its case names no flag of Madad\'s';
         }
         if (! in_array($case['off'] ?? 404, [404, 403], true)) {
@@ -224,6 +225,12 @@ function madadPeople(): array
 function madadFlag(string|array $flag, bool $on): void
 {
     foreach ((array) $flag as $one) {
+        // The switch of the pages after a call, until the list of switches names it.
+        if ($one === PageSwitch::FLAG && ! in_array($one, InterfaceFlags::all(), true)) {
+            pageSwitch($on);
+
+            continue;
+        }
         app(InterfaceFlags::class)->set($one, $on, 0, [], [], $on ? 'everyone' : 'off');
     }
 }

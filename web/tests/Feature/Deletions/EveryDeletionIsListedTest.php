@@ -16,6 +16,7 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallNote;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementEvent;
+use App\Models\ClientAgreementPaper;
 use App\Models\ClientBrief;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
@@ -100,6 +101,7 @@ function modelsWithoutAKind(): array
         CallNote::class => $sameContent,
         ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
         ClientAgreementEvent::class => $sameContent.' (what was pressed on a page after a call; it is only added to)',
+        ClientAgreementPaper::class => $sameContent.' (the PDF of an agreed page; it is made once and never changed)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
         ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',

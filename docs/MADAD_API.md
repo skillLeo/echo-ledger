@@ -1658,3 +1658,38 @@ app(AgreementLinks::class)->sentAgain($link); // a message with it went out agai
 
 `make` for somebody who is on the page but not among those who must answer gives a link to read. While a new version of an
 agreement waits for its owner's signature, its links answer `404`.
+
+## AG-10
+
+A page after a call (AG-02) as a file, and the page that says whether such a file is the original. Behind `md_page` like the page.
+
+| Address | What it does |
+|---|---|
+| `GET /m/a/{key}/pdf` | The PDF. Behind the lock of the page too: a locked one leads to the page. `?lang=` for the page in between |
+| `POST /m/a/{key}/pdf` | Asks for the PDF of an agreed page when it is not there, and shows a page that opens it once it is made |
+| `GET /m/a/{key}/word` | The same text as `.docx`, open to work with |
+| `GET /check`, `POST /check` | Whether a PDF is the original. No key, no session, no cookie. `404` while `md_page` is on for nobody |
+
+- **The text is that of the page** (`Agreed\PageLook`), in its order and in every language of it, side by side. Under it: who sent
+  it and when, who said yes and when, the short form of the fingerprint (`9E9P-16E8`), and the address of the check page.
+- **Made once and kept.** `MakeAgreedPaperJob` makes the PDF after the last yes and keeps it in `client_agreement_papers`,
+  encrypted, one for each version. Whoever opens the address later gets the same bytes. A `GET` never makes one.
+- **The same page gives the same bytes.** Nothing in the file is random and its date is that of the last press, so one that is made
+  again after a restored backup is still the original. Another version of mPDF or of a font may give other bytes: that is why it is kept.
+- **Before everybody said yes** the PDF and Word say so, and that a yes is only possible on the page. They tell nobody what somebody
+  else answered, they have no mark, and nothing is kept.
+- **`/check`** takes `sha256` and `mark` from the script on it, which reads the file in the browser, or the `file` itself (up to 10 MB)
+  from a browser without a script; it is read and gone with the request. The answers: *original* (its SHA-256 is one that we kept),
+  *changed* (another SHA-256, but the mark of a paper that we kept stands in it), *not known* (everything else: also the PDF of a page
+  that was deleted, one from a program that gave it a new identity, and Word). It names no person and no page.
+- **The mark** is the first of the two identity numbers of a PDF (`/ID`). Programs keep it when they change a file and save it.
+- **No certificate** is in the PDF: one of our own making brings a warning in Adobe.
+- The letters are Inter and IBM Plex Sans Arabic (`resources/fonts/papers`, both under the Open Font License); names in other
+  alphabets use mPDF's own fonts. Urdu is written in the Arabic hand (Naskh): mPDF cannot set Nastaliq.
+
+```php
+app(AgreedPapers::class)->make($pageId, $projectId, $workspaceId, $userId); // the kept paper, made when there is none; null when not agreed
+MakeAgreedPaperJob::dispatch($pageId, $projectId, $workspaceId, $userId);   // after a press of the owner that made the page agreed
+```
+
+An answer through a link sends the job by itself. The owner's own press (they accept every change) has to send it: AG-09.

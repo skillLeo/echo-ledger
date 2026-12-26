@@ -2603,6 +2603,38 @@ it('adds the presses of a page and changes no agreement, and takes only that awa
     expect($db->table('client_agreement_events')->count())->toBe(0);
 });
 
+/** The PDF of an agreed page, made once for each version (Madad). */
+const CYCLE_AGREED_PAPERS = '2027_03_17_000001_an_agreed_page_keeps_its_pdf';
+
+it('adds the PDFs of agreed pages, one for each version, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    // This database's own tables: without its name MariaDB lists those of every database of the server.
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
+    cycleArtisan('migrate:fresh');
+    $everything = $tables();
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $agreement = (string) Str::ulid();
+    $page = ['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, 'created_at' => now(), 'updated_at' => now()];
+    $paper = ['client_id' => $project, 'agreement_id' => $agreement, 'version' => 1, 'sha256' => str_repeat('a', 64), 'mark_hash' => str_repeat('b', 64), 'file' => str_repeat('sealed', 20_000), ...$owner, 'created_at' => now()];
+    $db->table('client_agreements')->insert($page);
+    $db->table('client_agreement_papers')->insert(['id' => (string) Str::ulid(), ...$paper]);
+    // One version never has two files; the next version has its own.
+    expect(fn () => $db->table('client_agreement_papers')->insert(['id' => (string) Str::ulid(), ...$paper]))->toThrow(QueryException::class);
+    $db->table('client_agreement_papers')->insert(['id' => (string) Str::ulid(), ...$paper, 'version' => 2]);
+    expect(strlen((string) $db->table('client_agreement_papers')->where('version', 1)->value('file')))->toBe(120_000);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_AGREED_PAPERS)]);
+    expect($tables())->not->toContain('client_agreement_papers')->and($db->table('client_agreements')->count())->toBe(1);
+
+    // They go with their agreement.
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($everything);
+    $db->table('client_agreement_papers')->insert(['id' => (string) Str::ulid(), ...$paper]);
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    expect($db->table('client_agreement_papers')->count())->toBe(0);
+});
+
 /**
  * A person, their project and a paper in it, put in without the models.
  *
