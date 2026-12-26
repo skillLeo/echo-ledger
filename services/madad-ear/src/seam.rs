@@ -3,7 +3,8 @@
 //! the cut half) and the new one hears the rest. The caption windows show both as they come. Everything that keeps
 //! finished turns hears one: the cut half waits here, and the new stream's first final on the channel is joined to it.
 //! While it waits, the new stream's words come with the half's in front. A half that nothing follows is kept on its own
-//! once no new words came for [`QUIET`], or when the new stream ends.
+//! once no new words came for [`QUIET`], or when the new stream ends. It is always marked as cut ([`Part`]): a stream that
+//! sent nothing for a while may only be slow, so nobody knows whether that was all of it.
 //!
 //! The old stream's finals that come after its sound moved are its words up to the switch: the last of them is the cut
 //! half (one before it had ended before the switch, and is kept as it is).
@@ -281,11 +282,16 @@ impl Seam {
         }
     }
 
-    /// Everything that waits, kept on its own (in the order said); from here everything is kept as it comes.
+    /// Everything that waits, kept on its own (in the order said); from here everything is kept as it comes. The half may
+    /// have a rest: it is cut.
     pub fn settle(&mut self) -> Vec<Words> {
         self.settled = true;
+        let mut half = self.held.take();
+        if let Some(part) = half.as_mut().and_then(|half| half.parts.last_mut()) {
+            part.cut_off();
+        }
         let apart = self.apart.as_mut().map(std::mem::take).unwrap_or_default();
-        self.held.take().into_iter().chain(self.early.take()).chain(apart).collect()
+        half.into_iter().chain(self.early.take()).chain(apart).collect()
     }
 }
 

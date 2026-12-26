@@ -132,6 +132,22 @@ describe("the strip during the call", () => {
     expect(screen.queryByText(word("readOnly.untranslated", "en")), "one question at a time").toBeNull();
   });
 
+  it("never cuts the line about the translation: in a low window it stands outside the text that may end in “…”, and the window grows for it", () => {
+    for (const lang of LANGS) {
+      strip("row", false, lang, true);
+      const said = screen.getByText(word("readOnly.untranslated", lang));
+      expect([said.closest("button"), said.closest(".mdf-tip"), said.closest(".mdk-strip")!.hasAttribute("data-grows")], lang).toEqual([null, null, true]);
+      expect(screen.getByRole("button").textContent, `${lang}: only what follows may be cut`).toBe(word("readOnly.live.more", lang));
+      cleanup();
+      strip("row", false, lang, false);
+      expect(document.querySelector(".mdk-strip")!.hasAttribute("data-grows"), `${lang}: with a translation it stays one line`).toBe(false);
+      cleanup();
+      strip("row", true, lang);
+      expect(document.querySelector(".mdk-strip")!.hasAttribute("data-grows"), `${lang}: and it grows for the question`).toBe(true);
+      cleanup();
+    }
+  });
+
   it("names the parts that are off as the window names them", () => {
     for (const lang of LANGS) for (const key of ["tab.1", "tab.2", "bar.5"] as const) expect(word("readOnly.off", lang), `${lang} ${key}`).toContain(word(key, lang));
   });
@@ -263,6 +279,10 @@ describe("the styles", () => {
     const known = ["../../tokens.css", "../captions.css", "../frame/frame.css"].map((f) => readFileSync(join(here, f), "utf8")).join("\n");
     const used = [...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))];
     expect(used.filter((name) => !new RegExp(`${name}\\s*:`).test(known))).toEqual([]);
+  });
+
+  it("make only the name of the state bold, so the line under it does not compete with it", () => {
+    expect([...css.matchAll(/([^{}]+)\{[^{}]*font-weight: 600/g)].map((m) => m[1].trim())).toEqual([".mdk-row > h3", ".mdk-words > strong"]);
   });
 
   it("are the only styles, and no tip of the system shows in a screen share", () => {

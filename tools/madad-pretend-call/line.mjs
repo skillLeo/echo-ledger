@@ -125,7 +125,7 @@ function showsBoth(fact, text) {
 
 /** Everything that one record says wrongly by itself. `unseen`: fact id → ears that listened again and are not in `tries`. */
 export function checkRecord(line, refuse, unseen = new Map()) {
-  const { id, side, n, state, start_ms, end_ms, ears, ear2, echo, heard, shown, translation, facts } = line;
+  const { id, side, n, state, start_ms, end_ms, ears, ear2, echo, cut, heard, shown, translation, facts } = line;
   if (id !== `${side}-${n}`) refuse('line-id', `${id} is not the id of line ${n} of ${side}`);
   if (end_ms < start_ms) refuse('times', `${id} ends at ${end_ms} ms, before its start at ${start_ms} ms`);
   if (end_ms - start_ms > LONGEST_LINE_MS) refuse('length', `${id} is ${end_ms - start_ms} ms long, a line is cut after ${LONGEST_LINE_MS} ms at the latest`);
@@ -137,7 +137,7 @@ export function checkRecord(line, refuse, unseen = new Map()) {
 
   const worst = WORST_FIRST.find((name) => facts.some((fact) => fact.state === name));
   if (state !== 'moving' && worst && state !== worst) refuse('line-state', `${id} is ${state}, the worst of its facts is ${worst}`);
-  if (!worst && !['moving', 'held', 'clear'].includes(state)) refuse('line-state', `${id} is ${state} and has no fact`);
+  if (!worst && !['moving', 'held', cut ? 'not_checked' : 'clear'].includes(state)) refuse('line-state', `${id} is ${state} and has no fact`);
 
   const texts = { heard: heard?.text, shown: shown.text, translation: translation?.text ?? '' };
   const mayEnd = { heard: edges(texts.heard ?? ''), shown: edges(texts.shown), translation: edges(texts.translation) };
@@ -306,9 +306,9 @@ const BECOMES = { 'fact.checking': 'checking', 'fact.clear': 'clear', 'fact.ask'
 
 /**
  * The step to this record. `before` is the record this reader had (undefined for a new line) and `final` the one of
- * `line.final`; `highest` is the highest number a fact of the line has had.
+ * `line.final`; `highest` is the highest number a fact of the line has had, and `sure` the facts that were clear before.
  */
-export function checkStep({ type, data, before, final, highest }, refuse) {
+export function checkStep({ type, data, before, final, highest, sure = new Set() }, refuse) {
   const { line } = data;
   const { id, start_ms, end_ms, heard, shown, translation, facts } = line;
   const fact = data.fact_id && facts.find((one) => one.id === data.fact_id);
@@ -336,7 +336,7 @@ export function checkStep({ type, data, before, final, highest }, refuse) {
   }
   for (const now of facts) checkDoubt(before.facts.find((one) => one.id === now.id), now, refuse);
   if (type === 'line.settled') return checkSettled(data, before, refuse);
-  return checkLater({ type, data, before, final, fact }, refuse);
+  return checkLater({ type, data, before, final, fact, sure }, refuse);
 }
 
 /** While the person speaks: what is stable stays, and the text only grows. */
@@ -391,7 +391,8 @@ function checkSettled({ line, changed }, before, refuse) {
   if (shown.from === 'ear1' && !same) refuse('words', `${id}: the words changed, and they are still the ones of ear 1`);
   if (shown.from === 'ear2' && facts.some((fact) => fact.state === 'checking')) refuse('words', `${id} has a doubt and does not keep the words of ear 1`);
   if (shown.corrected) refuse('words', `${id} is corrected before anybody listened again`);
-  if (facts.length === 0 && state !== 'clear') refuse('line-state', `${id} is ${state} after line.settled and has no fact`);
+  if (line.cut !== before.cut) refuse('cut', `${id}: cut was ${before.cut ?? 'not there'} at line.final, now it is ${line.cut ?? 'not there'}`);
+  if (facts.length === 0 && state !== (line.cut ? 'not_checked' : 'clear')) refuse('line-state', `${id} is ${state} after line.settled and has no fact`);
   for (const fact of facts) {
     if (!['held', 'clear', 'checking', 'not_checked'].includes(fact.state)) refuse('fact-state', `${fact.id} is ${fact.state} at line.settled`);
     if (fact.tries > 1) refuse('tries', `${fact.id} has ${fact.tries} tries at line.settled`);
@@ -408,9 +409,14 @@ function needsTwo({ id, kind, ears }, how, refuse) {
 const isPerOf = (fact, amount) => fact.kind === 'per' && amount.per !== undefined && amount.per === fact.value;
 
 /** After line.settled only one fact changes at a time, and only its words (with the other end of its range, or its per). */
-function checkLater({ type, data, before, final, fact }, refuse) {
+function checkLater({ type, data, before, final, fact, sure }, refuse) {
   const { line, by, changed } = data;
+  const isTap = type === 'fact.clear' && by === 'tap';
   const { id, shown, translation, facts } = line;
+  if (line.cut ? !before.cut || isTap : before.cut && !isTap) refuse('cut', `${id}: cut was ${before.cut ?? 'not there'}, now it is ${line.cut ?? 'not there'} in a ${type}`);
+  // Whoever hears a half again hears the same half. What our user has tapped stays as sure as it was.
+  const heard = final?.cut && !isTap && facts.find((one) => one.state === 'clear' && !sure.has(one.id));
+  if (heard) refuse('cut', `${heard.id} is clear in a line that was cut, and our user did not tap it`);
   const partners = facts.filter((one) => fact && (one === fact || one.range?.with === fact.id || isPerOf(one, fact) || isPerOf(fact, one)));
   for (const now of facts) {
     const old = before.facts.find((one) => one.id === now.id);
@@ -427,9 +433,10 @@ function checkLater({ type, data, before, final, fact }, refuse) {
 
   if (fact && type !== 'fact.checking') {
     const old = before.facts.find((one) => one.id === fact.id);
-    if (old && !FROM[type].includes(old.state)) refuse('fact-state', `${fact.id} goes from ${old.state} to ${fact.state}`);
-    // Nobody else heard it: not in time, or not when our user wanted it heard again.
-    if (type === 'fact.not_checked' && (fact.readings.length > 1 || fact.ears > 1)) {
+    const tapped = final?.cut && isTap && old?.state === 'not_checked';
+    if (old && !FROM[type].includes(old.state) && !tapped) refuse('fact-state', `${fact.id} goes from ${old.state} to ${fact.state}`);
+    // Nobody else heard it: not in time, or not when our user wanted it heard again. In a line that was cut it does not help that they did.
+    if (type === 'fact.not_checked' && (fact.readings.length > 1 || (fact.ears > 1 && !final?.cut))) {
       refuse('fact-state', `${fact.id} is not_checked with ${fact.readings.length} readings and ears ${fact.ears}: another ear did answer`);
     }
     if (type === 'fact.clear') {

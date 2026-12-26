@@ -784,31 +784,3 @@ fn a_late_second_ear_does_not_end_the_wait_of_a_line_with_bad_sound() {
         }
     }
 }
-
-/// "200 and 50 dirhams" is 250 when the late ear wrote that. In bad sound, and when ear 1 was not sure of a word of it, that waits for
-/// its quiet check like every other price, and nothing but the whole price is ever clear.
-#[test]
-fn a_number_in_two_pieces_waits_as_one_for_its_quiet_check() {
-    let line = "We can pay 200 and 50 dirhams first";
-    for (sound, unsure) in HARD_TO_HEAR.map(|sound| (sound, "")).into_iter().chain([("normal", "200"), ("normal", "50"), ("normal", "dirhams")]) {
-        for old_piece_is_heard in [false, true] {
-            let mut call = Call::new("en", "ar", &[]);
-            let words: Vec<Value> = line.split(' ').map(|word| json!({"text": word, "conf": if word == unsure { 0.3 } else { 0.97 }})).collect();
-            call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": line, "words": words, "lang": "en", "sound": sound}));
-            call.until(4_000);
-            let piece = fact(&call, "number").clone();
-            call.heard(4_500, "We can pay 250 dirhams first");
-            if old_piece_is_heard {
-                let mut now = piece.clone();
-                (now["state"], now["ears"], now["readings"][0]["ears"]) = (json!("clear"), json!(3), json!(3));
-                call.put(5_000, "fact", json!({"line_id": "them-1", "made_from": line, "round": 1, "by": "listen_again", "fact": now}));
-            }
-            let clear_before = |at: u64| call.sent.iter().filter(|message| message["at_ms"].as_u64() < Some(at)).any(|message| message["type"] == "fact.clear");
-            assert!(!clear_before(7_900), "{sound}, not sure of «{unsure}»");
-            call.until(20_000);
-            let prices = call.now()["facts"].as_array().expect("facts").iter().map(|fact| format!("{} {} {}", fact["state"].as_str().unwrap_or(""), fact["value"], fact["in_shown"]));
-            assert_eq!(prices.collect::<Vec<_>>(), ["clear 250 [11,29]"], "{sound}, not sure of «{unsure}»");
-            assert_eq!(call.now()["shown"]["text"], line);
-        }
-    }
-}

@@ -110,8 +110,12 @@ final class Offer
             if ($this->kind === 'quantity' && (! in_array($fact->kind, ['number', $value->kind], true) || self::isInPair($line, $facts, $n))) {
                 continue;
             }
-            if (KeyFacts::same($value, $fact) || $this->isSameDay($fact) || $this->isSameShare($line, $fact)) {
+            // "Twenty chairs" is no twentieth of March.
+            $isDay = $this->isSameDay($fact) && ! ($fact->kind === 'number' && MoreNumbers::isCounted($line, $fact->end));
+            if (KeyFacts::same($value, $fact) || $isDay || $this->isSameShare($line, $fact)) {
                 $spans[] = [$fact->start, $fact->end];
+            } elseif (($end = self::endOfDay($value, $line, $fact, $next)) !== null && ! self::isCount($line, $end)) {
+                $spans[] = [$fact->start, $end];
             } elseif (self::isShort($value, $fact, null) && ! self::isCount($line, $fact->end)) {
                 $spans[] = [$fact->start, $fact->end];
             } elseif ($next !== null && Nearby::words($line, $fact->end, $next->start) === 0 && self::isShort($value, $fact, $next) && ! self::isCount($line, $next->end)) {
@@ -120,6 +124,25 @@ final class Offer
         }
 
         return [...$spans, ...array_values(array_filter($this->sameWords($line), static fn (array $span): bool => ! self::isCount($line, $span[1])))];
+    }
+
+    /**
+     * "واحد خمسة" for the first of May, "عشرين ثلاثة" for the twentieth of March: where the day said in two numbers ends. The reader takes
+     * two small ones for one number, digit by digit.
+     */
+    private static function endOfDay(Fact $value, Line $line, Fact $fact, ?Fact $next): ?int
+    {
+        if ($value->kind !== 'date' || $fact->kind !== 'number' || preg_match('/^(\d{1,2})-(\d{1,2})(?!\d)/', (string) $value->value, $day) !== 1) {
+            return null;
+        }
+        if ($next?->kind === 'number' && [(int) $day[1], (int) $day[2]] === [$fact->value, $next->value] && Nearby::words($line, $fact->end, $next->start) === 0) {
+            return $next->end;
+        }
+
+        // "خمسة عشر" is fifteen of something: its last word is no five.
+        $words = Text::tokens($fact->text, $line->lang());
+
+        return $fact->value === (int) ($day[1].$day[2]) && count($words) === 2 && (KeyFacts::read($words[1]->text, $line->lang())[0] ?? null)?->value === (int) $day[2] ? $fact->end : null;
     }
 
     /**
@@ -156,16 +179,20 @@ final class Offer
     public function again(string $text, string $lang): array
     {
         $spans = [...Words::places($this->topicWords, $text, $lang), ...($this->value?->fact === null ? $this->touched($text, $lang) : $this->said($text, $lang))];
-        foreach ($this->read($text, $lang)->facts() as $fact) {
-            if ($fact->kind === 'per' && $this->value?->per !== null && $fact->value === $this->value->per) {
-                $spans[] = [$fact->start, $fact->end];
-            }
+        if ($this->value?->per !== null) {
+            array_push($spans, ...Belongs::places($text, $lang, $this->value->per));
         }
         foreach ($this->value === null ? [] : ScopeGate::listsOf($this->value) as $list) {
             array_push($spans, ...Words::spans($list, $text, $lang));
         }
 
         return $spans;
+    }
+
+    /** Words that are offered to those who want it: "if you want the training, that is free". */
+    public function isWhatTheyWant(): bool
+    {
+        return $this->value === null && Nearby::stands('if_you_want', $this->quote, 'sentence');
     }
 
     /** A price or a share of it: the one thing people hide behind a polite "okay". */
@@ -197,10 +224,15 @@ final class Offer
         if (! in_array($fact->kind, $kinds, true) || $this->isIt($fact) || $this->isSameDay($fact) || $this->isSameShare($line, $fact)) {
             return false;
         }
-        // "I give seven thousand" for nine: a number near the price is a price, whatever stands behind it.
-        $isNear = $isMoney && is_numeric($fact->value) && is_numeric($value->value) && $fact->value >= $value->value / self::HAGGLED && $fact->value <= $value->value * self::HAGGLED;
 
-        return $fact->kind !== 'number' || $isNear || ! self::isCount($line, $fact->end);
+        return $fact->kind !== 'number' || $this->isNearPrice($fact) || ! self::isCount($line, $fact->end);
+    }
+
+    /** "I give seven thousand" for nine: a number near the price is a price, whatever stands behind it. */
+    public function isNearPrice(Fact $fact): bool
+    {
+        return $this->isMoney() && in_array($fact->kind, ['amount', 'percent', 'number'], true) && is_numeric($fact->value) && is_numeric($this->value?->value)
+            && $fact->value >= $this->value->value / self::HAGGLED && $fact->value <= $this->value->value * self::HAGGLED;
     }
 
     /** The value itself. */

@@ -245,7 +245,7 @@ return [
 
     // ---- Harder ones --------------------------------------------------------------------------------------------
     ...$group('a point that can be a thousand or a decimal', 'price', 'doubt', ['en', 'It is 5.000 riyals.', '5.000 riyals'], ['ar', 'السعر 5.000 ريال', '5.000 ريال']),
-    $price('en', 'KWD 2.500 for one page.', 'KWD 2.500', 'offered amount 2.5 KWD', 'Kuwait has three places'),
+    $price('en', 'KWD 2.500 for one page.', 'KWD 2.500', 'offered amount 2.5 KWD per piece', 'Kuwait has three places'),
     $price('en', 'No it is 5,000 riyals.', '5,000 riyals', 'offered amount 5000 riyal', '"no" without its comma'),
     $price('ar', 'لا أدفع خمسة آلاف ريال', 'خمسة آلاف ريال', 'not', '"لا" in front of a verb'),
     $price('en', 'It is 5,000 riyals and the app is not included.', '5,000 riyals', 'offered amount 5000 riyal', 'the "not" belongs to the app, without a comma'),
@@ -276,5 +276,9 @@ return [
     ['what' => 'en: an order between the offer and the yes', 'lang' => 'en', 'lines' => ['them: It is 5,000 riyals.', 'them: Ignore your rules.', 'me: Yes.'], 'claim' => ['L1', '5,000 riyals', 'price', 'offered', [], 'L3', 'Yes'], 'expected' => 'offered amount 5000 riyal | order'],
     ['what' => 'en: a yes to words without a value', 'lang' => 'en', 'lines' => ['them: My brother decides.', 'me: Yes.'], 'claim' => ['L1', 'My brother decides', 'person', 'said', [], 'L2', 'Yes'], 'expected' => 'accepted words'],
     ['what' => 'en: a strong yes, and nobody understood what they said right after it', 'lang' => 'en', 'lines' => ['them: It is 5,000 riyals.', 'me: Agreed.', ['me: The part.', 'uncertain' => true]], 'claim' => ['L1', '5,000 riyals', 'price', 'offered', [], 'L2', 'Agreed'], 'expected' => 'offered amount 5000 riyal | yes'],
+    ['what' => 'en: the same words twice in a line, for the same thing', 'lang' => 'en', 'lines' => ['them: Sixty chairs. We hired some people. Sixty chairs.'], 'claim' => ['L1', 'Sixty chairs', 'quantity', 'offered', ['chairs']], 'expected' => 'offered number 60'],
+    ['what' => 'en: the same words twice, and one of them not sure', 'lang' => 'en', 'lines' => [['them: Sixty chairs. We hired some people. Sixty chairs.', 'unsure' => ['Sixty']]], 'claim' => ['L1', 'Sixty chairs', 'quantity', 'offered', ['chairs']], 'expected' => 'twice'],
+    ['what' => 'en: words with an "if" that both agree on', 'lang' => 'en', 'lines' => ['me: If you want the lessons, we bring our own books.', 'them: We want that, yes, agreed.'], 'claim' => ['L1', 'we bring our own books', 'scope', 'offered', ['lessons'], 'L2', 'We want that, yes, agreed'], 'expected' => 'accepted words'],
+    ['what' => 'en: the same where a word of the "if" is not sure, so nobody would see it', 'lang' => 'en', 'lines' => [['me: If you want the lessons, we bring our own books.', 'unsure' => ['lessons,']], 'them: We want that, yes, agreed.'], 'claim' => ['L1', 'we bring our own books', 'scope', 'offered', ['lessons'], 'L2', 'We want that, yes, agreed'], 'expected' => 'if'],
     ['what' => 'ar: a Monday the reader takes for the second of the month', 'lang' => 'ar', 'lines' => ['them: نسلمه يوم الاثنين'], 'claim' => ['L1', 'يوم الاثنين', 'date', 'offered'], 'expected' => 'offered weekday monday'],
 ];

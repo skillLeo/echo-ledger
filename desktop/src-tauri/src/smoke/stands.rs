@@ -108,6 +108,7 @@ pub fn line_at(n: u64, start_ms: u64) -> (Input, Input) {
         dialect: None,
         speaker: None,
         echo: false,
+        cut: false,
         sound: None,
         translation: None,
     };

@@ -56,7 +56,11 @@ Its own translation comes with the `end` (`translation`) or after it. Ear 1 may 
 ```
 
 When its connection breaks (`break`) and nothing more comes, the keeper ends the line itself. An `end` that was lost is no harm: the
-next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line.
+next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line. All these lines
+are `cut`, the new one too. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
+one whose last words have no room (more than 1,600 units or 50 facts). "Yes, we agree" may have gone on with "but not now", and whoever
+hears it again hears the same half. So nothing in such a line gets clear, and the line does not, whoever listens. Only a tap of our
+user on a value (`fact.pick`) takes `cut` away and makes this one value clear.
 
 ## What the relay sends
 

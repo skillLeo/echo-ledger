@@ -137,13 +137,18 @@ fn two_ears() {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), TWO_EARS.len(), wrong.join("\n"));
 }
 
-/// The words of a line that has settled stay as they are, whatever a late ear writes.
+/// The words of a line that has settled stay as they are, whatever a late ear writes, and so do its facts.
 #[test]
 fn a_late_ear() {
     for (lang, one, two, ..) in TWO_EARS {
         let first = finished(&heard(one, lang), &names()).0;
         assert_eq!(of_two(lang, one, two, with_late_ear2).shown.text, first.text, "{one} / {two}");
     }
+    // So do its facts: 250 is another reading of the 200, and not one price in the place of both.
+    let settled = of_two("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", with_late_ear2);
+    let facts: Vec<String> = settled.facts.iter().map(|fact| settled_row(fact, &settled.shown.text)).collect();
+    let own = ["checking number 200 «200» [200=200(1) | amount:250 dirham=250 dirhams(1)]", "held amount 50 dirham «50 dirhams» [50 dirham=50 dirhams(1)]"];
+    assert_eq!(facts[..2], own);
 }
 
 /// Through the whole call: the line of the record, what it says about itself, and what is given to the engine that translates.
@@ -284,6 +289,66 @@ fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
         assert_eq!((line["shown"]["text"].as_str(), said(line).as_str()), (Some(one), wanted), "{line}");
         assert!(!wanted.starts_with("clear") || said(&settled) == wanted, "at once: {settled}");
         assert!(prices(line).iter().all(|fact| fact["readings"].as_array().map(Vec::len) == Some(1)), "the pieces are no readings of it: {line}");
+    }
+}
+
+/// What the live engine really sends for such a price: it is often not sure of a number, of the coin behind it, or of all of it. The
+/// price waits as one then, and two ears are enough at the end. What somebody still says about an old piece changes nothing.
+#[test]
+fn a_number_in_two_pieces_waits_as_one_when_ear_1_was_not_sure() {
+    let row = |words: &str| -> Vec<(String, f64)> { words.split(' ').map(|word| word.rsplit_once('|').expect("a word and its score")).map(|(word, conf)| (word.to_string(), conf.parse().expect("a score"))).collect() };
+    for (from, one, two, wanted) in [
+        ("ar", "البالانس|0.772 باقي|1.0 فيه|1.0 2000،|0.771 و800|0.997 درهم.|0.461", "البالانس باقي فيه 2800 درهم", "clear 2800 «2000، و800 درهم»"),
+        ("ar", "السعر|0.99 5000|0.77 و600|0.77 درهم.|0.99", "السعر 5600 درهم.", "clear 5600 «5000 و600 درهم»"),
+        ("ar", "السعر|0.99 5000|0.99 و600|0.99 درهم.|0.46", "السعر 5600 درهم.", "clear 5600 «5000 و600 درهم»"),
+        ("ar", "السعر|0.6 5000|0.6 و600|0.6 درهم.|0.6", "السعر 5600 درهم.", "clear 5600 «5000 و600 درهم»"),
+        ("en", "The|0.99 rent|0.99 is|0.99 3,000|0.77 and|0.99 500|0.77 riyals.|0.99", "The rent is 3,500 riyals.", "clear 3500 «3,000 and 500 riyals»"),
+        ("en", "The|0.99 rent|0.99 is|0.99 3,000|0.99 and|0.99 500|0.99 riyals.|0.46", "The rent is 3,500 riyals.", "clear 3500 «3,000 and 500 riyals»"),
+        ("en", "The|0.6 rent|0.6 is|0.6 3,000|0.6 and|0.6 500|0.6 riyals.|0.6", "The rent is 3,500 riyals.", "clear 3500 «3,000 and 500 riyals»"),
+        ("ur", "کل|0.99 12000|0.77 اور|0.99 750|0.77 روپے۔|0.99", "کل 12750 روپے۔", "clear 12750 «12000 اور 750 روپے»"),
+        ("ur", "کل|0.99 12000|0.99 اور|0.99 750|0.99 روپے۔|0.46", "کل 12750 روپے۔", "clear 12750 «12000 اور 750 روپے»"),
+        ("ur", "کل|0.6 12000|0.6 اور|0.6 750|0.6 روپے۔|0.6", "کل 12750 روپے۔", "clear 12750 «12000 اور 750 روپے»"),
+    ] {
+        let words = row(one);
+        let one = words.iter().map(|(word, _)| word.as_str()).collect::<Vec<_>>().join(" ");
+        for old_piece_is_heard in [false, true] {
+            let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+            let given: Vec<Value> = words.iter().map(|(word, conf)| json!({"text": word, "conf": conf})).collect();
+            call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": one, "words": given, "lang": from}));
+            call.until(4_000);
+            let is_price = |fact: &&Value| ["number", "amount"].contains(&fact["kind"].as_str().unwrap_or(""));
+            let piece = call.now()["facts"].as_array().expect("facts").iter().find(is_price).cloned();
+            call.heard(4_500, two);
+            if old_piece_is_heard {
+                let mut now = piece.expect("the first piece");
+                (now["state"], now["ears"], now["readings"][0]["ears"]) = (json!("clear"), json!(3), json!(3));
+                call.put(5_000, "fact", json!({"line_id": "them-1", "made_from": one, "round": 1, "by": "listen_again", "fact": now}));
+            }
+            call.until(20_000);
+            let line = call.now();
+            let place = |of: &Value| at(&one, serde_json::from_value(of.clone()).expect("a place"));
+            let prices = line["facts"].as_array().expect("facts").iter().filter(is_price);
+            let said: Vec<String> = prices.map(|fact| format!("{} {} «{}»", fact["state"].as_str().unwrap_or(""), fact["value"], place(&fact["in_shown"]))).collect();
+            assert_eq!((said.join(", ").as_str(), line["shown"]["text"].as_str()), (wanted, Some(one.as_str())), "{line}");
+        }
+    }
+}
+
+/// A line that was hard to hear is not settled by two ears alone, also when the late one makes one price of two pieces.
+#[test]
+fn a_number_in_two_pieces_of_a_bad_line_waits_for_its_quiet_check() {
+    let one = "It is 200 and 50 dirhams today.";
+    for sound in ["quiet", "clipped", "gaps"] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": one, "lang": "en", "sound": sound}));
+        call.until(3_600);
+        call.heard(3_700, "It is 250 dirhams today.");
+        let settled = call.now();
+        assert!(settled["facts"].as_array().expect("facts").iter().all(|fact| fact["state"] != "clear"), "{settled}");
+        call.until(30_000);
+        let prices = call.now()["facts"].as_array().expect("facts").iter().filter(|fact| ["number", "amount"].contains(&fact["kind"].as_str().unwrap_or("")));
+        let ends: Vec<(&Value, &Value)> = prices.map(|fact| (&fact["value"], &fact["state"])).collect();
+        assert_eq!(ends, [(&json!(250), &json!("not_checked"))], "{sound}: one price, and nobody checked it, so nobody uses it");
     }
 }
 

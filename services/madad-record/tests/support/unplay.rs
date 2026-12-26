@@ -479,6 +479,7 @@ impl Unplay<'_> {
             dialect: line.dialect.clone(),
             speaker: line.speaker.clone(),
             echo: line.echo,
+            cut: line.cut,
             sound: line.sound,
             translation: whole.map(|translation| translation.text.clone()),
         }

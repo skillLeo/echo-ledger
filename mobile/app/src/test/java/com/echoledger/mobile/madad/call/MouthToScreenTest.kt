@@ -1,6 +1,8 @@
 package com.echoledger.mobile.madad.call
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,12 +40,15 @@ import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.net.UsageQueue
 import com.echoledger.mobile.testsupport.PassthroughRecordingCipher
 import java.io.File
+import java.net.InetAddress
+import java.net.Socket
 import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.LockSupport
+import javax.net.SocketFactory
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +109,9 @@ class MouthToScreenTest {
 
         @Volatile var answered = 0L
 
+        /** The engine's answer says that no letter follows it: another word came, the same again, or nothing for [HALF_MS]. */
+        @Volatile var whole = 0L
+
         @Volatile var recorded = 0L
 
         @Volatile var shown = 0L
@@ -113,8 +121,8 @@ class MouthToScreenTest {
         /** Said while the call was on hold or the network away: it has to come, and its time is not ours. */
         @Volatile var aside = false
 
-        /** All of the way but the engine. */
-        val oursMs get() = ms(taken, sent) + ms(answered, drawn)
+        /** All of the way but the engine, and the wait for the other half of a word: only whole words appear. */
+        val oursMs get() = ms(taken, sent) + ms(whole, drawn)
     }
 
     private class Talk(val name: String, val ears: List<Pair<String, List<String>>>)
@@ -192,6 +200,8 @@ class MouthToScreenTest {
         private val moving = ArrayList<Word>()
         private var next = 0
 
+        @Volatile private var newestWord: Word? = null
+
         @Volatile var socket: WebSocket? = null
 
         /** How it ended; null: it has not. */
@@ -217,27 +227,39 @@ class MouthToScreenTest {
                 }
             }
             val whole = if (ofNewest >= PIECE_SAMPLES) newest else newest - 1
-            var said = false
             while (next < words.size && words[next].endPiece <= whole) {
                 val word = words[next++]
                 if (word.side != side || word.endPiece < first || word.sent != 0L) continue
                 word.sent = now
-                moving += word
-                said = true
+                says(webSocket, word)
             }
-            if (!said) return
-            // As the real one: a word is certain when two more were said, and all of them at the end of the line.
-            val ends = moving.last().lastOfLine
-            val certain = if (ends) moving.toList() else moving.dropLast(2)
+        }
+
+        /** As the real one: a word is certain when two more were said, and all of them at the end of the line. */
+        private fun says(webSocket: WebSocket, word: Word) {
+            moving += word
+            newestWord = word
+            val certain = if (word.lastOfLine) moving.toList() else moving.dropLast(2)
             repeat(certain.size) { moving.removeAt(0) }
-            val text = reply(certain, moving.toList())
-            val fresh = (certain + moving).filter { it.answered == 0L }
-            answers.schedule({
-                val at = System.nanoTime()
-                fresh.forEach { if (it.answered == 0L) it.answered = at }
-                webSocket.send(text)
-                if (ends) webSocket.send(END)
-            }, now + ANSWER_MS * 1_000_000 - System.nanoTime(), TimeUnit.NANOSECONDS)
+            val open = moving.toList()
+            after(word.sent, ANSWER_MS) { at ->
+                word.answered = at
+                word.whole = if (word.lastOfLine) at else at + HALF_MS * 1_000_000
+                (certain + open).forEach { if (it !== word) it.whole = minOf(it.whole, at) }
+                webSocket.send(reply(certain, open))
+                if (word.lastOfLine) webSocket.send(END)
+            }
+            // Every second word comes again a moment later, as more of the sound was heard. The others wait in the record.
+            if (word.lastOfLine || word.endPiece / EACH_PIECES % 2 == 0) return
+            after(word.sent, ANSWER_MS + AGAIN_MS) { at ->
+                if (newestWord !== word) return@after
+                word.whole = minOf(word.whole, at)
+                webSocket.send(reply(emptyList(), open))
+            }
+        }
+
+        private fun after(from: Long, ms: Long, what: (Long) -> Unit) {
+            answers.schedule({ what(System.nanoTime()) }, from + ms * 1_000_000 - System.nanoTime(), TimeUnit.NANOSECONDS)
         }
 
         private fun reply(certain: List<Word>, moving: List<Word>): String = buildJsonObject {
@@ -308,9 +330,24 @@ class MouthToScreenTest {
         override fun shows(what: SttCapacity.Shown?) = Unit
     }
 
+    /** The phone's connections, so that they can break as a network breaks: at once, and nobody says a word. */
+    private class Network : SocketFactory() {
+        private val open = CopyOnWriteArrayList<Socket>()
+
+        fun breaks() = open.forEach { it.close() }
+
+        override fun createSocket() = Socket().also { open += it }
+        override fun createSocket(host: String?, port: Int) = throw UnsupportedOperationException()
+        override fun createSocket(host: String?, port: Int, from: InetAddress?, fromPort: Int) = throw UnsupportedOperationException()
+        override fun createSocket(host: InetAddress?, port: Int) = throw UnsupportedOperationException()
+        override fun createSocket(host: InetAddress?, port: Int, from: InetAddress?, fromPort: Int) = throw UnsupportedOperationException()
+    }
+
+    private val network = Network()
+
     /** The app's own parts, without a relay. What the ear says comes after the lines of the three hours before. */
     private inner class Parts : CallParts {
-        private val client = SttStreamer.client()
+        private val client = SttStreamer.client().newBuilder().socketFactory(network).build()
         private val queue = UsageQueue(File(folder, "usage.json"))
         private val usage = LiveUsage(StreamingCheckpoints(File(folder, "streaming.json"), queue), ticks = null)
         private val lines = LastLines(File(folder, "last-lines"), PassthroughRecordingCipher())
@@ -358,8 +395,8 @@ class MouthToScreenTest {
         for (stored in now.lines.takeLast(6)) {
             val said = stored.line.shown.text.split(' ')
             // The engine never takes a word back here: so a painted line only grows, and no word stands in it twice.
-            before[stored.line.id]?.let { if (said.take(it.size) != it) faults += "a line moved: ${it.size} words, then ${said.size}" }
-            if (said.toSet().size != said.size) faults += "a word stands twice in a line of ${said.size}"
+            before[stored.line.id]?.let { if (said.take(it.size) != it) faults += "a line moved: $it, then $said" }
+            if (said.toSet().size != said.size) faults += "a word stands twice in $said"
             before[stored.line.id] = said
         }
     }
@@ -414,7 +451,7 @@ class MouthToScreenTest {
         var number = 0
         val until = from + seconds * 1_000 / PIECE_MS.toInt()
         val all = EarSide.entries.flatMap { side ->
-            generateSequence(from + 12 + side.number * 6) { it + 12 }.takeWhile { it < until }.mapIndexed { n, end ->
+            generateSequence(from + EACH_PIECES + side.number * 6) { it + EACH_PIECES }.takeWhile { it < until }.mapIndexed { n, end ->
                 val (lang, vocabulary) = talk.ears[n % talk.ears.size]
                 val signs = SIGNS.getValue(lang)
                 val k = number++
@@ -455,10 +492,13 @@ class MouthToScreenTest {
     private fun drawnAll() = words.all { it.drawn != 0L }
 
     /** The words that are not on the screen, how far each came, and what stands there. All of them are invented here. */
-    private fun missing() = words.filter { it.drawn == 0L }.take(8).joinToString("\n", postfix = "\n" + newest(feed.now.value)) {
-        val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered) +
-            listOf("recorded" to it.recorded, "shown" to it.shown)
-        "${name(it.side)} ${it.text} at ${it.endPiece} of $piece: ${steps.lastOrNull { (_, at) -> at != 0L }?.first ?: "not said"}"
+    private fun missing(): String {
+        val all = words.filter { it.drawn == 0L }
+        return all.take(8).joinToString("\n", "${all.size} of ${words.size} words:\n", "\n" + newest(feed.now.value)) {
+            val steps = listOf("taken" to it.taken, "sent" to it.sent, "answered" to it.answered) +
+                listOf("recorded" to it.recorded, "shown" to it.shown)
+            "${name(it.side)} ${it.text} at ${it.endPiece} of $piece: ${steps.lastOrNull { (_, at) -> at != 0L }?.first ?: "not said"}"
+        }
     }
 
     @Test
@@ -478,6 +518,10 @@ class MouthToScreenTest {
         }
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         activity.get().setContent { Screen() }
+        // The phone of a test has no screen: what a frame would draw there is drawn into a picture, at the same moment.
+        val window = activity.get().window.decorView
+        val picture by lazy { Canvas(Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)) }
+        window.viewTreeObserver.addOnPreDrawListener { true.also { if (window.width > 0) window.draw(picture) } }
         past()
         val behind = feed.now.value.lines.size
 
@@ -516,7 +560,7 @@ class MouthToScreenTest {
     /** The engine is gone in the middle of the talk, and the next tries go through: what was said meanwhile still comes. */
     private fun networkGone() {
         goesOn("nothing is on its way", 10_000) { drawnAll() }
-        streams.forEach { it.socket?.cancel() }
+        network.breaks()
         val first = words.size
         records(plan(TALKS[1], piece + 5, seconds = 3) + 50)
         words.drop(first).forEach { it.aside = true }
@@ -531,7 +575,8 @@ class MouthToScreenTest {
         val steps = listOf<Pair<String, (Word) -> Double>>(
             "sound to piece" to { ms(it.taken, it.sent) },
             "engine" to { ms(it.sent, it.answered) },
-            "answer to record" to { ms(it.answered, it.recorded) },
+            "other half" to { ms(it.answered, it.whole) },
+            "whole to record" to { ms(it.whole, it.recorded) },
             "record to state" to { ms(it.recorded, it.shown) },
             "state to frame" to { ms(it.shown, it.drawn) },
             "OURS" to { it.oursMs }
@@ -554,11 +599,18 @@ class MouthToScreenTest {
         /** What the app may take of the way, in ms. */
         const val MOST_MS = 100.0
         const val ANSWER_MS = 150L
+
+        /** So long after an answer comes the next one (50 of 100 of the real engine's), and so long a last word waits for more. */
+        const val AGAIN_MS = 95L
+        const val HALF_MS = 200L
         const val SECONDS = 15
         const val FRAME_MS = 16L
         const val PIECE_MS = 20L
         const val PIECE_NS = 20_000_000L
         const val PIECE_SAMPLES = 320
+
+        /** A word of each side every 240 ms. */
+        const val EACH_PIECES = 12
 
         /** The first piece is this loud, and each after it so much louder: that is how the engine knows the place. */
         const val QUIETEST = 1_000

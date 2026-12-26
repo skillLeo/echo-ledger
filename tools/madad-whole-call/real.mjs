@@ -19,7 +19,8 @@ const cells = (line) => line.split('|').map((cell) => cell.trim());
 
 /**
  * What counts in a line, as the readers of the numbers write it: [kind, value, unit, words]. "= words" says where it stands
- * in the line, for one that the reader of the bench does not find by itself.
+ * in the line, for one that the reader of the bench does not find by itself, or that is said twice. A time that says its half
+ * of the day has it as its unit, and twelve hours: "time 6:00 pm = six in the evening".
  */
 function factOf(text) {
   const [fact, words = null] = text.split(' = ');
@@ -28,7 +29,7 @@ function factOf(text) {
   // As names.tsv of the bench calls it. Every name of these calls is told to the ears before the call.
   if (kind === 'name') return ['name', value, 'listed', words];
   if (kind === 'date') return [kind, value, null, words];
-  if (kind === 'time') return [kind, value.split(':').reduce((hours, minutes) => Number(hours) * 60 + Number(minutes)), null, words];
+  if (kind === 'time') return [kind, value.split(':').reduce((hours, minutes) => Number(hours) * 60 + Number(minutes)), unit, words];
   const number = Number(value);
   if (!kind || !Number.isFinite(number)) throw new Error(`"${text}" is no fact`);
   return [kind, number, unit, words];

@@ -4,7 +4,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CallChoices } from "../adjust/choices";
 import { CheckCardView, pointFrom, SayCard, sentenceOf, titleOf } from "../cards";
-import { FrameIcon } from "../frame/icons";
+import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { Hold } from "../frame/FrameView";
 import { PopUp } from "../frame/PopUp";
 import type { PrivacyKind } from "../frame/privacy";
@@ -13,15 +13,13 @@ import type { FrameSize } from "../frame/size";
 import { Act } from "../pages/Act";
 import type { AgreedItem, Fact } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
+import { answersOf, cardFor, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
-/** "What did I miss?" is not in the design: off until its look is agreed. */
-const MISSED_ON = false;
 /** The longest question or wish. */
 export const ASK_LETTERS = 300;
 
@@ -88,7 +86,15 @@ function Coming({ children }: { children: ReactNode }) {
   return <div ref={box} className="mds-in">{children}</div>;
 }
 
-function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digits }, actions, around }: Place) {
+/** "Nothing to fix", or what is still open: the sign and the words, in the place and in a low window alike. */
+const calmOf = (call: CallView): { icon: FrameIconName; key: WordKey; tone: "good" | "care" | "busy" } => {
+  const key = stillOpen(call);
+  if (!key) return { icon: "check", key: "L.okQuiet", tone: "good" };
+  return key === "line.listening" ? { icon: "again", key, tone: "busy" } : { icon: "warn", key, tone: "care" };
+};
+
+function CheckPlace({ lang, call, card, fact, choices: { digits }, actions, around }: Place) {
+  const { state, agreed } = call;
   const items = agreed?.items ?? [];
   const tiles = (some: AgreedItem[]) => <DealTiles items={some} lang={lang} digits={digits} name={around.name || word("before.they", lang)} />;
   if (card) {
@@ -110,10 +116,11 @@ function CheckPlace({ lang, call: { state, agreed }, card, fact, choices: { digi
   // While something is not checked nobody can say that nothing is wrong.
   const missing = over ? null : notChecked(state, lang);
   if (missing) return <Hold icon="warn" name={word("switch.check", lang)} about={missing} />;
+  const calm = calmOf(call);
   return (
     <section className="mds-good">
       {/* After the call only the deal stands here: "nothing to fix" would say more than anybody checked. */}
-      {!over && <h2><FrameIcon name="check" />{word("L.okQuiet", lang)}</h2>}
+      {!over && <h2 data-tone={calm.tone}><FrameIcon name={calm.icon} />{word(calm.key, lang)}</h2>}
       {items.length > 0 && (
         <>
           <p className="mds-quiet">{word("L.deal", lang)}{items.length > TILES && <bdi className="mds-count">{inDigits(`${TILES}/${items.length}`, lang, digits)}</bdi>}</p>
@@ -129,7 +136,7 @@ interface Asking {
   onText: (text: string) => void;
 }
 
-function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = MISSED_ON, text, onText }: Place & Asking) {
+function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = true, text, onText }: Place & Asking) {
   const { now, ask } = useMissed(say, actions.onMissed);
   const used = usedUp(state);
   if (say) {
@@ -141,7 +148,7 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
     <section className="mds-ask">
       <div className="mds-ask-head">
         <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
-        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} can={!!actions.onMissed} onPress={ask} />}
+        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : word(whyNoAsk(state), lang)} onPress={ask} />}
       </div>
       {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
       {state && used ? <p className="mds-quiet mds-used">{usedUpWords(state, lang)}</p> : (
@@ -165,14 +172,15 @@ function AskRow({ onSubmit, children }: { onSubmit: () => void; children: ReactN
 
 /** Low windows: what is there in one line, and the whole of it over the captions after a press. */
 function RowStrip(props: Place & Asking & { places: { check: boolean; say: boolean } }) {
-  const { lang, call: { state, say, agreed }, card, choices: { digits }, places, around } = props;
+  const { lang, call, card, choices: { digits }, places, around } = props;
+  const { state, say, agreed } = call;
   const [open, setOpen] = useState<"check" | "say" | null>(null);
   const from = { check: useRef<HTMLSpanElement>(null), say: useRef<HTMLSpanElement>(null) };
   const id = useId();
   const over = isOver(state);
   // After the call the tick is the yes of both sides, and a deal without it only waits.
-  const good = over ? agreed?.state === "agreed" : !notChecked(state, lang);
-  const calm = over ? "L.deal" : good ? "L.okQuiet" : "switch.check";
+  const calm: ReturnType<typeof calmOf> = over ? (agreed?.state === "agreed" ? { icon: "check", key: "L.deal", tone: "good" } : { icon: "clock", key: "L.deal", tone: "busy" })
+    : notChecked(state, lang) ? { icon: "warn", key: "switch.check", tone: "busy" } : calmOf(call);
   // What was opened closes when it goes, and what comes next never opens by itself over the captions. One that only takes the other's
   // place ("Say it another way") is there again before that.
   const has = open === "check" ? !!card : open === "say" && !!say;
@@ -184,7 +192,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
     return () => clearTimeout(end);
   }, [open, has]);
   const line: Record<"check" | "say", { full: boolean; name: string; content: ReactNode }> = {
-    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-good={good || undefined}><FrameIcon name={good ? "check" : over ? "clock" : "warn"} /><span>{word(calm, lang)}</span></span> },
+    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-tone={calm.tone}><FrameIcon name={calm.icon} /><span>{word(calm.key, lang)}</span></span> },
     say: { full: !!say, name: word("L.whatT", lang), content: say ? <SayCard row say={say} lang={lang} digits={digits} /> : <span className="mds-line"><FrameIcon name="say" /><span>{word("L.whatT", lang)}</span></span> },
   };
   return (
