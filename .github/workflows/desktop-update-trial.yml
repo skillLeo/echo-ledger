@@ -10,6 +10,8 @@
 # Runs by hand, or by a push to a release's own branch that changes the trial:
 # gh workflow run desktop-update-trial.yml --ref <branch> -f commit=<full sha>
 name: Desktop (update trial)
+# Several files are tried at the same time: each run says which one it is.
+run-name: ${{ inputs.ref && format('Update trial, {0}, {1}', inputs.parts, inputs.ref) || '' }}
 
 on:
   workflow_dispatch:
@@ -20,6 +22,9 @@ on:
       parts:
         description: Which files are tried (windows, apple, intel)
         default: windows apple intel
+      ref:
+        description: Only builds of this branch or tag (empty is any)
+        default: ''
   push:
     branches: ['fix/LA-03']
     paths:
@@ -34,7 +39,7 @@ permissions:
 
 # One start never ends another: each file is tried as soon as it is built.
 concurrency:
-  group: desktop-update-trial-${{ github.sha }}
+  group: desktop-update-trial-${{ github.sha }}-${{ inputs.commit }}-${{ inputs.parts }}
   cancel-in-progress: true
 
 env:
@@ -55,8 +60,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           # Without an input (a push): the commit and the files that are tried now.
-          COMMIT: ${{ inputs.commit || '651016f41c98e1c255afd24cbfa2d62d5dd9dfbc' }}
-          PARTS: ${{ inputs.parts || 'apple intel' }}
+          COMMIT: ${{ inputs.commit || '1c38ea3e757acc3894c822ff6560bc5b02b03508' }}
+          PARTS: ${{ inputs.parts || 'windows apple intel' }}
+          # A tag's files are the ones people get. Other builds of the same commit can lie beside them, some without our signature.
+          REF: ${{ github.event_name == 'push' && 'v2.3.0' || inputs.ref }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
@@ -67,7 +74,7 @@ jobs:
           newest() {
             local runs run result
             runs=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f head_sha="$COMMIT" -f per_page=50 \
-              --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | "\(.id):\(.conclusion)"')
+              --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | select(env.REF == "" or .head_branch == env.REF) | "\(.id):\(.conclusion)"')
             for run in $runs; do
               result=${run#*:}
               run=${run%%:*}
@@ -101,7 +108,7 @@ jobs:
              old: "EchoLedger-Mac-Intel.dmg", sum: "dbfe2e31f1cdb6eea2d060998fe20c4a43b8dc7f8878716cea2e7fc4e9bc6590"}
           ] | map(select(.run != ""))')
           echo "macs=$macs" >> "$GITHUB_OUTPUT"
-          echo "Commit $COMMIT, runs: Windows ${windows:-not tried}, Mac Apple silicon ${apple:-not tried}, Mac Intel ${intel:-not tried}." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Commit $COMMIT${REF:+ of $REF}, runs: Windows ${windows:-not tried}, Mac Apple silicon ${apple:-not tried}, Mac Intel ${intel:-not tried}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   windows:
     name: Update trial, ${{ matrix.label }}
