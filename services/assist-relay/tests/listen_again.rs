@@ -1731,6 +1731,112 @@ async fn a_new_record_may_have_the_same_ids_and_its_doubts_are_listened_to_as_we
     );
 }
 
+/// Another date, another time and another percent of a third engine stand in the question, like another price. Also when the two ears did not agree
+/// before.
+#[tokio::test(start_paused = true)]
+async fn another_date_or_time_stands_in_the_question_too() {
+    let mut wrong = Vec::new();
+    for (lang, one, unsure, two, third, new) in [
+        ("en", "We come on March 15 then.", "15", "We come on March 15 then.", "We come on March 5 then.", "March 5"),
+        ("ar", "نجي يوم 15 مارس إن شاء الله.", "15", "نجي يوم 15 مارس إن شاء الله.", "نجي يوم 5 مارس إن شاء الله.", "5 مارس"),
+        ("ur", "ہم 15 مارچ کو آئیں گے۔", "15", "ہم 15 مارچ کو آئیں گے۔", "ہم 5 مارچ کو آئیں گے۔", "5 مارچ"),
+        ("en", "We meet at 5 pm then.", "5", "We meet at 5 pm then.", "We meet at 9 pm then.", "9 pm"),
+        ("en", "We meet at 5:30 then.", "5:30", "We meet at 5:30 then.", "We meet at 5:13 then.", "5:13"),
+        ("ar", "نلتقي الساعة 5:30 إن شاء الله.", "5:30", "نلتقي الساعة 5:30 إن شاء الله.", "نلتقي الساعة 5:13 إن شاء الله.", "5:13"),
+        ("ur", "ہم 5:30 بجے ملیں گے۔", "5:30", "ہم 5:30 بجے ملیں گے۔", "ہم 5:13 بجے ملیں گے۔", "5:13"),
+        ("en", "It takes 15 days then.", "15", "It takes 15 days then.", "It takes 50 days then.", "50 days"),
+        ("en", "I can pay 15 percent then.", "15", "I can pay 15 percent then.", "I can pay 50 percent then.", "50"),
+        // The two ears are in doubt already, and the third one says something else again.
+        ("en", "We come on March 15 then.", "15", "We come on March 16 then.", "We come on March 5 then.", "March 5"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (one, unsure, sound), two, third, late).await;
+            let texts = end.texts();
+            let wanted = if one == two { 2 } else { 3 };
+            if end.states != ["ask"] || end.was_clear || texts.len() != wanted || !texts.last().unwrap().contains(new) {
+                wrong.push(format!("{one} / {two} / {third}, {sound:?}, late {late}: {:?} {texts:?}", end.states));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Our user wants a date heard again, and two engines say another one: it is not lost, it stands there or is a part of the question.
+#[tokio::test(start_paused = true)]
+async fn our_user_gets_another_date_too() {
+    for (line, unsure, other, wanted) in [
+        ("We come on March 15 then.", "15", "We come on March 5 then.", "March 5"),
+        ("We come on March 8 then.", "8", "We come on March 21 then.", "March 21"),
+        ("We meet at 5:30 then.", "5:30", "We meet at 7:45 then.", "7:45"),
+    ] {
+        // Nobody could hear the line a second time.
+        let relay = relay();
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(line, "en", unsure).await;
+        app.pass(8_000).await;
+        assert_eq!(names(&app).last().unwrap(), "not_checked", "{line}");
+        for engine in ["mai-2.5", "groq-whisper"] {
+            relay.stage.does(engine, says(700, other));
+        }
+        let at = app.now_shown()["facts"][0]["in_shown"].clone();
+        app.command("line.listen_again", json!({"line_id": "them-1", "at": at})).await;
+        app.pass(5_000).await;
+        assert!(["clear", "ask"].contains(&names(&app).last().unwrap().as_str()), "{line}: {}", app.now_shown());
+        assert!(shown(&app).contains(wanted), "{line}: {}", app.now_shown());
+    }
+}
+
+/// "4000 and 3 shops" are a price and a count: nobody says 4,003 like this. "5000 and 600" may be one number, so none of its pieces is clear.
+#[tokio::test(start_paused = true)]
+async fn a_small_number_behind_an_and_is_no_piece_of_the_price() {
+    let mut wrong = Vec::new();
+    for (lang, one, unsure, two, wanted) in [
+        ("en", "The rent is 4000 and 3 shops are ready.", "4000", "The rent is 4000 and 3 shops are ready.", "clear"),
+        ("en", "The rent is 4000 and 3 shops are ready.", "4000", "The rent is 4000 riyals and 3 shops are ready.", "clear"),
+        ("en", "So 820,000 and 3 shops then.", "820,000", "So 820 thousand riyals and 3 shops then.", "clear"),
+        ("ar", "الإيجار 4000 و3 محلات جاهزة.", "4000", "الإيجار 4000 و3 محلات جاهزة.", "clear"),
+        ("ur", "کرایہ 4000 اور 3 دکانیں تیار ہیں۔", "4000", "کرایہ 4000 اور 3 دکانیں تیار ہیں۔", "clear"),
+        ("en", "The rent is 5000 and 600 now.", "5000", "The rent is 5000 and 600 now.", "not_checked"),
+        ("ar", "الإيجار 5000 و600 الآن.", "5000", "الإيجار 5000 و600 الآن.", "not_checked"),
+        ("ur", "کرایہ اب 5000 اور 600 ہے۔", "5000", "کرایہ اب 5000 اور 600 ہے۔", "not_checked"),
+        // The other ear wrote the whole number: now it may be one.
+        ("en", "The rent is 4000 and 3 now.", "4000", "The rent is 4003 now.", "ask"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            for third in [one, two] {
+                let end = the_end(lang, (one, unsure, sound), two, third, late).await;
+                if end.states[0] != wanted || end.was_red != (wanted != "clear") {
+                    wrong.push(format!("{one} / {two} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Ear 1 left the coin out, ear 2 wrote riyals and the third one dollars. The question has both coins, as it has when ear 1 wrote the riyals.
+#[tokio::test(start_paused = true)]
+async fn the_question_has_both_coins_also_when_ear_1_wrote_none() {
+    let mut wrong = Vec::new();
+    for (lang, bare, riyals, dollars, unsure, [riyal, dollar]) in [
+        ("en", "The rent is 4000 now.", "The rent is 4000 riyals now.", "The rent is 4000 dollars now.", "4000", ["riyals", "dollars"]),
+        ("ar", "الإيجار 4000 الآن.", "الإيجار 4000 ريال الآن.", "الإيجار 4000 دولار الآن.", "4000", ["ريال", "دولار"]),
+        ("ur", "کرایہ اب 4000 ہے۔", "کرایہ اب 4000 ریال ہے۔", "کرایہ اب 4000 ڈالر ہے۔", "4000", ["ریال", "ڈالر"]),
+    ] {
+        for (one, two) in [(bare, riyals), (riyals, bare), (riyals, riyals)] {
+            for (unsure, sound, late) in ways(unsure) {
+                let end = the_end(lang, (one, unsure, sound), two, dollars, late).await;
+                let texts = end.texts();
+                let has_both = texts.len() == 2 && texts[0].contains(riyal) && texts[1].contains(dollar);
+                if end.states != ["ask"] || end.was_clear || !has_both {
+                    wrong.push(format!("{one} / {two}, {sound:?}, late {late}: {:?} {texts:?}, red {}", end.states, end.was_red));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Made-up lines, always the same ones: a price in all the ways that engines write it, for each ear its own way.
 struct MadeUp {
     seed: u64,

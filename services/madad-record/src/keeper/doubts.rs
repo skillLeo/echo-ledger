@@ -552,7 +552,12 @@ impl Keeper {
             return;
         }
         let wanted = if is_older { State::Checking } else { news.fact.state };
-        let Some(mut fact) = mend(Fact { in_shown: old.in_shown, ..news.fact }, Some(&old), line, &line.shown.text, &self.lang_of(line)) else {
+        // "4000" is the same as "4000 riyals" and as "4000 dollars". When both of these were heard, they are the two readings.
+        let number = |reading: &Reading| reading.value.as_ref().and_then(|value| value.as_f64());
+        let is_with_coin = |bare: &Reading, own: &Reading| bare.unit.is_none() && own.unit.is_some() && number(bare).is_some() && number(own) == number(bare);
+        let has_both = matches!((&old.readings[..], &news.fact.readings[..]), ([bare], [one, two]) if one.unit != two.unit && is_with_coin(bare, one) && is_with_coin(bare, two));
+        let known = Fact { readings: if has_both { Vec::new() } else { old.readings.clone() }, ..old.clone() };
+        let Some(mut fact) = mend(Fact { in_shown: old.in_shown, ..news.fact }, Some(&known), line, &line.shown.text, &self.lang_of(line)) else {
             self.counts.unreadable += 1;
             return;
         };

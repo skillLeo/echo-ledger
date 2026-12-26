@@ -433,10 +433,17 @@ fn in_pieces(text: &str, lang: &str) -> Vec<(Fact, Vec<Fact>)> {
     all.iter().filter_map(of_two).collect()
 }
 
+/// "4000 and 3 shops": a price and a count. Nobody who hears 4,003 writes it like this, and `last` has no coin that says something else.
+/// "5000 and 600" may be one number, and so may "200 and 5".
+pub fn is_apart(last: &Fact) -> bool {
+    last.pieces.as_ref().is_some_and(|two| !two.alone && two.value >= 1_000.0) && last.value.num().is_some_and(|value| value < 10.0)
+}
+
 /// Only a number that stands in the answer in one piece and at one place says something about the place: "200 and 50 thousand" may be one
 /// number or two, and of "20 for 20 riyals" nobody knows which one is meant. `own`: the words of the answer that belong to the line.
 fn stands_once(vote: &Fact, (ear, fact): (&Ear, &Fact), own: &str, lang: &str) -> Result<(), NoVote> {
-    if in_pieces(own, lang).iter().any(|(whole, pieces)| pieces.iter().chain([whole]).any(|one| same(one, vote))) {
+    let is_one = |(whole, pieces): &(Fact, Vec<Fact>)| !pieces.last().is_some_and(is_apart) && pieces.iter().chain([whole]).any(|one| same(one, vote));
+    if in_pieces(own, lang).iter().any(is_one) {
         return Err(NoVote::Elsewhere);
     }
     // Somebody who says a price two times ("4,000, 4,000 riyals") says it two times in the ear's line too.
