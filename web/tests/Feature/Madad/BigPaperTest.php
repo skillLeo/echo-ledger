@@ -10,6 +10,7 @@ use App\Services\Documents\PopplerTool;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\PageNumbers;
 use App\Services\Madad\Reading\ReadForFacts;
@@ -156,7 +157,13 @@ it('is read to its last page after the yes, and an order in the middle of it mak
         ->and(paperFacts($this->paper))->toBe(['P3:L1 website-price 5000 ok', 'P250:L1 logo-price 900 ok', 'P'.BIG_PAGES.':L1 app-price 7000 ok']);
     expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $this->paper->id)->pluck('status')->unique()->all())->toBe(['offered']);
 
-    // The next call: the three prices are there with their page, none as agreed, and no word of the order.
+    // The next call hears that there is something about the three things, and no number, before the person has looked at them.
+    expect(array_map(static fn (array $topic): array => [$topic['id'], array_keys($topic['last']), $topic['last']['status']], bigPack($this->w)['topics']))
+        ->toBe([['app-price', ['status', 'at'], 'offered'], ['logo-price', ['status', 'at'], 'offered'], ['website-price', ['status', 'at'], 'offered']]);
+    $door = ProjectFacts::of($this->w['client']->id, (int) $this->w['client']->workspace_id, (int) $this->w['user']->id);
+    ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $this->paper->id)->pluck('id')->each(static fn (string $id) => expect($door->confirm($id))->toBeTrue());
+
+    // Then the three prices are there with their page, none as agreed, and no word of the order.
     $pack = bigPack($this->w);
     expect(array_map(static fn (array $topic): string => "{$topic['id']} {$topic['last']['value']['value']} {$topic['last']['status']} on page {$topic['last']['proof'][0]['page']}", $pack['topics']))
         ->toBe(['app-price 7000 offered on page '.BIG_PAGES, 'logo-price 900 offered on page 250', 'website-price 5000 offered on page 3'])
