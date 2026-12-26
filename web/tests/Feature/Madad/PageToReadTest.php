@@ -375,7 +375,7 @@ it('shows after the yes only what this person does next, and what everybody wait
     expect($hers)->toContain('Agreed')->toContain('Everybody said yes.')->not->toContain('James Carter')->not->toContain('Your next steps');
 
     $his = pageRead(pageGet($james, '?step=done')->assertOk()->assertDontSee('HELENSNAME'));
-    expect($his)->toContain('Agreed')->toContain('Your next steps Sends the first payment, 2,500 SAR Tuesday 5 January 2027')->not->toContain('Confirms the VAT')
+    expect($his)->toContain('Agreed')->toContain('Your next steps First payment, 2,500 SAR Tuesday 5 January 2027 Sends the first payment Tuesday 5 January 2027')->not->toContain('Confirms the VAT')
         ->toContain('Add to calendar')->toContain('Do you also make deals on calls? Try Madad free');
     expect(pageRead(pageGet($james)->assertOk()->assertDontSee('name="step"', false)))->toContain('Everybody said yes to this page.')->toContain('Show what comes next')->not->toContain('Needs your yes');
 });
@@ -423,17 +423,30 @@ it('gives their days as a calendar file that every calendar reads, and nothing b
     }
 });
 
-it('never puts an amount to a step when the page has two that it could be', function (array $second) {
+it('never puts an amount to a task: which one is meant, only the reader knows', function (array $second) {
     $w = pageOf([
         ['id' => 'one', 'group' => 'price_dates', 'topic' => 'pay', 'who' => 'james', 'label' => ['en' => 'First part', 'ar' => 'الجزء الأول'], 'value' => ['money' => 100000, 'unit' => 'SAR']],
-        ['id' => 'two', 'group' => 'price_dates', 'topic' => 'pay', 'label' => ['en' => 'Second part', 'ar' => 'الجزء الثاني'], 'value' => ['money' => 400000, 'unit' => 'SAR'], ...$second],
+        ...($second === [] ? [] : [['id' => 'two', 'label' => ['en' => 'Second part', 'ar' => 'الجزء الثاني'], 'value' => ['money' => 400000, 'unit' => 'SAR'], ...$second]]),
         ['id' => 'pays', 'group' => 'tasks', 'topic' => 'pay', 'who' => 'james', 'text' => ['en' => 'Pays the second part', 'ar' => 'يدفع الجزء الثاني'], 'value' => ['date' => '2027-02-01']],
     ]);
     $token = pageLink($w);
-    $done = pageRead(pagePress($token, PAGE_SAYS_YES)->assertOk());
-    expect($done)->toContain('Pays the second part Monday 1 February 2027')->toContain('First part, 1,000 SAR')->not->toContain('Pays the second part, ');
-    expect((string) pageGet($token, '/copy?as=calendar')->getContent())->toContain("SUMMARY:Pays the second part\r\n");
-})->with(['both theirs' => [['who' => 'james']], 'one of nobody' => [[]], 'one of the other side' => [['who' => 'khalid']]]);
+    expect(pageRead(pagePress($token, PAGE_SAYS_YES)->assertOk()))->toContain('Pays the second part Monday 1 February 2027')->toContain('First part, 1,000 SAR')->not->toContain('Pays the second part, ');
+    $file = (string) pageGet($token, '/copy?as=calendar')->getContent();
+    expect($file)->toContain("SUMMARY:Pays the second part\r\n")->and(substr_count($file, 'BEGIN:VEVENT'))->toBe(1);
+})->with([
+    'both theirs' => [['group' => 'price_dates', 'topic' => 'pay', 'who' => 'james']], 'one of nobody' => [['group' => 'price_dates', 'topic' => 'pay']], 'one of the other side' => [['group' => 'price_dates', 'topic' => 'pay', 'who' => 'khalid']],
+    'one still open' => [['group' => 'open', 'topic' => 'pay', 'asks' => 'james', 'text' => ['en' => 'Which day?', 'ar' => 'أي يوم؟']]], 'one without a topic' => [['group' => 'price_dates']], 'one that is not in the price' => [['group' => 'not_included', 'topic' => 'pay']],
+    'only one on the page' => [[]],
+]);
+
+it('writes a picked answer into the calendar by its name, without the question', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $look = pageGet($token, pageStep(pageGet($token), 'yes', ['pick' => ['logo' => '0']]));
+    pagePost($token, [...pageForm($look), ...PAGE_SAYS_YES, 'picks' => html_entity_decode(Str::match('/name="picks" value="([^"]*)"/', (string) $look->getContent()))])->assertOk();
+    $file = str_replace("\r\n ", '', (string) pageGet($token, '/copy?as=calendar')->getContent());
+    expect($file)->toContain("SUMMARY:Logo\, 800 SAR\r\n")->not->toContain('Which day will you pay');
+});
 
 it('says that a time can be of two places when the page does not know it', function () {
     $points = [

@@ -163,8 +163,8 @@ final class PageLook
     }
 
     /**
-     * What this person does next, the nearest day first. A payment that stands on the page as an amount and as a task is one step, when
-     * it is the only amount of its topic: with two of them nobody but the reader knows which one the task means.
+     * What this person does next, the nearest day first. An amount and a task stay two steps, each with its own words, also when they
+     * look like one payment: "Pays the second part" must never get the amount of the first one.
      * Nothing before everybody said yes.
      *
      * @return list<Step>
@@ -177,12 +177,6 @@ final class PageLook
         $asked = array_column(array_filter($this->page->body()['points'], fn (array $line): bool => ($line['asks'] ?? null) === $this->reader), 'id');
         $mine = array_filter($this->body['points'], fn (array $line): bool => in_array($line['group'], ['price_dates', 'tasks'], true) && (($line['who'] ?? null) === $this->reader || in_array($line['id'], $asked, true)));
         $steps = [];
-        foreach ($mine as $n => $line) {
-            if ($line['group'] === 'price_dates' && $this->isOnlyOne($line) && ($task = self::sameStep($line, $mine)) !== null) {
-                $mine[$task]['value'] = [...$line['value'] ?? [], ...$mine[$task]['value'] ?? []];
-                unset($mine[$n]);
-            }
-        }
         foreach ($mine as $line) {
             // Their own answer to a question: its name says what it is, the question is over.
             $steps[] = $this->step(isset($line['label']) && in_array($line['id'], $asked, true) ? array_diff_key($line, ['text' => 0]) : $line);
@@ -203,7 +197,7 @@ final class PageLook
             return [];
         }
         $shared = array_filter($this->body['points'], static fn (array $line): bool => $line['group'] === 'price_dates' && ! isset($line['who']));
-        $days = array_column([...$this->steps(), ...array_map($this->step(...), array_values($shared))], null, 'id');
+        $days = array_column([...array_map($this->step(...), array_values($shared)), ...$this->steps()], null, 'id');
 
         return array_values(array_filter($days, static fn (array $step): bool => $step['date'] !== null));
     }
@@ -312,30 +306,6 @@ final class PageLook
 
         return ['id' => $line['id'], 'says' => $this->join([...$words, $money !== '' ? $money : $percent]), 'day' => $this->when((string) ($line['value']['date'] ?? ''), (string) ($line['value']['time'] ?? '')),
             'date' => $line['value']['date'] ?? null, 'time' => $line['value']['time'] ?? null];
-    }
-
-    /**
-     * Whether no other line of the page, whoever it is about, has a price or a day for the topic of [$line].
-     *
-     * @param  array<string, mixed>  $line
-     */
-    private function isOnlyOne(array $line): bool
-    {
-        return count(array_filter($this->body['points'], static fn (array $other): bool => $other['group'] === 'price_dates' && isset($line['topic']) && ($other['topic'] ?? null) === $line['topic'])) === 1;
-    }
-
-    /**
-     * The one task of [$mine] that is the same thing as the amount [$line]: the same topic, no other day and no amount of its own.
-     *
-     * @param  array<string, mixed>  $line
-     * @param  array<int, array<string, mixed>>  $mine
-     */
-    private static function sameStep(array $line, array $mine): ?int
-    {
-        $same = array_filter($mine, static fn (array $task): bool => $task['group'] === 'tasks' && isset($line['topic']) && ($task['topic'] ?? null) === $line['topic'] && ! isset($task['value']['money']) && ! isset($task['value']['percent'])
-            && array_all(['date', 'time'], static fn (string $part): bool => ! isset($task['value'][$part], $line['value'][$part]) || $task['value'][$part] === $line['value'][$part]));
-
-        return count($same) === 1 ? array_key_first($same) : null;
     }
 
     /**
