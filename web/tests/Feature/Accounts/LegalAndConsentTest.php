@@ -88,6 +88,7 @@ it('says how long the companies keep a recording, one approved line each', funct
         'Groq normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.',
         'Soniox keeps no live sound and no live text. We delete its copy of a recording as soon as the transcript is back. It never trains on it.',
         'Microsoft Azure Speech keeps nothing after it has sent the transcript.',
+        'Anthropic (Claude) keeps the text and pictures we send for up to 30 days, and up to 2 years if its safety system finds a break of its rules. We cannot delete them earlier. It does not train on them.',
     ])->and(strpos($page, 'id="how-long-companies"'))->toBeGreaterThan((int) strpos($page, '<h2>Who processes recordings</h2>'))
         ->toBeLessThan((int) strpos($page, '<h2>Screen help</h2>'));
 });

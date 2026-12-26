@@ -18,16 +18,18 @@ the door is open (section 4), Admin › Engines for calls shows them under each 
 
 | Company | What it does in a call | What is open | Line |
 |---|---|---|---|
-| Anthropic | checks, What to say, reading after the call | the privacy page has to say that it keeps what it gets for up to 30 days; then its line in `MA-14a.to_do` goes | `to_do`, `anthropic` |
-| Groq | second ear | its paid plan, and the limits of our account written into `MA-14a.limits` (today 10 lines a minute and 100 a day, which one call uses up); then its line goes | `to_do`, `groq` |
+| Anthropic | checks, What to say, reading after the call | nothing: the privacy page says how long it keeps what it gets. **The release with that sentence has to be the one that is live** | none |
+| Groq | second ear | a higher limit, asked for in writing. Its paid plan hears 10 lines a minute and 100 a day, which one call of ten minutes uses up. Then the new numbers go into `MA-14a.limits`, and its line goes | `to_do`, `groq` |
 | AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed` | `engines_not_allowed` |
 
 What follows from it, for the person Madad is open for:
 
-- Anthropic's line still there: **no checks, no What to say, no reading after the call**, whatever is switched on. Also the
-  checks that ask no model need it, because the ticket of a call has no `checks` in it then (`CallRights::withEngine`).
-- No second ear open: **no red line.** No number of the call is compared with a second hearing.
-- Neither of them open: a call gets no ticket at all (`503`, "not set up"), and only the translated captions are left.
+- **No second ear is open, so there is no red line.** No number of the call is compared with a second hearing.
+- Checks and What to say need Anthropic's key in Keys for calls and one of its models switched on. Also the checks that ask no
+  model need it, because the ticket of a call has no `checks` in it without one (`CallRights::withEngine`). With no engine
+  and no model open a call gets no ticket at all (`503`, "not set up"), and only the translated captions are left.
+- One company cannot be opened for one account only. The relay gets one list of engines for all calls, and the ticket of a
+  call names no company.
 - The translated captions need neither of them. They come from Soniox and need its key and room at Soniox.
 - `MA-06a.open_streams` is 4: **two translated calls at the same time, for everybody together.** It is under half of the 10
   streams that Soniox gives an account. Enough for one person who tries it, not for customers.
@@ -96,7 +98,7 @@ The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the 
 
 Not the same as section 4 with "everyone". Before it, all of this is true:
 
-- Section 1 is empty for Anthropic and for one second ear.
+- One second ear is open (section 1).
 - Soniox gives the account more streams, and `MA-14a.limits.soniox.streams` and `MA-06a.open_streams` are raised together.
   With today's numbers the third call at the same moment gets no translation.
 - The company of the second ear allows more than 10 lines a minute and 100 a day.

@@ -31,14 +31,15 @@ return [
             'claude-sonnet-5-6' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
             'claude-opus-5-5' => ['company' => 'anthropic', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => true],
         ],
-        // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' and Groq's
-        // numbers are those of the free plan; ElevenLabs' first paid plan has 12 and 9. `streams` are live connections: a call
-        // with translation takes two. Calls stay under half of each number (CompanyRoom). Not here: what a company's page does
-        // not name, and what no clip counts for: Soniox takes 100 new live streams a minute (the starts of translated calls
-        // have a limit of their own, MA-06a), EchoNova 10 live streams at the same time (calls open none there).
+        // What a company allows our whole account, as its own page says, with the day it was read. ElevenLabs' numbers are
+        // those of the free plan, its first paid plan has 12 and 9. Groq's page names these for its paid Developer plan.
+        // `streams` are live connections: a call with translation takes two. Calls stay under half of each number
+        // (CompanyRoom). Not here: what a company's page does not name, and what no clip counts for: Soniox takes 100 new
+        // live streams a minute (the starts of translated calls have a limit of their own, MA-06a), EchoNova 10 live streams
+        // at the same time (calls open none there).
         'limits' => [
             'soniox' => ['at_once' => 100, 'streams' => 10, 'pages' => ['https://docs.soniox.com/stt/async/limits-and-quotas', 'https://docs.soniox.com/stt/rt/limits-and-quotas'], 'read_on' => '2026-12-25'],
-            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-25'],
+            'groq' => ['a_minute' => 10, 'a_day' => 100, 'pages' => ['https://console.groq.com/docs/rate-limits'], 'read_on' => '2026-12-27'],
             'elevenlabs' => ['at_once' => 8, 'streams' => 6, 'pages' => ['https://elevenlabs.io/docs/overview/models'], 'read_on' => '2026-12-25'],
             'assemblyai' => ['a_minute' => 200, 'pages' => ['https://www.assemblyai.com/docs/llms-full/sync-stt-1.txt'], 'read_on' => '2026-12-25'],
             'azure_mai' => ['a_minute' => 600, 'pages' => ['https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits'], 'read_on' => '2026-12-25'],
@@ -51,8 +52,7 @@ return [
         // only when it is done; every company in MA-04d.engines_not_allowed has one.
         'to_do' => [
             'soniox' => ['Accept its data processing terms in its console.'],
-            'groq' => ['Our privacy page has to say that it can keep what it gets for up to 30 days.', 'Take its paid plan and write the limits of our account into config/madad.php: the smallest one hears 10 lines a minute.'],
-            'anthropic' => ['Our privacy page has to say that it keeps what it gets for up to 30 days.'],
+            'groq' => ['Ask Groq in writing for a higher limit and write it into config/madad.php: its paid plan hears only 10 lines a minute and 100 a day too, about ten minutes of one call.'],
             'assemblyai' => ['Take a paid plan there: only then can training be switched off.'],
             'gemini' => ['Switch billing on there, and switch its logs off in AI Studio.', 'Write its limits from AI Studio into config/madad.php.', 'Decide about people under 18: its terms do not allow them.', 'Our privacy page has to say that it keeps what we ask, and its answer, for 55 days.'],
             'elevenlabs' => ['Decide about people under 18: it does not allow their voices.', 'Our privacy page has to say that a deleted clip can stay in its backups for up to 30 days.'],
