@@ -440,6 +440,26 @@ async fn a_hole_with_a_piece_in_it_that_the_call_did_not_take_is_no_quiet() {
     }
 }
 
+/// Without captions the app throws its sound away. A line that begins when they are back may have lost its first word, also when
+/// its first piece overtakes the news.
+#[tokio::test(start_paused = true)]
+async fn the_time_without_captions_is_no_quiet() {
+    for is_overtaken in [false, true] {
+        let relay = relay();
+        let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+        app.sounds(Side::Them, 0, 2_000).await;
+        let state = |captions: &str| json!({"contract": "1.1.0", "state": "live", "captions": captions, "checks": "on"});
+        app.say("call.state", state("off")).await;
+        sleep(SECOND * 3 / 2).await;
+        let first_ms = if is_overtaken { 3_600 } else { 3_500 };
+        app.sounds(Side::Them, 3_500, first_ms).await;
+        app.say("call.state", state("on")).await;
+        app.sounds(Side::Them, first_ms, 5_500).await;
+        app.finish("them-1", 3_510, 5_000).await;
+        assert_eq!(app.next().await, result("c_1", "them-1", json!({"no_clip": "gap"})), "{is_overtaken}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_close_with_1000_ends_the_call_and_every_other_end_is_a_break() {
     use tokio_tungstenite::tungstenite::protocol::CloseFrame;

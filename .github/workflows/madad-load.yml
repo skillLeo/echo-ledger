@@ -5,7 +5,7 @@ name: Load of the captioned calls
 on:
   push:
     branches: ['madad/MA-04-2']
-    paths: ['.github/workflows/madad-load.yml']
+    paths: ['.github/workflows/madad-load.yml', 'services/assist-relay/tests/hearing_load.rs']
 
 permissions:
   contents: read

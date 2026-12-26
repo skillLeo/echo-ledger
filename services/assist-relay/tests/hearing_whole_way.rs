@@ -182,6 +182,8 @@ struct Call {
     is_mine_kept: bool,
     /// The recording is paused at this place, for so long.
     pause_ms: Option<(u64, u64)>,
+    /// Our user pauses here for good, and the app throws away the sound that still waits. What it says of the captions then.
+    ends_ms: Option<(u64, &'static str)>,
     /// The computer of the other side's sound sends nothing while nobody speaks there.
     is_quiet_unsent: bool,
     /// What the app is told of a line that lost sound.
@@ -219,6 +221,7 @@ impl Call {
             back_at_ms: None,
             is_mine_kept: false,
             pause_ms: None,
+            ends_ms: None,
             is_quiet_unsent: false,
             no_clip: "gap",
         };
@@ -590,6 +593,7 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
     enum Goes<'a> {
         Piece(Side, u64, &'a [Vec<u8>]),
         Pause(u64),
+        Stop(&'static str),
         Back,
         End(&'a Line),
     }
@@ -612,12 +616,18 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
         let is_dead = first_lost_ms.is_some_and(|lost_ms| lost_ms < at_ms);
         (at_ms.max(call.back_at_ms.filter(|_| is_dead).unwrap_or(0)), Goes::End(line))
     }));
+    if let Some((ends_ms, captions)) = call.ends_ms {
+        goes.retain(|(at_ms, what)| *at_ms < ends_ms || matches!(what, Goes::End(_)));
+        goes.iter_mut().for_each(|(at_ms, _)| *at_ms = (*at_ms).min(ends_ms - 10));
+        goes.push((ends_ms, Goes::Stop(captions)));
+    }
     goes.sort_by_key(|(at_ms, _)| *at_ms);
     for (at_ms, what) in goes {
         app.pass((call.began_at_ms + at_ms).saturating_sub(app.at_ms())).await;
         match what {
             Goes::Piece(side, from_ms, packets) => app.piece(side, call.began_at_ms + from_ms, packets).await,
             Goes::Pause(ms) => app.pauses(ms).await,
+            Goes::Stop(captions) => app.put("call", json!({"state": "paused", "captions": captions})).await,
             Goes::Back => {
                 // The relay has not seen that the old one is dead, and hears first of all what the call is at.
                 app.socket = connect(addr, call, true).await;
@@ -828,6 +838,21 @@ async fn a_line_whose_last_piece_waits_in_a_connection_that_stalls_reaches_no_en
         call.late_ms = [0, 450, 900][call.number / 3];
         call.slow_from_ms = (last_ms, 2_500);
         call.is_end_in_time = true;
+        calls.push(call);
+    }
+    assert!(run_and_look(&calls).await > 0, "no line was too late");
+}
+
+/// Our user pauses while the last piece of a line still waits in the app, and the app throws it away: it does so when the captions
+/// go off, and that can be news which the relay has not heard yet. The pause does not say that the line is all there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_whose_last_piece_the_app_throws_away_at_a_pause_reaches_no_engine_without_it() {
+    let mut calls = Vec::new();
+    for (mut call, last_ms) in without_its_last_sound() {
+        let (late_ms, captions) = [(450, "off"), (900, "off"), (450, "on")][call.number / 3];
+        call.late_ms = late_ms;
+        call.is_end_in_time = true;
+        call.ends_ms = Some((last_ms + 100 + late_ms - 50, captions));
         calls.push(call);
     }
     assert!(run_and_look(&calls).await > 0, "no line was too late");
