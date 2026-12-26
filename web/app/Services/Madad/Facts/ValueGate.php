@@ -146,10 +146,10 @@ final class ValueGate
         $here = self::withWeekday($quote->line, $fact);
         $agreed = $agreed && $kind === 'date' && in_array($fact->kind, self::DAYS, true) && ! Days::isNone($here);
         $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && (Days::begins($here, $before) || ($agreed && Days::isFrom($here)));
-        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed);
+        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed, isPrice: $short !== null && ShortPrice::isHaggled($short));
         $isUsed = match (true) {
             $value instanceof Refusal, $agreed => true,
-            $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here))
+            $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)) || Days::answers($here, $before)
                 || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords)),
             $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
             // "It takes half an hour to pay": so long the paying takes, it is no time to pay in.
@@ -382,8 +382,9 @@ final class ValueGate
      * @param  list<string>  $topicWords
      * @param  bool  $begins  something begins on this day
      * @param  list<Line>  $before  what was said before this line
+     * @param  bool  $isPrice  what was said before proves that a mere number is a price
      */
-    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false, array $before = [], bool $agreed = false): Value|Refusal
+    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false, array $before = [], bool $agreed = false, bool $isPrice = false): Value|Refusal
     {
         $line = $quote->line;
         $lang = $line->lang();
@@ -429,10 +430,10 @@ final class ValueGate
         if ($line->second !== null && ! self::isHeardTwice($line->second, $fact, $lang)) {
             return Refusal::Unclear;
         }
-        if ($money && $fact->kind === 'number' && self::isBare($here, $fact, $kind) && ! ($kind === 'payment' && self::isRest($here, $fact, $before))) {
+        if ($money && ! $isPrice && $fact->kind === 'number' && self::isBare($here, $fact, $kind) && ! ($kind === 'payment' && self::isRest($here, $fact, $before))) {
             return Refusal::Bare;
         }
-        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) || ($kind === 'quantity' && $fact->kind === 'duration') ? Belongs::per($here, $fact, $kind) : null;
+        $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) || ($kind === 'quantity' && $fact->kind === 'duration') ? Belongs::per($here, $fact, $kind, $before) : null;
         $tax = $money && $fact->kind !== 'percent' ? Belongs::tax($here->sentence(PHP_INT_MAX)) : null;
         if ($per instanceof Refusal || $tax instanceof Refusal) {
             return Refusal::Doubt;
@@ -624,7 +625,8 @@ final class ValueGate
             return false;
         }
 
-        return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word))
+        // "I told them 145,000": Urdu says it behind the sum.
+        return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word)) && ! Words::startsWith('told', $after, $lang)
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
     }
 

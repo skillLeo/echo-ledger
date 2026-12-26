@@ -21,6 +21,9 @@ final class Belongs
     /** The same with "the", as the number reader writes them. */
     private const WITH_THE = ['الساعه' => 'hour', 'الاسبوع' => 'week', 'الشهر' => 'month', 'السنه' => 'year'];
 
+    /** "The night" and "the day", or tonight and today. */
+    private const NIGHT = ['الليله', 'اليوم'];
+
     /** The lists of these words. */
     public const HOW_OFTEN = ['per_month', 'per_year', 'per_week', 'per_day', 'per_hour'];
 
@@ -32,9 +35,38 @@ final class Belongs
 
     /**
      * It belongs to the number right before it, whatever else is named; else to the only number in the same part of the
-     * sentence.
+     * sentence. "65 riyals a plant, every month" is for each plant and each month: no one word says that, so nobody can tell.
+     *
+     * @param  list<Line>  $before  what was said before this line
      */
-    public static function per(Span $here, Fact $fact, string $kind = 'price'): string|Refusal|null
+    public static function per(Span $here, Fact $fact, string $kind = 'price', array $before = []): string|Refusal|null
+    {
+        $per = self::perHere($here, $fact, $kind, $before);
+        $more = $kind === 'price' && ! $per instanceof Refusal ? self::inNextPart($here) : [];
+
+        return match (true) {
+            $more === [] => $per,
+            in_array(null, $more, true), count(array_unique($more)) > 1, $per !== null && $per !== $more[0] => Refusal::Doubt,
+            default => $more[0],
+        };
+    }
+
+    /**
+     * What the part right behind the price in its own sentence says, when it says nothing else: "seventy riyals, every month".
+     *
+     * @return list<string|null>
+     */
+    private static function inNextPart(Span $here): array
+    {
+        $line = $here->line;
+        [$from, $end] = [$here->clause()->to, $here->sentence(PHP_INT_MAX)->to];
+        $part = array_find(Sentences::parts($line->text), static fn (array $one): bool => $one[0] >= $from && $one[1] <= $end);
+
+        return $part !== null && self::isAdded(mb_substr($line->text, $part[0], $part[1] - $part[0], 'UTF-8'), $line->lang()) ? array_column(self::pers(new Span($line, $part[0], $part[1])), 2) : [];
+    }
+
+    /** @param  list<Line>  $before */
+    private static function perHere(Span $here, Fact $fact, string $kind, array $before): string|Refusal|null
     {
         $line = $here->line;
         $clause = $here->clause();
@@ -50,7 +82,7 @@ final class Belongs
         }
         $all = [...$mine, ...$open];
         if ($all === [] || in_array(null, $all, true)) {
-            return $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact) : null) ?? self::perInFront($clause) : Refusal::Doubt;
+            return $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact, $before) : null) ?? self::perInFront($clause) : Refusal::Doubt;
         }
 
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
@@ -58,14 +90,30 @@ final class Belongs
 
     /**
      * «بتسعين ريال الساعة»: right behind the money and at the end of its part this is for each hour. With more behind it, it is when:
-     * «بتسعين ريال الساعة خمسة». «اليوم» and «الليلة» are today and tonight as well, so they say nothing.
+     * «بتسعين ريال الساعة خمسة». «اليوم» and «الليلة» are today and tonight as well, so they say it only when nights or days are
+     * counted: «ليلتين بتسعين الليلة», or "how much is the night?" right before it.
      * Only behind a price: an instalment of a thousand «الشهر» may be the one of this month.
+     *
+     * @param  list<Line>  $before
      */
-    private static function perBehind(Span $here, Fact $fact): ?string
+    private static function perBehind(Span $here, Fact $fact, array $before): ?string
     {
+        if ($here->line->lang() !== 'ar') {
+            return null;
+        }
         $behind = Text::tokens(mb_substr($here->line->text, $here->to, max(0, $here->sentence(PHP_INT_MAX)->to - $here->to), 'UTF-8'), $here->line->lang());
 
-        return $here->line->lang() === 'ar' && $fact->kind === 'amount' && count($behind) === 1 ? self::WITH_THE[$behind[0]->word] ?? null : null;
+        if (count($behind) !== 1) {
+            return null;
+        }
+        if (in_array($behind[0]->word, self::NIGHT, true)) {
+            $last = end($before);
+            $asked = $last !== false && $last->side !== $here->line->side && Words::has('how_much', $last->text, 'ar') ? array_column(Text::tokens($last->text, 'ar'), 'word') : [];
+
+            return in_array($behind[0]->word, $asked, true) || Words::has('nights', mb_substr($here->line->text, 0, $here->from, 'UTF-8'), 'ar') ? 'day' : null;
+        }
+
+        return $fact->kind === 'amount' ? self::WITH_THE[$behind[0]->word] ?? null : null;
     }
 
     /**
@@ -202,6 +250,17 @@ final class Belongs
                 $found[] = [$from, $end[1], self::each($area, $to)];
             }
         }
+        // "Seventy riyals a lamp", whatever a lamp is. "A lot" and "a bit" count nothing.
+        foreach ($lang === 'en' ? $line->facts() : [] as $fact) {
+            $rest = mb_substr($line->text, $fact->end, max(0, $area->to - $fact->end), 'UTF-8');
+            if (in_array($fact->kind, ['amount', 'number'], true) && $area->holds($fact->start, $fact->end) && preg_match('/^\s+an?\s+(?=\p{L})/ui', $rest, $article) === 1) {
+                $noun = $fact->end + mb_strlen($article[0], 'UTF-8');
+                $end = Nearby::wordAfter($area, $noun)[1] ?? $noun;
+                if (! Words::startsWith('no_piece', mb_substr($line->text, $noun, null, 'UTF-8'), $lang)) {
+                    $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $end, self::each($area, $noun)];
+                }
+            }
+        }
         foreach (Nearby::free('units', $line) as [$from, $to]) {
             if (array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'amount' && $fact->end <= $from && Nearby::words($line, $fact->end, $from) === 0)) {
                 $found[] = [$from, $to, 'piece'];
@@ -217,6 +276,11 @@ final class Belongs
         $line = $area->line;
         $lang = $line->lang();
         $rest = mb_substr($line->text, $at, max(0, $area->to - $at), 'UTF-8');
+        // "Every extra hour" is an hour.
+        $extra = array_find(Words::spans('one_more', $rest, $lang), static fn (array $span): bool => trim(mb_substr($rest, 0, $span[0], 'UTF-8')) === '');
+        if ($extra !== null) {
+            return self::each($area, $at + $extra[1]);
+        }
         $next = Text::tokens($rest, $lang);
         if ($next === []) {
             return 'piece';

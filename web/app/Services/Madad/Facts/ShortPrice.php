@@ -14,6 +14,10 @@ use App\Services\Madad\KeyFacts\Text;
  *
  * It counts only while the talk is still about that price: nobody asked something else in between, and in front of the number
  * stand only the small words of haggling. "Twenty." is no price behind "how many drawers?", nor is "I take ten".
+ *
+ * Below a thousand nothing is left out, but the money is: "The cushions are 70 riyals." – "Sixty two.", "Six fifty." for 650. There a
+ * number is much sooner how many of them, or an hour. So it lies nearer to the last price that had its money, nothing is counted
+ * behind it, and it comes from the side that named that price, or with a word that makes a price of it.
  */
 final class ShortPrice
 {
@@ -29,6 +33,15 @@ final class ShortPrice
     /** The word that is left out, where the reader needs it to see the number. */
     private const THOUSAND = ['ur' => 'ہزار', 'ur-Latn' => 'hazaar'];
 
+    /** Below a thousand an offer and the next one lie within so many times each other. */
+    private const NEARER = 2;
+
+    /** The smallest number that a person says for a price sooner than for how many. */
+    private const HUNDRED = 100;
+
+    /** "Make it sixty two", «أخليها لك بثلاثة وستين»: words that make a price of the number behind them. */
+    private const MADE = ['haggles', 'gives_way', 'make_it'];
+
     /** Words that may stand in front of the number. */
     private const SMALL = ['haggles', 'gives_way', 'filler', 'with_yes', 'yes_weak', 'yes_strong', 'but', 'links', 'friends', 'calls', 'called'];
 
@@ -37,6 +50,111 @@ final class ShortPrice
      * @param  array<string, list<string>>  $topics  what the prices of a line were claimed for: the price of another thing gives no size
      */
     public static function find(Span $quote, array $lines, ?string $topic = null, array $topics = []): ?Fact
+    {
+        return self::shortened($quote, $lines, $topic, $topics) ?? self::haggled($quote, $lines, $topic, $topics);
+    }
+
+    /** The number was proven to be a price by what was said before it, not by its size. */
+    public static function isHaggled(Fact $price): bool
+    {
+        return $price->value < min(self::LEFT_OUT);
+    }
+
+    /**
+     * @param  list<Line>  $lines
+     * @param  array<string, list<string>>  $topics
+     */
+    private static function haggled(Span $quote, array $lines, ?string $topic, array $topics): ?Fact
+    {
+        [$line, $lang] = [$quote->line, $quote->line->lang()];
+        $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $quote->touches($fact->start, $fact->end) && ! in_array($fact->kind, ['not', 'per'], true)));
+        $isPlain = static fn (Fact $fact): bool => $fact->kind === 'number' && $fact->unit === null && (is_int($fact->value) || is_float($fact->value)) && $fact->value > 0 && ! $fact->maybe && ! $fact->odd && $quote->holds($fact->start, $fact->end);
+        if ($facts === [] || count($facts) > 2 || ! array_all($facts, $isPlain)) {
+            return null;
+        }
+        $here = new Span($line, $facts[0]->start, end($facts)->end);
+        // "Eight fifty" in a line of another language: eight hundred and fifty.
+        $isPair = count($facts) === 2;
+        if ($isPair && ($facts[0]->value >= 10 || $facts[1]->value < 10 || $facts[1]->value >= self::HUNDRED || trim(mb_substr($line->text, $facts[0]->end, $facts[1]->start - $facts[0]->end, 'UTF-8')) !== '')) {
+            return null;
+        }
+        $all = $isPair ? [$facts[0]->value * self::HUNDRED + $facts[1]->value]
+            : [$facts[0]->value, ...array_column(array_filter($facts[0]->also, static fn (array $other): bool => $other[0] === 'number'), 1)];
+        [$last, $between] = self::lastPaid($here, $lines, $topic, $topics);
+        if ($last === null) {
+            return null;
+        }
+        [$paid, $said] = $last;
+        $isNear = static fn (mixed $value): bool => is_numeric($value) && $value >= $paid->value / self::NEARER && $value <= $paid->value * self::NEARER;
+        $sizes = array_values(array_filter($all, static fn (int|float $size): bool => $size < min(self::LEFT_OUT) && $isNear($size)));
+        // "Can we say thirty then?" asks about the price, "how many do you need?" about something else.
+        $isAboutIt = static fn (Line $one): bool => array_any($one->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $isNear($fact->value));
+        if (count($sizes) !== 1 || ! array_all($between, $isAboutIt) || ! self::isAlone($here)) {
+            return null;
+        }
+        $isTheirs = $line->side === null || $line->side !== $said->side || $line->speaker !== $said->speaker;
+        if ($isTheirs && $sizes[0] < self::HUNDRED && (! self::isMade($here) || Belongs::per(new Span($said, $paid->start, $paid->end), $paid) === 'piece' || Nearby::stands('gives_me', $here, 'clause'))) {
+            return null;
+        }
+
+        return new Fact('number', $sizes[0], null, $here->text(), $here->from, $here->to);
+    }
+
+    /**
+     * The last price that was said with its money, and the lines that asked something since.
+     *
+     * @param  list<Line>  $lines
+     * @param  array<string, list<string>>  $topics
+     * @return array{0: array{0: Fact, 1: Line}|null, 1: list<Line>}
+     */
+    private static function lastPaid(Span $here, array $lines, ?string $topic, array $topics): array
+    {
+        $own = (int) array_search($here->line, $lines, true);
+        $asked = [];
+        for ($n = $own; $n >= max(0, $own - self::BACK); $n--) {
+            $line = $lines[$n];
+            $end = $n === $own ? $here->from : mb_strlen($line->text, 'UTF-8');
+            $isOther = $n !== $own && $topic !== null && isset($topics[$line->ref]) && ! in_array($topic, $topics[$line->ref], true);
+            foreach ($isOther ? [] : array_reverse($line->facts()) as $fact) {
+                if ($fact->end <= $end && $fact->kind === 'amount' && is_numeric($fact->value) && $fact->value > 0 && ! $fact->maybe && QuoteGate::isSure(new Span($line, $fact->start, $fact->end))) {
+                    return [[$fact, $line], $asked];
+                }
+            }
+            if ($n !== $own && self::isOtherQuestion($line->text, $line->lang())) {
+                $asked[] = $line;
+            }
+        }
+
+        return [null, $asked];
+    }
+
+    /** Nothing is counted behind the number, and in front of it stands nothing but the words of haggling. */
+    private static function isAlone(Span $here): bool
+    {
+        [$line, $lang, $clause] = [$here->line, $here->line->lang(), $here->clause()];
+        $before = mb_substr($line->text, $clause->from, $here->from - $clause->from, 'UTF-8');
+        $behind = mb_substr($line->text, $here->to, $clause->to - $here->to, 'UTF-8');
+
+        return (Nearby::isOnly([...self::SMALL, 'make_it'], $before, $lang) || self::isMade($here))
+            && (Nearby::isOnly([...self::SMALL, 'make_it', 'thanks'], $behind, $lang) || Words::startsWithAnd($behind, $lang));
+    }
+
+    /** Between the word that makes a price of the number and the number stand only small words. */
+    private static function isMade(Span $here): bool
+    {
+        [$line, $lang, $from] = [$here->line, $here->line->lang(), $here->clause()->from];
+        $before = mb_substr($line->text, $from, $here->from - $from, 'UTF-8');
+        $behind = mb_substr($line->text, $here->to, $here->clause()->to - $here->to, 'UTF-8');
+
+        return array_any(self::MADE, static fn (string $list): bool => array_any(Words::spans($list, $before, $lang), static fn (array $span): bool => Nearby::isOnly(self::SMALL, mb_substr($before, $span[1], null, 'UTF-8'), $lang)))
+            || Words::startsWith('make_it', $behind, $lang);
+    }
+
+    /**
+     * @param  list<Line>  $lines
+     * @param  array<string, list<string>>  $topics
+     */
+    private static function shortened(Span $quote, array $lines, ?string $topic, array $topics): ?Fact
     {
         $short = self::short($quote);
         if ($short === null) {
