@@ -1255,6 +1255,80 @@ async fn what_cannot_be_proved_is_not_asked() {
     assert_eq!(call.next().await.source(), Some(Source::Model));
 }
 
+/// Website and hosting were agreed on two days. Nobody can hear which day belongs to which price, so no sentence may name one.
+#[tokio::test]
+async fn the_day_of_one_deal_stands_beside_no_other() {
+    let says = "On 1 December we agreed 400 riyals for the hosting. Can we keep it like that?\nاتفقنا في 1 ديسمبر على 400 ريال للاستضافة. هل نبقى على ذلك؟";
+    for (day, is_shown) in [("2026-12-20", false), ("2026-12-01", true)] {
+        let mut pack = pack_with(&json!([]));
+        let mut hosting = topic("t-hosting");
+        hosting["kind"] = json!("price");
+        hosting["deal"] = pack["topics"][0]["deal"].clone();
+        hosting["deal"]["value"] = riyals(400);
+        hosting["deal"]["at"] = json!(format!("{day}T15:12:00+03:00"));
+        pack["topics"].as_array_mut().unwrap().push(hosting);
+        let claude = Claude::says(says).await;
+        let mut call = Call::empty(&claude, CENTS);
+        call.open("p_james", "ar", "en");
+        call.pack(&pack);
+        call.line("them-1", "What did we say about the hosting?");
+        call.ask_help();
+        let answer = call.next().await;
+        assert_eq!(claude.times(), 1, "{day}");
+        let is_from_the_model = answer.source() == Some(Source::Model);
+        assert_eq!((is_from_the_model, answer.why_not()), (is_shown, (!is_shown).then_some(WhyNot::NotShown(Refused::Date))), "{day}");
+    }
+}
+
+/// Our user reads Arabic: an English sentence without its Arabic line would be said without being understood.
+#[tokio::test]
+async fn a_sentence_without_its_meaning_is_not_shown() {
+    let claude = Claude::says(first_line(CHANGED)).await;
+    let mut call = Call::new(&claude);
+    call.price(4_000);
+    call.ask_card("card-1");
+    let answer = call.next().await;
+    assert_eq!((answer.source(), answer.why_not(), claude.times()), (Some(Source::Ready), Some(WhyNot::Model(NoAnswer::Unreadable)), 1));
+    // Who speaks the language that they read needs no second line.
+    let mut call = Call::empty(&claude, CENTS);
+    call.open("p_james", "en", "en");
+    call.pack(&pack_with(&json!([a_rule()])));
+    call.price(4_000);
+    call.ask_card("card-1");
+    let answer = call.next().await;
+    assert_eq!((answer.source(), text(&answer)), (Some(Source::Model), first_line(CHANGED)));
+}
+
+/// Our own user said the wrong number. The question tells nobody that it was theirs.
+#[tokio::test]
+async fn a_wrong_number_of_our_user_is_not_told_as_theirs() {
+    for (line_id, is_theirs) in [("me-1", false), ("them-1", true)] {
+        let claude = Claude::says(KEEP).await;
+        let mut call = Call::new(&claude);
+        call.line(line_id, "So the website is 4,000 riyals.");
+        call.card(&price_card("card-1", line_id, 4_000));
+        call.ask_card("card-1");
+        call.next().await;
+        let facts = &claude.last_call()["facts"];
+        assert_eq!((facts["now"].is_null(), facts["agreed"].is_null()), (!is_theirs, false), "{line_id}: {facts}");
+    }
+}
+
+/// Half a word is no question: help answers the last line that has ended.
+#[tokio::test]
+async fn a_line_that_still_moves_is_not_answered() {
+    let claude = Claude::says(SAY_AGAIN).await;
+    let mut call = Call::new(&claude);
+    call.line("them-1", "What about the app?");
+    let mut moving = line("them-2", "So the website is fif");
+    moving["state"] = json!("moving");
+    call.facts.line(&serde_json::from_value(moving).expect("a line"), false);
+    call.ask_help();
+    call.next().await;
+    let asked = claude.last_call();
+    assert_eq!((&asked["line"], &asked["lines"]), (&json!("What about the app?"), &json!([{"side": "them", "text": "What about the app?"}])));
+}
+
 // ---- stopped at once
 
 /// The question is dropped, its connection is closed, and nothing comes for it.
