@@ -295,10 +295,13 @@ final class Body
                 throw new Refused(Reason::UnknownChange);
             }
             $only = $change['only_if'] ?? [];
+            if (is_array($only) && count($only) > self::MOST_CHANGES) {
+                throw new Refused(Reason::TooBig);
+            }
             if (! is_array($only) || ! array_all($only, self::isId(...))) {
                 throw new Refused(Reason::BadCondition);
             }
-            $clean = ['id' => $change['id'], 'kind' => $kind, 'why' => $change['why'], ...($only === [] ? [] : ['only_if' => array_values($only)])];
+            $clean = ['id' => $change['id'], 'kind' => $kind, 'why' => $change['why'], ...($only === [] ? [] : ['only_if' => array_values(array_unique($only))])];
             $line = $change['line'] ?? null;
             if ($kind === 'add') {
                 $list[] = [...$clean, 'line' => is_array($line) ? self::theirs($line) : throw new Refused(Reason::BadLine)];

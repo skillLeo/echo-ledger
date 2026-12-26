@@ -8,6 +8,7 @@ use App\Models\ClientAgreement;
 use App\Models\ClientFact;
 use App\Models\ClientTopic;
 use App\Models\User;
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Database\Query\Grammars\MariaDbGrammar;
@@ -708,6 +709,8 @@ it('locks before it reads in everything it saves, from the top down', function (
         'changeRule' => fn () => $door->changeRule('x', $rule),
         'removeRule' => fn () => $door->removeRule('x'),
         'addAgreement' => fn () => $door->addAgreement(factsShown(), [], ['capture_session_id' => $w['session']->id]),
+        'addPage' => fn () => $door->addPage(Book::table('agreed_page')['pages']['website'], 'khalid', ['james'], recordingId: $w['session']->id),
+        'press' => fn () => $door->press('x', fn (): bool => true),
         'markSent' => fn () => $door->markSent('x'),
         'takeBack' => fn () => $door->takeBack('x'),
         'waits' => fn () => $door->waits(Arr::only($call, ['source_type', 'capture_session_id', 'transcript_id'])),
@@ -725,7 +728,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     ];
     // Every way in is here, or only reads. `takeBackOfCall` goes in by `takeBack`, in one file after the other, and
     // `callErased` drops names that nothing carries any more, when the call is gone.
-    $reads = ['topics', 'nameForms', 'withNameForms', 'sentences', 'withSentences', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'doubts', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased',
+    $reads = ['topics', 'nameForms', 'withNameForms', 'sentences', 'withSentences', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'doubts', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased', 'page', 'pageOnLink',
         'nextToRead', 'whereSourcesWait', 'missed', 'missedPapers', 'changed', 'knows', 'unreadCalls', 'unreadPapers', 'soFar', 'toLookAt', 'mySpeaker', 'askWho', 'length', 'howFar', 'askedNext', 'asksForOld'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
@@ -745,7 +748,7 @@ it('locks before it reads in everything it saves, from the top down', function (
             expect($locks)->toBe([
                 'workspaces lock in share mode', 'users lock in share mode',
                 ...(in_array($name, ['addFact', 'addRead', 'takeToRead', 'takePart', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'couldNotLook', 'iAm', 'cannotSay'], true) ? ['transcripts lock in share mode'] : []),
-                ...(in_array($name, ['addFact', 'addRead', 'takeToRead', 'takePart', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'couldNotLook', 'iAm', 'cannotSay', 'forgetCall', 'addAgreement'], true) ? ['capture_sessions lock in share mode'] : []),
+                ...(in_array($name, ['addFact', 'addRead', 'takeToRead', 'takePart', 'wasRead', 'waits', 'wordsChanged', 'lookedAgain', 'couldNotLook', 'iAm', 'cannotSay', 'forgetCall', 'addAgreement', 'addPage'], true) ? ['capture_sessions lock in share mode'] : []),
                 'clients for update',
             ], $name);
         }

@@ -13,7 +13,10 @@ use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\User;
 use App\Services\Accounts\AccountExporter;
+use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -24,6 +27,7 @@ use Illuminate\Support\Str;
 use Tests\Feature\Deletions\Support\DeletionWorld;
 
 require_once dirname(__DIR__).'/Facts/Support/fact_world.php';
+require_once __DIR__.'/Support/page_world.php';
 
 /*
 | "Export my data" holds what is known about the people of an account: facts, own rules, agreements and what the clients
@@ -188,6 +192,7 @@ const OWN_EXPORT_HAS = [
     'client_agreements' => ['projects/*/agreements.json', '50% before the work starts'],
     'client_agreement_links' => ['projects/*/agreements.json', '"last_sent_at"'],
     'client_agreement_answers' => ['projects/*/agreements.json', 'Not 5,000'],
+    'client_agreement_events' => ['projects/*/agreements.json', '"what": "sent"'],
     'assist_preps' => ['live-assist/preps.json', 'Interview'],
     'assist_prep_documents' => ['live-assist/preps.json', 'notes.pdf'],
     'assist_prep_items' => ['live-assist/get-ready.json', 'The job'],
@@ -233,6 +238,22 @@ const OWN_EXPORT_NOT = [
     'to be added' => ['client_contacts', 'client_keyterms', 'filing_rules', 'session_labels', 'transcript_revisions'],
 ];
 
+it('holds what was pressed on a page after a call, by whom, and nothing that opens its link', function (): void {
+    pageSwitch(true);
+    madadOpen(base_path('routes/madad'));
+    $w = pageWorld();
+    $token = pageLink($w);
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time', 'words' => 'NEXTWEEK'])->assertOk();
+
+    $files = ownExport($w['user']);
+    $agreed = json_decode($files[ownExportEntry($files, $w['client'])['folder'].'/agreements.json'], true);
+    expect($agreed['agreements'][0])->toMatchArray(['id' => $w['page'], 'page' => 'confirm', 'page_state' => 'no'])
+        ->and(array_map(fn (array $press): array => [$press['first_version_id'], $press['version'], $press['what'], $press['who']], $agreed['presses']))->toBe([[$w['page'], 1, 'sent', 'khalid'], [$w['page'], 1, 'no', 'james']])
+        ->and($agreed['presses'][1]['said'])->toMatchArray(['reason' => 'more time', 'words' => 'NEXTWEEK'])
+        ->and($agreed['links'][0])->toMatchArray(['person' => 'james', 'phone_ends_in' => '4711'])
+        ->and(implode("\n", $files))->not->toContain($token)->not->toContain(hash('sha256', $token));
+});
+
 it('holds every table with a person\'s or a client\'s data, or says why not', function (): void {
     $w = DeletionWorld::of('Nadia');
     $holder = factsTopic(['client' => $w->project], 'everything', 'scope', 'HOLDS');
@@ -240,6 +261,8 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     ClientBrief::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'client_id' => $w->project->id, 'sections' => ['habits' => ['Pays on Fridays']], 'status' => 'ready']);
     ClientSentences::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'user_id' => $w->person->id, 'client_id' => $w->project->id, 'mark' => hash('sha256', 'one'), 'state' => 'written',
         'items' => [['n' => 0, 'en' => 'Shall we begin with the invoice?', 'ar' => 'x', 'ur' => 'x']]]);
+    $door = ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
+    $door->press($door->addPage(Book::table('agreed_page')['pages']['website'], 'khalid', ['james']), fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
     $w->prep->forceFill(['client_id' => $w->project->id])->save();
     $w->prep->documents()->attach($w->file->id);
     AssistSuggestion::query()->create(['assist_session_id' => $w->callAssistant->id, 'suggestion_id' => 'one', 'kind' => 'answer', 'mode' => 'fast', 'model' => 'a-model', 'text' => 'Say yes to May']);

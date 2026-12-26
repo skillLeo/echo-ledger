@@ -16,6 +16,8 @@ use Illuminate\Support\Carbon;
  * A link to the page where a client says whether an agreement is right (AgreementLinks). Only the SHA-256 of its secret is
  * stored; the address is given once. It goes with its project.
  *
+ * A link to a page after a call is of one person of that page. It has a lock, and its owner can see the address again.
+ *
  * @property string $id
  * @property int $workspace_id
  * @property int $user_id
@@ -26,20 +28,33 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $last_answer_at
  * @property Carbon $ends_at
  * @property Carbon|null $withdrawn_at
+ * @property string|null $person by the id they have on the page; null: whoever has the link
+ * @property bool $must_answer
+ * @property string|null $language
+ * @property string|null $email
+ * @property string|null $last4 of their phone; null: nobody knows it
+ * @property string|null $secret
+ * @property int $wrong
+ * @property int $pause_until in seconds, as time() counts them
  * @property Carbon $created_at
  */
 class ClientAgreementLink extends Model
 {
     use BelongsToWorkspace, HasUlids, OwnedByMaker;
 
-    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'agreement_id', 'token_hash', 'last_sent_at', 'last_answer_at', 'ends_at', 'withdrawn_at'];
+    protected $fillable = ['workspace_id', 'user_id', 'client_id', 'agreement_id', 'token_hash', 'last_sent_at', 'last_answer_at', 'ends_at', 'withdrawn_at',
+        'person', 'must_answer', 'language', 'email', 'last4', 'secret', 'wrong', 'pause_until'];
 
-    protected $hidden = ['token_hash'];
+    protected $hidden = ['token_hash', 'email', 'last4', 'secret'];
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['must_answer' => true, 'wrong' => 0, 'pause_until' => 0];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['last_sent_at' => 'datetime', 'last_answer_at' => 'datetime', 'ends_at' => 'datetime', 'withdrawn_at' => 'datetime'];
+        return ['last_sent_at' => 'datetime', 'last_answer_at' => 'datetime', 'ends_at' => 'datetime', 'withdrawn_at' => 'datetime',
+            'must_answer' => 'boolean', 'email' => 'encrypted', 'last4' => 'encrypted', 'secret' => 'encrypted', 'wrong' => 'integer', 'pause_until' => 'integer'];
     }
 
     public function isOpen(): bool

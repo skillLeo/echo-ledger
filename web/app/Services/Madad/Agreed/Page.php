@@ -25,7 +25,8 @@ use Closure;
  * @phpstan-import-type Change from Body
  * @phpstan-import-type Value from Body
  *
- * @phpstan-type Event array{n: int, version: int, fingerprint: string, who: string, what: string, at: int, before: string, press?: string, data?: array<string, mixed>, hash: string}
+ * @phpstan-type Event array{n: int, version: int, fingerprint: string, who: string, what: string, at: int, before: string, press?: string, data?: array<string, mixed>, hash: string, shut?: true}
+ * @phpstan-type Head array{n: int, version: int, who: string, what: string, at: int, press?: string, hash: string, says?: bool}
  */
 final class Page
 {
@@ -53,8 +54,9 @@ final class Page
      * @param  non-empty-list<array<string, mixed>>  $versions
      * @param  list<string>  $others  everybody who must say yes
      * @param  list<Event>  $events
+     * @param  (Closure(int): (Event|null))|null  $open  the press with this number, for a page that was saved in part
      */
-    private function __construct(private array $versions, public readonly string $owner, public readonly array $others, public readonly Kind $kind, private array $events)
+    private function __construct(private array $versions, public readonly string $owner, public readonly array $others, public readonly Kind $kind, private array $events, private readonly ?Closure $open = null)
     {
         $this->fingerprints = array_map(PageText::fingerprint(...), $versions);
     }
@@ -96,6 +98,66 @@ final class Page
         return $page;
     }
 
+    /**
+     * A page as it was saved, of which only the heads of its presses are read: who, what, when. What somebody said in one is opened
+     * when it is asked for, so an answer that was replaced long ago costs nothing. Whoever keeps the heads must be sure that nobody
+     * changed them; every press that is opened is checked as in saved().
+     *
+     * @param  list<array<string, mixed>>  $versions
+     * @param  list<Head>  $heads
+     * @param  Closure(int): (Event|null)  $open  the press with this number
+     * @param  list<string>  $others
+     */
+    public static function savedInPart(array $versions, array $heads, Closure $open, string $owner, array $others, Kind $kind = Kind::Confirm): self
+    {
+        if ($versions === [] || $others === [] || ($heads === [] ? 1 : $heads[count($heads) - 1]['version']) !== count($versions)) {
+            throw new Refused(Reason::NotWhole);
+        }
+        $page = new self($versions, $owner, $others, $kind, [], $open);
+        $before = '';
+        foreach ($heads as $n => $head) {
+            $event = ['n' => $head['n'], 'version' => $head['version'], 'fingerprint' => $page->fingerprints[$head['version'] - 1] ?? throw new Refused(Reason::NotWhole), 'who' => $head['who'],
+                'what' => $head['what'], 'at' => $head['at'], 'before' => $before, ...(isset($head['press']) ? ['press' => $head['press']] : []), 'hash' => $head['hash']];
+            // One that says nothing more is whole already.
+            $isShut = $head['says'] ?? false;
+            if ($isShut ? $head['n'] !== $n + 1 : ! self::isNext($event, $n + 1, $before)) {
+                throw new Refused(Reason::NotWhole);
+            }
+            $page->events[] = $isShut ? [...$event, 'shut' => true] : $event;
+            $before = $head['hash'];
+        }
+
+        return $page;
+    }
+
+    /**
+     * What is kept beside a press, to read a page in part. "says": there is more in the press itself.
+     *
+     * @param  Event  $event
+     * @return Head
+     */
+    public static function head(array $event): array
+    {
+        return [...array_diff_key($event, ['fingerprint' => 0, 'before' => 0, 'data' => 0]), ...(isset($event['data']) ? ['says' => true] : [])];
+    }
+
+    /** Whether every press can be opened and is the one that was saved. Of a page in part only one is held at a time. */
+    public function isWhole(): bool
+    {
+        if ($this->open === null) {
+            return self::areWhole($this->events);
+        }
+        try {
+            foreach ($this->events as $event) {
+                $this->opening($event);
+            }
+        } catch (Refused) {
+            return false;
+        }
+
+        return true;
+    }
+
     // ---- What is true now ---------------------------------------------------------------------------------------------
 
     public function version(): int
@@ -120,7 +182,7 @@ final class Page
         return $this->versions;
     }
 
-    /** @return list<Event> */
+    /** @return list<Event> with "shut" where what was said is not opened (savedInPart) */
     public function events(): array
     {
         return $this->events;
@@ -396,21 +458,30 @@ final class Page
         $before = '';
         $n = 0;
         foreach ($events as $event) {
-            if (! is_array($event) || ($event['n'] ?? null) !== ++$n || ($event['before'] ?? null) !== $before || ! is_string($event['hash'] ?? null)) {
-                return false;
-            }
-            try {
-                $isIt = hash_equals(PageText::fingerprint(array_diff_key($event, ['hash' => 0])), $event['hash']);
-            } catch (Refused) {
-                return false;
-            }
-            if (! $isIt) {
+            if (! is_array($event) || ! self::isNext($event, ++$n, $before)) {
                 return false;
             }
             $before = $event['hash'];
         }
 
         return true;
+    }
+
+    /**
+     * Whether [$event] is press [$n], the one after the press with the hash [$before], and nobody changed it.
+     *
+     * @param  array<mixed>  $event
+     */
+    private static function isNext(array $event, int $n, string $before): bool
+    {
+        if (($event['n'] ?? null) !== $n || ($event['before'] ?? null) !== $before || ! is_string($event['hash'] ?? null)) {
+            return false;
+        }
+        try {
+            return hash_equals(PageText::fingerprint(array_diff_key($event, ['hash' => 0])), $event['hash']);
+        } catch (Refused) {
+            return false;
+        }
     }
 
     // ---- Inside -------------------------------------------------------------------------------------------------------
@@ -596,7 +667,7 @@ final class Page
         for ($at = count($this->events) - 1; $at >= 0; $at--) {
             $event = $this->events[$at];
             if (in_array($event['what'], $what, true) && ($who === null || $event['who'] === $who) && ($version === null || $event['version'] === $version)) {
-                return $event;
+                return $this->inFull($event);
             }
         }
 
@@ -606,7 +677,34 @@ final class Page
     /** @return Event|null */
     private function pressed(string $person, string $press): ?array
     {
-        return array_find($this->events, static fn (array $event): bool => $event['who'] === $person && ($event['press'] ?? null) === $press);
+        $event = array_find($this->events, static fn (array $event): bool => $event['who'] === $person && ($event['press'] ?? null) === $press);
+
+        return $event === null ? null : $this->inFull($event);
+    }
+
+    /**
+     * [$event] with what was said in it, which is kept from now on.
+     *
+     * @param  Event  $event
+     * @return Event
+     */
+    private function inFull(array $event): array
+    {
+        return isset($event['shut']) ? $this->events[$event['n'] - 1] = $this->opening($event) : $event;
+    }
+
+    /**
+     * The press as it was saved, checked against what stands here.
+     *
+     * @param  Event  $event
+     * @return Event
+     */
+    private function opening(array $event): array
+    {
+        $whole = $this->open === null ? null : ($this->open)($event['n']);
+
+        return $whole !== null && $whole['hash'] === $event['hash'] && $whole['fingerprint'] === $event['fingerprint'] && self::isNext($whole, $event['n'], $event['before'])
+            ? $whole : throw new Refused(Reason::NotWhole);
     }
 
     /** Where the page stood right after event [$n]. */
@@ -615,7 +713,7 @@ final class Page
         $events = array_slice($this->events, 0, $n);
         $versions = array_slice($this->versions, 0, $events[$n - 1]['version']);
 
-        return (new self($versions, $this->owner, $this->others, $this->kind, $events))->state();
+        return (new self($versions, $this->owner, $this->others, $this->kind, $events, $this->open))->state();
     }
 
     /** A name is something somebody can read: with a letter in it. Empty when it is none. */

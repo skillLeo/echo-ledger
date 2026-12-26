@@ -20,14 +20,16 @@ require_once __DIR__.'/Support/fact_world.php';
 */
 
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
-const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement|ClientSentences)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements|sentences)\b/';
+const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement|ClientAgreementEvent|ClientSentences)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements|agreement_events|sentences)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
-    'app/Models/ClientAgreement.php', 'app/Models/ClientSentences.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
+    'app/Models/ClientAgreement.php', 'app/Models/ClientAgreementEvent.php', 'app/Models/ClientSentences.php',
+    // A page after a call as its rows, for the door only (see ONE_DOOR_PAGE_ROWS).
+    'app/Services/Madad/Agreed/PageRows.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
     // "Export my data": every row of the project's own maker at once, where the door gives one project's. Its test counts the rows.
     'app/Services/Madad/KnownForExport.php',
     'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
     'database/migrations/2027_03_10_000001_add_second_to_client_facts.php', 'database/migrations/2027_03_12_000001_a_long_call_remembers_its_part.php', 'database/migrations/2027_03_13_000001_create_client_sentences_table.php',
-    'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php'];
+    'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php', 'database/migrations/2027_03_16_000001_a_page_keeps_every_press.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
@@ -71,6 +73,12 @@ const ONE_DOOR_CALLERS = [
  * it one version of one agreement and takes one answer. Only the class that finds the link belongs here.
  */
 const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
+
+/** The same for a page after a call, behind the link of one person of it: `pageOnLink`, that page and one press on it. */
+const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php'];
+
+/** Who may name the rows of these pages: the door, and the check of each night, which takes ids and no row. */
+const ONE_DOOR_PAGE_ROWS = ['app/Providers/MadadServiceProvider.php', 'app/Services/Madad/ProjectFacts.php'];
 
 /** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, and the check that throws a sentence away before anybody sees it. */
 const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
@@ -118,13 +126,15 @@ it('lets nothing in the application name the tables or models behind the door', 
     $allowed = ONE_DOOR_FILES;
     sort($allowed);
 
-    // Everything of the door but the page's one method.
-    $more = array_map(fn (string $text): string => str_replace(['use App\Services\Madad\ProjectFacts;', 'ProjectFacts::onPage('], '', $text), $code);
+    // Everything of the door but the one method of each public page. The comments of the page's classes name it too.
+    $more = array_map(fn (string $text): string => str_replace(['use App\Services\Madad\ProjectFacts;', 'ProjectFacts::onPage(', 'ProjectFacts::pageOnLink(', 'door of a project (ProjectFacts)'], '', $text), $code);
 
     // The search finds what is there: every allowed file names them, and no other file does.
     expect($named)->toBe($allowed)
         ->and(oneDoorNamedIn($more, '/\bProjectFacts\b/'))->toBe(ONE_DOOR_CALLERS)
         ->and(oneDoorNamedIn($code, '/ProjectFacts::onPage\(/'))->toBe(ONE_DOOR_PAGE)
+        ->and(oneDoorNamedIn($code, '/ProjectFacts::pageOnLink\(/'))->toBe(ONE_DOOR_PAGE_AFTER)
+        ->and(oneDoorNamedIn($code, '/\bPageRows::/'))->toBe(ONE_DOOR_PAGE_ROWS)
         ->and(oneDoorNamedIn($code, '/\bprivateRules\b/'))->toBe(ONE_DOOR_RULE_READERS);
 });
 
