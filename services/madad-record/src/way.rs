@@ -62,7 +62,7 @@ pub struct Counts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
     Goes,
-    /// Not yet: the relay has not heard on this connection that the call is being recorded.
+    /// Not yet: the relay has not heard on this connection that the call is being recorded, or that its sound had stopped.
     Waits,
     /// Nobody may have it: what waits is thrown away, and what comes too.
     Unwanted,
@@ -119,6 +119,11 @@ impl State {
 
     fn is_recorded(self) -> bool {
         matches!(self.moment, Moment::Before | Moment::Live)
+    }
+
+    /// The relay takes sound of the call in it.
+    fn has_sound(self) -> bool {
+        self.is_recorded() && self.is_wanted() && self.checks == Checks::On
     }
 }
 
@@ -305,9 +310,22 @@ impl Way {
             return Sound::Unwanted;
         }
         match self.told {
-            Some(told) if told.is_recorded() && told.checks == Checks::On => Sound::Goes,
+            Some(told) if told.has_sound() && !self.has_untold_stop() => Sound::Goes,
             _ => Sound::Waits,
         }
+    }
+
+    /// The sound had stopped and goes on, and the relay has not heard of the stop yet. What was recorded before it may be thrown
+    /// away, and with newer sound the relay would take the hole for quiet: a line would end there without its last word. A pause
+    /// that is the last thing here is none: the sound from before it goes first ([`Next::AfterSound`]).
+    fn has_untold_stop(&self) -> bool {
+        let mut waiting = self.texts.iter().filter_map(|text| match text.about {
+            About::State(state) => Some(state),
+            _ => None,
+        });
+        let goes_on = waiting.clone().skip_while(|state| state.has_sound()).any(|state| state.has_sound());
+        // Somebody wants the sound now, so it goes on behind such a state too.
+        goes_on || waiting.any(|state| !state.is_wanted())
     }
 
     pub fn next(&mut self, steady_ms: u64) -> Next {

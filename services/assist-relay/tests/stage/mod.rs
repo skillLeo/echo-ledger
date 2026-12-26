@@ -405,6 +405,8 @@ pub struct App<S = DuplexStream> {
     pub sound: Option<&'static str>,
     /// When ear 1 heard each word of a line, from its start on. Empty: it does not say.
     pub said: Vec<[u64; 2]>,
+    /// The connection takes nothing: what the keeper gives out for the relay waits here, with the time of it.
+    pub held: Option<Vec<(Now, Out)>>,
 }
 
 /// What the first ticket of a call says, with all the money a call can have.
@@ -532,6 +534,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             stood_ms: 0,
             sound: None,
             said: Vec::new(),
+            held: None,
         };
         app.give(out).await;
         app
@@ -547,20 +550,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
     pub async fn pauses(&mut self, ms: u64) {
         self.stands().await;
         self.pass(ms).await;
-        self.goes_on().await;
+        self.resumes().await;
     }
 
     /// The recording is paused.
     pub async fn stands(&mut self) {
+        self.stands_and_says(json!({"state": "paused"})).await;
+    }
+
+    pub async fn stands_and_says(&mut self, state: Value) {
         self.stands_at_ms = Some(self.at_ms());
-        self.put("call", json!({"state": "paused"})).await;
+        self.put("call", state).await;
     }
 
     /// It goes on where it stopped.
-    pub async fn goes_on(&mut self) {
+    pub async fn resumes(&mut self) {
+        self.resumes_and_says(json!({"state": "live"})).await;
+    }
+
+    pub async fn resumes_and_says(&mut self, state: Value) {
         let stood_at_ms = self.stands_at_ms.take().expect("it stands");
         self.stood_ms += self.at_ms() - stood_at_ms;
-        self.put("call", json!({"state": "live"})).await;
+        self.put("call", state).await;
     }
 
     pub fn now(&self) -> Now {
@@ -577,14 +588,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
 
     /// What the keeper says goes to the windows and to the relay, its jobs to the relay.
     pub async fn give(&mut self, out: Vec<Out>) {
+        let now = self.now();
         for out in out {
+            let is_held = self.held.as_mut().map(|held| held.push((now, out.clone()))).is_some();
             match out {
                 Out::Send(message) => {
                     let after = self.line_ended.elapsed().as_millis() as u64;
                     let message: Value = serde_json::from_str(&message.json).unwrap();
-                    self.send(&message).await;
+                    if !is_held {
+                        self.send(&message).await;
+                    }
                     self.seen.push((after, message));
                 }
+                Out::Do(_) if is_held => {}
                 Out::Do(Job::SecondEar(job)) => {
                     let mut message = json!({"type": "job", "call": self.record, "at_ms": self.at_ms(), "do": "second_ear", "data": job});
                     message["data"]["ear1"] = json!("soniox-rt-v6");
