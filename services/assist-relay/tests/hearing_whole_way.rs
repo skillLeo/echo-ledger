@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 use sound::{Numbers, voice};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::sleep;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -816,8 +817,22 @@ async fn ends(app: &mut App<MaybeTlsStream<TcpStream>>, call: &Call, line: &Line
         .await;
 }
 
+/// So many calls at once for each core, over all tests of this file. More of them only take the time from each other, and then a relay
+/// has no place for a line that would be heard twice on any real machine. The calls of one run always run together.
+const AT_ONCE: usize = 8;
+
+async fn its_turn(calls: usize) -> SemaphorePermit<'static> {
+    static TURNS: OnceLock<(usize, Semaphore)> = OnceLock::new();
+    let (all, turns) = TURNS.get_or_init(|| {
+        let all = AT_ONCE * std::thread::available_parallelism().map_or(1, usize::from);
+        (all, Semaphore::new(all))
+    });
+    turns.acquire_many(calls.min(*all) as u32).await.unwrap()
+}
+
 /// Runs these calls at the same time. Every clip that left.
 async fn run(calls: &[&Call]) -> (Vec<App<MaybeTlsStream<TcpStream>>>, Vec<Left>) {
+    let _turn = its_turn(calls.len()).await;
     let hearing = Arc::new(Hearing::default());
     let all = calls.iter().flat_map(|call| call.dictionary.clone()).collect();
     assert!(hearing.dictionary.set(all).is_ok());
