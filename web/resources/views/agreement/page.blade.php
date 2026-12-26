@@ -142,7 +142,7 @@
                     @if ($last !== null)
                         <p class="small">{{ $say($last->answer === 'yes' ? 'was_yes' : 'was_different') }}</p>
                     @endif
-                    <p class="small">{{ $say('foot') }} {{ $say('record') }}</p>
+                    <p class="small">{{ $say('foot') }}</p>
                 </div>
             </form>
         </main>

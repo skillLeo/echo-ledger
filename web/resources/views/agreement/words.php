@@ -5,7 +5,8 @@ declare(strict_types=1);
 /*
 | The words of the client's page (App\Http\Controllers\AgreementPageController), in its three languages. The points, the
 | name and the time of the call come from the agreement itself. Nobody knows who pressed a button, so no sentence names
-| the client. `code` is the language for dates, `at_format` how one is written (Carbon's translatedFormat).
+| the client. No sentence says whether a page is binding, or a contract: that is a question for a lawyer. `code` is the
+| language for dates, `at_format` how one is written (Carbon's translatedFormat).
 |
 | needs_native_check: ar, ur
 */
@@ -26,7 +27,6 @@ return [
         'fix_hint' => 'Tap a line above, then write here',
         'wrong' => 'different',
         'foot' => 'You do not need an account. :name gets your answer with the date and time.',
-        'record' => 'This is a record of what was said, not a signed contract.',
         'done' => 'Thank you',
         'done_text' => ':name can see your yes now. Saved on :at.',
         'sent' => 'Sent to :name',
@@ -57,7 +57,6 @@ return [
         'fix_hint' => 'اضغط على سطر في الأعلى ثم اكتب هنا',
         'wrong' => 'مختلف',
         'foot' => 'لا تحتاج إلى حساب. يصل ردك إلى :name مع التاريخ والوقت.',
-        'record' => 'هذا سجل لما قيل، وليس عقدًا موقّعًا.',
         'done' => 'شكرًا لك',
         'done_text' => 'يستطيع :name رؤية موافقتك الآن. حُفظت يوم :at.',
         'sent' => 'أُرسل إلى :name',
@@ -88,7 +87,6 @@ return [
         'fix_hint' => 'اوپر کسی سطر پر ٹیپ کریں، پھر یہاں لکھیں',
         'wrong' => 'مختلف',
         'foot' => 'آپ کو اکاؤنٹ کی ضرورت نہیں۔ آپ کا جواب تاریخ اور وقت کے ساتھ :name کو مل جائے گا۔',
-        'record' => 'یہ کہی گئی باتوں کا ریکارڈ ہے، دستخط شدہ معاہدہ نہیں۔',
         'done' => 'شکریہ',
         'done_text' => ':name اب آپ کی ہاں دیکھ سکتے ہیں۔ محفوظ ہوا: :at۔',
         'sent' => ':name کو بھیج دیا گیا',

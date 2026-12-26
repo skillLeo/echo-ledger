@@ -10,6 +10,7 @@ use App\Models\ClientAgreementLink;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Projects\ProjectTree;
 use App\Services\Workspaces\Workspaces;
@@ -103,7 +104,7 @@ it('shows the newest version that was sent, one language at a time', function ()
 
     $page = $this->get("/m/a/{$w['token']}")->assertOk();
     $page->assertSee('lang="en" dir="ltr"', false)->assertSee('Is this what we agreed?')->assertSee('Khalid')->assertSee('Call on Tuesday 5 January 2027, 8:00 AM')
-        ->assertSee('6,000 SAR')->assertSee('50% before the work starts')->assertSee('This is a record of what was said, not a signed contract.')
+        ->assertSee('6,000 SAR')->assertSee('50% before the work starts')
         ->assertDontSee('5,000 SAR')->assertDontSee('الموقع')->assertDontSee($w['client']->name);
     $arabic = $this->get("/m/a/{$w['token']}?lang=ar")->assertOk();
     $arabic->assertSee('lang="ar" dir="rtl"', false)->assertSee('خالد')->assertSee('6,000 ريال')->assertDontSee('6,000 SAR');
@@ -126,7 +127,9 @@ it('speaks Urdu too, and has every sentence in every language', function () {
             preg_match_all('/:(?:name|when|at)\b/', $words['en'][$key], $there);
             sort($here[0]);
             sort($there[0]);
-            expect($here[0])->toBe($there[0], "{$language}: {$key}");
+            expect($here[0])->toBe($there[0], "{$language}: {$key}")
+                // Whether a page is binding, or a contract, is a question for a lawyer: no sentence here answers it.
+                ->and(PageWords::forbidden($text))->toBe([], "{$language}: {$key}");
         }
     }
 });

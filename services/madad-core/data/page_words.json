@@ -1,0 +1,459 @@
+{
+ "version": 1,
+ "about": "Words for the page after a call (web/app/Services/Madad/Agreed). One place for all languages. A native reader must check Arabic and Urdu.",
+ "maybe": {
+  "en": [
+   "i could",
+   "we could",
+   "it could",
+   "that could",
+   "could be",
+   "might",
+   "i may",
+   "we may",
+   "it may",
+   "they may",
+   "he may",
+   "she may",
+   "may be",
+   "may not",
+   "maybe",
+   "perhaps",
+   "probably",
+   "possibly",
+   "if possible",
+   "try to",
+   "we will see",
+   "we'll see",
+   "i think",
+   "hopefully",
+   "inshallah"
+  ],
+  "ar": [
+   "يمكن",
+   "ربما",
+   "احتمال",
+   "من الممكن",
+   "ممكن يكون",
+   "ممكن أرسل",
+   "ممكن نرسل",
+   "ممكن أدفع",
+   "ممكن ندفع",
+   "ممكن نخلص",
+   "ممكن أخلص",
+   "نحاول",
+   "بحاول",
+   "أحاول",
+   "إن شاء الله",
+   "ان شاء الله",
+   "انشاء الله",
+   "نشوف",
+   "على الأغلب",
+   "أظن",
+   "أعتقد"
+  ],
+  "ur": [
+   "شاید",
+   "ہو سکتا ہے",
+   "ممکن ہے",
+   "کوشش",
+   "ان شاء اللہ",
+   "انشاءاللہ",
+   "دیکھتے ہیں",
+   "میرا خیال ہے"
+  ],
+  "ur-Latn": [
+   "shayad",
+   "ho sakta hai",
+   "mumkin hai",
+   "koshish",
+   "inshallah",
+   "dekhte hain",
+   "mera khayal hai"
+  ]
+ },
+ "wants_to_sign": {
+  "en": [
+   "contract",
+   "agreement",
+   "sign it",
+   "sign this",
+   "sign the",
+   "signature",
+   "signed copy"
+  ],
+  "ar": [
+   "عقد",
+   "العقد",
+   "اتفاقية",
+   "الاتفاقية",
+   "نوقع",
+   "أوقع",
+   "توقيع",
+   "التوقيع"
+  ],
+  "ur": [
+   "معاہدہ",
+   "معاہدے",
+   "کنٹریکٹ",
+   "ایگریمنٹ",
+   "دستخط"
+  ],
+  "ur-Latn": [
+   "contract",
+   "agreement",
+   "dastakhat",
+   "muahida",
+   "sign karo",
+   "sign kar"
+  ]
+ },
+ "official_office": {
+  "about": "Subjects that Madad never offers to sign. The page says that this needs an official office. The list is for the check by code. The AI also marks the subject, and one of the two is enough to stop.",
+  "sale of a house or land": {
+   "en": [
+    "sell the house",
+    "buy the house",
+    "sale of the house",
+    "sell the apartment",
+    "buy the apartment",
+    "sell the flat",
+    "buy the flat",
+    "sell the land",
+    "buy the land",
+    "title deed"
+   ],
+   "ar": [
+    "بيع الشقة",
+    "شراء الشقة",
+    "بيع البيت",
+    "شراء البيت",
+    "بيع الأرض",
+    "شراء الأرض",
+    "بيع الفيلا",
+    "شراء الفيلا",
+    "صك",
+    "سند الملكية"
+   ],
+   "ur": [
+    "مکان کی فروخت",
+    "گھر کی فروخت",
+    "زمین کی فروخت",
+    "پلاٹ کی فروخت",
+    "فلیٹ کی فروخت",
+    "رجسٹری"
+   ],
+   "ur-Latn": [
+    "makan ki farokht",
+    "zameen ki farokht",
+    "plot ki farokht",
+    "registry"
+   ]
+  },
+  "family or a will": {
+   "en": [
+    "last will",
+    "testament",
+    "inheritance",
+    "divorce",
+    "custody",
+    "marriage contract"
+   ],
+   "ar": [
+    "وصية",
+    "ميراث",
+    "الميراث",
+    "طلاق",
+    "حضانة",
+    "عقد الزواج",
+    "عقد زواج"
+   ],
+   "ur": [
+    "وصیت",
+    "وراثت",
+    "طلاق",
+    "نکاح نامہ",
+    "بچوں کی تحویل"
+   ],
+   "ur-Latn": [
+    "wasiyat",
+    "warasat",
+    "talaq",
+    "nikah nama"
+   ]
+  },
+  "power of attorney": {
+   "en": [
+    "power of attorney"
+   ],
+   "ar": [
+    "وكالة شرعية",
+    "توكيل رسمي",
+    "وكالة عامة"
+   ],
+   "ur": [
+    "مختار نامہ",
+    "پاور آف اٹارنی"
+   ],
+   "ur-Latn": [
+    "mukhtar nama",
+    "power of attorney"
+   ]
+  },
+  "a cheque": {
+   "en": [
+    "cheque",
+    "check as a guarantee"
+   ],
+   "ar": [
+    "شيك",
+    "شيكات"
+   ],
+   "ur": [
+    "چیک بک",
+    "بینک چیک"
+   ],
+   "ur-Latn": [
+    "cheque"
+   ]
+  }
+ },
+ "never_on_a_page": {
+  "about": "Madad never says if a page is binding or not. That is a question for a lawyer, and it is different in every country.",
+  "en": [
+   "legally binding",
+   "legal binding",
+   "not binding",
+   "non-binding",
+   "nonbinding",
+   "not a contract",
+   "not a signed contract",
+   "legal advice",
+   "guaranteed by law"
+  ],
+  "ar": [
+   "ملزم قانونيا",
+   "ملزمة قانونيا",
+   "ملزم قانونًا",
+   "ملزمة قانونًا",
+   "غير ملزم",
+   "غير ملزمة",
+   "ليس عقدا",
+   "ليست عقدا"
+  ],
+  "ur": [
+   "قانونی طور پر پابند",
+   "قانونی پابندی",
+   "پابند نہیں",
+   "یہ معاہدہ نہیں",
+   "دستخط شدہ معاہدہ نہیں"
+  ]
+ },
+ "months": {
+  "en": [
+   "January",
+   "February",
+   "March",
+   "April",
+   "May",
+   "June",
+   "July",
+   "August",
+   "September",
+   "October",
+   "November",
+   "December"
+  ],
+  "ar": [
+   "يناير",
+   "فبراير",
+   "مارس",
+   "أبريل",
+   "مايو",
+   "يونيو",
+   "يوليو",
+   "أغسطس",
+   "سبتمبر",
+   "أكتوبر",
+   "نوفمبر",
+   "ديسمبر"
+  ],
+  "ur": [
+   "جنوری",
+   "فروری",
+   "مارچ",
+   "اپریل",
+   "مئی",
+   "جون",
+   "جولائی",
+   "اگست",
+   "ستمبر",
+   "اکتوبر",
+   "نومبر",
+   "دسمبر"
+  ]
+ },
+ "weekdays": {
+  "about": "Monday first, as in Python's weekday().",
+  "en": [
+   "Monday",
+   "Tuesday",
+   "Wednesday",
+   "Thursday",
+   "Friday",
+   "Saturday",
+   "Sunday"
+  ],
+  "ar": [
+   "الإثنين",
+   "الثلاثاء",
+   "الأربعاء",
+   "الخميس",
+   "الجمعة",
+   "السبت",
+   "الأحد"
+  ],
+  "ur": [
+   "پیر",
+   "منگل",
+   "بدھ",
+   "جمعرات",
+   "جمعہ",
+   "ہفتہ",
+   "اتوار"
+  ]
+ },
+ "money": {
+  "about": "How code writes money on a page. The digits are the same in all languages. In Arabic the word changes with the last two digits: 3 to 10 few, 11 to 99 many, everything else other (5 ريالات, 80 ريالًا, 5,000 ريال).",
+  "en": {
+   "SAR": "SAR",
+   "AED": "AED",
+   "QAR": "QAR",
+   "KWD": "KWD",
+   "BHD": "BHD",
+   "OMR": "OMR",
+   "PKR": "rupees",
+   "USD": "US dollars",
+   "GBP": "pounds",
+   "EUR": "euros"
+  },
+  "ar": {
+   "SAR": {
+    "few": "ريالات",
+    "many": "ريالًا",
+    "other": "ريال"
+   },
+   "AED": {
+    "few": "دراهم",
+    "many": "درهمًا",
+    "other": "درهم"
+   },
+   "QAR": {
+    "few": "ريالات قطرية",
+    "many": "ريالًا قطريًا",
+    "other": "ريال قطري"
+   },
+   "KWD": {
+    "few": "دنانير كويتية",
+    "many": "دينارًا كويتيًا",
+    "other": "دينار كويتي"
+   },
+   "BHD": {
+    "few": "دنانير بحرينية",
+    "many": "دينارًا بحرينيًا",
+    "other": "دينار بحريني"
+   },
+   "OMR": {
+    "few": "ريالات عمانية",
+    "many": "ريالًا عمانيًا",
+    "other": "ريال عماني"
+   },
+   "PKR": {
+    "few": "روبيات باكستانية",
+    "many": "روبية باكستانية",
+    "other": "روبية باكستانية"
+   },
+   "USD": {
+    "few": "دولارات أمريكية",
+    "many": "دولارًا أمريكيًا",
+    "other": "دولار أمريكي"
+   },
+   "GBP": {
+    "few": "جنيهات إسترلينية",
+    "many": "جنيهًا إسترلينيًا",
+    "other": "جنيه إسترليني"
+   },
+   "EUR": "يورو"
+  },
+  "ur": {
+   "SAR": "ریال",
+   "AED": "درہم",
+   "QAR": "قطری ریال",
+   "KWD": "کویتی دینار",
+   "BHD": "بحرینی دینار",
+   "OMR": "عمانی ریال",
+   "PKR": "روپے",
+   "USD": "ڈالر",
+   "GBP": "پاؤنڈ",
+   "EUR": "یورو"
+  },
+  "three_decimals": [
+   "KWD",
+   "BHD",
+   "OMR"
+  ]
+ },
+ "big_amount": {
+  "about": "From this amount on, the law of the country wants written proof. So Madad suggests an agreement to sign. Read on 25 Dec 2026: UAE evidence law 35/2022 Art. 66, Saudi evidence law Art. 66. Other countries stay empty until a lawyer has answered.",
+  "AE": {
+   "unit": "AED",
+   "from": 50000
+  },
+  "SA": {
+   "unit": "SAR",
+   "from": 100000
+  }
+ },
+ "next_week_word": {
+  "about": "\"Next Thursday\" can be this week or the week after. So the user must tap the right day. In Arabic, القادم and الجاي mean the coming one.",
+  "en": [
+   "next"
+  ],
+  "ar": [],
+  "ur": [
+   "اگلے",
+   "اگلی",
+   "اگلا"
+  ],
+  "ur-Latn": [
+   "agle",
+   "agli",
+   "agla"
+  ]
+ },
+ "half": {
+  "about": "These words are 50 percent.",
+  "en": [
+   "half"
+  ],
+  "ar": [
+   "نص",
+   "نصف",
+   "النص",
+   "النصف"
+  ],
+  "ur": [
+   "آدھا",
+   "آدھی",
+   "آدھے",
+   "نصف"
+  ],
+  "ur-Latn": [
+   "aadha",
+   "aadhi",
+   "aadhe",
+   "adha",
+   "adhi"
+  ]
+ }
+}
