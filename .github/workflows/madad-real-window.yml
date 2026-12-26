@@ -7,8 +7,9 @@
 #
 # Never on a working branch's push: only on ci/madad-real-<n>, which names the build in
 # desktop/scripts/madad-real-window/build.txt, or by hand once this file is on the default branch. That file may also choose the
-# tests, on lines of their own: "only: none" and "calls: fifty". "calls: processor" also needs the build of the app that people have
-# today, to compare with: "today: ci/train-<n>". No secret is used.
+# tests, on lines of their own: "only: none" and "calls: fifty", and for "calls: long" how long: "minutes: 10" (180 without it).
+# "calls: processor" also needs the build of the app that people have today, to compare with: "today: ci/train-<n>".
+# No secret is used.
 name: Madad real window
 
 on:
@@ -17,13 +18,16 @@ on:
   workflow_dispatch:
     inputs:
       build:
-        description: The branch of the test build (ci/madad-desktop-<n>)
+        description: The branch of the test build (ci/madad-<n> or ci/madad-desktop-<n>)
         required: true
       only:
         description: Which tests of the window, or none (plain,typing,clock,killed,screen,narrow,busy,shared)
         required: false
       calls:
         description: Which real recordings, or none (headset,held,server; fifty calls and processor take half an hour each, long takes three hours)
+        required: false
+      minutes:
+        description: How many minutes the long one records (180)
         required: false
       today:
         description: For processor, the branch of today's app (ci/train-<n>)
@@ -50,6 +54,7 @@ jobs:
       windows_today: ${{ steps.find.outputs.windows_today }}
       only: ${{ steps.which.outputs.only }}
       calls: ${{ steps.which.outputs.calls }}
+      minutes: ${{ steps.which.outputs.minutes }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -64,6 +69,7 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
           CALLS: ${{ inputs.calls }}
+          MINUTES: ${{ inputs.minutes }}
         run: sh desktop/scripts/madad-real-window/which.sh desktop/scripts/madad-real-window/build.txt >> "$GITHUB_OUTPUT"
       # The newest run that kept its files, also one with a red test in it: these tests judge the window for themselves.
       - name: Find the newest builds of that branch
@@ -77,7 +83,7 @@ jobs:
           CALLS: ${{ steps.which.outputs.calls }}
         run: |
           [ -n "$FROM" ] || FROM=$(head -1 desktop/scripts/madad-real-window/build.txt)
-          case "$FROM" in ci/madad-desktop-*) ;; *) echo "::error::$FROM is no test build"; exit 1 ;; esac
+          case "$FROM" in ci/madad-desktop-*|ci/madad-[0-9]*) ;; *) echo "::error::$FROM is no test build"; exit 1 ;; esac
           case ",$CALLS," in
             *,processor,*)
               [ -n "$TODAY" ] || TODAY=$(sed -n 's/^today: *//p' desktop/scripts/madad-real-window/build.txt | tr -d '\r' | head -1)
@@ -228,6 +234,7 @@ jobs:
       - name: Record
         env:
           CALLS: ${{ needs.build.outputs.calls }}
+          MINUTES: ${{ needs.build.outputs.minutes }}
         run: |
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
           cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
@@ -238,7 +245,7 @@ jobs:
             hdiutil detach /tmp/echoledger-today
             set -- --today "$RUNNER_TEMP/EchoLedger.app"
           fi
-          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS" "$@"
+          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS" --minutes "$MINUTES" "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -282,6 +289,7 @@ jobs:
         shell: pwsh
         env:
           CALLS: ${{ needs.build.outputs.calls }}
+          MINUTES: ${{ needs.build.outputs.minutes }}
           SOUND: ${{ steps.sound.outputs.sound }}
         run: |
           if ($env:SOUND -ne 'true') { throw 'VB-Cable did not install on this runner: nothing could be recorded.' }
@@ -298,7 +306,7 @@ jobs:
           $app = Install 'installer' 'EchoLedger Test' 'echoledger-test.exe'
           $more = @()
           if (Test-Path today) { $more = @('--today', (Install 'today' 'EchoLedger' 'echoledger-desktop.exe')) }
-          node desktop/scripts/madad-real-window/call.mjs --app $app --out "$env:RUNNER_TEMP/real-call" --only $env:CALLS @more
+          node desktop/scripts/madad-real-window/call.mjs --app $app --out "$env:RUNNER_TEMP/real-call" --only $env:CALLS --minutes $env:MINUTES @more
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

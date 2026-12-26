@@ -358,12 +358,15 @@ test("which tests a run makes: by hand, else as build.txt says, else the usual o
     const ran = spawnSync("sh", [fileURLToPath(new URL("which.sh", import.meta.url)), file], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" });
     return ran.status === 0 ? ran.stdout.trim().split("\n") : ran.status;
   };
-  const usual = ["only=plain,typing,clock,killed,screen,narrow,busy,shared", "calls=headset,held,server"];
+  const usual = ["only=plain,typing,clock,killed,screen,narrow,busy,shared", "calls=headset,held,server", "minutes=180"];
   try {
     assert.deepEqual(which("ci/madad-desktop-9\n"), usual);
-    assert.deepEqual(which("ci/madad-desktop-9\nonly: none\ncalls: fifty\n"), ["only=none", "calls=fifty"]);
-    assert.deepEqual(which("ci/madad-desktop-9\r\ncalls: fifty\r\n"), [usual[0], "calls=fifty"]);
-    assert.deepEqual(which("ci/madad-desktop-9\ncalls: fifty\n", { CALLS: "long", ONLY: "" }), [usual[0], "calls=long"]);
+    assert.deepEqual(which("ci/madad-desktop-9\nonly: none\ncalls: fifty\n"), ["only=none", "calls=fifty", usual[2]]);
+    assert.deepEqual(which("ci/madad-desktop-9\r\ncalls: fifty\r\n"), [usual[0], "calls=fifty", usual[2]]);
+    assert.deepEqual(which("ci/madad-desktop-9\ncalls: fifty\n", { CALLS: "long", ONLY: "" }), [usual[0], "calls=long", usual[2]]);
+    assert.deepEqual(which("ci/madad-39\nonly: none\ncalls: long\nminutes: 10\n"), ["only=none", "calls=long", "minutes=10"]);
+    assert.deepEqual(which("ci/madad-39\ncalls: long\nminutes: 10\n", { MINUTES: "30" }), [usual[0], "calls=long", "minutes=30"]);
+    assert.equal(which("ci/madad-39\nminutes: 10;id\n"), 1);
     assert.equal(which("ci/madad-desktop-9\ncalls: $(id)\n"), 1);
   } finally { rmSync(folder, { recursive: true }); }
 });
