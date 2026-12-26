@@ -29,7 +29,7 @@ pub fn wait(ends: &mut Vec<Instant>, now: Instant) -> Duration {
 /// Watches the window's processes for as long as it is open (Windows; a Mac's window library does it itself).
 pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
     #[cfg(windows)]
-    {
+    if cfg!(debug_assertions) {
         let watched = window.clone();
         let _ = window.with_webview(move |webview| {
             use webview2_com::Microsoft::Web::WebView2::Win32::{
