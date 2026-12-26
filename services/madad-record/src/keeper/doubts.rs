@@ -2,7 +2,7 @@
 //! answers (contract, section 5).
 
 use super::line::{
-    add_votes, as_it_stands, close_ranges, follow_per, has_bad_sound, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, waits_for,
+    add_votes, as_it_stands, as_part, close_ranges, follow_per, has_bad_sound, is_changed, is_line_open, is_said, is_used, may_be_clear, may_stay_clear, may_turn, mend, note_missing, partners, put_words, reading_of, standing, waits_for,
     with_partners, with_reading,
 };
 use super::places::{at, fits, overlap, tidy, units, word_places};
@@ -80,11 +80,13 @@ struct Shape {
     line: Line,
     asked: Vec<Asked>,
     waiting: Vec<Waiting>,
+    /// See [`Entry::highest`].
+    highest: u32,
 }
 
 impl Entry {
     fn shape(&self) -> Shape {
-        Shape { line: self.line.clone(), asked: self.asked.clone(), waiting: self.waiting.clone() }
+        Shape { line: self.line.clone(), asked: self.asked.clone(), waiting: self.waiting.clone(), highest: self.highest }
     }
 
     /// Whether news about this fact waits for the translation of its words.
@@ -175,10 +177,24 @@ impl Shape {
             }
         }
         follow_per(&before, &mut line.facts);
+        let mut highest = self.highest;
+        for one in all.iter().filter(|one| one.fact.state == State::Clear && matches!(one.by, By::Tap | By::Answer)) {
+            let plain = Entry::plain_line(&line, &asked);
+            let parts = plain.facts.iter().find(|fact| fact.id == one.fact.id).map(|fact| facts::said_apart(&plain.shown.text, lang, fact)).unwrap_or_default();
+            let (Some(k), Some((last, others))) = (line.facts.iter().position(|fact| fact.id == one.fact.id), parts.split_last()) else { continue };
+            // Both numbers are said now, each on its own words: the last one is this fact, and each other one is a new one.
+            let whole = line.facts[k].clone();
+            line.facts[k] = as_part(&whole, last);
+            for (n, part) in others.iter().enumerate() {
+                highest += 1;
+                line.facts.insert(k + n, Fact { id: format!("{}/f{highest}", line.id), ..as_part(&whole, part) });
+                own.insert(k + n, State::Clear);
+            }
+        }
         close_ranges(&mut line.facts);
         let kept = |id: &str| self.waiting.iter().find(|one| one.id == id && !is_in(id)).and_then(|one| one.change.clone());
         let waiting = with_partners(&mut line.facts, &own).into_iter().map(|id| Waiting { change: kept(&id), id }).collect();
-        Some(Shape { line, asked, waiting })
+        Some(Shape { line, asked, waiting, highest })
     }
 
     /// The words a translation is made from: those of the line without its open questions.
@@ -394,8 +410,9 @@ impl Keeper {
         let Some(mut whole) = whole.filter(|whole| is_question || by_two(whole)) else { return false };
         if is_question {
             // The words of a settled line stay, so the reading that stands there is the first one.
-            let k = whole.readings.iter().position(|reading| reading.value == stands);
-            if let Some((k, words)) = k.zip(at(&line.shown.text, whole.in_shown)) {
+            let words = at(&line.shown.text, whole.in_shown);
+            let k = whole.readings.iter().position(|reading| Some(reading.text.as_str()) == words).or_else(|| whole.readings.iter().position(|reading| reading.value == stands));
+            if let Some((k, words)) = k.zip(words) {
                 words.clone_into(&mut whole.readings[k].text);
                 whole.readings.swap(0, k);
             }
@@ -894,7 +911,7 @@ impl Keeper {
     fn put_into(&mut self, i: usize, shape: &Shape, change: &Change, text: Option<(String, Translator)>) {
         let now = self.now.steady_ms;
         let lang = self.lang_of(&self.lines[i].line);
-        let Shape { mut line, asked, waiting } = match shape.with(change, &lang, now + ANSWER_MS) {
+        let Shape { mut line, asked, waiting, .. } = match shape.with(change, &lang, now + ANSWER_MS) {
             Some(Ok(next)) => next,
             Some(Err(waits)) => {
                 self.lines[i].waiting = waits.waiting;
@@ -1227,7 +1244,9 @@ impl Keeper {
         };
         let entry = &self.lines[i];
         let facts = &entry.line.facts;
-        let can_be_asked = |fact: &&Fact| matches!(fact.state, State::Clear | State::NotChecked | State::Unsure);
+        // "4,000 riyals and 500 riyals": our user has said that these are the words, and no ear can hear which price is meant.
+        let is_apart = |fact: &Fact| is_number(fact) && facts.iter().any(|other| other.id != fact.id && is_number(other) && other.in_heard == fact.in_heard);
+        let can_be_asked = |fact: &&Fact| matches!(fact.state, State::Clear | State::NotChecked | State::Unsure) && !is_apart(fact);
         let chosen: Vec<Fact> = match place {
             Some(place) => facts.iter().filter(|fact| overlap(fact.in_shown, place)).cloned().collect(),
             None => facts.iter().filter(|fact| matches!(fact.state, State::NotChecked | State::Unsure)).cloned().collect(),
@@ -1245,7 +1264,8 @@ impl Keeper {
             return;
         }
         let room = room_for_doubts(&self.lines[i].line);
-        for fact in chosen.iter().filter(can_be_asked).take(room) {
+        let chosen: Vec<Fact> = chosen.into_iter().filter(|fact| can_be_asked(&fact)).take(room).collect();
+        for fact in &chosen {
             self.lines[i].next_round(&fact.id);
             self.doubt(i, fact, Change { command_id: Some(command_id.to_string()), ..Change::new(fact.clone(), State::Checking, By::User) });
             self.hear_again(i, &fact.id);
@@ -1349,12 +1369,15 @@ fn in_shown(line: &Line, place: Place) -> Option<Place> {
 }
 
 /// Whether `old` is a piece of the number `whole`, which an ear wrote in two: its words are some of the words of this one. Of days too:
-/// "4 thousand and 5 hundred days". And what stands between two pieces: the month of "4 thousand monthly and 5 hundred riyals".
+/// "4 thousand and 5 hundred days".
 fn is_piece(old: &Fact, whole: &Fact) -> bool {
-    let is_number = |fact: &Fact| ["amount", "number"].contains(&fact.kind.as_str());
-    let is_piece = is_number(old) && is_number(whole) || whole.kind == "duration" && (is_number(old) || old.kind == "duration");
-    let is_within = |[from, to]: Place, [start, end]: Place| if is_piece { start <= from && to <= end } else { is_number(whole) && start < from && to < end };
-    old.id != whole.id && old.in_heard.zip(whole.in_heard).is_some_and(|(piece, all)| is_within(piece, all))
+    let is_within = |[from, to]: Place, [start, end]: Place| start <= from && to <= end;
+    let counts = |fact: &Fact| is_number(fact) && (fact.kind != "duration" || whole.kind == "duration");
+    old.id != whole.id && counts(old) && counts(whole) && old.in_heard.zip(whole.in_heard).is_some_and(|(piece, all)| is_within(piece, all))
+}
+
+fn is_number(fact: &Fact) -> bool {
+    matches!(fact.kind.as_str(), "amount" | "number" | "duration")
 }
 
 /// How many more facts of this line may wait for an ear.

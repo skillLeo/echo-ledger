@@ -518,7 +518,7 @@ final class Reader
         if ($size === null || $y < 100 || $y >= $size || $first <= $last || $first - $last > 4 || ! $isPair) {
             return false;
         }
-        $behind = $end + ($two !== null && $b->kind === 'number' ? 2 : 1);
+        $behind = $this->behind($b, $end);
         $between = $this->betweenTwo($begin, $behind);
 
         return $between !== null ? ! $between : ! ($first > $last + 1 && $this->isOrTo($first - 1))
@@ -547,6 +547,25 @@ final class Reader
         return $isCoin ? (string) $late['words'][$word] : null;
     }
 
+    /** The word behind a number that ends with word [$end], and behind the "reels" that may be its coin. */
+    private function behind(Fact $f, int $end): int
+    {
+        return $end + ($f->kind === 'number' && $this->lateCoin($f, $end) !== null ? 2 : 1);
+    }
+
+    /** Nothing but a coin and small words that join stand between the words [$last] and [$first]: "4000 riyals, uh, and 5 hundred". */
+    private function isJoined(int $last, int $first): bool
+    {
+        for ($n = $last + 1; $n < $first; $n++) {
+            $isCoin = array_any(range(max(0, $n - 2), $n), fn (int $from): bool => $from + ($this->at('currency', $from)[1] ?? 0) > $n);
+            if (! $isCoin && ! $this->b->has('own_small', $this->word($n)) && ! isset($this->b->lateMoney['words'][$this->word($n)]) && ($this->look($n)[0] ?? '') !== 'and') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** The tens behind such hundreds, "5 hundred and 50 riyals": they belong to the same number, or nobody knows. */
     private function goesOnBelow(Fact $b, Fact $c): bool
     {
@@ -561,7 +580,9 @@ final class Reader
 
     /**
      * "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without an "and", in
-     * digits, "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred".
+     * digits, "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred". "From 4000 to two
+     * hundred fifty thousand" are two, and so are "between 4000 and two hundred fifty thousand" when no "and" stands inside the
+     * second one.
      */
     private function hundredsBeforeThousands(Fact $a, Fact $b): bool
     {
@@ -569,6 +590,13 @@ final class Reader
         $x = Text::number($a->value) ?? 0;
         $isRound = $x >= 1000 && Text::mod($x, 1000) == 0;
         if ($last === null || $first === null || $end === null || (! $isRound && ($a->size ?? 1) < 1000) || ! in_array($a->kind, ['number', 'amount'], true)) {
+            return false;
+        }
+        if ($first <= $last || $first - $last > 4 || ! $this->isJoined($last, $first) || ($first > $last + 1 && $this->isOrTo($first - 1))) {
+            return false;
+        }
+        $hasAnd = fn (int $n): bool => ($k = $this->look($n)) !== null && ($k[2] || $k[0] === 'and');
+        if ($this->betweenTwo((int) $this->tokenAt($a->start), $this->behind($b, $end)) === true && ! array_any($first < $end ? range($first + 1, $end) : [], $hasAnd)) {
             return false;
         }
         $digits = fn (int $n): int|float => self::readDigits(preg_replace('/^و+/u', '', $this->word($n)) ?? '')[0] ?? 0;
@@ -580,8 +608,7 @@ final class Reader
             return $k !== null && $k[0] === 'scale' && $k[1] >= 1000;
         };
 
-        return $first > $last && $first - $last <= 4
-            && array_any(range($first, $end), fn (int $n): bool => $isHundreds($n) && $n + 2 <= $end && array_any(range($n + 2, $end), $isThousand));
+        return array_any(range($first, $end), fn (int $n): bool => $isHundreds($n) && $n + 2 <= $end && array_any(range($n + 2, $end), $isThousand));
     }
 
     /**

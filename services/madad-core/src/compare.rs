@@ -17,6 +17,7 @@ use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
 use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
+use crate::names::Found;
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -390,6 +391,20 @@ pub struct Compared {
     pub broken: [Option<(usize, usize)>; 2],
     /// The yes or no of each text, as [`crate::key_facts::answer_at`] gives it.
     pub answers: [Option<(&'static str, usize, usize)>; 2],
+    /// The numbers in two pieces that are one question, "4000 and 5 hundred": the `uid`, and where that stands in the first text.
+    joined: Vec<(u64, (i64, i64))>,
+}
+
+impl Compared {
+    /// Whether another doubt, or a name of the second text, stands on the words of such a question. Then nobody would be asked about it.
+    pub(crate) fn takes_in(&self, doubts: &[Doubt], names: &[Found]) -> bool {
+        let place = |d: &Doubt| d.place.or_else(|| d.first.as_ref().map(|f| (f.start, f.end)));
+        let named = names.iter().filter_map(|n| self.places.in_first((n.start, n.end))).map(|(start, end)| (start as i64, end as i64));
+        self.joined.iter().any(|(uid, (start, end))| {
+            let others = doubts.iter().filter(|d| !d.first.iter().chain(&d.second).any(|f| f.uid == *uid)).filter_map(place);
+            others.chain(named.clone()).any(|at| at.0 < *end && *start < at.1)
+        })
+    }
 }
 
 /// The words of a line, each number as one word however it was written: "nine thousand riyals" and "9,000". `nots`: false
@@ -470,19 +485,16 @@ impl Side<'_> {
 /// Lines up what two ears heard. For a third engine that listens again too: "6000 riyals and 900" is another price than 5,000 then, and stays
 /// two numbers.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
-    lined_up(first, second, lang, false, false)
+    two_ears_of(first, second, lang, false, false)
 }
 
 /// The two ears of one line. `keep`: the words of the first ear stand on the screen already and stay, so of a number that both ears wrote in
-/// two pieces the first reading is the one with these words.
-pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> Compared {
-    lined_up(first, second, lang, keep, true)
-}
-
-fn lined_up(first: &str, second: &str, lang: &str, keep: bool, of_a_line: bool) -> Compared {
+/// two pieces the first reading is the one with these words. `joined`: "4000 and 5 hundred" is one question; without it they are two numbers
+/// that nobody could check.
+pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, joined: bool) -> Compared {
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
-    if of_a_line {
+    if joined {
         for f in la.every.iter_mut().chain(&mut lb.every).filter(|f| f.hundreds.is_some()) {
             f.pieces = f.hundreds.take();
         }
@@ -492,11 +504,12 @@ fn lined_up(first: &str, second: &str, lang: &str, keep: bool, of_a_line: bool) 
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
     let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
     if no_line(&la, &lb) {
-        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
+        return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers, joined: Vec::new() };
     }
     let near = share(&la, &lb);
     let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
+    let joined = joined_in(&la, &lb, &beside);
     let (broken_a, broken_b) = (in_pieces(&la, &lb, &|own, other| beside.touch(own, other)), in_pieces(&lb, &la, &|own, other| beside.touch(other, own)));
     in_one(&mut la, broken_a, |or| or == Or::Nothing && !keep);
     in_one(&mut lb, broken_b, |or| or != Or::Nothing || keep);
@@ -505,7 +518,7 @@ fn lined_up(first: &str, second: &str, lang: &str, keep: bool, of_a_line: bool) 
     or_a_thousand(&mut la, &mut lb, &|own, other| beside.touch(own, other));
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
     with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
-    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
+    let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers, joined };
     {
         let mut a = Side { line: &la, known: vec![false; la.toks.len()] };
         let mut b = Side { line: &lb, known: vec![false; lb.toks.len()] };
@@ -529,6 +542,19 @@ fn lined_up(first: &str, second: &str, lang: &str, keep: bool, of_a_line: bool) 
     }
     (out.first, out.second, out.places.beside) = (listed(la), listed(lb), Some(beside));
     out
+}
+
+/// See [`Compared::joined`]. When only the second ear has the two, it is the number of the first one beside them.
+fn joined_in(la: &Line, lb: &Line, beside: &Beside) -> Vec<(u64, (i64, i64))> {
+    let two = |f: &Fact| f.pieces.as_ref().filter(|p| p.or.is_never_clear()).map(|p| Fact { start: p.at.0, ..f.clone() });
+    let there = |f: &Fact| {
+        let words = beside.place_in_a(&span(&lb.toks, f))?;
+        let (start, end) = place(&la.toks, &words)?;
+        let numbers = || la.every.iter().filter(|g| COUNT.contains(&g.kind.as_str()) && g.start < end && start < g.end);
+        Some((numbers().map(|g| g.start).min().unwrap_or(start), numbers().map(|g| g.end).max().unwrap_or(end)))
+    };
+    let own = la.every.iter().filter_map(two).map(|f| (f.uid, (f.start, f.end)));
+    own.chain(lb.every.iter().filter_map(two).filter_map(|f| Some((f.uid, there(&f)?)))).collect()
 }
 
 /// A number that an ear wrote in two pieces, and what the other ear has there.

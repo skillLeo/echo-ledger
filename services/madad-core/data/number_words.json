@@ -3422,7 +3422,7 @@
    }
   },
   "own_hundreds": {
-   "about": "'4000 riyals and 5 hundred chairs', 'the rent is 4,000 and 500 is the deposit': hundreds within three words behind a number of thousands are one price with it or two, and no text says which, so both are odd and two ears ask. Two numbers for sure only when one of `things` stands behind the hundreds and the first has a coin ('the price of 12 thousand and 5 hundred bricks' may be 12,500 of them), or a price of its own: '<word of late_money.price_before> is 4,000 and 500' and then one of `is`, `the` and `for`, or when a word of `for` or `before` stands behind the \"and\": '5,000 riyals and hosting 300 per month'. A word that is missing here is one more question and never a wrong number, so a verb ('covers', 'includes') and a word for the whole price ('rate', 'total') stay out",
+   "about": "'4000 riyals and 5 hundred chairs', 'the rent is 4,000 and 500 is the deposit': hundreds within three words behind a number of thousands are one price with it or two, and no text says which, so both are odd and two ears ask. Two numbers for sure only when one of `things` stands behind the hundreds and the first has a coin ('the price of 12 thousand and 5 hundred bricks' may be 12,500 of them), or a price of its own: '<word of late_money.price_before> is 4,000 and 500' and then one of `is`, `the` and `for`, or when a word of `for` or `before` stands behind the \"and\": '5,000 riyals and hosting 300 per month'. A word that is missing here is one more question and never a wrong number, so a verb ('covers', 'includes') and a word for the whole price ('rate', 'total') stay out. `small`: only a coin, an \"and\" and these may stand between the two when they are asked as one; with a day, a name or a 'not' between them both only wait, so that no other doubt of the line gets lost. A word that is missing there is no question and never a clear number",
    "things": [
     "chairs",
     "tables",
@@ -3698,6 +3698,28 @@
    "link": [
     "for",
     "as"
+   ],
+   "small": [
+    "uh",
+    "um",
+    "er",
+    "so",
+    "just",
+    "please",
+    "you",
+    "know",
+    "i",
+    "mean",
+    "يعني",
+    "والله",
+    "بس",
+    "جی",
+    "یعنی",
+    "مطلب",
+    "ji",
+    "yani",
+    "matlab",
+    "bas"
    ],
    "between_of": [
     "کے",

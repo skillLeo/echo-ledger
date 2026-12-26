@@ -646,6 +646,8 @@ struct OwnHundreds {
     what: HashSet<String>,
     before: HashSet<String>,
     link: HashSet<String>,
+    /// "Uh", "you know": what may stand between the two pieces of one number.
+    small: HashSet<String>,
     /// کے in "کے درمیان".
     between_of: HashSet<String>,
 }
@@ -657,8 +659,8 @@ fn coin_of(f: &Fact) -> Option<&String> {
 
 impl OwnHundreds {
     fn new(words: impl Fn(&str) -> HashSet<String>) -> Self {
-        let [things, is, the, what, before, link, between_of] = ["things", "is", "the", "for", "before", "link", "between_of"].map(words);
-        Self { things, is, the, what, before, link, between_of }
+        let [things, is, the, what, before, link, small, between_of] = ["things", "is", "the", "for", "before", "link", "small", "between_of"].map(words);
+        Self { things, is, the, what, before, link, small, between_of }
     }
 }
 
@@ -2261,8 +2263,11 @@ impl<'a> Reader<'a> {
             // "4 thousand monthly and 5 hundred": the number before it, not the "monthly"
             let last = facts[..n].iter().rposition(|f| matches!(f.kind.as_str(), "number" | "amount" | "percent"));
             let hundreds = last.and_then(|k| self.hundreds_behind(&facts[k], &facts[n]));
+            let is_never_clear = hundreds.as_ref().is_some_and(|p| p.or.is_never_clear());
+            // A day, a name or a "not" between the two has a doubt of its own, and no question about the price may take it in.
+            let hundreds = hundreds.filter(|_| last.is_some_and(|k| self.is_joined(&facts[k], &facts[n])));
             (facts[n].pieces, facts[n].hundreds) = (pieces, hundreds);
-            if let Some(k) = last.filter(|_| facts[n].hundreds.as_ref().is_some_and(|p| p.or.is_never_clear())) {
+            if let Some(k) = last.filter(|_| is_never_clear) {
                 (facts[k].odd, facts[n].odd) = (true, true);
                 if let [b, c, ..] = &mut facts[n..] {
                     c.odd |= self.goes_on_below(b, c); // "4000 and 5 hundred and 50 riyals"
@@ -2286,7 +2291,8 @@ impl<'a> Reader<'a> {
 
     /// A number of thousands ("4000", "4 thousand", "2 million") and, within three words, a smaller one of a hundred or more: one number in
     /// two pieces, or two numbers. No text says which, so neither is ever clear, whatever stands between them. No list of the ways to
-    /// write it: only what makes two numbers of them for sure is listed, and all else is a question.
+    /// write it: only what makes two numbers of them for sure is listed. All else is a question when the two are joined
+    /// ([`Reader::is_joined`]), and waits when they are not.
     fn hundreds_behind(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
         let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
         let (x, y) = (a.value.num().filter(|x| *x >= 1000.0)?, b.value.num()?);
@@ -2306,7 +2312,7 @@ impl<'a> Reader<'a> {
         let (one, two) = (coin(begin), coin(first));
         let next = |n: usize, most: usize| self.number(n).map_or(most, |r| r.next.min(most));
         let (one_end, two_end) = (next(one, last + 1), next(two, end + 1));
-        let behind = if let Some(late) = b.coin.as_ref().filter(|c| c.end > b.end) { self.token_at(late.end - 1)? + 1 } else { end + 1 };
+        let behind = self.behind(b, end);
         // "4000 riyals and 5 hundred dirhams" are two, "SAR 4000 and 5 hundred riyals" may be one: many people say the coin two times
         let is_same_coin = has_coin(a) && has_coin(b) && same_coin(coin_of(a), coin_of(b));
         let own = self.between_two(begin, behind).unwrap_or_else(|| {
@@ -2316,15 +2322,29 @@ impl<'a> Reader<'a> {
                 || self.is_a_price_of_its_own(begin, behind)
                 || self.is_named(last + 1, first)
         });
-        // "43 thousand the goods and 200 riyals": the other ear lost a word when it wrote 43,200
-        let is_joined = (last + 1..first).all(|n| coin(n) > n || self.look(n).is_some_and(|k| k.kind == K::And));
-        let or = if own { Or::Own } else if is_joined && !is_same_coin && !self.may_name_a_second(has_coin(a), begin, behind) { Or::Hundreds } else { Or::HundredsAnd };
+        let is_close = (last + 1..first).all(|n| coin(n) > n || self.look(n).is_some_and(|k| k.kind == K::And));
+        let or = if own { Or::Own } else if is_close && !is_same_coin && !self.may_name_a_second(has_coin(a), begin, behind) { Or::Hundreds } else { Or::HundredsAnd };
         let words = |from: usize, to: usize| if from < to { slice(&self.chars, self.toks[from].start, self.toks[to - 1].end) } else { String::new() };
         let written = self.in_these_digits([one, two], x + y).map(|all| {
             let (before, after) = (words(first, two), words(one_end, last + 1));
             [before, all, after].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
         });
         Some(Pieces { at: (self.toks[one].start as i64, self.toks[two_end - 1].end as i64), value: x + y, written, alone: !own, or })
+    }
+
+    /// The word behind a number that ends with word `end`, and behind the "reels" that may be its coin.
+    fn behind(&self, f: &Fact, end: usize) -> usize {
+        f.coin.as_ref().filter(|c| c.end > f.end).and_then(|c| self.token_at(c.end - 1)).unwrap_or(end) + 1
+    }
+
+    /// Nothing but a coin and small words that join stand between two numbers: "4000 riyals, uh, and 5 hundred".
+    fn is_joined(&self, a: &Fact, b: &Fact) -> bool {
+        let is_small = |n: usize| {
+            let word = self.word(n);
+            self.b.own_hundreds.small.contains(word) || self.b.late_money.1.contains_key(word) || self.look(n).is_some_and(|k| k.kind == K::And)
+        };
+        let is_coin = |n: usize| (n.saturating_sub(2)..=n).any(|from| self.b.currency.at(&self.toks, from, false).is_some_and(|(_, k)| from + k > n));
+        self.token_at(a.end - 1).zip(self.token_at(b.start)).is_some_and(|(last, first)| (last + 1..first).all(|n| is_small(n) || is_coin(n)))
     }
 
     /// The tens behind such hundreds, "5 hundred and 50 riyals": they belong to the same number, or nobody knows.
@@ -2335,7 +2355,8 @@ impl<'a> Reader<'a> {
     }
 
     /// "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without an "and", in digits,
-    /// "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred".
+    /// "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred". "From 4000 to two hundred fifty
+    /// thousand" are two, and so are "between 4000 and two hundred fifty thousand" when no "and" stands inside the second one.
     fn hundreds_before_thousands(&self, a: &Fact, b: &Fact) -> bool {
         let (Some(last), Some(first), Some(end)) = (self.token_at(a.end - 1), self.token_at(b.start), self.token_at(b.end - 1)) else { return false };
         let round = a.value.num().is_some_and(|x| x >= 1000.0 && py_mod(x, 1000.0) == 0.0);
@@ -2343,7 +2364,10 @@ impl<'a> Reader<'a> {
         let thousand = |n: usize| self.look(n).is_some_and(|k| k.kind == K::Scale && k.v >= 1000.0);
         let digits = |n: usize| read_digits(self.word(n).trim_start_matches('و')).is_some_and(|(v, _)| (100.0..1000.0).contains(&v));
         let hundreds = |n: usize| self.look(n).is_some_and(|k| matches!(k.kind, K::Hundred | K::Hundreds)) || digits(n);
-        of_thousands && first > last && first - last <= 4 && (first..end).any(|n| hundreds(n) && (n + 2..=end).any(thousand))
+        let and = |n: usize| self.look(n).is_some_and(|k| k.and || k.kind == K::And);
+        let is_between = || (first + 1..=end).all(|n| !and(n)) && self.token_at(a.start).is_some_and(|begin| self.between_two(begin, self.behind(b, end)) == Some(true));
+        let are_two = || first > last + 1 && self.is_or_to(first - 1) || is_between();
+        of_thousands && first > last && first - last <= 4 && self.is_joined(a, b) && !are_two() && (first..end).any(|n| hundreds(n) && (n + 2..=end).any(thousand))
     }
 
     /// "between 4 thousand and 5 hundred", in Urdu with "کے درمیان" behind: `true`, two ends. `false` with one more number in the line:

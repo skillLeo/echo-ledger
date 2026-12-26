@@ -127,6 +127,16 @@ pub fn in_pieces(kind: &str, reading: &Reading) -> bool {
     say::in_pieces(reading.kind.as_deref().unwrap_or(kind), reading)
 }
 
+/// The numbers in the words of this fact when they are two, "4,000 riyals and 500 riyals" or "200 and 50 dirhams": what somebody has said who
+/// says that these are the words. Each has its own place, counted from the start of the fact. Empty for everything else, also for the two
+/// ends of a range.
+pub fn said_apart(text: &str, lang: &str, fact: &Fact) -> Vec<Fact> {
+    let mine = fact.readings.iter().find(|reading| reading.value == fact.value && say::has_two_prices(&fact.kind, reading));
+    let text = text::Text::new(text, lang);
+    let Some(span) = mine.and_then(|_| text.span(fact.in_shown)) else { return Vec::new() };
+    line::numbers_at(&text, span)
+}
+
 /// Whether one reading of a fact is a thousandth of another one, in dinars with no country: "750.000 دينار" is 750,000 or 750. No ear hears
 /// which, so only a person can choose it.
 pub fn or_a_thousandth(fact: &Fact) -> bool {

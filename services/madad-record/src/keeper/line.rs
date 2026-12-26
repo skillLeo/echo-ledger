@@ -138,6 +138,18 @@ pub fn with_reading(fact: &Fact, k: usize) -> Option<Fact> {
     Some(now)
 }
 
+/// The fact as one of the numbers that stand in its words (`part`, of [`facts::said_apart`]): "4,000 riyals" of "4,000 riyals and 500
+/// riyals". Whoever heard the words heard this number, and everything that was heard stays a reading.
+pub fn as_part(whole: &Fact, part: &Fact) -> Fact {
+    let mut own = kind_of_readings(part, &whole.kind);
+    own.iter_mut().for_each(|reading| reading.ears = whole.ears.unwrap_or(1));
+    let all = Fact { readings: add_readings(whole, &whole.readings, &own), ..whole.clone() };
+    let k = all.readings.iter().position(|reading| own.iter().any(|one| is_same_reading(whole, reading, one)));
+    let fact = k.and_then(|k| with_reading(&all, k)).unwrap_or(all);
+    let start = whole.in_shown[0];
+    Fact { per: part.per.clone(), soft: part.soft, in_shown: part.in_shown.map(|at| at + start), ..fact }
+}
+
 /// Readings stay in the order they were heard and never go away (section 4.3): what is new comes behind them.
 fn add_readings(fact: &Fact, old: &[Reading], news: &[Reading]) -> Vec<Reading> {
     let mut all = old.to_vec();

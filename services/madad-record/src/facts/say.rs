@@ -301,6 +301,11 @@ pub(super) fn in_pieces(kind: &str, reading: &Reading) -> bool {
     counts(kind) && (first_of_two(reading).is_some() || is_dinar_or_thousandth(&reading.text))
 }
 
+/// See [`super::said_apart`].
+pub(super) fn has_two_prices(kind: &str, reading: &Reading) -> bool {
+    counts(kind) && first_of_two(reading).is_some_and(|(_, is_range)| !is_range)
+}
+
 /// "750.000 دينار": who writes these digits once more has not said the country.
 fn is_dinar_or_thousandth(words: &str) -> bool {
     let words = latin_digits(words);

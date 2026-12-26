@@ -3,7 +3,7 @@
 
 use madad_core::names::{NameList, Written};
 
-use super::read::{Look, Piece, Span, changes, overlap, read_alone};
+use super::read::{Look, Piece, Span, changes, overlap, read, read_alone};
 use super::say;
 use super::text::{Text, units};
 use super::translate::Spoken;
@@ -136,6 +136,14 @@ pub(super) fn fact(piece: &Piece, state: State, readings: Vec<Reading>, sound: [
         readings,
         question: None,
     }
+}
+
+/// The numbers that stand at a place of this text. `in_shown` counts from the start of the place.
+pub(super) fn numbers_at(text: &Text, place: Span) -> Vec<Fact> {
+    let (pieces, start) = (read(text, &NameList::new(&[])), text.place(place)[0]);
+    let is_there = |piece: &Piece| value::counts(&piece.kind) && place.0 <= piece.at.0 && piece.at.1 <= place.1;
+    let one = |(k, piece): (usize, &Piece)| Fact { in_shown: text.place(piece.at).map(|at| at - start), ..fact(piece, State::Clear, vec![reading(text, &pieces, k, 1)], [0, 1]) };
+    pieces.iter().enumerate().filter(|(_, piece)| is_there(piece)).map(one).collect()
 }
 
 /// How the end of a range names the other one.
