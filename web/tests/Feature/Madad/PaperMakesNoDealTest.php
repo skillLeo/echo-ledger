@@ -186,7 +186,7 @@ it('says of all twenty together only what a paper says: on the pages, in the nex
     $sent = Http::recorded(static fn (Sent $sent): bool => str_ends_with($sent->url(), TrySentence::PATH))->map(static fn (array $pair): array => json_decode($pair[0]->body(), true)['pack'])->sole();
     foreach ([$sent, json_decode((string) json_encode(CallPack::of($file)), true)] as $pack) {
         ['website' => $website, 'mobile-app' => $app] = array_column($pack['topics'], null, 'id');
-        expect($website['deal']['value']['value'])->toBe(5000)->and($website)->not->toHaveKey('last')
+        expect($website['deal']['value']['value'])->toBe(5000)->and(array_keys($website['last'] ?? []))->toBe(['status', 'at']) // Something newer waits, without its number.
             ->and($app)->not->toHaveKey('deal')->and(array_keys($app['last']))->toBe(['status', 'at'])->and($app['last']['status'])->toBe('said') // Nobody has looked at it.
             ->and(array_column($pack['private']['rules'], 'text'))->toEqualCanonicalizing(['Never below 4,321 riyals', 'No discount over 700']);
     }

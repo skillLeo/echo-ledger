@@ -189,6 +189,105 @@ it('uses what the person says to it, in whatever order the taps come', function 
     'Not important, then Right' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->notImportant($id), $door->confirm($id)], 770],
 ]);
 
+/** What a reading of [$call] finds, through the door that the readers use. */
+function notLookedAtFound(array $story, CaptureSession $call, string $topic, array $fact): ?string
+{
+    ['file' => $file, 'topics' => $topics] = $story;
+
+    return ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->addRead(['topic_id' => $topics[$topic]->id, 'kind' => $topics[$topic]->kind, 'status' => 'said', 'said_by' => 'them', 'speaker' => 'Client',
+        'source_type' => 'call', 'capture_session_id' => $call->id, 'transcript_id' => $call->finalTranscript->id, 'segment_index' => 0, 'start_ms' => 1000, 'end_ms' => 4000, 'quote' => 'Words of that line.', 'language' => 'en',
+        'happened_at' => $call->started_at->copy()->addSecond(), 'made_by' => 'after_call', ...$fact]);
+}
+
+it('hears of another price that waits, and takes the older one for the last word no more', function (?string $agreed, string $by, array $last) {
+    $story = packStory();
+    ['file' => $file, 'facts' => $facts] = $story;
+    $topic = $agreed ?? 'app';
+    if ($agreed === null) {
+        $first = notLookedAtFound($story, packCall($file, '2026-12-08 12:00:00'), 'app', ['status' => 'offered', 'said_by' => 'me', 'speaker' => 'Me', 'quote' => 'The app is 1,200 riyals.', 'value' => ['kind' => 'amount', 'value' => 1200, 'unit' => 'riyal']]);
+        Known::of($file)->door->confirm((string) $first);
+        expect(array_column(CallPack::of($file->fresh())['topics'], null, 'id')['mobile-app']['last']['value']['value'])->toBe(1200);
+    }
+    $id = notLookedAtFound($story, packCall($file, '2026-12-16 10:00:00'), $topic, ['status' => 'offered', 'said_by' => $by, 'quote' => 'It is 900 riyals.', 'value' => ['kind' => 'amount', 'value' => 900, 'unit' => 'riyal']]);
+    expect(ClientFact::acrossPeople()->findOrFail($id)->proof_state)->toBe('changed'); // It waits for the person.
+    $pack = array_column(CallPack::of($file->fresh())['topics'], null, 'id')[$topic === 'app' ? 'mobile-app' : $topic];
+
+    expect($pack['last'])->toBe([...$last, 'at' => '2026-12-16T10:00:01+03:00'])->and($pack['deal']['value']['value'] ?? null)->toBe($agreed === null ? null : 5000)
+        ->and(array_filter(SentencePoint::ofPage($known = Known::of($file->fresh()), BeforeCall::page($file, $known)), static fn (SentencePoint $point): bool => $point->what === 'offer' && $point->topic['slug'] === 'mobile-app'))->toBe([]);
+})->with([
+    'after our own offer' => [null, 'me', ['status' => 'offered', 'by' => 'me']],
+    'theirs after our own offer' => [null, 'them', ['status' => 'offered', 'by' => 'them']],
+    'after a deal' => ['website', 'me', ['status' => 'offered', 'by' => 'me']],
+]);
+
+it('lets a call-off that nobody has looked at settle nothing', function (bool $hasYes, string $by) {
+    $story = packStory();
+    ['file' => $file, 'facts' => $facts] = $story;
+    $door = Known::of($file)->door;
+    ClientFact::acrossPeople()->where('topic_id', $facts['logo']->topic_id)->pluck('id')->each(static fn (string $id) => $door->confirm($id));
+    $open = static fn (): array => array_values(array_filter(array_map(static fn (array $point): ?string => $point['what'] === 'promise' ? $point['id'] : null, BeforeCall::page($file, Known::of($file->fresh()))['open'])));
+    $spoken = static fn (): array => [count(CallPack::of($file->fresh())['promises']), count(array_filter(SentencePoint::ofPage($known = Known::of($file->fresh()), BeforeCall::page($file, $known)), static fn (SentencePoint $point): bool => $point->what === 'promise'))];
+    expect($open())->toBe([$facts['logo']->id])->and($spoken())->toBe([1, 1]);
+
+    $id = (string) notLookedAtFound($story, packCall($file, '2026-12-16 10:00:00'), 'logo', ['kind' => 'scope', 'said_by' => $by, 'quote' => 'We cancel it.', 'value' => ['kind' => 'scope', 'value' => 'cancelled'],
+        ...($hasYes ? ['status' => 'accepted', 'answer' => ['said_by' => $by === 'me' ? 'them' : 'me', 'quote' => 'Yes, agreed.', 'start_ms' => 5000]] : [])]);
+    // The person is still shown the promise. In a call nobody speaks of it: there is something newer about it.
+    expect($open())->toBe([$facts['logo']->id])->and($door->counts()['open'])->toBeGreaterThanOrEqual(2)->and($spoken())->toBe([0, 0]);
+
+    // "Right": now it is called off. "Not important": it never was.
+    $door->notImportant($id);
+    expect($open())->toBe([$facts['logo']->id])->and($spoken())->toBe([1, 1]);
+    $door->confirm($id);
+    expect($open())->toBe([])->and($spoken())->toBe([0, 0]);
+})->with([
+    'said' => false, 'with a yes' => true,
+])->with(['them', 'me']);
+
+it('speaks of a promise that was made again after such words only when somebody has looked at the new one', function (bool $isSeen, array $times) {
+    $story = packStory();
+    ['file' => $file, 'facts' => $facts] = $story;
+    $door = Known::of($file)->door;
+    ClientFact::acrossPeople()->where('topic_id', $facts['logo']->topic_id)->pluck('id')->each(static fn (string $id) => $door->confirm($id));
+    notLookedAtFound($story, packCall($file, '2026-12-16 10:00:00'), 'logo', ['kind' => 'scope', 'quote' => 'We cancel it.', 'value' => ['kind' => 'scope', 'value' => 'cancelled']]);
+    $id = (string) notLookedAtFound($story, packCall($file, '2026-12-17 10:00:00'), 'logo', ['quote' => 'The logo, next week after all.', 'value' => ['kind' => 'day', 'value' => 'next week', 'due' => '2026-12-27']]);
+    if ($isSeen) {
+        $door->confirm($id);
+    }
+
+    expect(array_column(CallPack::of($file->fresh())['promises'], 'times'))->toBe($times)
+        ->and(array_column(array_filter(BeforeCall::page($file, Known::of($file->fresh()))['open'], static fn (array $point): bool => $point['what'] === 'promise'), 'times'))->toBe([3]);
+})->with(['nobody has' => [false, []], 'the person has' => [true, [1]]]);
+
+it('keeps an offer that somebody has looked at on the list beside a newer word that nobody has', function (array $newer, array $open) {
+    $story = packStory();
+    ['file' => $file, 'facts' => $facts] = $story;
+    Known::of($file)->door->confirm($facts['payment']->id);
+    notLookedAtFound($story, packCall($file, '2026-12-16 10:00:00'), 'payment', ['value' => ['kind' => 'percent', 'value' => 30], ...$newer]);
+    $page = BeforeCall::page($file, $known = Known::of($file->fresh()));
+
+    expect(array_values(array_filter(array_map(static fn (array $point): ?array => $point['what'] === 'offer' ? [$point['value']['value'], $point['checked'] ?? true] : null, $page['open']))))->toBe($open)
+        ->and(array_filter(SentencePoint::ofPage($known, $page), static fn (SentencePoint $point): bool => $point->what === 'offer'))->toBe([])
+        ->and(array_column(CallPack::of($file->fresh())['topics'], null, 'id')['first-payment']['last'])->not->toHaveKey('value');
+})->with([
+    'said' => [[], [[50, true]]],
+    'offered' => [['status' => 'offered'], [[30, false], [50, true]]],
+    'the same once more' => [['status' => 'offered', 'value' => ['kind' => 'percent', 'value' => 50]], [[50, false]]],
+]);
+
+it('gives no deal to a yes in another call while the call of the deal is in the bin', function () {
+    $story = packStory();
+    ['file' => $file, 'calls' => $calls, 'topics' => $topics, 'facts' => $facts] = $story;
+    $later = packCall($file, '2026-12-16 10:00:00');
+    $this->travel(1)->minutes();
+    Known::of($file)->door->confirm($facts['website']->id);
+    $calls['first']->delete();
+    $id = (string) notLookedAtFound($story, $later, 'website', ['status' => 'accepted', 'quote' => 'Then five thousand.', 'value' => $facts['website']->value, 'answer' => ['said_by' => 'me', 'quote' => 'Yes.', 'start_ms' => 5000]]);
+    $yes = ClientFact::acrossPeople()->findOrFail($id);
+
+    expect($yes->only(['status', 'closed_by', 'verdict']))->toBe(['status' => 'accepted', 'closed_by' => null, 'verdict' => null])->and($yes->isChecked())->toBeFalse()
+        ->and(Known::of($file->fresh())->deals)->toBe([])->and((string) json_encode(CallPack::of($file->fresh())))->not->toContain('Then five thousand');
+});
+
 it('lets no reading close a deal', function (array $deal) {
     ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
     $row = ['topic_id' => $topics['app']->id, 'kind' => 'price', 'said_by' => 'them', 'source_type' => 'call', 'capture_session_id' => $calls['third']->id, 'transcript_id' => $calls['third']->finalTranscript->id,

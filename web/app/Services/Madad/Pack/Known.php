@@ -82,7 +82,7 @@ final readonly class Known
 
     /**
      * The open promises that can be spoken of: the person has looked at one of its lines, and no line that nobody has looked
-     * at names another day since.
+     * at names another day since or calls it off.
      *
      * @return list<Promise>
      */
@@ -90,13 +90,33 @@ final readonly class Known
     {
         $promises = [];
         foreach ($this->points()->promises() as $promise) {
-            $said = array_values(array_filter($promise['said'], static fn (array $fact): bool => $fact['checked']));
+            $said = array_values(array_filter(array_slice($promise['said'], 0, count($promise['said']) - $promise['shaken']), static fn (array $fact): bool => $fact['checked']));
             if ($said !== [] && ($promise['said'][0]['checked'] || ($said[0]['value']['due'] ?? null) === $promise['due'])) {
                 $promises[] = $this->promise(['due' => $promise['due'], 'said' => $said]);
             }
         }
 
         return $promises;
+    }
+
+    /**
+     * What was said about each topic, newest first. Another price that waits beside the one its thing has is there too, as
+     * something nobody has looked at: what is older is not the last word.
+     *
+     * @return array<string, non-empty-list<FactRow>> by topic id
+     */
+    public function words(): array
+    {
+        $words = [...$this->facts, ...array_map(static fn (array $fact): array => [...$fact, 'checked' => false], $this->doubts)];
+        usort($words, static fn (array $a, array $b): int => OpenPoints::moment($b) <=> OpenPoints::moment($a));
+        $of = [];
+        foreach ($words as $fact) {
+            if ($fact['topic_id'] !== null) {
+                $of[$fact['topic_id']][] = $fact;
+            }
+        }
+
+        return $of;
     }
 
     /**

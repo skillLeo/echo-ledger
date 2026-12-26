@@ -53,11 +53,18 @@ final readonly class SentencePoint
         $topics = array_column($known->topics, null, 'slug');
         // "Which one is right?": as long as the person was not sure, neither of the two is said to anybody.
         $unsure = $page['which']['topic']['id'] ?? null;
+        $words = $known->words();
+        // And nobody asks about what is not the last word: something newer waits for the person, or calls it off.
+        $isLast = [
+            'promise' => static fn (string $id): bool => in_array($id, array_column($known->checkedPromises(), 'id'), true),
+            'offer' => static fn (string $id, string $topic): bool => (array_find($words[$topic] ?? [], static fn (array $fact): bool => $fact['kind'] !== 'promise' && ($fact['value'] ?? []) !== [])['id'] ?? null) === $id,
+        ];
         $points = [];
         foreach ([...($page['last_agreed'] === null ? [] : [['what' => 'agreed', ...$page['last_agreed']]]), ...$page['open']] as $shown) {
             $topic = $topics[$shown['topic']['id'] ?? ''] ?? null;
             // What nobody has looked at yet is said to nobody.
-            if ($topic === null || ($shown['checked'] ?? true) === false || $topic['slug'] === $unsure || $topic['kind'] === 'person' || ($shown['value']['value'] ?? null) === 'cancelled') {
+            if ($topic === null || ($shown['checked'] ?? true) === false || $topic['slug'] === $unsure || $topic['kind'] === 'person' || ($shown['value']['value'] ?? null) === 'cancelled'
+                || ! ($isLast[$shown['what']] ?? static fn (): bool => true)($shown['id'], $topic['id'])) {
                 continue;
             }
             $names = array_filter(array_intersect_key($topic['names'], ['en' => 0, 'ar' => 0, 'ur' => 0]), self::isName(...));

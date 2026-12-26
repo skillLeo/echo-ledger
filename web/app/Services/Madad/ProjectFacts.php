@@ -799,9 +799,10 @@ final class ProjectFacts
         }
         $same = $stands?->status === 'agreed' && $new->status !== 'cancelled' && $stands->value == $new->value;
         $new->fill(match (true) {
-            // The same value: theirs stays while its proof opens. When its words are gone, the new ones prove it, as sure as it was.
+            // The same value: theirs stays while its proof opens. When its words are gone, the new ones of that call prove it, as
+            // sure as it was. Nobody has looked at those of another call: they wait.
             $same && $this->opens($stands->id) => $behind,
-            $same => $stands->confirmed_at === null ? [] : ['status' => 'agreed', 'closed_by' => $new->closed_by ?? 'user', 'confirmed_at' => $stands->confirmed_at],
+            $same => $stands->confirmed_at === null || $stands->capture_session_id !== $new->capture_session_id ? [] : ['status' => 'agreed', 'closed_by' => $new->closed_by ?? 'user', 'confirmed_at' => $stands->confirmed_at],
             $new->status === 'agreed' => ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null],
             // Called off, as only the new words say: no question fits it yet, so what the person said stays.
             $new->status === 'cancelled' && $stands !== null => $behind,

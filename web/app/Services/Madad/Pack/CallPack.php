@@ -147,15 +147,18 @@ final readonly class CallPack
         $last = static fn (array $topic): Carbon => $said[$topic['id']][0]['happened_at'] ?? $topic['made_at'];
         usort($topics, static fn (array $a, array $b): int => [$last($b), $b['id']] <=> [$last($a), $a['id']]);
 
-        return array_map(fn (array $topic): array => $this->topic($topic, $said[$topic['id']] ?? []), $topics);
+        $words = $this->known->words();
+
+        return array_map(fn (array $topic): array => $this->topic($topic, $said[$topic['id']] ?? [], $words[$topic['id']] ?? []), $topics);
     }
 
     /**
      * @param  TopicRow  $topic
      * @param  list<FactRow>  $facts  what stands about it, newest first
+     * @param  list<FactRow>  $words  that, and another price that waits beside its own
      * @return array<string, mixed>
      */
-    private function topic(array $topic, array $facts): array
+    private function topic(array $topic, array $facts, array $words): array
     {
         $deal = $this->deal($topic['id']);
         $scope = array_values(array_filter($facts, static fn (array $fact): bool => ($fact['value']['kind'] ?? null) === 'scope'))[0] ?? null;
@@ -167,7 +170,7 @@ final readonly class CallPack
             'words' => array_filter(array_map(static fn (array $words): array => array_slice($words, 0, self::MAX['words']), $topic['words'])),
             'holds' => array_values(array_filter(array_map(fn (string $id): ?string => $this->known->topics[$id]['slug'] ?? null, $topic['holds']))),
             'deal' => $deal,
-            'last' => $this->last($facts, $deal),
+            'last' => $this->last($words, $deal),
             'apart' => $scope === null || ! $scope['checked'] || ! in_array($scope['value']['value'] ?? null, self::APART, true) ? null : ['how' => $scope['value']['value'], 'proof' => $scope['proof']],
         ], static fn (mixed $part): bool => $part !== null && $part !== []);
     }
