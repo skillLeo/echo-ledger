@@ -1362,6 +1362,28 @@ mod tests {
         assert_eq!((checks.file_changed(), checks.file_changed(), checks.file_now()), (Some(FileState { file_id: None, state: NO_FILE }), None, None));
     }
 
+    /// A ticket names the moment at which the server learned something for the file. Only one that is newer than what is here asks for it,
+    /// and only once. The server is asked seldom, so a call that lasts a moment would never show it.
+    #[test]
+    fn only_a_newer_version_in_the_ticket_asks_for_the_file() {
+        let mut checks = with_james();
+        checks.kit.packs_from(Arc::new(InternalApi::new("http://127.0.0.1:9", vec![Secret::new("made-up")]).expect("a server")));
+        let pack = |version: u64| {
+            let pack = json!({"pack": "1.0", "version": version, "file_id": "p_james", "topics": []});
+            Brought::Pack(Box::new(madad_checks::Pack::read(&pack.to_string()).expect("a pack")), None, Box::from(""))
+        };
+        checks.file(Some("p_james"));
+        for (version, no_news) in [(4, [None, Some(3), Some(4)]), (5, [None, Some(4), Some(5)])] {
+            checks.file_has_changed(Some(5));
+            drop(checks.wants_pack(Instant::now()).unwrap_or_else(|| panic!("version {version} is on its way")));
+            assert!(checks.brought(pack(version)));
+            for at in no_news {
+                checks.file_has_changed(at);
+                assert!(checks.wants_pack(Instant::now()).is_none(), "version {version} is here, and the ticket says {at:?}");
+            }
+        }
+    }
+
     /// The app puts the word of this relay into its next `call.state`. That is no news, and the server is not asked again for it.
     #[test]
     fn the_word_of_this_relay_that_comes_back_asks_for_no_file() {
