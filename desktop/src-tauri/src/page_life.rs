@@ -279,14 +279,16 @@ fn kill(id: u32) -> Result<(), String> {
 
 #[cfg(windows)]
 fn kill(id: u32) -> Result<(), String> {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject};
     // SAFETY: a process under this app's own windows; its handle is closed here.
     unsafe {
-        let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, id) else { return Ok(()) };
+        let Ok(process) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, id) else { return Ok(()) };
         let ended = TerminateProcess(process, 1);
+        // For one that is ending by itself at this moment Windows says "access denied".
+        let is_over = ended.is_ok() || WaitForSingleObject(process, 5_000) == WAIT_OBJECT_0;
         let _ = CloseHandle(process);
-        ended.map_err(|e| format!("the process could not be ended: {e}"))
+        if is_over { Ok(()) } else { ended.map_err(|e| format!("the process could not be ended: {e}")) }
     }
 }
 
