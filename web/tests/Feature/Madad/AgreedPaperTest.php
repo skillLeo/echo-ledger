@@ -246,7 +246,7 @@ it('gives a page that is not agreed as text only: no proof, no answer of somebod
         ->and($reads)->toContain('Not agreed yet')->toContain('A yes is only possible on the page, not in this file.')->toContain('Summary to confirm · Version 1')
         ->not->toContain('Helen Moss')->not->toContain('said yes ·')->not->toContain('/check')
         ->and(implode(' ', $word))->not->toContain('Helen Moss')
-        ->and(AgreedPapers::markIn($pdf->getContent()))->toBeNull()
+        ->and(app(AgreedPapers::class)->check(hash('sha256', $pdf->getContent()), AgreedPapers::markIn($pdf->getContent())))->toBe(['is' => 'unknown', 'version' => null])
         ->and(ClientAgreementPaper::acrossPeople()->count())->toBe(0);
 });
 
@@ -404,6 +404,9 @@ it('knows the original, and finds one changed letter', function () {
         checkFile($changed, ['lang' => 'en'])->assertOk()->assertSee('This file was changed')->assertDontSee('This is the original');
     }
     checkFile($pdf.' ', ['lang' => 'en'])->assertSee('This file was changed');
+    // Another program changed it and wrote it anew: all of it is different but the first of its two numbers.
+    $mark = AgreedPapers::markIn($pdf);
+    checkFile("%PDF-1.7\n1 0 obj\nother\nendobj\ntrailer\n<</Size 9/ID[<".strtoupper((string) $mark).'><'.md5('new').'>]>>', ['lang' => 'en'])->assertSee('This file was changed');
     checkFile('%PDF-1.4 something else', ['lang' => 'en'])->assertSee('We do not know this file');
     checkFile(pageGet(pageLink(pageWorld()), '/pdf')->getContent(), ['lang' => 'en'])->assertSee('We do not know this file');
     expect(DB::table('client_agreement_papers')->get()->all())->toEqual($before);

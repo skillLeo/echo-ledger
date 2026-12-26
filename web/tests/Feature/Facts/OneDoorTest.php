@@ -52,12 +52,12 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/OldCalls.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
-    // The PDF of a page that everybody said yes to: the page of the ids it was asked with, and no other row.
-    'app/Services/Madad/Papers/AgreedPapers.php',
     // The names an engine is told before it hears a call, and how they are written in the other alphabets.
     'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The sentences before a call: what they are made from, the check of each one, and the one question for them.
     'app/Services/Madad/Pack/SentenceCheck.php', 'app/Services/Madad/Pack/SentencePoint.php', 'app/Services/Madad/Pack/Sentences.php',
+    // The PDF of a page that everybody said yes to: the page of the ids it was asked with, and no other row.
+    'app/Services/Madad/Papers/AgreedPapers.php',
     // The person's own list of people, and the page of one of them.
     'app/Services/Madad/People.php', 'app/Services/Madad/ProjectFacts.php',
     // What reads a finished call or a paper of the file, and saves what it found there.

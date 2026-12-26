@@ -1645,8 +1645,9 @@ A page after a call (AG-02) as a file, and the page that says whether such a fil
   else answered, they have no mark, and nothing is kept.
 - **`/check`** takes `sha256` and `mark` from the script on it, which reads the file in the browser, or the `file` itself (up to 10 MB)
   from a browser without a script; it is read and gone with the request. The answers: *original* (its SHA-256 is one that we kept),
-  *changed* (another SHA-256, but the mark of a paper that we kept stands in it), *not known* (everything else, also a PDF that another
-  program saved again, a page that was deleted, and Word). It names no person and no page.
+  *changed* (another SHA-256, but the mark of a paper that we kept stands in it), *not known* (everything else: also the PDF of a page
+  that was deleted, one from a program that gave it a new identity, and Word). It names no person and no page.
+- **The mark** is the first of the two identity numbers of a PDF (`/ID`). Programs keep it when they change a file and save it.
 - **No certificate** is in the PDF: one of our own making brings a warning in Adobe.
 - The letters are Inter and IBM Plex Sans Arabic (`resources/fonts/papers`, both under the Open Font License); names in other
   alphabets use mPDF's own fonts. Urdu is written in the Arabic hand (Naskh): mPDF cannot set Nastaliq.

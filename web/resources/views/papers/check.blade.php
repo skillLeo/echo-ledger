@@ -35,7 +35,7 @@
         <p class="t2">{{ $t['not_kept'] }}</p>
         <script nonce="{{ Vite::cspNonce() }}">
             (function () {
-                if (!window.crypto || !crypto.subtle || !window.FileReader || !window.Uint8Array) { return; }
+                if (!window.crypto || !crypto.subtle || !window.FileReader || !window.TextDecoder) { return; }
                 var form = document.getElementById('check'), drop = document.getElementById('drop'), file = document.getElementById('file'), empty = document.getElementById('empty');
                 document.documentElement.classList.add('js');
                 function send(sha256, mark) {
@@ -49,11 +49,10 @@
                     var reader = new FileReader();
                     reader.onerror = function () { empty.hidden = false; };
                     reader.onload = function () {
-                        var bytes = new Uint8Array(reader.result), text = '', i;
-                        for (i = 0; i < bytes.length; i += 1) { if (bytes[i] !== 0) { text += String.fromCharCode(bytes[i]); } }
-                        var found = /{{ App\Services\Madad\Papers\PaperPdf::MARK }}([0-9a-f]{32})/.exec(text);
+                        // None of ours is larger than 10 MB, so a larger one need not be searched.
+                        var found = one.size > 10485760 ? null : /{!! App\Services\Madad\Papers\PaperPdf::MARK !!}/.exec(new TextDecoder('latin1').decode(reader.result));
                         crypto.subtle.digest('SHA-256', reader.result).then(function (hash) {
-                            send(Array.prototype.map.call(new Uint8Array(hash), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''), found ? found[1] : '');
+                            send(Array.prototype.map.call(new Uint8Array(hash), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''), found ? found[1].toLowerCase() : '');
                         });
                     };
                     reader.readAsArrayBuffer(one);

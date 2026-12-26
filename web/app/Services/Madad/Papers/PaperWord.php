@@ -20,7 +20,7 @@ final class PaperWord
 
     public static function make(PaperText $paper): string
     {
-        // Word turns the columns round itself in a table that is read from right to left.
+        // The columns stand as in the PDF.
         $right = array_values(array_filter($paper->languages, PaperText::isRightToLeft(...)));
         $columns = [...array_values(array_diff($paper->languages, $right)), ...array_reverse($right)];
         $rows = self::row($columns, static fn (string $lang): string => self::p($paper->wordNote[$lang], $lang, 20, colour: '8A4B08'))

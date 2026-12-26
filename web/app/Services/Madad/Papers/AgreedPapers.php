@@ -96,10 +96,10 @@ final class AgreedPapers
         return ['is' => $isOurs ? 'changed' : 'unknown', 'version' => null];
     }
 
-    /** The mark in the bytes of a file; null when there is none. A PDF writes it with a zero before each sign. */
+    /** The mark in the bytes of a file; null when there is none. */
     public static function markIn(string $bytes): ?string
     {
-        return preg_match('/'.PaperPdf::MARK.'([0-9a-f]{32})/', str_replace("\0", '', $bytes), $found) === 1 ? $found[1] : null;
+        return preg_match('/'.PaperPdf::MARK.'/', $bytes, $found) === 1 ? strtolower($found[1]) : null;
     }
 
     /** The clock of the page's owner, for a page that names no city. */

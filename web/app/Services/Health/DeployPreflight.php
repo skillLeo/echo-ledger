@@ -14,6 +14,7 @@ use App\Jobs\ExtractClientFileJob;
 use App\Jobs\FileRequestSubmissionJob;
 use App\Jobs\HoldRequestUploadJob;
 use App\Jobs\MakeAccountExportJob;
+use App\Jobs\MakeAgreedPaperJob;
 use App\Jobs\MakeAiExportJob;
 use App\Jobs\MakeAssistReportJob;
 use App\Jobs\MakeAutoTitleJob;
@@ -96,6 +97,7 @@ final class DeployPreflight
         FileRequestSubmissionJob::class => null,
         HoldRequestUploadJob::class => null,
         MakeAccountExportJob::class => null,
+        MakeAgreedPaperJob::class => null,
         MakeAutoTitleJob::class => null,
         MakeCallNotesJob::class => null,
         MakeNameFormsJob::class => null,

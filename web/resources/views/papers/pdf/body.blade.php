@@ -7,11 +7,15 @@
 @endphp
 <div @class(['three' => count($columns) > 2])>
 <table class="title" autosize="1">
-    <tr>
-        @foreach ($columns as $n => $lang)
-            <td {!! $cell($lang, $n) !!}>@if ($paper->title[$lang] !== '')<div class="t">{!! $text($paper->title[$lang], $lang) !!}</div>@endif<div class="call">{!! $text($paper->call[$lang], $lang) !!}</div></td>
-        @endforeach
-    </tr>
+    @foreach (['t' => $paper->title, 'call' => $paper->call] as $row => $says)
+        @if (array_filter($says) !== [])
+            <tr class="{{ $row }}">
+                @foreach ($columns as $n => $lang)
+                    <td {!! $cell($lang, $n) !!}>{!! $text($says[$lang], $lang) !!}</td>
+                @endforeach
+            </tr>
+        @endif
+    @endforeach
 </table>
 @foreach ($paper->groups as $group)
     <table autosize="1">

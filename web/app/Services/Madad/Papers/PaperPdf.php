@@ -21,8 +21,11 @@ use Mpdf\Utils\PdfDate;
  */
 final class PaperPdf
 {
-    /** What the check page looks for in a file, to know that it began here. 32 signs follow. */
-    public const MARK = 'agreed-page:';
+    /**
+     * Where a paper's mark stands: the first of the two numbers that a PDF has as its identity. A program that changes a PDF and saves
+     * it keeps the first one, which says what file it was, and gives it another second one.
+     */
+    public const MARK = '\\/ID\\s*\\[\\s*<([0-9A-Fa-f]{32})>';
 
     /** Arabic and Urdu; it has Latin letters without accents too. The Latin face has the rest. */
     private const ARABIC = 'plexarabic';
@@ -78,9 +81,6 @@ final class PaperPdf
         $first = $paper->languages[0];
         $pdf->SetTitle($paper->title[$first] !== '' ? $paper->title[$first] : $paper->kind[$first]);
         $pdf->SetCreator(Brand::name());
-        if ($mark !== null) {
-            $pdf->customProperties = ['Paper' => self::MARK.$mark];
-        }
         $with = ['paper' => $paper, 'columns' => self::columns($paper->languages), 'first' => $first, 'text' => self::text(...), 'sheets' => self::SHEETS, 'isTight' => $isTight];
         $pdf->WriteHTML(self::part('style', $with), HTMLParserMode::HEADER_CSS);
         $pdf->SetHTMLHeader(self::part('head', $with));
@@ -89,7 +89,7 @@ final class PaperPdf
         $isProofAlone = self::proof($pdf, self::part('proof', $with));
         $sheets = $pdf->page;
 
-        return [self::dated($pdf->Output('', Destination::STRING_RETURN), $paper->at), $sheets, $isProofAlone];
+        return [self::settled($pdf->Output('', Destination::STRING_RETURN), $paper->at, $mark), $sheets, $isProofAlone];
     }
 
     /** The proof stands at the foot of the last sheet, and never in two parts. True when it needed a sheet of its own. */
@@ -167,14 +167,14 @@ final class PaperPdf
         }, $text, flags: PREG_OFFSET_CAPTURE);
     }
 
-    /** mPDF writes the time of now and a number made from it. Both get the time of the last press; no byte moves. */
-    private static function dated(string $pdf, int $at): string
+    /** mPDF writes the time of now and a number made from it. Here they are the time of the last press and the mark; no byte moves. */
+    private static function settled(string $pdf, int $at, ?string $mark): string
     {
         $date = PdfDate::format($at);
         $pdf = (string) preg_replace_callback('~/(CreationDate|ModDate) \(D:([^)]*)\)~', static fn (array $found): string => strlen($found[2]) === strlen($date) ? "/{$found[1]} (D:{$date})" : $found[0], $pdf);
         $trailer = (int) strrpos($pdf, '/ID [<');
         $id = md5(substr($pdf, 0, $trailer));
 
-        return substr($pdf, 0, $trailer).preg_replace('~/ID \[<[0-9a-f]{32}> <[0-9a-f]{32}>\]~', "/ID [<{$id}> <{$id}>]", substr($pdf, $trailer));
+        return substr($pdf, 0, $trailer).preg_replace('~/ID \[<[0-9a-f]{32}> <[0-9a-f]{32}>\]~', '/ID [<'.($mark ?? $id)."> <{$id}>]", substr($pdf, $trailer));
     }
 }
