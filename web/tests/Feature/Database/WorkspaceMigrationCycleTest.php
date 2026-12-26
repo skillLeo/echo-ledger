@@ -2653,6 +2653,39 @@ function cycleProjectWithPaper(Connection $db): array
     return [$owner, $project, $file];
 }
 
+/** The files that the other person adds to their changes on a page after a call (Madad). */
+const CYCLE_PAGE_FILES = '2027_03_18_000001_a_page_takes_files';
+
+it('adds the files of a page and changes no link, and takes only them away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_FILES)]);
+    expect($schema->hasTable('client_agreement_files'))->toBeFalse();
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    [$agreement, $link] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('client_agreements')->insert(['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, ...$made]);
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $old = (array) $db->table('client_agreement_links')->sole();
+
+    cycleArtisan('migrate');
+    $file = ['client_id' => $project, 'link_id' => $link, 'name' => 'sealed', 'mime' => 'application/pdf', 'size_bytes' => 20 * 1024 * 1024, 'sha256' => str_repeat('e', 64), 'chunk_size_bytes' => 5 * 1024 * 1024, 'total_chunks' => 4, ...$owner, ...$made];
+    $db->table('client_agreement_files')->insert(['id' => (string) Str::ulid(), ...$file]);
+    $row = $db->table('client_agreement_files')->sole();
+    expect([$row->path, $row->press, $row->sent_at])->toBe([null, null, null])->and((array) $db->table('client_agreement_links')->sole())->toBe($old);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_FILES)]);
+    expect($schema->hasTable('client_agreement_files'))->toBeFalse()->and((array) $db->table('client_agreement_links')->sole())->toBe($old);
+
+    // A file goes with the link it came through, and so with the page and the project.
+    cycleArtisan('migrate');
+    $db->table('client_agreement_files')->insert(['id' => (string) Str::ulid(), ...$file]);
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    $db->table('client_agreement_links')->where('id', $link)->delete();
+    expect($db->table('client_agreement_files')->count())->toBe(0);
+});
+
 /** People & projects: beside a paper's fact that waits, the numbers that only the page's second reader saw. */
 const CYCLE_FACT_SECOND = '2027_03_10_000001_add_second_to_client_facts';
 

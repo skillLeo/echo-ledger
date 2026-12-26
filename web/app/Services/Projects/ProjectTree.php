@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Http\Controllers\Api\ConfigController;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientAgreementFile;
 use App\Models\ClientFile;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
@@ -15,6 +16,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Deletions\DeletedKinds;
+use App\Services\Madad\PageFiles;
 use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
@@ -365,9 +367,9 @@ final class ProjectTree
         if ($actor !== null) {
             $this->sentFilesBack($project); // an account or workspace that ends keeps nothing
         }
-        $paths = [];
+        $paths = $pageFiles = [];
 
-        $result = DB::transaction(function () use ($project, &$paths): array {
+        $result = DB::transaction(function () use ($project, &$paths, &$pageFiles): array {
             // Its request links and what was sent through them lose their project with it: locked before the workspace, as
             // sending, filing and moving a message do (docs/runbooks/DATABASE_LOCKS.md).
             RequestLink::query()->withoutGlobalScopes()->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('id');
@@ -385,6 +387,8 @@ final class ProjectTree
             $files = ClientFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->pluck('path', 'id');
             $paths = $files->filter()->map(fn ($p): string => (string) $p)->values()->all();
             DeletedKinds::filesGone($files->keys());
+            // The same for what other people added to their answers on its pages after a call.
+            $pageFiles = ClientAgreementFile::acrossPeople()->where('client_id', $project->id)->orderBy('id')->lockForUpdate()->get()->all();
 
             /** @var Collection<int, Client> $children */
             $children = Client::acrossPeople()->where('parent_id', $project->id)->orderBy('name')->get();
@@ -401,6 +405,7 @@ final class ProjectTree
 
         // The rows are gone; the encrypted originals of the project's files go after the commit.
         app(RecordingFiles::class)->erase($paths);
+        app(PageFiles::class)->eraseBytes($pageFiles);
 
         return $result;
     }

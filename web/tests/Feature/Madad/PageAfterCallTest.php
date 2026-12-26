@@ -6,6 +6,7 @@ use App\Models\AccountExport;
 use App\Models\CaptureSession;
 use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementLink;
+use App\Models\InterfaceFlag;
 use App\Models\User;
 use App\Services\Accounts\AccountExporter;
 use App\Services\ActivityFeed;
@@ -109,11 +110,13 @@ it('stays shut while its switch is off, also when the agreements of a call are o
     expect(pagePresses($w))->toBe(['sent']);
 });
 
-it('stands in the list of switches and follows it: off, then on, then off again', function () {
+it('is off for everybody until somebody turns it on, and follows the list of switches', function () {
+    InterfaceFlag::query()->where('flag', PageSwitch::FLAG)->delete();
+    app(InterfaceFlags::class)->forget();
     $w = pageWorld();
     $isOn = fn (): bool => app(PageSwitch::class)->isOn($w['user'], (int) $w['client']->workspace_id);
 
-    expect(InterfaceFlags::all())->toContain(PageSwitch::FLAG)->and(InterfaceFlags::defaultAvailability(PageSwitch::FLAG))->toBe('off');
+    expect(InterfaceFlags::all())->toContain(PageSwitch::FLAG)->and(InterfaceFlags::defaultAvailability(PageSwitch::FLAG))->toBe('off')->and($isOn())->toBeFalse();
     foreach ([false, true, false] as $on) {
         madadFlag(PageSwitch::FLAG, $on);
         expect($isOn())->toBe($on);
@@ -167,7 +170,9 @@ it('keeps names, prices and the key out of the address, the title, the headers, 
     $outside = $page->headers->__toString().Str::between((string) $page->getContent(), '<head>', '</head>');
     pagePress($token, ['answer' => 'yes', 'name' => ''])->assertStatus(422);
     pagePress($token, PAGE_YES)->assertOk();
-    $everywhere = $logged.$outside.pageEveryRow();
+    // A fingerprint is chance: one in a few hundred holds "4711". Only whole ones are left out, never digits alone.
+    $rows = (string) preg_replace('/(?<![0-9a-z])(?=[0-9]*[a-f])[0-9a-f]{40,}(?![0-9a-z])/i', '(fingerprint)', pageEveryRow());
+    $everywhere = $logged.$outside.$rows;
 
     foreach (['James', 'Khalid', 'Harbor', '5,000', '500000', '4711', $token] as $word) {
         expect($everywhere)->not->toContain($word);

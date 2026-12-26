@@ -2,17 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
 use App\Services\Madad\Agreed\LockState;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageRows;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\PageFiles;
 use App\Services\Madad\PageLinks;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 require_once __DIR__.'/Support/meeting_saves.php';
-require_once dirname(__DIR__).'/Madad/Support/page_world.php';
+require_once dirname(__DIR__).'/Madad/Support/page_files.php';
 
 /*
 | Two presses on one page after a call in the same second (docs/MADAD_API.md, AG-02): one after the other, whoever comes first.
@@ -23,8 +26,9 @@ require_once dirname(__DIR__).'/Madad/Support/page_world.php';
 beforeEach(function (): void {
     Livewire::flushState();
     madadOpen(base_path('routes/madad'));
+    Storage::fake('recordings');
     saveForEverybody($this);
-    // After it, because it ends the transaction in which the switch would be saved.
+    // After it, because it takes back what was saved before: the switch is a row, and without it every page is a 404.
     pageSwitch(true);
 });
 
@@ -128,4 +132,88 @@ it('counts two wrong tries in the same second as two', function (): void {
     ClientAgreementLink::acrossPeople()->find($link->id);
 
     expect($links->tryDigits($link, '0002'))->toBe(LockState::Ask)->and($met())->toBe(1)->and($link->refresh()->wrong)->toBe(2);
+});
+
+/** Asks for one other day, as the list of [$token] sends it. */
+function meetingAsk(string $token, string $day): array
+{
+    $page = pageGet($token);
+    $line = (string) array_find_key(pageBody('two')['points'], fn (array $line): bool => isset($line['value']['date']) && ! isset($line['value']['money']));
+    $sheet = pageTap($token, pageTap($token, $page, 'step', 'change'), 'do', "line:{$line}");
+    $list = pageTap($token, $sheet, 'do', "put:{$line}", ['f[date]' => $day, 'f[why]' => 'want'])->assertOk();
+
+    return [...pageForm($list), 'answer' => 'changes', 'picks' => '[]', 'changes' => pageDocument($list)->querySelector('#page input[name="changes"]')->getAttribute('value')];
+}
+
+it('keeps what James and Helen each want for the same line in the same second', function (): void {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen')];
+    [$his, $hers] = [meetingAsk($james, '2027-03-01'), meetingAsk($helen, '2027-03-02')];
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($helen, [...$hers, 'name' => 'Helen Ward'])->assertOk());
+
+    pagePost($james, [...$his, 'name' => 'James Carter'])->assertOk();
+    $page = $w['door']->page($w['page']);
+    [$of, $and] = [$page->answerOf('james')['data']['changes'][0], $page->answerOf('helen')['data']['changes'][0]];
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent', 'changes', 'changes'])->and($page->state())->toBe(State::Changes)
+        ->and([$of['value']['date'], $and['value']['date']])->toBe(['2027-03-01', '2027-03-02'])->and($of['line'])->toBe($and['line'])->and($of['id'])->not->toBe($and['id'])->and(PageRows::broken())->toBe([]);
+});
+
+it('lets the last of two lists stand that James sends on two phones, and writes both down', function (): void {
+    $w = pageWorld('two', ['james', 'helen']);
+    $token = pageLink($w);
+    [$here, $there] = [meetingAsk($token, '2027-03-01'), meetingAsk($token, '2027-03-02')];
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($token, [...$there, 'name' => 'James Carter'])->assertOk());
+
+    pagePost($token, [...$here, 'name' => 'James Carter'])->assertOk();
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent', 'changes', 'changes'])->and($w['door']->page($w['page'])->answerOf('james')['data']['changes'][0]['value']['date'])->toBe('2027-03-01')
+        ->and(PageRows::broken())->toBe([]);
+});
+
+it('saves a list with its file once when the same press comes twice at the same moment', function (): void {
+    $w = pageWorld('two', ['james', 'helen']);
+    $token = pageLink($w);
+    $ask = meetingAsk($token, '2027-03-01');
+    $id = fileSend($token, $ask['code'], 'Plan.pdf', FILE_PDF);
+    $press = [...$ask, 'files' => $id, 'name' => 'James Carter'];
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($token, $press)->assertOk());
+
+    pagePost($token, $press)->assertOk();
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent', 'changes'])->and(fileRow($id)->press)->toBe($w['door']->page($w['page'])->answerOf('james')['press']);
+});
+
+it('saves nothing when the file is taken out in the same second in which the list is sent', function (): void {
+    $w = pageWorld('two', ['james', 'helen']);
+    $token = pageLink($w);
+    $ask = meetingAsk($token, '2027-03-01');
+    $id = fileSend($token, $ask['code'], 'Plan.pdf', FILE_PDF);
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($token, [...$ask, 'files' => $id, 'answer' => '', 'do' => "nofile:{$id}"])->assertOk());
+
+    pagePost($token, [...$ask, 'files' => $id, 'name' => 'James Carter'])->assertUnprocessable()->assertSee('A file is not there any more.');
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent'])->and(fileRow($id))->toBeNull()->and(filesKept())->toBe([]);
+});
+
+it('takes only one of two files in the same second when one more is allowed', function (): void {
+    $token = pageLink(pageWorld());
+    $code = pageForm(pageGet($token))['code'];
+    foreach (range(1, 8) as $n) {
+        fileStart($token, $code, "Plan {$n}.pdf", FILE_PDF.$n)->assertOk();
+    }
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => fileStart($token, $code, 'Plan 9.pdf', FILE_PDF.'9')->assertOk());
+
+    fileStart($token, $code, 'Plan 10.pdf', FILE_PDF.'10')->assertUnprocessable()->assertJson(['note' => 'file_full']);
+    expect($met())->toBe(1)->and(ClientAgreementFile::acrossPeople()->count())->toBe(9);
+});
+
+it('leaves nothing of a file that is taken out in the moment it becomes whole', function (): void {
+    $token = pageLink(pageWorld());
+    $code = pageForm(pageGet($token))['code'];
+    $id = fileStart($token, $code, 'Plan.pdf', FILE_PDF)->assertOk()->json('id');
+    // The last look at it before its parts are put together.
+    $met = meanwhile('/^select .* from client_agreement_files where id = \\? limit 1$/', function () use ($id): void {
+        app(PageFiles::class)->erase(ClientAgreementFile::acrossPeople()->findOrFail($id));
+        Storage::disk('recordings')->put("page-file-parts/{$id}/0.part", FILE_PDF);
+    });
+
+    filePart($token, $code, $id, 0, FILE_PDF)->assertUnprocessable();
+    expect($met())->toBe(1)->and(fileRow($id))->toBeNull()->and(Storage::disk('recordings')->allFiles('page-files'))->toBe([]);
 });

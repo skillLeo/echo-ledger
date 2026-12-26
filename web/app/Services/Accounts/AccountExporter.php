@@ -24,6 +24,7 @@ use App\Models\CallNote;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientAgreementFile;
 use App\Models\ClientBrief;
 use App\Models\ClientContact;
 use App\Models\ClientFile;
@@ -350,6 +351,15 @@ final class AccountExporter
                     continue;
                 }
                 $files[] = $name;
+            }
+            // What other people added to their answers on its pages after a call.
+            foreach (ClientAgreementFile::acrossPeople()->where('client_id', $project->id)->whereNotNull('press')->whereNotNull('path')->orderBy('sent_at')->orderBy('id')->get() as $file) {
+                if (Storage::disk('recordings')->exists((string) $file->path)) {
+                    // A long name is cut before its ending, which says what the file really is (PageFiles).
+                    $files[] = $name = $this->uniqueName("{$folder}/files/".self::safe(Str::beforeLast($file->name, '.'), 70).'.'.Str::afterLast($file->name, '.'), file: true);
+                    $plain = $work.'/'.$file->id.'.file';
+                    $this->addPlain($plain, $name, $this->files->decryptToFile((string) $file->path, $plain, $file->id));
+                }
             }
             $known = KnownForExport::of($project);
             foreach ($known['files'] as $name => $rows) {

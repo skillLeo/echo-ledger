@@ -12,6 +12,13 @@
     @if (count($languages) > 1)
         @if ($isDrawn)
             <span class="langs">@foreach ($languages as $one => $name)<span class="lang{{ $one === $language ? ' on' : '' }}">{{ $name }}</span>@endforeach</span>
+        @elseif (($step ?? '') === 'change')
+            {{-- Their list goes with them into the other language. It stands in the page and not in an address, so this is a press. --}}
+            <span class="langs" role="group" aria-label="{{ $say('choose') }}">
+                @foreach ($languages as $one => $name)
+                    <button class="lang{{ $one === $language ? ' on' : '' }}" form="edit" formaction="{{ $here(['lang' => $one]) }}" name="do" value="list" lang="{{ $one }}" @if ($one === $language) aria-current="true" @endif>{{ $name }}</button>
+                @endforeach
+            </span>
         @else
             <nav class="langs" aria-label="{{ $say('choose') }}">
                 @foreach ($languages as $one => $name)

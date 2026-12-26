@@ -26,13 +26,15 @@
                 <p>{{ $say('waits') }}</p>
             @elseif ($answers)
                 <input type="hidden" name="last" value="{{ $last }}">
-                <button class="btn" name="answer" value="back">{{ $say('take_back') }}</button>
+                <button class="btn" name="answer" value="back">{{ $say($answered === 'changes' ? 'take_changes' : 'take_back') }}</button>
             @endif
         @endif
     </form>
     @if ($answers)
         <input type="hidden" form="go" name="lang" value="{{ $language }}">
         <input type="hidden" form="go" name="seen" value="{{ $seen }}">
+        {{-- Enter on an offered day means the first button of its form. This one, and not the pencil of the first line. --}}
+        <button form="go" name="step" value="{{ $mayYes ? 'yes' : 'change' }}" hidden></button>
     @endif
     <h1>{{ $isAgreed ? $say('agreed') : $title }}</h1>
 @endif

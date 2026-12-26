@@ -350,17 +350,19 @@ it('takes a no with four reasons and a few words, says that nothing is agreed, a
     pagePress($token, PAGE_SAYS_YES)->assertOk()->assertSee('Agreed');
 });
 
-it('leads "This is not what we said" and "Change something" to a field for what is different', function () {
+it('leads "This is not what we said" and "Change something" to the lines, to tap what is different', function () {
     $w = pageWorld();
     $token = pageLink($w);
     $page = pageGet($token);
-    $field = pagePost($token, [...pageForm($page), 'answer' => 'no', 'step' => 'no', 'reason' => 'not what we said', 'words' => ' '])->assertOk()->assertSee('What is different?')->assertSee('What should it say?')->assertDontSee('role="alert"', false);
+    $list = pagePost($token, [...pageForm($page), 'answer' => 'no', 'step' => 'no', 'reason' => 'not what we said', 'words' => ' '])->assertOk()->assertSee('What is different?')->assertSee('Tap the line that is different.')->assertDontSee('role="alert"', false);
     expect(pagePresses($w))->toBe(['sent'])
-        ->and(pageRead(pageGet($token, pageStep($page, 'change'))->assertOk()))->toContain('What is different?')->toContain('Nothing is agreed until everybody said yes.');
+        ->and(pageRead(pageGet($token, pageStep($page, 'change'))->assertOk()))->toContain('What is different?')->toContain('5,000 SAR')->toContain('Add a line')->toContain('I only have a question');
+    $sheet = pagePost($token, [...pageForm($list), 'do' => 'line:0'])->assertOk();
+    expect(pageRead($sheet))->toContain('Website, 8 pages: 5,000 SAR')->toContain('What should it say?')->and(pagePresses($w))->toBe(['sent']);
 
-    pagePost($token, [...pageForm($field), 'answer' => 'no', 'step' => 'change', 'reason' => 'not what we said', 'words' => ''])->assertStatus(422)->assertSee('Please write what is different.');
-    pagePost($token, [...pageForm($field), 'answer' => 'no', 'step' => 'change', 'reason' => 'not what we said', 'words' => str_repeat('b', 501)])->assertStatus(422)->assertSee('at most 500 letters')->assertSee('What is different?');
-    pagePost($token, [...pageForm($field), 'answer' => 'no', 'step' => 'change', 'reason' => 'not what we said', 'words' => 'The price was 4,500'])->assertOk()->assertSee('has your answer');
+    // With their words it is a no, as before: nothing is agreed, and no line of the page changes from it.
+    pagePost($token, [...pageForm($page), 'answer' => 'no', 'step' => 'no', 'reason' => 'not what we said', 'words' => str_repeat('b', 501)])->assertStatus(422)->assertSee('at most 500 letters')->assertSee('Why not?');
+    pagePost($token, [...pageForm($page), 'answer' => 'no', 'step' => 'no', 'reason' => 'not what we said', 'words' => 'The price was 4,500'])->assertOk()->assertSee('has your answer');
     expect($w['door']->page($w['page'])->answerOf('james')['data'])->toBe(['reason' => 'not what we said', 'words' => 'The price was 4,500'])->and(pagePresses($w))->toBe(['sent', 'no']);
 });
 

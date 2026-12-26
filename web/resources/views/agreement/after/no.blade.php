@@ -1,10 +1,11 @@
-{{-- A no: one of four reasons and a few words. The first one leads to the field for what is different. --}}
+{{-- A no: one of four reasons and a few words. The first one leads to the changes. --}}
 <h1>{{ $say('why') }}</h1>
 <p class="t2">{{ $say('why_text') }}</p>
 <form id="page" method="post" action="{{ $here(['lang' => $language]) }}">
     <input type="hidden" name="fingerprint" value="{{ $fingerprint }}">
     <input type="hidden" name="code" value="{{ $code }}">
     <input type="hidden" name="step" value="no">
+    <input type="hidden" name="picks" value="{{ $picks }}">
     @if ($note !== null)
         <p class="note" role="alert" id="note">{{ $say($note) }}</p>
     @endif

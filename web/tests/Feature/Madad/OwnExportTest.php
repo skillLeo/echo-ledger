@@ -7,6 +7,7 @@ use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientBrief;
 use App\Models\ClientSentences;
@@ -193,6 +194,8 @@ const OWN_EXPORT_HAS = [
     'client_agreements' => ['projects/*/agreements.json', '50% before the work starts'],
     'client_agreement_links' => ['projects/*/agreements.json', '"last_sent_at"'],
     'client_agreement_answers' => ['projects/*/agreements.json', 'Not 5,000'],
+    // Its name is longer than a name in the export can be: what is cut is never the ending, or a text would come out as a program.
+    'client_agreement_files' => ['projects/*/files/Plan of the shop xxx*x.txt', 'The door is on the left side'],
     'client_agreement_events' => ['projects/*/agreements.json', '"what": "sent"'],
     'client_agreement_papers' => ['projects/*/agreed/agreed-page-v1-*.pdf', '%PDF-'],
     'assist_preps' => ['live-assist/preps.json', 'Interview'],
@@ -270,6 +273,13 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     app(AgreedPapers::class)->make($pageId, $w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
     $w->prep->forceFill(['client_id' => $w->project->id])->save();
     $w->prep->documents()->attach($w->file->id);
+    // A file that the other person added to their changes on that page.
+    $sent = ClientAgreementLink::acrossPeople()->where('client_id', $w->project->id)->firstOrFail();
+    $added = ClientAgreementFile::query()->create(['client_id' => $w->project->id, 'link_id' => $sent->id, 'name' => 'Plan of the shop '.str_repeat('x', 59).'.bat.txt', 'mime' => 'text/plain', 'size_bytes' => 28, 'sha256' => str_repeat('a', 64),
+        'chunk_size_bytes' => 28, 'total_chunks' => 1, 'path' => 'page-files/one.elr', 'press' => str_repeat('b', 32), 'sent_at' => now()]);
+    file_put_contents($plain = RecordingFiles::tempPath('own-export'), 'The door is on the left side');
+    app(RecordingFiles::class)->encryptInto($plain, 'page-files/one.elr', $added->id);
+    unlink($plain);
     AssistSuggestion::query()->create(['assist_session_id' => $w->callAssistant->id, 'suggestion_id' => 'one', 'kind' => 'answer', 'mode' => 'fast', 'model' => 'a-model', 'text' => 'Say yes to May']);
     AssistUsage::query()->create(['assist_session_id' => $w->callAssistant->id, 'workspace_id' => $w->callAssistant->workspace_id, 'user_id' => $w->person->id, 'suggestion_id' => 'one',
         'kind' => 'suggestion', 'provider' => 'a-company', 'model' => 'a-model', 'mode' => 'fast', 'input_tokens' => 1234, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 1, 'cost_usd' => 0.01, 'occurred_at' => now()]);

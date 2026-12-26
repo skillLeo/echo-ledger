@@ -1,8 +1,8 @@
 {{--
     A page after a call as the other person sees it (App\Http\Controllers\AgreementPageController, Agreed\PageLook): the page to
-    read, one last look before a yes, a no with its reason, a field for what is different, and what comes after. Every step is a
+    read, one last look before a yes, a no with its reason, the changes they collect, and what comes after. Every step is a
     page of its own from the server, whole without a script; the few lines of script only say that it was really on a screen, and
-    keep a button above an iPhone's keyboard. Opening any of them saves nothing. Pictures 44, 47, 49, 50, 54 and 57 of the design.
+    keep a button above an iPhone's keyboard. Opening any of them saves nothing. Pictures 44 to 47, 49, 50, 54, 55 and 57 of the design.
     All words of the page are printed escaped.
 --}}
 @php
@@ -10,7 +10,7 @@
     $now = ['seen' => $seen] + ($pick === [] ? [] : ['pick' => $pick]);
     $turn = fn (string $to): string => $here(['lang' => $to] + $now + ($step === 'ask' ? [] : ['step' => $step]));
     $back = $here(['lang' => $language] + $now);
-    $isSheet = in_array($step, ['yes', 'no', 'change'], true);
+    $isSheet = in_array($step, ['yes', 'no', 'line', 'question'], true);
 @endphp
 <!doctype html>
 <html lang="{{ $language }}" dir="{{ $dir }}">
@@ -21,9 +21,14 @@
     <div class="over"><main class="sheet"><i class="grab" aria-hidden="true"></i>@include('agreement.after.'.$step)</main></div>
 @else
     <div class="page">
+        @if ($step === 'change')
+            <form id="edit" method="post" action="{{ $here(['lang' => $language]) }}">@include('agreement.after.kept')</form>
+        @endif
         @include('agreement.after.top', ['isDrawn' => false])
         @if ($step === 'done')
             @include('agreement.after.done')
+        @elseif ($step === 'change')
+            @include('agreement.after.change')
         @else
             <main>
                 @include('agreement.after.lines', ['isDrawn' => false])
@@ -41,5 +46,6 @@
     </div>
 @endif
 @includeWhen($step !== 'done', 'agreement.after.script')
+@includeWhen($step === 'change' && $list->changes !== [], 'agreement.after.file-script')
 </body>
 </html>

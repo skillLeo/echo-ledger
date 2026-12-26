@@ -16,6 +16,7 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallNote;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementEvent;
+use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementPaper;
 use App\Models\ClientBrief;
 use App\Models\ClientFact;
@@ -104,6 +105,7 @@ function modelsWithoutAKind(): array
         ClientAgreementPaper::class => $sameContent.' (the PDF of an agreed page; it is made once and never changed)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
+        ClientAgreementFile::class => 'goes with the project of its page, which is erased again; one that was never sent is cleared by its date, in a restored copy too',
         ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',
         EngineRun::class => $sameContent.' (a run of “Compare engines”, beside its recording)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',
@@ -198,7 +200,7 @@ it('has a kind for every folder of stored files', function () {
     $folders = (new ReflectionClassConstant(Backups::class, 'ENCRYPTED_FOLDERS'))->getValue();
     $kinds = [
         'files/' => 'audio', 'screens/' => 'screen', 'client-files/' => 'file', 'payment-proofs/' => 'receipt', 'avatars/' => 'picture',
-        'assist-library/' => 'saved_cv', 'assist-prep/' => 'prep_item', 'request-held/' => 'request_message',
+        'assist-library/' => 'saved_cv', 'assist-prep/' => 'prep_item', 'request-held/' => 'request_message', 'page-files/' => 'project',
     ];
 
     expect(array_diff($kinds, array_keys(DeletedKinds::all())))->toBe([])
