@@ -1,24 +1,78 @@
 // The facts that came out of papers (more.php papers), beside the sheets written by hand, with the rules of count.mjs.
-//   node tools/madad-facts/papers.mjs <sheets folder> <read.json>
+//   node tools/madad-facts/papers.mjs <sheets folder> <read.json> [--counts] [--more=FILE]
 // Only the open part is read, and of it only the papers that were read.
+//   --counts      only numbers, nothing of a paper: for papers whose answers nobody who builds may see
+//   --more=FILE   what somebody who knows neither the program nor its result says of old sheets: {"main": {paper: its main thing}, "true": ["paper line kind words"]}
+//
+// Three numbers stand beside each other, and none of them replaces another:
+//   strict             the sheet's own answer, under the name of the sheet
+//   true for a person  also right: the same fact under the paper's main thing (`main` of the sheet), or one the sheet does not have and that is true
+//   wrong and sure     what is not true for a person and does not say "look at it" (state ok): the one that has to be 0
 
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { count, print } from './count.mjs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compare, count, print } from './count.mjs';
 
-const [folder, at] = process.argv.slice(2);
-if (!folder || !at) { console.error('papers.mjs <sheets folder> <read.json>'); process.exit(2); }
-const read = JSON.parse(readFileSync(at, 'utf8'));
-const open = readdirSync(join(folder, 'open')).filter((name) => name.endsWith('.json')).sort().map((name) => ({ part: 'open', ...JSON.parse(readFileSync(join(folder, 'open', name), 'utf8')) }));
-const papers = open.filter((sheet) => sheet.source === 'document');
-const done = count(papers.filter((sheet) => read.facts[sheet.id]), read.facts);
-const all = done.groups.get('all') ?? { right: 0, answers: 0 };
-const pages = Object.keys(read.facts).reduce((sum, id) => sum + read.pages[id], 0);
+const ofAll = (part, all) => `${part} of ${all} (${((100 * part) / Math.max(1, all)).toFixed(1)} of 100)`;
+export const keyOf = (id, fact) => `${id} ${fact.line_ref} ${fact.kind} ${fact.quote}`;
 
-console.log(print(done));
-console.log(`\nfacts right: ${all.right} of ${all.answers} (${((100 * all.right) / Math.max(1, all.answers)).toFixed(1)} of 100, the goal is 95)`);
-console.log(`papers read: ${Object.keys(read.facts).length} of ${papers.length}, ${pages} pages as the price counts them${Object.entries(read.notRead).map(([id, why]) => `; ${id} not read: ${why}`).join('')}`);
-console.log(`paid: US$${read.cost.usd.toFixed(4)} for ${read.cost.questions} questions${pages && !Object.keys(read.notRead).length ? `, US$${(read.cost.usd / pages).toFixed(4)} a page (the product says 0.03)` : ''}; seconds together ${read.cost.seconds.toFixed(0)}`);
-for (const [id, note] of Object.entries(read.notes)) console.log(`${id}: the product says "${note}" of it`);
-if (read.cost.stopped) console.log(`STOPPED: ${read.cost.stopped}`);
-console.log(`\n${done.list.join('\n')}`);
+/** The same sheet, in which a fact may also stand under the main thing of its paper. */
+const underMain = (sheet) => (sheet.main ? { ...sheet, facts: sheet.facts.map((answer) => ({ ...answer, topic_ok: [...(answer.topic_ok ?? []), sheet.main] })) } : sheet);
+
+/** @returns {{strict: number, person: number, answers: number, came: number, waits: number, wrong: number, sure: {id: string, fact: object, why: string}[]}} */
+export function forPerson(sheets, facts, isTrue = new Set()) {
+  const sum = { strict: 0, person: 0, answers: 0, came: 0, waits: 0, wrong: 0, sure: [] };
+  for (const sheet of sheets) {
+    const mine = facts[sheet.id] ?? [];
+    const strict = compare(sheet, mine);
+    const wide = compare(underMain(sheet), mine);
+    sum.strict += strict.answers.filter(({ is }) => is === 'right').length;
+    sum.answers += strict.answers.length;
+    // Right in the strict count stays right here: a wide name may take the place of the sheet's own answer.
+    sum.person += Math.max(strict.answers.filter(({ is }) => is === 'right').length, wide.answers.filter(({ is }) => is === 'right').length);
+    sum.came += mine.length;
+    sum.waits += mine.filter((fact) => fact.state !== 'ok').length;
+    for (const [n, { fact, is, why }] of wide.came.entries()) {
+      if (is !== 'wrong' || strict.came[n].is !== 'wrong' || isTrue.has(keyOf(sheet.id, fact))) continue;
+      sum.wrong += 1;
+      if (fact.state === 'ok') sum.sure.push({ id: sheet.id, fact, why });
+    }
+  }
+
+  return sum;
+}
+
+export function report(sheets, read, { counts = false, isTrue = new Set() } = {}) {
+  const came = sheets.filter((sheet) => read.facts[sheet.id]);
+  const done = count(came, read.facts);
+  const all = done.groups.get('all') ?? { right: 0, answers: 0 };
+  const person = forPerson(came, read.facts, isTrue);
+  const pages = came.reduce((sum, { id }) => sum + read.pages[id], 0);
+  const says = came.reduce((sum, { id }) => sum + (read.says?.[id] ?? 0), 0);
+  const lines = [print(done), '',
+    `strict, facts right: ${ofAll(all.right, all.answers)}, the goal is 90 (95 for all of Madad)`,
+    `true for a person: ${ofAll(person.person, person.answers)}`,
+    `wrong and sure: ${person.sure.length} (goal 0) · wrong and "look at it": ${person.wrong - person.sure.length} · facts that came: ${person.came}, of them "look at it": ${person.waits}`,
+    `prices at a wrong thing, sure of it: ${person.sure.filter(({ fact, why }) => fact.kind === 'price' && why === 'another thing').length} (goal 0)`,
+    `papers read: ${came.length} of ${sheets.length}, ${pages} pages as the price counts them${Object.entries(read.notRead).map(([id, why]) => `; ${id} not read: ${why}`).join('')}`,
+    `paid: US$${read.cost.usd.toFixed(4)} for ${read.cost.questions} questions${pages && !Object.keys(read.notRead).length ? `, US$${(read.cost.usd / pages).toFixed(4)} a page; the product says US$${says.toFixed(2)} for these papers before the yes${says < read.cost.usd ? ', TOO LOW' : ''}` : ''}; seconds together ${read.cost.seconds.toFixed(0)}`,
+    ...(read.cost.stopped ? [`STOPPED: ${read.cost.stopped}`] : [])];
+  if (counts) return lines.join('\n');
+  lines.push(...Object.entries(read.notes).map(([id, note]) => `${id}: the product says "${note}" of it`));
+  lines.push(...person.sure.map(({ id, fact, why }) => `WRONG AND SURE ${id} ${fact.line_ref} ${fact.kind} "${fact.quote}" under "${fact.topic}": ${why}`));
+
+  return [...lines, '', ...done.list].join('\n');
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const words = process.argv.slice(2);
+  const [folder, at] = words.filter((word) => !word.startsWith('--'));
+  const more = words.find((word) => word.startsWith('--more='))?.slice(7);
+  if (!folder || !at) { console.error('papers.mjs <sheets folder> <read.json> [--counts] [--more=FILE]'); process.exit(2); }
+  const known = more ? JSON.parse(readFileSync(more, 'utf8')) : {};
+  const sheets = readdirSync(join(folder, 'open')).filter((name) => name.endsWith('.json')).sort()
+    .map((name) => ({ part: 'open', ...JSON.parse(readFileSync(join(folder, 'open', name), 'utf8')) })).filter((sheet) => sheet.source === 'document')
+    .map((sheet) => ({ ...sheet, main: sheet.main ?? known.main?.[sheet.id] }));
+  console.log(report(sheets, JSON.parse(readFileSync(at, 'utf8')), { counts: words.includes('--counts'), isTrue: new Set(known.true ?? []) }));
+}

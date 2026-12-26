@@ -1,0 +1,46 @@
+// The count of the facts of papers: strict, true for a person, and wrong and sure. Everything here is invented.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { keyOf, report, forPerson } from './madad-facts/papers.mjs';
+
+const price = (value) => ({ kind: 'amount', value, unit: 'SAR' });
+const sheet = {
+  id: 'p1', part: 'open', source: 'document', language: 'en', recording: 'pdf', currency: 'SAR', main: 'hall',
+  topics: { hall: { names: ['the hall'] }, deposit: { names: ['the deposit'] }, chairs: { names: ['chairs'] } },
+  lines: [{ n: 1, page: 1, text: 'The hall is 900 SAR.' }, { n: 2, page: 1, text: 'The deposit is 300 SAR.' }, { n: 3, page: 1, text: 'Chairs are 5 SAR.' }, { n: 4, page: 1, text: 'The old hall was 700 SAR.' }],
+  facts: [{ id: 'a', n: 1, kind: 'price', topic: 'hall', value: price(900), words: '900 SAR' }, { id: 'b', n: 2, kind: 'payment', topic: 'deposit', value: price(300), words: '300 SAR' },
+    { id: 'c', n: 3, kind: 'price', topic: 'chairs', value: price(5), words: '5 SAR' }],
+  traps: [], numbers: [],
+};
+const fact = (n, kind, topic, value, quote, state = 'ok') => ({ line_ref: `P1:L${n}`, page: 1, kind, topic, topics: [topic], value, status: 'said', quote, state });
+const read = (...facts) => ({ facts: { p1: facts }, notRead: {}, pages: { p1: 1 }, says: { p1: 0.08 }, notes: {}, cost: { usd: 0.07, questions: 1, seconds: 3 } });
+const right = [fact(1, 'price', 'the hall', price(900), '900 SAR'), fact(2, 'payment', 'the deposit', price(300), '300 SAR'), fact(3, 'price', 'chairs', price(5), '5 SAR')];
+
+test('a fact under the main thing of the paper is true for a person, and not strictly right', () => {
+  const sum = forPerson([sheet], { p1: [right[0], fact(2, 'payment', 'the hall', price(300), '300 SAR'), right[2]] });
+  assert.deepEqual([sum.strict, sum.person, sum.answers, sum.sure.length], [2, 3, 3, 0]);
+});
+
+test('a price at a wrong thing is wrong and sure, and with "look at it" it is only wrong', () => {
+  const at = (state) => forPerson([sheet], { p1: [right[0], right[1], fact(3, 'price', 'the deposit', price(5), '5 SAR', state)] });
+  assert.deepEqual([at('ok').wrong, at('ok').sure.length, at('waiting').wrong, at('waiting').sure.length], [1, 1, 1, 0]);
+  assert.match(report([sheet], read(right[0], right[1], fact(3, 'price', 'the deposit', price(5), '5 SAR'))), /prices at a wrong thing, sure of it: 1/);
+});
+
+test('a fact that no answer knows is wrong until somebody says that it is true', () => {
+  const old = fact(4, 'price', 'the hall', price(700), '700 SAR');
+  assert.equal(forPerson([sheet], { p1: [...right, old] }).sure.length, 1);
+  assert.equal(forPerson([sheet], { p1: [...right, old] }, new Set([keyOf('p1', old)])).sure.length, 0);
+});
+
+test('of sealed papers only numbers are printed', () => {
+  const text = report([sheet], read(...right, fact(4, 'price', 'the hall', price(700), '700 SAR')), { counts: true });
+  assert.match(text, /strict, facts right: 3 of 3/);
+  assert.match(text, /wrong and sure: 1/);
+  assert.doesNotMatch(text, /700 SAR|hall|L4/);
+});
+
+test('it says when the price before the yes was too low', () => {
+  assert.doesNotMatch(report([sheet], read(...right)), /TOO LOW/);
+  assert.match(report([sheet], { ...read(...right), says: { p1: 0.03 } }), /TOO LOW/);
+});
