@@ -5,6 +5,7 @@
 mod checks;
 mod common;
 mod hearing;
+mod paper;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -793,9 +794,10 @@ async fn our_users_own_rule_stands_only_on_a_private_card() {
     let log = String::from_utf8(paper.0.lock().unwrap().clone()).expect("text");
     assert!(log.contains("checks_ended") && log.contains("pack_not_fetched"), "the log is there: {log}");
     for secret in ["MARKRULE", "MARKQUOTE", "MARKDOC", "4567", "4,567", KEY] {
-        assert!(!log.contains(secret) && !asked.contains(secret), "{secret}");
+        assert_eq!(paper::line_with(&log, secret), None, "{secret} in a log");
+        assert!(!asked.contains(secret), "{secret} in a question");
     }
     for word in ["MARKPERSON", "Website", "riyals", "7000", "t-website"] {
-        assert!(!log.contains(word), "{word} in a log");
+        assert_eq!(paper::line_with(&log, word), None, "{word} in a log");
     }
 }
