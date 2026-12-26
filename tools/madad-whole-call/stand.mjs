@@ -23,6 +23,8 @@ const CLI = fileURLToPath(new URL('cli.mjs', import.meta.url));
 export const PORTS = { server: 8790, relay: 8791 };
 const STANDS_WITHIN_MS = 120_000;
 const ENDS_WITHIN_MS = 25_000;
+/** Who may hear what an app sends. AssemblyAI gets no person's voice, only a computer's: those calls are played by `run`. */
+const FOR_AN_APP = ['soniox', 'groq'];
 /** So often the keeper writes down what has gone out to real companies. */
 const COUNTS_EVERY_MS = 5_000;
 
@@ -97,6 +99,8 @@ export function keysIn(text, companies) {
  * pretend ones too, and no key is read.
  */
 export async function start({ folder, companies, most_usd, practice, ports = PORTS, input = process.stdin }) {
+  const not_here = companies?.filter((name) => !FOR_AN_APP.includes(name)) ?? [];
+  if (not_here.length) throw new Error(`${not_here.join(' and ')}: not for a machine that an app comes to, where a person may speak; it is --real ${FOR_AN_APP.join()}`);
   const root = resolve(folder);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const place = join(root, new Date().toISOString().replace(/[:.]/g, '-'));

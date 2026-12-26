@@ -199,6 +199,12 @@ test('a real call has the live ear and one more, and nobody else', () => {
   for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
 });
 
+test('AssemblyAI is not for a machine that an app comes to', async () => {
+  const folder = newFolder();
+  await assert.rejects(start({ folder, companies: ['soniox', 'assemblyai'], most_usd: 1, input: typed() }), /assemblyai: not for a machine that an app comes to/);
+  assert.deepEqual(readdirSync(folder), []);
+});
+
 // ---- what must be seen in the test call
 
 const call = readCall(TEST_CALL);
