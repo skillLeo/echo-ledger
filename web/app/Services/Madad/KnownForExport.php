@@ -11,6 +11,7 @@ use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
+use App\Models\ClientAgreementVoice;
 use App\Models\ClientFact;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
@@ -193,6 +194,8 @@ final class KnownForExport
                 'size_bytes' => $file->size_bytes,
                 'sent_at' => $file->sent_at?->toAtomString(),
             ]),
+            // That they said something instead of writing it. The words are theirs: what they sent of them stands in their answer.
+            'voices' => $this->open('agreements.json', $link->voices, fn (ClientAgreementVoice $voice): array => ['said_at' => $voice->created_at->toAtomString()]),
         ]);
     }
 

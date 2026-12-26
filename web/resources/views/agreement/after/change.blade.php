@@ -66,6 +66,7 @@
             <h1>{{ $say('different') }}</h1>
         @endif
         <p class="t2">{{ $say('tap_line') }}</p>
+        @include('agreement.after.say-it', ['which' => ''])
         @foreach ($marks->groups() as $group)
             <section class="group {{ $group['group'] }}">
                 <div class="head"><h3 class="h2">{{ $group['title'] }}</h3></div>

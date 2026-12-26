@@ -97,6 +97,12 @@ final class SaidChanges
         return new self($list, $heard, $answers, $reader, $lang, $today);
     }
 
+    /** The open question [$id]; null when it is answered or never was one. */
+    public function ask(string $id): ?Ask
+    {
+        return array_find($this->asks, static fn (Ask $ask): bool => $ask->id === $id);
+    }
+
     /**
      * The points with their places in his words; those for one line together. A point at words he did not say is none.
      *

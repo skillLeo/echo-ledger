@@ -28,6 +28,8 @@ use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Reading\ReadPapers;
 use App\Services\Madad\Sending\WaitingPages;
+use App\Services\Madad\Voice\ClaudeVoiceModel;
+use App\Services\Madad\Voice\VoiceModel;
 use Filament\Http\Middleware\AuthenticateSession;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -72,6 +74,7 @@ final class MadadServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(FactModel::class, ClaudeFactModel::class);
+        $this->app->bind(VoiceModel::class, ClaudeVoiceModel::class);
     }
 
     public function boot(): void
