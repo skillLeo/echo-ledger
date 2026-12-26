@@ -8949,6 +8949,34 @@
    "clear": 2,
    "word": null,
    "shown": "We need 2,000 chairs and 500 tables"
+  },
+  {
+   "id": "W821",
+   "name": "\"with\" beside 7: alone it is this word, and the two ears differ",
+   "lang": "ur",
+   "ear1": "قیمت سات ہے۔",
+   "ear2": "قیمت ساتھ ہے۔",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت سات ہے۔"
+  },
+  {
+   "id": "W822",
+   "name": "\"with\" before a lakh may be seven: no clear 100,000 when both ears wrote it",
+   "lang": "ur",
+   "ear1": "ایجنٹ کے ساتھ لاکھ ریال",
+   "ear2": "ایجنٹ کے ساتھ لاکھ ریال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ایجنٹ کے ساتھ لاکھ ریال"
   }
  ]
 }

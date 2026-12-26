@@ -4260,6 +4260,11 @@ impl Line {
     pub(crate) fn is_like_a_number(&self, i: usize, lang: &str) -> bool {
         book(lang).words.like_no_number.contains(&self.toks[i].word)
     }
+
+    /// ساتھ is "with", and seven only in front of a thousand.
+    pub(crate) fn is_with(&self, i: usize, lang: &str) -> bool {
+        book(lang).words.with_before_scale.contains_key(&self.toks[i].word)
+    }
 }
 
 pub(crate) fn line(text: &str, lang: &str) -> Line {

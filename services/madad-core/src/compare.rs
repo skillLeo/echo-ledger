@@ -17,7 +17,7 @@ use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
 use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, line_said, lists, or_a_thousandth, spellings, which_day};
-use crate::spelled::{CLEARLY, Near, Role, near_numbers};
+use crate::spelled::{CLEARLY, Near, Role, Spelling, near_numbers};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -531,7 +531,7 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
 const AROUND: usize = 8;
 
 /// So many times one line is read anew with another word in it, at most.
-pub(crate) const TRIES: usize = 40;
+pub(crate) const TRIES: usize = 20;
 
 /// A number word in a spelling that no list has, "چوتر ہزار" beside 74,000, is the number of the other ear when no other one is
 /// so near to it. It counts only beside an ear that heard it plainly (`Fact::late`). "اتیس" may be 29 and 31, "کفتان ہزار" any
@@ -557,6 +557,26 @@ fn as_spelled(own: &mut Line, text: &str, other: &Line, lang: &str, there: &dyn 
     changed
 }
 
+/// Whether this number word can be a part of the number `f`: 74 of 74,000 and 200 of 250, and 5 of neither. It saves reading the line anew for
+/// nothing. Of a day or a time nobody can say it so.
+fn may_be_in(word: &Spelling, f: &Fact) -> bool {
+    let Some(all) = f.value.num().filter(|_| word.role == Role::Number && matches!(f.kind.as_str(), "amount" | "number" | "percent")) else { return true };
+    let mut part = word.value;
+    while part >= 1000.0 && py_mod(part, 1000.0) == 0.0 {
+        part /= 1000.0; // "fourthousand" in one word
+    }
+    if !is_whole(part) || !is_whole(all) || part >= 1000.0 {
+        return true;
+    }
+    // the 20 of 25 and the 200 of 250 end in nothing
+    let size = [100.0, 10.0].into_iter().find(|s| py_mod(part, *s) == 0.0 && part >= *s).unwrap_or(1.0);
+    let wide = if part >= 100.0 { 1000.0 } else if part >= 10.0 { 100.0 } else { 10.0 };
+    [1.0, 1e2, 1e3, 1e5, 1e6, 1e7, 1e9].into_iter().any(|scale| {
+        let here = py_mod((all / scale).floor(), wide);
+        here == part || here - py_mod(here, size) == part
+    })
+}
+
 /// `own` with one misspelled word of `r`, or two that were cut, read as a part of the number `f`.
 fn read_as(own: &Line, text: &str, f: &Fact, r: &Range<usize>, lang: &str, tries: &mut usize) -> Option<Line> {
     // ربع is a quarter in "5 إلا ربع": a word of a number or of a time is read already
@@ -574,7 +594,7 @@ fn read_as(own: &Line, text: &str, f: &Fact, r: &Range<usize>, lang: &str, tries
         // تيرتين is nearer to thirteen than to thirty, and every ear mixes these two up: this one heard the other of them
         let is_teen = |teen: f64, ten: f64| (13.0..20.0).contains(&teen) && (teen - 10.0) * 10.0 == ten;
         let is_other = |x: &Near| x.wrong >= near[0].wrong + CLEARLY && (is_teen(near[0].spelling.value, x.spelling.value) || is_teen(x.spelling.value, near[0].spelling.value));
-        for one in near.iter().filter(|x| !is_other(x)) {
+        for one in near.iter().filter(|x| !is_other(x) && may_be_in(x.spelling, f)) {
             // a line full of such words costs no more than any other: the rest stays as the ears wrote it
             *tries = tries.checked_sub(1)?;
             let mut said = own.said.clone();
@@ -600,8 +620,8 @@ fn read_as(own: &Line, text: &str, f: &Fact, r: &Range<usize>, lang: &str, tries
             let alone = g.start == start && g.end == end;
             let before = own.toks.iter().position(|t| t.start as i64 == g.start).and_then(|k| k.checked_sub(1)).is_some_and(|k| k >= r.start && strange(k));
             let ordinary = at.len() == 1 && own.is_like_a_number(at.start, lang);
-            if alone && ordinary {
-                continue; // "account" beside 51, "again" beside 12: the ear heard this word
+            if alone && (ordinary || at.len() == 1 && own.is_with(at.start, lang)) {
+                continue; // "account" beside 51, "again" beside 12, "with" beside 7: the ear heard this word
             }
             if sure && !alone && !before && !ordinary {
                 (line.every[n].late, line.every[n].guessed) = (true, true);
