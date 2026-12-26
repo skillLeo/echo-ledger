@@ -94,11 +94,12 @@ final class Words
     /**
      * Where any list at all knows the words. What is left can be the name of a thing.
      *
+     * @param  list<string>  $besides  lists that do not count
      * @return list<array{0: int, 1: int}>
      */
-    public static function known(string $text, string $lang): array
+    public static function known(string $text, string $lang, array $besides = []): array
     {
-        return self::spans(self::ANY, $text, $lang);
+        return self::spans(implode(' ', [self::ANY, ...$besides]), $text, $lang);
     }
 
     /** @return list<array{0: int, 1: int}> */
@@ -290,7 +291,7 @@ final class Words
             return self::$phrases["{$lang} {$list}"];
         }
         $out = [[], []];
-        $all = $list === self::ANY ? self::inOne($lang) : self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.");
+        $all = str_starts_with($list, self::ANY) ? self::inOne($lang, array_slice(explode(' ', $list), 1)) : self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.");
         foreach ($all as $writing => $phrases) {
             foreach ($writing === $lang ? $phrases : array_diff($phrases, self::table()['not_in'][$lang] ?? []) as $phrase) {
                 $words = array_map(static fn ($token): string => $token->word, Text::tokens($phrase, $lang));
@@ -334,13 +335,14 @@ final class Words
     /**
      * All phrases in the writing of a line, and the English ones that stand in every other one too.
      *
+     * @param  list<string>  $besides  lists that are left out
      * @return array<string, list<string>>
      */
-    private static function inOne(string $lang): array
+    private static function inOne(string $lang, array $besides): array
     {
         $all = [];
         foreach (array_unique([$lang, 'en']) as $writing) {
-            $all[$writing] = array_values(array_unique(array_merge(...array_values(array_map(static fn (array $list): array => $list[$writing] ?? [], self::table()['lists'])))));
+            $all[$writing] = array_values(array_unique(array_merge(...array_values(array_map(static fn (array $list): array => $list[$writing] ?? [], array_diff_key(self::table()['lists'], array_flip($besides)))))));
         }
 
         return $all;
