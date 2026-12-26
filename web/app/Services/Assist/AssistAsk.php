@@ -8,6 +8,8 @@ use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use Illuminate\Support\Str;
 
 /**
@@ -48,6 +50,7 @@ final class AssistAsk
         if (AiPause::on()) {
             throw new ApiError(402, 'budget_exhausted', __($session->practice ? AiPause::PRACTICE : AiPause::LIVE_ASSIST), ['fallback' => 'none', 'reason' => AiPause::REASON]);
         }
+        AiRest::refuse(AiRest::AI);
         // The worst case is reserved first, with the person's row locked: asks from several devices at once cannot
         // together spend more than is left.
         $reservation = $this->budget->reserve($session, 'ask', $model, AssistReport::worstCaseCentsOf($model, $worst['output'], $prompt), 'ask-'.$session->id.'-'.Str::ulid());
@@ -58,6 +61,10 @@ final class AssistAsk
         }
         try {
             $answer = $this->ai->ask($input);
+        } catch (AiResting) {
+            $this->budget->release($reservation);
+
+            throw AiRest::refusal(AiRest::AI);
         } catch (AssistReportFailed $e) {
             match (true) {
                 $e->usage !== null => $this->budget->settle($reservation, $model, $e->usage['model'], $e->usage['tokens']),

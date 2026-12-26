@@ -118,19 +118,21 @@ final class PaidCall
 
     /**
      * Sends [$call] once. It is sent again only when the provider did not work on it, and a try that may have been
-     * billed without an answer is counted (see the class).
+     * billed without an answer is counted (see the class). While our account gets no answers (AiRest) nothing is sent.
      *
      * @template T
      *
      * @param  Closure(): T  $call
      * @param  array{0: float, 1: float}  $price  US$ per million tokens, [input, output]
      * @return T
+     *
+     * @throws AiResting when our account gets no answers for now
      */
     public static function send(Closure $call, string $useCase, string $provider, string $model, array $price, int $inputTokens, int $maxOutputTokens): mixed
     {
         for ($try = 0; ; $try++) {
             try {
-                return $call();
+                return AiRest::ask($call);
             } catch (Throwable $e) {
                 if ($try < self::RETRIES && self::unworked($e)) {
                     Sleep::for(self::wait($e, $try))->seconds();

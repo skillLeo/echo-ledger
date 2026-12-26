@@ -13,6 +13,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
 use App\Services\Views\TranscriptViews;
 use App\Stt\ScriptCheck;
 use App\Support\WebAddresses;
@@ -181,12 +182,12 @@ final class AutoTitles
 
     /**
      * The writer's title (billed), or null without a key or when it could not answer; since launch (2.3) also while the
-     * month's AI spend is at its stop (AiPause), and since 2.0.0-bv while the admin turned titles off (AiOff): the title
-     * is then the first words, as without a key.
+     * month's AI spend is at its stop (AiPause) or the AI answers nothing (AiRest), and since 2.0.0-bv while the admin
+     * turned titles off (AiOff): the title is then the first words, as without a key.
      */
     private function write(CaptureSession $session, string $text, string $language, bool $roman): ?string
     {
-        if (! $this->configured() || AiOff::is(AiOff::TITLES) || AiPause::on()) {
+        if (! $this->configured() || AiOff::is(AiOff::TITLES) || AiPause::on() || AiRest::on()) {
             return null;
         }
         try {

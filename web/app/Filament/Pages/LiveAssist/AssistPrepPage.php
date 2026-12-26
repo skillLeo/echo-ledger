@@ -22,7 +22,9 @@ use App\Services\Assist\PrepLimits;
 use App\Services\Assist\PrepVoice;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
 use App\Support\Limits;
@@ -704,6 +706,7 @@ class AssistPrepPage extends Page
             'voice_unreadable', 'voice_type_not_supported' => __('I couldn\'t hear this voice note. Try again.'),
             'budget_exceeded' => __('This month\'s minutes are used.'),
             'budget_exhausted' => ($extra['reason'] ?? null) === AiPause::REASON ? __(AiPause::GET_READY) : __('This month’s preparing is used up. It starts again next month.'),
+            AiOff::CODE => __(AiRest::GET_READY),
             'prep_busy' => __('Wait a moment: your other prep or files are still being read.'),
             'prep_building' => __('Get ready is still working on this prep.'),
             'prep_not_ready' => __('Press Get ready first.'),
