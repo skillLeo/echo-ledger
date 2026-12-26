@@ -154,6 +154,12 @@ describe("while no card is open", () => {
     ]);
     expect(screen.getByText("4/5")).toBeTruthy();
     cleanup();
+    // They say the very price that is agreed: that is no other wish. While it is read back it waits; a day of another year is another day.
+    const day = (year: number) => ({ kind: "date", value: { day: 14, month: 1, year } }) as const;
+    const again = (state: "proposed" | "read_back" | "yes_me") => ({ ...items[0], offer: { value: sar(5000), by: "them", state, proof: [] } }) as AgreedItem;
+    draw({ call: { state, agreed: { state: "reading_back", items: [again("proposed"), again("read_back"), again("yes_me"), { ...items[0], deal: { ...items[0].deal!, value: day(2027) }, offer: { value: day(2028), by: "them", state: "proposed", proof: [] } } as AgreedItem] } } });
+    expect(screen.getAllByRole("listitem").map((tile) => tile.children[2].textContent)).toEqual(["Agreed 1 Dec", "Waiting", "Waiting", expect.stringMatching(/^James: /)]);
+    cleanup();
     draw({ lang: "ar", choices: { ...base.choices, digits: "local" }, call: { state, agreed: { state: "draft", items: items.slice(0, 1) } } });
     expect(screen.getByRole("listitem").textContent).toContain("٥٬٠٠٠");
     cleanup();

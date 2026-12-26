@@ -57,9 +57,9 @@ const safe = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 
 /** One page with every picture: a line for each look and window, the languages side by side. A press opens a picture in its full size. */
 export async function book(out, drawn, langs, pages) {
-  const place = ({ page, look, size, theme, lang }) => [pages.indexOf(page), PAGES[page]?.looks.findIndex((one) => one.name === look) ?? 0, theme === "dark" ? 0 : 1, -Number(size), langs.indexOf(lang)];
+  const place = ({ page, look, size, zoom = 1, theme, lang }) => [pages.indexOf(page), PAGES[page]?.looks.findIndex((one) => one.name === look) ?? 0, theme === "dark" ? 0 : 1, -Number(size), zoom, langs.indexOf(lang)];
   const sorted = drawn.map((one) => ({ ...one, place: place(one) })).sort((a, b) => a.place.map((n, i) => n - b.place[i]).find(Boolean) ?? 0);
-  const lines = Map.groupBy(sorted, ({ page, look, size, theme }) => `${page.replace("madad", "")}: ${look} · ${size} wide · ${theme}`);
+  const lines = Map.groupBy(sorted, ({ page, look, size, zoom = 1, theme }) => `${page.replace("madad", "")}: ${look} · ${size} wide${zoom === 1 ? "" : `, letters ${zoom * 100}%`} · ${theme}`);
   const rows = [...lines].map(([name, all]) => `<h2>${safe(name)}</h2>\n<div>${all.map(({ lang, file }) => `<figure><figcaption lang="${lang}">${NAMES[lang] ?? lang}</figcaption><a href="${file}"><img loading="lazy" alt="${safe(name)}, ${lang}" src="${file}"></a></figure>`).join("")}</div>`);
   await writeFile(join(out, "index.html"), `<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Every Madad screen in ${langs.length} languages</title>

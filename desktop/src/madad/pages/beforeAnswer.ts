@@ -23,6 +23,8 @@ export interface WhereAnswer {
 export interface BeforeAnswer extends WhereAnswer {
   file: { id: string; name: string; kind: string | null };
   read: { done: number; of: number };
+  /** How much there is of it. An older server does not say. */
+  counts?: { calls: number; voice_notes: number; documents: number };
   last_agreed: Entry | null;
   /** Two values for one topic that both claim to be settled, the newer one first. */
   which?: { topic_id: string; topic: { kind: string; names: Names }; facts: Entry[] } | null;

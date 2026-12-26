@@ -94,6 +94,20 @@ describe("the choice before a call", () => {
     expect(button("Start").getAttribute("aria-disabled")).not.toBe("true");
   });
 
+  it("leaves nothing of the picked person in the tab File while it is chosen", async () => {
+    respondAll({ madad_picked: "p-1", madad_people: [{ id: "p-1", name: "James · Harbor Foods", kind: "client" }], madad_who: { files: [], more: false }, madad_before: {
+      file: { id: "p-1", name: "James · Harbor Foods", kind: "client" }, where: null, where_guess: null, where_ask: false, read: { done: 1, of: 1 }, counts: { calls: 6, voice_notes: 0, documents: 3 }, open: [],
+      last_agreed: { id: "f-1", topic: { id: "website", kind: "price", names: { en: "Website", ar: "الموقع", ur: "ویب سائٹ" } }, by: "them", value: { kind: "amount", value: 5000, unit: "SAR" }, proof: [] },
+    } });
+    await open();
+    const file = () => document.querySelector(".mdx")?.textContent ?? "";
+    expect(file()).toContain(READS);
+    expect(file()).toContain("5,000 SAR");
+    await choose();
+    expect(file()).not.toContain(READS);
+    expect(file()).not.toContain("5,000 SAR");
+  });
+
   it("asks everybody for the translation alone, and Start records nothing meanwhile", async () => {
     await open();
     await choose();

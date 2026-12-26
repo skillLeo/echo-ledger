@@ -1,12 +1,25 @@
 // Sample data for the pictures of the side panel: what no message of a call brings yet (how many of each there are, the open points, the
 // lines of an old call around a quote, how loud a sound is) and the user's own questions. The design's own words, not from any call.
 import type { Proof, Say } from "../../src/madad/store/events";
-import type { Around, FileCounts, OpenPoint, Question } from "../../src/madad/side";
+import type { Around, FileCounts, Question } from "../../src/madad/side";
+import { factsFrom } from "../../src/madad/pages";
 import type { WindowLang } from "../../src/madad/words";
 
-export const counts: FileCounts = { calls: 7, documents: 3, rules: 2 };
-export const open: OpenPoint[] = [{ id: "logo", about: { en: "Logo payment", ar: "دفعة الشعار", ur: "لوگو کی ادائیگی" }, value: { en: "Promised 2 times", ar: "وعد مرتين", ur: "دو بار وعدہ" } }];
 export const levels = [30, 52, 78, 44, 90, 66, 38, 84, 58, 96, 62, 34, 72, 48, 80, 54, 28, 64, 40, 74, 50, 36, 68, 44, 60, 32, 56, 42, 70, 30].map((level) => level / 100);
+
+const NAME: Record<WindowLang, string> = { en: "James · Harbor Foods", ar: "جيمس · Harbor Foods", ur: "جیمز · Harbor Foods" };
+/** What the server says about the file of the call, through the window's own reading of it. How many rules there are it does not say yet. */
+export function file(lang: WindowLang) {
+  const facts = factsFrom({
+    file: { id: "p_james", name: NAME[lang], kind: "client" }, where: null, where_guess: null, where_ask: false, read: { done: 10, of: 10 }, counts: { calls: 7, voice_notes: 0, documents: 3 },
+    last_agreed: { id: "k1", topic: { id: "t-website", names: { en: "Website", ar: "الموقع", ur: "ویب سائٹ" } }, by: "them", value: { kind: "amount", value: 5000, unit: "SAR" }, proof: [PROOFS.call] },
+    open: [
+      { what: "offer", id: "k2", topic: { id: "t-app", names: { en: "Mobile app", ar: "التطبيق", ur: "موبائل ایپ" } }, value: { kind: "text", value: { en: "Separate price", ar: "سعر منفصل", ur: "الگ قیمت" }[lang] }, proof: [PROOFS.document] },
+      { what: "promise", id: "k3", topic: { id: "t-logo", names: { en: "Logo payment", ar: "دفعة الشعار", ur: "لوگو کی ادائیگی" } }, by: "them", times: 2, proof: [PROOFS.call] },
+    ],
+  }, lang);
+  return { name: NAME[lang], about: facts.about, facts: facts.facts, counts: { ...facts.counts, rules: 2 } satisfies FileCounts };
+}
 
 /** One of each kind of the contract. */
 export const PROOFS = {

@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button, EmptyState, Icon, Icons, Loading, Skeleton, type IconType } from "../components";
 import { bidiRuns, isRtl, langProps } from "../../madad/bidi";
 import { timestamp } from "../../lib/format";
-import { firstLetter, type CallKind, type PersonLabel, type PeopleError, type Proof, type ReadState, type Topic } from "./data";
+import { firstLetter, type CallKind, type PeopleError, type Proof, type ReadState, type Topic } from "./data";
 import { useWords } from "./context";
 import { dayFull, dayShort, dayYear, timeOf } from "./when";
 import type { WordKey, Words } from "./words";
@@ -87,10 +87,6 @@ export const callIcon = (kind: CallKind): IconType => (kind === "voice_note" ? I
 export const proofIcon = (proof: Proof): IconType =>
   proof.kind === "document" ? Icons.TranscriptIcon : proof.kind === "email" ? Icons.MailIcon : proof.kind === "web" ? Icons.WebIcon
     : proof.kind === "voice" || proof.kind === "voice_note" ? Icons.MicIcon : proof.kind === "user" ? Icons.RenameIcon : Icons.PhoneIcon;
-
-export const LABEL_WORD: Record<PersonLabel, WordKey> = {
-  client: "label.client", supplier: "label.supplier", developer: "label.developer", team: "label.team", project: "label.project", interview: "label.interview",
-};
 
 /** While a page loads: the shapes to come, still, and one line for a screen reader. */
 export function Waiting({ cards = 6, rows = false }: { cards?: number; rows?: boolean }) {

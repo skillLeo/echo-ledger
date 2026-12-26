@@ -25,6 +25,13 @@ export const NARROWEST = 256;
 /** Every message of the saved call in this language. */
 const messages = async (lang) => (await readFile(join(calls, `calls/story-${lang}.jsonl`), "utf8")).split("\n").filter(Boolean).map((text) => JSON.parse(text)).filter(({ type }) => type !== undefined);
 
+/** The last message of what a card brings: it, and the sentence to say when one follows within a second and a half. */
+function withSay(all, title) {
+  const card = all.findIndex(({ type, data }) => type === "check.card" && data.card.title_key === title);
+  const say = all.findIndex(({ type, at_ms }, n) => n > card && type === "say.text" && at_ms <= all[card].at_ms + 1500);
+  return say < 0 ? card : say;
+}
+
 /** Moments of a call, found by what happens and not by a time: the story of each language has its own. */
 const MOMENTS = {
   /** The first card that asks for attention, a moment later, when it stands there. */
@@ -35,6 +42,12 @@ const MOMENTS = {
   listening: (all) => all.findIndex(({ type }) => type === "fact.checking"),
   ask: (all) => all.findIndex(({ type }) => type === "fact.ask"),
   unsure: (all) => all.findIndex(({ type }) => type === "fact.unsure"),
+  /** The other cards of the call, each with the sentence that goes with it. */
+  notSure: (all) => withSay(all, "check.not_sure"),
+  dayOff: (all) => withSay(all, "check.day_off"),
+  clock: (all) => withSay(all, "check.other_words"),
+  changedHere: (all) => withSay(all, "check.changed_in_call"),
+  fromTheWeb: (all) => all.findIndex(({ type, data }) => type === "say.text" && data.sources?.some(({ kind }) => kind === "web")),
 };
 const at = async (lang, moment) => { const all = await messages(lang); return { all, here: all.slice(0, MOMENTS[moment](all) + 1) }; };
 
@@ -79,6 +92,13 @@ export const PAGES = {
       { name: "a doubt, heard again", query: "moment=live&core=1&again=1", with: story("listening"), sizes: ["1440", "1024"] },
       { name: "a doubt, what to ask", query: "moment=live&core=1&again=1", with: story("ask") },
       { name: "a doubt, not heard", query: "moment=live&core=1&again=1", with: story("unsure"), sizes: ["1440", "1024"] },
+      { name: "not sure", query: "moment=live&core=1", with: story("notSure"), sizes: ["1440"] },
+      { name: "a day off", query: "moment=live&core=1", with: story("dayOff"), sizes: ["1440"] },
+      { name: "the clock there", query: "moment=live&core=1", with: story("clock"), sizes: ["1440"] },
+      { name: "changed in this call", query: "moment=live&core=1", with: story("changedHere"), sizes: ["1440"] },
+      { name: "an answer from a website", query: "moment=live&core=1", with: story("fromTheWeb"), sizes: ["1440"] },
+      { name: "every line", query: "moment=live&core=1&level=every_line", with: story("card"), sizes: ["1440"] },
+      { name: "captions only", query: "moment=live&core=1&level=captions", with: story("card"), sizes: ["1440"] },
       { name: "paused", query: "moment=paused&privacy=may_show" },
       { name: "adjust", query: "moment=live&core=1", with: story("card"), open: [".mdf-adjust, .mdf-more-place button, .mdf-bottom button[aria-expanded]", ".mdf-adjust-panel, .mdf-more button >> nth=-1"] },
       { name: "choose the person", query: "moment=live", open: [".mdf-file"], sizes: ["1440", "1024"] },
