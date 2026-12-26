@@ -22,8 +22,8 @@ use Closure;
  *
  * Which thing that is, is told as when a call is read (Talk, WhatFor), so two names that were put right change places here too.
  * Another number is taken for the same thing only when nothing else in the sentence changed, or when the sentence says this one
- * number of it. A price is never given to a thing on a guess: it stands without one, as when a call is read, or is gone until
- * its words come back.
+ * number of it: that it names the thing somewhere is not enough. A price is never given to a thing on a guess: it stands without
+ * one, as when a call is read, or is gone until its words come back.
  *
  * @phpstan-import-type FactRow from ProjectFacts
  */
@@ -54,7 +54,7 @@ final readonly class Corrected
             return null;
         }
         $claim = fn (Span $quote, ?string $topic): Claim => new Claim($line->ref, $quote->text(), $fact['kind'], $fact['status'] === 'said' ? 'said' : 'offered', topic: $topic, topicWords: ($this->topics[$topic ?? ''] ?? null)?->all() ?? []);
-        $isAbout = fn (Span $quote, NamedTopic $topic): bool => $this->isAbout($quote, $fact['kind'], $topic);
+        $isAbout = fn (Span $quote, NamedTopic $topic, bool $isNew = false): bool => $this->isAbout($quote, $fact['kind'], $topic, $isNew);
         $topic = $this->topics[$fact['topic_id'] ?? ''] ?? null;
         $old = QuoteGate::find($line, $fact['quote']);
         $sentence = $old instanceof Span ? $old->sentence(PHP_INT_MAX) : self::at($line, (int) $fact['source']['quote_start']);
@@ -68,18 +68,18 @@ final readonly class Corrected
         $pieces = self::pieces($sentence);
         if (self::around($was, new Span($was, 0, mb_strlen($was->text, 'UTF-8'))) === self::around($line, $sentence)) {
             // Only numbers were put right: the one that stands where the old one stood.
-            $at = array_search($fact['value']['value'] ?? null, array_map(static fn (Fact $number): mixed => $number->value, self::numbers(new Span($was, 0, mb_strlen($was->text, 'UTF-8')))), false);
+            $at = $this->place($was, $fact['kind'], $fact['value']['value'] ?? null, $topic);
             $there = self::numbers($sentence);
 
-            return $this->first(count($there) < 2 || $at === false ? [$sentence] : array_values(array_filter($pieces, static fn (Span $quote): bool => $quote->holds($there[$at]->start, $there[$at]->end))),
+            return $this->first(count($there) < 2 || $at === null ? [$sentence] : array_values(array_filter($pieces, static fn (Span $quote): bool => $quote->holds($there[$at]->start, $there[$at]->end))),
                 static fn (Span $quote): ?array => $gates($claim($quote, $fact['topic_id'])));
         }
-        // It names no thing and never did, so it is about what it was about.
+        // It names no thing and never did, so it is about what it was about, unless its words are about something nobody knows.
         $isUnnamed = $named === [] && ($topic === null || Words::places($topic->all(), $was->text, $was->lang()) === []);
         $isOne = count(self::numbers($sentence)) < 2 && ! array_any($named, static fn (Named $one): bool => ! $one->is($named[0]->topics[0]));
         $own = $topic === null
-            ? static fn (Span $quote): ?array => $gates($claim($quote, null))
-            : static fn (Span $quote): ?array => $isUnnamed || $isAbout($quote, $topic) ? $gates($claim($quote, $topic->id)) : null;
+            ? static fn (Span $quote, bool $isNew = false): ?array => $gates($claim($quote, null))
+            : fn (Span $quote, bool $isNew = false): ?array => ($isUnnamed ? ! in_array(false, $this->says($quote, $fact['kind'], $topic), true) : $isAbout($quote, $topic, $isNew)) ? $gates($claim($quote, $topic->id)) : null;
         $value = $fact['value'] ?? [];
 
         return $this->first($pieces, $own, $value)
@@ -88,7 +88,7 @@ final readonly class Corrected
 
                 return $other === null ? null : $gates($claim($quote, $other->id));
             }, $value))
-            ?? ($isOne || ($topic !== null && $named !== []) ? $this->only($pieces, $own) : null)
+            ?? ($isOne || ($topic !== null && $named !== []) ? $this->only($pieces, static fn (Span $quote): ?array => $own($quote, true)) : null)
             ?? $this->first($pieces, static fn (Span $quote): ?array => $gates($claim($quote, null)), $value);
     }
 
@@ -125,20 +125,48 @@ final readonly class Corrected
     }
 
     /**
-     * The words around the value say that it is for [$topic], or the sentence has no other value and names nothing else. What
-     * has no value (a promise, what is included) is about each thing its words name.
+     * The words around the value say that it is for [$topic], or the sentence has no other value and names nothing else; of a
+     * value that is [$isNew] they must say it. What has no value (a promise, what is included) is about each thing its words
+     * name.
      */
-    private function isAbout(Span $quote, string $kind, NamedTopic $topic): bool
+    private function isAbout(Span $quote, string $kind, NamedTopic $topic, bool $isNew): bool
     {
         $sentence = $quote->sentence(PHP_INT_MAX);
         $named = $this->named($sentence);
-        [$values, $others] = ValueGate::places($quote, $kind);
-        $says = array_map(static fn (array $value): ?bool => WhatFor::tells(new Span($quote->line, ...$value), $kind, $named, $others, $topic), $values);
+        $says = $this->says($quote, $kind, $topic);
         if ($says === [] || in_array(false, $says, true) || in_array(true, $says, true)) {
             return $says === [] ? array_any($named, static fn (Named $one): bool => $one->is($topic)) : ! in_array(false, $says, true);
         }
 
-        return $named !== [] && array_all($named, static fn (Named $one): bool => $one->is($topic)) && ! array_any($others, static fn (array $other): bool => $sentence->holds(...$other));
+        return ! $isNew && $named !== [] && array_all($named, static fn (Named $one): bool => $one->is($topic))
+            && ! array_any(ValueGate::places($quote, $kind)[1], static fn (array $other): bool => $sentence->holds(...$other));
+    }
+
+    /**
+     * What the words around each value of a quote say: true, it is for [$topic]; false, it is for something else; null, nothing.
+     *
+     * @return list<bool|null>
+     */
+    private function says(Span $quote, string $kind, NamedTopic $topic): array
+    {
+        [$values, $others] = ValueGate::places($quote, $kind);
+        $named = $this->named($quote->sentence(PHP_INT_MAX));
+
+        return array_map(static fn (array $value): ?bool => WhatFor::tells(new Span($quote->line, ...$value), $kind, $named, $others, $topic), $values);
+    }
+
+    /**
+     * Which number of the old words was that of the fact. Of two equal ones it is the one that is said for its thing: "the
+     * website is 5,000 and the app is 5,000". Null when the words do not say which.
+     */
+    private function place(Line $was, string $kind, mixed $value, ?NamedTopic $topic): ?int
+    {
+        $these = array_filter(self::numbers(new Span($was, 0, mb_strlen($was->text, 'UTF-8'))), static fn (Fact $number): bool => $number->value == $value);
+        if (count($these) > 1) {
+            $these = $topic === null ? [] : array_filter($these, fn (Fact $number): bool => $this->says(new Span($was, $number->start, $number->end), $kind, $topic) === [true]);
+        }
+
+        return count($these) === 1 ? array_key_first($these) : null;
     }
 
     /**

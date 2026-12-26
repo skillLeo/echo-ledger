@@ -482,8 +482,8 @@ For the relay, which asks every 15 seconds. Never kept by a cache, so a switch c
     "mai-2.5": {"enabled": true, "model": "MAI-Transcribe-2", "region": "southeastasia", "timeout_ms": 4000, "relays": 1},
     "gemini-3.8-flash": {"enabled": true, "model": "gemini-3.8-flash", "timeout_ms": 5000, "opted_out": true, "relays": 1}
   },
-  "models": {"claude-haiku-5-5": {"timeout_ms": 5000}},
-  "asks": {"first_look": {"models": ["claude-haiku-5-5"], "timeout_ms": 1200, "most_asks": 1000, "most_cents": 15}},
+  "models": {"claude-sonnet-5-6": {"timeout_ms": 5000}},
+  "asks": {"first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 3500, "most_asks": 1000, "most_cents": 320}},
   "companies": {
     "azure_mai": {"at_once": null, "streams": null, "a_minute": 299, "a_day": null, "wait_seconds": 0},
     "gemini": {"at_once": null, "streams": null, "a_minute": null, "a_day": null, "wait_seconds": 0},
@@ -1176,7 +1176,7 @@ while Madad in calls is switched off (MM-14d).
 
 ```json
 "asks": {
-  "first_look": {"models": ["claude-haiku-5-5"], "timeout_ms": 1200, "most_asks": 1000, "most_cents": 15},
+  "first_look": {"models": ["claude-sonnet-5-6"], "timeout_ms": 3500, "most_asks": 1000, "most_cents": 320},
   "sentence": {"models": ["claude-opus-5-5"], "timeout_ms": 1500, "most_asks": 75, "most_cents": 130}
 }
 ```
@@ -1212,6 +1212,18 @@ transaction:
 
 Only then is the model asked, outside of the transaction. With its answer the real cost takes the place of the most. A question
 that was sent stays counted, also without an answer.
+
+**`after_call` counts in the books.** Only one job at a time reads a finished call or a paper, so nobody else can take the last
+place. Its count is the usage ledger: the questions of this call in the last 24 hours and what they cost, each booked at its most
+before it is sent. A question holds at most 200 lines. A longer call is read in parts, each saved by itself, and a part that was
+paid is not paid again. Of a paper only the one question is held against the two limits: its whole price was shown before, and
+somebody said yes to it. What may not be asked now waits, and no try is counted:
+
+| Reason | Why | Goes on |
+|---|---|---|
+| `key` | the kind or all of Madad in calls is switched off, or the company does not take our key | the night after it is on again, or with the next call of the project |
+| `money` | one of the two limits is reached, or the money of the month is used up | the same |
+| `busy` | the company told us to wait, or could not be reached | after 10 minutes |
 
 A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
 `after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.

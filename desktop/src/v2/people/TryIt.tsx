@@ -4,7 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Icon, Icons } from "../components";
 import { shortName, whyOf, type Person, type PeopleError, type TryAnswer } from "./data";
 import { useWords } from "./context";
+import { MarkSquare, SayIcon } from "./callIcons";
 import { inOrder, proofIcon, proofWords, Said, saidIn } from "./parts";
+import type { PeopleLang } from "./words";
+
+/** A sentence that is offered to try has its marks already. */
+const bare = (text: string) => text.replace(/^[“"«”]|[”"»“]$/g, "");
+/** What was written stands apart from our own sentence around it. */
+const QUOTED: Record<PeopleLang, (text: string) => string> = { en: (text) => `“${text}”`, ar: (text) => `«${text}»`, ur: (text) => `”${text}“` };
 
 const TONE: Record<TryAnswer["kind"], "warn" | "note" | "quiet"> = { changed: "warn", rule: "warn", note: "note", quiet: "quiet" };
 
@@ -48,7 +55,7 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
   const icon = quiet ? Icons.CheckIcon : answer.kind === "note" ? Icons.RefreshIcon : Icons.WarningIcon;
   const say = answer.say.length > 0 && (
     <div className={apart ? "el-people-answer el-people-answer--say" : "el-people-answer__say"} data-tone={apart ? "plain" : undefined}>
-      <p className="el-people-answer__label">{apart && <Icon icon={Icons.ChatAppIcon} />}{w("sayThis")}</p>
+      <p className="el-people-answer__label">{apart && <Icon icon={SayIcon} />}{w("sayThis")}</p>
       {answer.say.map((s, i) => <p key={`${s.lang}-${i}`} className={i === 0 ? "el-people-answer__first" : "el-people-answer__second"}><Said text={s.text} lang={s.lang} /></p>)}
     </div>
   );
@@ -56,7 +63,7 @@ export function TryCard({ trial, apart = false }: { trial: Trial; apart?: boolea
     <>
       <div className="el-people-answer" data-tone={TONE[answer.kind]}>
         <p className="el-people-answer__kind"><Icon icon={icon} /><span>{quiet ? w("quiet") : inOrder(answer.title)}</span></p>
-        {quiet ? <p className="el-people-answer__text">{w("quietAbout", { words: trial.words })}</p>
+        {quiet ? <p className="el-people-answer__text">{w("quietAbout", { words: QUOTED[words.lang](bare(trial.words)) })}</p>
           : answer.text.split("\n").filter(Boolean).map((line) => <p key={line} className="el-people-answer__text">{inOrder(line)}</p>)}
         {answer.proof && <p className="el-people-answer__proof"><Icon icon={proofIcon(answer.proof)} />{proofWords(answer.proof, words)}</p>}
         {!answer.proof && answer.ruleNumber !== null && <p className="el-people-answer__proof"><Icon icon={Icons.SelectIcon} />{w("ruleNumber", { n: answer.ruleNumber })}</p>}
@@ -79,7 +86,7 @@ export function TryIt({ person, ask }: { person: Person; ask: (words: string) =>
   if (person.tries.length === 0) return null;
   return (
     <aside className="el-people-try" aria-labelledby="el-people-try-title">
-      <div className="el-people-try__head"><Square /><h2 id="el-people-try-title">{w("try")}</h2></div>
+      <div className="el-people-try__head"><MarkSquare /><h2 id="el-people-try-title">{w("try")}</h2></div>
       <p className="el-secondary">{w("tryAbout", { name: shortName(person.row.name) })}</p>
       <ul className="el-people-try__list">
         {person.tries.map((s, i) => (
@@ -90,5 +97,3 @@ export function TryIt({ person, ask }: { person: Person; ask: (words: string) =>
     </aside>
   );
 }
-
-const Square = () => <span className="el-people-square el-people-square--madad" aria-hidden="true"><Icon icon={Icons.SparkleIcon} size="md" /></span>;

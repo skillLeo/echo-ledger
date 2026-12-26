@@ -47,10 +47,10 @@
    "ur-Latn": ["se zyada", "se ziyada", "se kam", "se upar", "se oopar", "se neeche", "tak", "se shuru", "kam az kam", "max"]
   },
   "change": {
-   "en": ["less", "off", "discount", "discounted", "reduce", "reduced", "reduction", "cheaper", "minus", "more", "up by", "down by", "went up", "goes up", "go up", "went down", "increase", "increase of", "increased", "increased by", "difference"],
+   "en": ["less", "off", "discount", "discount of", "reduction of", "difference of", "discounted", "reduce", "reduced", "reduction", "cheaper", "minus", "more", "up by", "down by", "went up", "goes up", "go up", "went down", "increase", "increase of", "increased", "increased by", "difference"],
    "ar": ["خصم", "تخفيض", "أقل", "ينقص", "ناقص", "زيادة", "أزيد", "زود", "بزيادة", "زاد", "يزيد", "ارتفع", "ينزل", "نزل", "فرق", "زيادة على"],
-   "ur": ["رعایت", "ڈسکاؤنٹ", "کم", "کمی", "زیادہ", "مزید", "اضافہ", "بڑھ", "فرق"],
-   "ur-Latn": ["kam", "discount", "riayat", "kami", "zyada", "ziyada", "mazeed", "off", "izafa", "barh", "farq"]
+   "ur": ["رعایت", "کی رعایت", "کا ڈسکاؤنٹ", "کی کمی", "کا فرق", "کا اضافہ", "ڈسکاؤنٹ", "کم", "کمی", "زیادہ", "مزید", "اضافہ", "بڑھ", "فرق"],
+   "ur-Latn": ["kam", "discount", "ka discount", "ki riayat", "ki kami", "ka farq", "riayat", "kami", "zyada", "ziyada", "mazeed", "off", "izafa", "barh", "farq"]
   },
   "part": {
    "en": ["deposit", "advance", "upfront", "up front", "down payment", "first payment", "second payment", "final payment", "instalment", "installment", "instalments", "installments", "the rest", "remaining", "balance", "part payment", "now and", "on delivery", "when we start", "before we start", "to start with", "i will transfer", "i'll transfer", "i transfer", "transfer you", "at the end", "at the start", "when we sign", "on signing", "half now"],
@@ -77,7 +77,7 @@
    "ur-Latn": ["ki bajaye", "ke bajaye", "ki bajae", "ki jagah"]
   },
   "rejected": {
-   "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "unacceptable", "ridiculous", "is a lot", "are a lot", "that's a lot", "a lot for", "a lot of money for", "quite a lot", "steep", "hard for", "difficult for", "joking", "are you kidding", "above our budget", "above my budget", "out of budget", "out of my range", "out of our range", "out of reach", "off the table", "who would pay", "big number", "way too", "not worth", "not for us", "not for me", "i pass", "insane", "crazy", "shocking", "i can't", "we can't", "i cannot", "we cannot", "by mistake", "a mistake", "my mistake", "is wrong", "was wrong", "wrong price", "a typo", "an error", "over my budget", "my dream", "a dream", "in my dreams", "a lot of money", "lot of money", "oh come on", "come on man", "come on brother", "come on my friend", "come on now", "come on that"],
+   "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "unacceptable", "ridiculous", "is a lot", "are a lot", "that's a lot", "still a lot", "a lot for", "a lot of money for", "quite a lot", "steep", "hard for", "difficult for", "joking", "are you kidding", "above our budget", "above my budget", "out of budget", "out of my range", "out of our range", "out of reach", "off the table", "who would pay", "big number", "way too", "not worth", "not for us", "not for me", "i pass", "insane", "crazy", "shocking", "i can't", "we can't", "i cannot", "we cannot", "by mistake", "a mistake", "my mistake", "is wrong", "was wrong", "wrong price", "a typo", "an error", "over my budget", "my dream", "a dream", "in my dreams", "a lot of money", "lot of money", "oh come on", "come on man", "come on brother", "come on my friend", "come on now", "come on that"],
    "ar": ["كثير", "كثيرة", "غالي", "غالية", "وايد", "واجد", "قليل", "قليلة", "مرتفع", "مستحيل", "انسى", "انس", "ما أحد", "محد", "مرفوض", "مبالغ فيه", "كتير", "صعب", "صعبة", "ثقيل", "ثقيلة", "فوق طاقتي", "فوق طاقتنا", "حرام", "حرام عليك", "من وين أجيب", "من وين", "بلاش", "مافي مجال", "ما في مجال", "مبالغة", "ده كلام", "مو معقول", "ما أقدر", "ما نقدر", "ما اقدر", "يا رجل", "تمزح", "بالغلط", "غلط", "خطأ", "غلطة", "فوق ميزانيتي", "حلم", "مبلغ كبير", "فلوس كثيرة"],
    "ur": ["بہت زیادہ", "مہنگا", "مہنگی", "مہنگے", "زیادہ ہے", "زیادہ ہیں", "کم ہے", "کم ہیں", "ناممکن", "نا ممکن", "بھول جائیں", "بھول جاؤ", "کوئی نہیں", "ناقابل قبول", "ہرگز", "بہت ہیں", "بہت ہے", "تو بہت", "مشکل", "کہاں سے لاؤں", "کہاں سے", "خدا کا خوف", "پہنچ سے باہر", "بھاری", "جان نکال", "مذاق", "نہیں ہو سکتا", "بس کی بات نہیں", "گنجائش نہیں", "غلط", "غلطی", "بجٹ سے باہر", "خواب", "بڑی رقم", "بہت پیسے"],
    "ur-Latn": ["bahut zyada", "bohat zyada", "mehnga", "mehngi", "mehnge", "zyada hai", "zyada hain", "kam hai", "kam hain", "namumkin", "na mumkin", "impossible", "bhool jaein", "bhool jao", "koi nahi", "koi nahin", "hargiz", "bohat hain", "bohat hai", "bahut hain", "bahut hai", "to bohat", "mushkil", "kahan se laoon", "kahan se", "khuda ka khauf", "pohanch se bahar", "bhari", "jaan nikal", "mazaq", "nahi ho sakta", "bas ki baat nahi", "gunjaish nahi", "ghalat", "galat", "ghalti", "galti", "budget se bahar", "khwab", "bari raqam", "bohat paise", "bahut paise"]
@@ -238,11 +238,71 @@
    "ur": ["کوئی", "کسی"],
    "ur-Latn": ["koi", "kisi"]
   },
+  "refused_before": {
+   "en": ["can't pay", "cannot pay", "can't pay you", "cannot pay you", "can't do", "cannot do", "can't give you", "cannot give you", "can't afford", "cannot afford", "can't accept", "cannot accept", "won't pay", "will not pay", "nobody pays", "no one pays"],
+   "ar": ["ما أقدر أدفع", "ما اقدر ادفع", "ما نقدر ندفع", "ما راح أدفع", "ما راح ندفع", "محد يدفع", "ما أحد يدفع"],
+   "ur": ["کوئی نہیں دیتا", "کوئی نہیں دے گا"],
+   "ur-Latn": ["koi nahi deta", "koi nahi dega"]
+  },
+  "forget": {
+   "en": ["forget", "forget the", "forget about", "forget about the", "forget your", "you forget", "you forget the", "you forget about", "you forget about the", "you forget your", "you just forget", "you just forget the", "you just forget about", "you just forget about the", "you just forget your", "just forget", "just forget the", "just forget about", "just forget about the", "just forget your", "please forget", "please forget the", "please forget about", "please forget about the", "please forget your", "please just forget", "please just forget the", "please just forget about", "please just forget about the", "please just forget your"],
+   "ar": ["انسى", "انت انسى", "أنت انسى"],
+   "ur": ["بھول جائیں", "بھول جاؤ", "آپ بھول جائیں", "تم بھول جاؤ"],
+   "ur-Latn": ["bhool jaein", "bhool jao", "aap bhool jaein", "tum bhool jao"]
+  },
+  "refused_behind": {
+   "en": ["impossible", "not possible", "out of the question", "unacceptable", "not acceptable", "ridiculous", "insane", "crazy", "wrong", "off the table", "out of budget", "out of our budget", "out of my budget", "over my budget", "over our budget", "above our budget", "above my budget", "out of my range", "out of our range", "out of reach", "a mistake", "mistake", "my mistake", "by mistake", "not right", "not correct", "incorrect", "won't work", "will not work", "doesn't work", "does not work", "wouldn't work", "would not work", "can't work", "cannot work"],
+   "ar": ["مستحيل", "مرفوض", "مبالغ فيه", "فوق طاقتي", "فوق طاقتنا", "فوق ميزانيتي", "فوق ميزانيتنا", "مو معقول", "غلط", "خطأ", "بالغلط", "غلطة", "ما يناسبني", "ما يناسبنا", "ما يمشي معي", "ما يمشي معنا", "ما ينفع", "ما ينفعني", "ما يصلح"],
+   "ur": ["ناممکن", "نا ممکن", "ناقابل قبول", "ناممکن ہے", "غلط", "غلط ہے", "پہنچ سے باہر", "پہنچ سے باہر ہے", "بجٹ سے باہر", "بجٹ سے باہر ہے", "بھول جائیں", "بھول جاؤ", "غلطی ہے", "غلطی", "نہیں چلے گا", "نہیں چلیں گے", "نہیں ہو سکتا", "نہیں ہو سکے گا"],
+   "ur-Latn": ["namumkin", "namumkin hai", "na mumkin", "ghalat", "ghalat hai", "galat", "galat hai", "pohanch se bahar", "pohanch se bahar hai", "budget se bahar", "budget se bahar hai", "bhool jaein", "bhool jao", "ghalti hai", "ghalti", "nahi chalega", "nahi chale ga", "nahin chalega", "nahi ho sakta", "nahin ho sakta"]
+  },
+  "beside_a_refusal": {
+   "en": ["for me", "for us", "to me", "i", "we", "me", "us", "sir", "brother", "bro", "my friend", "very", "way", "far", "money", "honestly", "sorry", "man"],
+   "ar": ["علي", "علينا", "لنا", "لي", "بالنسبة لي", "بالنسبة لنا", "مرة", "جدا", "والله", "أنا", "احنا", "نحن", "آسف"],
+   "ur": ["میرے لیے", "ہمارے لیے", "مجھے", "ہمیں", "میں", "ہم", "جی", "بھائی", "معاف کریں"],
+   "ur-Latn": ["mere liye", "hamare liye", "mujhe", "hamein", "main", "hum", "ji", "bhai", "sorry"]
+  },
+  "only_a_part": {
+   "en": ["deposit", "deposit of", "advance of", "down payment", "down payment of", "first payment", "first payment of", "second payment", "second payment of", "final payment", "final payment of", "part payment", "instalment", "installment", "remaining"],
+   "ar": ["عربون", "دفعة أولى", "قسط", "الباقي", "المتبقي"],
+   "ur": ["بیعانہ", "قسط", "بقایا", "باقی"],
+   "ur-Latn": ["bayana", "deposit", "qist", "baqaya", "baqi", "baaki"]
+  },
+  "the_rest": {
+   "en": ["the rest", "the balance", "the remaining", "the other half"],
+   "ar": ["الباقي", "والباقي", "المتبقي", "والمتبقي"],
+   "ur": ["باقی", "بقایا"],
+   "ur-Latn": ["baqi", "baaki", "baqaya"]
+  },
+  "about_the_price": {
+   "en": ["do better", "better price", "best price", "last price", "final price", "lowest price", "lower price", "fair price", "your price", "any better", "go lower", "go down", "come down", "lower", "cheaper", "less", "discount", "reasonable", "budget"],
+   "ar": ["أحسن", "أفضل", "أقل", "خصم", "تخفيض", "تنزل", "تنزلون", "آخر سعر", "أحسن سعر", "معقول", "ميزانية", "ميزانيتك"],
+   "ur": ["بہتر", "کم", "رعایت", "ڈسکاؤنٹ", "آخری قیمت", "مناسب", "بجٹ"],
+   "ur-Latn": ["behtar", "kam", "riayat", "discount", "akhri qeemat", "last price", "final price", "munasib", "budget"]
+  },
+  "not_their_no": {
+   "en": ["you", "you just", "you really", "you still", "you also", "you simply", "you guys", "you people"],
+   "ar": ["أنت", "انت", "أنتم", "انتو"],
+   "ur": ["آپ", "تم"],
+   "ur-Latn": ["aap", "tum"]
+  },
+  "do_not_forget": {
+   "en": ["don't forget", "do not forget", "never forget", "won't forget", "not forget"],
+   "ar": ["لا تنسى", "لا تنس", "ما أنسى", "ما راح أنسى"],
+   "ur": ["مت بھولیں", "مت بھول جائیں", "مت بھول جاؤ"],
+   "ur-Latn": ["mat bhoolein", "mat bhool jaein", "mat bhool jao"]
+  },
+  "when": {
+   "en": ["when", "how soon", "how long", "where"],
+   "ar": ["متى", "وين", "كم يوم"],
+   "ur": ["کب", "کہاں", "کتنے دن"],
+   "ur-Latn": ["kab", "kahan", "kitne din"]
+  },
   "links": {
-   "en": ["be", "is", "are", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that"],
-   "ar": ["يكون", "تكون", "راح", "راح يكون", "هو", "هي", "هذا", "هذي", "فيه", "فيها", "عليه", "عليها"],
-   "ur": ["تو", "ہے", "ہیں", "ہو", "ہوگا", "ہوگی", "اس میں", "بھی", "یہ", "کا", "کی", "کے"],
-   "ur-Latn": ["to", "hai", "hain", "ho", "hoga", "hogi", "is mein", "bhi", "yeh", "ye", "ka", "ki", "ke"]
+   "en": ["be", "is", "are", "was", "were", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that", "still"],
+   "ar": ["يكون", "تكون", "راح", "راح يكون", "هو", "هي", "هذا", "هذي", "فيه", "فيها", "عليه", "عليها", "لسه", "لسا", "للحين", "ما زال", "لا زال"],
+   "ur": ["تو", "ہے", "ہیں", "ہو", "ہوگا", "ہوگی", "اس میں", "بھی", "یہ", "کا", "کی", "کے", "ابھی بھی", "اب بھی", "پھر بھی"],
+   "ur-Latn": ["to", "hai", "hain", "ho", "hoga", "hogi", "is mein", "bhi", "yeh", "ye", "ka", "ki", "ke", "abhi bhi", "ab bhi", "phir bhi"]
   },
   "except": {
    "en": ["except", "except for", "apart from", "other than", "but not", "all but", "besides", "aside from"],
@@ -311,8 +371,8 @@
    "ur-Latn": ["mumkin", "mumkin hai", "liye", "khatir"]
   },
   "asks_first": {
-   "en": ["can you", "can we", "can i", "could you", "could we", "could i", "shall we", "shall i", "should we", "should i", "do you", "do we", "do i", "did you", "did we", "did they", "does", "is", "are", "was it", "will you", "will it", "will we", "would you", "would it", "what", "when", "where", "which", "who", "whose", "why", "how", "have you", "has it", "may i"],
-   "ar": ["تقدر", "تقدرون", "يصير", "ينفع", "يمديك", "فيه مجال"],
+   "en": ["can you", "would", "could", "can the", "can we", "can i", "can it", "can this", "can that", "could it", "could this", "could that", "could you", "could we", "could i", "shall we", "shall i", "should we", "should i", "do you", "do we", "do i", "did you", "did we", "did they", "does", "is", "are", "was it", "will you", "will it", "will we", "would you", "would it", "what", "when", "where", "which", "who", "whose", "why", "how", "have you", "has it", "may i"],
+   "ar": ["تقدر", "تسويه", "تسويها", "تقدرون", "يصير", "ينفع", "يمديك", "فيه مجال"],
    "ur": ["آیا", "بتائیں"],
    "ur-Latn": ["aaya", "batayein"]
   },

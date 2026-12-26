@@ -58,15 +58,55 @@ class PaintLimitTest {
 
         repeat(5) {
             window.message()
-            time.pass(10)
+            time.pass(3)
         }
         assertEquals("one paint waits, not one for each message", 1, time.waiting)
         time.pass(1_000)
-        assertEquals(listOf(50_000L to 1, 50_084L to 6), window.painted)
+        assertEquals(listOf(50_000L to 1, 50_016L to 6), window.painted)
 
         window.message()
         time.pass(0)
-        assertEquals("after a quiet time at once again", 51_050L to 7, window.painted.last())
+        assertEquals("after a quiet time at once again", 51_015L to 7, window.painted.last())
+    }
+
+    /** Both sides at once, a word every [each] ms on each: how long the words wait for their paint, the shortest wait first. */
+    private fun waits(each: Long, apart: Long): List<Long> {
+        val time = Time()
+        val window = Window(time)
+        val said = mutableListOf<Long>()
+        repeat(60) {
+            for (until in listOf(apart, each - apart)) {
+                said += time.now
+                window.message()
+                time.pass(until)
+            }
+        }
+        time.pass(1_000)
+        return said.mapIndexed { n, at -> window.painted.first { it.second > n }.first - at }.sorted()
+    }
+
+    @Test
+    fun `a word waits for no more than a frame while two people talk, also at the same moment`() {
+        for (apart in listOf(1L, 5L, 20L, 40L, 80L)) {
+            // Three words a second on each side is how fast people talk.
+            assertTrue("$apart ms apart", waits(each = 333, apart).last() <= PaintLimit.FRAME_MS)
+            // Six on each is all that may be painted in a second.
+            assertTrue("$apart ms apart, as fast as can be", waits(each = 167, apart).last() <= 84)
+        }
+    }
+
+    @Test
+    fun `nothing stands still for long when more comes than may be painted`() {
+        for (every in listOf(1L, 7L, 16L, 33L, 60L)) {
+            val time = Time()
+            val window = Window(time)
+            repeat((10_000 / every).toInt()) {
+                window.message()
+                time.pass(every)
+            }
+            val longest = window.painted.zipWithNext { (one, _), (next, _) -> next - one }.max()
+            assertTrue("a message every $every ms: $longest ms between two paints", longest <= 200)
+        }
     }
 
     @Test
@@ -131,7 +171,7 @@ class PaintLimitTest {
         }
         limit.changed()
         time.pass(1_000)
-        assertEquals(listOf(50_000L to 1, 50_084L to 2), painted)
+        assertEquals(listOf(50_000L to 1, 50_016L to 2), painted)
     }
 
     @Test
@@ -154,7 +194,7 @@ class PaintLimitTest {
         time.pass(0)
         time.now -= 3_600_000
         window.message()
-        time.pass(PaintLimit.GAP_MS)
+        time.pass(0)
         assertEquals(listOf(1, 2), window.painted.map { it.second })
     }
 

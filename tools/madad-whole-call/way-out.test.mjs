@@ -79,6 +79,272 @@ test('a clip goes to AssemblyAI with the real key, and to nobody else', async ()
   assert.ok(audio_ms >= 1000 && audio_ms < 1100, `${audio_ms} ms`);
 });
 
+test('a clip goes to Groq with the real key, and counts for ten seconds at least', async () => {
+  await open({ keys: { soniox: KEYS.soniox, groq: 'test-groq-behind-the-way-out' } });
+  const wav = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data', 'latin1'), Buffer.from(new Uint32Array([32_000]).buffer), sound(1_000)]);
+  const form = new FormData();
+  for (const [name, value] of [['model', 'whisper-large-v3'], ['response_format', 'verbose_json']]) form.append(name, value);
+  form.append('file', new Blob([wav], { type: 'audio/wav' }), 'clip.wav');
+  const { status, json } = await send('POST', '/openai/v1/audio/transcriptions', { body: form });
+  assert.deepEqual([status, json.text.trim()], [200, 'from far away']);
+  assert.deepEqual(asked.map(({ host, port, headers }) => [host, port, headers.host, headers.authorization]), [['api.groq.com', 443, 'api.groq.com', 'Bearer test-groq-behind-the-way-out']]);
+  assert.deepEqual([near.requests().length, holds(far, MADE_UP)], [0, 0]);
+  assert.equal(way.asked[0].audio_ms, 10_000);
+});
+
+// ---- Groq beside AssemblyAI: it hears few clips a day, for our whole account
+
+const THREE = { soniox: KEYS.soniox, assemblyai: KEYS.assemblyai, groq: 'test-groq-behind-the-way-out' };
+const wav = () => {
+  const form = new FormData();
+  form.append('model', 'whisper-large-v3');
+  form.append('file', new Blob([Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data', 'latin1'), Buffer.from(new Uint32Array([32_000]).buffer), sound(1_000)])], { type: 'audio/wav' }), 'clip.wav');
+  return send('POST', '/openai/v1/audio/transcriptions', { body: form });
+};
+/** Groq, as its page describes it: every answer says what is left of the day. */
+const groqWith = (left, status = 200) => company((response) => response.writeHead(status, { 'content-type': 'application/json', 'x-ratelimit-limit-requests': '100', 'x-ratelimit-remaining-requests': String(left = Math.max(0, left - 1)) }).end('{"text":" heard"}'));
+const plays = async (more = {}) => { const answer = await fetch(`http://127.0.0.1:${way.port}/way-out/plays`, { method: 'POST', body: JSON.stringify({ lines: 15, ...more }) }); return { status: answer.status, json: await answer.json() }; };
+
+test('beside AssemblyAI Groq gets at most six clips of a play, also when they leave in the same moment, and the next play has six of its own', async () => {
+  await open({ keys: THREE });
+  for (const round of [1, 2]) {
+    assert.equal((await plays()).status, 200);
+    const said = await Promise.all(Array.from({ length: 9 }, wav));
+    assert.deepEqual(said.map(({ status }) => status).sort(), [...Array(6).fill(200), ...Array(3).fill(429)], `play ${round}`);
+    // The second ear goes on.
+    assert.equal((await send('POST', '/v1/transcribe', clip())).status, 200);
+    assert.deepEqual([way.groq().asked, way.groq().held_back], [6 * round, 3 * round]);
+  }
+  assert.equal(asked.filter(({ host }) => host === 'api.groq.com').length, 12);
+});
+
+test('a clip that is held back names a wait, so that the relay takes Groq for busy and not for broken', async () => {
+  await open({ keys: THREE });
+  await plays();
+  await Promise.all(Array.from({ length: 6 }, wav));
+  const form = new FormData();
+  const { status, headers } = await fetch(`http://127.0.0.1:${way.port}/openai/v1/audio/transcriptions`, { method: 'POST', body: form });
+  assert.deepEqual([status, headers.get('retry-after')], [429, '5']);
+});
+
+test('what Groq says of its day is kept, and a play that would pass it is not played', async () => {
+  const told = [];
+  await open({ keys: THREE, ask: await groqWith(8), told: (day) => told.push(day.left) });
+  assert.deepEqual([(await plays()).status, way.groq().left], [200, undefined]);
+  await wav();
+  await wav();
+  assert.deepEqual([way.groq().left, way.groq().of, told], [6, 100, [7, 6]]);
+  assert.equal((await plays()).status, 200);
+  await wav();
+  const { status, json } = await plays();
+  assert.equal(status, 409);
+  assert.match(json.error, /Groq has 5 of 100 left today.*a play may use 6/);
+  // Somebody has asked Groq since then, and knows more.
+  assert.equal((await plays({ left: 20 })).status, 200);
+});
+
+test('the day before counts from the first moment, and a word older than a day no more', async () => {
+  const said = (hours, left) => ({ left, of: 100, said_at: new Date(Date.now() - hours * 3_600_000).toISOString() });
+  await open({ keys: THREE, day: said(2, 5) });
+  assert.equal((await plays()).status, 409);
+  await way.close();
+  await open({ keys: THREE, day: said(25, 0) });
+  assert.deepEqual([(await plays()).status, way.groq().left], [200, undefined]);
+});
+
+test('a clip without a word about the day counts as one less, and a no of Groq is a word too', async () => {
+  const day = { left: 9, of: 100, said_at: new Date().toISOString() };
+  await open({ keys: THREE, day }); // the pretend one says nothing of its day
+  await wav();
+  assert.equal(way.groq().left, 8);
+  await way.close();
+  await open({ keys: THREE, day, ask: await groqWith(0, 429) });
+  assert.equal((await wav()).status, 429);
+  assert.equal(way.groq().left, 0);
+  await way.close();
+  await open({ keys: THREE, day, ask: at(1) }); // nobody is there
+  assert.equal((await wav()).status, 502);
+  assert.equal(way.groq().left, 8);
+});
+
+test('when the word about the day cannot be kept, the clip is still heard', async () => {
+  await open({ keys: THREE, ask: await groqWith(8), told: () => { throw new Error('the disk is full'); } });
+  assert.deepEqual([(await wav()).status, way.groq().left], [200, 7]);
+  assert.equal((await plays()).status, 200);
+});
+
+test('where Groq is the only one that hears a line again, a play needs one clip for each of its lines, and nothing is held back', async () => {
+  await open({ keys: { soniox: KEYS.soniox, groq: THREE.groq }, day: { left: 12, of: 100, said_at: new Date().toISOString() } });
+  assert.match((await plays()).json.error, /Groq has 12 of 100 left today.*may use 15/);
+  assert.equal((await plays({ lines: 10 })).status, 200);
+  assert.deepEqual((await Promise.all(Array.from({ length: 8 }, wav))).map(({ status }) => status), Array(8).fill(200));
+});
+
+test('without Groq nobody counts, and a web page cannot say that a play begins', async () => {
+  await open();
+  assert.deepEqual([(await plays()).json, way.groq()], [{}, undefined]);
+  await way.close();
+  await open({ keys: THREE });
+  assert.equal((await fetch(`http://127.0.0.1:${way.port}/way-out/plays`, { method: 'POST', body: '{"lines":15}', headers: { origin: 'https://example.com' } })).status, 403);
+});
+
+// ---- the checking model
+
+const MODEL_KEYS = { ...KEYS, anthropic: 'test-anthropic-behind-the-way-out' };
+const question = (more = {}) => ({ body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 300, messages: [{ role: 'user', content: 'What is this line about?' }], ...more }), key: 'pretend-bearer', headers: { 'content-type': 'application/json', 'x-api-key': MADE_UP, 'anthropic-version': '2026-10-21', 'accept-encoding': 'gzip' } });
+/** A company that answers as the test says, piece by piece. */
+async function company(answer) {
+  const server = createServer((request, response) => { request.resume().on('end', () => answer(response, request)); });
+  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  after(() => { server.closeAllConnections(); server.close(); });
+  return at(server.address().port);
+}
+const event = (data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
+
+test('a question goes to the model with the real key in its own header, and costs what the answer says', async () => {
+  const usage = { input_tokens: 1_000, cache_creation_input_tokens: 10_000, cache_read_input_tokens: 100_000, output_tokens: 200, server_tool_use: { web_search_requests: 1 } };
+  await open({ keys: MODEL_KEYS, ask: await company((response) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: 'the price' }], usage }))) });
+  const { status, json } = await send('POST', '/v1/messages', question());
+  assert.deepEqual([status, json.content[0].text], [200, 'the price']);
+  const [{ host, port, path, headers }] = asked;
+  assert.deepEqual([host, port, path, headers.host, headers['x-api-key'], headers.authorization, headers['anthropic-version'], headers['accept-encoding']], ['api.anthropic.com', 443, '/v1/messages', 'api.anthropic.com', MODEL_KEYS.anthropic, undefined, '2026-10-21', undefined]);
+  // A million tokens are $0.10 and $0.50; written to the cache twice that, read from it a tenth; a search is one cent. Above
+  // 100,000 tokens in one question all of it is five times as much.
+  assert.ok(Math.abs(way.usd() - (5 * ((1_000 + 20_000 + 10_000) * 0.1 + 200 * 0.5) / 1e6 + 0.01)) < 1e-9, `${way.usd()}`);
+  assert.equal(near.requests().length, 0);
+  assert.ok(!JSON.stringify(way.asked).includes('What is this line about'));
+});
+
+test('an answer that is written piece by piece is passed on piece by piece', async () => {
+  let go;
+  await open({ keys: MODEL_KEYS, ask: await company((response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(event({ type: 'message_start', message: { usage: { input_tokens: 1_000, output_tokens: 1 } } }));
+    go = () => response.end(event({ type: 'message_delta', usage: { output_tokens: 50 } }) + event({ type: 'message_stop' }));
+  }) });
+  const { body, key, headers } = question({ model: 'claude-opus-5-5', max_tokens: 1_000, stream: true });
+  const answer = await fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers: { ...headers, authorization: key } });
+  const reader = answer.body.getReader();
+  assert.match(Buffer.from((await reader.read()).value).toString(), /message_start/, 'the first piece is here before the company has ended');
+  assert.ok(way.usd() >= 0.02, 'until it ends it counts as long as it may become');
+  go();
+  let rest = '';
+  for (let part = await reader.read(); !part.done; part = await reader.read()) rest += Buffer.from(part.value).toString();
+  assert.match(rest, /message_stop/);
+  assert.ok(Math.abs(way.usd() - (1_000 * 4 + 50 * 20) / 1e6) < 1e-9, `${way.usd()}`);
+});
+
+test('a question that is given up is given up at the company too, and counts as long as it may have become', async () => {
+  let gone;
+  const left = new Promise((done) => { gone = done; });
+  await open({ keys: MODEL_KEYS, ask: await company((response) => { response.once('close', gone); }) });
+  const { body, headers } = question();
+  const stop = new AbortController();
+  const asking = fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers, signal: stop.signal }).catch(() => 'given up');
+  while (!asked.length) await new Promise((soon) => setTimeout(soon, 10));
+  stop.abort();
+  assert.equal(await asking, 'given up');
+  await left;
+  assert.ok(way.usd() >= (300 * 0.5) / 1e6, `${way.usd()}`);
+});
+
+test('the money stops the model before it is asked, and a no of the company costs nothing', async () => {
+  await open({ keys: MODEL_KEYS, most_usd: 0.01, ask: await company((response) => response.writeHead(529, { 'content-type': 'application/json', 'retry-after': '2' }).end('{"type":"error"}')) });
+  // A thousand tokens of the largest model may cost two cents.
+  assert.equal((await send('POST', '/v1/messages', question({ model: 'claude-opus-5-5', max_tokens: 1_000 }))).status, 402);
+  assert.equal(asked.length, 0);
+  assert.equal((await send('POST', '/v1/messages', question())).status, 529);
+  assert.deepEqual([asked.length, way.usd()], [1, 0]);
+});
+
+test('a question that never left costs nothing', async () => {
+  // Nobody listens at this port: the connection is refused.
+  const closed = await new Promise((done) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => done(port)); }); });
+  await open({ keys: MODEL_KEYS, ask: at(closed) });
+  for (const n of [1, 2, 3]) assert.equal((await send('POST', '/v1/messages', question({ model: 'claude-opus-5-5', max_tokens: 1_000 }))).status, 502, `${n}`);
+  assert.deepEqual([asked.length, way.usd()], [3, 0]);
+  // A name with two addresses, as the company's has: the error of both together does not say what failed.
+  const both = (options, came) => { asked.push(options); return askPlain({ ...options, agent: false, host: 'two.example.com', port: closed, autoSelectFamily: true, lookup: (_, __, found) => found(null, [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }]) }, came); };
+  way.ask = both;
+  assert.equal((await send('POST', '/v1/messages', question())).status, 502);
+  assert.deepEqual([asked.length, way.usd()], [4, 0]);
+});
+
+test('a question that waits for its connection until it is given up costs nothing', async () => {
+  // The name is never found.
+  await open({ keys: MODEL_KEYS, ask: (options, came) => { asked.push(options); return askPlain({ ...options, agent: false, host: 'slow.example.com', lookup: () => {} }, came); } });
+  const { body, headers } = question();
+  const stop = new AbortController();
+  const asking = fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers, signal: stop.signal }).catch(() => 'given up');
+  while (!asked.length) await new Promise((soon) => setTimeout(soon, 10));
+  assert.ok(way.usd() > 0, 'until then it counts');
+  stop.abort();
+  assert.equal(await asking, 'given up');
+  for (let i = 0; i < 100 && way.usd(); i++) await new Promise((soon) => setTimeout(soon, 10));
+  assert.equal(way.usd(), 0);
+});
+
+test('a question that is given up after it began costs what it was asked with, and the longest answer', async () => {
+  let gone;
+  const left = new Promise((done) => { gone = done; });
+  await open({ keys: MODEL_KEYS, ask: await company((response) => {
+    response.once('close', gone).writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(event({ type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 1 } } }));
+  }) });
+  const { body, headers } = question({ model: 'claude-opus-5-5', max_tokens: 1_000, stream: true, system: 'x'.repeat(20_000) });
+  const stop = new AbortController();
+  const answer = await fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers, signal: stop.signal });
+  await answer.body.getReader().read();
+  stop.abort();
+  await left;
+  for (let i = 0; i < 100 && way.usd() > 0.021; i++) await new Promise((soon) => setTimeout(soon, 10));
+  assert.ok(Math.abs(way.usd() - (10 * 4 + 1_000 * 20) / 1e6) < 1e-9, `${way.usd()}`);
+});
+
+test('the models never use up the money of the captions', async () => {
+  await open({ keys: MODEL_KEYS, most_usd: 0.1, ask: await company((response) => response.destroy()) });
+  const big = () => send('POST', '/v1/messages', question({ model: 'claude-opus-5-5', max_tokens: 1_000 }));
+  const said = [];
+  for (let i = 0; i < 6; i++) said.push((await big()).status);
+  assert.deepEqual(said, [502, 502, 402, 402, 402, 402], 'broken off, each counts its two cents, up to the half of it');
+  assert.ok(way.usd() <= 0.05);
+  // The live ear and the second one go on.
+  way.ask = at(far.port);
+  assert.equal((await send('POST', '/v1/transcribe', clip())).status, 200);
+  assert.equal((await speak((await lend()).json.api_key)).text, 'from far away');
+});
+
+test('a model without a known price, or an answer without an end, is not asked for', async () => {
+  await open({ keys: MODEL_KEYS });
+  for (const more of [{ model: 'claude-of-tomorrow' }, { model: '__proto__' }, { max_tokens: undefined }, { max_tokens: -1 }]) assert.equal((await send('POST', '/v1/messages', question(more))).status, 400, JSON.stringify(more));
+  assert.equal((await send('POST', '/v1/messages', { ...question(), body: 'no JSON' })).status, 400);
+  assert.equal((await send('POST', '/v1/messages/batches', question())).status >= 400, true);
+  assert.equal(asked.length, 0);
+});
+
+test('without a key of its own the model stays a pretended one', async () => {
+  near.answers([{ engine: 'claude-messages', writes: 'from this computer' }]);
+  await open();
+  assert.match((await send('POST', '/v1/messages', question())).text, /from this computer/);
+  assert.equal(asked.length, 0);
+});
+
+test('a web page in a browser on this computer gets nothing out, and costs nothing', async () => {
+  await open();
+  const from = (method, path, headers) => new Promise((came, failed) => {
+    const on = askPlain({ host: '127.0.0.1', port: way.port, method, path, headers }, (answer) => { answer.resume(); came(answer.statusCode); });
+    on.once('upgrade', (answer, socket) => { socket.destroy(); came(101); }).once('error', failed).end();
+  });
+  const here = `127.0.0.1:${way.port}`;
+  const { json } = await lend();
+  const [before, stream] = [asked.length, { authorization: `Bearer ${json.api_key}`, connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }];
+  for (const strange of [{ host: here, origin: 'https://example.com' }, { host: here, origin: 'null' }, { host: 'example.com' }, { host: `example.com:${way.port}` }]) {
+    for (const [method, path] of [['POST', '/v1/transcribe'], ['POST', '/v1/auth/temporary-api-key'], ['POST', '/v1/messages']]) assert.equal(await from(method, path, { ...strange, authorization: MADE_UP }), 403, path);
+    assert.equal(await from('GET', '/transcribe-websocket', { ...stream, ...strange }), 403);
+  }
+  assert.deepEqual([asked.length, near.requests().length], [before, 0]);
+});
+
 test('a stream goes to Soniox with the key it was lent, which nobody in the run sees', async () => {
   await open();
   const { status, json, text } = await lend();
@@ -127,7 +393,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {
@@ -166,6 +432,6 @@ test('a company that does not answer, and a start that says too little', async (
   await open({ ask: at(port) });
   const { status, text } = await send('POST', '/v1/transcribe', clip());
   assert.deepEqual([status, Object.values(KEYS).some((key) => text.includes(key))], [502, false]);
-  await assert.rejects(WayOut.start({ keys: { groq: 'test' }, pretend: near.port, most_usd: 1 }), /no way out to groq/);
+  await assert.rejects(WayOut.start({ keys: { openai: 'test' }, pretend: near.port, most_usd: 1 }), /no way out to openai/);
   for (const most_usd of [undefined, 0, NaN]) await assert.rejects(WayOut.start({ keys: KEYS, pretend: near.port, most_usd }), /how much/);
 });

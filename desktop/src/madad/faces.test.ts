@@ -18,6 +18,12 @@ describe("the faces of the call window", () => {
   it("are read when it starts, in every weight that has a file of its own", async () => {
     const load = vi.fn((font: string, _letters: string) => (font.includes("Nastaliq") ? Promise.reject(new Error("no such file")) : Promise.resolve([])));
     Object.defineProperty(document, "fonts", { value: { load }, configurable: true });
+    const drawn: string[] = [];
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const isLeftOut = this.style.visibility === "hidden" || this.style.display === "none";
+      if (this.isConnected && !isLeftOut && this.dataset.face === "ar" && /^\p{Script=Arabic}+ \p{Emoji_Presentation}$/u.test(this.textContent ?? "")) drawn.push(this.style.fontWeight);
+      return new DOMRect();
+    });
     const { faces } = await import("./styles");
     const isRead = ({ name, weights, ranges }: (typeof inCss)[number]) =>
       load.mock.calls.some(([font, letters]) => font === `${weights.includes(" ") ? 400 : weights} 1em "${name}"` && [...letters].every((c) => has(ranges, c.codePointAt(0)!)));
@@ -28,6 +34,9 @@ describe("the faces of the call window", () => {
     // Whoever has measured letters hears of each one, also when it never comes.
     expect(faces).toHaveLength(load.mock.calls.length);
     await Promise.all(faces);
+    // Every weight of the Arabic face has then drawn a picture beside its letters, where nobody sees it, and nothing of it is left.
+    expect(drawn).toEqual(["400", "500", "600", "700"]);
+    expect(document.body.childElementCount).toBe(0);
   });
 });
 

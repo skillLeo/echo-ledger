@@ -68,7 +68,12 @@ pub fn short(worth: &Value) -> String {
 
 impl Rows {
     pub fn read() -> Self {
-        let mut table: Value = serde_json::from_str(TABLE).expect("data/cases.json is valid JSON");
+        Self::of(TABLE)
+    }
+
+    /// Another table of the same form.
+    pub fn of(table: &str) -> Self {
+        let mut table: Value = serde_json::from_str(table).expect("a table is valid JSON");
         let rows = table["rows"].as_array_mut().map(std::mem::take).expect("rows");
         Rows { files: table["files"].take(), topics: table["topics"].take(), rows, in_words: false }
     }
@@ -262,13 +267,21 @@ pub fn describe(card: &Value) -> String {
 /// The answer of the first look. `"offer website"`: the act, and the topic of every number. `{"act", "facts": [[number, topic, is, use,
 /// covers]], "includes", "use", "new"}`: everything it can say; `new` is the name of a new topic, and `new` stands for it as a topic.
 fn answer(line: &Line, look: &Value) -> Value {
-    let is_number = |kind: &str| ["amount", "percent", "number", "duration", "date", "month"].contains(&kind);
     let numbers: Vec<&str> = line.facts.iter().filter(|fact| is_number(&fact.kind)).map(|fact| fact.id.rsplit('/').next().unwrap_or_default()).collect();
+    answer_for(&numbers, &line.shown.text, look)
+}
+
+pub fn is_number(kind: &str) -> bool {
+    ["amount", "percent", "number", "duration", "date", "month"].contains(&kind)
+}
+
+/// The same for the numbers of a line that is asked about (`f1`, `f2`), in their order.
+pub fn answer_for(numbers: &[&str], said: &str, look: &Value) -> Value {
     if let Some((act, topic)) = look.as_str().map(|look| look.split_once(' ').unwrap_or((look, "none"))) {
         return super::talk::answer(act, &numbers.iter().map(|f| (*f, topic)).collect::<Vec<_>>());
     }
     let facts = look["facts"].as_array().into_iter().flatten().map(|fact| {
-        let number = fact[0].as_u64().and_then(|n| numbers.get(n as usize)).unwrap_or_else(|| panic!("no number {} in {:?}", fact[0], line.shown.text));
+        let number = fact[0].as_u64().and_then(|n| numbers.get(n as usize)).unwrap_or_else(|| panic!("no number {} in {said:?}", fact[0]));
         let word = |at: usize, or: &str| fact[at].as_str().unwrap_or(or).to_string();
         json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "covers": fact.get(4).cloned().unwrap_or(json!([]))})
     });

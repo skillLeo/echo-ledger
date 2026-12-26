@@ -661,11 +661,14 @@ fn soniox_s_words_come_right_before_their_caption_with_all_that_was_sent_about_t
     let fifteen = HeardWord { text: "Fifteen,".into(), start_ms: Some(100), end_ms: Some(430), conf: Some(0.61), lang: Some("en".into()), speaker: Some("2".into()) };
     assert_eq!(line.words[0], fifteen, "as sure as its least sure letters; the comma says nothing about it");
     assert_eq!(line.words[1], HeardWord { text: "may".into(), start_ms: Some(500), end_ms: Some(640), conf: Some(0.9), ..HeardWord::default() });
-    // A word that settles without a new caption is told all the same; the same reply again tells nothing.
+    // A last word may still go on, so it is not fixed yet when its letters settle: the answer says the same line again. That
+    // is told once, without a caption, and after that no more.
+    let first = line.clone();
     let mut settled = pieces[3].clone();
     settled["is_final"] = json!(true);
     let events = lines.take(&reply(&[settled]));
-    assert_eq!(events, Vec::<SttEvent>::new(), "a last word may still go on, so it is not fixed yet");
+    assert_eq!(events, [SttEvent::Line(Box::new(HeardLine { captioned: false, again: true, ..*first }))]);
+    assert_eq!(lines.take(&reply(&[])), [], "the third time says nothing new");
     let next = json!({"text": " be", "start_ms": 700, "end_ms": 800, "is_final": true});
     let events = lines.take(&reply(&[next, end()]));
     let [SttEvent::Line(line), caption] = events.as_slice() else { panic!("{events:?}") };

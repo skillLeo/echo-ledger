@@ -22,11 +22,27 @@ pub type Tap = Arc<Mutex<Vec<u8>>>;
 
 /// The HTTP client for the providers.
 pub fn client() -> reqwest::Client {
+    client_with(Duration::from_secs(90), |client| client)
+}
+
+/// The same for the questions of a call, with minutes of quiet between them. A new connection takes about a tenth of a second. The
+/// call says something after 4 quiet minutes at the latest (`checks::look::KEEP_AFTER`).
+///
+/// Somewhere on the way a silent connection is forgotten after about 4 minutes, and nobody tells the two ends: the next question
+/// would go nowhere (measured on 26 December 2026). So it gives a sign of life, and one that has no answer is closed.
+pub fn client_that_stays() -> reqwest::Client {
+    client_with(STAYS, |client| client.tcp_keepalive(SIGN_OF_LIFE).tcp_keepalive_interval(Duration::from_secs(5)).tcp_keepalive_retries(3))
+}
+
+/// How long [`client_that_stays`] keeps a connection that nobody uses, and how often it asks whether it still stands.
+pub const STAYS: Duration = Duration::from_secs(290);
+const SIGN_OF_LIFE: Duration = Duration::from_secs(25);
+
+/// `idle`: a connection that nobody has used for so long is closed.
+fn client_with(idle: Duration, more: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder) -> reqwest::Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_nodelay(true)
+    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(3)).pool_idle_timeout(idle).tcp_nodelay(true);
+    more(client)
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }

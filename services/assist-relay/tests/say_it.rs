@@ -1,6 +1,7 @@
 //! "What to say" against a pretend Claude on 127.0.0.1: what it is asked, what of its answer is shown and when, what comes when it is
 //! late, silent or wrong, and what every request costs. The key is a made-up word, and every sentence is invented.
 
+mod paper;
 mod written;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -2118,8 +2119,44 @@ async fn no_log_and_no_debug_text_has_a_word_of_the_call_or_the_key() {
     let log = String::from_utf8(paper.0.lock().unwrap().clone()).unwrap();
     assert!(log.contains("checks_cost") && log.contains("\"sentence\""), "the lines about the money are in the log: {log}");
     for secret in ["MARK", "4391", "4,391", "4567", "5,000", "5000", "riyal", "ريال", "website", "الموقع", "James", KEY, "private"] {
-        assert!(!log.contains(secret), "{secret} is in the log");
+        assert_eq!(paper::line_with(&log, secret), None, "{secret} is in the log");
         assert!(!debug.contains(secret), "{secret} is in {debug}");
+    }
+    // The same line with the number in any one of its fields, as a text or as a number, is found. Only its time may have it.
+    let line = log.lines().next().expect("a line");
+    let fields = serde_json::from_str::<Value>(line).expect("JSON");
+    let fields = fields.as_object().expect("fields");
+    assert!(fields.len() > 12, "{line}");
+    for (name, value) in fields {
+        let was = format!("\"{name}\":{value}");
+        assert_eq!(line.matches(&was).count(), 1, "{was} in {line}");
+        for leak in ["4391", "\"4391\"", "\"it is 4391 riyals\""] {
+            let line = line.replace(&was, &format!("\"{name}\":{leak}"));
+            assert_eq!(paper::line_with(&line, "4391"), Some(&*line), "a leak in {name}");
+        }
+    }
+    let time = fields["timestamp"].as_str().expect("a time");
+    assert_eq!(paper::line_with(&line.replace(time, "2026-12-26T06:25:49.384391Z"), "4391"), None);
+}
+
+/// A leak that really goes the way of the log is found: in the text, in a field, in what a field prints, and
+/// in a field that calls itself the time.
+#[test]
+fn a_word_that_really_goes_into_the_log_is_found() {
+    let said = Some("it is 4391");
+    let leaks: [&dyn Fn(); 4] = [
+        &|| tracing::info!(target: "assist_relay::test", "they said {}", 4391),
+        &|| tracing::trace!(target: "assist_relay::test", price = 4391, "a price"),
+        &|| tracing::warn!(target: "assist_relay::test", ?said, "a line"),
+        &|| tracing::error!(target: "assist_relay::test", timestamp = "4391", "a time"),
+    ];
+    for (n, leak) in leaks.iter().enumerate() {
+        let paper = Paper::default();
+        let writer = paper.clone();
+        let _second = tracing::Dispatch::new(assist_relay::logging::subscriber("trace", std::io::sink));
+        tracing::subscriber::with_default(assist_relay::logging::subscriber("trace", move || writer.clone()), leak);
+        let log = String::from_utf8(paper.0.lock().unwrap().clone()).unwrap();
+        assert!(paper::line_with(&log, "4391").is_some(), "leak {n}: {log}");
     }
 }
 

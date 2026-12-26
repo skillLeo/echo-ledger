@@ -18,6 +18,7 @@ use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestLinks;
+use App\Services\UnsavedCalls;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AskOnce;
 use App\Services\Usage\StreamingStarts;
@@ -484,6 +485,13 @@ function produceError(object $test, string $code): TestResponse
             app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
 
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
+        case 'keep_nothing':
+            app(InterfaceFlags::class)->set(UnsavedCalls::FLAG, true, 0, [], [], 'everyone');
+            $id = $test->postJson('/api/sessions', ['client_ref' => 'read-only-1', 'keep' => 'nothing'])->assertCreated()->json('session.id');
+
+            return $test->patchJson("/api/sessions/{$id}", ['title' => 'Kept after all']);
+        case 'session_saved':
+            return $test->deleteJson('/api/sessions/'.$test->makeReadySession($test->device, $test->bytes)->id.'?forever=1');
         default:
             throw new LogicException("No scenario for {$code}.");
     }

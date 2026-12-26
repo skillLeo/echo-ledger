@@ -219,6 +219,11 @@ enum Bound {
     Denied,
 }
 
+/// "We can't pay more than 4,000": behind a no, and still the most that they pay.
+pub(crate) fn is_a_limit(seen: &Seen, fact: usize) -> bool {
+    matches!(Bound::of(seen, fact), Bound::AtMost | Bound::AtLeast)
+}
+
 impl Bound {
     /// The words that say it, and what they say without a "not".
     fn beside(seen: &Seen, fact: usize) -> Option<(Range<usize>, Self)> {

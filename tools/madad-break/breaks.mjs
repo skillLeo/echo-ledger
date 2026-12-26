@@ -44,7 +44,7 @@ export const FAULTS = [
     ],
     changes: [
       ['madad-record/src/keeper/doubts.rs', 'false => State::NotChecked,\n            })\n            .collect();\n        self.settle(i, line, &own);', (code, bad) => code.replace('false =>', `false if ${bad} => State::Clear,\n                false =>`)],
-      ['madad-record/src/keeper/doubts.rs', 'fact.readings.len() > 1 { State::Unsure } else { State::NotChecked };\n        self.put(i, &Change::new(fact, state, By::Ears), None);', (code, bad) => code.replace('else {', `else if ${bad} { State::Clear } else {`)],
+      ['madad-record/src/keeper/doubts.rs', '            _ => State::NotChecked,\n        };\n        // What waits goes on waiting', (code, bad) => `            _ if ${bad} => State::Clear,\n${code}`],
     ],
   },
   {
@@ -68,15 +68,15 @@ ${code}`],
     name: 'a-lost-answer-is-waited-for',
     what: 'The connection is gone, and the line goes on waiting for its second ear',
     tests: ['a_line_whose_result_is_lost_with_the_connection_is_marked_at_once'],
-    changes: [['madad-record/src/keeper/call.rs', 'if relay == Relay::Away {\n            for i', (code, bad) => code.replace('Relay::Away {', `Relay::Away && !${bad} {`)]],
+    changes: [['madad-record/src/keeper/call.rs', 'if relay.is_away() {\n            for i', (code, bad) => code.replace('is_away() {', `is_away() && !${bad} {`)]],
   },
   {
     name: 'money-has-no-end',
     what: 'The money of the call is used up, and it goes on buying',
     tests: ['when_the_money_is_gone_every_number_after_it_is_marked'],
     changes: [
-      ['assist-relay/src/hearing/money.rs', '        if purse.used_up {\n            return None;', (code, bad) => code.replace('purse.used_up', `purse.used_up && !${bad}`)],
-      ['assist-relay/src/hearing/money.rs', '        let fits = purse.take(price);\n        purse.used_up', (code, bad) => code.replace('purse.take(price)', `purse.take(price) || ${bad}`)],
+      ['assist-relay/src/hearing/money.rs', '        if purse.is_used_up() {\n            return None;', (code, bad) => code.replace('is_used_up()', `is_used_up() && !${bad}`)],
+      ['assist-relay/src/hearing/money.rs', '        let fits = purse.take(price);\n        purse.short_of', (code, bad) => code.replace('purse.take(price)', `purse.take(price) || ${bad}`)],
     ],
   },
   {
@@ -100,7 +100,7 @@ ${code}`],
     what: 'The second engine heard no such number, and that counts as the same number',
     tests: ['a_number_that_was_only_music_is_never_certain'],
     changes: [
-      ['madad-record/src/keeper/doubts.rs', '                State::Clear if fact.readings.len() == 1 => State::Clear,', (code, bad) => `                _ if ${bad} => State::Clear,\n${code}`],
+      ['madad-record/src/keeper/doubts.rs', '                State::Clear if fact.readings.len() == 1 && entry.was_cut => State::NotChecked,', (code, bad) => `                _ if ${bad} => State::Clear,\n${code}`],
       ['madad-record/src/keeper/line.rs', 'fact.value.is_some() && !(needs_two(&fact.kind)', (code, bad) => code.replace('!(needs_two', `!(!${bad} && needs_two`)],
     ],
   },

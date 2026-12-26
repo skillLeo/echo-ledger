@@ -4,7 +4,7 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request as askPlain } from 'node:http';
 import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
@@ -12,8 +12,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
-import { answersOf, tapeOf } from './call.mjs';
-import { WayOut } from './way-out.mjs';
+import { answersOf, looksOf, tapeOf } from './call.mjs';
+import { keepDay, readDay } from './groq-day.mjs';
+import { SECOND_EARS, WayOut } from './way-out.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const ROOT = join(HERE, '../..');
@@ -22,9 +23,11 @@ const RELAY_BUILT = join(process.env.CARGO_TARGET_DIR ?? join(RELAY, 'target'), 
 const APP = join(ROOT, 'desktop/src-tauri');
 const APP_TEST = 'madad_whole_call';
 const CARGO = process.env.CARGO ?? 'cargo';
-/** The only engine that hears a line again in a run with AssemblyAI, and how long a line waits for it, as for the others. */
-const REAL_EAR2 = 'assemblyai-sync';
-const REAL_ROW = `[ears.engines."${REAL_EAR2}"]\npatience_ms = 900\n`;
+/** The engine of each real company that hears a line again. No other one hears in its run. */
+const REAL_EAR2 = { assemblyai: 'assemblyai-sync', groq: 'groq-whisper' };
+
+/** What Groq's free plan hears in a day; the pretend one of a practice counts down from it. */
+const GROQ_A_DAY = 100;
 
 /** A program that follows this setting reaches nobody but this machine: there is no proxy. */
 const NOBODY_ELSE = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' };
@@ -121,26 +124,45 @@ class Cable {
   }
 }
 
-/** The relay's settings with REAL_EAR2 as the only engine for every language. */
-function onlyBy(settings) {
+/** How often one of these texts stands in the files of the folder, whatever kind of file it is. Only the number is said. */
+export function timesIn(folder, texts) {
+  const files = readdirSync(folder, { recursive: true }).map((name) => join(folder, name)).filter((path) => statSync(path).isFile());
+  let times = 0;
+  for (const path of files) {
+    const bytes = readFileSync(path);
+    for (const text of texts) for (let at = bytes.indexOf(text); at >= 0; at = bytes.indexOf(text, at + 1)) times += 1;
+  }
+  return { times, files: files.length };
+}
+
+/** The relay's settings with `ears` as the only engines for every language, the first one first, and how long a line waits for each, as for the others. */
+function onlyBy(settings, ears) {
   const [before, row, after] = settings.split(/^(\[ears\.row\]\n(?:.+\n)+)/m);
   if (!row || !after) throw new Error('the relay has no row of second ears');
-  return before + row.replace(/^("?[a-z+]+"?) = \[.*\]$/gm, `$1 = ["${REAL_EAR2}"]`) + REAL_ROW + after;
+  const own = ears.filter((ear) => !after.includes(`[ears.engines.${ear}]`)).map((ear) => `[ears.engines."${ear}"]\npatience_ms = 900\n`);
+  return before + row.replace(/^("?[a-z+]+"?) = \[.*\]$/gm, `$1 = [${ears.map((ear) => `"${ear}"`).join(', ')}]`) + own.join('') + after;
 }
 
 export class Machine {
   #programs = new Map();
   #cables = [];
   #serverEnv;
+  #over = false;
+  /** Asked after each program that was started, and told the name of one that ended by itself. */
+  started = async () => {};
+  ended = () => {};
 
   /**
-   * `real` lets a run out to real companies: `{ keys, most_usd, practice }`, as WayOut takes them. A practice goes the same
-   * way, and pretend companies stand at its end.
+   * `real` lets a run out to real companies: `{ keys, most_usd, practice, groq_day }`, as WayOut takes them, and the file that
+   * keeps what Groq said of its day. A practice goes the same way, and pretend companies stand at its end. `stands` is for a
+   * machine that stays (stand.mjs): its `ports`, the `password` of its person, when somebody may sign in, and who
+   * `speaks` there. The app gets every address from the server, also that of the live words.
    */
-  constructor(folder, call, real) {
+  constructor(folder, call, real, stands) {
     this.folder = folder;
     this.call = call;
     this.real = real;
+    this.stands = stands;
     for (const name of ['logs', 'relay', 'home', 'server/app', 'server/logs', 'server/framework/cache/data', 'server/framework/views', 'server/framework/sessions']) {
       mkdirSync(join(folder, name), { recursive: true });
     }
@@ -150,11 +172,26 @@ export class Machine {
     return join(this.folder, 'logs', `${name}.txt`);
   }
 
+  /** A program that ended while it was waited for says so at once. */
+  #runs(name) {
+    if (!this.#programs.has(name)) throw new Error(this.#over ? 'it was stopped' : `the ${name} ended by itself, its last words:\n${readFileSync(this.log(name), 'utf8').slice(-1000)}`);
+    return true;
+  }
+
+  /** What runs now, each with the number of its group. */
+  programs() {
+    return [...this.#programs].map(([name, { program }]) => ({ name, pid: program.pid }));
+  }
+
   #start(name, command, args, { env, cwd }) {
+    // Somebody stopped the machine while it was still starting: nothing more begins.
+    if (this.#over) throw new Error('it was stopped');
     const out = openSync(this.log(name), 'a');
     // A group of its own: PHP's server has helpers, and they end with it.
     const program = spawn(command, args, { cwd, env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', out, out], detached: true });
     this.#programs.set(name, { program, ended: new Promise((ended) => program.once('exit', ended).once('error', ended)) });
+    program.once('exit', () => { if (this.#programs.delete(name)) this.ended(name); });
+    return this.started();
   }
 
   async #stop(name) {
@@ -170,27 +207,53 @@ export class Machine {
   }
 
   async start() {
-    const { call, folder } = this;
+    const { call } = this;
     // Voices have no answer that is known before: what a pretend company is asked about them, it does not know.
     const answers = call.tapes ? [] : answersOf(call);
-    this.companies = await PretendEngines.start({ port: 0, answers: this.real ? [] : answers });
+    // Beside real companies the checking model pretends too when it is none of them, and knows what each line of the script is about.
+    this.companies = await PretendEngines.start({ port: 0, answers: this.real ? looksOf(call, { voices: true }) : answers });
     if (this.real) this.way = await this.#wayOut(answers);
-    this.ports = { server: await freePort(), relay: await freePort(), companies: (this.way ?? this.companies).port };
+    this.ports = { server: this.stands?.ports.server ?? await freePort(), relay: this.stands?.ports.relay ?? await freePort(), companies: (this.way ?? this.companies).port };
     this.secrets = { relay: `pretend-${randomBytes(24).toString('hex')}` };
     await this.#startServer();
     await this.#startRelay();
+    if (this.stands) return; // an app comes by itself, with its own sound
     this.toRelay = await Cable.to(this.ports.relay);
     this.toSoniox = await Cable.to(this.ports.companies);
     this.#cables = [this.toRelay, this.toSoniox];
-    for (const side of ['me', 'them']) writeFileSync(join(folder, `${side}.pcm`), call.tapes?.[side] ?? tapeOf(call, side));
+    this.#tapes();
+  }
+
+  #tapes() {
+    for (const side of ['me', 'them']) writeFileSync(join(this.folder, `${side}.pcm`), this.call.tapes?.[side] ?? tapeOf(this.call, side));
+  }
+
+  /** In place of `start`: this call is played into a machine that stands already, with what its `standing` gave. */
+  joins({ ports, paired, server_env }) {
+    Object.assign(this, { ports, paired, toRelay: { port: ports.relay }, toSoniox: { port: ports.companies } });
+    this.#serverEnv = server_env;
+    this.#tapes();
+  }
+
+  /** What `joins` needs. No real key is in it. */
+  standing() {
+    return { ports: this.ports, paired: this.paired, server_env: this.#serverEnv };
   }
 
   async #wayOut(answers) {
-    const { keys, most_usd, practice } = this.real;
+    const { keys, most_usd, practice, groq_day } = this.real;
     if (practice) this.far = await PretendEngines.start({ port: 0, answers });
     const host = `127.0.0.1:${this.far?.port}`;
-    const ask = practice && ((options, came) => askPlain({ ...options, agent: false, host: '127.0.0.1', port: this.far.port, headers: { ...options.headers, host } }, came));
-    return WayOut.start({ keys, most_usd, pretend: this.companies.port, ...(ask && { ask }) });
+    // As its page says it: with each answer Groq tells what is left of the 100 clips of its day.
+    let left = GROQ_A_DAY;
+    const withDay = ({ headers }) => Object.assign(headers, { 'x-ratelimit-limit-requests': String(GROQ_A_DAY), 'x-ratelimit-remaining-requests': String(left = Math.max(0, left - 1)) });
+    const ask = practice && ((options, came) => {
+      const out = askPlain({ ...options, agent: false, host: '127.0.0.1', port: this.far.port, headers: { ...options.headers, host } }, came);
+      return options.host === 'api.groq.com' ? out.prependOnceListener('response', withDay) : out; // before anybody reads the answer
+    });
+    // The day of the real account is no business of a practice.
+    const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
+    return WayOut.start({ keys, most_usd, pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
   }
 
   async #startServer() {
@@ -203,15 +266,24 @@ export class Machine {
       APP_ENV: 'production', APP_DEBUG: 'false', APP_URL: `http://127.0.0.1:${ports.server}`, APP_KEY: `base64:${randomBytes(32).toString('base64')}`,
       ...Object.fromEntries(['CONFIG', 'ROUTES', 'EVENTS', 'SERVICES', 'PACKAGES'].map((name) => [`APP_${name}_CACHE`, join(storage, `${name.toLowerCase()}.php`)])),
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(this.real && { MADAD_REAL: '1' }),
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
+      // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
+      ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
+      // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
+      ...(this.stands?.speaks && this.real?.keys.assemblyai && { MADAD_ASSEMBLYAI_MAY_HEAR: '1' }),
     };
     const names = call.names.map(({ forms }) => forms[0]);
-    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? [REAL_EAR2] : call.ears, file: call.file ?? null });
+    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? this.#ears() : call.ears, file: call.file ?? null, model: Boolean(this.real?.keys.anthropic), password: this.stands?.password ?? null });
     this.secrets.token = this.paired.token;
     // One request after another: two at once that read and then write are refused by SQLite, however long they may wait.
     // The real database lets them wait, which web/tests on MariaDB prove.
-    this.#start('server', 'php', ['-S', `127.0.0.1:${ports.server}`, '-t', join(ROOT, 'web/public'), join(HERE, 'server/serve.php')], { env: this.#serverEnv, cwd: folder });
-    await until('the server', 60_000, async () => (await fetch(`http://127.0.0.1:${ports.server}/up`).catch(() => undefined))?.ok);
+    await this.#start('server', 'php', ['-S', `127.0.0.1:${ports.server}`, '-t', join(ROOT, 'web/public'), join(HERE, 'server/serve.php')], { env: this.#serverEnv, cwd: folder });
+    await until('the server', 60_000, async () => this.#runs('server') && (await fetch(`http://127.0.0.1:${ports.server}/up`).catch(() => undefined))?.ok);
+  }
+
+  /** The engines that hear a line again in a run with real companies, the first one first. */
+  #ears() {
+    return SECOND_EARS.filter((company) => this.real.keys[company]).map((company) => REAL_EAR2[company]);
   }
 
   /** Runs one of server/*.php by itself, with `asked` on its input, and reads its answer. */
@@ -236,17 +308,17 @@ export class Machine {
     const config = join(folder, 'relay.toml');
     const [before, calls] = readFileSync(join(ROOT, 'services/assist-relay/config/relay.toml'), 'utf8').split(/(?=^\[calls\]$)/m);
     const settings = before + calls.replace(/^enabled = false$/m, 'enabled = true');
-    writeFileSync(config, this.real ? onlyBy(settings) : settings);
+    writeFileSync(config, this.real ? onlyBy(settings, this.#ears()) : settings);
     // Everything it could write to is one folder, so what it leaves on a disk is all in there.
     const disk = join(folder, 'relay');
-    this.#start('relay', RELAY_BUILT, [], {
+    await this.#start('relay', RELAY_BUILT, [], {
       cwd: disk,
       env: {
         HOME: disk, TMPDIR: disk, RELAY_BIND: `127.0.0.1:${ports.relay}`, RELAY_CONFIG: config, RELAY_SECRET: this.secrets.relay, RELAY_PROVIDERS: 'mock',
-        RELAY_SERVER_URL: `http://127.0.0.1:${ports.server}`, RELAY_LOG: 'debug', PRETEND_COMPANIES: String(ports.companies), ...NOBODY_ELSE,
+        RELAY_SERVER_URL: `http://127.0.0.1:${ports.server}`, RELAY_LOG: this.stands ? 'info' : 'debug', PRETEND_COMPANIES: String(ports.companies), ...NOBODY_ELSE,
       },
     });
-    await until('the relay', 30_000, async () => (await json(`http://127.0.0.1:${ports.relay}/healthz`))?.features?.includes('call'));
+    await until('the relay', 30_000, async () => this.#runs('relay') && (await json(`http://127.0.0.1:${ports.relay}/healthz`))?.features?.includes('call'));
     await until('the engines of the relay', 30_000, () => /"ears_changed".*"engines":[1-9]/.test(readFileSync(this.log('relay'), 'utf8')));
   }
 
@@ -327,6 +399,7 @@ export class Machine {
   }
 
   async stop() {
+    this.#over = true;
     try {
       if (this.app) process.kill(-this.app.pid, 'SIGKILL');
     } catch {

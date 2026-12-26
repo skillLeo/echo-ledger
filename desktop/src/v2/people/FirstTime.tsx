@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Button, Icon, Icons, type IconType } from "../components";
 import { LABELS } from "./data";
 import { useWords } from "./context";
-import { LABEL_WORD } from "./parts";
+import { LABEL_WORD } from "./rowLine";
 import { dayMonth } from "./when";
 import type { WordKey } from "./words";
 

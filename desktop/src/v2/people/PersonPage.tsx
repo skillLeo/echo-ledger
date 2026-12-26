@@ -5,7 +5,9 @@ import { Breadcrumbs, Button, Icon, Icons, Menu, Tabs, Toggle } from "../compone
 import { LABELS, shortName, shownTopics, type CallRow, type DocumentRow, type FileWay, type Person, type PersonLabel, type Proof, type Rule, type RuleDraft, type RuleMeaning, type Topic, type TryAnswer } from "./data";
 import { failedWords, useWords } from "./context";
 import { draftOf, isWhole } from "./dialogs";
-import { callIcon, inOrder, LABEL_WORD, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
+import { callIcon, inOrder, proofsWords, Quiet, ReadMark, Said, saidIn, Square, StateMark } from "./parts";
+import { LABEL_WORD } from "./rowLine";
+import { HearIcon } from "./callIcons";
 import { TryIt } from "./TryIt";
 import { Whereabouts, type WhereActions } from "./Whereabouts";
 import { dayFull, dayShort, dayYear } from "./when";
@@ -71,7 +73,7 @@ function FactRow({ topic, name, actions }: { topic: Topic; name: string; actions
         <span className="el-caption">{proofsWords(topic.proofs, words)}</span>
       </div>
       <StateMark topic={topic} name={name} />
-      {proof && <Button className="el-people-soft" icon={hear ? Icons.PlayIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: topic.name })} onClick={actions.openProof(proof)}>{w(hear ? "hear" : "open")}</Button>}
+      {proof && <Button className="el-people-soft" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: topic.name })} onClick={actions.openProof(proof)}>{w(hear ? "hear" : "open")}</Button>}
       <Menu label={w("moreOf", { what: topic.name })} button={{ variant: "quiet", icon: Icons.MoreIcon }}
         items={[{ label: w("fix"), icon: Icons.RenameIcon, onPick: () => actions.fixFact(topic) }, { label: w("notImportant"), icon: Icons.CloseIcon, onPick: () => actions.dropFact(topic) }]} />
     </li>
@@ -90,7 +92,7 @@ function CallLine({ call, onOpen }: { call: CallRow; onOpen?: () => void }) {
         <span className="el-caption">{dots(note ? w("source.voice_note") : call.app ?? w("source.call"), dayFull(call.at, words.lang), note ? timestamp(call.ms) : n("minutes", Math.max(1, Math.round(call.ms / 60_000))))}</span>
       </div>
       <span className="el-caption">{n("facts", call.facts)}</span>
-      {onOpen && <Button className="el-people-soft" icon={Icons.PlayIcon} aria-label={w("hearOf", { what: call.title })} onClick={onOpen}>{w("hear")}</Button>}
+      {onOpen && <Button className="el-people-soft" icon={HearIcon} aria-label={w("hearOf", { what: call.title })} onClick={onOpen}>{w("hear")}</Button>}
     </li>
   );
 }

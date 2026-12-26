@@ -252,22 +252,31 @@ fn lines_of(text: &str, words: &[Word], lang: Lang) -> Vec<Line> {
 
 // ---------------------------------------------------------------- names
 
-/// The same word, also as "logos" for "logo", مرحلے for مرحلہ, ہونے for ہونا and دفتر کے for دفتر کا.
+/// What an Urdu word has in common with its other forms: مرحل in مرحلہ and مرحلے, and میز in میزیں and میزوں. Both are looked at: قانون
+/// ends like a plural and is none, and قانونی is the same word.
+fn stems(word: &str) -> [&str; 2] {
+    let without = |ends: &[&str]| ends.iter().find_map(|end| word.strip_suffix(end).filter(|s| s.chars().count() >= 3)).unwrap_or(word);
+    [without(&["ه", "ي", "ا"]), without(&["يان", "يون", "ين", "ون", "ه", "ي", "ا"])]
+}
+
+/// The same word, also as "logos" for "logo", مرحلے for مرحلہ, ہونے for ہونا, میزوں for میزیں and دفتر کے for دفتر کا.
 fn same_word(word: &Word, name: &str, lang: Lang) -> bool {
-    let stem = |w: &str| w.strip_suffix(['ه', 'ي', 'ا']).filter(|s| s.chars().count() >= 3).unwrap_or(w).to_string();
     let of = |w: &str| w == "كا" || w == "كي";
     word.forms.iter().map(|f| bare(f)).any(|f| {
         f == name
             || (lang == Lang::Ur && of(f) && of(name))
             || (word.latin && (f.strip_suffix('s') == Some(name) || name.strip_suffix('s') == Some(f)))
-            || (lang == Lang::Ur && !word.latin && stem(f) == stem(name))
+            || (lang == Lang::Ur && !word.latin && stems(f).iter().any(|one| stems(name).contains(one)))
     })
 }
 
-/// What the same word has in common in two texts: "logo" in "logos", تطبيق in والتطبيق, مرحل in مرحلہ and مرحلے.
+/// What the same word has in common in two texts: "logo" in "logos", تطبيق in والتطبيق, and [`stems`] in Urdu.
 fn roots(w: &Word, lang: Lang) -> impl Iterator<Item = &str> {
-    let ends: &[char] = if w.latin { &['s'] } else if lang == Lang::Ur { &['ه', 'ي', 'ا'] } else { &[] };
-    w.forms.iter().map(|f| bare(f)).map(move |f| f.strip_suffix(ends).filter(|s| s.chars().count() >= 3).unwrap_or(f))
+    w.forms.iter().map(|f| bare(f)).flat_map(move |f| match lang {
+        _ if w.latin => [f.strip_suffix('s').filter(|s| s.chars().count() >= 3).unwrap_or(f); 2],
+        Lang::Ur => stems(f),
+        _ => [f; 2],
+    })
 }
 
 /// Where every word of a sentence stands, to look for the words of many rules in it.
@@ -309,17 +318,21 @@ fn names_in(words: &mut [Word], names: &[Name], lang: Lang) -> Vec<Mention> {
     let alone = |topic: usize, h: &str| {
         heads.iter().all(|(t, other)| *t == topic || *other != h) && names.iter().filter(|n| n.topic.is_some_and(|t| t != topic)).all(|n| n.words.iter().all(|w| w.len() > 1 || w[0] != h))
     };
+    // کارٹون is the name of a thing, and also کارٹ with an ending: when it is written like the name of another thing, it is that one.
+    let is = |word: &Word, name: &str| word.forms.iter().any(|f| bare(f) == name);
+    let of_another = |word: &Word, topic: Option<usize>| names.iter().any(|n| n.topic.is_some() && n.topic != topic && n.words.iter().any(|w| w.len() == 1 && is(word, &w[0])));
     let mut found: Vec<(Span, Role, Option<usize>)> = Vec::new();
     for i in 0..words.len() {
         for n in names {
             for list in &n.words {
-                if words.len() - i >= list.len() && list.iter().enumerate().all(|(k, w)| same_word(&words[i + k], w, lang)) {
+                let is_its_own = |list: &[String]| list.len() > 1 || is(&words[i], &list[0]) || !of_another(&words[i], n.topic);
+                if words.len() - i >= list.len() && list.iter().enumerate().all(|(k, w)| same_word(&words[i + k], w, lang)) && is_its_own(list) {
                     found.push((Span { from: i, to: i + list.len() }, n.role, n.topic));
                 }
             }
         }
         for (topic, h) in &heads {
-            if alone(*topic, h) && same_word(&words[i], h, lang) {
+            if alone(*topic, h) && same_word(&words[i], h, lang) && (is(&words[i], h) || !of_another(&words[i], Some(*topic))) {
                 found.push((Span { from: i, to: i + 1 }, Role::Name, Some(*topic)));
             }
         }

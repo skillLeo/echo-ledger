@@ -129,7 +129,9 @@ it('stands over the recordings of the project, in Urdu too', function () {
     oldPageCall($this->w, 1);
     Livewire::test(ViewClient::class, ['record' => $this->w['client']->id])->set('tab', 'recordings')->assertSeeLivewire(OldCalls::class);
     app()->setLocale('ur');
-    expect(oldPageWords(Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id])->html()))->toContain('$0.20 میں 1 کال پڑھیں')->not->toMatch('/[a-z]{4,}/');
+    $words = oldPageWords(Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id])->html());
+    // Only the name keeps its Latin letters.
+    expect($words)->toContain('$0.20 میں 1 کال پڑھیں')->toContain('Madad ان میں')->and(str_replace('Madad', '', $words))->not->toMatch('/[a-z]{4,}/');
 });
 
 it('is there for nobody else, and never while Madad is shut', function (Closure $but) {

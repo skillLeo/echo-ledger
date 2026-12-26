@@ -200,3 +200,12 @@ it('keeps the web copy of the shared tables byte for byte the same as services/m
         expect(hash_file('sha256', $web.'/'.$name))->toBe(hash_file('sha256', $shared.'/'.$name), "resources/madad/data/{$name} differs: copy it from services/madad-core/data");
     }
 });
+
+it('never adds the ones in front of the thousands: the 7 of "we pay on 7 and 20 thousand" may be a day', function () {
+    $list = Book::table('number_words')['units']['late_money'];
+
+    foreach ([...array_map(static fn (string $word): string => "ندفع {$word}", $list['price_between']), ...$list['price_before'], 'الاجتماع ب', 'التسليم بـ'] as $front) {
+        $values = array_map(fn (Fact $f): mixed => $f->value, KeyFacts::read("{$front} 7 و20 ألف درهم مقدم", 'ar'));
+        expect(in_array(20000, $values, false))->toBeTrue($front)->and(in_array(27000, $values, false))->toBeFalse($front);
+    }
+});

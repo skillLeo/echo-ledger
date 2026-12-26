@@ -224,7 +224,7 @@ describe('an old paper', function (): void {
         expect(paperState($papers[0])['state'])->toBe('read')->and(paperState($papers[1]))->toBe(['state' => 'waiting', 'reason' => 'long'])
             ->and($this->papers->readOld($this->w['client'], $this->w['user'], 0.12))->toBe(1);
         papersRun();
-        expect(paperState($papers[1])['state'])->toBe('read')->and($this->model->asked)->toHaveCount(3); // the second one has two parts
+        expect(paperState($papers[1])['state'])->toBe('read')->and($this->model->asked)->toHaveCount(4); // the second one has three parts
     });
 
     it('is only counted when it comes to another project', function () {

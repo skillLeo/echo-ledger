@@ -1,7 +1,9 @@
 package com.echoledger.mobile.readonly
 
 import android.app.Notification
+import android.content.ComponentName
 import android.os.Process
+import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import com.echoledger.mobile.calls.CallSightings
 import com.echoledger.mobile.calls.MissedRecordingWorker
@@ -34,6 +36,12 @@ class ReadOnlyTracesTest : AppTest() {
     @Before
     fun records() {
         runBlocking { app.graph.settings.update { it.copy(autoRecordArmed = true, phoneCalls = "always") } }
+        // Notification access, so app calls are looked for too.
+        Settings.Secure.putString(
+            app.contentResolver,
+            "enabled_notification_listeners",
+            ComponentName(app, CallerNameListener::class.java).flattenToString()
+        )
         CaptureLog.clear(app)
         CaptureProblems.clear(app)
         t = System.currentTimeMillis() + 2_000
@@ -50,18 +58,19 @@ class ReadOnlyTracesTest : AppTest() {
         JournalIo.flush()
     }
 
-    private fun aCall(id: String) {
+    /** The log hears of it first; the journal's own work may wait for a second. */
+    private fun aCall(id: String, journalWaitsMs: Long = 0) {
         CaptureLog.add(app, "call started", "WhatsApp")
+        Thread.sleep(journalWaitsMs)
         CallJournal.seen(app, id, "whatsapp", CallJournal.Seen.HELPER)
         CallJournal.stage(app, id, CallJournal.Stage.ARMED, "helper ready")
         rings()
     }
 
-    private fun stands() = Triple(
-        CaptureLog.lines(app).size,
-        CallJournal.book(app).calls.map { it.id },
-        CallSightings.all(app).size
-    )
+    private fun stands(): Triple<Int, List<String>, Int> {
+        JournalIo.flush()
+        return Triple(CaptureLog.lines(app).size, CallJournal.book(app).calls.map { it.id }, CallSightings.all(app).size)
+    }
 
     @Test
     fun `nothing is written of it, and what stands there already goes`() {
@@ -69,8 +78,8 @@ class ReadOnlyTracesTest : AppTest() {
         CallJournal.ended(app, "before")
         CallSightings.update(app) { CallSightings.ended(it, "com.whatsapp", System.currentTimeMillis()) }
         assertEquals(Triple(1, listOf("before"), 1), stands())
-        Thread.sleep(1_100) // the log's clock counts seconds
-        aCall("read")
+        Thread.sleep(3_100) // a call before this one is over for longer than the journal ever waits
+        aCall("read", journalWaitsMs = 1_100)
         assertEquals(Triple(2, listOf("before", "read"), 2), stands())
         // Chosen in the middle of the call.
         assertTrue(ReadOnlyTraces.begin(app))

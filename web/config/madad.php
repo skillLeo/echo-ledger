@@ -70,7 +70,8 @@ return [
     // Sound pieces to the relay: the ticket of a captioned call (App\Services\Madad\CallTicket).
     'MA-04d' => [
         // US cents for the checks of one person: in a month, and in one call, however many tickets it gets. First guesses,
-        // until real calls are measured.
+        // until real calls are measured. The first look and the sentences of an hour cost more than one call may spend:
+        // tests/Feature/Madad/CallCostsTest.php says for how long it lasts.
         'month_cents' => 300,
         'ticket_cents' => 50,
         'tickets_per_minute' => 30,
@@ -210,13 +211,17 @@ return [
         // that is not here cannot be switched on.
         'asks' => [
             'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
-            'first_look' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15],
+            // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card.
+            // In 121 made-up calls Sonnet 5.6 found 55 of 56 cards and named no wrong one, Haiku 5.5 found 39 (26 December 2026).
+            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 320],
             'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
             'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
             'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
             'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
-            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 180000, 'most_asks' => 3, 'most_cents' => 65],
+            // Its limits hold a loop, not a reading: a call that reaches one goes on the night after. The most one question can
+            // cost is about 50 cents.
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 290000, 'most_asks' => 40, 'most_cents' => 400],
             // One small question for each model whose cache is kept.
             'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
         ],

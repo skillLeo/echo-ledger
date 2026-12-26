@@ -519,7 +519,7 @@ fn come_in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
 fn show<R: Runtime>(app: &AppHandle<R>, label: &str, wanted: bool, drawn: bool) {
     let Some(window) = app.get_webview_window(label) else { return };
     let seen = wanted && drawn;
-    let _ = window.set_ignore_cursor_events(!seen);
+    let _ = super::styles::click_through(&window, !seen);
     if label == CALL {
         keyboard_by_click(&window, seen);
     }
@@ -544,7 +544,7 @@ fn keyboard_by_click<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
         // Focusable: `WS_EX_NOACTIVATE` goes, and a press makes it the window in front.
-        let _ = target.set_focusable(on);
+        let _ = super::styles::keyboard_by_press(&target, on);
         let Ok(own) = target.hwnd() else { return };
         let before = BEFORE.load(std::sync::atomic::Ordering::SeqCst);
         // SAFETY: each takes any handle or none and only reads, or brings another window to the front, which the system
@@ -559,7 +559,7 @@ fn keyboard_by_click<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 fn keyboard_by_click<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
-    let _ = window.set_focusable(on);
+    let _ = super::styles::keyboard_by_press(window, on);
 }
 
 /// Windows: the last window in front that is not the call window (its handle; 0: none), looked at while a call runs.
@@ -606,7 +606,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<()> {
     };
     #[cfg(not(target_os = "macos"))]
     let window = build_window(app, label)?;
-    let _ = window.set_ignore_cursor_events(true);
+    let _ = super::styles::click_through(&window, true);
     #[cfg(windows)]
     watch_process(&window);
     if let Some(desk) = super::Desk::read(&window) {
@@ -622,7 +622,7 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<We
     let call = label == CALL;
     let size = if call { place::LEAST } else { place::BAR };
     let on_top = !call || inner().on_top;
-    let builder = crate::smoke::isolate(WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())))
+    let builder = crate::smoke::stands::hears(crate::smoke::isolate(WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))))
         .title("EchoLedger")
         .inner_size(size.width, size.height)
         .resizable(call)
@@ -887,7 +887,18 @@ fn keep_on_top<R: Runtime>(window: &WebviewWindow<R>, on_top: bool) -> tauri::Re
         mac::keep_on_top(window, on_top);
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    // Not the window library's: it would hide the window with it (`styles`).
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+        let target = window.clone();
+        window.run_on_main_thread(move || {
+            let Ok(own) = target.hwnd() else { return };
+            // SAFETY: the window's own handle, on the thread that owns it; it neither moves, sizes nor activates it.
+            let _ = unsafe { SetWindowPos(own, Some(if on_top { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        })
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     window.set_always_on_top(on_top)
 }
 
@@ -943,6 +954,7 @@ pub fn how_it_stands<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
         })),
         "left_out": crate::privacy::read_flag(app, CALL).map(|read| format!("{read:?}")),
         "keyboard": has_keyboard(app),
+        "concealed": app.try_state::<crate::privacy::Privacy>().map(|privacy| privacy.concealed()),
     })
 }
 

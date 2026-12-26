@@ -147,7 +147,8 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
 
     private fun inSight(newest: String): String? {
         val node = captions().lastOrNull { it.words() == newest.bare() } ?: return "NOT THERE: $newest"
-        return "NOT WHOLE IN SIGHT: $newest".takeIf { node.boundsInRoot.height < node.size.height - 1 }
+        val seen = node.boundsInRoot.height
+        return "NOT WHOLE IN SIGHT, $seen of ${node.size.height}: $newest".takeIf { seen < node.size.height - 1 }
     }
 
     private fun SemanticsNode.holds(other: SemanticsNode) = generateSequence(other.parent) { it.parent }.any { it.id == id }

@@ -5,7 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import CallApp from "./CallApp";
 import CallBar from "./CallBar";
 import { loadFrame, type FrameParts } from "./frame";
-import { callsOf, emitEvent, flushAsync, resetTauriMock, respondAll, setWindowLabel } from "../../test/tauri";
+import { callsOf, emitEvent, emitEventTo, flushAsync, resetTauriMock, respondAll, setWindowLabel } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -74,6 +74,25 @@ describe("the call window's page", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
+  // The core tells both windows in one go, first this one and then the bar (overlay/call/mod.rs, `carry_out`).
+  it("draws whatever the small bar is told, as it opens and as it is opened again", async () => {
+    const { container } = await open("call");
+    const both = async (on: boolean) => {
+      await emitEventTo("call", "call:show", on);
+      await emitEventTo("call-bar", "call:show", !on);
+    };
+    for (const time of ["opened", "opened again", "and once more"]) {
+      await both(true);
+      expect(screen.getByRole("button", { name: "Close" }), time).toBeInTheDocument();
+      await both(false);
+      expect(container, `closed after ${time}`).toBeEmptyDOMElement();
+    }
+    await emitEventTo("call", "call:show", true);
+    await emitEventTo("call-bar", "call:show", false);
+    await emitEventTo("call-bar", "call:show", false);
+    expect(screen.getByRole("button", { name: "Close" }), "the bar's page was ready later").toBeInTheDocument();
+  });
+
   it("says that the recording goes on in a build without its parts", async () => {
     parts.current = null;
     await open("call");
@@ -94,6 +113,17 @@ describe("the small bar", () => {
     expect(screen.getByRole("button", { name: "paused closed" })).toBeInTheDocument();
     await emitEvent("call:show", false);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("draws nothing while the window is told to draw", async () => {
+    const { container } = await open("call-bar");
+    await emitEventTo("call-bar", "call:bar", { paused: false, why: "closed" });
+    await emitEventTo("call-bar", "call:show", false);
+    await emitEventTo("call", "call:show", true);
+    expect(container).toBeEmptyDOMElement();
+    await emitEventTo("call-bar", "call:show", true);
+    await emitEventTo("call", "call:show", false);
+    expect(screen.getByRole("button", { name: "recording closed" })).toBeInTheDocument();
   });
 
   it("says whether the recording goes on or is paused in a build without its parts", async () => {

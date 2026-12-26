@@ -29,6 +29,9 @@ final class Words
     /** The words of a long call stay: the same few thousand come again and again. */
     private const WORDS_KEPT = 5000;
 
+    /** All lists together. */
+    private const ANY = '*';
+
     /** The gates ask the same of one line again and again: so many answers stay. */
     private const SPANS_KEPT = 20000;
 
@@ -86,6 +89,17 @@ final class Words
         }
 
         return self::$spans[$text][$lang][$list] = self::look($list, $text, $lang);
+    }
+
+    /**
+     * Where any list at all knows the words. What is left can be the name of a thing.
+     *
+     * @param  list<string>  $besides  lists that do not count
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function known(string $text, string $lang, array $besides = []): array
+    {
+        return self::spans(implode(' ', [self::ANY, ...$besides]), $text, $lang);
     }
 
     /** @return list<array{0: int, 1: int}> */
@@ -277,7 +291,8 @@ final class Words
             return self::$phrases["{$lang} {$list}"];
         }
         $out = [[], []];
-        foreach (self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.") as $writing => $phrases) {
+        $all = str_starts_with($list, self::ANY) ? self::inOne($lang, array_slice(explode(' ', $list), 1)) : self::table()['lists'][$list] ?? throw new RuntimeException("No list of words named {$list}.");
+        foreach ($all as $writing => $phrases) {
             foreach ($writing === $lang ? $phrases : array_diff($phrases, self::table()['not_in'][$lang] ?? []) as $phrase) {
                 $words = array_map(static fn ($token): string => $token->word, Text::tokens($phrase, $lang));
                 if ($words !== []) {
@@ -315,6 +330,22 @@ final class Words
     public static function weekdays(): array
     {
         return self::table()['weekdays'];
+    }
+
+    /**
+     * All phrases in the writing of a line, and the English ones that stand in every other one too.
+     *
+     * @param  list<string>  $besides  lists that are left out
+     * @return array<string, list<string>>
+     */
+    private static function inOne(string $lang, array $besides): array
+    {
+        $all = [];
+        foreach (array_unique([$lang, 'en']) as $writing) {
+            $all[$writing] = array_values(array_unique(array_merge(...array_values(array_map(static fn (array $list): array => $list[$writing] ?? [], array_diff_key(self::table()['lists'], array_flip($besides)))))));
+        }
+
+        return $all;
     }
 
     /** @return array{lists: array<string, array<string, list<string>>>, not_in: array<string, list<string>>, weekdays: array{before: list<string>, names: array<string, string>}} */

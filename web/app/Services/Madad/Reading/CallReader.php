@@ -11,7 +11,6 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Transcript;
 use App\Models\User;
-use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Gates;
@@ -43,9 +42,10 @@ final class CallReader
 {
     /**
      * So many lines are asked about at once, and so many of them again with the next ones: a yes may stand behind the cut. Each
-     * line belongs to one part, the one that sees more of what is around it.
+     * line belongs to one part, the one that sees more of what is around it. The answer about all of them must fit in the time a
+     * question has (ClaudeFactModel), also when a price stands in every second line: what is cut off is paid and lost.
      */
-    public const PART = 450;
+    public const PART = 200;
 
     public const COMMON = 20;
 
@@ -54,7 +54,7 @@ final class CallReader
 
     public function __construct(
         private readonly FactModel $model,
-        private readonly ClientWorkspace $workspace,
+        private readonly Paying $paying,
         private readonly Saver $saver,
         private readonly SettingsRepository $settings,
     ) {}
@@ -74,8 +74,10 @@ final class CallReader
             return null; // Another worker has it.
         }
         $part = $taken['part'];
-        $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part): string {
-            $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked], $part === 0);
+        $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part, $source, $transcript): string {
+            // What the person said yes to in the parts before stays, and its line may have been corrected since.
+            $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked], $part === 0) && $state === 'failed'
+                ? $door->wordsChanged($source['capture_session_id'], $source['transcript_id'], self::now($transcript)) : null;
 
             return $why;
         };
@@ -90,8 +92,7 @@ final class CallReader
             }
             $from = $part * (self::PART - self::COMMON);
             $isLast = $from + self::PART >= count($lines);
-            $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(),
-                fn (array $worst, Closure $call): array => $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => $session->id], 'call_facts', $worst, $call)));
+            $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(), $this->paying->of($file, 'call_facts', $session->id)));
             $claims = $claims->where($lines);
             // The gates see all it said about these lines, also about those of the part before or after: a price that is put
             // right behind the cut falls as in the middle of a call.
@@ -109,7 +110,7 @@ final class CallReader
             return null;
         } catch (NotRead $e) {
             // The parts before it are read and paid: only this one is asked again.
-            return $over($e->later && $taken['try'] < self::TRIES ? 'waiting' : 'failed', $e->why);
+            return $over($e->later && (! $e->asked || $taken['try'] < self::TRIES) ? 'waiting' : 'failed', $e->why, $e->asked);
         } catch (ApiError $e) {
             // Nothing was asked: no key, turned off, or the money of the month is used up. It waits for better days.
             return $over('waiting', $e->apiCode() === 'ai_budget_reached' ? 'money' : 'key', asked: false);

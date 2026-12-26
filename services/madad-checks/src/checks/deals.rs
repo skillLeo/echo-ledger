@@ -36,7 +36,7 @@ pub(super) fn check(case: &Case) -> Found {
                 extra_work(case, answer, &mut found);
             }
         }
-        None if matches!(case.seen.look, Looked::Late) => without_the_model(case, &mut found),
+        None if matches!(case.seen.look, Looked::Slow | Looked::Late) => without_the_model(case, &mut found),
         None => {}
     }
     found
@@ -320,9 +320,18 @@ fn is_our_slip(known: &Known, open: &Open) -> bool {
     known.position(&open.line_id).and_then(|at| known.lines.get(at)).is_some_and(|seen| seen.line.side == Side::Me)
 }
 
-/// A line of ours with numbers that no first look has read. Nobody knows what they were about.
+/// A line with numbers that no first look has read. Nobody knows what they were about.
 fn is_unread(seen: &Seen) -> bool {
-    seen.line.side == Side::Me && seen.is_spoken() && seen.answer().is_none() && seen.numbers().next().is_some()
+    seen.is_spoken() && seen.answer().is_none() && seen.numbers().next().is_some()
+}
+
+/// The numbers of the line as values that can be compared with `like`: a bare one may be anything.
+fn read_like(known: &Known, seen: &Seen, like: &Worth) -> Vec<Worth> {
+    let read = seen.numbers().map(|(_, fact)| match fact.kind.as_str() {
+        "number" => Worth { value: fact.value.clone(), ..like.clone() },
+        _ => in_code(known, fact),
+    });
+    read.filter(|value| value::stands(known, like, value).is_some()).collect()
 }
 
 /// What our side named for this topic from line `from` on, but for questions. A number nobody has read counts too when it can be
@@ -334,11 +343,7 @@ fn our_values(case: &Case, from: usize, topic: &Topic, like: &Worth) -> Vec<Wort
         let is_it = |said: &&said::Said| !said.asked && said.topic.id == topic.id && said.value.kind != "text";
         values.extend(seen.said.iter().filter(is_it).map(|said| said.value.clone()));
         if is_unread(seen) {
-            let read = seen.numbers().map(|(_, fact)| match fact.kind.as_str() {
-                "number" => Worth { value: fact.value.clone(), ..like.clone() },
-                _ => in_code(known, fact),
-            });
-            values.extend(read.filter(|value| value::stands(known, like, value).is_some()));
+            values.extend(read_like(known, seen, like));
         }
     }
     values
@@ -402,7 +407,8 @@ fn own_price(case: &Case, part: &Topic) -> Option<(Option<Worth>, Proofs)> {
 /// A whole price of this line is not what was agreed, or nobody can say so: then the price is the news, and not the part.
 fn is_price_open(case: &Case, answer: &Answer, prices: &[Price]) -> bool {
     let has_deal = |id: &String| case.known.topic(id).is_some_and(|topic| case.known.deal(topic, case.at).is_some());
-    let mut whole = answer.facts.iter().filter(|pointed| pointed.is == Is::Total && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
+    let counts = |fact: usize, is: Is| is == Is::Total || prices.iter().any(|price| price.number.fact == fact);
+    let mut whole = answer.facts.iter().filter(|pointed| counts(pointed.fact, pointed.is) && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
     whole.any(|pointed| match prices.iter().find(|price| price.number.fact == pointed.fact) {
         Some(price) => !price.deals.is_empty() && price.stands() != Some(Stands::Same),
         None => pointed.topic.iter().chain(&pointed.covers).any(has_deal),

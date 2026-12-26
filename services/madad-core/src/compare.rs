@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, Phrases, book, guess_lang, language, line, lists, which_day};
+use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -464,6 +464,12 @@ impl Side<'_> {
 
 /// Lines up what two ears heard.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
+    two_ears_of(first, second, lang, false)
+}
+
+/// `keep`: the words of the first ear stand on the screen already and stay, so of a number that both ears wrote in two pieces the first
+/// reading is the one with these words.
+pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> Compared {
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
@@ -476,8 +482,12 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     let near = share(&la, &lb);
     let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
-    in_one(&mut la, &lb, &|own, other| beside.touch(own, other));
-    in_one(&mut lb, &la, &|own, other| beside.touch(other, own));
+    let (broken_a, broken_b) = (in_pieces(&la, &lb, &|own, other| beside.touch(own, other)), in_pieces(&lb, &la, &|own, other| beside.touch(other, own)));
+    in_one(&mut la, broken_a, |or| or == Or::Nothing && !keep);
+    in_one(&mut lb, broken_b, |or| or != Or::Nothing || keep);
+    with_point(&mut la, &lb, &|own, other| beside.touch(own, other));
+    with_point(&mut lb, &la, &|own, other| beside.touch(other, own));
+    or_a_thousand(&mut la, &mut lb, &|own, other| beside.touch(own, other));
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
     with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
     let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
@@ -506,30 +516,96 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
     out
 }
 
-/// One number that an engine wrote in two pieces, "200 and 50 dirhams": the other ear heard 250 there, or two pieces as well.
-fn in_one(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
-    let Line { every, toks, chars, .. } = own;
-    let mut n = 1;
-    while n < every.len() {
-        let there = every[n].pieces.clone().filter(|p| every[n - 1].start == p.at.0).and_then(|p| {
-            let r = span(toks, &every[n - 1]).start..span(toks, &every[n]).end;
-            let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
-            let late = other.every.iter().filter(near).find_map(|g| match &g.pieces {
-                // two prices sound the same, "delivery and fitting are 100 and 50 dirhams": looked at once more, and the words stay
-                Some(q) if q.value == p.value => (p.alone && q.alone).then_some(true),
-                _ => (g.value.num() == Some(p.value)).then_some(false),
-            })?;
-            Some((p, late))
+/// A number that an ear wrote in two pieces, and what the other ear has there.
+struct Broken {
+    /// The second piece, in `Line::every`.
+    at: usize,
+    pieces: Pieces,
+    /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
+    both: Option<Or>,
+}
+
+/// The numbers that an engine wrote in two pieces, "200 and 50 dirhams", "9 to 7,000": the other ear has 250 there, or two pieces as well.
+/// Both sides are looked at before one of them is changed.
+fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) -> Vec<Broken> {
+    let mut out: Vec<Broken> = Vec::new();
+    for at in 1..own.every.len() {
+        let (a, b) = (&own.every[at - 1], &own.every[at]);
+        let is_free = out.last().is_none_or(|last| last.at + 1 < at);
+        let Some(p) = b.pieces.as_ref().filter(|p| is_free && a.start <= p.at.0 && a.end > p.at.0) else { continue };
+        let r = span(&own.toks, a).start..span(&own.toks, b).end;
+        let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
+        let there = other.every.iter().filter(near).find_map(|g| match &g.pieces {
+            Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
+            _ => (g.value.num() == Some(p.value)).then_some(None),
         });
-        let Some((p, late)) = there else {
-            n += 1;
-            continue;
-        };
-        let f = &mut every[n];
-        (f.value, f.start, f.with_one, f.late) = (Value::Num(p.value), p.at.0, None, f.late || late);
+        out.extend(there.map(|both| Broken { at, pieces: p.clone(), both }));
+    }
+    out
+}
+
+/// What two pieces may be when each ear wrote them in its own way, "6 to 7,000" and "60 7,000": the same for both ears, so that always one
+/// of them says the whole number and the other one its words.
+fn or_of_two(a: Or, b: Or) -> Or {
+    if a == b { a } else if a == Or::Said || b == Or::Said { Or::Said } else { Or::Two }
+}
+
+/// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number. When both wrote
+/// pieces, or when the pieces may be a range, one side says the number (`is_whole`) and the other one what stands there, with the value of
+/// the second piece: then the two are a doubt, and nobody takes one of them for sure.
+fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
+    let Line { every, chars, .. } = own;
+    for Broken { at, pieces: p, both } in broken.into_iter().rev() {
+        let first = every.remove(at - 1);
+        let f = &mut every[at - 1];
+        let whole = both.map_or(p.or != Or::Said, &is_whole);
+        (f.start, f.with_one, f.range) = (first.start, None, None);
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
-        every.remove(n - 1);
+        if f.unit.is_none() && first.kind == "amount" {
+            (f.kind, f.unit) = (first.kind, first.unit); // "$9 to 7,000"
+        }
+        if whole {
+            f.value = Value::Num(p.value);
+            (f.odd, f.bare) = (f.odd && p.or == Or::Two, false);
+        }
+        every.iter_mut().filter(|f| f.range.is_some_and(|(uid, _)| uid == first.uid)).for_each(|f| f.range = None);
+    }
+}
+
+/// "12.500 riyals" is 12,500, and twelve and a half when the other ear heard that they are Omani.
+fn with_point(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, .. } = own;
+    for f in every.iter_mut().filter(|f| matches!(f.kind.as_str(), "amount" | "number") && !f.also.is_empty()) {
+        let r = span(toks, f);
+        let three = |g: &&Fact| g.kind == "amount" && g.unit.as_ref().is_some_and(|u| lists().three_decimals.contains(u)) && g.also.is_empty();
+        let small = other.every.iter().filter(three).find(|g| f.also.iter().any(|(_, v)| *v == g.value) && same(f, g) && touch(&r, &span(&other.toks, g)));
+        if let Some(g) = small {
+            f.value = g.value.clone();
+            f.also.clear();
+        }
+    }
+}
+
+/// "750.000 دينار" is 750,000 in Iraq and 750 in Kuwait, and no ear hears a point. When both wrote so many digits, one side says the first
+/// and the other one the second: then the two are a doubt. When one ear wrote 750, it is 750.
+fn or_a_thousand(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let (toks_a, toks_b) = (&a.toks, &b.toks);
+    for f in a.every.iter_mut() {
+        let r = span(toks_a, f);
+        let there = |g: &&mut Fact| matches!(g.kind.as_str(), "amount" | "number") && (units_fit(f, g) || same_money(f, g)) && touch(&r, &span(toks_b, g));
+        let Some(g) = b.every.iter_mut().find(there) else { continue };
+        let Some(small) = or_a_thousandth(f).or_else(|| or_a_thousandth(g)) else { continue };
+        let is_small = |f: &Fact| f.value.num() == Some(small);
+        if is_small(f) || is_small(g) {
+            (f.value, g.value) = (Value::Num(small), Value::Num(small));
+        } else if f.value == g.value {
+            g.value = Value::Num(small);
+        } else {
+            continue;
+        }
+        f.also.clear();
+        g.also.clear();
     }
 }
 
@@ -686,7 +762,7 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
     };
     for (i, f) in fa.iter().enumerate() {
         if with_a[i].is_none() {
-            if !idle(f, &ra[i], &la.toks, &ra, &with_a, &|n| beside.of_a[n]) {
+            if is_changed_by_a_letter(&lb.toks, beside.in_b(ra[i].start).start) || !idle(f, &ra[i], &la.toks, &ra, &with_a, &|n| beside.of_a[n]) {
                 out.doubts.push(Doubt::new("not", Some((*f).clone()), None));
             } else if f.reply {
                 let there = ra[i].clone().all(|n| beside.blocks[beside.of_a[n]].same);
@@ -700,7 +776,7 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
     }
     for (j, f) in fb.iter().enumerate() {
         if with_b[j].is_none() {
-            if !idle(f, &rb[j], &lb.toks, &rb, &with_b, &|n| beside.of_b[n]) {
+            if is_changed_by_a_letter(&la.toks, beside.in_a(rb[j].start).start) || !idle(f, &rb[j], &lb.toks, &rb, &with_b, &|n| beside.of_b[n]) {
                 out.doubts.push(Doubt::new("not", None, Some((*f).clone())));
             } else if f.reply {
                 let there = rb[j].clone().all(|n| beside.blocks[beside.of_b[n]].same);

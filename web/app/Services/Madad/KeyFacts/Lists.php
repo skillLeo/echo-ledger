@@ -16,6 +16,9 @@ final class Lists
     /** @var array<string, array{0: string, 1: int|float}> hour => [minute, 60]: 90 minutes are an hour and a half; a month is no number of days */
     public readonly array $lengths;
 
+    /** @var array<string, true> money with three digits after its point: 12.500 KWD is twelve and a half */
+    public readonly array $threeDecimals;
+
     /** @var array<string, list<string>> */
     public readonly array $twoMeanings;
 
@@ -38,6 +41,7 @@ final class Lists
         $this->or = $folded(['or', 'أو', 'او', 'ولا', 'یا', 'ya'], 'ar');
         $this->between = $folded($d['range_link']['between'], 'ar');
         $this->lengths = $d['units']['duration_length'];
+        $this->threeDecimals = array_fill_keys($d['units']['three_decimals'], true);
         $this->twoMeanings = $d['when']['two_meanings'];
         $this->kal = array_map(
             static fn (array $list): array => $folded($list, 'ur'),

@@ -1,5 +1,7 @@
-// The parts of tools/madad-whole-call that need no built program: the way out to real companies, and the measuring.
+// The parts of tools/madad-whole-call that need no built program: the way out to real companies, the measuring,
+// and the start and stop of a machine that stands.
 //   node --test tools/madad-whole-call.test.mjs
 
 import './madad-whole-call/measure.test.mjs';
+import './madad-whole-call/stand.test.mjs';
 import './madad-whole-call/way-out.test.mjs';

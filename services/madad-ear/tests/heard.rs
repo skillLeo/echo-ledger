@@ -501,6 +501,67 @@ fn an_echo_that_comes_after_the_line_it_echoes_is_taken_back_while_it_is_open() 
     assert_eq!((theirs.side, mine.side, gone.ear_line, gone.reason), (Side::Them, Side::Me, mine.ear_line, GoneReason::Echo));
 }
 
+/// An answer of Soniox with words that may all still change.
+fn moving(text: &str) -> String {
+    let token = |(n, word): (usize, &str)| json!({"text": format!(" {word}"), "start_ms": n * 200, "end_ms": n * 200 + 190, "confidence": 0.9, "is_final": false});
+    json!({"tokens": text.split(' ').enumerate().map(token).collect::<Vec<_>>()}).to_string()
+}
+
+#[test]
+fn an_answer_that_says_the_same_again_tells_the_same_words_once_more() {
+    let mut call = Call::new();
+    let (mine, theirs) = (call.socket(Channel::Mic, 0, 0), call.socket(Channel::System, 0, 0));
+    // Two people in the same second: each side's words are its own.
+    for (ms, socket) in [(1_000, &mine), (1_010, &theirs), (1_095, &mine), (1_105, &theirs), (1_190, &mine), (1_200, &theirs)] {
+        call.hear(socket, ms, &moving(if socket.channel == Channel::Mic { "it is fifteen thou" } else { "that is too much" }));
+    }
+    let told = call.told();
+    let words = so_far(&told);
+    assert_eq!((told.len(), words.len()), (4, 4), "each once more, and not a third time");
+    for (first, again) in [(words[0], words[2]), (words[1], words[3])] {
+        assert_eq!(serde_json::to_value(first).unwrap(), serde_json::to_value(again).unwrap(), "the same words of the same line");
+    }
+    assert_ne!(words[0].ear_line, words[1].ear_line);
+}
+
+#[test]
+fn an_echo_that_is_held_back_does_not_come_in_when_it_is_said_again() {
+    let mut call = Call::new();
+    let (theirs, mine) = (call.socket(Channel::System, 0, 0), call.socket(Channel::Mic, 0, 0));
+    // The first words of the microphone stand there before anybody can tell that they are an echo.
+    call.hear(&mine, 900, &moving("Can you"));
+    call.hear(&theirs, 1_000, &moving("could you send me the report before Friday"));
+    assert_eq!(so_far(&call.told()).len(), 2);
+    // Now the engine writes them in another way, and they are found out: nothing more of them is told, however often they come.
+    for ms in [1_100, 1_195, 1_290] {
+        call.hear(&mine, ms, &moving("could you send me the report before Friday"));
+    }
+    assert!(call.told().is_empty(), "their words never stand as ours");
+    // One that was held back from its first word on says nothing either.
+    let late = call.socket(Channel::Mic, 1, 0);
+    for ms in [1_400, 1_495] {
+        call.hear(&late, ms, &moving("send me the report before Friday"));
+    }
+    assert!(call.told().is_empty());
+}
+
+#[test]
+fn a_stream_whose_sound_went_to_the_next_one_says_nothing_again() {
+    let mut call = Call::new();
+    let old = call.socket(Channel::System, 0, 0);
+    call.hear(&old, 1_000, &moving("we can start"));
+    let new = call.socket(Channel::System, 1, 900);
+    call.moved(&old, &new, 1_050);
+    assert_eq!(so_far(&call.told()).len(), 1);
+    call.hear(&old, 1_095, &moving("we can start"));
+    assert!(call.told().is_empty(), "the next stream has the side now");
+    // And after its end nothing of it can come again.
+    call.hear(&old, 1_200, r#"{"tokens": [{"text": " we can start", "start_ms": 0, "end_ms": 600, "is_final": true}, {"text": "<end>", "is_final": true}]}"#);
+    let told = call.told().len();
+    call.hear(&old, 1_300, r#"{"tokens": []}"#);
+    assert!(told <= 1 && call.told().is_empty());
+}
+
 #[test]
 fn a_late_translation_of_an_echo_goes_nowhere() {
     let mut call = Call::new();

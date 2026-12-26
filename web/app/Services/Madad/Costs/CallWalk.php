@@ -39,7 +39,7 @@ final class CallWalk
 
     /** The model of each step, and what goes with it (the plan's table of AI calls). */
     private const ASKS = [
-        'first_look' => ['model' => 'claude-haiku-5-5', 'max_tokens' => 200, 'thinking' => ['type' => 'disabled'], 'output_config' => ['format' => ['type' => 'json_schema']]],
+        'first_look' => ['model' => 'claude-sonnet-5-6', 'max_tokens' => 1000, 'output_config' => ['effort' => 'low', 'format' => ['type' => 'json_schema']]],
         'sentence' => ['model' => 'claude-opus-5-5', 'max_tokens' => 1000, 'stream' => true, 'output_config' => ['effort' => 'low']],
         'short_reply' => ['model' => 'claude-sonnet-5-6', 'max_tokens' => 1000, 'stream' => true, 'output_config' => ['effort' => 'low']],
         'answer' => ['model' => 'claude-opus-5-5', 'max_tokens' => 1000, 'stream' => true, 'output_config' => ['effort' => 'low'], 'tools' => [['type' => 'web_search']]],
@@ -52,10 +52,10 @@ final class CallWalk
     private const RULES = ['first_look' => 2_600, 'sentence' => 1_100, 'short_reply' => 900, 'answer' => 900, 'translation' => 1_000, 'before_call' => 1_600, 'after_call' => 2_400];
 
     /** Tokens of a likely answer, thinking counted; `after_call` for each minute of the call. */
-    private const WRITES = ['first_look' => 80, 'sentence' => 260, 'short_reply' => 160, 'answer' => 420, 'translation' => 45, 'before_call' => 900, 'after_call' => 100, 'keep_warm' => 0];
+    private const WRITES = ['first_look' => 120, 'sentence' => 260, 'short_reply' => 160, 'answer' => 420, 'translation' => 45, 'before_call' => 900, 'after_call' => 100, 'keep_warm' => 0];
 
     /** Milliseconds to the first word and to the last one. */
-    private const TAKES = ['first_look' => [350, 410], 'sentence' => [1_000, 1_900], 'short_reply' => [700, 1_300], 'answer' => [3_900, 5_200], 'translation' => [350, 480],
+    private const TAKES = ['first_look' => [1_200, 1_350], 'sentence' => [1_000, 1_900], 'short_reply' => [700, 1_300], 'answer' => [3_900, 5_200], 'translation' => [350, 480],
         'before_call' => [2_000, 9_000], 'after_call' => [4_000, 48_000], 'keep_warm' => [400, 400]];
 
     /** The steps that ask again and again about the same file. */

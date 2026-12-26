@@ -148,6 +148,19 @@ pub fn apply(system: &dyn Affinity, hwnd: isize, wanted: u32) -> Readback {
     }
 }
 
+/// Runs EchoLedger's own `change` of a window's styles and puts back the flag that the change took off: Windows drops it
+/// when the layered style goes from a window that is not on the screen (measured on 20348, 26100 and 26200). What it was
+/// just before is what comes back, so a flag that something else changed stays as it is (the scope rule above). False
+/// when Windows did not take it back.
+pub fn kept_through(system: &dyn Affinity, hwnd: isize, change: impl FnOnce()) -> bool {
+    let before = system.get(hwnd);
+    change();
+    match before {
+        Some(flag) if flag != WDA_NONE && system.get(hwnd) != before => apply(system, hwnd, flag) == Readback::Held,
+        _ => true,
+    }
+}
+
 /// One window the 5 s check reads back, looked up on the main thread when the check runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Watched {
@@ -402,6 +415,33 @@ mod tests {
         fn exists(&self, hwnd: isize) -> bool {
             !self.gone.contains(&hwnd)
         }
+    }
+
+    #[test]
+    fn a_change_of_ours_never_costs_a_window_its_flag_and_never_sets_one_that_was_not_there() {
+        let system = FakeWindows { build: Some(26_100), ..Default::default() };
+        let lost = |hwnd: isize| {
+            system.affinity.borrow_mut().insert(hwnd, WDA_NONE);
+        };
+        for flag in [WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR] {
+            system.set(1, flag);
+            assert!(kept_through(&system, 1, || lost(1)));
+            assert_eq!(system.get(1), Some(flag), "taken off by the change, put back");
+        }
+        // Kept by the change: not set again.
+        system.sets.borrow_mut().clear();
+        assert!(kept_through(&system, 1, || {}));
+        // Shown on purpose, or taken off by something else before: it stays so.
+        system.affinity.borrow_mut().insert(2, WDA_NONE);
+        assert!(kept_through(&system, 2, || {}));
+        assert!(system.sets.borrow().is_empty());
+        assert_eq!(system.get(2), Some(WDA_NONE));
+        // Windows does not take it back: said, so the window can go off the screen.
+        let system = FakeWindows { build: Some(26_100), stuck: vec![3], ..Default::default() };
+        system.affinity.borrow_mut().insert(3, WDA_EXCLUDEFROMCAPTURE);
+        assert!(!kept_through(&system, 3, || {
+            system.affinity.borrow_mut().insert(3, WDA_NONE);
+        }));
     }
 
     #[test]

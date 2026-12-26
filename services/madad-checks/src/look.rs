@@ -47,6 +47,8 @@ impl Look {
 pub(crate) enum Looked {
     NotAsked,
     Waiting,
+    /// The line has waited long enough and goes the way without the model. Its answer may still come.
+    Slow,
     /// It does not come, or too late: the way without the model.
     Late,
     /// It does not fit the question: this line stays quiet.
@@ -65,6 +67,16 @@ pub(crate) enum Looked {
 pub struct LookQuestion {
     file: FilePart,
     call: CallPart,
+}
+
+/// The first part alone, before anybody has asked anything.
+pub(crate) fn file_part(known: &Known) -> String {
+    written(&FilePart { topics: topics_of_file(known) })
+}
+
+fn topics_of_file(known: &Known) -> Vec<AskedTopic> {
+    let of_file = |topic: &Topic| AskedTopic { id: topic.id.clone(), kind: topic.kind, names: topic.names_as_written.clone(), value: topic.value_before().cloned() };
+    known.topics_of_file().iter().map(of_file).collect()
 }
 
 impl LookQuestion {
@@ -142,8 +154,6 @@ const LINES_BEFORE: usize = 40;
 
 pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
     let seen = known.lines.get(at)?;
-    let of_file = |topic: &Topic| AskedTopic { id: topic.id.clone(), kind: topic.kind, names: topic.names_as_written.clone(), value: topic.value_before().cloned() };
-    let topics = known.topics_of_file().iter().map(of_file).collect();
     let changed = known.topics_of_file().iter().filter_map(|topic| {
         let value = known.value_now(topic, at).filter(|now| Some(*now) != topic.value_before())?;
         Some(NewInCall { id: topic.id.clone(), kind: None, names: None, value: Some(value.clone()) })
@@ -159,7 +169,7 @@ pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
     let mut lines: Vec<AskedLine> = before.map(|line| AskedLine { side: line.line.side, text: line.line.shown.text.clone() }).collect();
     lines.reverse();
     Some(LookQuestion {
-        file: FilePart { topics },
+        file: FilePart { topics: topics_of_file(known) },
         call: CallPart {
             in_this_call: changed.chain(new).collect(),
             lines,

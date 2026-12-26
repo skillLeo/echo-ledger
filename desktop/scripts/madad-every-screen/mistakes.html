@@ -122,6 +122,7 @@
         "too-high": () => { document.body.style.overflow = "auto"; const far = document.createElement("i"); far.style.cssText = "position:absolute;top:2400px;width:1px;height:1px;opacity:0"; document.body.append(far); },
         "sideways": () => { document.body.style.overflow = "auto"; $("title").style.width = "calc(100vw + 40px)"; $("title").style.flex = "none"; },
         "cut-without-dots": () => { Object.assign($("title").style, { width: "60px", overflow: "hidden", whiteSpace: "nowrap" }); },
+        "half-a-row-in-a-list": () => { $("quiet").insertAdjacentHTML("afterend", `<div class="mdx-list" style="height: 90px; overflow: auto"><div class="mdx-one" style="height: 24px; line-height: 18px; overflow: clip">${T.back}<br>${T.again}</div><div style="height: 200px"></div></div>`); },
         "lies-on": () => { $("quiet").style.marginTop = "-46px"; },
         "lies-on-below-the-window": () => { longPage(); $("quiet").style.marginTop = "-46px"; },
         "button-half-under-a-panel": () => { const b = $("back").getBoundingClientRect(); $("root").insertAdjacentHTML("beforeend", `<div class="mdx-cover" style="position: fixed; background: #26262b; left: ${b.x + b.width * 0.55}px; top: ${b.y - 4}px; width: ${b.width}px; height: ${b.height + 8}px"></div>`); },

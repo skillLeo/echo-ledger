@@ -287,6 +287,10 @@ final class TwoEars
      */
     private function isIdle(bool $first, Fact $f, array $span, array $paired): bool
     {
+        // "The manager changed the price" and "not the price" are told apart by one double letter.
+        if (($first ? $this->b : $this->a)->isChangedByALetter($this->beside->other($first, $span[0])[0])) {
+            return false;
+        }
         if ($f->reply && array_any($paired, static fn (array $s): bool => $s[0] === $span[1] || $s[1] === $span[0])) {
             return true;
         }

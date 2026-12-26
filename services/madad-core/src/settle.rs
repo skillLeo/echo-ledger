@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears};
+use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears_of};
 use crate::data::number_words;
 use crate::difflib::SequenceMatcher;
 use crate::glued::{Parted, part};
@@ -95,6 +95,9 @@ pub struct Settled {
     /// What the screen writes in another way than the ear of `came_from`: a name as the list has it, a coin, a "not" that stood
     /// in another word. `from` counts in that ear's words, `to` in `shown`. A space that was put in has an empty `from`.
     pub changes: Vec<Change>,
+    /// The words of the ear that is not shown, in their usual form too: they stand on a button of a question. Names stay as that
+    /// ear wrote them, and so do "1,200 reels": a button names no coin that nobody heard. Empty with one ear.
+    pub other: Written,
     pub came_from: &'static str,
     pub doubts: Vec<Doubt>,
     pub word: Option<Doubt>,
@@ -120,8 +123,11 @@ impl Settled {
             d.second.iter_mut().for_each(|f| two.put_back(f));
             d.place = d.place.map(|(start, end)| (one.back(start.max(0) as usize) as i64, one.back(end.max(0) as usize) as i64));
         }
-        let shown = if self.came_from == "ear2" { two } else { one };
+        let (shown, other) = if self.came_from == "ear2" { (two, one) } else { (one, two) };
         self.changes = shown.changes(&Written { text: String::new(), changes: std::mem::take(&mut self.changes) });
+        if !self.other.text.is_empty() {
+            self.other.changes = other.changes(&self.other);
+        }
         self.quiet.iter_mut().chain(&mut self.clear).for_each(|f| shown.put_back(f));
         self.first.iter_mut().for_each(|f| one.put_back(f));
         self.second.iter_mut().for_each(|f| two.put_back(f));
@@ -212,15 +218,15 @@ impl Table<'_> {
 
 /// Words that an engine wrote in its own way stand on the screen as everybody writes them: 76,000 ڈیرہمز is 76,000 درہم, and
 /// "750 reals" is "750 riyals". Only what the rules have read as such a word, never a number; a coin only where it is a price
-/// (رائلز are also the Royals), and an ordinary word ("1,200 reels") only when the `other` ear heard the coin. And one number
-/// that an engine wrote in two pieces stands there as one: "200 and 50 dirhams" is "250 dirhams".
-fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other: &[Fact]) -> Written {
+/// (رائلز are also the Royals), and an ordinary word ("1,200 reels") only when the other ear heard the coin with this number
+/// there (`has_coin`): its "5,000 riyals" in the same line say nothing about the reels. And one number that an engine wrote in
+/// two pieces stands there as one: "200 and 50 dirhams" is "250 dirhams". `other`: what the other ear heard.
+fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other: &[Fact], has_coin: &dyn Fn(&Fact) -> bool) -> Written {
     let (coins, book, toks) = (&number_words()["units"]["coin_on_screen"], book(lang), tokens(text, lang));
     let price = |t: &Token| facts.iter().find(|f| f.kind == "amount" && f.start <= t.start as i64 && f.end >= t.end as i64);
     let coin = |t: &Token| {
         let f = price(t)?;
-        let sure = || other.iter().any(|g| g.kind == "amount" && g.unit == f.unit && !g.late);
-        let heard = coins["heard"].as_array().into_iter().flatten().any(|x| x == &t.word) || (book.is_late_money(&t.word) && (!f.late || sure()));
+        let heard = coins["heard"].as_array().into_iter().flatten().any(|x| x == &t.word) || (book.is_late_money(&t.word) && (!f.late || has_coin(f)));
         let written = &coins["written"][if t.latin { "en" } else { lang }][f.unit.as_deref()?];
         written[usize::from(f.value != Value::Num(1.0))].as_str().filter(|_| heard)
     };
@@ -236,7 +242,7 @@ fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other
     }
     for f in facts {
         let sure = || !f.late || other.iter().any(|g| g.kind == f.kind && g.value == f.value && !g.late);
-        let one = f.pieces.as_ref().filter(|p| p.at.0 == f.start && sure()).and_then(|p| Some((p.at, p.written.as_ref()?)));
+        let one = f.pieces.as_ref().filter(|p| f.value.num() == Some(p.value) && sure()).and_then(|p| Some((p.at, p.written.as_ref()?)));
         if let Some(((start, end), one)) = one {
             shown.put((start as usize, end as usize), one);
         }
@@ -387,6 +393,7 @@ fn settle_parted(
     names: Option<&NameList>,
 ) -> Settled {
     let (ear1, ear2) = (one.text.as_str(), two.map(|two| two.text.as_str()));
+    let keep = show_from == Some("ear1"); // the line has settled with these words
     let show_from = show_from.unwrap_or_else(|| show_from_default(lang));
     let scores = Scores::new(ear1, lang, confidence, names);
     let low = scores.low();
@@ -408,7 +415,7 @@ fn settle_parted(
             let pieces: Vec<(i64, i64)> = facts.iter().filter_map(|f| f.pieces.as_ref().map(|p| (p.at.0, f.end))).collect();
             let in_two = |f: &Fact| pieces.iter().any(|(start, end)| *start <= f.start && f.end <= *end);
             let waits = |f: &Fact| nothing || unsure(f) || two_ears(f) || in_two(f) || f.bare || f.odd || f.late || f.with_one.is_some() || unread(f) || sounds_like_another(f, lang);
-            let mut table = Table { shown: usual_words(write(ear1), ear1, lang, &facts, &[]), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
+            let mut table = Table { shown: usual_words(write(ear1), ear1, lang, &facts, &[], &|_| false), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
             facts.iter().for_each(|f| table.add(if waits(f) { State::Held } else { State::Clear }, Some(f.clone()), None, None));
             if let Some(f) = yes_or_no(ear1, answer_at(ear1, Some(lang))) {
                 table.add(State::Held, Some(f), None, None);
@@ -423,18 +430,18 @@ fn settle_parted(
                 (_, true) => "ear 2 heard nothing",
                 _ => "ear 2 did not answer",
             };
-            return Settled { shown: shown.text, changes: shown.changes, came_from: "ear1", doubts: Vec::new(), word, quiet, clear, note, alike: 0.0, facts, first, second: Vec::new() };
+            return Settled { shown: shown.text, changes: shown.changes, other: Written::default(), came_from: "ear1", doubts: Vec::new(), word, quiet, clear, note, alike: 0.0, facts, first, second: Vec::new() };
         }
     };
     if bad1 {
         let second = read(ear2, Some(lang));
         let quiet = two.map_or_else(Vec::new, |two| with_maybe(second.clone(), two));
-        let mut table = Table { shown: usual_words(write(ear2), ear2, lang, &quiet, &[]), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
+        let mut table = Table { shown: usual_words(write(ear2), ear2, lang, &quiet, &[], &|_| false), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
         quiet.iter().cloned().chain(yes_or_no(ear2, answer_at(ear2, Some(lang)))).for_each(|f| table.add(State::Held, None, Some(f), None));
         let (shown, facts) = table.done();
-        return Settled { shown: shown.text, changes: shown.changes, came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts, first: Vec::new(), second };
+        return Settled { shown: shown.text, changes: shown.changes, other: Written::default(), came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts, first: Vec::new(), second };
     }
-    let lined = two_ears(ear1, ear2, lang);
+    let lined = two_ears_of(ear1, ear2, lang, keep);
     let (a, b, near, mut doubts) = (lined.first, lined.second, lined.alike, lined.doubts);
     // names are compared without a list too: two that everybody knows are two people
     let one_sentence = near >= TOO_DIFFERENT || lined.places.few_words() || same_letters(ear1, ear2, lang);
@@ -505,7 +512,11 @@ fn settle_parted(
         Some((one, two)) => if source == "ear2" { two } else { one }.write(),
         None => write(if source == "ear2" { ear2 } else { ear1 }),
     };
-    let shown = usual_words(shown, if source == "ear2" { ear2 } else { ear1 }, lang, shown_facts, other_facts);
+    let (own, others) = if source == "ear2" { (ear2, ear1) } else { (ear1, ear2) };
+    let has_coin = |f: &Fact| partner(f).is_some_and(|g| g.kind == "amount" && g.unit == f.unit && !g.late);
+    let shown = usual_words(shown, own, lang, shown_facts, other_facts, &has_coin);
+    // a button says what its own ear wrote
+    let other_words = usual_words(Written { text: others.to_string(), changes: Vec::new() }, others, lang, other_facts, &[], &|_| false);
     let mut table = Table { shown, from_ear2: source == "ear2", places: Some(&lined.places), scores: &scores, rows: Vec::new() };
     for f in &fine {
         let state = if waits(f) { State::Held } else { State::Clear };
@@ -529,7 +540,7 @@ fn settle_parted(
     let quiet: Vec<Fact> = fine.iter().filter(|f| waits(f)).cloned().collect();
     let clear: Vec<Fact> = fine.iter().filter(|f| !quiet.contains(f)).cloned().collect();
     let (shown, facts) = table.done();
-    Settled { shown: shown.text, changes: shown.changes, came_from: source, doubts, word, quiet, clear, note: if near < TOO_DIFFERENT { "ear 2 heard something else" } else { "" }, alike: near, facts, first: a, second: b }
+    Settled { shown: shown.text, changes: shown.changes, other: other_words, came_from: source, doubts, word, quiet, clear, note: if near < TOO_DIFFERENT { "ear 2 heard something else" } else { "" }, alike: near, facts, first: a, second: b }
 }
 
 /// Two lines that an engine only cut into other words (دزت كايت and دزتكايت): their letters are nearly the same.

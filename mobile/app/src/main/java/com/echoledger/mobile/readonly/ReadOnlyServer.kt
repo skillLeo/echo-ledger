@@ -33,11 +33,16 @@ object ReadOnlyServer {
     /** Why it did not start. */
     fun why(e: IOException): ReadOnly.Why = when {
         e is NotPairedException -> ReadOnly.Why.REFUSED
+
         e !is ApiException -> ReadOnly.Why.NO_CONNECTION
+
         e.code == "session_active" -> ReadOnly.Why.ASSISTANT_ON
+
         e.code in OFF || e.status == 403 -> ReadOnly.Why.TURNED_OFF
+
         // A server that does not know `keep` wants to hear what app the call is in, and is not told.
         e.status == 422 -> ReadOnly.Why.SERVER_TOO_OLD
+
         else -> ReadOnly.Why.REFUSED
     }
 

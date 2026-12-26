@@ -112,7 +112,7 @@ The tests of the server make this pack, and the tests of the checks read it from
 
 ## 4. The first look
 
-A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter, and waits at most 1.2 seconds.
+A small model points; it never writes a number. The relay asks it about a line only when code found something that can matter. The line waits at most 1.2 seconds; an answer until 3.5 seconds still counts (MADAD_CHECKS.md, section 7).
 
 **It gets,** in this order, so that the first part is written into the model's cache once and read from it every time after:
 

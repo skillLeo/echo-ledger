@@ -105,7 +105,7 @@ impl Kit {
 
     fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
-        let say = SayModel::new(base, key.clone(), config, costs);
+        let say = SayModel::on(base, key.clone(), config, costs, look.connections());
         Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
     }
 
@@ -227,6 +227,8 @@ pub(crate) struct CallChecks {
     money: Money,
     /// The ticket allows them.
     allowed: bool,
+    /// The last ticket is over, and there is no new one: nothing goes to the model.
+    no_ticket: bool,
     /// The ticket allows sentences.
     may_write: bool,
     /// What the app believes: whether somebody can write a sentence.
@@ -344,6 +346,7 @@ impl CallChecks {
             door,
             money,
             allowed: false,
+            no_ticket: false,
             may_write: false,
             told_can_write: true,
             told_can_look: true,
@@ -402,6 +405,7 @@ impl CallChecks {
 
     /// Whether the newest ticket allows them. Without that they know nothing, and what they have shown goes.
     pub fn allow(&mut self, allowed: bool) {
+        self.no_ticket = false;
         if mem::replace(&mut self.allowed, allowed) == allowed {
             return;
         }
@@ -591,6 +595,10 @@ impl CallChecks {
 
     /// Asks for the first look at a line.
     fn look_at(&mut self, id: &LookId) {
+        if self.no_ticket {
+            let out = self.checks.no_look(id);
+            return self.take(out);
+        }
         let began = self.began.unwrap_or_else(Instant::now);
         let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
         let out = looks.ask(&mut self.checks, id);
@@ -644,8 +652,14 @@ impl CallChecks {
         self.take_for(out, None, reason);
     }
 
-    /// The ticket is over: no question goes to the model before there is a new one. What is known stays for that.
-    pub fn stop_asking(&mut self) {
+    /// The ticket is over: no question goes to the model before there is a new one, also when the file comes only now. What is known
+    /// stays for that.
+    pub fn ticket_is_over(&mut self) {
+        self.no_ticket = true;
+        self.stop_asking();
+    }
+
+    fn stop_asking(&mut self) {
         if let Some(looks) = &mut self.looks {
             let out = looks.stop(&mut self.checks);
             self.take(out);
@@ -703,6 +717,16 @@ impl CallChecks {
         }
         self.lost.clone_from(&self.file_id);
         false
+    }
+
+    /// After [`CallChecks::brought`]: the model reads the open file before the first line needs it.
+    pub fn warm(&mut self) {
+        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.allowed && !self.no_ticket && state.checks == record::Checks::On) else { return };
+        // Before the first line the recording may be running for long already.
+        let (now, so_far) = (Instant::now(), Duration::from_millis(self.at_ms));
+        let began = self.began.unwrap_or_else(|| now.checked_sub(so_far).unwrap_or(now));
+        let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
+        looks.warm(&self.checks, &state.sides.them.lang);
     }
 
     /// What the checks have of the file that our user picked: only with `ready` does a line without a card mean that it fits.
@@ -791,7 +815,7 @@ impl CallChecks {
 
     /// Asks for a sentence, when the ticket allows one and the checks are on.
     fn ask_for(&mut self, reason: say::Reason) -> Option<SayId> {
-        if !self.may_write || !self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::On) {
+        if self.no_ticket || !self.may_write || !self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::On) {
             return None;
         }
         let at_once = matches!(reason, say::Reason::NoDay { .. });
@@ -825,7 +849,7 @@ impl CallChecks {
     /// A short reply to their newest line: when no card is open and our user waits for nothing, and not before the first look
     /// is done with the line. It could still bring a card.
     fn reply(&mut self) {
-        if self.is_asking() {
+        if self.is_waited_for(self.reply_to.as_deref()) {
             return;
         }
         if let Some(answer) = self.small_talk.take()
@@ -848,7 +872,7 @@ impl CallChecks {
         self.wished.take_if(|wished| wished.id.as_ref() == Some(answer.id()));
         // It was written before its line had settled. With that a card can come, and then there is no small talk.
         if !is_tapped && say.card_id.is_none() {
-            if self.is_asking() && !at_once {
+            if self.is_waited_for(Some(&say.why.line_id)) && !at_once {
                 self.small_talk = Some(answer);
                 return;
             }
@@ -867,7 +891,7 @@ impl CallChecks {
 
     /// "What did I miss?", pressed at `at_ms` of the recording.
     fn ask_missed(&mut self, command_id: String, at_ms: u64) {
-        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.may_write && state.checks == record::Checks::On) else { return };
+        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.may_write && !self.no_ticket && state.checks == record::Checks::On) else { return };
         let began = self.began.unwrap_or_else(Instant::now);
         let asker = Asker::new(self.door.clone(), self.kit.look.books(), &self.whose.call, began);
         self.minute.ask(Some(&asker), &self.kit.look, at_ms, &state.sides.me.lang);
@@ -925,6 +949,12 @@ impl CallChecks {
     /// Whether a question about a line has no answer yet.
     pub fn is_asking(&self) -> bool {
         self.looks.as_ref().is_some_and(|looks| looks.open() > 0)
+    }
+
+    /// Whether the first look may still bring a card for this line, or another line still waits for it. A slow answer about an older
+    /// line holds nobody up.
+    fn is_waited_for(&self, line_id: Option<&str>) -> bool {
+        self.looks.as_ref().is_some_and(|looks| looks.is_waited_for(line_id))
     }
 
     /// Whether every line that needed the model had an answer that fits it. If not, the rules have decided alone, or the line

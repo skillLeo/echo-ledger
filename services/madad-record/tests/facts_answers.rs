@@ -100,6 +100,34 @@ fn two_readings_in_one_short_question() {
     }
 }
 
+/// "1,200 reels" may be 1,200 riyals, and nobody heard riyals: in every language the word stands there that was heard, and not its coin.
+#[test]
+fn a_word_that_may_be_a_coin_stays_the_word_that_was_heard() {
+    let reels = |v: u64, words: &'static str| (json!(v), "riyal", words);
+    let rows: Vec<(Vec<Reading>, &str, &str, &str)> = vec![
+        (pair((json!(12), "", "12"), reels(1200, "1,200 reels")), "en", "12 or 1,200 reels?", "12 or 1,200 reels?"),
+        (pair((json!(12), "", "12"), reels(1200, "1,200 reels")), "ar", "12 أو 1,200 reels؟", "12 أو 1,200 reels؟"),
+        (pair((json!(12), "", "12"), reels(1200, "1,200 reels")), "ur", "12 یا 1,200 reels؟", "12 یا 1,200 reels؟"),
+        (pair((json!(82), "", "82"), reels(8200, "8,200 real")), "ur", "82 یا 8,200 real؟", "82 یا 8,200 real؟"),
+        (pair((json!(24), "", "24"), (json!(2400), "dirham", "2,400 درام")), "en", "24 or 2,400 درام?", "24 or 2,400 درام?"),
+        (pair(reels(1200, "1,200 reels"), reels(1350, "1,350 reels")), "ar", "1,200 أو 1,350 reels؟", "1,200 أو 1,350 reels؟"),
+        (pair(reels(1200, "1,200 reels"), reels(1350, "1,350 riyals")), "ar", "1,200 reels أو 1,350 ريال؟", "1,200 reels أو 1,350 ريال؟"),
+        (pair(reels(1200, "1,200 reels"), (json!(1200), "dollar", "1,200 dollars")), "en", "1,200 reels or 1,200 dollars?", "Reels or dollars?"),
+        (pair(reels(1200, "1,200 reels"), (json!(1200), "dollar", "1,200 dollars")), "ar", "1,200 reels أو 1,200 دولار؟", "Reels أو دولار؟"),
+        (pair(reels(1200, "300 1,200 reels"), (json!(1300), "riyal", "1,300 riyals")), "ar", "300، 1,200 reels أو 1,300 ريال؟", "300، 1,200 reels أو 1,300 ريال؟"),
+        // Heard with its coin, it is the coin.
+        (pair((json!(12), "", "12"), reels(1200, "1,200 riyals")), "ar", "12 أو 1,200 ريال؟", "12 أو 1,200 ريال؟"),
+    ];
+    for (readings, lang, words, asked) in rows {
+        assert_eq!(either("amount", &readings, lang).as_deref(), Some(words), "{lang}");
+        assert_eq!(question("amount", &readings, lang, lang).map(|q| q.text).as_deref(), Some(asked), "{lang}");
+    }
+    let days = pair((json!(3), "day", "3 real days"), (json!(3), "week", "3 weeks"));
+    assert_eq!(either("duration", &days, "ar").as_deref(), Some("3 أيام أو 3 أسابيع؟"), "a word that is no coin here");
+    let alone = pair((Value::Null, "", ""), reels(1200, "1,200 reels"));
+    assert_eq!(question("amount", &alone, "ar", "ar").map(|q| q.text).as_deref(), Some("هل قلت 1,200 reels؟"));
+}
+
 #[test]
 fn what_cannot_be_written_from_its_value_stays_out() {
     let not = pair((json!("not"), "", "can't"), (Value::Null, "", "can"));

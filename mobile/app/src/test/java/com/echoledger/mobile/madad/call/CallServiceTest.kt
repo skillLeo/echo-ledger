@@ -146,13 +146,17 @@ class CallServiceTest : AppTest() {
         engine.start()
     }
 
+    /** So many times slower than the real clock goes the phone's. */
+    private var slower = { 1 }
+
     /** The phone's clock goes on with the real one, or a call would wait for its end for ever. */
     @Before
     fun clock() {
         var told = System.nanoTime()
         pumpStep = {
-            val ms = (System.nanoTime() - told) / 1_000_000
-            told += ms * 1_000_000
+            val times = slower()
+            val ms = (System.nanoTime() - told) / 1_000_000 / times
+            told += ms * times * 1_000_000
             if (ms > 0) ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
         }
     }
@@ -357,9 +361,12 @@ class CallServiceTest : AppTest() {
             pumpUntil("its first sound") { calls.isNotEmpty() }
             (calls.single() as CheckedCall).follow(Follower { messages.add(it.json) }, from = 1)
             linesCame()
+            // Two seconds after the recording a call says its end. A slow machine saves for longer, and that is not meant here.
+            slower = { if (RecordingService.isRecording) 1 else 10 }
         }
         val id = CallJournal.book(app).calls.first().id
         runBlocking { Decisions.apply(app, id, keep = false) }
+        slower = { 1 }
         val before = messages.size
         pumpFor(4_000)
         assertEquals(before, messages.size)

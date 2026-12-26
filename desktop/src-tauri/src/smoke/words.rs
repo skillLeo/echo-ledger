@@ -16,6 +16,7 @@ use madad_record::record::Side;
 use serde_json::{Value, json};
 
 use super::stands;
+use crate::overlay::call;
 use crate::madad::door::Reader;
 
 /// From a word's hand-over to the screen, for 95 of 100. With the 50 ms that a piece of sound is long our own part of the
@@ -212,6 +213,7 @@ fn table(given: &BTreeMap<u32, Way>, sent: &BTreeMap<u32, f64>, painted: &BTreeM
 
 /// Speaks for `long`, with `lines` finished lines before it, and says the table, one line of JSON behind "words ".
 pub fn measure(app: &tauri::AppHandle, lines: u64, long: Duration, slow: u32, tell: &dyn Fn(bool)) -> Result<(), String> {
+    stands::page_comes_and_goes(app, slow)?;
     let sent = Arc::new(Sent::default());
     crate::madad::made_up_reader("smoke-words", Box::new(Listens(sent.clone())));
     // What stood there before: the same made-up lines, one directly behind the other.
@@ -271,7 +273,10 @@ pub fn measure(app: &tauri::AppHandle, lines: u64, long: Duration, slow: u32, te
     }
     std::thread::sleep(LAST * slow);
     take(app, &mut painted);
-    let all = table(&given, &lock(&sent.words), &painted)?;
+    let all = table(&given, &lock(&sent.words), &painted).inspect_err(|_| {
+        super::say(&format!("the page says of itself {}", stands::page_itself(app)));
+        super::say(&format!("the window stands {}", call::how_it_stands(app)));
+    })?;
     super::say(&format!("words {}", json!({ "lines_before": lines, "limit": LIMIT_MS, "ms_50_and_95_of_100": all })));
     let whole = all["everything"]["all"][1].as_u64().unwrap_or(u64::MAX);
     if whole > LIMIT_MS * u64::from(slow) { Err(format!("a word needs {whole} ms from ear 1 to the screen for 95 of 100, {LIMIT_MS} are allowed")) } else { Ok(()) }

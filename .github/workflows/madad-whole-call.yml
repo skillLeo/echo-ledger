@@ -99,6 +99,11 @@ jobs:
             ${{ runner.temp }}/call/*/clips.json
             ${{ runner.temp }}/call/*/logs
             ${{ runner.temp }}/call/*/server/logs
+            ${{ runner.temp }}/call/harbour/*/logs
+            ${{ runner.temp }}/call/harbour/*/calls/*/messages.jsonl
+            ${{ runner.temp }}/call/harbour/*/calls/*/report.json
+            ${{ runner.temp }}/call/harbour/*/calls/*/seen.json
+            ${{ runner.temp }}/call/harbour/*/calls/*/logs
 
   # What the parts' own tests in the app look like together. Only by hand: it is a second whole build.
   parts:

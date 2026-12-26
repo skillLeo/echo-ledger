@@ -22,7 +22,7 @@ interface FactModel
      * @param  string  $source  call | voice_note | document | web
      * @param  list<Line>  $lines  what is read now: all of a source, or a part of a long one
      * @param  list<TopicRow>  $topics  what the project talks about already
-     * @param  Closure(Worst, Closure(): array<string, mixed>): array<string, mixed>  $pay  books the most the question can cost, asks it, and books what it did cost
+     * @param  Closure(Worst, Closure(int): array<string, mixed>): array<string, mixed>  $pay  books the most the question can cost, asks it with the milliseconds it may take, and books what it did cost (Paying)
      *
      * @throws NotRead
      */

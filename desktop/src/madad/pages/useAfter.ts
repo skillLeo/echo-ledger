@@ -48,10 +48,16 @@ export function useAnswers(of: string | null, send: (id: string, answer: Learned
   return { answered, onAnswer };
 }
 
+export interface Looks<T> {
+  data: T | null;
+  gone: boolean;
+  again: () => void;
+}
+
 /** What the server says about `of` (a call, a file), asked again for as long as `goesOn` says that more may come. For another one it starts
  *  new; null asks nothing. `data` is null until the first answer is there, and `gone` once the server says that there is no such thing for
  *  this person (any more). */
-export function useLooks<T>(of: string | null, load: () => Promise<T>, goesOn: (now: T) => boolean) {
+export function useLooks<T>(of: string | null, load: () => Promise<T>, goesOn: (now: T) => boolean): Looks<T> {
   const [page, setPage] = useState<{ of: string | null; data: T | null; gone: boolean }>({ of, data: null, gone: false });
   const at = useRef({ load, goesOn });
   at.current = { load, goesOn };

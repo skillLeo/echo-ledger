@@ -394,6 +394,19 @@ mod build_script {
     }
 }
 
+/// Windows: the library's test program starts only with the app's manifest (Common Controls 6), and Tauri links that into
+/// the app alone. It gets the app's own resource file, in a test build only, so the app itself stays as it was.
+#[test]
+fn the_librarys_test_program_has_the_apps_manifest_and_the_app_is_linked_as_before() {
+    let build = text_of("build.rs");
+    let (tauri, search) = (build.find("tauri_build::build()").unwrap(), build.find("cargo:rustc-link-search=native={}"));
+    assert!(search.expect("where Tauri writes the resource file") > tauri);
+    assert!(!build.contains("rustc-link-arg") && !build.contains("rustc-link-lib"), "these would reach the app too");
+    let package = text_of("src/package.rs");
+    let link = "#[cfg(all(test, windows, target_env = \"msvc\"))]\n#[link(name = \"resource\", kind = \"dylib\")]\nunsafe extern \"system\" {}\n";
+    assert_eq!((package.matches(link).count(), package.matches("#[link(").count()), (1, 1));
+}
+
 #[test]
 fn a_test_build_leaves_out_what_belongs_to_echoledger() {
     // Read as text: these are fixed when the app is built, and the tests are EchoLedger's.

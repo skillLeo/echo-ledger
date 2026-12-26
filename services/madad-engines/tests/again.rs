@@ -11,14 +11,14 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 use madad_core::compare::{Doubt, two_ears};
-use madad_core::key_facts::Fact;
+use madad_core::key_facts::{Fact, read};
 use madad_core::listen_again::{self, LIMIT_MS, Options};
 use madad_core::settle::word_doubt;
 use madad_core::value::Value;
 use madad_engines::again::{
     Again, Checking, Clips, Clock, Done, Ear, Highest, InCall, Limit, Place, Side, State, Why, sound_alike,
 };
-use madad_engines::engine::Pending;
+use madad_engines::engine::{Pending, Word};
 use madad_engines::info::Info;
 use madad_engines::judge::{Bill, MAX_OUTPUT_TOKENS, NoVerdict};
 use madad_engines::price::{Price, Rate};
@@ -123,6 +123,25 @@ fn words(text: &str) -> Says {
     Says::Words(text.to_owned())
 }
 
+/// "|300 The price |900 is": the words of an answer with their times in the clip. A mark says when the next word begins, and each word lasts 200
+/// ms. Without a mark at its beginning the engine gives no times.
+fn with_times(marked: &str) -> (String, Vec<Word>) {
+    let mut at = None;
+    let (mut said, mut words) = (Vec::new(), Vec::new());
+    for word in marked.split_whitespace() {
+        if let Some(ms) = word.strip_prefix('|') {
+            at = Some(ms.parse::<u64>().unwrap());
+            continue;
+        }
+        said.push(word);
+        if let Some(start_ms) = at {
+            at = Some(start_ms + 200);
+            words.push(Word { text: word.to_owned(), start_ms, end_ms: start_ms + 200, confidence: None });
+        }
+    }
+    if words.is_empty() { (marked.to_owned(), words) } else { (said.join(" "), words) }
+}
+
 /// What an engine or a judge was asked.
 #[derive(Clone, Debug)]
 struct Asked {
@@ -178,17 +197,20 @@ impl ClipEngine for Pretend {
         Box::pin(async move {
             let asked = Asked { at: self.clock.now_ms(), clip_ms: clip.ms(), texts: Vec::new(), names: ask.terms.len() };
             match self.next(asked).await {
-                Says::Words(text) => Ok(Heard {
-                    engine: self.info.id,
-                    model: "pretend",
-                    text,
-                    words: Vec::new(),
-                    confidence: None,
-                    ms: 0,
-                    billed_ms: clip.ms(),
-                    cost_micro_usd: self.info.price.sound_cost(clip.ms(), 0),
-                    terms_dropped: 0,
-                }),
+                Says::Words(text) => {
+                    let (text, words) = with_times(&text);
+                    Ok(Heard {
+                        engine: self.info.id,
+                        model: "pretend",
+                        text,
+                        words,
+                        confidence: None,
+                        ms: 0,
+                        billed_ms: clip.ms(),
+                        cost_micro_usd: self.info.price.sound_cost(clip.ms(), 0),
+                        terms_dropped: 0,
+                    })
+                }
                 Says::Fails(error) => Err(error),
                 Says::Never => unreachable!("nobody waits so long"),
             }
@@ -259,7 +281,12 @@ impl Judge for Pretend {
 #[derive(Default)]
 struct Sound {
     gone: bool,
+    /// The call has no older sound than this.
+    oldest_ms: i64,
     asked: Mutex<Vec<(Side, i64, i64)>>,
+    /// What ear 1 writes in the next line of this person, and when it is there. `None`: nobody will ever know it.
+    next: Option<(i64, String)>,
+    clock: Arc<PretendClock>,
 }
 
 impl Clips for Sound {
@@ -270,6 +297,19 @@ impl Clips for Sound {
         let tenths = usize::try_from((to_ms - from_ms) / 100).unwrap();
         let clip = Some(SILENCE.get(tenths).cloned().unwrap_or_else(|| Clip::new(vec![0; tenths * 1_600])));
         Box::pin(std::future::ready(clip.filter(|_| !self.gone)))
+    }
+
+    fn begins_ms(&self, _: Side, from_ms: i64) -> i64 {
+        from_ms.max(self.oldest_ms)
+    }
+
+    fn next_line(&self, side: Side) -> Pending<'_, String> {
+        assert_eq!(side, Side::Them, "the line of the other person is no next line");
+        Box::pin(async move {
+            let Some((at, text)) = &self.next else { return String::new() };
+            self.clock.sleep_until(*at).await;
+            text.clone()
+        })
     }
 }
 
@@ -289,11 +329,12 @@ const PLENTY: Highest = Highest { loops: 1_000, micro_usd: 1_000_000_000 };
 
 impl Bench {
     fn new() -> Self {
+        let clock = Arc::<PretendClock>::default();
         Bench {
-            clock: Arc::default(),
+            sound: Sound { clock: Arc::clone(&clock), ..Sound::default() },
+            clock,
             engines: Vec::new(),
             judges: Vec::new(),
-            sound: Sound::default(),
             names: Vec::new(),
             limit: Limit::new(PLENTY),
             show_words: false,
@@ -351,6 +392,7 @@ fn place(lang: &str, one: &str, two: &str) -> Place {
         side: Side::Them,
         start_ms: 20_000,
         end_ms: 22_000,
+        said_ms: None,
         language: lang.into(),
         english_inside: false,
         ear1: ear("soniox", one),
@@ -969,7 +1011,8 @@ fn the_words_of_the_neighbours_never_change_the_place() {
         let done = Bench::new().engine("mai-2.5", [(400, words(text))]).listen(&place).0;
         (answers(&done)[0].1, done.news.state)
     };
-    assert_eq!(run("Okay. We need 30 days. I can give you fifteen percent. And 40 boxes."), ("vote", State::Clear));
+    assert_eq!(run("Okay. We need 30 days. I can give you fifteen percent. And we start on Monday."), ("vote", State::Clear));
+    assert_eq!(run("Okay. We need 30 days. I can give you fifteen percent. And 40 boxes."), ("elsewhere", State::Ask), "no ear wrote the 40");
     assert_eq!(run("Fifty percent? No, no. I can give you fifteen percent"), ("elsewhere", State::Ask), "both readings are in the clip");
     assert_eq!(run("I can give you"), ("elsewhere", State::Ask), "a cut answer does not say that nobody said it");
     assert_eq!(run("I can give you fifteen hundred"), ("vote", State::Ask), "a third reading, never half a number");
@@ -1080,10 +1123,12 @@ fn a_line_that_is_only_a_number_can_be_corrected_by_a_number_alone() {
         ("en", "Nine thousand.", "Five thousand.", Some("Five thousand")),
         ("ar", "تسعة آلاف", "خمسة آلاف", Some("خمسة آلاف")),
         ("ur", "نو ہزار", "پانچ ہزار", Some("پانچ ہزار")),
-        ("en", "Nine thousand.", "Five thousand people were there.", None),
+        // Nobody knows whether that is a price for the people, so it is asked too.
+        ("en", "Nine thousand.", "Five thousand people were there.", Some("Five thousand")),
         ("en", "Nine thousand.", "Five thousand. Six thousand.", None),
         ("en", "Nine thousand.", "On Friday.", None),
-        ("en", "The price is nine thousand.", "Five thousand.", None),
+        // Another number of the same sort is always asked (decided on 26 December), also when nothing else of the line is there.
+        ("en", "The price is nine thousand.", "Five thousand.", Some("Five thousand")),
     ] {
         let place = Place { quiet: true, ..place(lang, one, one) };
         let done = Bench::new().engine("gpt-transcribe", [(300, words(heard))]).listen(&place).0;
@@ -1640,4 +1685,596 @@ fn a_quiet_check_asks_another_family_when_the_third_engine_is_down() {
     assert_eq!((done.news.state, done.news.why, done.news.tries, told.len()), (State::NotChecked, Some(Why::NoOtherEar), 1, 0));
     assert!(bench.asked("gemini-3.8-flash").is_empty());
     assert_eq!(done.news.readings[0].ears, 2, "what both ears heard is still told");
+}
+
+// ---------------------------------------------------------------- the times of the words
+
+/// A line that both ears wrote like this, with a check that nobody sees. The number was said at these milliseconds of the call; a normal clip of
+/// the line begins at 19,700.
+fn said_at(lang: &str, line: &str, said_ms: Option<(i64, i64)>) -> Place {
+    Place { quiet: true, said_ms, end_ms: 24_000, ..place(lang, line, line) }
+}
+
+/// How it ends when one engine writes this, and the readings of the question. `oldest_ms`: the call has no older sound.
+fn ends(place: &Place, third: &str, oldest_ms: i64) -> (State, Vec<String>) {
+    let mut bench = Bench::new().engine("groq-whisper", [(300, words(third))]);
+    bench.sound.oldest_ms = oldest_ms;
+    let done = bench.listen(place).0;
+    let texts = done.news.readings.iter().filter_map(|reading| Some(reading.fact.as_ref()?.text.trim_end_matches(['.', '۔']).to_owned())).collect();
+    (done.news.state, texts)
+}
+
+/// The same when ear 1 has the next line of this person already.
+fn ends_before(place: &Place, third: &str, next: &str) -> (State, Vec<String>) {
+    let mut bench = Bench::new().engine("groq-whisper", [(300, words(third))]);
+    bench.sound.next = Some((0, next.to_owned()));
+    let done = bench.listen(place).0;
+    (done.news.state, done.news.readings.iter().filter_map(|reading| Some(reading.fact.as_ref()?.text.clone())).collect())
+}
+
+/// Whether the number of these words is a price with its coin. A percent, years, an hour and a day have none.
+fn has_its_coin(text: &str, lang: &str) -> bool {
+    read(text, Some(lang)).iter().any(|fact| fact.kind == "amount")
+}
+
+fn without_times(marked: &str) -> String {
+    marked.split_whitespace().filter(|word| !word.starts_with('|')).collect::<Vec<_>>().join(" ")
+}
+
+/// A second later or right behind it, with a pause or without one: "and for the rest 900" is no yes for the price before it as long as only the
+/// third engine has written it. When it stands in the next line of ear 1 too, with its coin, the person sees both, and the yes stays.
+#[test]
+fn a_number_a_second_later_needs_ear_1_too() {
+    let mut wrong = Vec::new();
+    for (lang, line, third, next) in [
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and for the rest |3400 900 riyals.", "And for the rest 900 riyals."),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 والباقي |3400 900 ريال.", "والباقي 900 ريال."),
+        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور باقی |3400 900 روپے۔", "اور باقی 900 روپے۔"),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and for the rest |3400 900.", "And for the rest 900."),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals and for the rest 900.", "And for the rest 900."),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals, |2600 let me check, |3400 7000 riyals.", "Let me check, 7000 riyals."),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals, |2600 no, sorry, |3400 7000.", "No, sorry, 7000."),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 or let us say |3400 4500.", "Or let us say 4500."),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and hold on |3400 7000.", "Hold on, 7000."),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and I meant |3400 7000.", "And I meant 7000."),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and let me see |3600 900 riyals.", "And let me see, 900 riyals."),
+        ("en", "It takes 1 year.", "|300 It takes |900 1 year. |2600 Let's say and |3400 6 months.", "Let's say and 6 months."),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 وخلني أشوف |3400 900 ريال.", "وخلني أشوف 900 ريال."),
+        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور میرا مطلب |3400 7000۔", "اور میرا مطلب 7000۔"),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 والباقي |3400 900.", "والباقي 900."),
+        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور باقی |3400 900۔", "اور باقی 900۔"),
+    ] {
+        let place = said_at(lang, line, Some((20_600, 21_000)));
+        for text in [third.to_owned(), without_times(third)] {
+            for (next, want) in [("", false), ("We start on Monday.", false), (next, true)] {
+                // Without a coin the digits may be those of something else.
+                let want = want && has_its_coin(next, lang);
+                let (state, texts) = ends_before(&place, &text, next);
+                if (state == State::Clear) != want {
+                    wrong.push(format!("{text} / {next:?}: {state:?} {texts:?}"));
+                }
+            }
+            // In ear 1's own line it needs no coin.
+            let (state, texts) = ends_before(&said_at(lang, &without_times(third), Some((20_600, 21_000))), &text, "");
+            if state != State::Clear {
+                wrong.push(format!("{text} / in its own line: {state:?} {texts:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The ears' number is in the answer, but it was said a second or more before the place. What stands at the place counts: another number is
+/// asked, and other words are no yes.
+#[test]
+fn a_number_at_another_moment_is_no_yes() {
+    let mut wrong = Vec::new();
+    // The place is at 1,900 to 2,300 of the clip.
+    let said = Some((21_600, 22_000));
+    for (lang, line, third, want) in [
+        ("en", "Now the price is 5000 riyals.", "|0 Price 5000 riyals |1900 6000 riyals.", State::Ask),
+        ("en", "Now the new price is 5000 riyals.", "|0 5000 riyals was the old |1500 and now |1900 6000 riyals.", State::Ask),
+        ("ar", "الآن السعر 5000 ريال.", "|0 5000 ريال كان القديم |1500 والآن |1900 6000 ريال.", State::Ask),
+        ("ur", "اب قیمت 5000 روپے ہے۔", "|0 5000 روپے پہلے تھی |1500 اور اب |1900 6000 روپے ہے۔", State::Ask),
+        ("en", "Now the price is 5000 riyals.", "|0 The price 5000 riyals |1900 for all of it.", State::NotChecked),
+    ] {
+        let (state, texts) = ends(&said_at(lang, line, said), third, 0);
+        let is_right = state == want && (want != State::Ask || texts.len() == 2 && texts[1].contains("6000"));
+        if !is_right {
+            wrong.push(format!("{third}: {state:?} {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A time never takes a "no" away: another number is asked wherever the engine says that it stood.
+#[test]
+fn another_number_is_asked_whatever_its_time_is() {
+    for third in ["|0 The price is |3000 6000 riyals.", "|0 It costs |3000 6000.", "|2000 6000 riyals."] {
+        let (state, texts) = ends(&said_at("en", "The price is 5000 riyals.", Some((20_300, 20_700))), third, 0);
+        assert_eq!((state, texts.len()), (State::Ask, 2), "{third}");
+    }
+}
+
+/// Where the call has no older sound the clip begins later than it was asked for, and so do the times of its words.
+#[test]
+fn the_times_count_from_where_the_clip_really_begins() {
+    let place = said_at("en", "The price is 5000 riyals.", Some((21_600, 22_000)));
+    let third = "|0 price |300 5000 riyals |1900 for all of it.";
+    assert_eq!(ends(&place, third, 21_300).0, State::Clear, "300 of a clip that begins at 21,300 is the place");
+    assert_ne!(ends(&place, third, 0).0, State::Clear, "300 of a clip that begins at 19,700 is more than a second before it");
+}
+
+/// Times that go back, and a place whose moment nobody knows: the words alone decide, as for an engine without times.
+#[test]
+fn without_times_to_trust_the_words_decide() {
+    let line = "The price is 5000 riyals.";
+    for third in [
+        "|300 The price is |3000 5000 riyals |900 and for the rest |2000 900.",
+        "|300 The price is |3000 5000 riyals |900 for all of it.",
+        "|300 The price is |3000 5000 riyals |900 in January.",
+        // Behind the end of the clip.
+        "|300 The price is |900 5000 riyals |4000 and for the rest |5000 900.",
+    ] {
+        let place = said_at("en", line, Some((20_600, 21_000)));
+        assert_eq!(ends(&place, third, 0), ends(&place, &without_times(third), 0), "{third}");
+    }
+    let third = "|0 The price is 5000 riyals |2300 for all of it.";
+    assert_eq!(ends(&said_at("en", line, None), third, 0).0, State::Clear, "nobody knows when it was said");
+}
+
+/// Nobody can list what people say when they correct a number. So the words here mean nothing at all: up to three of them, with an "and" or without
+/// one, with times or without, and the first number is never clear when another one of its sort and size stands behind them.
+#[test]
+fn whatever_words_stand_between_a_second_number_takes_the_yes_away() {
+    /// What stands before the number, the number, and the second one.
+    type Rows = &'static [(&'static str, &'static str, &'static str)];
+    let mut wrong = Vec::new();
+    let mut tried = 0;
+    let of_all: [(&str, &str, [&str; 3], Rows); 3] = [
+        ("en", "and", ["blorp", "zint", "wemmy"], &[
+            ("The price is", "5000 riyals", "7000 riyals"),
+            ("The price is", "5000 riyals", "7000"),
+            ("The price is", "5000", "7000"),
+            ("The price is", "5000 riyals", "900 riyals"),
+            ("I can pay", "15 percent", "50 percent"),
+            ("It takes", "2 years", "3 years"),
+            ("We meet at", "5 pm", "6 pm"),
+            ("We meet on", "Monday", "Tuesday"),
+            ("We come on", "March 15", "March 16"),
+        ]),
+        ("ar", "و", ["زلمبو", "الطرخوش", "كنبوط"], &[
+            ("السعر", "5000 ريال", "7000 ريال"),
+            ("السعر", "5000 ريال", "7000"),
+            ("السعر", "5000 ريال", "900 ريال"),
+            ("أدفع", "15 بالمئة", "50 بالمئة"),
+            ("المدة", "2 سنة", "3 سنوات"),
+            ("نلتقي يوم", "الاثنين", "الثلاثاء"),
+        ]),
+        ("ur", "اور", ["زلمبو", "ٹرخوش", "کنبوط"], &[
+            ("قیمت ہے", "5000 روپے", "7000 روپے"),
+            ("قیمت ہے", "5000 روپے", "7000"),
+            ("قیمت ہے", "5000 روپے", "900 روپے"),
+            ("میں دوں گا", "15 فیصد", "50 فیصد"),
+            ("مدت ہے", "2 سال", "3 سال"),
+            ("ہم ملیں گے", "پیر", "منگل"),
+        ]),
+    ];
+    for (lang, and, nonsense, rows) in of_all {
+        for (before, first, second) in rows {
+            let place = said_at(lang, &format!("{before} {first}."), Some((20_600, 21_000)));
+            for many in 0..=3 {
+                for with_and in [false, true] {
+                    let mut between = nonsense[..many].join(" ");
+                    if with_and {
+                        // In Arabic the "and" stands on the next word.
+                        between = if lang == "ar" { format!("و{between}") } else { format!("{and} {between}") };
+                    }
+                    let glue = if lang == "ar" && with_and && many == 0 { "" } else { " " };
+                    for third in [
+                        format!("{before} {first} {between}{glue}{second}."),
+                        format!("{before} {first}, {between}{glue}{second}."),
+                        format!("{before} {first}. {between}{glue}{second}."),
+                        format!("{before} {first}. {between}. {second}."),
+                        format!("|100 {before} |900 {first} |2500 {between}{glue}{second}."),
+                    ] {
+                        tried += 1;
+                        let (state, texts) = ends(&place, &third, 0);
+                        if state == State::Clear {
+                            wrong.push(format!("{lang} {third}: {texts:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// ---------------------------------------------------------------- a second number, and who wrote it
+
+/// A line, and what the third engine heard behind its number. Every number there is one of the same sort, and only ear 1 can say that nothing is
+/// hidden: in its own line, or in the next one. The words between do not count, and neither does how far or how big the number is.
+const SECOND_NUMBERS: &[(&str, &str, &str)] = &[
+    // The thing belongs to the first number.
+    ("en", "I can pay 5000 riyals deposit", ", I mean 7000 riyals"),
+    ("en", "I can pay 5000 riyals deposit", ", 7000 riyals"),
+    ("en", "I can pay 5000 riyals deposit", ", let me check, 7000 riyals"),
+    ("en", "I can pay 5000 riyals rent", ", maybe 7000 riyals"),
+    ("en", "I can give 15 percent discount", ", I mean 50 percent"),
+    ("ar", "أدفع 5000 ريال عربون", "، يعني 7000 ريال"),
+    ("ar", "أدفع 5000 ريال عربون", "، والله 7000 ريال"),
+    ("ar", "أعطيك 15 بالمئة خصم", "، يعني 50 بالمئة"),
+    ("ur", "15 فیصد ڈسکاؤنٹ ہے", "، میرا مطلب 50 فیصد"),
+    ("ur", "5000 روپے کرایہ ہے", "، یعنی 7000 روپے"),
+    // Something new with a price of its own: only the third engine has it.
+    ("en", "The price is 5000 riyals", " and the deposit is 900 riyals"),
+    ("en", "The price is 5000 riyals", ". The salary is 2000 riyals"),
+    ("ar", "السعر 5000 ريال", " والعربون 900 ريال"),
+    ("ur", "قیمت 5000 روپے ہے", " اور ایڈوانس 900 روپے"),
+    // A count of something else.
+    ("en", "I need 15 workers", ", I mean 50 people"),
+    ("en", "I need 15 boxes", ", I mean 50 pieces"),
+    ("en", "I need 15 boxes", ", let me check, 50"),
+    ("en", "I need 15", ", let me check, 50 people"),
+    ("ar", "أحتاج 15 عامل", "، يعني 50 قطعة"),
+    ("ur", "مجھے 15 مزدور چاہیے", "، یعنی 50 لوگ"),
+    // A day in another form.
+    ("en", "We meet tomorrow", ", I mean Tuesday"),
+    ("en", "We meet on Monday", ", I mean March 16"),
+    ("en", "We come on March 15", ", or rather on Friday"),
+    ("ar", "نلتقي بكرة", "، يعني الثلاثاء"),
+    ("ur", "ہم پیر کو ملیں گے", "، میرا مطلب منگل کو"),
+    // Much more, or much less.
+    ("en", "It costs 5 dirhams", ", let me check, 5000 dirhams"),
+    ("en", "The price is 5000 riyals", ", no way, 20 riyals"),
+    ("ar", "السعر 5 دراهم", "، خلني أشوف، 5000 درهم"),
+    // Many words between.
+    ("en", "The price is 5000 dirhams", ", in fact it is now 7000 dirhams"),
+    ("en", "The price is 5000 dirhams", " but as I have told your brother last week on the phone it is 7000 dirhams"),
+    ("en", "I can pay 15 percent", " and when I think about it once more I can also pay 50 percent"),
+    ("ar", "السعر 5000 درهم", " بس مثل ما قلت لأخوك الأسبوع الماضي بالتلفون صار 7000 درهم"),
+    ("ur", "قیمت 5000 روپے ہے", " لیکن جیسا میں نے آپ کے بھائی کو بتایا تھا اب 7000 روپے ہے"),
+    // Without its unit.
+    ("en", "The price is 5000 dirhams", ", let me look at my papers once more, 7000"),
+    ("en", "I can pay 15 percent", ", let me see, 50"),
+    ("en", "It takes 2 years", ", let me look, 3"),
+    ("en", "The price is 5000", ", let me look at my papers, 7000 dirhams"),
+    // Hours and years.
+    ("en", "We meet at 5 pm", ", no no, better let us say at 6 pm"),
+    ("en", "It takes 2 years", ", if I am honest with you 3 years"),
+    ("ar", "المدة 2 سنة", "، إذا بغيت الصدق 3 سنوات"),
+];
+
+/// The check that nobody sees, on a line that both ears wrote like this.
+fn quiet(lang: &str, line: &str) -> Place {
+    Place { quiet: true, ..place(lang, line, line) }
+}
+
+#[test]
+fn a_second_number_is_no_yes_unless_ear_1_wrote_it_too() {
+    let mut wrong = Vec::new();
+    for (lang, line, more) in SECOND_NUMBERS {
+        let third = format!("{line}{more}.");
+        let place = quiet(lang, &format!("{line}."));
+        let own = more.trim_start_matches([',', '.', '،', ' ']);
+        for (next, want) in [("", false), ("Okay, so what do you think?", false), (own, has_its_coin(own, lang))] {
+            let (state, texts) = ends_before(&place, &third, next);
+            if (state == State::Clear) != want {
+                wrong.push(format!("{lang} {third} / next {next:?}: {state:?} {texts:?}"));
+            }
+        }
+        // In ear 1's own line, and in that of ear 2 alone: our user does not see what only ear 2 has.
+        let both = Place { quiet: true, ..self::place(lang, &third, &third) };
+        let (state, texts) = ends_before(&both, &third, "");
+        if state != State::Clear {
+            wrong.push(format!("{lang} {third} / in its own line: {state:?} {texts:?}"));
+        }
+        let mut second = place.clone();
+        second.ear2.as_mut().unwrap().text = third.clone();
+        let (state, texts) = ends_before(&second, &third, "");
+        if state == State::Clear {
+            wrong.push(format!("{lang} {third} / only in ear 2: {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A number that counts something else takes no yes away, also when only the third engine has it.
+#[test]
+fn a_number_of_another_sort_takes_no_yes_away() {
+    let mut wrong = Vec::new();
+    for (lang, line, more) in [
+        ("en", "The price is 5000 riyals", " for 12 months"),
+        ("en", "The price is 5000 riyals", " and we meet on Monday at 5 pm"),
+        ("en", "The price is 5000 riyals", " with 15 percent tax"),
+        ("en", "We meet on Monday", " at 5 pm"),
+        ("en", "It takes 2 years", " and it costs 5000 riyals"),
+        ("ar", "السعر 5000 ريال", " لمدة 12 شهر"),
+        ("ur", "قیمت 5000 روپے ہے", " 12 مہینے کے لیے"),
+    ] {
+        let (state, texts) = ends_before(&quiet(lang, &format!("{line}.")), &format!("{line}{more}."), "");
+        if state != State::Clear {
+            wrong.push(format!("{lang} {line}{more}: {state:?} {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A thing behind the second number excuses nothing: "7000 shop rent" is a price. Ear 1 must have written it, like every other number, and in its
+/// next line with a coin.
+#[test]
+fn a_counted_thing_needs_ear_1_too() {
+    for (line, more) in [
+        ("The price is 5000 riyals", "and as I told you on the phone we need 12 workers"),
+        ("I need 15 workers", "for 5000 riyals"),
+        ("The rent is 5000 riyals", "no, 7000 shop rent"),
+        ("The price is 5000 riyals", "and 3 shops"),
+    ] {
+        let (alone, third) = (format!("{line}."), format!("{line}, {more}."));
+        for (ear1, next, want) in [(&alone, "", false), (&alone, more, has_its_coin(more, "en")), (&third, "", true)] {
+            let (state, texts) = ends_before(&quiet("en", ear1), &third, next);
+            assert_eq!(state == State::Clear, want, "{ear1} / {third} / {next}: {texts:?}");
+        }
+    }
+}
+
+/// The number stands inside of the line, where ear 1 did not hear it. The next line is another place, so it says nothing about that.
+#[test]
+fn the_next_line_excuses_no_number_inside_of_this_one() {
+    for (line, third) in [
+        ("The price is 5000 dirhams for all of it.", "The price is 5000 dirhams, I mean 7000 dirhams for all of it."),
+        ("Now the price is 5000 dirhams.", "Now 7000 dirhams, no, the price is 5000 dirhams."),
+    ] {
+        let (state, texts) = ends_before(&quiet("en", line), third, "And 7000 dirhams for the other one.");
+        assert_ne!(state, State::Clear, "{third}: {texts:?}");
+    }
+}
+
+/// One number that ear 1 wrote in two lines: "5000 and" and then "900 dirhams". Both stand there, and still nobody has said 5,000.
+#[test]
+fn a_number_that_goes_on_in_the_next_line_is_not_clear() {
+    for (lang, line, third, next) in [
+        ("en", "The price is 5000.", "The price is 5000 and 900 dirhams.", "And 900 dirhams."),
+        ("en", "The price is 200.", "The price is 200 and 50 thousand riyals.", "And 50 thousand riyals."),
+        ("ar", "السعر 5000.", "السعر 5000 و900 درهم.", "و900 درهم."),
+        ("ur", "قیمت 5000", "قیمت 5000 اور 900 درہم ہے۔", "اور 900 درہم ہے۔"),
+    ] {
+        let (state, texts) = ends_before(&quiet(lang, line), third, next);
+        assert_ne!(state, State::Clear, "{third}: {texts:?}");
+    }
+}
+
+const TWO_PRICES: &str = "The price is 5000 riyals and the deposit is 900 riyals.";
+
+/// How it ends when the next line comes at `next_at`, and when the user saw the red line. Two engines, and each writes what `thirds` says.
+fn with_next(thirds: [&str; 2], next_at: i64, next: &str) -> (Done, Vec<i64>) {
+    let [one, two] = thirds.map(words);
+    let mut bench = Bench::new().engine("groq-whisper", [(700, one)]).engine("gpt-transcribe", [(700, two)]);
+    bench.sound.next = Some((next_at, next.to_owned()));
+    let (done, told) = bench.listen(&quiet("en", "The price is 5000 riyals."));
+    let asked = bench.engines.iter().map(|engine| engine.asked().len()).sum::<usize>();
+    assert_eq!(done.counts.listens.len(), asked, "nobody is asked twice while the line is awaited");
+    (done, told.into_iter().map(|(at, _)| at).collect())
+}
+
+#[test]
+fn the_next_line_is_awaited_within_the_six_seconds_and_never_longer() {
+    let next = "And the deposit is 900 riyals.";
+    // Before the first answer: nobody sees anything, and no second engine is asked.
+    for at in [0, 500, 700] {
+        let (done, told) = with_next([TWO_PRICES; 2], at, next);
+        assert_eq!((done.news.state, done.counts.ms, done.counts.listens.len(), told.len()), (State::Clear, 700, 1, 0), "{at}");
+    }
+    // While the second engine listens.
+    let (done, told) = with_next([TWO_PRICES; 2], 1_000, next);
+    assert_eq!((done.news.state, done.counts.ms, told.len()), (State::Clear, 1_000, 0));
+    // Nobody is left to ask: the red line stands until the next line is there.
+    for at in [1_401, 3_000, 5_999] {
+        let (done, told) = with_next([TWO_PRICES; 2], at, next);
+        assert_eq!((done.news.state, done.counts.ms, &told[..]), (State::Clear, at, &[1_400][..]), "{at}");
+        assert_eq!(done.news.fact.as_ref().and_then(|fact| fact.value.num()), Some(5000.0));
+        assert!(done.news.words.is_none(), "the words stay");
+    }
+    // Too late, or never.
+    for at in [6_001, 60_000, i64::MAX] {
+        let (done, told) = with_next([TWO_PRICES; 2], at, next);
+        assert_eq!((done.news.state, done.counts.ms, &told[..]), (State::NotChecked, 6_000, &[1_400][..]), "{at}");
+        assert!(done.counts.listens.iter().all(|listen| listen.answer == "elsewhere"), "{:?}", done.counts.listens);
+    }
+    // It has no number, or another one.
+    for next in ["We start on Monday.", "And the deposit is 700 riyals.", ""] {
+        let (done, told) = with_next([TWO_PRICES; 2], 3_000, next);
+        assert_eq!((done.news.state, done.counts.ms, &told[..]), (State::NotChecked, 3_000, &[1_400][..]), "{next}");
+    }
+}
+
+/// An engine that heard no second number says yes by itself, as before: nobody waits for a line then.
+#[test]
+fn a_plain_yes_of_the_next_engine_needs_no_next_line() {
+    let (done, told) = with_next([TWO_PRICES, "The price is 5000 riyals."], i64::MAX, "");
+    assert_eq!((done.news.state, done.counts.ms, told.len()), (State::Clear, 1_400, 0));
+}
+
+/// The same digits in ear 1's next line are the other number only when the same coin stands behind both. A same word is not enough ("is", "in"),
+/// and neither is nothing at all: "Extension 7000." is no price. A number in two pieces is one number here.
+#[test]
+fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
+    let mut wrong = Vec::new();
+    let [price, price_ar, price_ur] = [("en", "The price is 5000 riyals"), ("ar", "السعر 5000 ريال"), ("ur", "قیمت 5000 روپے ہے")];
+    let workers = ("en", "We need 15 workers");
+    for ((lang, line), more, next, is_clear) in [
+        (price, "I mean 7000 riyals", "I mean 7000 riyals.", true),
+        (price, "I mean 7000 riyals", "The other one is 7000 riyals.", true),
+        (price_ar, "لا، 7000 ريال", "الثاني 7000 ريال.", true),
+        (price_ur, "نہیں، 7000 روپے", "دوسرا 7000 روپے ہے۔", true),
+        (price, "I mean 7000 riyals", "I mean 7000.", false),
+        (price, "I mean 7000 riyals", "7000.", false),
+        (price, "I mean 7000", "I mean 7000 riyals.", false),
+        (price, "I mean 7000", "I mean 7000.", false),
+        (price, "no, 7000 works", "No, 7000 works.", false),
+        (price, "I mean 7000 works", "I mean 7000.", false),
+        (price, "I mean 7000 riyals", "I mean 7000 dirhams.", false),
+        (price, "I mean 7000 riyals", "We have 7000 people here.", false),
+        (price, "I mean 7000 riyals", "We have 7000 laptops here.", false),
+        (price, "I mean 7000 riyals", "It takes 7000 days.", false),
+        (price, "no, 7000 riyals", "Extension 7000.", false),
+        (price, "no, it is 7000 riyals", "My extension is 7000.", false),
+        (price, "no, 7000 works", "We have 7000 people here.", false),
+        (price, "no, 7000 works", "We sold 7000 laptops.", false),
+        (price, "I mean 7000", "I mean 7000 people.", false),
+        (price, "I mean 7000 riyals for you", "I mean 7000 for you.", false),
+        // The same word behind both.
+        (price, "no, 7000 is better", "7000 is my extension.", false),
+        (price_ar, "لا، 7000 في السنة", "عندنا 7000 في المخزن.", false),
+        (price_ur, "نہیں، 7000 ہے", "میرا ایکسٹینشن 7000 ہے۔", false),
+        // In two pieces, by the engine, by ear 1 or by both.
+        (price, "no, 7000 and 500 works", "We have 7500 people here.", false),
+        (price, "no, 7000 and 500 works", "We have 7000 and 500 people here.", false),
+        (price, "no, 7000 and 500 works", "No, 7000 and 500 works.", false),
+        (price, "no, 7000 and 500", "Extension 7500.", false),
+        (price, "no, 7000 and 500 riyals", "Extension 7500.", false),
+        (price, "no, 7000 and 500 riyals", "We have 7500 people here.", false),
+        (price, "I mean 7000 and 500 riyals", "I mean 7500 people.", false),
+        (price, "no, 7000 and 500 riyals", "So 7500 dirhams.", false),
+        (price, "no, 500 riyals", "The other one is 7000 and 500 riyals.", false),
+        (price_ar, "لا، 7000 و500 بالذات", "عندنا 7500 شخص هنا.", false),
+        (price_ar, "لا، 7000 و500 ريال", "التحويلة 7500.", false),
+        (price_ur, "نہیں، 7000 اور 500 رکھیں", "7500 لوگ آئیں گے۔", false),
+        (price_ur, "نہیں، 7000 اور 500 روپے", "ایکسٹینشن 7500۔", false),
+        (price, "no, 7000 and 500 riyals", "So 7500 riyals then.", true),
+        (price, "no, 7000 and 500 riyals", "No, 7000 and 500 riyals.", true),
+        (price_ar, "لا، 7000 و500 ريال", "يعني 7500 ريال.", true),
+        (price_ur, "نہیں، 7000 اور 500 روپے", "یعنی 7500 روپے۔", true),
+        // A percent, years, an hour and a day have no coin, so nobody knows what they are there: "کل" is tomorrow, yesterday and "in total".
+        (("ur", "ہم پیر کو ملیں گے"), "نہیں، کل ملیں گے", "کل میں بیمار تھا۔", false),
+        (("ur", "ہم پیر کو ملیں گے"), "نہیں، کل ملیں گے", "کل 3 لوگ ہیں۔", false),
+        (("en", "We meet on Monday"), "no, Tuesday", "Tuesday I was ill.", false),
+        (("en", "It takes 2 years"), "no, 3 years", "I have lived here 3 years.", false),
+        (("ar", "نلتقي الساعة 5"), "لا، الساعة 6", "الساعة 6 عندي طبيب.", false),
+        (("ar", "نلتقي يوم 15"), "لا، يوم 20", "يوم 20 عندي سفر.", false),
+        (("en", "We come on March 15"), "no, the 20th", "The 20th is better.", false),
+        (("ur", "ہم 15 تاریخ کو ملیں گے"), "نہیں، 20 تاریخ کو", "20 تاریخ کو چھٹی ہے۔", false),
+        (("en", "We come on March 15"), "no, on March 20", "So on March 20.", false),
+        (("en", "We meet at 5 pm"), "no, at 6 pm", "So at 6 pm.", false),
+        (("en", "I can pay 15 percent"), "no, 50 percent", "So 50 percent.", false),
+        (workers, "I mean 50 people", "I mean 50 people.", false),
+        (workers, "I mean 50 people", "I mean 50.", false),
+        (workers, "I mean 50 people", "I mean 50 boxes.", false),
+        (workers, "I mean 50 people", "It costs 50 percent more.", false),
+        (workers, "I mean 50 people", "It costs 50 riyals.", false),
+    ] {
+        let third: &'static str = String::leak(format!("{line}, {more}."));
+        let mut bench = Bench::new().engine("groq-whisper", [(700, words(third))]).engine("gpt-transcribe", [(700, words(third))]);
+        bench.sound.next = Some((0, next.to_owned()));
+        let (done, _) = bench.listen(&quiet(lang, &format!("{line}.")));
+        if (done.news.state == State::Clear) != is_clear {
+            wrong.push(format!("{third} / {next}: {:?}", done.news.state));
+        }
+        // Whatever it is: when ear 1 has it in its own line, our user sees it. (A number in two pieces has a question of its own there.)
+        let (state, texts) = ends_before(&quiet(lang, third), third, "");
+        if state != State::Clear && read(third, Some(lang)).iter().all(|fact| fact.pieces.is_none()) {
+            wrong.push(format!("{third} / in its own line: {state:?} {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A second number in two pieces is one number, whatever ear 1 has. A piece of it that is a price or may be one is not let go because the other
+/// one counts days, and it is no second yes for the first number.
+#[test]
+fn a_second_number_in_two_pieces_is_put_together_first() {
+    let mut wrong = Vec::new();
+    for (lang, ear1, third, is_clear) in [
+        ("en", "The price is 5000 riyals and 7500 people came.", "The price is 5000 riyals, no, 7000 and 500 works.", false),
+        ("en", "The price is 5000 riyals and 7000 and 500 people came.", "The price is 5000 riyals, no, 7000 and 500 works.", false),
+        ("en", "The price is 5000 riyals and 7000 and 500 people came.", "The price is 5000 riyals, no, 7000 and we start.", false),
+        ("en", "The price is 5000 riyals and 7500 people came.", "The price is 5000 riyals, no, 7000 and 500 riyals.", false),
+        ("en", "The price is 5000 riyals and 7000 and 3 people came.", "The price is 5000 riyals, no, 7000 and 3 shops.", false),
+        ("en", "The price is 5000 riyals and 7000 and 3 shops are ready.", "The price is 5000 riyals and 7000 and 3 shops are ready.", true),
+        ("ar", "السعر 5000 ريال وعندنا 7500 شخص.", "السعر 5000 ريال، لا، 7000 و500 بالذات.", false),
+        ("ur", "قیمت 5000 روپے ہے اور 7500 لوگ آئے۔", "قیمت 5000 روپے ہے، نہیں، 7000 اور 500 رکھیں۔", false),
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 and 30 days to pay.", false),
+        ("en", "The price is 7500 riyals.", "The price is 7500 riyals, no, 7000 and 500 deposit.", false),
+        ("en", "The price is 5000 riyals and the rent is 7500 riyals.", "The price is 5000 riyals and the rent is 7000 and 500 riyals.", true),
+        ("en", "The price is 5000 riyals and the rent is 7000 and 500 riyals.", "The price is 5000 riyals and the rent is 7000 and 500 riyals.", true),
+        ("en", "The price is 5000 riyals and we have 7500 people.", "The price is 5000 riyals and we have 7000 and 500 people.", true),
+        ("ar", "السعر 5000 ريال والإيجار 7500 ريال.", "السعر 5000 ريال والإيجار 7000 و500 ريال.", true),
+        ("ur", "قیمت 5000 روپے ہے اور کرایہ 7500 روپے ہے۔", "قیمت 5000 روپے ہے اور کرایہ 7000 اور 500 روپے ہے۔", true),
+    ] {
+        let (state, texts) = ends_before(&quiet(lang, ear1), third, "");
+        if (state == State::Clear) != is_clear {
+            wrong.push(format!("{ear1} / {third}: {state:?} {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// In its own line ear 1 and the engine wrote the same sound, so each may have its own word for the thing. It is the same one when it is written
+/// nearly alike, or when a word beside it is the same.
+#[test]
+fn another_word_for_the_thing_in_the_same_line_is_no_other_number() {
+    let mut wrong = Vec::new();
+    for (lang, ear1, third, is_clear) in [
+        ("en", "The price is 5000 riyals and we need 79 boxes today.", "The price is 5000 riyals and we need 79 crates today.", true),
+        ("en", "The price is 5000 riyals and we need 79 boxes today.", "The price is 5000 riyals and he needs 79 boxis now.", true),
+        ("ar", "السعر 5000 ريال ودعوت 87 شخصًا للحفلة.", "السعر 5000 ريال ودعوة 87 شخص الحفلة.", true),
+        ("ur", "قیمت 5000 روپے ہے اور ہمیں 87 کرسیاں چاہییں۔", "قیمت 5000 روپے ہے اور ہم 87 کرسیوں چاہیے۔", true),
+        ("en", "The price is 5000 riyals and 7000 people came.", "The price is 5000 riyals, no, 7000 works.", false),
+        ("en", "The price is 5000 riyals and 7000 people came.", "The price is 5000 riyals, no, 7000 riyals.", false),
+    ] {
+        let (state, texts) = ends_before(&quiet(lang, ear1), third, "");
+        if (state == State::Clear) != is_clear {
+            wrong.push(format!("{ear1} / {third}: {state:?} {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// An engine that writes much more than anybody can say in one clip has made it up. It is not read, so it holds nobody up and says no yes.
+#[test]
+fn an_endless_answer_is_no_yes_and_takes_no_time() {
+    let line = "The price is 5000 riyals.";
+    for (more, is_clear) in [(1, true), (100_000, false)] {
+        let third: &'static str = String::leak(format!("{line} {}", "okay ".repeat(more)));
+        let bench = Bench::new().engine("groq-whisper", [(700, words(third))]).engine("gpt-transcribe", [(700, words(third))]);
+        let began = std::time::Instant::now();
+        let (done, _) = bench.listen(&quiet("en", line));
+        assert_eq!(done.news.state == State::Clear, is_clear, "{more}");
+        assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+    }
+}
+
+/// While the line is awaited nothing more is paid, and what was paid is booked at its real price.
+#[test]
+fn waiting_for_the_next_line_costs_nothing() {
+    let spent = |at: i64| with_next([TWO_PRICES; 2], at, "And the deposit is 900 riyals.").0.counts;
+    let (soon, never) = (spent(1_401), spent(i64::MAX));
+    let [paid_soon, paid_never] = [&soon, &never].map(|counts| counts.listens.iter().map(|listen| (listen.engine, listen.micro_usd)).collect::<Vec<_>>());
+    assert_eq!((soon.micro_usd, paid_soon), (never.micro_usd, paid_never));
+    // Both engines were asked once, and each has its own price.
+    assert_eq!(never.listens.len(), 2, "{never:?}");
+    assert!(never.listens.iter().all(|listen| listen.micro_usd > 0), "{never:?}");
+    assert_eq!(never.micro_usd, never.listens.iter().map(|listen| listen.micro_usd).sum::<u64>());
+}
+
+/// Somebody stops the call in the middle of it.
+#[test]
+fn a_stop_ends_the_wait_for_the_next_line() {
+    let mut bench = Bench::new().engine("groq-whisper", [(700, words(TWO_PRICES))]);
+    bench.sound.next = Some((i64::MAX, String::new()));
+    let place = quiet("en", "The price is 5000 riyals.");
+    let limit = bench.limit.clone();
+    let stop = async {
+        bench.clock.sleep_until(2_000).await;
+        limit.stop();
+        None
+    };
+    let again = bench.again();
+    let call = bench.call();
+    let mut tell = |_| {};
+    let listen = async { Some(again.listen(&place, &call, &mut tell).await) };
+    let both: Vec<Pin<Box<dyn Future<Output = Option<Done>> + '_>>> = vec![Box::pin(listen), Box::pin(stop)];
+    let done = bench.clock.run(all(both)).into_iter().flatten().next().unwrap();
+    assert_eq!((done.news.state, done.news.why, done.counts.ms), (State::NotChecked, Some(Why::Stopped), 2_000));
 }

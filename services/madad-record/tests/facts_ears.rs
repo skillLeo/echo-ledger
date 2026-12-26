@@ -715,6 +715,13 @@ fn the_same_words_leave_nothing_open() {
         if settled.ear2.is_none() {
             continue;
         }
+        if *one == "4 to 5 thousand riyals." {
+            // Both ears wrote it, and it may still be 45,000: one question, and never a clear price.
+            let row = "checking amount 5000 riyal «4 to 5 thousand riyals» [5000 riyal=4 to 5 thousand riyals(1) | 45000 riyal=45,000 riyals(1)]";
+            assert_eq!(short(&settled), [row]);
+            assert!(!settled.ear2.as_ref().unwrap().agrees, "{one}");
+            continue;
+        }
         assert!(settled.ear2.as_ref().unwrap().agrees, "{one}");
         let fine = |f: &Fact| f.state == State::Held || (f.ears == Some(2) && f.state == State::Clear);
         assert!(settled.facts.iter().all(fine), "{one}: {:?}", short(&settled));
@@ -846,7 +853,6 @@ fn where_ear_2_heard_no_word_nothing_is_clear() {
 fn what_nobody_says_is_never_clear() {
     let names = names();
     for (line, other) in [
-        ("The rent is 6-6,000 dollars", "The rent is six to six thousand dollars"),
         ("We need 3hirtwo chairs", "We need 3hirtwo chairs"),
         ("This one fifty riyals", "This one fifty riyals"),
     ] {
@@ -858,6 +864,14 @@ fn what_nobody_says_is_never_clear() {
         let line = HeardLine { words: &sure, ..facts_help::heard(line, "en") };
         assert!(alone(&line, finished(&line, &names).1).iter().all(|f| state(f) == "held"), "one ear: {}", line.text);
     }
+    // Two pieces of one number: a question, and each reading has one ear.
+    let (line, other) = ("The rent is 6-6,000 dollars", "The rent is six to six thousand dollars");
+    let settled = with_ear2(&job(line, "en", words(line, &[]), &names), &ear2(other), &names);
+    let row = "checking amount 66000 dollar «66,000 dollars» [66000 dollar=66,000 dollars(1) | 6000 dollar=six to six thousand dollars(1)]";
+    assert_eq!(short(&settled), [row]);
+    let sure = words(line, &[]);
+    let line = HeardLine { words: &sure, ..facts_help::heard(line, "en") };
+    assert!(alone(&line, finished(&line, &names).1).iter().all(|f| state(f) == "held"), "one ear: {}", line.text);
 }
 
 #[test]

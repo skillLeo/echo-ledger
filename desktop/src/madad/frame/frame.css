@@ -98,7 +98,8 @@
 .mdf-assistant { display: flex; flex: none; align-items: center; gap: var(--el-space-8); font-weight: 600; white-space: nowrap; }
 .mdf-mark { display: grid; flex: none; place-items: center; inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); border-radius: var(--el-radius-md); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .mdf-mark svg { inline-size: 100%; block-size: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.mdf-strip-note { min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; white-space: nowrap; }
+/* Whole, in two lines where one has no room: "Nothing is written." is what a pause is about. */
+.mdf-strip-note { min-inline-size: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: 1.35; text-wrap: balance; }
 .mdf-news { max-inline-size: 100%; min-block-size: var(--el-space-24); padding-inline: var(--el-space-8); overflow: hidden; border: 0; border-radius: var(--el-radius-md); background: var(--mdf-tint); color: var(--el-role-accent-text); font: inherit; text-align: start; text-overflow: ellipsis; cursor: pointer; }
 .mdf-strip-cards { display: flex; gap: var(--el-space-12); block-size: var(--el-call-window-strip); padding: 0 var(--el-space-16) var(--el-space-16); overflow: hidden; }
 .mdf:lang(ur) .mdf-strip-cards { block-size: var(--el-call-window-strip-urdu); }
@@ -253,6 +254,9 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdt-window > span:not(.mdf-holder) { flex: 1; min-inline-size: 0; }
 .mdt-window .mdp-act { inline-size: auto; }
 .mdt :is(.mdt-window, .mdt-windows) :is(strong, bdi.mdt-quiet) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A window's name runs in its own direction and stands on the page's side, under the app it belongs to. */
+.mdt[dir="rtl"] bdi.mdt-quiet { text-align: right; }
+.mdt[dir="ltr"] bdi.mdt-quiet { text-align: left; }
 .mdt :is(.mdt-window, .mdt-windows) strong { font-weight: 600; }
 /* A long list scrolls by itself, so the title and the switch stay. */
 .mdt-windows { display: flex; flex-direction: column; max-block-size: calc(var(--el-space-64) * 5); overflow: hidden auto; border: var(--mdf-line); border-radius: var(--el-radius-lg); }

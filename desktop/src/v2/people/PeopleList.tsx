@@ -4,17 +4,10 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Button, Chip, Icon, Icons, SearchField } from "../components";
 import { LABELS, matches, shortName, type PeopleList as ListData, type PersonLabel, type PersonRow } from "./data";
 import { usePlace, useWords } from "./context";
-import { inOrder, LABEL_WORD, Quiet, Square } from "./parts";
+import { inOrder, Quiet, Square } from "./parts";
+import { manner, rowLine } from "./rowLine";
 import { lastWhen, nextWhen } from "./when";
 import type { WordKey, Words } from "./words";
-
-/** Teams and developers meet; the rest call; an interview is practised. */
-const manner = (label: PersonLabel | null) => (label === "team" || label === "developer" ? "meeting" : label === "interview" ? "interview" : "call");
-const COUNT_WORD = { meeting: "meetings", interview: "practice", call: "calls" } as const;
-
-export function rowLine(row: PersonRow, words: Words): string {
-  return words.dots(row.parent, row.label && words.w(LABEL_WORD[row.label]), words.n(COUNT_WORD[manner(row.label)], row.calls), !!row.voiceNotes && words.n("voiceNotes", row.voiceNotes), words.n("documents", row.documents));
-}
 
 function whenLine(row: PersonRow, words: Words, now: Date): string {
   const how = manner(row.label);

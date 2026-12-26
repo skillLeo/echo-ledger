@@ -178,21 +178,31 @@ pub async fn listen(app: axum::Router) -> String {
 /// What the server says of the switches: the first look is on, with room and money.
 pub fn switches() -> Value {
     json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 1_000, "most_cents": 15}}})
+           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 3_500, "most_asks": 1_000, "most_cents": 320}}})
 }
 
 impl World {
     pub async fn with(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
         let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
-        let files = Arc::new(Files::default());
         let model_at = listen(axum::Router::new().route("/v1/messages", axum::routing::post(answer)).with_state(model.clone())).await;
+        World::at(&model_at, model).await
+    }
+
+    /// The same with somebody else in the place of the model: this one is asked nothing.
+    pub async fn asking(model_at: &str) -> World {
+        let model = Arc::new(Model { knows: Box::new(|_| Value::Null), takes_ms: AtomicU64::new(0), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
+        World::at(model_at, model).await
+    }
+
+    async fn at(model_at: &str, model: Arc<Model>) -> World {
+        let files = Arc::new(Files::default());
         let files_at = listen(axum::Router::new().route("/api/internal/madad/calls/pack", axum::routing::post(give)).with_state(files.clone())).await;
         let mut config = RelayConfig::built_in();
         config.calls.enabled = true;
         config.calls.keys = vec![signer().public()];
         let config = Arc::new(Shared::new(config));
         let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
-        let kit = Arc::new(Kit::at(&model_at, config.clone(), bills.clone()));
+        let kit = Arc::new(Kit::at(model_at, config.clone(), bills.clone()));
         kit.take_key(Some(Secret::new(KEY)));
         kit.take_rows(&serde_json::from_value(switches()).expect("rows"));
         let calls = Calls::with_checks(config.clone(), "echoledger", engine.clone(), kit.clone());
@@ -216,7 +226,7 @@ impl World {
 
     /// "What did I miss?" is on too.
     pub fn missed(&self) {
-        self.switch(|rows| rows["asks"]["missed"] = json!({"models": [MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
+        self.switch(|rows| rows["asks"]["missed"] = json!({"models": [assist_relay::checks::missed::MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
     }
 
     /// Whether a first look has a question whose answer the relay does not have yet: each one that is over has its line of money.

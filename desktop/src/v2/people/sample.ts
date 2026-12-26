@@ -152,7 +152,7 @@ function answer(words: string, l: 0 | 1 | 2): TryAnswer {
   const own = (["en", "ar", "ur"] as const)[l];
   const say = (en: string, mine: Three) => [{ text: en, lang: "en" }, { text: l === 0 ? mine[1] : mine[l], lang: l === 0 ? "ar" : own }];
   if (/four thousand|4,?000|أربعة آلاف/.test(said)) {
-    return { kind: "changed", title: (["Careful: the price changed", "انتبه: السعر تغيّر", "خیال رکھیں: قیمت بدل گئی"] as const)[l],
+    return { kind: "changed", title: (["Careful: the price changed", "انتبه: السعر تغيّر", "دھیان دیں: قیمت بدل گئی ہے"] as const)[l],
       text: (["You agreed 5,000. Now James says 4,000.", "اتفقتما على 5,000. الآن يقول جيمس 4,000.", "5,000 طے ہوئے تھے۔ اب جیمز 4,000 کہہ رہے ہیں۔"] as const)[l], proof: AGREED, ruleNumber: null,
       say: say("We agreed 5,000 riyals for the website on 1 December.", ["", "اتفقنا على 5,000 ريال للموقع في 1 ديسمبر.", "ویب سائٹ کے لیے 1 دسمبر کو 5,000 ریال طے ہوئے تھے۔"]) };
   }

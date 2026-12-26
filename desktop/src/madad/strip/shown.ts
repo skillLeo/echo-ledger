@@ -5,6 +5,7 @@ import { pointsOf } from "../cards/cardText";
 import type { PrivacyKind } from "../frame/privacy";
 import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
+import type { Doubt } from "../store/doubt";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 
@@ -81,6 +82,12 @@ export function notChecked(state: CallState | undefined, lang: WindowLang): stri
   if (state.pack?.state !== "ready") return word(state.file_id ? "strip.fileNotRead" : "strip.noFile", lang);
   return state.looks === "off" ? word("strip.notAll", lang) : null;
 }
+
+const OPEN: Record<Doubt, WordKey> = { listening: "line.listening", unclear: "strip.unclear", translation: "strip.mayBeWrong", notChecked: "strip.someNotChecked" };
+
+/** Every check runs, and still nobody can say that nothing is to fix: the captions do not come, or a line of the call is open. `null`: it is true. */
+export const stillOpen = ({ state, doubt }: CallView): WordKey | null =>
+  state?.state === "live" && state.captions !== "on" ? "strip.notAll" : doubt ? OPEN[doubt] : null;
 
 /** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
  *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */

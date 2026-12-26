@@ -31,12 +31,13 @@ use madad_record::record::Line;
 use serde_json::{Value, json};
 use tokio::time::{Instant, Sleep, sleep_until};
 
-use super::look::{FirstLook, MODEL};
+use super::look::FirstLook;
 use super::used::{Asker, Kind, Question, WhyNot};
 use crate::hearing::numbers::row_of;
 use crate::provider::Usage;
 use crate::text::upper_tokens;
 
+pub const MODEL: &str = "claude-haiku-5-5";
 /// All the time there is from the press.
 pub const IN_TIME: Duration = Duration::from_millis(1_500);
 /// The call tells no line that ended more than [`WINDOW_MS`] before the answer is there, and an answer takes its time. So a

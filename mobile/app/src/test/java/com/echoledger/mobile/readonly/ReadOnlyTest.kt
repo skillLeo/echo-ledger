@@ -304,7 +304,8 @@ class ReadOnlyTest {
         /** Every world that can come next, and what happened. */
         fun next(): List<Pair<String, World>> = buildList {
             if (it.run < 2) add("choose" to copy(paused = paused && it.isOn, unasked = unasked && it.isOn).after(it.choose(Running())))
-            val agreed = if (it.state == State.WAITING_FOR_YES) copy(yes = yes + it.run) else copy(paused = paused && !unasked, unasked = false)
+            val agreed =
+                if (it.state == State.WAITING_FOR_YES) copy(yes = yes + it.run) else copy(paused = paused && !unasked, unasked = false)
             add("yes" to agreed.after(it.yes(it.run)))
             add("the phone hangs up" to copy(unasked = it.isOn && it.state != State.WAITING_FOR_YES).after(it.hungUp()))
             val pauses = it.state in listOf(State.OPENING_CAPTIONS, State.OPENING_SOUND, State.READING, State.PAUSED)

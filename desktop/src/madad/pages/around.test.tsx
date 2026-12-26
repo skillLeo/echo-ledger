@@ -23,7 +23,7 @@ const PEOPLE = [
 const topic = (en: string) => ({ id: en, kind: "price", names: { en, ar: en, ur: en } });
 const proof = [{ kind: "call", recording_id: "r-1", start_ms: 1000, end_ms: 2000, at: "2026-12-01T10:00:00+03:00", quote: "Yes", quote_lang: "en", said_by: "them", playable: true }];
 const BEFORE = {
-  file: { id: "p-james", name: "James · Harbor Foods", kind: "client" }, where: null, where_guess: null, where_ask: true, read: { done: 2, of: 2 },
+  file: { id: "p-james", name: "James · Harbor Foods", kind: "client" }, where: null, where_guess: null, where_ask: true, read: { done: 2, of: 2 }, counts: { calls: 6, voice_notes: 1, documents: 3 },
   last_agreed: { id: "f-1", topic: topic("Website"), by: "them", value: { kind: "amount", value: 5000, unit: "SAR" }, proof },
   open: [{ what: "yes_waits", id: "f-2", topic: topic("Logo"), by: "me", yes_by: "them", value: { kind: "amount", value: 900, unit: "SAR" }, proof }],
 };
@@ -63,8 +63,9 @@ function open(lang: WindowLang = "en") {
         <AfterOf lang={lang} assistant="Madad" call={call} them={who.file?.called ?? ""} over={over} privacy="private">{(after) => (
           <>
             <header>{who.file?.name ?? "No file"}</header>
+            <output>{who.facts && [who.facts.about, ...who.facts.facts.map(({ about, value, state }) => `${about} · ${value} · ${state}`)].join(" | ")}</output>
             <aside>{who.picker(() => {})}</aside>
-            <main>{after ? after.page("row", <b>The way to the client</b>) : over ? "the lines of the call" : <LiveBefore lang={lang} assistant="Madad" file={who.file} onPick={() => {}} onGone={who.forget} privacy="private" />}</main>
+            <main>{after ? after.page("row", <b>The way to the client</b>) : over ? "the lines of the call" : <LiveBefore lang={lang} assistant="Madad" file={who.file} looks={who.looks} onPick={() => {}} onGone={who.forget} privacy="private" />}</main>
           </>
         )}</AfterOf>
       )}</FileOf>
@@ -131,6 +132,22 @@ describe("who the call is with", () => {
     await press("No file");
     await say({ state: "live", file_id: undefined });
     expect(header()).toBe("No file");
+  });
+
+  it("has its facts for the head and the side panel, before the call and during it, from one question", async () => {
+    const { say } = open();
+    const facts = () => document.querySelector("output")!.textContent;
+    await pass(NO_CALL_MS);
+    expect(facts()).toBe("");
+    fireEvent.click(screen.getAllByRole("option")[0]);
+    await pass();
+    const all = "Client · 6 calls · 1 voice note · 3 documents | Website · 5,000 SAR · Agreed 1 Dec | Logo · 900 SAR · Waiting";
+    expect(facts()).toBe(all);
+    await say({ state: "live", file_id: "p-james" });
+    expect(facts()).toBe(all);
+    expect(callsOf("madad_before")).toHaveLength(1);
+    await say({ state: "live", file_id: undefined });
+    expect(facts()).toBe("");
   });
 
   it("is still there when the window is opened again", async () => {

@@ -510,7 +510,9 @@ impl Call {
                 if let Brought::Pack(_, _, text) = &brought {
                     self.answers.pack(text);
                 }
-                if !self.checks.brought(brought) && self.file.gone() {
+                if self.checks.brought(brought) {
+                    self.checks.warm();
+                } else if self.file.gone() {
                     self.file_changed();
                 }
             }
@@ -988,6 +990,7 @@ impl Call {
             seq,
             kind,
             heard,
+            early,
         } = match read(message.as_ref()) {
             Ok(sent) => sent,
             Err(why) => {
@@ -1080,6 +1083,11 @@ impl Call {
             Heard::NotHere(job) => self.not_here(&job).await,
             Heard::Ticket(ticket) => self.on_ticket(&ticket, now).await,
             Heard::Other => {}
+        }
+        self.again.go_on(&self.lines, now);
+        if let Some(line) = early {
+            let open = self.lines.settled_early(line);
+            self.listen_again(open, now).await;
         }
         ControlFlow::Continue(())
     }
@@ -1350,7 +1358,7 @@ impl Call {
         sound: &mut LineSound,
         now: Instant,
     ) -> Result<(), Box<Open>> {
-        if !self.checks_on() || !self.claims.allows(Right::Again) || !self.again.has_room() {
+        if !self.checks_on() || !self.claims.allows(Right::Again) {
             return Err(open);
         }
         let names = self.names.clone();
@@ -1370,9 +1378,17 @@ impl Call {
             heard: &line.heard,
             known,
         };
-        let Some(place) = again::place(&open, &of, names.list()) else {
-            return Err(open);
+        let place = match again::place(&open, &of, names.list()) {
+            Ok(place) => place,
+            // An ear has written its words, and nobody who hears them again can confirm this value.
+            Err(as_written) if !of.known.ear2.is_empty() => {
+                return Err(Box::new(open.lost(as_written)));
+            }
+            Err(_) => return Err(open),
         };
+        if !self.again.has_room() {
+            return Err(open);
+        }
         let ears = &self.place.calls.ears;
         let Some(listeners) = ears.listeners(&place.language, place.english_inside) else {
             return Err(open);
@@ -1389,8 +1405,12 @@ impl Call {
         let LineSound::Cut(cut) = sound else {
             return Err(open);
         };
+        let begins = open.begins();
+        let line_id = open.line_id.clone();
+        let next_line = self.lines.after(&line_id, now);
         self.again
-            .start(*open, place, Arc::clone(cut), names, listeners);
+            .start(*open, place, Arc::clone(cut), next_line, names, listeners);
+        self.say_fact(&line_id, begins).await;
         Ok(())
     }
 
@@ -1725,6 +1745,9 @@ impl Call {
         if let Some(wrote) = &wrote {
             self.lines.wrote(line_id, wrote.clone());
         }
+        let both = answer.as_ref().map_or_else(Vec::new, |answer| {
+            self.lines.both_heard(line_id, &answer.data)
+        });
         // The line was taken back meanwhile.
         let Some(line) = self.lines.heard(line_id) else {
             return;
@@ -1749,6 +1772,8 @@ impl Call {
             self.counts.results += 1;
             self.send(result).await;
         }
+        // The app has it now, and what both ears heard alike waits there for one more check.
+        self.listen_again(both, Instant::now()).await;
     }
 
     /// At most one a second: an app that sends nonsense is not answered for each piece of it. Whether it was said.
@@ -1814,7 +1839,7 @@ impl Call {
         if over(self.ticket_until) {
             self.ticket_until = None;
             self.forget();
-            self.checks.stop_asking();
+            self.checks.ticket_is_over();
             self.translating.stop();
             if let Some(wire) = self.wire.take() {
                 wire.close(close::TOKEN_EXPIRED, "ticket_refused");

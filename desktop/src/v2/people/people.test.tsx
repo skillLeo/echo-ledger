@@ -305,6 +305,7 @@ describe("one person", () => {
     press(/six pages/, panel);
     press("“Okay.”", panel);
     expect(await within(panel).findByText("Nothing to fix")).toBeTruthy();
+    expect(panel.querySelector(".el-people-answer__text")!.textContent!.replace(/[\u2066-\u2069\u200e\u200f]/g, ""), "quoted once").toContain(" “Okay.” needs no check.");
     await act(async () => { late(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     expect(within(panel).queryByText("This changed on 1 December")).toBeNull();
     expect(within(panel).getByText("Nothing to fix")).toBeTruthy();

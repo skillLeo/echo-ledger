@@ -341,6 +341,18 @@ describe("File", () => {
     expect(rows(".mdx-facts")).toEqual(["WebsiteAgreed 1 Dec5,000 SAR", "First paymentJames said50%", "Logo paymentStill openPromised 2 times"]);
   });
 
+  it("shows what the file knew before, and the call's own value of a topic in its place", () => {
+    const fact = (id: string, value: string, topic?: string) => ({ id, topic, about: id, value, state: "Agreed 1 Dec", icon: "check" as const, tone: "good" as const });
+    draw({ open: [], facts: [fact("Website", "4,500 SAR", "Website"), fact("Hosting", "900 SAR", "Hosting"), fact("Colour", "Blue", "Colour")] });
+    // Nobody has said a value for the colour in this call.
+    expect(rows(".mdx-facts")).toEqual(["WebsiteAgreed 1 Dec5,000 SAR", "First paymentJames said50%", "HostingAgreed 1 Dec900 SAR", "ColourAgreed 1 DecBlue"]);
+  });
+
+  it("before a call it says that this call still waits", () => {
+    draw({ live: false, waits: true, items: [], open: [] });
+    expect(rows(".mdx-reads")[0]).toBe("1This callwaiting");
+  });
+
   it("tells how many rules there are only where nobody else can see it", () => {
     for (const privacy of KINDS) {
       draw({ privacy });

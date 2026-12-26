@@ -143,7 +143,7 @@ fn a_doubt_that_was_found_and_waits_for_a_question_ends_as_a_question() {
 /// Our user wants a fact heard again. Another one that waits for its quiet check does not wait longer because of it.
 #[test]
 fn a_grey_fact_has_its_own_time() {
-    let line = "We can pay 4,000 to 5,000 riyals, or 15% on Friday";
+    let line = "We can pay from 4,000 to 5,000 riyals, or 15% on Friday";
     let mut call = Call::new("en", "ar", &[]);
     call.end(line, "en");
     let mut job = call.ear2.take().expect("a job for ear 2");
@@ -154,7 +154,7 @@ fn a_grey_fact_has_its_own_time() {
     let (percent, ends) = (id(&call, "percent"), [call.now()["facts"][0]["id"].clone(), call.now()["facts"][1]["id"].clone()]);
     assert_eq!(seen(&call, "percent").1, "held", "ear 1 was not sure of it");
     for (n, at) in [5_000, 7_500].into_iter().enumerate() {
-        let data = json!({"line_id": "them-1", "at": [11, 16]});
+        let data = json!({"line_id": "them-1", "at": [16, 21]});
         call.put(at, "command", json!({"command": "line.listen_again", "command_id": format!("k-{n}"), "call": "c_1", "data": data}));
     }
     call.until(30_000);
@@ -289,11 +289,11 @@ fn what_was_found_ends_when_its_words_have_no_room_any_more() {
 /// be clear without it, and it ends too.
 #[test]
 fn an_end_of_a_range_never_waits_for_ever() {
-    let line = "We can pay 4,000 to 5,000 riyals first";
+    let line = "We can pay from 4,000 to 5,000 riyals first";
     for first in [0, 1] {
         let mut call = heard("en", line, line);
         assert!(call.now()["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear"));
-        let both = json!({"line_id": "them-1", "at": [11, 32]});
+        let both = json!({"line_id": "them-1", "at": [16, 37]});
         call.put(5_000, "command", json!({"command": "line.listen_again", "command_id": "k-1", "call": "c_1", "data": both}));
         let mut other = call.now()["facts"][first].clone();
         assert_eq!(other["state"], "checking");
@@ -708,6 +708,45 @@ fn what_both_ears_heard_in_bad_sound_waits_for_a_quiet_check() {
             call.until(20_000);
             // Nobody checked it: at the end two ears are enough, as for a word that ear 1 was not sure of.
             assert_eq!(story(&call, &fact_id), [("held".into(), 2_100), ("clear".into(), if is_checked { 3_500 } else { 7_950 })], "{line}, {sound}");
+        }
+    }
+}
+
+/// The relay says that somebody hears the fact once more. From then on two ears are not enough: when nobody confirms it, because the answer
+/// never comes, comes too late or says nothing, it is not checked. Who heard the same makes it clear, as always.
+#[test]
+fn a_quiet_check_that_has_begun_has_to_confirm() {
+    for (line, kind) in KEY_FACTS {
+        for (says, end) in [(None, ("not_checked", 7_950)), (Some("clear"), ("clear", 3_500)), (Some("not_checked"), ("not_checked", 3_500))] {
+            let mut call = sounded(line, Some("quiet"));
+            call.heard(2_900, line);
+            let fact_id = id(&call, kind);
+            let before = call.sent.len();
+            let begins = |call: &mut Call, at: u64| {
+                let now = fact(call, kind).clone();
+                assert_eq!(now["state"], "held", "{line}");
+                call.put(at, "fact", json!({"line_id": "them-1", "made_from": shown(call), "round": 1, "by": "listen_again", "fact": now}));
+            };
+            // Two times, as after a break of the connection.
+            begins(&mut call, 3_000);
+            begins(&mut call, 3_100);
+            assert_eq!(call.sent.len(), before, "{line}: nobody sees that it began");
+            match says {
+                Some("clear") => heard_the_same(&mut call, 3_500, kind),
+                Some(state) => {
+                    let mut now = fact(&call, kind).clone();
+                    now["state"] = json!(state);
+                    call.put(3_500, "fact", json!({"line_id": "them-1", "made_from": shown(&call), "round": 1, "by": "listen_again", "fact": now}));
+                }
+                None => {}
+            }
+            call.until(9_000);
+            if end.0 == "not_checked" {
+                // Too late: nothing changes any more.
+                heard_the_same(&mut call, 9_100, kind);
+            }
+            call.until(20_000);
+            assert_eq!(story(&call, &fact_id), [("held".into(), 2_100), (end.0.into(), end.1)], "{line}, {says:?}");
         }
     }
 }

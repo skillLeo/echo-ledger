@@ -47,6 +47,9 @@
 .mdk-strip[data-as="stack"] { flex: none; }
 .mdk-strip[data-as="stack"] > .mdk-acts, .mdk-strip[data-as="stack"] > .mdk-acts > .mdf-holder { flex: 1 1 auto; }
 .mdk-strip[data-as="stack"] .mdp-act { inline-size: 100%; }
+/* No card ever comes here, so the strip is as high as its words and the captions have the rest. */
+.mdf[data-side] .mdf-strip:has(.mdk-strip) { display: flex; flex: 0 0 auto; flex-direction: column; max-block-size: 46%; }
+.mdf[data-side] .mdf-strip-cards:has(.mdk-strip) { flex: 0 1 auto; block-size: auto; min-block-size: 0; }
 
 /* Red is a recording, so while a call is only read nothing at its state is red. */
 .mdf[data-keeps="nothing"][data-moment="live"] .mdf-dot { background: var(--el-role-accent-default); }

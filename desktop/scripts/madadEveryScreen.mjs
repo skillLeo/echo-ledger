@@ -8,6 +8,7 @@
 //     [--built=<folder>]  the built pages are kept there and used again
 //     [--pictures]  measures nothing: a picture of every look in its widest and narrowest window, the three languages side by side in
 //                   <outdir>/index.html, for the eyes of a person and for the readers of each language
+//     [--zooms=1,2]  with --pictures: how much bigger the letters are; 2 is a window with every letter twice as big
 // What is measured where: the places of all letters and boxes in every size (dark); colours in light and dark; fonts, signs, movement and the
 // screen reader's text once for each language; the keyboard in the widest and the narrowest window. Its own proof: madadEveryScreen.test.mjs.
 import { build, preview } from "vite";
@@ -32,6 +33,7 @@ const [kept] = arg("built", "");
 const langs = arg("langs", "en,ar,ur");
 const themes = arg("themes", quick || draw ? "dark" : "dark,light");
 const engines = arg("engines", quick || draw ? "chromium" : "chromium,webkit");
+const drawnZooms = arg("zooms", "1").map(Number);
 await mkdir(out, { recursive: true });
 
 const screens = join(desktop, "scripts/screens");
@@ -90,9 +92,9 @@ async function measure(browser, engine, name, look, lang, theme) {
   let page;
   let errors = [];
   const unanswered = new Set();
-  const open = async (size) => {
+  const open = async (size, zoom = 1) => {
     await page?.close();
-    page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: draw ? 2 : 1 });
+    page = await browser.newPage({ viewport: { width: Math.max(NARROWEST, Math.round(size.width / zoom)), height: Math.round(size.height / zoom) }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: draw ? 2 : 1 });
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -113,12 +115,13 @@ async function measure(browser, engine, name, look, lang, theme) {
   };
   try {
     if (draw) {
-      for (const size of new Set([widest, narrowest])) {
-        await open(size);
+      for (const size of new Set([widest, narrowest])) for (const zoom of drawnZooms.filter((one) => look.zooms?.includes(one) ?? true)) {
+        await open(size, zoom);
         await settle(page);
-        const file = `${[name, look.name.replace(/\W+/g, "-"), size.name, theme, lang].join("_")}.png`;
+        const named = zoom === 1 ? size.name : `${size.name}-${zoom * 100}`;
+        const file = `${[name, look.name.replace(/\W+/g, "-"), named, theme, lang].join("_")}.png`;
         await page.screenshot({ path: join(out, file) });
-        drawn.push({ page: name, look: look.name, size: size.name, theme, lang, file });
+        drawn.push({ page: name, look: look.name, size: size.name, zoom, theme, lang, file });
       }
       return;
     }

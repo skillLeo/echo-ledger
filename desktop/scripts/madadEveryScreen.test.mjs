@@ -63,7 +63,7 @@ describe("a page without a mistake", { concurrency: 3 }, () => {
     assert.deepEqual(await everything(lang, "", { engine: "webkit" }), []);
   });
 
-  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "hidden-field-below-a-window-that-never-scrolls", "said-to-everybody", "proof-is-a-date", "words-of-its-own", "closes-when-left", "card-shows-it", "words-at-the-windows-edge", "two-people-side-by-side", "two-full-names", "price-in-arabic-digits", "wave-under-a-word", "teal-card", "field-with-words", "opened-over-a-button", "a-name-of-three-words", "a-ring-of-shadow", "busy", "said-or-own", "arrows-go-on", "note-under-an-urdu-line"];
+  const HARMLESS = ["window-turns-itself", "cut-by-the-page-around", "hidden-field-below-a-window-that-never-scrolls", "said-to-everybody", "proof-is-a-date", "words-of-its-own", "closes-when-left", "card-shows-it", "words-at-the-windows-edge", "two-people-side-by-side", "two-full-names", "price-in-arabic-digits", "wave-under-a-word", "teal-card", "field-with-words", "opened-over-a-button", "a-name-of-three-words", "a-ring-of-shadow", "busy", "arrows-go-on", "note-under-an-urdu-line", "said-or-own"];
   for (const harmless of HARMLESS) it(`gives nothing for "${harmless}", which only looks like a mistake`, async () => {
     for (const lang of ["en", "ur"]) assert.deepEqual(await everything(lang, harmless, { keys: ["closes-when-left", "card-shows-it", "a-ring-of-shadow", "arrows-go-on"].includes(harmless) }), []);
   });
@@ -105,6 +105,7 @@ const MISTAKES = [
   ["system-letters", "en", /letters from the system's font Courier/],
   ["sideways", "en", /the page scrolls sideways by/],
   ["too-high", "en", /the page is higher than the window by/],
+  ["half-a-row-in-a-list", "en", /"Hear it again" is cut at the bottom by \d+/],
   ["cut-without-dots", "en", /"The deal so far" is cut at the side by \d+, without "…"/],
   ["lies-on", "en", /lies on/],
   ["lies-on-below-the-window", "en", /lies on/],

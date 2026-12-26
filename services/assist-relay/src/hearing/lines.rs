@@ -16,11 +16,13 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::time::Instant;
 
-use super::again::{self, Known, Open, Wrote};
+use super::again::{self, AROUND_MS, Known, Open, Wrote};
 use super::piece::{Announced, OldLine};
 
 /// A line is of no use here once its sound is gone.
 const KEPT_FOR: Duration = Duration::from_secs(90);
+/// A line that began right behind another one is finished and here so long after that one: no clip is longer than 20 seconds.
+const NEXT_LINE_COMES: Duration = Duration::from_secs(30);
 /// What is kept of the lines of one call at most: nobody speaks 100 lines in 90 seconds, and their words with the results
 /// made from them are a few thousand bytes.
 const MAX_LINES: usize = 100;
@@ -54,6 +56,8 @@ pub(super) struct Sent {
     pub seq: Option<u64>,
     pub kind: String,
     pub heard: Heard,
+    /// A line that settled before its second engine answered, with facts that wait for it ([`again::waits_for_ear2`]).
+    pub early: Option<Box<record::Line>>,
 }
 
 /// What a message says, as far as this relay uses it.
@@ -337,6 +341,7 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
     if !is_record(&envelope.call) {
         return Err(Unread::Broken);
     }
+    let mut early = None;
     let heard = match envelope.kind.as_str() {
         "call.state" => {
             let mut sent = parse::<With<StateData>>(message)?.data;
@@ -345,9 +350,10 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
         }
         "line.final" | "line.translation" => sent_line(message)?,
         "line.settled" => with_open(message, |message| {
-            Some(again::open(
-                &parse::<With<SettledData>>(message).ok()?.data.line,
-            ))
+            let line = parse::<With<SettledData>>(message).ok()?.data.line;
+            let open = again::open(&line);
+            early = again::waits_for_ear2(line).map(Box::new);
+            Some(open)
         })?,
         "fact.checking" => with_open(message, |message| {
             let sent = parse::<With<DoubtData>>(message).ok()?.data;
@@ -380,6 +386,7 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
         seq: envelope.seq,
         kind: envelope.kind,
         heard,
+        early,
     })
 }
 
@@ -630,6 +637,8 @@ struct Kept {
     line: Line,
     work: Work,
     known: Known,
+    /// The line as the app settled it, while facts of it wait for the second engine.
+    early: Option<Box<record::Line>>,
     /// When it came.
     since: Instant,
 }
@@ -640,7 +649,8 @@ impl Kept {
             Work::Done { results, .. } => results.iter().map(String::len).sum(),
             _ => 0,
         };
-        self.line.heard.len() + self.known.bytes() + results
+        let early = self.early.as_deref().map_or(0, again::bytes);
+        self.line.heard.len() + self.known.bytes() + results + early
     }
 }
 
@@ -750,6 +760,27 @@ impl Lines {
         Some(last.into_iter().map(|line| line.heard.as_str()).collect())
     }
 
+    /// What ear 1 wrote in the next line of the same person. `None`: that line may still come. Empty: there is none that counts, and none will come.
+    /// One that was taken back is none, and one that began when the longest clip of this line was over has nothing of what was heard in that clip.
+    pub(super) fn after(&self, id: &str, now: Instant) -> Option<String> {
+        let Some(this) = self.0.iter().find(|kept| kept.line.id == id) else {
+            return Some(String::new());
+        };
+        let is_after = |kept: &&Kept| {
+            kept.work != Work::Gone
+                && kept.line.side == this.line.side
+                && kept.line.start_ms > this.line.start_ms
+        };
+        let next = self.0.iter().filter(is_after).map(|kept| &kept.line);
+        match next.min_by_key(|line| line.start_ms) {
+            Some(next) if next.start_ms <= this.line.end_ms.saturating_add(AROUND_MS) => {
+                Some(next.heard.clone())
+            }
+            None if now.saturating_duration_since(this.since) < NEXT_LINE_COMES => None,
+            _ => Some(String::new()),
+        }
+    }
+
     /// Whose model wrote its words live, as the app says it.
     pub(super) fn ear1(&mut self, id: &str, name: Option<&str>) {
         if let Some(kept) = self.find(id) {
@@ -763,6 +794,42 @@ impl Lines {
             kept.known.wrote(wrote);
         }
         self.fit();
+    }
+
+    /// The app settled this line before it had an answer of a second engine. When there is one meanwhile, both have met on their way:
+    /// gives the facts that both ears heard in the same way and that nobody has listened to yet.
+    pub(super) fn settled_early(&mut self, line: Box<record::Line>) -> Vec<Open> {
+        let Some(kept) = self.find(&line.id).filter(|kept| kept.work != Work::Gone) else {
+            return Vec::new();
+        };
+        let results = match &kept.work {
+            Work::Done { results, .. } => results.clone(),
+            _ => Vec::new(),
+        };
+        kept.early = Some(line);
+        let id = kept.line.id.clone();
+        let data = |result: &String| {
+            Some(
+                serde_json::from_str::<Value>(result)
+                    .ok()?
+                    .get_mut("data")?
+                    .take(),
+            )
+        };
+        let open = results
+            .iter()
+            .filter_map(data)
+            .flat_map(|data| self.both_heard(&id, &data))
+            .collect();
+        self.fit();
+        open
+    }
+
+    /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line
+    /// without it and still wants them checked.
+    pub(super) fn both_heard(&mut self, id: &str, data: &Value) -> Vec<Open> {
+        let early = self.find(id).and_then(|kept| kept.early.as_deref_mut());
+        early.map_or_else(Vec::new, |line| again::both_heard(line, data))
     }
 
     /// It was heard, with one more result or with none. `told`: an app is there to take it.
@@ -807,8 +874,8 @@ impl Lines {
     /// The app took the line back. Its id is kept, so that a job that was on its way is not done.
     pub(super) fn remove(&mut self, id: &str) {
         if let Some(kept) = self.find(id) {
-            (kept.work, kept.line.heard, kept.known) =
-                (Work::Gone, String::new(), Known::default());
+            (kept.work, kept.line.heard, kept.known, kept.early) =
+                (Work::Gone, String::new(), Known::default(), None);
         }
     }
 
@@ -836,6 +903,7 @@ impl Lines {
             line,
             work,
             known: Known::default(),
+            early: None,
             since,
         });
         self.fit();
@@ -1582,6 +1650,81 @@ mod tests {
         assert_eq!(lines.find("me-2").unwrap().line.heard, "");
     }
 
+    /// `line.settled` before the second engine answered, with one price in the line that waits for it.
+    fn settled_early(state: &str, sound: &str) -> Option<Box<record::Line>> {
+        let mut message = doubted("them-4/f1", "ears");
+        message["type"] = json!("line.settled");
+        let line = &mut message["data"]["line"];
+        (line["ears"], line["sound"]) = (json!(1), json!(sound));
+        line["facts"][0]["state"] = json!(state);
+        line["facts"][0]["readings"] = json!([{"value": 15, "text": "fifteen percent", "ears": 1}]);
+        read(message.to_string().as_bytes()).unwrap().early
+    }
+
+    /// The answer of the second engine about that price.
+    fn answered(state: &str, value: u32, ears: u32) -> Value {
+        json!({"ears": 2, "facts": [{"id": "them-4/f1", "kind": "percent", "value": value, "state": state, "ears": ears, "in_heard": [10, 25], "in_shown": [10, 25],
+            "readings": [{"value": value, "text": "fifteen percent", "ears": ears}]}]})
+    }
+
+    #[test]
+    fn a_price_of_a_line_that_settled_early_is_open_when_both_ears_heard_it_alike() {
+        let now = Instant::now();
+        let with = |early: Option<Box<record::Line>>| {
+            let mut lines = Lines::default();
+            lines.start(&a_line("them-4", 0, "a", 10), now);
+            let open = early.map_or_else(Vec::new, |early| lines.settled_early(early));
+            assert!(open.is_empty(), "nobody has answered yet");
+            lines
+        };
+        for (sound, answer, opens) in [
+            ("normal", answered("held", 15, 2), true),
+            ("quiet", answered("clear", 15, 2), true),
+            // Two ears are enough for it, and the app makes it clear itself.
+            ("normal", answered("clear", 15, 2), false),
+            // Not the same, not two of them, or in doubt, and then the app says so.
+            ("quiet", answered("clear", 50, 2), false),
+            ("quiet", answered("held", 15, 1), false),
+            ("quiet", answered("checking", 15, 2), false),
+            ("quiet", json!({"no_clip": "gap"}), false),
+        ] {
+            let mut lines = with(settled_early("held", sound));
+            let open = lines.both_heard("them-4", &answer);
+            assert_eq!(open.len(), usize::from(opens), "{sound} {answer}");
+            assert!(
+                open.iter()
+                    .all(|open| open.round == 1 && open.fact.ears == Some(2))
+            );
+
+            // The other way round: the answer was there first, and only its message is kept.
+            let mut lines = with(None);
+            let message = json!({"type": "result", "of": "ear2", "data": answer});
+            lines.done("them-4", Some(message.to_string()), true);
+            let early = settled_early("held", sound).expect("one that waits");
+            assert_eq!(
+                lines.settled_early(early).len(),
+                usize::from(opens),
+                "{sound} {answer}"
+            );
+        }
+        for state in ["clear", "checking", "not_checked"] {
+            assert!(
+                settled_early(state, "quiet").is_none(),
+                "{state} waits for nobody"
+            );
+        }
+        // It is counted, and it goes with its line.
+        let mut lines = with(settled_early("held", "quiet"));
+        let bytes = lines.find("them-4").unwrap().bytes();
+        assert!(bytes > size_of::<record::Fact>(), "{bytes}");
+        lines.remove("them-4");
+        let answer = answered("held", 15, 2);
+        assert!(lines.both_heard("them-4", &answer).is_empty());
+        let early = settled_early("held", "quiet").unwrap();
+        assert!(lines.settled_early(early).is_empty(), "it was taken back");
+        assert!(lines.find("them-4").unwrap().early.is_none());
+    }
+
     #[test]
     fn lines_go_with_their_sound_and_never_take_more_than_their_share() {
         let now = Instant::now();
@@ -1602,5 +1745,58 @@ mod tests {
             assert!(lines.0.iter().map(Kept::bytes).sum::<usize>() <= MAX_LINES_BYTES);
         }
         assert!(lines.find("them-29").is_some());
+    }
+
+    #[test]
+    fn the_next_line_is_the_first_one_after_it_of_the_same_person() {
+        let mut lines = Lines::default();
+        let now = Instant::now();
+        let put = |lines: &mut Lines, id: &str, side: Side, start_ms: u64| {
+            let line = Line {
+                id: id.into(),
+                rev: 1,
+                side,
+                start_ms,
+                end_ms: start_ms + 900,
+                lang: Some("en".into()),
+                heard: format!("words of {id}"),
+            };
+            lines.keep(line, now);
+        };
+        let next = |lines: &Lines, id: &str| lines.after(id, now);
+        let is = |words: &str| Some(words.to_owned());
+        // It ends at 1,900, so its longest clip ends at 3,700.
+        put(&mut lines, "them-1", Side::Them, 1_000);
+        put(&mut lines, "me-1", Side::Me, 2_000);
+        assert_eq!(next(&lines, "them-1"), None, "the other person has another line");
+        put(&mut lines, "them-3", Side::Them, 3_700);
+        put(&mut lines, "them-2", Side::Them, 2_000);
+        assert_eq!(next(&lines, "them-1"), is("words of them-2"));
+        assert_eq!(next(&lines, "them-3"), None, "what came before it does not count");
+        lines.remove("them-2");
+        assert_eq!(next(&lines, "them-1"), is("words of them-3"));
+        lines.remove("them-3");
+        put(&mut lines, "them-4", Side::Them, 3_701);
+        assert_eq!(next(&lines, "them-1"), is(""), "nobody heard that one in the clip");
+        assert_eq!(next(&lines, "them-9"), is(""), "nobody knows that line here");
+    }
+
+    #[test]
+    fn nobody_waits_for_a_next_line_when_the_line_itself_is_old() {
+        let mut lines = Lines::default();
+        let came = Instant::now();
+        let line = Line {
+            id: "them-1".into(),
+            rev: 1,
+            side: Side::Them,
+            start_ms: 1_000,
+            end_ms: 1_900,
+            lang: Some("en".into()),
+            heard: "words".into(),
+        };
+        lines.keep(line, came);
+        let after = |secs: u64| lines.after("them-1", came + Duration::from_secs(secs));
+        assert_eq!((after(0), after(29)), (None, None));
+        assert_eq!((after(30), after(600)), (Some(String::new()), Some(String::new())));
     }
 }

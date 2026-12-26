@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.6. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.8. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -21,7 +21,8 @@ impl Checks {
     pub fn line_gone(&mut self, line_id: &str) -> Vec<Out>;
     pub fn question(&self, id: &LookId) -> Option<LookQuestion>; // the data part of the question to the model. The only place that writes it
     pub fn look(&mut self, id: &LookId, a: Look) -> Vec<Out>;    // an answer for other words or another file is dropped
-    pub fn no_look(&mut self, id: &LookId) -> Vec<Out>;          // late, down, refused, unreadable: the way without the model
+    pub fn not_yet(&mut self, id: &LookId) -> Vec<Out>;          // after 1.2 s: the way without the model, and `look` still takes the answer
+    pub fn no_look(&mut self, id: &LookId) -> Vec<Out>;          // too late, down, refused, unreadable: the way without the model, and it is over
     pub fn shown(&mut self, card_id: &str);                      // its check.card came back in the stream: the user can see it
     pub fn tap(&mut self, card_id: &str, t: Tap) -> Vec<Out>;    // not important, wrong, close
     pub fn deal(&mut self, d: &Agreed) -> Vec<Out>;              // what was agreed in this call wins over the pack
@@ -40,7 +41,7 @@ struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Opt
 - Types that hold words, names or values have no derived `Debug`.
 - `level: captions`, `checks: paused` or `off`: values are remembered, no card is made. `Said` and `Unsaid` still come, except when `checks` is `off`.
 - **Before the pack is there** nobody knows the topics, so nothing is compared. When it comes, the lines since the file was opened have their turn again: those of the last 2 minutes, with at most 10 questions
-  to the first look, because the first time it did not know the topics of the file. Their cards come together when all of them have their answer (at most 1.2 s), so a price that was put right meanwhile has
+  to the first look, because the first time it did not know the topics of the file. Their cards come together when all of them have their answer (after 1.2 s without those that are slower), so a price that was put right meanwhile has
   none. A topic that came up in the call and has the name of one in the file is that one from then on, also in what was agreed. The relay asks for the pack as soon as the file is open, and says `reading` until
   it has it (PROTOCOL.md, `pack`). As long as that stands there, no window says "Nothing to fix".
 
@@ -129,6 +130,26 @@ is the other way round, as with a yes (section 9): one word more, and nothing is
 taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open. Our own line does the same, but only with
 the card about our own slip ("Sorry, five thousand"). A number in doubt takes nothing back.
 
+**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 3.5 seconds from the start (`no_look`). An answer in between is checked like any other,
+in the order of speech, and the lines behind it are checked once more. What it says is the same as if it had come in time, but for this:
+- A card that is there already is not sent again. When the answer knows more, the same card gets it. When it knows better ("that was the price of somebody else"), the card goes.
+- No new card when somebody has said something newer about its topic, or a number beside its name (`newer_was_said`), and none about a number whose card our user has closed (`closed_before`).
+
+**The newest number wins (`newer_was_said`).** While the same side has said a later number that may be about the same thing, no card about the older one comes new, is sent again or stays: no card is better than one with an old price.
+- It counts when nobody has read that line yet, or ever will: a number of the same kind that stands beside no name of another thing, and is not ten times more or less. And it counts when a rule keeps the number itself from having a card: "around 4,500", "4,500 to 4,600", another money, and "not 4,000" about the 4,000 of the card.
+- The same number again is no newer one. Neither is a part, a tax, a difference ("1,000 less than before"), the price of one page beside a total, a number of before or of somebody else.
+- A number they refuse is none either, and it has no card (`refused`). That needs a line that says nothing else: the number, "too much", "still too much", "won't work", "impossible" or a word like it, "for me" and such, or "we can't pay you" right before the number. A plain "no" to our number does it when the first look calls the line a refusal. Our number is the newest one we said for the same thing, and none that we deny. To one that we only asked for a plain "no" is never sure: "no, 4,500" refuses "would 4,500 work for you?" and answers "is 4,500 the most you can pay?". So the number has no card and the older card goes. One that we ask back ("is it 3,500 now?") or want them to go beyond ("can you pay more than 3,500?") is their price. "You can't accept 4,500" is what they hear from us, and "don't forget the 4,500" is no "forget": neither is a refusal of theirs. "You just forget the 4,500" is one, "I won't forget the 4,500" is none.
+- What they refuse or take back leaves every other card alone. When it is the very number of the card, that card goes, also when nobody reads the line: "forget the 4,000", "sorry, 4,000 was wrong", "4,000 is too much for me", and everything the first look calls `not_this`. "4,000 is a lot but I will pay it" takes nothing back, and "no, 4,000" to our "I can't do 4,000" insists on it.
+- One word more and it may be a yes or a no: "4,500 is a lot but I will pay it", "4,500 is too much but I like your work", "the website is 4,500 and that is a lot". Such a number says nothing and answers nothing (`refused` too), so it never stands on a card, in the agreement or as what they said before. It only takes the older card away, because it may be the newer price. That card can come again.
+- "135 riyals because wood is expensive" and "4,500, the app is too expensive" refuse nothing: the word has to be about the number.
+- What the first look calls `other` keeps a new card back, but takes none off the screen. A number that nobody has read takes one off only with a coin, a percent or a word for a price beside it: no year, no "3,000 customers", no extension. The agreed price needs neither: "yes, you are right, five thousand". A word like "less", "discount of" or "deposit of" keeps the card only when it stands right beside the number: "with the discount it is 3,500" is a price. "4,500 upfront" may be all of it and takes the card off, "2,000 upfront and the rest later" is a part.
+- An open card has the 1.2 seconds of the later line: when that is read in time, the card changes in place, with the same `id`. Then it goes, `fact_changed`. A question ("can it be 3,500?", "is 4,500 too much for you?") and the agreed value leave it open, as in section 8. When only something behind the number is asked, the number is said and the older card goes, `fact_changed`: "4,500 riyals, when can you start?", "4,500 riyals, can you do that?", and "okay, 5,000 riyals, when can you start?" with the agreed price. The number asks for itself only when its own part begins like a question or has "can you" in front of it: "can you do 4,500, because we start on Monday?". The same for "4,500 is a lot? No.". The agreed price with the way they pay it takes the older card off too, read or not: "okay, 5,000 riyals, 50 percent now and the rest on Thursday", "5,000 riyals, half now and half later". Nothing of it is said for the agreement when a refusal stands in the line: "half now and half later is too much". The words about a part belong to the share, because they stand behind it or with it in another part of the line. "5,000 riyals now and the rest on Thursday" is a part itself and leaves the card. The number has no new card then, because a question keeps it quiet.
+- A question for a better price behind a refusal belongs to the refusal, so the older card stays: "5,000 is too much, what is your best price?", "5,000 is too much, can you do 4,000?". Nothing may stand between the two, and it may name no other thing.
+- A line with more than 20 numbers takes the open card off: nobody can tell which one is meant, and to look at each would hold up the call.
+- When the number was about something else, the card stands there again: the same `id`, and the same sentence, for which nobody is asked a second time. The next price about the same thing comes on this `id` too. A tap while it is away counts, for the card of a limit too.
+- An answer that does not fit its question changes nothing: the line stays as it is without a model.
+- Other words in the line, a line that is gone, another file: the question is over, as always.
+
 ## 8. When it stays quiet although the check is right
 
 1. **One card for a topic and its value.** Several topics together are one thing in any order: "the website and the app", "the app and the website". It counts when it was `shown`. A card the screen never showed may come again when the value is said again, with the same `id`.
@@ -203,6 +224,8 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.8 | 2026-12-26 | The newest number wins, read or not, and a card that had to go for it stands again as the same one (section 7) · a number they refuse is no price · a price for one piece counts when the file has a price for one piece |
+| 1.7 | 2026-12-26 | Real answers of the first look take 1.1 to 2.9 seconds. After 1.2 the line goes the way without the model (`not_yet`), and an answer until 3.5 still counts (section 7) · no `Gone` for a card that nobody was told of |
 | 1.6 | 2026-12-26 | Agreed in the call: a yes is a known form of the whole line, and so is the line behind it · "I take that back" at any time · a "no" keeps the deal only behind a question that names something else · another number around a tap · a price without "per month" is paid once |
 | 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) · a pack that comes late: `pack` answers with the lines before it that the first look has to see once more, `LookId.again` |
 | 1.4 | 2026-12-25 | One number, one card: the card of the rule has the earlier value as its second line, instead of a second card for the same words |

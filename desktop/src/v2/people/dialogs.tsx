@@ -5,7 +5,7 @@ import { Button, Checkbox, Dialog, Select, TextArea, TextField } from "../compon
 import { findPlaces, type Choices } from "../../madad/pages/beforeAnswer";
 import { LABELS, RULE_KINDS, RULE_OPS, type LooseCall, type PersonLabel, type PersonRow, type RuleDraft, type RuleKind, type RuleMeaning, type RuleOp, type Where } from "./data";
 import { failedWords, useWords } from "./context";
-import { LABEL_WORD } from "./parts";
+import { LABEL_WORD } from "./rowLine";
 import { dayFull } from "./when";
 import type { Words } from "./words";
 

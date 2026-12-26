@@ -2964,6 +2964,24 @@
       "ur": "ابھی ہر بات کی جانچ نہیں ہو رہی۔",
       "note": "New text, not in the design: in the place of \"Nothing to fix\" while no model looks at the lines (looks off)"
     },
+    "strip.unclear": {
+      "en": "Some words were not clear",
+      "ar": "بعض الكلمات لم تكن واضحة",
+      "ur": "کچھ الفاظ صاف نہیں تھے",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" while a word of the call has a red line and nobody listens to it again"
+    },
+    "strip.mayBeWrong": {
+      "en": "A translation may be wrong",
+      "ar": "قد تكون إحدى الترجمات خاطئة",
+      "ur": "کوئی ترجمہ غلط ہو سکتا ہے",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" while a translation still says another value than its line"
+    },
+    "strip.someNotChecked": {
+      "en": "Not everything was checked",
+      "ar": "لم يتم التأكد من كل شيء",
+      "ur": "ہر بات کی تصدیق نہیں ہوئی",
+      "note": "New text, not in the design: in the place of \"Nothing to fix\" while a line of the call says \"Not checked\""
+    },
     "strip.noAnswers": {
       "en": "Suggested answers are off right now.",
       "ar": "الردود المقترحة متوقفة الآن.",
@@ -3050,8 +3068,8 @@
     },
     "look.meeting": {
       "en": "{app}, the meeting window",
-      "ar": "{app}، نافذة الاجتماع",
-      "ur": "{app}، میٹنگ کی ونڈو",
+      "ar": "نافذة الاجتماع: {app}",
+      "ur": "میٹنگ کی ونڈو: {app}",
       "note": "New text, not in the design: Look at screen"
     },
     "look.unnamed": {

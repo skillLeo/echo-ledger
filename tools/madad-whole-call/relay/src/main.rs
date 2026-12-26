@@ -1,6 +1,6 @@
 //! The relay for a pretend call. It is put together as services/assist-relay/src/main.rs does it, from the same settings,
-//! with one difference: a company that hears a line again, or checks one, is asked at 127.0.0.1:`PRETEND_COMPANIES`, with a
-//! made-up key.
+//! with one difference: a company that hears a line again, checks one or translates one is asked at
+//! 127.0.0.1:`PRETEND_COMPANIES`, with a made-up key.
 //! Its live answers run on the relay's own mocked models.
 
 use std::error::Error;
@@ -10,6 +10,7 @@ use assist_relay::checks::look::LogCosts;
 use assist_relay::checks::run::Kit;
 use assist_relay::config::{RelayConfig, Settings, Shared};
 use assist_relay::hearing::Calls;
+use assist_relay::hearing::translate::Translator;
 use assist_relay::hearing::ears::SecondEars;
 use assist_relay::internal::{InternalApi, ProviderKeys, Reporter, spawn_provider_refresh};
 use assist_relay::pack::Pack;
@@ -57,8 +58,10 @@ async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
         Ok(judges.judge_of(info, KEY, settings))
     };
     let ears = Arc::new(SecondEars::made_by(file.ears.clone(), file.again.clone(), Box::new(make), Box::new(make_judge)));
-    let checks = Arc::new(Kit::at(&format!("http://127.0.0.1:{port}"), config.clone(), Arc::new(LogCosts)));
-    state.calls = Calls::with_checks(config, settings.token_issuer, ears, checks);
+    let models = format!("http://127.0.0.1:{port}");
+    let checks = Arc::new(Kit::at(&models, config.clone(), Arc::new(LogCosts)));
+    let translator = Arc::new(Translator::at(&models, config.clone(), Arc::new(LogCosts)));
+    state.calls = Calls::with_models(config, settings.token_issuer, ears, checks, translator);
     state.calls.fetch_keys(server.clone());
     state.calls.for_website(&url);
     state.calls.fetch_engine_rows(server.clone());

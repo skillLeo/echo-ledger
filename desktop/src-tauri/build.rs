@@ -12,7 +12,12 @@ fn main() {
             std::process::exit(1);
         }
     }
-    tauri_build::build()
+    tauri_build::build();
+    // Windows: where Tauri has just written the app's resource file (its manifest is in it). Tauri links it into the app
+    // only; the library's test program takes the same file from here (src/package.rs).
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-search=native={}", std::env::var("OUT_DIR").unwrap_or_default());
+    }
 }
 
 /// Whether a build is EchoLedger Test (pure), or why it may not be built: `config` is what `--config` laid over
