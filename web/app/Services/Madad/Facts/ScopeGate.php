@@ -234,6 +234,7 @@ final class ScopeGate
                 }
             }
             $of = Nearby::wordAfter($clause, $to);
+            array_push($names, ...($says === 'cancelled' ? [] : array_filter([self::whereBehind($clause, $to)])));
             $owned = $of !== null && Nearby::isInside($of[0], $of[1], Words::spans('of_it', $line->text, $lang)) ? Nearby::wordAfter($clause, $of[1]) : null;
             if ($owned !== null) {
                 $names[] = $owned;
@@ -598,6 +599,20 @@ final class ScopeGate
     }
 
     /**
+     * "التوصيل | داخل المدينة | مجاني": where the thing is, right behind its name. Arabic has no "is" that tells where the name ends.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    private static function whereBehind(Span $clause, int $nameEnd): ?array
+    {
+        [$line, $lang] = [$clause->line, $clause->line->lang()];
+        $in = $lang === 'ar' ? Nearby::wordAfter($clause, $nameEnd) : null;
+        $place = $in !== null && Nearby::isInside($in[0], $in[1], Words::spans('in_thing', $line->text, $lang)) ? Nearby::wordAfter($clause, $in[1]) : null;
+
+        return $in === null || $place === null || array_any($line->facts(), static fn (Fact $fact): bool => $fact->start < $place[1] && $fact->end > $place[0]) ? null : [$in[0], $place[1]];
+    }
+
+    /**
      * "A separate meeting", "a free demo", "اجتماع منفصل": the word belongs to a thing that is no price.
      *
      * @param  array{0: string|null, 1: int, 2: int, 3: string}  $words
@@ -611,7 +626,8 @@ final class ScopeGate
         }
         $lang = $line->lang();
         $clause = (new Span($line, $from, $to))->clause();
-        $names = [...Thing::places($topicWords, $line), ...Nearby::nots($clause)];
+        $names = Thing::places($topicWords, $line);
+        array_push($names, ...Nearby::nots($clause), ...array_values(array_filter(array_map(static fn (array $name): ?array => $clause->holds($name[0], $name[1]) ? self::whereBehind($clause, $name[1]) : null, $names))));
         foreach (['fee', 'any', 'links', 'filler', 'tags', 'with_yes', 'after_price', 'harmless', 'this_one', $lang === 'ar' ? 'in_front' : 'behind'] as $small) {
             array_push($names, ...Words::spans($small, $line->text, $lang));
         }
