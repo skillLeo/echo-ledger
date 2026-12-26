@@ -218,8 +218,18 @@ impl NoVote {
     }
 }
 
-/// What an engine that wrote `text` heard at the place. `Ok(None)`: it heard the words around it, and nothing there.
-pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote> {
+/// What an engine heard at the place.
+pub(super) struct Heard {
+    /// `None`: it heard the words around it, and nothing there.
+    pub(super) vote: Option<Fact>,
+    /// Another number than the ears', with one more right beside it: "8000 riyals and 900" where they wrote 4000. That is a "no" to theirs, and
+    /// no yes for the 8,000: it may be a piece of another number.
+    pub(super) is_only_a_no: bool,
+}
+
+/// What an engine that wrote `text` heard at the place.
+pub(super) fn heard_at(place: &Place, text: &str) -> Result<Heard, NoVote> {
+    let plain = |vote: Option<Fact>| Heard { vote, is_only_a_no: false };
     let lang = language(&place.language);
     let all = tokens(text, lang);
     if all.is_empty() {
@@ -256,27 +266,29 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
                 let (Some(first), Some(last)) = (there.first(), there.last()) else { return Err(NoVote::Elsewhere) };
                 piece.start + first.start..piece.start + last.end
             };
-            return yes_or_no_in(place, &all, &said, &at, is_other).map(Some).ok_or(NoVote::Elsewhere);
+            return yes_or_no_in(place, &all, &said, &at, is_other).map(|vote| plain(Some(vote))).ok_or(NoVote::Elsewhere);
         }
     }
     if is_counted(fact) && in_pieces(text, lang).iter().any(|whole| place.facts().any(|(_, reading)| same(whole, reading))) {
         return Err(NoVote::InPieces);
     }
     if near < TOO_DIFFERENT {
-        return only_a_number(place, text, &all, lang).map(Some).ok_or(NoVote::Elsewhere);
+        return only_a_number(place, text, &all, lang).map(|vote| plain(Some(vote))).ok_or(NoVote::Elsewhere);
     }
+    let mut is_only_a_no = false;
     let vote = if is_words(fact) { words_at(ear, fact, &own, lang)? } else { fact_at(ear, fact, &own, lang)? };
     if let Some(number) = vote.as_ref().filter(|vote| is_counted(vote)) {
         // The ear's own fact comes back when the reader makes none of the same words, and they were compared already.
         let is_read = number.uid != fact.uid;
         let at = |place: i64| place + piece.start as i64;
         let words = span(&all, &Fact { start: at(number.start), end: at(number.end), ..number.clone() });
+        let is_alone = !is_read || words.is_some_and(|words| is_alone_there(place, number, text, &all, &words, lang));
         // Only a yes can be taken away by a number beside it: another value is a "no" with or without one.
         let is_yes = place.facts().any(|(_, reading)| same(number, reading));
-        let is_alone = || words.is_some_and(|words| is_alone_there(place, number, text, &all, &words, lang));
-        if !stands_once(number, (ear, fact), &own, lang) || (is_read && is_yes && !is_alone()) {
+        if !stands_once(number, (ear, fact), &own, lang) || (is_yes && !is_alone) {
             return Err(NoVote::Elsewhere);
         }
+        is_only_a_no = !is_alone;
     }
     if vote.is_none() {
         // At the edge of the line: only an engine that went on past it knows that nothing was there. A cut answer does not.
@@ -289,7 +301,7 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
         }
     }
     if is_words(fact) {
-        return Ok(vote);
+        return Ok(plain(vote));
     }
     // "15 percent?" "No, 50 percent": both readings are in the longer clip, and nobody knows which one is the place
     let other_reading = |f: &Fact| place.facts().any(|(_, reading)| same(f, reading)) && vote.as_ref().is_none_or(|v| !same(f, v));
@@ -297,7 +309,7 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
     if fact.kind != "not" && read(text, Some(lang)).iter().any(|f| outside(f) && other_reading(f)) {
         return Err(NoVote::Elsewhere);
     }
-    Ok(vote)
+    Ok(Heard { vote, is_only_a_no })
 }
 
 /// The characters of `text` that belong to the line: the run of words that is nearest to it. Never the half of a number.

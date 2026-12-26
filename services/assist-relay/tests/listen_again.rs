@@ -1991,6 +1991,58 @@ async fn another_price_with_a_number_beside_it_is_still_asked() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// "8000 riyals and 900" is a "no" to 4000 and no yes for 8,000: it may be 8,900. So two engines that both write it make nothing clear, whether
+/// the two ears did not agree, or there was one ear only and our user wants to have it heard again. 4000 and 6000 sound like no other number, so
+/// one vote more would be enough.
+#[tokio::test(start_paused = true)]
+async fn two_engines_with_the_same_piece_of_a_price_make_nothing_clear() {
+    let mut wrong = Vec::new();
+    for (lang, one, unsure, two, third) in [
+        ("en", "The price is 4000 riyals.", "4000", "The price is 6000 riyals.", "The price is 8000 riyals and 900."),
+        ("en", "The price is 4000.", "4000.", "The price is 6000.", "The price is 8000 and 900 dirhams."),
+        ("en", "It takes 4 years.", "4", "It takes 6 years.", "It takes 8 years and 6 months."),
+        ("ar", "السعر 4000 ريال.", "4000", "السعر 6000 ريال.", "السعر 8000 ريال و900."),
+        ("ur", "قیمت 4000 روپے ہے۔", "4000", "قیمت 6000 روپے ہے۔", "قیمت 8000 روپے اور 900 ہے۔"),
+    ] {
+        // Ear 2 hears it again, and another company: both write it, or only one of them does and the other one has the plain number.
+        let plain = match lang {
+            "en" if one.contains("riyals") => "The price is 8000 riyals.",
+            "en" if one.contains("years") => "It takes 8 years.",
+            "en" => "The price is 8000.",
+            "ar" => "السعر 8000 ريال.",
+            _ => "قیمت 8000 روپے ہے۔",
+        };
+        for (again, other) in [(third, third), (plain, third), (third, plain)] {
+            let relay = relay();
+            two_heard(&relay, again, other);
+            relay.stage.does_first("mai-2.5", &[says(600, two), says(700, again)]);
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, lang, "").await;
+            app.pass(10_000).await;
+            let states = names(&app);
+            if states.contains(&"clear".to_owned()) || states.last().unwrap() != "ask" {
+                wrong.push(format!("{one} / {two} / {again} / {other}: {states:?} {}", shown(&app)));
+            }
+        }
+        // One ear, and our user asks.
+        let relay = relay();
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, lang, unsure).await;
+        app.pass(8_000).await;
+        for engine in ["mai-2.5", "groq-whisper"] {
+            relay.stage.does(engine, says(700, third));
+        }
+        let at = app.now_shown()["facts"][0]["in_shown"].clone();
+        app.command("line.listen_again", json!({"line_id": "them-1", "at": at})).await;
+        app.pass(5_000).await;
+        let states = names(&app);
+        if states.contains(&"clear".to_owned()) || !states.contains(&"checking".to_owned()) {
+            wrong.push(format!("{one} / one ear / {third}: {states:?} {}", shown(&app)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// "4000 and 5" with nothing behind the 5 that is counted may be 4,005: nobody has confirmed the 4,000.
 #[tokio::test(start_paused = true)]
 async fn a_small_number_that_counts_nothing_may_be_a_piece_of_the_price() {
