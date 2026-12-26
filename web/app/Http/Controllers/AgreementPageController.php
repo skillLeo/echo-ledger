@@ -10,9 +10,13 @@ use App\Models\User;
 use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\LockState;
+use App\Services\Madad\Agreed\NotClear;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageCalendar;
+use App\Services\Madad\Agreed\PageChanges;
+use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageLook;
+use App\Services\Madad\Agreed\PageMarks;
 use App\Services\Madad\Agreed\PageOnLink;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
@@ -67,7 +71,13 @@ final class AgreementPageController extends Controller
     ];
 
     /** After these refusals the sheet they stood on comes back with what they typed. After every other one: the page as it stands now. */
-    private const ON_THE_SHEET = ['no_name', 'long_name', 'no_reason', 'no_words', 'long', 'again'];
+    private const ON_THE_SHEET = ['no_name', 'long_name', 'no_reason', 'no_question', 'long', 'again'];
+
+    /** And these keep the list of changes, which is not saved anywhere else: whatever is wrong with it, they can repair it. */
+    private const ON_THE_LIST = [...self::ON_THE_SHEET, 'too_big', 'same', 'differ', 'enough', 'not_kept'];
+
+    /** The steps that say something about one version of the page: another one came meanwhile, and it is to be read first. */
+    private const SHEETS = ['yes', 'no', 'change', 'line', 'question'];
 
     /** So much of a page's fingerprint its buttons carry, to know which text was read. */
     private const SEEN = 16;
@@ -82,7 +92,13 @@ final class AgreementPageController extends Controller
             ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
             $says = $this->pages->lock($link, $request);
 
-            return $says === LockState::Open ? $this->after($request, $token, $link, $page, is_string($request->query('step')) ? $request->query('step') : 'ask') : $this->locked($request, $token, $link, $page, $says);
+            if ($says !== LockState::Open) {
+                return $this->locked($request, $token, $link, $page, $says);
+            }
+            $line = $request->query('edit'); // the pencil of a line
+
+            return is_string($line) && PageFields::line($page->page, $line) !== null ? $this->after($request, $token, $link, $page, 'line', which: $line)
+                : $this->after($request, $token, $link, $page, is_string($request->query('step')) ? $request->query('step') : 'ask');
         }
         ['link' => $link, 'page' => $page] = $this->links->open($token) ?? abort(404);
         $last = $this->links->lastAnswer($link, $page);
@@ -183,14 +199,14 @@ final class AgreementPageController extends Controller
     // ---- A page after a call -------------------------------------------------------------------------------------------
 
     /**
-     * One press on a page after a call: `digits` for the lock, `opened` when the page was really on a screen, and the answers `yes`,
-     * `no`, `changes` and `back` (take my answer back).
+     * One press on a page after a call: `digits` for the lock, `opened` when the page was really on a screen, the answers `yes`,
+     * `no`, `changes` and `back` (take my answer back), and `do`, which only shows the next step of their changes and saves nothing.
      */
     private function press(Request $request, string $token): Response
     {
         ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
         $sent = array_map(fn (string $name): string => is_string($request->post($name)) ? $request->post($name) : '',
-            array_combine($names = ['answer', 'digits', 'fingerprint', 'code', 'name', 'reason', 'words', 'changes', 'picks', 'last', 'step'], $names));
+            array_combine($names = ['answer', 'digits', 'fingerprint', 'code', 'name', 'reason', 'words', 'changes', 'picks', 'last', 'step', 'do'], $names));
         $isOurs = in_array($request->headers->get('Sec-Fetch-Site', 'same-origin'), ['same-origin', 'none'], true);
         if ($sent['answer'] === 'digits' && $isOurs) {
             $says = $this->pages->tryDigits($link, $sent['digits']);
@@ -204,13 +220,14 @@ final class AgreementPageController extends Controller
         }
         $sheet = match ($sent['answer']) {
             'yes' => 'yes',
-            'no' => $sent['step'] === 'change' ? 'change' : 'no',
+            'no' => $sent['step'] === 'question' ? 'question' : 'no',
+            'changes' => 'change',
             default => 'ask',
         };
         $again = function (string $note, int $status = 422) use ($request, $token, &$link, &$page, $sheet): Response {
             $note = $note === 'long' && $sheet === 'yes' ? 'long_name' : $note;
 
-            return $this->after($request, $token, $link, $page, in_array($note, self::ON_THE_SHEET, true) ? $sheet : 'ask', $note, $status);
+            return $this->after($request, $token, $link, $page, in_array($note, $sheet === 'change' ? self::ON_THE_LIST : self::ON_THE_SHEET, true) ? $sheet : 'ask', $note, $status);
         };
         if ($sent['answer'] === 'opened') {
             // Its owner looking at it is nobody who opened it. The page needs no answer to this, so a no is as silent as a yes.
@@ -234,16 +251,24 @@ final class AgreementPageController extends Controller
         if (max(array_map(strlen(...), $sent)) > self::BYTES) {
             return $again('long');
         }
-        // "This is not what we said" leads to a field for what is different (until AG-08: to the changes).
-        if ($sent['answer'] === 'no' && $sent['reason'] === Page::REASONS[0] && self::plain($sent['words']) === null && $sent['step'] !== '') {
-            return $sent['step'] === 'change' ? $again('no_words') : $this->after($request, $token, $link, $page, 'change');
+        if ($sent['do'] !== '') {
+            return $this->toChange($request, $token, $link, $page, $sent['do']);
+        }
+        // "This is not what we said" leads to the changes, and a question needs its words.
+        if ($sent['answer'] === 'no' && $sent['step'] !== '' && self::plain($sent['words']) === null) {
+            if ($sent['step'] === 'question') {
+                return $again('no_question');
+            }
+            if ($sent['reason'] === Page::REASONS[0]) {
+                return $this->after($request, $token, $link, $page, 'change');
+            }
         }
 
         try {
             $this->pages->answer($link, $page, $sent['code'], fn (Page $now, string $person, string $press, int $at): State => match ($sent['answer']) {
                 'yes' => $now->yes($person, $sent['fingerprint'], $sent['name'], $press, $at, self::picksOf($sent['picks'])),
                 'no' => $now->no($person, $sent['fingerprint'], $sent['reason'], $press, $at, mb_scrub($sent['words'])),
-                'changes' => $now->ask($person, $sent['fingerprint'], self::changesOf($sent['changes'], $press), $sent['name'], $press, $at, self::picksOf($sent['picks'])),
+                'changes' => $now->ask($person, $sent['fingerprint'], self::changesOf($now, $sent['fingerprint'], $sent['changes'], $press), $sent['name'], $press, $at, self::picksOf($sent['picks'])),
                 'back' => self::takeBack($now, $person, $sent['fingerprint'], $sent['last'], $at),
                 default => throw new Refused(Reason::BadPress),
             });
@@ -270,6 +295,69 @@ final class AgreementPageController extends Controller
     }
 
     /**
+     * The next step of somebody who collects changes. [$do] is what they pressed: `line:` opens the sheet of a line and `new` an
+     * empty one, `put:` and `out:` take that line into the list, `drop:` and `unpick:` take it out again, `list` shows the list and
+     * `question` the sheet for a question. The list came with the press and goes back with the page.
+     */
+    private function toChange(Request $request, string $token, ClientAgreementLink $link, PageOnLink $page, string $do): Response
+    {
+        $show = fn (string $step, ?PageChanges $list, ?string $note = null, string $which = '', ?array $typed = null): Response => $this->after($request, $token, $link, $page, $step, $note, $note === null || $note === 'gone_too' ? 200 : 422, $list, $which, $typed);
+        [$what, $which] = [...explode(':', $do, 2), ''];
+        $typed = self::typedIn($request);
+        try {
+            $list = self::listOf($request, $page->page);
+        } catch (Refused) {
+            return $show('change', null, 'not_kept');
+        }
+        $language = $this->languageOf($request, $link, $page);
+        try {
+            $next = match ($what) {
+                'put' => PageFields::put($list, $which, $typed, $language),
+                'out' => PageFields::out($list, $which, $typed),
+                'drop' => $list->without($which),
+                'unpick' => $list->withPick(PageFields::line($page->page, $which)['id'] ?? throw new Refused(Reason::UnknownLine), null),
+                default => $list,
+            };
+        } catch (NotClear $notClear) {
+            return $show('line', $list, $notClear->note, $which, $typed);
+        } catch (Refused) {
+            return $show('change', $list, 'not_kept');
+        }
+
+        return match ($what) {
+            'line', 'new' => $show('line', $next, null, $which),
+            'question' => $show('question', $next),
+            default => $show('change', $next, count($list->changes) - count($next->changes) > 1 ? 'gone_too' : null),
+        };
+    }
+
+    /**
+     * What somebody typed for one line, each field cut to what can come back into it.
+     *
+     * @return array<string, string|list<string>>
+     */
+    private static function typedIn(Request $request): array
+    {
+        $all = $request->post('f');
+        $all = is_array($all) ? $all : [];
+        $typed = array_map(self::cut(...), array_filter(array_intersect_key($all, array_flip(PageFields::NAMES)), is_string(...)));
+        $only = is_array($all['only_if'] ?? null) ? array_values(array_filter($all['only_if'], is_string(...))) : [];
+
+        return [...$typed, 'only_if' => array_slice($only, 0, PageChanges::MOST)];
+    }
+
+    private static function cut(string $typed): string
+    {
+        return mb_substr(mb_scrub(substr($typed, 0, 4 * self::LETTERS_BACK)), 0, self::LETTERS_BACK);
+    }
+
+    /** The list of changes that came with a press. */
+    private static function listOf(Request $request, Page $page): PageChanges
+    {
+        return PageChanges::read($page, is_string($request->post('changes')) ? $request->post('changes') : '', self::picksOf(is_string($request->post('picks')) ? $request->post('picks') : ''));
+    }
+
+    /**
      * Takes back the answer [$last] that the opened page showed, by its hash, and no other: a press that comes a second time, or
      * from a page of before, must not take away what they answered since.
      */
@@ -289,7 +377,7 @@ final class AgreementPageController extends Controller
      *
      * @return array<mixed>
      */
-    private static function changesOf(string $json, string $press): array
+    private static function changesOf(Page $page, string $seen, string $json, string $press): array
     {
         $changes = PageText::read($json);
         if (! is_array($changes) || ! array_is_list($changes) || ! array_all($changes, static fn (mixed $change): bool => is_array($change))) {
@@ -300,12 +388,15 @@ final class AgreementPageController extends Controller
             $ids[is_string($change['id'] ?? null) ? $change['id'] : ''] = "c-{$press}-{$n}";
         }
 
-        return array_map(static fn (array $change, int $n): array => [
+        $changes = array_map(static fn (array $change, int $n): array => [
             ...$change,
             'id' => "c-{$press}-{$n}",
             ...(is_array($change['line'] ?? null) ? ['line' => [...$change['line'], 'id' => "l-{$press}-{$n}"]] : []),
             ...(is_array($change['only_if'] ?? null) ? ['only_if' => array_map(static fn (mixed $other): string => is_string($other) && isset($ids[$other]) ? $ids[$other] : throw new Refused(Reason::BadCondition), $change['only_if'])] : []),
         ], $changes, array_keys($changes));
+
+        // What is no list for the page is none for its answer either. An old press may be about the version of before.
+        return $page->fingerprint() === $seen ? PageChanges::of($page, $changes, [])->changes : $changes;
     }
 
     /** @return array<mixed> */
@@ -346,10 +437,14 @@ final class AgreementPageController extends Controller
     }
 
     /**
-     * The page as its reader finds it now. [$step] is what they pressed last: `yes` (one last look), `no`, `change` (a field for what
-     * is different), `done`, else the page to read. A step that is not theirs to take gives the page to read.
+     * The page as its reader finds it now. [$step] is what they pressed last: `yes` (one last look), `no`, `change` (their list of
+     * changes), `line` (the line [$which] and what it should say, with what they [$typed]), `question`, `done`, else the page to
+     * read. A step that is not theirs to take gives the page to read.
+     *
+     * @param  PageChanges|null  $list  null: the one that came with the press, else what they sent before
+     * @param  array<string, string|list<string>>|null  $typed
      */
-    private function after(Request $request, string $token, ClientAgreementLink $link, PageOnLink $page, string $step, ?string $note = null, int $status = 200): Response
+    private function after(Request $request, string $token, ClientAgreementLink $link, PageOnLink $page, string $step, ?string $note = null, int $status = 200, ?PageChanges $list = null, string $which = '', ?array $typed = null): Response
     {
         $now = $page->page;
         $person = (string) $link->person;
@@ -364,14 +459,14 @@ final class AgreementPageController extends Controller
         $isPress = $request->isMethod('POST');
         $read = match (true) {
             ! $isPress => $request->query('seen'),
-            in_array($step, ['yes', 'no', 'change'], true) => $request->post('fingerprint') === $now->fingerprint() ? $seen : '',
+            in_array($step, self::SHEETS, true) => $request->post('fingerprint') === $now->fingerprint() ? $seen : '',
             default => $seen,
         };
         if ($answers && $read !== $seen && ($read !== null || $step === 'yes')) {
             [$step, $note, $status] = ['ask', $read === null ? $note : 'changed', $isPress ? 409 : $status];
         }
         $step = match (true) {
-            $step === 'yes' && $mayYes, in_array($step, ['no', 'change'], true) && $answers, $step === 'done' && ($isAgreed || $answer !== null) => $step,
+            $step === 'yes' && $mayYes, $step !== 'yes' && in_array($step, self::SHEETS, true) && $answers, $step === 'done' && ($isAgreed || $answer !== null) => $step,
             default => 'ask',
         };
 
@@ -381,9 +476,23 @@ final class AgreementPageController extends Controller
         // On the page to read a question stays where it stands, with their answer in it. The sheets show what the yes would be for.
         $look = new PageLook($now, $person, $view['language'], $step === 'ask' ? [] : $picks);
         $words = self::words($view['language']);
+        $sent = $answers ? PageChanges::sent($now, $person) : PageChanges::none($now);
+        $list = match (true) {
+            in_array($step, ['change', 'line', 'question'], true) => $list ?? self::listToGoOn($request, $now, $sent, $picks),
+            $step === 'done' => $sent,
+            default => PageChanges::none($now),
+        };
+        $marks = $list->changes !== [] || in_array($step, ['change', 'line'], true) ? new PageMarks($list, $person, $view['language']) : null;
+        $sheet = $step === 'line' ? $marks?->sheet($which, $typed) : null;
+        $step = $step === 'line' && $sheet === null ? 'change' : $step;
 
         return response()->view('agreement.after', [
             ...$view,
+            'list' => $list,
+            'marks' => $marks,
+            'sheet' => $sheet,
+            'isSent' => $answer === 'changes' && $list->isSame($sent),
+            'numbers' => array_flip(array_column($now->body()['points'], 'id')),
             'look' => $look,
             'step' => $step,
             'note' => $note,
@@ -395,11 +504,12 @@ final class AgreementPageController extends Controller
             'code' => $this->links->code($link),
             'seen' => $seen,
             'pick' => $pick,
-            'picks' => json_encode($picks, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'picks' => json_encode($step === 'yes' ? $picks : $list->picks + ($step === 'no' ? $picks : []), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             'answers' => $answers,
             'mayYes' => $mayYes,
             'answered' => $answer,
             'last' => $now->answerOf($person)['hash'] ?? '',
+            'signed' => $now->answerOf($person)['data']['name'] ?? '',
             'standing' => self::standing($link, $now, $look, $words),
             'info' => match (true) {
                 $isAgreed => 'all_yes',
@@ -411,9 +521,35 @@ final class AgreementPageController extends Controller
             'isForTwo' => self::isForTwo($now, $person),
             'reasons' => Page::REASONS,
             // What they typed comes back only when it was not saved.
-            'wrote' => $note === null ? [] : array_map(static fn (mixed $typed): string => is_string($typed) ? mb_substr(mb_scrub(substr($typed, 0, 4 * self::LETTERS_BACK)), 0, self::LETTERS_BACK) : '', $request->only(['name', 'reason', 'words'])),
+            'wrote' => match (true) {
+                // A question that they began to write as a change.
+                $step === 'question' && $note === null => ['words' => self::typedIn($request)['text'] ?? ''],
+                $note === null => [],
+                default => array_map(static fn (mixed $typed): string => is_string($typed) ? self::cut($typed) : '', $request->only(['name', 'reason', 'words'])),
+            },
             'letters' => self::LETTERS,
         ], $status);
+    }
+
+    /**
+     * The list a step begins with: the one that came with the press, else what they sent before with what they picked since.
+     *
+     * @param  array<string, array<string, int|string>>  $picks
+     */
+    private static function listToGoOn(Request $request, Page $page, PageChanges $sent, array $picks): PageChanges
+    {
+        if ($request->isMethod('POST') && is_string($request->post('changes')) && $request->post('changes') !== '') {
+            try {
+                return self::listOf($request, $page);
+            } catch (Refused) {
+                // It could not be sent either: they begin again.
+            }
+        }
+        foreach ($picks as $line => $value) {
+            $sent = $sent->ofLine((string) $line) === null ? $sent->withPick((string) $line, $value) : $sent;
+        }
+
+        return $sent;
     }
 
     /**

@@ -8,7 +8,7 @@
     </div>
     <ul>
         @foreach ($group['lines'] as $row)
-            <li{!! $isDrawn ? '' : ' id="line-'.e($row['id']).'"' !!}>
+            <li{!! $isDrawn ? '' : ' id="line-'.e($row['id']).'"' !!}{!! $answers ? ' class="has-pen"' : '' !!}>
                 @if ($group['group'] === 'price_dates')
                     @if ($row['who'].$row['about'] !== '')
                         <span class="k">@if ($row['who'] !== ''){{ $row['who'] }} · @endif{{ $row['about'] }}</span>
@@ -37,6 +37,11 @@
                     @endif
                 @elseif ($row['offered'] !== [])
                     <span class="s">{{ implode(' · ', $row['offered']) }}</span>
+                @endif
+                @if ($answers && $isDrawn)
+                    <span class="pen">@include('agreement.after.icon', ['icon' => 'pen'])</span>
+                @elseif ($answers)
+                    <button class="pen" form="go" name="edit" value="{{ $numbers[$row['id']] ?? '' }}" aria-label="{{ str_replace(':what', implode(' · ', array_filter([$row['who'], $row['about']])) ?: $row['says'], $say('edit_line')) }}">@include('agreement.after.icon', ['icon' => 'pen'])</button>
                 @endif
             </li>
         @endforeach

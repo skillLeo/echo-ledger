@@ -1,13 +1,21 @@
-{{-- After an answer: everybody said yes, or what stands there now and how to change it. --}}
+{{-- After an answer: everybody said yes, or what stands there now and how to change it. Picture 46 of the design. --}}
+@php
+    $count = count($list->changes);
+    $form = $count === 1 ? '1' : ($count === 2 ? '2' : ($count <= 10 ? 'few' : 'many'));
+@endphp
 <main class="done">
     <div class="ring{{ $answered === 'yes' || $isAgreed ? ' good' : '' }}" aria-hidden="true">@include('agreement.after.icon', ['icon' => $answered === 'yes' || $isAgreed ? 'checks' : 'check'])</div>
-    <h1 @class(['good' => $isAgreed])>{{ $say($isAgreed ? 'agreed' : ($answered === 'yes' ? 'has_yes' : 'has_answer')) }}</h1>
+    <h1 @class(['good' => $isAgreed])>{{ $count > 0 ? str_replace(':count', (string) $count, $say('has_'.$form)) : $say($isAgreed ? 'agreed' : ($answered === 'yes' ? 'has_yes' : 'has_answer')) }}</h1>
     @unless ($isAgreed)
         <p class="lead">{{ $say($answered === 'yes' ? 'waits' : 'nothing_agreed') }}</p>
     @endunless
-    @foreach ($standing as $sentence)
+    @foreach ($count > 0 ? array_slice($standing, 1) : $standing as $sentence)
         <p class="{{ $isAgreed && $loop->first ? 'lead' : 't2' }}">{{ $sentence }}</p>
     @endforeach
+    @if ($count > 0)
+        <p class="t2">{{ $toSign ? $say('if_all_sign') : ($isForTwo ? str_replace(':count', (string) $count, $say('if_all_'.$form)) : $say('if_all_more')) }}@unless ($toSign) {{ $say('asked_again') }}@endunless</p>
+        @include('agreement.after.marks', ['canEdit' => false])
+    @endif
     @if (($steps = $look->steps()) !== [])
         <section class="group next">
             <h2 class="h2">{{ $say('next_steps') }}</h2>
@@ -29,7 +37,7 @@
                 <input type="hidden" name="fingerprint" value="{{ $fingerprint }}">
                 <input type="hidden" name="code" value="{{ $code }}">
                 <input type="hidden" name="last" value="{{ $last }}">
-                <button class="btn" name="answer" value="back">{{ $say('take_back') }}</button>
+                <button class="btn" name="answer" value="back">{{ $say($answered === 'changes' ? 'take_changes' : 'take_back') }}</button>
             </form>
         @endif
     </div>

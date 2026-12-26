@@ -6,6 +6,7 @@ use App\Models\AccountExport;
 use App\Models\CaptureSession;
 use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementLink;
+use App\Models\InterfaceFlag;
 use App\Models\User;
 use App\Services\Accounts\AccountExporter;
 use App\Services\ActivityFeed;
@@ -109,11 +110,12 @@ it('stays shut while its switch is off, also when the agreements of a call are o
     expect(pagePresses($w))->toBe(['sent']);
 });
 
-it('is off for everybody until the list of switches names it', function () {
-    app()->offsetUnset(PageSwitch::class);
+it('is off for everybody until somebody turns it on', function () {
+    InterfaceFlag::query()->where('flag', PageSwitch::FLAG)->delete();
+    app(InterfaceFlags::class)->forget();
     $w = pageWorld();
 
-    expect(app(PageSwitch::class)->isOn($w['user'], (int) $w['client']->workspace_id))->toBeFalse();
+    expect(InterfaceFlags::all())->toContain(PageSwitch::FLAG)->and(app(PageSwitch::class)->isOn($w['user'], (int) $w['client']->workspace_id))->toBeFalse();
 });
 
 // ---- Reading -----------------------------------------------------------------------------------------------------------
