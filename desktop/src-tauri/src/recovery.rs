@@ -331,12 +331,23 @@ fn frames_in(dir: &Path) -> Option<u64> {
 /// The bytes before the sound in a WAV the recorder writes (mono, 16 bit, [`TARGET_RATE`]).
 const HEADER: u64 = 44;
 
+/// What a WAV's header says it holds, in frames: None when it cannot be read, `Err` when it names a format the recorder
+/// never writes. Such a header is not believed, whatever it says, and not written again either.
+fn header_says(path: &Path) -> Option<Result<u64, ()>> {
+    let wav = hound::WavReader::open(path).ok()?;
+    let ours = (wav.spec().channels, wav.spec().sample_rate, wav.spec().bits_per_sample) == (1, TARGET_RATE, 16);
+    Some(if ours { Ok(u64::from(wav.duration())) } else { Err(()) })
+}
+
 /// Frames a WAV holds: what its header says, or the length of the file when [`header_is_wrong`]. None when that is not
-/// known: the file cannot be read, or its header is broken with less than a second behind it. A file of 0 bytes holds none.
+/// known: the file cannot be read, its header names another format, or it is broken with less than a second behind it.
+/// A file of 0 bytes holds none.
 fn wav_frames(path: &Path) -> Option<u64> {
     let bytes = std::fs::metadata(path).ok()?.len();
-    let says = hound::WavReader::open(path).ok().map(|r| u64::from(r.duration()));
-    if header_is_wrong(path) { Some((bytes - HEADER) / 2) } else { says.or((bytes == 0).then_some(0)) }
+    if bytes == 0 {
+        return Some(0);
+    }
+    if header_is_wrong(path) { Some((bytes - HEADER) / 2) } else { header_says(path)?.ok() }
 }
 
 /// Whether a header is broken, or says something else than the file holds (the app was ended while it wrote), with a
@@ -344,24 +355,23 @@ fn wav_frames(path: &Path) -> Option<u64> {
 fn header_is_wrong(path: &Path) -> bool {
     let second = u64::from(TARGET_RATE);
     let holds = std::fs::metadata(path).map(|m| m.len().saturating_sub(HEADER) / 2).unwrap_or(0);
-    let wrong = match hound::WavReader::open(path) {
-        Ok(wav) if (wav.spec().channels, wav.spec().sample_rate, wav.spec().bits_per_sample) != (1, TARGET_RATE, 16) => false,
-        Ok(wav) => {
-            let says = u64::from(wav.duration());
-            says < second || says > holds || holds > says + 5 * second
-        }
-        Err(_) => true,
+    let wrong = match header_says(path) {
+        Some(Ok(says)) => says < second || says > holds || holds > says + 5 * second,
+        Some(Err(())) => false,
+        None => true,
     };
     wrong && holds >= second
 }
 
-/// Writes a wrong header again, from the length of the file. The sound behind it is not touched.
+/// Writes a wrong header again, from the length of the file. The sound behind it is not touched, and neither is the time
+/// of the last write: it is the recording's date, and tells whose it is ([`owner_of`]).
 fn mend(path: &Path) -> std::io::Result<()> {
     if !header_is_wrong(path) {
         return Ok(());
     }
     // Read as well: a file that may not be read is not one with a broken header.
     let mut file = std::fs::File::options().read(true).write(true).open(path)?;
+    let written = file.metadata()?.modified()?;
     let sound = u32::try_from((file.metadata()?.len() - HEADER) / 2 * 2).map_err(std::io::Error::other)?;
     let mut header = Vec::with_capacity(HEADER as usize);
     header.extend(b"RIFF".iter().chain(&(sound + HEADER as u32 - 8).to_le_bytes()).chain(b"WAVEfmt ").chain(&16u32.to_le_bytes()));
@@ -369,7 +379,9 @@ fn mend(path: &Path) -> std::io::Result<()> {
     header.extend([TARGET_RATE, TARGET_RATE * 2].iter().flat_map(|n| n.to_le_bytes()));
     header.extend([2u16, 16].iter().flat_map(|n| n.to_le_bytes()));
     header.extend(b"data".iter().chain(&sound.to_le_bytes()));
-    std::io::Write::write_all(&mut file, &header)
+    let done = std::io::Write::write_all(&mut file, &header);
+    file.set_modified(written)?;
+    done
 }
 
 #[cfg(test)]
@@ -616,6 +628,61 @@ mod tests {
         assert_eq!(waiting.iter().map(|d| d.duration_ms).collect::<Vec<_>>(), [3000, 3000, 9000, 3000, 3000]);
         assert!(std::fs::read(zeros.join("mic.wav")).unwrap() == whole, "the header is the one it had, the sound is untouched");
         assert!(std::fs::read(usual.join("mic.wav")).unwrap() == usual_was, "a usual one is not written to");
+    }
+
+    #[test]
+    fn a_mended_recording_keeps_its_date_and_waits_for_its_own_account_when_the_first_try_fails() {
+        // The last write of a recording's file is its date, and tells whether somebody signed in since. Mending its header
+        // is a write too: were the time not put back, a second try would take it for one of now, and of the account here.
+        use crate::owner::{Owner, may_upload};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let server = "https://ledger.example.test";
+        let made = Utc::now() - Duration::days(3);
+        let cut = recording(dir, "three-days-old", 3.0);
+        for side in ["mic.wav", "system.wav"] {
+            spoil(&cut.join(side), 0, &[0; 44]);
+            std::fs::File::options().write(true).open(cut.join(side)).unwrap().set_modified(made.into()).unwrap();
+        }
+        // Sara signed in after it was made, and nothing says whose it is.
+        let sara = Owner::new(server, Some("sara@example.test"));
+        sara.save(dir).unwrap();
+        crate::settings::Settings { server_url: Some(server.into()), sign_in_id: Some("S-2".into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
+        // The first try cannot write its upload file: the names are taken.
+        for file in ["recording.ogg", "recording.flac"] {
+            std::fs::create_dir(cut.join(file)).unwrap();
+        }
+        assert_eq!(recover(dir, Utc::now(), &Mutex::new(())), Recovery::default());
+        for file in ["recording.ogg", "recording.flac"] {
+            std::fs::remove_dir(cut.join(file)).unwrap();
+        }
+
+        assert_eq!(recover(dir, Utc::now() + Duration::minutes(2), &Mutex::new(())).recovered, vec!["three-days-old".to_string()]);
+
+        let waiting = DecisionFiles::in_dir(dir).load().items.remove(0);
+        let ended = DateTime::parse_from_rfc3339(&waiting.ended_at).unwrap().with_timezone(&Utc);
+        assert!((ended - made).num_seconds().abs() < 2, "its date is {ended}, it was made {made}");
+        let owner = waiting.to_upload().owner.expect("whose it is can't be told");
+        assert!(!owner.is_known() && !may_upload(Some(&owner), Some(&sara)));
+    }
+
+    #[test]
+    fn a_header_that_names_another_format_is_not_believed_when_it_says_there_is_no_sound() {
+        let data = tempfile::tempdir().unwrap();
+        let rate_zero = recording(data.path(), "rate-zero", 6.0);
+        let eight_bit = recording(data.path(), "eight-bit", 6.0);
+        for side in ["mic.wav", "system.wav"] {
+            spoil(&rate_zero.join(side), 24, &[0; 8]);
+            spoil(&eight_bit.join(side), 28, &TARGET_RATE.to_le_bytes());
+            spoil(&eight_bit.join(side), 32, &[1, 0, 8, 0]);
+            for dir in [&rate_zero, &eight_bit] {
+                spoil(&dir.join(side), 40, &[0; 4]);
+            }
+        }
+        for _start in 0..2 {
+            assert!(recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(())).removed.is_empty());
+            assert!(rate_zero.join("mic.wav").is_file() && eight_bit.join("mic.wav").is_file());
+        }
     }
 
     #[test]
