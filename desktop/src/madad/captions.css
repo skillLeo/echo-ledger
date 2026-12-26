@@ -22,7 +22,7 @@
   /* With the Arabic face too: a computer left to choose one for a name in an English window may take Nastaliq. */
   --mdw-face-latin: Inter, "IBM Plex Sans Arabic", "Caption Pictures", "Caption Signs", system-ui, "Segoe UI", sans-serif;
   --mdw-face-ar: Inter, "IBM Plex Sans Arabic", "Caption Pictures", "Caption Signs", system-ui, "Segoe UI", sans-serif;
-  --mdw-face-ur: Inter, "EL Nastaliq", "Caption Pictures", "Caption Signs", serif;
+  --mdw-face-ur: Inter, "EL Nastaliq", "Caption Pictures", "Caption Signs", system-ui, "Segoe UI", sans-serif;
   /* The size of the newest line: the user's pick (--mdw-size, 22 to 44) or the default of the row's language. */
   --mdw-big-default: var(--el-call-caption-big);
   font-family: var(--mdw-face-latin);
