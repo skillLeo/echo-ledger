@@ -35,7 +35,7 @@ const roleText = (role: string | null | undefined) => (role && role in ROLE_LABE
 
 const THEMES: readonly (readonly [ThemeChoice, string])[] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 
-export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, onActivity, onAccount, onPlan, onAdmin, onWorkspaces, onReady, onRecord, onVoiceNote,
+export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, onActivity, onAccount, onPlan, onAdmin, onWorkspaces, onReady, onRecordOffered, onRecord, onVoiceNote,
   onUpload, onNewProject, onRequestLink, onHelp, onSignOut, canRecord }: {
   status: AppStatus;
   account: Account | null | undefined;
@@ -50,6 +50,8 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
   onAdmin: () => void;
   onWorkspaces: () => void;
   onReady: () => void;
+  /** "Record this call?": the call that goes on after its question. */
+  onRecordOffered?: () => void;
   onRecord: () => void;
   onVoiceNote: () => void;
   onUpload: () => void;
@@ -120,7 +122,7 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
           <span className={`status-dot ${status.paused ? "paused" : "live"}`} aria-hidden="true" />
           <span className="ready-chip-text">{status.paused ? "Paused" : "Recording"} · {what} · {timestamp(status.elapsedMs)}</span>
         </button>
-      ) : canRecord && <ReadyChip status={status} onOpen={onReady} />}
+      ) : canRecord && <ReadyChip status={status} onOpen={onReady} onRecordOffered={onRecordOffered} />}
       {canRecord && (
         <Menu label="Create" title="Create (record, upload, a project, a request link)" buttonClass="btn icon-only topbar-icon create-btn" button={<PlusIcon size={18} />}
           items={[

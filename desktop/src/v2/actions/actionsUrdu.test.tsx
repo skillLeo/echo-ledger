@@ -126,7 +126,7 @@ describe("a command's words (actionLabel) in Urdu", () => {
     expect(missing.filter((words) => words !== "Zoom")).toEqual([]);
     expect(latin).toEqual([]);
     // A kept name stays Latin inside the Urdu (terms-7); any other Latin word is still caught.
-    expect(actionLabel("file.sendToWhatsApp", win)).toBe("WhatsApp پر بھیجیں…");
+    expect(actionLabel("file.sendToWhatsApp", win)).toBe("\u200FWhatsApp پر بھیجیں…");
     expect([latinIn("WhatsApp Business پر بھیجیں"), latinIn("Pro پلان"), latinIn("Labels"), latinIn("نیا Label")]).toEqual([false, false, true, true]);
     // The keys of their own are context keys, English as before.
     expect(CONTEXT_EN["actions_context.zoom"]).toBe("Zoom");

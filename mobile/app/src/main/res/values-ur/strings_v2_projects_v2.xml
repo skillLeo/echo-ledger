@@ -40,7 +40,7 @@
     <string name="v2_po_rule">رکھنے کا قاعدہ شامل کریں</string>
     <string name="v2_po_rule_body">جو کالز کسی قاعدے سے ملیں وہ خود اس پروجیکٹ میں چلی جاتی ہیں۔</string>
     <string name="v2_po_summary">خلاصہ</string>
-    <string name="v2_po_working">خلاصہ لکھا جا رہا ہے…</string>
+    <string name="v2_po_working">خلاصہ لکھا جا رہا ہے۔ یہ خود اپ ڈیٹ ہو جائے گا۔</string>
     <string name="v2_po_open_q">حل طلب سوالات</string>
     <string name="v2_po_decisions">فیصلے</string>
     <string name="v2_po_ask_label">اس پروجیکٹ کے بارے میں کچھ بھی پوچھیں</string>

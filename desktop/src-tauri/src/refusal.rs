@@ -57,7 +57,7 @@ pub fn asked_by_shortcut(action: Action, pressed: bool, recording: bool) -> Aske
 /// A tray or menu-bar item's failure.
 pub fn asked_by_menu(item: &str, recording: bool) -> Asked {
     match item {
-        "record" | "captions" | "voice_note" | "mic_note" if !recording => Asked::Start,
+        "record" | crate::tray::RECORD_OFFERED_ID | "captions" | "voice_note" | "mic_note" if !recording => Asked::Start,
         _ => Asked::Other,
     }
 }

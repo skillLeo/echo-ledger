@@ -336,7 +336,9 @@ mod tests {
         let wait = picked.find("crate::recording_window::in_front() && crate::recording_window::works_on_the_chosen(&pick.action)").unwrap();
         assert!(wait > core && wait < picked.find("crate::lifecycle::emit(").unwrap(), "after the core's own, before the main window hears it");
         let lib = include_str!("lib.rs");
-        assert!(lib.contains("WindowEvent::Focused(on) => recording_window::focused(window.label(), *on)"));
+        // Whatever else a window that comes to the front has to do, this is the first thing in that arm.
+        let focused = lib.split_once("WindowEvent::Focused(on) =>").unwrap().1.trim_start_matches([' ', '{', '\r', '\n']);
+        assert!(focused.starts_with("recording_window::focused(window.label(), *on)"), "{}", &focused[..80]);
         assert!(lib.contains("recording_window::focused(window.label(), false);"), "a closed window is forgotten");
     }
 

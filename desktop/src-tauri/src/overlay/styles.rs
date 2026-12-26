@@ -142,10 +142,10 @@ mod tests {
         // Here only where it is not Windows.
         let own = include_str!("styles.rs");
         let own = &own[..own.find("#[cfg(test)]").unwrap()];
-        for call in ["window.set_ignore_cursor_events(", "window.set_focusable("] {
+        for call in [".set_ignore_cursor_events(", ".set_focusable("] {
             let at: Vec<usize> = own.match_indices(call).map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "{call}");
-            assert!(own[..at[0]].trim_end().ends_with("#[cfg(not(windows))]"), "{call}");
+            assert!(own[..at[0]].trim_end().ends_with("#[cfg(not(windows))]\n    window"), "{call}");
         }
         assert!(own.contains("kept_through("), "the capture flag is looked at with each change");
     }

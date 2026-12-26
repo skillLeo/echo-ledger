@@ -60,6 +60,7 @@
     <string name="v2_pl_key_not_added">Not added. Tap to add your key</string>
     <string name="v2_pl_your_key">Your Groq key</string>
     <string name="v2_pl_paused_until">Transcription is paused until %1$s.</string>
+    <string name="v2_pl_own_key_until">Your own Groq key is used until %1$s.</string>
     <string name="v2_pl_used_pct">You\'ve used %1$d%% of your minutes. They reset on %2$s.</string>
     <string name="v2_pl_resets">Resets %1$s</string>
     <string name="v2_pl_storage">Storage</string>
