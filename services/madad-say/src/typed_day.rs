@@ -9,7 +9,7 @@ use madad_core::data::{number_words, strings};
 use madad_core::text::{fold, is_alpha, is_decimal};
 
 use crate::check::known;
-use crate::rule::{Calendar, tells};
+use crate::rule::{Calendar, in_days, names_day, tells};
 use crate::value::What;
 use crate::view::typed_short;
 
@@ -84,10 +84,13 @@ const AWAY_FROM: &str = "before after until untill till til from since to but ex
 
 /// Whether a text could tell one of these days.
 pub(crate) fn could_tell(text: &str, rules: &[What], cal: &Calendar) -> bool {
-    let rules: Vec<&What> = rules.iter().filter(|rule| rule.is_day() || is_event(rule)).collect();
+    // "Not in the next three days" tells a day too, and "20 hours" is today or tomorrow.
+    let rules: Vec<&What> = rules.iter().filter(|rule| names_day(rule)).collect();
     if rules.is_empty() {
         return false;
     }
+    // "Half an hour at most" says nothing about a day that nobody knows. A day that is typed is compared with it all the same.
+    let is_strict = rules.iter().any(|rule| in_days(rule).is_none_or(|days| days >= 1.0));
     let told = |what: &What| rules.iter().any(|rule| tells(rule, what, cal));
     let parts = parts_of(text);
     if is_date(&parts) || numbers(&parts).iter().any(|n| rules.iter().any(|rule| is_number_of(rule, *n))) {
@@ -101,23 +104,23 @@ pub(crate) fn could_tell(text: &str, rules: &[What], cal: &Calendar) -> bool {
     let beside = |w: Option<&String>, next: Option<&String>| w.is_some_and(|w| listed(AWAY_FROM, w) || (small(w) && next.is_some_and(|w| listed(AWAY_FROM, w))));
     let before = |at: usize| beside(at.checked_sub(1).and_then(|i| words.get(i)), at.checked_sub(2).and_then(|i| words.get(i)));
     let row = sure.iter().any(|(at, day)| *day != sure[0].1 || before(*at) || beside(words.get(at + 1), words.get(at + 2)));
-    row || days.iter().any(|(_, day)| told(&What::Weekday(*day)))
-        || words.iter().any(|w| fits(WEEKEND, w) || (rules.iter().any(|r| is_event(r)) && fits(EID, w)))
+    let is_strange = || row || close_to_a_date(&parts) || words.iter().any(|w| fits(WEEKEND, w)) || is_of_the_week(&words) || strange_day(&words);
+    (is_strict && is_strange())
+        || days.iter().any(|(_, day)| told(&What::Weekday(*day)))
+        || (rules.iter().any(|rule| matches!(rule, What::Near { .. })) && words.iter().any(|w| fits(EID, w)))
         || words.iter().any(|w| (is_one_of(&TOMORROW, w) && told(&What::Rel(1))) || (is_one_of(&TODAY, w) && told(&What::Rel(0))))
         || months(&words).into_iter().any(|m| told(&What::Month(m)))
         || rules.iter().any(|rule| matches!(rule, What::Date { d, .. } if says_number(*d, &words)))
-        || close_to_a_date(&parts)
-        || (words.iter().any(|w| w == "week") && words.iter().any(|w| w == "day"))
-        || strange_day(&words)
+}
+
+/// "The fifth day of the week"
+fn is_of_the_week(words: &[String]) -> bool {
+    ["day", "week"].iter().all(|wanted| words.iter().any(|w| w == wanted))
 }
 
 /// The days of the week in the words of a rule that was typed the same way: "jume ko kabhi nahi".
 pub(crate) fn said_in(text: &str) -> Vec<What> {
     weekdays(&words_in(&parts_of(text))).into_iter().map(|(_, day)| What::Weekday(day)).collect()
-}
-
-fn is_event(what: &What) -> bool {
-    matches!(what, What::Near { .. })
 }
 
 /// "20", "20th" and "٢٠" for the 20th. A month can be meant by its number only in a date, and [`is_date`] knows those.

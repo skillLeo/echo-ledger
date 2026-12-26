@@ -56,7 +56,7 @@ fn same_clock(a: &What, b: &What) -> bool {
 }
 
 /// A length of time in days. None for anything else, also for "three installments".
-fn in_days(what: &What) -> Option<f64> {
+pub(crate) fn in_days(what: &What) -> Option<f64> {
     let What::Count { kind: Kind::Length, n, unit } = what else { return None };
     match base(*n, unit) {
         (n, "minute") => Some(n / 1440.0),
@@ -86,7 +86,7 @@ fn is_hour(what: &What) -> bool {
 }
 
 /// It says something about the day: also "after Eid" and "in two weeks".
-fn names_day(what: &What) -> bool {
+pub(crate) fn names_day(what: &What) -> bool {
     match what {
         What::Near { what, .. } => !is_prayer(what),
         What::Count { .. } => in_days(what).is_some(),

@@ -988,6 +988,8 @@ fn no_way_of_typing_a_private_day_leaves() {
         "may" => day("not before 1 May", 1, 5, 2027),
         "tomorrow" => day("x", 16, 12, 2026),
         "second" => day("x", 2, 2, 2027),
+        "days" => json!([{"text": "x", "value": {"kind": "duration", "value": 3, "unit": "day"}}]),
+        "hours" => json!([{"text": "x", "value": {"kind": "duration", "value": 20, "unit": "hour"}}]),
         "eid" => json!([{"text": "x", "value": {"kind": "event", "value": "eid", "unit": "before"}}]),
         "words" => price("never on a Friday, whatever they pay"),
         "written" => price("jume ko kabhi nahi"),

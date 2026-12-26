@@ -171,6 +171,18 @@ words|stays|unko batao jume ko nahi
 written|stays|tell them not friday
 written|stays|unko batao jummay ko nahi
 #
+# A length of time tells a day too: in three days it is Friday, 18 December.
+days|stays|tell them not before fri.
+days|stays|tell them not before fri/sat
+days|stays|tell them not on Fri
+days|stays|unko batao jume ko
+days|stays|tell them 18.12.
+days|stays|tell them 18.12.26
+days|stays|tell them not before the 18th
+days|stays|tell them not on friyae
+hours|stays|tell them wed.
+hours|stays|tell them 16.12.
+#
 # What says nothing about a day still leaves.
 friday|leaves|How do I tell them that we need two more days?
 friday|leaves|How do I politely say no?
@@ -209,6 +221,10 @@ january|leaves|how do I tell them we wait for 3 photos
 january|leaves|كيف أشكرهم
 january|leaves|ان کا شکریہ کیسے ادا کروں
 may|leaves|how do I tell them we need more photos
+days|leaves|how do I tell them the photos are late
+days|leaves|how do I tell them the website is 5,000
+hours|leaves|how do I ask Ahmed to come by car
+hours|leaves|how do I tell them the photos are late
 tomorrow|leaves|how do I thank them for the good work
 # A second list, written after the first one passed: again in a hurry, and again wishes without a day.
 friday|stays|not possible fri / sat for us
