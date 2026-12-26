@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\Facts\Found;
+use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Reading\Cell;
+use Illuminate\Support\Carbon;
 
 /*
 | A number in a cell is looked at together with the head of its column. All prices are invented.
@@ -29,6 +32,36 @@ it('gives a number the head of its own cell', function (string $row, string $quo
     'a kind without a value' => ['Item: Care | Payment: before we start', 'before we start', 'before we start', 'condition'],
     'words that are not there' => ['Item: Care | Price: 750', '850', '850'],
     'nothing' => ['Item: Care | Price: 750', '', ''],
+]);
+
+it('keeps a share of a price as a rule of the deal, with its row', function (string $text, string $quote, string $kind, string $expected) {
+    $line = new Line(ref: 'L2', text: $text, written: true);
+    $claim = Cell::asRule(new Claim('L2', $quote, 'price', 'offered', topic: 'rush'), $line);
+    expect([$claim->kind, $claim->quote, $claim->topic, $claim->status])->toBe([$kind, $expected, 'rush', 'offered']);
+
+    // A rule passes with its words and without a number of its own that somebody could take for the price.
+    $passed = Gates::run('document', [$line], [$claim], Carbon::parse('2026-12-01'));
+    expect(array_map(static fn (Found $found): array => [$found->kind, $found->value], $kind === 'condition' ? $passed->facts : []))->toBe($kind === 'condition' ? [['condition', null]] : []);
+})->with([
+    'a surcharge in a table' => ['Work: Rush job | Price: 30 percent more', '30 percent more', 'condition', 'Work: Rush job | Price: 30 percent more'],
+    'in a sentence' => ['Weekend work: 25% surcharge', '25% surcharge', 'condition', '25% surcharge'],
+    'Arabic' => ['العمل المستعجل بزيادة 30% على السعر', 'بزيادة 30% على السعر', 'condition', 'بزيادة 30% على السعر'],
+    'Urdu' => ['کام: جلدی کا کام | نیا ریٹ: 30 فیصد زیادہ', '30 فیصد زیادہ', 'condition', 'کام: جلدی کا کام | نیا ریٹ: 30 فیصد زیادہ'],
+    'a price with its share' => ['Rush job: 500 SAR, 30% more', '500 SAR, 30% more', 'price', '500 SAR, 30% more'],
+    'a price' => ['Work: Door | Price: 500', '500', 'price', '500'],
+]);
+
+it('keeps the afternoon of an hour on a paper', function (string $text, string $quote, int $value, array $words) {
+    $line = new Line(ref: 'L2', text: $text, written: true, numbers: array_column((new Line(ref: 'L2', text: $text, written: true))->facts(), 'value'));
+    $claim = Cell::withHead(new Claim('L2', $quote, 'date', 'offered', topic: 't', topicWords: $words), $line);
+    $passed = Gates::run('document', [$line], [$claim], Carbon::parse('2026-12-01'));
+
+    expect($passed->facts[0]->value?->toArray())->toMatchArray(['kind' => 'time', 'value' => $value, 'unit' => 'pm']);
+})->with([
+    'a table' => ['Work: Delivery | Time: 13:30', '13:30', 90, ['Delivery']],
+    'the evening' => ['The team comes at 19:00', '19:00', 420, ['team']],
+    'with a point' => ['Delivery at 13.30', '13.30', 90, ['Delivery']],
+    'Urdu' => ['کام: پینٹ | تاریخ: 15 جنوری 2027 | وقت: 19:00', '19:00', 420, ['پینٹ']],
 ]);
 
 it('leaves a claim alone whose line is not there', function () {

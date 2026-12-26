@@ -192,7 +192,7 @@ final class PaperReader
                 fn (): Claims => $this->model->read('document', self::readable(array_slice($lines, $near, $to - $near)), $door->topics(), $this->paying->of($file, 'paper_facts')));
             $byRef = array_column($own, null, 'ref');
             $mine = array_values(array_filter($claims->claims, static fn (Claim $claim): bool => isset($byRef[$claim->ref])));
-            $claims = (new Claims(array_map(static fn (Claim $claim): Claim => Cell::withHead($claim, $byRef[$claim->ref]), $mine), $claims->topics))->where($lines);
+            $claims = (new Claims(array_map(static fn (Claim $claim): Claim => Cell::withHead(Cell::asRule($claim, $byRef[$claim->ref]), $byRef[$claim->ref]), $mine), $claims->topics))->where($lines);
             // Which numbers of a line are sure takes time, so only the lines that were pointed at are looked at for it.
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
