@@ -712,7 +712,7 @@ pub struct Book {
     /// ten past five, twenty to six; پانچ بج کر دس منٹ, پانچ بجنے میں دس منٹ
     past: HashSet<String>,
     to: HashSet<String>,
-    /// "half", "quarter", "past" and "to" of an hour, also in other letters: ہاف پاسٹ, کوارٹر ٹو.
+    /// "half", "quarter", "past" and "to" of an hour, all but "to" also in other letters: ہاف پاسٹ.
     parts: [HashSet<String>; 4],
     past_ur: Phrases,
     to_ur: Phrases,
@@ -2845,6 +2845,7 @@ impl<'a> Reader<'a> {
         if let Some(part) = self.part_of_hour(i)
             && let Some(n) = self.number(i + 2)
             && (1.0..=12.0).contains(&n.value)
+            && (t[i].latin || !self.has_unit_after(n.next) && !self.thing_after(n.next - 1))
         {
             return Some(self.time_fact(n.value + part, n.next, i));
         }
@@ -2864,7 +2865,8 @@ impl<'a> Reader<'a> {
         None
     }
 
-    /// "half past" and "quarter to", also in other letters: ہاف پاسٹ, کوارٹر ٹو. What it adds to the hour.
+    /// "half past" and "quarter to", the first also in other letters: ہاف پاسٹ. What it adds to the hour. کوارٹر ٹو is "quarter two" and a house as
+    /// well, so it is no time.
     fn part_of_hour(&self, i: usize) -> Option<f64> {
         let [half, quarter, past, to] = &self.b.parts;
         let (part, side) = (self.word(i), self.word(i + 1));

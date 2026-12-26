@@ -285,7 +285,7 @@ final class Book
             'event_always' => $true($w['event_near']['always']), // Ramadan and the quarters of a year need no such word
             'past' => $folded($w['clock_minutes']['past']),
             'to' => $folded($w['clock_minutes']['to']),
-            // half past, quarter to, also in other letters: ہاف پاسٹ, کوارٹر ٹو
+            // half past, quarter to; all but "to" also in other letters: ہاف پاسٹ
             'part_of_hour_half' => $folded($w['clock_minutes']['parts']['half']),
             'part_of_hour_quarter' => $folded($w['clock_minutes']['parts']['quarter']),
             'part_of_hour_past' => $folded($w['clock_minutes']['parts']['past']),

@@ -1943,7 +1943,8 @@ final class Reader
         $part = $is('part_of_hour_half', $i) ? 0.5 : ($is('part_of_hour_quarter', $i) ? 0.25 : null);
         $side = $is('part_of_hour_past', $i + 1) ? 1 : ($is('part_of_hour_to', $i + 1) ? -1 : null);
         $n = $part !== null && $side !== null ? $this->number($i + 2) : null;
-        if ($n !== null && $n['value'] >= 1 && $n['value'] <= 12) {
+        $isHour = $n !== null && $n['value'] >= 1 && $n['value'] <= 12;
+        if ($isHour && ($this->toks[$i]->latin || (! $this->hasUnitAfter($n['next']) && ! $this->thingAfter($n['next'] - 1)))) {
             return $this->timeFact($n['value'] + $side * $part, $n['next'], $i);
         }
 
