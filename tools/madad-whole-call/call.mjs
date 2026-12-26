@@ -21,11 +21,13 @@ export const MODEL = 'claude-messages';
 const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
 const MORE_OF_THE_CALL_MS = 2_000;
-/** Where the number of a line begins. */
-const NUMBER = / (?:(?:two|three|four|five|six|seven|eight|nine) thousand|بثلاثة آلاف|تین ہزار)/;
+/** Where the number of a line begins, also as the first word of a sentence. */
+const NUMBER = / (?:(?:[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|[Ss]ix|[Ss]even|[Ee]ight|[Nn]ine) thousand|بثلاثة آلاف|تین ہزار)/;
 
 const HERE = new URL('./calls/', import.meta.url);
-/** Every call there is, the one with the faults first. */
+/** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
+export const TEST_CALL = 'harbour';
+/** Every call that is checked in all its parts, the one with the faults first. */
 export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
 
 /** The call, each line with its number, its loudness and its place. */
@@ -34,10 +36,11 @@ export function readCall(name) {
   let at = call.starts_ms;
   call.name = name;
   call.ears ??= EARS;
-  call.lines = call.lines.map((line, i) => {
+  // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
+  call.lines = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices).map((line, i) => {
     const start_ms = at;
     at += line.ms + call.pause_ms;
-    return { ...line, n: i + 1, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
+    return { ...line, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
   // What our user presses after a line: it is settled by then, and nobody speaks yet.
   call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
@@ -59,11 +62,11 @@ export function tapeOf(call, side) {
 /**
  * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
  * write in digits. A line without a `look` is small talk to it. A `new_topic` is one that no fact of the file is about yet: it
- * has the name that was spoken.
+ * has the name that was spoken. `f` is the price of the line when it is not the first fact: "Yes, five thousand" has a yes before it.
  */
-function looksOf(call) {
+export function looksOf(call) {
   const answer = ({ topic, new_topic, ...look } = {}) => JSON.stringify({
-    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
+    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
     includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { en: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
   const about = call.lines.filter((line) => line.look).map((line) => ({

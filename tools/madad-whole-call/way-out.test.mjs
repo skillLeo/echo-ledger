@@ -79,6 +79,19 @@ test('a clip goes to AssemblyAI with the real key, and to nobody else', async ()
   assert.ok(audio_ms >= 1000 && audio_ms < 1100, `${audio_ms} ms`);
 });
 
+test('a clip goes to Groq with the real key, and counts for ten seconds at least', async () => {
+  await open({ keys: { soniox: KEYS.soniox, groq: 'test-groq-behind-the-way-out' } });
+  const wav = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data', 'latin1'), Buffer.from(new Uint32Array([32_000]).buffer), sound(1_000)]);
+  const form = new FormData();
+  for (const [name, value] of [['model', 'whisper-large-v3'], ['response_format', 'verbose_json']]) form.append(name, value);
+  form.append('file', new Blob([wav], { type: 'audio/wav' }), 'clip.wav');
+  const { status, json } = await send('POST', '/openai/v1/audio/transcriptions', { body: form });
+  assert.deepEqual([status, json.text.trim()], [200, 'from far away']);
+  assert.deepEqual(asked.map(({ host, port, headers }) => [host, port, headers.host, headers.authorization]), [['api.groq.com', 443, 'api.groq.com', 'Bearer test-groq-behind-the-way-out']]);
+  assert.deepEqual([near.requests().length, holds(far, MADE_UP)], [0, 0]);
+  assert.equal(way.asked[0].audio_ms, 10_000);
+});
+
 test('a stream goes to Soniox with the key it was lent, which nobody in the run sees', async () => {
   await open();
   const { status, json, text } = await lend();
@@ -127,7 +140,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {
@@ -166,6 +179,6 @@ test('a company that does not answer, and a start that says too little', async (
   await open({ ask: at(port) });
   const { status, text } = await send('POST', '/v1/transcribe', clip());
   assert.deepEqual([status, Object.values(KEYS).some((key) => text.includes(key))], [502, false]);
-  await assert.rejects(WayOut.start({ keys: { groq: 'test' }, pretend: near.port, most_usd: 1 }), /no way out to groq/);
+  await assert.rejects(WayOut.start({ keys: { openai: 'test' }, pretend: near.port, most_usd: 1 }), /no way out to openai/);
   for (const most_usd of [undefined, 0, NaN]) await assert.rejects(WayOut.start({ keys: KEYS, pretend: near.port, most_usd }), /how much/);
 });
