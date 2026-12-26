@@ -129,6 +129,9 @@
 /* Low windows: one line, and the whole of it over the captions after a press. */
 .mds-row { display: flex; flex: 0 1 auto; min-inline-size: 0; }
 .mds-row[data-full] { flex: 1 1 0; }
+/* The words of the green card stand whole before its time does. */
+.mds-row[data-full] { container: mds-row / inline-size; }
+@container mds-row (inline-size < 310px) { .mdc-end:has(> .mdg-time) { display: none; } }
 .mds-row > button { display: flex; flex: 1; align-items: center; min-inline-size: 0; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-md); background: var(--el-role-bg-surface); }
 .mds-row > button:hover { background: var(--el-role-state-hover); }
 /* A card is its own button: its colour goes to the edge. */
