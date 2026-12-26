@@ -20,7 +20,7 @@ use desktop_lib::audio::recorder::{CheckSink, Recorder, RecordingOutput};
 use desktop_lib::audio::sleep::Reading;
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::{RecorderLink, quiet_marker, recorder_loop};
-use desktop_lib::hearing::app::ticket;
+use desktop_lib::hearing::app::{ticket, Choice};
 use desktop_lib::hearing::sender::NoTicket;
 use desktop_lib::madad::call::{Calls, Here, Person as Picked};
 use desktop_lib::madad::desk::{self, Desk};
@@ -133,7 +133,7 @@ async fn a_whole_call() {
     // ---- the record of the call, and its way to the relay
     let app = Arc::new(TheApp { recording: recording.clone(), reads: plan.sides.me.reads.clone(), speaks: plan.sides.them.speaks.clone(), began: OnceLock::new(), looked: Mutex::new(None), captions: Mutex::new(HowCaptionsAre::On), over: OnceLock::new() });
     let link = RecorderLink::default();
-    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), session: session.clone(), relay: plan.relay.clone(), folder: plan.recording.clone(), link: link.clone(), line: Mutex::default(), linked: Notify::new() });
+    let here = Arc::new(TheCall { app: app.clone(), api: api.clone(), choice: Arc::default(), session: session.clone(), relay: plan.relay.clone(), folder: plan.recording.clone(), link: link.clone(), line: Mutex::default(), linked: Notify::new() });
     let calls = Calls::new(here.clone(), tokio::runtime::Handle::current());
     let looks = app.clone();
     let desk = Desk::new(calls.links(), Box::new(move || Some(looks.recorded())), || chrono::Local::now().to_rfc3339());
@@ -586,6 +586,8 @@ impl TheApp {
 struct TheCall {
     app: Arc<TheApp>,
     api: ApiClient,
+    /// What the app knows of the file of the call at the server.
+    choice: Arc<Mutex<Choice>>,
     session: String,
     relay: String,
     folder: PathBuf,
@@ -606,9 +608,9 @@ impl Here for TheCall {
     }
 
     fn ticket(&self, session: String, person: Picked) -> BoxFuture<'static, Result<RelayGrant, NoTicket>> {
-        let (api, relay) = (self.api.clone(), self.relay.clone());
+        let (api, relay, choice) = (self.api.clone(), self.relay.clone(), self.choice.clone());
         Box::pin(async move {
-            let grant = ticket(&api, &session, &person, vec![]).await?;
+            let grant = ticket(&api, &session, &person, &choice, vec![]).await?;
             // The server knows its relay by a public name and a pinned key; this one is on 127.0.0.1.
             Ok(RelayGrant { url: format!("ws://{relay}/v1/call"), ..grant })
         })
