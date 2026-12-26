@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Enums\WorkspaceRole;
 use App\Jobs\ReadForFactsJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -14,6 +15,7 @@ use App\Models\ClientTopic;
 use App\Models\RequestSubmission;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
@@ -27,8 +29,10 @@ use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Reading\ReadPapers;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestSubmissionFiling;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
@@ -195,6 +199,50 @@ describe('a new paper', function (): void {
         expect(ClientFactSource::query()->withoutGlobalScopes()->count())->toBe(0);
     });
 
+    it('is nothing that somebody else of the same team may ask the price of, or say yes to', function () {
+        $paper = papersPaste($this->w, papersOfPages(11));
+        papersRun();
+        $mate = User::factory()->create();
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($this->w['client']->workspace_id), $mate, WorkspaceRole::Admin);
+
+        expect($this->papers->priceOf($this->w['client'], $mate))->toBe(['papers' => 0, 'pages' => 0, 'usd' => 0.0, 'counting' => 0])->and($this->papers->readOld($this->w['client'], $mate, 99.0))->toBe(0);
+        papersRun();
+        expect(paperState($paper))->toBe(['state' => 'waiting', 'reason' => 'long'])->and($this->model->asked)->toBe([]);
+    });
+
+    it('is not read, and has no price, for a person who does not have the page while others have it', function () {
+        app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, false, 0, [], [User::factory()->create()->id]);
+        expect(ReadForFacts::isOpen())->toBeTrue();
+        $paper = papersPaste($this->w);
+        papersRun();
+
+        expect(paperState($paper))->toBeNull()->and($this->model->asked)->toBe([])
+            ->and($this->papers->priceOf($this->w['client'], $this->w['user'])['counting'])->toBe(0)->and(ClientFactSource::query()->withoutGlobalScopes()->count())->toBe(0);
+    });
+
+    it('is not next while it waits for a yes, however long that takes and whatever else is read', function () {
+        $long = papersPaste($this->w, papersOfPages(11));
+        papersRun();
+        $this->travel(1)->hours();
+        $door = ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id);
+        expect($door->nextToRead())->toBeNull();
+
+        $new = papersPaste($this->w, 'The app is 3,000 riyals.');
+        expect($door->nextToRead())->toBe(['paper_id' => $new->id, 'edited' => false]);
+        papersRun();
+        expect(paperState($new)['state'])->toBe('read')->and(paperState($long))->toBe(['state' => 'waiting', 'reason' => 'long'])->and($this->model->asked)->toHaveCount(1);
+    });
+
+    it('is left for its own job by one that only looks at corrected words', function () {
+        $paper = papersPaste($this->w);
+        $file = $this->w['client'];
+        app(ReadForFacts::class)->next($file->id, (int) $file->workspace_id, (int) $file->user_id, look: true);
+        expect($this->model->asked)->toBe([])->and(paperState($paper))->toBe(['state' => 'waiting', 'reason' => null]);
+
+        papersRun();
+        expect($this->model->asked)->toHaveCount(1)->and(paperState($paper)['state'])->toBe('read');
+    });
+
     it('leaves a picture alone, and does not count it as unread', function () {
         $photo = ClientFile::query()->create(['workspace_id' => $this->w['client']->workspace_id, 'user_id' => $this->w['user']->id, 'client_id' => $this->w['client']->id,
             'name' => 'Photo.jpg', 'mime' => 'image/jpeg', 'size_bytes' => 9, 'status' => 'ready', 'path' => 'x']);
@@ -318,6 +366,14 @@ describe('the same paper twice', function (): void {
         expect(paperState($this->copy))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($this->copy))->toBe(['L1 website-price 5000 ok'])->and($this->model->asked)->toHaveCount(2);
     });
 
+    it('has its copy read when nobody could read the first one', function (string $state, string $reason) {
+        ClientFactSource::query()->withoutGlobalScopes()->where('client_file_id', $this->first->id)->update(['state' => $state, 'reason' => $reason]);
+        $third = papersPaste($this->w);
+        papersRun();
+
+        expect(paperState($third))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($third))->toBe(['L1 website-price 5000 ok'])->and($this->model->asked)->toHaveCount(2);
+    })->with([['failed', 'refused'], ['skipped', 'empty']]);
+
     it('finds at night that the first one went without a word', function () {
         ClientFile::query()->findOrFail($this->first->id)->deleteQuietly();
         papersRun();
@@ -362,6 +418,18 @@ describe('a paper that goes', function (): void {
         papersRun();
 
         expect(ClientFact::query()->withoutGlobalScopes()->pluck('client_id')->all())->toBe([$other->id])->and(paperState($this->paper)['state'])->toBe('read')->and($this->model->asked)->toHaveCount(2);
+    });
+
+    it('keeps what it said when it is back before anybody looked', function () {
+        $other = Client::factory()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id]);
+        DB::transaction(function () use ($other): void {
+            foreach ([$other->id, $this->w['client']->id] as $project) {
+                ClientFile::query()->findOrFail($this->paper->id)->forceFill(['client_id' => $project])->save();
+            }
+        });
+
+        expect(paperFacts($this->paper))->toBe(['L1 website-price 5000 ok'])->and(papersTopics($this->w))->toBe(['website-price'])->and($this->door->forgetPaper($this->paper->id))->toBe([])
+            ->and(paperState($this->paper)['state'])->toBe('read');
     });
 
     it('lets what the person had put behind it stand again when it moves', function () {
