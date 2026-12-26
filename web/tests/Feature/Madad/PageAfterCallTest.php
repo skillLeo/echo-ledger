@@ -78,6 +78,20 @@ function pageRefused(Closure $press): ?Reason
     return null;
 }
 
+/** The line [$says] stands in the box that says it is not in the price, whole, and nowhere else on the page. */
+function pageSaysNotInPrice(TestResponse $page, string $says): void
+{
+    $html = (string) $page->getContent();
+    $box = Str::match('~<section class="group not_included">(.*?)</section>~s', $html);
+    foreach (preg_split('/ [|·] /u', $says) ?: [] as $part) {
+        expect($box)->toContain($part);
+    }
+    foreach (['osting', 'استضافة'] as $word) {
+        expect(substr_count($html, $word))->toBe(substr_count($box, $word));
+    }
+    expect($box)->toMatch('/osting|استضافة/u');
+}
+
 const PAGE_YES = ['answer' => 'yes', 'name' => 'James Carter'];
 
 // ---- The switch --------------------------------------------------------------------------------------------------------
@@ -110,7 +124,7 @@ it('shows the page to the person of the link, in its languages, and says who it 
 
     expect($token)->toMatch('/\A[A-Za-z0-9]{22}\z/');
     pageGet($token)->assertOk()->assertSee('Khalid Al Amri')->assertSee('James Carter')->assertSee('5,000 SAR')->assertSee('Tuesday 5 January 2027')->assertSee('Thursday 14 January 2027')
-        ->assertSee('50%')->assertSee('Still open: 800 SAR')
+        ->assertSee('50%')->assertSeeInOrder(['Still open', 'Logo, 800 SAR. Which day will you pay?'])
         ->assertHeader('Referrer-Policy', 'no-referrer')->assertHeader('X-Robots-Tag', 'noindex, nofollow')->assertHeader('Cache-Control', 'no-store, private');
     pageGet($token, '?lang=ar')->assertOk()->assertSee('dir="rtl"', false)->assertSee('خالد العمري')->assertSee('جيمس كارتر')->assertSee('السعر');
     pageGet($token, '/copy')->assertOk()->assertSee('5,000 SAR')->assertHeader('Content-Disposition', 'attachment; filename="agreement-record.html"');
@@ -119,9 +133,11 @@ it('shows the page to the person of the link, in its languages, and says who it 
 it('writes nothing when it is opened, whoever opens it and however', function () {
     $w = pageWorld();
     $open = pageLink($w);
+    $seen = substr(pageForm(pageGet($open))['fingerprint'], 0, 16);
+    pageGet($open, '?step=yes&seen='.$seen)->assertSee('One last look');
     $before = pageEveryRow();
     foreach (['WhatsApp/2.23.20.0', 'facebookexternalhit/1.1 Facebot Twitterbot/1.0', 'Mozilla/5.0 (compatible; Googlebot/2.1)'] as $agent) {
-        foreach (['', '?step=no', '?step=done', '?answer=yes&name=James', '?answer=opened', '?digits=4711&answer=digits', '/copy'] as $rest) {
+        foreach (['', '?step=no', '?step=yes', '?step=yes&seen='.$seen, '?step=change&seen='.$seen, '?step=done', '?answer=yes&name=James', '?answer=opened', '?digits=4711&answer=digits', '/copy', '/copy?as=calendar'] as $rest) {
             foreach (['GET', 'HEAD', 'OPTIONS'] as $method) {
                 $answer = $this->call($method, "/m/a/{$open}{$rest}", server: ['HTTP_USER_AGENT' => $agent]);
                 expect($answer->status())->toBe(200)->and($answer->headers->getCookies())->toBe([]);
@@ -163,9 +179,9 @@ it('saves one yes with the name, once, also when the same press comes again an h
 
     pagePost($token, [...$form, 'answer' => 'yes', 'name' => ' . '])->assertStatus(422)->assertSee('Please write your name');
     expect(pagePresses($w))->toBe(['sent']);
-    pagePost($token, [...$form, ...PAGE_YES])->assertOk()->assertSee('Thank you');
+    pagePost($token, [...$form, ...PAGE_YES])->assertOk()->assertSee('Both of you said yes.');
     $this->travel(1)->hours();
-    pagePost($token, [...$form, ...PAGE_YES])->assertOk()->assertSee('Thank you');
+    pagePost($token, [...$form, ...PAGE_YES])->assertOk()->assertSee('Both of you said yes.');
 
     $page = $w['door']->page($w['page']);
     expect(pagePresses($w))->toBe(['sent', 'yes'])
@@ -210,7 +226,7 @@ it('is agreed only when everybody said yes, each on their own link', function ()
     expect($w['door']->page($w['page'])->state())->not->toBe(State::Agreed);
     // Neither page says what the other one answered.
     pagePress($helen, ['answer' => 'no', 'reason' => 'talk first', 'words' => 'HELENWORDS'])->assertOk();
-    pageGet($james)->assertOk()->assertDontSee('HELENWORDS')->assertSee('Confirmed on this page');
+    pageGet($james)->assertOk()->assertDontSee('HELENWORDS')->assertSee("Your yes is saved with the name \u{2068}James Carter\u{2069}.")->assertDontSee('Everybody said yes');
     pagePress($helen, ['answer' => 'yes', 'name' => 'Helen Ward'])->assertOk()->assertSee('Everybody said yes');
 
     expect($w['door']->page($w['page'])->state())->toBe(State::Agreed)->and(pagePresses($w))->toBe(['sent', 'yes', 'no', 'yes']);
@@ -258,7 +274,7 @@ it('saves a no with its reason and words, takes it back once, and takes a yes af
 
     pagePress($token, ['answer' => 'no', 'reason' => 'because'])->assertStatus(422)->assertSee('Please choose why');
     pagePress($token, ['answer' => 'no', 'reason' => 'more time', 'words' => str_repeat('a', 501)])->assertStatus(422)->assertSee('at most 500 letters');
-    pagePress($token, ['answer' => 'no', 'reason' => 'more time', 'words' => '<b>Next week</b> <script>x</script>'])->assertOk()->assertSee('sees your answer now')->assertDontSee('<b>Next', false);
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time', 'words' => '<b>Next week</b> <script>x</script>'])->assertOk()->assertSee('has your answer')->assertSee('Nothing is agreed.')->assertDontSee('<b>Next', false);
     expect($w['door']->page($w['page'])->answerOf('james')['data'])->toBe(['reason' => 'more time', 'words' => '<b>Next week</b> <script>x</script>'])
         ->and(pageVersions($w)[0]->status)->toBe('different');
 
@@ -304,7 +320,8 @@ it('always says that something is not in the price, whatever else its line has',
     $points = fn (string $language): array => array_map(fn (array $point): string => implode(' | ', $point), pageVersions($w)[1]->shown()[$language]['points']);
 
     expect(array_last($points('en')))->toBe($en)->and(array_last($points('ar')))->toBe($ar);
-    pageGet($token = pageLink($w))->assertOk()->assertSee(explode(' | ', $en)[1]);
+    pageSaysNotInPrice(pageGet($token = pageLink($w))->assertOk(), $en);
+    pageSaysNotInPrice(pageGet($token, '?lang=ar')->assertOk(), $ar);
     pageGet($token, '/copy')->assertOk()->assertSee(explode(' | ', $en)[1])->assertSee(explode(' | ', $ar)[1]);
 })->with([
     'a name' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة']], 'Hosting | Not in this price', 'الاستضافة | غير مشمول في السعر'],
@@ -322,7 +339,7 @@ it('says it too for a line the other person adds, once both sides agreed', funct
     $w['door']->press($w['page'], fn (Page $page, int $at) => $page->reply([$page->answerOf('james')['data']['changes'][0]['id'] => 'accept'], $page->standing(), $at));
 
     expect($w['door']->page($w['page'])->state())->toBe(State::Agreed)->and(array_last(pageVersions($w)[1]->shown()['en']['points']))->toBe(['Hosting', 'Not in this price · 800 SAR']);
-    pageGet($token)->assertOk()->assertSee('Not in this price · 800 SAR');
+    pageSaysNotInPrice(pageGet($token)->assertOk(), 'Hosting | Not in this price · 800 SAR');
 });
 
 it('takes changes with our own ids, and is agreed at once when the owner accepts all of them', function () {
