@@ -18419,15 +18419,22 @@
   {
    "id": "R1431",
    "lang": "ur",
-   "text": "فلائٹ تینتھ آف ستمبر کو ہے",
+   "text": "سیون تینتھ آف مئی کو آنا",
    "facts": [
     [
-     "date",
-     "10-9",
+     "month",
+     "5",
      null
     ]
    ],
-   "note": "the tenth of September"
+   "note": "\"seventeenth\" cut in two is no tenth of May"
+  },
+  {
+   "id": "R1438",
+   "lang": "ur",
+   "text": "مسٹر ٹاؤسن آئے",
+   "facts": [],
+   "note": "a name, and no thousand"
   },
   {
    "id": "R1418",
