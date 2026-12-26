@@ -17,6 +17,7 @@ use App\Services\Madad\Agreed\PageChanges;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\PageMarks;
+use App\Services\Madad\Agreed\PageNews;
 use App\Services\Madad\Agreed\PageOnLink;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
@@ -369,12 +370,13 @@ final class AgreementPageController extends Controller
             $next = match ($what) {
                 'put' => PageFields::put($list, $which, $typed, $language),
                 'out' => PageFields::out($list, $which, $typed),
-                'drop' => $list->without($which),
-                'unpick' => $list->withPick(PageFields::line($page->page, $which)['id'] ?? throw new Refused(Reason::UnknownLine), null),
+                'drop' => PageFields::dropped($list, $which),
+                'unpick' => PageFields::unpicked($list, $which),
                 default => $list,
             };
         } catch (NotClear $notClear) {
-            return $show('line', $list, $notClear->note, $which, $typed);
+            // What stays because others lean on it is said above the list; everything else in the sheet of its line.
+            return in_array($what, ['drop', 'unpick'], true) ? $show('change', $list, $notClear->note) : $show('line', $list, $notClear->note, $which, $typed);
         } catch (Refused) {
             return $show('change', $list, 'not_kept');
         }
@@ -532,6 +534,7 @@ final class AgreementPageController extends Controller
         // On the page to read a question stays where it stands, with their answer in it. The sheets show what the yes would be for.
         $look = new PageLook($now, $person, $view['language'], $step === 'ask' ? [] : $picks);
         $words = self::words($view['language']);
+        $news = $step === 'ask' && $answers && $answer === null && ! $isLate ? PageNews::of($now, $person, $view['language']) : null;
         $sent = $answers ? PageChanges::sent($now, $person) : PageChanges::none($now);
         $list = match (true) {
             in_array($step, ['change', 'line', 'question'], true) => $list ?? self::listToGoOn($request, $now, $sent, $picks),
@@ -556,6 +559,7 @@ final class AgreementPageController extends Controller
             'mostFiles' => PageFiles::MOST,
             'numbers' => array_flip(array_column($now->body()['points'], 'id')),
             'look' => $look,
+            'news' => $news,
             'step' => $step,
             'note' => $note,
             'title' => str_replace(':person', "\u{2068}".$look->reader()."\u{2069}", $words['is_right']),
@@ -588,7 +592,8 @@ final class AgreementPageController extends Controller
             'wrote' => match (true) {
                 // A question that they began to write as a change.
                 $step === 'question' && $note === null => ['words' => self::typedIn($request)['text'] ?? ''],
-                $note === null => [],
+                // Somebody who gave their name to an earlier version of this page does not type it again. They can change it.
+                $note === null => $step === 'yes' && array_any($now->events(), static fn (array $one): bool => $one['who'] === $person && in_array($one['what'], ['yes', 'changes'], true)) ? ['name' => $look->reader()] : [],
                 default => array_map(static fn (mixed $typed): string => is_string($typed) ? self::cut($typed) : '', $request->only(['name', 'reason', 'words'])),
             },
             'letters' => self::LETTERS,

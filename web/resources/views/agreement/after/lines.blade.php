@@ -36,7 +36,11 @@
         {{-- Enter on an offered day means the first button of its form. This one, and not the pencil of the first line. --}}
         <button form="go" name="step" value="{{ $mayYes ? 'yes' : 'change' }}" hidden></button>
     @endif
-    <h1>{{ $isAgreed ? $say('agreed') : $title }}</h1>
+    <h1>{{ $isAgreed ? $say('agreed') : ($news === null ? $title : $say($news->isAnswer ? 'news_answered' : 'news_changed')) }}</h1>
+@endif
+@if ($news !== null && ! $isDrawn)
+    @include('agreement.after.news')
+    <details class="only" @if ($note !== null || $pick !== []) open @endif><summary>{{ $say('news_whole') }}</summary>
 @endif
 @if ($look->title() !== '')
     <p class="about narrow">{{ $look->title() }}</p>
@@ -60,4 +64,7 @@
 @foreach ($groups->get('last', []) as $group)
     @include('agreement.after.group')
 @endforeach
+@if ($news !== null && ! $isDrawn)
+    </details>
+@endif
 <p class="t2 by">{{ $say('by') }} {{ $say('free') }}</p>

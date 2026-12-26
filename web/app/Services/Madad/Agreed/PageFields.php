@@ -25,7 +25,7 @@ final class PageFields
     public const NAMES = ['why', 'money', 'unit', 'percent', 'date', 'time', 'text', 'group', 'who', 'offer'];
 
     /** No list of words knows every way to ask, but whoever writes a question mark asks. */
-    private const ASKS = '/[?\x{061f}\x{2e2e}\x{ff1f}\x{fe56}]/u';
+    private const ASKS = '/[?\x{00bf}\x{037e}\x{055e}\x{061f}\x{1367}\x{203d}\x{2047}-\x{2049}\x{2753}\x{2754}\x{2e18}\x{2e2e}\x{fe16}\x{fe56}\x{ff1f}]/u';
 
     /**
      * The fields of [$line] with what stands in them now; none for a question that has a value and no offered answer: only words
@@ -135,6 +135,20 @@ final class PageFields
         $line = self::line($changes->page, $which) ?? throw new Refused(Reason::UnknownLine);
 
         return self::kept(static fn (): PageChanges => $changes->with(['kind' => 'remove', ...self::why($typed), 'line' => $line['id']]));
+    }
+
+    /** [$changes] without the change [$id], and without those that were only for it. */
+    public static function dropped(PageChanges $changes, string $id): PageChanges
+    {
+        return self::kept(static fn (): PageChanges => $changes->without($id));
+    }
+
+    /** [$changes] with the question of line [$which] open again. */
+    public static function unpicked(PageChanges $changes, string $which): PageChanges
+    {
+        $line = self::line($changes->page, $which) ?? throw new Refused(Reason::UnknownLine);
+
+        return self::kept(static fn (): PageChanges => $changes->withPick($line['id'], null));
     }
 
     /** @return Line|null the line of the page with the number [$which] */
