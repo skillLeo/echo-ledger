@@ -1814,6 +1814,139 @@ async fn a_small_number_behind_an_and_is_no_piece_of_the_price() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The answer of a third engine goes on past the line, or begins before it, in the middle of its number. "5000" of "5000 and 900 dirhams" is no
+/// yes for 5,000, and "1 year" of "1 year and 6 months" none for a year.
+#[tokio::test(start_paused = true)]
+async fn a_piece_of_another_number_at_the_edge_of_the_line_is_no_yes() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third) in [
+        ("en", "The price is 5000 now.", "5000", "The price is 5000 and 900 dirhams now."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 and 900 dirhams."),
+        ("en", "The price is 200 now.", "200", "The price is 200 and 50 thousand riyals now."),
+        ("en", "900 dirhams is the price.", "900", "5000 and 900 dirhams is the price."),
+        ("en", "The price is 4000 now.", "4000", "The price is 4000 and 5 hundred riyals now."),
+        ("en", "It takes 1 year.", "1", "It takes 1 year and 6 months."),
+        ("en", "6 months is what we need.", "6", "1 year and 6 months is what we need."),
+        ("ar", "السعر 50 ألف ريال الآن.", "50", "السعر 200 و50 ألف ريال الآن."),
+        ("ar", "السعر 5000 الآن.", "5000", "السعر 5000 و900 درهم الآن."),
+        ("ar", "السعر 5000.", "5000.", "السعر 5000 و900 درهم."),
+        ("ar", "المدة 2 سنة.", "2", "المدة 2 سنة و6 أشهر."),
+        ("ar", "6 أشهر هي المدة.", "6", "سنة و6 أشهر هي المدة."),
+        ("ur", "6 مہینے چاہیے۔", "6", "ایک سال اور 6 مہینے چاہیے۔"),
+        ("ur", "قیمت 5000 ہے۔", "5000", "قیمت 5000 اور 900 درہم ہے۔"),
+        ("ur", "900 درہم قیمت ہے۔", "900", "5000 اور 900 درہم قیمت ہے۔"),
+        ("ur", "مدت 2 سال ہے۔", "2", "مدت 2 سال اور 6 مہینے ہے۔"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (line, unsure, sound), line, third, late).await;
+            if !end.was_red || end.was_clear {
+                wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+            }
+        }
+    }
+    // Two ears that do not agree, and an answer that has the number of one of them as a piece.
+    for (lang, one, two, third) in [
+        ("en", "5000.", "6000.", "5000 and 900."),
+        ("ar", "5000.", "6000.", "5000 و900."),
+        ("ur", "5000۔", "6000۔", "5000 اور 900۔"),
+    ] {
+        let end = the_end(lang, (one, "", None), two, third, false).await;
+        if !end.was_red || end.was_clear {
+            wrong.push(format!("{one} / {two} / {third}: {:?}, red {}", end.states, end.was_red));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Another thing behind the "and" is no piece: the price is confirmed.
+#[tokio::test(start_paused = true)]
+async fn another_thing_behind_an_and_past_the_line_takes_no_yes_away() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third) in [
+        ("en", "It takes 1 year and 6 months.", "6", "It takes 1 year and 6 months."),
+        ("ar", "المدة 2 سنة و6 أشهر.", "و6", "المدة 2 سنة و6 أشهر."),
+        ("ur", "مدت 2 سال اور 6 مہینے ہے۔", "6", "مدت 2 سال اور 6 مہینے ہے۔"),
+        ("en", "The price is 5000 now.", "5000", "The price is 5000 and 3 shops are ready now."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 3 shops are ready."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 6 months are free."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال و3 محلات جاهزة."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 3 دکانیں تیار ہیں۔"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (line, unsure, sound), line, third, late).await;
+            if end.was_red || end.states.iter().any(|state| state != "clear") {
+                wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// "4000 and 5" with nothing behind the 5 that is counted may be 4,005: nobody has confirmed the 4,000.
+#[tokio::test(start_paused = true)]
+async fn a_small_number_that_counts_nothing_may_be_a_piece_of_the_price() {
+    let mut wrong = Vec::new();
+    for (lang, line) in [
+        ("en", "The rent is 4000 and 5."),
+        ("en", "The rent is 4000 and 5 now."),
+        ("en", "The rent is 4000 and 5, and the shops are ready."),
+        ("ar", "الإيجار 4000 و5."),
+        ("ar", "الإيجار 4000 و5 الآن."),
+        ("ur", "کرایہ 4000 اور 5 ہے۔"),
+        ("ur", "کرایہ 4000 اور 5۔"),
+    ] {
+        for (unsure, sound, late) in ways("4000") {
+            let end = the_end(lang, (line, unsure, sound), line, line, late).await;
+            if !end.was_red || end.states[0] != "not_checked" {
+                wrong.push(format!("{line}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// "At 5" and "at 5 pm" are one time, whoever wrote the "pm". "5 am" beside "5 pm" is another one.
+#[tokio::test(start_paused = true)]
+async fn a_time_with_and_without_its_half_of_the_day_is_one_time() {
+    let mut wrong = Vec::new();
+    for (lang, short, unsure, long, other) in [
+        ("en", "We meet at 5 then.", "5", "We meet at 5 pm then.", "We meet at 5 am then."),
+        ("en", "We meet at 5 then.", "5", "We meet at 5 pm then.", "We meet at 9 pm then."),
+        ("en", "We meet at 5 then.", "5", "We meet at 5 then.", "We meet at 9 then."),
+        ("en", "We meet at 5:30 then.", "5:30", "We meet at 5:30 pm then.", "We meet at 5:30 am then."),
+        ("ar", "نلتقي الساعة 5 إن شاء الله.", "5", "نلتقي الساعة 5 مساء إن شاء الله.", "نلتقي الساعة 5 صباحا إن شاء الله."),
+        ("ur", "ہم 5 بجے ملیں گے۔", "5", "ہم شام 5 بجے ملیں گے۔", "ہم صبح 5 بجے ملیں گے۔"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            for (one, two, third, is_one) in
+                [(short, long, long, true), (long, short, long, true), (short, long, short, true), (short, short, long, true), (short, long, other, false), (long, long, other, false)]
+            {
+                let end = the_end(lang, (one, unsure, sound), two, third, late).await;
+                if is_one == end.was_red || is_one != end.was_clear {
+                    wrong.push(format!("{one} / {two} / {third}, {sound:?}, late {late}: {:?}, red {}, {:?}", end.states, end.was_red, end.texts()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Ear 1 wrote two pieces without a coin and ear 2 the whole price with it. The question has the words of ear 2, and its coin.
+#[tokio::test(start_paused = true)]
+async fn the_question_about_two_pieces_keeps_the_coin_of_the_other_ear() {
+    for (lang, pieces, unsure, whole, unit, wanted) in [
+        ("en", "The price is 5000 and 600 now.", "600", "The price is 5,600 dirhams now.", "dirham", ["5,600 dirhams", "5000 and 600"]),
+        ("ar", "السعر 5000 و600 الآن.", "و600", "السعر 5,600 درهم الآن.", "dirham", ["5,600 درهم", "5000 و600"]),
+        ("ur", "قیمت 5000 اور 600 ہے۔", "600", "قیمت 5,600 درہم ہے۔", "dirham", ["5,600 درہم", "5000 اور 600"]),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (pieces, unsure, sound), whole, whole, late).await;
+            assert_eq!((end.states[0].as_str(), end.texts()), ("ask", wanted.to_vec()), "{sound:?}, late {late}: {}", end.line);
+            assert_eq!(end.last()["readings"][0]["unit"], unit, "{sound:?}, late {late}: {}", end.line);
+        }
+    }
+}
+
 /// Ear 1 left the coin out, ear 2 wrote riyals and the third one dollars. The question has both coins, as it has when ear 1 wrote the riyals.
 #[tokio::test(start_paused = true)]
 async fn the_question_has_both_coins_also_when_ear_1_wrote_none() {
@@ -1974,6 +2107,75 @@ async fn made_up_lines(lang: &'static str, seed: u64, count: usize) {
     assert!(wrong.is_empty(), "{} of {count}:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
     // It is no proof when nothing is ever clear or asked.
     assert!(clear > count / 5 && asked > count / 5, "{clear} clear, {asked} asked of {count}");
+}
+
+/// `count` made-up lines whose third ear has the ears' own number as one piece of another one, at the start, in the middle and at the end of the
+/// line: no yes, so the number is red and never clear.
+async fn made_up_pieces_of_another_number(lang: &'static str, seed: u64, count: usize) {
+    let mut make = MadeUp { seed, lang };
+    let (and, thousand, years, months, coins): (_, _, _, _, &[&str]) = match lang {
+        "ar" => (" و", "ألف", "سنوات", "أشهر", &["ريال", "درهم", "دولار"]),
+        "ur" => (" اور ", "ہزار", "سال", "مہینے", &["ریال", "درہم", "روپے"]),
+        _ => (" and ", "thousand", "years", "months", &["riyals", "dirhams", "dollars"]),
+    };
+    let mut wrong = Vec::new();
+    for n in 0..count {
+        let (big, small, coin) = (2 + make.below(8), 1 + make.below(9), make.one_of(coins));
+        let ten = make.one_of(&[20, 40, 50, 60]);
+        // The two pieces, and what the number has behind it.
+        let (first, last, behind) = match make.below(4) {
+            0 | 1 => (format!("{big}000"), format!("{small}00"), coin.to_owned()),
+            2 => (format!("{small}00"), format!("{ten} {thousand}"), coin.to_owned()),
+            _ => (format!("{} {years}", 3 + make.below(7)), (3 + make.below(7)).to_string(), months.to_owned()),
+        };
+        let whole = format!("{first}{and}{last} {behind}");
+        let is_first = make.below(2) == 0;
+        let own = match (is_first, make.below(2)) {
+            (true, 0) if behind != months => format!("{first} {behind}"),
+            (true, _) => first,
+            (false, _) => format!("{last} {behind}"),
+        };
+        let (from, to) = match (lang, make.below(6)) {
+            (_, 0) => ("", "."),
+            ("en", 1) => ("", " is what we said."),
+            ("en", 2) => ("We said ", "."),
+            ("en", 3) => ("We said ", " now."),
+            ("en", 4) => ("So for the whole shop we said ", " and that is all of it."),
+            ("en", _) => ("So for the whole shop we said ", "."),
+            ("ar", 1) => ("", " هذا السعر."),
+            ("ar", 2) => ("قلنا ", "."),
+            ("ar", 3) => ("قلنا ", " الآن."),
+            ("ar", 4) => ("يعني للمحل كامل قلنا ", " وهذا كل شيء."),
+            ("ar", _) => ("يعني للمحل كامل قلنا ", "."),
+            (_, 1) => ("", " کہا تھا۔"),
+            (_, 2) => ("ہم نے کہا ", "۔"),
+            (_, 3) => ("ہم نے کہا ", " ہے۔"),
+            (_, 4) => ("تو پوری دکان کے لیے ہم نے ", " کہا تھا اور بس۔"),
+            (_, _) => ("تو پوری دکان کے لیے ہم نے کہا ", "۔"),
+        };
+        let line = |number: &str| -> &'static str { format!("{from}{number}{to}").leak() };
+        let (own, third, late) = (line(&own), line(&whole), make.below(2) == 0);
+        let end = the_end(lang, (own, "", Some("quiet")), own, third, late).await;
+        if !end.was_red || end.was_clear {
+            wrong.push(format!("{n}: {own} / {third}, late {late}: {:?}, red {}", end.states, end.was_red));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {count}:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_piece_of_another_number_is_never_a_yes_in_english() {
+    made_up_pieces_of_another_number("en", 7, 400).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_piece_of_another_number_is_never_a_yes_in_arabic() {
+    made_up_pieces_of_another_number("ar", 77, 400).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_piece_of_another_number_is_never_a_yes_in_urdu() {
+    made_up_pieces_of_another_number("ur", 777, 400).await;
 }
 
 #[tokio::test(start_paused = true)]

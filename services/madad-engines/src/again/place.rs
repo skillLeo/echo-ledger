@@ -12,7 +12,7 @@ use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
 use madad_core::names::sounds;
 use madad_core::settle::alike;
-use madad_core::text::{Token, arabic_letters, slice, tokens};
+use madad_core::text::{Token, arabic_letters, fold, slice, tokens};
 
 use crate::clip::Clip;
 use crate::engine::Pending;
@@ -311,13 +311,53 @@ fn cut(line: &[Token], all: &[Token], text: &str, lang: &str) -> Range<usize> {
         return 0..0;
     };
     let mut piece = first.start..last.end.max(first.start);
-    for fact in read(text, Some(lang)) {
-        let (Ok(start), Ok(stop)) = (usize::try_from(fact.start), usize::try_from(fact.end)) else { continue };
-        if start < piece.end && stop > piece.start {
-            piece = piece.start.min(start)..piece.end.max(stop);
-        }
+    let facts = read(text, Some(lang));
+    let whole = |(k, fact): (usize, &Fact)| Some((usize::try_from(begins(&facts, k, text, lang)).ok()?, usize::try_from(fact.end).ok()?));
+    let whole: Vec<(usize, usize)> = facts.iter().enumerate().filter_map(whole).collect();
+    loop {
+        let touches = |(start, stop): &&(usize, usize)| *start < piece.end && *stop > piece.start && (*start < piece.start || *stop > piece.end);
+        let Some((start, stop)) = whole.iter().find(touches) else { return piece };
+        piece = piece.start.min(*start)..piece.end.max(*stop);
     }
-    piece
+}
+
+const AND: [&str; 4] = ["and", "و", "اور", "aur"];
+
+/// Where the number begins that `facts[k]` is the last part of. "5000 and 900" may be one number, and "1 year and 6 months" is one.
+fn begins(facts: &[Fact], k: usize, text: &str, lang: &str) -> i64 {
+    let fact = &facts[k];
+    let before = k.checked_sub(1).map(|k| &facts[k]).filter(|before| is_joined(before, fact, text, lang)).map(|before| before.start);
+    let of_two = fact.pieces.as_ref().filter(|_| !is_apart(fact, text, lang)).map(|two| two.at.0);
+    // "A year and 6 months" in a language that says no "a".
+    let of_a_year = || {
+        let words = tokens(text, lang);
+        let at = words.iter().position(|word| word.end as i64 > fact.start)?;
+        let [year, and] = words.get(at.checked_sub(2)?..at)? else { return None };
+        let is_long = || matches!(&read(&format!("1 {}", year.text), Some(lang))[..], [one] if one.kind == "duration");
+        (fact.kind == "duration" && AND.contains(&and.text.as_str()) && and.gap.trim().is_empty() && is_long()).then_some(year.start as i64)
+    };
+    [before, of_two, of_a_year()].into_iter().flatten().fold(fact.start, i64::min)
+}
+
+/// Two numbers with nothing but an "and" between them that say one thing: "1 year and 6 months", "4000 and 5 hundred riyals".
+fn is_joined(first: &Fact, last: &Fact, text: &str, lang: &str) -> bool {
+    let (Ok(from), Ok(to)) = (usize::try_from(first.end), usize::try_from(last.start)) else { return false };
+    let between = slice(&text.chars().collect::<Vec<_>>(), from, to);
+    let is_of_one = match (first.kind.as_str(), last.kind.as_str()) {
+        ("duration", "duration") => true,
+        ("number", "number" | "amount") => !is_apart(last, text, lang),
+        // "5 and 20 years". "4000 and 3 months free" are two things.
+        ("number", "duration" | "percent") => first.value.num().is_some_and(|value| value < 1_000.0),
+        _ => false,
+    };
+    is_of_one && (between.trim().is_empty() || AND.contains(&between.trim()))
+}
+
+/// How many times `one` stands in `text` as a part of a longer number.
+fn parts(text: &str, one: &Fact, lang: &str) -> usize {
+    let facts = read(text, Some(lang));
+    let is_part = |k: usize| begins(&facts, k, text, lang) < facts[k].start || k + 1 < facts.len() && begins(&facts, k + 1, text, lang) <= facts[k].start;
+    (0..facts.len()).filter(|k| same(&facts[*k], one) && is_part(*k)).count()
 }
 
 /// The most words of an answer such as "no problem", which is a yes with a "no" in it.
@@ -433,17 +473,32 @@ fn in_pieces(text: &str, lang: &str) -> Vec<(Fact, Vec<Fact>)> {
     all.iter().filter_map(of_two).collect()
 }
 
-/// "4000 and 3 shops": a price and a count. Nobody who hears 4,003 writes it like this, and `last` has no coin that says something else.
-/// "5000 and 600" may be one number, and so may "200 and 5".
-pub fn is_apart(last: &Fact) -> bool {
-    last.pieces.as_ref().is_some_and(|two| !two.alone && two.value >= 1_000.0) && last.value.num().is_some_and(|value| value < 10.0)
+/// Words that nobody counts: behind them a small number is no count.
+const NOT_COUNTED: &[&str] = &[
+    "a", "an", "and", "are", "as", "at", "but", "each", "for", "from", "if", "in", "is", "it", "maybe", "no", "of", "ok", "okay", "on", "only", "or", "per", "please", "right",
+    "so", "that", "the", "then", "this", "to", "today", "tomorrow", "total", "was", "we", "will", "with", "would", "yes", "you", "now", "i", "they", "he", "she", "because", "by",
+    "و", "أو", "الآن", "ثم", "فقط", "بس", "في", "من", "على", "إلى", "عن", "مع", "لكن", "إذا", "لو", "إن", "هذا", "هذه", "هو", "هي", "اليوم", "غدا", "لك", "لكم", "لنا", "تمام", "نعم", "لا", "كل",
+    "ہے", "ہیں", "ہو", "ہوگا", "ہوگی", "تھا", "تھی", "تھے", "اور", "یا", "لیکن", "مگر", "اب", "آج", "کل", "میں", "کے", "کی", "کا", "کو", "سے", "پر", "تک", "صرف", "تو", "ہم", "آپ", "یہ", "وہ", "جی",
+    "hai", "hain", "ho", "hoga", "hogi", "tha", "thi", "aur", "ya", "lekin", "ab", "aaj", "kal", "mein", "ke", "ki", "ka", "ko", "se", "par", "tak", "sirf", "hum", "aap", "ye", "woh", "bas",
+];
+
+/// "4000 and 3 shops": a price and a count, when a word that is counted stands right behind the small number. "4000 and 5." may be 4,005, "5000
+/// and 600" may be one number, and so may "200 and 5". `text`: where `last` stands.
+pub fn is_apart(last: &Fact, text: &str, lang: &str) -> bool {
+    let is_small = last.pieces.as_ref().is_some_and(|two| !two.alone && two.value >= 1_000.0) && last.value.num().is_some_and(|value| value < 10.0);
+    let is_counted = |word: &Token| word.gap.trim().is_empty() && !word.word.starts_with(|c: char| c.is_ascii_digit()) && !NOT_COUNTED.iter().any(|known| fold(known, lang) == word.word);
+    is_small && tokens(text, lang).iter().find(|word| word.start as i64 >= last.end).is_some_and(is_counted)
 }
 
 /// Only a number that stands in the answer in one piece and at one place says something about the place: "200 and 50 thousand" may be one
 /// number or two, and of "20 for 20 riyals" nobody knows which one is meant. `own`: the words of the answer that belong to the line.
 fn stands_once(vote: &Fact, (ear, fact): (&Ear, &Fact), own: &str, lang: &str) -> Result<(), NoVote> {
-    let is_one = |(whole, pieces): &(Fact, Vec<Fact>)| !pieces.last().is_some_and(is_apart) && pieces.iter().chain([whole]).any(|one| same(one, vote));
+    let is_one = |(whole, pieces): &(Fact, Vec<Fact>)| !pieces.last().is_some_and(|last| is_apart(last, own, lang)) && pieces.iter().chain([whole]).any(|one| same(one, vote));
     if in_pieces(own, lang).iter().any(is_one) {
+        return Err(NoVote::Elsewhere);
+    }
+    // "6 months" is no "1 year and 6 months", when the ear's line does not say both.
+    if parts(own, vote, lang) > parts(&ear.text, fact, lang) {
         return Err(NoVote::Elsewhere);
     }
     // Somebody who says a price two times ("4,000, 4,000 riyals") says it two times in the ear's line too.
