@@ -104,7 +104,7 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
-            ("refused", refused(known, at, pointed.fact) != Refused::No),
+            ("refused", refused(known, at, pointed.fact).is_some()),
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
             ("day_in_the_past", fact.kind == "date" && seen.holds(List::Past)),
         ];
@@ -138,62 +138,80 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
     pointed.is == Is::Total || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
 }
 
-/// Whether they name a number only because they do not take it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Refused {
-    No,
-    /// "4,500 is a lot but I will pay it", "4,500 is too much but I like your work": no code can tell the two apart. It says nothing and
+/// They name a number only because they do not take it, or perhaps they do.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Refusal {
+    /// The whole line only refuses this number: "4,500 riyals is too much for me". What they want is what it was before. "4,500 is a lot but
+    /// I will pay it" and "4,500 is too much but I like your work" are not: no code can tell the two apart. Such a number says nothing and
     /// answers nothing, and all it does is take an older price off the screen, because it may be the newer one.
-    Perhaps,
-    /// The whole line only refuses this number: "4,500 riyals is too much for me". What they want is what it was before.
-    Surely,
+    pub is_sure: bool,
+    pub by: By,
+}
+
+/// The word that refuses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum By {
+    /// "No, 4,500", to a number of ours.
+    No,
+    /// "4,500 is too much"
+    TooMuch,
+    /// "forget the 4,500", "4,500 is wrong": when it was their own price, they take it back.
+    TakenBack,
 }
 
 /// "Too much", "impossible" and "we can't pay you" that belong to the number say so whatever the first look makes of the line, and before
 /// anybody has read it. A plain no to a number of ours does it only when the first look calls the line a refusal.
-pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Refused {
+pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> {
     let seen = &known.lines[at];
     let act = seen.answer().map(|answer| answer.act);
     if seen.line.side != Side::Them || !matches!(act, None | Some(Act::Refuse | Act::Statement)) || rules::is_a_limit(seen, fact) {
-        return Refused::No;
+        return None;
     }
     let (place, is_a_no) = (&seen.places[fact], act == Some(Act::Refuse));
     let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
     let clause = seen.clause(place);
+    // A line may be of any length: every list is read once, and no word of it is compared with all others.
+    let count = seen.words.len();
     let places = |lists: &[List]| -> Vec<Range<usize>> { words::places(lists, &seen.words, seen.lang).collect() };
+    let marks = |lists: &[List]| words::marks(count, places(lists));
     // "135 riyals because wood is expensive", "4,500 the app is too expensive": the word belongs to something else.
-    let mut ties = places(&[List::Plain, List::Links, List::Fee]);
+    let mut ties = marks(&[List::Plain, List::Links, List::Fee]);
     let named = known.named(seen);
-    let is_its_own = |name: &Named| topic.map_or_else(|| named.iter().all(|other| other.topic.id == name.topic.id), |topic| name.topic.id == *topic);
-    ties.extend(named.iter().filter(|name| is_its_own(name)).map(|name| name.words.clone()));
-    let is_tied = |word: &Range<usize>| word.start >= place.end && clause.contains(&word.start) && words::are_all_in(place.end..word.start, &ties);
-    let judges = places(&[List::Judges]);
-    let is_too_much = |word: &Range<usize>| is_tied(word) && judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
+    let is_one_topic = named.windows(2).all(|two| two[0].topic.id == two[1].topic.id);
+    let is_its_own = |name: &Named| topic.map_or(is_one_topic, |topic| name.topic.id == *topic);
+    named.iter().filter(|name| is_its_own(name)).for_each(|name| ties[name.words.clone()].fill(true));
+    let reach = (place.end..clause.end).find(|word| !ties[*word]).unwrap_or(clause.end);
+    let is_tied = |word: &Range<usize>| (place.end..=reach).contains(&word.start) && word.start < clause.end;
+    let is_before = |word: &Range<usize>| word.end == place.start;
+    let (rejected, judges, nos) = (places(&[List::Rejected]), places(&[List::Judges]), marks(&[List::No]));
+    let judged = words::marks(count, judges.iter().cloned());
+    // "4,500 زیادہ نہیں": in Urdu the "not" of the word stands behind it.
+    let is_turned_at = |word: &Range<usize>| nos.get(word.end) == Some(&true) && !seen.begins_a_part(word.end);
+    let is_too_much = rejected.iter().any(|word| is_tied(word) && judged[word.clone()].contains(&true)) || judges.iter().any(|judge| is_tied(judge) && is_turned_at(judge));
     // Not "4,500 I can't pay more", and not "that is wrong, it is 4,500".
     let is_the_last_word = |word: &Range<usize>| is_tied(word) && word.end == clause.end;
-    let is_before = |word: &Range<usize>| word.end == place.start;
-    // "You can't accept 4,500", "don't forget the 4,000".
-    let is_not_their_no = places(&[List::NotTheirNo]).iter().any(|word| places(&[List::RefusedBefore]).iter().any(|before| is_before(before) && word.end == before.start));
-    let nos = places(&[List::No]);
-    // "4,500 زیادہ نہیں": in Urdu the "not" of the word stands behind it.
-    let is_turned_at = |word: &Range<usize>| nos.iter().any(|no| no.start == word.end && !seen.begins_a_part(no.start));
-    let is_too_much_for_them = places(&[List::Rejected]).iter().any(is_too_much) || judges.iter().any(|judge| is_tied(judge) && is_turned_at(judge));
-    let is_a_word_for_no = places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(is_before) && !is_not_their_no;
-    if !is_too_much_for_them && !is_a_word_for_no && !(is_a_no && is_our_number(known, at, fact, topic)) {
-        return Refused::No;
-    }
+    let befores: Vec<Range<usize>> = places(&[List::RefusedBefore]).into_iter().filter(|word| is_before(word)).collect();
+    let is_theirs = || !befores.is_empty() && !places(&[List::NotTheirNo]).iter().any(is_before);
+    let by = if places(&[List::RefusedBehind]).iter().any(is_the_last_word) || is_theirs() {
+        By::TakenBack
+    } else if is_too_much {
+        By::TooMuch
+    } else if is_a_no && is_our_number(known, at, fact, topic) {
+        By::No
+    } else {
+        return None;
+    };
     // One word more, and it may be anything: "but", "I'll pay it", "if", "that much we can't pay, 4,500". In front of the number only a
     // "no" is sure: with "so now it's" or the name of the thing it is a price first of all.
-    let befores = places(&[List::RefusedBefore]);
-    let is_right_behind_it = befores.iter().any(is_before) && !seen.begins_a_part(place.start);
-    let mut front = places(if is_right_behind_it { &[List::No, List::BesideARefusal] } else { &[List::No] });
-    front.extend(befores.into_iter().filter(|_| is_right_behind_it));
-    let mut behind = ties;
-    behind.extend(places(&[List::Rejected, List::RefusedBehind, List::BesideARefusal, List::No, List::Filler]));
+    let is_right_behind_it = !befores.is_empty() && !seen.begins_a_part(place.start);
+    let mut front = marks(if is_right_behind_it { &[List::No, List::BesideARefusal] } else { &[List::No] });
+    befores.iter().filter(|_| is_right_behind_it).for_each(|word| front[word.clone()].fill(true));
+    let mut behind = marks(&[List::Rejected, List::RefusedBehind, List::BesideARefusal, List::No, List::Filler]);
+    behind.iter_mut().zip(&ties).for_each(|(is, tie)| *is |= *tie);
     // "Is it a lot? No.", "زیادہ نہیں": the word itself is taken back.
-    let is_turned = seen.holds_a_question() || places(&[List::Rejected, List::Judges]).iter().any(is_turned_at);
-    let is_all = words::are_all_in(0..place.start, &front) && words::are_all_in(place.end..seen.words.len(), &behind);
-    if is_all && !is_turned { Refused::Surely } else { Refused::Perhaps }
+    let is_turned = seen.holds_a_question() || rejected.iter().chain(&judges).any(is_turned_at);
+    let is_all = front[..place.start].iter().chain(&behind[place.end..]).all(|is| *is);
+    Some(Refusal { is_sure: is_all && !is_turned, by })
 }
 
 /// It is our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.

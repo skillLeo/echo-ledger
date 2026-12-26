@@ -308,10 +308,12 @@ impl Seen {
     /// Every "not" and "no", with the number that it belongs to.
     fn nots(&self) -> Vec<(Range<usize>, usize)> {
         let no_words = words::find(List::No, &self.words, self.lang);
+        let not_to_forget: Vec<usize> = words::places(&[List::NotTheirNo], &self.words, self.lang).map(|at| at.start).collect();
         let mut nots = Vec::new();
         for (fact, place) in self.line.facts.iter().zip(&self.places) {
             let is_no = fact.kind == "not" || (fact.kind == "yesno" && fact.value.as_ref().and_then(|v| v.as_str()) == Some("no"));
-            if !is_no || place.is_empty() {
+            // "Don't forget the 4,000" says it.
+            if !is_no || place.is_empty() || not_to_forget.contains(&place.start) {
                 continue;
             }
             let before = self.numbers().rfind(|(i, _)| self.places[*i].end <= place.start);
@@ -368,6 +370,19 @@ impl Seen {
         let points = words::marks(self.words.len(), words::places(&POINTS_BACK[..2], &self.words, self.lang).map(|at| at.start..at.start + 1));
         let is_back = |sentence: &Sentence| known[sentence.words.clone()].iter().all(|is| *is) && points[sentence.words.clone()].contains(&true);
         self.questions().any(|sentence| !is_back(sentence))
+    }
+
+    /// "4,500 riyals, when can you start?", "4,500 riyals, can you do that?": the number is said, and only what stands behind the comma is
+    /// asked. "4,500 is a lot, what is your best price?" and "can you do 4,500, because …?" ask about the number itself.
+    pub fn asks_behind(&self, number: &Range<usize>) -> bool {
+        let Some(sentence) = self.sentence_of(number.start) else { return false };
+        let Some(comma) = (number.end..sentence.words.end).find(|at| self.has_sign_before(*at, &COMMAS)) else { return false };
+        let (own, behind) = (self.clause(number), comma..sentence.words.end);
+        let places = |lists: &[List]| -> Vec<Range<usize>> { words::places(lists, &self.words, self.lang).collect() };
+        let lead = words::marks(self.words.len(), places(&[List::Filler, List::TakesBack]));
+        let first = own.clone().find(|at| !lead[*at]).unwrap_or(own.start);
+        let is_asked = places(&[List::Asks]).iter().any(|at| own.contains(&at.start)) || places(&[List::AsksFirst]).iter().any(|at| at.start == first);
+        !is_asked && !places(&[List::AboutThePrice, List::Rejected]).iter().any(|at| behind.contains(&at.start))
     }
 
     /// The words behind the last comma of a sentence, when that stands behind word `from`: "you said that, *remember*?"
