@@ -57,9 +57,7 @@
         .card.good { border-color: var(--okl); background: var(--okb); }
         .card.warn, .note { border-color: var(--warnl); background: var(--warnb); }
         .note { color: var(--warn); font-weight: 600; }
-        .card .btn, #page > .btn { margin-top: 10px; }
-        main > #page { margin-bottom: 14px; }
-        main > #page:empty { display: none; }
+        .card .btn { margin-top: 10px; }
 
         .group { margin-top: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; }
         .group li { padding: 10px 16px; }
@@ -96,7 +94,7 @@
 
         /* A step over the page: the page is only drawn behind it, so the step itself scrolls, also over a keyboard. */
         .behind { position: fixed; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; pointer-events: none; -webkit-user-select: none; user-select: none; }
-        .behind::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--dim); }
+        .behind::after { content: ""; z-index: 2; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--dim); }
         .over { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 100vh; min-height: 100svh; padding-top: 48px; }
         .sheet { flex: none; width: 100%; max-width: 560px; margin: 0 auto; padding: 10px 18px 20px; border-radius: 24px 24px 0 0; background: var(--card); box-shadow: 0 -14px 40px var(--sh); }
         .grab { display: block; width: 40px; height: 5px; margin: 0 auto 12px; border-radius: 3px; background: var(--line2); }
@@ -158,7 +156,6 @@
             .page { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; max-width: none; }
             .top, .bar { position: -webkit-sticky; position: sticky; top: 0; bottom: auto; z-index: 1; min-height: 72px; padding: 10px 24px; border: 0; border-bottom: 1px solid var(--line); background: var(--card); }
             .top { grid-column: 1; }
-            .top:only-of-type { grid-column: 1; }
             .mark, .mark svg { width: 36px; height: 36px; }
             .who b { display: block; }
             .from { font-weight: 400; color: var(--t2); }
@@ -167,7 +164,10 @@
             .bar .btn + .btn { margin-inline-end: 14px; }
             main { grid-column: 1 / -1; width: 780px; margin: 16px auto 40px; padding: 26px 44px 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: 0 14px 40px var(--sh); }
             h1, .h1 { font-size: 1.875rem; }
-            main > .h1, main > h1, main > .call, main > .by { padding: 0 14px; }
+            .page > main > .h1, .page > main > h1, .page > main > .call, .page > main > .by { padding: 0 14px; }
+            .page > .done > h1 { padding: 0; }
+            .pair { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-gap: 12px; }
+            .pair .not_included { order: -1; }
             .price_dates { border: 0; border-radius: 12px 12px 0 0; margin-top: 26px; }
             .price_dates li { display: grid; grid-template-columns: 190px minmax(0, 1fr); grid-gap: 0 12px; align-items: center; padding: 10px 14px; }
             .price_dates .k { grid-column: 1; grid-row: 1 / span 9; }

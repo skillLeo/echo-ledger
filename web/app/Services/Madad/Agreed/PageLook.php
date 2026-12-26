@@ -35,6 +35,9 @@ final class PageLook
     /** @var array<string, string> the page's own words in this language */
     private readonly array $words;
 
+    /** @var list<string> the lines that were sent as an open question, by id */
+    private readonly array $questions;
+
     /**
      * @param  string  $reader  by the id they have on the page
      * @param  array<string, array<string, int|string>>  $picks  what they picked and did not confirm yet, by the id of the question
@@ -42,12 +45,17 @@ final class PageLook
     public function __construct(private readonly Page $page, private readonly string $reader, private readonly string $lang, array $picks = [])
     {
         $this->body = $page->state()->isAgreed() ? $page->agreedBody() : Body::withPicks($page->body(), $picks);
+        $this->questions = array_column(array_filter($page->body()['points'], static fn (array $line): bool => $line['group'] === 'open'), 'id');
         $this->names = array_map($this->in(...), array_column($this->body['people'] ?? [], 'name', 'id'));
         $all = require resource_path('views/agreement/words.php');
         $this->words = $all[$lang] ?? $all['en'];
     }
 
-    /** The answers of [$asked] (the number of an offered one, by question) that this page really offers. */
+    /**
+     * The answers of [$asked] (the number of an offered one, by question) that this page really offers.
+     *
+     * @return array<string, array<string, int|string>>
+     */
     public static function picks(Page $page, mixed $asked): array
     {
         $picks = [];
@@ -59,6 +67,25 @@ final class PageLook
         }
 
         return $picks;
+    }
+
+    /**
+     * The numbers of the offered answers [$picks], by question; the other way round of picks().
+     *
+     * @param  array<string, array<string, int|string>>  $picks
+     * @return array<string, string>
+     */
+    public static function numbers(Page $page, array $picks): array
+    {
+        $numbers = [];
+        foreach ($page->body()['points'] as $line) {
+            $number = isset($picks[$line['id']]) ? array_find_key($line['offered'] ?? [], static fn (array $one): bool => $one == $picks[$line['id']]) : null;
+            if ($number !== null) {
+                $numbers[$line['id']] = (string) $number;
+            }
+        }
+
+        return $numbers;
     }
 
     public function title(): string
@@ -227,6 +254,10 @@ final class PageLook
             $about = $this->join([$label !== '' ? $label : $text, $money === '' ? '' : $percent]);
             $says = $this->join([$money, $money === '' ? $percent : '', $when]);
             $more = $label === '' ? '' : $text;
+            // A question that has its answer now stands before it. Under it, it would look open.
+            if ($label !== '' && $says !== '' && in_array($line['id'], $this->questions, true)) {
+                [$about, $more] = [implode(' · ', array_filter([$about, $text])), ''];
+            }
             [$about, $says, $more] = $says !== '' ? [$about, $says, $more] : ($more !== '' ? [$label, $text, ''] : ['', $about, '']);
         } elseif ($line['group'] === 'tasks') {
             [$about, $says, $more] = ['', $this->join([$label, $text, $money, $percent, $when]), ''];

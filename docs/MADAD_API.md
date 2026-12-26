@@ -1554,15 +1554,16 @@ address answers `404`.
 
 | Address | What it does |
 |---|---|
-| `GET /m/a/{key}` | The page as it stands, or its lock. Shows only: not one row changes, whoever opens it. `?lang=`, `?step=no` the reasons |
+| `GET /m/a/{key}` | The page as it stands, or its lock. Shows only: not one row changes, whoever opens it. `?lang=`, `?step=` one of its sheets (below) |
 | `POST /m/a/{key}` | One press, by `answer` (below) |
 | `GET /m/a/{key}/copy` | The same in all its languages, as `agreement-record.html`. Behind the lock too |
+| `GET /m/a/{key}/copy?as=calendar` | Their days as `dates.ics`, once everybody said yes. Before that: the page |
 
 | `answer` | With it | What it does |
 |---|---|---|
 | `digits` | `digits`: four, also ٤٧١١ or ۴۷۱۱ | Opens the lock on this phone |
 | `opened` | `code` | The page was on a screen for a moment. Always `204`, counts once, never as an answer |
-| `yes` | `fingerprint`, `code`, `name` | Yes to this version |
+| `yes` | `fingerprint`, `code`, `name`, `picks`: the offered answers they picked, as JSON | Yes to this version |
 | `no` | `fingerprint`, `code`, `reason` (`not what we said`, `more time`, `talk first`, `do not want`), `words` (at most 500 letters) | No |
 | `changes` | `fingerprint`, `code`, `name`, `changes`: a JSON list as `Agreed\Page` takes it, at most 64 KB | Asks for changes. The server gives every change and every new line an id of its own |
 | `back` | `fingerprint`, `code`, `last` (all three from the page) | Takes back the changes or the no that the page showed, and no other |
@@ -1579,6 +1580,16 @@ back: sent twice it takes nothing more away, and when they answered again since,
 | `422` | Not saved: something is missing or wrong, a code older than 24 hours, another website, the lock is closed, the owner's own press, 30 days are over, nobody waits for this person |
 | `429` | 20 answers came through this link within 24 hours, or 200 to this page in all, through every link and in every version. The page says to write to the owner. A new link starts at 0 for the day; after 200 the owner can still change the page, but needs a new one for an answer |
 
+- **Its steps are pages from the server** and work without a script: `?step=yes` one last look with the name, `?step=no` the
+  reasons, `?step=change` a field for what is different (saved as a `no` with `not what we said`, until AG-08), `?step=done` what
+  comes next. A step that is not theirs to take shows the page to read. `pick[<question>]=<number>` is an offered answer they
+  picked and did not confirm yet.
+- **A yes is only for what was read.** Buttons and links carry `seen`, the first 16 signs of the fingerprint. When another version
+  came meanwhile, the page to read comes back with "This has changed since you opened it", never a sheet, also when the press
+  failed for another reason too. `?step=yes` without `seen` is the page to read.
+- **An old yes that comes again** after a new version gets `409` and the new page, not a "thank you".
+- **The calendar file** has their own days and the days that are for everybody. A time is a real time only when the call was in one
+  zone; else it is a whole day with the time in its words. No link and no alarm is in it.
 - **The lock.** A link opens by itself for 24 hours after it was sent. Then it asks for the last four digits of the person's
   phone. Five wrong ones pause it for an hour, fifteen close it for good: the owner makes a new link. Something that is not
   four digits is no try. A phone that answered, opened the page or typed the digits stays open for 30 days (cookie, only for

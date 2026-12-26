@@ -206,6 +206,31 @@ it('never shows a last look at a page they did not read: another version came me
     expect(pageRead(pageGet($token, pageStep(pageGet($token), 'yes'))->assertOk()))->toContain('One last look')->not->toContain('This has changed');
 });
 
+it('lets them read the new page first when their press failed for another reason too', function (array $press) {
+    $w = pageWorld();
+    $token = pageLink($w, last4: null);
+    $form = pageForm(pageGet($token, pageStep(pageGet($token), 'yes')));
+    $phone = pageKept(pagePost($token, ['answer' => 'opened', 'code' => $form['code']])->assertNoContent());
+    pageNext($w, function (array $body): array {
+        $body['points'][4]['text'] = ['en' => 'Asks James to pay the VAT', 'ar' => 'يطلب من جيمس دفع الضريبة'];
+
+        return $body;
+    });
+    $this->travel(25)->hours();
+
+    // The code of the opened page is too old, or a field is empty: the sheet must not come back with a text they never saw.
+    $answer = pagePost($token, [...$form, ...$press], $phone)->assertStatus(409)->assertSee('This has changed since you opened it')->assertSee('Asks James to pay the VAT')
+        ->assertDontSee('One last look')->assertDontSee('name="name"', false)->assertDontSee('name="words"', false);
+    expect(pageForm($answer)['fingerprint'])->not->toBe($form['fingerprint'])->and($w['door']->page($w['page'])->answerOf('james'))->toBeNull();
+})->with([
+    'yes' => [PAGE_SAYS_YES],
+    'yes without a name' => [['answer' => 'yes', 'name' => '']],
+    'no' => [['answer' => 'no', 'step' => 'no', 'reason' => 'more time']],
+    'no without a reason' => [['answer' => 'no', 'step' => 'no']],
+    'not what we said' => [['answer' => 'no', 'step' => 'no', 'reason' => 'not what we said']],
+    'different, without words' => [['answer' => 'no', 'step' => 'change', 'reason' => 'not what we said', 'words' => ' ']],
+]);
+
 it('takes a yes once, and an old one that comes again after a new version is told so', function () {
     $w = pageWorld('two', ['james', 'helen']);
     $token = pageLink($w);
@@ -260,7 +285,7 @@ it('takes the day they pick among the offered ones with their yes', function () 
     $token = pageLink($w);
     $page = pageGet($token)->assertSee('Pick a day')->assertSee('Friday 8 January 2027')->assertSee('name="pick[logo]" value="0"', false);
     $look = pageGet($token, pageStep($page, 'yes', ['pick' => ['logo' => '0']]))->assertOk();
-    expect(pageRead($look))->toContain('Logo 800 SAR, Friday 8 January 2027 Which day will you pay?');
+    expect(pageRead($look))->toContain('Logo · Which day will you pay? 800 SAR, Friday 8 January 2027');
     $picks = html_entity_decode(Str::match('/name="picks" value="([^"]*)"/', (string) $look->getContent()));
 
     pagePost($token, [...pageForm($look), 'answer' => 'yes', 'name' => '', 'picks' => $picks])->assertStatus(422)->assertSee('Friday 8 January 2027');
@@ -269,6 +294,34 @@ it('takes the day they pick among the offered ones with their yes', function () 
     // The copy to keep has their day too, and no open question any more.
     pageGet($token, '/copy')->assertOk()->assertSee('Friday 8 January 2027')->assertDontSee('Still open')->assertSee('8:00 AM in London');
 });
+
+it('keeps the picked day when they go back, change the language or forget their name', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $look = pageGet($token, pageStep(pageGet($token), 'yes', ['pick' => ['logo' => '0']]));
+    $picks = html_entity_decode(Str::match('/name="picks" value="([^"]*)"/', (string) $look->getContent()));
+    $noName = pagePost($token, [...pageForm($look), 'answer' => 'yes', 'name' => '', 'picks' => $picks])->assertStatus(422);
+    foreach ([$look, $noName] as $sheet) {
+        preg_match('~<a class="btn" href="[^"?]*(\?[^"]*)"~', (string) $sheet->getContent(), $back);
+        // Back on the page the question stands where it stood, with their answer in it, and the next yes takes it along.
+        $page = pageGet($token, html_entity_decode($back[1]))->assertOk()->assertSee('Still open');
+        expect((string) $page->getContent())->toMatch('/name="pick\[logo\]" value="0"\s+checked/')->not->toMatch('/name="pick\[logo\]" value=""\s+checked/');
+        preg_match('~href="[^"?]*(\?[^"]*lang=ar[^"]*)"~', (string) $page->getContent(), $arabic);
+        expect((string) pageGet($token, html_entity_decode($arabic[1]))->getContent())->toMatch('/name="pick\[logo\]" value="0"\s+checked/');
+        expect(pageRead(pageGet($token, pageStep($page, 'yes', ['pick' => ['logo' => '0']]))))->toContain('800 SAR, Friday 8 January 2027');
+    }
+});
+
+it('reads no field that is far too long, and shows no answer that this page does not offer', function (string $picks) {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $sent = [...pageForm(pageGet($token, pageStep(pageGet($token), 'yes'))), ...PAGE_SAYS_YES, 'picks' => $picks];
+    foreach ([[], ['name' => '']] as $with) {
+        $answer = pagePost($token, [...$sent, ...$with])->assertStatus(422)->assertDontSee('Friday 8 January 2027, ')->assertDontSee('800 SAR, ');
+        expect((string) $answer->getContent())->not->toMatch('/name="picks" value="[^"]*2027/');
+    }
+    expect($w['door']->page($w['page'])->answerOf('james'))->toBeNull();
+})->with(['70 KB of spaces' => ['{"logo":{"date":"2027-01-08"}'.str_repeat(' ', 70 * 1024).'}'], 'another day' => ['{"logo":{"date":"2027-01-09"}}']]);
 
 it('leaves a question open that nobody answered, and takes no answer that was not offered', function (mixed $pick) {
     $w = pageWorld();

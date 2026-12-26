@@ -207,7 +207,11 @@ final class AgreementPageController extends Controller
             'no' => $sent['step'] === 'change' ? 'change' : 'no',
             default => 'ask',
         };
-        $again = fn (string $note, int $status = 422): Response => $this->after($request, $token, $link, $page, in_array($note, self::ON_THE_SHEET, true) ? $sheet : 'ask', $note, $status);
+        $again = function (string $note, int $status = 422) use ($request, $token, &$link, &$page, $sheet): Response {
+            $note = $note === 'long' && $sheet === 'yes' ? 'long_name' : $note;
+
+            return $this->after($request, $token, $link, $page, in_array($note, self::ON_THE_SHEET, true) ? $sheet : 'ask', $note, $status);
+        };
         if ($sent['answer'] === 'opened') {
             // Its owner looking at it is nobody who opened it. The page needs no answer to this, so a no is as silent as a yes.
             if (! $isOurs || self::signedInAs($request, $link->user_id)) {
@@ -254,7 +258,7 @@ final class AgreementPageController extends Controller
             }
             [$note, $status] = self::REFUSED[$refused->reason->value] ?? ['again', 422];
 
-            return $again($note === 'long' && $sent['answer'] === 'yes' ? 'long_name' : $note, $status);
+            return $again($note, $status);
         }
         ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
         // An old press that came again: it was saved in its time, and does not stand here any more. No "thank you" for it.
@@ -307,7 +311,11 @@ final class AgreementPageController extends Controller
     /** @return array<mixed> */
     private static function picksOf(string $json): array
     {
-        $picks = $json === '' ? [] : PageText::read($json);
+        $picks = match (true) {
+            strlen($json) > self::BYTES => throw new Refused(Reason::TooMuch),
+            $json === '' => [],
+            default => PageText::read($json),
+        };
 
         return is_array($picks) ? $picks : throw new Refused(Reason::BadValue);
     }
@@ -350,11 +358,17 @@ final class AgreementPageController extends Controller
         $answers = in_array($person, $now->others, true) && ! $isAgreed;
         $isLate = $answers && now()->getTimestamp() - self::sentAt($now) > Page::ANSWER_DAYS * 86_400;
         $mayYes = $answers && ! $isLate && $answer !== 'yes' && $now->kind === Kind::Confirm;
-        // The buttons and the languages say which text was read. Another one came meanwhile: that one is to be read first.
+        // The buttons, the languages and every sheet say which text was read. Another one came meanwhile: that one is to be read
+        // first, whatever else was wrong with the press.
         $seen = substr($now->fingerprint(), 0, self::SEEN);
-        $read = $request->isMethod('POST') ? $seen : $request->query('seen');
+        $isPress = $request->isMethod('POST');
+        $read = match (true) {
+            ! $isPress => $request->query('seen'),
+            in_array($step, ['yes', 'no', 'change'], true) => $request->post('fingerprint') === $now->fingerprint() ? $seen : '',
+            default => $seen,
+        };
         if ($answers && $read !== $seen && ($read !== null || $step === 'yes')) {
-            [$step, $note] = ['ask', $read === null ? $note : 'changed'];
+            [$step, $note, $status] = ['ask', $read === null ? $note : 'changed', $isPress ? 409 : $status];
         }
         $step = match (true) {
             $step === 'yes' && $mayYes, in_array($step, ['no', 'change'], true) && $answers, $step === 'done' && ($isAgreed || $answer !== null) => $step,
@@ -362,7 +376,10 @@ final class AgreementPageController extends Controller
         };
 
         $view = $this->frame($request, $token, $link, $page);
-        [$look, $picks] = self::lookOf($request, $now, $person, $view['language']);
+        $pick = self::picked($request, $now);
+        $picks = PageLook::picks($now, $pick);
+        // On the page to read a question stays where it stands, with their answer in it. The sheets show what the yes would be for.
+        $look = new PageLook($now, $person, $view['language'], $step === 'ask' ? [] : $picks);
         $words = self::words($view['language']);
 
         return response()->view('agreement.after', [
@@ -377,7 +394,7 @@ final class AgreementPageController extends Controller
             'fingerprint' => $now->fingerprint(),
             'code' => $this->links->code($link),
             'seen' => $seen,
-            'pick' => array_filter(is_array($request->query('pick')) ? $request->query('pick') : [], static fn (mixed $number, int|string $question): bool => isset($picks[$question]), ARRAY_FILTER_USE_BOTH),
+            'pick' => $pick,
             'picks' => json_encode($picks, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             'answers' => $answers,
             'mayYes' => $mayYes,
@@ -400,19 +417,17 @@ final class AgreementPageController extends Controller
     }
 
     /**
-     * The page as its reader sees it, with the offered answers they picked and did not confirm yet: from the address, or from the form
-     * that came back. What this page does not offer is no pick.
+     * The offered answers they picked and did not confirm yet, by number: from the address, or from the form that came back. What this
+     * page does not offer is no pick.
      *
-     * @return array{0: PageLook, 1: array<string, array<string, int|string>>}
+     * @return array<string, string>
      */
-    private static function lookOf(Request $request, Page $page, string $person, string $language): array
+    private static function picked(Request $request, Page $page): array
     {
         try {
-            $picks = $request->isMethod('POST') ? Body::picks(self::picksOf(is_string($request->post('picks')) ? $request->post('picks') : '')) : PageLook::picks($page, $request->query('pick'));
-
-            return [new PageLook($page, $person, $language, $picks), $picks];
+            return PageLook::numbers($page, $request->isMethod('POST') ? Body::picks(self::picksOf(is_string($request->post('picks')) ? $request->post('picks') : '')) : PageLook::picks($page, $request->query('pick')));
         } catch (Refused) {
-            return [new PageLook($page, $person, $language), []];
+            return [];
         }
     }
 
