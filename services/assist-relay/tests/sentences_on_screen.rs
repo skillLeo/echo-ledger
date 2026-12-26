@@ -175,7 +175,8 @@ async fn call(world: &World, limit: Limit, user: usize, row: &Row) -> Option<Sho
 }
 
 async fn world() -> World {
-    let world = World::with(knows).await;
+    // With the cards of check 4 too, which people do not see today: their sentences are among the 250.
+    let world = World::with_days_off(knows).await;
     world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [say::MODEL], "timeout_ms": 1_500, "most_asks": 100, "most_cents": 15}));
     world
 }

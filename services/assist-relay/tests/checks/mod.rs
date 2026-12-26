@@ -48,6 +48,11 @@ pub struct Model {
 }
 
 impl Model {
+    /// One that stands beside another model and is asked nothing.
+    fn nobody() -> Arc<Model> {
+        Arc::new(Model { knows: Box::new(|_| Value::Null), takes_ms: AtomicU64::new(0), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() })
+    }
+
     /// From now on it writes this.
     pub fn writes(&self, writes: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
         *self.writes.lock().unwrap() = Box::new(writes);
@@ -199,8 +204,12 @@ impl World {
 
     /// The same with somebody else in the place of the model: this one is asked nothing.
     pub async fn asking(model_at: &str) -> World {
-        let model = Arc::new(Model { knows: Box::new(|_| Value::Null), takes_ms: AtomicU64::new(0), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
-        World::at(model_at, model, |kit| kit).await
+        World::at(model_at, Model::nobody(), |kit| kit).await
+    }
+
+    /// [`World::asking`] with the cards of check 4, whether the product shows them or not.
+    pub async fn asking_with_days_off(model_at: &str) -> World {
+        World::at(model_at, Model::nobody(), Kit::with_days_off).await
     }
 
     async fn at(model_at: &str, model: Arc<Model>, kit: fn(Kit) -> Kit) -> World {
