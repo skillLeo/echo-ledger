@@ -38,7 +38,7 @@ In `number_words.json`:
 | `units.coin_on_screen` | how the coin stands on the screen when the engine wrote it in its own way |
 | `when.month_link` | what may stand between a day and its month; `joined` is written into the month (7 ليونيو) |
 | `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
-| `units.own_hundreds` | "4000 riyals and 5 hundred chairs", "the rent is 4,000 and 500 is the deposit": words that tell that hundreds behind a thousand are a number of their own. Without one of them they are always a question. A word that is missing here is one more question, never a wrong number. `small`: the words that may stand between the two when one question asks about both. With anything else between them, a day, a name or a "not", nothing is asked about both, and neither is clear |
+| `units.own_hundreds` | "4000 riyals and 5 hundred chairs", "the rent is 4,000 and 500 is the deposit": words that tell that hundreds behind a thousand are a number of their own. Without one of them neither number is ever clear. A word that is missing here is one more red number, never a wrong one. `small`: the words that may stand between "5,000" and "two hundred and fifty thousand" when both are one breath |
 | `units.three_decimals` | money with three digits after the point (Kuwait, Bahrain, Oman): 12.500 KWD is 12.5. "12.500 riyals" stays 12,500 |
 | `units.three_decimals_maybe` | a dinar with no country: 750.000 is 750,000 or 750, both readings stay, and two ears that wrote it are a question |
 | `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |

@@ -191,10 +191,10 @@ fn ones_in_front_of_the_thousands_are_never_added_in_silence() {
 
 /// "4000 and 5 hundred riyals": hundreds that follow a number of thousands within three words are one price with it, or two, and no
 /// text says which. In every order of number, coin, comma, full stop, "and" and number, with the ears turned round, in time and
-/// late, neither of the two is ever clear, and there is a question. With one ear only they wait. Without a list of forms: a new
-/// way to write it that is silent fails here.
+/// late, neither of the two is ever clear. When both ears have the two, both stand there and are held, and when the ears differ there
+/// is a question. With one ear only they wait. Without a list of forms: a new way to write it that is silent fails here.
 #[test]
-fn hundreds_behind_a_thousand_are_never_silent() {
+fn hundreds_behind_a_thousand_are_never_clear() {
     // before the price, thousands, hundreds, coin, "and", the whole number
     type Language<'a> = (&'a str, &'a str, &'a [&'a str], &'a [&'a str], &'a str, &'a [&'a str], &'a str);
     let languages: [Language; 4] = [
@@ -237,7 +237,10 @@ fn hundreds_behind_a_thousand_are_never_silent() {
                         let asks = s.doubts.iter().any(|d| d.first.iter().chain(&d.second).any(|f| whole(f) || half(f)));
                         // the other ear wrote it in one: clear, or it waits because only one of them heard the coin
                         let is_whole = other.contains(number) && s.clear.iter().chain(&s.quiet).any(whole);
-                        if s.clear.iter().any(half) || !(asks || is_whole) {
+                        // both ears have the two: no question, and both are held, or the one number that the other ear's words are
+                        let has = |v: f64| s.quiet.iter().any(|f| f.value == Value::Num(v));
+                        let both_have_them = [ear1, ear2].iter().all(|text| ways.iter().any(|way| way == text)) && (has(4000.0) && has(500.0) || has(4500.0));
+                        if s.clear.iter().any(half) || !(asks || is_whole || both_have_them) {
                             bad.push(format!("{lang} {late:?}: {ear1} | {ear2}: {:?}", s.facts.iter().map(|r| (r.state, r.ear1.as_ref().map(|f| f.value.to_string()), r.ear2.as_ref().map(|f| f.value.to_string()))).collect::<Vec<_>>()));
                         }
                     }

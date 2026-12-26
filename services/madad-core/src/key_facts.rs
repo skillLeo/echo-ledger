@@ -19,7 +19,7 @@ pub use crate::compare::{Doubt, compare, same, sound_alike, sounds_like_another}
 use crate::compare::same_coin;
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
-use crate::text::{Token, digit_value, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
+use crate::text::{Token, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
 use crate::value::{Value, is_int, num_str, num_with_commas, py_floordiv, py_mod, py_round_int, tidy};
 
 static NEXT_UID: AtomicU64 = AtomicU64::new(1);
@@ -53,20 +53,19 @@ pub enum Or {
     Said,
     /// "200 and 50 dirhams" is 250, or two prices.
     Two,
-    /// "4000 and 5 hundred riyals": hundreds behind a thousand. Never clear, and always a question, unless the other ear wrote 4,500.
-    Hundreds,
-    /// "4000 and 5 hundred for delivery": the same, and a question beside 4,500 too.
-    HundredsAnd,
-    /// "The rent is 4,000 and 500 is the deposit": each has a thing of its own. Two numbers, but no proof against an ear that heard
-    /// [`Or::Hundreds`] there.
-    Own,
 }
 
-impl Or {
-    /// Hundreds behind a thousand: neither number is ever clear.
-    pub fn is_never_clear(self) -> bool {
-        matches!(self, Or::Hundreds | Or::HundredsAnd)
-    }
+/// Hundreds behind a thousand, "4000 riyals and 5 hundred": one number in two pieces, or two numbers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hundreds {
+    /// The two as one number: 4,500.
+    pub value: f64,
+    /// The next thousand: 5,000.
+    pub below: f64,
+    /// Two numbers for sure: "between 4 thousand and 5 hundred", "the rent is 4,000 and 500 is the deposit". Else neither is ever clear.
+    pub are_two: bool,
+    /// For the grammar it is one number, and only a comma or a word behind it makes two of it: "four thousand, and five hundred".
+    pub in_one: bool,
 }
 
 /// "500 reels": films, or riyals.
@@ -119,9 +118,8 @@ pub struct Fact {
     pub late: bool,
     /// With the number before it this may be one number. Two ears decide it.
     pub pieces: Option<Pieces>,
-    /// The same for hundreds behind a thousand, "4000 riyals and 5 hundred", also where they are two numbers for sure ([`Or::Own`]). The two
-    /// ears of a line look at these first.
-    pub hundreds: Option<Pieces>,
+    /// The number before it is a thousand, and this one its hundreds, or a number of its own.
+    pub hundreds: Option<Hundreds>,
     /// The word behind this number may be its coin. Two ears decide it.
     pub coin: Option<LateCoin>,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
@@ -1205,7 +1203,6 @@ fn look(kind: K, v: f64, and: bool) -> Option<Look> {
     Some(Look { kind, v, and, own: false })
 }
 
-/// A number phrase: its value, the next token, other readings, and the scale of its last part.
 /// The "and" inside "four thousand and five hundred": where it stands, and the number before it.
 struct Seam {
     at: usize,
@@ -1214,6 +1211,7 @@ struct Seam {
     also: usize,
 }
 
+/// A number phrase: its value, the next token, other readings, and the scale of its last part.
 struct NumberRead {
     value: f64,
     next: usize,
@@ -1223,6 +1221,8 @@ struct NumberRead {
     range: f64,
     /// It began with a scale: nothing readable stood in front of "thousand".
     bare: bool,
+    /// Only the first number of "four thousand, and five hundred" ([`Reader::falls_apart`]).
+    apart: bool,
 }
 
 type Got = Option<(Option<Fact>, usize)>;
@@ -1900,7 +1900,8 @@ impl<'a> Reader<'a> {
             total += c * s / 100.0;
             (cur, last_scale) = (None, Some(s / 100.0));
         }
-        if let Some(seam) = seam.filter(|s| (100.0..s.scale).contains(&(total + cur.unwrap_or(0.0) - s.before)) && self.falls_apart(i, s.at, j)) {
+        let seam = seam.filter(|s| (100.0..s.scale).contains(&(total + cur.unwrap_or(0.0) - s.before)) && self.falls_apart(i, s.at, j));
+        if let Some(seam) = &seam {
             (j, total, cur, last_scale) = (seam.at, seam.before, None, Some(seam.scale));
             also.truncate(seam.also);
         }
@@ -1918,7 +1919,7 @@ impl<'a> Reader<'a> {
             Some(_) if first == Some(K::Digits) && j == i + 1 && round(1e3) => if round(1e6) { 1e6 } else { 1e3 },
             Some(_) => 1.0,
         };
-        Some(NumberRead { value, next: j, also, size, range, bare })
+        Some(NumberRead { value, next: j, also, size, range, bare, apart: seam.is_some() })
     }
 
     /// "fourteen five hundred": the number so far counts thousands. Only in English, and never in "twenty five hundred".
@@ -2261,11 +2262,9 @@ impl<'a> Reader<'a> {
             // "4 thousand monthly and 5 hundred": the number before it, not the "monthly"
             let last = facts[..n].iter().rposition(|f| matches!(f.kind.as_str(), "number" | "amount" | "percent"));
             let hundreds = last.and_then(|k| self.hundreds_behind(&facts[k], &facts[n]));
-            let is_never_clear = hundreds.as_ref().is_some_and(|p| p.or.is_never_clear());
-            // A day, a name or a "not" between the two has a doubt of its own, and no question about the price may take it in.
-            let hundreds = hundreds.filter(|_| last.is_some_and(|k| self.is_joined(&facts[k], &facts[n])));
-            (facts[n].pieces, facts[n].hundreds) = (pieces, hundreds);
-            if let Some(k) = last.filter(|_| is_never_clear) {
+            let are_two = hundreds.as_ref().map(|h| h.are_two);
+            (facts[n].pieces, facts[n].hundreds) = (pieces.filter(|_| are_two != Some(true)), hundreds);
+            if let Some(k) = last.filter(|_| are_two == Some(false)) {
                 (facts[k].odd, facts[n].odd) = (true, true);
                 if let [b, c, ..] = &mut facts[n..] {
                     c.odd |= self.goes_on_below(b, c); // "4000 and 5 hundred and 50 riyals"
@@ -2289,9 +2288,8 @@ impl<'a> Reader<'a> {
 
     /// A number of thousands ("4000", "4 thousand", "2 million") and, within three words, a smaller one of a hundred or more: one number in
     /// two pieces, or two numbers. No text says which, so neither is ever clear, whatever stands between them. No list of the ways to
-    /// write it: only what makes two numbers of them for sure is listed. All else is a question when the two are joined
-    /// ([`Reader::is_joined`]), and waits when they are not.
-    fn hundreds_behind(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
+    /// write it: only what makes two numbers of them for sure is listed.
+    fn hundreds_behind(&self, a: &Fact, b: &Fact) -> Option<Hundreds> {
         let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
         let (x, y) = (a.value.num().filter(|x| *x >= 1000.0)?, b.value.num()?);
         let size = a.size.filter(|s| *s >= 1000.0).or_else(|| [1e9, 1e6, 1e3].into_iter().find(|s| py_mod(x, *s) == 0.0))?;
@@ -2305,29 +2303,18 @@ impl<'a> Reader<'a> {
         if !is_pair || !(100.0..size).contains(&y) || first <= last || first - last > 4 {
             return None;
         }
-        // where each number stands without its coin
-        let (begin, coin) = (self.token_at(a.start)?, |n: usize| self.b.currency.at(&self.toks, n, false).map_or(n, |(_, k)| n + k));
-        let (one, two) = (coin(begin), coin(first));
-        let next = |n: usize, most: usize| self.number(n).map_or(most, |r| r.next.min(most));
-        let (one_end, two_end) = (next(one, last + 1), next(two, end + 1));
-        let behind = self.behind(b, end);
+        let (begin, behind) = (self.token_at(a.start)?, self.behind(b, end));
         // "4000 riyals and 5 hundred dirhams" are two, "SAR 4000 and 5 hundred riyals" may be one: many people say the coin two times
         let is_same_coin = has_coin(a) && has_coin(b) && same_coin(coin_of(a), coin_of(b));
-        let own = self.between_two(begin, behind).unwrap_or_else(|| {
+        let are_two = self.between_two(begin, behind).unwrap_or_else(|| {
             first > last + 1 && self.is_or_to(first - 1)
                 || has_coin(a) && has_coin(b) && !is_same_coin
                 || self.counts_its_own(a, b, end)
                 || self.is_a_price_of_its_own(begin, behind)
                 || self.is_named(last + 1, first)
         });
-        let is_close = (last + 1..first).all(|n| coin(n) > n || self.look(n).is_some_and(|k| k.kind == K::And));
-        let or = if own { Or::Own } else if is_close && !is_same_coin && !self.may_name_a_second(has_coin(a), begin, behind) { Or::Hundreds } else { Or::HundredsAnd };
-        let words = |from: usize, to: usize| if from < to { slice(&self.chars, self.toks[from].start, self.toks[to - 1].end) } else { String::new() };
-        let written = self.in_these_digits([one, two], x + y).map(|all| {
-            let (before, after) = (words(first, two), words(one_end, last + 1));
-            [before, all, after].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
-        });
-        Some(Pieces { at: (self.toks[one].start as i64, self.toks[two_end - 1].end as i64), value: x + y, written, alone: !own, or })
+        let one = self.b.currency.at(&self.toks, begin, false).map_or(begin, |(_, k)| begin + k);
+        Some(Hundreds { value: x + y, below: x + size, are_two, in_one: self.number(one).is_some_and(|r| r.apart && r.next <= first) })
     }
 
     /// The word behind a number that ends with word `end`, and behind the "reels" that may be its coin.
@@ -2418,15 +2405,6 @@ impl<'a> Reader<'a> {
             && what.contains(self.word(behind + 2))
     }
 
-    /// What stands behind the two may be what only the second one is for: "4000 riyals and 5 hundred covers the tax", "for delivery", "is
-    /// left". Not in "5000 and 600 dirhams now": the other ear's 5,600 is right there. `coin`: the first one has it.
-    fn may_name_a_second(&self, coin: bool, begin: usize, behind: usize) -> bool {
-        if self.ends_price(behind) {
-            return false;
-        }
-        coin || self.b.own_hundreds.is.contains(self.word(behind)) && !self.begins_part(begin) || self.is_for(behind)
-    }
-
     /// "The deposit", "for delivery": what a price is for.
     fn is_for(&self, behind: usize) -> bool {
         let OwnHundreds { is, the, what, link, .. } = &self.b.own_hundreds;
@@ -2456,15 +2434,6 @@ impl<'a> Reader<'a> {
             return false;
         }
         comma || self.b.own_hundreds.is.contains(self.word(behind)) && !self.begins_part(begin) || self.is_for(behind) && self.is_priced(begin)
-    }
-
-    /// A number in the digits of these words: "4,500", and ٤٥٠٠ beside ٤٠٠٠.
-    fn in_these_digits(&self, words: [usize; 2], value: f64) -> Option<String> {
-        if let Some(written) = self.in_one_piece(words, value) {
-            return Some(written);
-        }
-        let zero = words.iter().flat_map(|n| self.toks[*n].text.chars()).find(|c| is_decimal(*c) && !c.is_ascii()).and_then(|c| char::from_u32(c as u32 - digit_value(c)?))?;
-        Some(num_str(value).chars().map(|c| c.to_digit(10).and_then(|d| char::from_u32(zero as u32 + d)).unwrap_or(c)).collect())
     }
 
     /// What stands at word `n`: a number in digits, or one of the number words.
@@ -4382,7 +4351,6 @@ pub(crate) enum Mark {
 }
 
 /// A line read for comparing it with another one.
-#[derive(Clone)]
 pub(crate) struct Line {
     pub chars: Vec<char>,
     pub toks: Vec<Token>,

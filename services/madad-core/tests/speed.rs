@@ -58,8 +58,7 @@ const LONG: (&str, &str) = (
      can all start today",
 );
 
-/// A line of 48 words with two prices and a day that only one ear heard: what is compared a second time, because the question about the two
-/// prices would take the day in. The day stands behind them, and between them.
+/// A line of 48 words with two prices and a day that only one ear heard, behind them and between them.
 const ONE_DAY: [(&str, &str); 2] = [
     ("you pay 4,000 riyals and 500 riyals", "you pay 4,000 riyals and 500 riyals tomorrow"),
     ("you pay 4,000 riyals tomorrow and 500 riyals", "you pay 4,000 riyals and 500 riyals"),

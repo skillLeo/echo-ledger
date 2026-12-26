@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use facts_help::{at, ear2, heard, job, names, row, settled_row, state, words};
 use madad_core::settle::{settle as rules, show_from_default};
-use madad_record::facts::{HeardLine, alone, finished, question, with_ear2, with_late_ear2};
+use madad_record::facts::{HeardLine, alone, finished, with_ear2, with_late_ear2};
 use madad_record::input::Settled;
 use one_line::Call;
 use serde_json::{Value, json};
@@ -423,48 +423,38 @@ fn ones_in_front_of_the_thousands_are_never_added() {
     }
 }
 
-/// "4000 and 5 hundred riyals" is one price or two, and no text says which. The line stays red with one question that has the words as
-/// they were heard, also when the other ear comes late. With one whole number in the other ear it is that number.
+/// "4000 and 5 hundred riyals" is one price or two, and no text says which. When both ears wrote it, nothing is asked: the words stay, both
+/// numbers are red and neither is ever clear, also when the other ear comes late. When the other ear wrote one number, both readings are asked.
 #[test]
-fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
-    for (lang, one, two, buttons) in [
-        ("en", "The price is 4000 and 5 hundred riyals.", "The price is 4000 and 5 hundred riyals.", ["4000 and 5 hundred riyals", "4,500 riyals"]),
-        ("en", "The price is 4000 riyals and 5 hundred.", "The price is 4000 riyals and 5 hundred.", ["4000 riyals and 5 hundred", "4,500 riyals"]),
-        ("en", "The price is 4000 and 5 hundred reels.", "The price is 4000 and 5 hundred reels.", ["4000 and 5 hundred", "4500 reels"]),
-        ("ar", "السعر 4000 و5 مئة ريال.", "السعر 4000 و5 مئة ريال.", ["4000 و5 مئة ريال", "4,500 ريال"]),
-        ("en", "The rent is four thousand, and five hundred the deposit.", "The rent is four thousand, and five hundred the deposit.", ["four thousand, and five hundred", "4,500"]),
-        ("en", "We need 4 thousand and 5 hundred days.", "We need 4 thousand and 5 hundred days.", ["4 thousand and 5 hundred days", "4,500 days"]),
-        ("en", "The price is SAR 4000 and 5 hundred riyals.", "The price is SAR 4000 and 5 hundred riyals.", ["SAR 4000 and 5 hundred riyals", "SAR 4500 riyals"]),
-        ("en", "The rent is four thousand riyals and five hundred riyals.", "The rent is 4,500 riyals.", ["four thousand riyals and five hundred riyals", "4,500 riyals"]),
-        ("ur", "قیمت 4 ہزار اور 5 سو روپے ہے۔", "قیمت 4 ہزار اور 5 سو روپے ہے۔", ["4 ہزار اور 5 سو روپے", "4,500 روپے"]),
-        ("ur-Latn", "qeemat 4 hazar aur 5 sau rupay hai", "qeemat 4 hazar aur 5 sau rupay hai", ["4 hazar aur 5 sau rupay", "4,500 rupay"]),
+fn hundreds_behind_a_thousand_are_held_as_they_were_heard() {
+    for (lang, line, [first, second]) in [
+        ("en", "The price is 4000 and 5 hundred riyals.", ["4,000", "500 riyals"]),
+        ("en", "The price is 4000 riyals and 5 hundred.", ["4,000 riyals", "500"]),
+        ("en", "The price is 4000 and 5 hundred reels.", ["4,000", "500"]),
+        ("en", "The price is 4000 reels and 5 hundred reels.", ["4000 riyals", "500"]),
+        ("ar", "السعر 4000 و5 مئة ريال.", ["4,000", "500 ريال"]),
+        ("en", "The rent is four thousand, and five hundred the deposit.", ["4,000", "500"]),
+        ("en", "We need 4 thousand and 5 hundred days.", ["4,000", "500 days"]),
+        ("en", "The price is SAR 4000 and 5 hundred riyals.", ["SAR 4,000", "500 riyals"]),
+        ("en", "The rent is four thousand riyals and five hundred riyals.", ["4,000 riyals", "500 riyals"]),
+        ("ur", "قیمت 4 ہزار اور 5 سو روپے ہے۔", ["4,000", "500 روپے"]),
+        ("ur-Latn", "qeemat 4 hazar aur 5 sau rupay hai", ["4,000", "500 rupay"]),
     ] {
         for how in [with_ear2, with_late_ear2] {
-            let settled = of_two(lang, one, two, how);
-            assert_eq!(settled.shown.text, one, "the words stay");
-            assert_eq!(settled.facts.iter().map(state).collect::<Vec<_>>(), ["checking"], "{one} / {two}");
-            let said: Vec<&str> = settled.facts[0].readings.iter().map(|r| r.text.as_str()).collect();
-            assert_eq!(said, buttons, "{one} / {two}");
-            let asked = question("amount", &settled.facts[0].readings, lang, lang).expect("a question").text;
-            assert!(asked.to_lowercase().contains(&buttons[0].to_lowercase()), "the question has the words as they were heard: {asked}");
+            let settled = of_two(lang, line, line, how);
+            let all: Vec<(&str, &str)> = settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.as_str())).collect();
+            assert_eq!(all, [("held", first), ("held", second)], "{line}");
         }
         for heard_at in [2_900, 3_700] {
             let mut call = Call::new(lang, if lang == "en" { "ar" } else { "en" }, &[]);
-            call.end(one, lang);
+            call.end(line, lang);
             call.until(heard_at - 100);
-            call.heard(heard_at, two);
+            call.heard(heard_at, line);
             call.until(30_000);
-            let line = call.now();
-            let states: Vec<&str> = line["facts"].as_array().expect("facts").iter().filter_map(|fact| fact["state"].as_str()).collect();
-            assert_eq!(states, ["ask"], "{one} / {two}, at {heard_at}: {line}");
+            let now = call.now();
+            let states: Vec<&str> = now["facts"].as_array().expect("facts").iter().filter_map(|fact| fact["state"].as_str()).collect();
+            assert_eq!(states, ["not_checked", "not_checked"], "{line}, at {heard_at}: {now}");
         }
-    }
-    // the screen writes "riyals" for "reels", and so do both buttons
-    let reels = "The price is 4000 reels and 5 hundred reels.";
-    for how in [with_ear2, with_late_ear2] {
-        let settled = of_two("en", reels, reels, how);
-        let said: Vec<&str> = settled.facts[0].readings.iter().map(|r| r.text.as_str()).collect();
-        assert_eq!((state(&settled.facts[0]), said), ("checking", vec!["4000 riyals and 5 hundred", "4,500 riyals"]));
     }
     // The other ear has only the thousand: the hundreds are asked, and the thousand is not clear.
     for how in [with_ear2, with_late_ear2] {
@@ -472,15 +462,22 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         let all: Vec<(&str, &str)> = settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.as_str())).collect();
         assert_eq!(all, [("held", "SAR 4,000"), ("checking", "500")]);
     }
-    // A "monthly" between the two: nothing asks about both, and neither is clear.
+    // A "monthly" between the two hides nothing: neither is clear.
     let monthly = "The rent is 4 thousand monthly and 5 hundred riyals.";
     for how in [with_ear2, with_late_ear2] {
         let settled = of_two("en", monthly, monthly, how);
         let all: Vec<(&str, &str)> = settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.as_str())).collect();
         assert_eq!(all, [("held", "4,000"), ("clear", "monthly"), ("held", "500 riyals")]);
     }
-    let settled = of_two("en", "The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals.", with_ear2);
-    assert_eq!(settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.clone())).collect::<Vec<_>>(), [("clear", "4,500 riyals".to_string())]);
+    for (one, two) in [("The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals."), ("The rent is four thousand riyals and five hundred riyals.", "The rent is 4,500 riyals.")] {
+        for how in [with_ear2, with_late_ear2] {
+            for (one, two) in [(one, two), (two, one)] {
+                let settled = of_two("en", one, two, how);
+                assert!(settled.facts.iter().all(|fact| state(fact) == "checking"), "{one} / {two}");
+                assert!(settled.facts.iter().any(|fact| fact.readings.iter().any(|reading| reading.text == "4,500 riyals")), "{one} / {two}");
+            }
+        }
+    }
 }
 
 /// What the live engine really sends for such a price: it is often not sure of a number, of the coin behind it, or of all of it. The

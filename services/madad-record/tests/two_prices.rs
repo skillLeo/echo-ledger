@@ -1,6 +1,6 @@
-//! "4,000 riyals and 500 riyals" is one price in two pieces or two prices, and no text says which. What the question about it may do to the
-//! rest of its line: nothing. Every other doubt keeps its own question, and what our user says is in the line, whichever they answer first.
-//! The same when the other ear comes late.
+//! "4,000 riyals and 500 riyals" is one price in two pieces or two prices, and no text says which. Both numbers stay red then, and nothing
+//! about them hides another doubt of the line. Where the two are asked ("200 and 50 dirhams or 250 dirhams?"), what our user says is in the
+//! line, whichever they answer first. The same when the other ear comes late.
 
 mod one_line;
 mod support;
@@ -207,25 +207,82 @@ fn no_five_hundred_and_six_thousand_behind_a_thousand() {
     }
 }
 
-/// Two prices with a doubt behind them.
-const BEHIND: [(&str, &str, [&str; 2]); 4] = [
-    ("en", "The price is 4,000 riyals and 500 riyals", ["on Monday", "on Sunday"]),
-    ("ar", "السعر 4000 ريال و500 ريال", ["يوم الاثنين", "يوم الأحد"]),
-    ("ur", "قیمت 4,000 روپے اور 500 روپے ہے", ["پیر کو", "اتوار کو"]),
-    ("ur-Latn", "qeemat 4,000 rupay aur 500 rupay hai", ["peer ko", "itwar ko"]),
+/// Each ear missed one end of the line: both things are asked then. Nothing about the price is asked when both ears have the same two numbers,
+/// so nothing hides what only the other ear heard.
+#[test]
+fn what_each_ear_heard_alone_is_asked_beside_two_prices() {
+    let kinds: [(&str, &str, &[[&str; 2]]); 3] = [
+        ("en", "we pay {}", &[["on Monday", "on Sunday"], ["tomorrow", "on Sunday"], ["in March", "in May"], ["monthly", "yearly"], ["to Khalid", "to Omar"]]),
+        ("ur", "ہم {} دیں گے", &[["پیر کو", "اتوار کو"], ["کل", "اتوار کو"], ["مارچ میں", "مئی میں"], ["ماہانہ", "سالانہ"], ["خالد کو", "عمر کو"]]),
+        ("ur-Latn", "hum {} denge", &[["peer ko", "itwar ko"], ["kal", "itwar ko"], ["mahana", "salana"], ["Khalid ko", "Omar ko"]]),
+    ];
+    for (lang, price, two_kinds) in kinds {
+        let numbers = match lang {
+            "en" => ["4,000 riyals and 500 riyals", "4,000 and 500 riyals", "4 thousand riyals and 5 hundred"],
+            "ur" => ["4,000 روپے اور 500 روپے", "4000 اور 500 روپے", "4 ہزار روپے اور 5 سو"],
+            _ => ["4,000 rupay aur 500 rupay", "4000 aur 500 rupay", "4 hazar rupay aur 5 sau"],
+        };
+        for (number, [x, y]) in numbers.iter().flat_map(|number| two_kinds.iter().map(move |two| (number, two))) {
+            let front = price.replace("{}", number);
+            for (one, two, other) in [(format!("{x} {front}"), format!("{front} {y}"), y), (format!("{front} {y}"), format!("{x} {front}"), x)] {
+                for heard_at in HEARD_AT {
+                    let call = call(lang, &one, &two, heard_at);
+                    let case = format!("{one} / {two}, at {heard_at}: {}", call.now());
+                    assert!(prices(&call).iter().all(|(_, state)| state != "clear"), "{case}");
+                    let word = other.split(' ').rfind(|word| !["ko", "mein", "کو", "میں"].contains(word)).expect("a word").to_lowercase();
+                    let is_said = |fact: &&Value| fact["state"] == "ask" && fact["readings"].as_array().expect("readings").iter().any(|reading| reading["text"].as_str().is_some_and(|text| text.to_lowercase().contains(&word)));
+                    assert!(facts(&call).iter().any(is_said), "nobody hears of {word}: {case}");
+                }
+            }
+        }
+    }
+}
+
+/// "Four thousand, and five hundred riyals now" beside 4,050, 500 or 4,000 dollars. Whatever our user taps, nothing is clear that no ear
+/// heard, and the words of a button have the value of the button.
+#[test]
+fn a_comma_inside_a_number_leaves_no_part_of_it_behind() {
+    for (lang, one, two, answers) in [
+        ("en", "The rent is four thousand, and five hundred riyals now", "The rent is four thousand, and fifty riyals now", [4_500, 4_050]),
+        ("en", "The rent is four thousand, and five hundred riyals now", "The rent is 500 riyals now", [4_500, 500]),
+        ("en", "The rent is four thousand, and five hundred riyals for delivery", "The rent is four thousand dollars, and five hundred for delivery", [4_500, 4_000]),
+        ("ar", "الإيجار أربعة آلاف، وخمسمية ريال للتوصيل", "الإيجار أربعة آلاف، وخمسين ريال للتوصيل", [4_500, 4_050]),
+        ("ur", "کرایہ چار ہزار، اور پانچ سو روپے ڈپازٹ ہے", "کرایہ چار ہزار، اور پچاس روپے ڈپازٹ ہے", [4_500, 4_050]),
+        ("ur-Latn", "kiraya char hazar, aur paanch sau rupay deposit hai", "kiraya char hazar, aur pachas rupay deposit hai", [4_500, 4_050]),
+    ] {
+        for heard_at in HEARD_AT {
+            for (reading, value) in answers.into_iter().enumerate() {
+                let mut call = call(lang, one, two, heard_at);
+                let case = format!("{one} / {two}, at {heard_at}, button {reading}");
+                assert!(prices(&call).iter().all(|(_, state)| state != "clear"), "{case}: {}", call.now());
+                assert!(tap(&mut call, 31_000, true, reading), "{case}: {}", call.now());
+                assert_eq!(prices(&call), [(value, "clear".to_string())], "{case}: {}", call.now());
+            }
+        }
+    }
+}
+
+/// Two numbers that may be one, with a doubt behind them, as an engine writes them where they are asked: the first one and the last one, the
+/// number of both, and the words.
+type Behind = (&'static str, &'static str, [&'static str; 2], [u64; 3]);
+const BEHIND: [Behind; 4] = [
+    ("en", "We pay 200 and 50 dirhams", ["on Monday", "on Sunday"], [200, 50, 250]),
+    ("ar", "السعر 2000 و 500 درهم", ["يوم الاثنين", "يوم الأحد"], [2_000, 500, 2_500]),
+    ("ur", "قیمت 5000 200 روپے ہے", ["پیر کو", "اتوار کو"], [5_000, 200, 5_200]),
+    ("ur-Latn", "qeemat 5000 200 rupay hai", ["peer ko", "itwar ko"], [5_000, 200, 5_200]),
 ];
 
 /// The first button has the words as they were heard: both prices are said then. The second one says the sum.
 #[test]
 fn what_our_user_says_of_two_prices_is_in_the_line() {
     let clear = |all: &[u64]| all.iter().map(|value| (*value, "clear".to_string())).collect::<Vec<_>>();
-    for (lang, front, [x, y]) in BEHIND {
+    for (lang, front, [x, y], [first, last, both]) in BEHIND {
         let [one, two] = [x, y].map(|day| format!("{front} {day}"));
         for heard_at in HEARD_AT {
             // Two facts that become one when the line settles break rules by themselves, "200 and 50 dirhams" too. A tap may add none.
             let before = broken(&call(lang, &one, &two, heard_at));
             for price_first in [true, false] {
-                for (reading, said) in [(0, &[4_000, 500][..]), (1, &[4_500][..])] {
+                for (reading, said) in [(0, &[first, last][..]), (1, &[both][..])] {
                     let case = format!("{one} / {two}, at {heard_at}, the price first: {price_first}, button {reading}");
                     let mut call = call(lang, &one, &two, heard_at);
                     assert!(tap(&mut call, 31_000, price_first, if price_first { reading } else { 1 }), "{case}: {}", call.now());

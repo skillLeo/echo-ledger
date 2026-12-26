@@ -67,27 +67,13 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
             // "4 to 5 thousand riyals": the unit is said once, at the other end
             let partner = piece.range.and_then(|(other, _)| pieces.get(other));
             let unit = unit_words(text, piece.at).or_else(|| unit_words(text, partner?.at));
-            match coin_inside(text, piece, v).or(unit) {
+            match unit {
                 Some((before, after)) if piece.kind == "amount" => format!("{before}{}{after}", money(v)),
                 Some((before, after)) => format!("{before}{}{after}", digits(v, false)),
                 None => heard(),
             }
         }
     }
-}
-
-/// "4000 riyals and 5 hundred" as one number: its coin stands in the middle, and behind "4,500 riyals". As the screen writes it: "riyals" for
-/// "reels". Of "4000 riyals and SAR 5 hundred" one coin is enough.
-fn coin_inside(text: &Text, piece: &Piece, v: f64) -> Option<(String, String)> {
-    let pieces = piece.core.as_ref()?.pieces.as_ref().filter(|p| p.or.is_never_clear() && p.value == v)?;
-    let (before, after) = around_digits(v, pieces.written.as_ref()?).filter(|(before, after)| !(before.is_empty() && after.is_empty()))?;
-    let after = if before.is_empty() { after } else { String::new() };
-    let is_here = |place: &Span, coin: &str| piece.at.0 <= place.0 && place.1 <= piece.at.1 && text.slice(*place) == coin;
-    let usual = |words: String| match text.usual.iter().find(|(place, _)| is_here(place, words.trim())) {
-        Some((_, word)) => words.replace(words.trim(), word),
-        None => words,
-    };
-    Some((usual(before), usual(after)))
 }
 
 /// The words of a unit before and behind the number, with the space between them. `None`: no unit stands there by itself
@@ -283,27 +269,28 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
 /// The two pieces of a number as an ear wrote them, "9 to 7,000 rupees": never only its last piece. In another language both numbers.
 fn as_written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
     let (v, own) = (reading.value.as_ref()?.as_f64().filter(|_| counts(kind))?, latin_digits(reading.text.trim()));
-    let (first, is_range) = first_of_two(reading)?;
+    let found = numbers_of(&own);
+    let [first, .., last] = found.as_slice() else { return None };
     if fits(&own, lang) {
         return Some(Said::only(own));
     }
     let last_one = in_words(kind, v, reading, lang, speech)?;
-    let between = match (is_range, language(lang)) {
-        (true, _) => " - ",
-        (false, "ar" | "ur") => "، ",
+    let between = match (&last.range, language(lang)) {
+        (Some(_), _) => " - ",
+        (None, "ar" | "ur") => "، ",
         _ => ", ",
     };
-    Some(Said::only(format!("{}{between}{}", digits(first, false), last_one.all())))
+    Some(Said::only(format!("{}{between}{}", digits(first.value.num()?, false), last_one.all())))
 }
 
 /// See [`super::in_pieces`].
 pub(super) fn in_pieces(kind: &str, reading: &Reading) -> bool {
-    counts(kind) && (first_of_two(reading).is_some() || is_dinar_or_thousandth(&reading.text))
+    counts(kind) && (numbers_of(&latin_digits(&reading.text)).len() > 1 || is_dinar_or_thousandth(&reading.text))
 }
 
 /// See [`super::said_apart`].
 pub(super) fn has_two_prices(kind: &str, reading: &Reading) -> bool {
-    counts(kind) && first_of_two(reading).is_some_and(|(_, is_range)| !is_range)
+    counts(kind) && matches!(numbers_of(&latin_digits(&reading.text)).as_slice(), [_, .., last] if last.range.is_none())
 }
 
 /// "750.000 دينار": who writes these digits once more has not said the country.
@@ -313,20 +300,9 @@ fn is_dinar_or_thousandth(words: &str) -> bool {
     found.iter().any(|f| madad_core::key_facts::or_a_thousandth(f).is_some())
 }
 
-/// The first number of a reading that has the words of two, and whether they are a range. "Four thousand and five hundred riyals" is one
-/// number when nothing stands around it, so as the words of 500 it has two.
-fn first_of_two(reading: &Reading) -> Option<(f64, bool)> {
-    let words = latin_digits(&reading.text);
-    let all = madad_core::key_facts::read(&words, Some(madad_core::key_facts::guess_lang(&words)));
-    let found: Vec<Core> = all.into_iter().filter(|f| counts(&f.kind) && f.value.num().is_some()).collect();
-    match found.as_slice() {
-        [] => None,
-        [one] => {
-            let before = one.value.num()? - reading.value.as_ref()?.as_f64()?;
-            (before >= 1000.0 && before % 1000.0 == 0.0).then_some((before, false))
-        }
-        [first, .., last] => Some((first.value.num()?, last.range.is_some())),
-    }
+fn numbers_of(words: &str) -> Vec<Core> {
+    let all = madad_core::key_facts::read(words, Some(madad_core::key_facts::guess_lang(words)));
+    all.into_iter().filter(|f| counts(&f.kind) && f.value.num().is_some()).collect()
 }
 
 fn number(kind: &str, v: f64, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {

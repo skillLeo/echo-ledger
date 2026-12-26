@@ -397,8 +397,9 @@ impl Keeper {
         if pieces.len() < 2 || !(is_question || fact.readings.len() == 1) || !pieces.iter().all(|old| is_free(old)) {
             return false;
         }
-        // What stands in the line has the value of its last piece.
+        // What stands in the line has the value of its last piece when its reading has the words of both, and else of both together.
         let stands = pieces.iter().max_by_key(|old| old.in_shown).and_then(|last| last.value.clone());
+        let together: f64 = pieces.iter().filter_map(|old| old.value.as_ref()?.as_f64()).sum();
         let place = fact.in_heard.and_then(|place| in_shown(line, place));
         let whole = place.and_then(|in_shown| mend(Fact { in_shown, ..fact.clone() }, None, line, &line.shown.text, &self.lang_of(line)));
         let by_two = |whole: &Fact| whole.ears.unwrap_or(1) >= 2 && matches!(whole.state, State::Clear | State::Held);
@@ -406,7 +407,10 @@ impl Keeper {
         if is_question {
             // The words of a settled line stay, so the reading that stands there is the first one.
             let words = at(&line.shown.text, whole.in_shown);
-            let k = whole.readings.iter().position(|reading| Some(reading.text.as_str()) == words).or_else(|| whole.readings.iter().position(|reading| reading.value == stands));
+            let find = |is_it: &dyn Fn(&Reading) -> bool| whole.readings.iter().position(is_it);
+            let k = find(&|reading| Some(reading.text.as_str()) == words)
+                .or_else(|| find(&|reading| reading.value == stands && facts::in_pieces(&whole.kind, reading)))
+                .or_else(|| find(&|reading| reading.value.as_ref().and_then(serde_json::Value::as_f64) == Some(together)));
             if let Some((k, words)) = k.zip(words) {
                 words.clone_into(&mut whole.readings[k].text);
                 whole.readings.swap(0, k);
