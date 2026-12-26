@@ -49,25 +49,32 @@ jobs:
       windows: ${{ steps.find.outputs.windows }}
       macs: ${{ steps.find.outputs.macs }}
     steps:
-      - name: Find the newest successful Desktop run of the commit that holds each file
+      - name: Find the newest good Desktop build of each file of the commit
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           # Without an input (a push): the commit and the files that are tried now.
           COMMIT: ${{ inputs.commit || '1c38ea3e757acc3894c822ff6560bc5b02b03508' }}
-          PARTS: ${{ inputs.parts || 'windows' }}
+          PARTS: ${{ inputs.parts || 'apple intel' }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
           esac
           # Only a run of this repository's own branch, pushed or started by hand: never a pull request's. A run by hand can
-          # hold the one Mac file and not the other, so each file is looked for by its name.
+          # hold the one Mac file and not the other, so each file is looked for by its name. The run is green, or, for a
+          # Mac file, the one job that built this file and tried it ($3): the other Mac's job may have been cancelled.
           newest() {
-            local runs run
-            runs=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f head_sha="$COMMIT" -f status=success -f per_page=50 \
-              --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | .id')
+            local runs run result
+            runs=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f head_sha="$COMMIT" -f status=completed -f per_page=50 \
+              --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | "\(.id):\(.conclusion)"')
             for run in $runs; do
+              result=${run#*:}
+              run=${run%%:*}
+              if [ "$result" != success ]; then
+                [ -n "${3:-}" ] || continue
+                gh api -X GET "repos/$GH_REPO/actions/runs/$run/jobs" -f per_page=100 --jq '.jobs[] | "\(.name):\(.conclusion)"' | grep -qxF "$3:success" || continue
+              fi
               if [ "$(gh api -X GET "repos/$GH_REPO/actions/runs/$run/artifacts" -f name="$2" --jq '[.artifacts[] | select(.expired | not)] | length')" -gt 0 ]; then
                 echo "$run"
                 return 0
@@ -80,8 +87,8 @@ jobs:
           for part in $PARTS; do
             case "$part" in
               windows) windows=$(newest desktop-windows.yml EchoLedger-windows-x64) ;;
-              apple) apple=$(newest desktop-mac.yml EchoLedger-mac-apple-silicon) ;;
-              intel) intel=$(newest desktop-mac.yml EchoLedger-mac-intel) ;;
+              apple) apple=$(newest desktop-mac.yml EchoLedger-mac-apple-silicon 'Apple Silicon') ;;
+              intel) intel=$(newest desktop-mac.yml EchoLedger-mac-intel Intel) ;;
               *) echo "::error::parts are windows, apple and intel"; exit 1 ;;
             esac
           done
