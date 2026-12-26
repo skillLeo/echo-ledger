@@ -2,7 +2,7 @@
 # Plays the made-up calls of services/assist-relay/tests/real with the real Claude: which model takes the best first look, and which
 # one writes the best sentence. What it does and how it counts stands in services/assist-relay/tests/real_answers.rs.
 #
-#   sh tools/madad-real-answers/run.sh <how many calls> <highest cost in US$> [en]
+#   sh tools/madad-real-answers/run.sh <how many calls> <highest cost in US$> [en, refused]
 #
 # The key comes in MADAD_CLAUDE_TEST_KEY. It is taken out of the environment before anything else starts and goes to the program
 # through a pipe. Without a key only the answers that are already in the file are counted, and nothing is asked or paid.
