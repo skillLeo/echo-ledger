@@ -398,6 +398,9 @@ pub struct App<S = DuplexStream> {
     pub voice: Vec<Vec<u8>>,
     /// Up to where the sound of me and of them was sent.
     sent_ms: [u64; 2],
+    /// Where the recording stands still now, and how long it has stood still before.
+    stands_at_ms: Option<u64>,
+    stood_ms: u64,
     /// What the live engine's side says about the sound of a line, `gaps` for one.
     pub sound: Option<&'static str>,
     /// When ear 1 heard each word of a line, from its start on. Empty: it does not say.
@@ -525,6 +528,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             wants_sound,
             voice: voice().to_vec(),
             sent_ms: [began_at_ms; 2],
+            stands_at_ms: None,
+            stood_ms: 0,
             sound: None,
             said: Vec::new(),
         };
@@ -534,12 +539,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
 
     /// Where the recording is now.
     pub fn at_ms(&self) -> u64 {
-        self.began_at_ms + self.started.elapsed().as_millis() as u64
+        let runs_ms = self.started.elapsed().as_millis() as u64 - self.stood_ms;
+        self.stands_at_ms.unwrap_or(self.began_at_ms + runs_ms)
+    }
+
+    /// The recording is paused for `ms`, and goes on where it stopped.
+    pub async fn pauses(&mut self, ms: u64) {
+        self.stands_at_ms = Some(self.at_ms());
+        self.put("call", json!({"state": "paused"})).await;
+        self.pass(ms).await;
+        let stood_at_ms = self.stands_at_ms.take().expect("it stands");
+        self.stood_ms += self.at_ms() - stood_at_ms;
+        self.put("call", json!({"state": "live"})).await;
     }
 
     pub fn now(&self) -> Now {
         Now {
-            steady_ms: 1_000_000 + self.at_ms() - self.began_at_ms,
+            steady_ms: 1_000_000 + self.started.elapsed().as_millis() as u64,
             rec_ms: self.at_ms(),
         }
     }

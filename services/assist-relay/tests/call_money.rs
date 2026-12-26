@@ -13,6 +13,7 @@ use assist_relay::hearing::ticket::CallClaims;
 use futures_util::future::join_all;
 use madad_engines::price::Rate;
 use madad_engines::{Ask, Clip, EngineError, Info, registry};
+use madad_sound::Side;
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -247,6 +248,42 @@ async fn a_newer_ticket_brings_the_checks_back_only_with_more_money() {
     assert_eq!(codes(&app), ["no_money", "resumed"]);
     assert!(spent(&relay) > before);
     assert!(spent(&relay) <= 3 * CENT);
+}
+
+/// While the money is gone the relay takes no sound. The first piece that it takes again is in time, and all the same the
+/// sound before it is lost and was no quiet: a line that has its first word there is given to nobody.
+#[tokio::test(start_paused = true)]
+async fn a_line_that_began_before_the_checks_came_back_reaches_no_engine() {
+    let relay = relay();
+    never_agrees(&relay);
+    let mut app = App::with(&relay, CALL, with_cents(Some(1), CALL)).await;
+    for _ in 0..25 {
+        app.line(FOUR, "en", "").await;
+        app.pass(7_000).await;
+    }
+    assert_eq!(codes(&app), ["no_money"]);
+    // Between two of the relay's own moments: the checks come back at the next one, and no piece comes just then.
+    app.pass(50).await;
+    app.renew(&number(2, with_cents(Some(3), CALL))).await;
+    let voice = app.voice.clone();
+    while codes(&app).len() < 2 {
+        let from = app.at_ms().next_multiple_of(100);
+        app.piece(Side::Them, from, &voice).await;
+        app.pass(100).await;
+    }
+    let (asked, told) = (relay.stage.asked().len(), app.no_clip.len());
+    let from = app.at_ms().next_multiple_of(100);
+    for n in 0..15 {
+        app.piece(Side::Them, from + n * 100, &voice).await;
+        app.pass(100).await;
+    }
+    let words: Vec<_> = FOUR.split_whitespace().map(|word| json!({"text": word, "conf": 0.97})).collect();
+    // The live engine heard its first word, and puts the start of the line a little inside of it.
+    let line = json!({"side": "them", "ear_line": from + 10, "start_ms": from + 10, "end_ms": from + 1_200, "text": FOUR, "words": words, "conf": 0.9, "lang": "en"});
+    app.put("end", line).await;
+    app.pass(3_000).await;
+    assert_eq!(app.no_clip[told..], ["gap"]);
+    assert_eq!(relay.stage.asked().len(), asked);
 }
 
 /// The money is gone, and then the ticket loses its sound too: nothing is on, and nobody says so.

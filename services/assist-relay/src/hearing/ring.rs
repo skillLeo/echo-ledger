@@ -23,6 +23,9 @@ const LOST_MS: u64 = 1_000;
 const LATE_MS: i64 = 1_000;
 /// Two clocks can run apart by one part in so many.
 const DRIFT: i64 = 5_000;
+/// While a side is quiet for a second a second goes by. When the sound behind a hole comes so much sooner than that, it waited
+/// somewhere together with the sound before it, and more may have waited there and got lost.
+const SOONER_MS: u64 = 500;
 /// The other side is so far behind the end of a line: then the connection is in time, and this side only has no more sound.
 const OTHER_SIDE_MS: u64 = 500;
 /// No sound of either side for so long, and the call still gets its jobs: the recording stands still. A line waits one second for
@@ -48,7 +51,8 @@ pub(super) struct Known {
 /// one end of it is late. In doubt it is lost.
 #[derive(Default)]
 struct Timing {
-    /// When the first piece came, and where it starts.
+    /// From where on the sound is measured, and when that was: the start of the first piece, or the end of the last one that the
+    /// call did not take.
     first: Option<(Instant, u64)>,
     /// How many milliseconds the soonest piece came behind its place, and when that was. Both count from the first piece.
     soonest: Option<(i64, i64)>,
@@ -59,6 +63,7 @@ struct Timing {
 /// The newest sound of a side.
 #[derive(Clone, Copy)]
 struct Last {
+    came: Instant,
     /// Since when nothing of it is missing.
     whole_since_ms: u64,
     end_ms: u64,
@@ -79,13 +84,18 @@ impl Timing {
         let before = self.last[side as usize];
         let whole = before.filter(|before| before.end_ms == start_ms);
         self.last[side as usize] = Some(Last {
+            came: now,
             whole_since_ms: whole.map_or(start_ms, |before| before.whole_since_ms),
             end_ms,
             in_time,
         });
         // A side that has sent nothing yet was quiet since the other one began.
-        let (from_ms, was_in_time) = before.map_or((first_ms, true), |before| (before.end_ms, before.in_time));
-        (was_in_time && in_time && start_ms >= from_ms.saturating_add(LOST_MS)).then_some((from_ms, start_ms))
+        let (from_ms, was_in_time, came) =
+            before.map_or((first_ms, true, began), |before| (before.end_ms, before.in_time, before.came));
+        let hole_ms = start_ms.saturating_sub(from_ms);
+        let is_as_long = now.saturating_duration_since(came) + Duration::from_millis(SOONER_MS)
+            >= Duration::from_millis(hole_ms);
+        (was_in_time && in_time && is_as_long && hole_ms >= LOST_MS).then_some((from_ms, start_ms))
     }
 
     /// Nothing of this side comes behind a line that ends at `to_ms`: the other one is far past it, with all its sound around
@@ -205,9 +215,10 @@ impl CallSound {
         Ok(())
     }
 
-    /// The recording stands still, and all of its sound is here.
-    fn is_still(&self, now: Instant) -> bool {
+    /// The recording stands still, and all of its sound around `place_ms` is here.
+    fn is_still(&self, place_ms: u64, now: Instant) -> bool {
         self.timing.is_in_time()
+            && self.timing.first.is_some_and(|(_, first_ms)| first_ms <= place_ms)
             && self.newest.is_some_and(|(came, _)| now.saturating_duration_since(came) >= STILL)
     }
 
@@ -232,10 +243,22 @@ impl CallSound {
         }
     }
 
-    /// Forgets all of it now. The sound that comes next is not measured by this: a hole before it counts as lost.
+    /// Forgets all of it now.
     pub(super) fn clear(&mut self) {
         self.drop_all();
+        self.starts_anew();
+    }
+
+    /// Sound may have got lost here whose place nobody can tell by the time: with a connection that died, in a pause, or because
+    /// the call did not take it. What comes next is not measured by what was before, and a hole between the two counts as lost.
+    pub(super) fn starts_anew(&mut self) {
         self.timing = Timing::default();
+    }
+
+    /// The call does not take this piece. A side that is quiet from here on is quiet again.
+    pub(super) fn misses(&mut self, piece: &Message, now: Instant) {
+        self.starts_anew();
+        self.timing.first = Some((now, piece.end_ms()));
     }
 
     fn drop_all(&mut self) {
@@ -254,7 +277,7 @@ impl CallSound {
         let known = Known {
             gone_ms: self.gone_ms,
             quiet: quiet.map(|(_, from_ms, to_ms)| (*from_ms, *to_ms)).collect(),
-            is_all: self.timing.is_past(span.side, span.to_ms) || self.is_still(now),
+            is_all: self.timing.is_past(span.side, span.to_ms) || self.is_still(span.to_ms, now),
         };
         let cutter = self.cutter;
         let ring = std::mem::take(&mut self.ring);
@@ -431,6 +454,104 @@ mod tests {
             for from_ms in [0, 10_800_000] {
                 assert_eq!(has_clips(hole_ms, late_ms, from_ms).await, clips, "{what}, from {from_ms}");
             }
+        }
+    }
+
+    /// How the two lines beside a hole of 3 seconds end, and one behind another hole like that. Their sound is in time on both
+    /// ends, but for a pause of `stood_ms` in the first hole. `anew`: how often the sound starts anew there.
+    async fn over_a_break(anew: usize, stood_ms: u64, from_ms: u64) -> [Result<(), &'static str>; 3] {
+        let mut sound = CallSound::new(&Meter::for_all(10_000_000), cut);
+        let began = Instant::now();
+        let mut now = began;
+        for (n, begins_ms) in [0, 5_000, 10_000].into_iter().enumerate() {
+            for _ in 0..if n == 1 { anew } else { 0 } {
+                sound.starts_anew();
+            }
+            for start_ms in (begins_ms..begins_ms + 2_000).step_by(100) {
+                let at_ms = start_ms + if n == 0 { 0 } else { stood_ms };
+                sends(&mut sound, began, Side::Them, from_ms + start_ms, at_ms);
+                now = began + Duration::from_millis(at_ms);
+            }
+        }
+        let mut clips = [Ok(()); 3];
+        for (clip, line_ms) in clips.iter_mut().zip([1_000, 5_000, 10_000]) {
+            let line = line(from_ms + line_ms, from_ms + line_ms + 1_000);
+            let got = sound.cut(line, now).await.expect("the cut");
+            *clip = got.map(|_| ()).map_err(|why| why.code());
+        }
+        clips
+    }
+
+    #[tokio::test]
+    async fn a_hole_over_two_connections_is_lost_and_the_next_quiet_is_quiet_again() {
+        let (quiet, lost) = (Ok(()), Err("gap"));
+        for from_ms in [0, 10_800_000] {
+            assert_eq!(over_a_break(0, 0, from_ms).await, [quiet; 3], "one connection");
+            assert_eq!(over_a_break(1, 0, from_ms).await, [lost, lost, quiet], "a new one");
+            assert_eq!(over_a_break(2, 0, from_ms).await, [lost, lost, quiet], "two in a row");
+            // After a pause all sound comes later than before, for as long as the call goes on.
+            for stood_ms in [1_500, 8_000, 3_600_000] {
+                assert_eq!(over_a_break(0, stood_ms, from_ms).await[1..], [lost; 2], "nobody said that it stood");
+                let clips = over_a_break(1, stood_ms, from_ms).await;
+                // After an hour the sound before the pause is gone.
+                assert!(clips[0].is_err(), "stood for {stood_ms}");
+                assert_eq!(clips[1..], [lost, quiet], "stood for {stood_ms}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_piece_that_the_call_does_not_take_is_lost_and_what_is_quiet_behind_it_is_quiet() {
+        for (hole_ms, waits_ms, clip) in [
+            // The line begins in a piece that was not taken.
+            (0, 0, Err("gap")),
+            (900, 900, Err("gap")),
+            (1_000, 1_000, Ok(())),
+            (3_000, 2_500, Ok(())),
+            // Both came nearly together, so something kept them, and what was between them.
+            (3_000, 2_499, Err("gap")),
+            (3_000, 0, Err("gap")),
+        ] {
+            let mut sound = CallSound::new(&Meter::for_all(10_000_000), cut);
+            let began = Instant::now();
+            sends(&mut sound, began, Side::Them, 0, 0);
+            let missed = piece(Side::Them, 5_000).0;
+            sound.misses(&missed, began + Duration::from_secs(5));
+            let from_ms = 5_100 + hole_ms;
+            for start_ms in (from_ms..from_ms + 2_000).step_by(100) {
+                sends(&mut sound, began, Side::Them, start_ms, 5_000 + waits_ms + start_ms - from_ms);
+            }
+            let now = began + Duration::from_millis(7_000 + waits_ms);
+            let got = sound.cut(line(from_ms, from_ms + 1_000), now).await.expect("the cut");
+            assert_eq!(got.map(|_| ()).map_err(|why| why.code()), clip, "{hole_ms} in {waits_ms}");
+        }
+    }
+
+    #[tokio::test]
+    async fn over_a_new_connection_nobody_says_that_nothing_more_comes_of_an_older_line() {
+        // Where my sound over the new connection begins and ends, and how long nothing has come since. The line ends at 3,000 ms
+        // with all of their sound that was there before.
+        for (mine_ms, waits_ms, clip) in [
+            (0..0, 5_000, Err("not_yet")),
+            (3_100..5_000, 0, Err("not_yet")),
+            (3_100..5_000, 5_000, Err("not_yet")),
+            (2_600..5_000, 0, Err("not_yet")),
+            // Mine was there before the line ended, so the connection was too: a recording that stands still has no more.
+            (2_600..5_000, 5_000, Ok(())),
+            (2_500..5_000, 0, Ok(())),
+        ] {
+            let mut sound = CallSound::new(&Meter::for_all(10_000_000), cut);
+            let began = Instant::now();
+            for start_ms in (0..3_000).step_by(100) {
+                sends(&mut sound, began, Side::Them, start_ms, start_ms);
+            }
+            sound.starts_anew();
+            for start_ms in mine_ms.clone().step_by(100) {
+                sends(&mut sound, began, Side::Me, start_ms, start_ms);
+            }
+            let now = began + Duration::from_millis(5_000 + waits_ms);
+            let got = sound.cut(line(2_000, 3_000), now).await.expect("the cut");
+            assert_eq!(got.map(|_| ()).map_err(|why| why.code()), clip, "mine {mine_ms:?}, {waits_ms}");
         }
     }
 

@@ -409,6 +409,37 @@ async fn plain_samples_are_no_sound_here() {
     assert_eq!(relay.held(), 0);
 }
 
+/// The other side sends nothing for a second and a half, and then a line begins: it was quiet. When the call could not take a
+/// piece in between, nobody knows what was in it, and the first word of the line may be lost.
+#[tokio::test(start_paused = true)]
+async fn a_hole_with_a_piece_in_it_that_the_call_did_not_take_is_no_quiet() {
+    for (broken, code) in [
+        (None, None),
+        (Some(b"seven thousand riyals".to_vec()), Some("bad_sound")),
+        (Some(piece_at(Side::Them, 2_000, Format::Plain)), Some("bad_sound")),
+        (Some(piece_at(Side::Them, 3_600_000, Format::Opus)), None),
+    ] {
+        let relay = relay();
+        let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+        app.sounds(Side::Them, 0, 2_000).await;
+        sleep(SECOND * 3 / 4).await;
+        if let Some(broken) = &broken {
+            app.sound(broken).await;
+        }
+        if let Some(code) = code {
+            assert_eq!(app.next().await["code"], code);
+        }
+        sleep(SECOND * 3 / 4).await;
+        app.sounds(Side::Them, 3_500, 5_500).await;
+        app.finish("them-1", 3_510, 5_000).await;
+        let answer = match broken {
+            None => heard_again("c_1", "them-1"),
+            Some(_) => result("c_1", "them-1", json!({"no_clip": "gap"})),
+        };
+        assert_eq!(app.next().await, answer, "{code:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_close_with_1000_ends_the_call_and_every_other_end_is_a_break() {
     use tokio_tungstenite::tungstenite::protocol::CloseFrame;

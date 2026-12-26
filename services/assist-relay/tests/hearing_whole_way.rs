@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use sound::{Numbers, voice};
 use tokio::net::TcpStream;
 use tokio::time::sleep;
-use tokio_tungstenite::MaybeTlsStream;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use common::{harness, listen_with};
@@ -169,13 +169,35 @@ struct Call {
     lines: Vec<Line>,
     sides: [(Side, Vec<Vec<u8>>); 2],
     dictionary: Vec<Sounds>,
-    /// The pieces of the other side that start here get lost.
+    /// The pieces of the other side that start here get lost, and those of our user.
     lost_ms: Vec<u64>,
+    lost_mine_ms: Vec<u64>,
+    /// From here on everything comes so much later.
+    slow_from_ms: (u64, u64),
+    /// The app's connection has died, and here it is back with a new one. What it says of a line meanwhile goes over that one.
+    back_at_ms: Option<u64>,
+    /// The recording is paused at this place, for so long.
+    pause_ms: Option<(u64, u64)>,
+    /// The computer of the other side's sound sends nothing while nobody speaks there.
+    is_quiet_unsent: bool,
+    /// What the app is told of a line that lost sound.
+    no_clip: &'static str,
+}
+
+/// How the lines of a call are made.
+#[derive(Clone, Copy, PartialEq)]
+enum Made {
+    /// The number is in the middle.
+    AsUsual,
+    /// The number is the last word: without its end it is another number.
+    NumberLast,
+    /// The other side is quiet for more than a second before its first line, and for more than two after each one.
+    FarApart,
 }
 
 impl Call {
     /// Five lines, the fourth one by our user while the other side still talks.
-    fn new(number: usize) -> Call {
+    fn new(number: usize, made: Made) -> Call {
         // The first two calls run on one clock, to the millisecond.
         let mut chance = Numbers::new(40 + number.max(1) as u64);
         let speech = &SPEECHES[number % 3];
@@ -187,19 +209,28 @@ impl Call {
             sides: [(Side::Them, Vec::new()), (Side::Me, Vec::new())],
             dictionary: Vec::new(),
             lost_ms: Vec::new(),
+            lost_mine_ms: Vec::new(),
+            slow_from_ms: (u64::MAX, 0),
+            back_at_ms: None,
+            pause_ms: None,
+            is_quiet_unsent: false,
+            no_clip: "gap",
         };
         // Two people in a room that is not quite silent.
         let mut noise = Numbers::new(7 + number as u64);
         let mut room =
             |ms: u64| -> Vec<i16> { (0..at(ms)).map(|_| noise.between(0, 25) as i16 - 12).collect() };
         let mut sides = [room(40_000), room(40_000)];
-        let mut next_ms = 600;
+        let mut next_ms = if made == Made::FarApart { 1_400 } else { 600 };
         for n in 0..5 {
             let side = if n == 3 { Side::Me } else { Side::Them };
             let (before, after) = speech.around[(n + number) % 3];
             let k = (2 * n + number) % 5;
             let ((words, value), (wrong, _)) = (speech.numbers[k], speech.numbers[(k + 2) % 5]);
-            let line = |number: &str| format!("{before} {number} {after}");
+            let line = |number: &str| match made {
+                Made::NumberLast => format!("{before} {number}"),
+                _ => format!("{before} {number} {after}"),
+            };
             let said = line(words);
             let ear1 = [Ear1::Wrong, Ear1::Unsure, Ear1::Sure][(n + number / 3) % 3];
             // Our user begins while the third line runs.
@@ -240,7 +271,7 @@ impl Call {
                 ends_ms: to_ms + chance.between(350, 900),
             });
             if side == Side::Them {
-                next_ms = to_ms + chance.between(750, 1_400);
+                next_ms = to_ms + if made == Made::FarApart { 2_200 } else { chance.between(750, 1_400) };
             }
         }
         // The last sound has some room behind it.
@@ -251,6 +282,29 @@ impl Call {
             packets.extend(parts.iter().map(|part| encoder.encode(part).unwrap().as_ref().to_vec()));
         }
         call
+    }
+
+    /// Whether the app sends the piece of this side that starts here, and the relay gets it.
+    fn has(&self, side: Side, from_ms: u64) -> bool {
+        if side == Side::Me {
+            return !self.lost_mine_ms.contains(&from_ms);
+        }
+        // A packet of 20 ms does not hold its own last few milliseconds: they come with the next one.
+        let is_said = |line: &Line| line.side == side && from_ms < line.to_ms + 20 && line.from_ms < from_ms + 100;
+        !self.lost_ms.contains(&from_ms) && (!self.is_quiet_unsent || self.lines.iter().any(is_said))
+    }
+
+    /// When something that is due at this place goes.
+    fn goes_at(&self, at_ms: u64) -> u64 {
+        let (from_ms, late_ms) = self.slow_from_ms;
+        at_ms + self.late_ms + if at_ms > from_ms { late_ms } else { 0 }
+    }
+
+    /// Clear, and not only because the second ear is late: its answer may still open a doubt. The relay waits a second for more
+    /// sound of a side that sends no quiet, so there the second ear may come after the app has stopped waiting.
+    fn is_clear(&self, line: &Line, shown: &Value) -> bool {
+        let is_heard = shown["ears"] == 2 || self.is_quiet_unsent && line.side == Side::Them && line.ear1 == Ear1::Sure;
+        is_heard && shown["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear")
     }
 
     /// Whether a piece that got lost can have sound of this line, by what ear 1 says about its edges.
@@ -270,13 +324,14 @@ impl Call {
 /// The ten calls, made once: to pack that much sound takes a while.
 fn calls() -> Vec<Call> {
     static CALLS: OnceLock<Vec<Call>> = OnceLock::new();
-    let made = || {
-        std::thread::scope(|threads| {
-            let calls: Vec<_> = (0..10).map(|number| threads.spawn(move || Call::new(number))).collect();
-            calls.into_iter().map(|call| call.join().unwrap()).collect()
-        })
-    };
-    CALLS.get_or_init(made).clone()
+    CALLS.get_or_init(|| calls_made(10, Made::AsUsual)).clone()
+}
+
+fn calls_made(many: usize, made: Made) -> Vec<Call> {
+    std::thread::scope(|threads| {
+        let calls: Vec<_> = (0..many).map(|number| threads.spawn(move || Call::new(number, made))).collect();
+        calls.into_iter().map(|call| call.join().unwrap()).collect()
+    })
 }
 
 // ---- Engines that hear ----
@@ -508,8 +563,8 @@ async fn relay(hearing: &Arc<Hearing>) -> SocketAddr {
     listen_with(harness).await.addr
 }
 
-/// The app of this call, from its first sound until all its lines are clear by two ears, or 8 seconds after its last sound.
-async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
+/// A new connection of this call. `again`: the relay knows the call already.
+async fn connect(addr: SocketAddr, call: &Call, again: bool) -> WebSocketStream<MaybeTlsStream<TcpStream>> {
     let user = format!("user-{}", call.number);
     let token = signer().sign(&claims(AGAIN, call.name(), &user));
     let mut request = format!("ws://{addr}/v1/call").into_client_request().unwrap();
@@ -517,29 +572,50 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
     let (mut socket, _) = tokio_tungstenite::connect_async(request).await.expect("a socket");
     let ready = socket.next().await.unwrap().unwrap();
     let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
-    assert_eq!((&ready["type"], &ready["sound"]), (&json!("ready"), &json!(true)));
-    let mut app = App::over(socket, true, call.name(), call.began_at_ms).await;
+    assert_eq!((&ready["type"], &ready["sound"], &ready["resumed"]), (&json!("ready"), &json!(true), &json!(again)));
+    socket
+}
+
+/// The app of this call, from its first sound until all its lines are clear by two ears, or 8 seconds after its last sound.
+async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
+    let mut app = App::over(connect(addr, call, false).await, true, call.name(), call.began_at_ms).await;
 
     // When what goes to the relay: each piece when its last sound is over, each line when the live engine ends it.
     enum Goes<'a> {
         Piece(Side, u64, &'a [Vec<u8>]),
+        Pause(u64),
+        Back,
         End(&'a Line),
     }
     let mut goes: Vec<(u64, Goes<'_>)> = Vec::new();
     for (side, packets) in &call.sides {
         for (n, piece) in packets.chunks(5).enumerate() {
             let from_ms = n as u64 * 100;
-            if !call.lost_ms.contains(&from_ms) || *side == Side::Me {
-                goes.push((from_ms + 100 + call.late_ms, Goes::Piece(*side, from_ms, piece)));
+            if call.has(*side, from_ms) {
+                goes.push((call.goes_at(from_ms + 100), Goes::Piece(*side, from_ms, piece)));
             }
         }
     }
-    goes.extend(call.lines.iter().map(|line| (line.ends_ms, Goes::End(line))));
+    goes.extend(call.pause_ms.map(|(at_ms, ms)| (at_ms, Goes::Pause(ms))));
+    goes.extend(call.back_at_ms.map(|at_ms| (at_ms, Goes::Back)));
+    let first_lost_ms = call.lost_ms.first().copied();
+    goes.extend(call.lines.iter().map(|line| {
+        let at_ms = call.goes_at(line.ends_ms) - call.late_ms;
+        let is_dead = first_lost_ms.is_some_and(|lost_ms| lost_ms < at_ms);
+        (at_ms.max(call.back_at_ms.filter(|_| is_dead).unwrap_or(0)), Goes::End(line))
+    }));
     goes.sort_by_key(|(at_ms, _)| *at_ms);
     for (at_ms, what) in goes {
         app.pass((call.began_at_ms + at_ms).saturating_sub(app.at_ms())).await;
         match what {
             Goes::Piece(side, from_ms, packets) => app.piece(side, call.began_at_ms + from_ms, packets).await,
+            Goes::Pause(ms) => app.pauses(ms).await,
+            Goes::Back => {
+                // The relay has not seen that the old one is dead, and hears first of all what the call is at.
+                app.socket = connect(addr, call, true).await;
+                let state = app.seen.iter().rev().map(|(_, message)| message).find(|message| message["type"] == "call.state");
+                app.send(&state.cloned().expect("the app has said it")).await;
+            }
             Goes::End(line) => {
                 let conf = if line.ear1 == Ear1::Unsure { 0.4 } else { 0.97 };
                 let words: Vec<Value> =
@@ -552,9 +628,10 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
             }
         }
     }
+    let lost = call.lines.iter().filter(|line| call.is_lost(line)).count();
     for _ in 0..16 {
         app.pass(500).await;
-        if call.lines.iter().all(|line| shown(&app, line).is_some_and(|shown| call.is_lost(line) || is_clear(shown))) {
+        if app.no_clip.len() >= lost && call.lines.iter().all(|line| shown(&app, line).is_some_and(|shown| call.is_lost(line) || call.is_clear(line, shown))) {
             break;
         }
     }
@@ -580,11 +657,6 @@ fn shown<'a, S>(app: &'a App<S>, line: &Line) -> Option<&'a Value> {
     let side = if line.side == Side::Me { "me" } else { "them" };
     let lines = app.seen.iter().rev().filter_map(|(_, message)| message.pointer("/data/line"));
     lines.into_iter().find(|shown| shown["side"] == side && shown["heard"]["text"] == line.wrote.as_str())
-}
-
-/// Clear, and not only because the second ear is late: its answer may still open a doubt.
-fn is_clear(line: &Value) -> bool {
-    line["ears"] == 2 && line["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear")
 }
 
 // ---- The tests ----
@@ -650,6 +722,72 @@ async fn a_line_whose_last_sound_is_too_late_reaches_no_engine() {
     assert!(told > 0, "no line was too late");
 }
 
+/// The number is the last word of the last line, and its last sound is lost. Everything else is in time, so by the time alone it
+/// looks as if the other side was only quiet.
+fn without_its_last_sound() -> Vec<(Call, u64)> {
+    let calls = calls_made(9, Made::NumberLast).into_iter();
+    calls
+        .map(|mut call| {
+            let line = &mut call.lines[4];
+            let last_ms = (line.to_ms - 1) / 100 * 100;
+            line.ear1_ms.1 = last_ms - 10;
+            (call, last_ms)
+        })
+        .collect()
+}
+
+/// A connection dies without a word, and what was on its way is lost: more than a second of both sides. The app is back at once
+/// and all sound after that is in time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_lost_its_end_with_a_dead_connection_reaches_no_engine() {
+    let mut calls = Vec::new();
+    for (mut call, last_ms) in without_its_last_sound() {
+        let (lost, back_at_ms) = match call.number / 3 {
+            // The sound goes on in time.
+            0 => (12, 1_250),
+            // The same after a longer while.
+            1 => (15, 1_550),
+            // The recording is over with the last word: over the new connection no sound comes at all.
+            _ => (200, 1_600),
+        };
+        call.lost_ms = (0..lost).map(|n| last_ms + n * 100).collect();
+        call.lost_mine_ms = call.lost_ms.clone();
+        call.back_at_ms = Some(last_ms + back_at_ms);
+        call.no_clip = if call.number / 3 == 2 { "not_yet" } else { "gap" };
+        calls.push(call);
+    }
+    assert_eq!(run_and_check(&calls).await, 9 * 4);
+}
+
+/// The last piece of the line is lost and its side sends nothing more. The sound of our user has a hole there too and comes late:
+/// that says nothing about the end of the line.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_lost_its_end_reaches_no_engine_though_our_user_is_further() {
+    let mut calls = Vec::new();
+    for (mut call, last_ms) in without_its_last_sound() {
+        call.lost_ms = (0..200).map(|n| last_ms + n * 100).collect();
+        call.lost_mine_ms = (0..5).map(|n| last_ms + n * 100).collect();
+        call.slow_from_ms = (last_ms, 2_500);
+        call.no_clip = "not_yet";
+        calls.push(call);
+    }
+    assert_eq!(run_and_check(&calls).await, 9 * 4);
+}
+
+/// A recording is paused for a while and goes on. The other side sends only what is said there, and its lines after the pause are
+/// heard twice as those before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_pause_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines() {
+    let mut calls = calls_made(9, Made::FarApart);
+    for call in &mut calls {
+        call.is_quiet_unsent = true;
+        // Not right behind the last word: our user's sound says that nothing more of the line comes.
+        let at_ms = call.lines[0].ends_ms.max(call.lines[0].to_ms + 600).next_multiple_of(100);
+        call.pause_ms = Some((at_ms, [1_500, 3_000, 7_000][call.number / 3]));
+    }
+    assert_eq!(run_and_check(&calls).await, 9 * 5);
+}
+
 /// The clips that hold no line of any call.
 fn unknown<'a>(left: &'a [Left], known: &'a [bool]) -> impl Iterator<Item = String> + 'a {
     let clips = left.iter().zip(known).filter(|(_, known)| !**known).map(|(clip, _)| clip);
@@ -697,7 +835,7 @@ fn looks_at<S>(call: &Call, app: &App<S>, left: &[Left], known: &mut [bool], wro
         let end = shown(app, line).unwrap_or_else(|| panic!("{what}: no such line"));
         let holds: Vec<usize> = (0..left.len()).filter(|n| left[*n].holds(who, &line.said)).collect();
         if call.is_lost(line) {
-            lost.push("gap");
+            lost.push(call.no_clip);
             // Then only ear 1 speaks for its number.
             if !holds.is_empty() || end["ears"] != 1 {
                 wrong.push(format!("{what}: a line with a hole is in {} clips, at the end {end}", holds.len()));
@@ -728,11 +866,13 @@ fn looks_at<S>(call: &Call, app: &App<S>, left: &[Left], known: &mut [bool], wro
         if short == 0 {
             missing.push(format!("{what}: no clip with these words alone: {}", line.said));
         }
-        if line.ear1 == Ear1::Wrong && (short < 2 || longer == 0) {
+        // Where a side sent nothing around its line, the longer clip has no more than the others.
+        let is_heard_again = if call.is_quiet_unsent && line.side == Side::Them { short > 2 } else { short > 1 && longer > 0 };
+        if line.ear1 == Ear1::Wrong && !is_heard_again {
             missing.push(format!("{what}: heard again {longer} times with more around it, {short} times without"));
         }
         let facts = &end["facts"];
-        if !is_clear(end) || facts[0]["value"] != line.value || !facts[1].is_null() {
+        if !call.is_clear(line, end) || facts[0]["value"] != line.value || !facts[1].is_null() {
             missing.push(format!("{what}: said {}, at the end {facts}", line.said));
         }
         whole += usize::from(short > 0);
