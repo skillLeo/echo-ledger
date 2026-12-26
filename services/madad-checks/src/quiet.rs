@@ -321,7 +321,13 @@ impl Quiet {
         // Nobody taps what he cannot see.
         self.shown(known, card_id);
         if let Some(kept) = self.kept.iter_mut().find(|kept| kept.id == card_id) {
+            let was_away = kept.is_away;
             (kept.is_open, kept.is_away, kept.tapped) = (false, false, Some(tap));
+            // The card of a value and that of a limit are one on the screen, and both had to go.
+            let (line, now) = (kept.line, kept.now.clone());
+            let is_its_other_half = |other: &&mut Kept| was_away && other.is_away && other.line == line && is_same(other.now.as_ref(), now.as_ref());
+            let others: Vec<String> = self.kept.iter_mut().filter(is_its_other_half).map(|other| other.id.clone()).collect();
+            others.iter().for_each(|id| self.tapped(known, id, tap));
         }
     }
 

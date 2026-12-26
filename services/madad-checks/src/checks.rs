@@ -646,7 +646,8 @@ impl Checks {
         if quiet_when(CLOSED_BEFORE, finding.fact_id.as_ref().is_some_and(|fact| seen.closed.contains(fact))) {
             return Some(CLOSED_BEFORE);
         }
-        if self.cards.iter().any(is_it) {
+        // One that had to go for a moment is no new one either.
+        if self.cards.iter().any(is_it) || self.quiet.is_away(seen, finding) {
             return None;
         }
         let mut later = self.known.lines[at + 1..].iter().filter(|later| later.is_spoken());

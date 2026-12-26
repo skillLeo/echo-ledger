@@ -47,13 +47,13 @@
    "ur-Latn": ["se zyada", "se ziyada", "se kam", "se upar", "se oopar", "se neeche", "tak", "se shuru", "kam az kam", "max"]
   },
   "change": {
-   "en": ["less", "off", "discount", "discounted", "reduce", "reduced", "reduction", "cheaper", "minus", "more", "up by", "down by", "went up", "goes up", "go up", "went down", "increase", "increase of", "increased", "increased by", "difference"],
+   "en": ["less", "off", "discount", "discount of", "reduction of", "difference of", "discounted", "reduce", "reduced", "reduction", "cheaper", "minus", "more", "up by", "down by", "went up", "goes up", "go up", "went down", "increase", "increase of", "increased", "increased by", "difference"],
    "ar": ["خصم", "تخفيض", "أقل", "ينقص", "ناقص", "زيادة", "أزيد", "زود", "بزيادة", "زاد", "يزيد", "ارتفع", "ينزل", "نزل", "فرق", "زيادة على"],
-   "ur": ["رعایت", "ڈسکاؤنٹ", "کم", "کمی", "زیادہ", "مزید", "اضافہ", "بڑھ", "فرق"],
-   "ur-Latn": ["kam", "discount", "riayat", "kami", "zyada", "ziyada", "mazeed", "off", "izafa", "barh", "farq"]
+   "ur": ["رعایت", "کی رعایت", "کا ڈسکاؤنٹ", "کی کمی", "کا فرق", "کا اضافہ", "ڈسکاؤنٹ", "کم", "کمی", "زیادہ", "مزید", "اضافہ", "بڑھ", "فرق"],
+   "ur-Latn": ["kam", "discount", "ka discount", "ki riayat", "ki kami", "ka farq", "riayat", "kami", "zyada", "ziyada", "mazeed", "off", "izafa", "barh", "farq"]
   },
   "part": {
-   "en": ["deposit", "advance", "upfront", "up front", "down payment", "first payment", "second payment", "final payment", "instalment", "installment", "instalments", "installments", "the rest", "remaining", "balance", "part payment", "now and", "on delivery", "when we start", "before we start", "to start with", "i will transfer", "i'll transfer", "i transfer", "transfer you", "at the end", "at the start", "when we sign", "on signing", "half now"],
+   "en": ["deposit", "deposit of", "advance", "in advance", "advance of", "upfront", "up front", "down payment", "first payment", "second payment", "final payment", "instalment", "installment", "instalments", "installments", "the rest", "remaining", "balance", "part payment", "now and", "on delivery", "when we start", "before we start", "to start with", "i will transfer", "i'll transfer", "i transfer", "transfer you", "at the end", "at the start", "when we sign", "on signing", "half now"],
    "ar": ["مقدم", "مقدما", "دفعة", "دفعات", "عربون", "قسط", "أقساط", "الباقي", "المتبقي", "باقي", "أحول لك", "بحول لك", "نحول لك", "الحين و", "الحين والباقي", "عند التسليم", "عند التوقيع", "عشان نبدأ", "قبل نبدأ", "في البداية", "في النهاية", "كدفعة"],
    "ur": ["ایڈوانس", "پیشگی", "قسط", "قسطیں", "قسطوں", "بقایا", "باقی", "بیعانہ", "پہلی ادائیگی", "ابھی اور", "کام کے بعد", "ڈیلیوری پر", "بھیج دیتا ہوں", "بھیج دیتے ہیں", "ٹرانسفر", "شروع میں", "آخر میں", "سائن کرتے"],
    "ur-Latn": ["advance", "peshgi", "qist", "qistein", "qiston", "baqaya", "baqi", "baaki", "bayana", "deposit", "pehli payment", "abhi aur", "kaam ke baad", "delivery par", "bhej deta hoon", "bhej dete hain", "transfer", "shuru mein", "aakhir mein", "sign karte"]
