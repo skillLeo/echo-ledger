@@ -330,6 +330,8 @@ final class Book
             'own_is' => $folded($u['own_hundreds']['is']),
             'own_the' => $folded($u['own_hundreds']['the']),
             'own_for' => $folded($u['own_hundreds']['for']),
+            'own_link' => $folded($u['own_hundreds']['link']),
+            'own_between_of' => $folded($u['own_hundreds']['between_of']),
             'own_before' => $folded([...$u['own_hundreds']['for'], ...$u['own_hundreds']['before']]),
             'not' => $all($both($m['negation'])),
             'not_joined' => $all($joined),

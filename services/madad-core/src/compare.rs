@@ -462,16 +462,26 @@ impl Side<'_> {
     }
 }
 
-/// Lines up what two ears heard.
+/// Lines up what two ears heard. For a third engine that listens again too: "6000 riyals and 900" is another price than 5,000 then, and stays
+/// two numbers.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
-    two_ears_of(first, second, lang, false)
+    lined_up(first, second, lang, false, false)
 }
 
-/// `keep`: the words of the first ear stand on the screen already and stay, so of a number that both ears wrote in two pieces the first
-/// reading is the one with these words.
+/// The two ears of one line. `keep`: the words of the first ear stand on the screen already and stay, so of a number that both ears wrote in
+/// two pieces the first reading is the one with these words.
 pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> Compared {
+    lined_up(first, second, lang, keep, true)
+}
+
+fn lined_up(first: &str, second: &str, lang: &str, keep: bool, of_a_line: bool) -> Compared {
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
+    if of_a_line {
+        for f in la.every.iter_mut().chain(&mut lb.every).filter(|f| f.hundreds.is_some()) {
+            f.pieces = f.hundreds.take();
+        }
+    }
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };

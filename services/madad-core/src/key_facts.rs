@@ -118,6 +118,9 @@ pub struct Fact {
     pub late: bool,
     /// With the number before it this may be one number. Two ears decide it.
     pub pieces: Option<Pieces>,
+    /// The same for hundreds behind a thousand, "4000 riyals and 5 hundred", also where they are two numbers for sure ([`Or::Own`]). The two
+    /// ears of a line look at these first.
+    pub hundreds: Option<Pieces>,
     /// The word behind this number may be its coin. Two ears decide it.
     pub coin: Option<LateCoin>,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
@@ -164,6 +167,7 @@ impl Fact {
             odd: false,
             late: false,
             pieces: None,
+            hundreds: None,
             coin: None,
             with_one: None,
             except: false,
@@ -632,6 +636,26 @@ fn one_slip(x: &str, y: &str) -> bool {
     a[rest..] == b[same + usize::from(same < b.len())..]
 }
 
+/// The words of `units.own_hundreds`.
+struct OwnHundreds {
+    things: HashSet<String>,
+    is: HashSet<String>,
+    the: HashSet<String>,
+    /// What a second price is for: behind it, and `before` it.
+    what: HashSet<String>,
+    before: HashSet<String>,
+    link: HashSet<String>,
+    /// کے in "کے درمیان".
+    between_of: HashSet<String>,
+}
+
+impl OwnHundreds {
+    fn new(words: impl Fn(&str) -> HashSet<String>) -> Self {
+        let [things, is, the, what, before, link, between_of] = ["things", "is", "the", "for", "before", "link", "between_of"].map(words);
+        Self { things, is, the, what, before, link, between_of }
+    }
+}
+
 /// Everything that is the same for all languages, folded for one language (`key_facts.book`).
 pub struct Book {
     words: Words,
@@ -651,7 +675,7 @@ pub struct Book {
     whole_price: HashSet<String>,
     /// "4000 riyals and 5 hundred chairs", "the rent is 4,000 and 500 is the deposit": what makes hundreds behind a thousand a number
     /// of their own. Things that are counted, "is", "the", and what a second price is for.
-    own_hundreds: [HashSet<String>; 5],
+    own_hundreds: OwnHundreds,
     /// غيّر is "change it": what is changed, and what stands behind it.
     change_what: HashSet<String>,
     change_please: Phrases,
@@ -876,7 +900,7 @@ impl Book {
             late_price: ["price_before", "price_behind", "price_between"].map(|k| folded(&u["late_money"][k])),
             late_money_before: u["late_money"]["only_before"].as_object().into_iter().flatten().map(|(x, then)| (fold(x, lang), strings(then).iter().map(|x| fold(x, lang)).collect())).collect(),
             whole_price: folded(&u["whole_price"]["words"]),
-            own_hundreds: ["things", "is", "the", "for", "before"].map(|k| folded(&u["own_hundreds"][k])),
+            own_hundreds: OwnHundreds::new(|k| folded(&u["own_hundreds"][k])),
             change_what: folded(&m["change_it"]["what"]),
             change_please: Phrases::new(&Ordered::yes(&strings(&m["change_it"]["please"])), lang),
             change_to: folded(&m["change_it"]["to"]),
@@ -2228,8 +2252,8 @@ impl<'a> Reader<'a> {
             let start = facts[n].start;
             let before = facts[..n].last().into_iter().chain(weak.iter().filter(|w| w.start < start)).max_by_key(|f| f.start);
             let first = before.map(|a| a.uid);
-            facts[n].pieces = before.and_then(|a| self.as_one(a, &facts[n]));
-            if facts[n].pieces.as_ref().is_some_and(|p| p.or.is_never_clear()) {
+            (facts[n].pieces, facts[n].hundreds) = before.map_or((None, None), |a| (self.as_one(a, &facts[n]), self.hundreds_behind(a, &facts[n])));
+            if facts[n].hundreds.as_ref().is_some_and(|p| p.or.is_never_clear()) {
                 facts[..=n].iter_mut().rev().take(2).filter(|f| f.start >= start || Some(f.uid) == first).for_each(|f| f.odd = true);
                 if let [b, c, ..] = &mut facts[n..] {
                     c.odd |= self.goes_on_below(b, c); // "4000 and 5 hundred and 50 riyals"
@@ -2248,16 +2272,24 @@ impl<'a> Reader<'a> {
         if !counts(a) || !counts(b) || first <= last {
             return None;
         }
-        self.hundreds_behind(a, b, (last, first, end)).or_else(|| self.like_a_range(a, b, (last, first, end))).or_else(|| self.ones_apart(a, b, (last, first))).or_else(|| self.two_or_one(a, b, (last, first, end)))
+        self.like_a_range(a, b, (last, first, end)).or_else(|| self.ones_apart(a, b, (last, first))).or_else(|| self.two_or_one(a, b, (last, first, end)))
     }
 
     /// A number of thousands ("4000", "4 thousand", "2 million") and, within three words, a smaller one of a hundred or more: one number in
     /// two pieces, or two numbers. No text says which, so neither is ever clear, whatever stands between them. No list of the ways to
     /// write it: only what makes two numbers of them for sure is listed, and all else is a question.
-    fn hundreds_behind(&self, a: &Fact, b: &Fact, (last, first, end): (usize, usize, usize)) -> Option<Pieces> {
+    fn hundreds_behind(&self, a: &Fact, b: &Fact) -> Option<Pieces> {
+        let (last, first, end) = (self.token_at(a.end - 1)?, self.token_at(b.start)?, self.token_at(b.end - 1)?);
         let (x, y) = (a.value.num().filter(|x| *x >= 1000.0)?, b.value.num()?);
         let size = a.size.filter(|s| *s >= 1000.0).or_else(|| [1e9, 1e6, 1e3].into_iter().find(|s| py_mod(x, *s) == 0.0))?;
-        if ![a, b].iter().all(|f| matches!(f.kind.as_str(), "number" | "amount")) || !(100.0..size).contains(&y) || first - last > 4 {
+        let has_coin = |f: &Fact| f.kind == "amount" || f.coin.is_some();
+        // "4 thousand and 5 hundred days" may be 4,500 of them, "4000 riyals and 5 hundred days" are not
+        let is_pair = match (a.kind.as_str(), b.kind.as_str()) {
+            ("number" | "amount", "number" | "amount") => true,
+            ("number", "duration") => !has_coin(a),
+            _ => false,
+        };
+        if !is_pair || !(100.0..size).contains(&y) || first <= last || first - last > 4 {
             return None;
         }
         // where each number stands without its coin
@@ -2265,17 +2297,17 @@ impl<'a> Reader<'a> {
         let (one, two) = (coin(begin), coin(first));
         let next = |n: usize, most: usize| self.number(n).map_or(most, |r| r.next.min(most));
         let (one_end, two_end) = (next(one, last + 1), next(two, end + 1));
-        let has_coin = |f: &Fact| f.kind == "amount" || f.coin.is_some();
         let behind = if let Some(late) = b.coin.as_ref().filter(|c| c.end > b.end) { self.token_at(late.end - 1)? + 1 } else { end + 1 };
-        let own = self.are_two_ends(begin, behind)
-            || first > last + 1 && self.is_or_to(first - 1)
-            || has_coin(a) && has_coin(b)
-            || self.counts_its_own(a, b, begin, end)
-            || self.is_a_price_of_its_own(begin, behind)
-            || self.is_named(last + 1, first);
+        let own = self.between_two(begin, behind).unwrap_or_else(|| {
+            first > last + 1 && self.is_or_to(first - 1)
+                || has_coin(a) && has_coin(b)
+                || self.counts_its_own(a, b, end)
+                || self.is_a_price_of_its_own(begin, behind)
+                || self.is_named(last + 1, first)
+        });
         // "43 thousand the goods and 200 riyals": the other ear lost a word when it wrote 43,200
         let is_joined = (last + 1..first).all(|n| coin(n) > n || self.look(n).is_some_and(|k| k.kind == K::And));
-        let or = if own { Or::Own } else if is_joined && self.ends_price(behind) { Or::Hundreds } else { Or::HundredsAnd };
+        let or = if own { Or::Own } else if is_joined && !self.may_name_a_second(has_coin(a), begin, behind) { Or::Hundreds } else { Or::HundredsAnd };
         let words = |from: usize, to: usize| if from < to { slice(&self.chars, self.toks[from].start, self.toks[to - 1].end) } else { String::new() };
         let written = self.in_these_digits([one, two], x + y).map(|all| {
             let (before, after) = (words(first, two), words(one_end, last + 1));
@@ -2291,25 +2323,26 @@ impl<'a> Reader<'a> {
         b.kind == "number" && matches!(c.kind.as_str(), "number" | "amount") && (and || first == last + 1) && c.value.num().is_some_and(|v| (1.0..100.0).contains(&v))
     }
 
-    /// "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000.
+    /// "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without the first "and", and
+    /// in digits: "4000 and 500 and six thousand".
     fn hundreds_before_thousands(&self, a: &Fact, b: &Fact) -> bool {
         let (Some(last), Some(first), Some(end)) = (self.token_at(a.end - 1), self.token_at(b.start), self.token_at(b.end - 1)) else { return false };
-        let of_thousands = a.size.is_some_and(|s| s >= 1000.0) && b.size.is_some_and(|s| s >= 1000.0) && matches!(a.kind.as_str(), "number" | "amount");
+        let round = a.value.num().is_some_and(|x| x >= 1000.0 && py_mod(x, 1000.0) == 0.0);
+        let of_thousands = (round || a.size.is_some_and(|s| s >= 1000.0)) && b.size.is_some_and(|s| s >= 1000.0) && matches!(a.kind.as_str(), "number" | "amount");
         let and = |n: usize| self.look(n).is_some_and(|k| k.kind == K::And || k.and);
-        let hundreds = |n: usize| self.look(n).is_some_and(|k| matches!(k.kind, K::Hundred | K::Hundreds));
-        of_thousands && first > last && first - last <= 2 && (and(last + 1) || and(first)) && (first..end).any(|n| hundreds(n) && and(n + 1))
+        let digits = |n: usize| read_digits(self.word(n).trim_start_matches('و')).is_some_and(|(v, _)| (100.0..1000.0).contains(&v));
+        let hundreds = |n: usize| self.look(n).is_some_and(|k| matches!(k.kind, K::Hundred | K::Hundreds)) || digits(n);
+        of_thousands && first > last && first - last <= 4 && (first..end).any(|n| hundreds(n) && and(n + 1))
     }
 
-    /// "between 4 thousand and 5 hundred", in Urdu with the "between" behind: two ends. Not when a third number stands there:
-    /// "between 4 thousand and 5 hundred and 6 thousand" is between 4,500 and 6,000. `behind`: the word behind the second number and its coin.
-    fn are_two_ends(&self, begin: usize, behind: usize) -> bool {
+    /// "between 4 thousand and 5 hundred", in Urdu with "کے درمیان" behind: `true`, two ends. `false` with one more number in the line:
+    /// "between 4 thousand and 5 hundred riyals and about 6 thousand" is between 4,500 and 6,000, or nobody knows. "4 thousand and 5 hundred
+    /// riyals between us" is no range. `behind`: the word behind the second number and its coin.
+    fn between_two(&self, begin: usize, behind: usize) -> Option<bool> {
         let between = |n: usize| lists().between.contains(self.word(n));
-        let is_and = |n: usize| self.look(n).is_some_and(|k| k.kind == K::And || k.and) || self.is_or_to(n);
         let number = |n: usize| self.look(n).is_some_and(|k| !matches!(k.kind, K::And | K::Small));
-        let third = is_and(behind) && (number(behind) || number(behind + 1)) || begin > 1 && is_and(begin - 1) && number(begin - 2);
-        // "4 thousand and 5 hundred riyals between us" is one price
-        let is_between = if self.lang.starts_with("ur") { between(behind) || between(behind + 1) } else { begin > 0 && between(begin - 1) };
-        !third && is_between
+        let is_between = if self.lang.starts_with("ur") { self.b.own_hundreds.between_of.contains(self.word(behind)) && between(behind + 1) } else { begin > 0 && between(begin - 1) };
+        is_between.then(|| !(0..begin).chain(behind..self.toks.len()).any(number))
     }
 
     /// "or", "to": what stands there makes two numbers of those around it.
@@ -2317,17 +2350,16 @@ impl<'a> Reader<'a> {
         self.b.range_words.contains(self.word(n)) || lists().or_words.contains(self.word(n))
     }
 
-    /// "4000 riyals and 5 hundred chairs", "we pay 4000 and 5 hundred chairs": the first is money. "12 thousand and 5 hundred people" may be
-    /// 12,500 of them, and in Arabic, that says "and" inside every number, 4000 و500 شخص are 4,500 behind a price too.
-    fn counts_its_own(&self, a: &Fact, b: &Fact, begin: usize, end: usize) -> bool {
-        let [things, ..] = &self.b.own_hundreds;
+    /// "4000 riyals and 5 hundred chairs": only the first is money. Not "the price of 12 thousand and 5 hundred bricks", nor "we pay 12
+    /// thousand and 5 hundred workers": that may be 12,500 of them.
+    fn counts_its_own(&self, a: &Fact, b: &Fact, end: usize) -> bool {
         let near = self.toks.get(end + 1).is_some_and(|t| strip(&t.gap).is_empty());
-        near && b.kind == "number" && things.contains(self.word(end + 1)) && (a.kind == "amount" || self.lang != "ar" && self.is_priced(begin))
+        near && a.kind == "amount" && b.kind == "number" && self.b.own_hundreds.things.contains(self.word(end + 1))
     }
 
     /// "5,000 riyals and hosting 300 per month": in the words from `n` to `first`, what the second price is for stands behind the "and".
     fn is_named(&self, n: usize, first: usize) -> bool {
-        let [.., what, before] = &self.b.own_hundreds;
+        let OwnHundreds { what, before, .. } = &self.b.own_hundreds;
         let is_thing = |w: &str| what.contains(w) || before.contains(w);
         let and = (n..first).find(|k| self.begins_part(*k) || self.look(*k).is_some_and(|k| k.kind == K::And));
         let joined = |k: usize| self.word(k).strip_prefix('و').filter(|_| self.lang == "ar").is_some_and(is_thing);
@@ -2341,7 +2373,7 @@ impl<'a> Reader<'a> {
 
     /// "The rent is 4,000 and 500 is the deposit": a price with its "is" in front, and the second one with its own behind.
     fn is_a_price_of_its_own(&self, begin: usize, behind: usize) -> bool {
-        let ([_, is, the, what, _], [price, ..]) = (&self.b.own_hundreds, &self.b.late_price);
+        let (OwnHundreds { is, the, what, .. }, [price, ..]) = (&self.b.own_hundreds, &self.b.late_price);
         let near = |n: usize| self.toks.get(n).is_some_and(|t| strip(&t.gap).is_empty());
         begin > 1
             && is.contains(self.word(begin - 1))
@@ -2350,6 +2382,23 @@ impl<'a> Reader<'a> {
             && is.contains(self.word(behind))
             && the.contains(self.word(behind + 1))
             && what.contains(self.word(behind + 2))
+    }
+
+    /// What stands behind the two may be what only the second one is for: "4000 riyals and 5 hundred covers the tax", "for delivery", "is
+    /// left". Not in "5000 and 600 dirhams now": the other ear's 5,600 is right there. `coin`: the first one has it.
+    fn may_name_a_second(&self, coin: bool, begin: usize, behind: usize) -> bool {
+        if self.ends_price(behind) {
+            return false;
+        }
+        coin || self.b.own_hundreds.is.contains(self.word(behind)) && !self.begins_part(begin) || self.is_for(behind)
+    }
+
+    /// "The deposit", "for delivery": what a price is for.
+    fn is_for(&self, behind: usize) -> bool {
+        let OwnHundreds { is, the, what, link, .. } = &self.b.own_hundreds;
+        let small = |n: usize| [is, the, link].iter().any(|words| words.contains(self.word(n)));
+        let thing = (behind..behind + 3).find(|n| !small(*n)).unwrap_or(behind);
+        !self.begins_part(thing) && what.contains(self.word(thing))
     }
 
     /// Nothing of a second price stands behind the two: the end of this part of the line, "a month", "for this project".
@@ -2365,17 +2414,14 @@ impl<'a> Reader<'a> {
         let coin = |n: usize| self.b.currency.at(&self.toks, n, false).map_or(n, |(_, k)| n + k);
         let begin = (1..=i.min(3)).find(|k| coin(i - k) == i).map_or(i, |k| i - k);
         let behind = coin(j);
-        if self.are_two_ends(begin, behind) {
+        if self.between_two(begin, behind).is_some() {
             return true;
         }
-        let [_, is, the, what, _] = &self.b.own_hundreds;
         let comma = self.toks[at].gap.contains([',', '،']);
         if self.ends_price(behind) {
             return false;
         }
-        let small = |n: usize| is.contains(self.word(n)) || the.contains(self.word(n));
-        let thing = (behind..behind + 3).find(|n| !small(*n)).unwrap_or(behind);
-        comma || is.contains(self.word(behind)) && !self.begins_part(begin) || !self.begins_part(thing) && what.contains(self.word(thing)) && self.is_priced(begin)
+        comma || self.b.own_hundreds.is.contains(self.word(behind)) && !self.begins_part(begin) || self.is_for(behind) && self.is_priced(begin)
     }
 
     /// A number in the digits of these words: "4,500", and ٤٥٠٠ beside ٤٠٠٠.
@@ -3855,7 +3901,7 @@ impl<'a> Reader<'a> {
             None => n.next,
         };
         let is_one = self.ends_part(end) || self.b.per.at(&self.toks, end, false).is_some() || self.b.whole_price.contains(self.word(end));
-        (is_one && !self.are_two_ends(i, end)).then_some((value + n.value, end))
+        (is_one && self.between_two(i, end).is_none()).then_some((value + n.value, end))
     }
 
     /// خمسة آلاف ريال وخمسمية ريال للتوصيل: 5,000 and 500 for the delivery, or 5,500 for it. Nobody can tell.

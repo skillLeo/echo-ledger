@@ -19475,6 +19475,59 @@
      "rupee"
     ]
    ]
+  },
+  {
+   "id": "R1526",
+   "lang": "en",
+   "text": "It is between four thousand five hundred and six thousand riyals",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     506000,
+     "riyal"
+    ]
+   ],
+   "note": "4,500 to 6,000: no engine heard 506,000, so both are odd"
+  },
+  {
+   "id": "R1527",
+   "lang": "en",
+   "text": "It is between four thousand and five hundred riyals and about six thousand",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ],
+    [
+     "number",
+     6000,
+     null
+    ]
+   ],
+   "note": "with a third number the first two may be 4,500: both are odd"
+  },
+  {
+   "id": "R1528",
+   "lang": "ur",
+   "text": "یہ سودا چار ہزار اور پانچ سو روپے ہمارے درمیان طے ہوا",
+   "facts": [
+    [
+     "amount",
+     4500,
+     "rupee"
+    ]
+   ]
   }
  ],
  "compare": [

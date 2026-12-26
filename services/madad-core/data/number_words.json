@@ -3422,7 +3422,7 @@
    }
   },
   "own_hundreds": {
-   "about": "'4000 riyals and 5 hundred chairs', 'the rent is 4,000 and 500 is the deposit': hundreds within three words behind a number of thousands are one price with it or two, and no text says which, so both are odd and two ears ask. Two numbers for sure only when one of `things` stands behind the hundreds (in Arabic only behind money: 4000 و500 شخص are 4,500 people), or a price of its own: '<word of late_money.price_before> is 4,000 and 500' and then one of `is`, `the` and `for`, or when a word of `for` or `before` stands behind the \"and\": '5,000 riyals and hosting 300 per month'. A word that is missing here is one more question and never a wrong number, so a verb ('covers', 'includes') and a word for the whole price ('rate', 'total') stay out",
+   "about": "'4000 riyals and 5 hundred chairs', 'the rent is 4,000 and 500 is the deposit': hundreds within three words behind a number of thousands are one price with it or two, and no text says which, so both are odd and two ears ask. Two numbers for sure only when one of `things` stands behind the hundreds and the first has a coin ('the price of 12 thousand and 5 hundred bricks' may be 12,500 of them), or a price of its own: '<word of late_money.price_before> is 4,000 and 500' and then one of `is`, `the` and `for`, or when a word of `for` or `before` stands behind the \"and\": '5,000 riyals and hosting 300 per month'. A word that is missing here is one more question and never a wrong number, so a verb ('covers', 'includes') and a word for the whole price ('rate', 'total') stay out",
    "things": [
     "chairs",
     "tables",
@@ -3583,8 +3583,6 @@
     "their",
     "its",
     "a",
-    "as",
-    "for",
     "هو",
     "هي",
     "ہے",
@@ -3696,6 +3694,15 @@
     "فرنیچر",
     "kiraya",
     "safai"
+   ],
+   "link": [
+    "for",
+    "as"
+   ],
+   "between_of": [
+    "کے",
+    "ke",
+    "kay"
    ]
   },
   "whole_price": {

@@ -1348,12 +1348,13 @@ fn in_shown(line: &Line, place: Place) -> Option<Place> {
     nearest(&line.shown.text, words, now[0])
 }
 
-/// Whether `old` is a piece of the number `whole`, which an ear wrote in two: its words are some of the words of this one.
+/// Whether `old` is a piece of the number `whole`, which an ear wrote in two: its words are some of the words of this one. Of days too:
+/// "4 thousand and 5 hundred days".
 fn is_piece(old: &Fact, whole: &Fact) -> bool {
     let is_within = |[from, to]: Place, [start, end]: Place| start <= from && to <= end;
+    let is_number = |fact: &Fact| ["amount", "number"].contains(&fact.kind.as_str());
     old.id != whole.id
-        && ["amount", "number"].contains(&old.kind.as_str())
-        && ["amount", "number"].contains(&whole.kind.as_str())
+        && (is_number(old) && is_number(whole) || whole.kind == "duration" && (is_number(old) || old.kind == "duration"))
         && old.in_heard.zip(whole.in_heard).is_some_and(|(piece, all)| is_within(piece, all))
 }
 

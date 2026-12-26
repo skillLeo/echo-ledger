@@ -115,8 +115,9 @@ pub fn nobody_says(text: &str, lang: &str, fact: &Fact) -> bool {
     let found = read::read(&text, &NameList::new(&[]));
     let mut there = found.iter().filter(|piece| read::overlap(piece.at, span)).filter_map(|piece| piece.core.as_ref());
     let value = fact.value.as_ref().and_then(serde_json::Value::as_f64);
-    let is_whole = |core: &Core| core.pieces.as_ref().is_some_and(|p| p.or.is_never_clear() && Some(p.value) == value);
-    let is_in_one = || !fact.readings.iter().any(|reading| in_pieces(&fact.kind, reading));
+    let is_whole = |core: &Core| core.hundreds.as_ref().is_some_and(|p| p.or.is_never_clear() && Some(p.value) == value);
+    let words = text.written(span);
+    let is_in_one = || !fact.readings.iter().any(|reading| in_pieces(&fact.kind, reading) || reading.value == fact.value && reading.text == words);
     !(there.clone().any(is_whole) && is_in_one()) && there.any(|core| core.odd)
 }
 

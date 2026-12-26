@@ -448,7 +448,7 @@ final class Reader
         $end = $n['next'] + ($same[1] ?? 0);
 
         return ($same === null || (string) $same[0] === $unit) && ($this->endsPart($end) || $this->at('per', $end) !== null || $this->b->has('whole_price', $this->word($end)))
-            && ! $this->areTwoEnds($i, $end)
+            && $this->betweenTwo($i, $end) === null
             ? [$value + $n['value'], $end] : null;
     }
 
@@ -517,16 +517,18 @@ final class Reader
         }
         $size = ($a->size ?? 1) >= 1000 ? $a->size : array_find([1000000000, 1000000, 1000], static fn (int $s): bool => Text::mod($x, $s) == 0);
         $prices = ['number', 'amount'];
-        if ($size === null || $y < 100 || $y >= $size || $first <= $last || $first - $last > 4 || ! in_array($a->kind, $prices, true) || ! in_array($b->kind, $prices, true)) {
+        [$one, $two] = [$this->lateCoin($a, $last), $this->lateCoin($b, $end)];
+        // "4 thousand and 5 hundred days" may be 4,500 of them, "4000 riyals and 5 hundred days" are not
+        $isPair = in_array($a->kind, $prices, true) && (in_array($b->kind, $prices, true) || ($b->kind === 'duration' && ! $one));
+        if ($size === null || $y < 100 || $y >= $size || $first <= $last || $first - $last > 4 || ! $isPair) {
             return false;
         }
-        [$one, $two] = [$this->lateCoin($a, $last), $this->lateCoin($b, $end)];
         $behind = $end + ($two && $b->kind === 'number' ? 2 : 1);
+        $between = $this->betweenTwo($begin, $behind);
 
-        return ! $this->areTwoEnds($begin, $behind)
-            && ! ($first > $last + 1 && $this->isOrTo($first - 1))
+        return $between !== null ? ! $between : ! ($first > $last + 1 && $this->isOrTo($first - 1))
             && ! ($one && $two)
-            && ! $this->countsItsOwn($a, $b, $begin, $end)
+            && ! $this->countsItsOwn($a, $b, $end)
             && ! $this->isAPriceOfItsOwn($begin, $behind)
             && ! $this->isNamed($last + 1, $first);
     }
@@ -556,16 +558,23 @@ final class Reader
         return $b->kind === 'number' && in_array($c->kind, ['number', 'amount'], true) && ($and || $first === $last + 1) && $v >= 1 && $v < 100;
     }
 
-    /** "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. */
+    /**
+     * "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without the first "and",
+     * and in digits: "4000 and 500 and six thousand".
+     */
     private function hundredsBeforeThousands(Fact $a, Fact $b): bool
     {
         [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
-        if ($last === null || $first === null || $end === null || ($a->size ?? 1) < 1000 || ($b->size ?? 1) < 1000 || ! in_array($a->kind, ['number', 'amount'], true)) {
+        $x = Text::number($a->value) ?? 0;
+        $isRound = $x >= 1000 && Text::mod($x, 1000) == 0;
+        if ($last === null || $first === null || $end === null || (! $isRound && ($a->size ?? 1) < 1000) || ($b->size ?? 1) < 1000 || ! in_array($a->kind, ['number', 'amount'], true)) {
             return false;
         }
+        $digits = fn (int $n): int|float => self::readDigits(preg_replace('/^و+/u', '', $this->word($n)) ?? '')[0] ?? 0;
+        $isHundreds = fn (int $n): bool => in_array($this->look($n)[0] ?? '', ['hundred', 'hundreds'], true) || ($digits($n) >= 100 && $digits($n) < 1000);
 
-        return $first > $last && $first - $last <= 2 && ($this->isAnd($last + 1) || $this->isAnd($first))
-            && array_any(range($first, max($first, $end - 1)), fn (int $n): bool => $n < $end && in_array($this->look($n)[0] ?? '', ['hundred', 'hundreds'], true) && $this->isAnd($n + 1));
+        return $first > $last && $first - $last <= 4
+            && array_any(range($first, max($first, $end - 1)), fn (int $n): bool => $n < $end && $isHundreds($n) && $this->isAnd($n + 1));
     }
 
     private function isAnd(int $n): bool
@@ -576,19 +585,26 @@ final class Reader
     }
 
     /**
-     * "between 4 thousand and 5 hundred", in Urdu with the "between" behind: two ends. Not when a third number stands there:
-     * "between 4 thousand and 5 hundred and 6 thousand" is between 4,500 and 6,000. [$behind]: the word behind the second number
-     * and its coin.
+     * "between 4 thousand and 5 hundred", in Urdu with "کے درمیان" behind: true, two ends. False with one more number in the line:
+     * "between 4 thousand and 5 hundred riyals and about 6 thousand" is between 4,500 and 6,000, or nobody knows. "4 thousand and
+     * 5 hundred riyals between us" is no range. [$behind]: the word behind the second number and its coin.
      */
-    private function areTwoEnds(int $begin, int $behind): bool
+    private function betweenTwo(int $begin, int $behind): ?bool
     {
         $between = fn (int $n): bool => isset(Lists::all()->between[$this->word($n)]);
-        $and = fn (int $n): bool => $this->isAnd($n) || $this->isOrTo($n);
-        $number = fn (int $n): bool => ! in_array($this->look($n)[0] ?? 'and', ['and', 'small'], true);
-        $third = ($and($behind) && ($number($behind) || $number($behind + 1))) || ($begin > 1 && $and($begin - 1) && $number($begin - 2));
+        $isBetween = str_starts_with($this->lang, 'ur')
+            ? $this->b->has('own_between_of', $this->word($behind)) && $between($behind + 1)
+            : $begin > 0 && $between($begin - 1);
+        if (! $isBetween) {
+            return null;
+        }
+        for ($n = 0; $n < $this->n; $n++) {
+            if (($n < $begin || $n >= $behind) && ! in_array($this->look($n)[0] ?? 'and', ['and', 'small'], true)) {
+                return false;
+            }
+        }
 
-        // "4 thousand and 5 hundred riyals between us" is one price
-        return ! $third && (str_starts_with($this->lang, 'ur') ? $between($behind) || $between($behind + 1) : $begin > 0 && $between($begin - 1));
+        return true;
     }
 
     /** "or", "to": what stands there makes two numbers of those around it. */
@@ -598,13 +614,12 @@ final class Reader
     }
 
     /**
-     * "4000 riyals and 5 hundred chairs", "we pay 4000 and 5 hundred chairs": the first is money. "12 thousand and 5 hundred people"
-     * may be 12,500 of them, and in Arabic, that says "and" inside every number, 4000 و500 شخص are 4,500 behind a price too.
+     * "4000 riyals and 5 hundred chairs": only the first is money. Not "the price of 12 thousand and 5 hundred bricks", nor "we pay 12
+     * thousand and 5 hundred workers": that may be 12,500 of them.
      */
-    private function countsItsOwn(Fact $a, Fact $b, int $begin, int $end): bool
+    private function countsItsOwn(Fact $a, Fact $b, int $end): bool
     {
-        return $b->kind === 'number' && $this->joined($end + 1) && $this->b->has('own_things', $this->word($end + 1))
-            && ($a->kind === 'amount' || ($this->lang !== 'ar' && $this->isPriced($begin)));
+        return $a->kind === 'amount' && $b->kind === 'number' && $this->joined($end + 1) && $this->b->has('own_things', $this->word($end + 1));
     }
 
     /** "5,000 riyals and hosting 300 per month": in the words from [$n] to [$first], what the second price is for stands behind the "and". */
@@ -662,13 +677,13 @@ final class Reader
         $coin = fn (int $n): int => $n + ($this->at('currency', $n)[1] ?? 0);
         $begin = $i - (array_find(range(1, 3), fn (int $k): bool => $k <= $i && $coin($i - $k) === $i) ?? 0);
         $behind = $coin($j);
-        if ($this->areTwoEnds($begin, $behind)) {
+        if ($this->betweenTwo($begin, $behind) !== null) {
             return true;
         }
         if ($this->endsPrice($behind)) {
             return false;
         }
-        $small = fn (int $n): bool => $this->b->has('own_is', $this->word($n)) || $this->b->has('own_the', $this->word($n));
+        $small = fn (int $n): bool => array_any(['own_is', 'own_the', 'own_link'], fn (string $of): bool => $this->b->has($of, $this->word($n)));
         $thing = array_find(range($behind, $behind + 2), static fn (int $n): bool => ! $small($n)) ?? $behind;
 
         return preg_match('/[,،]/u', $this->toks[$at]->gap) === 1

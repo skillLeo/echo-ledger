@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use facts_help::{at, ear2, heard, job, names, row, settled_row, state, words};
 use madad_core::settle::{settle as rules, show_from_default};
-use madad_record::facts::{HeardLine, alone, finished, with_ear2, with_late_ear2};
+use madad_record::facts::{HeardLine, alone, finished, question, with_ear2, with_late_ear2};
 use madad_record::input::Settled;
 use one_line::Call;
 use serde_json::{Value, json};
@@ -433,6 +433,8 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         ("en", "The price is 4000 and 5 hundred reels.", "The price is 4000 and 5 hundred reels.", ["4000 and 5 hundred", "4500 reels"]),
         ("en", "The price is SAR 4000 and 5 hundred.", "The price is SAR 4,000.", ["SAR 4000 and 5 hundred", "SAR 4,000"]),
         ("ar", "السعر 4000 و5 مئة ريال.", "السعر 4000 و5 مئة ريال.", ["4000 و5 مئة ريال", "4,500 ريال"]),
+        ("en", "The rent is four thousand, and five hundred the deposit.", "The rent is four thousand, and five hundred the deposit.", ["four thousand, and five hundred", "4,500"]),
+        ("en", "We need 4 thousand and 5 hundred days.", "We need 4 thousand and 5 hundred days.", ["4 thousand and 5 hundred days", "4,500 days"]),
         ("ur", "قیمت 4 ہزار اور 5 سو روپے ہے۔", "قیمت 4 ہزار اور 5 سو روپے ہے۔", ["4 ہزار اور 5 سو روپے", "4,500 روپے"]),
         ("ur-Latn", "qeemat 4 hazar aur 5 sau rupay hai", "qeemat 4 hazar aur 5 sau rupay hai", ["4 hazar aur 5 sau rupay", "4,500 rupay"]),
     ] {
@@ -442,6 +444,8 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
             assert_eq!(settled.facts.iter().map(state).collect::<Vec<_>>(), ["checking"], "{one} / {two}");
             let said: Vec<&str> = settled.facts[0].readings.iter().map(|r| r.text.as_str()).collect();
             assert_eq!(said, buttons, "{one} / {two}");
+            let asked = question("amount", &settled.facts[0].readings, lang, lang).expect("a question").text;
+            assert!(asked.to_lowercase().contains(&buttons[0].to_lowercase()), "the question has the words as they were heard: {asked}");
         }
         for heard_at in [2_900, 3_700] {
             let mut call = Call::new(lang, if lang == "en" { "ar" } else { "en" }, &[]);
@@ -455,7 +459,7 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         }
     }
     let settled = of_two("en", "The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals.", with_ear2);
-    assert_eq!(settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.clone())).collect::<Vec<_>>(), [("clear".into(), "4,500 riyals".into())]);
+    assert_eq!(settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.clone())).collect::<Vec<_>>(), [("clear", "4,500 riyals".to_string())]);
 }
 
 /// What the live engine really sends for such a price: it is often not sure of a number, of the coin behind it, or of all of it. The

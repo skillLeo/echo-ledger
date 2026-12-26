@@ -276,23 +276,22 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
 /// The two pieces of a number as an ear wrote them, "9 to 7,000 rupees": never only its last piece. In another language both numbers.
 fn as_written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
     let (v, own) = (reading.value.as_ref()?.as_f64().filter(|_| counts(kind))?, latin_digits(reading.text.trim()));
-    let found = numbers_of(&own);
-    let [first, .., last] = found.as_slice() else { return None };
+    let (first, is_range) = first_of_two(reading)?;
     if fits(&own, lang) {
         return Some(Said::only(own));
     }
     let last_one = in_words(kind, v, reading, lang, speech)?;
-    let between = match (&last.range, language(lang)) {
-        (Some(_), _) => " - ",
-        (None, "ar" | "ur") => "، ",
+    let between = match (is_range, language(lang)) {
+        (true, _) => " - ",
+        (false, "ar" | "ur") => "، ",
         _ => ", ",
     };
-    Some(Said::only(format!("{}{between}{}", digits(first.value.num()?, false), last_one.all())))
+    Some(Said::only(format!("{}{between}{}", digits(first, false), last_one.all())))
 }
 
 /// See [`super::in_pieces`].
 pub(super) fn in_pieces(kind: &str, reading: &Reading) -> bool {
-    counts(kind) && (numbers_of(&latin_digits(&reading.text)).len() > 1 || is_dinar_or_thousandth(&reading.text))
+    counts(kind) && (first_of_two(reading).is_some() || is_dinar_or_thousandth(&reading.text))
 }
 
 /// "750.000 دينار": who writes these digits once more has not said the country.
@@ -302,9 +301,20 @@ fn is_dinar_or_thousandth(words: &str) -> bool {
     found.iter().any(|f| madad_core::key_facts::or_a_thousandth(f).is_some())
 }
 
-fn numbers_of(words: &str) -> Vec<Core> {
-    let all = madad_core::key_facts::read(words, Some(madad_core::key_facts::guess_lang(words)));
-    all.into_iter().filter(|f| counts(&f.kind) && f.value.num().is_some()).collect()
+/// The first number of a reading that has the words of two, and whether they are a range. "Four thousand and five hundred riyals" is one
+/// number when nothing stands around it, so as the words of 500 it has two.
+fn first_of_two(reading: &Reading) -> Option<(f64, bool)> {
+    let words = latin_digits(&reading.text);
+    let all = madad_core::key_facts::read(&words, Some(madad_core::key_facts::guess_lang(&words)));
+    let found: Vec<Core> = all.into_iter().filter(|f| counts(&f.kind) && f.value.num().is_some()).collect();
+    match found.as_slice() {
+        [] => None,
+        [one] => {
+            let before = one.value.num()? - reading.value.as_ref()?.as_f64()?;
+            (before >= 1000.0 && before % 1000.0 == 0.0).then_some((before, false))
+        }
+        [first, .., last] => Some((first.value.num()?, last.range.is_some())),
+    }
 }
 
 fn number(kind: &str, v: f64, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
