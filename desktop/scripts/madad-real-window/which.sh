@@ -10,7 +10,7 @@ choose() {
   echo "$1=$chosen"
 }
 file=$1
-choose only "${ONLY:-}" plain,typing,clock,killed,screen,narrow,busy,shared a-z, "letters and commas"
+choose only "${ONLY:-}" plain,typing,clock,killed,changes,screen,narrow,busy,shared a-z, "letters and commas"
 choose calls "${CALLS:-}" headset,held,server a-z, "letters and commas"
-# How long "calls: long" records.
+# How long "calls: long" records, and how long the window alone stands beside it.
 choose minutes "${MINUTES:-}" 180 0-9 digits

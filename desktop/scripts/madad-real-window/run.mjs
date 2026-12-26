@@ -2,26 +2,31 @@
 // GitHub's, its own test of the call window running (smoke.mjs), and this script doing to the computer what a person or bad
 // luck would. MQ-06a's tests (../madad-window-tests) look at the page in a browser; these look at the app.
 //
-//   node run.mjs --app <EchoLedger Test.app | echoledger-test.exe> --out <folder> [--only plain,typing,clock,killed,screen,narrow,busy,shared]
+//   node run.mjs --app <EchoLedger Test.app | echoledger-test.exe> --out <folder> [--only plain,typing,clock,killed,changes,screen,narrow,busy,shared] [--minutes 180]
 //
 // - plain   nothing is done to it: tests 1, 2, 11 (the flag) and 13 (the keyboard) as the app itself measures them
 // - typing  test 13: somebody types into another program during all of it, and every number has to arrive
 // - clock   test 14: the computer's clock is put an hour on and back during the recording
 // - killed  test 2: the process that draws the page is ended, and every line has to come back
+// - changes tests 8, 7 and 2: another person in the middle of the call, a second call during it, and its process ended: the app
+//           does them itself (smoke/changes.rs), nothing of the first person and nothing of the other call may stand in it
 // - screen  test 4: the screen gets smaller while the window stands in its far corner
-// - narrow  test 9: a screen 1024 wide and letters at 200%, with a picture of the window and its made-up lines to look at
+// - narrow  test 9: a screen 1024 wide and letters at 200%, once with the window's own words in English and once in Urdu, each with
+//           a picture of the window and its made-up lines (English, Arabic, Urdu) to look at. The app has no Arabic words of its own
 // - busy    test 12: every processor is kept busy
 // - shared  test 11: the whole screen is shared, and nobody sees a window that says it is left out
+// - long    test 10, never by itself: the window stands for --minutes with a line every two seconds; every freeze of its page and
+//           the memory of the app and of its page, once a minute
 //
 // Made-up sound only, no account and no call. It types, changes the clock and the screen's size, and counts the screen's colours
 // in memory (screen-mac.swift, screen-windows.ps1), so it runs on a machine of GitHub's and nowhere else. Only the call window's own place is ever kept as a picture (narrow). Plain Node, no packages.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, sleep, smoke, stands } from "./smoke.mjs";
-import { app as appHeld, busy, clock, killed, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
+import { app as appHeld, busy, clock, changes, killed, long, narrow, OPEN, shared, smaller, standing, typing } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === "darwin";
@@ -30,7 +35,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== 
   process.exit(2);
 }
 
-const options = { only: "plain,typing,clock,killed,screen,narrow,busy,shared" };
+const options = { only: "plain,typing,clock,killed,changes,screen,narrow,busy,shared", minutes: "180" };
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
 const out = resolve(options.out);
 mkdirSync(out, { recursive: true });
@@ -145,10 +150,18 @@ function toCorner(pid) {
   end tell`]);
 }
 
-/** Ends the processes that draw the app's pages, and says when that was. */
-function killPages(pid) {
+/**
+ * Ends the process that draws the window's page, and says when that was. On a Mac the app says which one it is. An older build
+ * does not: then all of its pages go at once, which is more than this test asks and takes longer.
+ */
+function killPages(pid, lines) {
   if (mac) {
+    const page = lines.map(({ text }) => text.match(/its page is drawn by process (\d+)$/)?.[1]).find(Boolean);
     const at = now();
+    if (page) {
+      run("kill", ["-9", page]);
+      return at;
+    }
     // This machine is ours alone, so every page's process of the system is the app's or nobody's.
     run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
     return at;
@@ -158,10 +171,48 @@ function killPages(pid) {
   return at + now() - Date.now();
 }
 
+/** MB of the app and of the processes that draw its pages. `top`, because `vmmap` holds a program still while it counts: a freeze. */
+function memory(pid) {
+  if (!mac) return answer(powershell("-File", join(here, "computer-windows.ps1"), "-Memory", String(pid)));
+  const all = run("top", ["-l", "1", "-stats", "pid,mem"]);
+  const mb = (one) => {
+    const [, size, unit] = all.match(new RegExp(`^${one}\\s+(\\d+)([KMG])`, "m")) ?? [];
+    return size ? Number(size) * { K: 1 / 1024, M: 1, G: 1024 }[unit] : 0;
+  };
+  const pages = run("sh", ["-c", "pgrep -f 'com[.]apple[.]WebKit[.]WebContent' || true"]).split("\n").filter(Boolean);
+  return { app: mb(pid), page: pages.reduce((sum, one) => sum + mb(one), 0) };
+}
+
+// The setup screen of GitHub's Windows 11 lies in front of everything: no person types with it there.
+if (!mac) spawnSync("taskkill", ["/F", "/IM", "WWAHost.exe"], { stdio: "ignore" });
+
 const tests = {
+  async changes() {
+    return changes(await smoke(program, ["--changes"]).ended);
+  },
+
+  async long() {
+    const minutes = Number(options.minutes);
+    const call = smoke(program, ["--stands", String(minutes * 60)], (minutes * 60 + 600) * 1000, { quiet: true });
+    const rows = [];
+    let over = false;
+    call.ended.then(() => (over = true));
+    const open = await call.said(OPEN);
+    for (let minute = 1; open && minute < minutes && !over; minute++) {
+      while (!over && now() < open + minute * 60_000) await sleep(500);
+      if (over) break;
+      try { rows.push({ minute, ...memory(call.pid) }); } catch (error) { console.log(`  minute ${minute}: the memory was not read: ${error.message}`); }
+      const row = rows.at(-1);
+      if (row?.minute === minute && (minute <= 10 || minute % 10 === 0)) console.log(`  minute ${minute}: app ${row.app.toFixed(1)} MB, page ${row.page.toFixed(1)} MB`);
+    }
+    const ran = await call.ended;
+    writeFileSync(join(out, "long.json"), JSON.stringify({ memory: rows, stands: standing(ran.lines) }));
+    return long(ran, rows, { minutes });
+  },
+
   async killed() {
     const call = smoke(program, ["--stands", "20"]);
-    const at = (await stands(call, 3)) ? killPages(call.pid) : 0;
+    const at = (await stands(call, 3)) ? killPages(call.pid, call.lines) : 0;
     return killed(await call.ended, at);
   },
 
@@ -195,10 +246,16 @@ const tests = {
     try {
       await sleep(2000);
       const letters = 200;
-      // Eight kinds of lines, one every 2 s: all of them have stood in it.
-      const call = smoke(program, ["--stands", "24", "--letters", String(letters), "--seen"]);
-      const taken = (await stands(call, 17)) ? picture(call.pid, standing(call.lines).at(-1), "narrow.png") : null;
-      return narrow(await call.ended, { letters, picture: taken });
+      const both = [];
+      for (const [lang, more] of [["en", []], ["ur", ["--urdu"]]]) {
+        // Eight kinds of lines, one every 2 s: all of them have stood in it.
+        const call = smoke(program, ["--stands", "24", "--letters", String(letters), "--seen", ...more]);
+        const taken = (await stands(call, 17)) ? picture(call.pid, standing(call.lines).at(-1), `narrow-${lang}.png`) : null;
+        both.push({ lang, ...narrow(await call.ended, { letters, picture: taken, lang }) });
+      }
+      // The worse of the two is the answer, and both say theirs.
+      const worst = ["FAILED", "not measured", "passed"].find((result) => both.some((one) => one.result === result));
+      return { result: worst, words: both.map(({ lang, result, words }) => `${lang} ${result}: ${words}`).join(" · ") };
     } finally {
       screen("set", ...large);
     }

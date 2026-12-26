@@ -2,7 +2,8 @@
 # test build is installed on each machine, its own test of the call window runs, and meanwhile somebody types into another
 # program, the computer's clock jumps, the page's process ends, the screen gets smaller or is narrow with large letters (one
 # picture of the window and its made-up lines), every processor is busy, or the whole screen is shared (counted in memory, never kept). Then one Mac and one Windows record for real, as the hour-long run does (desktop-soak.yml),
-# while the microphone goes, the app stands still, or the server is away. Nothing is built here. The page's tests are "Madad window"
+# while the microphone goes, the app stands still, or the server is away. "calls: long" records for three hours, and beside it the
+# window alone stands as long on a Mac with an Apple chip and on Windows 11: its freezes and its memory. Nothing is built here. The page's tests are "Madad window"
 # (madad-window-tests).
 #
 # Never on a working branch's push: only on ci/madad-real-<n>, which names the build in
@@ -21,13 +22,13 @@ on:
         description: The branch of the test build (ci/madad-<n> or ci/madad-desktop-<n>)
         required: true
       only:
-        description: Which tests of the window, or none (plain,typing,clock,killed,screen,narrow,busy,shared)
+        description: Which tests of the window, or none (plain,typing,clock,killed,changes,screen,narrow,busy,shared)
         required: false
       calls:
         description: Which real recordings, or none (headset,held,server; fifty calls and processor take half an hour each, long takes three hours)
         required: false
       minutes:
-        description: How many minutes the long one records (180)
+        description: How many minutes the long ones take (180)
         required: false
       today:
         description: For processor, the branch of today's app (ci/train-<n>)
@@ -192,6 +193,85 @@ jobs:
         if: always()
         with:
           name: real-window-${{ matrix.runner }}
+          path: ${{ runner.temp }}/real-window
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Window test 10 for the window itself: made-up lines for three hours, every freeze of its page and the memory once a minute. No
+  # sound card is needed, so it runs on the two systems that most people have. The recording of three hours is in the jobs below.
+  long-mac:
+    name: The window for hours, macOS 26
+    needs: build
+    if: needs.build.outputs.mac != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts/madad-real-window
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-mac-apple-silicon
+          path: downloaded
+          run-id: ${{ needs.build.outputs.mac }}
+          github-token: ${{ github.token }}
+      - name: Let it stand
+        env:
+          MINUTES: ${{ needs.build.outputs.minutes }}
+        run: |
+          hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
+          cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
+          hdiutil detach /tmp/echoledger-dmg
+          # A screen that goes to sleep slows every page down: that would be no freeze of ours.
+          caffeinate -dis node desktop/scripts/madad-real-window/run.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-window" --only long --minutes "$MINUTES"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: long-window-mac
+          path: ${{ runner.temp }}/real-window
+          if-no-files-found: warn
+          retention-days: 14
+
+  long-windows:
+    name: The window for hours, Windows 11
+    needs: build
+    if: needs.build.outputs.windows != '' && contains(format(',{0},', needs.build.outputs.calls), ',long,')
+    runs-on: windows-11-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts/madad-real-window
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64
+          path: installer
+          run-id: ${{ needs.build.outputs.windows }}
+          github-token: ${{ github.token }}
+      - name: Install it and let it stand
+        shell: pwsh
+        env:
+          MINUTES: ${{ needs.build.outputs.minutes }}
+        run: |
+          # A screen that goes to sleep slows every page down: that would be no freeze of ours.
+          powercfg /change monitor-timeout-ac 0
+          powercfg /change standby-timeout-ac 0
+          $installer = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+          if (-not $installer) { throw 'No installer in the artifact.' }
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
+          $null = $process.Handle # keeps the exit code readable after it ended
+          if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'The installer was still running after 300 s.' }
+          if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger Test'
+          $exe = Join-Path $entry.InstallLocation.Trim('"') 'echoledger-test.exe'
+          node desktop/scripts/madad-real-window/run.mjs --app $exe --out "$env:RUNNER_TEMP/real-window" --only long --minutes $env:MINUTES
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: long-window-windows
           path: ${{ runner.temp }}/real-window
           if-no-files-found: warn
           retention-days: 14
