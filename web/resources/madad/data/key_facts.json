@@ -18290,15 +18290,41 @@
   {
    "id": "R1421",
    "lang": "ur",
-   "text": "تری ہنڈرڈ ڈالرز دیے",
+   "text": "یہ ترے ففٹی ڈالر ہیں",
    "facts": [
     [
      "amount",
-     300,
+     50,
      "dollar"
     ]
    ],
-   "note": "\"three\" before a hundred"
+   "note": "ترے is \"your\" and no three: 50 dollars"
+  },
+  {
+   "id": "R1425",
+   "lang": "ur",
+   "text": "یہ تری ہنڈرڈ پرسنٹ غلطی ہے",
+   "facts": [
+    [
+     "percent",
+     100,
+     null
+    ]
+   ],
+   "note": "تری is \"your\" and no three: 100 percent"
+  },
+  {
+   "id": "R1426",
+   "lang": "ur",
+   "text": "ترے فائیو ہنڈرڈ ریال آ گئے",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "your 500 riyals, and nothing beside them"
   },
   {
    "id": "R1422",
