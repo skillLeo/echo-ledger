@@ -63,7 +63,8 @@ if ($Memory) {
   $mb = @{}
   foreach ($id in Family $Memory) { $mb[$id] = (Get-Process -Id $id -ErrorAction SilentlyContinue).PrivateMemorySize64 / 1MB }
   $page = ($mb.GetEnumerator() | Where-Object { $_.Key -ne $Memory } | Measure-Object -Property Value -Sum).Sum
-  [string]::Format([cultureinfo]::InvariantCulture, '{{"app":{0:F1},"page":{1:F1}}}', $mb[$Memory], [double]$page)
+  # Not "}}}": Windows PowerShell reads its first two as a brace that belongs to the number's format, and writes "F1}".
+  [string]::Format([cultureinfo]::InvariantCulture, '{{"app":{0:F1},"page":{1:F1} }}', $mb[$Memory], [double]$page)
 }
 if ($Hold) { foreach ($id in Family $Hold) { $null = [Computer]::NtSuspendProcess((Get-Process -Id $id).Handle) }; 'ok' }
 if ($Let) { foreach ($id in Family $Let) { $null = [Computer]::NtResumeProcess((Get-Process -Id $id).Handle) }; 'ok' }

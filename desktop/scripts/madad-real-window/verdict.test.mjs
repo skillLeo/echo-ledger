@@ -458,6 +458,11 @@ test("every answer of the Windows tools is one that can be read", () => {
   const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""pages.*\})"\s*$/m)[1];
   assert.deepEqual(answer(ended.replaceAll('""', '"').replace("$($pages.Count)", "2").replace("$at", "1766671200000")), { pages: 2, at: 1766671200000 });
   assert.throws(() => answer("ok"), /that is no answer: ok/);
+  // Windows PowerShell takes the first two of "}}}" for a brace inside the number's format, and writes "F1}" and no number.
+  const memory = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/'(\{\{"app".*)', \$mb/)[1];
+  const framework = (form, ...values) => form.replaceAll(/\{\{|\{(\d):((?:[^}]|\}\})*)\}|\}\}/g, (found, i, how) => (i === undefined ? found[0] : /^F\d$/.test(how) ? values[i].toFixed(how[1]) : how.replaceAll("}}", "}")));
+  assert.deepEqual(answer(framework(memory, 68.72, 12.3)), { app: 68.7, page: 12.3 });
+  assert.equal(framework('{{"app":{0:F1},"page":{1:F1}}}', 68.72, 12.3), '{"app":68.7,"page":F1}', "as it was measured on Windows 11");
 });
 
 test("which tests a run makes: by hand, else as build.txt says, else the usual ones", here, () => {
