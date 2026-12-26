@@ -359,7 +359,7 @@ it('says with a number of a sheet what else its row says in words', function () 
 
     expect(lineTexts($lines))->toMatchArray([
         'Rates!B2' => 'Work: Catalogue | Amount: per copy',
-        'Rates!C2' => 'Work: Catalogue | Amount: per copy | Note: art paper | Rate SAR: 340',
+        'Rates!C2' => 'Work: Catalogue | Note: art paper | Amount: per copy | Rate SAR: 340',
         'Rates!D2' => 'Work: Catalogue | Note: art paper',
         // Another number of the row is another fact, and a long note is a line of its own.
         'Rates!C3' => 'Work: Cards | Rate SAR: 4,500',

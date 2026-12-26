@@ -11,6 +11,7 @@ use App\Services\Documents\SheetCell;
 use App\Services\Documents\SheetFile;
 use App\Services\Documents\WordFile;
 use App\Services\Documents\WordLine;
+use App\Services\Madad\Facts\Belongs;
 use App\Services\Madad\Facts\Days;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Span;
@@ -268,7 +269,8 @@ final class DocumentLines
 
     /**
      * The columns whose words say more about a number in the same row: "per copy", "without tax". Another number is another fact,
-     * a cell with words alone needs none, and a row with many of them is no price.
+     * a cell with words alone needs none, and a row with many of them is no price. What a price is for ("per copy") counts only
+     * beside it (Belongs), so it comes last, whatever stands between the two in the sheet.
      *
      * @param  array<string, SheetCell>  $cells
      * @return list<string>
@@ -284,8 +286,21 @@ final class DocumentLines
                 return [];
             }
         }
+        if (count($words) > 1) {
+            usort($words, static fn (string $a, string $b): int => self::saysPer($cells[$a]->text) <=> self::saysPer($cells[$b]->text));
+        }
 
         return $words;
+    }
+
+    private static function saysPer(string $text): bool
+    {
+        static $known = [];
+        if (count($known) > 500) {
+            $known = [];
+        }
+
+        return $known[$text] ??= array_any(['piece', 'month', 'hour', 'day', 'week', 'year'], static fn (string $per): bool => Belongs::places($text, (new Line(ref: '', text: $text))->lang(), $per) !== []);
     }
 
     private static function hasNumber(string $text): bool
