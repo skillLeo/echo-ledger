@@ -50,8 +50,13 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
   const starts = new Map<string, number>();
   const list = createLineList((id) => starts.get(id) ?? Infinity);
   const [box, page] = [document.createElement("div"), document.createElement("div")];
+  /** The call window around it, which says in which shape it is (frame/size.ts). */
+  const frame = document.createElement("div");
+  frame.className = "mdf";
+  frame.dataset.strip = "stack";
   box.append(page);
-  document.body.append(box);
+  frame.append(box);
+  document.body.append(frame);
   page.style.rowGap = `${GAP}px`;
   const here = new Map<string, Drawn>();
   let room: PageWindow = { start: 0, ids: [], above: 0, below: 0 };
@@ -260,6 +265,16 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     async tall(to: number) { vi.stubGlobal("innerHeight", window.innerHeight + to - height); await this.onlyBox(to); },
     /** What stands under the box got lower or higher. The window is as it was. */
     async onlyBox(to: number) { height = to; version++; resize(); await drawn(); },
+    /** The window learns what kind of window it is and shares out its room anew, and a word comes before the browser has said
+     *  that the box has another height. */
+    async shaped(strip: string, to: number, changes: Record<string, string>) {
+      frame.dataset.strip = strip;
+      height = to;
+      version++;
+      await this.say(changes);
+      resize();
+      await drawn();
+    },
     async wide(to: number) { width = to; version++; resize(); await drawn(); },
     look: () => at,
     fit: () => fit,
@@ -532,6 +547,29 @@ describe("the captions go on with the talk", () => {
     await it.say({ l10: 80 });
     it.frames(REST);
     expect([before.get("l8")! - it.seen().get("l8")!, it.end()]).toEqual([34, 540]);
+  });
+
+  it("the window opens in another shape than it stays in, and a word comes at that moment: the newest line stands at the bottom, with no free room under it", async () => {
+    const it = await filled();
+    const stood = it.seen().get("l9")!;
+    // The same words once more: the line itself needs as much as before.
+    await it.shaped("row", 810, { l9: 80 });
+    expect([it.seen().get("l9")! - stood, it.end(), it.height("l9")]).toEqual([310, 810, 80]);
+    // It does not go there softly: the whole window has changed at once.
+    const before = it.seen();
+    it.frames(REST);
+    expect(rounded(it.seen())).toEqual(rounded(before));
+    // From here on the box is as it always is: a card that goes brings no row down.
+    await it.onlyBox(850);
+    expect(movedDown(before, it.seen())).toEqual([]);
+  });
+
+  it("the window gets another shape while the reader looks at older lines: the first row they see stays", async () => {
+    const it = await filled();
+    await it.scroll(it.box.scrollTop - 200);
+    const [first, top] = [...it.seen()].find(([, at]) => at >= 0)!;
+    await it.shaped("row", 560, { l10: 32 });
+    expect([it.seen().get(first), it.look().big]).toEqual([expect.closeTo(top, 0), "l9"]);
   });
 
   it("what stands under the box gets higher: everything goes up softly, and the newest words stay in sight", async () => {

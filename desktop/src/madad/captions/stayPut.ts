@@ -92,8 +92,12 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   let waiting = false;
   /** The letters or the width changed: every height is another one, and nothing is moved softly. */
   let otherSizes = false;
-  /** The window has another height, and everything goes along with its edge. Or the newest line is drawn anew. */
+  /** The window has another height or shape, and everything goes along with its edge. Or the newest line is drawn anew. */
   let sudden = false;
+  /** The height of the window, and how it shares out its room (frame/size.ts). A window that opens takes the shape its width
+   *  says, until it knows what kind of window it is: then the strip under the box can get much lower. */
+  let shape = "";
+  const shapeNow = () => `${window.innerHeight} ${box!.closest<HTMLElement>(".mdf")?.dataset.strip}`;
   /** There is another place for the line that has to fit. */
   let anew = false;
   /** The line that the view opens at. */
@@ -382,6 +386,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   function settle() {
     waiting = false;
     if (!box || !page) return;
+    // Asked here and not when the browser says that the box has another height: a word can come before that. When only the box
+    // has another one, what stands under it got lower or higher: that brings no row down.
+    const now = shapeNow();
+    if (now !== shape) {
+      shape = now;
+      sudden = anew = true;
+    }
     if (anew) {
       anew = false;
       // Then it is drawn again, and this runs once more.
@@ -494,13 +505,11 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
      *  answer when they leave. */
     attach(theBox: HTMLElement, thePage: HTMLElement, faces: readonly Promise<unknown>[]): () => void {
       [box, page] = [theBox, thePage];
-      let [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
+      let width = theBox.clientWidth;
+      shape = shapeNow();
       const watch = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
         if (theBox.clientWidth !== width) resized();
-        // When only the box has another height, what stands under it got lower or higher: that brings no row down.
-        sudden = window.innerHeight !== windowHeight;
-        anew ||= sudden;
-        [width, windowHeight] = [theBox.clientWidth, window.innerHeight];
+        width = theBox.clientWidth;
         // Now, not later: the browser paints right after this.
         settle();
       });
