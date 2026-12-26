@@ -855,7 +855,7 @@ fn a_device_with_a_wrong_clock_never_moves_the_sound_away_from_its_place() {
     }
 }
 
-/// Three hours, about 700 MB on the disk for as long as it runs: by hand.
+/// Three hours, about 700 MB on the disk for as long as it runs: the builds of the apps run it by its name (desktop-mac.yml, desktop-windows.yml).
 #[test]
 #[ignore]
 fn three_hours_with_a_wrong_clock() {
