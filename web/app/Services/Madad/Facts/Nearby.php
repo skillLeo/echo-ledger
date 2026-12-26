@@ -7,6 +7,7 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 
 /**
  * What stands around a piece of a line: words of a list, a question without its mark, a "not" that is meant for it.
@@ -174,15 +175,12 @@ final class Nearby
     /** Where [$span] begins once "so", "well" and "okay" are left out. */
     public static function firstWord(Span $span): int
     {
-        $lang = $span->line->lang();
-        $skip = [...Words::spans('filler', $span->line->text, $lang), ...Answers::yes($span->line->text, $lang)];
-        foreach (Text::tokens($span->text(), $lang) as $token) {
-            if (! self::isInside($span->from + $token->start, $span->from + $token->end, $skip)) {
-                return $span->from + $token->start;
-            }
-        }
+        [$line, $lang] = [$span->line, $span->line->lang()];
+        // Found out once: a line can have a thousand places to begin at, and its rest is not cut into words for each.
+        $own = $line->once('own words', static fn (): array => self::outside(Text::tokens($line->text, $lang), [...Words::spans('filler', $line->text, $lang), ...Answers::yes($line->text, $lang)]));
+        $word = $own[Line::search($own, static fn (Token $token): bool => $token->end > $span->from)] ?? null;
 
-        return $span->from;
+        return $word !== null && $word->start < $span->to ? max($span->from, $word->start) : $span->from;
     }
 
     /**
@@ -413,13 +411,32 @@ final class Nearby
         foreach ($lists as $list) {
             array_push($free, ...Words::spans($list, $text, $lang));
         }
-        foreach (Text::tokens($text, $lang) as $token) {
-            if (! self::isInside($token->start, $token->end, $free)) {
-                return false;
+
+        return self::outside(Text::tokens($text, $lang), $free) === [];
+    }
+
+    /**
+     * The words that stand in none of [$places]. Each word and each place is looked at once: a line can have a thousand of both.
+     *
+     * @param  list<Token>  $tokens
+     * @param  list<array{0: int, 1: int}>  $places
+     * @return list<Token>
+     */
+    private static function outside(array $tokens, array $places): array
+    {
+        usort($places, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        $next = $reach = 0;
+        $outside = [];
+        foreach ($tokens as $token) {
+            for (; isset($places[$next]) && $places[$next][0] <= $token->start; $next++) {
+                $reach = max($reach, $places[$next][1]);
+            }
+            if ($reach < $token->end) {
+                $outside[] = $token;
             }
         }
 
-        return true;
+        return $outside;
     }
 
     private static function word(Line $line, int $from, int $to): string

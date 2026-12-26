@@ -18,7 +18,7 @@ final class Sentences
 
     private const TEXTS_KEPT = 200;
 
-    /** @var array<string, array{chars: list<string>, ends: array<int, true>, commas: array<int, true>, parts: list<array{0: int, 1: int}>|null}> */
+    /** @var array<string, array{chars: list<string>, ends: list<int>, stops: list<int>, parts: list<array{0: int, 1: int}>|null}> */
     private static array $texts = [];
 
     /**
@@ -28,16 +28,12 @@ final class Sentences
      */
     public static function around(string $text, int $from, int $to, bool $clauses): array
     {
-        ['chars' => $chars, 'ends' => $ends, 'commas' => $commas] = self::cut($text);
-        $start = $from;
-        while ($start > 0 && ! isset($ends[$start - 1]) && ! ($clauses && isset($commas[$start - 1]))) {
-            $start--;
-        }
-        $end = $to;
+        ['chars' => $chars, 'ends' => $ends, 'stops' => $stops] = self::cut($text);
+        $marks = $clauses ? $stops : $ends;
         $count = count($chars);
-        while ($end < $count && ! isset($ends[$end]) && ! ($clauses && isset($commas[$end]))) {
-            $end++;
-        }
+        $next = static fn (int $at): int => Line::search($marks, static fn (int $mark): bool => $mark >= $at);
+        $start = ($marks[$next($from) - 1] ?? -1) + 1;
+        $end = $marks[$next($to)] ?? max($to, $count);
         if ($end < $count && ! $clauses && $chars[$end] !== "\n") {
             $end++;
         }
@@ -76,25 +72,25 @@ final class Sentences
     }
 
     /**
-     * The letters of a text and which of them end a sentence or only a part of it. The gates ask a hundred things about one
-     * line, so the last ones are kept.
+     * The letters of a text, where a sentence ends (`ends`), and where a sentence or only a part of it does (`stops`). The
+     * gates ask a hundred things about one line, so the last ones are kept.
      *
-     * @return array{chars: list<string>, ends: array<int, true>, commas: array<int, true>, parts: list<array{0: int, 1: int}>|null}
+     * @return array{chars: list<string>, ends: list<int>, stops: list<int>, parts: list<array{0: int, 1: int}>|null}
      */
     private static function cut(string $text): array
     {
         if (! isset(self::$texts[$text])) {
             $chars = mb_str_split($text, 1, 'UTF-8');
-            $ends = $commas = [];
-            foreach ($chars as $i => $char) {
+            $ends = $stops = [];
+            foreach (array_keys($chars) as $i) {
                 if (self::endsAt($chars, $i, self::ENDS)) {
-                    $ends[$i] = true;
+                    $ends[] = $stops[] = $i;
                 } elseif (self::endsAt($chars, $i, self::PARTS)) {
-                    $commas[$i] = true;
+                    $stops[] = $i;
                 }
             }
             self::$texts = count(self::$texts) < self::TEXTS_KEPT ? self::$texts : [];
-            self::$texts[$text] = ['chars' => $chars, 'ends' => $ends, 'commas' => $commas, 'parts' => null];
+            self::$texts[$text] = ['chars' => $chars, 'ends' => $ends, 'stops' => $stops, 'parts' => null];
         }
 
         return self::$texts[$text];
@@ -105,13 +101,9 @@ final class Sentences
     {
         ['chars' => $chars, 'ends' => $ends] = self::cut($text);
         // The mark can already be the last character of the piece itself.
-        for ($i = max(0, $at - 1), $count = count($chars); $i < $count; $i++) {
-            if (isset($ends[$i])) {
-                return in_array($chars[$i], self::QUESTION, true);
-            }
-        }
+        $end = $ends[Line::search($ends, static fn (int $mark): bool => $mark >= $at - 1)] ?? null;
 
-        return false;
+        return $end !== null && in_array($chars[$end], self::QUESTION, true);
     }
 
     /**

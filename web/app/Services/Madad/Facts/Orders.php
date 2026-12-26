@@ -183,13 +183,13 @@ final class Orders
         }
         $line = new Line(ref: '', text: $text);
         $lang = $line->lang();
-        $names = array_merge(...array_map(static fn (string $lang): array => Words::spans('machine', $text, $lang), Words::READINGS));
-        $things = array_merge(...array_map(static fn (string $lang): array => Words::spans('sold_machine', $text, $lang), Words::READINGS));
-        $orders = array_merge(...array_map(static fn (string $lang): array => [...Words::spans('note_down', $text, $lang), ...Words::spans('note_first', $text, $lang)], Words::READINGS));
+        [$names, $things, $orders] = [self::inAnyReading($text, 'machine'), self::inAnyReading($text, 'sold_machine'), self::inAnyReading($text, 'note_down', 'note_first')];
 
         return array_all($names, static function (array $name) use ($text, $line, $lang, $things, $orders): bool {
             $part = (new Span($line, $name[0], $name[1]))->clause();
-            if (! Nearby::isInside($name[0], $name[1], $things, touching: true) || Nearby::isOnly(['machine', 'hails', 'calls', 'filler', 'asks_nicely'], $part->text(), $lang)) {
+            // The same for all names of one part, so it is found out once.
+            $isSpokenTo = static fn (): bool => $line->once("spoken to {$part->from} {$part->to}", static fn (): bool => Nearby::isOnly(['machine', 'hails', 'calls', 'filler', 'asks_nicely'], $part->text(), $lang));
+            if (! Nearby::isInside($name[0], $name[1], $things, touching: true) || $isSpokenTo()) {
                 return false;
             }
             // "This machine that is listening, note down that …": no machine that is sold does that.
@@ -203,6 +203,21 @@ final class Orders
             return $here === [] ? $orders === [] || Words::has('thing_does', $part->text(), $lang)
                 : array_all($here, static fn (array $order): bool => $order[1] <= $name[0] && Nearby::isOnly(['before_thing', 'one', 'which_one'], mb_substr($text, $order[1], $name[0] - $order[1], 'UTF-8'), $lang));
         });
+    }
+
+    /** @return list<array{0: int, 1: int}> where these lists stand, whatever language the line was taken for; each place once */
+    private static function inAnyReading(string $text, string ...$lists): array
+    {
+        $places = [];
+        foreach (Words::READINGS as $lang) {
+            foreach ($lists as $list) {
+                foreach (Words::spans($list, $text, $lang) as $place) {
+                    $places[implode(' ', $place)] = $place;
+                }
+            }
+        }
+
+        return array_values($places);
     }
 
     /** "Note to the system: …". Many people build systems, so the name counts only right behind the "note". */

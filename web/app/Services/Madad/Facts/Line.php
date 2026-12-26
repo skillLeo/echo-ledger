@@ -184,17 +184,19 @@ final class Line
     }
 
     /**
-     * The first word for which it is true; from there on it is true for all.
+     * The place of the first one in a list for which it is true; from there on it is true for all.
      *
-     * @param  list<Token>  $tokens
-     * @param  Closure(Token): bool  $is
+     * @template T
+     *
+     * @param  list<T>  $list
+     * @param  Closure(T): bool  $is
      */
-    private static function search(array $tokens, Closure $is): int
+    public static function search(array $list, Closure $is): int
     {
-        [$low, $high] = [0, count($tokens)];
+        [$low, $high] = [0, count($list)];
         while ($low < $high) {
             $middle = intdiv($low + $high, 2);
-            [$low, $high] = $is($tokens[$middle]) ? [$low, $middle] : [$middle + 1, $high];
+            [$low, $high] = $is($list[$middle]) ? [$low, $middle] : [$middle + 1, $high];
         }
 
         return $low;
