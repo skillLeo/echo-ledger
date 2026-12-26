@@ -13,6 +13,7 @@ use App\Services\Madad\CallTicket;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Queue;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -53,6 +54,9 @@ afterEach(function (): void {
     putBackWhatWasThere($this);
 });
 
+/** The call's money is counted, and nothing is booked yet. Before the lock the reading counts its own questions too: that is another query. */
+const COUNTED_UNDER_THE_LOCK = '/^select sum\(cost_usd\) as aggregate from usage_ledger\w* where .*capture_session_id/';
+
 /** A question about the call that costs [$cents]; false when it does not leave. */
 function meetAsk(array $w, int $cents): bool
 {
@@ -67,6 +71,21 @@ function meetAsk(array $w, int $cents): bool
     return true;
 }
 
+/**
+ * The query at which [$do] has to wait for us; null when it goes through. Waiting is not enough: who waits only when it writes
+ * has counted already, without what we book.
+ */
+function meetWaitsAt(Closure $do): ?string
+{
+    try {
+        $do();
+    } catch (QueryException $e) {
+        return ($e->errorInfo[1] ?? null) === 1205 ? plainSql($e->getSql()) : throw $e;
+    }
+
+    return null;
+}
+
 /** All that the call cost and what its ticket may still spend, in cents. */
 function meetAll(CaptureSession $call): int
 {
@@ -75,10 +94,10 @@ function meetAll(CaptureSession $call): int
 
 it('lets a ticket wait while a reading of the same call is booked, so that both together never cost more than one call may', function (): void {
     $waited = null;
-    $met = meanwhile('/sum\(cost_usd\).* from usage_ledger/', function () use (&$waited): void {
-        $waited = hasToWait(fn () => app(CallTicket::class)->for($this->device, $this->w['session']->id));
+    $met = meanwhile(COUNTED_UNDER_THE_LOCK, function () use (&$waited): void {
+        $waited = meetWaitsAt(fn () => app(CallTicket::class)->for($this->device, $this->w['session']->id));
     });
-    expect(meetAsk($this->w, 100))->toBeTrue()->and($met())->toBe(1)->and($waited)->toBeTrue();
+    expect(meetAsk($this->w, 100))->toBeTrue()->and($met())->toBe(1)->and($waited)->toMatch('/^select .* from users .* for update$/');
 
     $cents = callClaims(app(CallTicket::class)->for($this->device, $this->w['session']->id)['token'])['cents'];
     expect($cents)->toBe(50)->and(meetAll($this->w['session']))->toBe(150);
@@ -86,10 +105,10 @@ it('lets a ticket wait while a reading of the same call is booked, so that both 
 
 it('lets the second of two readings wait, and then says no to it', function (): void {
     $waited = null;
-    $met = meanwhile('/sum\(cost_usd\).* from usage_ledger/', function () use (&$waited): void {
-        $waited = hasToWait(fn () => meetAsk($this->w, 100));
+    $met = meanwhile(COUNTED_UNDER_THE_LOCK, function () use (&$waited): void {
+        $waited = meetWaitsAt(fn () => meetAsk($this->w, 100));
     });
-    expect(meetAsk($this->w, 100))->toBeTrue()->and($met())->toBe(1)->and($waited)->toBeTrue()
+    expect(meetAsk($this->w, 100))->toBeTrue()->and($met())->toBe(1)->and($waited)->toMatch('/^select .* from (workspaces|users) .* for update$/')
         ->and(meetAsk($this->w, 100))->toBeFalse()->and(meetAll($this->w['session']))->toBe(100);
 })->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
 
