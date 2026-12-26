@@ -19569,6 +19569,240 @@
     ]
    ],
    "note": "the first and the last are odd: together they may be 4,500"
+  },
+  {
+   "id": "R1531",
+   "lang": "en",
+   "text": "We have 5,000 workers and two hundred fifty thousand riyals",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1532",
+   "lang": "en",
+   "text": "From 4000 to two hundred fifty thousand riyals",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1533",
+   "lang": "en",
+   "text": "From 4000 to two hundred and fifty thousand riyals",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1534",
+   "lang": "en",
+   "text": "It is 4000 or two hundred fifty thousand riyals",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1535",
+   "lang": "en",
+   "text": "It is between 4000 and two hundred fifty thousand riyals",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1536",
+   "lang": "en",
+   "text": "It is between 4000 and two hundred and fifty thousand riyals",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "or 4,200 to 50,000: both are odd"
+  },
+  {
+   "id": "R1537",
+   "lang": "ar",
+   "text": "من 4000 إلى مئتين وخمسين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1538",
+   "lang": "ar",
+   "text": "السعر 4000 أو مئتين وخمسين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1539",
+   "lang": "ur",
+   "text": "4000 سے دو سو پچاس ہزار روپے تک",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "rupee"
+    ],
+    [
+     "amount",
+     250000,
+     "rupee"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1540",
+   "lang": "ur",
+   "text": "قیمت 4000 یا دو سو پچاس ہزار روپے ہے",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "rupee"
+    ],
+    [
+     "amount",
+     250000,
+     "rupee"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1541",
+   "lang": "ur",
+   "text": "قیمت 4000 اور دو سو پچاس ہزار روپے کے درمیان ہے",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "rupee"
+    ],
+    [
+     "amount",
+     250000,
+     "rupee"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1542",
+   "lang": "ur-Latn",
+   "text": "qeemat 4000 se do sau pachas hazar rupay tak hai",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "rupee"
+    ],
+    [
+     "amount",
+     250000,
+     "rupee"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1543",
+   "lang": "ur-Latn",
+   "text": "qeemat 4000 ya do sau pachas hazar rupay hai",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "rupee"
+    ],
+    [
+     "amount",
+     250000,
+     "rupee"
+    ]
+   ],
+   "note": "two numbers, and neither is odd"
   }
  ],
  "compare": [

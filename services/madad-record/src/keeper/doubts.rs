@@ -80,13 +80,13 @@ struct Shape {
     line: Line,
     asked: Vec<Asked>,
     waiting: Vec<Waiting>,
-    /// See [`Entry::highest`].
-    highest: u32,
+    /// Numbers that our user has said with this change and that no fact has yet.
+    said: Vec<Fact>,
 }
 
 impl Entry {
     fn shape(&self) -> Shape {
-        Shape { line: self.line.clone(), asked: self.asked.clone(), waiting: self.waiting.clone(), highest: self.highest }
+        Shape { line: self.line.clone(), asked: self.asked.clone(), waiting: self.waiting.clone(), said: Vec::new() }
     }
 
     /// Whether news about this fact waits for the translation of its words.
@@ -177,24 +177,19 @@ impl Shape {
             }
         }
         follow_per(&before, &mut line.facts);
-        let mut highest = self.highest;
+        let mut said = Vec::new();
         for one in all.iter().filter(|one| one.fact.state == State::Clear && matches!(one.by, By::Tap | By::Answer)) {
             let plain = Entry::plain_line(&line, &asked);
             let parts = plain.facts.iter().find(|fact| fact.id == one.fact.id).map(|fact| facts::said_apart(&plain.shown.text, lang, fact)).unwrap_or_default();
-            let (Some(k), Some((last, others))) = (line.facts.iter().position(|fact| fact.id == one.fact.id), parts.split_last()) else { continue };
-            // Both numbers are said now, each on its own words: the last one is this fact, and each other one is a new one.
-            let whole = line.facts[k].clone();
-            line.facts[k] = as_part(&whole, last);
-            for (n, part) in others.iter().enumerate() {
-                highest += 1;
-                line.facts.insert(k + n, Fact { id: format!("{}/f{highest}", line.id), ..as_part(&whole, part) });
-                own.insert(k + n, State::Clear);
-            }
+            let (Some(fact), Some((last, others))) = (line.facts.iter_mut().find(|fact| fact.id == one.fact.id), parts.split_last()) else { continue };
+            // Both numbers are said now, each on its own words: the last one is this fact, and each other one gets its own.
+            said.extend(others.iter().map(|part| as_part(fact, part)));
+            *fact = as_part(fact, last);
         }
         close_ranges(&mut line.facts);
         let kept = |id: &str| self.waiting.iter().find(|one| one.id == id && !is_in(id)).and_then(|one| one.change.clone());
         let waiting = with_partners(&mut line.facts, &own).into_iter().map(|id| Waiting { change: kept(&id), id }).collect();
-        Some(Shape { line, asked, waiting, highest })
+        Some(Shape { line, asked, waiting, said })
     }
 
     /// The words a translation is made from: those of the line without its open questions.
@@ -911,7 +906,7 @@ impl Keeper {
     fn put_into(&mut self, i: usize, shape: &Shape, change: &Change, text: Option<(String, Translator)>) {
         let now = self.now.steady_ms;
         let lang = self.lang_of(&self.lines[i].line);
-        let Shape { mut line, asked, waiting, .. } = match shape.with(change, &lang, now + ANSWER_MS) {
+        let Shape { mut line, asked, waiting, said } = match shape.with(change, &lang, now + ANSWER_MS) {
             Some(Ok(next)) => next,
             Some(Err(waits)) => {
                 self.lines[i].waiting = waits.waiting;
@@ -953,12 +948,29 @@ impl Keeper {
         if let Some(command) = command_id.clone().filter(|_| change.fact.state == State::Checking) {
             entry.wanted.push((id.clone(), command));
         }
-        self.send_line(i, kind, line, About { fact_id: Some(id.clone()), command_id, ..about });
+        self.send_line(i, kind, line, About { fact_id: Some(id.clone()), command_id: command_id.clone(), ..about });
+        for fact in said {
+            self.put_said(i, fact, change.by, command_id.as_ref());
+        }
         match change.fact.state {
             State::Ask => self.question_card(i, &id),
             State::Clear => self.answered(i),
             _ => {}
         }
+    }
+
+    /// The first of two prices, "4,000 riyals and 500 riyals", when our user has said that these are the words. A fact comes into a line
+    /// only as one that is looked at, so it is that first, and clear in the next message.
+    fn put_said(&mut self, i: usize, fact: Fact, by: By, command_id: Option<&String>) {
+        let entry = &self.lines[i];
+        if !has_room_for_a_fact(&entry.line) {
+            self.counts.unreadable += 1;
+            return;
+        }
+        let fact = Fact { id: format!("{}/f{}", entry.line.id, entry.highest + 1), tries: Some(1), ..fact };
+        let change = |state: State, by: By| Change { command_id: command_id.cloned(), ..Change::new(fact.clone(), state, by) };
+        self.put_new(i, change(State::Checking, By::User));
+        self.put(i, &change(State::Clear, by), None);
     }
 
     /// Starts and ends the time limits of the facts for the line as it will be.

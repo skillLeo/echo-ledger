@@ -194,6 +194,20 @@ it('calls both numbers odd when hundreds stand behind a thousand and no word say
     ['We pay 4000 riyals and 5 hundred dirhams', 'en', [false, false]],
     ['We pay 4000 riyals and 5 hundred chairs', 'en', [false, false]],
     ['السعر بين 4000 ريال و5 مئة', 'ar', [false, false]],
+    ['We have 5,000 workers and two hundred fifty thousand riyals', 'en', [false, false]],
+    ['From 4000 to two hundred fifty thousand riyals', 'en', [false, false]],
+    ['From 4000 to two hundred and fifty thousand riyals', 'en', [false, false]],
+    ['It is 4000 or two hundred fifty thousand riyals', 'en', [false, false]],
+    ['It is between 4000 and two hundred fifty thousand riyals', 'en', [false, false]],
+    ['It is between 4000 and two hundred and fifty thousand riyals', 'en', [true, true]],
+    ['من 4000 إلى مئتين وخمسين ألف ريال', 'ar', [false, false]],
+    ['السعر 4000 أو مئتين وخمسين ألف ريال', 'ar', [false, false]],
+    ['السعر بين 4000 ومئتين وخمسين ألف ريال', 'ar', [true, true]],
+    ['4000 سے دو سو پچاس ہزار روپے تک', 'ur', [false, false]],
+    ['قیمت 4000 یا دو سو پچاس ہزار روپے ہے', 'ur', [false, false]],
+    ['قیمت 4000 اور دو سو پچاس ہزار روپے کے درمیان ہے', 'ur', [false, false]],
+    ['qeemat 4000 se do sau pachas hazar rupay tak hai', 'ur-Latn', [false, false]],
+    ['qeemat 4000 ya do sau pachas hazar rupay hai', 'ur-Latn', [false, false]],
 ]);
 
 it('gives what both texts have, written as nobody says it, only when asked', function () {

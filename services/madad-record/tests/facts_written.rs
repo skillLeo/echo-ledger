@@ -435,7 +435,6 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         ("ar", "السعر 4000 و5 مئة ريال.", "السعر 4000 و5 مئة ريال.", ["4000 و5 مئة ريال", "4,500 ريال"]),
         ("en", "The rent is four thousand, and five hundred the deposit.", "The rent is four thousand, and five hundred the deposit.", ["four thousand, and five hundred", "4,500"]),
         ("en", "We need 4 thousand and 5 hundred days.", "We need 4 thousand and 5 hundred days.", ["4 thousand and 5 hundred days", "4,500 days"]),
-        ("en", "The rent is 4 thousand monthly and 5 hundred riyals.", "The rent is 4 thousand monthly and 5 hundred riyals.", ["4 thousand monthly and 5 hundred riyals", "4,500 riyals"]),
         ("en", "The price is SAR 4000 and 5 hundred riyals.", "The price is SAR 4000 and 5 hundred riyals.", ["SAR 4000 and 5 hundred riyals", "SAR 4500 riyals"]),
         ("en", "The rent is four thousand riyals and five hundred riyals.", "The rent is 4,500 riyals.", ["four thousand riyals and five hundred riyals", "4,500 riyals"]),
         ("ur", "قیمت 4 ہزار اور 5 سو روپے ہے۔", "قیمت 4 ہزار اور 5 سو روپے ہے۔", ["4 ہزار اور 5 سو روپے", "4,500 روپے"]),
@@ -467,6 +466,13 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         let settled = of_two("en", reels, reels, how);
         let said: Vec<&str> = settled.facts[0].readings.iter().map(|r| r.text.as_str()).collect();
         assert_eq!((state(&settled.facts[0]), said), ("checking", vec!["4000 riyals and 5 hundred", "4,500 riyals"]));
+    }
+    // A "monthly" between the two: nothing asks about both, and neither is clear.
+    let monthly = "The rent is 4 thousand monthly and 5 hundred riyals.";
+    for how in [with_ear2, with_late_ear2] {
+        let settled = of_two("en", monthly, monthly, how);
+        let all: Vec<(&str, &str)> = settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.as_str())).collect();
+        assert_eq!(all, [("held", "4,000"), ("clear", "monthly"), ("held", "500 riyals")]);
     }
     let settled = of_two("en", "The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals.", with_ear2);
     assert_eq!(settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.clone())).collect::<Vec<_>>(), [("clear", "4,500 riyals".to_string())]);

@@ -9654,13 +9654,13 @@
   },
   {
    "id": "W580",
-   "name": "a word that the other ear lost: 43,200, or two prices",
+   "name": "a word that the other ear lost: two prices, or 43,200, so both are asked",
    "lang": "en",
    "ear1": "It is 43 thousand the goods and 200 riyals",
    "ear2": "It is 43,200 riyals",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 1,
+   "doubts": 2,
    "quiet": 0,
    "clear": 0,
    "word": null,
@@ -9668,10 +9668,18 @@
    "facts": [
     [
      "checking",
+     "number",
+     43000,
+     null,
+     "43 thousand",
+     "odd"
+    ],
+    [
+     "checking",
      "amount",
      200,
      43200,
-     "43 thousand the goods and 200 riyals",
+     "200 riyals",
      "odd"
     ]
    ]
@@ -10090,87 +10098,237 @@
   },
   {
    "id": "W597",
-   "name": "a month or a day between the thousand and the hundreds hides nothing",
+   "name": "a month or a day between the thousand and the hundreds: no joined question, and both are held",
    "lang": "en",
    "ear1": "The rent is 4 thousand monthly and 5 hundred riyals.",
    "ear2": "The rent is 4 thousand monthly and 5 hundred riyals.",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 1,
-   "quiet": 0,
+   "doubts": 0,
+   "quiet": 2,
    "clear": 1,
    "word": null,
-   "shown": "The rent is 4 thousand monthly and 5 hundred riyals."
+   "shown": "The rent is 4 thousand monthly and 5 hundred riyals.",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4 thousand",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "monthly"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "5 hundred riyals",
+     "odd"
+    ]
+   ]
   },
   {
    "id": "W598",
-   "name": "a month or a day between the thousand and the hundreds hides nothing",
+   "name": "a month or a day between the thousand and the hundreds: no joined question, and both are held",
    "lang": "en",
    "ear1": "The price is 4000 riyals today and 5 hundred.",
    "ear2": "The price is 4000 riyals today and 5 hundred.",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 1,
-   "quiet": 0,
+   "doubts": 0,
+   "quiet": 2,
    "clear": 1,
    "word": null,
-   "shown": "The price is 4000 riyals today and 5 hundred."
+   "shown": "The price is 4000 riyals today and 5 hundred.",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4000 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "day",
+     "today",
+     "today",
+     "today"
+    ],
+    [
+     "held",
+     "number",
+     500,
+     500,
+     "5 hundred",
+     "odd"
+    ]
+   ]
   },
   {
    "id": "W599",
-   "name": "a month or a day between the thousand and the hundreds hides nothing",
+   "name": "a month or a day between the thousand and the hundreds: no joined question, and both are held",
    "lang": "ar",
    "ear1": "السعر 4000 شهريا و5 مئة ريال.",
    "ear2": "السعر 4000 شهريا و5 مئة ريال.",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 1,
-   "quiet": 0,
+   "doubts": 0,
+   "quiet": 2,
    "clear": 1,
    "word": null,
-   "shown": "السعر 4000 شهريا و5 مئة ريال."
+   "shown": "السعر 4000 شهريا و5 مئة ريال.",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "شهريا"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "5 مئة ريال",
+     "odd"
+    ]
+   ]
   },
   {
    "id": "W600",
-   "name": "a month or a day between the thousand and the hundreds hides nothing",
+   "name": "a month or a day between the thousand and the hundreds: no joined question, and both are held",
    "lang": "ur",
    "ear1": "کرایہ 4000 ماہانہ اور 5 سو روپے ہے۔",
    "ear2": "کرایہ 4000 ماہانہ اور 5 سو روپے ہے۔",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 1,
-   "quiet": 0,
+   "doubts": 0,
+   "quiet": 2,
    "clear": 1,
    "word": null,
-   "shown": "کرایہ 4000 ماہانہ اور 5 سو روپے ہے۔"
+   "shown": "کرایہ 4000 ماہانہ اور 5 سو روپے ہے۔",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "ماہانہ"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "5 سو روپے",
+     "odd"
+    ]
+   ]
   },
   {
    "id": "W601",
-   "name": "a month or a day between the thousand and the hundreds hides nothing",
+   "name": "a month or a day between the thousand and the hundreds: no joined question, and both are held",
    "lang": "ur-Latn",
    "ear1": "kiraya 4000 mahana aur 5 sau rupay hai",
    "ear2": "kiraya 4000 mahana aur 5 sau rupay hai",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 1,
-   "quiet": 0,
+   "doubts": 0,
+   "quiet": 2,
    "clear": 1,
    "word": null,
-   "shown": "kiraya 4000 mahana aur 5 sau rupay hai"
+   "shown": "kiraya 4000 mahana aur 5 sau rupay hai",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "mahana"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "5 sau rupay",
+     "odd"
+    ]
+   ]
   },
   {
    "id": "W602",
-   "name": "a month between the two, and the other ear wrote the whole number: still a question",
+   "name": "a month between the two, and the other ear wrote the whole number: both are asked",
    "lang": "en",
    "ear1": "The rent is 4 thousand riyals per month and 5 hundred.",
    "ear2": "The rent is 4,500 riyals per month.",
    "confidence": {},
    "came_from": "ear1",
-   "doubts": 1,
+   "doubts": 2,
    "quiet": 0,
    "clear": 1,
    "word": null,
-   "shown": "The rent is 4 thousand riyals per month and 5 hundred."
+   "shown": "The rent is 4 thousand riyals per month and 5 hundred.",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4500,
+     "4 thousand riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "per month"
+    ],
+    [
+     "checking",
+     "number",
+     500,
+     null,
+     "5 hundred",
+     "odd"
+    ]
+   ]
   },
   {
    "id": "W603",
@@ -10339,6 +10497,2866 @@
    "clear": 2,
    "word": null,
    "shown": "The rent is 4000 riyals and 500 riyals is the deposit."
+  },
+  {
+   "id": "W615",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals on Monday and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals on Sunday and 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals on Monday and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "Monday"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W616",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals on Monday and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals on Sunday and 500 riyals on Friday",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals on Monday and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "Monday"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W617",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals tomorrow and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals today and 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals tomorrow and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "day",
+     "tomorrow",
+     "today",
+     "tomorrow"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W618",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals in March and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals in May and 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals in March and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "month",
+     "3",
+     "5",
+     "March"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W619",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals monthly and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals yearly and 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals monthly and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "monthly"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W620",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals monthly and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals yearly and 500 riyals on Friday",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals monthly and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "monthly"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W621",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals to Khalid and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals to Omar and 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals to Khalid and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "name",
+     "Khalid",
+     "Omar",
+     "Khalid"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W622",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals not 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals and 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals not 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "not"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W623",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals not 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals and 500 riyals on Friday",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals not 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "not"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W624",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals not 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "and"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W625",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals on Monday and 500 riyals on Friday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "and"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W626",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question, late",
+   "lang": "en",
+   "ear1": "You pay 4,000 riyals and 500 riyals on Friday",
+   "ear2": "You pay 4,000 riyals on Monday and 500 riyals on Friday",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "You pay 4,000 riyals and 500 riyals on Friday",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "and"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "Friday"
+    ]
+   ]
+  },
+  {
+   "id": "W627",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال يوم الاثنين و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال يوم الأحد و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال يوم الاثنين و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "الاثنين"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W628",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال يوم الاثنين و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال يوم الأحد و500 ريال يوم الجمعة",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال يوم الاثنين و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "الاثنين"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W629",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال بكرة و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال اليوم و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال بكرة و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "day",
+     "tomorrow",
+     "today",
+     "بكرة"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W630",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال في مارس و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال في مايو و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال في مارس و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "month",
+     "3",
+     "5",
+     "مارس"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W631",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال شهريا و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال سنويا و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال شهريا و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "شهريا"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W632",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال شهريا و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال سنويا و500 ريال يوم الجمعة",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال شهريا و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "شهريا"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W633",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال لوليد و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال لسارة و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال لوليد و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "name",
+     "وليد",
+     "سارة",
+     "وليد"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W634",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال مو 500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال مو 500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "مو"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W635",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال مو 500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال مو 500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "مو"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W636",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال مو 500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "و"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W637",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال يوم الاثنين و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": [
+    "ريال",
+    "ريال يوم الاثنين"
+   ],
+   "shown": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "held",
+     "word",
+     "ريال",
+     "ريال يوم الاثنين",
+     "ريال"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "و"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W638",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question, late",
+   "lang": "ar",
+   "ear1": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "ear2": "تدفع 4,000 ريال يوم الاثنين و500 ريال يوم الجمعة",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": [
+    "ريال",
+    "ريال يوم الاثنين"
+   ],
+   "shown": "تدفع 4,000 ريال و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "held",
+     "word",
+     "ريال",
+     "ريال يوم الاثنين",
+     "ريال"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "و"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W639",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے پیر کو اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے اتوار کو اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے پیر کو اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "پیر"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W640",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے پیر کو اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے اتوار کو اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے پیر کو اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "پیر"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W641",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے کل اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے آج اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے کل اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "day",
+     "kal",
+     "today",
+     "کل"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W642",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے مارچ میں اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے مئی میں اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے مارچ میں اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "month",
+     "3",
+     "5",
+     "مارچ"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W643",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے ماہانہ اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے سالانہ اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے ماہانہ اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "ماہانہ"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W644",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے ماہانہ اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے سالانہ اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے ماہانہ اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "ماہانہ"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W645",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے ولید کو اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے سارہ کو اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے ولید کو اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "name",
+     "ولید",
+     "سارہ",
+     "ولید"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W646",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے نہیں 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے نہیں 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "نہیں"
+    ],
+    [
+     "held",
+     "yesno",
+     "no",
+     null,
+     "نہیں"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W647",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے نہیں 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے نہیں 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "نہیں"
+    ],
+    [
+     "held",
+     "yesno",
+     "no",
+     null,
+     "نہیں"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W648",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے نہیں 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "اور"
+    ],
+    [
+     "held",
+     "yesno",
+     null,
+     "no",
+     "اور"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W649",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے پیر کو اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "اور"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W650",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question, late",
+   "lang": "ur",
+   "ear1": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "ear2": "آپ 4,000 روپے پیر کو اور 500 روپے جمعہ کو دیں گے",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "آپ 4,000 روپے اور 500 روپے جمعہ کو دیں گے",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "اور"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "جمعہ"
+    ]
+   ]
+  },
+  {
+   "id": "W651",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay peer ko aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay itwar ko aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay peer ko aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "peer"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W652",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay peer ko aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay itwar ko aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay peer ko aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "peer"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W653",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay kal aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay aaj aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay kal aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "day",
+     "kal",
+     "today",
+     "kal"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W654",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay march mein aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay may mein aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay march mein aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "month",
+     "3",
+     "5",
+     "march"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W655",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay mahana aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay salana aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay mahana aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "mahana"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W656",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay mahana aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay salana aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay mahana aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "per",
+     "month",
+     "year",
+     "mahana"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W657",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay Khalid ko aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay Omar ko aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay Khalid ko aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "name",
+     "Khalid",
+     "Omar",
+     "Khalid"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W658",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay nahi 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay nahi 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "nahi"
+    ],
+    [
+     "held",
+     "yesno",
+     "no",
+     null,
+     "nahi"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W659",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held, late",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay nahi 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay nahi 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     "not",
+     null,
+     "nahi"
+    ],
+    [
+     "held",
+     "yesno",
+     "no",
+     null,
+     "nahi"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W660",
+   "name": "a doubt of its own between the two numbers stays a doubt, and both are held",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay nahi 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "aur"
+    ],
+    [
+     "held",
+     "yesno",
+     null,
+     "no",
+     "aur"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W661",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay peer ko aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "aur"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W662",
+   "name": "only one ear heard a day between the two: it is asked, and no joined question, late",
+   "lang": "ur-Latn",
+   "ear1": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "ear2": "aap 4,000 rupay peer ko aur 500 rupay jumma ko denge",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "aap 4,000 rupay aur 500 rupay jumma ko denge",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     null,
+     "monday",
+     "aur"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "jumma"
+    ]
+   ]
+  },
+  {
+   "id": "W663",
+   "name": "a day between the two, and the other ear wrote the whole number",
+   "lang": "en",
+   "ear1": "The price is 4 thousand on Monday and 5 hundred riyals",
+   "ear2": "The price is 4,500 riyals on Sunday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 3,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4 thousand on Monday and 5 hundred riyals",
+   "facts": [
+    [
+     "checking",
+     "number",
+     4000,
+     4500,
+     "4 thousand",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "Monday"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     null,
+     "5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W664",
+   "name": "a day between the two, and the other ear wrote the whole number, late",
+   "lang": "en",
+   "ear1": "The price is 4 thousand on Monday and 5 hundred riyals",
+   "ear2": "The price is 4,500 riyals on Sunday",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 3,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4 thousand on Monday and 5 hundred riyals",
+   "facts": [
+    [
+     "checking",
+     "number",
+     4000,
+     4500,
+     "4 thousand",
+     "odd"
+    ],
+    [
+     "checking",
+     "weekday",
+     "monday",
+     "sunday",
+     "Monday"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     null,
+     "5 hundred riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W665",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "en",
+   "ear1": "We have 5,000 workers and two hundred fifty thousand riyals.",
+   "ear2": "We have 5,000 workers and two hundred fifty thousand riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "We have 5,000 workers and two hundred fifty thousand riyals.",
+   "facts": [
+    [
+     "clear",
+     "number",
+     5000,
+     5000,
+     "5,000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "two hundred fifty thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W666",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "en",
+   "ear1": "From 4000 to two hundred fifty thousand riyals.",
+   "ear2": "From 4000 to two hundred fifty thousand riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "From 4000 to two hundred fifty thousand riyals.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "two hundred fifty thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W667",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "en",
+   "ear1": "From 4000 to two hundred and fifty thousand riyals.",
+   "ear2": "From 4000 to two hundred and fifty thousand riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "From 4000 to two hundred and fifty thousand riyals.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "two hundred and fifty thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W668",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "en",
+   "ear1": "It is 4000 or two hundred fifty thousand riyals.",
+   "ear2": "It is 4000 or two hundred fifty thousand riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "It is 4000 or two hundred fifty thousand riyals.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "two hundred fifty thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W669",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "en",
+   "ear1": "It is between 4000 and two hundred fifty thousand riyals.",
+   "ear2": "It is between 4000 and two hundred fifty thousand riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "It is between 4000 and two hundred fifty thousand riyals.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "two hundred fifty thousand riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W670",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "ar",
+   "ear1": "من 4000 إلى مئتين وخمسين ألف ريال.",
+   "ear2": "من 4000 إلى مئتين وخمسين ألف ريال.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "من 4000 إلى مئتين وخمسين ألف ريال.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "مئتين وخمسين ألف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W671",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "ar",
+   "ear1": "السعر 4000 أو مئتين وخمسين ألف ريال.",
+   "ear2": "السعر 4000 أو مئتين وخمسين ألف ريال.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر 4000 أو مئتين وخمسين ألف ريال.",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "مئتين وخمسين ألف ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W672",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "ur",
+   "ear1": "4000 سے دو سو پچاس ہزار روپے تک۔",
+   "ear2": "4000 سے دو سو پچاس ہزار روپے تک۔",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "4000 سے دو سو پچاس ہزار روپے تک۔",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "دو سو پچاس ہزار روپے"
+    ]
+   ]
+  },
+  {
+   "id": "W673",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "ur",
+   "ear1": "قیمت 4000 یا دو سو پچاس ہزار روپے ہے۔",
+   "ear2": "قیمت 4000 یا دو سو پچاس ہزار روپے ہے۔",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "قیمت 4000 یا دو سو پچاس ہزار روپے ہے۔",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "دو سو پچاس ہزار روپے"
+    ]
+   ]
+  },
+  {
+   "id": "W674",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "ur",
+   "ear1": "قیمت 4000 اور دو سو پچاس ہزار روپے کے درمیان ہے۔",
+   "ear2": "قیمت 4000 اور دو سو پچاس ہزار روپے کے درمیان ہے۔",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "قیمت 4000 اور دو سو پچاس ہزار روپے کے درمیان ہے۔",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "دو سو پچاس ہزار روپے"
+    ]
+   ]
+  },
+  {
+   "id": "W675",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "ur-Latn",
+   "ear1": "qeemat 4000 se do sau pachas hazar rupay tak hai",
+   "ear2": "qeemat 4000 se do sau pachas hazar rupay tak hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "qeemat 4000 se do sau pachas hazar rupay tak hai",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "do sau pachas hazar rupay"
+    ]
+   ]
+  },
+  {
+   "id": "W676",
+   "name": "from, to, between and or: two numbers, also with the hundreds in words",
+   "lang": "ur-Latn",
+   "ear1": "qeemat 4000 ya do sau pachas hazar rupay hai",
+   "ear2": "qeemat 4000 ya do sau pachas hazar rupay hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "qeemat 4000 ya do sau pachas hazar rupay hai",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4000,
+     4000,
+     "4000"
+    ],
+    [
+     "clear",
+     "amount",
+     250000,
+     250000,
+     "do sau pachas hazar rupay"
+    ]
+   ]
+  },
+  {
+   "id": "W677",
+   "name": "between, and an \"and\" inside the second number: 4,000 to 250,000 or 4,200 to 50,000, so both are held",
+   "lang": "en",
+   "ear1": "It is between 4000 and two hundred and fifty thousand riyals.",
+   "ear2": "It is between 4000 and two hundred and fifty thousand riyals.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "It is between 4000 and two hundred and fifty thousand riyals.",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     250000,
+     250000,
+     "two hundred and fifty thousand riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W678",
+   "name": "between, and an \"and\" inside the second number: 4,000 to 250,000 or 4,200 to 50,000, so both are held",
+   "lang": "ar",
+   "ear1": "السعر بين 4000 ومئتين وخمسين ألف ريال.",
+   "ear2": "السعر بين 4000 ومئتين وخمسين ألف ريال.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر بين 4000 ومئتين وخمسين ألف ريال.",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     250000,
+     250000,
+     "ومئتين وخمسين ألف ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W679",
+   "name": "a name behind the two that only one ear heard keeps its question",
+   "lang": "en",
+   "ear1": "The price is 4,000 riyals and 500 please",
+   "ear2": "The price is 4,000 riyals and 500 for Walid",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 riyals and 500 please",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     500,
+     4500,
+     "4,000 riyals and 500",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W680",
+   "name": "what both ears have before the two is no part of them",
+   "lang": "en",
+   "ear1": "We told them the price is 4000 and 5 hundred riyals",
+   "ear2": "We told them the price was 4,500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "We told them the price is 4500 riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "4500 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W681",
+   "name": "what both ears have before the two is no part of them, late",
+   "lang": "en",
+   "ear1": "We told them the price is 4000 and 5 hundred riyals",
+   "ear2": "We told them the price was 4,500 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "We told them the price is 4500 riyals",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "4500 riyals"
+    ]
+   ]
   }
  ]
 }
