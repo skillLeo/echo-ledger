@@ -106,7 +106,7 @@ class Person extends Page
         $words = self::words();
         $title = fn (array $arguments): string => $words->dots($this->paper((string) $arguments['file'])->name, $words->w('page', ['n' => (int) $arguments['page']]));
 
-        return Action::make('paper')->modalWidth('3xl')
+        return Action::make('paper')->modalWidth('3xl')->stickyModalHeader()->stickyModalFooter()
             // A window's title takes its direction from its first letter: the name of a paper would turn an Arabic one around.
             ->modalHeading(static fn (array $arguments): HtmlString => new HtmlString('<bdi lang="'.$words->lang.'" dir="'.($words->rtl ? 'rtl' : 'ltr').'">'.e($title($arguments)).'</bdi>'))
             ->modalContent(static fn (array $arguments): View => view('filament.madad.paper-page', ['words' => $words, 'title' => $title($arguments), 'file' => (string) $arguments['file'], 'page' => (int) $arguments['page']]))
