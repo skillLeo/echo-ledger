@@ -23,8 +23,9 @@ require_once dirname(__DIR__).'/Madad/Support/page_world.php';
 beforeEach(function (): void {
     Livewire::flushState();
     madadOpen(base_path('routes/madad'));
-    pageSwitch(true);
     saveForEverybody($this);
+    // After it, because it ends the transaction in which the switch would be saved.
+    pageSwitch(true);
 });
 
 afterEach(fn () => putBackWhatWasThere($this));
