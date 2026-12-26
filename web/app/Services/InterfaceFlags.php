@@ -180,13 +180,16 @@ final class InterfaceFlags
     /** The page after a call that the other person reads and answers (App\Services\Madad\PageSwitch). */
     public const MD_PAGE = 'md_page';
 
+    /** The agreement both sides sign, made from such a page (App\Services\Madad\Signing\SignSwitch). It needs md_page too. */
+    public const MD_SIGN = 'md_sign';
+
     /** Madad's care for numbers on the whole server (App\Services\NumberChecks): only "everyone" turns it on. */
     public const GT_NUMBERS = 'gt_numbers';
 
     /** The flags only the server reads: the admin page lists them, `ui_flags` (for()) leaves them out. */
     public const SERVER_ONLY = [
         self::CARD_PAYMENTS, self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
-        self::MD_WINDOW, self::MD_EAR2, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED, self::MD_PAGE, self::GT_NUMBERS,
+        self::MD_WINDOW, self::MD_EAR2, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED, self::MD_PAGE, self::MD_SIGN, self::GT_NUMBERS,
     ];
 
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
@@ -269,6 +272,7 @@ final class InterfaceFlags
         'md_people' => 'Madad: People & projects, a file for each person, company or project with its facts and their proof',
         'md_agreed' => 'Madad: an agreement read back for both sides to say yes, then a card and a page where the other side confirms it',
         'md_page' => 'Madad: a page after a call that the other person opens with a link, reads, and answers with yes, no or a change',
+        'md_sign' => 'Madad: an agreement made from a confirmed page, which both sides sign. Keep it off until a lawyer has read its sentences. It needs md_page too',
         'gt_numbers' => 'Madad: numbers, dates and names in summaries, Ask and reports are checked against the recording and marked (verify) when nobody said them',
     ];
 

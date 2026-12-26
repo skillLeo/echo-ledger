@@ -1,0 +1,59 @@
+{
+ "about": "The standard sentences of an agreement to sign. country: * is every country. A sentence with other words gets a new row with the next version; an old row stays. checked_by_lawyer becomes true only when a lawyer of that country has read exactly these words. needs_native_check: ar, ur",
+ "sentences": [
+  {
+   "id": "changes",
+   "country": "*",
+   "language": "en",
+   "version": 1,
+   "checked_by_lawyer": false,
+   "on": true,
+   "text": "A change counts only when both say yes to it on this page."
+  },
+  {
+   "id": "changes",
+   "country": "*",
+   "language": "ar",
+   "version": 1,
+   "checked_by_lawyer": false,
+   "on": true,
+   "text": "لا يُعتمد أي تغيير إلا إذا وافق عليه الطرفان في هذه الصفحة."
+  },
+  {
+   "id": "changes",
+   "country": "*",
+   "language": "ur",
+   "version": 1,
+   "checked_by_lawyer": false,
+   "on": true,
+   "text": "کوئی تبدیلی تبھی مانی جائے گی جب دونوں اس صفحے پر ہاں کہیں۔"
+  },
+  {
+   "id": "proof",
+   "country": "*",
+   "language": "en",
+   "version": 1,
+   "checked_by_lawyer": false,
+   "on": true,
+   "text": "Both accept this page and the electronic signatures as proof."
+  },
+  {
+   "id": "proof",
+   "country": "*",
+   "language": "ar",
+   "version": 1,
+   "checked_by_lawyer": false,
+   "on": true,
+   "text": "يقبل الطرفان هذه الصفحة والتوقيعات الإلكترونية دليلًا."
+  },
+  {
+   "id": "proof",
+   "country": "*",
+   "language": "ur",
+   "version": 1,
+   "checked_by_lawyer": false,
+   "on": true,
+   "text": "دونوں اس صفحے اور الیکٹرانک دستخطوں کو ثبوت مانتے ہیں۔"
+  }
+ ]
+}

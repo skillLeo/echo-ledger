@@ -1,0 +1,456 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Mail\SignCodeMail;
+use App\Models\ActivityItem;
+use App\Models\ClientAgreementCode;
+use App\Models\ClientAgreementSignature;
+use App\Models\ClientAgreementSigning;
+use App\Models\User;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\Refused;
+use App\Services\Madad\Agreed\State;
+use App\Services\Madad\Signing\Signatures;
+use App\Services\Madad\Signing\StandardSentences;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+
+require_once __DIR__.'/Support/sign_world.php';
+
+/*
+| An agreement to sign (docs/MADAD_API.md, AG-11), through its real addresses: stories P29 to P31 and what can go wrong. Invented
+| people and words only, and no email goes out.
+*/
+
+beforeEach(fn () => signOpen());
+
+// ---- P29: Khalid signs first, then James ------------------------------------------------------------------------------
+
+it('is made from the confirmed page, signed by Khalid, then by James with the code', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    expect($w['door']->page($id)->state())->toBe(State::Sent)->and(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent']);
+
+    $digits = signCode($token);
+    expect($digits)->toMatch('/^\d{6}$/');
+    signOther($token, signPress($token, $digits))->assertRedirect("/m/a/{$token}?step=done");
+
+    $page = $w['door']->page($id);
+    expect($page->state())->toBe(State::Signed)->and(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent', 'james signed']);
+    $signed = Signatures::of($page);
+    expect($signed['khalid']->how)->toBe('signed in')->and($signed['khalid']->to)->toBeNull()
+        ->and($signed['james']->how)->toBe('code')->and($signed['james']->to)->toBe('j•••@h•••.example')
+        ->and($signed['james']->name)->toBe('James Carter')->and($signed['james']->hand->isDrawn())->toBeTrue();
+    signGet($w, $id)->assertOk()->assertSee('Signed by both');
+    auth()->forgetGuards();
+    pageGet($token)->assertOk();
+});
+
+it('keeps every line of the confirmed page and adds only the names and the standard sentences', function () {
+    $w = signWorld();
+    $id = signMade($w);
+    $was = $w['door']->page($w['page'])->agreedBody()['points'];
+    $is = $w['door']->page($id)->body()['points'];
+    $isFromPage = static fn (array $line): bool => ! str_starts_with($line['id'], 'sign-');
+    expect(array_values(array_filter($is, $isFromPage)))->toEqual(array_values(array_filter($was, static fn (array $line): bool => $line['group'] !== 'open')))
+        ->and(array_values(array_column(array_filter($is, static fn (array $line): bool => ! $isFromPage($line)), 'id')))->toBe(['sign-between', 'sign-changes', 'sign-proof']);
+    $between = array_column($is, null, 'id')['sign-between']['text'];
+    expect($between['en'])->toBe('Between: Khalid Al Amri, Al Amri Studio, Riyadh; James Carter, Harbor Foods, London');
+    // The confirmed page itself is as it was.
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
+});
+
+it('cannot be sent before Khalid signed, nor signed by James before that', function () {
+    $w = signWorld();
+    signGet($w)->assertOk()->assertSee('Full name');
+    signPost($w, ['do' => 'read', ...signTyped()])->assertOk()->assertSee('Sign the agreement');
+    // Neither the form nor the paper saved anything.
+    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0)->and(DB::table('client_agreements')->where('kind', 'agreement')->count())->toBe(0);
+});
+
+it('needs the code: without one, with a wrong one and with a yes nothing is signed', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, ''))->assertStatus(422)->assertSee('This code does not work.');
+    signOther($token, signPress($token, '123456'))->assertStatus(422)->assertSee('This code does not work.');
+    pagePress($token, ['answer' => 'yes', 'name' => 'James Carter'])->assertStatus(422);
+    expect(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent'])->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);
+});
+
+// ---- P30: a change, and both sign again -------------------------------------------------------------------------------
+
+it('needs both signatures again after a change', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $old = signCode($token);
+    pagePress($token, ['answer' => 'no', 'reason' => 'talk first'])->assertOk();
+    $w['door']->press($id, function (Page $page, int $at): void {
+        $body = $page->body();
+        $body['points'][] = ['id' => 'talk', 'group' => 'tasks', 'who' => 'khalid', 'text' => ['en' => 'Khalid shows the first design.']];
+        $page->sendNewVersion($body, $page->standing(), $at);
+    });
+    expect($w['door']->page($id)->state())->toBe(State::Draft)
+        ->and(fn () => $w['door']->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at)))->toThrow(Refused::class, 'sign first');
+    // James sees nothing while it waits for Khalid.
+    pageGet($token, '/sign')->assertNotFound();
+
+    $read = signGet($w, $id)->assertOk()->assertSee('Version')->assertSee('please sign again')->assertSee('Changed in version');
+    signPost($w, ['do' => 'sign', ...signForm($read), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    $w['door']->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    // The code of version 1 opens nothing in version 2.
+    signOther($token, signPress($token, $old))->assertStatus(422)->assertSee('This code does not work.');
+    $this->travel(61)->seconds();
+    signOther($token, signPress($token, signCode($token), ['way' => 'type', 'drawn' => '', 'letters' => 'James Carter']))->assertStatus(303);
+    $page = $w['door']->page($id);
+    expect($page->state())->toBe(State::Signed)->and($page->version())->toBe(2)
+        ->and(array_map(static fn ($one): int => $one->version, Signatures::of($page)))->toBe(['khalid' => 2, 'james' => 2])
+        ->and(ClientAgreementSignature::acrossPeople()->count())->toBe(3);
+});
+
+// ---- P31: a summary needs no signature --------------------------------------------------------------------------------
+
+it('leaves a summary alone: it cannot be signed, only confirmed', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    pageGet($token, '/sign')->assertNotFound();
+    signGet($w)->assertNotFound();
+    pagePress($token, ['answer' => 'yes', 'name' => 'James Carter'])->assertOk();
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
+    pageGet($token, '/sign')->assertNotFound();
+});
+
+// ---- The code ---------------------------------------------------------------------------------------------------------
+
+it('stops after five wrong tries, also for the right code', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $right = signCode($token);
+    $wrong = $right === '000000' ? '000001' : '000000';
+    foreach (range(1, 5) as $n) {
+        signOther($token, signPress($token, $wrong))->assertStatus(422);
+        expect(ClientAgreementCode::acrossPeople()->sole()->tries)->toBe($n);
+    }
+    signOther($token, signPress($token, $right))->assertStatus(422)->assertSee('This code does not work.');
+    expect($w['door']->page($id)->state())->not->toBe(State::Signed);
+});
+
+it('takes the right code on the fifth try and until the last second of ten minutes', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $right = signCode($token);
+    foreach (range(1, 4) as $n) {
+        signOther($token, signPress($token, $right === '000000' ? '000001' : '000000'))->assertStatus(422);
+    }
+    $this->travel(599)->seconds();
+    signOther($token, signPress($token, substr($right, 0, 3).' '.strtr(substr($right, 3), ['0' => '٠', '1' => '١', '2' => '٢', '3' => '٣', '4' => '٤', '5' => '٥', '6' => '٦', '7' => '٧', '8' => '٨', '9' => '٩'])))->assertStatus(303);
+    expect($w['door']->page($id)->state())->toBe(State::Signed);
+});
+
+it('gives a wrong, an old, a used and a never sent code the same answer', function () {
+    $w = signWorld();
+    ['token' => $token] = signSent($w);
+    $says = static fn (string $digits): array => [($answer = signOther($token, signPress($token, $digits)))->status(), Str::match('/id="note">([^<]+)</', (string) $answer->getContent())];
+    $never = $says('111111');
+    $right = signCode($token);
+    $wrong = $says($right === '111111' ? '222222' : '111111');
+    $this->travel(600)->seconds();
+    $old = $says($right);
+    $next = signCode($token);
+    $replaced = $says($right === $next ? '333333' : $right);
+    ClientAgreementCode::acrossPeople()->orderByDesc('id')->first()->update(['used_at' => now()]);
+    $used = $says($next);
+    expect([$never, $wrong, $old, $replaced, $used])->each->toBe([422, 'This code does not work. Check it, or ask for a new one.']);
+});
+
+it('sends the code only to the address that Khalid gave, whatever James types', function () {
+    $w = signWorld();
+    ['token' => $token] = signSent($w);
+    signOther($token, ['do' => 'code', ...signSheet($token), 'mail' => 'thief@else.example', 'email' => 'thief@else.example', 'to' => 'thief@else.example'])->assertOk();
+    Mail::assertSentCount(1);
+    Mail::assertSent(SignCodeMail::class, fn (SignCodeMail $mail): bool => $mail->hasTo('james@harbor.example') && count($mail->to) === 1 && $mail->cc === [] && $mail->bcc === []);
+});
+
+it('stops the old code when Khalid gives another address', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $old = signCode($token);
+    signPost($w, ['do' => 'mail', 'mail' => 'james.carter@harbor.example'], $id)->assertStatus(303);
+    signOther($token, signPress($token, $old))->assertStatus(422)->assertSee('This code does not work.');
+    // Not a second email to the old one: the new address gets its own at once.
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    Mail::assertSent(SignCodeMail::class, fn (SignCodeMail $mail): bool => $mail->hasTo('james.carter@harbor.example'));
+});
+
+it('never takes the address of Khalid himself for the code of James', function (string $own) {
+    $w = signWorld(user: User::factory()->create(['email' => 'khalid@studio.example']));
+    signPost($w, ['do' => 'read', ...signTyped(['mail' => $own])])->assertStatus(422)->assertSee('This is your own address.');
+    ['agreement' => $id] = signSent($w);
+    signPost($w, ['do' => 'mail', 'mail' => $own], $id)->assertStatus(422);
+    expect(signing($id)->mail)->toBe('james@harbor.example');
+})->with(['khalid@studio.example', 'Khalid@Studio.example', 'khalid+james@studio.example']);
+
+it('sends one email for two presses, and at most ten in a day', function () {
+    $w = signWorld();
+    ['token' => $token] = signSent($w);
+    signCode($token);
+    signCode($token);
+    Mail::assertSentCount(1);
+    foreach (range(2, 10) as $n) {
+        $this->travel(61)->seconds();
+        signCode($token);
+    }
+    $this->travel(61)->seconds();
+    signOther($token, ['do' => 'code', ...signSheet($token)])->assertStatus(429)->assertSee('enough codes for today');
+    Mail::assertSentCount(10);
+});
+
+it('leaves the code and the address nowhere: not in the database, a log, an error, a bell, a title or an address', function () {
+    Exceptions::fake();
+    Log::spy();
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $answer = signOther($token, ['do' => 'code', ...signSheet($token)])->assertOk();
+    $digits = signLastCode();
+    expect((string) $answer->getContent())->not->toContain($digits)->not->toContain('james@harbor.example')->toContain('j•••@h•••.example');
+    $wrong = signOther($token, signPress($token, $digits, ['name' => '']))->assertStatus(422);
+    expect(preg_match('/(?<!\d)'.$digits.'(?!\d)/', strip_tags((string) $wrong->getContent())))->toBe(0)->and((string) $wrong->getContent())->not->toContain('value="'.$digits.'"');
+    signOther($token, signPress($token, $digits))->assertStatus(303);
+
+    $rows = '';
+    foreach (['client_agreement_codes', 'client_agreement_signings', 'client_agreement_signatures', 'client_agreement_events', 'client_agreement_links', 'client_agreements', 'activity_items', 'jobs', 'failed_jobs', 'cache'] as $table) {
+        $rows .= DB::getSchemaBuilder()->hasTable($table) ? json_encode(DB::table($table)->get(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) : '';
+    }
+    expect($rows)->not->toContain('james@harbor.example')->and($rows)->not->toContain('"'.$digits.'"')
+        ->and(ClientAgreementCode::acrossPeople()->get()->every(fn (ClientAgreementCode $code): bool => ! str_contains(json_encode($code->getAttributes(), JSON_THROW_ON_ERROR), '"'.$digits.'"')))->toBeTrue();
+    $mail = Mail::sent(SignCodeMail::class)->last();
+    expect($mail->envelope()->subject)->toBe('Your code to sign')->and($mail->render())->toContain($digits)->not->toContain('Khalid')->not->toContain('5,000');
+    foreach (['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug', 'log'] as $level) {
+        Log::shouldNotHaveReceived($level, fn (mixed ...$said): bool => str_contains(json_encode($said) ?: '', $digits) || str_contains(json_encode($said) ?: '', 'harbor.example'));
+    }
+    Exceptions::assertNothingReported();
+});
+
+it('says so when the email does not go out, and nothing of the address stands in the error', function () {
+    $w = signWorld();
+    ['token' => $token] = signSent($w);
+    $sheet = signSheet($token);
+    Exceptions::fake();
+    Mail::shouldReceive('to')->andThrow(new RuntimeException('550 james@harbor.example unknown'));
+    signOther($token, ['do' => 'code', ...$sheet])->assertStatus(422)->assertSee('The email did not go out.');
+    Exceptions::assertReported(fn (RuntimeException $e): bool => ! str_contains($e->getMessage(), 'harbor'));
+    expect(ClientAgreementCode::acrossPeople()->sole()->ends_at->isFuture())->toBeFalse();
+});
+
+// ---- Twice, too late, in the wrong order, somebody else ---------------------------------------------------------------
+
+it('makes one agreement from two presses and from two windows', function () {
+    $w = signWorld();
+    [$one, $two] = [signPost($w, ['do' => 'read', ...signTyped()]), signPost($w, ['do' => 'read', ...signTyped()])];
+    $sign = static fn ($read) => signPost($w, ['do' => 'sign', ...signTyped(), ...signForm($read), 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE])->assertStatus(303)->headers->get('Location');
+    expect([$sign($one), $sign($one), $sign($two)])->each->toBe($sign($two))
+        ->and(ClientAgreementSigning::acrossPeople()->count())->toBe(1)->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);
+});
+
+it('is one signature when James presses twice, also with a form of its own', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $press = signPress($token, signCode($token));
+    $other = signPress($token, $press['digits']);
+    foreach ([$press, $press, $other] as $one) {
+        signOther($token, $one)->assertStatus(303);
+    }
+    expect(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent', 'james signed'])->and(ClientAgreementSignature::acrossPeople()->count())->toBe(2);
+});
+
+it('signs nothing that changed, ended or got too old while James was reading', function (Closure $meanwhile) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $press = signPress($token, signCode($token));
+    $meanwhile->call($this, $w, $id);
+    $answer = signOther($token, $press);
+    expect($answer->status())->toBeIn([303, 404])->and(signEvents($w, $id))->not->toContain('james signed')->and(ClientAgreementSignature::acrossPeople()->where('person', 'james')->count())->toBe(0);
+})->with([
+    'taken back' => function (array $w, string $id): void {
+        $w['door']->press($id, fn (Page $page, int $at) => $page->takeBack($at));
+    },
+    'closed' => function (array $w, string $id): void {
+        $w['door']->press($id, fn (Page $page, int $at) => $page->close($at));
+    },
+    'more than 30 days' => function (array $w, string $id): void {
+        $this->travel(31)->days();
+    },
+]);
+
+it('counts a signature only for exactly this text', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $press = signPress($token, signCode($token));
+    signOther($token, [...$press, 'fingerprint' => str_repeat('a', 64)])->assertStatus(303);
+    expect(signEvents($w, $id))->not->toContain('james signed');
+    // The code was not used up by it.
+    signOther($token, $press)->assertStatus(303);
+    expect($w['door']->page($id)->state())->toBe(State::Signed);
+});
+
+it('does not let Khalid sign for James in his own browser, nor another website send the form', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $press = signPress($token, signCode($token));
+    signOther($token, $press, ['HTTP_SEC_FETCH_SITE' => 'cross-site'])->assertStatus(422);
+    expect(signEvents($w, $id))->not->toContain('james signed');
+});
+
+it('asks for a name, a tick and a signature before it looks at the code', function (array $with) {
+    $w = signWorld();
+    ['token' => $token] = signSent($w);
+    $digits = signCode($token);
+    signOther($token, [...signPress($token, '999999'), ...$with])->assertStatus(422);
+    expect(ClientAgreementCode::acrossPeople()->sole()->tries)->toBe(0);
+    signOther($token, signPress($token, $digits))->assertStatus(303);
+})->with([[['tick' => '']], [['name' => '  ']], [['drawn' => '']], [['drawn' => '[[[1,1],[2,2]]]']], [['drawn' => '[[["<svg>",1]]]']], [['way' => 'type', 'letters' => '7']]]);
+
+it('asks Khalid for what is missing and guesses nothing', function (array $typed, string $says) {
+    $w = signWorld();
+    signPost($w, ['do' => 'read', ...array_replace_recursive(signTyped(), $typed)])->assertStatus(422)->assertSee($says);
+    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0);
+})->with([
+    [['p' => ['james' => ['name' => '']]], 'Please write the full name.'],
+    [['p' => ['khalid' => ['city' => ' ']]], 'Please write the city.'],
+    [['mail' => 'not an address'], 'Please write an email address that works.'],
+    [['own' => 'The price is 9,000 SAR.'], 'There is a price, a percent or a day in this text.'],
+    [['own' => 'This agreement is legally binding.'], 'Ask a lawyer for such a sentence.'],
+]);
+
+it('puts no name into the form that was not typed', function () {
+    $w = signWorld();
+    $page = signGet($w)->assertOk();
+    foreach (pageDocument($page)->querySelectorAll('input[type="text"], input[type="email"], textarea') as $field) {
+        expect((string) $field->getAttribute('value').$field->textContent)->toBe('');
+    }
+});
+
+// ---- What nobody signs here -------------------------------------------------------------------------------------------
+
+it('stops a paper for an official office before anything is made', function (string $own) {
+    $w = signWorld();
+    signPost($w, ['do' => 'read', ...signTyped(['own' => $own])])->assertStatus(422)->assertSee('official office');
+    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0);
+})->with(['Khalid also gets the house.', 'بعد وفاتي يكون المحل لأخي.', 'آپ کے پاس میرا مختار نامہ ہوگا۔']);
+
+it('stops it when the call was about one', function () {
+    $w = signWorld();
+    $w['transcript']->update(['segments' => [['speaker' => 'A', 'text' => 'I want to sell the house next year.', 'start' => 1, 'end' => 2]]]);
+    signGet($w)->assertOk()->assertSee('official office')->assertDontSee('Full name');
+    signPost($w, ['do' => 'read', ...signTyped()])->assertStatus(422);
+    expect(ClientAgreementSigning::acrossPeople()->count())->toBe(0);
+});
+
+it('stops the second version when it became one, for both of them', function () {
+    $w = signWorld();
+    ['agreement' => $id] = signSent($w);
+    $w['door']->press($id, function (Page $page, int $at): void {
+        $body = $page->body();
+        $body['points'][] = ['id' => 'more', 'group' => 'tasks', 'who' => 'james', 'text' => ['en' => 'James gives Khalid the villa.']];
+        $page->sendNewVersion($body, $page->standing(), $at);
+    });
+    signGet($w, $id)->assertOk()->assertSee('official office')->assertDontSee('Sign the agreement');
+    signPost($w, ['do' => 'sign', 'seen' => $w['door']->page($id)->fingerprint(), 'form' => str_repeat('a', 32), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(422);
+    expect($w['door']->page($id)->state())->toBe(State::Draft)->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);
+});
+
+it('is for two people', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    foreach (['james' => 'James Carter', 'helen' => 'Helen Reed'] as $person => $name) {
+        pagePress(pageLink($w, $person), ['answer' => 'yes', 'name' => $name])->assertOk();
+    }
+    signGet($w)->assertOk()->assertSee('An agreement to sign is for two people.');
+});
+
+// ---- The sentences ----------------------------------------------------------------------------------------------------
+
+it('has two standard sentences, on, that no lawyer has checked, and says so', function () {
+    expect(array_keys(StandardSentences::all()))->toBe(['changes', 'proof'])->and(StandardSentences::needALawyer())->toBeTrue();
+    foreach (StandardSentences::rows() as $row) {
+        expect($row)->toHaveKeys(['id', 'country', 'language', 'version', 'checked_by_lawyer', 'on', 'text'])->and($row['checked_by_lawyer'])->toBeFalse();
+    }
+    $w = signWorld();
+    $form = signGet($w)->assertOk()->assertSee('Ask a lawyer to check these sentences once.');
+    expect(pageDocument($form)->querySelectorAll('input[name="std[]"][checked]')->length)->toBe(2);
+    signPost($w, ['do' => 'read', ...signTyped()])->assertSee('Ask a lawyer to check these sentences once.');
+    // Switched off, it is not in the agreement.
+    $id = signMade($w, ['std' => ['proof']]);
+    expect(array_column($w['door']->page($id)->body()['points'], 'id'))->toContain('sign-proof')->not->toContain('sign-changes');
+});
+
+it('never says what it is worth before the law, in no language', function () {
+    $w = signWorld();
+    $all = json_encode(require resource_path('views/madad/sign/words.php'), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR).json_encode(StandardSentences::rows(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    foreach (['binding', 'legally', 'valid', 'contract', 'hereby', 'enforce', 'ملزم', 'ملزمة', 'قانونيًا', 'عقد', 'قانونی طور', 'پابند', 'قانوناً'] as $word) {
+        expect(mb_stripos($all, $word))->toBeFalse($word);
+    }
+});
+
+// ---- The rows ---------------------------------------------------------------------------------------------------------
+
+it('is never signed when a row of a signature was changed or is gone', function (Closure $change) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    $change->call($this);
+    expect(fn () => Signatures::of($w['door']->page($id)))->toThrow(Refused::class, 'not whole');
+})->with([
+    'other letters' => function (): void {
+        $row = DB::table('client_agreement_signatures')->where('person', 'james')->first();
+        $seal = str_replace('James Carter', 'Peter Miller', Crypt::decryptString($row->seal));
+        DB::table('client_agreement_signatures')->where('id', $row->id)->update(['seal' => Crypt::encryptString($seal)]);
+    },
+    'gone' => function (): void {
+        DB::table('client_agreement_signatures')->where('person', 'james')->delete();
+    },
+    'not to be read' => function (): void {
+        DB::table('client_agreement_signatures')->where('person', 'james')->update(['seal' => 'x']);
+    },
+]);
+
+it('changes and deletes no signature', function () {
+    $w = signWorld();
+    signMade($w);
+    $row = ClientAgreementSignature::acrossPeople()->sole();
+    expect(fn () => $row->update(['person' => 'james']))->toThrow(LogicException::class)->and(fn () => $row->delete())->toThrow(LogicException::class);
+});
+
+it('keeps the internet address of a signature encrypted, and none of a yes', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, signCode($token)), ['REMOTE_ADDR' => '203.0.113.77'])->assertStatus(303);
+    expect(Signatures::of($w['door']->page($id))['james']->ip)->toBe('203.0.113.77');
+    foreach (['client_agreement_signatures', 'client_agreement_events', 'client_agreement_links', 'client_agreement_codes'] as $table) {
+        expect(json_encode(DB::table($table)->get(), JSON_THROW_ON_ERROR))->not->toContain('203.0.113.77');
+    }
+});
+
+// ---- The switch -------------------------------------------------------------------------------------------------------
+
+it('is not there without its own switch, and without that of the pages', function (string $off) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $press = signPress($token, signCode($token));
+    $off === 'md_page' ? pageSwitch(false) : madadFlag(InterfaceFlags::MD_SIGN, false);
+    signGet($w)->assertNotFound();
+    signGet($w, $id)->assertNotFound();
+    signPost($w, ['do' => 'read', ...signTyped()])->assertNotFound();
+    auth()->forgetGuards();
+    pageGet($token, '/sign')->assertNotFound();
+    signOther($token, $press)->assertNotFound();
+    signOther($token, ['do' => 'code'])->assertNotFound();
+    expect(signEvents($w, $id))->not->toContain('james signed');
+    Mail::assertSentCount(1);
+})->with(['md_page', 'md_sign']);
+
+it('starts off for everybody', function () {
+    expect(InterfaceFlags::defaultAvailability(InterfaceFlags::MD_SIGN))->toBe('off')->and(in_array(InterfaceFlags::MD_SIGN, InterfaceFlags::SERVER_ONLY, true))->toBeTrue();
+});
