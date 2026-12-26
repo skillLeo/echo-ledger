@@ -22,6 +22,7 @@ use App\Stt\Data\Segment;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -815,6 +816,51 @@ describe('it costs nobody anything', function (): void {
         CompareAfterCallJob::dispatch(calledFor($this)->id);
 
         expect(json_decode((string) DB::table('jobs')->sole()->payload, true))->toMatchArray(['failOnTimeout' => true, 'timeout' => 120]);
+    });
+
+    describe('that was ended for its length', function (): void {
+        beforeEach(function (): void {
+            Queue::fake([CompareAfterCallJob::class]);
+            $this->call = calledFor($this);
+            sendCaptions($this, $this->call, PRICE_ON_SCREEN);
+            bestTranscript($this->call, PRICE_AND_DATE);
+            $this->ended = fn (Throwable $why = new TimeoutExceededException('CompareAfterCallJob has timed out.')) => (new CompareAfterCallJob($this->call->id))->failed($why);
+        });
+
+        it('says that there is nothing to check, and no look starts it again', function (): void {
+            expect(firstLook($this, $this->call)['state'])->toBe('waiting');
+            Queue::assertPushed(CompareAfterCallJob::class, 1);
+            $this->travel(2)->minutes();
+            ($this->ended)();
+
+            expect(firstLook($this, $this->call))->toMatchArray(['state' => 'none', 'points' => [], 'answered' => 0]);
+            firstLook($this, $this->call);
+            Queue::assertPushed(CompareAfterCallJob::class, 1);
+        });
+
+        it('is made for another best transcript, also for one that came while it ran', function (bool $came): void {
+            $this->travel(2)->minutes();
+            $came ? bestTranscript($this->call, PRICE_AND_DATE) : ($this->ended)();
+            $came ? ($this->ended)() : $this->travel(1)->minutes();
+            $came ?: bestTranscript($this->call, PRICE_AND_DATE);
+
+            expect(firstLook($this, $this->call)['state'])->toBe('waiting');
+            (new CompareAfterCallJob($this->call->id))->handle(app(ComparedAfterCall::class));
+            expect(shortPoints(firstLook($this, $this->call)))->toBe(PRICE_POINTS);
+        })->with(['came while it ran' => true, 'came later' => false]);
+
+        it('leaves the points that were found before it', function (): void {
+            (new CompareAfterCallJob($this->call->id))->handle(app(ComparedAfterCall::class));
+            $this->travel(2)->minutes();
+            ($this->ended)();
+            expect(shortPoints(firstLook($this, $this->call)))->toBe(PRICE_POINTS);
+        });
+
+        it('is started again when it failed for another reason: that may pass', function (): void {
+            $this->travel(2)->minutes();
+            ($this->ended)(new RuntimeException('The database went away.'));
+            expect(firstLook($this, $this->call)['state'])->toBe('waiting');
+        });
     });
 });
 

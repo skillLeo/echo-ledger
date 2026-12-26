@@ -9,6 +9,8 @@ use App\Services\Madad\ComparedAfterCall;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\TimeoutExceededException;
+use Throwable;
 
 /**
  * Lays the best transcript of a call beside what stood on the screen (App\Services\Madad\ComparedAfterCall, MA-12). It asks
@@ -53,6 +55,15 @@ final class CompareAfterCallJob implements ShouldBeUniqueUntilProcessing, Should
         $recording = CaptureSession::acrossPeople()->find($this->recordingId);
         if ($recording instanceof CaptureSession && ! $compared->compare($recording) && $this->attempts() < self::MOST_VISITS) {
             $this->release($this->attempts() < self::QUICK_VISITS ? 60 : 600);
+        }
+    }
+
+    /** Ended for its length: the same two would take as long again, so no look starts them anew. Any other fault may pass. */
+    public function failed(?Throwable $why): void
+    {
+        $recording = $why instanceof TimeoutExceededException ? CaptureSession::acrossPeople()->find($this->recordingId) : null;
+        if ($recording instanceof CaptureSession) {
+            app(ComparedAfterCall::class)->tookTooLong($recording, $this->timeout);
         }
     }
 }

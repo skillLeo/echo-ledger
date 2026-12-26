@@ -373,6 +373,9 @@ it('says of a tested key what is wrong with it, and where to look', function (st
 })->with([
     'a wrong key' => ['groq', [], 401, 'The company does not know this key. Copy it again, the whole key.'],
     'a wrong key, or one of another region' => ['assemblyai', [], 401, 'The company does not know this key. Copy it again, the whole key. If it was made for another region, change that in Settings.'],
+    'a key for speech that may not be tested' => ['groq', [], 403, 'The company knows this key but did not allow the test. Check there that the key may turn speech into text.'],
+    'a key for texts that may not be tested' => ['anthropic', [], 403, 'The company knows this key but did not allow the test. Check there that the key may be used for this.'],
+    'the same at OpenAI' => ['openai', [], 403, 'The company knows this key but did not allow the test. Check there that the key may be used for this.'],
     'no region' => ['azure', ['azure.endpoint' => 'https://our-speech.cognitiveservices.azure.com'], null, 'Set the region for this key in Settings first.'],
     'an address that is not the company\'s own' => ['elevenlabs', ['elevenlabs.base_url' => 'https://elsewhere.example'], null, 'Set the address for this key in Settings first.'],
 ]);

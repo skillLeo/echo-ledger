@@ -40,7 +40,10 @@ final class ComparedAfterCall
 
     public const DONE = 'done';
 
-    /** There is nothing to compare: no captions, no transcript, or one of them in letters or a language nobody here can read. */
+    /**
+     * There is nothing to compare: no captions, no transcript, or one of them in letters or a language nobody here can read.
+     * Also when it took too long and was ended.
+     */
     public const NONE = 'none';
 
     /** Which of the two was right. */
@@ -174,6 +177,23 @@ final class ComparedAfterCall
         });
 
         return true;
+    }
+
+    /**
+     * The comparison was ended after [$seconds]: these two are not laid beside each other again. What was found before stays,
+     * and another transcript is compared as always, also one that came while this one ran.
+     */
+    public function tookTooLong(CaptureSession $recording, int $seconds): void
+    {
+        $this->change($recording, static function (array $kept, Transcript $live) use ($recording, $seconds): array {
+            $best = $recording->finalTranscript()->first();
+            $wasThere = static fn (?Transcript $one): bool => $one?->completed_at?->lte(now()->subSeconds($seconds)) ?? false;
+            if ($best === null || ! $wasThere($best) || ! $wasThere($live) || self::isAbout($kept, $live, $best)) {
+                return $kept;
+            }
+
+            return ['best' => self::run($best), 'live' => self::run($live), 'readable' => false, 'lines' => true, 'points' => []] + $kept;
+        });
     }
 
     // ---- The two transcripts --------------------------------------------------------------------------------------
