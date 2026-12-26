@@ -55,7 +55,7 @@ final class AnswerPage
 
     private ?OwnRules $rules = null;
 
-    private function __construct(private readonly ProjectFacts $door, public readonly string $pageId, public readonly Page $page, private readonly User $owner, private readonly int $workspaceId, private readonly ?string $recordingId = null) {}
+    private function __construct(private readonly ProjectFacts $door, public readonly string $pageId, public readonly Page $page, private readonly User $owner, private readonly int $workspaceId, private readonly ?string $recordingId) {}
 
     /**
      * The page [$pageId] of [$owner] in this workspace; null when they have none with this id, when it was never sent, and for an
@@ -66,7 +66,7 @@ final class AnswerPage
         $door = ProjectFacts::ofAgreement($pageId, $workspaceId, (int) $owner->id);
         $page = $door?->page($pageId);
 
-        return $page === null || $page->events() === [] || $page->kind !== Kind::Confirm ? null : new self($door, $pageId, $page, $owner, $workspaceId);
+        return $page === null || $page->events() === [] || $page->kind !== Kind::Confirm ? null : new self($door, $pageId, $page, $owner, $workspaceId, $door->callOfPage($pageId));
     }
 
     public function projectId(): string

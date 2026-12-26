@@ -46,7 +46,7 @@
         <textarea class="field" id="note" name="note" rows="6" dir="auto" lang="{{ $fair['language'] }}" maxlength="{{ App\Services\Madad\Answering\AnswerPage::LETTERS }}" aria-label="{{ $say('fair') }}" @if ($no?->change === 'note') aria-invalid="true" aria-describedby="problem" @endif>{{ $note }}</textarea>
         @if ($fair['own'] !== null)<p class="t2 means" id="means" hidden data-says="{{ $say('fair_means') }}"></p>@endif
         <button class="btn small" type="button" id="write" hidden>{{ $say('fair_write') }}</button>
-        <p class="t2">{{ $say('fair_leaves') }}</p>
+        <p class="t2">{{ $say('fair_leaves', ['person' => implode(', ', array_map(static fn (string $person): string => $people[$person], $answer->whoSaid('changes')))]) }}</p>
         <h2 class="gap">{{ $say('happened') }}</h2>
         @include('madad.answer.happened')
     </div></aside>

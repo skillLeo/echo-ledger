@@ -137,6 +137,16 @@
         .marks li { padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
         .marks li + li { margin-top: 10px; }
         .marks ins { font-size: 1.125rem; }
+        /* What became of each wish: a sign and words, so it is clear without a colour too. */
+        .marks .as { border-color: var(--okl); background: var(--okb); }
+        .marks .not { border-color: var(--warnl); background: var(--warnb); }
+        .tag { display: flex; align-items: center; width: fit-content; float: inline-end; margin-inline-start: 10px; padding: 2px 10px; border-radius: 999px; background: var(--card); color: var(--ok); font-size: .875rem; font-weight: 600; }
+        .not .tag { color: var(--warn); }
+        .tag svg { width: 1rem; height: 1rem; margin-inline-end: 6px; }
+        .marks li::after { content: ""; display: block; clear: both; }
+        .marks .as ins, .marks .not ins { padding-inline: 0; background: none; }
+        .stays { display: block; font-size: 1.125rem; }
+        .said { margin: 12px 0 0; padding: 10px 14px; border-inline-start: 3px solid var(--acc); border-radius: 8px; background: var(--card); }
         .need { display: flex; align-items: center; margin-top: 4px; color: var(--acc); font-weight: 600; }
         .need svg { margin-inline-end: 8px; }
         .marks li.can { padding-inline-end: 54px; }

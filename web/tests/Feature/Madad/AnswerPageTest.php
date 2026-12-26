@@ -202,7 +202,10 @@ it('lets nothing of the owner leave the account: no private rule, no minute, no 
         answerPress($w, $page, 'reply', [...$keep, 'note' => $text])->assertStatus(422)->assertSee('from your private rules');
     }
     expect($w['door']->page($w['page'])->version())->toBe(1);
+    // The call is there, for the owner: its words, the minute, and the way to listen.
+    expect(pageText($page))->toContain('5,000 SAR was said at 0:00')->toContain('The website is five thousand riyals')->and((string) $page->getContent())->toContain("{$w['session']->id}?t=0");
     answerPress($w, $page, 'reply', [...$keep, 'note' => 'I would like to keep it as it is.'])->assertOk();
+    pageGet($token)->assertOk()->assertSee('I would like to keep it as it is.');
 
     $said = [];
     foreach (['', '?lang=ar', '?lang=ur', '?step=yes&seen='.substr($w['door']->page($w['page'])->fingerprint(), 0, 12), '?step=change', '?step=no', '/copy'] as $rest) {
@@ -212,7 +215,7 @@ it('lets nothing of the owner leave the account: no private rule, no minute, no 
         $said[] = json_encode($bell->data, JSON_UNESCAPED_UNICODE);
     }
     foreach ($said as $where => $text) {
-        foreach (['4,321', '4321', '٤٬٣٢١', 'five thousand riyals', 'start_ms', 'MARKRULE', 'I looked', 'In the call'] as $secret) {
+        foreach (['4,321', '4321', '٤٬٣٢١', 'five thousand riyals', 'start_ms', 'MARKRULE', 'I looked', 'In the call', 'was said at', 'hearing was not sure', $w['session']->id] as $secret) {
             expect($text)->not->toContain($secret, "{$secret} in {$where}");
         }
     }
@@ -227,7 +230,7 @@ it('shows the other person only what is new since the version they saw, and a ye
     expect([$now->version(), $now->state()->isAgreed()])->toBe([2, false]);
 
     $second = pageGet($token)->assertOk();
-    expect(pageText($second))->toContain('Khalid Al Amri answered')->toContain('Only the marked lines are new.')->toContain('Show the whole page')->toContain('Answered now · Logo')->not->toContain('Your answer');
+    expect(pageText($second))->toContain('Khalid Al Amri answered')->toContain('Only the marked lines are new.')->toContain('Show the whole page')->toContain('Your answer Logo')->toContain('As you asked')->toContain('Not as you asked')->not->toContain('Answered now');
     expect(pageDocument($second)->querySelectorAll('.marks li')->length)->toBeGreaterThan(0)->toBeLessThan(count($now->body()['points']));
     $sheet = pageTap($token, $second, 'step', 'yes')->assertOk();
     expect(pageDocument($sheet)->querySelector('#name')?->getAttribute('value'))->toBe('James Carter');
@@ -349,7 +352,7 @@ it('calls no answer to an open question the answer of somebody who did not give 
     answerPress($w, $page, 'reply', ["a[{$id}]" => 'offer', "o[{$id}][date]" => '2027-01-22'])->assertOk();
 
     $marks = (string) pageDocument(pageGet($james)->assertOk())->querySelector('.marks')?->textContent;
-    expect($marks)->toContain('22 January')->toContain('Answered now')->not->toContain('Your answer');
+    expect($marks)->toContain('22 January')->toContain('Not as you asked')->not->toContain('Your answer');
 });
 
 it('rings with the general words when the one who answers is signed in to an account of their own', function () {
@@ -428,4 +431,90 @@ it('says in the second window that an answer was sent, and not that it was this 
     answerSend($w, $there)->assertRedirect();
     answerGet($w)->assertOk()->assertSee('An answer was sent before this one')->assertDontSee('You sent this already');
     expect($w['door']->page($w['page'])->state()->isAgreed())->toBeFalse();
+});
+
+it('tells the other person what became of each wish, and reads it from the page', function () {
+    [$w, $token] = answerThreeChanges();
+    $page = answerGet($w);
+    $ids = answerIds($page);
+    // The price is kept, the day is as they asked, the new line is not taken.
+    $offered = array_find($ids, static fn (string $id): bool => pageDocument($page)->querySelector("[name=\"o[{$id}][money]\"]") !== null);
+    $new = array_last($ids);
+    $ways = [];
+    foreach ($ids as $id) {
+        $ways["a[{$id}]"] = $id === $offered || $id === $new ? 'keep' : 'accept';
+    }
+    answerPress($w, $page, 'reply', [...$ways, 'note' => 'MARKNOTE <b>the work is the same</b>'])->assertOk();
+
+    $second = pageGet($token)->assertOk()->assertSee('MARKNOTE <b>the work is the same</b>');
+    $marks = [];
+    foreach (pageDocument($second)->querySelectorAll('.marks li') as $line) {
+        $marks[] = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[\x{2066}-\x{2069}]/u', '', (string) $line->textContent)));
+    }
+    expect($marks)->toBe(['Not as you asked Website, 8 pages 5,000 SAR', 'As you asked Go live Before: − Thursday 14 January 2027 New: + Monday 18 January 2027',
+        'Your answer Logo New: + 800 SAR, Friday 8 January 2027', 'Not as you asked Khalid Al Amri · Shows the first design, Sunday 10 January 2027 This line is not on the page.']);
+    // In their other language the same, and whoever opens it again still reads it.
+    pageGet($token, '?lang=ar')->assertOk()->assertSee('ليس كما طلبت')->assertSee('MARKNOTE');
+    pagePost($token, ['answer' => 'opened', 'code' => pageForm($second)['code']]);
+    pageGet($token)->assertOk()->assertSee('Not as you asked')->assertSee('MARKNOTE');
+});
+
+it('says "as you asked" only when the page says so now, also after one more version', function () {
+    [$w, $token] = answerThreeChanges();
+    $page = answerGet($w);
+    $ids = answerIds($page);
+    answerPress($w, $page, 'reply', [...array_fill_keys(array_map(static fn (string $id): string => "a[{$id}]", $ids), 'accept'), 'a['.array_last($ids).']' => 'keep', 'note' => 'MARKNOTE'])->assertOk();
+    // Before James looked, the owner changes the day that they had accepted.
+    $list = answerPress($w, answerPress($w, answerGet($w, '?show=change')->assertOk(), 'line:2')->assertOk(), 'put:2', ['f[date]' => '2027-01-29'])->assertOk();
+    answerPress($w, $list, 'send_new')->assertOk();
+
+    $marks = pageText(pageGet($token)->assertOk());
+    expect($w['door']->page($w['page'])->version())->toBe(3)->and($marks)->toContain('Not as you asked Go live')->toContain('29 January')->toContain('As you asked Website, 8 pages')->toContain('MARKNOTE');
+});
+
+it('tells nobody what somebody else asked for, nor what the owner wrote to them', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w, 'james'), pageLink($w, 'helen')];
+    pagePress($james, ['answer' => 'yes', 'name' => 'James Carter'])->assertOk();
+    $sheet = pageTap($helen, pageTap($helen, pageGet($helen)->assertOk(), 'step', 'change')->assertOk(), 'do', 'line:0')->assertOk();
+    pageTap($helen, pageTap($helen, $sheet, 'do', 'put:0', ['f[why]' => 'want', 'f[money]' => '4,700'])->assertOk(), 'answer', 'changes', ['name' => 'Helen Ward'])->assertOk();
+    $page = answerGet($w)->assertOk();
+    expect(pageText($page))->toContain('This text goes to Helen Ward.');
+    [$id] = answerIds($page);
+    answerPress($w, $page, 'reply', ["a[{$id}]" => 'keep', 'note' => 'MARKNOTE the price stays.'])->assertOk();
+
+    expect(pageText(pageGet($helen)->assertOk()))->toContain('Khalid Al Amri answered')->toContain('Not as you asked')->toContain('MARKNOTE');
+    foreach (['', '?lang=ar', '/copy'] as $rest) {
+        pageGet($james, $rest)->assertOk()->assertDontSee('MARKNOTE')->assertDontSee('4,700')->assertDontSee('Not as you asked');
+    }
+    pageGet($james)->assertSee('It says the same as the one you saw.');
+});
+
+it('calls a day that only Helen picked "answered now" for James', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w, 'james'), pageLink($w, 'helen')];
+    pagePost($james, ['answer' => 'opened', 'code' => pageForm(pageGet($james))['code']])->assertStatus(204);
+    $list = pageTap($helen, pageGet($helen)->assertOk(), 'step', 'change')->assertOk();
+    $list = pageTap($helen, pageTap($helen, $list, 'do', 'line:7')->assertOk(), 'do', 'put:7', ['f[offer]' => '0'])->assertOk();
+    $list = pageTap($helen, pageTap($helen, $list, 'do', 'line:0')->assertOk(), 'do', 'put:0', ['f[why]' => 'want', 'f[money]' => '4,700'])->assertOk();
+    pageTap($helen, $list, 'answer', 'changes', ['name' => 'Helen Ward'])->assertOk();
+    $page = answerGet($w)->assertOk();
+    answerPress($w, $page, 'reply', ['a['.answerIds($page)[0].']' => 'accept'])->assertOk();
+
+    expect(pageText(pageGet($james)->assertOk()))->toContain('changed the page')->toContain('Answered now · Logo')->toContain('4,700 SAR')->not->toContain('Your answer')->not->toContain('As you asked');
+    expect(pageText(pageGet($helen)->assertOk()))->toContain('Your answer Logo')->toContain('As you asked Website, 8 pages')->not->toContain('Answered now');
+});
+
+it('still opens for the other person when an old answer in the database is not the one that was saved', function () {
+    [$w, $token] = answerThreeChanges();
+    $page = answerGet($w);
+    answerPress($w, $page, 'reply', [...array_fill_keys(array_map(static fn (string $id): string => "a[{$id}]", answerIds($page)), 'accept'), 'a['.answerIds($page)[2].']' => 'keep', 'note' => 'MARKNOTE'])->assertOk();
+    // One version later nothing hangs on that answer any more, so the page itself stays open.
+    $list = answerPress($w, answerPress($w, answerGet($w, '?show=change')->assertOk(), 'line:2')->assertOk(), 'put:2', ['f[date]' => '2027-01-29'])->assertOk();
+    answerPress($w, $list, 'send_new')->assertOk();
+    pageGet($token)->assertOk()->assertSee('MARKNOTE')->assertSee('As you asked');
+    DB::table('client_agreement_events')->where(['agreement_id' => $w['page'], 'what' => 'changes'])->update(['event' => 'x']);
+
+    $text = pageText(pageGet($token)->assertOk());
+    expect($text)->toContain('4,500 SAR')->toContain('29 January')->not->toContain('s you asked')->not->toContain('MARKNOTE');
 });

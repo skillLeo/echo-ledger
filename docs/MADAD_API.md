@@ -1765,13 +1765,16 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
   their private rules (`Answering\OwnRules`), checked on the whole page an answer or a change of their own would make. What breaks a rule needs one more
   press (`sure`). A note with the number of a private rule in it is never sent, unless that number stands on the page or in a sentence of
   the fair answer as it is.
-- **Not there yet**: nothing leads from a page to its recording, so what the call says is not shown; and the `note` is saved with the answer, but
-  the page of the other person does not show it.
+- **The way to the call**: `ProjectFacts::callOfPage(page)`, for the owner's screen alone. Null when the page was made without a call, or when the call is
+  gone or in another project now: then nothing is said about a call.
+- **The `note`** goes only to those whose changes it answers. Their page shows it above the lines; nobody else's does.
 - **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
   It follows what the owner chooses, until they change a word of it.
 - **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
   saved as plain text and read on lock screens. The email stays general.
 - **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had
-  open or answered, and the whole page one press away. Whoever saw none reads all of it. Their name stands there already when they
-  gave it to an earlier version. An open question that has its answer now is "Answered now", never "Your answer": it may be somebody else's.
+  open or answered, and the whole page one press away. Each of their own wishes says what became of it: "As you asked" stands only where the
+  page now says exactly what they asked for (read from the page, never from the button the owner pressed), else "Not as you asked". Nobody reads
+  what somebody else asked for and did not get. `Page::said(n)` opens an earlier press for it, checked against its fingerprint. Whoever saw none reads all of it. Their name stands there already when they
+  gave it to an earlier version. An open question that has its answer now is "Your answer" only for who gave it, else "Answered now".
 - `drop` and `unpick` of AG-08 say why a change stays (`parts_more`, `price_needed`), and a question is known by the question marks of every script.
