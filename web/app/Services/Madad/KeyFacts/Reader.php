@@ -624,7 +624,7 @@ final class Reader
             $next = $this->look($j + 1);
             $nextKind = $next[0] ?? '';
             if ($kind === 'and') {
-                $digits = $nextKind === 'digits' && (($cur === null && $this->digitsGoOn($j + 1, $lastScale)) || $this->onesAndTens($i, $j + 1, $cur, $lastScale) !== null);
+                $digits = $nextKind === 'digits' && $cur === null && $this->digitsGoOn($j + 1, $lastScale);
                 if (($total == 0 && $cur === null) || (! $digits && in_array($nextKind, ['', 'and', 'digits', 'before_part'], true))) {
                     break;
                 }
@@ -654,13 +654,6 @@ final class Reader
                 case 'digits':
                     $point = $j === $i ? $this->afterPoint($j) : null;
                     $read = $point !== null ? [$point, []] : self::readDigits($this->word($j));
-                    $whole = $saidAnd ? $this->onesAndTens($i, $j, $cur, $lastScale) : null;
-                    if ($whole !== null) {
-                        [$cur, $saidAnd] = [$whole, false];
-                        $j++;
-
-                        continue 2;
-                    }
                     if ($read === null || $cur !== null || ($total != 0 && $read[0] >= ($lastScale ?? 0))) {
                         break 2;
                     }
@@ -1113,86 +1106,6 @@ final class Reader
 
         return $value < $lastScale && ! $this->isAny(['percent', 'duration', 'clock_after', 'month'], $next) && $this->partOfDay($next) === null
             && ($value >= 100 || $this->toks[$at]->gap === '' || $this->at('currency', $next) !== null);
-    }
-
-    /**
-     * "8 و60 ألف" is 68,000, واحد و90,000 is 91,000 and "5 و70 درهم" is 75: Arabic says the ones, an "and" and the tens, and an
-     * engine writes digits for them. [$at]: the tens behind the و. Only as the first words of a line or behind a price word:
-     * "month 7 and 20,000" is no 27,000. Not after a comma, and not the ones of a time or a date. Alone "5 و30" may be half
-     * past five, so it stays two numbers.
-     */
-    private function onesAndTens(int $i, int $at, int|float|null $cur, int|float|null $lastScale): int|float|null
-    {
-        if ($this->lang !== 'ar' || $cur === null || ! Text::isWhole($cur) || Text::mod($cur, 100) < 1 || Text::mod($cur, 100) >= 10 || $at < $i + 2) {
-            return null;
-        }
-        $d = self::readDigits($this->word($at))[0] ?? null;
-        if ($d === null || ! Text::isWhole($d)) {
-            return null;
-        }
-        $size = array_find([1000000000, 1000000, 1000], static fn (int $s): bool => $d >= $s) ?? 1;
-        $tens = floor($d / $size);
-        if ($tens < 20 || $tens > 90 || Text::mod($tens, 10) != 0 || ($size > 1 && $lastScale !== null)
-            || Text::strip($this->toks[$at - 1]->gap) !== '' || Text::strip($this->toks[$at]->gap) !== ''
-            || ($i > 0 && ($this->hasOwnNumber($i) || ! $this->priceInFront($i)))) {
-            return null;
-        }
-        $next = $at + 1;
-        $scale = ($this->look($next)[0] ?? '') === 'scale';
-        if ($cur >= 1000 && ($size > 1 || $scale)) {
-            return null; // nobody says "two thousand and thirty-five thousand": the year 2005, and 30,000
-        }
-        $length = $this->durationAt($next)[0] ?? null;
-        $small = array_any($this->b->smallMoney, fn (array $money): bool => $money[0]->at($this->toks, $next) !== null);
-        if ($small || $length === 'minute' || $this->isAny(['month', 'clock_after'], $next) || $this->partOfDay($next) !== null) {
-            return null;
-        }
-        $counts = $size > 1 || $tens >= 60 || $length !== null || $this->isAny(['percent', 'currency'], $next)
-            || $scale || $this->thingAfter($at);
-
-        return $counts ? Text::tidy($cur * $size + $d) : null;
-    }
-
-    /** The word before this number has a number of its own: room 5, package 8, the 3rd of a month, 7 o'clock. */
-    private function hasOwnNumber(int $i): bool
-    {
-        if ($i < 1 || Text::strip($this->toks[$i]->gap) !== '') {
-            return false;
-        }
-        $word = $this->word($i - 1);
-        $named = $this->b->words->ownNumber;
-
-        return isset($named[$word]) || array_any(Text::arabicPrefixes($word), static fn (array $form): bool => isset($named[$form[1]]))
-            || $this->at('clock_before', $i - 1) !== null || isset(Lists::all()->between[$word]) || $this->isBehindADay($i);
-    }
-
-    /** A day, a month, a prayer or a part of the day ends right in front of word [$i]: "January 5", "tomorrow 4". */
-    private function isBehindADay(int $i): bool
-    {
-        for ($k = 1; $k <= min($i, 3); $k++) {
-            foreach (['weekday', 'month', 'day', 'prayer', 'am', 'pm', 'night'] as $list) {
-                if (($this->at($list, $i - $k)[1] ?? 0) === $k) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * A price word stands in front of the ones of a number, and nothing between them that may own these ones: "the rent about",
-     * "we pay you", and not "we pay on 7 and 20,000". Only words that are named one by one are stepped over.
-     */
-    private function priceInFront(int $first): bool
-    {
-        for ($n = $first - 1; $n >= 0 && ! $this->beginsPart($n + 1); $n--) {
-            if (! $this->b->has('price_steps', $this->word($n))) {
-                return $this->b->has('price_before', $this->word($n));
-            }
-        }
-
-        return false;
     }
 
     /**

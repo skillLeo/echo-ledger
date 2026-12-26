@@ -158,30 +158,29 @@ fn our_own_side_asks_ear_2_only_when_something_can_be_wrong() {
     assert!(asks("हम कल आएंगे", "ur"), "the wrong letters");
 }
 
-/// "We pay on 7 and 20 thousand": a word between the price word and the number may own the 7. Only the words that are named as harmless
-/// leave one clear price. Behind every other one it is never clear, whatever the other ear wrote.
+/// "We pay on 7 and 20 thousand" is no 27,000: the 7 may be a day or a count, whatever word stands in front of it. In both ears it stays
+/// two numbers, and when one ear has one whole number it is a question.
 #[test]
-fn only_a_named_word_may_stand_between_a_price_and_its_ones() {
+fn ones_in_front_of_the_thousands_are_never_added_in_silence() {
     let words: J = serde_json::from_str(include_str!("../data/number_words.json")).unwrap();
     let list = |key: &str| -> Vec<String> { words["units"]["late_money"][key].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect() };
-    let steps = list("price_steps");
-    assert_eq!(steps, ["حوالي", "لك"], "a new word needs its own rows");
-    let between = list("price_between");
-    assert!(steps.iter().all(|word| between.contains(word)) && between.len() > 60);
-    let more = ["في", "على", "من", "عند", "بعد", "قبل", "يوم", "كل", "on", "in", "from", "کو", "میں", "سے"].map(String::from);
-    for word in between.iter().chain(&more) {
-        let [pieces, whole] = ["7 و20", "27"].map(|number| format!("ندفع {word} {number} ألف درهم مقدم"));
-        for (one, two) in [(&pieces, &pieces), (&pieces, &whole), (&whole, &pieces)] {
+    let (before, between) = (list("price_before"), list("price_between"));
+    assert!(before.len() > 60 && between.len() > 60);
+    let more = ["في", "على", "من", "عند", "بعد", "قبل", "يوم", "كل", "حوالي", "لك", "on", "in", "from", "کو", "میں", "سے"].map(String::from);
+    let fronts = between.iter().chain(&more).map(|word| format!("ندفع {word}")).chain(before).chain(["الاجتماع ب", "التسليم بـ"].map(String::from));
+    for front in fronts {
+        let [pieces, comma, whole] = ["7 و20", "7، و20", "27"].map(|number| format!("{front} {number} ألف درهم مقدم"));
+        for (one, two) in [(&pieces, &pieces), (&pieces, &whole), (&whole, &pieces), (&pieces, &comma), (&comma, &pieces)] {
             let s = settle(one, Some(two), "ar", &[], None, None);
-            let is_clear = s.clear.iter().any(|f| f.value == Value::Num(27_000.0));
-            assert_eq!(is_clear, steps.contains(word), "{one} / {two}: {:?}", s.facts);
-            // "On day 7" is a date of its own in both ears, so nothing is left to ask.
-            let is_date = word == "يوم" && one == two && s.clear.iter().any(|f| f.kind == "date" && f.value == Value::Str("7".into()));
-            // A word with letters that only Urdu has makes an Arabic line wait. It is a question or it waits, and no price is clear.
-            let is_silent = s.clear.iter().any(|f| f.kind == "amount");
-            assert_eq!(is_silent, is_clear || is_date, "{one} / {two}: a price in silence: {:?}", s.facts);
-            let is_arabic = !word.chars().any(|c| "ہےکیںگپچ".contains(c));
-            assert_eq!(s.doubts.is_empty() && is_arabic, is_silent, "{one} / {two}: a question: {:?}", s.facts);
+            assert!(!s.clear.iter().any(|f| f.value == Value::Num(27_000.0)), "{one} / {two}: {:?}", s.facts);
+            if s.note == "ear 2 wrote in the wrong letters" {
+                assert!(front.chars().any(|c| "ہےںھیکگپچٹڈڑ".contains(c)), "{one} / {two}: only an Urdu word leaves ear 2 out: {:?}", s.facts);
+            } else if [one, two].contains(&&whole) {
+                assert!(!s.clear.iter().any(|f| f.kind == "amount"), "{one} / {two}: a price in silence: {:?}", s.facts);
+            } else {
+                let said = |v: &str| s.facts.iter().any(|f| f.ear1.as_ref().is_some_and(|f| f.value.to_string() == v));
+                assert!(said("7") && said("20000"), "{one} / {two}: both numbers stay: {:?}", s.facts);
+            }
         }
     }
 }

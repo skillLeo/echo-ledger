@@ -307,11 +307,9 @@ fn both_ears_wrote_pieces() {
         ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "100 and 50 dirhams or 150 dirhams?", "100 and 50 dirhams or 150 dirhams?"),
         ("ar", "السعر 8، و60,000 درهم.", "السعر ثمانية، وستين ألف درهم.", "68,000 درهم أو ثمانية، وستين ألف درهم؟", "8، و60,000 درهم أو 68,000 درهم؟"),
         ("ar", "السعر ميتين و50,000 درهم.", "السعر ميتين و50 ألف درهم.", "ميتين و50,000 درهم أو 250,000 درهم؟", "ميتين و50,000 درهم أو 250,000 درهم؟"),
+        ("en", "It is 60 7,000 dollars.", "It is 6 to 7,000 dollars.", "60 7,000 dollars or 67,000 dollars?", "60 7,000 dollars or 67,000 dollars?"),
+        ("en", "It is 6 to 7,000 dollars.", "It is 60 7,000 dollars.", "6 to 7,000 dollars or 67,000 dollars?", "6 to 7,000 dollars or 67,000 dollars?"),
         ("ar", "الإيجار 750.000 دينار.", "الإيجار 750.000 دينار.", "750,000 أو 750 دينار؟", "750,000 أو 750 دينار؟"),
-        ("ar", "قطعة 8 و60 ألف درهم.", "قطعة 68 ألف درهم.", "8 و60 ألف درهم أو 68,000 درهم؟", "8 و60 ألف درهم أو 68,000 درهم؟"),
-        ("ar", "ندفع في 7 و20 ألف درهم.", "ندفع في 27 ألف درهم.", "7 و20 ألف درهم أو 27,000 درهم؟", "7 و20 ألف درهم أو 27,000 درهم؟"),
-        ("ar", "الاجتماع 4 و20 ألف درهم.", "الاجتماع 4 و20 ألف درهم.", "4 و20 ألف درهم أو 24,000 درهم؟", "4 و20 ألف درهم أو 24,000 درهم؟"),
-        ("ar", "سعر الوحدة 8 و60 ألف درهم.", "سعر الوحدة 8 و60 ألف درهم.", "8 و60 ألف درهم أو 68,000 درهم؟", "8 و60 ألف درهم أو 68,000 درهم؟"),
     ] {
         for (heard_at, is_sure, sound, asked) in [
             (2_900, true, None, in_time),
@@ -344,6 +342,28 @@ fn both_ears_wrote_pieces() {
             let [price] = prices.as_slice() else { panic!("{case}: one price: {line}") };
             assert_eq!((price["state"].as_str(), price["question"]["text"].as_str()), (Some("ask"), Some(asked)), "{case}: {line}");
             assert!(line["shown"]["text"].as_str().is_some_and(|text| text.contains(asked)), "{case}: both stand in the line: {line}");
+        }
+    }
+}
+
+/// "We pay on 7 and 20 thousand", "plot 8 and 60 thousand": the first number may be a day or a plot, so nobody ever gets a clear sum of
+/// the two. When the other ear has one whole number, no price of the line is clear without our user or one more ear.
+#[test]
+fn ones_in_front_of_the_thousands_are_never_added() {
+    for (front, ones, tens, sum) in [("ندفع في", 7, 20, 27), ("قطعة", 8, 60, 68), ("الاجتماع", 4, 20, 24), ("سعر الوحدة", 8, 60, 68), ("التسليم بـ", 7, 20, 27)] {
+        let [pieces, whole] = [format!("{front} {ones} و{tens} ألف درهم."), format!("{front} {sum} ألف درهم.")];
+        for (one, two) in [(&pieces, &pieces), (&pieces, &whole), (&whole, &pieces)] {
+            for heard_at in [2_900, 3_700] {
+                let mut call = Call::new("ar", "en", &[]);
+                call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": one, "words": [], "lang": "ar"}));
+                call.until(heard_at - 100);
+                call.heard(heard_at, two);
+                call.until(30_000);
+                let line = call.now();
+                let clear: Vec<u64> = line["facts"].as_array().expect("facts").iter().filter(|fact| fact["state"] == "clear" && fact["kind"] == "amount").filter_map(|fact| fact["value"].as_u64()).collect();
+                let wanted: &[u64] = if one == two { &[tens * 1_000] } else { &[] };
+                assert_eq!(clear, wanted, "{one} / {two}, at {heard_at}: {line}");
+            }
         }
     }
 }

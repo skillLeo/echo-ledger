@@ -18475,12 +18475,17 @@
    "text": "السعر 8 و60 ألف درهم",
    "facts": [
     [
+     "number",
+     8,
+     null
+    ],
+    [
      "amount",
-     68000,
+     60000,
      "dirham"
     ]
    ],
-   "note": "Arabic says the ones first"
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1468",
@@ -18488,11 +18493,17 @@
    "text": "السعر 8 و 60 ألف درهم",
    "facts": [
     [
+     "number",
+     8,
+     null
+    ],
+    [
      "amount",
-     68000,
+     60000,
      "dirham"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1469",
@@ -18501,11 +18512,11 @@
    "facts": [
     [
      "amount",
-     91000,
+     90000,
      "dirham"
     ]
    ],
-   "note": "the thousand is in the digits"
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1470",
@@ -18513,11 +18524,17 @@
    "text": "السعر 5 و70 درهم",
    "facts": [
     [
+     "number",
+     5,
+     null
+    ],
+    [
      "amount",
-     75,
+     70,
      "dirham"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1471",
@@ -18525,11 +18542,17 @@
    "text": "السعر 8 و60 ألف و500 درهم",
    "facts": [
     [
+     "number",
+     8,
+     null
+    ],
+    [
      "amount",
-     68500,
+     60500,
      "dirham"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1472",
@@ -18537,11 +18560,17 @@
    "text": "خصم 5 و20 بالمية",
    "facts": [
     [
+     "number",
+     5,
+     null
+    ],
+    [
      "percent",
-     25,
+     20,
      null
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1473",
@@ -18549,11 +18578,17 @@
    "text": "مية وخمسة و70 ألف ريال",
    "facts": [
     [
+     "number",
+     105,
+     null
+    ],
+    [
      "amount",
-     175000,
+     70000,
      "riyal"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1474",
@@ -18932,7 +18967,7 @@
      "dirham"
     ]
    ],
-   "note": "only behind a price word or as the first word it is surely one number"
+   "note": "nobody can tell from the words in front whether the 4 is an hour"
   },
   {
    "id": "R1495",
@@ -18940,11 +18975,17 @@
    "text": "8 و60 ألف درهم",
    "facts": [
     [
+     "number",
+     8,
+     null
+    ],
+    [
      "amount",
-     68000,
+     60000,
      "dirham"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1496",
@@ -18952,11 +18993,17 @@
    "text": "الإيجار حوالي 8 و60 ألف درهم",
    "facts": [
     [
+     "number",
+     8,
+     null
+    ],
+    [
      "amount",
-     68000,
+     60000,
      "dirham"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1497",
@@ -18964,11 +19011,17 @@
    "text": "ندفع لك 8 و60 ألف درهم",
    "facts": [
     [
+     "number",
+     8,
+     null
+    ],
+    [
      "amount",
-     68000,
+     60000,
      "dirham"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1498",
@@ -19067,11 +19120,17 @@
    "text": "السعر 105 و70 ألف درهم",
    "facts": [
     [
+     "number",
+     105,
+     null
+    ],
+    [
      "amount",
-     175000,
+     70000,
      "dirham"
     ]
-   ]
+   ],
+   "note": "open: may be one number, see README"
   },
   {
    "id": "R1506",
@@ -19178,7 +19237,42 @@
      "dirham"
     ]
    ],
-   "note": "only a word that is named as harmless may stand between the price word and the number"
+   "note": "open: may be one number, see README"
+  },
+  {
+   "id": "R1512",
+   "lang": "ar",
+   "text": "التسليم بـ 7 و20 ألف درهم مقدم",
+   "facts": [
+    [
+     "number",
+     7,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "note": "on the 7th"
+  },
+  {
+   "id": "R1513",
+   "lang": "ar",
+   "text": "الاجتماع ب7 و20 ألف درهم مقدم",
+   "facts": [
+    [
+     "number",
+     7,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ]
   }
  ],
  "compare": [
@@ -23192,21 +23286,13 @@
   {
    "id": "C365",
    "lang": "ar",
-   "first": "السعر 8 و60 ألف درهم",
-   "second": "The price is 68,000 dirhams",
-   "second_lang": "en",
-   "doubts": []
-  },
-  {
-   "id": "C366",
-   "lang": "ar",
    "first": "التطبيق غيّر مشمول في السعر",
    "second": "التطبيق غير مشمول في السعر",
    "second_lang": null,
    "doubts": []
   },
   {
-   "id": "C367",
+   "id": "C366",
    "lang": "ar",
    "first": "المدير غيّر السعر",
    "second": "المدير غير السعر",
@@ -23220,7 +23306,7 @@
    ]
   },
   {
-   "id": "C368",
+   "id": "C367",
    "lang": "ar",
    "first": "المدير غير السعر",
    "second": "المدير غيّر السعر",
@@ -23234,7 +23320,7 @@
    ]
   },
   {
-   "id": "C369",
+   "id": "C368",
    "lang": "ar",
    "first": "غيّر السعر الحين",
    "second": "غير السعر الحين",
@@ -23248,7 +23334,7 @@
    ]
   },
   {
-   "id": "C370",
+   "id": "C369",
    "lang": "ar",
    "first": "التطبيق غيّر مشمول في السعر",
    "second": "The app is included in the price",

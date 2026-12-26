@@ -521,7 +521,7 @@ struct Broken {
     /// The second piece, in `Line::every`.
     at: usize,
     pieces: Pieces,
-    /// The other ear wrote pieces of the same number: what else they may be. `None`: it wrote the whole number.
+    /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
     both: Option<Or>,
 }
 
@@ -536,12 +536,18 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
         let r = span(&own.toks, a).start..span(&own.toks, b).end;
         let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
         let there = other.every.iter().filter(near).find_map(|g| match &g.pieces {
-            Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(q.or)),
+            Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
             _ => (g.value.num() == Some(p.value)).then_some(None),
         });
         out.extend(there.map(|both| Broken { at, pieces: p.clone(), both }));
     }
     out
+}
+
+/// What two pieces may be when each ear wrote them in its own way, "6 to 7,000" and "60 7,000": the same for both ears, so that always one
+/// of them says the whole number and the other one its words.
+fn or_of_two(a: Or, b: Or) -> Or {
+    if a == b { a } else if a == Or::Said || b == Or::Said { Or::Said } else { Or::Two }
 }
 
 /// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number. When both wrote

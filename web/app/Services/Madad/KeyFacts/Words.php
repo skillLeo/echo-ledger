@@ -132,9 +132,6 @@ final class Words
     /** @var array<string, true> ordinary words one letter away from a number word */
     public readonly array $likeNoNumber;
 
-    /** @var array<string, true> room, package, floor, day: the number behind such a word belongs to it, غرفة 5 */
-    public readonly array $ownNumber;
-
     /** @var array<string, true> ان تیس is "those thirty", سن تیس "listen, thirty": never the first piece of a cut number word */
     public readonly array $cutNotFirst;
 
@@ -212,7 +209,6 @@ final class Words
         $this->foot = ['sizes' => $src['foot']['sizes'] ?? [], 'words' => $list('foot', 'words')];
         $this->hundredAfter = $set('hundred_after');
         $this->likeNoNumber = $set('like_no_number');
-        $this->ownNumber = $set('own_number');
         $this->cutNotFirst = $set('cut_not_first');
         $this->cutEnd = $set('cut_end');
         $this->half = $set('half');

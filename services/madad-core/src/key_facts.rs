@@ -630,8 +630,6 @@ pub struct Book {
     late_round: Option<(f64, f64)>,
     /// Beside a price they are the coin and nothing else: words before the number, behind the coin, and between.
     late_price: [HashSet<String>; 3],
-    /// What may stand between a price word and the ones of its number: "we pay you", and not "we pay on".
-    price_steps: HashSet<String>,
     late_money_before: HashMap<String, HashSet<String>>,
     /// Behind "a thousand riyals and five hundred riyals" they tell that it is one price: لهذا المشروع, مع الضريبة.
     whole_price: HashSet<String>,
@@ -857,7 +855,6 @@ impl Book {
             ),
             late_round: u["late_money"]["round"][0].as_f64().zip(u["late_money"]["round"][1].as_f64()),
             late_price: ["price_before", "price_behind", "price_between"].map(|k| folded(&u["late_money"][k])),
-            price_steps: folded(&u["late_money"]["price_steps"]),
             late_money_before: u["late_money"]["only_before"].as_object().into_iter().flatten().map(|(x, then)| (fold(x, lang), strings(then).iter().map(|x| fold(x, lang)).collect())).collect(),
             whole_price: folded(&u["whole_price"]["words"]),
             change_what: folded(&m["change_it"]["what"]),
@@ -1236,8 +1233,6 @@ struct Reader<'a> {
     used: Cell<usize>,
     /// How many times a word was looked up: a test holds it near the length of the line.
     looks: Cell<usize>,
-    /// The words are a piece out of a line, so nobody knows what stands in front of them.
-    is_piece: bool,
 }
 
 /// The longest number phrase, in words: "nine hundred and ninety nine billion nine hundred ..." has 26.
@@ -1256,7 +1251,7 @@ impl<'a> Reader<'a> {
             t.word.push(OTHER); // no list has it like this
         }
         join_cut(b, lang, &mut toks, &chars);
-        Reader { chars, lang, b, toks, whole: OnceCell::new(), used: Cell::new(0), looks: Cell::new(0), is_piece: false }
+        Reader { chars, lang, b, toks, whole: OnceCell::new(), used: Cell::new(0), looks: Cell::new(0) }
     }
 
     fn whole(&self) -> &Whole {
@@ -1538,7 +1533,7 @@ impl<'a> Reader<'a> {
             let (from, had, also_had) = (if said_and { j - 1 } else { j }, cur.is_some(), also.len());
             if k.kind == K::And {
                 let nxt = self.look(j + 1);
-                let digits = nxt.is_some_and(|n| n.kind == K::Digits) && (cur.is_none() && self.digits_go_on(j + 1, last_scale) || self.ones_and_tens(i, j + 1, cur, last_scale).is_some());
+                let digits = nxt.is_some_and(|n| n.kind == K::Digits) && (cur.is_none() && self.digits_go_on(j + 1, last_scale));
                 if (total == 0.0 && cur.is_none()) || (!digits && nxt.is_none_or(|n| matches!(n.kind, K::And | K::Digits | K::BeforePart))) {
                     break;
                 }
@@ -1571,11 +1566,6 @@ impl<'a> Reader<'a> {
                 K::Digits => {
                     let read = if j == i { self.after_point(j).map(|v| (v, Vec::new())) } else { None };
                     let Some((got, more)) = read.or_else(|| read_digits(self.word(j))) else { break };
-                    if said_and && let Some(whole) = self.ones_and_tens(i, j, cur, last_scale) {
-                        (cur, said_and) = (Some(whole), false);
-                        j += 1;
-                        continue;
-                    }
                     if cur.is_some() || (total != 0.0 && got >= last_scale.unwrap_or(0.0)) {
                         break;
                     }
@@ -2002,41 +1992,6 @@ impl<'a> Reader<'a> {
         value < scale && !other && (value >= 100.0 || self.toks[at].gap.is_empty() || has(&b.currency))
     }
 
-    /// "8 و60 ألف" is 68,000, واحد و90,000 is 91,000 and "5 و70 درهم" is 75: Arabic says the ones, an "and" and the tens, and an engine
-    /// writes digits for them. `at`: the tens behind the و. Only as the first words of a line or behind a price word: "month 7 and 20,000"
-    /// is no 27,000. Behind any other word it is a question (`ones_apart`), so a word that is in no list never makes a wrong price.
-    fn ones_and_tens(&self, i: usize, at: usize, cur: Option<f64>, last_scale: Option<f64>) -> Option<f64> {
-        self.ones_before_tens(at, cur.filter(|_| at >= i + 2)?, last_scale).filter(|_| i == 0 && !self.is_piece || !self.has_own_number(i) && self.price_in_front(i))
-    }
-
-    /// The same without a look at the word in front. Not after a comma, and not the ones of a time or a date. Alone "5 و30" may be half
-    /// past five, so it stays two numbers.
-    fn ones_before_tens(&self, at: usize, c: f64, last_scale: Option<f64>) -> Option<f64> {
-        if self.lang != "ar" || !is_int(c) || !(1.0..10.0).contains(&py_mod(c, 100.0)) {
-            return None;
-        }
-        let d = read_digits(self.word(at)).map(|(d, _)| d).filter(|d| is_int(*d))?;
-        let size = [1e9, 1e6, 1e3].into_iter().find(|s| d >= *s).unwrap_or(1.0);
-        let tens = (d / size).floor();
-        let is_tens = (20.0..=90.0).contains(&tens) && py_mod(tens, 10.0) == 0.0;
-        if !is_tens || size > 1.0 && last_scale.is_some() || [at - 1, at].iter().any(|n| !strip(&self.toks[*n].gap).is_empty()) {
-            return None;
-        }
-        let (b, next) = (self.b, at + 1);
-        let scale = self.look(next).is_some_and(|k| k.kind == K::Scale);
-        if c >= 1000.0 && (size > 1.0 || scale) {
-            return None; // nobody says "two thousand and thirty-five thousand": the year 2005, and 30,000
-        }
-        let there = |p: &Phrases| p.at(&self.toks, next, false).is_some();
-        let small = || b.small_money.iter().any(|(words, _)| there(words));
-        let length = self.duration_at(next).map(|(unit, _)| unit.name());
-        if there(&b.month) || there(&b.clock_after) || self.part_of_day(next).is_some() || small() || length.as_deref() == Some("minute") {
-            return None;
-        }
-        let counts = size > 1.0 || tens >= 60.0 || length.is_some() || there(&b.percent) || there(&b.currency) || scale || self.thing_after(at);
-        counts.then_some(c * size + d)
-    }
-
     /// "15 000", "1 500 000", "74 ,000", "74, 000": groups of three digits with a space, or with a comma that slipped. The whole
     /// number and how many words it takes. With nothing but spaces the last group ends in 00, and "200 300" stays two numbers.
     fn spaced_thousands(&self, j: usize) -> Option<(f64, usize)> {
@@ -2319,10 +2274,10 @@ impl<'a> Reader<'a> {
     }
 
     /// "8، و60,000" and "8 40,000" are 68,000 and 48,000 in Arabic, and "35. ألف" is 35,000: a comma, a full stop or a lost و inside of one
-    /// number. Not behind a word that has a number of its own: "package 8, 40,000 riyals". With an "and", "the
-    /// meeting 4 and 20,000", nobody can tell: the words stay, and it is a question, whatever the other ear wrote.
+    /// number. Not behind a word that has a number of its own: "package 8, 40,000 riyals". "8 و60,000" without a comma stays two numbers:
+    /// the 8 may be a day or a count, and nobody can tell it from the words in front.
     fn ones_apart(&self, a: &Fact, b: &Fact, (last, first): (usize, usize)) -> Option<Pieces> {
-        if self.lang != "ar" || a.start != self.toks[last].start as i64 {
+        if self.lang != "ar" || a.start != self.toks[last].start as i64 || self.has_own_number(last) {
             return None;
         }
         let gap = |n: usize| strip(&self.toks[n].gap);
@@ -2330,22 +2285,17 @@ impl<'a> Reader<'a> {
         let x = self.one_number(last)?;
         let k = self.look(first)?;
         let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And);
-        let nobody_knows = and && self.ones_before_tens(first, x, None).is_some();
-        let is_two = if nobody_knows { last > 0 && lists().between.contains(self.word(last - 1)) } else { self.has_own_number(last) };
-        if is_two {
-            return None;
-        }
         let at = (a.start, self.toks[first].end as i64);
         if k.kind == K::Scale && !k.and && b.bare && first == last + 1 && cut(first) && (2.0..1000.0).contains(&x) {
             let written = format!("{} {}", self.toks[last].text, self.toks[first].text);
             return Some(Pieces { at, value: x * k.v + b.value.num()? - k.v, written: Some(written), alone: true, or: Or::Nothing });
         }
         let is_apart = match (and, first == last + 1) {
-            (true, _) => gap(first).is_empty() && (cut(last + 1) || nobody_knows),
+            (true, _) => cut(last + 1) && gap(first).is_empty(),
             (_, true) => if k.and { cut(first) } else { gap(first).is_empty() },
             _ => false,
         };
-        let y = self.one_number(first).filter(|_| is_apart && (nobody_knows || (1.0..10.0).contains(&x)))?;
+        let y = self.one_number(first).filter(|_| is_apart && (1.0..10.0).contains(&x))?;
         let (size, in_digits) = self.thousand_of(first, y);
         let tens = if in_digits { (y / size).floor() } else { y };
         let is_tens = (20.0..=90.0).contains(&tens) && py_mod(tens, 10.0) == 0.0;
@@ -2354,7 +2304,7 @@ impl<'a> Reader<'a> {
             return None;
         }
         let written = if in_digits { x * size + y } else { x + y };
-        let or = if nobody_knows || !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
+        let or = if !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
         Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: true, or })
     }
 
@@ -2379,8 +2329,6 @@ impl<'a> Reader<'a> {
         let word = || self.look(last).filter(|k| self.lang == "ar" && matches!(k.kind, K::Hundred | K::Hundreds)).map(|k| k.v);
         let x = digits(last).or_else(word).filter(|x| a.kind == "number" && a.value.num() == Some(*x) && a.start == self.toks[last].start as i64)?;
         let y = digits(first)?;
-        let both = self.toks.get(first + 2).and_then(|_| self.ones_before_tens(first + 2, y, None)); // "100 و5 و70 ألف"
-        let y = both.unwrap_or(y);
         let times = b.value.num()? / y; // 200 and 50 thousand
         let hundreds = py_mod(x, 100.0) == 0.0;
         // Everybody says "and" inside "two hundred and fifty", only Arabic also inside "two thousand and five hundred".
@@ -2406,17 +2354,10 @@ impl<'a> Reader<'a> {
         Some(Pieces {
             at: (a.start, self.toks[first].end as i64),
             value: whole * times,
-            written: self.in_one_piece([last, first], whole).filter(|_| both.is_none()),
+            written: self.in_one_piece([last, first], whole),
             alone: (b.kind == "amount" || b.coin.is_some()) && (close || apart()),
             or: Or::Two,
         })
-    }
-
-    /// A price word stands in front of the ones of a number, and nothing between them that may own these ones: "the rent about", "we pay
-    /// you", and not "we pay on 7 and 20,000". Only words that are named one by one are stepped over.
-    fn price_in_front(&self, first: usize) -> bool {
-        let own = (0..first).rev().take_while(|n| !self.begins_part(n + 1)).find(|n| !self.b.price_steps.contains(self.word(*n)));
-        own.is_some_and(|n| self.b.late_price[0].contains(self.word(n)))
     }
 
     /// "the price is 500 rails", "92,000 rails off the invoice", and not "the price of 1,200 rails". `first`: the number, `coin`: the word.
@@ -4155,11 +4096,6 @@ pub fn guess_lang(text: &str) -> &'static str {
 pub fn read(text: &str, lang: Option<&str>) -> Vec<Fact> {
     let lang = lang.unwrap_or_else(|| guess_lang(text));
     Reader::new(text, lang).facts()
-}
-
-/// The same for words out of the middle of a line: "4 و20 ألف" is no 24,000 then.
-pub fn read_piece(text: &str, lang: &str) -> Vec<Fact> {
-    Reader { is_piece: true, ..Reader::new(text, lang) }.facts()
 }
 
 /// What a word can mean for a price, a date or a "not" when no fact explains it.

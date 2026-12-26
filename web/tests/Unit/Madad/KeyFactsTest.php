@@ -201,12 +201,11 @@ it('keeps the web copy of the shared tables byte for byte the same as services/m
     }
 });
 
-it('adds the ones in front of the thousands only behind a price word or a word that is named as harmless', function () {
+it('never adds the ones in front of the thousands: the 7 of "we pay on 7 and 20 thousand" may be a day', function () {
     $list = Book::table('number_words')['units']['late_money'];
-    expect($list['price_steps'])->toBe(['حوالي', 'لك']);
 
-    foreach ([...$list['price_between'], 'عند', 'بعد', 'يوم', 'on', 'in', 'from', 'کو', 'میں', 'سے'] as $word) {
-        $values = array_map(fn (Fact $f): mixed => $f->value, KeyFacts::read("ندفع {$word} 7 و20 ألف درهم مقدم", 'ar'));
-        expect(in_array(27000, $values, false))->toBe(in_array($word, $list['price_steps'], true), $word);
+    foreach ([...array_map(static fn (string $word): string => "ندفع {$word}", $list['price_between']), ...$list['price_before'], 'الاجتماع ب', 'التسليم بـ'] as $front) {
+        $values = array_map(fn (Fact $f): mixed => $f->value, KeyFacts::read("{$front} 7 و20 ألف درهم مقدم", 'ar'));
+        expect(in_array(20000, $values, false))->toBeTrue($front)->and(in_array(27000, $values, false))->toBeFalse($front);
     }
 });
