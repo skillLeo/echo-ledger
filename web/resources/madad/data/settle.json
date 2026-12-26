@@ -8641,6 +8641,62 @@
    "clear": 1,
    "word": null,
    "shown": "نسبة الخصم 13%"
+  },
+  {
+   "id": "W797",
+   "name": "48,000 with its eight and its forty apart, and the other ear wrote it whole: one question, not one for each piece",
+   "lang": "ar",
+   "ear1": "السعر 8 و40,000 ريال",
+   "ear2": "السعر 48 ألف ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 8 و40,000 ريال"
+  },
+  {
+   "id": "W798",
+   "name": "the same with the ears the other way round",
+   "lang": "ar",
+   "ear1": "السعر 48 ألف ريال",
+   "ear2": "السعر 8 و40,000 ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 48 ألف ريال"
+  },
+  {
+   "id": "W799",
+   "name": "both ears wrote 8 and 40,000: two numbers, as they say",
+   "lang": "ar",
+   "ear1": "السعر 8 و40,000 ريال",
+   "ear2": "السعر 8 و40,000 ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "السعر 8 و40,000 ريال"
+  },
+  {
+   "id": "W800",
+   "name": "room 8 has its number: two questions stay two",
+   "lang": "ar",
+   "ear1": "غرفة 8 و40,000 ريال",
+   "ear2": "غرفة 9 و48,000 ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "غرفة 8 و40,000 ريال"
   }
  ]
 }

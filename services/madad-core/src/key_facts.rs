@@ -2319,7 +2319,8 @@ impl<'a> Reader<'a> {
 
     /// "8، و60,000" and "8 40,000" are 68,000 and 48,000 in Arabic, and "35. ألف" is 35,000: a comma, a full stop or a lost و inside of one
     /// number. Not behind a word that has a number of its own: "package 8, 40,000 riyals". "8 و60,000" without a comma stays two numbers:
-    /// the 8 may be a day or a count, and nobody can tell it from the words in front.
+    /// the 8 may be a day or a count, and nobody can tell it from the words in front. Only right behind "the price" it is none of them: there the
+    /// two are one question beside 68,000 in the other ear, and not one for each piece.
     fn ones_apart(&self, a: &Fact, b: &Fact, (last, first): (usize, usize)) -> Option<Pieces> {
         if self.lang != "ar" || a.start != self.toks[last].start as i64 || self.has_own_number(last) {
             return None;
@@ -2334,8 +2335,11 @@ impl<'a> Reader<'a> {
             let written = format!("{} {}", self.toks[last].text, self.toks[first].text);
             return Some(Pieces { at, value: x * k.v + b.value.num()? - k.v, written: Some(written), alone: true, or: Or::Nothing });
         }
+        // not behind بـ, which is "on" as well
+        let behind_price = |n: usize| self.word(n).chars().count() > 2 && self.b.late_price[0].contains(self.word(n));
+        let is_price = and && !cut(last + 1) && gap(last).is_empty() && gap(last + 1).is_empty() && last.checked_sub(1).is_some_and(behind_price);
         let is_apart = match (and, first == last + 1) {
-            (true, _) => cut(last + 1) && gap(first).is_empty(),
+            (true, _) => (cut(last + 1) || is_price) && gap(first).is_empty(),
             (_, true) => if k.and { cut(first) } else { gap(first).is_empty() },
             _ => false,
         };
@@ -2348,8 +2352,8 @@ impl<'a> Reader<'a> {
             return None;
         }
         let written = if in_digits { x * size + y } else { x + y };
-        let or = if !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
-        Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: true, or })
+        let or = if is_price || !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
+        Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: !is_price, or })
     }
 
     /// The word before this number has a number of its own: room 5, package 8, the 3rd of a month, 7 o'clock.
