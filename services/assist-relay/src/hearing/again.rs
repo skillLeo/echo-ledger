@@ -30,7 +30,7 @@ use madad_engines::{ClipEngine, Judge};
 use madad_record::facts::{self, HeardLine};
 use madad_record::input::{By, FactNews};
 use madad_record::output::ListenAgain;
-use madad_record::record::{Fact, Line as Record, Reading, State};
+use madad_record::record::{Fact, Line as Record, Reading, Sound, State};
 use madad_sound::{Clip, Side};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -338,6 +338,61 @@ pub(super) fn open(line: &Record) -> Vec<Open> {
         .take(MAX_OPEN)
         .map(|fact| one_open(line, fact))
         .collect()
+}
+
+/// A line that settled before a second engine answered, when facts of it are `held` until one does. Only what [`both_heard`] needs is
+/// kept of it.
+pub(super) fn waits_for_ear2(line: Record) -> Option<Record> {
+    let waits = |fact: &Fact| {
+        fact.state == State::Held && fact.ears.unwrap_or(1) < 2 && fact.readings.len() < 2
+    };
+    line.facts.iter().any(waits).then(|| Record {
+        translation: None,
+        heard: None,
+        ..line
+    })
+}
+
+/// How much such a line takes.
+pub(super) fn bytes(line: &Record) -> usize {
+    line.shown.text.len() + line.facts.len() * size_of::<Fact>()
+}
+
+/// The second engine has answered at last, with `data` ([`super::compare`]): the facts of the line that both ears heard in the same way,
+/// and that the app keeps `held` for one more check. It makes the others clear itself, and says so when they are in doubt. Without this
+/// check two ears would be enough for a price that ear 1 was not sure of, or that nobody could hear well.
+pub(super) fn both_heard(line: &mut Record, data: &Value) -> Vec<Open> {
+    let found: Vec<Fact> = data
+        .get("facts")
+        .and_then(|facts| Vec::deserialize(facts).ok())
+        .unwrap_or_default();
+    // The same line is a bad one for the app's keeper: contract, 5.
+    let is_bad = matches!(
+        line.sound,
+        Some(Sound::Quiet | Sound::Clipped | Sound::Gaps)
+    );
+    let mut both = Vec::new();
+    for fact in line
+        .facts
+        .iter_mut()
+        .filter(|fact| fact.state == State::Held)
+    {
+        let Some(heard) = found.iter().find(|heard| heard.id == fact.id) else {
+            continue;
+        };
+        let is_one = heard.readings.len() == 1 && facts::same(heard, fact);
+        match heard.state {
+            State::Checking => fact.state = State::Checking,
+            State::Clear if is_one && !is_bad => fact.state = State::Clear,
+            State::Clear | State::Held if is_one && heard.ears.unwrap_or(1) >= 2 => {
+                (fact.ears, fact.readings) = (heard.ears, heard.readings.clone());
+                both.push(fact.id.clone());
+            }
+            _ => {}
+        }
+    }
+    let is_new = |open: &Open| both.contains(&open.fact.id);
+    open(line).into_iter().filter(is_new).collect()
 }
 
 /// Whether a fact that belongs to this one is in this state: the other end of its range, or the "a month" of an amount.

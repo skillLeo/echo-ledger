@@ -365,6 +365,8 @@ pub struct App {
     wants_sound: bool,
     /// 100 ms of the voice that says the lines.
     pub voice: Vec<Vec<u8>>,
+    /// What the live engine's side says about the sound of a line, `gaps` for one.
+    pub sound: Option<&'static str>,
 }
 
 /// What the first ticket of a call says, with all the money a call can have.
@@ -471,6 +473,7 @@ impl App {
             line_ended: started,
             wants_sound,
             voice: voice().to_vec(),
+            sound: None,
         };
         app.give(out).await;
         app
@@ -677,11 +680,11 @@ impl App {
             .collect();
         self.line_ended = Instant::now();
         let side = if side == Side::Me { "me" } else { "them" };
-        self.put(
-            "end",
-            json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang}),
-        )
-        .await;
+        let mut end = json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang});
+        if let Some(sound) = self.sound {
+            end["sound"] = json!(sound);
+        }
+        self.put("end", end).await;
     }
 
     /// 100 ms of sound, when the relay wants any.

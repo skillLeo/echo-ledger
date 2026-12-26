@@ -54,6 +54,8 @@ pub(super) struct Sent {
     pub seq: Option<u64>,
     pub kind: String,
     pub heard: Heard,
+    /// A line that settled before its second engine answered, with facts that wait for it ([`again::waits_for_ear2`]).
+    pub early: Option<Box<record::Line>>,
 }
 
 /// What a message says, as far as this relay uses it.
@@ -337,6 +339,7 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
     if !is_record(&envelope.call) {
         return Err(Unread::Broken);
     }
+    let mut early = None;
     let heard = match envelope.kind.as_str() {
         "call.state" => {
             let mut sent = parse::<With<StateData>>(message)?.data;
@@ -345,9 +348,10 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
         }
         "line.final" | "line.translation" => sent_line(message)?,
         "line.settled" => with_open(message, |message| {
-            Some(again::open(
-                &parse::<With<SettledData>>(message).ok()?.data.line,
-            ))
+            let line = parse::<With<SettledData>>(message).ok()?.data.line;
+            let open = again::open(&line);
+            early = again::waits_for_ear2(line).map(Box::new);
+            Some(open)
         })?,
         "fact.checking" => with_open(message, |message| {
             let sent = parse::<With<DoubtData>>(message).ok()?.data;
@@ -380,6 +384,7 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
         seq: envelope.seq,
         kind: envelope.kind,
         heard,
+        early,
     })
 }
 
@@ -630,6 +635,8 @@ struct Kept {
     line: Line,
     work: Work,
     known: Known,
+    /// The line as the app settled it, while facts of it wait for the second engine.
+    early: Option<Box<record::Line>>,
     /// When it came.
     since: Instant,
 }
@@ -640,7 +647,8 @@ impl Kept {
             Work::Done { results, .. } => results.iter().map(String::len).sum(),
             _ => 0,
         };
-        self.line.heard.len() + self.known.bytes() + results
+        let early = self.early.as_deref().map_or(0, again::bytes);
+        self.line.heard.len() + self.known.bytes() + results + early
     }
 }
 
@@ -765,6 +773,42 @@ impl Lines {
         self.fit();
     }
 
+    /// The app settled this line before it had an answer of a second engine. When there is one meanwhile, both have met on their way:
+    /// gives the facts that both ears heard in the same way and that nobody has listened to yet.
+    pub(super) fn settled_early(&mut self, line: Box<record::Line>) -> Vec<Open> {
+        let Some(kept) = self.find(&line.id).filter(|kept| kept.work != Work::Gone) else {
+            return Vec::new();
+        };
+        let results = match &kept.work {
+            Work::Done { results, .. } => results.clone(),
+            _ => Vec::new(),
+        };
+        kept.early = Some(line);
+        let id = kept.line.id.clone();
+        let data = |result: &String| {
+            Some(
+                serde_json::from_str::<Value>(result)
+                    .ok()?
+                    .get_mut("data")?
+                    .take(),
+            )
+        };
+        let open = results
+            .iter()
+            .filter_map(data)
+            .flat_map(|data| self.both_heard(&id, &data))
+            .collect();
+        self.fit();
+        open
+    }
+
+    /// A second engine says this about a line. Gives the facts that both ears heard in the same way, when the app has settled the line
+    /// without it and still wants them checked.
+    pub(super) fn both_heard(&mut self, id: &str, data: &Value) -> Vec<Open> {
+        let early = self.find(id).and_then(|kept| kept.early.as_deref_mut());
+        early.map_or_else(Vec::new, |line| again::both_heard(line, data))
+    }
+
     /// It was heard, with one more result or with none. `told`: an app is there to take it.
     pub(super) fn done(&mut self, id: &str, result: Option<String>, told: bool) {
         let Some(kept) = self.find(id) else { return };
@@ -807,8 +851,8 @@ impl Lines {
     /// The app took the line back. Its id is kept, so that a job that was on its way is not done.
     pub(super) fn remove(&mut self, id: &str) {
         if let Some(kept) = self.find(id) {
-            (kept.work, kept.line.heard, kept.known) =
-                (Work::Gone, String::new(), Known::default());
+            (kept.work, kept.line.heard, kept.known, kept.early) =
+                (Work::Gone, String::new(), Known::default(), None);
         }
     }
 
@@ -836,6 +880,7 @@ impl Lines {
             line,
             work,
             known: Known::default(),
+            early: None,
             since,
         });
         self.fit();
@@ -1580,6 +1625,81 @@ mod tests {
         lines.keep(a_line("me-2", 9, "b", 10), now);
         assert_eq!(lines.start(&line, now), Start::No, "it was taken back");
         assert_eq!(lines.find("me-2").unwrap().line.heard, "");
+    }
+
+    /// `line.settled` before the second engine answered, with one price in the line that waits for it.
+    fn settled_early(state: &str, sound: &str) -> Option<Box<record::Line>> {
+        let mut message = doubted("them-4/f1", "ears");
+        message["type"] = json!("line.settled");
+        let line = &mut message["data"]["line"];
+        (line["ears"], line["sound"]) = (json!(1), json!(sound));
+        line["facts"][0]["state"] = json!(state);
+        line["facts"][0]["readings"] = json!([{"value": 15, "text": "fifteen percent", "ears": 1}]);
+        read(message.to_string().as_bytes()).unwrap().early
+    }
+
+    /// The answer of the second engine about that price.
+    fn answered(state: &str, value: u32, ears: u32) -> Value {
+        json!({"ears": 2, "facts": [{"id": "them-4/f1", "kind": "percent", "value": value, "state": state, "ears": ears, "in_heard": [10, 25], "in_shown": [10, 25],
+            "readings": [{"value": value, "text": "fifteen percent", "ears": ears}]}]})
+    }
+
+    #[test]
+    fn a_price_of_a_line_that_settled_early_is_open_when_both_ears_heard_it_alike() {
+        let now = Instant::now();
+        let with = |early: Option<Box<record::Line>>| {
+            let mut lines = Lines::default();
+            lines.start(&a_line("them-4", 0, "a", 10), now);
+            let open = early.map_or_else(Vec::new, |early| lines.settled_early(early));
+            assert!(open.is_empty(), "nobody has answered yet");
+            lines
+        };
+        for (sound, answer, opens) in [
+            ("normal", answered("held", 15, 2), true),
+            ("quiet", answered("clear", 15, 2), true),
+            // Two ears are enough for it, and the app makes it clear itself.
+            ("normal", answered("clear", 15, 2), false),
+            // Not the same, not two of them, or in doubt, and then the app says so.
+            ("quiet", answered("clear", 50, 2), false),
+            ("quiet", answered("held", 15, 1), false),
+            ("quiet", answered("checking", 15, 2), false),
+            ("quiet", json!({"no_clip": "gap"}), false),
+        ] {
+            let mut lines = with(settled_early("held", sound));
+            let open = lines.both_heard("them-4", &answer);
+            assert_eq!(open.len(), usize::from(opens), "{sound} {answer}");
+            assert!(
+                open.iter()
+                    .all(|open| open.round == 1 && open.fact.ears == Some(2))
+            );
+
+            // The other way round: the answer was there first, and only its message is kept.
+            let mut lines = with(None);
+            let message = json!({"type": "result", "of": "ear2", "data": answer});
+            lines.done("them-4", Some(message.to_string()), true);
+            let early = settled_early("held", sound).expect("one that waits");
+            assert_eq!(
+                lines.settled_early(early).len(),
+                usize::from(opens),
+                "{sound} {answer}"
+            );
+        }
+        for state in ["clear", "checking", "not_checked"] {
+            assert!(
+                settled_early(state, "quiet").is_none(),
+                "{state} waits for nobody"
+            );
+        }
+        // It is counted, and it goes with its line.
+        let mut lines = with(settled_early("held", "quiet"));
+        let bytes = lines.find("them-4").unwrap().bytes();
+        assert!(bytes > size_of::<record::Fact>(), "{bytes}");
+        lines.remove("them-4");
+        let answer = answered("held", 15, 2);
+        assert!(lines.both_heard("them-4", &answer).is_empty());
+        let early = settled_early("held", "quiet").unwrap();
+        assert!(lines.settled_early(early).is_empty(), "it was taken back");
+        assert!(lines.find("them-4").unwrap().early.is_none());
     }
 
     #[test]
