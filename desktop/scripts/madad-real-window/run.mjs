@@ -183,8 +183,8 @@ function memory(pid) {
   return { app: mb(pid), page: pages.reduce((sum, one) => sum + mb(one), 0) };
 }
 
-// The setup screen of GitHub's Windows 11 lies in front of everything: no person types with it there.
-if (!mac) spawnSync("taskkill", ["/F", "/IM", "WWAHost.exe"], { stdio: "ignore" });
+// The setup screen of GitHub's Windows 11 lies in front of everything, and the search after it: no person types with them there.
+if (!mac) spawnSync("taskkill", ["/F", "/IM", "WWAHost.exe", "/IM", "SearchHost.exe", "/IM", "StartMenuExperienceHost.exe"], { stdio: "ignore" });
 
 const tests = {
   async changes() {
@@ -328,7 +328,9 @@ for (const name of options.only.split(",")) {
   try {
     result = await tests[name]();
   } catch (error) {
-    result = { result: "not measured", words: `the test itself broke: ${error.message}` };
+    // A program that ended without a word was ended: then only its signal says why.
+    const why = error.status !== undefined ? ` (${error.signal ?? `code ${error.status}`}${error.stderr?.trim() ? `: ${error.stderr.trim().split(/\r?\n/).at(-1)}` : ", without a word"})` : "";
+    result = { result: "not measured", words: `the test itself broke: ${error.message.split(/\r?\n/)[0]}${why}` };
     await endAll();
   }
   console.log("::endgroup::");

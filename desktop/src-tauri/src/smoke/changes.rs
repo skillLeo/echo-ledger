@@ -318,15 +318,14 @@ mod tests {
         };
         let (mut keeper, _) = Keeper::new("c_1", at(0), state.state("2026-12-27T04:00:00.000+05:00".into()), Settings { hear_all_of_me: false });
         keeper.take(at(10), Input::Relay(madad_record::input::Relay::Away));
-        keeper.take(at(1_300), line(0, 1_000));
-        let settled = texts(keeper.tick(at(9_000)));
-        assert!(settled.contains("line.settled"), "without a relay a line is settled too: {settled}");
+        let settled = texts(keeper.take(at(1_300), line(0, 1_000)));
+        assert!(settled.contains("line.settled"), "nobody hears it a second time, so it is settled at once: {settled}");
         let about = ("them-1".to_owned(), words::word(0, 0));
         let with = |person: usize| {
             let data = serde_json::Map::from_iter([("file_id".to_owned(), file(person).into())]);
             Input::Command(Command { command: "file.pick".into(), command_id: format!("k-{person}"), call: "c_1".into(), data })
         };
-        let mut ms = 9_000;
+        let mut ms = 1_300;
         let mut take = |inputs: Vec<Input>| {
             inputs.into_iter().map(|one| { ms += 100; texts(keeper.take(at(ms), one)) }).collect::<String>()
         };
@@ -334,7 +333,9 @@ mod tests {
         let first = take(help(0, 1, &about).into());
         assert!(first.contains(&format!("{} deal", MARK[0])) && first.contains(&format!("{} sentence", MARK[0])), "{first}");
         let changed = take(vec![with(1)]);
-        assert!(changed.contains("say.gone") && changed.contains("agreed.changed") && !changed.contains(MARK[0]), "{changed}");
+        // The sentence is taken back by its id, which has the mark in it. Its words are gone, and the deal is empty.
+        assert!(changed.contains(&format!(r#""data":{{"id":"say-{}-1","reason":"file_changed"}}"#, MARK[0])), "{changed}");
+        assert!(changed.contains(r#""data":{"state":"none","items":[]}"#) && !changed.contains(&format!("{} ", MARK[0])), "{changed}");
         let late = take(help(0, 1, &about).into_iter().chain(help(0, 2, &about)).collect());
         assert!(!late.contains(MARK[0]), "{late}");
         let second = take(help(1, 1, &about).into());

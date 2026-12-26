@@ -67,6 +67,15 @@ test("typing: what the test itself took by its press in our window is told, and 
   assert.equal(typing(good, { text: text([FIRST + 50]), times }).result, "FAILED", "an older build does not say it");
 });
 
+test("typing: a lost number is a failure wherever it went, and it is said whether our window had the keyboard", () => {
+  const saw = (spans) => typing({ code: 0, lines: [...lines, { at: 9_500, text: `smoke test:   the call window had the keyboard at ${spans}` }] }, { text: text([FIRST + 50]), times });
+  assert.equal(saw("[[4950,5010]]").result, "FAILED");
+  assert.match(saw("[[4950,5010]]").words, /our window had the keyboard at 1 of them/);
+  assert.equal(saw("[]").result, "FAILED");
+  assert.match(saw("[[1000,1200]]").words, /our window had the keyboard at 0 of them/);
+  assert.doesNotMatch(typing(good, { text: text([FIRST + 50]), times }).words, /our window/, "an older build does not say it");
+});
+
 test("typing: nothing typed in the call is not a pass", () => {
   assert.equal(typing(good, { text: "10000 10001", times: [10, 20] }).result, "not measured");
   assert.equal(typing({ code: 0, lines: [lines[0], lines[2]] }, { text: text(), times }).result, "not measured");

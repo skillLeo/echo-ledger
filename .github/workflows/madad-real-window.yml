@@ -161,8 +161,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The x64 app on each: Windows 11 on Arm runs it too. There is no Windows 10 on GitHub; Server 2022 is only a relative.
-        runner: [windows-2022, windows-2025, windows-11-arm]
+        # There is no Windows 10 on GitHub; Server 2022 is only a relative. Windows 11 is there on an Arm chip, with the app for it.
+        include:
+          - { runner: windows-2022, artifact: EchoLedger-windows-x64 }
+          - { runner: windows-2025, artifact: EchoLedger-windows-x64 }
+          - { runner: windows-11-arm, artifact: EchoLedger-windows-arm64 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -170,7 +173,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: EchoLedger-windows-x64
+          name: ${{ matrix.artifact }}
           path: installer
           run-id: ${{ needs.build.outputs.windows }}
           github-token: ${{ github.token }}
@@ -246,7 +249,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: EchoLedger-windows-x64
+          name: EchoLedger-windows-arm64
           path: installer
           run-id: ${{ needs.build.outputs.windows }}
           github-token: ${{ github.token }}

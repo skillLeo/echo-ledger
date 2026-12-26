@@ -42,13 +42,21 @@ export function app(run) {
   return failed(problem(run));
 }
 
-/** Window test 13: somebody types in another program while the window opens. `typing` is what the typist wrote down. */
 /**
  * On a Mac the app's own test presses into its window once, and a press gives a window the keyboard, as it should: what is typed
  * in that moment belongs there. The app says from when to when (smoke.rs); one longer than two seconds is no such moment.
  */
 const PRESSED = /a press in the window had the keyboard from (\d+) to (\d+)$/;
+/** Every moment our window had the keyboard (smoke/keyboard.rs). It says where a lost number went, and never excuses one. */
+const HAD = /the call window had the keyboard at (\[.*\])$/;
+const went = (run, during, before) => {
+  const [spans] = run.lines.flatMap(({ text }) => { const [, all] = text.match(HAD) ?? []; return all ? [JSON.parse(all)] : []; });
+  if (!spans) return "";
+  const ours = during.filter(({ at }) => spans.some(([from, to]) => at >= from - 50 && before(at) <= to)).length;
+  return `; our window had the keyboard at ${ours} of them`;
+};
 
+/** Window test 13: somebody types in another program while the window opens. `typing` is what the typist wrote down. */
 export function typing(run, typing) {
   const wrong = app(run);
   if (wrong) return wrong;
@@ -61,10 +69,11 @@ export function typing(run, typing) {
   const lostNow = missing.filter(({ at }) => at >= when.recording && at <= when.end);
   const presses = run.lines.flatMap(({ text }) => { const [, from, to] = text.match(PRESSED) ?? []; return to && to - from <= 2_000 ? [[Number(from), Number(to)]] : []; });
   // A number is typed between the one before it and its own time, and its space a moment later.
-  const pressed = lostNow.filter(({ at }) => presses.some(([from, to]) => at >= from - 50 && (typing.times.findLast((one) => one < at) ?? at) <= to));
+  const oneBefore = (at) => typing.times.findLast((one) => one < at) ?? at;
+  const pressed = lostNow.filter(({ at }) => presses.some(([from, to]) => at >= from - 50 && oneBefore(at) <= to));
   const during = lostNow.filter((one) => !pressed.includes(one));
   const starting = before.length ? `; ${before.length} went astray as the app itself started, before the recording` : "";
-  if (during.length) return failed(`${during.length} of ${inTime.length} numbers typed during the call are not in the other program, the first ${during[0].at - when.recording} ms after the recording started${starting}`);
+  if (during.length) return failed(`${during.length} of ${inTime.length} numbers typed during the call are not in the other program, the first ${during[0].at - when.recording} ms after the recording started${went(run, during, oneBefore)}${starting}`);
   if (!inOrder || strange.length > before.length + pressed.length + 1) return failed(`every number is there, but not as it was typed (${strange.length} strange pieces)`);
   const lost = (typing.lostFront ?? []).filter(({ at }) => at >= when.recording && at <= when.end);
   if (lost.length) return failed(`every number arrived, but the other program was not in front ${lost.length} times, the first time ${lost[0].at - when.recording} ms after the recording started (${lost[0].to})`);

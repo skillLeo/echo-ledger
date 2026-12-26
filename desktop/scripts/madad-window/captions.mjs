@@ -18,13 +18,29 @@ const MOST = 9_000;
 const SIDE = { me: "me", client: "them" };
 /** The server's own streams last so long: then a new one takes over while the old one still runs. */
 const STREAM_S = 900;
-/** Two streams of one side hear the same sound for a moment when one takes over. Their runs end together, and are one sentence. */
-const TOGETHER_MS = 1_000;
+/**
+ * Two streams of one side hear the same sound for a moment when one takes over, and that is one sentence. It is told by the sound
+ * itself. A stream that began in the middle of it has another loudest place perhaps: then by the end, which comes in both within
+ * this. The next run of the made-up call ends 320 ms later at the earliest, so it is never taken for the one before.
+ */
+const TOGETHER_MS = 150;
+/** The made-up call repeats every minute: a sound from longer ago is another sentence. */
+const REMEMBERED_MS = 10_000;
+
+/** What tells one run of sound from another: the samples around its loudest one. */
+export function soundOf(clip) {
+  let [loudest, place] = [-1, 0];
+  for (let i = 0; i + 1 < clip.length; i += 2) {
+    const loud = Math.abs(clip.readInt16LE(i));
+    if (loud > loudest) [loudest, place] = [loud, i];
+  }
+  return clip.subarray(Math.max(0, place - 64), place + 64).toString("base64");
+}
 
 /** The sentences of one side. Their numbers never come twice, and two streams that hear the same sound say the same one. */
 export class Sentences {
   #next;
-  #last = null;
+  #ended = [];
   constructor(side) {
     this.#next = FIRST[side];
   }
@@ -32,22 +48,31 @@ export class Sentences {
   now() {
     return this.#next;
   }
-  /** The sentence that ends for `stream` at `at`. */
-  ends(stream, at) {
+  /** The sentence that ends for `stream` at `at`, and the `sound` it was ([`soundOf`]). */
+  ends(stream, at, sound) {
+    this.#ended = this.#ended.filter((one) => at - one.at < REMEMBERED_MS);
     // A stream that ended this one already is at the next: sound that comes in one piece after a pause ends many at once.
-    if (this.#last && !this.#last.ended.has(stream) && at - this.#last.at < TOGETHER_MS) {
-      this.#last.ended.add(stream);
-      return this.#last.number;
+    const others = this.#ended.filter((one) => !one.streams.has(stream));
+    const same = others.find((one) => one.sound === sound) ?? others.findLast((one) => one === this.#ended.at(-1) && at - one.at < TOGETHER_MS);
+    if (same) {
+      same.streams.add(stream);
+      return same.number;
     }
-    this.#last = { ended: new Set([stream]), at, number: this.#next };
+    this.#ended.push({ streams: new Set([stream]), at, sound, number: this.#next });
     this.#next += 1;
-    return this.#last.number;
+    return this.#next - 1;
   }
 }
 
 /** Every number of a sentence that stands in a text. */
 export const numbersIn = (text) => (String(text ?? "").match(/(?<!\d)\d{5}(?!\d)/g) ?? []).map(Number).filter((n) => Object.values(FIRST).some((first) => n >= first && n < first + MOST));
 
+/**
+ * What each side says. Both have the same sound here, the virtual sound card's, and the app takes the same words at the same
+ * moment for an echo of the speakers and keeps them once. So the two sides have no words in common.
+ */
+export const SPEAKS = { me: (n) => `This is made up, sentence ${n} of the test.`, them: (n) => `Nobody ever told anyone number ${n}, it only sounds so.` };
+/** The translations. */
 const SAYS = { en: (n) => `This is made up, sentence ${n} of the test.`, ar: (n) => `هذا مجرد اختبار، الجملة ${n} من التجربة.`, ur: (n) => `یہ صرف امتحان ہے، جملہ ${n} یہاں ختم ہوتا ہے۔` };
 
 /** What the server answers when the app asks for its streams: `sides` is `{me: "ar", client: null}`, the language each is translated into. */
@@ -132,9 +157,9 @@ export function captions(file, now = Date.now) {
         // A run that goes on comes as its loudness, one that is over as its sound.
         const pick = (clip) => {
           const over = Buffer.isBuffer(clip);
-          const number = over ? sentences[side].ends(stream, now()) : sentences[side].now();
+          const number = over ? sentences[side].ends(stream, now(), soundOf(clip)) : sentences[side].now();
           if (over && line.open) note({ stream, side, said: number });
-          return { row: { text: SAYS.en(number), ...(into && { translated: (SAYS[into] ?? SAYS.en)(number) }) }, ms: over ? Math.round(clip.length / 32) : clip.ms };
+          return { row: { text: SPEAKS[side](number), ...(into && { translated: (SAYS[into] ?? SAYS.en)(number) }) }, ms: over ? Math.round(clip.length / 32) : clip.ms };
         };
         const say = (message) => line.send(JSON.stringify(message));
         const end = (message) => { say(message); line.close(); };

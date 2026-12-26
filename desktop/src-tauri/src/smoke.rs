@@ -11,6 +11,8 @@
 
 pub mod changes;
 pub mod freezes;
+#[cfg(target_os = "macos")]
+pub mod keyboard;
 pub mod stands;
 pub mod words;
 
@@ -928,6 +930,8 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
     // What is typed goes on to the app in front: no window of the two may take the keyboard by opening.
     let quiet = |when: &str| if call::has_keyboard(app) { Err(format!("the call window took the keyboard {when}")) } else { Ok(()) };
     quiet("as it opened for the first time")?;
+    #[cfg(target_os = "macos")]
+    let _keyboard = keyboard::Watch::begin(app);
     // Windows is asked itself: what was noted here says that the window shows and has drawn, also while it is hidden. Both
     // stand on the screen there, and the one that is closed draws nothing.
     let stands = |wanted: bool, when: &str| {
@@ -975,8 +979,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
             }
             Ok(())
         };
-        let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-        let pressed = clock();
+        let pressed = keyboard::clock();
         call::press_in_page(app);
         within("the keyboard by a press in the window", &|| call::has_keyboard(app))?;
         if front_app() != front {
@@ -986,7 +989,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
         wait("closing after a press", back_within, &bar)?;
         within("the keyboard given back by closing", &|| !call::has_keyboard(app))?;
         // Somebody who types meanwhile in another program types here (scripts/madad-real-window, typing).
-        say(&format!("  a press in the window had the keyboard from {pressed} to {}", clock()));
+        say(&format!("  a press in the window had the keyboard from {pressed} to {}", keyboard::clock()));
         call::press(true);
         wait("opening after a press", back_within, &window)?;
         std::thread::sleep(Duration::from_millis(150));
