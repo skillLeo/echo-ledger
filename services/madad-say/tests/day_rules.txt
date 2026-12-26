@@ -487,3 +487,44 @@ price|الدفعة الأولى 7000
 price|7000 لثلاث صفحات
 price|الإجمالي 7000
 price|الجملة 7000
+# A day name beside a word that can also stand beside money, a person or the sun.
+day|7,000 at most, not on sat for delivery
+day|7,000 at most, not on sat at the shop
+day|7,000 at most, no work on sat for anybody
+day|7,000 at most, closed on sat and on holidays
+day|7,000 at most, not before sat with the team
+day|7,000 at most, every sat there is no work
+day|7,000 at most, not until sat together
+day|7,000 at most, never on the sun
+day|7,000 at most, not on the sun or mon
+day|7,000 at most, payment jama ko nahi
+day|7,000 at most, paise jama ko nahi
+day|7,000 at most, advance jama se pehle nahi
+day|7,000 at most, payment jama tak
+day|7,000 at most, jama ko karna nahi
+day|not every fri 7000 at most
+day|7,000 per fri is too much
+day|never each monday 7000
+day|har jumma 7000 nahi
+day|har itwar 7000 se zyada nahi
+day|7000 har pir nahi
+day|7000 every sunday at most
+day|ہر جمعہ 7000 سے زیادہ نہیں
+day|7000 في الجمعة لا
+day|7000 كل خميس
+day|7000 كل احد
+price|7,000, they sat on it for long
+price|7,000, we sat down with them
+price|7,000, I sat there and said nothing
+price|7,000 for the logo with the sun
+price|7,000 for the sun and the moon
+price|paise jama karwane ke baad 7000
+price|raqam jama ho to 7000
+price|7,000 a day
+price|7000 har hafte
+price|har hafte 7000
+price|7000 fi hafta
+price|ہر ہفتے 7000
+price|7000 في الاسبوع
+price|7000 لكل واحد
+price|7000 per page

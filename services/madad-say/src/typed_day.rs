@@ -69,6 +69,7 @@ const BEFORE_IT_STANDS: &str = "قبل بعد مغلق مسكر مقفل عطل�
 const BEHIND_IT_STANDS: &str = "ko tak se كو تك سي مغلق مسكر مقفل عطله اجازه لا";
 /// "They sat on it", "near the sun" and "paise jama hone tak" are no days. Without one of these words they are.
 const SAT: &str = "down with in there here together at on for";
+const PERSON: &str = "i we they he she you who";
 const MONEY: &str = "paise paisay paisa raqam rakam payment fees advance";
 const DEPOSITED: &str = "kar karna karne karwa karwana karwane karwaye karwaya karaye ho hone hona hua hue kiye kiya";
 /// و ب ل ف ك and the article, before a day.
@@ -117,13 +118,17 @@ pub(crate) fn is_about_a_day(text: &str) -> bool {
     // لأحد is "for one of", as احد is "one of".
     let is_small = |at: usize| any_form(no_day_too, at);
     let other_day = |at: usize| days.iter().any(|(other, name)| (*other == back(at) || *other == at + 1) && days.iter().any(|(own, day)| *own == at && day != name));
-    let is_other_word = |at: usize| match word(at) {
-        "sat" => listed(SAT, word(at + 1)),
-        "sun" => word(back(at)) == "the",
-        "jama" | "jamah" | "jamaa" => listed(MONEY, word(back(at))) || listed(DEPOSITED, word(at + 1)),
-        _ => is_price(at),
-    };
     let says_so = |at: usize| any_form(before, back(at)) || is(behind, at + 1) || is(day, back(at)) || is(day, at + 1) || other_day(at);
+    let is_other_word = |at: usize| match word(at) {
+        "sat" => word(at + 1) == "down" || (listed(PERSON, word(back(at))) && listed(SAT, word(at + 1))),
+        // "The sun" of a picture; "on the sun" is the day.
+        "sun" => word(back(at)) == "the" && !listed(BEFORE_A_NUMBER, word(back(back(at)))),
+        // "Paise jama hone tak" is money. "Payment jama ko nahi" is the day.
+        "jama" | "jamah" | "jamaa" => !says_so(at) && (listed(MONEY, word(back(at))) || listed(DEPOSITED, word(at + 1))),
+        // "7000 har hafte" is a price for a week. "Not every fri 7000" is a day.
+        "hafta" | "hafte" | "haftay" | "ہفتہ" | "ہفتے" | "هفته" | "هفتي" => is_price(at),
+        _ => false,
+    };
     let is_sure = |at: usize| !is_other_word(at) && (!is_small(at) || says_so(at));
     let is_number = |at: usize| word(at).parse::<u32>().is_ok_and(|n| (1..=31).contains(&n));
     let is_day_number = |at: usize| {
