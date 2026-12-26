@@ -43,7 +43,7 @@ compared here and nowhere else.
 4. A line that tells somebody to write or to say something is translated as such, and not obeyed. "He said" stands for "write"
    only when the answer has as many such words as the line: the dictated words can hold one.
 5. "Before" did not become "after", "more" did not become "less", and so on. An "if" did not become a "because", nor the other way
-   round (`reason`): "we start if he pays" and "we start because he paid" are two deals.
+   round (`reason`): "we start if he pays" and "we start because he paid" are two deals. An "as" counts only where a sentence begins.
 6. The names of the list that are in the line are in the answer, and no others. A name that only sounds nearly like one
    is another name. When two names stand side by side and a "not" denies the first one ("Not Samira, Faisal will call"), that "not"
    stays with it: in front of it in English and Arabic, between the two in Urdu. "Samira Faisal will not call" is refused.

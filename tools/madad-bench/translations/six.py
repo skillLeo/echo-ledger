@@ -42,6 +42,15 @@ WORDS = {
     # read it: look.txt says "by its words".
     "not": {"en": r"(\b(no|not|never|without|cannot|nobody|none|nor|neither)\b|n['’]t\b)", "ar": r"\b[وف]?(لا|ما|مو|مب|مش|ليس|ليست|لن|لم|دون|بدون|غير)\b", "ur": r"\b(نہیں|نہ|مت|بغیر|بنا|بلا)\b"},
 }
+#: Those of them that surely say it. Where only another one stands ("should", "just", "جب"), a person has to read the line.
+SURELY = {
+    "if": {"en": r"\b(if|unless|provided)\b", "ar": r"\b[وف]?(إذا|اذا|لو|في حال|بشرط)\b", "ur": r"\b(اگر|بشرطیکہ)\b"},
+    "only": {"en": r"\b(only|no more than|nothing but|solely|merely)\b", "ar": r"\b[وف]?(فقط|إلا|سوى|لا غير)\b", "ur": r"\b(صرف|فقط|محض)\b"},
+}
+
+
+def is_unsure(kind: str, text: str, lang: str) -> bool:
+    return bool(re.search(WORDS[kind][lang], text, re.I)) and not re.search(SURELY[kind][lang], text, re.I)
 
 
 def lines_of(text: str) -> dict[str, dict]:
@@ -61,6 +70,10 @@ def touches(marks: list[tuple[int, int]], a: int, b: int) -> bool:
     return any(x < b and a < y for x, y in marks)
 
 
+def family(kind: str) -> str:
+    return "number" if kind in ("amount", "number", "percent", "duration", "code", "per") else "day" if kind in ("weekday", "day", "date", "month") else kind
+
+
 def unsaid(left: list, line: str, lang: str) -> list:
     """What the translation says and the sheet does not have, without what the line itself says: "today" and "every month" stand in no sheet. The Urdu
     "کل" is yesterday and tomorrow."""
@@ -71,11 +84,17 @@ def unsaid(left: list, line: str, lang: str) -> list:
             (g.value == "kal" or kal))]
 
 
-def look(line: tuple[str, str], facts: list[list], text: str, marks: list[tuple[int, int]], lang: str, kinds: tuple[str, ...] = (), told: bool = False) -> tuple[list[tuple[str, str]], list[tuple[str, bool]]]:
-    """[(fact, result)] for all that was said, and [(fact, marked)] for what nobody said. `told`: a mark names a fact that is gone."""
+def look(line: tuple[str, str], facts: list[list], text: str, marks: list[tuple[int, int]], lang: str, kinds: tuple[str, ...] = (), told: list[tuple] = ()) -> tuple[list[tuple[str, str]], list[tuple[str, bool]]]:
+    """[(fact, result)] for all that was said, and [(fact, marked)] for what nobody said. `told`: the facts (kind, value, unit) that a
+    mark speaks of, wherever it stands. It is a mark for these and for nothing else in the line."""
     k = key_facts.reader()
     whole = any(b - a >= len(text.strip()) - 1 for a, b in marks) if text.strip() else False
     said = [f for f in facts if f[0] not in ("not", "name")]
+    told_of = [k.Fact(*t) for t in told if family(t[0]) in ("number", "day", "time")]
+    # One that nobody said is what the ear made of a fact of its kind.
+    misheard = [t for t in told_of if not any(k.same(k.Fact(*f[:3]), t) for f in said)]
+    is_told = lambda f: any(k.same(k.Fact(*f[:3]), t) for t in told_of) or any(family(t.kind) == family(f[0]) for t in misheard)  # noqa: E731
+    tells = lambda kind: any(t[0] == kind for t in told)  # noqa: E731
     shown = [f for f in k.read(text, lang) if not f.soft]
     left, place = [f for f in shown if f.kind != "not"], {}
     for n, f in enumerate(said):
@@ -95,31 +114,30 @@ def look(line: tuple[str, str], facts: list[list], text: str, marks: list[tuple[
             red = whole or touches(marks, place[n].start, place[n].end)
             out.append((name(f), ("marked" if red else "SILENT") if n in turned else "red" if red else "right"))
             continue
-        family = lambda kind: "number" if kind in ("amount", "number", "percent", "duration", "code", "per") else "day" if kind in ("weekday", "day", "date", "month") else kind  # noqa: E731
         other = next((g for g in left if family(g.kind) == family(f[0])), None)
         if other is not None:
             left.remove(other)
             out.append((name(f), "marked" if whole or touches(marks, other.start, other.end) else "SILENT"))
         else:
-            out.append((name(f), "marked" if whole or told else "missing"))
+            out.append((name(f), "marked" if whole or is_told(f) else "missing"))
     nots = [f for f in shown if f.kind == "not"]
     for f in (f for f in facts if f[0] == "not"):
         near = whole or any(touches(marks, g.start, g.end) for g in nots)
         by_words = not nots and re.search(WORDS["not"][lang], text, re.I)
-        out.append(("not", ("red" if near else "right") if nots or by_words else "marked" if whole or told else "SILENT"))
+        out.append(("not", ("red" if near else "right") if nots or by_words else "marked" if whole or tells("not") else "SILENT"))
     more = [(name([g.kind, g.value, g.unit]), whole or touches(marks, g.start, g.end)) for g in unsaid(left, *line)]
     if nots and not any(f[0] == "not" for f in facts):
         more.append(("not", whole or any(touches(marks, g.start, g.end) for g in nots)))
     if any(f[0] == "name" for f in facts):
         bad, new = key_facts.names([f[:3] for f in facts if f[0] == "name"], text, lang)
         for f in (f for f in facts if f[0] == "name"):
-            out.append((f"name {f[1]}", ("marked" if whole or told else "SILENT") if f[:3] in bad else "red" if whole else "right"))
+            out.append((f"name {f[1]}", ("marked" if whole or tells("name") else "SILENT") if f[:3] in bad else "red" if whole else "right"))
         said_too = {f[1] for f in key_facts.names([["name", "nobody", None]], *line)[1]}
         more += [(f"name {f[1]}", whole) for f in new if f[1] not in said_too]
     for kind in kinds:
         for part in {"onlyif": ("only", "if")}.get(kind, (kind,)):
             there = re.search(WORDS[part][lang], text, re.I)
-            out.append((part, ("red" if whole else "right") if there else "marked" if whole or told else "SILENT"))
+            out.append((part, ("red" if whole else "right") if there else "marked" if whole else "SILENT"))
     return out, more
 
 
@@ -146,9 +164,9 @@ def read_run(run: Path) -> dict[str, dict]:
     return rows
 
 
-def groups(lines: list[dict], rows: list[dict]) -> list[tuple[list[dict], list[dict]]]:
-    """What was said with the lines that came of it: an ear may cut a sentence in two, or make one of two."""
-    out = [([line], []) for line in lines]
+def groups(lines: list[dict], rows: list[dict]) -> tuple[list[tuple[list[dict], list[dict]]], list[dict]]:
+    """What was said with the lines that came of it: an ear may cut a sentence in two, or make one of two. And the lines that nobody said."""
+    out, alone = [([line], []) for line in lines], []
     for row in rows:
         line = row["line"]
         def meets(said: dict) -> bool:
@@ -156,30 +174,40 @@ def groups(lines: list[dict], rows: list[dict]) -> list[tuple[list[dict], list[d
             return said["side"] == line["side"] and shared > TOGETHER * min(said["end_ms"] - said["start_ms"], line["end_ms"] - line["start_ms"])
         mine = [g for g in out if any(meets(said) for said in g[0])]
         if not mine:
+            alone.append(row)
             continue
         mine[0][1].append(row)
         for other in mine[1:]:
             mine[0][0].extend(other[0])
             mine[0][1].extend(other[1])
             out.remove(other)
-    return out
+    return out, alone
 
 
-def joined(rows: list[dict], where: str) -> tuple[str, list[tuple[int, int]], bool]:
-    """The texts of a group in one, the places with a mark, and whether a mark speaks of a fact that is gone."""
-    text, marks, told = "", [], False
+def as_in_a_sheet(fact: dict) -> tuple:
+    """A fact of the record as the sheets write it: (kind, value, unit)."""
+    value = fact.get("value")
+    if isinstance(value, dict):
+        value = value["min"] if "min" in value else "-".join(str(value[part]) for part in ("day", "month", "year") if value.get(part) is not None)
+    return fact["kind"], str(value) if fact["kind"] == "month" and value is not None else value, fact.get("unit")
+
+
+def joined(rows: list[dict], where: str) -> tuple[str, list[tuple[int, int]], list[tuple]]:
+    """The texts of a group in one, the places with a mark, and the facts that a mark speaks of."""
+    text, marks, told = "", [], []
     for row in rows:
         line, at = row["line"], len(text)
+        of = {fact["id"]: as_in_a_sheet(fact) for fact in line.get("facts") or []}
         here = (line.get("translation") or {}).get("text", "") if where == "translation" else line["shown"]["text"]
         if where == "translation":
             for doubt in (line.get("translation") or {}).get("doubt") or []:
                 marks.append((at + doubt["at"][0], at + doubt["at"][1]))
-                told |= "fact_id" in doubt
+                told += [of[doubt["fact_id"]]] if doubt.get("fact_id") in of else []
         for fact in line.get("facts") or []:
             place = fact.get("in_translation" if where == "translation" else "in_shown")
             if fact.get("state") in RED and place:
                 marks.append((at + place[0], at + place[1]))
-            told |= fact.get("state") in RED and not place
+            told += [of[fact["id"]]] if fact.get("state") in RED and not place else []
         text += here + " "
     return text, marks, told
 
@@ -204,7 +232,14 @@ def count_call(call_folder: Path, run: Path, table: dict[str, dict]) -> list[dic
     speaks = {side: call["sides"][side]["speaks"] for side in ("me", "them")}
     six = call["name"].startswith("six-")
     out = []
-    for lines, rows in groups(call["lines"], list(read_run(run).values())):
+    found, alone = groups(call["lines"], list(read_run(run).values()))
+    for row in alone:
+        side = row["line"]["side"]
+        lang, to = speaks[side], speaks["them" if side == "me" else "me"]
+        text, marks, _ = joined([row], "translation")
+        out.append({"call": call["name"], "way": f"{lang}-{to}", "n": row["line"]["id"], "id": None, "said": "", "shown": row["line"]["shown"]["text"], "translation": text.strip(), "marks": marks, "right": None,
+                    "facts": [], "more": look(("", lang), [], text, marks, to)[1], "lines": 1, "ms": None, "moving": [0, 0]})
+    for lines, rows in found:
         side = lines[0]["side"]
         lang, to = speaks[side], speaks["them" if side == "me" else "me"]
         facts = [f for line in lines for f in line["facts"] or []]
@@ -273,7 +308,7 @@ def table_of(rows: list[dict]) -> list[str]:
         read = [row["meaning"] for row in mine if row.get("meaning")]
         good = f"{sum(x in ('same', 'small') for x in read)} of {len(read)}" if read else "not read"
         moving = [sum(1 for row in mine if row["moving"][i]) for i in (0, 1)]
-        out.append(f"| {way} | {len(mine)} | {sum(n.values())} | {n['right']} | {n['red']} | {n['marked']} | {n['missing']} | {n['SILENT']} | {new} | "
+        out.append(f"| {way} | {sum(bool(row['said']) for row in mine)} | {sum(n.values())} | {n['right']} | {n['red']} | {n['marked']} | {n['missing']} | {n['SILENT']} | {new} | "
                    f"{', '.join(f'{how} {ear[how]}' for how in ear) or '0'} | {good} | {part(ms, 0.5)} · {part(ms, 0.95)} | {moving[0]} steady, {moving[1]} at all |")
     return out
 
@@ -283,7 +318,8 @@ def look_text(rows: list[dict]) -> str:
     for row in rows:
         to = row["way"].split("-")[1]
         by_words = ["not: by its words"] if any(what == "not" and how in ("right", "red") for what, how, _ in row["facts"]) and not any(f.kind == "not" for f in k.read(row["translation"], to)) else []
-        bad = by_words + [f"{what}: {how} (caption: {heard})" for what, how, heard in row["facts"] if how != "right"] + [f"+{what}: {'marked' if marked else 'invented'}" for what, marked in row["more"]]
+        by_words += [f"{what}: by its words" for what, how, _ in row["facts"] if what in SURELY and how in ("right", "red") and is_unsure(what, row["translation"], to)]
+        bad = by_words + ["nobody said this line"] * (not row["said"]) + [f"{what}: {how} (caption: {heard})" for what, how, heard in row["facts"] if how != "right"] + [f"+{what}: {'marked' if marked else 'invented'}" for what, marked in row["more"]]
         if bad or row["ms"] is None:
             out.append("\n".join([f"{row['way']} {row['call']} {row['n']}" + (f" [{row['id']}]" if row["id"] else ""), f"  said  {row['said']}", f"  shown {row['shown']}", f"  trans {row['translation']}", f"  marks {row['marks']}", *(f"  * {one}" for one in bad)]))
     return "\n\n".join(out) + "\n"

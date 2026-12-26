@@ -195,14 +195,26 @@ impl Ma {
     }
 }
 
-/// The "zero" of a number that is said digit by digit is no "no": "five five zero zero", "zero point five".
+/// The "zero" of a number that is said digit by digit is no "no": "five five zero zero", "zero point five", "one triple zero".
 fn zeros_of_numbers(toks: &mut [Token]) {
-    const BESIDE: [&str; 12] = ["zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "point"];
+    const BESIDE: [&str; 5] = ["zero", "oh", "point", "double", "triple"];
     let words: Vec<String> = toks.iter().map(|t| t.text.to_lowercase()).collect();
-    let beside = |k: Option<usize>| k.and_then(|k| words.get(k)).is_some_and(|word| BESIDE.contains(&word.as_str()));
+    let is_number = |word: &String| BESIDE.contains(&word.as_str()) || !said_numbers(word, Some("en")).is_empty();
+    let beside = |k: Option<usize>| k.and_then(|k| words.get(k)).is_some_and(is_number);
     for k in (0..words.len()).filter(|k| words[*k] == "zero") {
         if beside(k.checked_sub(1)) || beside(Some(k + 1)) {
             toks[k].word = "=zero".to_string();
+        }
+    }
+}
+
+/// "As Hassan agrees, we start" gives a reason. "As you like" and "as soon as" do not, and behind other words an "as" says too many things.
+fn as_of_a_reason(toks: &mut [Token]) {
+    const NO_REASON: [&str; 13] = ["you", "soon", "long", "far", "much", "many", "well", "per", "for", "of", "if", "though", "always"];
+    for k in 0..toks.len().saturating_sub(1) {
+        let begins = k == 0 || is_pause(&toks[k].gap, false);
+        if begins && toks[k].text.eq_ignore_ascii_case("as") && !NO_REASON.contains(&toks[k + 1].text.to_lowercase().as_str()) {
+            toks[k].word = "because".to_string();
         }
     }
 }
@@ -416,6 +428,7 @@ impl Words {
         }
         if lang == Lang::En {
             zeros_of_numbers(&mut toks);
+            as_of_a_reason(&mut toks);
         }
         Text { lang, toks, asks, marked }
     }
@@ -542,26 +555,34 @@ impl Words {
     }
 
     /// "بس ست غرف" is "only six rooms", and so is "ست غرف بس": right in front of a number (an "about" may stand between), or behind it at
-    /// the end of what is said, and with no pause before it, the word is hardly a "but". "Just two minutes" is only a way to say "wait".
+    /// the end of what is said, and with no pause before it, the word is hardly a "but". "Just two minutes" is only a way to say "wait",
+    /// "just two days ago" is a time, and "پانچ بجے کی بس" is a bus.
     pub fn has_just_so_many(&self, text: &Text) -> bool {
         const ABOUT: [&str; 12] = ["about", "around", "حوالي", "تقريبا", "تقريبًا", "نحو", "تقریباً", "تقریبا", "لگ", "بھگ", "قریب", "taqreeban"];
         const WAIT: [&str; 20] = [
             "second", "seconds", "minute", "minutes", "moment", "moments", "ثانية", "ثواني", "ثانيتين", "دقيقة", "دقايق", "دقائق", "دقيقتين", "لحظة",
             "سیکنڈ", "منٹ", "لمحے", "لمحہ", "lamha", "min",
         ];
+        /// Nobody waits longer than so many of them.
+        const LONGEST: f64 = 10.0;
         /// So many words may stand between the number and the "only" behind it: "خمسة آلاف ريال بس".
         const BEHIND: usize = 4;
         let toks = &text.toks;
-        let number = |k: usize| !said_numbers(&toks[k].text, Some(text.lang.tag())).is_empty();
+        let numbers = |k: usize| said_numbers(&toks[k].text, Some(text.lang.tag()));
+        let number = |k: usize| !numbers(k).is_empty();
         let joined = |k: usize| k < toks.len() && !is_pause(&toks[k].gap, false);
-        let waits = |k: usize| (k..toks.len().min(k + 3)).take_while(|n| *n == k || joined(*n)).any(|n| WAIT.contains(&toks[n].text.to_lowercase().as_str()));
-        self.so_many[text.lang as usize].hits(toks, text.lang).iter().filter(|hit| hit.at > 0 && joined(hit.at)).any(|hit| {
+        let near = |k: usize, words: &[&str]| (k..toks.len().min(k + 3)).take_while(|n| *n == k || joined(*n)).any(|n| words.contains(&toks[n].text.to_lowercase().as_str()));
+        let waits = |k: usize| near(k, &["ago"]) || (near(k, &WAIT) && numbers(k).iter().all(|number| *number <= LONGEST));
+        // "بس ثلاثة ما وقعوا" is "but three did not sign". The English "just" is no "but".
+        let is_only = |at: usize| text.lang == Lang::En || (at > 0 && joined(at));
+        let is_bus = |at: usize| text.lang == Lang::Ur && ["کی", "والی", "کوئی", "ایک"].contains(&toks[at - 1].text.as_str());
+        self.so_many[text.lang as usize].hits(toks, text.lang).iter().filter(|hit| is_only(hit.at)).any(|hit| {
             let (mut next, ends) = (hit.at + hit.len, !joined(hit.at + hit.len));
             while joined(next) && ABOUT.contains(&toks[next].text.to_lowercase().as_str()) {
                 next += 1;
             }
             let before = || (hit.at.saturating_sub(BEHIND)..hit.at).rev().take_while(|k| *k + 1 == hit.at || joined(*k + 1)).find(|k| number(*k));
-            (joined(next) && number(next) && !waits(next)) || (ends && before().is_some_and(|k| !waits(k)))
+            (joined(next) && number(next) && !waits(next)) || (ends && hit.at > 0 && joined(hit.at) && !is_bus(hit.at) && before().is_some_and(|k| !waits(k)))
         })
     }
 

@@ -27,7 +27,12 @@ const ROWS: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("en", "ur", "Since Hassan agrees, we start.", "چونکہ حسن راضی ہیں، ہم شروع کرتے ہیں۔", "اگر حسن راضی ہے تو ہم شروع کریں گے۔", "if"),
     ("ar", "en", "نبدأ إذا وافق حسن.", "We start if Hassan agrees.", "So we start since Hassan agrees.", "if"),
     ("ar", "en", "عشان حسن موافق، بنبدأ.", "Because Hassan agrees, we will start.", "If Hassan agrees, we will start.", "if"),
+    ("en", "ar", "As Hassan agrees, we start.", "بما أن حسن موافق، نبدأ.", "إذا وافق حسن، نبدأ.", "if"),
+    ("en", "ur", "Well, as the client agrees, we start.", "اچھا، چونکہ کلائنٹ راضی ہے، ہم شروع کرتے ہیں۔", "اچھا، اگر کلائنٹ راضی ہے تو ہم شروع کرتے ہیں۔", "if"),
+    ("ar", "en", "إذا حسن موافق، بنبدأ.", "If Hassan agrees, we will start.", "As Hassan agrees, we will start.", "if"),
     // The zeros of a number, however many.
+    ("ar", "en", "الرقم 1000، وما غيرناه.", "The number is one triple zero, and we didn't change it.", "The number is one triple zero, and we changed it.", "not"),
+    ("ar", "en", "الرقم 1100، وما غيرناه.", "The number is eleven double zero, and we didn't change it.", "The number is eleven double zero, and we changed it.", "not"),
     ("ar", "en", "رقم الطلب 5500، وما غيرناه.", "The order number is five five zero zero, and we didn't change it.", "The order number is five five zero zero, and we changed it.", "not"),
     ("ar", "en", "الرقم 5000، وما غيرناه.", "The number is five zero zero zero, and we didn't change it.", "The number is five, zero, zero, zero, and we changed it.", "not"),
     ("ar", "en", "النسبة 0.5، وما غيرناها.", "The rate is zero point five, and we didn't change it.", "The rate is zero point five, and we changed it.", "not"),
@@ -36,6 +41,8 @@ const ROWS: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("ar", "en", "ندفع بس حوالي 500 ريال.", "We only pay about 500 riyals.", "We pay about 500 riyals.", "only"),
     ("ar", "ur", "عندنا ست غرف بس، والباقي محجوز.", "ہمارے پاس صرف چھ کمرے ہیں، باقی بک ہیں۔", "ہمارے پاس چھ کمرے ہیں، باقی بک ہیں۔", "only"),
     ("en", "ar", "We have just six rooms.", "عندنا بس ست غرف.", "عندنا ست غرف.", "only"),
+    ("en", "ar", "Just six rooms are left.", "باقي بس ست غرف.", "باقي ست غرف.", "only"),
+    ("ar", "en", "الاجتماع بس 30 دقيقة.", "The meeting is only 30 minutes.", "The meeting is 30 minutes.", "only"),
 ];
 
 #[test]
@@ -75,6 +82,12 @@ fn a_but_a_whether_and_a_real_zero_stay_right() {
         ("en", "ar", "Just one second, please.", "ثانية وحدة لو سمحت."),
         ("en", "ar", "Just five minutes, please.", "خمس دقايق لو سمحت."),
         ("en", "ar", "He just paid 500 riyals.", "هو دفع 500 ريال توه."),
+        ("en", "ar", "That was just 2 days ago.", "كان هذا قبل يومين."),
+        ("ar", "en", "اسأله عشان نتأكد هو جاي.", "Ask him to see if he is coming."),
+        ("ar", "en", "لو سمحت، أنا هنا من 2015.", "Excuse me, I have been here since 2015."),
+        ("ur", "en", "ہمیں 5 بجے کی بس۔", "The 5 o'clock bus for us."),
+        ("en", "ar", "As you like, we can start.", "إذا تحب، نقدر نبدأ."),
+        ("en", "ar", "As soon as he pays, we start.", "إذا دفع، نبدأ على طول."),
     ] {
         let is = fault(line, None, right, from, to, &names);
         bad.extend(is.map(|what| format!("{line} | {right}: {what}")));

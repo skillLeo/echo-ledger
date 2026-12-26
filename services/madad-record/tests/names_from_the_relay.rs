@@ -119,6 +119,37 @@ fn a_list_that_comes_after_the_line_marks_it_and_asks_for_a_better_translation()
     assert_eq!(call.now()["translation"]["text"], RIGHT);
 }
 
+/// A wrong number has its mark already. That says nothing about the name beside it.
+#[test]
+fn a_late_list_marks_the_name_also_beside_a_marked_number() {
+    let (said, answer) = ("Rafid pays 500 riyals on Monday.", "سامي يدفع 300 ريال يوم الاثنين.");
+    let marks = |names_at: u64, names: &Value, answer: &str| {
+        let mut call = Call::new("en", "ar", &[]);
+        if names_at < 2_000 {
+            relay_says(&mut call, names_at, Some("p_1"), names);
+        }
+        line(&mut call, said, "en", answer);
+        if names_at > 2_000 {
+            call.until(names_at);
+            assert!(is_settled(&call) && is_marked(call.now()), "the number");
+            relay_says(&mut call, names_at, Some("p_1"), names);
+        }
+        call.until(30_000);
+        assert!(is_settled(&call));
+        call.now()["translation"]["doubt"].as_array().cloned().unwrap_or_default()
+    };
+    let is_whole = |doubts: &[Value], text: &str| doubts.iter().any(|doubt| doubt["at"] == json!([0, text.encode_utf16().count()]));
+    let is_number = |doubts: &[Value]| doubts.iter().any(|doubt| doubt["fact_id"] == "me-1/f1" || doubt["fact_id"] == "them-1/f1");
+    for at in [100, 9_000] {
+        let doubts = marks(at, &rafid(), answer);
+        assert!(is_whole(&doubts, answer) && is_number(&doubts), "{at}: {doubts:?}");
+    }
+    // The name is right: the late list adds nothing to the mark of the number.
+    let right = answer.replace("سامي", "رافد");
+    let doubts = marks(9_000, &rafid(), &right);
+    assert!(!is_whole(&doubts, &right) && is_number(&doubts), "{doubts:?}");
+}
+
 #[test]
 fn the_mark_of_a_late_list_stays_when_nobody_translates_it_better() {
     for (is_there, answers) in [(false, 0), (true, 0), (true, 2)] {

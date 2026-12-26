@@ -167,7 +167,7 @@ window says "Nothing to fix" only beside `ready`. With `file_id` it counts for t
 
 The names the relay works with, the app's own among them. The newest list counts, `[]` means none, and those of another file than that of the
 call are dropped. When our user picks another person, the names of the old file go at once, also when the relay is away. Every line is
-read with them and every translation is held against them. A translation that stood there before the list came gets its mark then:
+read with them and every translation is held against them. A translation that stood there before the list came gets its mark then, in the newest 60 lines and also beside the mark of a number:
 
 ```json
 {"in": "file_names", "data": {"file_id": "p_james", "names": [{"id": "n-c1", "kind": "person", "forms": ["James", "جيمس", "جیمز"]}]}}

@@ -90,6 +90,40 @@ class TheCount(unittest.TestCase):
         self.assertEqual(six.look(line, facts, "ندفع يوم الاثنين.", [], "ar")[0][0], ("amount 500 riyal", "missing"))
         self.assertEqual(six.look(line, facts, "ندفع 500 ريال يوم الاثنين و200 ريال بعدين.", [], "ar")[1], [("amount 200 riyal", False)])
 
+    def test_a_mark_at_one_fact_says_nothing_of_another(self):
+        line = ("If Rashid agrees we pay 500 riyals and only we did not sign.", "en")
+        facts = [["amount", 500, "riyal", ""], ["not", None, None, ""]]
+        # The record writes the id of a fact at every wrong number: that is a mark for this number, and for nothing else.
+        told = [("amount", 500, "riyal")]
+        self.assertEqual(six.look(line, facts, "ندفع 300 ريال ووقعنا.", [(5, 13)], "ar", ("if", "only"), told)[0], [("amount 500 riyal", "marked"), ("not", "SILENT"), ("if", "SILENT"), ("only", "SILENT")])
+        self.assertEqual(six.look(line, facts, "ندفع وما وقعنا.", [(0, 4)], "ar", (), told)[0], [("amount 500 riyal", "marked"), ("not", "right")])
+        self.assertEqual(six.look(line, facts, "ندفع ووقعنا.", [(0, 4)], "ar", (), [("not", None, None)])[0], [("amount 500 riyal", "missing"), ("not", "marked")])
+        two = [["amount", 500, "riyal", ""], ["amount", 900, "riyal", ""]]
+        self.assertEqual(six.look(line, two, "ندفع.", [], "ar", (), told)[0], [("amount 500 riyal", "marked"), ("amount 900 riyal", "missing")])
+        # The ear heard 700, so the mark speaks of a number that nobody said.
+        self.assertEqual(six.look(line, two[:1], "ندفع.", [], "ar", (), [("amount", 700, "riyal")])[0], [("amount 500 riyal", "marked")])
+
+    def test_what_a_mark_speaks_of_comes_from_the_line(self):
+        row = {"line": {"shown": {"text": "We pay 500 riyals."}, "facts": [{"id": "f1", "kind": "amount", "value": 500, "unit": "riyal", "state": "clear"}, {"id": "f2", "kind": "not", "value": None, "state": "ask"}],
+                        "translation": {"text": "ندفع 300 ريال.", "doubt": [{"at": [5, 13], "fact_id": "f1"}, {"at": [0, 4]}]}}}
+        text, marks, told = six.joined([row], "translation")
+        self.assertEqual((marks, told), ([(5, 13), (0, 4)], [("amount", 500, "riyal"), ("not", None, None)]))
+
+        self.assertEqual([six.as_in_a_sheet({"kind": kind, "value": value}) for kind, value in (("time", {"min": 540}), ("date", {"day": 11, "month": 6}), ("month", 10), ("amount", None))],
+                         [("time", 540, None), ("date", "11-6", None), ("month", "10", None), ("amount", None, None)])
+
+    def test_a_line_that_nobody_said_counts_as_invented(self):
+        call = [{"side": "me", "start_ms": 0, "end_ms": 1000, "n": 1}]
+        row = lambda start: {"line": {"side": "me", "start_ms": start, "end_ms": start + 900}}  # noqa: E731
+        found, alone = six.groups(call, [row(50), row(5000)])
+        self.assertEqual(([len(rows) for _, rows in found], [one["line"]["start_ms"] for one in alone]), ([1], [5000]))
+        self.assertEqual(six.look(("", "en"), [], "ندفع 200 ريال وما وقعنا.", [], "ar")[1], [("amount 200 riyal", False), ("not", False)])
+
+    def test_a_word_with_two_meanings_is_shown_to_a_person(self):
+        self.assertEqual([six.is_unsure(kind, text, lang) for kind, text, lang in (
+            ("if", "You should come.", "en"), ("if", "If you come, we start.", "en"), ("if", "جب آپ آئیں", "ur"), ("only", "He just left.", "en"), ("only", "بس خمسة", "ar"),
+            ("only", "فقط خمسة", "ar"), ("only", "یہ ہی ہے", "ur"), ("only", "صرف پانچ", "ur"))], [True, False, True, True, True, False, True, False])
+
     def test_two_numbers_that_change_places_are_no_right_ones(self):
         facts = [["amount", 500, "riyal", ""], ["amount", 300, "riyal", ""]]
         result, _ = six.look(("500 riyals now and 300 riyals later.", "en"), facts, "300 ريال الآن و500 ريال لاحقا.", [], "ar")
