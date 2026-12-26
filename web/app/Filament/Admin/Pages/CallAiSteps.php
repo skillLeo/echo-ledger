@@ -66,6 +66,12 @@ class CallAiSteps extends Page
         'range' => 'It was saved as on, but calls do not ask it, because what is saved is out of its range (:fields): the usual number stands there now.',
     ];
 
+    /**
+     * Beside a kind whose saved numbers are not the usual ones: those may have changed since it was saved. Nothing is raised
+     * by itself, because it is money.
+     */
+    public const USUAL = 'Other numbers than the usual ones are saved here. The usual ones: :seconds seconds, :asks questions, :cents US cents. To use them, write them here and save.';
+
     /** The fields of a row, as the form and the log name them. */
     private const FIELDS = ['on', 'seconds', 'asks', 'cents', 'fast'];
 
@@ -215,6 +221,8 @@ class CallAiSteps extends Page
                 ->helperText(fn (AiSteps $steps): string => self::needs($id, $steps) ?? self::asks($id, $steps->openModels($row['models']))),
             Text::make(fn (AiSteps $steps): string => __(self::LIMITS['range'], ['fields' => implode(', ', self::outOfRange($id, $steps))]))
                 ->visible(fn (AiSteps $steps): bool => self::outOfRange($id, $steps) !== [])->columnSpanFull(),
+            Text::make(fn (AiSteps $steps): string => __(self::USUAL, self::usual($id, $steps)))
+                ->visible(fn (AiSteps $steps): bool => self::isUnusual($id, $steps))->columnSpanFull(),
             TextInput::make("asks.{$id}.seconds")->label(self::labels($id)['timeout_ms'])
                 ->suffix('seconds')->numeric()->step(0.1)->required()->minValue(AiSteps::MIN_MS / 1000)->maxValue(AiSteps::longest($id) / 1000),
             TextInput::make("asks.{$id}.asks")->label(self::labels($id)['most_asks'])->integer()->required()->minValue(1)->maxValue(AiSteps::MAX_ASKS),
@@ -243,6 +251,22 @@ class CallAiSteps extends Page
     private static function outOfRange(string $id, AiSteps $steps): array
     {
         return ($steps->row($id)['on'] ?? false) ? array_values(array_intersect_key(self::labels($id), array_flip($steps->missing($id)))) : [];
+    }
+
+    /** Whether a number is saved for this kind that calls can use and that is not the usual one. */
+    private static function isUnusual(string $id, AiSteps $steps): bool
+    {
+        $row = (array) $steps->row($id);
+
+        return array_any($steps->usual($id), static fn (?int $usual, string $limit): bool => $row[$limit] !== null && $row[$limit] !== $usual);
+    }
+
+    /** @return array{seconds: string, asks: string, cents: string} the usual numbers as the fields of the page have them */
+    private static function usual(string $id, AiSteps $steps): array
+    {
+        $usual = $steps->usual($id);
+
+        return ['seconds' => (string) ($usual['timeout_ms'] / 1000), 'asks' => (string) $usual['most_asks'], 'cents' => (string) $usual['most_cents']];
     }
 
     /**
