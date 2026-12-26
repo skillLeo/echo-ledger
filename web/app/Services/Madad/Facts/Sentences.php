@@ -66,6 +66,10 @@ final class Sentences
         $parts = [];
         for ($at = 0; $at < $length; $at = $end + 1) {
             [$from, $end] = self::around($text, $at, $at, clauses: true);
+            // Without the space in front, as `around` gives it: else the first part of a sentence begins before the sentence does.
+            while ($from < $end && trim($cut['chars'][$from]) === '') {
+                $from++;
+            }
             if ($end > $from) {
                 $parts[] = [$from, $end];
             }

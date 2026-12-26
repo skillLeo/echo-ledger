@@ -246,7 +246,8 @@ final class Belongs
                 return false;
             }
         }
-        $behind = array_map(static fn (array $per): ?array => Nearby::wordAfter($line, $per[1]), $pers);
+        // The thing behind "every". Behind "every month" stands something else: "every month we meet", «كل شهر نتقابل».
+        $behind = array_map(static fn (array $per): ?array => in_array($per[2], self::OFTEN, true) ? null : Nearby::wordAfter($line, $per[1]), $pers);
         array_push($free, ...array_filter($behind));
 
         return Nearby::isOnly([...self::SMALL, ...self::HOW_OFTEN], $text, $lang, $free);
