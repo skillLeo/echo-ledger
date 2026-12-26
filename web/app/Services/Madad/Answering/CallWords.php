@@ -60,13 +60,17 @@ final class CallWords
 
     /**
      * The last place where the first part of [$value] was said; null when it was not found. A price and its day may stand in two
-     * lines, and the day of another line is no day of this one: so only one part is looked for, and `part` says which.
+     * lines, and the day of another line is no day of this one: so only one part is looked for, and `part` says which. Beside a
+     * percent the amount is only counted from it: the percent is what people say, and the amount is looked for when nobody said it.
      *
      * @param  Value  $value
      * @return Place|null
      */
     public function find(array $value): ?array
     {
+        if (isset($value['percent'], $value['money'])) {
+            return $this->find(array_diff_key($value, ['money' => 0, 'unit' => 0])) ?? $this->find(array_diff_key($value, ['percent' => 0]));
+        }
         $part = array_find(['money', 'percent', 'date', 'time'], static fn (string $part): bool => isset($value[$part]));
         if ($part === null) {
             return null;

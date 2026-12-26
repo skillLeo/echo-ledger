@@ -351,6 +351,44 @@ it('writes no text for two people who asked, because each of them would read wha
     expect(pageText(pageGet(pageLink($w, 'james'))->assertOk()))->not->toContain('4,700');
 });
 
+it('empties the box when the answers changed while the owner was reading, so that nobody reads what somebody else wanted', function (bool $isTakenBack) {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w, 'james'), pageLink($w, 'helen')];
+    $asks = static function (string $token, string $name, string $money): void {
+        $sheet = pageTap($token, pageTap($token, pageGet($token)->assertOk(), 'step', 'change')->assertOk(), 'do', 'line:0')->assertOk();
+        pageTap($token, pageTap($token, $sheet, 'do', 'put:0', ['f[why]' => 'want', 'f[money]' => $money])->assertOk(), 'answer', 'changes', ['name' => $name])->assertOk();
+    };
+    $asks($james, 'James Carter', '4,800');
+    $page = answerGet($w, '?lang=en')->assertOk();
+    // The text the app wrote about James's wish is in the box, and before it is sent Helen asks for something else.
+    $sent = answerForm($page, 'reply', ['a['.answerIds($page)[0].']' => 'accept', 'note' => 'Website, 8 pages: 4,800 SAR is fine.']);
+    if ($isTakenBack) {
+        pagePress($james, ['answer' => 'back'])->assertOk();
+    }
+    $asks($helen, 'Helen Ward', '4,700');
+
+    // An answer that is not complete says so first in some orders: the box is empty all the same.
+    $half = array_diff_key($sent, ['a' => 0]);
+    expect(trim((string) pageDocument(answerSend($w, $half))->querySelector('#note')?->textContent))->toBe('');
+    $again = answerSend($w, $sent)->assertStatus(409)->assertSee('Nothing was sent');
+    expect(trim((string) pageDocument($again)->querySelector('#note')?->textContent))->toBe('')->and($w['door']->page($w['page'])->version())->toBe(1);
+})->with(['both ask now' => false, 'only Helen asks now' => true]);
+
+it('keeps the words of the owner when only something in their answer was missing', function () {
+    [$w] = answerThreeChanges();
+    $page = answerPress($w, answerGet($w)->assertOk(), 'reply', ['note' => 'MARKNOTE'])->assertStatus(422);
+    expect(pageDocument($page)->querySelector('#note')?->textContent)->toBe('MARKNOTE');
+});
+
+it('looks for the old percent when an amount is asked for instead of it', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $line = array_find($w['door']->page($w['page'])->body()['points'], static fn (array $line): bool => isset($line['value']['percent'], $line['value']['date']));
+    pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'picks' => '', 'changes' => json_encode([['id' => 'c1', 'kind' => 'change', 'why' => 'want', 'line' => $line['id'], 'value' => ['money' => 200000, 'unit' => 'SAR']]])])->assertOk();
+    answerCall($w, ['You pay 50 percent first']);
+    expect(pageText(answerGet($w, '?lang=en')->assertOk()))->toContain('50% was said at 0:00')->not->toContain('I did not find this in the call');
+});
+
 it('takes only what a line has out of a press, and a press made by hand breaks nothing', function (array $sent) {
     [$w] = answerThreeChanges();
     $page = $w['door']->page($w['page']);

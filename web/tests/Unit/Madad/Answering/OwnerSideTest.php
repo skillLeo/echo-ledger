@@ -54,6 +54,13 @@ it('says which part of a value it looked for, because the call may have the perc
         ->and($call->find(['date' => '2027-01-12']))->toMatchArray(['part' => 'date']);
 });
 
+it('looks for the percent first, and for the amount that is counted from it only when nobody said the percent', function () {
+    $first = ['percent' => 50, 'money' => 250000, 'unit' => 'SAR', 'date' => '2027-01-05'];
+    expect(heardCall(['You pay 50 percent first', 'The logo is 2,500 riyals'])->find($first))->toMatchArray(['part' => 'percent', 'start_ms' => 0])
+        ->and(heardCall(['You pay 2,500 riyals first'])->find($first))->toMatchArray(['part' => 'money'])
+        ->and(heardCall(['We go live on 5 January'])->find($first))->toBeNull();
+});
+
 it('reads each day once, however many changes are looked for in a call full of days', function () {
     $begun = microtime(true);
     $call = heardCall(array_fill(0, 3000, 'We meet on Thursday next week, not on 18 January and not after Eid'), 0.4);

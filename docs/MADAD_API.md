@@ -1771,6 +1771,7 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
 - **The `note`** goes only to those whose changes it answers. Their page shows it above the lines; nobody else's does.
 - **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
   It never says that something was said in the call. With more than one who asked there is none: one text goes to all of them.
+  When somebody asked or took back while the owner was reading, the box is emptied: its text was about other wishes.
   It follows what the owner chooses, until they change a word of it.
 - **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
   saved as plain text and read on lock screens. The email stays general.

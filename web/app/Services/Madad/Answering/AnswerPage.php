@@ -199,9 +199,11 @@ final class AnswerPage
             return null;
         }
         $call = $this->call();
+        // Of the old line only the part that would change: beside a new day its old price says nothing. An amount and a percent stand
+        // for each other, so "2,000 SAR" instead of "50%" asks for the old percent.
+        $parts = [...($new ?? []), 'unit' => '', ...(isset($new['money']) || isset($new['percent']) ? ['money' => 0, 'percent' => 0] : [])];
 
-        // Of the old line only the part that would change: beside a new day its old price says nothing.
-        return ['new' => $new === null ? null : $this->placeOf($new, $lang), 'old' => $old === null ? null : $this->placeOf($new === null ? $old : array_intersect_key($old, [...$new, 'unit' => '']), $lang),
+        return ['new' => $new === null ? null : $this->placeOf($new, $lang), 'old' => $old === null ? null : $this->placeOf($new === null ? $old : array_intersect_key($old, $parts), $lang),
             'until' => $call?->until, 'hasCall' => $call !== null];
     }
 

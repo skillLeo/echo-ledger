@@ -223,7 +223,9 @@ final class AnswerPageController extends Controller
             'frames' => $answer->together($asked),
             'chosen' => $no === null ? [] : self::strings($request->post('a')),
             'offers' => $no === null ? [] : self::offers($request),
-            'note' => $no === null ? '' : mb_substr(mb_scrub(self::text($request, 'note')), 0, AnswerPage::LETTERS * 2),
+            // The text in the box is about the wishes they looked at. When somebody asked or took back since then, it could tell one person
+            // what another one wanted, so it goes and is written again.
+            'note' => $no === null || ! hash_equals($page->standing(), self::text($request, 'seen')) ? '' : mb_substr(mb_scrub(self::text($request, 'note')), 0, AnswerPage::LETTERS * 2),
             'fair' => $screen === 'changes' ? $this->fair($answer, $asked, $language) : [],
             'look' => new PageLook($page, $page->owner, $language),
             'marks' => $marks,
