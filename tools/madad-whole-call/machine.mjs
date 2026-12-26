@@ -36,8 +36,9 @@ const NOBODY_ELSE = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127
 const run = promisify(execFile);
 
 /** The rules of the lines read their tables with the first line of a call. Built without this it takes them 0.4 s, and that
- * line is over before its second ear is back. The app that people get is built like this in all its parts. */
-const QUICK = ['madad-core', 'madad-record', 'serde_json', 'indexmap', 'hashbrown', 'memchr', 'unicode-normalization'].flatMap((name) => ['--config', `profile.dev.package.${name}.opt-level=3`]);
+ * line is over before its second ear is back. And the sound of both sides is packed while they speak: on a busy computer that took longer
+ * than the speaking, so the app threw sound away and the second ear heard nothing. The app that people get is built like this in all its parts. */
+const QUICK = ['unsafe-libopus', 'madad-sound', 'madad-ear', 'madad-core', 'madad-record', 'serde_json', 'indexmap', 'hashbrown', 'memchr', 'unicode-normalization'].flatMap((name) => ['--config', `profile.dev.package.${name}.opt-level=3`]);
 
 async function freePort() {
   const server = createServer();

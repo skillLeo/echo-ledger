@@ -15,14 +15,21 @@ pub(super) fn has_lists(lang: &str) -> bool {
     madad_core::key_facts::LANGS.contains(&lang)
 }
 
-/// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round. And a line in
-/// two languages is no English one, however many of its words are English: the lists of the others know English numbers, dates and "not" too,
-/// and the English ones know no مو.
+/// The language a line is read in. An engine gives a line in two languages the one of most of its words, and the English lists know no
+/// مو: a line with Arabic or Urdu words is never read as an English one. The lists of those know English numbers, dates and "not" too.
+pub(super) fn read_in<'a>(text: &str, lang: &'a str) -> &'a str {
+    if language(lang) != "en" || !text.chars().any(is_arabic) {
+        return lang;
+    }
+    // Urdu writes these two in its own way, also in a word that has no other letter of its own: کل, کی.
+    if text.contains(['ک', 'ی']) { "ur" } else { madad_core::key_facts::guess_lang(text) }
+}
+
+/// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round.
 fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
     let letters = || text.chars().filter(|c| c.is_alphabetic());
     let other = letters().filter(|c| !c.is_ascii()).count();
-    match language(lang) {
-        "en" if text.chars().any(is_arabic) => madad_core::key_facts::guess_lang(text),
+    match language(read_in(text, lang)) {
         "ur" if other == 0 && letters().next().is_some() => "ur-Latn",
         "ur-Latn" if other * 2 > letters().count() => "ur",
         lang => lang,

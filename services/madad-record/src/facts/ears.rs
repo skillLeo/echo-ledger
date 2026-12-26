@@ -91,7 +91,10 @@ pub(super) fn written(one: &Text, other: Option<&Text>, names: Option<&NameList>
 
 /// `keep`: the line has settled without ear 2, so its words stay.
 pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &NameList, keep: bool) -> Heard {
-    let (ear1, ear2, lang) = (&*one.read, &*two.read, one.lang);
+    // One ear wrote a line in two languages and the other one all of it in English: for the Arabic lists that would be no Arabic at all,
+    // and nobody would compare them. What only those lists know is a doubt of its own, as each text is read with its own words.
+    let lang = if two.lang == "en" { two.lang } else { one.lang };
+    let (ear1, ear2) = (&*one.read, &*two.read);
     let settled = settle::settle(ear1, Some(ear2), lang, &not_sure(words), keep.then_some("ear1"), Some(names));
     let first_lost = key_facts::wrong_script(ear1, lang);
     Heard {

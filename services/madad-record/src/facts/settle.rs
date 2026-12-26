@@ -343,16 +343,20 @@ impl Pair<'_> {
         let mut open = Vec::new();
         self.names(heard, &mut left, &mut right, &mut open);
         self.values(heard, &mut left, &mut right, &mut open);
+        // A "no" that is said twice needs its partner once. A "not" that the other ear has nowhere is a doubt, also where the shared rules
+        // see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
+        let nowhere = |piece: &Piece| piece.kind == "not" && !both.iter().any(|(i, _)| self.ones[*i].kind == "not");
         let mut alone = Vec::new();
         for i in (0..self.ones.len()).filter(|i| left[*i]) {
-            if self.settled(&self.ones[i], heard.differs.iter().filter_map(|d| d.first.as_ref())) {
+            let differs = heard.differs.iter().filter_map(|d| d.first.as_ref());
+            if self.settled(&self.ones[i], differs) && !nowhere(&self.ones[i]) {
                 alone.push(i);
             } else {
                 open.push((Side::Fact(i), Side::Nothing));
             }
         }
         let second = |j: &usize| self.settled(&self.twos[*j], heard.differs.iter().filter_map(|d| d.second.as_ref()));
-        open.extend((0..self.twos.len()).filter(|j| right[*j] && !second(j)).map(|j| (Side::Nothing, Side::Fact(j))));
+        open.extend((0..self.twos.len()).filter(|j| right[*j] && (!second(j) || nowhere(&self.twos[*j]))).map(|j| (Side::Nothing, Side::Fact(j))));
         Outcome { both, open, alone }
     }
 

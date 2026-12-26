@@ -56,6 +56,11 @@ pub struct InTranslation {
     pub keep: Vec<String>,
 }
 
+/// The language these words are read in, when the engine says `lang`: whoever looks for a fact again must read them the same way.
+pub fn read_in<'a>(text: &str, lang: &'a str) -> &'a str {
+    text::read_in(text, lang)
+}
+
 /// Where the facts of a line that is still spoken stand, in the order of the text: kind and place. They are painted grey
 /// from their first moment, so a price never goes white, grey and white again.
 pub fn moving(text: &str, lang: &str, names: &NameList) -> Vec<(String, Place)> {

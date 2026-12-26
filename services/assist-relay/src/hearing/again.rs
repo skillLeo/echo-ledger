@@ -527,7 +527,7 @@ pub(super) struct Of<'a> {
 
 impl Of<'_> {
     fn lang(&self) -> &str {
-        self.lang.unwrap_or_else(|| guess_lang(self.heard))
+        facts::read_in(self.heard, self.lang.unwrap_or_else(|| guess_lang(self.heard)))
     }
 }
 

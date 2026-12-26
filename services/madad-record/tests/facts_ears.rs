@@ -962,6 +962,55 @@ fn a_fact_of_the_finished_line_never_goes_away() {
     }
 }
 
+/// An engine calls a line in two languages by the one of most of its words. The English lists know no مو, so in a whole hour each
+/// "not" of such a line was lost, and the line looked sure.
+#[test]
+fn a_line_in_two_languages_is_read_with_the_words_of_both() {
+    let nots = |settled: &Settled| -> Vec<String> { short(settled).into_iter().filter(|row| row.split(' ').nth(1) == Some("not")).collect() };
+    for (line, other) in [
+        ("The breakfast مو included.", "The breakfast included."),
+        ("The breakfast included.", "The breakfast مو included."),
+        ("So we call مع Ahmed ووليد.", "So we call مع Ahmed مو وليد."),
+        ("The delivery نہیں included.", "The delivery is included."),
+    ] {
+        let settled = settle("en", line, other, "");
+        assert!(short(&settled).iter().any(|row| row.starts_with("checking") && row.contains("not")), "{line} / {other}: {:#?}", short(&settled));
+    }
+    for line in ["The breakfast مو included.", "The delivery نہیں included."] {
+        let both = settle("en", line, line, "");
+        assert!(matches!(&nots(&both)[..], [one] if one.starts_with("clear")), "{line}: {:#?}", short(&both));
+        assert_eq!(finished(&heard(line, "en"), &names()).1.iter().filter(|f| f.kind == "not").count(), 1, "{line}");
+    }
+    // Digits and marks of Arabic alone are no Arabic words, and English words in it are read as before.
+    for (line, facts) in [("Pay ٥٠٠٠ riyals، please", 1), ("The minimum 54 كرسي before the 15th of February.", 2)] {
+        assert_eq!(finished(&heard(line, "en"), &names()).1.len(), facts, "{line}");
+    }
+}
+
+/// The shared rules leave a "not" alone where the other ear wrote a word that may hold one. It was grey then, though the two ears had
+/// written two things.
+#[test]
+fn a_not_that_only_one_ear_has_is_always_a_doubt() {
+    for (line, other) in [
+        ("الورشة مب فاتحة اليوم.", "الورشة مبفاتحة اليوم."),
+        ("ميوسف، خالد يدفع اليوم.", "موسى فخالد يدفع اليوم."),
+        ("السعر ما ينفع اليوم.", "السعر ينفع اليوم."),
+    ] {
+        for (one, two) in [(line, other), (other, line)] {
+            let names = names();
+            let job = job(one, "ar", words(one, &[]), &names);
+            for settled in [with_ear2(&job, &ear2(two), &names), with_late_ear2(&job, &ear2(two), &names)] {
+                let nots = settled.facts.iter().filter(|f| f.kind == "not" || f.readings.iter().any(|r| r.kind.as_deref() == Some("not")));
+                let alone: Vec<String> = nots.filter(|f| state(f) != "checking").map(|f| settled_row(f, &settled.shown.text)).collect();
+                assert!(alone.is_empty(), "{one} / {two}: {alone:?}");
+            }
+        }
+    }
+    // Said twice by one ear and once by the other: nothing is lost.
+    let twice = settle("ar", "لا ما نقدر اليوم.", "ما نقدر اليوم.", "");
+    assert!(twice.facts.iter().all(|f| state(f) != "checking"), "{:#?}", short(&twice));
+}
+
 #[test]
 fn a_name_that_is_not_sure_belongs_to_nobody() {
     let two = |a: &str, b: &str| {
