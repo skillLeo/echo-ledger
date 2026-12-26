@@ -59,8 +59,8 @@ object SettingsSearch {
     fun pageTitle(res: Resources, page: String): String = SettingsTree.pageTitles[page]?.let(res::getString) ?: page
 
     private fun path(res: Resources, item: SettingsIndex.Item): String {
-        val goal = SettingsTree.goalOf(item.page)?.let { res.getString(it.title) }.orEmpty()
         val page = pageTitle(res, item.page)
+        val goal = SettingsTree.goalOf(item.page)?.let { res.getString(it.title) } ?: return page
         return if (page == goal) goal else res.getString(R.string.v2_set_path, goal, page)
     }
 
@@ -77,19 +77,23 @@ object SettingsSearch {
      * The settings matching [query]: the index's own ranking (English and Roman Urdu words), then any whose title in
      * the screen's language contains the query (Urdu), then v2's own by their words. Nothing for a blank query; signed
      * out ([signedIn] false), nothing of Profile's, as there is no profile to open; a setting behind a server flag only
-     * while [isOn] says that flag is on (Bottom bar with `sidebar_custom`, [SettingsIndex.flagged]).
+     * while [isOn] says that flag is on (Bottom bar with `sidebar_custom`, [SettingsIndex.flagged]); Labels' is found
+     * only signed in too, as Settings offers it ([labelsOffered]).
      */
     fun search(res: Resources, query: String, signedIn: Boolean = true, isOn: (String) -> Boolean = { false }): List<SettingHit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        val shown = items().filter { (signedIn || it.page != "profile") && SettingsIndex.shown(it, isOn) }.associateBy { it.id }
+        val own = SettingsTree.extraItems + SettingsTree.labelItems
+        val shown = (items() + SettingsTree.labelItems)
+            .filter { (signedIn || it.page !in setOf("profile", LABELS_PAGE)) && SettingsIndex.shown(it, isOn) }
+            .associateBy { it.id }
         val ranked = SettingsIndex.search(q, isOn).map { it.item.id }.filter { it in shown }
         // In the screen's language, by a setting's title or its page's ("اسٹوریج" finds Storage's settings).
         val localized = shown.values.filter {
             itemTitle(res, it).contains(q, ignoreCase = true) || pageTitle(res, it.page).contains(q, ignoreCase = true)
         }.map { it.id }
         val words = q.lowercase().split(' ').filter { it.isNotBlank() }
-        val extra = SettingsTree.extraItems.filter { it.id in shown }.filter { item ->
+        val extra = own.filter { it.id in shown }.filter { item ->
             words.all { w -> "${item.title} ${item.keywords}".lowercase().contains(w) }
         }.map { it.id }
         return (ranked + localized + extra).distinct().map { id ->

@@ -100,7 +100,7 @@ describe("the recording page in Urdu", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "ایکسپورٹ" }));
     // A file type after Urdu words keeps its dot in front: "(.docx)" in a left-to-right isolate, never "(docx.)" (BW-80).
     expect(within(screen.getByRole("menu", { name: "ایکسپورٹ" })).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "ورڈ \u2066(.docx)\u2069", "PDF (پرنٹ)", "متن \u2066(.txt)\u2069", "مارک ڈاؤن \u2066(.md)\u2069", "سب ٹائٹلز \u2066(.srt)\u2069", "ویب سب ٹائٹلز \u2066(.vtt)\u2069", "JSON (.json)",
+      "ورڈ \u2066(.docx)\u2069", "\u200FPDF (پرنٹ)", "متن \u2066(.txt)\u2069", "مارک ڈاؤن \u2066(.md)\u2069", "سب ٹائٹلز \u2066(.srt)\u2069", "ویب سب ٹائٹلز \u2066(.vtt)\u2069", "JSON (.json)",
       // AIX-01: AI کے لیے، اسکرینز کے ساتھ (its group's name).
       "ZIP (.zip)", "PDF (.pdf)",
     ]);
@@ -130,7 +130,7 @@ describe("the recording page in Urdu", () => {
     Object.assign(navigator, { clipboard: { writeText } });
     await open(call({ client: ACME }));
     const bar = screen.getByRole("toolbar", { name: "شیئر، کاپی اور ایکسپورٹ" });
-    expect(within(bar).getByRole("button", { name: "WhatsApp پر بھیجیں…" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "\u200FWhatsApp پر بھیجیں…" })).toBeInTheDocument();
     expect(within(bar).getByRole("button", { name: /ایکسپورٹ/ })).toHaveAttribute("title", "PDF (پرنٹ) آپ کے براؤزر میں پرنٹ والا صفحہ کھولتا ہے: وہاں Save as PDF چنیں۔");
     fireEvent.click(within(bar).getByRole("button", { name: "متن کاپی کریں" }));
     await act(flushAsync);
@@ -400,7 +400,7 @@ describe("the organise dialogs in Urdu, with their messages", () => {
 
   it("Send to WhatsApp: the three ways and what each sends", async () => {
     render(<WhatsAppDialog item={makeItem("a")} text="Hello" hasAudio onClose={vi.fn()} say={say} />);
-    const dialog = screen.getByRole("dialog", { name: "WhatsApp پر بھیجیں" });
+    const dialog = screen.getByRole("dialog", { name: "\u200FWhatsApp پر بھیجیں" });
     expect(within(dialog).getAllByRole("button").map((b) => b.textContent)).toEqual(expect.arrayContaining(["صرف متن", "متن اور آواز", "لنک (7 دن تک چلے گا)", "منسوخ کریں"]));
     expect(dialog).toHaveTextContent("جس کے پاس یہ لنک ہو، وہ 7 دن تک پڑھ اور سن سکتا ہے۔");
   });

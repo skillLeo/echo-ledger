@@ -59,7 +59,7 @@ describe("SignInView in an Urdu window (signed out, the window keeps the languag
       setup();
       expect(screen.getByRole("heading", { name: "EchoLedger میں سائن اِن کریں" })).toBeInTheDocument();
       fireEvent.click(button("مزید اختیارات"));
-      expect(await screen.findByRole("button", { name: "Google کے ساتھ جاری رکھیں" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "\u200FGoogle کے ساتھ جاری رکھیں" })).toBeInTheDocument();
       noEnglish();
       fireEvent.change(screen.getByLabelText(/^ای میل/), { target: { value: "new@example.test" } });
       fireEvent.click(button("جاری رکھیں"));

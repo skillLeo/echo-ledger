@@ -213,7 +213,8 @@ final class TranscriptStore
     /**
      * The engine a recording on Auto should go to once its language is known, or null to keep this result: only a
      * final transcript, once, when the detected language's own list starts with another engine that has its key. Never
-     * one made with the person's own key: the other engine would run on the server's key, unbilled.
+     * one made with the person's own key: the other engine would run on the server's key, unbilled. Never an engine this
+     * run already gave up (EngineFallbackJob): what the backup engine heard would be dropped to wait for it once more.
      */
     private function rerouteEngine(Transcript $transcript, NormalizedTranscript $result): ?SttProviderKey
     {
@@ -229,7 +230,9 @@ final class TranscriptStore
         $session = $transcript->captureSession;
         $route = app(LanguageRouter::class)->final($detected, FinalTranscriptCoordinator::useCaseFor($session), $session);
 
-        return $route->provider !== $transcript->providerKey() && ! $route->fallback ? $route->provider : null;
+        $tried = array_column(is_array($meta['route']['tried'] ?? null) ? $meta['route']['tried'] : [], 'engine');
+
+        return $route->provider !== $transcript->providerKey() && ! $route->fallback && ! in_array($route->provider->value, $tried, true) ? $route->provider : null;
     }
 
     /**

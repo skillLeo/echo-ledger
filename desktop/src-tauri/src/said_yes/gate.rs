@@ -115,6 +115,7 @@ fn pressed(answers: &[(Question, u64)]) -> String {
 /// Everybody said yes: the call starts, as the start that waited wanted it.
 async fn begin(app: &AppHandle, start: Start) {
     let Start { source, by_itself, wants, yes } = start;
+    let by_itself = by_itself && crate::detect::knows_which(app);
     let state = app.state::<crate::AppState>();
     if wants.project.is_some() {
         *state.record_into.lock().unwrap_or_else(|p| p.into_inner()) = wants.project;
@@ -152,6 +153,11 @@ pub fn asked(started: AppResult<()>) -> AppResult<()> {
 pub fn recording_over(app: &AppHandle) {
     held().recording_over();
     tell(app);
+}
+
+/// Whether the recording that runs began with a yes of the call window, and nobody said no to it since.
+pub fn runs() -> bool {
+    held().given().is_some()
 }
 
 /// The app saw that a call is over: the next one is asked for.
@@ -447,6 +453,7 @@ mod tests {
             assert!(commands[line..at].contains("crate::said_yes::gate::asked(crate::start_log::by("), "{start}");
             assert_eq!(commands.matches(&format!("crate::actions::{start}")).count(), 1, "{start}");
         }
+        assert!(commands.contains("crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::detect::record_offered(&app)).await)?;"));
     }
 
     #[test]

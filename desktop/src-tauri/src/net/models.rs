@@ -1241,9 +1241,36 @@ pub struct EntitlementPlan {
     pub expires_at: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub trial_minutes_left: Option<f64>,
+    /// Since 2.0.0-cw: on this plan the person's own key goes on once the month's minutes are used up.
+    #[serde(default, deserialize_with = "lenient")]
+    pub own_key_after_minutes: Option<bool>,
+    /// Since 2.0.0-aq: the free trial while it runs, else none.
+    #[serde(default, deserialize_with = "lenient")]
+    pub trial: Option<RunningTrial>,
     /// Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none.
     #[serde(default, deserialize_with = "lenient")]
     pub next: Option<NextPlan>,
+    /// Since 2.0.0-bt: the free trial this account may still start, else none.
+    #[serde(default, deserialize_with = "lenient")]
+    pub trial_offer: Option<TrialOffer>,
+}
+
+/// The free trial while it runs (`plan.trial`): the days left, and the plan it goes back to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunningTrial {
+    #[serde(default, deserialize_with = "lenient")]
+    pub ends_at: Option<String>,
+    pub days_left: i64,
+    #[serde(default, deserialize_with = "lenient")]
+    pub after: Option<String>,
+}
+
+/// A free trial that may still start (`plan.trial_offer`): the console's page for it, its days and the plan it gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrialOffer {
+    pub url: String,
+    pub days: i64,
+    pub plan: String,
 }
 
 /// A plan change waiting to start (`plan.next`, and `waiting` in the plan-change preview; since 2.0.0-ap).

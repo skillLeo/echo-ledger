@@ -103,6 +103,8 @@ export interface AppStatus {
   /** The last Ready check (Phase 1C): null before the first one. */
   callsReady?: boolean | null;
   readyProblems?: number;
+  /** A call goes on with nothing recording it, after its "Record?" question: the status line offers to (recordOffered). */
+  callOffered?: boolean;
   /** What the server says to every app (v1.6, P2.7); missing from an older core. */
   server?: ServerNotices;
   /** Said once after "Keep automatically" became Ask me; null otherwise (missing from an older core). */
@@ -208,6 +210,9 @@ export interface EntitlementPlan {
   color: string | null;
   expires_at: string | null;
   trial_minutes_left: number | null;
+  /** Since 2.0.0-cw: on this plan (the free one, with minutes) the person's own key is used once the month's minutes are
+   *  used up; absent from an older server. */
+  own_key_after_minutes?: boolean;
   /** Since 2.2: the free Pro trial while it runs (`days_left`, and the plan it goes back to), else null or absent. */
   trial?: { days_left: number; after?: string | null } | null;
   /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
@@ -3016,6 +3021,8 @@ export const api = {
   toggleMicNote: () => invoke<AppStatus>("toggle_mic_note"),
   /** Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop. */
   recordNow: () => invoke<AppStatus>("record_now"),
+  /** "Record this call?" in the status line: the call whose question is over (AppStatus.callOffered), with both sides. */
+  recordOffered: () => invoke<AppStatus>("record_offered"),
   /** Record here (a project's page, projects_v2): Record now, the recording filed into the project from its start. */
   recordInto: (clientId: string) => invoke<AppStatus>("record_into", { clientId }),
   // The Ready check (Phase 1C).

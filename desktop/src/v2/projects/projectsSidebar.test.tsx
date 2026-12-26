@@ -37,6 +37,11 @@ describe("a project's looks", () => {
     expect(initialsOf({ name: "e\u0301cole Normale" })).toBe("E\u0301N");
     expect(initialsOf({ name: "اکمی ہولڈنگز" })).toBe("اہ");
     expect(initialsOf({ name: "   " })).toBe("");
+    // A sign between two words is no letter; a name of signs alone keeps them.
+    expect(initialsOf({ name: "Ali & Sons" })).toBe("AS");
+    expect(initialsOf({ name: "James · Harbor Foods" })).toBe("JH");
+    expect(initialsOf({ name: "(Q3) Audit" })).toBe("QA");
+    expect(initialsOf({ name: "🦊" })).toBe("🦊");
   });
 });
 

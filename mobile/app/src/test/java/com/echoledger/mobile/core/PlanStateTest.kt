@@ -77,4 +77,31 @@ class PlanStateTest {
         assertNull(PlanState(key = "free", monthlyMinutes = null, features = included).freeMinutes)
         assertNull(PlanState(key = "free", monthlyMinutes = 120).freeMinutes)
     }
+
+    @Test
+    fun `the own key takes over after the month's minutes only where the server says so, and goes on once it is saved`() {
+        fun plan(more: String, key: Boolean = false) = PlanState.withEntitlements(
+            PlanState(),
+            ApiJson.decodeFromString(
+                com.echoledger.mobile.data.EntitlementsDto.serializer(),
+                """{"plan":{"key":"free","name":"Free"$more},
+                   "features":{"platform_transcription":{"enabled":true,"name":"Transcription on EchoLedger"}},
+                   "limits":{"monthly_minutes":{"limit":120,"used":120}},"transcription_key":{"provider":"groq","set":$key}}"""
+            )
+        )
+        val says = ""","own_key_after_minutes":true"""
+        assertEquals(120L, plan(says).keyAfterMinutes)
+        assertTrue(plan(says).hasKeyPage)
+        assertFalse(plan(says).goesOnWithOwnKey)
+        assertTrue(plan(says, key = true).goesOnWithOwnKey)
+        // A paid plan, and an older server, which says nothing of it.
+        listOf(plan(""), plan(""","own_key_after_minutes":false""")).forEach {
+            assertNull(it.keyAfterMinutes)
+            assertFalse(it.hasKeyPage)
+        }
+        assertFalse(plan("", key = true).goesOnWithOwnKey)
+        assertTrue(plan("", key = true).hasKeyPage)
+        // The config's plan alone doesn't say it: what is known stays.
+        assertTrue(PlanState.from(null, null, keep = plan(says)).ownKeyAfterMinutes)
+    }
 }

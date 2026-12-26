@@ -27,7 +27,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, AppResult};
 use classify::SourceApp;
-use decide::{AskTracker, CallTracker, IgnoreReason, TreeAudio, Verdict, apply_app_switches, apply_call_rules, decide, identify, is_browser_tree, pick_candidate};
+use decide::{AskTracker, CallTracker, IgnoreReason, Look, Recording, TreeAudio, Verdict, Wishes, decide, identify, is_browser_tree, look, pick_candidate};
 use outcome::Sees;
 use sites::{SiteRule, strip_browser_suffix};
 use state::MicUseEvent;
@@ -251,6 +251,17 @@ impl AskTarget {
     }
 }
 
+/// A call nothing records, offered in the menu bar icon's menu and in the window's status line once its question is over
+/// ([`decide::WayBack`]): "Record this call?".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallOffer {
+    root_pid: u32,
+    /// The process (bundle id or image name).
+    name: String,
+    /// Nobody answered its question: the icon shows its dot too.
+    pub missed: bool,
+}
+
 /// Auto-mode state shared between the detection loop and the commands.
 #[derive(Default)]
 pub struct DetectState {
@@ -258,6 +269,8 @@ pub struct DetectState {
     asks: Mutex<HashMap<String, AskTarget>>,
     call: Mutex<CallTracker>,
     ask: Mutex<AskTracker>,
+    /// The call still offered, refreshed each look.
+    offer: Mutex<Option<CallOffer>>,
     far_side: Mutex<crate::audio::health::FarSideMonitor>,
     /// Whether another app plays sound, read at most every 5 s (the far-side warning on a Mac).
     playing: Mutex<crate::audio::health::PlayingCache>,
@@ -297,6 +310,24 @@ impl DetectState {
         last_not_recorded(&kept, &now_using)
     }
 
+    /// The call that goes on with nothing recording it, after its question ([`record_offered`] records it).
+    pub fn offer(&self) -> Option<CallOffer> {
+        lock(&self.offer).clone()
+    }
+
+    /// Keeps what this look offers; whether that changed.
+    fn offers(&self, now: Option<CallOffer>) -> bool {
+        let mut offer = lock(&self.offer);
+        let changed = *offer != now;
+        *offer = now;
+        changed
+    }
+
+    /// Takes out the prompts of these trees ([`Look::over`]).
+    fn take_over(&self, over: &[u32]) -> Vec<String> {
+        lock(&self.asks).extract_if(|_, t| over.contains(&t.root_pid)).map(|(id, _)| id).collect()
+    }
+
     /// Takes out the prompts that say nothing records their call: a call records now.
     fn take_refused(&self) -> Vec<String> {
         lock(&self.asks).extract_if(|_, t| t.refused).map(|(id, _)| id).collect()
@@ -311,6 +342,12 @@ impl DetectState {
     pub fn meeting(&self) -> Option<crate::screens::platform::MeetingTree> {
         lock(&self.meeting).clone()
     }
+}
+
+/// Whether the window titles of the call followed say who a recording is with (pure): never those of another app than the
+/// recording's own. One that names no app ("other": the shortcut, or a page nobody knows) takes the call's.
+fn names_its_caller(recording_source: &str, followed: SourceApp) -> bool {
+    recording_source == followed.as_str() || recording_source == SourceApp::Other.as_str()
 }
 
 /// The meeting app of this moment: the tree auto mode records, else the call app or site that holds the microphone
@@ -419,9 +456,10 @@ fn address_bars(root_pid: u32) -> Option<Vec<String>> {
     }
 }
 
-/// Goes once its clock says so; looks again often enough to follow what holds it. In the second look, going counts as
-/// Not now (the tree isn't offered again until it lets go of the microphone), also for a prompt another has replaced on
-/// the screen by then: that one stays, with its own time.
+/// Goes once its clock says so; looks again often enough to follow what holds it. In the second look, and for a page asked
+/// about without "Ask about unknown apps", going counts as Not now (the tree isn't offered again until it lets go of the
+/// microphone), also for a prompt another has replaced on the screen by then: that one stays, with its own time. Its call
+/// can still be recorded while it goes on ([`CallOffer`]).
 fn expire_ask_later(app: &AppHandle, id: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -437,11 +475,16 @@ fn expire_ask_later(app: &AppHandle, id: String) {
             match left {
                 Some(ms) => tokio::time::sleep(Duration::from_millis(ms.min(250))).await,
                 None => {
-                    let gone = lock(&app.state::<crate::AppState>().detect.asks).remove(&id);
+                    let state = app.state::<crate::AppState>();
+                    let gone = lock(&state.detect.asks).remove(&id);
                     if let Some(target) = gone {
-                        if target.v2 {
-                            lock(&app.state::<crate::AppState>().detect.ask).suppress(target.root_pid);
+                        let once = target.v2 || !state.settings().ask_unknown_apps;
+                        let mut ask = lock(&state.detect.ask);
+                        // Never for a call that is over: the one after it is asked about.
+                        if ask.missed(target.root_pid) && once {
+                            ask.suppress(target.root_pid);
                         }
+                        drop(ask);
                         hide_target(&app, &id);
                     }
                     return;
@@ -562,7 +605,16 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let state = app.state::<crate::AppState>();
     let detect = &state.detect;
     *lock(&detect.looked) = Some(Instant::now());
-    let recording = state.capture.is_recording();
+    let records = match state.capture.info().map(|i| i.mode) {
+        None => Recording::Nothing,
+        Some(crate::audio::RecordingMode::Call) => Recording::Call { by_itself: state.auto_started.load(std::sync::atomic::Ordering::SeqCst) },
+        Some(_) => Recording::Note,
+    };
+    let recording = records != Recording::Nothing;
+    // Begun by everybody's yes, it ends with its call too, also with one that was stopped or refused before (`said_yes`).
+    if records == (Recording::Call { by_itself: true }) && crate::said_yes::gate::runs() {
+        lock(&detect.call).begun_again();
+    }
     // A call that is read only ends when its app has let the microphone go, and its rest stays unrecorded until then.
     let on_calls: Vec<u32> = trees.iter().filter(|t| t.capture_active).map(|t| t.root_pid).collect();
     crate::read_only::app::calls_seen(app, &on_calls, now_ms);
@@ -575,38 +627,17 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let can_record = state.viewer_refusal().is_none();
     // The account's call rules while the flag is on (2.0.0-w), else this computer's own switch.
     let policy = crate::call_rules::Policy::of(&state);
-    let auto_mode = policy.auto_mode(settings) && can_record;
-    let ask_unknown = settings.ask_unknown_apps && can_record;
-    let mut verdicts: Vec<Verdict> = trees
-        .iter()
-        .map(|t| apply_call_rules(apply_app_switches(decide(t, rules, ask_unknown, auto_mode), &settings.auto_record_apps), &policy))
-        .collect();
-
-    let (event, recorded, chip) = {
-        let mut call = lock(&detect.call);
-        let mut ask = lock(&detect.ask);
-        // "Ignore" on the chip: the tree counts as unknown until it releases the microphone.
-        for (t, v) in trees.iter().zip(verdicts.iter_mut()) {
-            if *v == Verdict::Ask && ask.is_suppressed(t.root_pid) {
-                *v = Verdict::Ignore(if is_browser_tree(t) { IgnoreReason::UnknownSite } else { IgnoreReason::UnknownApp });
-            }
-        }
-        let event = if auto_mode {
-            call.tick(now_ms, trees, &verdicts)
-        } else {
-            call.reset();
-            None
-        };
-        let chip = ask.tick(now_ms, trees, &verdicts, recording);
-        (event, call.recorded(), chip)
-    };
+    let wishes = Wishes::of(settings, &policy, can_record, state.is_paired());
+    let auto_mode = wishes.auto_mode;
+    let Look { verdicts, event, candidate, recorded, ask: chip, over, way_back } = look(&mut lock(&detect.call), &mut lock(&detect.ask), now_ms, trees, &wishes, records);
+    calls_over(app);
 
     // The watchdog (Phase 1C, A5): the meeting auto mode would record, recorded by now or started here.
-    let detected = auto_mode.then(|| pick_candidate(trees, &verdicts).map(|(_, app)| app)).flatten().or(recorded.map(|(_, app)| app).filter(|_| auto_mode));
+    let detected = candidate.map(|(_, app)| app).filter(|_| auto_mode).or(recorded.map(|(_, app)| app).filter(|_| auto_mode));
     // Read first: no lock is held while the backup start is logged and set going.
     let backup = lock(&detect.watchdog).tick(now_ms, detected, recording);
     if let Some(source) = backup {
-        let set_off = pick_candidate(trees, &verdicts).or(recorded).and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
+        let set_off = candidate.or(recorded).and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
         if let Some(t) = set_off {
             crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Backup, t, source, rules, BACKUP_WHY));
         }
@@ -646,6 +677,7 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     // Caller names (since v1.2): who the recorded call is with, from its app's window titles.
     if recording
         && let Some((pid, source)) = recorded
+        && state.capture.info().is_some_and(|i| names_its_caller(&i.source_app, source))
         && let Some(t) = trees.iter().find(|t| t.root_pid == pid)
     {
         let titles: Vec<String> = t.titles.iter().map(|s| strip_browser_suffix(s).to_string()).collect();
@@ -656,14 +688,21 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
 
     match event {
         Some(MicUseEvent::Start(source)) => {
+            let tree = recorded.and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
+            // Record was pressed for this call while another one was recorded, or its start was refused then.
+            let pressed = tree.filter(|t| lock(&detect.call).adopted() == Some(t.root_pid)).map(|t| (t.root_pid, t.name.clone()));
             // Which app set it off and why, before it starts (start_log).
-            if let Some(t) = recorded.and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid)) {
+            if let Some(t) = tree.filter(|_| pressed.is_none()) {
                 crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Auto, t, source, rules, AUTO_WHY));
             }
             let app = app.clone();
             let test_page = recorded.is_some_and(|(pid, _)| lock(&detect.test_pages).contains(&pid));
             tauri::async_runtime::spawn(crate::start_log::by(crate::start_log::StartedBy::Auto, async move {
-                let started = crate::actions::start_call_recording(&app, source.as_str(), true).await;
+                let started = match &pressed {
+                    Some((pid, name)) => crate::start_log::by(crate::start_log::StartedBy::Chip, record_tree(&app, Some((*pid, name)))).await,
+                    None => crate::actions::start_call_recording(&app, source.as_str(), true).await,
+                };
+                waits(&app, pressed.as_ref().map(|(pid, _)| *pid), &started);
                 if started.is_ok() && test_page {
                     held_off(&app);
                 }
@@ -688,6 +727,18 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
             });
         }
         None => {}
+    }
+
+    // A question still on the screen for a call that is over goes, as the next call has its own; so does one about a page
+    // that turned out to be on the never-record list.
+    for id in detect.take_over(&over) {
+        hide_target(app, &id);
+    }
+    let offer = way_back.and_then(|w| trees.iter().find(|t| t.root_pid == w.root_pid).map(|t| CallOffer { root_pid: w.root_pid, name: t.name.clone(), missed: w.missed }));
+    if detect.offers(offer) {
+        // The icon, its menu and the window say it, off this loop: a look never waits for them.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { crate::actions::emit_status(&app) });
     }
 
     if let Some(pid) = chip
@@ -715,6 +766,19 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
             ask_automation_later(app, id, tree.name.clone());
         }
     }
+}
+
+/// The next call is asked for, also in the same app: one that was stopped by hand is over, or another takes its place.
+fn calls_over(app: &AppHandle) {
+    let over = lock(&app.state::<crate::AppState>().detect.call).over();
+    for source in over {
+        crate::said_yes::gate::call_over(app, source.as_str());
+    }
+}
+
+/// [`decide::CallTracker::knows_which`], for a recording that everybody's yes begins now.
+pub fn knows_which(app: &AppHandle) -> bool {
+    lock(&app.state::<crate::AppState>().detect.call).knows_which()
 }
 
 /// The recording the chip's Record started (pure): the one running after it, when it isn't the one running before.
@@ -796,7 +860,7 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
         "ignore" | "settings" => {
             hide_target(app, id);
             if let Some(t) = &target {
-                lock(&state.detect.ask).suppress(t.root_pid);
+                lock(&state.detect.ask).declined(t.root_pid);
             }
             if answer == "settings" {
                 crate::actions::open_settings(app, CHIP_SETTINGS);
@@ -911,7 +975,8 @@ fn held_off(app: &AppHandle) {
 }
 
 /// Whether the Assistant stays off for the recording `client_ref` (V23-13): started on a test or exam page, or the
-/// tree it follows shows one now. "Help on every call" asks this before it starts anything.
+/// tree it follows (or the call stopped before that goes on) shows one now. "Help on every call" asks this before it
+/// starts anything.
 pub fn assistant_held_off<R: tauri::Runtime>(app: &tauri::AppHandle<R>, client_ref: &str) -> bool {
     let Some(state) = app.try_state::<crate::AppState>() else { return false };
     if lock(&state.detect.no_assistant).contains(client_ref) {
@@ -919,7 +984,7 @@ pub fn assistant_held_off<R: tauri::Runtime>(app: &tauri::AppHandle<R>, client_r
     }
     let following = {
         let call = lock(&state.detect.call);
-        call.recorded().map(|(pid, _)| pid).or(call.adopted())
+        call.recorded().map(|(pid, _)| pid).or(call.adopted()).or(call.resumed().map(|(pid, _)| pid))
     };
     following.is_some_and(|pid| lock(&state.detect.test_pages).contains(&pid))
 }
@@ -1017,13 +1082,51 @@ pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Records the tree the prompt was for, as a call labelled `other` followed until it lets go of the microphone.
-async fn record_now(app: &AppHandle, target: Option<&AskTarget>) -> AppResult<()> {
+/// Records the call still offered after its question (the menu's and the window's "Record this call?"): the same start as
+/// Record on its prompt. Nothing when it is over, or recorded already.
+pub async fn record_offered(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if let Some(t) = target {
-        lock(&state.detect.call).adopt(t.root_pid);
+    let Some(offer) = state.detect.offer().filter(|_| !state.capture.is_recording()) else { return Ok(()) };
+    let test_page = lock(&state.detect.test_pages).contains(&offer.root_pid);
+    let started = record_tree(app, Some((offer.root_pid, &offer.name))).await;
+    waits(app, Some(offer.root_pid), &started);
+    started?;
+    if test_page {
+        held_off(app);
+    }
+    Ok(())
+}
+
+/// Records the tree the prompt was for.
+async fn record_now(app: &AppHandle, target: Option<&AskTarget>) -> AppResult<()> {
+    let started = record_tree(app, target.map(|t| (t.root_pid, t.name.as_str()))).await;
+    waits(app, target.map(|t| t.root_pid), &started);
+    started
+}
+
+/// After [`record_tree`]: the call window asks first, whether everybody agrees or whether a call that is read only is to be
+/// recorded, and that is this call's question now. Nothing presses Record once more, no prompt comes back, and "Record this
+/// call?" stays.
+fn waits(app: &AppHandle, tree: Option<u32>, started: &AppResult<()>) {
+    let state = app.state::<crate::AppState>();
+    let asks = match started {
+        Err(why) => matches!(why, AppError::WaitsForYes),
+        Ok(()) => !state.capture.is_recording() && crate::read_only::app::is_on(app),
+    };
+    if let Some(root_pid) = tree.filter(|_| asks) {
+        lock(&state.detect.call).waits(root_pid);
+        lock(&state.detect.ask).declined(root_pid);
+    }
+}
+
+/// Records a tree (its root pid and its process), as a call labelled `other` followed until it lets go of the microphone.
+async fn record_tree(app: &AppHandle, tree: Option<(u32, &str)>) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    if let Some((root_pid, name)) = tree {
+        lock(&state.detect.call).adopt(root_pid);
+        calls_over(app);
         // The app it was for (its name and pid; its page's title and address are never logged).
-        let tree = TreeAudio { root_pid: t.root_pid, name: t.name.clone(), pfn: None, capture_active: true, render_active: true, titles: Vec::new(), urls: Vec::new(), test_page: false };
+        let tree = TreeAudio { root_pid, name: name.to_string(), pfn: None, capture_active: true, render_active: true, titles: Vec::new(), urls: Vec::new(), test_page: false };
         crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Chip, &tree, SourceApp::Other, &[], CHIP_WHY));
     }
     let before = state.capture.info().map(|i| i.client_ref);
@@ -1033,6 +1136,11 @@ async fn record_now(app: &AppHandle, target: Option<&AskTarget>) -> AppResult<()
     if let Some(started) = chip_started(before.as_deref(), state.capture.info().map(|i| i.client_ref)) {
         crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(&started));
         *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(started);
+        // Its call decides when it ends: this one's, also when it let go of the microphone while the recording started.
+        if let Some((root_pid, _)) = tree {
+            lock(&state.detect.call).started(root_pid);
+            lock(&state.detect.ask).recorded(steady_ms(), root_pid);
+        }
     }
     Ok(())
 }
@@ -1602,6 +1710,63 @@ mod tests {
         assert_eq!(kept.len(), KEPT_NOT_RECORDED);
         assert_eq!(kept[0].user.name, "app11");
         assert_eq!(kept[KEPT_NOT_RECORDED - 1].user.name, "app4");
+    }
+
+    #[test]
+    fn a_call_that_is_over_takes_its_own_question_off_the_screen_and_no_other() {
+        let detect = DetectState::default();
+        let clock = AskClock::new(1_000, PROMPT_SECONDS);
+        for (id, root_pid) in [("ask-1", 4_200), ("ask-2", 5_300)] {
+            let tab = TreeAudio { root_pid, ..browser("com.google.Chrome", &[], &[]) };
+            let chip = chip_subject(&tab, None, &web_calls::CallSites::fallback());
+            lock(&detect.asks).insert(id.into(), AskTarget { root_pid, name: tab.name.clone(), tree: tab, system: None, chip, clock, v2: true, prep: None, refused: false });
+        }
+        assert_eq!(detect.take_over(&[]), Vec::<String>::new());
+        assert_eq!(detect.take_over(&[4_200, 9_999]), ["ask-1"]);
+        assert_eq!(lock(&detect.asks).keys().cloned().collect::<Vec<_>>(), ["ask-2"]);
+        assert_eq!(detect.take_over(&[4_200]), Vec::<String>::new(), "once");
+    }
+
+    #[test]
+    fn a_recording_takes_no_name_from_a_call_of_another_app() {
+        // WhatsApp recorded by hand while a stopped Meet's page is still open: Meet's title names nobody there.
+        assert!(!names_its_caller("whatsapp", SourceApp::GoogleMeet));
+        assert!(names_its_caller("google_meet", SourceApp::GoogleMeet));
+        // Started with the shortcut, or for a page nobody knows: a recording that names no app itself.
+        assert!(names_its_caller("other", SourceApp::GoogleMeet) && names_its_caller("other", SourceApp::Other));
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let named = &tick[tick.find("// Caller names (since v1.2)").unwrap()..tick.find("crate::actions::set_recording_caller(app, name);").unwrap()];
+        assert!(named.contains("state.capture.info().is_some_and(|i| names_its_caller(&i.source_app, source))"), "{named}");
+    }
+
+    #[test]
+    fn a_record_that_had_to_wait_starts_as_record_pressed() {
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let start = &tick[tick.find("Some(MicUseEvent::Start(source)) => {").unwrap()..tick.find("Some(MicUseEvent::Stop(source)) => {").unwrap()];
+        // Logged, kept and followed as the press it was (record_tree); every other start is auto mode's own.
+        assert!(start.contains("filter(|t| lock(&detect.call).adopted() == Some(t.root_pid))"), "{start}");
+        assert!(start.contains("crate::start_log::by(crate::start_log::StartedBy::Chip, record_tree(&app, Some((*pid, name)))).await"), "{start}");
+        assert!(start.contains("None => crate::actions::start_call_recording(&app, source.as_str(), true).await,"), "{start}");
+    }
+
+    #[test]
+    fn a_change_of_the_call_offered_is_told_once_and_never_waited_for() {
+        let detect = DetectState::default();
+        let offer = |missed: bool| Some(CallOffer { root_pid: 4_200, name: "com.google.Chrome".into(), missed });
+        // Every look says what is offered; only a change is passed on (the window, the icon and its menu).
+        let told: Vec<bool> = [None, offer(true), offer(true), offer(false), None, None].into_iter().map(|now| detect.offers(now)).collect();
+        assert_eq!(told, [false, true, false, true, true, false]);
+        assert_eq!(detect.offer(), None);
+        // In the loop: a recording's start and stop come first, and the status is told off the loop.
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let tick = &tick[..tick.find("\n}\n").unwrap()];
+        let (before, after) = tick.split_once("if detect.offers(offer) {").expect("the loop keeps what is offered");
+        assert!(before.contains("Some(MicUseEvent::Start(source)) => {") && before.contains("Some(MicUseEvent::Stop(source)) => {"));
+        assert!(after.contains("tauri::async_runtime::spawn(async move { crate::actions::emit_status(&app) });"));
+        assert_eq!(tick.matches("emit_status").count(), 1);
     }
 
     #[test]
