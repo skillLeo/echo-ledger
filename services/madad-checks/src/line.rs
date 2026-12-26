@@ -33,7 +33,7 @@ pub(crate) struct Seen {
     /// The answer of the first look came when the line had gone the way without it already.
     pub is_late: bool,
     /// Our user closed a card about these facts of it before that answer was there.
-    pub closed: Vec<Option<String>>,
+    pub closed: Vec<String>,
     /// Its turn was there, and nothing it stands on has changed since.
     pub is_checked: bool,
     /// What was given out for it.

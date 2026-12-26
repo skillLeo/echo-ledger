@@ -1837,7 +1837,7 @@ impl Call {
         if over(self.ticket_until) {
             self.ticket_until = None;
             self.forget();
-            self.checks.stop_asking();
+            self.checks.ticket_is_over();
             self.translating.stop();
             if let Some(wire) = self.wire.take() {
                 wire.close(close::TOKEN_EXPIRED, "ticket_refused");
