@@ -50,6 +50,8 @@ pub(super) struct Heard {
     pub show_second: bool,
     /// The words of that ear, or of ear 1, as the screen writes them. See [`written`].
     pub written: Written,
+    /// The words of the other ear in their usual form, for a button. Empty when an ear wrote in the wrong letters.
+    pub other: Written,
     /// Ear 1 or ear 2 wrote in the wrong letters.
     pub first_lost: bool,
     pub second_lost: bool,
@@ -103,6 +105,7 @@ pub(super) fn two_ears(one: &Text, two: &Text, words: &[HeardWord], names: &Name
         quiet: places(&settled, State::Held),
         clear: places(&settled, State::Clear),
         same_words: !first_lost && settled.alike >= 1.0,
+        other: settled.other,
         ones: settled.first,
         twos: settled.second,
     }

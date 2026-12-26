@@ -15,14 +15,25 @@ pub fn is_mark(c: char) -> bool {
         | 0x2066..=0x2069 | 0x061C)
 }
 
+/// The letters of Arabic and Urdu. Nearly every character of a call is one, and to look each up in all of Unicode costs more time
+/// than to read the line.
+fn is_our_letter(c: char) -> bool {
+    matches!(c as u32, 0x0621..=0x063A | 0x0641..=0x064A | 0x0671..=0x0674 | 0x0679..=0x06D3)
+}
+
+/// Whether NFKC and small letters change nothing in a word of these characters: there are no marks among them.
+fn is_plain(c: char) -> bool {
+    c.is_ascii() || is_our_letter(c) || matches!(c as u32, 0x0660..=0x0669 | 0x06F0..=0x06F9)
+}
+
 /// Python's `str.isalpha` for one character: a Unicode letter (Lu, Ll, Lt, Lm, Lo). Marks are no letters.
 pub fn is_alpha(c: char) -> bool {
-    matches!(get_general_category(c), G::UppercaseLetter | G::LowercaseLetter | G::TitlecaseLetter | G::ModifierLetter | G::OtherLetter)
+    is_our_letter(c) || matches!(get_general_category(c), G::UppercaseLetter | G::LowercaseLetter | G::TitlecaseLetter | G::ModifierLetter | G::OtherLetter)
 }
 
 /// Python's `\d` and `str.isdecimal`: a Unicode decimal digit (Nd), such as 7, ٧ or ۷.
 pub fn is_decimal(c: char) -> bool {
-    c.is_ascii_digit() || (!c.is_ascii() && get_general_category(c) == G::DecimalNumber)
+    c.is_ascii_digit() || (!c.is_ascii() && !is_our_letter(c) && get_general_category(c) == G::DecimalNumber)
 }
 
 /// Python's `[^\W\d_]`: a word character that is not a decimal digit and not `_`, i.e. letters and other numerals
@@ -31,7 +42,7 @@ pub fn is_word_letter(c: char) -> bool {
     if c.is_ascii() {
         return c.is_ascii_alphabetic();
     }
-    matches!(get_general_category(c),
+    is_our_letter(c) || matches!(get_general_category(c),
         G::UppercaseLetter | G::LowercaseLetter | G::TitlecaseLetter | G::ModifierLetter | G::OtherLetter | G::LetterNumber | G::OtherNumber)
 }
 
@@ -52,7 +63,7 @@ pub fn digit_value(c: char) -> Option<u32> {
     if let Some(d) = c.to_digit(10) {
         return Some(d);
     }
-    if c.is_ascii() {
+    if c.is_ascii() || is_our_letter(c) {
         return None;
     }
     let u = c as u32;
@@ -104,7 +115,8 @@ fn same_letter(c: char) -> Option<Option<char>> {
 /// letters. In Urdu آ stays آ: آٹھ (eight) is not اٹھ (get up). Only for comparing: the user always sees the words as
 /// they were heard.
 pub fn fold(word: &str, lang: &str) -> String {
-    let normal: String = if word.is_ascii() { word.to_string() } else { word.nfkc().collect() };
+    let is_easy = word.chars().all(is_plain);
+    let normal: String = if is_easy { word.to_string() } else { word.nfkc().collect() };
     let mut out = String::with_capacity(normal.len());
     for c in normal.chars() {
         if is_mark(c) {
@@ -121,7 +133,7 @@ pub fn fold(word: &str, lang: &str) -> String {
             None => out.push(c),
         }
     }
-    if out.is_ascii() {
+    if is_easy || out.is_ascii() {
         out.make_ascii_lowercase();
         out
     } else {
@@ -281,6 +293,31 @@ pub fn utf16_offset(text: &str, chars: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The short way for our own letters says the same as all of Unicode does: for each character alone and beside others.
+    #[test]
+    fn the_short_way_is_the_long_way() {
+        let letter = |c: char| matches!(get_general_category(c), G::UppercaseLetter | G::LowercaseLetter | G::TitlecaseLetter | G::ModifierLetter | G::OtherLetter);
+        for c in '\0'..='\u{ffff}' {
+            if is_our_letter(c) {
+                assert!(letter(c) && get_general_category(c) == G::OtherLetter && c.to_lowercase().eq([c]), "{c:?}");
+            }
+            assert_eq!(is_alpha(c), letter(c), "{c:?}");
+            assert_eq!(is_decimal(c), get_general_category(c) == G::DecimalNumber, "{c:?}");
+            if is_plain(c) {
+                for word in [format!("{c}"), format!("A{c}ب"), format!("آ{c}7"), format!("{c}{c}")] {
+                    assert_eq!(word.nfkc().collect::<String>(), word, "{c:?}");
+                    let small = word.to_lowercase();
+                    let mut short = word;
+                    short.make_ascii_lowercase();
+                    assert_eq!(short, small, "{c:?}");
+                }
+            }
+        }
+        for (word, folded) in [("أَحْمَد", "احمد"), ("ا\u{653}ٹھ", "آٹه"), ("ﻻ", "لا"), ("Ａ9", "a9"), ("ΣΑΣ", "σας"), ("خمسمية", "خمسميه")] {
+            assert_eq!(fold(word, "ur"), folded, "{word}");
+        }
+    }
 
     #[test]
     fn folds_like_the_reference() {

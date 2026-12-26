@@ -95,6 +95,9 @@ pub struct Settled {
     /// What the screen writes in another way than the ear of `came_from`: a name as the list has it, a coin, a "not" that stood
     /// in another word. `from` counts in that ear's words, `to` in `shown`. A space that was put in has an empty `from`.
     pub changes: Vec<Change>,
+    /// The words of the ear that is not shown, in their usual form too: they stand on a button of a question. Names stay as that
+    /// ear wrote them. Empty with one ear.
+    pub other: Written,
     pub came_from: &'static str,
     pub doubts: Vec<Doubt>,
     pub word: Option<Doubt>,
@@ -120,8 +123,11 @@ impl Settled {
             d.second.iter_mut().for_each(|f| two.put_back(f));
             d.place = d.place.map(|(start, end)| (one.back(start.max(0) as usize) as i64, one.back(end.max(0) as usize) as i64));
         }
-        let shown = if self.came_from == "ear2" { two } else { one };
+        let (shown, other) = if self.came_from == "ear2" { (two, one) } else { (one, two) };
         self.changes = shown.changes(&Written { text: String::new(), changes: std::mem::take(&mut self.changes) });
+        if !self.other.text.is_empty() {
+            self.other.changes = other.changes(&self.other);
+        }
         self.quiet.iter_mut().chain(&mut self.clear).for_each(|f| shown.put_back(f));
         self.first.iter_mut().for_each(|f| one.put_back(f));
         self.second.iter_mut().for_each(|f| two.put_back(f));
@@ -423,7 +429,7 @@ fn settle_parted(
                 (_, true) => "ear 2 heard nothing",
                 _ => "ear 2 did not answer",
             };
-            return Settled { shown: shown.text, changes: shown.changes, came_from: "ear1", doubts: Vec::new(), word, quiet, clear, note, alike: 0.0, facts, first, second: Vec::new() };
+            return Settled { shown: shown.text, changes: shown.changes, other: Written::default(), came_from: "ear1", doubts: Vec::new(), word, quiet, clear, note, alike: 0.0, facts, first, second: Vec::new() };
         }
     };
     if bad1 {
@@ -432,7 +438,7 @@ fn settle_parted(
         let mut table = Table { shown: usual_words(write(ear2), ear2, lang, &quiet, &[]), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
         quiet.iter().cloned().chain(yes_or_no(ear2, answer_at(ear2, Some(lang)))).for_each(|f| table.add(State::Held, None, Some(f), None));
         let (shown, facts) = table.done();
-        return Settled { shown: shown.text, changes: shown.changes, came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts, first: Vec::new(), second };
+        return Settled { shown: shown.text, changes: shown.changes, other: Written::default(), came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts, first: Vec::new(), second };
     }
     let lined = two_ears(ear1, ear2, lang);
     let (a, b, near, mut doubts) = (lined.first, lined.second, lined.alike, lined.doubts);
@@ -505,7 +511,9 @@ fn settle_parted(
         Some((one, two)) => if source == "ear2" { two } else { one }.write(),
         None => write(if source == "ear2" { ear2 } else { ear1 }),
     };
-    let shown = usual_words(shown, if source == "ear2" { ear2 } else { ear1 }, lang, shown_facts, other_facts);
+    let (own, others) = if source == "ear2" { (ear2, ear1) } else { (ear1, ear2) };
+    let shown = usual_words(shown, own, lang, shown_facts, other_facts);
+    let other_words = usual_words(Written { text: others.to_string(), changes: Vec::new() }, others, lang, other_facts, shown_facts);
     let mut table = Table { shown, from_ear2: source == "ear2", places: Some(&lined.places), scores: &scores, rows: Vec::new() };
     for f in &fine {
         let state = if waits(f) { State::Held } else { State::Clear };
@@ -529,7 +537,7 @@ fn settle_parted(
     let quiet: Vec<Fact> = fine.iter().filter(|f| waits(f)).cloned().collect();
     let clear: Vec<Fact> = fine.iter().filter(|f| !quiet.contains(f)).cloned().collect();
     let (shown, facts) = table.done();
-    Settled { shown: shown.text, changes: shown.changes, came_from: source, doubts, word, quiet, clear, note: if near < TOO_DIFFERENT { "ear 2 heard something else" } else { "" }, alike: near, facts, first: a, second: b }
+    Settled { shown: shown.text, changes: shown.changes, other: other_words, came_from: source, doubts, word, quiet, clear, note: if near < TOO_DIFFERENT { "ear 2 heard something else" } else { "" }, alike: near, facts, first: a, second: b }
 }
 
 /// Two lines that an engine only cut into other words (دزت كايت and دزتكايت): their letters are nearly the same.
