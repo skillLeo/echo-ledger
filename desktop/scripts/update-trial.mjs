@@ -178,7 +178,9 @@ try {
   // ---- Sound and permissions ------------------------------------------------------------------------------------------
   if (windows) {
     pwsh(`foreach ($k in 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone\\NonPackaged','HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone') { if (-not (Test-Path $k)) { $null = New-Item -Path $k -Force }; Set-ItemProperty -Path $k -Name Value -Value Allow }
-      Get-Process -Name WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue`);
+      # No such window is the usual case, and PowerShell would end with 1 because of it.
+      Get-Process -Name WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      exit 0`);
   } else {
     for (const kind of ["output", "system", "input"]) run("SwitchAudioSource", ["-t", kind, "-s", "BlackHole 2ch"]);
   }
