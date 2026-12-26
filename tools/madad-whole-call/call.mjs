@@ -89,7 +89,7 @@ export function looksOf(call, { voices = false } = {}) {
   const translations = call.lines.filter((line) => line.by_model ?? line.translated).map((line) => ({ engine: MODEL, asks: `<line>\n${line.text}\n</line>`, writes: line.by_model ?? line.translated }));
   // A card asks for a sentence: what is spoken, and under it what it means (services/assist-relay/src/checks/say.rs).
   const sentences = call.lines.filter(({ say }) => say).map(({ say }) => ({ engine: MODEL, asks: '"about":"changed_since_agreed"', writes: `${say.speak}\n${say.read}` }));
-  return call.file ? [...about, ...translations, ...sentences, { engine: MODEL, writes: answer() }] : [];
+  return [...about, ...translations, ...sentences, { engine: MODEL, writes: answer() }];
 }
 
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */
