@@ -25,6 +25,13 @@ pub const TEST_APP: bool = match option_env!("ECHOLEDGER_TEST_APP") {
     None => false,
 };
 
+// The library's test program on Windows gets the app's own resource file (build.rs), so its manifest too: without it
+// Windows gives the program the old Common Controls, which lack functions Tauri calls by name, and it never starts. In a
+// test build only: the app has the file from Tauri.
+#[cfg(all(test, windows, target_env = "msvc"))]
+#[link(name = "resource", kind = "dylib")]
+unsafe extern "system" {}
+
 /// Each Windows call of the StartupTask said on the error stream before it is made, in the package check only
 /// (package_check.rs), so a call that ends the process is the last one said.
 pub static TRACE: AtomicBool = AtomicBool::new(false);
