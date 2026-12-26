@@ -697,7 +697,9 @@ fn date(c: &Ctx) -> Option<Reason> {
     };
     // المغرب is also a country, and after a prayer is a time: the next guard looks at that.
     let named = |at: &Span| at.to == at.from + 1 && c.explained(at.from);
-    let vague = c.v.lines.iter().flat_map(|l| c.all(&t.vague_day, l.at)).any(|at| !named(&at) && !c.is_name(&at));
+    // "The start of the work" can be the name of the point itself. "The start of the month" is a day that nobody gave.
+    let in_a_name = |at: &Span| c.v.mentions.iter().any(|m| m.at.from <= at.from && at.to <= m.at.to);
+    let vague = c.v.lines.iter().flat_map(|l| c.all(&t.vague_day, l.at)).any(|at| !named(&at) && !c.is_name(&at) && !in_a_name(&at));
     (c.v.values.iter().any(|v| bad(&v)) || vague).then_some(Reason::Date)
 }
 
