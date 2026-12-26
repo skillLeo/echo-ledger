@@ -14975,6 +14975,13 @@
                 "contact@skillleo.com"
             ]
         },
+        "app/people": {
+            "status": 404,
+            "links": [
+                "/app/sessions",
+                "contact@skillleo.com"
+            ]
+        },
         "app/profile": {
             "status": 301,
             "links": [
@@ -15928,6 +15935,13 @@
         },
         "app/password-reset/reset": {
             "status": 403,
+            "links": [
+                "/app/sessions",
+                "contact@skillleo.com"
+            ]
+        },
+        "app/people": {
+            "status": 404,
             "links": [
                 "/app/sessions",
                 "contact@skillleo.com"

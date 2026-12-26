@@ -1,7 +1,7 @@
 {{-- People & projects (design pictures 22, 23 and 25): the styles of both pages and of the rules, with the console's own values. --}}
 <style>
     @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
-    .el-pp { --pp-line: 1.5; container: el-pp / inline-size; display: flex; flex-direction: column; gap: var(--space-5); color: var(--text); font-size: .9375rem; line-height: var(--pp-line); }
+    .el-pp { --pp-line: 1.5; container: el-pp / inline-size; display: flex; flex-direction: column; gap: var(--space-5); color: var(--text); font-size: .875rem; line-height: var(--pp-line); }
     .el-pp:lang(ur) { --pp-line: 2.1; }
     .el-pp:lang(ar), .el-pp [lang="ar"] { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
     .el-pp:lang(ar) { --pp-line: 1.7; }
@@ -22,7 +22,7 @@
 
     .el-pp .pp-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
     .el-pp .pp-titles { flex: 1 1 20rem; min-width: 0; }
-    .el-pp h1 { font-size: 1.625rem; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+    .el-pp h1 { font-size: 1.75rem; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
     .el-pp:lang(ur) h1 { line-height: 2; }
     .el-pp:lang(ar) h1 { line-height: 1.6; }
     .el-pp .pp-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
@@ -40,7 +40,7 @@
     .el-pp .pp-chip { display: inline-flex; align-items: center; min-height: 2.25rem; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text-muted); font: inherit; font-size: .875rem; background: transparent; cursor: pointer; }
     .el-pp .pp-chip:hover { border-color: var(--border-strong); color: var(--text); }
     .el-pp .pp-chip[aria-pressed="true"] { background: var(--surface-3); border-color: transparent; color: var(--text); font-weight: 600; }
-    .el-pp :is(.pp-field, .pp-pick) { width: 100%; min-height: 2.5rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-field); background: var(--surface); color: var(--text); font: inherit; font-size: .9375rem; }
+    .el-pp :is(.pp-field, .pp-pick) { width: 100%; min-height: 2.5rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-field); background: var(--surface); color: var(--text); font: inherit; font-size: .875rem; }
     .el-pp .pp-field::placeholder { color: var(--text-muted); opacity: 1; }
     .el-pp .pp-search { flex: 1 1 14rem; max-width: 20rem; margin-inline-start: auto; }
     .el-pp :is(button, a, input, textarea, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -75,7 +75,7 @@
     .el-pp .pp-loose > div:nth-of-type(1) { flex: 1 1 20rem; min-width: 0; }
     .el-pp .pp-loose h2 { font-size: 1rem; font-weight: 600; }
     .el-pp .pp-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-6) 0; }
-    .el-pp .pp-empty h2 { font-size: 1.0625rem; font-weight: 600; }
+    .el-pp .pp-empty h2 { font-size: 1rem; font-weight: 600; }
 
     .el-pp .pp-first { align-self: center; width: 100%; max-width: 27rem; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
     .el-pp .pp-drawn { display: flex; flex-direction: column; align-items: center; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); }
@@ -113,7 +113,7 @@
     .el-pp .pp-order li b { display: block; font-weight: 600; }
     .el-pp .pp-order .pp-number:not(.pp-on) { background: var(--surface-3); color: var(--text-muted); }
     .el-pp .pp-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: thin; }
-    .el-pp .pp-tabs button { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; padding: 0 var(--space-4); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: .9375rem; cursor: pointer; }
+    .el-pp .pp-tabs button { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; padding: 0 var(--space-4); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: .875rem; cursor: pointer; }
     .el-pp .pp-tabs button:hover { color: var(--text); }
     .el-pp .pp-tabs button:focus-visible { outline-offset: -2px; }
     .el-pp .pp-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--text); font-weight: 600; }
@@ -128,7 +128,7 @@
     .el-pp .pp-fact { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
     .el-pp .pp-fact .pp-end { display: contents; }
     .el-pp .pp-fact .pp-small { grid-column: 4; }
-    .el-pp .pp-what b { display: block; font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+    .el-pp .pp-what b { display: block; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
     .el-pp .pp-row .pp-end { flex: none; margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-4); }
     .el-pp .pp-state { font-size: .8125rem; font-weight: 500; }
     .el-pp .pp-state[data-state="agreed"], .el-pp .pp-state[data-state="changed"] { color: var(--accent-text); }
