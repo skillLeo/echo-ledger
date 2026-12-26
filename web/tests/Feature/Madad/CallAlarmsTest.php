@@ -8,6 +8,7 @@ use App\Services\Madad\CallNumbers;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -149,7 +150,9 @@ it('leaves it to the other one when two run at the same moment', function (): vo
 it('does nothing while the door is closed', function (): void {
     unmarked('ur', 100, 5);
     config(['madad.open' => false]);
-    expect(alarms($this))->toBe([]);
+    DB::enableQueryLog();
+    expect(alarms($this))->toBe([])->and(DB::getQueryLog())->toBe([]);
+    DB::disableQueryLog();
 
     config(['madad.open' => true]);
     expect(alarms($this))->toHaveCount(1);

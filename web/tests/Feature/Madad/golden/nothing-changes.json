@@ -14699,6 +14699,7 @@
         "assist:prune-preps": "30 3 * * *",
         "assist:relay-check": "*/5 * * * *",
         "assist:sweep": "*/5 * * * *",
+        "calls:alarm": "25 * * * *",
         "echoledger:backup": "0 2 * * *",
         "echoledger:end-plans": "0 * * * *",
         "echoledger:end-trials": "10 * * * *",

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Mail\AccountMail;
 use App\Mail\AgreementAnsweredMail;
+use App\Mail\CallAlarmMail;
 use App\Mail\CostAlertMail;
 use App\Mail\DeletionCancelledMail;
 use App\Mail\DeletionScheduledMail;
@@ -60,6 +61,7 @@ function mailLayoutEvery(string $language): array
     $gb = 1024 ** 3;
 
     return [
+        CallAlarmMail::class => new CallAlarmMail(['Urdu: 6 of 240 lines that were sent to be translated got no translation (2.5%). The most is 2 of 100.'], "$u/admin/call-numbers"),
         CostAlertMail::class => new CostAlertMail(80, 8.0, 10.0, "$u/admin/server-usage"),
         DeletionCancelledMail::class => new DeletionCancelledMail,
         DeletionScheduledMail::class => new DeletionScheduledMail('Nov 15', "$u/admin"),
