@@ -1376,7 +1376,9 @@ impl Call {
             known,
         };
         let Some(place) = again::place(&open, &of, names.list()) else {
-            return Err(open);
+            // An ear has written its words, and nobody can say which of them are this value.
+            let is_lost = !of.known.ear2.is_empty();
+            return Err(Box::new(again::Open { is_lost, ..*open }));
         };
         let ears = &self.place.calls.ears;
         let Some(listeners) = ears.listeners(&place.language, place.english_inside) else {
