@@ -120,6 +120,7 @@ async function runTest(test, engine, address, named = "") {
      * it last did. In Chromium it is the page's own memory, with every element and listener that is still held anywhere;
      * WebKit only has its process, so there the lowest of a few looks counts, and `before` says what it was without the clean-up.
      */
+    let own;
     const memoryOf = async (page) => {
       const client = clients.get(page);
       if (client) {
@@ -127,7 +128,8 @@ async function runTest(test, engine, address, named = "") {
         const { nodes, jsEventListeners: listeners } = await client.send("Memory.getDOMCounters");
         return { mb: (await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1_048_576, nodes, listeners };
       }
-      const own = webkitPages().filter((pid) => !others.includes(pid));
+      // Asked once: a WebKit of another program that starts later is not this page.
+      own ??= webkitPages().filter((pid) => !others.includes(pid));
       const before = processMb(own);
       let mb = before;
       for (let i = 0; i < 4; i++) {
