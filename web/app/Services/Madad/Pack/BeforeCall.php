@@ -39,9 +39,10 @@ final class BeforeCall
         $counts = $known->door->counts();
         $which = TwoValues::ask($known);
         $open = $known->points()->all(now($known->zone)->toDateString());
-        // "Which one is right?" asks about that yes too, and "Later" puts both off for today: nothing is asked twice.
+        // "Which one is right?" asks about that yes too, and "Later" puts both off for today: nothing is asked twice. A yes to
+        // another price than the thing has is asked about in no other way, and no sentence is made of it.
         $open = array_filter($open, static fn (array $point): bool => $point['what'] !== 'yes_waits'
-            || ($point['fact']['topic_id'] !== ($which['topic_id'] ?? '') && ! TwoValues::isPutOff($known, $point['fact']['topic_id'])));
+            || (! $point['fact']['in_doubt'] && $point['fact']['topic_id'] !== ($which['topic_id'] ?? '') && ! TwoValues::isPutOff($known, $point['fact']['topic_id'])));
 
         return [
             'file' => ['id' => $file->id, 'name' => $file->name, 'kind' => $file->kind],

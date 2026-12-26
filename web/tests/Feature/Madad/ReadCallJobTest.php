@@ -350,7 +350,9 @@ it('never leaves a price with a thing when its line is about another thing by no
     $isRight ? readJobDoor($w)->confirm(ClientFact::query()->where('status', 'accepted')->sole()->id) : null;
     app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'The website is five', 'The app is five');
     readJobRun();
-    expect(readJobFacts($w))->toBe(['app-price 3000 offered', 'app-price 5000 accepted'])->and(readJobDoor($w)->deal())->toBe([])->and($this->model->asked)->toBe(1);
+    // The app has a price already, so the second one waits for the person.
+    expect(readJobFacts($w))->toBe(['app-price 3000 offered'])
+        ->and(array_map(fn (array $fact): string => "{$fact['status']} {$fact['value']['value']}", readJobDoor($w)->doubts()))->toBe(['accepted 5000'])->and(readJobDoor($w)->deal())->toBe([])->and($this->model->asked)->toBe(1);
 
     app(TranscriptEditor::class)->replace($w['transcript']->refresh(), 'The app is five', 'The website is five');
     readJobRun();
@@ -803,10 +805,16 @@ it('lets the last of two prices stand also when the cut between two parts is rig
     foreach ([20, CallReader::PART - CallReader::COMMON / 2 - 2] as $at) {
         $said = array_fill(0, CallReader::PART + 100, ['Client', 'Good.']);
         $said[$at] = ['Me', 'The website is five thousand riyals.'];
+        $said[$at + 2] = ['Me', 'Sorry, the website is four thousand riyals.'];
+        $w = readJobCall(readJobFile(), $said);
+        readJobRun();
+        expect(readJobFacts($w))->toBe(['website-price 4000 offered'], "line $at")->and(readJobDoor($w)->doubts())->toBe([]);
+
+        // Without a word that it changes the first one, the second one waits.
         $said[$at + 2] = ['Me', 'The website is four thousand riyals.'];
         $w = readJobCall(readJobFile(), $said);
         readJobRun();
-        expect(readJobFacts($w))->toBe(['website-price 4000 offered'], "line $at");
+        expect(readJobFacts($w))->toBe(['website-price 5000 offered'], "line $at")->and(array_column(readJobDoor($w)->doubts(), 'quote'))->toBe(['The website is four thousand riyals.']);
     }
 });
 

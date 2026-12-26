@@ -175,7 +175,9 @@ it('gives a price and a day of one thing two topics, and the next call the same 
     readCallSaved($next, $taken, [new Claim('L1', 'The website is six thousand riyals', 'price', 'offered', topic: $id), new Claim('L3', 'The website goes live on Thursday', 'date', 'said', topic: 'new')],
         ['new' => ['WEBSITE', 'date']]);
     expect(array_column(readCallDoor($w)->topics(), 'slug'))->toBe(['website-date', 'website-price'])
-        ->and(readCallFile($w))->toBe(['website-date monday said', 'website-date thursday said', 'website-price 5000 offered', 'website-price 6000 offered']);
+        // No word says that the six take the place of the five, so they wait for the person, about the very same thing.
+        ->and(readCallFile($w))->toBe(['website-date monday said', 'website-date thursday said', 'website-price 5000 offered'])
+        ->and(array_map(fn (array $fact): array => [$fact['topic_id'], $fact['value']['value'], $fact['status']], readCallDoor($w)->doubts()))->toBe([[$id, 6000, 'offered']]);
 });
 
 it('puts a price to the very topic that was named when another one has the same name', function () {

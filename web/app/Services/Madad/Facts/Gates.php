@@ -99,7 +99,8 @@ final class Gates
             $facts[$key] = $found;
         }
 
-        $last = array_filter($facts, static fn (Found $fact): bool => ! self::isCorrected($fact, $facts, $lines));
+        $names = array_column($claims, 'topicWords', 'topic');
+        $last = array_filter($facts, static fn (Found $fact): bool => ! self::isCorrected($fact, $facts, $lines, $names[$fact->topic ?? ''] ?? []));
         for ($i = count($last); $i < count($facts); $i++) {
             $drop(Refusal::Use);
         }
@@ -109,12 +110,14 @@ final class Gates
 
     /**
      * The same side said another value for the same thing right after it, or took it back. A value the other side said yes
-     * to was answered in between and stays.
+     * to was answered in between and stays. So does a price, unless the line says itself that it changes it: the second one can be
+     * the price of something else that a model gave to the same thing.
      *
      * @param  array<string, Found>  $facts
      * @param  list<Line>  $lines
+     * @param  list<string>  $names  what the thing is called
      */
-    private static function isCorrected(Found $fact, array $facts, array $lines): bool
+    private static function isCorrected(Found $fact, array $facts, array $lines, array $names): bool
     {
         $line = $fact->quote->line;
         if ($fact->yes !== null || $line->written) {
@@ -136,20 +139,23 @@ final class Gates
         }
         $between = [];
         $own = 0;
-        foreach (array_slice($lines, $at + 1, self::CORRECTS_WITHIN) as $other) {
+        $isPrice = $fact->kind === 'price' && ! $isWords;
+        foreach (array_slice($lines, $at + 1, self::CORRECTS_WITHIN) as $n => $other) {
             if (! $isSame($other)) {
                 $between[] = $other;
 
                 continue;
             }
             $later = array_filter($facts, static fn (Found $later): bool => $later->quote->line === $other && $later->topic !== null
-                && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]);
+                && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]
+                && (! $isPrice || $later->value->value == $fact->value->value || self::takesPlaceOf($later->changes, $fact)));
             // "The design is 15,000." – "Put it into the price." – "No, but make it 10,000.": a new offer, no slip of the tongue. The
             // old one was made, and the new one is there to follow it.
             if ($later !== [] && self::isHaggled($fact, $between, $other)) {
                 return false;
             }
-            if ($later !== [] || (! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== []))) {
+            if ($later !== [] || (! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== [])
+                && (! $isPrice || array_any($other->facts(), static fn (Fact $new): bool => in_array($new->kind, ['amount', 'number'], true) && self::takesPlaceOf(Change::of($lines, $at + 1 + $n, $new, $names), $fact))))) {
                 return true;
             }
             if (++$own === self::CORRECTS) {
@@ -158,6 +164,12 @@ final class Gates
         }
 
         return false;
+    }
+
+    /** @param  true|list<int|float|string>|null  $changes  what a line says of itself (Change::of) */
+    private static function takesPlaceOf(true|array|null $changes, Found $fact): bool
+    {
+        return $changes === true || array_any($changes ?? [], static fn (int|float|string $old): bool => $old == $fact->value?->value || $old == $fact->value?->fact?->value);
     }
 
     /**
@@ -336,6 +348,7 @@ final class Gates
             value: $value,
             yes: $yes instanceof Span ? $yes : null,
             reader: 'kf-'.Book::data()['version'],
+            changes: $kind !== 'price' || $value?->fact === null || $value->soft || $line->written ? null : Change::of($lines, (int) array_search($line, $lines, true), $value->fact, $claim->topicWords),
         );
     }
 

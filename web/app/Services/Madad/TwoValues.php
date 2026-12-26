@@ -15,6 +15,9 @@ use App\Services\Madad\Pack\Known;
  * of those. What was only said or offered in a call is how people talk about a price, and what is older than a deal or a
  * yes, or was there when the person confirmed it, is behind it.
  *
+ * And what code does not decide: a reading gave a thing that has a price another one, and no word there says that the price
+ * changed (ProjectFacts::addRead). The one it has and the other one are asked about, also when both were only offered.
+ *
  * @phpstan-import-type FactRow from ProjectFacts
  */
 final class TwoValues
@@ -25,18 +28,22 @@ final class TwoValues
      */
     public static function ask(Known $known): ?array
     {
-        $claims = [];
+        $claims = $prices = $doubts = [];
         foreach ($known->facts as $fact) { // The newest said first.
-            if ($fact['topic_id'] !== null && $fact['value'] !== null && self::claims($fact)) {
-                $claims[$fact['topic_id']][] = $fact;
+            if ($fact['topic_id'] !== null && $fact['value'] !== null) {
+                $claims[$fact['topic_id']] = [...$claims[$fact['topic_id']] ?? [], ...(self::claims($fact) ? [$fact] : [])];
+                $prices[$fact['topic_id']] = [...$prices[$fact['topic_id']] ?? [], ...($fact['kind'] === 'price' ? [$fact] : [])];
             }
+        }
+        foreach ($known->doubts as $fact) {
+            $doubts[(string) $fact['topic_id']][] = $fact;
         }
         foreach ($claims as $topicId => $facts) {
             $topic = $known->topics[$topicId] ?? null;
             if ($topic === null || self::isPutOff($known, $topicId)) {
                 continue;
             }
-            $two = self::two($facts);
+            $two = self::inDoubt($prices[$topicId], $doubts[$topicId] ?? []) ?? ($facts === [] ? null : self::two($facts));
             if ($two !== null) {
                 return ['topic_id' => (string) $topicId, 'topic' => AfterCall::topic($topic), 'facts' => array_map(fn (array $fact): array => AfterCall::entry($fact, $known->topics, $known->zone), $two)];
             }
@@ -49,6 +56,30 @@ final class TwoValues
     private static function claims(array $fact): bool
     {
         return $fact['status'] === 'agreed' || ($fact['verdict'] === null && ($fact['status'] === 'accepted' || $fact['source']['type'] === 'document'));
+    }
+
+    /**
+     * The price that stands, which is the deal or else the last one, and the newest other one that waits beside it. What was said
+     * before the deal, or before the person said that this price is right, is behind it.
+     *
+     * @param  list<FactRow>  $prices  newest said first
+     * @param  list<FactRow>  $doubts  newest said first
+     * @return array{0: FactRow, 1: FactRow}|null the newer one first
+     */
+    private static function inDoubt(array $prices, array $doubts): ?array
+    {
+        $stands = array_find($prices, static fn (array $fact): bool => $fact['status'] === 'agreed') ?? $prices[0] ?? null;
+        if ($stands === null) {
+            return null;
+        }
+        $since = $stands['status'] === 'agreed' ? max($stands['happened_at'], $stands['confirmed_at']) : $stands['confirmed_at'];
+        $other = array_find($doubts, static fn (array $fact): bool => ($since === null || $fact['happened_at'] > $since) && ! self::isSame($fact['value'] ?? [], $stands['value'] ?? []));
+
+        return match (true) {
+            $other === null => null,
+            [$other['happened_at'], $other['source']['start_ms']] >= [$stands['happened_at'], $stands['source']['start_ms']] => [$other, $stands],
+            default => [$stands, $other],
+        };
     }
 
     /**
@@ -84,6 +115,17 @@ final class TwoValues
         $read = static fn (array $value): Fact => new Fact((string) ($value['kind'] ?? ''), $value['value'] ?? null, isset($value['unit']) ? (string) $value['unit'] : null);
 
         return ($a['kind'] ?? null) === ($b['kind'] ?? null) && (! KeyFacts::same($read($a), $read($b)) || ($a['per'] ?? null) !== ($b['per'] ?? null));
+    }
+
+    /**
+     * Two sums say the same price, also when one of them was said without its money.
+     *
+     * @param  array<string, mixed>  $a
+     * @param  array<string, mixed>  $b
+     */
+    public static function isSame(array $a, array $b): bool
+    {
+        return ($a['kind'] ?? null) === ($b['kind'] ?? null) ? ! self::differ($a, $b) : ($a['value'] ?? null) == ($b['value'] ?? null) && ($a['per'] ?? null) === ($b['per'] ?? null);
     }
 
     /** The person said "Later" about this topic: nothing about it is asked again on the same day of theirs. */

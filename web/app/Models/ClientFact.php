@@ -92,7 +92,11 @@ class ClientFact extends Model
 
     public const MADE_BY = ['live', 'after_call', 'import', 'user'];
 
-    /** Only `ok` is used. `waiting`: its words were edited or read again and the gates have not run on them yet. */
+    /**
+     * Only `ok` is used. `waiting`: its words were edited or read again and the gates have not run on them yet. `changed`: another
+     * price than the one its thing has, and no word that says so; it waits for the person ("Which one is right?"). `gone`: such a
+     * one whose words were edited.
+     */
     public const PROOF_STATES = ['ok', 'waiting', 'changed', 'gone'];
 
     public const VERDICTS = ['right', 'fixed', 'not_important'];
@@ -303,9 +307,10 @@ class ClientFact extends Model
      * maker; the web page that was opened; the person's own entry. Words edited since wait for the gates first.
      *
      * @param  Builder<static>  $query
+     * @param  list<string>  $states  `changed` too only where the person is asked about it, or answers
      * @return Builder<static>
      */
-    public function scopeWithOpenProof(Builder $query): Builder
+    public function scopeWithOpenProof(Builder $query, array $states = ['ok']): Builder
     {
         $facts = $query->getModel()->getTable();
         $file = fn (QueryBuilder $f): QueryBuilder => $f->from('client_files')
@@ -313,7 +318,7 @@ class ClientFact extends Model
             ->whereColumn('client_files.client_id', "{$facts}.client_id")
             ->whereColumn('client_files.user_id', "{$facts}.user_id");
 
-        return $query->where($query->qualifyColumn('proof_state'), 'ok')->where(fn (Builder $q) => $q
+        return $query->whereIn($query->qualifyColumn('proof_state'), $states)->where(fn (Builder $q) => $q
             ->where(fn (Builder $call) => $call->whereIn($call->qualifyColumn('source_type'), ['call', 'voice_note'])
                 ->whereExists(fn (QueryBuilder $t) => $t->from('transcripts')
                     ->join('capture_sessions', 'capture_sessions.id', '=', 'transcripts.capture_session_id')

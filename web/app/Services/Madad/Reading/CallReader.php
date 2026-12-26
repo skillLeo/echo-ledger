@@ -141,7 +141,7 @@ final class CallReader
                 $claim = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, topic: $claim->topic, topicWords: $claim->topicWords, yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);
                 $found = Gates::run($type, $lines, [$claim], $on)->facts[0] ?? null;
 
-                return $found === null ? null : [...$found->columns(), ...$columns($found), 'topic_id' => $claim->topic];
+                return $found === null ? null : [...$found->columns(), ...$columns($found), 'topic_id' => $claim->topic, 'changes' => $found->changes];
             });
         }
 

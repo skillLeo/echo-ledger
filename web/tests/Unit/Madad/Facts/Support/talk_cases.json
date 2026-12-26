@@ -855,7 +855,7 @@
 {"w": "a next line that starts with \"no\" about something else", "l": "ar", "t": ["them: الموقع بخمسة آلاف ريال.", "them: لا تشيل هم تدفع ألف ريال في البداية."], "c": [["L1", "بخمسة آلاف ريال", "price"]], "x": "offered amount 5000 riyal"},
 {"w": "a next line that starts with \"no\" about something else", "l": "ur", "t": ["them: ویب سائٹ پانچ ہزار ریال کی ہے۔", "them: نہیں نہیں فکر نہ کریں ایڈوانس صرف ایک ہزار ریال ہے۔"], "c": [["L1", "پانچ ہزار ریال", "price"]], "x": "offered amount 5000 riyal"},
 {"w": "a next line that starts with \"no\" about something else", "l": "ur-Latn", "t": ["them: Website paanch hazaar riyal ki hai.", "them: Nahi fikar na karein advance sirf ek hazaar riyal hai."], "c": [["L1", "paanch hazaar riyal", "price"]], "x": "offered amount 5000 riyal"},
-{"w": "a next line that starts with \"no\" about something else", "l": "en", "t": ["them: The website is 5,000 riyals.", "them: Actually the hosting is only 300 riyals."], "c": [["L1", "5,000 riyals", "price"]], "x": "offered amount 5000 riyal", "open": true},
+{"w": "a next line that starts with \"no\" about something else", "l": "en", "t": ["them: The website is 5,000 riyals.", "them: Actually the hosting is only 300 riyals."], "c": [["L1", "5,000 riyals", "price"]], "x": "offered amount 5000 riyal"},
 {"w": "days", "l": "ur", "t": ["them: پرسوں دے دوں گا"], "c": [["L1", "پرسوں", "date"]], "x": "offered day day after tomorrow"},
 {"w": "days", "l": "ur-Latn", "t": ["them: parson de dunga"], "c": [["L1", "parson", "date"]], "x": "offered day day after tomorrow"},
 {"w": "days", "l": "ur", "t": ["them: پرسوں بھیج دیا تھا"], "c": [["L1", "پرسوں", "date"]], "x": "-"},

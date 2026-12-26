@@ -168,7 +168,8 @@ it('says of all twenty together only what a paper says: on the pages, in the nex
 
     $file = $s['file']->fresh();
     $known = Known::of($file);
-    $new = array_filter($known->facts, static fn (array $fact): bool => ! in_array($fact['id'], $knew, true));
+    // Another price than the deal waits for the person, and is in nothing that the call gets.
+    $new = array_filter([...$known->facts, ...$known->doubts], static fn (array $fact): bool => ! in_array($fact['id'], $knew, true));
     expect(tryUntouched($s))->toEqual($before)->and($card())->toBe($shown)->and(count($new))->toBeGreaterThan(5);
     foreach ($new as $fact) {
         expect($fact['status'])->toBeIn(['said', 'offered'])->and(array_column($fact['proof'], 'kind'))->toBeIn([['document'], ['voice_note']]);
@@ -179,13 +180,13 @@ it('says of all twenty together only what a paper says: on the pages, in the nex
     expect(Arr::only($rows['mobile-app'], ['state', 'by']))->toBe(['state' => 'document'])->and($rows['mobile-app']['proof'][0]['kind'])->toBe('document')
         ->and(array_column(TwoValues::ask($known)['facts'] ?? [], 'status'))->toBe(['offered', 'agreed']);
 
-    // The next call and a sentence somebody tries get the same pack: the deal, and beside it an offer with where it stands.
+    // The next call and a sentence somebody tries get the same pack: the deal, and nothing of the other price while the person is asked.
     Http::fake(['relay.example.com'.TrySentence::PATH => Http::response(['answer' => 'quiet', 'micro_usd' => 0])]);
     $this->api(Fx::token($device))->postJson("/api/madad/projects/{$file->id}/try", ['text' => 'The website is 4,000 riyals.'])->assertOk();
     $sent = Http::recorded(static fn (Sent $sent): bool => str_ends_with($sent->url(), TrySentence::PATH))->map(static fn (array $pair): array => json_decode($pair[0]->body(), true)['pack'])->sole();
     foreach ([$sent, json_decode((string) json_encode(CallPack::of($file)), true)] as $pack) {
         ['website' => $website, 'mobile-app' => $app] = array_column($pack['topics'], null, 'id');
-        expect($website['deal']['value']['value'])->toBe(5000)->and($website['last']['status'])->toBe('offered')
+        expect($website['deal']['value']['value'])->toBe(5000)->and($website)->not->toHaveKey('last')
             ->and($app)->not->toHaveKey('deal')->and($app['last'])->not->toHaveKey('by')->and([$app['last']['status'], $app['last']['proof'][0]['kind']])->toBe(['said', 'document'])
             ->and(array_column($pack['private']['rules'], 'text'))->toEqualCanonicalizing(['Never below 4,321 riyals', 'No discount over 700']);
     }

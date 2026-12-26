@@ -232,12 +232,14 @@ it('keeps no rule in words whose "if", "only" or "not" cannot be shown with it',
     'the sentence is too long, and has no "if"' => ['The hosting is included for the shop '.str_repeat('and the one in the next street ', 10).'and for the big one.', 'The hosting is included', [], 'The hosting is included'],
 ]);
 
-it('keeps the last of two prices one person gives in the same breath, but not a price that was answered', function () {
+it('keeps the last of two prices one person gives in the same breath when the line says that it changes the first', function () {
     $run = fn (array $lines, Claim ...$claims): string => gateOutcome(Gates::run('call', Lines::ofCall(gateSegments($lines, 'en')), $claims));
     $first = new Claim('L1', '4,000 riyals', 'price', 'offered', topic: 'T1');
     $second = fn (string $topic, string $ref = 'L2'): Claim => new Claim($ref, '5,000 riyals', 'price', 'offered', topic: $topic);
 
-    expect($run(['them: It is 4,000 riyals.', 'them: It is 5,000 riyals.'], $first, $second('T1')))->toBe('offered amount 5000 riyal | use')
+    expect($run(['them: It is 4,000 riyals.', 'them: Sorry, it is 5,000 riyals.'], $first, $second('T1')))->toBe('offered amount 5000 riyal | use')
+        // Nobody says that the one takes the place of the other: both stay, and the person is asked (TwoPricesTest).
+        ->and($run(['them: It is 4,000 riyals.', 'them: It is 5,000 riyals.'], $first, $second('T1')))->toBe('offered amount 4000 riyal | offered amount 5000 riyal')
         ->and($run(['them: It is 4,000 riyals.', 'them: The app is 5,000 riyals.'], $first, $second('T2')))->toBe('offered amount 4000 riyal | offered amount 5000 riyal')
         ->and($run(['them: It is 4,000 riyals.', 'me: Yes.', 'them: It is 5,000 riyals.'], new Claim('L1', '4,000 riyals', 'price', 'offered', topic: 'T1', yesRef: 'L2', yesQuote: 'Yes'), $second('T1', 'L3')))
         ->toBe('accepted amount 4000 riyal | offered amount 5000 riyal');

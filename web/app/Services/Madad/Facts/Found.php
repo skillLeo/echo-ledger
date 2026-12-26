@@ -7,7 +7,10 @@ namespace App\Services\Madad\Facts;
 /** A fact that passed its gates. Everything in it is cut from our own text or read from it by code. */
 final readonly class Found
 {
-    /** @param  string  $status  said | offered | accepted */
+    /**
+     * @param  string  $status  said | offered | accepted
+     * @param  true|list<int|float|string>|null  $changes  a price whose line says that it takes the place of another one, and of which (Change::of)
+     */
     public function __construct(
         public string $source,
         public string $kind,
@@ -17,6 +20,7 @@ final readonly class Found
         public ?Value $value,
         public ?Span $yes = null,
         public string $reader = '',
+        public true|array|null $changes = null,
     ) {}
 
     /**
