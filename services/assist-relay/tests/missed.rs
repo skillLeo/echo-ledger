@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use assist_relay::checks::look::{CostLine, Costs, FirstLook, MODEL};
+use assist_relay::checks::look::{CostLine, Costs, FirstLook};
+use assist_relay::checks::missed::MODEL;
 use assist_relay::checks::missed::{IN_TIME, Minute};
 use assist_relay::checks::used::{Asker, Asks, COMPANY, Door, Kinds};
 use assist_relay::config::{RelayConfig, Secret, Shared};

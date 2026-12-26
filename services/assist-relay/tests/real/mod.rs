@@ -57,15 +57,16 @@ pub const OPUS: Claude = claude("opus-5.6", "claude-opus-5-6", false);
 /// What the relay asks for a sentence today (`checks/say.rs`).
 pub const TODAY: Claude = claude("opus-5.5-fast", "claude-opus-5-5", true);
 pub const ALL: [Claude; 4] = [HAIKU, SONNET, OPUS, TODAY];
-/// Thinking counts as written too: a model that cannot leave it out needs more room than the first look has.
-const ROOM_TO_THINK: u32 = 1_000;
+/// For a first look without thinking.
+const ROOM_OF_HAIKU: u32 = 300;
 
 impl Claude {
     pub fn named(name: &str) -> Option<Claude> {
         ALL.into_iter().find(|claude| claude.name == name)
     }
 
-    /// The question of the relay, for this model. Only Haiku can be asked not to think; the others refuse the word (400).
+    /// The question of the relay, for this model. Only Haiku can be asked not to think, and then it needs less room; the others
+    /// refuse the word (400).
     pub fn asks(self, body: &mut Value) {
         body["model"] = json!(self.model);
         let fields = body.as_object_mut().expect("a question");
@@ -75,8 +76,17 @@ impl Claude {
         }
         if self.model == HAIKU.model {
             fields.insert("thinking".into(), json!({"type": "disabled"}));
-        } else if fields.remove("thinking").is_some() {
-            fields.insert("max_tokens".into(), json!(ROOM_TO_THINK));
+        }
+        if fields.get("output_config").is_some_and(|how| how.get("format").is_some()) {
+            // An answer is found by the letters of its question: the order is that of the paid run of 26 December 2026.
+            let order: &[&str] = if self.model == HAIKU.model {
+                fields.insert("max_tokens".into(), json!(ROOM_OF_HAIKU));
+                &["model", "thinking", "output_config", "system", "messages", "max_tokens"]
+            } else {
+                &["model", "max_tokens", "output_config", "system", "messages"]
+            };
+            assert_eq!(order.len(), fields.len(), "every field goes");
+            *fields = order.iter().map(|name| ((*name).to_owned(), fields[*name].take())).collect();
         }
     }
 

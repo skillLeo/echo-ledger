@@ -61,7 +61,7 @@ it('has a line of its own in the log beside what else was changed, and leaves th
     $this->signInAsAdmin();
 
     ($this->openPage)()->fillForm(['in_calls' => true, 'asks' => ['first_look' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
-    expect(($this->logged)())->toBe(['AI in calls: Madad in calls off → on', 'AI in calls: First look off → on, 3.5 s, 1000 questions, 15 cents']);
+    expect(($this->logged)())->toBe(['AI in calls: Madad in calls off → on', 'AI in calls: First look off → on, 3.5 s, 1000 questions, 320 cents']);
 
     ($this->openPage)()->fillForm(['in_calls' => false])->call('save')->assertHasNoFormErrors();
     expect(app(AiSteps::class)->row('sentence')['on'])->toBeTrue()->and(app(AiSteps::class)->row('first_look')['on'])->toBeTrue();

@@ -188,7 +188,7 @@ it('keeps the cache alive in a pause, and pays for the file anew when it does no
     $call = ordinaryCall([['them', 5, 'It is four thousand riyals.'], ['them', 1_500, 'So it is four thousand riyals.']]);
     $written = static fn (array $how): int => (int) array_sum(array_column(ofKind(walk($call, $how), 'first_look'), 'written'));
     expect($written([]))->toBe(0)->and($written(['keep' => '1h']))->toBe(0)->and($written(['warm' => false]))->toBeGreaterThan(10_000);
-    $times = array_column(array_filter(ofKind(walk($call), 'keep_warm'), static fn (array $line): bool => $line['model'] === 'claude-haiku-5-5'), 'at_ms');
+    $times = array_column(array_filter(ofKind(walk($call), 'keep_warm'), static fn (array $line): bool => $line['model'] === 'claude-sonnet-5-6'), 'at_ms');
     $all = [...$times, ...array_column(ofKind(walk($call), 'first_look'), 'at_ms')];
     sort($all);
     expect(max(array_map(static fn (int $a, int $b): int => $b - $a, array_slice($all, 0, -1), array_slice($all, 1))))->toBeLessThanOrEqual(240_000)
@@ -197,7 +197,7 @@ it('keeps the cache alive in a pause, and pays for the file anew when it does no
 
 it('answers with nothing when it only keeps the cache alive, but not where the form of the answer is fixed', function () {
     foreach (ofKind(walk(talk(20)), 'keep_warm') as $line) {
-        expect($line['output'] > 0)->toBe($line['model'] === 'claude-haiku-5-5');
+        expect($line['output'] > 0)->toBe($line['model'] === 'claude-sonnet-5-6');
     }
 });
 

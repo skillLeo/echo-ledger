@@ -107,7 +107,8 @@ fn is_wrong(headers: &HeaderMap, body: &Value) -> bool {
         || body["model"] != MODEL
         || !body["max_tokens"].as_u64().is_some_and(|most| most > 0)
         || ["temperature", "top_p", "top_k", "stream"].iter().any(|field| body.get(field).is_some())
-        || body["thinking"] != json!({"type": "disabled"})
+        // It refuses "disabled", and a budget too.
+        || body.get("thinking").is_some()
         || is_empty(&body["system"])
         || is_empty(&body["messages"][0]["content"])
 }
@@ -443,8 +444,8 @@ async fn one_question_as_the_company_wants_it() {
     assert!(headers.get("anthropic-beta").is_none());
     let body: Value = serde_json::from_str(&raw).unwrap();
     let fields: Vec<&String> = body.as_object().unwrap().keys().collect();
-    assert_eq!(fields, ["model", "thinking", "output_config", "system", "messages", "max_tokens"]);
-    assert_eq!((&body["model"], &body["max_tokens"], &body["thinking"]), (&json!("claude-haiku-5-5"), &json!(300), &json!({"type": "disabled"})));
+    assert_eq!(fields, ["model", "output_config", "system", "messages", "max_tokens"]);
+    assert_eq!((&body["model"], &body["max_tokens"]), (&json!("claude-sonnet-5-6"), &json!(1_000)));
     assert_eq!(body["output_config"], json!({"effort": "low", "format": {"type": "json_schema", "schema": form()}}));
     // First the instruction, then the file with the only mark behind it, then what the call brings.
     assert_eq!((raw.matches("cache_control").count(), &body["messages"][0]["content"][0]["cache_control"]), (1, &json!({"type": "ephemeral"})));
@@ -999,7 +1000,7 @@ async fn other_words_in_a_line_stop_its_old_question() {
     let lines = call.purse.lines();
     assert_eq!(lines.iter().map(|line| (line.how, line.micro_usd > 0)).collect::<Vec<_>>(), [("estimated", true), ("measured", true)]);
     // It counts as the most it can have cost: nobody saw how it ended.
-    assert!(lines[0].output == 300 && lines[0].written > 0, "{:?}", lines[0]);
+    assert!(lines[0].output == 1_000 && lines[0].written > 0, "{:?}", lines[0]);
 }
 
 #[tokio::test]
@@ -1055,7 +1056,7 @@ async fn a_question_that_is_cut_off_is_never_paid_below_the_bill() {
     let letters = claude.asked()[0].chars().filter(|letter| !letter.is_ascii()).count();
     let paid = call.purse.lines().pop().expect("its line");
     assert!(letters > 900 && paid.written as usize > letters, "{letters} letters: {paid:?}");
-    assert_eq!((paid.how, paid.cached, paid.output), ("estimated", 0, 300));
+    assert_eq!((paid.how, paid.cached, paid.output), ("estimated", 0, 1_000));
 }
 
 #[tokio::test]
@@ -1106,15 +1107,15 @@ async fn every_request_has_its_price() {
     call.ask(&price(4, 4_700)).await;
 
     let lines = call.purse.lines();
-    // 310 words at 0.10, 2,400 written at 0.125 or read at 0.01, and 75 in the answer at 0.50, each for a million.
+    // 310 words at 2.00, 2,400 written at 2.50 or read at 0.10, and 75 in the answer at 10.00, each for a million.
     let numbers = |line: &CostLine| (line.input, line.cached, line.written, line.output, line.micro_usd, line.how);
-    assert_eq!(numbers(&lines[0]), (310, 0, 2_400, 75, 369, "measured"));
-    assert_eq!(numbers(&lines[1]), (310, 2_400, 0, 75, 93, "measured"));
+    assert_eq!(numbers(&lines[0]), (310, 0, 2_400, 75, 7_370, "measured"));
+    assert_eq!(numbers(&lines[1]), (310, 2_400, 0, 75, 1_610, "measured"));
     assert_eq!(numbers(&lines[3]), (0, 0, 0, 0, 0, "measured"), "it said no before it did anything");
     let usage = |line: &CostLine| Usage { input_tokens: line.input, cached_input_tokens: line.cached, cache_write_tokens: line.written, output_tokens: line.output, ..Usage::default() };
     let config = RelayConfig::built_in();
     assert_eq!((lines[2].how, lines[2].micro_usd), ("estimated", cost_micros(config.model(MODEL).unwrap(), &usage(&lines[2]))));
-    assert!(lines[2].written > 2_400 && lines[2].cached == 0 && lines[2].output == 300, "maybe the file was not in the cache any more: {:?}", lines[2]);
+    assert!(lines[2].written > 2_400 && lines[2].cached == 0 && lines[2].output == 1_000, "maybe the file was not in the cache any more: {:?}", lines[2]);
     assert!(lines[0].at_ms < 30_000 && (60_000..90_000).contains(&lines[1].at_ms), "on the clock of the call");
     assert!(lines.iter().all(|line| line.call == "c_1" && line.kind == "first_look" && line.model == MODEL && line.first_ms.is_none_or(|first| first <= line.total_ms)));
 
@@ -1165,7 +1166,7 @@ async fn no_log_and_no_debug_text_has_a_word_of_the_call_or_the_key() {
     drop(call);
     let log = String::from_utf8(paper.0.lock().unwrap().clone()).unwrap();
     assert_eq!(log.matches("checks_cost").count(), moods.len(), "{log}");
-    assert!(log.contains("\"micro_usd\":369") && log.contains("\"kind\":\"first_look\""), "{log}");
+    assert!(log.contains("\"micro_usd\":7370") && log.contains("\"kind\":\"first_look\""), "{log}");
     for word in ["website", "Website", "riyals", "7391482", "t-app", "MARK", "topics", "made-up", "Answer for"] {
         assert!(!log.contains(word) && !debug.contains(word), "{word} is in\n{log}\n{debug}");
     }

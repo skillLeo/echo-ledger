@@ -111,7 +111,7 @@ it('names the fast way only for the sentences, and only once somebody has switch
 it('is gone from the relay\'s very next answer when it is switched off', function (): void {
     switchAsk('first_look', true, 1200, 1000, 15);
     switchAsk('sentence', true);
-    expect(($this->given)()['first_look'])->toBe(['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15]);
+    expect(($this->given)()['first_look'])->toBe(['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1200, 'most_asks' => 1000, 'most_cents' => 15]);
 
     switchAsk('first_look', false, 1200, 1000, 15);
     expect(array_keys(($this->given)()))->toBe(['sentence']);

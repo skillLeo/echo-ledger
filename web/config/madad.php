@@ -211,7 +211,8 @@ return [
         'asks' => [
             'translation' => ['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 200, 'most_cents' => 5],
             // A line waits 1.2 seconds for it, whatever stands here. An answer that comes later may still bring its card.
-            'first_look' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 15],
+            // In 121 made-up calls Sonnet 5.6 found 52 of 56 cards and named no wrong one, Haiku 5.5 found 37 (26 December 2026).
+            'first_look' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 3500, 'most_asks' => 1000, 'most_cents' => 320],
             'sentence' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 1500, 'most_asks' => 75, 'most_cents' => 130],
             'short_reply' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 1500, 'most_asks' => 400, 'most_cents' => 200],
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],

@@ -178,7 +178,7 @@ pub async fn listen(app: axum::Router) -> String {
 /// What the server says of the switches: the first look is on, with room and money.
 pub fn switches() -> Value {
     json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 3_500, "most_asks": 1_000, "most_cents": 15}}})
+           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 3_500, "most_asks": 1_000, "most_cents": 320}}})
 }
 
 impl World {
@@ -226,7 +226,7 @@ impl World {
 
     /// "What did I miss?" is on too.
     pub fn missed(&self) {
-        self.switch(|rows| rows["asks"]["missed"] = json!({"models": [MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
+        self.switch(|rows| rows["asks"]["missed"] = json!({"models": [assist_relay::checks::missed::MODEL], "timeout_ms": 1_500, "most_asks": 20, "most_cents": 5}));
     }
 
     /// Whether a first look has a question whose answer the relay does not have yet: each one that is over has its line of money.
