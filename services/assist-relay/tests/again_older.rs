@@ -86,7 +86,7 @@ impl App {
     }
 
     /// The call goes on for so long, and nobody says a word.
-    async fn goes_on(&mut self, ms: u64) {
+    async fn runs_on(&mut self, ms: u64) {
         let from = self.at_ms().next_multiple_of(100);
         for at in (from..from + ms).step_by(100) {
             self.piece(Side::Them, at, silence()).await;
@@ -185,12 +185,12 @@ impl App {
 /// line a second time.
 async fn a_line_and_then(relay: &Relay, ms: u64) -> (App, Old) {
     let mut app = App::new(relay, AGAIN).await;
-    app.goes_on(3_000).await;
+    app.runs_on(3_000).await;
     app.line(FOUR, "en", "4000").await;
-    app.goes_on(8_000).await;
+    app.runs_on(8_000).await;
     let line = app.line_now();
     assert_eq!(app.state_of(&line).await["state"], "not_checked");
-    app.goes_on(ms).await;
+    app.runs_on(ms).await;
     relay.stage.who();
     app.no_clip.clear();
     (app, line)
@@ -219,7 +219,7 @@ async fn an_older_line_gets_the_same_answer_as_a_young_one_for_the_same_price() 
                     ..claims(AGAIN, CALL, "user-1")
                 })
                 .await;
-                app.goes_on(300_000).await;
+                app.runs_on(300_000).await;
             }
             two_hear(&relay, words);
             let tapped = Instant::now();
@@ -269,7 +269,7 @@ async fn what_is_said_now_is_no_next_line_of_an_older_one() {
         ..claims(AGAIN, CALL, "user-1")
     })
     .await;
-    app.goes_on(300_000).await;
+    app.runs_on(300_000).await;
     two_hear(&relay, "We can deliver 4000 pieces in March, I mean 6000 pieces.");
     app.announces(&line, line.sound()).await;
     app.hands_over(line.sound()).await;
@@ -277,7 +277,7 @@ async fn what_is_said_now_is_no_next_line_of_an_older_one() {
     while app.state_of(&line).await["state"] == "checking" {
         app.pass(100).await;
     }
-    app.goes_on(3_000).await;
+    app.runs_on(3_000).await;
     let fact = app.state_of(&line).await;
     assert_eq!(fact["state"], "not_checked", "{fact}");
     assert!(relay.stage.asked().iter().any(|asked| asked.engine == "groq-whisper"), "another company listened");
@@ -312,9 +312,9 @@ async fn one_more_fact_of_the_line_joins_the_sound_that_is_there() {
     const TWO: &str = "We can deliver 4000 pieces on March 15.";
     let relay = relay();
     let mut app = App::new(&relay, AGAIN).await;
-    app.goes_on(3_000).await;
+    app.runs_on(3_000).await;
     app.line(TWO, "en", "").await;
-    app.goes_on(100_000).await;
+    app.runs_on(100_000).await;
     let line = app.line_now();
     let facts = app.now_shown()["facts"].as_array().unwrap().clone();
     assert_eq!(facts.len(), 2, "{facts:?}");
@@ -456,12 +456,12 @@ async fn one_message_too_many_ends_the_listens() {
 async fn one_older_line_at_a_time() {
     let relay = relay();
     let mut app = App::new(&relay, AGAIN).await;
-    app.goes_on(3_000).await;
+    app.runs_on(3_000).await;
     app.line(FOUR, "en", "4000").await;
-    app.goes_on(8_000).await;
+    app.runs_on(8_000).await;
     let first = app.line_now();
     app.line(FOUR, "en", "4000").await;
-    app.goes_on(100_000).await;
+    app.runs_on(100_000).await;
     let second = app.line_now();
     assert_ne!(first.id, second.id);
     two_hear(&relay, SIX);
@@ -743,7 +743,7 @@ async fn a_hundred_taps_stay_inside_the_limits_and_the_call_goes_on() {
     for _ in 0..100 {
         app.announces(&line, line.sound()).await;
         app.hands_over(line.sound()).await;
-        app.goes_on(2_000).await;
+        app.runs_on(2_000).await;
         assert_ne!(app.state_of(&line).await["state"], "checking");
         heard += relay.stage.who().len();
         // The next tap needs a fact that is not a question.
@@ -763,7 +763,7 @@ async fn a_hundred_taps_stay_inside_the_limits_and_the_call_goes_on() {
 
     two_hear(&relay, FOUR);
     app.line(FOUR, "en", "").await;
-    app.goes_on(3_000).await;
+    app.runs_on(3_000).await;
     let new = app.line_now();
     assert_ne!(new.id, line.id);
     assert_eq!(app.state_of(&new).await["state"], "clear");

@@ -474,6 +474,51 @@ final class Reader
         }
     }
 
+    /**
+     * Two numbers that nobody says one behind the other: together they are one, and the text alone does not say it for sure.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private function neverTwo(array $facts): void
+    {
+        foreach (array_slice($facts, 1) as $n => $b) {
+            $a = $facts[$n];
+            [$x, $y] = [Text::number($a->value), Text::number($b->value)];
+            [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
+            if ($a->kind === 'number' && in_array($b->kind, ['number', 'amount'], true) && $x !== null && $y !== null && $last !== null && $first !== null && $end !== null
+                && Text::isWhole($x) && Text::isWhole($y) && $x >= 1000
+                && ($this->isHundredUnsaid($b, $x, $y, $last, $first, $end) || $this->isWordHundred($b, $x, $y, $last, $first))) {
+                $a->odd = $b->odd = true;
+            }
+        }
+    }
+
+    /**
+     * "Four thousand five fifty" is 4,550 with its "hundred" left out, and no 4,005 and 50. In Arabic letters "five fifty" is 550 already. "In two
+     * thousand five fifty people came" is a year and people.
+     */
+    private function isHundredUnsaid(Fact $b, float $x, float $y, int $last, int $first, int $end): bool
+    {
+        $inWords = ! Text::startsWithDigit($this->word($last)) && ! Text::startsWithDigit($this->word($first));
+        $isYear = $x >= 1900 && $x < 2100 && $b->kind === 'number' && $this->thingAfter($end);
+        $ones = Text::mod($x, 1000);
+
+        return $first === $last + 1 && $this->joined($first) && $inWords && ! $isYear
+            && ($ones == 0 ? $y >= 100 && $y < 1000 : $ones < 10 && $y >= 10 && $y < 100);
+    }
+
+    /**
+     * "4000 and 5 hundred riyals": an engine that writes the thousands in digits and the hundred as a word. "4000 and 500 riyals" may be two
+     * prices.
+     */
+    private function isWordHundred(Fact $b, float $x, float $y, int $last, int $first): bool
+    {
+        $and = ($first === $last + 2 && ($this->look($last + 1)[0] ?? '') === 'and') || ($first === $last + 1 && ($this->look($first)[2] ?? false));
+        $inDigits = Text::startsWithDigit($this->word($last)) && Text::startsWithDigit($this->word($first)) && ! Text::startsWithDigit($this->word($first + 1));
+
+        return $and && $inDigits && $b->kind === 'amount' && Text::mod($x, 1000) == 0 && (float) $this->word($first) * 100 === $y && $y < 1000;
+    }
+
     /** السعر ريال 11500: a coin that belongs to no number before it, and the digits behind it count nothing. */
     private function isCoinInFront(int $i): bool
     {
@@ -1342,6 +1387,7 @@ final class Reader
             $facts[] = $f;
         }
         $this->lateMoney($facts);
+        $this->neverTwo($facts);
         $this->onePriceOrTwo($facts);
         $this->oddRanges($facts);
         $this->lostAnd($facts);
@@ -1431,6 +1477,11 @@ final class Reader
                 $f->odd = true;
                 if ($before !== null) {
                     $before->odd = true;
+                }
+                // أربعة آلاف خمسة خمسين: the thousand in front of them too
+                $thousand = $before !== null ? $facts[$n - 2] ?? null : null;
+                if ($thousand?->kind === 'number' && Text::number($thousand->value) >= 1000 && $this->tokenAt($thousand->end - 1) === $at - 2 && $this->joined($at - 1)) {
+                    $thousand->odd = true;
                 }
             }
         }
@@ -1888,10 +1939,12 @@ final class Reader
                 return $this->timeFact($value, $this->afterMinutes($next), $i);
             }
         }
-        $part = ['half' => 0.5, 'quarter' => 0.25][$this->word($i)] ?? null;
-        $side = ['past' => 1, 'to' => -1][$this->word($i + 1)] ?? null;
+        $is = fn (string $list, int $at): bool => $this->b->has($list, $this->word($at));
+        $part = $is('part_of_hour_half', $i) ? 0.5 : ($is('part_of_hour_quarter', $i) ? 0.25 : null);
+        $side = $is('part_of_hour_past', $i + 1) ? 1 : ($is('part_of_hour_to', $i + 1) ? -1 : null);
         $n = $part !== null && $side !== null ? $this->number($i + 2) : null;
-        if ($n !== null && $n['value'] >= 1 && $n['value'] <= 12) {
+        $isHour = $n !== null && $n['value'] >= 1 && $n['value'] <= 12;
+        if ($isHour && ($this->toks[$i]->latin || (! $this->hasUnitAfter($n['next']) && ! $this->thingAfter($n['next'] - 1)))) {
             return $this->timeFact($n['value'] + $side * $part, $n['next'], $i);
         }
 
