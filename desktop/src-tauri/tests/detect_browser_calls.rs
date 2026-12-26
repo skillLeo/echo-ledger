@@ -4,7 +4,7 @@
 
 use desktop_lib::call_rules::Policy;
 use desktop_lib::detect::classify::SourceApp;
-use desktop_lib::detect::decide::{AskTracker, CallTracker, IgnoreReason, Look, TreeAudio, Verdict, WayBack, Wishes, look};
+use desktop_lib::detect::decide::{AskTracker, CallTracker, IgnoreReason, Look, Recording, TreeAudio, Verdict, WayBack, Wishes, look};
 use desktop_lib::detect::sites::SiteRule;
 use desktop_lib::detect::state::MicUseEvent;
 use desktop_lib::net::models::CallRules;
@@ -39,7 +39,7 @@ struct Computer {
     signed_in: bool,
     call: CallTracker,
     ask: AskTracker,
-    recording: bool,
+    records: Recording,
     /// Each question: when (in seconds), and for which tree.
     asked: Vec<(u64, u32)>,
     /// What auto mode started and stopped.
@@ -57,7 +57,7 @@ impl Computer {
             signed_in: true,
             call: CallTracker::new(),
             ask: AskTracker::default(),
-            recording: false,
+            records: Recording::Nothing,
             asked: Vec::new(),
             events: Vec::new(),
             now: 0,
@@ -66,13 +66,18 @@ impl Computer {
 
     fn look(&mut self, trees: &[TreeAudio]) -> Look {
         let wishes = Wishes::of(&self.settings, &self.policy, !self.viewer, self.signed_in);
-        let seen = look(&mut self.call, &mut self.ask, self.now * 1_000, trees, &wishes, self.recording);
+        let seen = look(&mut self.call, &mut self.ask, self.now * 1_000, trees, &wishes, self.records);
         if let Some(pid) = seen.ask {
             self.asked.push((self.now, pid));
         }
         if let Some(event) = seen.event {
             self.events.push((self.now, event));
-            self.recording = matches!(event, MicUseEvent::Start(_));
+            // As the loop does it: a call takes a voice note over, and only a recording that started by itself is stopped.
+            match (event, self.records) {
+                (MicUseEvent::Start(_), Recording::Nothing | Recording::Note) => self.records = Recording::Call { by_itself: true },
+                (MicUseEvent::Stop(_), Recording::Call { by_itself: true }) => self.records = Recording::Nothing,
+                _ => {}
+            }
         }
         self.now += 1;
         seen
@@ -99,12 +104,16 @@ impl Computer {
         self.call.adopt(pid);
         self.call.started(pid);
         self.ask.recorded(self.now * 1_000, pid);
-        self.recording = true;
+        self.records = Recording::Call { by_itself: true };
     }
 
     /// Stop, by hand.
     fn stop(&mut self) {
-        self.recording = false;
+        self.records = Recording::Nothing;
+    }
+
+    fn recording(&self) -> bool {
+        self.records != Recording::Nothing
     }
 }
 
@@ -288,9 +297,9 @@ fn a_question_that_went_by_is_offered_while_the_call_goes_on_and_nothing_records
     assert_eq!(mac.look(&[]).way_back, None, "the microphone is free");
     assert_eq!(mac.look(&[page(CHROME, true)]).way_back, way(CHROME, true), "for a moment only");
     // Something records.
-    mac.recording = true;
+    mac.records = Recording::Note;
     assert_eq!(mac.look(&[page(CHROME, true)]).way_back, None);
-    mac.recording = false;
+    mac.stop();
     // Never for this site, or Don't record calls, chosen meanwhile.
     let mut never = page(CHROME, true);
     never.urls = vec!["chatgpt.com".into()];
@@ -317,14 +326,14 @@ fn a_recording_stopped_by_hand_asks_nothing_and_can_be_started_again() {
     mac.see(5, &[page(CHROME, true)]);
     mac.record(CHROME);
     mac.see(1_200, &[page(CHROME, true)]);
-    mac.recording = false; // Stop, twenty minutes later, the call still on
+    mac.stop(); // Stop, twenty minutes later, the call still on
     let seen = mac.see(1_200, &[page(CHROME, true)]);
     assert_eq!((mac.asked.len(), seen.way_back), (1, way(CHROME, false)));
     // The same after a call recorded by itself, whose browser shows another tab when it is stopped.
     let mut mac = Computer::new();
     mac.see(10, &[TreeAudio { urls: vec!["meet.google.com".into()], ..page(CHROME, true) }]);
     mac.see(10, &[page(CHROME, true)]);
-    mac.recording = false;
+    mac.stop();
     let seen = mac.see(1_200, &[page(CHROME, true)]);
     assert_eq!((mac.asked.len(), seen.way_back), (0, way(CHROME, false)));
     assert_eq!(mac.events, [(3, MicUseEvent::Start(SourceApp::GoogleMeet))]);
@@ -358,7 +367,7 @@ fn the_end_of_another_call_never_stops_the_one_record_was_pressed_for() {
             mac.record(EDGE);
         }
         mac.see(20, std::slice::from_ref(&other));
-        assert!(mac.recording);
+        assert!(mac.recording());
         mac.stop();
         let both = [other.clone(), page(CHROME, true)];
         mac.see(5, &both);
@@ -370,7 +379,7 @@ fn the_end_of_another_call_never_stops_the_one_record_was_pressed_for() {
         // The other call hangs up: Chrome's recording goes on until Chrome's call is over.
         let before = mac.events.len();
         mac.see(600, &[page(CHROME, true)]);
-        assert!(mac.recording && mac.events.len() == before, "{:?}", mac.events);
+        assert!(mac.recording() && mac.events.len() == before, "{:?}", mac.events);
         mac.see(6, &[]);
         assert_eq!(mac.events[before..], [(646, MicUseEvent::Stop(SourceApp::Other))]);
     }
@@ -388,7 +397,7 @@ fn a_call_stopped_by_hand_stays_stopped_after_another_one_was_recorded() {
     // Chrome's call is over, Meet's page still open: it was stopped by the person, so it is not started again.
     let seen = mac.see(60, &[meet()]);
     assert_eq!(mac.events[1..], [(90, MicUseEvent::Stop(SourceApp::Other))]);
-    assert_eq!((mac.recording, seen.candidate), (false, None), "nor by the watchdog");
+    assert_eq!((mac.recording(), seen.candidate), (false, None), "nor by the watchdog");
     // Let go of and taken again, it is a new call, recorded by itself 3 s in, as ever.
     mac.see(10, &[]);
     mac.see(5, &[meet()]);
@@ -408,9 +417,9 @@ fn record_pressed_when_the_call_is_just_over_is_stopped_again() {
             mac.see(1, &[]);
         }
         mac.call.started(CHROME);
-        mac.recording = true;
+        mac.records = Recording::Call { by_itself: true };
         mac.see(10, &[]);
-        assert!(!mac.recording && matches!(mac.events[..], [(_, MicUseEvent::Stop(SourceApp::Other))]), "during {during}: {:?}", mac.events);
+        assert!(!mac.recording() && matches!(mac.events[..], [(_, MicUseEvent::Stop(SourceApp::Other))]), "during {during}: {:?}", mac.events);
     }
 }
 
@@ -426,13 +435,13 @@ fn stop_right_after_record_stays_stopped() {
         }
         mac.stop();
         let seen = mac.see(1_200, &[page(CHROME, true)]);
-        assert_eq!((mac.recording, mac.events.len(), mac.asked.len()), (false, 0, 1), "after {seconds} s");
+        assert_eq!((mac.recording(), mac.events.len(), mac.asked.len()), (false, 0, 1), "after {seconds} s");
         assert!(seen.way_back.is_some());
         // Pressed again, it follows the same call to its end.
         mac.record(CHROME);
         mac.see(10, &[page(CHROME, true)]);
         mac.see(6, &[]);
-        assert!(!mac.recording && mac.events.len() == 1, "{:?}", mac.events);
+        assert!(!mac.recording() && mac.events.len() == 1, "{:?}", mac.events);
     }
 }
 
@@ -440,7 +449,7 @@ fn stop_right_after_record_stays_stopped() {
 fn a_recording_started_with_record_now_and_stopped_asks_nothing_about_the_call_it_was_for() {
     let mut mac = Computer::new();
     mac.see(2, &[page(CHROME, true)]);
-    mac.recording = true; // Record now, before the question; it follows no app
+    mac.records = Recording::Note; // Record now, before the question; it follows no app
     mac.see(1_200, &[page(CHROME, true)]);
     // Silent at the moment of Stop, too.
     mac.see(2, &[page(CHROME, false)]);
@@ -456,7 +465,135 @@ fn a_recording_started_with_record_now_and_stopped_asks_nothing_about_the_call_i
     mac.see(20, &[meet()]);
     mac.see(20, &[meet(), page(CHROME, true)]);
     mac.see(10, &[page(CHROME, true)]);
-    assert_eq!((mac.recording, mac.asked.as_slice()), (false, [(46, CHROME)].as_slice()));
+    assert_eq!((mac.recording(), mac.asked.as_slice()), (false, [(46, CHROME)].as_slice()));
+}
+
+/// WhatsApp's own app in a call, recorded by itself.
+fn whatsapp() -> TreeAudio {
+    TreeAudio { root_pid: 700, urls: Vec::new(), ..app("WhatsApp.exe") }
+}
+
+#[test]
+fn the_next_call_is_recorded_by_itself_while_a_stopped_one_still_holds_the_microphone() {
+    // Stopped by hand, its page still open: a page recorded from its question, or Meet, recorded by itself.
+    for stopped in [page(CHROME, true), meet()] {
+        let mut mac = Computer::new();
+        mac.see(5, std::slice::from_ref(&stopped));
+        if stopped.root_pid == CHROME {
+            mac.record(CHROME);
+        }
+        mac.see(20, std::slice::from_ref(&stopped));
+        mac.stop();
+        mac.see(20, std::slice::from_ref(&stopped));
+        assert!(!mac.recording());
+        let before = mac.events.len();
+        // Then WhatsApp rings: 3 s, as ever.
+        let both = [stopped.clone(), whatsapp()];
+        let seen = mac.see(4, &both);
+        assert_eq!(mac.events[before..], [(48, MicUseEvent::Start(SourceApp::Whatsapp))]);
+        assert_eq!(seen.recorded, Some((700, SourceApp::Whatsapp)));
+        mac.see(60, &both);
+        // WhatsApp hangs up: its recording stops, and the call stopped before stays stopped.
+        mac.see(60, std::slice::from_ref(&stopped));
+        assert_eq!(mac.events[before + 1..], [(114, MicUseEvent::Stop(SourceApp::Whatsapp))]);
+        assert!(!mac.recording());
+    }
+}
+
+#[test]
+fn record_pressed_while_another_call_is_recorded_already_is_kept_for_when_that_one_ends() {
+    for stopped_by_hand in [false, true] {
+        let mut mac = Computer::new();
+        mac.see(5, &[page(CHROME, true)]);
+        let both = [page(CHROME, true), meet()];
+        mac.see(5, &both);
+        assert_eq!(mac.events, [(8, MicUseEvent::Start(SourceApp::GoogleMeet))]);
+        // Record on Chrome's question, still on the screen: one recording runs already, so none starts.
+        mac.call.adopt(CHROME);
+        mac.see(60, &both);
+        if stopped_by_hand {
+            mac.stop();
+            let seen = mac.see(1_200, &[page(CHROME, true)]);
+            assert_eq!((mac.recording(), mac.events.len(), mac.asked.len(), seen.way_back), (false, 1, 1, way(CHROME, false)));
+        } else {
+            mac.see(60, &[page(CHROME, true)]);
+            assert_eq!(mac.events[1..], [(75, MicUseEvent::Stop(SourceApp::GoogleMeet)), (79, MicUseEvent::Start(SourceApp::Other))]);
+            mac.see(6, &[]);
+            assert_eq!((mac.recording(), mac.events.len(), mac.asked.len()), (false, 4, 1));
+        }
+    }
+}
+
+#[test]
+fn a_start_that_takes_its_time_or_takes_a_voice_note_over_is_never_taken_for_a_stop() {
+    for note in [false, true] {
+        let mut mac = Computer::new();
+        mac.records = if note { Recording::Note } else { Recording::Nothing };
+        mac.see(4, &[meet()]);
+        assert_eq!(mac.events, [(3, MicUseEvent::Start(SourceApp::GoogleMeet))]);
+        // The start is under way: the note still records, then nothing does, then the call.
+        mac.records = if note { Recording::Note } else { Recording::Nothing };
+        mac.see(2, &[meet()]);
+        mac.records = Recording::Nothing;
+        mac.see(3, &[meet()]);
+        mac.records = Recording::Call { by_itself: true };
+        assert_eq!(mac.see(60, &[meet()]).recorded, Some((EDGE, SourceApp::GoogleMeet)));
+        mac.see(6, &[]);
+        assert_eq!(mac.events[1..], [(74, MicUseEvent::Stop(SourceApp::GoogleMeet))], "note {note}");
+        assert!(!mac.recording());
+    }
+}
+
+#[test]
+fn a_new_call_is_recorded_by_itself_after_one_stopped_while_it_hung_up() {
+    // Hang up, press Stop two seconds later, and join the next call in the same browser.
+    let mut mac = Computer::new();
+    mac.see(20, &[meet()]);
+    mac.see(2, &[]);
+    mac.stop();
+    mac.see(2, &[]);
+    mac.see(4, &[meet()]);
+    assert_eq!(mac.events[1..], [(27, MicUseEvent::Start(SourceApp::GoogleMeet))]);
+}
+
+#[test]
+fn a_call_recorded_by_hand_is_only_stopped_by_hand_and_the_next_one_is_free() {
+    // Record now one second into Meet; Stop; WhatsApp rings while Meet's page is still open.
+    let mut mac = Computer::new();
+    mac.see(1, &[meet()]);
+    mac.records = Recording::Call { by_itself: false };
+    mac.see(20, &[meet()]);
+    mac.stop();
+    mac.see(5, &[meet()]);
+    let starts = mac.events.len();
+    mac.see(4, &[meet(), whatsapp()]);
+    assert_eq!(mac.events[starts..], [(29, MicUseEvent::Start(SourceApp::Whatsapp))]);
+    // Meet recorded again by hand after a stop: still known as that call (its name, its sound), and never stopped for it.
+    let mut mac = Computer::new();
+    mac.see(20, &[meet()]);
+    mac.stop();
+    mac.see(5, &[meet()]);
+    mac.records = Recording::Call { by_itself: false };
+    let seen = mac.see(20, &[meet()]);
+    assert_eq!((seen.recorded, seen.candidate), (Some((EDGE, SourceApp::GoogleMeet)), None));
+    assert_eq!(mac.call.resumed(), Some((EDGE, SourceApp::GoogleMeet)), "an exam page stopped and recorded again keeps the Assistant off");
+    assert!(include_str!("../src/detect/mod.rs").contains(".or(call.adopted()).or(call.resumed().map(|(pid, _)| pid))"));
+    mac.see(20, &[]);
+    assert!(mac.recording() && mac.events.len() == 1, "{:?}", mac.events);
+}
+
+#[test]
+fn record_now_asks_nothing_afterwards_also_while_a_stopped_call_goes_on() {
+    let mut mac = Computer::new();
+    mac.see(20, &[meet()]);
+    mac.stop();
+    let both = [meet(), page(CHROME, true)];
+    mac.see(2, &both);
+    mac.records = Recording::Note; // Record now
+    mac.see(1_200, &both);
+    mac.stop();
+    let seen = mac.see(1_200, &both);
+    assert_eq!((mac.asked.len(), seen.way_back, mac.events.len()), (0, way(CHROME, false), 1));
 }
 
 #[test]

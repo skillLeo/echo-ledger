@@ -27,7 +27,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, AppResult};
 use classify::SourceApp;
-use decide::{AskTracker, CallTracker, IgnoreReason, Look, TreeAudio, Verdict, Wishes, decide, identify, is_browser_tree, look, pick_candidate};
+use decide::{AskTracker, CallTracker, IgnoreReason, Look, Recording, TreeAudio, Verdict, Wishes, decide, identify, is_browser_tree, look, pick_candidate};
 use outcome::Sees;
 use sites::{SiteRule, strip_browser_suffix};
 use state::MicUseEvent;
@@ -599,7 +599,12 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let state = app.state::<crate::AppState>();
     let detect = &state.detect;
     *lock(&detect.looked) = Some(Instant::now());
-    let recording = state.capture.is_recording();
+    let records = match state.capture.info().map(|i| i.mode) {
+        None => Recording::Nothing,
+        Some(crate::audio::RecordingMode::Call) => Recording::Call { by_itself: state.auto_started.load(std::sync::atomic::Ordering::SeqCst) },
+        Some(_) => Recording::Note,
+    };
+    let recording = records != Recording::Nothing;
     // A call records after all (this loop's own second try, a shortcut): a prompt that says it isn't goes.
     if state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call) {
         recorded_after_all(app);
@@ -611,7 +616,7 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let policy = crate::call_rules::Policy::of(&state);
     let wishes = Wishes::of(settings, &policy, can_record, state.is_paired());
     let auto_mode = wishes.auto_mode;
-    let Look { verdicts, event, candidate, recorded, ask: chip, over, way_back } = look(&mut lock(&detect.call), &mut lock(&detect.ask), now_ms, trees, &wishes, recording);
+    let Look { verdicts, event, candidate, recorded, ask: chip, over, way_back } = look(&mut lock(&detect.call), &mut lock(&detect.ask), now_ms, trees, &wishes, records);
 
     // The watchdog (Phase 1C, A5): the meeting auto mode would record, recorded by now or started here.
     let detected = candidate.map(|(_, app)| app).filter(|_| auto_mode).or(recorded.map(|(_, app)| app).filter(|_| auto_mode));
@@ -928,7 +933,7 @@ fn held_off(app: &AppHandle) {
 }
 
 /// Whether the Assistant stays off for the recording `client_ref` (V23-13): started on a test or exam page, or the
-/// tree it follows shows one now. "Help on every call" asks this before it starts anything.
+/// tree it follows (or the call stopped before that goes on) shows one now. "Help on every call" asks this before it starts anything.
 pub fn assistant_held_off<R: tauri::Runtime>(app: &tauri::AppHandle<R>, client_ref: &str) -> bool {
     let Some(state) = app.try_state::<crate::AppState>() else { return false };
     if lock(&state.detect.no_assistant).contains(client_ref) {
@@ -936,7 +941,7 @@ pub fn assistant_held_off<R: tauri::Runtime>(app: &tauri::AppHandle<R>, client_r
     }
     let following = {
         let call = lock(&state.detect.call);
-        call.recorded().map(|(pid, _)| pid).or(call.adopted())
+        call.recorded().map(|(pid, _)| pid).or(call.adopted()).or(call.resumed().map(|(pid, _)| pid))
     };
     following.is_some_and(|pid| lock(&state.detect.test_pages).contains(&pid))
 }
@@ -1640,7 +1645,7 @@ mod tests {
         for (id, root_pid) in [("ask-1", 4_200), ("ask-2", 5_300)] {
             let tab = TreeAudio { root_pid, ..browser("com.google.Chrome", &[], &[]) };
             let chip = chip_subject(&tab, None, &web_calls::CallSites::fallback());
-            lock(&detect.asks).insert(id.into(), AskTarget { root_pid, name: tab.name.clone(), tree: tab, system: None, chip, clock: clock.clone(), v2: true, prep: None, refused: false });
+            lock(&detect.asks).insert(id.into(), AskTarget { root_pid, name: tab.name.clone(), tree: tab, system: None, chip, clock, v2: true, prep: None, refused: false });
         }
         assert_eq!(detect.take_over(&[]), Vec::<String>::new());
         assert_eq!(detect.take_over(&[4_200, 9_999]), ["ask-1"]);
