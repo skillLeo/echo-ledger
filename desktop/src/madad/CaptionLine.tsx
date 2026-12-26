@@ -68,10 +68,16 @@ export interface PaintedLine {
 /** The looks with the red wave: only they need to know how deep the letters are. */
 const WAVY: ReadonlySet<Look | undefined> = new Set<Look>(["checking", "ask", "unsure"]);
 
+/** A picture (👍) with everything that joins it to the next one. By its places and not by \p{RGI_Emoji}: getting that ready takes WebKit 20 ms. */
+const PICTURE = /([\u2600-\u27BF\u2B1B-\u2B55\u{1F000}-\u{1FAFF}][\u2190-\u21FF\u2600-\u27BF\u2B1B-\u2B55\u{1F000}-\u{1FAFF}\uFE0F\u200D\u20E3\u{E0020}-\u{E007F}]*)/u;
+/** In a row that is read from the right a picture stands in a piece of its own. In one piece with the letters, WebKit gets ready for it
+ *  once for every size, language and weight, and the window stands still for that. */
+const apart = (text: string, rtl: boolean): ReactNode => (rtl && PICTURE.test(text) ? text.split(PICTURE).map((part, i) => (i % 2 ? <span key={i}>{part}</span> : part)) : text);
+
 /** Some words with one look. `inside`: they stand in a <bdi> already. */
 function Worn({ text, wears: s, rtl, face, inside }: { text: string; wears: Segment; rtl: boolean; face: Face; inside?: boolean }) {
   const runs = inside ? [{ text, isolate: false }] : bidiRuns(text, rtl);
-  const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : r.text));
+  const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : <Fragment key={j}>{apart(r.text, rtl)}</Fragment>));
   if (s.unseen) return <span hidden>{text}</span>;
   if (!s.look && !s.mark && !s.corrected && !s.soft) return <span>{words}</span>;
   const deep = WAVY.has(s.look) ? reach(text, face) : 0;
