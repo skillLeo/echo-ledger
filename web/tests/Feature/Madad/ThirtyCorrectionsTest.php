@@ -374,6 +374,17 @@ it('W01: does not offer to turn one person of the project into another', functio
     thirtyUntouched($next);
 });
 
+it('W01: still offers to take a wrong rule back, also when both names are known', function (): void {
+    $me = $this->me;
+    $me['file']->contacts()->create(['name' => 'Khalid', 'phone' => null, 'language' => 'en']);
+    thirtyRemembers($me, 'Khalid', 'Khaled')->assertCreated();
+    $call = thirtyCall($me, 'Khaled will call you.', 'en');
+    $learn = thirtyTypes($me, $call, 'Khalid will call you.')->json('learn');
+    expect($learn)->toHaveCount(1)->and($learn[0])->toMatchArray(['from' => 'Khaled', 'to' => 'Khalid']);
+    thirtyRemembers($me, 'Khaled', 'Khalid')->assertCreated();
+    expect(thirtyNext($me, 'Khalid will call you.', 'en')['text'])->toBe('Khalid will call you.');
+});
+
 it('W02: never makes a rule or a hint of a number inside a name', function (): void {
     [$me, $case] = [$this->me, thirtyCases('wrong_on_purpose')['W02'][0]];
     $before = thirtyNext($me, $case['next'], 'en');

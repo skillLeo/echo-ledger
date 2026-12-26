@@ -44,7 +44,8 @@ final class RememberedNames
 
     /**
      * Which of the corrections in [$learn] may be offered as a rule. Not one that turns somebody of this project into somebody
-     * else: "Bilal" is right in every other line. The line the person typed it in is changed all the same.
+     * else: "Bilal" is right in every other line. The line the person typed it in is changed all the same. One that takes an older
+     * rule back is always offered: else the wrong rule would stay.
      *
      * @param  list<array{from: string, to: string, ...}>  $learn
      * @return list<array{from: string, to: string, ...}>
@@ -58,8 +59,13 @@ final class RememberedNames
         $people = $names->merge($names->flatMap(static fn (string $name): array => preg_split('/\s+/u', $name) ?: []))->all();
         $known = [...$people, ...array_map(mb_strtolower(...), $person->keytermList())];
 
-        return array_values(array_filter($learn, static fn (array $rule): bool => ! in_array(mb_strtolower($rule['from']), $people, true)
-            && ! (in_array(mb_strtolower($rule['from']), $known, true) && in_array(mb_strtolower($rule['to']), $known, true))));
+        $back = array_map(static fn (array $rule): string => mb_strtolower($rule['to']."\n".$rule['from']), TextReplacements::rules($person->replacements));
+
+        return array_values(array_filter($learn, static function (array $rule) use ($people, $known, $back): bool {
+            [$from, $to] = [mb_strtolower($rule['from']), mb_strtolower($rule['to'])];
+
+            return in_array("{$from}\n{$to}", $back, true) || (! in_array($from, $people, true) && ! (in_array($from, $known, true) && in_array($to, $known, true)));
+        }));
     }
 
     /**
