@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\User;
 use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\TwoValues;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Carbon;
 
@@ -18,7 +19,7 @@ use Illuminate\Support\Carbon;
  * @phpstan-import-type FactRow from ProjectFacts
  * @phpstan-import-type TopicRow from ProjectFacts
  *
- * @phpstan-type Promise array{id: string, topic: TopicRow, by: string, due: ?string, times: int, proof: list<array<string, int|string|bool>>}
+ * @phpstan-type Promise array{id: string, topic: TopicRow, by: string, due: ?string, checked: bool, times: int, proof: list<array<string, int|string|bool>>}
  */
 final readonly class Known
 {
@@ -81,6 +82,60 @@ final readonly class Known
     }
 
     /**
+     * The open promises that can be spoken of: the person has looked at one of its lines, and no line that nobody has looked
+     * at names another day since or calls it off.
+     *
+     * @return list<Promise>
+     */
+    public function checkedPromises(): array
+    {
+        $promises = [];
+        foreach ($this->points()->promises() as $promise) {
+            $said = array_values(array_filter(array_slice($promise['said'], 0, count($promise['said']) - $promise['shaken']), static fn (array $fact): bool => $fact['checked']));
+            if ($said !== []) {
+                $promises[] = $this->promise(['due' => $promise['due'], 'said' => $said]);
+            }
+        }
+
+        return $promises;
+    }
+
+    /**
+     * What was said about each topic, newest first. Another price that waits beside the one its thing has is there too, as
+     * something nobody has looked at: what is older is not the last word. It is gone as soon as nobody is asked about it any
+     * more (TwoValues), because the person said which one is right.
+     *
+     * @return array<string, non-empty-list<FactRow>> by topic id
+     */
+    public function words(): array
+    {
+        $prices = $doubts = $waiting = [];
+        foreach ($this->facts as $fact) {
+            if ($fact['kind'] === 'price' && $fact['value'] !== null) {
+                $prices[$fact['topic_id'] ?? ''][] = $fact;
+            }
+        }
+        foreach ($this->doubts as $fact) {
+            $doubts[$fact['topic_id'] ?? ''][] = $fact;
+        }
+        foreach ($doubts as $topic => $of) {
+            foreach (TwoValues::waiting($prices[$topic] ?? [], $of, $this->replaced) as $fact) {
+                $waiting[] = [...$fact, 'checked' => false];
+            }
+        }
+        $words = [...$this->facts, ...$waiting];
+        usort($words, static fn (array $a, array $b): int => OpenPoints::moment($b) <=> OpenPoints::moment($a));
+        $of = [];
+        foreach ($words as $fact) {
+            if ($fact['topic_id'] !== null) {
+                $of[$fact['topic_id']][] = $fact;
+            }
+        }
+
+        return $of;
+    }
+
+    /**
      * One promise, however often it was made, with the proof of its newest lines.
      *
      * @param  array{due: string|null, said: non-empty-list<FactRow>}  $promise
@@ -90,7 +145,7 @@ final readonly class Known
     {
         $newest = $promise['said'][0];
 
-        return ['id' => $newest['id'], 'topic' => $this->topics[(string) $newest['topic_id']], 'by' => (string) $newest['said_by'], 'due' => $promise['due'],
+        return ['id' => $newest['id'], 'topic' => $this->topics[(string) $newest['topic_id']], 'by' => (string) $newest['said_by'], 'due' => $promise['due'], 'checked' => $newest['checked'],
             'times' => count($promise['said']), 'proof' => array_slice(array_merge(...array_column($promise['said'], 'proof')), 0, self::PROOFS)];
     }
 
@@ -109,7 +164,7 @@ final readonly class Known
 
         return array_filter([
             'what' => 'promise', 'id' => $promise['id'], 'topic' => self::topic($promise['topic']), 'by' => $promise['by'], 'due' => $promise['due'],
-            'late' => $point['late'] ?? false, 'times' => $promise['times'], 'proof' => $promise['proof'],
+            'late' => $point['late'] ?? false, 'checked' => $promise['checked'] ? null : false, 'times' => $promise['times'], 'proof' => $promise['proof'],
         ], static fn (mixed $part): bool => $part !== null);
     }
 
@@ -129,6 +184,8 @@ final readonly class Known
             'soft' => ($fact['value']['soft'] ?? false) ?: null,
             'tax' => $fact['value']['tax'] ?? null,
             'at' => $this->at($fact['happened_at'] ?? $fact['confirmed_at']),
+            // Nobody has looked at it yet: a page says so beside it.
+            'checked' => $fact['checked'] ? null : false,
             'proof' => $fact['proof'],
         ], static fn (mixed $part): bool => $part !== null);
     }

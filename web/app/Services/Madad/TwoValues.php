@@ -59,9 +59,42 @@ final class TwoValues
     }
 
     /**
-     * The price that stands, which is the deal or else the last one, and the newest other one that waits beside it. What was said
-     * before the deal, or before the person said that this price is right, is behind it. What they typed in place of a price that was
-     * no deal ("Fix") says nothing about the other one.
+     * Those of [$doubts] that still wait beside the price that stands, which is the deal or else the last one. What was said before
+     * the deal, or before the person said that this price is right, is behind it. What they typed in place of a price that was no deal
+     * ("Fix") says nothing about the other one.
+     *
+     * @param  list<FactRow>  $prices  what stands as the price of one thing, newest said first
+     * @param  list<FactRow>  $doubts  other prices of that thing, newest said first
+     * @param  list<FactRow>  $replaced
+     * @return list<FactRow>
+     */
+    public static function waiting(array $prices, array $doubts, array $replaced): array
+    {
+        $stands = self::stands($prices);
+        if ($stands === null) {
+            return $doubts;
+        }
+        $fixed = $stands['verdict'] === null ? array_find($replaced, static fn (array $fact): bool => $fact['verdict'] === 'fixed' && $fact['replaced_by'] === $stands['id']) : null;
+        $since = match (true) {
+            $fixed !== null => $fixed['status'] === 'agreed' ? $stands['happened_at'] : null,
+            $stands['status'] === 'agreed' => max($stands['happened_at'], $stands['confirmed_at']),
+            default => $stands['confirmed_at'],
+        };
+
+        return array_values(array_filter($doubts, static fn (array $fact): bool => ($since === null || max($fact['happened_at'], $fact['confirmed_at']) > $since) && ! self::isSame($fact['value'] ?? [], $stands['value'] ?? [])));
+    }
+
+    /**
+     * @param  list<FactRow>  $prices  newest said first
+     * @return FactRow|null
+     */
+    private static function stands(array $prices): ?array
+    {
+        return array_find($prices, static fn (array $fact): bool => $fact['status'] === 'agreed') ?? $prices[0] ?? null;
+    }
+
+    /**
+     * The price that stands and the newest other one that waits beside it.
      *
      * @param  list<FactRow>  $prices  newest said first
      * @param  list<FactRow>  $doubts  newest said first
@@ -70,20 +103,11 @@ final class TwoValues
      */
     private static function inDoubt(array $prices, array $doubts, array $replaced): ?array
     {
-        $stands = array_find($prices, static fn (array $fact): bool => $fact['status'] === 'agreed') ?? $prices[0] ?? null;
-        if ($stands === null) {
-            return null;
-        }
-        $fixed = $stands['verdict'] === null ? array_find($replaced, static fn (array $fact): bool => $fact['verdict'] === 'fixed' && $fact['replaced_by'] === $stands['id']) : null;
-        $since = match (true) {
-            $fixed !== null => $fixed['status'] === 'agreed' ? $stands['happened_at'] : null,
-            $stands['status'] === 'agreed' => max($stands['happened_at'], $stands['confirmed_at']),
-            default => $stands['confirmed_at'],
-        };
-        $other = array_find($doubts, static fn (array $fact): bool => ($since === null || max($fact['happened_at'], $fact['confirmed_at']) > $since) && ! self::isSame($fact['value'] ?? [], $stands['value'] ?? []));
+        $stands = self::stands($prices);
+        $other = self::waiting($prices, $doubts, $replaced)[0] ?? null;
 
         return match (true) {
-            $other === null => null,
+            $stands === null || $other === null => null,
             [$other['happened_at'], $other['source']['start_ms']] >= [$stands['happened_at'], $stands['source']['start_ms']] => [$other, $stands],
             default => [$stands, $other],
         };

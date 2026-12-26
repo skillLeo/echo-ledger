@@ -137,8 +137,13 @@ it('knows the right price in the next call, with the line it was said in: a pape
     // Their offer comes the day before.
     factsWayPaper($this->way);
     factsWayWorker();
+    expect($sent)->toHaveCount(1)->and(array_map(static fn (array $topic): array => array_keys($topic['last']), factsWayPack($this->way)))->toEqual(['website-price' => ['status', 'at'], 'mobile-app-price' => ['status', 'at']]);
+    // The person looks at the paper's prices and says that they are right. Before that no call hears a number.
+    foreach (ClientFact::query()->withoutGlobalScopes()->where('client_id', $file->id)->pluck('id') as $id) {
+        factAnswer($this->way, $id, ['answer' => 'right'])->assertOk()->assertJsonPath('fact.status', 'offered');
+    }
     $pack = factsWayPack($this->way);
-    expect($sent)->toHaveCount(1)->and(array_map(static fn (array $topic): array => [$topic['last']['value']['value'], $topic['deal'] ?? null], $pack))->toEqual(['website-price' => [5500, null], 'mobile-app-price' => [3000, null]])
+    expect(array_map(static fn (array $topic): array => [$topic['last']['value']['value'], $topic['deal'] ?? null], $pack))->toEqual(['website-price' => [5500, null], 'mobile-app-price' => [3000, null]])
         ->and($pack['website-price']['last']['proof'][0])->toMatchArray(['quote' => 'The website is 5,500 riyals.', 'page' => 1]);
 
     test()->travelTo(packTime('2026-12-25 11:00'));
@@ -147,9 +152,10 @@ it('knows the right price in the next call, with the line it was said in: a pape
     expect(factsWayPack($this->way)['website-price']['deal'] ?? null)->toBeNull();
     factsWayWorker();
 
-    // They said yes; a deal is only what the person says is one. Until then a call knows the price of the paper, and both are asked about.
+    // They said yes; a deal is only what the person says is one. Until then a call knows that there is a newer price than the paper's,
+    // and none of the two numbers, and both are asked about.
     $waits = factsWayPack($this->way)['website-price'];
-    expect($sent)->toHaveCount(2)->and($waits['deal'] ?? null)->toBeNull()->and($waits['last'])->toMatchArray(['status' => 'offered'])->toHaveKey('value.value', 5500)
+    expect($sent)->toHaveCount(2)->and($waits['deal'] ?? null)->toBeNull()->and(array_keys($waits['last']))->toBe(['status', 'by', 'at'])->and($waits['last']['status'])->toBe('accepted')
         ->and(array_map(static fn (array $fact): string => "{$fact['status']} {$fact['value']['value']}", TwoValues::ask(Known::of($file->fresh()))['facts']))->toBe(['accepted 5000', 'offered 5500']);
     $fact = ClientFact::query()->withoutGlobalScopes()->where(['client_id' => $file->id, 'status' => 'accepted'])->sole();
     factAnswer($this->way, $fact->id, ['answer' => 'right'])->assertOk()->assertJsonPath('fact.status', 'agreed');

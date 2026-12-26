@@ -71,6 +71,7 @@ function sentenceCompany(Response|Throwable $answer): SentenceWriter
                 return $this->answer instanceof Throwable ? throw $this->answer : $this->answer;
             }) implements ClientInterface
             {
+
                 public function __construct(private readonly Closure $answers) {}
 
                 public function sendRequest(RequestInterface $request): ResponseInterface
@@ -90,6 +91,7 @@ function sentenceAnswer(string $text, string $stop = 'end_turn'): Response
 }
 
 beforeEach(function (): void {
+    packAllLookedAt();
     nobodyIsReached();
     Sleep::fake();
 });

@@ -76,12 +76,12 @@ use LogicException;
  * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, in_doubt: bool, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, in_doubt: bool, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, checked: bool, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null, pages?: int|null}
  * @phpstan-type Taken array{id: string, text_hash: string, try: int, part: int, lost: bool, my_speaker: ?string, pages: ?int, links: array<string, string>}
  * @phpstan-type Unread array{from: Carbon, to: Carbon}
- * @phpstan-type CardPoint array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, yes_by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, times: int}
+ * @phpstan-type CardPoint array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, yes_by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, checked: bool, times: int}
  * @phpstan-type Counts array{calls: int, voice_notes: int, documents: int, last_call_at: ?Carbon, read: array{done: int, of: int}, knows: int, agreed: int, open: int, last_agreed: list<CardPoint>, to_settle: list<CardPoint>, private: array{rules: int}}
  * @phpstan-type SentencesRow array{mark: string, state: string, items: list<Sentence>|null, asked_at: Carbon}
  * @phpstan-type Rule array{kind: string, op: string, text: string, value?: array<string, mixed>|null, topic_id?: string|null, language?: string|null, reader?: string|null}
@@ -406,7 +406,8 @@ final class ProjectFacts
 
     /**
      * Saves one fact that a model pointed at. Code does not decide alone which of two prices a thing has: the price that is
-     * there stays, and another one for the same thing waits for the person, unless its own line names the old one as gone.
+     * there stays, and another one for the same thing waits for the person, unless its own line names the old one as gone. And
+     * no reading closes a deal: only the person does, or both sides in a read back.
      *
      * @param  array<string, mixed>  $fact  the columns of client_facts
      * @param  list<int|float|string>|null  $changes  the old price that the line names as gone (Facts\Change)
@@ -414,6 +415,10 @@ final class ProjectFacts
      */
     public function addRead(array $fact, ?array $changes = null): ?string
     {
+        if (isset($fact['closed_by']) || in_array($fact['status'] ?? null, ClientFact::DEAL_STATUSES, true)) {
+            throw new LogicException('What was read closes no deal.');
+        }
+
         return $this->add($fact, fn (ClientFact $new): bool => $this->isInDoubt($new, $changes));
     }
 
@@ -802,9 +807,10 @@ final class ProjectFacts
         }
         $same = $stands?->status === 'agreed' && $new->status !== 'cancelled' && $stands->value == $new->value;
         $new->fill(match (true) {
-            // The same value: theirs stays while its proof opens. When its words are gone, the new ones prove it, as sure as it was.
+            // The same value: theirs stays while its proof opens. When its words are gone, the new ones of that call prove it, as
+            // sure as it was. Nobody has looked at those of another call: they wait.
             $same && $this->opens($stands->id) => $behind,
-            $same => $stands->confirmed_at === null ? [] : ['status' => 'agreed', 'closed_by' => $new->closed_by ?? 'user', 'confirmed_at' => $stands->confirmed_at],
+            $same => $stands->confirmed_at === null || $stands->capture_session_id !== $new->capture_session_id ? [] : ['status' => 'agreed', 'closed_by' => $new->closed_by ?? 'user', 'confirmed_at' => $stands->confirmed_at],
             $new->status === 'agreed' => ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null],
             // Called off, as only the new words say: no question fits it yet, so what the person said stays.
             $new->status === 'cancelled' && $stands !== null => $behind,
@@ -2189,7 +2195,7 @@ final class ProjectFacts
             // What stands, and the promises that are "Not important": they are counted nowhere, and settle older ones.
             ->where(fn (Builder $q) => $q->where(fn (Builder $stands) => $stands->important()->whereNull('replaced_at'))
                 ->orWhere(fn (Builder $dismissed) => $dismissed->where(['kind' => 'promise', 'verdict' => 'not_important'])))
-            ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'capture_session_id', 'transcript_id', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict', 'proof_state'])
+            ->get(['id', 'client_id', 'topic_id', 'kind', 'value', 'status', 'outcome', 'said_by', 'source_type', 'capture_session_id', 'transcript_id', 'start_ms', 'end_ms', 'happened_at', 'confirmed_at', 'verdict', 'closed_by', 'made_by', 'proof_state'])
             ->groupBy('client_id')->map(fn (Collection $facts, string $file): array => self::points($facts, $there[$file]['unread'] ?? null, $today));
         $topics = $this->rows(ClientTopic::class, $everyFile)
             ->whereKey($known->flatMap(fn (array $of): array => [...$of['deals'], ...array_column($of['open'], 'fact')])->pluck('topic_id')->filter()->unique()->values()->all())
@@ -2245,7 +2251,7 @@ final class ProjectFacts
         $topic = $topics->get((string) $fact->topic_id);
 
         return ['what' => $point['what'], 'id' => $fact->id, 'topic' => $topic === null ? null : ['id' => $topic->slug, 'kind' => $topic->kind, 'names' => $topic->names], 'by' => $fact->said_by, 'yes_by' => $point['yes_by'] ?? null,
-            'value' => $fact->value, 'at' => $fact->happened_at ?? $fact->confirmed_at, 'due' => $point['due'] ?? null, 'late' => $point['late'] ?? false, 'times' => count($point['said'] ?? [$fact])];
+            'value' => $fact->value, 'at' => $fact->happened_at ?? $fact->confirmed_at, 'due' => $point['due'] ?? null, 'late' => $point['late'] ?? false, 'checked' => $fact->isChecked(), 'times' => count($point['said'] ?? [$fact])];
     }
 
     /**
@@ -2477,6 +2483,7 @@ final class ProjectFacts
             'second' => $fact->second,
             'made_by' => $fact->made_by,
             'verdict' => $fact->verdict,
+            'checked' => $fact->isChecked(),
             'confirmed_at' => $fact->confirmed_at,
             'replaced_at' => $fact->replaced_at,
             'replaced_by' => $fact->replaced_by,

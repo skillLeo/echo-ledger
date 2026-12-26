@@ -72,9 +72,9 @@ it('lists a person with what was agreed last and what is to settle', function ()
                 'by' => 'them', 'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal'], 'tax' => 'plus', 'at' => '2026-12-01T15:12:00+03:00']],
             'to_settle' => [
                 ['what' => 'promise', 'id' => $facts['logo']->id, 'topic' => ['id' => 'logo-payment', 'kind' => 'promise', 'names' => ['en' => 'Logo payment', 'ar' => 'دفعة الشعار', 'ur' => 'لوگو کی ادائیگی']],
-                    'by' => 'them', 'value' => ['kind' => 'day', 'value' => 'next week'], 'at' => '2026-12-15T10:03:44+03:00', 'due' => '2026-12-27', 'late' => false, 'times' => 2],
+                    'by' => 'them', 'value' => ['kind' => 'day', 'value' => 'next week'], 'at' => '2026-12-15T10:03:44+03:00', 'due' => '2026-12-27', 'late' => false, 'checked' => false, 'times' => 2],
                 ['what' => 'offer', 'id' => $facts['payment']->id, 'topic' => ['id' => 'first-payment', 'kind' => 'payment', 'names' => ['en' => 'First payment', 'ar' => 'الدفعة الأولى', 'ur' => 'پہلی ادائیگی']],
-                    'by' => 'me', 'value' => ['kind' => 'percent', 'value' => 50], 'at' => '2026-12-08T10:06:10+03:00'],
+                    'by' => 'me', 'value' => ['kind' => 'percent', 'value' => 50], 'at' => '2026-12-08T10:06:10+03:00', 'checked' => false],
             ],
         ]],
         'loose' => ['count' => 0, 'calls' => []],
@@ -90,7 +90,7 @@ it('shows one person: what is known, the calls, the documents and how many rules
     $topic = fn (string $id, string $kind, string $en, string $ar, string $ur): array => ['id' => $id, 'kind' => $kind, 'names' => ['en' => $en, 'ar' => $ar, 'ur' => $ur]];
     [$offer, $promise] = [
         ['id' => $facts['payment']->id, 'topic' => $topic('first-payment', 'payment', 'First payment', 'الدفعة الأولى', 'پہلی ادائیگی'), 'by' => 'me', 'value' => ['kind' => 'percent', 'value' => 50],
-            'at' => '2026-12-08T10:06:10+03:00', 'proof' => [$line('second', 370_000, 'me', 'Fifty percent before we start.', '2026-12-08T10:06:10+03:00')]],
+            'at' => '2026-12-08T10:06:10+03:00', 'checked' => false, 'proof' => [$line('second', 370_000, 'me', 'Fifty percent before we start.', '2026-12-08T10:06:10+03:00')]],
         ['id' => $facts['logo']->id, 'topic' => $topic('logo-payment', 'promise', 'Logo payment', 'دفعة الشعار', 'لوگو کی ادائیگی'), 'by' => 'them'],
     ];
     $third = $line('third', 224_000, 'them', 'The logo, next week.', '2026-12-15T10:03:44+03:00');
@@ -106,10 +106,10 @@ it('shows one person: what is known, the calls, the documents and how many rules
                 'tax' => 'plus', 'at' => '2026-12-01T15:12:00+03:00', 'open' => [], 'proof' => [
                     $line('first', 872_000, 'them', 'Five thousand for the website is fine.', '2026-12-01T15:12:00+03:00'), $line('first', 876_000, 'me', 'Yes, agreed.', '2026-12-01T15:12:04+03:00', 1500)]],
             ['state' => 'document', 'id' => $facts['app']->id, 'topic' => $topic('mobile-app', 'price', 'Mobile app', 'التطبيق', 'موبائل ایپ'), 'value' => ['kind' => 'scope', 'value' => 'own_price'],
-                'at' => '2026-11-20T09:00:00+03:00', 'open' => [], 'proof' => [['kind' => 'document', 'file_id' => $paper->id, 'name' => 'Quotation-v2.pdf', 'page' => 2,
+                'at' => '2026-11-20T09:00:00+03:00', 'checked' => false, 'open' => [], 'proof' => [['kind' => 'document', 'file_id' => $paper->id, 'name' => 'Quotation-v2.pdf', 'page' => 2,
                     'quote' => 'Mobile app: separate price.', 'quote_lang' => 'en', 'at' => '2026-11-20T09:00:00+03:00']]],
-            ['state' => 'open', ...$promise, 'value' => ['kind' => 'day', 'value' => 'next week'], 'at' => '2026-12-15T10:03:44+03:00', 'proof' => [$third], 'open' => [
-                ['what' => 'promise', ...$promise, 'due' => '2026-12-27', 'late' => false, 'times' => 2, 'proof' => [$third, $line('first', 1_204_000, 'them', 'I will pay for the logo next week.', '2026-12-01T15:17:32+03:00')]]]],
+            ['state' => 'open', ...$promise, 'value' => ['kind' => 'day', 'value' => 'next week'], 'at' => '2026-12-15T10:03:44+03:00', 'checked' => false, 'proof' => [$third], 'open' => [
+                ['what' => 'promise', ...$promise, 'due' => '2026-12-27', 'late' => false, 'checked' => false, 'times' => 2, 'proof' => [$third, $line('first', 1_204_000, 'them', 'I will pay for the logo next week.', '2026-12-01T15:17:32+03:00')]]]],
             ['state' => 'open', ...$offer, 'open' => [['what' => 'offer', ...$offer]]],
         ],
         'calls' => [$call('third', '2026-12-15T10:00:00+03:00', 1), $call('second', '2026-12-08T10:00:00+03:00', 1), $call('first', '2026-12-01T14:57:28+03:00', 2)],

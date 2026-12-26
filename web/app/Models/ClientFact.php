@@ -160,6 +160,16 @@ class ClientFact extends Model
             && preg_match('/[\p{L}\p{N}]/u', (string) ($yes['quote'] ?? '')) === 1;
     }
 
+    /**
+     * The person said "Right" or fixed it, or it is their own entry, or both sides said yes to a read back while they talked.
+     * Whatever code read, in a finished call, a voice note or a paper, is not checked before that, however sure its words look:
+     * it is shown with these words, and no deal, no comparison, no answer and no sentence is made of it.
+     */
+    public function isChecked(): bool
+    {
+        return in_array($this->verdict, ['right', 'fixed'], true) || $this->closed_by !== null || $this->made_by === 'user';
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {

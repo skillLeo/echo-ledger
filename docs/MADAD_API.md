@@ -678,6 +678,7 @@ somebody else, also of a teammate, one in Trash and an unknown one answer `404`.
 | `soft` | `true` when the value was said as "about" so much: the page says "about" too |
 | `answer` | what our user said about it: `right`, `fixed`, `not_important`; missing while they said nothing |
 | `now` | only after a correction: what stands in its place |
+| `checked` | `false` until our user answers one of the three, as in [MM-05](#mm-05). Until then nothing of it is said, compared or told in a call ([MADAD_PACK.md](MADAD_PACK.md), rule 4) |
 | `kind`, `topic`, `by`, `value`, `tax`, `at`, `due`, `late`, `times`, `proof` | as in [MM-05](#mm-05). `value` is missing for what has none, such as a name: then the words of the proof say it |
 
 A line that was edited since, or a recording that is gone, takes its facts with it: they are not in the answer.
@@ -797,7 +798,7 @@ file, a new name, moving calls and documents stay with today's addresses of a pr
 | `loose` | calls that are over and in no file, without voice notes: `count` of all, `calls` the newest 50. The fields have the names of the library |
 | `suggestion` | one question for the calls in `loose.calls`, or null: `reason` `number` when they came from a number of this file's contacts (with the country's code or without it), else `name` when the caller has the name or the address of a contact, or the name of the file or a part of it around the "·". A number or a name that two files have gives no question. Nothing is filed until our user says so |
 
-No proof is here; each one is on the page. The list says nothing of rules, also not how many there are.
+No proof is here; each one is on the page. `checked` is `false` on a point nobody has looked at, as on the page. The list says nothing of rules, also not how many there are.
 
 ### `GET /api/madad/projects/{project}`
 
@@ -838,6 +839,7 @@ was only said, each the newest first.
 | `by`, `value`, `tax`, `at`, `proof` | as before a call. The quote is in the proof, and every row has one that opens. `value` is missing when no value was said |
 | `before` | only beside a deal. What our user corrected was never the deal, so it is not here |
 | `outcome` | `kept` or `broken`, for a promise that is over |
+| `checked` | as before a call: `false` on a row or an open point that nobody has looked at |
 | `open` | what is still open about the topic, as before a call, with its own proof; `times` says how often a thing was promised. It can stand beside a deal: the deal holds until both say yes to another one. All of them together are `counts.open` |
 | `counts` | as in the list, and `rules`: how many private rules this file has. Never their words or numbers |
 | `calls`, `documents` | the newest 500 of each, voice notes among the calls. `facts`: how many of the facts that stand come from it |
@@ -888,7 +890,7 @@ of a teammate in the same workspace, answers `404`.
   },
   "which": null,
   "open": [
-    {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
+    {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "checked": false, "times": 2, "proof": ["…"]},
     {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
     {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"…": "…"}, "at": "…", "proof": ["…"]}
   ],
@@ -906,7 +908,7 @@ of a teammate in the same workspace, answers `404`.
 | `counts` | `calls` that are over, `voice_notes` and `documents` of the file; `knows`: on how many topics something is known; `agreed`: sure deals; `open`: all open points, also those after the sixth; `last_call_at` or null. The same numbers as in the list of all files |
 | `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older. A thing both sides called off, or agreed to be `included`, has the `value` `{"kind": "scope", "value": "cancelled"}` |
 | `which` | the question about two values of one topic ("Two prices. Which one is right?"), or null: its shape and its answers stand with [`POST …/topics/{topic}/answer`](#post-apimadadtopicstopicanswer). While it is asked, and after "Later" for the rest of that day, the yes to that topic is not in `open`: nothing is asked twice. The person's page has it all the time |
-| `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
+| `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered. Words that nobody has looked at settle nothing: a promise they call off stays, the day the person looked at stays beside a new one, and so does an offer beside a newer word |
 | `by` | who said it: `me` or `them`; missing for a document |
 | `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me`. A yes from before the topic was closed is not asked about, and one to a promise stands with the promises |
 | `soft` | `true` when the value was said as "about" so much: the page says "about" too |
@@ -914,13 +916,15 @@ of a teammate in the same workspace, answers `404`.
 | `tax` | `plus` or `included`, only when it was said |
 | `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |
 | `times` | how often it was promised |
+| `checked` | `false`: read in a finished call, a voice note or a paper, and the person has not looked at it yet. It is for the page to say so beside its words; no app does that yet. Missing for everything else |
 | `sentences` | "You can begin with": what our user can ask first. `state` `none`: nobody writes any, so the page says nothing of them. `writing`: they are on their way, ask again every ten seconds. `ready`: `items` has up to three, or none when nothing that was written was good enough. An app that finds no `sentences` takes it as `none` |
 | `sentences.items` | `lang` and `text`: in the language of the calls (`en`, `ar` or `ur`); `meaning`: the same in the two others |
 
 It shows nothing of a private rule, also not that there is one.
 
 A model writes the sentences behind the page, once for what the page shows (`last_agreed`, `open`). It gets the names of
-the topics and what is known about them in our own words: no quote, no rule, and no topic that is a person. Each
+the topics and what is known about them in our own words: no quote, no rule, no topic that is a person,
+and no point that nobody has looked at. Each
 sentence is one question about one of these points, and it is kept only when code finds in all three languages no
 number, day or "not" that the point does not have, no yes or offer in the name of our user, and nothing that shows a
 private rule or goes against it; the rules are looked at again each time the page is shown. When the page shows
