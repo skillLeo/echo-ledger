@@ -122,6 +122,8 @@ pub(super) enum Unread {
 pub(super) struct State {
     pub recording: Recording,
     pub checks: Checks,
+    /// Without captions there is no line to check, and the app throws away all sound that still waits there.
+    pub captions: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,6 +246,7 @@ struct With<T> {
 struct StateData {
     state: String,
     checks: String,
+    captions: Option<String>,
     file_id: Option<String>,
 }
 
@@ -592,6 +595,7 @@ impl From<StateData> for State {
                 "off" => Checks::Off,
                 _ => Checks::Paused,
             },
+            captions: sent.captions.as_deref() != Some("off"),
         }
     }
 }

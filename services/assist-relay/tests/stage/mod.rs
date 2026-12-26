@@ -29,7 +29,7 @@ use madad_record::{Input, Job, Keeper, Now, Out, Settings};
 use madad_sound::frame::write;
 use madad_sound::{Encoder, Format, Packet, Side};
 use serde_json::{Value, json};
-use tokio::io::DuplexStream;
+use tokio::io::{AsyncRead, AsyncWrite, DuplexStream};
 use tokio::time::{Instant, sleep, timeout_at};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -370,12 +370,15 @@ pub const RECORD: &str = "c_1";
 /// The person whose file our user chose for that call.
 pub const FILE: &str = "p_1";
 
-pub struct App {
+/// Over a pipe in this process, or over any other connection ([`App::over`]).
+pub struct App<S = DuplexStream> {
     /// The record of this call, as the app names it.
     pub record: String,
     pub keeper: Keeper,
-    pub socket: WebSocketStream<DuplexStream>,
+    pub socket: WebSocketStream<S>,
     pub started: Instant,
+    /// Where the recording was at that moment.
+    pub began_at_ms: u64,
     /// Every message the windows get, with the time since the end of the last line.
     pub seen: Vec<(u64, Value)>,
     /// What came from the relay for a line that nobody can hear.
@@ -393,6 +396,11 @@ pub struct App {
     wants_sound: bool,
     /// 100 ms of the voice that says the lines.
     pub voice: Vec<Vec<u8>>,
+    /// Up to where the sound of me and of them was sent.
+    sent_ms: [u64; 2],
+    /// Where the recording stands still now, and how long it has stood still before.
+    stands_at_ms: Option<u64>,
+    stood_ms: u64,
     /// What the live engine's side says about the sound of a line, `gaps` for one.
     pub sound: Option<&'static str>,
     /// When ear 1 heard each word of a line, from its start on. Empty: it does not say.
@@ -461,6 +469,8 @@ impl App {
     pub async fn moves_to(&mut self, relay: &Relay, claims: &CallClaims) {
         self.put("relay", json!("away")).await;
         (self.socket, self.wants_sound) = App::connect(relay, claims).await;
+        // It gets the sound of the recording from here on.
+        self.sent_ms = [self.at_ms().next_multiple_of(100); 2];
         for kind in ["call.state", "agreed.changed"] {
             let mut seen = self.seen.iter().rev().map(|(_, message)| message);
             let last = seen.find(|message| message["type"] == kind).cloned();
@@ -472,11 +482,24 @@ impl App {
     /// The app with this ticket.
     pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
         let (socket, wants_sound) = App::connect(relay, &claims).await;
+        App::over(socket, wants_sound, call, 0).await
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
+    /// The app on a connection that is open already, `began_at_ms` after the start of its recording. `wants_sound`: what the
+    /// relay said first of all.
+    pub async fn over(
+        socket: WebSocketStream<S>,
+        wants_sound: bool,
+        call: &str,
+        began_at_ms: u64,
+    ) -> App<S> {
         let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": FILE});
         let first = Now {
             steady_ms: 1_000_000,
-            rec_ms: 0,
+            rec_ms: began_at_ms,
         };
         let state = serde_json::from_value(state).unwrap();
         let record = call.replacen("c-", "c_", 1);
@@ -494,6 +517,7 @@ impl App {
             keeper,
             socket,
             started,
+            began_at_ms,
             seen: Vec::new(),
             no_clip: Vec::new(),
             facts: Vec::new(),
@@ -503,6 +527,9 @@ impl App {
             line_ended: started,
             wants_sound,
             voice: voice().to_vec(),
+            sent_ms: [began_at_ms; 2],
+            stands_at_ms: None,
+            stood_ms: 0,
             sound: None,
             said: Vec::new(),
         };
@@ -510,13 +537,35 @@ impl App {
         app
     }
 
+    /// Where the recording is now.
     pub fn at_ms(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        let runs_ms = self.started.elapsed().as_millis() as u64 - self.stood_ms;
+        self.stands_at_ms.unwrap_or(self.began_at_ms + runs_ms)
+    }
+
+    /// The recording is paused for `ms`, and goes on where it stopped.
+    pub async fn pauses(&mut self, ms: u64) {
+        self.stands().await;
+        self.pass(ms).await;
+        self.goes_on().await;
+    }
+
+    /// The recording is paused.
+    pub async fn stands(&mut self) {
+        self.stands_at_ms = Some(self.at_ms());
+        self.put("call", json!({"state": "paused"})).await;
+    }
+
+    /// It goes on where it stopped.
+    pub async fn goes_on(&mut self) {
+        let stood_at_ms = self.stands_at_ms.take().expect("it stands");
+        self.stood_ms += self.at_ms() - stood_at_ms;
+        self.put("call", json!({"state": "live"})).await;
     }
 
     pub fn now(&self) -> Now {
         Now {
-            steady_ms: 1_000_000 + self.at_ms(),
+            steady_ms: 1_000_000 + self.started.elapsed().as_millis() as u64,
             rec_ms: self.at_ms(),
         }
     }
@@ -699,6 +748,14 @@ impl App {
         let before = if self.at_ms() == 0 { 5 } else { 0 };
         let from = self.at_ms().next_multiple_of(100);
         let voice = self.voice.clone();
+        // A recording has the quiet between two lines too. Only a side that plays nothing for a second and more sends nothing:
+        // a shorter hole is a piece that got lost.
+        let sent_ms = self.sent_ms[side as usize];
+        if from < sent_ms + 1_000 {
+            for quiet_ms in (sent_ms..from).step_by(100) {
+                self.piece(side, quiet_ms, quiet()).await;
+            }
+        }
         for n in 0..before + 25 {
             self.piece(side, from + n * 100, &voice).await;
             self.pass(100).await;
@@ -734,6 +791,7 @@ impl App {
             .iter()
             .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
             .collect();
+        self.sent_ms[side as usize] = from_ms + 100;
         let piece = write(side, from_ms, &packets).unwrap().as_ref().to_vec();
         self.socket
             .send(Message::Binary(piece.into()))
@@ -790,6 +848,16 @@ impl App {
 pub fn voice() -> &'static [Vec<u8>] {
     static VOICE: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
     VOICE.get_or_init(|| voice_of(9_000.0))
+}
+
+/// 100 ms in which nobody speaks.
+fn quiet() -> &'static [Vec<u8>] {
+    static QUIET: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    QUIET.get_or_init(|| {
+        let mut encoder = Encoder::new(Format::Opus).unwrap();
+        let mut packet = |_| encoder.encode(&[0; 320]).unwrap().as_ref().to_vec();
+        (0..5).map(&mut packet).collect()
+    })
 }
 
 /// The same as loud as this. Above 32,767 its loudest parts are cut off, as by a microphone.

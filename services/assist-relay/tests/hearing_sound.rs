@@ -409,6 +409,57 @@ async fn plain_samples_are_no_sound_here() {
     assert_eq!(relay.held(), 0);
 }
 
+/// The other side sends nothing for a second and a half, and then a line begins: it was quiet. When the call could not take a
+/// piece in between, nobody knows what was in it, and the first word of the line may be lost.
+#[tokio::test(start_paused = true)]
+async fn a_hole_with_a_piece_in_it_that_the_call_did_not_take_is_no_quiet() {
+    for (broken, code) in [
+        (None, None),
+        (Some(b"seven thousand riyals".to_vec()), Some("bad_sound")),
+        (Some(piece_at(Side::Them, 2_000, Format::Plain)), Some("bad_sound")),
+        (Some(piece_at(Side::Them, 3_600_000, Format::Opus)), None),
+    ] {
+        let relay = relay();
+        let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+        app.sounds(Side::Them, 0, 2_000).await;
+        sleep(SECOND * 3 / 4).await;
+        if let Some(broken) = &broken {
+            app.sound(broken).await;
+        }
+        if let Some(code) = code {
+            assert_eq!(app.next().await["code"], code);
+        }
+        sleep(SECOND * 3 / 4).await;
+        app.sounds(Side::Them, 3_500, 5_500).await;
+        app.finish("them-1", 3_510, 5_000).await;
+        let answer = match broken {
+            None => heard_again("c_1", "them-1"),
+            Some(_) => result("c_1", "them-1", json!({"no_clip": "gap"})),
+        };
+        assert_eq!(app.next().await, answer, "{code:?}");
+    }
+}
+
+/// Without captions the app throws its sound away. A line that begins when they are back may have lost its first word, also when
+/// its first piece overtakes the news.
+#[tokio::test(start_paused = true)]
+async fn the_time_without_captions_is_no_quiet() {
+    for is_overtaken in [false, true] {
+        let relay = relay();
+        let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
+        app.sounds(Side::Them, 0, 2_000).await;
+        let state = |captions: &str| json!({"contract": "1.1.0", "state": "live", "captions": captions, "checks": "on"});
+        app.say("call.state", state("off")).await;
+        sleep(SECOND * 3 / 2).await;
+        let first_ms = if is_overtaken { 3_600 } else { 3_500 };
+        app.sounds(Side::Them, 3_500, first_ms).await;
+        app.say("call.state", state("on")).await;
+        app.sounds(Side::Them, first_ms, 5_500).await;
+        app.finish("them-1", 3_510, 5_000).await;
+        assert_eq!(app.next().await, result("c_1", "them-1", json!({"no_clip": "gap"})), "{is_overtaken}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_close_with_1000_ends_the_call_and_every_other_end_is_a_break() {
     use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -1035,8 +1086,11 @@ async fn a_recording_that_stands_still_sends_no_sound_and_keeps_the_last_only_fo
         let held = relay.held();
         app.sounds(Side::Them, 4_000, 5_000).await;
         // The last line ends within 2 s, and is still heard.
-        app.finish("them-1", 1_000, 3_900).await;
+        app.finish("them-1", 1_000, 3_800).await;
         assert_eq!(app.next().await, heard_again("c_1", "them-1"), "{state}");
+        // Of one that ends right at the last sound nobody knows whether all of it is here: the app may have thrown a piece away.
+        app.finish("them-3", 1_000, 3_900).await;
+        assert_eq!(app.next().await, result("c_1", "them-3", json!({"no_clip": "not_yet"})), "{state}");
         assert_eq!(relay.held(), held, "{state}: no new sound is taken");
         app.stay(SECOND * 8).await;
         assert_eq!(relay.held(), 0, "{state}");

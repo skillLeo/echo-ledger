@@ -102,6 +102,7 @@ const TOO_MUCH: u16 = 1008;
 const UNSAID: State = State {
     recording: Recording::Still,
     checks: Checks::Paused,
+    captions: true,
 };
 
 /// An order from the list of calls.
@@ -551,6 +552,8 @@ impl Call {
 
     async fn attach(&mut self, claims: CallClaims, wire: Wire) {
         let resumed = std::mem::replace(&mut self.met, true);
+        // What was on its way over the one before may be lost.
+        self.sound.starts_anew();
         if let Some(older) = self.wire.replace(wire) {
             older.close(close::REPLACED, "replaced");
         }
@@ -917,6 +920,10 @@ impl Call {
         }
         if self.named == 0 || !self.checks_on() || self.state.recording != Recording::On {
             self.counts.dropped += 1;
+            // While the recording stands still nothing of it can be missing.
+            if let Some(piece) = frame::read(bytes.as_ref()).ok().filter(|_| self.state.recording == Recording::On) {
+                self.sound.misses(&piece, now);
+            }
             return;
         }
         let bytes = bytes.as_ref();
@@ -926,6 +933,7 @@ impl Call {
             .filter(|piece| piece.format() == Format::Opus)
         else {
             self.counts.dropped += 1;
+            self.sound.starts_anew();
             self.error("bad_sound", "This is not a piece of sound.", now)
                 .await;
             return;
@@ -940,6 +948,7 @@ impl Call {
         if piece.start_ms() > at_ms.saturating_add(since).saturating_add(AHEAD_MS) {
             self.counts.dropped += 1;
             self.counts.ahead += 1;
+            self.sound.starts_anew();
             return;
         }
         let paused = if self.claims.allows(Right::Ear2) && self.place.calls.ears.starts_early() {
@@ -947,6 +956,10 @@ impl Call {
         } else {
             None
         };
+        if !self.state.captions {
+            // They are on again, and this piece is faster than the news. The app threw its sound away until now.
+            self.sound.starts_anew();
+        }
         match self.sound.push(piece, bytes.len() - PIECE_HEAD, now) {
             Ok(()) => self.counts.pieces += 1,
             Err(NotKept::Place) => self.counts.dropped += 1,
@@ -1094,6 +1107,11 @@ impl Call {
 
     fn on_state(&mut self, state: State, now: Instant) -> ControlFlow<&'static str> {
         let before = std::mem::replace(&mut self.state, state);
+        let has_sound = |state: State| state.recording == Recording::On && state.checks == Checks::On && state.captions;
+        if has_sound(state) && !has_sound(before) {
+            // The clock of the recording stood still meanwhile, or the recording went on without its sound.
+            self.sound.starts_anew();
+        }
         match state.recording {
             Recording::Ended => return self.end(close::ENDED, "ended"),
             Recording::On => self.sound_until = None,

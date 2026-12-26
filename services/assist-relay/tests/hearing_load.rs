@@ -516,8 +516,11 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
         lines as f64 / long.as_secs_f64()
     );
     let heard = counts.no_clip.lock().unwrap().clone();
-    let without: u64 = heard.values().sum();
     let reasons = relay.no_clip();
+    // No engine is there in this run: the relay says so for a line after it has cut its clip. Every line that really has none is
+    // told to the app, and has its reason in the relay's log when the call ends.
+    let told: u64 = heard.iter().filter(|(why, _)| *why != "\"no_ear\"").map(|(_, lines)| lines).sum();
+    let without = told.max(reasons.values().sum());
     println!(
         "lines without a clip: {without}; the apps heard {heard:?}; the relay's reasons {reasons:?}"
     );

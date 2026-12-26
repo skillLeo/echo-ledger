@@ -28,7 +28,7 @@ const ABOVE_ROOM: f32 = 3.2;
 const ROOM_GROWS: f32 = 1.004;
 /// An early clip and a line may differ by this much and still be the same words: engines and ears put the edges of a word
 /// differently.
-const EDGE_MS: u64 = 150;
+pub(super) const EDGE_MS: u64 = 150;
 /// A line is finished about a second after its last word. After this much quiet none will come for what was said: the live
 /// engine was away.
 const LOST_MS: u64 = 6_000;
@@ -47,6 +47,8 @@ pub enum Turn {
 pub struct Pauses {
     /// Where the next piece must begin.
     next_ms: Option<u64>,
+    /// Since when the sound has had no hole.
+    whole_since_ms: u64,
     /// Unknown until there is sound; the first of it is taken for the room, as calls seldom begin in the middle of a word.
     room: Option<f32>,
     /// First and last voice since the last line's end.
@@ -73,6 +75,9 @@ impl Pauses {
                 ended_ms: self.ended_ms,
                 ..Pauses::default()
             };
+        }
+        if self.next_ms.is_none() {
+            self.whole_since_ms = start_ms;
         }
         let mut at = start_ms;
         for level in levels {
@@ -123,6 +128,12 @@ impl Pauses {
             return None;
         }
         if self.paused || quiet < QUIET_MS || self.voiced_ms < WORTH_MS || self.early >= EARLY {
+            return None;
+        }
+        // Voice right behind a hole began in it, as far as anybody knows: its first word is not there, and an engine that
+        // hears the rest must not count for the line. What comes after this pause is heard as something new.
+        if from_ms < self.whole_since_ms + QUIET_MS {
+            (self.voice, self.voiced_ms) = (None, 0);
             return None;
         }
         self.paused = true;
@@ -416,6 +427,37 @@ mod tests {
             [],
             "voice before the hole is no pause after it"
         );
+    }
+
+    #[test]
+    fn voice_right_behind_a_hole_asks_nobody_and_the_next_line_does() {
+        for (quiet_ms, asks) in [(0, 0), (200, 0), (300, 1)] {
+            let mut room = Room::new(0.002);
+            room.quiet(500);
+            // A lost piece: the first word of the line may have been in it.
+            room.at += 100;
+            room.quiet(quiet_ms);
+            assert_eq!(room.voice(1_000), []);
+            assert_eq!(room.quiet(700).len(), asks, "{quiet_ms} ms behind the hole");
+            room.pauses.line_ended(room.at - 700);
+            assert_eq!([room.voice(1_000), room.quiet(500)].concat().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_line_with_its_start_in_a_hole_is_nobodys_and_blocks_no_later_pause() {
+        let mut room = Room::new(0.002);
+        room.quiet(500);
+        room.at += 100;
+        let hole_ends = room.at;
+        assert_eq!([room.voice(600), room.quiet(300)].concat(), []);
+        // The person goes on, and the live engine has not finished anything: this may be asked, but it is not the line that
+        // began in the hole or up to the edge of an ear behind it.
+        let from_ms = room.at;
+        room.voice(1_000);
+        let pause = Turn::Paused { from_ms, to_ms: room.at };
+        assert_eq!(room.quiet(500), [(room.at - 200, pause)]);
+        assert!(!is_the_line((from_ms, room.at - 500), (hole_ends + EDGE_MS, room.at - 500)));
     }
 
     #[test]
