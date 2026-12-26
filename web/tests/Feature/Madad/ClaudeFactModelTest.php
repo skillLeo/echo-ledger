@@ -170,6 +170,54 @@ it('tries what broke three times and counts every try that may be paid at its mo
     'it says in the middle that it is overloaded' => [fn (): ResponseInterface => claudeStream([claudeBegins(), "event: error\ndata: {\"type\": \"error\", \"error\": {\"type\": \"overloaded_error\", \"message\": \"Overloaded\"}}\n\n"]), true],
 ]);
 
+/** What the provider does with a question, by its first letter: P breaks off (paid), B is busy, N cannot be reached, K has taken the key. */
+function claudeFails(string $how): ResponseInterface
+{
+    return match ($how) {
+        'P' => claudeStream([claudeBegins()]),
+        'B' => claudeRefuses(529, 'overloaded_error'),
+        'N' => throw new ConnectException('Could not resolve host', new Request('POST', 'https://api.anthropic.com')),
+        'K' => claudeRefuses(401, 'authentication_error'),
+    };
+}
+
+it('pays three times at the most when tries that are paid and waits that are not come in turns', function (string $turns, int $paid, string $end): void {
+    $round = 0;
+    claudeSays(array_fill(0, 60, static function () use ($turns, &$round): ResponseInterface {
+        return claudeFails($turns[$round % strlen($turns)]);
+    }));
+    $w = readJobCall(readJobFile());
+    for (; $round < 14; $round++) {
+        readJobNext($w);
+        $this->travel(16)->minutes(); // Also longer than a busy company lets us wait.
+    }
+
+    expect(claudePaid($w))->toHaveCount($paid)->and(readJobSource($w)->state)->toBe($end)->and(readJobSource($w)->tries)->toBe($paid)->and(ClientFact::query()->withoutGlobalScopes()->count())->toBe(0);
+})->with([
+    'one paid, one busy' => ['PB', 3, 'failed'], 'the busy one first' => ['BP', 3, 'failed'], 'two waits between' => ['PBB', 3, 'failed'],
+    'no internet between' => ['PN', 3, 'failed'], 'the key was gone between' => ['PK', 3, 'failed'], 'all of them' => ['PBNPK', 3, 'failed'],
+    'only one was paid' => ['PBBBBBBBBBBBBB', 1, 'waiting'], 'none was' => ['BNK', 0, 'waiting'],
+]);
+
+it('gives each part of a long call its own three tries, and pays no part before it again', function (): void {
+    $round = 0;
+    claudeSays([claudeAnswer(claudeFacts(CLAUDE_READS)), ...array_fill(0, 60, static function () use (&$round): ResponseInterface {
+        return claudeFails('PB'[$round % 2]);
+    })]);
+    $w = readJobCall(readJobFile(), [...READ_CALL_JOB, ...array_fill(0, 225, ['Client', 'Good.'])]);
+    readJobRun(1);
+    expect(claudePaid($w))->toHaveCount(1);
+    $this->travel(1)->minutes();
+    readJobRun(1);
+    for ($round = 1; $round < 14; $round++) {
+        $this->travel(16)->minutes();
+        readJobNext($w);
+    }
+
+    // The first part, and three times the second.
+    expect(array_column(claudePaid($w), 'out'))->toBe([700, 24_000, 24_000, 24_000])->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'busy']);
+});
+
 it('waits without a try while nobody can be reached', function (): void {
     claudeSays(array_fill(0, 3, new ConnectException('Could not resolve host', new Request('POST', 'https://api.anthropic.com'))));
     $w = readJobCall(readJobFile());

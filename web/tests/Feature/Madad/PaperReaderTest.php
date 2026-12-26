@@ -16,14 +16,21 @@ use App\Services\Madad\AiSteps;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Madad\Reading\PageNumbers;
 use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
 use App\Services\Madad\Reading\Paying;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Psr7\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
+use Psr\Http\Message\ResponseInterface;
 
+require_once __DIR__.'/Support/claude_says.php';
 require_once __DIR__.'/Support/page_pdf.php';
 require_once __DIR__.'/Support/paper_world.php';
 require_once __DIR__.'/../../Unit/Madad/Support/office_files.php';
@@ -394,6 +401,53 @@ it('pays for the pages of a paper three times at the most when the question afte
     'the company told us to wait in between' => [fn () => new NotRead('busy', later: true, asked: false), 'busy'],
     'the money went in between' => [fn () => new ApiError(403, 'ai_budget_reached', 'Used up.'), 'money'],
 ]);
+
+it('pays for the pages of a paper three times at the most when every second time nobody may be asked at all', function () {
+    requirePoppler();
+    $paper = paperOf($this->w, pagePdf([paperSheet('The website is 5,000 riyals.')]));
+    $this->model->during = static function (): never {
+        app(CompanyRoom::class)->busy('anthropic', 900); // It holds for the next round too.
+        throw new NotRead('busy', later: true, asked: false);
+    };
+    $states = [];
+    foreach (range(1, 14) as $round) {
+        readPaper($this->w, $paper, paperReader($this->model, [[seenPage(1, ['5,000'])]]));
+        $states[] = implode(' ', paperState($paper, 'tries') ?? []);
+        $this->travel(11)->minutes();
+    }
+
+    expect(paperPaid())->toBe(['client_file' => 3])->and(array_slice($states, 0, 5))->toBe(['waiting busy 1', 'waiting busy 1', 'waiting busy 2', 'waiting busy 2', 'failed busy 3'])->and($states[13])->toBe('failed busy 3');
+});
+
+it('counts a look at the pages that was paid for nothing as a try', function (Closure $numbers) {
+    requirePoppler();
+    $paper = paperOf($this->w, pagePdf([paperSheet('The website is 5,000 riyals.')]));
+    $this->model->during = static fn () => throw new NotRead('busy', later: true, asked: false);
+    foreach (range(1, 14) as $round) {
+        readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => $numbers(), 'words' => wordReader([])]));
+        $this->travel(11)->minutes();
+    }
+
+    expect(paperPaid())->toBe(['client_file' => 3])->and(paperState($paper, 'tries'))->toBe(['state' => 'failed', 'reason' => 'busy', 'tries' => 3]);
+})->with([
+    'the answer was cut off' => [fn (): PageNumbers => pageReader([[seenPage(1, ['5,000'])]], 'max_tokens')],
+    'the line was lost' => [fn (): PageNumbers => pageReader([static fn () => throw new RequestException('Connection reset by peer', new Request('POST', 'https://api.anthropic.com'))])],
+]);
+
+it('gives up pasted words after three questions that were paid, whatever comes between them', function (string $turns, int $paid, string $state) {
+    $round = 0;
+    claudeSays(array_fill(0, 60, static function () use ($turns, &$round): ResponseInterface {
+        return $turns[$round % strlen($turns)] === 'P' ? claudeStream([claudeBegins()]) : claudeRefuses(529, 'overloaded_error');
+    }));
+    Sleep::fake();
+    $paper = paperOf($this->w, 'The website is 5,000 riyals.', null);
+    for (; $round < 14; $round++) {
+        readPaper($this->w, $paper, paperReader(app(FactModel::class)));
+        $this->travel(16)->minutes();
+    }
+
+    expect(paperPaid())->toBe($paid === 0 ? [] : ['client_paper_facts' => $paid])->and(paperState($paper, 'tries'))->toBe(['state' => $state, 'reason' => 'busy', 'tries' => $paid])->and(paperFacts($paper))->toBe([]);
+})->with(['one paid, one busy' => ['PB', 3, 'failed'], 'the busy one first' => ['BP', 3, 'failed'], 'never paid' => ['B', 0, 'waiting']]);
 
 it('does not pay for the pages of a paper when the question after them could not be asked', function (Closure $not, string $why) {
     requirePoppler();

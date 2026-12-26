@@ -27,6 +27,7 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Usage\PaidCall;
+use App\Services\Usage\UnusableAnswer;
 use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -148,7 +149,14 @@ final class PaperReader
                 }
             }
             $pay = function (array $worst, Closure $call) use ($file, &$isPaid): array {
-                $answer = $this->spend($file, $worst, $call);
+                try {
+                    $answer = $this->spend($file, $worst, $call);
+                } catch (Throwable $e) {
+                    // It stays in the books although nobody can use it.
+                    $isPaid = $isPaid || $e instanceof UnusableAnswer || PaidCall::lostOnTheWay($e);
+
+                    throw $e;
+                }
                 $isPaid = true;
 
                 return $answer;

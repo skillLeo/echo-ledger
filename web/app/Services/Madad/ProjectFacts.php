@@ -1774,7 +1774,7 @@ final class ProjectFacts
      * that waits goes on later with the part it stopped at; one that failed leaves no half of a call behind.
      *
      * @param  Taken  $taken  what takeToRead gave
-     * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null, asked?: bool, pages?: int|null}  $counts  not `asked` (no money): it does not count as a try; `pages` of a paper, once they are counted
+     * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null, asked?: bool, pages?: int|null}  $counts  not `asked` (no money): it does not count as a try, and those before it still do; `pages` of a paper, once they are counted
      * @return bool false when it is not this job's any more: it was taken again, its words are other ones now, or it went
      */
     public function wasRead(array $taken, string $state, array $counts = [], bool $first = true): bool
@@ -1804,8 +1804,9 @@ final class ProjectFacts
                     'waiting' => $row->parts,
                     default => 0,
                 },
-                // Each part has its own tries.
-                ...($state === 'reading' ? ['tries' => 1] : (($counts['asked'] ?? true) ? [] : ['tries' => 0])),
+                // Each part has its own tries. One that asked nobody gives back only itself: those that were paid before it
+                // still count, else a question could be paid for ever while waits stand between them.
+                ...($state === 'reading' ? ['tries' => 1] : (($counts['asked'] ?? true) ? [] : ['tries' => max(0, $row->tries - 1)])),
                 ...(isset($counts['pages']) ? ['pages' => $counts['pages']] : []),
             ]);
 
