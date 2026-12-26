@@ -58,10 +58,6 @@ async fn run(settings: Settings) -> ExitCode {
     // With a server, the provider keys and the model catalog come from it, and usage goes back to it. Without one,
     // there are no keys and every live provider answers "not configured".
     let keys = Arc::new(ProviderKeys::default());
-    let providers = match settings.providers {
-        ProviderMode::Live => Providers::live(keys.clone(), &Endpoints::default(), Retry::default()),
-        ProviderMode::Mock => Providers::mock(&file, Arc::new(MockStats::default())).0,
-    };
     let reports: Arc<dyn ReportSink> = match &settings.server_url {
         None => Arc::new(NoReports),
         Some(url) => match InternalApi::new(url, settings.secrets.clone()) {
@@ -75,6 +71,10 @@ async fn run(settings: Settings) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
+    };
+    let providers = match settings.providers {
+        ProviderMode::Live => Providers::live_telling(keys, &Endpoints::default(), Retry::default(), reports.clone()),
+        ProviderMode::Mock => Providers::mock(&file, Arc::new(MockStats::default())).0,
     };
     let pack_version = pack.version.clone();
     let state = assist_relay::app_state(assist_relay::Parts {
