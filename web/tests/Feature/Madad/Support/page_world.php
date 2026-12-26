@@ -76,10 +76,11 @@ function pageGet(string $token, string $rest = '', array $cookies = []): TestRes
     return test()->call('GET', "/m/a/{$token}{$rest}", cookies: $cookies);
 }
 
-/** @return array{fingerprint: string, code: string} what the form of an opened page sends besides its button */
+/** @return array{fingerprint: string, code: string, last: string} what the form of an opened page sends besides its button */
 function pageForm(TestResponse $page): array
 {
-    return ['fingerprint' => Str::match('/name="fingerprint" value="([0-9a-f]{64})"/', (string) $page->getContent()), 'code' => Str::match('/name="code" value="([^"]+)"/', (string) $page->getContent())];
+    return ['fingerprint' => Str::match('/name="fingerprint" value="([0-9a-f]{64})"/', (string) $page->getContent()), 'code' => Str::match('/name="code" value="([^"]+)"/', (string) $page->getContent()),
+        'last' => Str::match('/name="last" value="([0-9a-f]{64})"/', (string) $page->getContent())];
 }
 
 /** @param  array<string, string>  $with */

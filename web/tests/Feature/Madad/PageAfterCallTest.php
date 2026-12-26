@@ -264,6 +264,63 @@ it('saves a no with its reason and words, takes it back once, and takes a yes af
     expect(pagePresses($w))->toBe(['sent', 'no', 'answer taken back', 'yes'])->and(pageVersions($w)[0]->status)->toBe('confirmed');
 });
 
+it('takes back only the answer its page showed: a press that comes again later, or from an old page, leaves the newer one', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $no = ['answer' => 'no', 'reason' => 'more time'];
+    pagePress($token, $no)->assertOk();
+    $back = [...pageForm(pageGet($token)), 'answer' => 'back'];
+    pagePost($token, $back)->assertOk();
+    pagePost($token, $back)->assertOk();
+    pagePress($token, ['answer' => 'no', 'reason' => 'talk first'])->assertOk();
+    // A slow phone sends the first press once more: the second no stays.
+    pagePost($token, $back)->assertStatus(409)->assertSee('This has changed since you opened it');
+    expect(pagePresses($w))->toBe(['sent', 'no', 'answer taken back', 'no'])->and($w['door']->page($w['page'])->answerOf('james')['data']['reason'])->toBe('talk first');
+
+    // From the page of version 1, after a no to version 2.
+    $old = [...pageForm(pageGet($token)), 'answer' => 'back'];
+    $body = pageBody();
+    $body['points'][0]['value']['money'] = 600000;
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->sendNewVersion($body, $page->standing(), $at));
+    pagePost($token, $old)->assertStatus(409)->assertSee('6,000 SAR');
+    pagePress($token, $no)->assertOk();
+    pagePost($token, $old)->assertStatus(409);
+    pagePost($token, [...$old, 'fingerprint' => $w['door']->page($w['page'])->fingerprint()])->assertStatus(409);
+    pagePost($token, [...$old, 'fingerprint' => $w['door']->page($w['page'])->fingerprint(), 'last' => ''])->assertStatus(409);
+    expect($w['door']->page($w['page'])->answerOf('james')['what'])->toBe('no');
+    pagePress($token, ['answer' => 'back'])->assertOk();
+    expect($w['door']->page($w['page'])->answerOf('james'))->toBeNull();
+});
+
+it('always says that something is not in the price, whatever else its line has', function (array $line, string $en, string $ar) {
+    $w = pageWorld();
+    $body = pageBody();
+    $body['points'][] = ['id' => 'hosting', 'group' => 'not_included', ...$line];
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->sendNewVersion($body, $page->standing(), $at));
+    $points = fn (string $language): array => array_map(fn (array $point): string => implode(' | ', $point), pageVersions($w)[1]->shown()[$language]['points']);
+
+    expect(array_last($points('en')))->toBe($en)->and(array_last($points('ar')))->toBe($ar);
+    pageGet($token = pageLink($w))->assertOk()->assertSee(explode(' | ', $en)[1]);
+    pageGet($token, '/copy')->assertOk()->assertSee(explode(' | ', $en)[1])->assertSee(explode(' | ', $ar)[1]);
+})->with([
+    'a name' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة']], 'Hosting | Not in this price', 'الاستضافة | غير مشمول في السعر'],
+    'a name and a price' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'value' => ['money' => 80000, 'unit' => 'SAR']], 'Hosting | Not in this price · 800 SAR', 'الاستضافة | غير مشمول في السعر · 800 ريال'],
+    'a name and words' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'text' => ['en' => 'Paid by the year', 'ar' => 'تدفع كل سنة']], 'Hosting | Not in this price · Paid by the year', 'الاستضافة | غير مشمول في السعر · تدفع كل سنة'],
+    'a person' => [['who' => 'james', 'text' => ['en' => 'Buys the hosting', 'ar' => 'يشتري الاستضافة']], 'James Carter | Not in this price · Buys the hosting', 'جيمس كارتر | غير مشمول في السعر · يشتري الاستضافة'],
+    'only words' => [['text' => ['en' => 'The hosting', 'ar' => 'الاستضافة']], 'Not in this price | The hosting', 'غير مشمول في السعر | الاستضافة'],
+]);
+
+it('says it too for a line the other person adds, once both sides agreed', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $changes = json_encode([['id' => 'a', 'kind' => 'add', 'why' => 'said', 'line' => ['id' => 'h', 'group' => 'not_included', 'label' => ['en' => 'Hosting'], 'value' => ['money' => 80000, 'unit' => 'SAR']]]], JSON_THROW_ON_ERROR);
+    pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'changes' => $changes])->assertOk();
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->reply([$page->answerOf('james')['data']['changes'][0]['id'] => 'accept'], $page->standing(), $at));
+
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed)->and(array_last(pageVersions($w)[1]->shown()['en']['points']))->toBe(['Hosting', 'Not in this price · 800 SAR']);
+    pageGet($token)->assertOk()->assertSee('Not in this price · 800 SAR');
+});
+
 it('takes changes with our own ids, and is agreed at once when the owner accepts all of them', function () {
     $w = pageWorld();
     $token = pageLink($w);

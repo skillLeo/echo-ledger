@@ -1554,7 +1554,7 @@ address answers `404`.
 
 | Address | What it does |
 |---|---|
-| `GET /m/a/{key}` | The page as it stands, or its lock. Shows only: not one row changes, whoever opens it. `?lang=`, `?step=no` the reasons, `?step=done` the last answer's page |
+| `GET /m/a/{key}` | The page as it stands, or its lock. Shows only: not one row changes, whoever opens it. `?lang=`, `?step=no` the reasons |
 | `POST /m/a/{key}` | One press, by `answer` (below) |
 | `GET /m/a/{key}/copy` | The same in all its languages, as `agreement-record.html`. Behind the lock too |
 
@@ -1565,16 +1565,17 @@ address answers `404`.
 | `yes` | `fingerprint`, `code`, `name` | Yes to this version |
 | `no` | `fingerprint`, `code`, `reason` (`not what we said`, `more time`, `talk first`, `do not want`), `words` (at most 500 letters) | No |
 | `changes` | `fingerprint`, `code`, `name`, `changes`: a JSON list as `Agreed\Page` takes it, at most 64 KB | Asks for changes. The server gives every change and every new line an id of its own |
-| `back` | `fingerprint`, `code` | Takes the last answer back |
+| `back` | `fingerprint`, `code`, `last` (all three from the page) | Takes back the changes or the no that the page showed, and no other |
 
 `fingerprint` and `code` stand in the page that was opened. The code is the name of the press: the same press sent twice is
-saved once and gets the same answer; other words under a code that was used are `422`.
+saved once and gets the same answer; other words under a code that was used are `422`. `last` is the hash of the answer to take
+back: sent twice it takes nothing more away, and when they answered again since, it is `409`.
 
 | HTTP | When |
 |---|---|
 | `200` | Saved, or right digits |
 | `404` | Guessed, ended, taken back, replaced by a newer link, not sent yet, not whole, or the switch is off. Always the same page |
-| `409` | The page is another one now (it is shown), or everybody said yes already |
+| `409` | The page or their own answer is another one now (it is shown), or everybody said yes already |
 | `422` | Not saved: something is missing or wrong, a code older than 24 hours, another website, the lock is closed, the owner's own press, 30 days are over, nobody waits for this person |
 | `429` | 30 answers came through this link within an hour |
 

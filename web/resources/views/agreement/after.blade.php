@@ -55,6 +55,7 @@
                         <button class="btn main" name="answer" value="{{ $step === 'no' ? 'no' : 'yes' }}"><span>{{ $say($step === 'no' ? 'send_answer' : 'yes') }}</span></button>
                         <a class="btn" href="{{ $here(['lang' => $language] + ($step === 'no' ? [] : ['step' => 'no'])) }}">{{ $say($step === 'no' ? 'keep' : 'no_plain') }}</a>
                         @if (in_array($answered, ['no', 'changes'], true))
+                            <input type="hidden" name="last" value="{{ $last }}">
                             <button class="btn link" name="answer" value="back">{{ $say('take_back') }}</button>
                         @endif
                     @endif

@@ -176,7 +176,7 @@ final class AgreementPageController extends Controller
     {
         ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
         $sent = array_map(fn (string $name): string => is_string($request->post($name)) ? $request->post($name) : '',
-            array_combine($names = ['answer', 'digits', 'fingerprint', 'code', 'name', 'reason', 'words', 'changes', 'picks'], $names));
+            array_combine($names = ['answer', 'digits', 'fingerprint', 'code', 'name', 'reason', 'words', 'changes', 'picks', 'last'], $names));
         $isOurs = in_array($request->headers->get('Sec-Fetch-Site', 'same-origin'), ['same-origin', 'none'], true);
         if ($sent['answer'] === 'digits' && $isOurs) {
             $says = $this->pages->tryDigits($link, $sent['digits']);
@@ -219,7 +219,7 @@ final class AgreementPageController extends Controller
                 'yes' => $now->yes($person, $sent['fingerprint'], $sent['name'], $press, $at, self::picksOf($sent['picks'])),
                 'no' => $now->no($person, $sent['fingerprint'], $sent['reason'], $press, $at, mb_scrub($sent['words'])),
                 'changes' => $now->ask($person, $sent['fingerprint'], self::changesOf($sent['changes'], $press), $sent['name'], $press, $at, self::picksOf($sent['picks'])),
-                'back' => $now->takeAnswerBack($person, $at),
+                'back' => self::takeBack($now, $person, $sent['fingerprint'], $sent['last'], $at),
                 default => throw new Refused(Reason::BadPress),
             });
         } catch (ThrottleRequestsException) {
@@ -239,6 +239,20 @@ final class AgreementPageController extends Controller
         ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
 
         return $this->after($request, $token, $link, $page, $sent['answer'] === 'back' ? 'ask' : 'done')->withCookie($this->pages->known($link));
+    }
+
+    /**
+     * Takes back the answer [$last] that the opened page showed, by its hash, and no other: a press that comes a second time, or
+     * from a page of before, must not take away what they answered since.
+     */
+    private static function takeBack(Page $page, string $person, string $seen, string $last, int $at): State
+    {
+        $stands = $page->answerOf($person)['hash'] ?? null;
+        if ($page->fingerprint() !== $seen || ($stands !== null && $stands !== $last)) {
+            throw new Refused(Reason::OldVersion);
+        }
+
+        return $page->takeAnswerBack($person, $at);
     }
 
     /**
@@ -308,6 +322,7 @@ final class AgreementPageController extends Controller
             'answers' => $answers,
             'said' => $said === null ? null : str_replace(':at', self::at($link, $said[1], $words), $words[$said[0]]),
             'answered' => $page->page->answerOf($person)['what'] ?? null,
+            'last' => $page->page->answerOf($person)['hash'] ?? '',
             'isAgreed' => $isAgreed,
             'reasons' => Page::REASONS,
             // What they typed comes back only when it was not saved.

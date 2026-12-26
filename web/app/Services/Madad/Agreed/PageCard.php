@@ -58,7 +58,8 @@ final class PageCard
      */
     private static function line(array $line, array $names, string $lang): array
     {
-        $about = $line['label'] ?? $names[$line['who'] ?? ''] ?? array_column(self::words(), 'group_'.$line['group'], 'code');
+        $group = array_column(self::words(), 'group_'.$line['group'], 'code');
+        $about = $line['label'] ?? $names[$line['who'] ?? ''] ?? $group;
         $value = $line['value'] ?? [];
         $says = implode(' · ', array_filter([
             isset($value['money']) ? PageMoney::write((int) $value['money'], (string) $value['unit'], $lang) : '',
@@ -66,6 +67,10 @@ final class PageCard
             isset($line['text']) ? self::in($line['text'], $lang) : '',
             self::day((string) ($value['date'] ?? ''), (string) ($value['time'] ?? ''), $lang),
         ]));
+        // Under a name or a person it would read as a part of the deal: "Hosting, 800 SAR".
+        if ($line['group'] === 'not_included' && $about !== $group) {
+            $says = self::in($group, $lang).($says === '' ? '' : ' · '.$says);
+        }
         // A line that only has a label says it twice rather than nothing.
         $says = $says === '' ? self::in($about, $lang) : $says;
 
