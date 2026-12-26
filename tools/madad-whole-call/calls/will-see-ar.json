@@ -23,11 +23,11 @@
   "deal": { "topic": "Mobile app", "value": 3000, "unit": "SAR", "shown": "3,000", "offer": 3, "read": 4, "no_yes": 5 },
   "lines": [
     { "side": "them", "ms": 2400, "text": "صباح الخير عمر، هل تسمعني جيدًا؟", "translated": "Good morning Omar, can you hear me well?" },
-    { "side": "me", "ms": 2100, "text": "Yes, I can hear you very well." },
+    { "side": "me", "ms": 2100, "text": "Yes, I can hear you very well.", "by_model": "نعم، أسمعك جيدًا." },
     { "side": "them", "ms": 2520, "text": "التطبيق بثلاثة آلاف ريال.", "translated": "The mobile app is 3,000 riyals.",
       "look": { "act": "offer", "topic": "mobile-app" }, "then": "agreed.read_back" },
-    { "side": "me", "ms": 2700, "text": "So the mobile app is three thousand riyals.", "look": { "act": "statement", "topic": "mobile-app" } },
+    { "side": "me", "ms": 2700, "text": "So the mobile app is three thousand riyals.", "by_model": "إذن التطبيق بـ 3,000 ريال.", "look": { "act": "statement", "topic": "mobile-app" } },
     { "side": "them", "ms": 1500, "text": "بشوف.", "translated": "I will see.", "look": { "act": "accept" } },
-    { "side": "me", "ms": 1800, "text": "Thank you, James." }
+    { "side": "me", "ms": 1800, "text": "Thank you, James.", "by_model": "شكرًا، James." }
   ]
 }

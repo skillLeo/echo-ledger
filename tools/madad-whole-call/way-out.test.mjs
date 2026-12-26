@@ -92,6 +92,90 @@ test('a clip goes to Groq with the real key, and counts for ten seconds at least
   assert.equal(way.asked[0].audio_ms, 10_000);
 });
 
+// ---- the checking model
+
+const MODEL_KEYS = { ...KEYS, anthropic: 'test-anthropic-behind-the-way-out' };
+const question = (more = {}) => ({ body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 300, messages: [{ role: 'user', content: 'What is this line about?' }], ...more }), key: 'pretend-bearer', headers: { 'content-type': 'application/json', 'x-api-key': MADE_UP, 'anthropic-version': '2026-10-21', 'accept-encoding': 'gzip' } });
+/** A company that answers as the test says, piece by piece. */
+async function company(answer) {
+  const server = createServer((request, response) => { request.resume().on('end', () => answer(response, request)); });
+  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  after(() => { server.closeAllConnections(); server.close(); });
+  return at(server.address().port);
+}
+const event = (data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
+
+test('a question goes to the model with the real key in its own header, and costs what the answer says', async () => {
+  const usage = { input_tokens: 1_000, cache_creation_input_tokens: 10_000, cache_read_input_tokens: 100_000, output_tokens: 200, server_tool_use: { web_search_requests: 1 } };
+  await open({ keys: MODEL_KEYS, ask: await company((response) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ content: [{ type: 'text', text: 'the price' }], usage }))) });
+  const { status, json } = await send('POST', '/v1/messages', question());
+  assert.deepEqual([status, json.content[0].text], [200, 'the price']);
+  const [{ host, port, path, headers }] = asked;
+  assert.deepEqual([host, port, path, headers.host, headers['x-api-key'], headers.authorization, headers['anthropic-version'], headers['accept-encoding']], ['api.anthropic.com', 443, '/v1/messages', 'api.anthropic.com', MODEL_KEYS.anthropic, undefined, '2026-10-21', undefined]);
+  // A million tokens are $0.10 and $0.50; written to the cache twice that, read from it a tenth; a search is one cent. Above
+  // 100,000 tokens in one question all of it is five times as much.
+  assert.ok(Math.abs(way.usd() - (5 * ((1_000 + 20_000 + 10_000) * 0.1 + 200 * 0.5) / 1e6 + 0.01)) < 1e-9, `${way.usd()}`);
+  assert.equal(near.requests().length, 0);
+  assert.ok(!JSON.stringify(way.asked).includes('What is this line about'));
+});
+
+test('an answer that is written piece by piece is passed on piece by piece', async () => {
+  let go;
+  await open({ keys: MODEL_KEYS, ask: await company((response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(event({ type: 'message_start', message: { usage: { input_tokens: 1_000, output_tokens: 1 } } }));
+    go = () => response.end(event({ type: 'message_delta', usage: { output_tokens: 50 } }) + event({ type: 'message_stop' }));
+  }) });
+  const { body, key, headers } = question({ model: 'claude-opus-5-5', max_tokens: 1_000, stream: true });
+  const answer = await fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers: { ...headers, authorization: key } });
+  const reader = answer.body.getReader();
+  assert.match(Buffer.from((await reader.read()).value).toString(), /message_start/, 'the first piece is here before the company has ended');
+  assert.ok(way.usd() >= 0.02, 'until it ends it counts as long as it may become');
+  go();
+  let rest = '';
+  for (let part = await reader.read(); !part.done; part = await reader.read()) rest += Buffer.from(part.value).toString();
+  assert.match(rest, /message_stop/);
+  assert.ok(Math.abs(way.usd() - (1_000 * 4 + 50 * 20) / 1e6) < 1e-9, `${way.usd()}`);
+});
+
+test('a question that is given up is given up at the company too, and counts as long as it may have become', async () => {
+  let gone;
+  const left = new Promise((done) => { gone = done; });
+  await open({ keys: MODEL_KEYS, ask: await company((response) => { response.once('close', gone); }) });
+  const { body, headers } = question();
+  const stop = new AbortController();
+  const asking = fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers, signal: stop.signal }).catch(() => 'given up');
+  while (!asked.length) await new Promise((soon) => setTimeout(soon, 10));
+  stop.abort();
+  assert.equal(await asking, 'given up');
+  await left;
+  assert.ok(way.usd() >= (300 * 0.5) / 1e6, `${way.usd()}`);
+});
+
+test('the money stops the model before it is asked, and a no of the company costs nothing', async () => {
+  await open({ keys: MODEL_KEYS, most_usd: 0.01, ask: await company((response) => response.writeHead(529, { 'content-type': 'application/json', 'retry-after': '2' }).end('{"type":"error"}')) });
+  // A thousand tokens of the largest model may cost two cents.
+  assert.equal((await send('POST', '/v1/messages', question({ model: 'claude-opus-5-5', max_tokens: 1_000 }))).status, 402);
+  assert.equal(asked.length, 0);
+  assert.equal((await send('POST', '/v1/messages', question())).status, 529);
+  assert.deepEqual([asked.length, way.usd()], [1, 0]);
+});
+
+test('a model without a known price, or an answer without an end, is not asked for', async () => {
+  await open({ keys: MODEL_KEYS });
+  for (const more of [{ model: 'claude-of-tomorrow' }, { model: '__proto__' }, { max_tokens: undefined }, { max_tokens: -1 }]) assert.equal((await send('POST', '/v1/messages', question(more))).status, 400, JSON.stringify(more));
+  assert.equal((await send('POST', '/v1/messages', { ...question(), body: 'no JSON' })).status, 400);
+  assert.equal((await send('POST', '/v1/messages/batches', question())).status >= 400, true);
+  assert.equal(asked.length, 0);
+});
+
+test('without a key of its own the model stays a pretended one', async () => {
+  near.answers([{ engine: 'claude-messages', writes: 'from this computer' }]);
+  await open();
+  assert.match((await send('POST', '/v1/messages', question())).text, /from this computer/);
+  assert.equal(asked.length, 0);
+});
+
 test('a web page in a browser on this computer gets nothing out, and costs nothing', async () => {
   await open();
   const from = (method, path, headers) => new Promise((came, failed) => {
@@ -156,7 +240,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {

@@ -15,7 +15,9 @@ const HOUR_MS = 3_600_000;
 /**
  * Whom a run may ask, and for what. `usd_an_hour` is for the guard of the money only, and higher than what is paid:
  * our server books 0.12 for a live stream (docs/API.md), and the rows of AssemblyAI and Groq say 0.30 and 0.111
- * (web/resources/madad/engines.jsonl). A clip counts for `least_ms` at least, as the company bills it.
+ * (web/resources/madad/engines.jsonl). A clip counts for `least_ms` at least, as the company bills it. A model costs by
+ * the token: `models` has the dollars for a million of them, in and out, and nobody else is asked. Haiku costs five times as
+ * much for a question of more than 100,000 (Anthropic's price list, December 2026).
  */
 export const COMPANIES = {
   soniox: {
@@ -37,14 +39,43 @@ export const COMPANIES = {
     usd_an_hour: 0.17,
     least_ms: 10_000,
   },
+  anthropic: {
+    routes: { 'POST /v1/messages': { host: 'api.anthropic.com', by_token: true } },
+    header: 'x-api-key',
+    key: (key) => key,
+    models: { 'claude-haiku-5-5': { in: 0.1, out: 0.5, long: 5 }, 'claude-sonnet-5-5': { in: 2, out: 10 }, 'claude-sonnet-5-6': { in: 2, out: 10 }, 'claude-opus-5-5': { in: 4, out: 20 } },
+  },
 };
+const LONG_QUESTION = 100_000;
+const USD_A_SEARCH = 0.01;
+/** Those that hear a line again. */
+const SECOND_EARS = ['assemblyai', 'groq'];
 
-/** The live ear and one that hears a line again: with one ear alone it is no whole call, and with two the relay would choose. */
+/**
+ * The live ear and one that hears a line again: with one ear alone it is no whole call, and with two the relay would choose.
+ * Behind them the checking model, which also translates and writes sentences; without it a pretended one answers.
+ */
 export function companiesOf(real) {
-  const [live, again, ...more] = real.split(',');
-  const can = Object.keys(COMPANIES).filter((one) => one !== 'soniox');
-  if (live !== 'soniox' || !can.includes(again) || more.length) throw new Error(`--real is ${can.map((one) => `soniox,${one}`).join(' or ')}: one ear is not a whole call, and nobody else is let through`);
-  return [live, again];
+  const [live, again, model, ...more] = real.split(',');
+  if (live !== 'soniox' || !SECOND_EARS.includes(again) || ![undefined, 'anthropic'].includes(model) || more.length) throw new Error(`--real is ${SECOND_EARS.map((one) => `soniox,${one}`).join(' or ')}, and behind it ",anthropic" for the real checking model: one ear is not a whole call, and nobody else is let through`);
+  return [live, again, ...(model ? [model] : [])];
+}
+
+/** The dollars of an answer, by what it says it used. */
+function usdOf({ in: input, out, long = 1 }, { input_tokens = 0, cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, output_tokens = 0, server_tool_use }) {
+  // Written to the cache a token costs at most twice as much, read from it about a tenth.
+  const times = input_tokens + written + read > LONG_QUESTION ? long : 1;
+  return (times * ((input_tokens + 2 * written + read / 10) * input + output_tokens * out)) / 1_000_000 + (server_tool_use?.web_search_requests ?? 0) * USD_A_SEARCH;
+}
+
+/** What an answer says it used, also when it is written piece by piece: `{ usage, ended }`. */
+function usedIn(text) {
+  const read = (json) => { try { return JSON.parse(json); } catch { return undefined; } };
+  const whole = read(text);
+  if (whole) return { usage: whole.usage, ended: Boolean(whole.usage) };
+  const events = [...text.matchAll(/^data: (.+)$/gm)].map(([, json]) => read(json)).filter(Boolean);
+  const usage = Object.assign({}, ...events.map(({ usage: later, message }) => Object.fromEntries(Object.entries(later ?? message?.usage ?? {}).filter(([, value]) => value !== null))));
+  return { usage, ended: events.some(({ type }) => type === 'message_delta') };
 }
 
 /** 16-bit samples, 16,000 of them in a second, one channel: what all of them get. */
@@ -97,7 +128,7 @@ export class WayOut {
 
   /** What has gone out so far costs at most this. */
   usd() {
-    return this.asked.reduce((sum, { company, audio_ms }) => sum + (audio_ms / HOUR_MS) * COMPANIES[company].usd_an_hour, 0);
+    return this.asked.reduce((sum, { company, audio_ms, usd }) => sum + (usd ?? (audio_ms / HOUR_MS) * COMPANIES[company].usd_an_hour), 0);
   }
 
   /** Every real key that this program has held, to look for them in what the run left. */
@@ -123,8 +154,9 @@ export class WayOut {
   }
 
   #headersFor(place, headers, key) {
-    const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !OWN_HEADERS.includes(name)));
-    return { ...kept, host: place.host, authorization: COMPANIES[place.company].key(key) };
+    const { header = 'authorization', key: written } = COMPANIES[place.company];
+    const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !OWN_HEADERS.includes(name) && name !== header));
+    return { ...kept, host: place.host, [header]: written(key) };
   }
 
   /** A row of `asked`, and what is left to do when its answer is there. */
@@ -140,6 +172,7 @@ export class WayOut {
     const body = await bodyOf(request);
     if (!place) return this.#pretend(request, body, answer);
     if (place.stream) return this.#refuse(answer, 426, 'this address is a stream');
+    if (place.by_token) return this.#askModel(place, request, body, answer);
     if (this.usd() >= this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
 
     const { row, ended } = this.#note(place);
@@ -152,6 +185,55 @@ export class WayOut {
     if (came.statusCode >= 300 && came.statusCode < 400) return this.#refuse(answer, 502, `${place.host} sends somewhere else, and nobody goes there`);
     const headers = Object.fromEntries(['content-type', 'retry-after'].filter((name) => came.headers[name]).map((name) => [name, came.headers[name]]));
     answer.writeHead(came.statusCode, headers).end(place.gives_key && came.statusCode < 300 ? this.#withoutKey(said) : said);
+  }
+
+  /**
+   * A question to a model. Its answer goes on as it comes, for a sentence is read while it is written. Until it has said what
+   * it used, it counts for as much as it may become; so also when nobody waits for it any more.
+   */
+  async #askModel(place, request, body, answer) {
+    let asks;
+    try { asks = JSON.parse(body); } catch { /* It is refused below. */ }
+    const { models } = COMPANIES[place.company];
+    const price = Object.hasOwn(models, asks?.model) && models[asks.model];
+    if (!price || !(Number.isInteger(asks.max_tokens) && asks.max_tokens > 0)) return this.#refuse(answer, 400, 'a model whose price is known, and a number for max_tokens');
+    // A faster answer costs twice as much. A token has about two bytes or more, also in Arabic and Urdu.
+    const times = asks.speed === 'fast' ? 2 : 1;
+    const searches = (asks.tools ?? []).reduce((sum, { type, max_uses = 5 }) => sum + (/^web_search/.test(type) ? max_uses : 0), 0);
+    const costs = (usage) => times * usdOf(price, usage);
+    const most = costs({ cache_creation_input_tokens: Math.ceil(body.length / 2), output_tokens: asks.max_tokens, server_tool_use: { web_search_requests: searches } });
+    if (this.usd() + most > this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
+
+    const { row, ended } = this.#note(place);
+    Object.assign(row, { model: asks.model, usd: most });
+    const headers = { ...this.#headersFor(place, request.headers, this.keys[place.company]), 'content-length': body.length };
+    delete headers['accept-encoding']; // what it used is read out of the answer
+    const out = this.ask({ agent: this.#agent, rejectUnauthorized: true, host: place.host, port: 443, method: request.method, path: request.url, headers });
+    answer.once('close', () => { if (!answer.writableFinished) out.destroy(); });
+    return new Promise((done) => {
+      out.once('error', () => { ended(row.status || 502); this.#refuse(answer, 502, `${place.host} did not answer`); done(); });
+      out.once('response', (came) => {
+        row.status = came.statusCode;
+        if (came.statusCode >= 300) row.usd = 0;
+        if (came.statusCode >= 300 && came.statusCode < 400) {
+          came.resume();
+          ended(came.statusCode);
+          this.#refuse(answer, 502, `${place.host} sends somewhere else, and nobody goes there`);
+          return done();
+        }
+        answer.writeHead(came.statusCode, Object.fromEntries(['content-type', 'retry-after', 'request-id'].filter((name) => came.headers[name]).map((name) => [name, came.headers[name]])));
+        const parts = [];
+        came.on('data', (part) => { parts.push(part); answer.write(part); });
+        came.once('close', () => {
+          ended(came.statusCode);
+          const { usage, ended: is_whole } = usedIn(Buffer.concat(parts).toString('utf8'));
+          if (came.statusCode < 300 && came.complete && is_whole) row.usd = costs(usage);
+          if (came.complete) answer.end(); else answer.destroy();
+          done();
+        });
+      });
+      out.end(body);
+    });
   }
 
   /** The answer with a made-up key in the place of the real one, which opens one stream and is kept here. */

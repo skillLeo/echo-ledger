@@ -204,7 +204,7 @@ export class Machine {
     const { call } = this;
     // Voices have no answer that is known before: what a pretend company is asked about them, it does not know.
     const answers = call.tapes ? [] : answersOf(call);
-    // The checking model pretends beside real companies too, and knows what each line of the script is about.
+    // Beside real companies the checking model pretends too when it is none of them, and knows what each line of the script is about.
     this.companies = await PretendEngines.start({ port: 0, answers: this.real ? looksOf(call, { voices: true }) : answers });
     if (this.real) this.way = await this.#wayOut(answers);
     this.ports = { server: this.stands?.ports.server ?? await freePort(), relay: this.stands?.ports.relay ?? await freePort(), companies: (this.way ?? this.companies).port };

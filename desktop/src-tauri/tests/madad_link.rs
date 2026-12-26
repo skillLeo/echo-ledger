@@ -1385,7 +1385,8 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     way.heard(&format!(r#"{{"type":"result","call":"c_1","line_id":"them-2","text":"{}","of":"ear2","data":{{}}}}"#, "x".repeat(70_000)));
     assert_eq!(told(&orders), [] as [Value; 0]);
     let counts = way.counts();
-    assert_eq!((counts.results, counts.unheard, counts.unread), (2, 8, 7), "{counts:?}");
+    assert_eq!((counts.results, counts.unread), (2, 7), "{counts:?}");
+    assert_eq!((counts.unheard, counts.untranslated, counts.undone), (6, 1, 1), "{counts:?}");
 }
 
 #[test]

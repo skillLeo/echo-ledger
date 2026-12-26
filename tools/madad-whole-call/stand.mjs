@@ -23,8 +23,8 @@ const CLI = fileURLToPath(new URL('cli.mjs', import.meta.url));
 export const PORTS = { server: 8790, relay: 8791 };
 const STANDS_WITHIN_MS = 120_000;
 const ENDS_WITHIN_MS = 25_000;
-/** Who may hear what an app sends. AssemblyAI gets no person's voice, only a computer's: those calls are played by `run`. */
-const FOR_AN_APP = ['soniox', 'groq'];
+/** Who may get what an app sends. AssemblyAI gets no person's voice, only a computer's: those calls are played by `run`. */
+const FOR_AN_APP = ['soniox', 'groq', 'anthropic'];
 /** So often the keeper writes down what has gone out to real companies. */
 const COUNTS_EVERY_MS = 5_000;
 
