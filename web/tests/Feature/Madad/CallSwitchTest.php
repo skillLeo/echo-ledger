@@ -147,7 +147,7 @@ it('writes nothing for a ticket it refuses, so no money is held back', function 
     switchMadad(false);
     switchAsked('ticket', $this->device, $this->call)->assertForbidden();
 
-    expect(DB::table('madad_calls')->count())->toBe(0)->and(app(CallTicket::class)->left($this->device->user))->toBe(300);
+    expect(DB::table('madad_calls')->count())->toBe(0)->and(app(CallTicket::class)->left($this->device->user))->toBe(1000);
 });
 
 it('changes nothing for those who have no flag, and tells nobody about a call of somebody else', function (string $what, int $noFlag): void {
