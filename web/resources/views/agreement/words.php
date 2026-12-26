@@ -39,6 +39,7 @@ return [
         'again' => 'Your answer was not saved. Please read the page and press the button again.',
         'own' => 'You are signed in as the person who sent this. Only the other person can answer here.',
         'many' => 'This page takes no more answers today. Please try again tomorrow, or tell :name.',
+        'enough' => 'You have answered this page many times. Please write to :name.',
         'long' => 'Please write at most 500 letters.',
         'empty' => 'Tap the line that is different, or write what it should say.',
         // A page after a call (AG-02). The rest of its words come with its design.
@@ -103,6 +104,7 @@ return [
         'again' => 'لم يُحفظ ردك. اقرأ الصفحة ثم اضغط على الزر مرة أخرى.',
         'own' => 'أنت مسجّل الدخول باسم الشخص الذي أرسل هذا. الطرف الآخر فقط يمكنه الرد هنا.',
         'many' => 'لا تقبل هذه الصفحة ردودًا أخرى اليوم. حاول غدًا، أو أخبر :name.',
+        'enough' => 'أرسلت ردودًا كثيرة على هذه الصفحة. اكتب إلى :name من فضلك.',
         'long' => 'اكتب 500 حرف على الأكثر.',
         'empty' => 'اضغط على السطر المختلف، أو اكتب ما الصحيح.',
         'for' => 'إلى :person',
@@ -166,6 +168,7 @@ return [
         'again' => 'آپ کا جواب محفوظ نہیں ہوا۔ صفحہ پڑھیں اور بٹن دوبارہ دبائیں۔',
         'own' => 'آپ اسی شخص کے اکاؤنٹ سے سائن اِن ہیں جس نے یہ بھیجا ہے۔ یہاں صرف دوسرا شخص جواب دے سکتا ہے۔',
         'many' => 'یہ صفحہ آج مزید جواب نہیں لے سکتا۔ کل دوبارہ کوشش کریں، یا :name کو بتائیں۔',
+        'enough' => 'آپ اس صفحے پر کئی بار جواب دے چکے ہیں۔ براہ کرم :name کو لکھیں۔',
         'long' => 'زیادہ سے زیادہ 500 حروف لکھیں۔',
         'empty' => 'جو سطر مختلف ہے اس پر ٹیپ کریں، یا لکھیں کہ درست بات کیا ہے۔',
         'for' => ':person کے لیے',

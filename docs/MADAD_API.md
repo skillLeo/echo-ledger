@@ -1577,7 +1577,7 @@ back: sent twice it takes nothing more away, and when they answered again since,
 | `404` | Guessed, ended, taken back, replaced by a newer link, not sent yet, not whole, or the switch is off. Always the same page |
 | `409` | The page or their own answer is another one now (it is shown), or everybody said yes already |
 | `422` | Not saved: something is missing or wrong, a code older than 24 hours, another website, the lock is closed, the owner's own press, 30 days are over, nobody waits for this person |
-| `429` | 30 answers came through this link within an hour |
+| `429` | 20 answers came through this link within 24 hours, or 200 to this page in all, through every link and in every version. The page says to write to the owner. A new link starts at 0 for the day; after 200 the owner can still change the page, but needs a new one for an answer |
 
 - **The lock.** A link opens by itself for 24 hours after it was sent. Then it asks for the last four digits of the person's
   phone. Five wrong ones pause it for an hour, fifteen close it for good: the owner makes a new link. Something that is not
@@ -1590,6 +1590,10 @@ back: sent twice it takes nothing more away, and when they answered again since,
 - **Presses are only added** (`client_agreement_events`), each with the hash of the one before. Every night at 04:10
   (`madad-pages-are-whole`) every page is read whole. One that somebody changed in the database is shown to nobody, and the
   admins are told once. Its lines and names are not in that message.
+- **A look opens only what counts.** Each press has a small head (who, what, when, its hash), and a page is read from the heads:
+  the words and changes in a press are opened when it is the one that counts now. In `Page::events()` a press that was not opened has
+  `shut` and no `data`. An old press that somebody changed in the database is therefore found by the night check, not by a look;
+  the page itself is right, because that press counts no more.
 - A press through a link rings the owner's bell like an answer of MM-13a. It moves no fact and changes no recording.
 
 For the server's own code; everything of a page goes through the door of its project:

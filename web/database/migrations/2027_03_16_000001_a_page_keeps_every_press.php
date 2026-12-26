@@ -55,7 +55,9 @@ return new class extends Migration
             $table->unsignedSmallInteger('version');
             // sent | opened | yes | signed | changes | no | …: to count them. The event itself says it too.
             $table->string('what', 24);
-            // Encrypted: the whole event as its exact text (App\Services\Madad\Agreed\Page).
+            // Encrypted: who pressed what and when, without what they said. A page is read from these alone.
+            $table->text('head');
+            // Encrypted: the whole event as its exact text (App\Services\Madad\Agreed\Page). Opened only when it still counts.
             $table->mediumText('event');
             $table->char('hash', 64);
             // Through which link it came; empty for the page's owner.

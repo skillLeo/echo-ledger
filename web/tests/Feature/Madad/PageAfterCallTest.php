@@ -435,20 +435,95 @@ it('ends every link with the page: taken back or closed, nobody reads or answers
         ->and(pageVersions($w)[0]->status)->toBe('withdrawn');
 })->with(['takeBack', 'close']);
 
-it('takes 30 answers an hour through a link, and still answers a press that comes again', function () {
+it('takes 20 answers a day through a link, then says to write to the owner, and still answers a press that comes again', function () {
     $w = pageWorld();
     $token = pageLink($w);
-    foreach (range(1, 15) as $time) {
+    foreach (range(1, 10) as $time) {
         $last = pageForm(pageGet($token));
         pagePost($token, [...$last, 'answer' => 'no', 'reason' => 'more time'])->assertOk();
         pagePress($token, ['answer' => 'back'])->assertOk();
+        $this->travel(1)->hours();
     }
-    pagePress($token, PAGE_YES)->assertStatus(429);
-    pagePost($token, [...$last, 'answer' => 'no', 'reason' => 'more time'])->assertOk();
-    expect(pagePresses($w))->toHaveCount(31);
-    $this->travel(61)->minutes();
+    $before = pageEveryRow();
+    $phone = pageKept(pagePost($token, [...$last, 'answer' => 'no', 'reason' => 'more time'])->assertOk());
+    pagePress($token, PAGE_YES, $phone)->assertStatus(429)->assertSee('You have answered this page many times. Please write to')->assertSee('Khalid Al Amri')->assertSee('5,000 SAR');
+    expect(pagePresses($w))->toHaveCount(21)->and(pageEveryRow())->toBe($before);
+    // A new link of the owner is a new start, and so is the next day.
+    pagePress(pageLink($w), ['answer' => 'no', 'reason' => 'more time'])->assertOk();
+    $this->travel(24)->hours();
+    $token = pageLink($w);
     pagePress($token, PAGE_YES)->assertOk();
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
 });
+
+it('takes 200 answers for a page in all, through every link together, and the owner can still change it', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    // As many as fit, written by the same rules: 100 times a no that is taken back.
+    foreach (range(1, 100) as $n) {
+        $w['door']->press($w['page'], function (Page $page, int $at) use ($n): void {
+            $page->no($n % 2 ? 'james' : 'helen', $page->fingerprint(), 'more time', "p{$n}", $at);
+            $page->takeAnswerBack($n % 2 ? 'james' : 'helen', $at);
+        });
+    }
+    $this->travel(3)->days();
+    foreach (['james', 'helen'] as $person) {
+        pagePress(pageLink($w, $person), PAGE_YES)->assertStatus(429)->assertSee('Please write to');
+    }
+    expect(pagePresses($w))->toHaveCount(201);
+    $body = pageBody('two');
+    $body['points'][0]['value']['money'] = 600000;
+    expect($w['door']->press($w['page'], fn (Page $page, int $at) => $page->sendNewVersion($body, $page->standing(), $at))->version())->toBe(2);
+});
+
+/** As much as one answer can hold: twenty new lines with 500 letters in two languages. */
+function pageBigChanges(string $of): array
+{
+    return array_map(fn (int $n): array => ['id' => "{$of}-{$n}", 'kind' => 'add', 'why' => 'want', 'line' => ['id' => "l-{$of}-{$n}", 'group' => 'tasks', 'who' => 'khalid',
+        'text' => ['en' => str_repeat('Send it. ', 55), 'ar' => str_repeat('أرسلها. ', 60)]]], range(1, 20));
+}
+
+it('opens only the answers that count: a look at a page with many big old ones takes no more memory than one with few', function () {
+    $look = function (int $answers): array {
+        $w = pageWorld();
+        foreach (range(1, $answers) as $n) {
+            $w['door']->press($w['page'], fn (Page $page, int $at) => $page->ask('james', $page->fingerprint(), pageBigChanges("a{$n}"), 'James Carter', "p{$n}", $at));
+        }
+        $this->travel(1)->minutes();
+        $token = pageLink($w);
+        $stored = (int) DB::table('client_agreement_events')->where('agreement_id', $w['page'])->sum(DB::raw('length(event)'));
+        $most = 0;
+        foreach (['look' => fn () => pageGet($token)->assertOk(), 'copy' => fn () => pageGet($token, '/copy')->assertOk(), 'press' => fn () => pagePress($token, ['answer' => 'no', 'reason' => 'more time'])->assertOk(), 'night' => fn () => expect(PageRows::broken())->toBe([])] as $what) {
+            gc_collect_cycles();
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+            $what();
+            $most = max($most, memory_get_peak_usage() - $before);
+        }
+
+        return [$stored, $most];
+    };
+    $look(1); // What is loaded once is loaded now.
+    [$little, $few] = $look(2);
+    [$much, $many] = $look(110);
+
+    if (getenv('SHOW_MEMORY')) {
+        fwrite(STDERR, json_encode(['stored' => [$little, $much], 'memory' => [$few, $many]]).PHP_EOL);
+    }
+    // Fifty times as much is stored, and one look needs hardly a megabyte more.
+    expect($much)->toBeGreaterThan(5_000_000)->toBeGreaterThan(20 * $little)->and($many - $few)->toBeLessThan(1_000_000);
+});
+
+it('shows a page whose old press was changed past our code, because it counts no more, and finds it that night', function (int $n, ?string $words) {
+    $w = pageWorld();
+    $token = pageLink($w);
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time'])->assertOk();
+    pagePress($token, ['answer' => 'no', 'reason' => 'talk first'])->assertOk();
+    $row = DB::table('client_agreement_events')->where(['agreement_id' => $w['page'], 'n' => $n]);
+    $row->update(['event' => $words === null ? 'x' : Crypt::encryptString(str_replace('more time', $words, Crypt::decryptString($row->value('event'))))]);
+
+    pageGet($token)->assertOk()->assertSee('5,000 SAR');
+    expect(PageRows::broken())->toBe([$w['page']]);
+})->with(['other words in an old answer' => [2, 'do not want'], 'an old answer that cannot be read' => [2, null], 'the sending that cannot be read' => [1, null]]);
 
 // ---- The lock ----------------------------------------------------------------------------------------------------------
 
@@ -606,7 +681,13 @@ it('shuts a page that somebody changed past our code, and tells the admins that 
         $row = DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 2]);
         $row->update(['event' => Crypt::encryptString(str_replace('James', 'Janes', Crypt::decryptString($row->value('event'))))]);
     }],
-    'a press that cannot be read' => [fn (string $page) => DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 1])->update(['event' => 'x'])],
+    'an answer that cannot be read' => [fn (string $page) => DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 2])->update(['event' => 'x'])],
+    'the head of a press that cannot be read' => [fn (string $page) => DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 1])->update(['head' => 'x'])],
+    'the head of another page' => [function (string $page): void {
+        $other = DB::table('client_agreement_events')->where('agreement_id', '!=', $page)->where('n', 1)->first();
+        DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 1])->update(['head' => $other->head, 'hash' => $other->hash]);
+    }],
+    'a press that says it was another kind' => [fn (string $page) => DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 2])->update(['what' => 'opened'])],
     'every press taken out' => [fn (string $page) => DB::table('client_agreement_events')->where('agreement_id', $page)->delete()],
     'a price' => [function (string $page): void {
         $row = DB::table('client_agreements')->where('id', $page);

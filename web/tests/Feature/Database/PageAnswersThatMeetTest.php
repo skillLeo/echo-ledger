@@ -78,6 +78,19 @@ it('takes no yes in the same second in which the owner takes the page back or ch
     expect($met())->toBe(1)->and($w['door']->page($w['page'])->state())->toBe($what === 'back' ? State::TakenBack : State::Sent)->and(pagePresses($w))->not->toContain('yes');
 })->with(['back', 'new version']);
 
+it('takes only one of two answers in the same second when one more fits into the day', function (): void {
+    $w = pageWorld();
+    $token = pageLink($w);
+    foreach (range(1, PageLinks::ANSWERS_A_DAY - 1) as $n) {
+        $w['door']->press($w['page'], fn (Page $page, int $at): State => $page->no('james', $page->fingerprint(), 'more time', "p{$n}", $at));
+    }
+    [$here, $there] = [pageForm(pageGet($token)), pageForm(pageGet($token))];
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($token, [...$there, 'answer' => 'no', 'reason' => 'talk first'])->assertOk());
+
+    pagePost($token, [...$here, 'answer' => 'yes', 'name' => 'James Carter'])->assertStatus(429);
+    expect($met())->toBe(1)->and(pagePresses($w))->toHaveCount(1 + PageLinks::ANSWERS_A_DAY)->not->toContain('yes')->and(PageRows::broken())->toBe([]);
+});
+
 it('takes no yes through a link that is taken back in the same second', function (): void {
     $w = pageWorld();
     $token = pageLink($w);

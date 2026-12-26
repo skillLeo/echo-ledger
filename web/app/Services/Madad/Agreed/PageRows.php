@@ -6,6 +6,7 @@ namespace App\Services\Madad\Agreed;
 
 use App\Models\ClientAgreement;
 use App\Models\ClientAgreementEvent;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,12 @@ use LogicException;
  *
  * What was saved is opened only when it is whole: every version has the text it was made with, the presses are a chain
  * without a gap, and the last one is the one version 1 names. Else somebody wrote past this class, and nobody is shown it.
+ *
+ * A look reads the head of every press and opens only what still counts: a page can have two hundred answers of 60 KB. That
+ * the old ones are whole too is checked each night.
+ *
+ * @phpstan-import-type Event from Page
+ * @phpstan-import-type Head from Page
  */
 final class PageRows
 {
@@ -79,7 +86,7 @@ final class PageRows
      */
     private static function read(Builder $versions, Builder $events, string $pageId, ?string $lock): ?self
     {
-        [$versions, $events] = [$versions->clone(), $events->clone()];
+        [$unlocked, $versions, $events] = [$events, $versions->clone(), $events->clone()];
         if ($lock !== null) {
             $versions->lock($lock === 'write');
             $events->lock($lock === 'write');
@@ -89,9 +96,13 @@ final class PageRows
             return null;
         }
         $rows = [$first, ...$versions->clone()->where('root_id', $pageId)->orderBy('version')->get()];
-        $pressed = $events->clone()->where('agreement_id', $pageId)->orderBy('n')->get()->map(static fn (ClientAgreementEvent $row): ?array => $row->press())->all();
+        $heads = $events->clone()->where('agreement_id', $pageId)->orderBy('n')->get(['id', 'agreement_id', 'n', 'version', 'what', 'hash', 'head'])->map(static fn (ClientAgreementEvent $row): ?array => $row->head())->values()->all();
+        // A press never changes once it is there, so it can be opened later than the rest was read.
+        $page = self::whole($rows, $heads, static fn (int $n): ?array => $unlocked->clone()->where('agreement_id', $pageId)->where('n', $n)->first()?->press());
+        // Everything that counts now is opened here, so one that is not whole is refused before anybody is shown it.
+        $page->state();
 
-        return new self($rows, self::whole($rows, $pressed));
+        return new self($rows, $page);
     }
 
     /**
@@ -126,7 +137,7 @@ final class PageRows
             $this->versions[] = ClientAgreement::query()->create([...self::columns($this->page, $number), 'root_id' => $first->id, 'previous_id' => $this->newest()->id, ...$keys]);
         }
         foreach ($presses as $press) {
-            ClientAgreementEvent::query()->create([...ClientAgreementEvent::row($press), 'agreement_id' => $first->id, 'link_id' => $linkId, ...$keys]);
+            ClientAgreementEvent::query()->create([...ClientAgreementEvent::row($press, $first->id), 'link_id' => $linkId, ...$keys]);
             if ($press['what'] === 'sent') {
                 $this->versions[$press['version'] - 1]->fill(['sent_at' => Carbon::createFromTimestamp($press['at'])]);
             }
@@ -164,7 +175,7 @@ final class PageRows
         foreach ($pages->select('id')->lazyById(200) as $row) {
             try {
                 $page = self::of(ClientAgreement::acrossPeople(), ClientAgreementEvent::acrossPeople(), $row->id);
-                if ($page === null || ! $page->saysItsState()) {
+                if ($page === null || ! $page->saysItsState() || ! $page->page->isWhole()) {
                     $broken[] = $row->id;
                 }
             } catch (Refused) {
@@ -188,9 +199,10 @@ final class PageRows
 
     /**
      * @param  non-empty-list<ClientAgreement>  $rows  by version
-     * @param  array<int, mixed>  $presses  null for a row that does not say what it holds
+     * @param  list<Head|null>  $heads  null for a row that does not say what it holds
+     * @param  Closure(int): (Event|null)  $open
      */
-    private static function whole(array $rows, array $presses): Page
+    private static function whole(array $rows, array $heads, Closure $open): Page
     {
         $parts = [];
         foreach ($rows as $n => $row) {
@@ -200,10 +212,11 @@ final class PageRows
             }
             $parts[] = $part;
         }
-        if (in_array(null, $presses, true) || ($presses === [] ? null : $presses[count($presses) - 1]['hash']) !== $rows[0]->last_event_hash) {
+        $known = array_values(array_filter($heads));
+        if (count($known) !== count($heads) || ($known === [] ? null : $known[count($known) - 1]['hash']) !== $rows[0]->last_event_hash) {
             throw new Refused(Reason::NotWhole);
         }
 
-        return Page::saved(array_column($parts, 'body'), $presses, $parts[0]['owner'], $parts[0]['others'], Kind::from($parts[0]['kind']));
+        return Page::savedInPart(array_column($parts, 'body'), $known, $open, $parts[0]['owner'], $parts[0]['others'], Kind::from($parts[0]['kind']));
     }
 }

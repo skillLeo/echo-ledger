@@ -223,7 +223,7 @@ final class AgreementPageController extends Controller
                 default => throw new Refused(Reason::BadPress),
             });
         } catch (ThrottleRequestsException) {
-            return $again('many', 429);
+            return $again('enough', 429);
         } catch (Refused $refused) {
             // Taken back or closed meanwhile: it is no page any more. Else as it stands there now, which may be another version.
             ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);

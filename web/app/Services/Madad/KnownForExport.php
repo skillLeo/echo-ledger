@@ -14,7 +14,6 @@ use App\Models\ClientFact;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use Closure;
-use Illuminate\Support\Collection;
 use LogicException;
 use Throwable;
 
@@ -188,16 +187,20 @@ final class KnownForExport
     /** @return list<array<string, mixed>> what was pressed on each page after a call, in its order */
     private function presses(): array
     {
-        $rows = ClientAgreementEvent::acrossPeople()->where('client_id', $this->project->id)->where('user_id', $this->project->user_id)->orderBy('agreement_id')->orderBy('n')->get();
+        $rows = ClientAgreementEvent::acrossPeople()->where('client_id', $this->project->id)->where('user_id', $this->project->user_id)->orderBy('agreement_id')->orderBy('n')->lazy(20);
 
-        return $this->open('agreements.json', $rows, fn (ClientAgreementEvent $row): array => [
-            'first_version_id' => $row->agreement_id,
-            'version' => $row->version,
-            'what' => $row->what,
-            'who' => $row->press()['who'] ?? throw new LogicException("Press {$row->id} cannot be read."),
-            'said' => $row->press()['data'] ?? null,
-            'created_at' => $row->created_at->toAtomString(),
-        ]);
+        return $this->open('agreements.json', $rows, function (ClientAgreementEvent $row): array {
+            $press = $row->press() ?? throw new LogicException("Press {$row->id} cannot be read.");
+
+            return [
+                'first_version_id' => $row->agreement_id,
+                'version' => $row->version,
+                'what' => $row->what,
+                'who' => $press['who'],
+                'said' => $press['data'] ?? null,
+                'created_at' => $row->created_at->toAtomString(),
+            ];
+        });
     }
 
     /**
@@ -205,11 +208,11 @@ final class KnownForExport
      *
      * @template TRow
      *
-     * @param  Collection<int, TRow>  $rows
+     * @param  iterable<TRow>  $rows
      * @param  Closure(TRow): array<string, mixed>  $shown
      * @return list<array<string, mixed>>
      */
-    private function open(string $file, Collection $rows, Closure $shown): array
+    private function open(string $file, iterable $rows, Closure $shown): array
     {
         $open = [];
         foreach ($rows as $row) {

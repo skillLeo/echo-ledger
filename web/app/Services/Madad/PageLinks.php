@@ -35,8 +35,11 @@ use Symfony\Component\HttpFoundation\Cookie;
  */
 final class PageLinks
 {
-    /** Answers one link takes in an hour. */
-    public const ANSWERS_AN_HOUR = 30;
+    /** Answers one link takes in 24 hours. */
+    public const ANSWERS_A_DAY = 20;
+
+    /** Answers a page takes in all, through every link and in every version: each one is kept for good. */
+    public const ANSWERS_IN_ALL = 200;
 
     /** How long a phone stays open that opened the link once. */
     public const KNOWN_DAYS = 30;
@@ -185,7 +188,9 @@ final class PageLinks
             if (! $isNew) {
                 return;
             }
-            if (count(array_filter($before, static fn (array $event): bool => $event['who'] === $person && $event['what'] !== 'opened' && $event['at'] > $at - 3600)) >= self::ANSWERS_AN_HOUR) {
+            $theirs = array_filter($before, static fn (array $event): bool => $event['who'] !== $page->owner && $event['what'] !== 'opened');
+            $since = max($at - 86_400, $now->created_at->getTimestamp() - 1);
+            if (count($theirs) >= self::ANSWERS_IN_ALL || count(array_filter($theirs, static fn (array $event): bool => $event['who'] === $person && $event['at'] > $since)) >= self::ANSWERS_A_DAY) {
                 throw new ThrottleRequestsException;
             }
             $this->links->keptOpen($now, 'last_answer_at');

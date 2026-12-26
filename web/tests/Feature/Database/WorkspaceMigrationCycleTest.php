@@ -2588,7 +2588,7 @@ it('adds the presses of a page and changes no agreement, and takes only that awa
     [$page, $door] = $rows();
     expect(array_intersect_key($page, $old[0]))->toBe($old[0])->and(array_intersect_key($door, $old[1]))->toBe($old[1])
         ->and([$page['kind'], $page['page_state'], $page['last_event_hash'], $door['person'], $door['secret'], (int) $door['wrong'], (int) $door['pause_until']])->toBe([null, null, null, null, null, 0, 0]);
-    $press = ['client_id' => $project, 'agreement_id' => $agreement, 'n' => 1, 'version' => 1, 'what' => 'sent', 'event' => 'sealed', 'hash' => str_repeat('e', 64), ...$owner, 'created_at' => now()];
+    $press = ['client_id' => $project, 'agreement_id' => $agreement, 'n' => 1, 'version' => 1, 'what' => 'sent', 'head' => 'sealed', 'event' => 'sealed', 'hash' => str_repeat('e', 64), ...$owner, 'created_at' => now()];
     $db->table('client_agreement_events')->insert(['id' => (string) Str::ulid(), ...$press]);
     // Two presses are never both the next one.
     expect(fn () => $db->table('client_agreement_events')->insert(['id' => (string) Str::ulid(), ...$press]))->toThrow(QueryException::class);
