@@ -594,15 +594,16 @@ impl<'a> Beside<'a> {
         // "The invoice doesn't have our address" is no "we don't have the invoice".
         let has_not = self.marks.with_a_not(Word::Gets).any(|at| if is_english { self.is_before(&at) } else { self.is_beside(&at) });
         let came_not = [Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.with_a_not(word)).any(|at| self.is_beside(&at));
-        if has_not || came_not || any(Word::Promised) || (any(Word::Told) && self.is_still_open()) {
+        if has_not || came_not || any(Word::Promised) || (self.is_told() && self.is_still_open()) {
             return Some(Open::Missing);
         }
         // "I want the photos in a bigger size": he has them.
         let is_all = self.marks.are_known(self.name.end..self.clause.end, true);
         let wants = self.is_whole && is_all && self.marks.of(Word::Wants).any(|at| if is_english { self.is_before(at) } else { self.is_beside(at) });
         let asks_for_it = self.is_whole && is_all && self.is_requested(false, |at| self.is_beside(at));
-        // "The payment is not unpaid."
-        let lacks = self.marks.of(Word::Lacks).any(|at| self.is_beside(at) && !self.is_denied(at));
+        // "The payment is not unpaid", "the report is still open here".
+        let is_here = |at: &Range<usize>| self.marks.seen.words.get(at.end).is_some_and(|next| next.word == "here");
+        let lacks = self.marks.of(Word::Lacks).any(|at| self.is_beside(at) && !self.is_denied(at) && !is_here(at));
         lacks.then_some(Open::Waited).or_else(|| asks_for_it.then_some(Open::Asked)).or_else(|| (wants || any(Word::Late)).then_some(Open::Said))
     }
 
@@ -631,6 +632,11 @@ impl<'a> Beside<'a> {
         // "بھیج دیں" is an order, "بھیج دیں گے" only a request when it is asked.
         let is_will = |request: &Range<usize>| self.marks.of(Word::WillYou).any(|will| will.start <= request.start && request.end < will.end);
         self.marks.of(Word::Requests).filter(|at| !is_will(at)).chain(will_you).filter(is_here).filter(|at| !is_no_order(at)).any(|request| is_done || says_it(request) || gets_it(request)) && !self.marks.of(Word::Again).any(|at| is_here(&at))
+    }
+
+    /// "You said we'd have the photos", but not "you said we'd have to pay for the photos".
+    fn is_told(&self) -> bool {
+        self.marks.of(Word::Told).any(|at| self.is_beside(at) && self.marks.seen.words.get(at.end).is_none_or(|next| next.word != "to"))
     }
 
     /// "You said we'd have the photos by now, and we do": what follows says that it came, or nobody knows what. Only the end of the

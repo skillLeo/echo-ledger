@@ -694,6 +694,21 @@
   {"id": "Q307 it goes on and says no yes", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Hum aise hi karte hain."]], "rule": "only_asked"},
   {"id": "Q308 it goes on and says no yes", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "ہم ایسے ہی کرتے ہیں۔"]], "rule": "only_asked"},
   {"id": "Q309 it goes on and says no yes", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "آپ کو مسئلہ نہیں۔"]], "rule": "only_asked"},
-  {"id": "Q310 it goes on and says no yes", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "أنت قبلت."]], "rule": "only_asked"}
+  {"id": "Q310 it goes on and says no yes", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "أنت قبلت."]], "rule": "only_asked"},
+  {"id": "Q311 another one got it, or it is wished", "file": "client", "lines": [["them", "You gave my friend the website for 4,000 riyals, can we have the same?", "question website"]], "rule": "only_asked"},
+  {"id": "Q312 another one got it, or it is wished", "file": "client", "lines": [["them", "You gave Sara the website for 4,000 riyals, could you do that for me?", "question website"]], "rule": "only_asked"},
+  {"id": "Q313 another one got it, or it is wished", "file": "client", "lines": [["them", "You quoted my friend 4,000 riyals for the website, can I have the same?", "question website"]], "rule": "only_asked"},
+  {"id": "Q314 another one got it, or it is wished", "file": "client", "lines": [["them", "Did you offer my friend the website for 4,000 riyals?", "question website"]], "rule": "only_asked"},
+  {"id": "Q315 another one got it, or it is wished", "file": "client", "lines": [["them", "Did you write my friend 4,000 riyals for the website?", "question website"]], "rule": "only_asked"},
+  {"id": "Q316 another one got it, or it is wished", "file": "client", "lines": [["them", "Aap ne mere dost ko website 4,000 riyal mein diya tha, hamein bhi mil sakti hai?", "question website"]], "rule": "only_asked"},
+  {"id": "Q317 another one got it, or it is wished", "file": "client", "lines": [["them", "آپ نے میرے دوست کو ویب سائٹ 4,000 ریال میں دیا تھا، ہمیں بھی مل سکتا ہے؟", "question website"]], "rule": "only_asked"},
+  {"id": "Q318 another one got it, or it is wished", "file": "client", "lines": [["them", "ليتك عطيتني الموقع بـ 4,000 ريال.", "question website"]], "rule": "only_asked"},
+  {"id": "Q319 nobody has said it", "file": "client", "lines": [["them", "You never said 4,000 riyals for the website.", "question website"]], "rule": "only_asked"},
+  {"id": "Q320 nobody has said it", "file": "client", "lines": [["them", "Nobody wrote 4,000 riyals for the website.", "question website"]], "rule": "only_asked"},
+  {"id": "Q321 with every word of the part known it is said", "file": "client", "lines": [["them", "You gave us the website for 4,000 riyals.", "question website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"]},
+  {"id": "Q322 it goes on and says no yes", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Hum aisa hi karte hain."]], "rule": "only_asked"},
+  {"id": "Q323 it goes on and says no yes", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "ہم ایسا ہی کرتے ہیں۔"]], "rule": "only_asked"},
+  {"id": "Q324 an offer that is only wished", "file": "client", "lines": [["them", "I would sign today if you offered me 4,000 riyals for the website.", "offer website"]], "rule": "somebody_elses_price"},
+  {"id": "Q325 an offer that is only wished", "file": "client", "lines": [["them", "I wish you offered me 4,000 riyals for the website.", "offer website"]], "rule": "somebody_elses_price"}
  ]
 }
