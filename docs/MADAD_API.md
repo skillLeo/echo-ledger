@@ -1685,7 +1685,7 @@ What the other person changes on a page after a call, and the files they add. Sa
 - **What they type is only text**: escaped on every page, never an order to anything.
 - **Files are never read**, so none can change a line. They are checked as those of a request link (`App\Services\Sharing\RequestLinks`):
   PDF, Word (`.docx`), text, PNG, JPEG, WebP by what is in them, 20 MB each. A wrong ending is refused, and a file is stored with the
-  ending of what it really is. No Excel yet: a request link takes none either.
+  ending of what it really is; whoever shows or saves a shorter name cuts it before the ending. No Excel yet: a request link takes none either.
 - **A file begins** with `code`, `name`, `type`, `size` and `sha256` in the form, and answers `{"id", "part_bytes", "missing": [0, 1, …]}`.
   Each part comes as raw bytes with `Upload-Code`, `Upload-Id`, `Upload-Chunk-Index` and `Upload-Chunk-Sha256` in the headers and
   gets the same answer; with nothing missing the file is whole. The same file once more goes on where it stopped. `422` has
