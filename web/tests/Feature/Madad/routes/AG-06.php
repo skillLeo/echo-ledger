@@ -23,5 +23,6 @@ return [
     'madad.pages.send' => ['method' => 'GET', ...$flag, 'make' => fn (Device $owner): array => $page($owner, '/send')],
     'madad.pages.send.press' => ['method' => 'POST', ...$flag, 'make' => fn (Device $owner): array => $page($owner, '/send', ['how' => 'link', 'to' => 'james', 'language' => 'en', 'last4' => ['james' => '4711']])],
     'madad.pages.pressed' => ['method' => 'POST', ...$flag, 'make' => fn (Device $owner): array => $page($owner, '/pressed', ['to' => 'james'])],
-    'madad.pages.file' => ['method' => 'GET', ...$flag, 'make' => fn (Device $owner): array => $page($owner, '/file/word')],
+    'madad.pages.file' => ['method' => 'GET', ...$flag, 'make' => fn (Device $owner): array => $page($owner, '/file/word'),
+        'mixes' => fn (Device $owner, Device $stranger): array => [$page($stranger, '/file/word')]],
 ];

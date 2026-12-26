@@ -55,6 +55,6 @@ final class PageAfterCallMail extends AccountMail
     /** @return array<string, mixed> */
     protected function data(): array
     {
-        return ['say' => fn (string $key): string => SendWords::say($this->language, $key, ['name' => $this->ownerName])];
+        return ['says' => SendWords::unlinked($this->words), 'say' => fn (string $key): string => SendWords::say($this->language, $key, ['name' => SendWords::unlinked($this->ownerName)])];
     }
 }

@@ -164,12 +164,16 @@ it('keeps names, prices and the key out of the address, the title, the headers, 
     $w = pageWorld();
     $token = pageLink($w);
     $page = pageGet($token);
-    $outside = $page->headers->__toString().Str::between((string) $page->getContent(), '<head>', '</head>');
+    // The one line of the card that a chat app draws holds the owner's first name, and only this line: SendPageTest reads the rest.
+    $card = '<meta property="og:title" content="Khalid sent you a call summary">';
+    $head = Str::between((string) $page->getContent(), '<head>', '</head>');
+    expect(substr_count($head, $card))->toBe(1);
+    $outside = $page->headers->__toString().str_replace($card, '', $head);
     pagePress($token, ['answer' => 'yes', 'name' => ''])->assertStatus(422);
     pagePress($token, PAGE_YES)->assertOk();
     $everywhere = $logged.$outside.pageEveryRow();
 
-    foreach (['James', 'Khalid', 'Harbor', '5,000', '500000', '4711', $token] as $word) {
+    foreach (['James', 'Khalid', 'Al Amri', 'Harbor', '5,000', '500000', '4711', $token] as $word) {
         expect($everywhere)->not->toContain($word);
     }
 });

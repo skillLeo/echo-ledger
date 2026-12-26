@@ -1,12 +1,12 @@
 {{--
     The link to a page after a call (App\Mail\PageAfterCallMail), picture 38 of the design. The person's own words stand in blocks of
-    HTML with no empty line in them, so nothing in them is read as Markdown; they are escaped, and a link in them was refused before.
+    HTML with no empty line in them, so nothing in them is read as Markdown; they are escaped, and nothing in them becomes a link.
 --}}
 @php
     $lines = fn (string $text): string => implode('<br>', array_map(e(...), explode("\n", $text)));
 @endphp
 <x-mail::message :privacy="$say('mail_privacy')" :terms="$say('mail_terms')">
-<p>{!! $lines($words) !!}</p>
+<p>{!! $lines($says) !!}</p>
 
 <x-mail::panel>
 <p style="margin: 0;">{{ $say('mail_box') }}<br><strong>{{ $say('mail_ask') }}</strong></p>

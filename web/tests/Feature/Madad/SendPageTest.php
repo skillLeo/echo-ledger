@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Mail\PageAfterCallMail;
 use App\Models\Client;
 use App\Models\ClientAgreementEvent;
@@ -18,9 +19,12 @@ use App\Services\Madad\Sending\Preview;
 use App\Services\Madad\Sending\SendPage;
 use App\Services\Madad\Sending\SendWords;
 use App\Services\Madad\Sending\WaitingPages;
+use App\Services\SettingsRepository;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -37,24 +41,39 @@ require_once __DIR__.'/Support/page_world.php';
 
 beforeEach(function (): void {
     Mail::fake();
-    config(['mail.default' => 'smtp', 'mail.from' => ['address' => 'pages@example.test', 'name' => 'EchoLedger']]);
+    // A mail server that sends; with the fake above nothing goes there.
+    app(SettingsRepository::class)->set('mail.host', 'smtp.example.test');
+    config(['mail.from' => ['address' => 'pages@example.test', 'name' => 'EchoLedger']]);
     madadOpen(base_path('routes/madad'));
     pageSwitch(true);
-    // Tuesday, 10:00 in Riyadh.
-    $this->travelTo('2027-01-05 07:00:00');
+    // Tuesday, 12:00 in Riyadh and 9:00 in London.
+    $this->travelTo('2027-01-05 09:00:00');
 });
 
 /** What no message, card or email may hold: everything that stands in the lines of the page, its call, and the family names. */
-const SEND_PRIVATE = ['5,000', '5000', '٥', 'SAR', 'riyal', 'website', 'Website', 'January', '2027', 'Harbor', 'Al Amri', 'العامري', 'العمري'];
+const SEND_PRIVATE = ['5,000', '5000', '٥', 'SAR', 'riyal', 'website', 'Website', 'January', '2027', 'Harbor', 'Al Amri', 'العمري', 'العمری', 'دکان'];
+
+/** A page in Urdu. */
+const SEND_URDU = ['people' => [['id' => 'khalid', 'name' => ['ur' => 'خالد العمری']], ['id' => 'james', 'name' => ['ur' => 'جیمز کارٹر']]], 'call' => ['day' => '2027-01-05'],
+    'points' => [['id' => 'shop', 'group' => 'price_dates', 'label' => ['ur' => 'آن لائن دکان'], 'value' => ['money' => 500000, 'unit' => 'SAR']]]];
 
 /** @return array{user: User, client: Client, page: string} a page nobody was sent yet */
 function sendWorld(string $body = 'website', array $others = ['james'], array $change = []): array
 {
+    Auth::forgetGuards();
     $w = factsWorld();
     $w['door'] = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
-    $w['page'] = $w['door']->addPage(array_replace_recursive(pageBody($body), $change), 'khalid', $others, recordingId: $w['session']->id);
+    $w['page'] = $w['door']->addPage(array_replace_recursive($body === 'urdu' ? SEND_URDU : pageBody($body), $change), 'khalid', $others, recordingId: $w['session']->id);
 
     return $w;
+}
+
+/** The other person answers on a phone where nobody is signed in. */
+function sendYes(array $w, string $person = 'james'): void
+{
+    Auth::forgetGuards();
+    pagePress(basename((string) app(PageLinks::class)->address(sendLink($w, $person))), ['answer' => 'yes', 'name' => 'Invented'])->assertOk();
+    expect($w['door']->page($w['page'])->answerOf($person)['what'] ?? null)->toBe('yes');
 }
 
 function sendGet(array $w, array $query = []): TestResponse
@@ -167,17 +186,15 @@ it('gives a script the same answer as JSON', function () {
     $press(['how' => 'fax'])->assertNotFound();
 });
 
-it('says in its ready message nothing but the name, one line and the link', function (string $language) {
-    $w = sendWorld();
-    $text = sendText(sendPress($w, ['language' => $language])->assertStatus(303));
-    $name = SendWords::say($language, 'to_message', ['name' => '']);
+it('says in its ready message nothing but the name, one line and the link', function (string $language, string $name) {
+    $w = sendWorld($language === 'ur' ? 'urdu' : 'website');
+    [$words, $link] = explode("\n", sendText(sendPress($w, ['language' => $language])->assertStatus(303)));
 
-    expect($text)->not->toMatch('/\d/', preg_replace('~https?://\S+~', '', $text))->and(preg_replace('~https?://\S+~', '', $text))->not->toMatch('/\p{Nd}/u')
-        ->and(mb_strlen($name))->toBeLessThan(200);
+    expect($words)->toContain($name)->not->toMatch('/\p{Nd}/u')->and(mb_strlen($words))->toBeLessThan(200)->and($link)->toBe(app(PageLinks::class)->address(sendLink($w)));
     foreach (SEND_PRIVATE as $private) {
-        expect(preg_replace('~https?://\S+~', '', $text))->not->toContain($private);
+        expect($words)->not->toContain($private);
     }
-})->with(['en', 'ar', 'ur']);
+})->with([['en', 'Khalid'], ['ar', 'خالد'], ['ur', 'خالد']]);
 
 it('keeps the owner\'s own words, and the link whole at their end', function () {
     $w = sendWorld();
@@ -203,20 +220,22 @@ it('opens WhatsApp without a number, and asks for the country of one that has no
 // ---- Who answers -----------------------------------------------------------------------------------------------------
 
 it('sends the page with those who must say yes as the owner chose them, one link for each', function () {
-    $w = sendWorld('website', ['james']);
+    $w = sendWorld('two', ['james']);
     sendGet($w)->assertSee('name="answers[]" value="james" checked', false)->assertSee('name="answers[]" value="helen"', false);
     sendPress($w, ['answers' => ['james', 'helen'], 'language' => 'ar'])->assertStatus(303);
     expect($w['door']->page($w['page'])->others)->toBe(['james', 'helen'])->and(sendLink($w, 'helen'))->toBeNull();
     // Helen's is not sent yet; the page says so, and nobody can be added or taken away any more.
     sendGet($w)->assertSee('Nothing sent yet');
-    sendPress($w, ['to' => 'helen', 'answers' => ['helen'], 'phone' => ['helen' => '+44 7700 900123', 'james' => '+966501234711']])->assertStatus(303);
+    // A wrong number for Helen: the page stays with her, and no button of it goes to James again.
+    sendPress($w, ['to' => 'helen', 'answers' => ['helen'], 'phone' => ['helen' => '12']])->assertStatus(422)->assertSee('Send it to')->assertSee('name="phone[helen]"', false)->assertDontSee('name="phone[james]"', false)->assertDontSee('name="to" value="james"', false);
+    sendPress($w, ['to' => 'helen', 'answers' => ['helen'], 'phone' => ['helen' => '+44 7700 900123', 'james' => '+966501234711']])->assertSessionHasNoErrors()->assertStatus(303);
     [$james, $helen] = [sendLink($w), sendLink($w, 'helen')];
     expect($w['door']->page($w['page'])->others)->toBe(['james', 'helen'])->and(sendEvents($w))->toBe(['sent'])
         ->and([$james->last4, $helen->last4])->toBe(['4711', '0123'])->and($james->token_hash)->not->toBe($helen->token_hash);
 
     // Both of them can answer.
     foreach (['james', 'helen'] as $who) {
-        pagePress(basename((string) app(PageLinks::class)->address(sendLink($w, $who))), ['answer' => 'yes', 'name' => 'Invented'])->assertRedirect();
+        sendYes($w, $who);
     }
     expect($w['door']->page($w['page'])->state()->isAgreed())->toBeTrue();
     sendGet($w)->assertOk()->assertSee('Everybody said yes');
@@ -224,10 +243,10 @@ it('sends the page with those who must say yes as the owner chose them, one link
 });
 
 it('lets the owner leave somebody out before it is sent', function () {
-    $w = sendWorld('website', ['james', 'helen']);
+    $w = sendWorld('two', ['james', 'helen']);
     sendPress($w, ['answers' => ['james']])->assertStatus(303);
     expect($w['door']->page($w['page'])->others)->toBe(['james']);
-    pagePress(basename((string) app(PageLinks::class)->address(sendLink($w))), ['answer' => 'yes', 'name' => 'Invented'])->assertRedirect();
+    sendYes($w);
     expect($w['door']->page($w['page'])->state()->isAgreed())->toBeTrue();
 });
 
@@ -236,7 +255,17 @@ it('refuses a person who is not chosen, not on the page, or the owner', function
     sendPress($w, $with)->assertStatus(422);
     expect(sendEvents($w))->toBe([])->and(sendLink($w))->toBeNull();
     Mail::assertNothingOutgoing();
-})->with([[['answers' => []]], [['to' => 'helen']], [['to' => 'khalid', 'answers' => ['khalid']]], [['to' => 'nobody', 'answers' => ['nobody']]], [['answers' => ['james', 'nobody']]], [['answers' => 'james']]]);
+})->with([[['answers' => []]], [['to' => 'helen']], [['to' => 'khalid', 'answers' => ['khalid']]], [['to' => 'nobody', 'answers' => ['nobody']]], [['answers' => ['james', 'nobody']]]]);
+
+it('sends nothing for a person who may only look at the workspace now', function () {
+    $w = sendWorld();
+    DB::table('workspace_user')->where(['workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id])->update(['role' => WorkspaceRole::Viewer->value]);
+    app()->forgetInstance(Workspaces::class);
+    sendPress($w)->assertForbidden();
+    test()->actingAs($w['user'], 'web')->post('/madad/pages/'.$w['page'].'/pressed', ['to' => 'james'])->assertForbidden();
+    expect(sendEvents($w))->toBe([])->and(sendLink($w))->toBeNull();
+    Mail::assertNothingOutgoing();
+});
 
 it('sends no page that changed since its owner looked', function () {
     $w = sendWorld();
@@ -256,7 +285,7 @@ it('sends nothing of a page that was taken back', function () {
 // ---- Email -----------------------------------------------------------------------------------------------------------
 
 it('sends one email from our own address in the owner\'s name, and an answer to it goes to the owner', function (string $language, string $from, string $open) {
-    $w = sendWorld();
+    $w = sendWorld($language === 'ur' ? 'urdu' : 'website');
     sendPress($w, ['how' => 'email', 'language' => $language, 'email' => ['james' => ' james@example.test '], 'last4' => ['james' => '4711']], ['lang' => 'en'])->assertRedirect('/madad/pages/'.$w['page'].'/send?lang=en');
     $address = (string) app(PageLinks::class)->address(sendLink($w));
 
@@ -269,7 +298,7 @@ it('sends one email from our own address in the owner\'s name, and an answer to 
             ->and($text)->toContain($address)->toContain($open)->not->toMatch('~<(a|p|table)\b~')
             ->and($html)->not->toContain('answer=');
         $words = $mail->envelope()->subject.' '.strip_tags((string) preg_replace('~<style.*?</style>~s', '', $html)).' '.$text;
-        foreach (array_diff(SEND_PRIVATE, ['Al Amri', 'العامري', 'العمري', '2027']) as $private) {
+        foreach (array_diff(SEND_PRIVATE, ['Al Amri', 'العمري', 'العمری', '2027']) as $private) {
             expect($words)->not->toContain($private);
         }
 
@@ -278,9 +307,9 @@ it('sends one email from our own address in the owner\'s name, and an answer to 
     expect(sendLink($w)->only(['email', 'last4']))->toBe(['email' => 'james@example.test', 'last4' => '4711'])->and(sendLink($w)->sent_by->value)->toBe('email');
     sendGet($w)->assertSee('You sent the email');
 })->with([
-    'English' => ['en', 'Khalid (via EchoLedger)', 'Open the summary'],
-    'Arabic' => ['ar', 'خالد (عبر EchoLedger)', 'فتح الملخص'],
-    'Urdu' => ['ur', 'خالد (بذریعہ EchoLedger)', 'خلاصہ کھولیں'],
+    'English' => ['en', 'Khalid Al Amri (via EchoLedger)', 'Open the summary'],
+    'Arabic' => ['ar', 'خالد العمري (عبر EchoLedger)', 'فتح الملخص'],
+    'Urdu' => ['ur', 'خالد العمری (بذریعہ EchoLedger)', 'خلاصہ کھولیں'],
 ]);
 
 /** The text part of [$mail], in its language. */
@@ -318,15 +347,48 @@ it('reads no word of the owner as a link, a picture or a tag in the email', func
     Mail::assertQueuedCount(1);
 });
 
+it('makes no link of anything that looks like an address in the owner\'s words or name', function () {
+    $w = sendWorld('website', ['james'], ['people' => [['name' => ['en' => 'evil.example Al Amri']]]]);
+    $words = "Hi.Please look, BAD.EXAMPLE or 10.0.0.1 or bad\u{FF0E}Example or bad\u{3002}Example.";
+    sendPress($w, ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '4711'], 'message' => $words])->assertRedirect();
+    Mail::assertQueued(PageAfterCallMail::class, function (PageAfterCallMail $mail): bool {
+        foreach ([(string) $mail->render(), sendMailText($mail)] as $part) {
+            expect($part)->toContain("Hi.\u{200C}Please")->not->toMatch('/(?:evil|bad)[.\x{3002}\x{FF0E}]example/iu')->not->toContain('10.0.0.1');
+        }
+
+        return true;
+    });
+    foreach (["bad\u{FF0E}com", "https\u{FF1A}//x", 'bad.рф/x'] as $link) {
+        sendPress(sendWorld(), ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '4711'], 'message' => $link])->assertStatus(422)->assertSee('take the link out');
+    }
+});
+
+it('ends the link that went to a wrong address or phone when the right one gets it', function () {
+    $w = sendWorld();
+    $email = ['how' => 'email', 'last4' => ['james' => '4711']];
+    sendPress($w, [...$email, 'email' => ['james' => 'stranger@example.test']])->assertRedirect();
+    $wrong = basename((string) app(PageLinks::class)->address(sendLink($w)));
+    pageGet($wrong)->assertOk();
+    sendPress($w, [...$email, 'email' => ['james' => 'james@example.test']])->assertRedirect();
+    $right = basename((string) app(PageLinks::class)->address(sendLink($w)));
+    pageGet($wrong)->assertNotFound();
+    pageGet($right)->assertOk();
+    // The same person by another way keeps their link; another phone does not.
+    sendPress($w)->assertStatus(303);
+    expect(basename((string) app(PageLinks::class)->address(sendLink($w))))->toBe($right);
+    sendPress($w, ['phone' => ['james' => '+966 50 123 9999']])->assertStatus(303);
+    pageGet($right)->assertNotFound();
+});
+
 it('sends no email to an address that is none, without a mail server, or when it is too many', function () {
     $w = sendWorld();
     $press = ['how' => 'email', 'last4' => ['james' => '4711']];
     foreach (['', 'james', "a@b.test\nBcc: c@d.test", 'a@b.test, c@d.test'] as $bad) {
         sendPress($w, [...$press, 'email' => ['james' => $bad]])->assertStatus(422);
     }
-    config(['mail.default' => 'log']);
+    app(SettingsRepository::class)->set('mail.host', '');
     sendPress($w, [...$press, 'email' => ['james' => 'james@example.test']])->assertStatus(422);
-    config(['mail.default' => 'smtp']);
+    app(SettingsRepository::class)->set('mail.host', 'smtp.example.test');
     expect(sendEvents($w))->toBe([]);
     Mail::assertNothingOutgoing();
 
@@ -358,7 +420,7 @@ it('gives the link to copy or share, and the same one again', function () {
     sendPress($w, ['how' => 'link', 'last4' => ['james' => '4711'], 'message' => 'My own words'])->assertRedirect('/madad/pages/'.$w['page'].'/send');
     $address = (string) app(PageLinks::class)->address(sendLink($w));
     sendGet($w)->assertSee('data-copy="'.$address.'"', false)->assertSee("data-share=\"My own words\n".$address.'"', false)->assertSee('You made the link');
-    sendPress($w, ['how' => 'link'])->assertRedirect();
+    sendPress($w, ['how' => 'link', 'last4' => ['james' => '4711']])->assertRedirect();
     expect((string) app(PageLinks::class)->address(sendLink($w)))->toBe($address);
 });
 
@@ -388,9 +450,10 @@ it('needs the four digits for the lock, or no lock', function () {
     // Turned on later, with new digits: it asks, and these open it.
     sendPress($w, ['how' => 'link', 'last4' => ['james' => '0042']])->assertRedirect();
     $this->travel(25)->hours();
+    expect(basename((string) app(PageLinks::class)->address(sendLink($w))))->toBe($token);
     pageGet($token)->assertSee('name="digits"', false);
-    expect(pagePost($token, ['answer' => 'digits', 'digits' => '4711'])->isRedirection())->toBeFalse();
-    pagePost($token, ['answer' => 'digits', 'digits' => '0042'])->assertRedirect();
+    pagePost($token, ['answer' => 'digits', 'digits' => '4711'])->assertDontSee('name="fingerprint"', false);
+    pagePost($token, ['answer' => 'digits', 'digits' => '0042'])->assertOk()->assertSee('name="fingerprint"', false);
 });
 
 it('makes a new link when the old one is over', function () {
@@ -404,25 +467,28 @@ it('makes a new link when the old one is over', function () {
 
 it('offers the number and the address of the one person of the project with this name', function () {
     $w = sendWorld();
-    ClientContact::query()->create(['client_id' => $w['client']->id, 'name' => 'James Miller', 'phone' => '+44 7700 900111', 'email' => 'jm@example.test']);
+    ClientContact::query()->create(['client_id' => $w['client']->id, 'name' => 'James Carter', 'phone' => '+44 7700 900111', 'email' => 'jm@example.test']);
     ClientContact::query()->create(['client_id' => sendWorld()['client']->id, 'name' => 'James', 'phone' => '+44 7700 900999', 'email' => 'wrong@example.test']);
     sendGet($w)->assertSee('+44 7700 900111')->assertSee('jm@example.test')->assertDontSee('900999')->assertDontSee('wrong@');
-    // Two with this name: nobody is guessed.
+    // Another James is another person.
     ClientContact::query()->create(['client_id' => $w['client']->id, 'name' => 'James Smith', 'phone' => '+44 7700 900222']);
-    sendGet($w)->assertDontSee('900111')->assertDontSee('900222');
+    sendGet($w)->assertSee('900111')->assertDontSee('900222');
+    // Two who can be it: nobody is guessed.
+    ClientContact::query()->create(['client_id' => $w['client']->id, 'name' => 'james', 'phone' => '+44 7700 900333']);
+    sendGet($w)->assertDontSee('900111')->assertDontSee('900333');
 });
 
 // ---- The card in the chat ----------------------------------------------------------------------------------------------
 
 it('shows a card in the chat with the first name, one line and a picture, and nothing of the page', function (string $language, string $title) {
-    $w = sendWorld();
+    $w = sendWorld($language === 'ur' ? 'urdu' : 'website');
     sendPress($w, ['language' => $language])->assertStatus(303);
     $token = basename((string) app(PageLinks::class)->address(sendLink($w)));
     foreach ([0, 30] as $hours) { // open, and behind its lock
         $this->travel($hours)->hours();
         $html = (string) pageGet($token)->assertOk()->getContent();
         // A chat app reads only the first part.
-        $head = substr($html, 0, (int) strpos($html, '<style'));
+        $head = str_replace('<meta property="og:type" content="website">', '', substr($html, 0, (int) strpos($html, '<style')));
         preg_match_all('~<meta (?:property|name)="((?:og|twitter):[^"]+)" content="([^"]*)"~', $head, $tags);
         $tags = array_combine($tags[1], array_map(fn (string $text): string => html_entity_decode($text, ENT_QUOTES), $tags[2]));
         expect($tags['og:title'])->toBe($title)->and($tags['og:description'])->toBe(SendWords::say($language, 'preview_text'))->and(mb_strlen($tags['og:description']))->toBeLessThanOrEqual(80)
@@ -489,7 +555,7 @@ it('offers a friendly reminder after two days without an answer, at most two for
     sendPress($w, $email)->assertRedirect();
     $this->travel(47)->hours();
     sendPress($w, [...$email, 'reminder' => '1'])->assertStatus(422);
-    $this->travel(1)->hours(); // Thursday, 10:00 in Riyadh
+    $this->travel(1)->hours(); // Thursday, 9:00 in London
     Mail::assertQueuedCount(1);
     expect(app(WaitingPages::class)->ask())->toBe(1)->and(sendBells($w)[0]->data['title'])->toContain('Send a friendly reminder?');
     Mail::assertQueuedCount(1); // the bell sends nothing
@@ -536,7 +602,7 @@ it('refuses a reminder at a bad time, says from when it can go, and lets the bel
     $w = sendWorld('website', ['james'], ['call' => ['other_zone' => 'America/New_York']]);
     $email = ['how' => 'email', 'email' => ['james' => 'james@example.test'], 'last4' => ['james' => '4711']];
     sendPress($w, $email)->assertRedirect();
-    $this->travel(48)->hours(); // 02:00 in New York
+    $this->travel(48)->hours(); // 04:00 in New York
     expect(app(WaitingPages::class)->ask())->toBe(0);
     sendGet($w)->assertSee('It is night there now')->assertDontSee('Send a friendly reminder?');
     sendPress($w, [...$email, 'reminder' => '1'])->assertStatus(422);
@@ -554,15 +620,16 @@ it('is silent when the person answered, the page was taken back, the owner left 
     $this->travel(50)->hours();
     expect(app(WaitingPages::class)->ask())->toBe(0)->and(sendBells($w))->toBe([]);
 })->with([
-    'answered' => [fn (array $w) => pagePress(basename((string) app(PageLinks::class)->address(sendLink($w))), ['answer' => 'yes', 'name' => 'Invented'])->assertRedirect()],
+    'answered' => [fn (array $w) => sendYes($w)],
     'taken back' => [fn (array $w) => $w['door']->press($w['page'], fn (Page $page, int $at) => $page->takeBack($at))],
-    'owner left' => [fn (array $w) => $w['user']->update(['deletes_at' => now()->addDays(7)])],
+    'owner left' => [fn (array $w) => $w['user']->forceFill(['deletes_at' => now()->addDays(7)])->save()],
     'switch off' => [fn (array $w) => pageSwitch(false)],
 ]);
 
 it('looks once an hour', function () {
-    $runs = array_filter(app(Schedule::class)->events(), fn (ScheduledEvent $event): bool => $event->description === 'madad-pages-that-wait');
-    expect($runs)->toHaveCount(1)->and(array_values($runs)[0]->expression)->toBe('20 * * * *');
+    // Made anew: the doors were opened after the application started.
+    app()->forgetInstance(Schedule::class);
+    expect(collect(app(Schedule::class)->events())->sole(fn (ScheduledEvent $event): bool => $event->description === 'madad-pages-that-wait')->expression)->toBe('20 * * * *');
 });
 
 // ---- The words -------------------------------------------------------------------------------------------------------

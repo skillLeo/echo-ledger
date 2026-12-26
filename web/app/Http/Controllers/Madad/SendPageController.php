@@ -15,6 +15,7 @@ use App\Services\Madad\Papers\PaperPdf;
 use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\Papers\PaperWord;
 use App\Services\Madad\Sending\CannotSend;
+use App\Services\Madad\Sending\FirstName;
 use App\Services\Madad\Sending\How;
 use App\Services\Madad\Sending\Order;
 use App\Services\Madad\Sending\Preview;
@@ -22,6 +23,7 @@ use App\Services\Madad\Sending\SendPage;
 use App\Services\Madad\Sending\SendWords;
 use App\Services\MailSettings;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
 use DateTimeZone;
 use Illuminate\Http\JsonResponse;
@@ -34,7 +36,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * "Send" of a page after a call (docs/MADAD_API.md, AG-06), for the person whose page it is and for nobody else. It opens with the
- * id of a page (ProjectFacts::addPage). Opening it changes nothing and sends nothing; each POST is one press of the owner, to one
+ * id of a page that "Check" has made. Opening it changes nothing and sends nothing; each POST is one press of the owner, to one
  * person (Sending\SendPage).
  */
 final class SendPageController extends Controller
@@ -54,7 +56,7 @@ final class SendPageController extends Controller
     /** One press: to WhatsApp, or back to the page, which says what was done. A script gets the address for WhatsApp as `open`. */
     public function send(Request $request, string $page): RedirectResponse|Response|JsonResponse
     {
-        $send = $this->sendPage($request, $page);
+        $send = $this->sendPageToPress($request, $page);
         $text = fn (string $name): string => is_string($request->post($name)) ? $request->post($name) : '';
         $to = $text('to');
         $of = fn (string $name): string => is_array($request->post($name)) && is_string($request->post($name)[$to] ?? null) ? $request->post($name)[$to] : '';
@@ -86,7 +88,7 @@ final class SendPageController extends Controller
     /** "Yes, I did": the owner says that they pressed Send in WhatsApp. */
     public function pressed(Request $request, string $page): RedirectResponse|JsonResponse
     {
-        $send = $this->sendPage($request, $page);
+        $send = $this->sendPageToPress($request, $page);
         $send->pressedInWhatsApp(is_string($request->post('to')) ? $request->post('to') : '');
 
         return $request->expectsJson() ? response()->json(['open' => null], 200, self::PRIVATE) : redirect()->to($this->address($request, $send), 303)->withHeaders(self::PRIVATE);
@@ -105,6 +107,15 @@ final class SendPageController extends Controller
 
         return response($bytes, 200, self::PRIVATE + ['Content-Type' => $type === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             'Content-Length' => (string) strlen($bytes), 'X-Content-Type-Options' => 'nosniff', 'Content-Disposition' => 'attachment; filename="'.$name.'"']);
+    }
+
+    /** The same for a press. Whoever may only look at the workspace sends nothing; a page that is not theirs is not there for anybody. */
+    private function sendPageToPress(Request $request, string $page): SendPage
+    {
+        $send = $this->sendPage($request, $page);
+        abort_unless(ConsoleAccess::full(), 403);
+
+        return $send;
     }
 
     private function sendPage(Request $request, string $page): SendPage
@@ -147,18 +158,19 @@ final class SendPageController extends Controller
             $state->isAgreed() => 'over',
             $state === State::TakenBack, $state === State::Closed => 'ended',
             $send->isLate() => 'late',
-            $state->isOut() && ! $isRefusedReminder && ($no !== null || $request->query('again') !== null) => 'send',
+            $state->isOut() && ! $isRefusedReminder && ($no !== null || $request->query->has('again')) => 'send',
             $state->isOut() => 'waiting',
             default => 'send',
         };
         $languages = $send->languages();
         $asked = $request->input('language');
-        // The other person's language: the one of their link, else the one of the page that is not the owner's.
+        // The other person's language: the one of their link or in the project's contacts, else the one of the page that is not the owner's.
         $chosen = is_string($asked) && in_array($asked, $languages, true) ? $asked
-            : (collect($answering)->map(static fn (array $one): ?string => $one['link']?->language)->first(static fn (?string $one): bool => in_array($one, $languages, true))
+            : (collect($answering)->map(static fn (array $one): ?string => $one['language'])->first(static fn (?string $one): bool => in_array($one, $languages, true))
                 ?? collect($languages)->first(static fn (string $one): bool => $one !== $language) ?? $languages[0]);
         $how = How::tryFrom(is_string($request->input('how')) ? $request->input('how') : '') ?? How::WhatsApp;
-        $only = $request->query('again');
+        // One person alone: the owner came for them, or the press for them was refused after the others had theirs.
+        $only = $no === null ? $request->query('again') : $to;
 
         return response()->view('madad.send.page', [
             'language' => $language,
@@ -175,6 +187,7 @@ final class SendPageController extends Controller
             'mails' => $this->mail->delivers(),
             'ownerEmail' => (string) $this->user($request)->email,
             'owner' => array_combine($languages, array_map($send->ownerName(...), $languages)),
+            'called' => static fn (string $person, string $in): string => FirstName::of($send->name($person, $in)) ?? $send->name($person, $in),
             'preview' => array_combine($languages, array_map(static fn (string $one): array => Preview::of($send->page, $one), $languages)),
             'site' => (string) parse_url((string) config('app.url'), PHP_URL_HOST),
             'seen' => $send->page->fingerprint(),
@@ -195,7 +208,7 @@ final class SendPageController extends Controller
     private function clock(Request $request, string $language): \Closure
     {
         $format = new IntlDateFormatter($language.'@numbers=latn', IntlDateFormatter::NONE, IntlDateFormatter::NONE, new DateTimeZone($this->settings->timezoneFor($this->user($request))), IntlDateFormatter::GREGORIAN,
-            $language === 'en' ? 'EEE d MMM, h:mm a' : 'EEE d MMM، h:mm a');
+            $language === 'en' ? "EEE d MMM, h:mm\u{A0}a" : "EEE d MMM، h:mm\u{A0}a");
 
         return static fn (?int $at): string => $at === null ? '' : (string) $format->format($at);
     }

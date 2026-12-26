@@ -21,6 +21,12 @@ final class SendWords
         return $with === [] ? $words : strtr($words, array_combine(array_map(static fn (string $name): string => ':'.$name, array_keys($with)), array_values($with)));
     }
 
+    /** [$text] with nothing in it that a mail program turns into a link by itself: a sign nobody sees stands after each dot inside a word. */
+    public static function unlinked(string $text): string
+    {
+        return (string) preg_replace('/(?<=[\p{L}\p{N}-])[.\x{3002}\x{FF0E}\x{FF61}](?=[\p{L}\p{N}])/u', "$0\u{200C}", $text);
+    }
+
     public static function isRightToLeft(string $language): bool
     {
         return $language !== 'en';

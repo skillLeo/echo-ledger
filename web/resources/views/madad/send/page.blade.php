@@ -137,7 +137,7 @@
                         </div></div>
                     </div>
                     <div class="shows mail" data-of="email">
-                        <div class="subject"><b>{{ $in($each, 'mail_subject') }}</b><small>{{ $in($each, 'mail_to', ['from' => $owner[$each], 'to' => $one === null ? '…' : $one['first']]) }}</small></div>
+                        <div class="subject"><b>{{ $in($each, 'mail_subject') }}</b><small>{{ $in($each, 'mail_to', ['from' => $owner[$each], 'to' => $one === null ? '…' : $called($one['id'], $each)]) }}</small></div>
                         <div class="in">
                             <p class="said" data-said>{{ $message }}</p>
                             <div class="box"><small>{{ $in($each, 'mail_box', ['name' => $owner[$each]]) }}</small><b>{{ $in($each, 'mail_ask') }}</b></div>

@@ -31,7 +31,9 @@
     .mark { flex: none; display: grid; place-content: center; width: 36px; height: 36px; border-radius: 10px; background: var(--tint); color: var(--acc); }
     .who { flex: 1; min-width: 0; line-height: 1.35; }
     .who b { display: block; font-weight: 600; }
-    .only { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px dashed var(--okl); border-radius: 10px; color: var(--ok); font-size: .875rem; }
+    .who span { display: block; color: var(--ok); font-size: .875rem; }
+    [lang="ur"] .who span { line-height: 2.1; }
+    .only { display: none; align-items: center; gap: 6px; padding: 4px 10px; border: 1px dashed var(--okl); border-radius: 10px; color: var(--ok); font-size: .875rem; }
     .only svg { width: 1rem; height: 1rem; }
     .x { display: grid; place-content: center; width: 44px; height: 44px; border-radius: 12px; color: var(--t2); }
     .steps { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
@@ -68,6 +70,9 @@
     .label { display: block; font-weight: 600; }
     .field { display: block; width: 100%; min-height: 50px; margin: 6px 0 0; padding: 11px 14px; border: 1px solid var(--line2); border-radius: 13px; background: var(--card); color: var(--text); font: inherit; -webkit-appearance: none; appearance: none; }
     textarea.field { min-height: 7em; resize: vertical; }
+    .field[lang="en"] { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+    .field[lang="ar"] { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Geeza Pro", sans-serif; line-height: 1.65; }
+    .field[lang="ur"] { font-family: "EL Nastaliq", system-ui, sans-serif; line-height: 2.1; }
     .field.short { width: 9em; }
     .field[aria-invalid="true"] { border: 2px solid var(--warn); }
     .hint { margin-top: 5px; color: var(--t2); font-size: .9375rem; }
@@ -86,6 +91,7 @@
     .bar { position: -webkit-sticky; position: sticky; bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; padding: 10px 16px 14px; border-top: 1px solid var(--line); background: var(--card); }
     .bar .says { grid-column: 1 / -1; color: var(--t2); font-size: .9375rem; text-align: center; }
     .bar .go { display: flex; flex-direction: column; gap: 8px; }
+    .bar > .btn { align-self: end; }
     .btn { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; margin: 0; padding: 8px 18px; border: 1px solid var(--line2); border-radius: 13px; background: var(--card); color: var(--text); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; -webkit-appearance: none; appearance: none; }
     .btn.main { border-color: var(--acc); background: var(--acc); color: var(--on); }
     .btn:disabled { opacity: .55; cursor: default; }
@@ -100,15 +106,15 @@
     .chat .face { background: #DDE7E5; color: #0C6B63; }
     .chat .paper { padding: 18px 14px; background: #ECE9E2; }
     .bubble { padding: 5px; border-radius: 4px 16px 16px 16px; background: #FFFFFF; box-shadow: 0 1px 1px #1A1A1C26; }
-    [dir="rtl"] .bubble { border-radius: 16px 4px 16px 16px; }
+    [data-see][dir="rtl"] .bubble { border-radius: 16px 4px 16px 16px; }
     .card { border-radius: 12px; background: #F0F2F1; overflow: hidden; }
     .card img { display: block; width: 100%; height: auto; }
     .card div { padding: 9px 12px; line-height: 1.45; }
-    [lang="ur"] .card div { line-height: 1.95; }
+    [data-see][lang="ur"] .card div { line-height: 1.95; }
     .card b { display: block; }
     .said { padding: 9px 9px 7px; white-space: pre-line; }
     .url { display: block; padding: 0 9px 9px; color: #0B6B8A; direction: ltr; text-align: start; }
-    [dir="rtl"] .url { text-align: end; }
+    [data-see][dir="rtl"] .url { text-align: end; }
     .mail .subject { padding: 14px 18px; border-bottom: 1px solid #1A1A1C1C; }
     .mail .subject b { display: block; font-size: 1.0625rem; }
     .mail .in { padding: 16px 18px 18px; }
@@ -116,7 +122,7 @@
     .mail .box { margin-top: 14px; padding: 12px 16px; border: 1px solid #1A1A1C26; border-radius: 13px; }
     .mail .box b { display: block; }
     .mail .open { display: block; margin-top: 14px; padding: 12px; border-radius: 12px; background: #0C6B63; color: #FFFFFF; font-weight: 600; text-align: center; }
-    .mail .in small { margin-top: 14px; }
+    .mail .in > small { margin-top: 14px; }
 
     /* Which way is chosen decides what is shown; without a script it is what the server wrote. */
     form[data-how="whatsapp"] [data-of]:not([data-of~="whatsapp"]), form[data-how="email"] [data-of]:not([data-of~="email"]), form[data-how="link"] [data-of]:not([data-of~="link"]),
@@ -140,8 +146,9 @@
     .asks .acts form { display: flex; flex: 1 1 auto; }
     .linked { display: block; margin-top: 10px; padding: 11px 14px; border-radius: 12px; background: var(--raised); direction: ltr; text-align: start; font: .875rem/1.5 ui-monospace, Menlo, Consolas, monospace; -webkit-user-select: all; user-select: all; }
 
-    @media (max-width: 519px) { .only span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
     @media (min-width: 720px) {
+        .who span { display: none; }
+        .only { display: flex; }
         .steps { padding: 10px 24px; }
         .steps li span { display: inline; }
         .chip { display: flex; }
@@ -155,7 +162,11 @@
         .two .form { display: grid; align-content: safe center; padding: 24px 16px; }
         .aside { padding: 24px 26px; border-top: 0; border-inline-start: 1px solid var(--line); }
         .bar { position: static; display: flex; align-items: center; padding: 12px 26px; }
-        .bar .says { flex: 1; text-align: end; }
+        .bar .says { flex: 1; text-align: end; order: 1; }
+        .bar .go { order: 2; }
+        .bar > .btn { align-self: center; }
+        .tabs { gap: 7px; }
+        .tab { gap: 7px; padding: 6px 12px; }
         .bar .go { flex-direction: row; }
     }
 </style>

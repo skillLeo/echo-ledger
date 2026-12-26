@@ -15,6 +15,7 @@ use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\PageLinks;
+use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\ProjectFacts;
 use App\Services\MailSettings;
 use App\Services\Sharing\WhatsAppMessage;
@@ -25,6 +26,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Normalizer;
 use Throwable;
 
 /**
@@ -34,7 +36,7 @@ use Throwable;
  *
  * What goes out holds the owner's name, their message and the link: nothing of the page. The full phone number is not kept.
  *
- * @phpstan-type Person array{id: string, name: string, first: string, answers: bool, phone: string, email: string, link: ClientAgreementLink|null, address: string|null,
+ * @phpstan-type Person array{id: string, name: string, first: string, answers: bool, phone: string, email: string, language: string|null, link: ClientAgreementLink|null, address: string|null,
  *     sent_at: int|null, opened_at: int|null, answer: string|null, asks: 'press'|'reminder'|null, reminder: 'now'|'night'|'day_off'|'enough'|null, reminder_from: int|null}
  */
 final class SendPage
@@ -85,12 +87,10 @@ final class SendPage
         return FirstName::of($name) ?? $name;
     }
 
-    /** @return list<string> the languages the page can be read in */
+    /** @return non-empty-list<string> the languages the page can be read in */
     public function languages(): array
     {
-        $first = (array) ($this->page->body()['people'][0]['name'] ?? []);
-
-        return array_values(array_filter(SendWords::LANGUAGES, static fn (string $language): bool => isset($first[$language]))) ?: ['en'];
+        return PaperText::languages($this->page);
     }
 
     /**
@@ -114,7 +114,7 @@ final class SendPage
             $asks = $sent === null || ! $answers || $answer !== null || ! $this->page->state()->isOut() ? null : $this->asks($sent, $id);
             $reminder = $asks === 'reminder' ? $this->reminder() : ['is' => null, 'from' => null];
             $people[] = ['id' => $id, 'name' => $name, 'first' => FirstName::of($name) ?? $name, 'answers' => $answers,
-                'phone' => (string) $contact?->phone, 'email' => (string) ($link->email ?? $contact?->email), 'link' => $sent, 'address' => $sent === null ? null : app(PageLinks::class)->address($sent),
+                'phone' => (string) $contact?->phone, 'email' => (string) ($link->email ?? $contact?->email), 'language' => $sent->language ?? $contact?->language, 'link' => $sent, 'address' => $sent === null ? null : app(PageLinks::class)->address($sent),
                 'sent_at' => $sent?->last_sent_at->getTimestamp(), 'opened_at' => $this->openedAt($id), 'answer' => $answer, 'asks' => $asks, 'reminder' => $reminder['is'], 'reminder_from' => $reminder['from']];
         }
 
@@ -200,12 +200,12 @@ final class SendPage
         }
         $now->sendPage($order);
 
-        if ($link === null || ! app(AgreementLinks::class)->sentAgain($link)) {
+        // Another address or another phone: the first one may have been somebody else's, so the link that went there ends.
+        $isElsewhere = $link !== null && (($email !== null && $link->email !== null && strcasecmp($email, $link->email) !== 0) || ($last4 !== null && $link->last4 !== null && $last4 !== $link->last4));
+        if ($link === null || $isElsewhere || ! app(AgreementLinks::class)->sentAgain($link)) {
             ['link' => $link] = $links->make($this->pageId, $this->projectId(), $this->workspaceId, (int) $this->owner->id, $order->to, $last4, $email, $order->language);
         }
-        // New digits begin with new tries.
-        $lock = $last4 === null || $last4 === $link->last4 ? [] : ['last4' => $last4, 'wrong' => 0, 'pause_until' => 0];
-        $link->refresh()->update([...$lock, ...($email === null ? [] : ['email' => $email]), ...($order->locks === null ? [] : ['locks' => $order->locks]), 'language' => $order->language, 'sent_by' => $order->how,
+        $link->refresh()->update([...($last4 === null ? [] : ['last4' => $last4]), ...($email === null ? [] : ['email' => $email]), ...($order->locks === null ? [] : ['locks' => $order->locks]), 'language' => $order->language, 'sent_by' => $order->how,
             'said_sent_at' => null, 'mail_failed_at' => null, 'press_asked_at' => null, 'reminder_asked_at' => null, 'reminders' => $link->reminders + ($order->isReminder && ! $isAgain ? 1 : 0)]);
         $address = $links->address($link) ?? throw new CannotSend('failed');
         if ($order->press !== '') {
@@ -300,14 +300,19 @@ final class SendPage
         return new DateTimeZone((string) config('app.timezone'));
     }
 
-    /** The person of the project with this name, when there is exactly one: their number and address are offered, not used. */
+    /**
+     * The person of the project with this name, when there is exactly one: their number and address are offered, not used. The whole
+     * names are the same, or one of the two is only a first name; two with the same first name are two people.
+     */
     private function contact(string $person): ?ClientContact
     {
-        $names = array_map(static fn (mixed $name): string => mb_strtolower(FirstName::plain((string) $name)), (array) (array_column($this->page->body()['people'] ?? [], 'name', 'id')[$person] ?? []));
-        $found = ClientContact::query()->where('client_id', $this->projectId())->limit(200)->get()->filter(static function (ClientContact $contact) use ($names): bool {
-            $name = mb_strtolower(FirstName::plain($contact->name));
+        $key = static fn (?string $name): string => mb_strtolower(FirstName::plain((string) $name));
+        $names = array_values(array_filter(array_map($key, (array) (array_column($this->page->body()['people'] ?? [], 'name', 'id')[$person] ?? []))));
+        $firsts = array_map(static fn (string $name): string => $key(FirstName::of($name)), $names);
+        $found = ClientContact::query()->where('client_id', $this->projectId())->limit(200)->get()->filter(static function (ClientContact $contact) use ($key, $names, $firsts): bool {
+            $name = $key($contact->name);
 
-            return in_array($name, $names, true) || in_array(mb_strtolower((string) FirstName::of($contact->name)), $names, true);
+            return $name !== '' && (in_array($name, $names, true) || in_array($name, $firsts, true) || in_array($key(FirstName::of($contact->name)), $names, true));
         });
 
         return $found->count() === 1 ? $found->first() : null;
@@ -324,8 +329,9 @@ final class SendPage
         if (mb_strlen($text) > self::LETTERS) {
             throw new CannotSend('long', 'message');
         }
-        // The email goes out from our address: no other link stands in it, so it is never a door to somebody else's page.
-        if ($order->how === How::Email && preg_match('~://|\bwww\.|\b[\p{L}\p{N}-]+\.[a-z]{2,}(?:/|\b)~iu', $text) === 1) {
+        // The email goes out from our address, so it is never a door to somebody else's page. This is the friendly no; what still
+        // looks like an address is no link in the email either (SendWords::unlinked).
+        if ($order->how === How::Email && preg_match('~://|(?<![\p{L}\p{N}])www\.|[\p{L}\p{N}-]\.(?:[a-z]{2,}(?![\p{L}\p{N}])|\p{L}{2,}/)~u', (string) Normalizer::normalize($text, Normalizer::FORM_KC)) === 1) {
             throw new CannotSend('no_links', 'message');
         }
 
@@ -343,8 +349,9 @@ final class SendPage
         if ($order->how !== How::WhatsApp || trim($order->phone) === '') {
             return null;
         }
-        $phone = strlen($order->phone) > 60 ? null : PhoneNumber::read($order->phone);
-        if ($phone === null || strlen($phone->written()) > 16) {
+        // No number has more than 15 digits; with 00 before it 17. More are two numbers in one field.
+        $phone = strlen(PageText::plainDigits((string) preg_replace('/[^\p{Nd}]+/u', '', mb_scrub($order->phone)))) > 17 ? null : PhoneNumber::read($order->phone);
+        if ($phone === null) {
             throw new CannotSend('bad_phone', 'phone');
         }
 

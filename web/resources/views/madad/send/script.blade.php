@@ -4,23 +4,50 @@
     const each = (what, run, where = document) => where.querySelectorAll(what).forEach(run);
     const here = @json($here());
 
-    // WhatsApp opens beside this page. Whoever comes back finds what is known now.
+    // WhatsApp opens beside this page, and only when the server said yes; else this page says what is wrong. On a phone the app comes
+    // over this page: the press itself must lead there, or the browser holds the app back. Whoever comes back finds what is known now.
     let left = false;
+    const isPhone = matchMedia('(pointer: coarse)').matches;
+    const isBeside = (form, button) => (button?.getAttribute('formtarget') ?? form.target) === '_blank';
+    const beside = (form, button) => {
+        const tab = window.open('', '_blank'), body = new FormData(form);
+        if (button?.name) body.set(button.name, button.value);
+        fetch(form.action, { method: 'POST', body, headers: { Accept: 'application/json' } }).then((answer) => answer.ok ? answer.json() : Promise.reject()).then(({ open }) => {
+            if (!tab) return location.assign(open);
+            tab.opener = null;
+            tab.location.replace(open);
+            location.replace(here);
+        }).catch(() => {
+            tab?.close();
+            onThisPage(form, button);
+        });
+    };
+    // The same press on this page: the server's answer to it is a page that says why, with everything that was typed.
+    const onThisPage = (form, button) => {
+        if (button?.name) form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: button.name, value: button.value }));
+        form.target = '';
+        form.submit();
+    };
     document.addEventListener('submit', (event) => {
-        const button = event.submitter;
-        if ((button && button.getAttribute('formtarget') === '_blank') || event.target.target === '_blank') {
-            left = true;
-        } else if (event.target.dataset.gone) {
-            event.preventDefault();
-        } else {
-            event.target.dataset.gone = '1';
-        }
+        const form = event.target, button = event.submitter;
+        if (form.dataset.gone) return event.preventDefault();
+        form.dataset.gone = '1';
+        if (!isBeside(form, button)) return;
+        event.preventDefault();
+        left = isPhone;
+        if (isPhone) sessionStorage.setItem('madad-left', here);
+        (isPhone ? onThisPage : beside)(form, button);
     });
     document.addEventListener('visibilitychange', () => {
         if (left && document.visibilityState === 'visible') location.replace(here);
     });
-    // The browser's Back shows the page as it was left: its buttons work again.
-    addEventListener('pageshow', () => each('form', (one) => delete one.dataset.gone));
+    // The browser's Back shows the page as it was left: its buttons work again, and after WhatsApp it shows what is known now.
+    addEventListener('pageshow', (event) => {
+        const isBack = event.persisted || performance.getEntriesByType('navigation')[0]?.type === 'back_forward', wasLeft = sessionStorage.getItem('madad-left') === here;
+        sessionStorage.removeItem('madad-left');
+        if (isBack && wasLeft) return location.replace(here);
+        each('form', (one) => delete one.dataset.gone);
+    });
 
     if (navigator.clipboard) each('[data-copy]', (button) => {
         button.hidden = false;
