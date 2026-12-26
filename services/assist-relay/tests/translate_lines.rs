@@ -22,7 +22,7 @@ use assist_relay::hearing::translate::{
 };
 use assist_relay::hearing::Calls;
 use assist_relay::internal::{ENGINE_KEYS_PATH, ENGINE_ROWS_PATH};
-use assist_relay::provider::Usage;
+use assist_relay::provider::{Refusal, Usage};
 use assist_relay::time::unix_now;
 use axum::body::Bytes;
 use axum::extract::State as Of;
@@ -408,7 +408,7 @@ async fn a_refused_cut_off_empty_or_broken_answer_is_no_translation() {
         (Mood::Empty, WhyNot::Unreadable, true),
         (Mood::Broken, WhyNot::Unreadable, false),
         (Mood::Fails(400), WhyNot::Refused, true),
-        (Mood::Fails(402), WhyNot::Refused, true),
+        (Mood::Fails(402), WhyNot::Resting(Refusal::NoCredit), true),
         (Mood::Fails(429), WhyNot::Busy, true),
         (Mood::Fails(500), WhyNot::Down, false),
         (Mood::Fails(529), WhyNot::Down, false),
@@ -424,9 +424,11 @@ async fn a_refused_cut_off_empty_or_broken_answer_is_no_translation() {
         // An answer has to be paid, also one that nobody can use. A plain no of the company costs nothing.
         assert_eq!(bills[0].micro_usd == 0, matches!(mood, Mood::Fails(status) if status < 500), "{mood:?}: {bills:?}");
         call.has_paid_its_bills();
-        // The next line is asked again.
+        // The next line is asked again. Of an account that gets no answers it is known that the next one gets none either.
         claude.mood(Mood::Well);
-        if why != WhyNot::Busy {
+        if matches!(why, WhyNot::Resting(_)) {
+            assert_eq!((call.answer(job(2, LINE)).await, claude.times() - before), (Err(why), 1), "after {mood:?}");
+        } else if why != WhyNot::Busy {
             assert_eq!(call.answer(job(2, LINE)).await, Ok(TEXT.to_owned()), "after {mood:?}");
         }
     }

@@ -135,7 +135,7 @@ describe("the side panel in the real window", () => {
     show({ ask: null });
     expect(text("ask")).toBe("You asked: From the strip?Suggested answers are used up for this call.Suggested answers are used up for this call. Captions and checks go on.");
     expect(screen.getByRole<HTMLInputElement>("textbox").disabled).toBe(true);
-    // No model answers for now: it comes back, so it is said in other words.
+    // No model answers for now, and nothing was said yet: it comes back, so it is said in other words.
     say("call.state", state({ sentences: "off", sentences_why: "resting" }));
     expect(document.querySelector("form")!.textContent).toBe("Suggested answers are paused for now. The captions go on.");
     // Off for another reason: nobody is told that they are used up.
@@ -145,16 +145,24 @@ describe("the side panel in the real window", () => {
     expect(document.querySelector("form")!.textContent).toBe(word("window.pausedStrip", "en"));
   });
 
-  it("says that answers are paused for now to a question that waits, and never that nothing was found", () => {
-    const { say, show } = start({ ask: () => "k-1" });
-    say("call.state", state());
-    press("Ask from the strip");
-    say("call.state", state({ sentences: "off", sentences_why: "resting" }));
-    show({ ask: null });
-    expect(document.querySelector(".mdx-question")!.textContent).toBe("You asked: From the strip?Suggested answers are paused for now.");
-    say("call.state", state({ sentences: "on" }));
-    show({ ask: () => "k-2" });
-    expect(screen.getByRole<HTMLInputElement>("textbox").disabled).toBe(false);
+  it("answers a question from the file while answers are paused, and says of one that gets nothing that they are, never that nothing was found", () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const { say } = start({ ask: () => `k-${++n}` });
+      const last = () => [...document.querySelectorAll(".mdx-question")].at(-1)!.textContent;
+      say("call.state", state());
+      press("Ask from the strip");
+      say("call.state", state({ sentences: "off", sentences_why: "resting" }));
+      expect([last(), screen.getByRole<HTMLInputElement>("textbox").disabled]).toEqual(["You asked: From the strip?Looking it up", false]);
+      say("say", { item: { id: "s-1", purpose: "answer", command_id: "k-1", why: { line_id: "them-1" }, note: { lang: "en", text: "5,000 riyals" }, sources: [spoken] } });
+      expect(last()).toContain("5,000 riyals");
+      press("Ask from the strip");
+      act(() => { vi.advanceTimersByTime(20_000); });
+      expect(last()).toBe("You asked: From the strip?Suggested answers are paused for now.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks nobody before the call and after it", () => {

@@ -39,7 +39,9 @@ export function stripActions(state: CallState | undefined, send: Send | null, sa
   const checked: StripActions = { ...own, onDay: ({ id }, date) => void send("card.day", { card_id: id, date }) };
   // What was missed is chosen by code when no model answers.
   const onMissed = said ? () => void send("say.missed", {}) : null;
-  if (state.sentences === "off") return resting(state) ? { ...checked, onMissed } : checked;
+  // A question in words too: what is in the file or was said in this call needs no model. "Any good answer" does.
+  const onKnown = said ? (text: string) => void (text && send("say.ask", { text })) : null;
+  if (state.sentences === "off") return resting(state) ? { ...checked, onAsk: onKnown, onMissed } : checked;
   return {
     ...checked,
     onAnother: ({ id }) => void send("say.another", { id }),

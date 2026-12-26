@@ -1164,7 +1164,8 @@ describe('what one half of a sentence in the text says', () => {
 
   test('while the models answer nobody, the state of the call says so until they are on again', () => {
     says('`resting` means that the models answer nobody for now, in no call. It ends by itself when `sentences` is `on` again',
-      'names no company and no money, and says it once and not with every line.', 'What needs no model stays: `say.missed` still has its answer, and a card the sentence that code writes.');
+      'names no company and no money, and says it once and not with every line.', 'What needs no model stays: `say.missed` still has its answer, and a card the sentence that code writes.',
+      'A question in words (`say.ask` with a `text`) still goes out, since what is in the file or was said in this call is known without a model. An empty one does not.');
     const { data } = sample('call.state-answers-resting');
     assert.deepEqual([data.sentences, data.sentences_why, data.looks, data.captions, data.checks], ['off', 'resting', 'off', 'on', 'on']);
     for (const sentences of ['on', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), ['sentences_why is not allowed here'], sentences);

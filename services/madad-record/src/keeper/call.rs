@@ -233,6 +233,8 @@ impl Keeper {
                 self.start_reading_back();
                 true
             }
+            // No model answers for now, and what is in the file or was said in this call needs none.
+            "say.ask" if self.state.sentences_why == Some(SentencesWhy::Resting) => !text("text").trim().is_empty(),
             // Nobody can answer, and the state of the call has said so already: nothing goes out that would be waited for.
             "say.another" | "say.ask" if self.state.sentences == Some(Sentences::Off) => false,
             "say.another" | "say.ask" | "say.missed" | "agreed.i_said_it" | "agreed.send_card" | "agreed.remove" => true,

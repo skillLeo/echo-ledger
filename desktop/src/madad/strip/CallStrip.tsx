@@ -17,7 +17,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, placesFor, noneCome, noneComeWords, sayFor, stillOpen, toldOf, usedUp, whyNoAsk, type Card } from "./shown";
+import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, placesFor, noneCome, noneComeWords, resting, sayFor, stillOpen, toldOf, usedUp, whyNoAsk, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -151,20 +151,24 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
     return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} none={none} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
   }
   const sides = state?.sides;
-  const hint = sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
+  const rests = resting(state);
+  // With nothing written there is nothing to ask while no model answers.
+  const canAsk = !!actions.onAsk && (!rests || !!text.trim());
+  const hint = rests ? word("strip.askKnown", lang) : sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
   return (
     <section className="mds-ask">
       <div className="mds-ask-head">
         <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
         {asksMissed && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : word(whyNoAsk(state), lang)} onPress={ask} />}
       </div>
-      {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
+      {/* Used up: no field and no button beside it, since what is asked now would wait for an answer that cannot come. Paused: what is known is still
+          answered, so the field stays for a question. */}
       {state && none ? <p className="mds-quiet mds-used">{noneComeWords(state, lang)}</p> : now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
       {asksMissed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
-      {!none && (
-        <AskRow onSubmit={() => { if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
+      {(!none || rests) && (
+        <AskRow onSubmit={() => { if (!actions.onAsk || !canAsk) return; actions.onAsk(text.trim()); onText(""); }}>
           <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
-          <Act look="tint" submit reason={actions.onAsk ? null : word(whyNoAsk(state), lang)}>{word("L.helpMe", lang)}</Act>
+          <Act look="tint" submit reason={canAsk ? null : word(whyNoAsk(state), lang)}>{word(rests ? "line.ask" : "L.helpMe", lang)}</Act>
         </AskRow>
       )}
     </section>

@@ -805,8 +805,11 @@ impl Joined {
     }
     /// The jobs that go out for a press on "Help me".
     fn ask(&mut self) -> usize {
+        self.ask_for("When can they start?")
+    }
+    fn ask_for(&mut self, text: &str) -> usize {
         let (before, id) = (self.jobs, format!("k-{}", self.at));
-        self.put(json!({"in": "command", "data": {"v": 1, "command": "say.ask", "command_id": id, "call": "c_1", "data": {"text": "When can they start?"}}}));
+        self.put(json!({"in": "command", "data": {"v": 1, "command": "say.ask", "command_id": id, "call": "c_1", "data": {"text": text}}}));
         self.jobs - before
     }
     fn command(&mut self, command: &str, data: Value) {
@@ -852,7 +855,8 @@ fn sentences_that_are_paused_for_now_say_so_once_and_come_back_by_themselves() {
     call.relay(PAUSED);
     assert_eq!((call.sentences(), call.states.len(), call.checks().0), (RESTING, before + 1, Some("on")), "the second ear goes on");
     call.relay(PAUSED);
-    assert_eq!((call.ask(), call.states.len()), (0, before + 1), "nobody is asked in vain, and it is said once");
+    assert_eq!((call.ask_for(""), call.ask_for("  "), call.states.len()), (0, 0, before + 1), "nobody is asked in vain, and it is said once");
+    assert_eq!(call.ask(), 1, "what is in the file is known without a model");
     // A connection that comes back says it anew.
     call.relay(&READY.replace("true}", r#"true,"sentences":"off","sentences_why":"resting"}"#));
     assert_eq!(call.sentences(), RESTING);
@@ -863,6 +867,7 @@ fn sentences_that_are_paused_for_now_say_so_once_and_come_back_by_themselves() {
     call.relay(USED_UP);
     call.relay(PAUSED);
     assert_eq!(call.sentences(), (Some("off"), Some("used_up")));
+    assert_eq!(call.ask(), 0);
 }
 
 #[test]

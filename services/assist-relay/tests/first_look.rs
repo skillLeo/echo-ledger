@@ -737,7 +737,7 @@ async fn every_fault_leaves_the_call_as_it_is_without_a_model() {
         (Mood::Nonsense, |counts| counts.unreadable, "measured", true),
         (Mood::CutOff, |counts| counts.unreadable, "measured", true),
         (Mood::Refuses, |counts| counts.refused, "measured", true),
-        (Mood::NoMoney, |counts| counts.refused, "measured", false),
+        (Mood::NoMoney, |counts| counts.resting, "measured", false),
         (Mood::NoKey, |counts| counts.no_key, "measured", false),
         (Mood::Busy, |counts| counts.busy, "measured", false),
         (Mood::Down, |counts| counts.down, "estimated", true),
@@ -752,8 +752,9 @@ async fn every_fault_leaves_the_call_as_it_is_without_a_model() {
             let played = story.play_with(&claude, None).await;
             assert_eq!((&played.out, &played.checks), (by_code, without), "{mood:?}");
             assert!(played.longest < WAITS + Duration::from_millis(300), "{mood:?}: {:?}", played.longest);
-            // After one "too many" every call leaves the company alone, and what did not leave says busy as well.
-            let (sent, ended_so) = if mood == Mood::Busy { (1, without.looks) } else { (FAULTS_IN_A_ROW, FAULTS_IN_A_ROW) };
+            // After one "too many", and after one "this account gets no answers", every call leaves the company alone, and what did
+            // not leave counts in the same way.
+            let (sent, ended_so) = if matches!(mood, Mood::Busy | Mood::NoMoney) { (1, without.looks) } else { (FAULTS_IN_A_ROW, FAULTS_IN_A_ROW) };
             assert_eq!((count(&played.looks), claude.times()), (ended_so, sent as usize), "{mood:?}: {:?}", played.looks);
             assert_eq!((played.looks.sent, played.looks.answered, played.looks.paused), (sent, 0, without.looks - ended_so), "{mood:?}");
             assert_eq!(played.costs.len(), sent as usize, "{mood:?}");
@@ -1152,9 +1153,12 @@ async fn no_log_and_no_debug_text_has_a_word_of_the_call_or_the_key() {
     let look = look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), Arc::new(LogCosts));
     let mut call = Call::of(look.clone(), Arc::default());
     let mut debug = format!("{look:?}");
-    // Busy is the last one: after it the company is left alone.
+    // After "busy" and after "no money" the company is left alone: each is the last one that its look asks.
     let moods = [Mood::Well, Mood::Down, Mood::Well, Mood::NoKey, Mood::Broken, Mood::Nonsense, Mood::NoMoney, Mood::Busy];
     for (n, mood) in (1..).zip(moods) {
+        if mood == Mood::Busy {
+            call = Call::of(look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), Arc::new(LogCosts)), Arc::default());
+        }
         claude.mood(mood);
         // A number that no clock and no setting has in it.
         call.say(&price(n, 7_391_482));

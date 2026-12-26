@@ -20,6 +20,7 @@ use assist_relay::checks::used::{Asks, Books, COMPANY, CostLine, Costs, Door, Ki
 use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
+use assist_relay::provider::Refusal;
 use axum::body::{Body, Bytes};
 use axum::extract::State as Of;
 use axum::http::{HeaderMap, StatusCode};
@@ -915,7 +916,7 @@ const ALL_MOODS: [(Mood, NoAnswer); 13] = [
     (Mood::RefusesLate, NoAnswer::Refused),
     (Mood::Overloaded, NoAnswer::Down),
     (Mood::NoKey, NoAnswer::NoKey),
-    (Mood::NoMoney, NoAnswer::Refused),
+    (Mood::NoMoney, NoAnswer::Resting(Refusal::NoCredit)),
     (Mood::Busy, NoAnswer::Busy),
     (Mood::Down, NoAnswer::Down),
 ];
@@ -1007,6 +1008,9 @@ async fn plays_in_time(story: &str, moods: &[(Mood, NoAnswer)]) {
         let ready = |check| (check, Some(Source::Ready), Some(WhyNot::Model(why)));
         assert_eq!(played.cards, [ready(1), (7, None, Some(WhyNot::Nothing)), ready(4), ready(8), ready(2), (9, None, Some(WhyNot::Nothing))], "{mood:?}");
         assert!(played.texts.iter().enumerate().all(|(n, text)| text.is_empty() == [1, 5].contains(&n)), "{mood:?}");
+        if mood == Mood::NoMoney {
+            assert_eq!(played.asked, 1, "an account that gets no answers is asked once");
+        }
         let most = if is_late { IN_TIME + TICK } else { Duration::ZERO };
         assert!(played.longest <= most, "{mood:?}: {:?}", played.longest);
     }

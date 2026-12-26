@@ -182,6 +182,45 @@ async fn one_question_hears_it_and_then_every_call_is_quiet_and_goes_on() {
     assert_eq!((world.asked(), world.told_the_server()), (1, 1));
 }
 
+/// What our user asks in words is looked for in the file and in the call by code. The pause takes nothing of that away, and what
+/// is not known says so and asks nobody. After the pause a wish in words is a question that tries, like every other.
+#[tokio::test]
+async fn a_question_in_words_has_its_answer_from_the_file_all_the_time() {
+    let world = World::without_credit().await;
+    let mut app = world.relay.open(&james()).await.expect("a place");
+    app.next().await;
+    app.say("call.state", state(Some("p_james"))).await;
+    app.stay(A_MOMENT).await;
+    say_price(&mut app, 1, 5_600).await;
+    until(&mut app, |came| !of_type(came, "sentences").is_empty()).await;
+
+    let answered = async |app: &mut App<DuplexStream>, id: &str, text: &str| {
+        app.job("command", json!({"command": "say.ask", "command_id": id, "call": app.call, "data": {"text": text}})).await;
+        let is_it = |say: &&Value| say["data"]["item"]["command_id"] == id;
+        let came = until(app, |came| results(came, "say").iter().any(is_it)).await;
+        results(&came, "say").into_iter().find(is_it).expect("an answer")["data"]["item"].clone()
+    };
+    let known = answered(&mut app, "k-1", "What did we agree for the website?").await;
+    assert!(known["note"]["text"].as_str().is_some_and(|text| text.contains("5,000")), "{known}");
+    assert!(known["sources"].as_array().is_some_and(|sources| !sources.is_empty()), "with its proof: {known}");
+    const WISH: &str = "tell them I will send the plan on Monday";
+    for (id, text) in [("k-2", WISH), ("k-3", "What is the VAT in Saudi Arabia?")] {
+        let unknown = answered(&mut app, id, text).await;
+        assert!(unknown["note"].is_object() && unknown.get("text").is_none() && unknown.get("sources").is_none(), "nothing is guessed: {unknown}");
+    }
+    assert_eq!((world.asked(), world.told_the_server()), (1, 1));
+
+    world.company.is_empty.store(false, Ordering::SeqCst);
+    after_the_pause().await;
+    let mut app = world.relay.open(&with_file(1, "p_james", ticket("31", "12", "c-2"))).await.expect("a place");
+    assert_eq!(app.next().await["sentences_why"], "resting");
+    app.say("call.state", state(Some("p_james"))).await;
+    app.stay(A_MOMENT).await;
+    app.job("command", json!({"command": "say.ask", "command_id": "k-4", "call": app.call, "data": {"text": WISH}})).await;
+    let came = until(&mut app, |came| !of_type(came, "sentences").is_empty()).await;
+    assert_eq!((of_type(&came, "sentences")[0]["state"].as_str(), world.asked()), (Some("on"), 2), "{came:?}");
+}
+
 #[tokio::test]
 async fn after_the_pause_one_question_tries_and_the_first_answer_ends_it_for_all() {
     let world = World::without_credit().await;

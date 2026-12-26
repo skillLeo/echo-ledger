@@ -713,9 +713,9 @@ describe("while no model answers anybody", () => {
   const rests: CallState = { ...state, sentences: "off", sentences_why: "resting", looks: "off" };
   const WORDS = { en: "Suggested answers are paused for now. The captions go on.", ar: "الردود المقترحة متوقفة مؤقتًا. الترجمة مستمرة.", ur: "تجویز کردہ جواب ابھی رکے ہوئے ہیں۔ ترجمہ جاری ہے۔" };
   const place = () => document.querySelector(".mds-place--say, .mds-over")!;
-  const actions = () => ({ ...all(), onAsk: null, onAnother: null });
+  const actions = () => ({ ...all(), onAnother: null });
 
-  it("says so in one quiet sentence in place of the field, and what was missed can still be asked for", () => {
+  it("says so in one quiet sentence, and what was missed and what is known can still be asked for", () => {
     for (const lang of LANGS) {
       for (const as of ["cards", "row", "stack"] as const) {
         const { rerender } = draw({ lang, as, actions: all() });
@@ -724,11 +724,28 @@ describe("while no model answers anybody", () => {
         rerender(strip({ lang, as, actions: actions(), call: { state: rests } }));
         const section = place().querySelector("section")!;
         expect([section.querySelectorAll(".mds-quiet").length, section.querySelector(".mds-quiet")!.textContent], `${lang} ${as}`).toEqual([1, WORDS[lang]]);
-        expect([section.querySelectorAll("input, [role=alert], a, [data-tone]").length, section.querySelectorAll("button").length], `${lang} ${as}`).toEqual([0, 1]);
+        expect([section.querySelectorAll("[role=alert], a, [data-tone]").length, section.querySelectorAll("button").length], `${lang} ${as}`).toEqual([0, 2]);
         expect(button(missed).getAttribute("aria-disabled"), `${lang} ${as}`).not.toBe("true");
+        // The field promises no polite sentence now: that one needs a model.
+        expect(section.querySelector("input")!.placeholder, `${lang} ${as}`).toBe(word("strip.askKnown", lang));
         cleanup();
       }
     }
+  });
+
+  it("sends a question in words, and never an empty one, which only a model could answer", () => {
+    const own = actions();
+    draw({ call: { state: rests }, actions: own });
+    const [ask, field] = [button("Ask"), screen.getByRole("textbox")];
+    expect([ask.getAttribute("aria-disabled"), document.getElementById(ask.getAttribute("aria-describedby")!)!.textContent]).toEqual(["true", "Suggested answers are paused for now."]);
+    fireEvent.submit(field.closest("form")!);
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.submit(field.closest("form")!);
+    expect(own.onAsk).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: " What did we agree for the website? " } });
+    expect(button("Ask").getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.submit(field.closest("form")!);
+    expect(own.onAsk).toHaveBeenCalledExactlyOnceWith("What did we agree for the website?");
   });
 
   it("is told to a screen reader once and not with every line, and goes when answers come again", () => {

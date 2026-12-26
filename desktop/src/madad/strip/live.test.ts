@@ -100,9 +100,14 @@ describe("what can be done", () => {
     }
     // Nobody can write a sentence: the card and its week are still there.
     expect(can(stripActions(live({ sentences: "off" }), send, true))).toEqual([...OWN, "onDay"].sort());
-    // No model answers for now: what was missed is chosen by code, and needs a line that was said.
+    // No model answers for now: what was missed is chosen by code, and so is the answer to a question in words. Both need a line that was said.
     const resting = live({ sentences: "off", sentences_why: "resting" });
-    expect([can(stripActions(resting, send, true)), can(stripActions(resting, send, false))]).toEqual([[...OWN, "onDay", "onMissed"].sort(), [...OWN, "onDay"].sort()]);
+    expect([can(stripActions(resting, send, true)), can(stripActions(resting, send, false))]).toEqual([[...OWN, "onAsk", "onDay", "onMissed"].sort(), [...OWN, "onDay"].sort()]);
+    const asked = vi.fn(() => "k-1");
+    const { onAsk } = stripActions(resting, asked, true);
+    onAsk!("");
+    onAsk!("What did we agree?");
+    expect(asked.mock.calls).toEqual([["say.ask", { text: "What did we agree?" }]]);
     expect(can(stripActions(live({ sentences: "on" }), send, true))).toEqual(ALL);
     // Nothing settled yet: there is nothing to ask about.
     expect(can(stripActions(live(), send, false))).toEqual([...OWN, "onAnother", "onDay"].sort());
