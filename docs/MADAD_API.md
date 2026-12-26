@@ -1676,7 +1676,8 @@ What the other person changes on a page after a call, and the files they add. Sa
 | `list`, `question` | The list as it is; the sheet for a question to the owner |
 
 - **The list is saved nowhere until it is sent.** It travels in the form (`changes`, `picks`, `files`, `name`), never in an address.
-  At most 20 changes, 500 letters each, 64 KB in all, one for each line. What they sent before is where the next list begins; the
+  At most 20 changes, 500 letters each, one for each line. The answer that is sent has at most 8 KB as it is kept, so a list
+  of many long lines is refused at Send with "too much", and the list stays. What they sent before is where the next list begins; the
   newest one that was sent is the one that counts.
 - **A value stays a value.** A line with an amount, a percent or a day takes only another one of these, typed in fields and never
   read out of words. A number with a currency, a percent, or a day such as "tomorrow" in words is refused with a sentence that says
