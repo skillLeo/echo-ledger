@@ -233,7 +233,11 @@
   {"about": "a not in the middle of what is over", "lang": "ur", "speaks": [["me", "لوگو کی ادائیگی ابھی تک نہیں ہوئی۔", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "لوگو کی ادائیگی ہو چکی ہے۔", "statement logo-payment"]]},
   {"about": "to be paid is not paid", "lang": "en", "speaks": [["me", "When can we expect the logo payment to be paid?", "question logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "When was the logo payment paid?", "question logo-payment"]]},
   {"about": "it has to be finished yet", "lang": "en", "speaks": [["them", "We still have to finish the logo payment.", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["them", "We still have to finish the logo."]]},
-  {"about": "its own words and nothing between them", "lang": "ur-Latn", "speaks": [["them", "website ka draft tayyar hai?", "question website"]], "card": ["k_draft", null, null], "quiet": [["them", "website ka draft kaisa hai?", "question website"]]}
+  {"about": "its own words and nothing between them", "lang": "ur-Latn", "speaks": [["them", "website ka draft tayyar hai?", "question website"]], "card": ["k_draft", null, null], "quiet": [["them", "website ka draft kaisa hai?", "question website"]]},
+  {"about": "you said that it comes, not how it is", "lang": "en", "speaks": [["them", "You said we'd have the photos by now.", "statement photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "You said the photos are too dark.", "statement photos"]]},
+  {"about": "you said that it comes, not how it is", "lang": "ar", "speaks": [["them", "قلت لنا الصور تكون عندنا.", "statement photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "قلت لنا الصور غامقة.", "statement photos"]]},
+  {"about": "a new one is another one", "lang": "en", "speaks": [["them", "We need the website draft.", "statement website"]], "card": ["k_draft", null, null], "quiet": [["them", "We need a new website draft for January.", "statement website"]]},
+  {"about": "can we get it, and can we get it once more", "lang": "ur", "speaks": [["them", "کیا ہمیں تصویریں جلد مل سکتی ہیں؟", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "کیا ہمیں تصویریں دوبارہ مل سکتی ہیں؟", "question photos"]]}
  ],
  "everyday": {
   "about": "The day after every promise of the file is over. Everyday lines with the plain word of a promise in them, from the one who gave it and from the one who waits. None says that it was not kept, so none has a card of check 5.",

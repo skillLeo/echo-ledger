@@ -50,6 +50,8 @@ pub(crate) struct Promise {
     named: TopicWords,
     /// The same names word by word: "I will pay for the logo" is "Logo payment".
     in_parts: Vec<InParts>,
+    /// "New photos": then "the new photos" are these, and no other ones.
+    is_new: bool,
 }
 
 /// The words of a name that say what it is about, each with its other forms, and how many they are.
@@ -181,6 +183,7 @@ impl Promise {
             proof: pack::proofs(&entry["proof"])?,
             named,
             in_parts: as_written.iter().filter_map(|(lang, name)| InParts::new(name, lang)).collect(),
+            is_new: as_written.iter().any(|(lang, name)| phrases_of(lang).find(&tokens(name, lang)).iter().any(|(_, word)| *word == Word::Another)),
         })
     }
 
@@ -270,6 +273,7 @@ enum Word {
     News,
     Lacks,
     Promised,
+    Told,
     Wants,
     Requests,
     Again,
@@ -284,7 +288,7 @@ enum Word {
 }
 
 impl Word {
-    const ALL: [(&'static str, Word); 19] = [
+    const ALL: [(&'static str, Word); 20] = [
         ("kept", Word::Kept),
         ("perhaps_kept", Word::PerhapsKept),
         ("ahead", Word::Ahead),
@@ -293,6 +297,7 @@ impl Word {
         ("news", Word::News),
         ("lacks", Word::Lacks),
         ("promised", Word::Promised),
+        ("told", Word::Told),
         ("wants", Word::Wants),
         ("requests", Word::Requests),
         ("again", Word::Again),
@@ -340,10 +345,13 @@ fn phrases() -> &'static [Phrases<Word>; 4] {
     })
 }
 
-/// Every word of the table in the line.
-/// Also those with a "not" among them: "ادا نہیں ہوئی" is "ادا ہوئی" with its "not".
+fn phrases_of(lang: &str) -> &'static Phrases<Word> {
+    &phrases()[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
+}
+
+/// Every word of the table in the line, also those with a "not" among them: "ادا نہیں ہوئی" is "ادا ہوئی" with its "not".
 fn all_words(seen: &Seen) -> Vec<(Range<usize>, Word)> {
-    let phrases = &phrases()[WRITINGS.iter().position(|known| *known == seen.lang).unwrap_or(0)];
+    let phrases = phrases_of(seen.lang);
     let mut found = phrases.find(&seen.words);
     let (words, places) = seen.without_its_nots();
     if words.len() < seen.words.len() {
@@ -417,17 +425,19 @@ struct Marks<'a> {
     found: Vec<(Range<usize>, Word)>,
     /// The words of its own names.
     own: Vec<Range<usize>>,
+    /// Whether its name says "new" itself.
+    is_new: bool,
 }
 
 impl<'a> Marks<'a> {
     fn new(promise: &Promise, seen: &'a Seen) -> Self {
         let parts = promise.in_parts.iter().flat_map(|name| name.all(seen));
-        Marks { seen, found: all_words(seen), own: parts.map(|(at, _)| at).collect() }
+        Marks { seen, found: all_words(seen), own: parts.map(|(at, _)| at).collect(), is_new: promise.is_new }
     }
 
     /// The same words around something that nobody promised.
     fn around(name: &Range<usize>, seen: &'a Seen) -> Self {
-        Marks { seen, found: all_words(seen), own: vec![name.clone()] }
+        Marks { seen, found: all_words(seen), own: vec![name.clone()], is_new: false }
     }
 
     fn of(&self, word: Word) -> impl Iterator<Item = &Range<usize>> {
@@ -521,7 +531,7 @@ impl<'a> Beside<'a> {
         let is_in_it = |word: usize| is_link(word) || (lang == "en" && matches!(words[word].word.as_str(), "on" | "in"));
         let is_a_part = (clause.start..name.start).rev().find(|word| is_in_it(*word) || !is_small(word)).filter(|word| is_in_it(*word));
         let is_a_part = is_a_part.is_some_and(|link| (clause.start..link).rev().find(|word| !is_small(word)).is_some_and(|word| !is_open(word)));
-        !self.marks.of(Word::Another).any(is_another) && !is_a_part && is_open_before && is_open_behind && (self.is_whole || self.marks.are_known(name.clone(), false))
+        !self.marks.of(Word::Another).filter(|at| !(self.marks.is_new && is_small(&at.start))).any(is_another) && !is_a_part && is_open_before && is_open_behind && (self.is_whole || self.marks.are_known(name.clone(), false))
     }
 
     /// A word that may stand beside the name without making another thing of it.
@@ -537,7 +547,7 @@ impl<'a> Beside<'a> {
     }
 
     fn says_it_is_open(&self, word: usize) -> bool {
-        let is_so = |is: Word| matches!(is, Word::News | Word::Lacks | Word::Promised | Word::Wants | Word::Requests | Word::Late | Word::PerhapsKept | Word::Kept);
+        let is_so = |is: Word| matches!(is, Word::News | Word::Lacks | Word::Promised | Word::Told | Word::Wants | Word::Requests | Word::Late | Word::PerhapsKept | Word::Kept);
         self.marks.found.iter().any(|(at, is)| is_so(*is) && at.contains(&word)) || self.marks.seen.every_not().any(|not| not.contains(&word))
     }
 
@@ -578,7 +588,7 @@ impl<'a> Beside<'a> {
         // "The invoice doesn't have our address" is no "we don't have the invoice".
         let has_not = self.marks.with_a_not(Word::Gets).any(|at| if is_english { self.is_before(&at) } else { self.is_beside(&at) });
         let came_not = [Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.with_a_not(word)).any(|at| self.is_beside(&at));
-        if has_not || came_not || any(Word::Promised) {
+        if has_not || came_not || any(Word::Promised) || any(Word::Told) {
             return Some(Open::Missing);
         }
         // "I want the photos in a bigger size": he has them.
