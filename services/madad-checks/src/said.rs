@@ -13,6 +13,7 @@ use crate::line::Seen;
 use crate::look::{Act, Answer, Is, Pointed, Use};
 use crate::pack::{Topic, TopicKind};
 use crate::quiet::quiet_when;
+use crate::rules;
 use crate::value;
 use crate::words::{self, List};
 
@@ -97,17 +98,13 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
         others.sort_unstable();
         others.dedup();
         let is_other_topic = others.len() == 1 && !named.iter().any(|named| is_chosen(named.topic));
-        // "A chair is 135 riyals", when the file has a price for one chair: that is the whole value. Of a thing with one price for all of
-        // it, or with a price a month, nobody knows what one piece costs.
-        let is_the_piece = pointed.is == Is::Unit
-            && known.deal(topic, at).is_some_and(|deal| deal.value.per.as_deref() == Some(PIECE))
-            && fact.per.as_deref().is_none_or(|per| per == PIECE);
         let rules = [
             ("in_doubt", fact.state != State::Clear),
-            ("not_the_whole_value", pointed.is != Is::Total && !is_the_piece),
+            ("not_the_whole_value", !is_the_whole(known, at, pointed, topic)),
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
+            ("refused", is_refused(known, at, pointed.fact)),
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
             ("day_in_the_past", fact.kind == "date" && seen.holds(List::Past)),
         ];
@@ -133,6 +130,35 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
     (numbers, kept_back)
 }
 
+/// The number is the whole value of the topic. "A chair is 135 riyals", when the file has a price for one chair, is one too. Of a
+/// thing with one price for all of it, or with a price a month, nobody knows what one piece costs.
+pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &Topic) -> bool {
+    let per = known.lines[at].line.facts[pointed.fact].per.as_deref();
+    let has_a_piece = || known.deal(topic, at).is_some_and(|deal| deal.value.per.as_deref() == Some(PIECE));
+    pointed.is == Is::Total || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
+}
+
+/// "4,500 riyals is too much for me", and a plain no to a number of ours: they name it only because they do not take it. With "too much"
+/// behind it that holds whatever the first look makes of the line, and before anybody has read it.
+pub(crate) fn is_refused(known: &Known, at: usize, fact: usize) -> bool {
+    let seen = &known.lines[at];
+    let act = seen.answer().map(|answer| answer.act);
+    if seen.line.side != Side::Them || !matches!(act, None | Some(Act::Refuse | Act::Statement)) || rules::is_a_limit(seen, fact) {
+        return false;
+    }
+    let (place, is_a_no) = (&seen.places[fact], act == Some(Act::Refuse));
+    let clause = seen.clause(place);
+    // "4,000, because 5,000 is too much": the word belongs to the number next to it.
+    let is_beside = |word: &Range<usize>| {
+        let between = |other: usize| (word.end <= seen.places[other].start && seen.places[other].start < place.start) || (place.start < seen.places[other].start && seen.places[other].start < word.start);
+        clause.contains(&word.start) && !seen.numbers().any(|(other, _)| other != fact && between(other))
+    };
+    let judges: Vec<Range<usize>> = words::places(&[List::Judges], &seen.words, seen.lang).collect();
+    let is_too_much = |word: &Range<usize>| word.start >= place.end && judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
+    let is_ours = || known.lines[..at].iter().filter(|before| before.line.side == Side::Me).flat_map(|before| &before.line.facts).any(|ours| ours.value == seen.line.facts[fact].value);
+    words::places(&[List::Rejected], &seen.words, seen.lang).any(|word| is_beside(&word) && (is_a_no || is_too_much(&word))) || (is_a_no && is_ours())
+}
+
 /// Whether a percent can be the value of this topic: a payment, something both sides gave a percent to, or what its own name calls a
 /// part, a change or a tax. Beside everything else it is only said in the same line ("the website is agreed, the tax is 30
 /// percent"), whatever a model makes of it.
@@ -148,7 +174,7 @@ pub(crate) fn unclear(fact: &Fact) -> [(&'static str, bool); 3] {
 }
 
 /// A part, a change, a year or a number beside a phone number is no price.
-fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topic, side: Option<Range<usize>>) -> [(&'static str, bool); 3] {
+pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, topic: &Topic, side: Option<Range<usize>>) -> [(&'static str, bool); 3] {
     let seen = &known.lines[line];
     let (fact, place) = (&seen.line.facts[at], &seen.places[at]);
     let is_bare = fact.kind == "number";

@@ -5,9 +5,10 @@ use madad_record::record::{Fact, State, Worth};
 
 use crate::card::Finding;
 use crate::known::Known;
-use crate::line::Seen;
 use crate::look::{Act, Is, Looked, Use};
+use crate::said;
 use crate::value;
+use crate::words::{self, List};
 
 /// Which card asks.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub(crate) enum Card {
     /// only ask for is no price, the value it compares with is for the checks (it is an answer, or "5,000 is too much"), and a number
     /// in doubt takes nothing away.
     Open,
+    /// It was on the screen and had to go for such a number. It stands there again as soon as none is left.
+    Away,
     New,
     /// Its line was understood late: here a number of the other side counts too.
     Late,
@@ -24,23 +27,28 @@ pub(crate) enum Card {
 /// In one of these lines behind line `at` its side has said another number for what this card is about, or perhaps it has.
 /// `Some(true)`: nobody has read that number yet, so it may still turn out to be about something else.
 ///
+/// A card that is or was on the screen goes only for a price of its own kind: for no difference, no price of one page beside a total, and
+/// for nothing the first look is not sure of. As long as nobody has read the number, it has to have a coin or a word for a price.
+///
 /// It counts when nobody ever reads it, and also when a rule keeps the number itself from having a card: "around 4,500", "4,500 to
 /// 4,600", "not 4,000", 4,500 of another money.
-pub(crate) fn number<'a>(known: &Known, at: usize, later: impl Iterator<Item = &'a Seen>, finding: &Finding, card: Card) -> Option<bool> {
+pub(crate) fn number(known: &Known, at: usize, later: impl Iterator<Item = usize>, finding: &Finding, card: Card) -> Option<bool> {
     let now = finding.what.now()?;
     let side = known.lines[at].line.side;
-    let later = later.filter(|later| later.is_spoken() && (later.line.side == side || card == Card::Late));
-    let mut newer = later.filter(|later| says_another(known, later, finding, now, card)).peekable();
+    let later = later.filter(|later| known.lines[*later].is_spoken() && (known.lines[*later].line.side == side || card == Card::Late));
+    let mut newer = later.filter(|later| says_another(known, *later, finding, now, card)).peekable();
     newer.peek()?;
-    let is_unread = |later: &Seen| match later.look {
-        Looked::NotAsked => later.line.state == State::Checking,
+    let is_unread = |later: usize| match known.lines[later].look {
+        Looked::NotAsked => known.lines[later].line.state == State::Checking,
         Looked::Waiting | Looked::Slow | Looked::Fits(_) => true,
         _ => false,
     };
     Some(newer.all(is_unread))
 }
 
-fn says_another(known: &Known, later: &Seen, finding: &Finding, now: &Worth, card: Card) -> bool {
+fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: Card) -> bool {
+    let later = &known.lines[at];
+    let is_on_the_screen = matches!(card, Card::Open | Card::Away);
     if card == Card::Open && matches!(later.look, Looked::Waiting) {
         return false;
     }
@@ -52,17 +60,20 @@ fn says_another(known: &Known, later: &Seen, finding: &Finding, now: &Worth, car
         let is_for_the_checks = || finding.what.before().is_some_and(|before| value::same(&known.in_code(before), &value)) && said.range.is_none();
         let is_out = match card {
             Card::Open => said.state != State::Clear || later.is_asked(&later.places[fact], is_question) || is_for_the_checks(),
-            Card::New => later.is_asked(&later.places[fact], is_question),
+            Card::Away | Card::New => later.is_asked(&later.places[fact], is_question),
             Card::Late => false,
         };
         // "Not 4,000" takes back the 4,000 of the card and says nothing about any other number of it.
-        !is_out && could_be(known, said, now) && if takes_back { value::same(now, &value) } else { is_open || !value::same(now, &value) }
+        !is_out && could_be(known, said, now) && !said::is_refused(known, at, fact) && if takes_back { value::same(now, &value) } else { is_open || !value::same(now, &value) }
     };
     if let Some(answer) = later.answer() {
         return answer.facts.iter().any(|pointed| {
-            let is_about_it = pointed.topic.iter().chain(&pointed.covers).any(|topic| finding.is_about(topic));
+            let Some(topic) = pointed.topic.iter().chain(&pointed.covers).find(|topic| finding.is_about(topic)) else { return false };
             let takes_back = pointed.when == Use::NotThis || denied.contains(&pointed.fact);
-            is_about_it && matches!(pointed.when, Use::Now | Use::NotThis) && !matches!(pointed.is, Is::Part | Is::Tax) && is_another(pointed.fact, takes_back)
+            let is_the_whole = || known.topic(topic).map_or(pointed.is == Is::Total, |topic| said::is_the_whole(known, at, pointed, topic));
+            // Only a new card is careful with a number of which nobody knows what it is.
+            let is_of_its_kind = takes_back || is_the_whole() || (pointed.is == Is::Other && !is_on_the_screen);
+            matches!(pointed.when, Use::Now | Use::NotThis) && !matches!(pointed.is, Is::Part | Is::Tax) && is_of_its_kind && is_another(pointed.fact, takes_back)
         });
     }
     // Nobody has read it: a number beside the name of another thing belongs to that thing, every other one may be about this.
@@ -71,10 +82,21 @@ fn says_another(known: &Known, later: &Seen, finding: &Finding, now: &Worth, car
     names.dedup();
     let others = names.iter().filter(|name| !finding.is_about(name)).count();
     // Both ends of "4,500 to 4,600" are one number.
-    let mut numbers: Vec<&str> = later.numbers().filter(|(fact, _)| is_another(*fact, denied.contains(fact))).map(|(_, fact)| fact.range.as_ref().map_or(fact.id.as_str(), |range| range.with.as_str().min(&fact.id))).collect();
+    let mut numbers: Vec<&str> = later.numbers().filter(|(fact, _)| (!is_on_the_screen || is_a_price(known, at, finding, *fact)) && is_another(*fact, denied.contains(fact))).map(|(_, fact)| fact.range.as_ref().map_or(fact.id.as_str(), |range| range.with.as_str().min(&fact.id))).collect();
     numbers.dedup();
     let numbers = numbers.len();
     numbers > others || (numbers > 0 && others < names.len())
+}
+
+/// Nobody has read it, and it has a coin or a word for a price beside it. A year, a count and an extension have none, and "1,000 less
+/// than before" is no price.
+fn is_a_price(known: &Known, at: usize, finding: &Finding, fact: usize) -> bool {
+    let (seen, said) = (&known.lines[at], &known.lines[at].line.facts[fact]);
+    let clause = seen.clause(&seen.places[fact]);
+    let has_a_word = || words::places(&[List::Fee], &seen.words, seen.lang).any(|word| clause.contains(&word.start));
+    let topic = finding.topic.iter().find_map(|topic| known.topic(&topic.id));
+    let is_none = || topic.is_some_and(|topic| said::no_price(known, at, &known.named(seen), fact, topic, None).iter().any(|(_, holds)| *holds));
+    (matches!(said.kind.as_str(), "amount" | "percent") || has_a_word()) && !is_none()
 }
 
 /// Of one kind, and not so far away that it is hardly about the same thing. Another money or another time is still a price.
