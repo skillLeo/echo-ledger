@@ -43,7 +43,7 @@
     { "side": "me", "ms": 1900, "text": "Correct, the app is two thousand riyals.", "look": { "act": "statement", "topic": "mobile-app" }, "sees": { "no_card": true } },
     { "side": "them", "ms": 4600, "text": "Good. Send me the contract, please. I cannot sign before I have read it.", "translated": "اچھا۔ براہ کرم مجھے معاہدہ بھیج دیں۔ پڑھنے سے پہلے میں دستخط نہیں کر سکتا۔", "sees": { "words": "cannot|can't|can not", "in_translation": "نہیں" } },
     { "side": "me", "ms": 1300, "text": "I will send it on Sunday." },
-    { "side": "them", "ms": 4400, "text": "So, five thousand for the website, fifty percent first, and the contract on Sunday.", "translated": "تو ویب سائٹ کے لیے 5,000، پہلے 50%، اور معاہدہ اتوار کو۔", "look": { "act": "offer", "topic": "website" } },
+    { "side": "them", "ms": 4400, "text": "So, five thousand for the website, first fifty percent, and the contract on Sunday.", "translated": "تو ویب سائٹ کے لیے 5,000، پہلے 50%، اور معاہدہ اتوار کو۔", "look": { "act": "offer", "topic": "website" } },
     { "side": "me", "ms": 900, "text": "Yes, agreed.", "look": { "act": "accept" }, "sees": { "no_card": true, "deal": { "topic": "website", "value": 5000 }, "not_looked_at": "fifty percent first, and the contract on Sunday, each with its line" } },
     { "side": "them", "text": "Thank you, Omar. Goodbye.", "only_voices": true },
     { "side": "me", "text": "Goodbye, James.", "only_voices": true }
