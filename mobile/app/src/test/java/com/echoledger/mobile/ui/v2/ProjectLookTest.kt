@@ -40,6 +40,11 @@ class ProjectLookTest {
         // A letter with its combining mark stays whole.
         assertEquals("E\u0301Z", ProjectLook.initials("e\u0301mile zola"))
         assertEquals("", ProjectLook.initials("   "))
+        // A sign between two words is no letter; a name of signs alone keeps them.
+        assertEquals("AS", ProjectLook.initials("Ali & Sons"))
+        assertEquals("JH", ProjectLook.initials("James · Harbor Foods"))
+        assertEquals("QA", ProjectLook.initials("(Q3) Audit"))
+        assertEquals("🦊", ProjectLook.initials("🦊"))
     }
 
     @Test

@@ -27,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Every button of the floating windows is a 48 dp target (the recording controls were 44 dp, the after-call card's
@@ -61,6 +62,21 @@ class TouchTargetsTest : ScreenTest() {
         val stop = compose.onNodeWithContentDescription("Stop").fetchSemanticsNode().boundsInRoot
         val delete = compose.onNodeWithContentDescription("Stop and delete").fetchSemanticsNode().boundsInRoot
         assertTrue("under Stop's row", delete.top >= stop.bottom - 0.5f)
+    }
+
+    /** A long line of words goes on in the next line: the toolbar stays as wide as its buttons. Words as wide as on a phone. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun `a long warning does not make the classic toolbar wider than its buttons`() {
+        val warning = "Storage is almost full: this recording stops by itself in about 12 minutes, free some space to go on"
+        show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, warning = warning)) }
+        val captions = compose.onNodeWithContentDescription("Show captions").fetchSemanticsNode().boundsInRoot
+        val delete = compose.onNodeWithContentDescription("Stop and delete").fetchSemanticsNode().boundsInRoot
+        val words = compose.onNodeWithText(warning).fetchSemanticsNode().boundsInRoot
+        assertEquals("one row", captions.top, delete.top, 0.5f)
+        assertEquals("seven buttons side by side", 7 * 48 * compose.density.density, delete.right - captions.left, 2f)
+        assertTrue("the words stay over the buttons: $words", words.left >= captions.left && words.right <= delete.right + 0.5f)
     }
 
     @Test

@@ -150,7 +150,7 @@ export const HELP_ARTICLES: readonly SettingEntry[] = [
   { id: "help.article.receipt", title: "How do I send my payment screenshot?", page: "help", kind: "help", target: "plan.receipt", requires: { plans: true },
     answer: "Open Settings › Plan & usage, open your request and choose Add receipt. You can also paste a screenshot or drop the file on the window." },
   { id: "help.article.free_key", title: "When do transcripts use my own Groq key?", page: "help", kind: "help", target: "key", requires: { plans: true },
-    answer: "On a plan without included transcription, transcripts use your own free Groq key. Create a key at console.groq.com and paste it in Settings › Transcription key." },
+    answer: "On Free once this month's minutes are used up, and always on a plan without included transcription. Create a free key at console.groq.com and paste it in Settings › Transcription key." },
   { id: "help.article.minutes_reset", title: "When do my minutes reset?", page: "help", kind: "help", target: "plan.usage.minutes", requires: { plans: true },
     answer: "Your minutes reset on the 1st of each month. Unused minutes don't carry over." },
   { id: "help.article.dark_mode", title: "How do I turn on dark mode?", page: "help", kind: "help", target: "appearance.theme",

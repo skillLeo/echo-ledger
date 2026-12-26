@@ -138,8 +138,9 @@ fun WordsPage(vm: MainViewModel, settings: AppSettings, highlight: String?, onBa
 }
 
 /**
- * Transcription key (the Free plan): none needed on a plan with EchoLedger's engines; else the three steps to a free
- * key with Open console.groq.com, the field and Save; with one saved, Remove key (asked first) and Replace.
+ * Transcription key: none needed on a plan with EchoLedger's engines; else the three steps to a free key with Open
+ * console.groq.com, the field and Save; with one saved, Remove key (asked first) and Replace. On the Free plan with
+ * minutes the page says that the key is used once the month's minutes are used up (2.0.0-cw).
  */
 @Composable
 fun KeyPage(vm: MainViewModel, plan: PlanState, highlight: String?, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -151,20 +152,35 @@ fun KeyPage(vm: MainViewModel, plan: PlanState, highlight: String?, onBack: () -
     var removing by remember { mutableStateOf(false) }
     SettingsPageFrame(stringResource(R.string.v2_set_page_key), onBack, modifier, id = "key") {
         PageHeading(stringResource(R.string.v2_tr_key_title), Modifier.highlightedIf(highlight == "key.groq"))
-        if (!plan.needsOwnKey && plan.transcriptionKey?.set != true) {
+        if (!plan.hasKeyPage) {
             Line(stringResource(R.string.v2_tr_key_not_needed))
             return@SettingsPageFrame
         }
         val saved = plan.transcriptionKey?.takeIf { it.set }
+        val after = plan.keyAfterMinutes?.let { "%,d".format(java.util.Locale.ENGLISH, it) }
         Column(
             Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
         ) {
             if (saved != null) {
-                Text(stringResource(R.string.v2_tr_key_saved, saved.last4 ?: "····"), style = EchoV2.type.body, color = c.textPrimary)
+                val digits = saved.last4 ?: "····"
+                Text(
+                    if (after != null) {
+                        stringResource(R.string.v2_tr_key_saved_after, digits, after)
+                    } else {
+                        stringResource(R.string.v2_tr_key_saved, digits)
+                    },
+                    style = EchoV2.type.body,
+                    color = c.textPrimary
+                )
                 EchoButton(stringResource(R.string.v2_tr_key_remove), { removing = true }, kind = EchoButtonKind.Quiet)
             } else {
-                listOf(R.string.v2_tr_key_intro, R.string.v2_tr_key_step1, R.string.v2_tr_key_step2, R.string.v2_tr_key_step3).forEach {
+                Text(
+                    if (after != null) stringResource(R.string.v2_tr_key_intro_after, after) else stringResource(R.string.v2_tr_key_intro),
+                    style = EchoV2.type.body,
+                    color = c.textPrimary
+                )
+                listOf(R.string.v2_tr_key_step1, R.string.v2_tr_key_step2, R.string.v2_tr_key_step3).forEach {
                     Text(stringResource(it), style = EchoV2.type.body, color = c.textPrimary)
                 }
                 EchoButton(stringResource(R.string.v2_tr_key_open), {
@@ -192,7 +208,9 @@ fun KeyPage(vm: MainViewModel, plan: PlanState, highlight: String?, onBack: () -
     if (removing) {
         EchoDialog(
             title = stringResource(R.string.v2_tr_key_remove),
-            text = stringResource(R.string.v2_tr_key_remove_question),
+            text = stringResource(
+                if (plan.keyAfterMinutes != null) R.string.v2_tr_key_remove_question_after else R.string.v2_tr_key_remove_question
+            ),
             confirmLabel = stringResource(R.string.v2_tr_key_remove_confirm),
             onConfirm = {
                 removing = false

@@ -778,6 +778,8 @@ pub struct SessionLink {
     session: Option<String>,
     stopping: Option<String>,
     late: HashMap<String, String>,
+    /// The session each recording had as its stop began, until its outcome is decided.
+    had: HashMap<String, String>,
 }
 
 /// Where `SessionLink::attach` put a session.
@@ -818,7 +820,11 @@ impl SessionLink {
     /// Stop begins: returns the recording's session; a session that arrives from now on is deferred.
     pub fn begin_stop(&mut self) -> Option<String> {
         self.stopping = self.recording.take();
-        self.session.take()
+        let session = self.session.take();
+        if let (Some(client_ref), Some(session)) = (&self.stopping, &session) {
+            self.had.insert(client_ref.clone(), session.clone());
+        }
+        session
     }
 
     /// Stop decided the outcome of `client_ref`: returns a session that arrived meanwhile.
@@ -826,6 +832,47 @@ impl SessionLink {
         if self.stopping.as_deref() == Some(client_ref) {
             self.stopping = None;
         }
+        self.had.remove(client_ref);
         self.late.remove(client_ref)
+    }
+
+    /// [`Self::end_stop`] for a recording that goes although its files could not be finished: every session it has on the
+    /// server, the one it had as its stop began too, as the stop that failed never handed that one over.
+    pub fn end_failed_stop(&mut self, client_ref: &str) -> Vec<String> {
+        let had = self.had.remove(client_ref);
+        had.into_iter().chain(self.end_stop(client_ref)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_that_goes_although_its_files_failed_takes_every_session_it_has_on_the_server_with_it() {
+        let mut link = SessionLink::default();
+        // A note is being stopped while the call that took over runs, and the call's captions open once more as it stops.
+        link.start("note");
+        link.attach("note", "s-note");
+        assert_eq!(link.begin_stop().as_deref(), Some("s-note"));
+        link.start("call");
+        link.attach("call", "s-call");
+        assert_eq!(link.begin_stop().as_deref(), Some("s-call"), "handed over as before, and lost where the stop fails");
+        assert_eq!(link.attach("call", "s-late"), Attach::Deferred);
+        assert_eq!(link.end_failed_stop("call"), ["s-call", "s-late"]);
+        assert_eq!(link.end_failed_stop("note"), ["s-note"], "each its own");
+        // Once decided nothing is known of it any more.
+        for client_ref in ["note", "call"] {
+            assert!(link.end_failed_stop(client_ref).is_empty(), "{client_ref}");
+        }
+        link.start("kept");
+        link.attach("kept", "s-kept");
+        link.begin_stop();
+        assert_eq!(link.end_stop("kept"), None, "as before");
+        assert!(link.end_failed_stop("kept").is_empty() && link.had.is_empty(), "nothing is left of a stop that went well");
+        // Captions were never on.
+        link.start("silent");
+        assert_eq!(link.begin_stop(), None);
+        assert!(link.end_failed_stop("silent").is_empty());
     }
 }

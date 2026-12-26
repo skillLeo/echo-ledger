@@ -20,11 +20,14 @@
     <string name="v2_tr_key_title">Transcription key</string>
     <string name="v2_tr_key_not_needed">Your plan transcribes on EchoLedger\'s engines: you don\'t need a key.</string>
     <string name="v2_tr_key_saved">Your Groq key ending in %1$s is saved. New recordings are transcribed with it.</string>
+    <string name="v2_tr_key_saved_after">Your Groq key ending in %1$s is saved. Used once this month\'s %2$s minutes are used up.</string>
     <string name="v2_tr_key_remove">Remove key</string>
     <string name="v2_tr_key_remove_question">Remove your key? New recordings won\'t be transcribed until you add a key again.</string>
+    <string name="v2_tr_key_remove_question_after">Remove your key? Once this month\'s minutes are used up, new recordings wait for the next month.</string>
     <string name="v2_tr_key_remove_confirm">Remove</string>
     <string name="v2_tr_key_cancel">Cancel</string>
     <string name="v2_tr_key_intro">On a plan without included transcription, transcripts use your own free Groq key. It takes two minutes:</string>
+    <string name="v2_tr_key_intro_after">Free includes %1$s transcription minutes a month. After that, your recordings are transcribed with your own free Groq key. It takes two minutes:</string>
     <string name="v2_tr_key_step1">1. Open console.groq.com and sign in (free).</string>
     <string name="v2_tr_key_step2">2. API Keys, then Create API key, then copy it.</string>
     <string name="v2_tr_key_step3">3. Paste it here and tap Save.</string>

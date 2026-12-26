@@ -8,11 +8,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pairLocally
@@ -20,6 +23,8 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.LabelLook
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.settings.SettingHit
+import com.echoledger.mobile.ui.v2.settings.SettingsSearch
 import com.echoledger.mobile.ui.v2.settings.V2SettingsScreen
 import com.echoledger.mobile.ui.v2.settings.labelsOffered
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
@@ -61,13 +66,13 @@ class SettingsLabelsTest : ScreenTest() {
         pumpUntil("the flag") { vm.settings.value.uiFlags[UiFlags.LABELS_V2] == true }
     }
 
-    private fun showSettings() = show {
+    private fun showSettings(flags: UiFlags = UiFlags.Off) = show {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
             val toasts = rememberEchoToastState()
             CompositionLocalProvider(LocalEchoToasts provides toasts) {
                 // The message at the bottom, as in the app: at the top it would lie over Back.
                 Box(Modifier.fillMaxSize()) {
-                    V2SettingsScreen(vm, UiFlags.Off, {}, {}, { p, _ -> Text("classic $p") }, { _, _ -> }, {})
+                    V2SettingsScreen(vm, flags, {}, {}, { p, _ -> Text("classic $p") }, { _, _ -> }, {})
                     EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter))
                 }
             }
@@ -102,6 +107,25 @@ class SettingsLabelsTest : ScreenTest() {
         assertTrue(labelsOffered(on, signedIn = true))
         assertFalse(labelsOffered(on, signedIn = false))
         assertFalse(labelsOffered(AppSettings(), signedIn = true))
+    }
+
+    @Test
+    fun settingsSearchFindsLabelsOnlyWhileTheyAreOfferedAndOpensTheirPage() {
+        val on = UiFlags(mapOf(UiFlags.LABELS_V2 to true))
+        fun found(query: String, flags: UiFlags, signedIn: Boolean = true, res: android.content.res.Resources = app.resources) =
+            SettingsSearch.search(res, query, signedIn, flags::isOn).filter { it.item.id == "labels.restore" }
+        for (query in listOf("labels", "Restore default labels", "tags")) {
+            assertEquals(query, emptyList<SettingHit>(), found(query, UiFlags.Off))
+            assertEquals(query, emptyList<SettingHit>(), found(query, on, signedIn = false))
+            assertEquals(query, "Labels", found(query, on).single().path)
+        }
+        assertEquals("لیبلز", found("لیبل", on, res = AppWords.resources(app, "ur")).single().path)
+
+        labelsOn()
+        showSettings(on)
+        compose.onNode(hasSetTextAction()).performTextInput("restore default")
+        press("Restore default labels")
+        pumpUntil("the Labels page") { count("where you don't have them. Labels you already have stay as they are.") > 0 }
     }
 
     @Test

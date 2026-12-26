@@ -6,7 +6,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type OfferedPlan, type UpgradeRequest } from "../../lib/ipc";
 import {
-  featureWords, freeLine, isLocked, isTopPlan, lowestPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, freeLine, goesOnWithOwnKey, isLocked, isTopPlan, keyAfterMinutes, lowestPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage, useEntitlements,
 } from "../../lib/entitlements";
 import { count, fileSize, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../lib/format";
@@ -121,7 +121,7 @@ const METERS: readonly (readonly [string, string, string])[] = [
 /** One meter of "This month": title, "230 of 600 min", the bar (neutral, then amber from 80 %, red when full) and its line.
  * Without a limit (a plan with no monthly cap) there is no share to draw: the minutes used and "No monthly limit", never
  * an empty bar. */
-export function Meter({ id, label, limitKey, limit, quiet, onUpgrade }: {
+export function Meter({ id, label, limitKey, limit, quiet, onUpgrade, keyGoesOn = false }: {
   id: string;
   label: string;
   limitKey: string;
@@ -129,6 +129,8 @@ export function Meter({ id, label, limitKey, limit, quiet, onUpgrade }: {
   /** No "Upgrade" in the line (a member, or while a request is open). */
   quiet: boolean;
   onUpgrade?: () => void;
+  /** The minutes' own: once they are used up the person's key is used, so nothing is paused (goesOnWithOwnKey). */
+  keyGoesOn?: boolean;
 }) {
   const share = percentOf(limit);
   const percent = share ?? 0;
@@ -142,7 +144,8 @@ export function Meter({ id, label, limitKey, limit, quiet, onUpgrade }: {
     : limitKey === "uploads_per_day" ? "daily uploads" : "team members";
   let line: ReactNode = share === null ? (limitKey === "monthly_minutes" ? "No monthly limit" : null) : resets ? `Resets ${rowDate(resets)}` : null;
   if (percent >= 100 && blocks) {
-    line = limitKey === "monthly_minutes" ? `Transcription is paused${resets ? ` until ${rowDate(resets)}` : ""}.`
+    line = limitKey === "monthly_minutes" && keyGoesOn ? `Your own Groq key is used${resets ? ` until ${rowDate(resets)}` : ""}.`
+      : limitKey === "monthly_minutes" ? `Transcription is paused${resets ? ` until ${rowDate(resets)}` : ""}.`
       : limitKey === "storage_bytes" ? (quiet ? "New recordings can't upload until you free up space." : <>New recordings can't upload until you free up space or <button type="button" className="btn inline-link" onClick={onUpgrade}>upgrade</button>.</>)
         : limitKey === "devices" ? "Sign out a device to add another." : null;
   } else if (percent >= 80 && blocks) {
@@ -177,7 +180,7 @@ export function ThisMonth({ e, quiet, onKey, onUpgrade, footer = true }: { e: En
           <span className="set-line"><span className="set-title">Transcription</span><span className="set-value">Your Groq key</span></span>
           <span className="set-sub">{e.transcription_key?.set ? "Key added" : <>Not added. <button type="button" className="btn inline-link" onClick={onKey}>Add key</button></>}</span>
         </div>
-      ) : <Meter id="plan.usage.minutes" label="Transcription" limitKey="monthly_minutes" limit={minutes} quiet={quiet} onUpgrade={onUpgrade} />}
+      ) : <Meter id="plan.usage.minutes" label="Transcription" limitKey="monthly_minutes" limit={minutes} quiet={quiet} onUpgrade={onUpgrade} keyGoesOn={goesOnWithOwnKey(e)} />}
       {METERS.slice(1).map(([key, label, id]) => {
         const limit = e.limits[key];
         if (!limit || limit.limit === null || limit.limit === undefined) return null;
@@ -525,6 +528,7 @@ export const GROQ_KEYS = "console.groq.com";
 /** Transcription › Transcription key (the Free plan): the person's own free Groq key in three steps. */
 export function TranscriptionKeyPage({ e }: { e: Entitlements }) {
   const key = e.transcription_key;
+  const after = keyAfterMinutes(e);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -551,7 +555,7 @@ export function TranscriptionKeyPage({ e }: { e: Entitlements }) {
     }
   };
   const remove = async () => {
-    if (!(await confirmAction({ title: "Remove your Groq key?", body: "New recordings won't be transcribed until you add a key or upgrade.", confirm: "Remove", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: "Remove your Groq key?", body: after !== null ? "Once this month's minutes are used up, new recordings wait for the next month." : "New recordings won't be transcribed until you add a key or upgrade.", confirm: "Remove", tone: "danger" }))) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -567,10 +571,12 @@ export function TranscriptionKeyPage({ e }: { e: Entitlements }) {
   return (
     <div className="transcription-key" data-testid="transcription-key">
       {key?.set ? (
-        <Section footer={paid ? <p>Your plan transcribes for you. Your own key is used only if you choose it on a recording.</p> : undefined}>
+        <Section footer={after !== null ? <p>Used once this month's {after.toLocaleString("en-US")} minutes are used up.</p> : paid ? <p>Your plan transcribes for you. Your own key is used only if you choose it on a recording.</p> : undefined}>
           <InfoRow id="key.saved" value={`Ending in ${key.last4 ?? "…"}`} />
           <button type="button" className="set-row set-link set-danger" disabled={busy} onClick={() => void remove()}><span className="set-title">Remove key</span></button>
         </Section>
+      ) : after !== null ? (
+        <p className="set-intro">Free includes {after.toLocaleString("en-US")} transcription minutes a month. After that, your recordings are transcribed with your own free Groq key. It takes about 2 minutes to set up.</p>
       ) : <p className="set-intro">On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.</p>}
       <Section title={key?.set ? "Replace the key" : "Add your key"}>
         <ol className="key-steps set-block">
@@ -587,7 +593,7 @@ export function TranscriptionKeyPage({ e }: { e: Entitlements }) {
               <button type="submit" className="btn primary" disabled={busy || value.trim().length < 20}>{busy ? "Checking…" : "Save"}</button>
             </form>
             {problem && <p className="small error-text" role="alert">{problem}</p>}
-            {saved && <p className="small" role="status">Key saved. New recordings are transcribed with it.</p>}
+            {saved && <p className="small" role="status">{after !== null ? "Key saved. It is used once this month's minutes are used up." : "Key saved. New recordings are transcribed with it."}</p>}
           </li>
         </ol>
       </Section>

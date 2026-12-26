@@ -224,11 +224,10 @@ describe("availability and limits", () => {
     expect(searchSettings("minutes").settings.length).toBeLessThanOrEqual(30);
   });
 
-  it("ties the own Groq key help to a plan without included transcription, not to Free", () => {
+  it("says that the own Groq key is used on Free after the month's minutes, and always on a plan without included transcription", () => {
     const article = setting("help.article.free_key");
     expect(article.title).toBe("When do transcripts use my own Groq key?");
-    expect(firstSentence(article.answer ?? "")).toBe("On a plan without included transcription, transcripts use your own free Groq key.");
-    expect(`${article.title} ${article.answer}`).not.toMatch(/on Free/i);
+    expect(firstSentence(article.answer ?? "")).toBe("On Free once this month's minutes are used up, and always on a plan without included transcription.");
     expect(searchSettings("groq key").help.map((r) => r.entry.id)).toContain("help.article.free_key");
   });
 

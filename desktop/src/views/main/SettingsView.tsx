@@ -10,7 +10,7 @@ import { api, listenTo, type Account, type AppStatus, type Entitlements, type In
 import { prettyShortcut } from "../../lib/format";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../lib/theme";
 import { changePreferences, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../lib/shell";
-import { isLocked, lowestPlan, openRequest, openUpgradeSheet, planName, plansAbove, requestStage, useEntitlements } from "../../lib/entitlements";
+import { isLocked, keyAfterMinutes, lowestPlan, openRequest, openUpgradeSheet, planName, plansAbove, requestStage, useEntitlements } from "../../lib/entitlements";
 import { breadcrumbOf, entriesOn, findSetting, optionLabel, pageFor, ROOT_SECTIONS, SETTINGS, setting, type SettingEntry } from "../../lib/settingsRegistry";
 import { searchSettings, type SettingResult } from "../../lib/settingsIndex";
 import { LucideChevronLeftIcon, LucideChevronRightIcon, LucideSearchIcon, LucideXIcon, ROOT_ICONS } from "../../components/Icons";
@@ -110,8 +110,9 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
         return !!ctx.settingsV2;
       case "key":
       case "key.saved":
-        // Shown on a plan without transcription of its own, or whenever a key is saved.
-        return !!e && (isLocked(e, "platform_transcription") || !!e.transcription_key?.set) && (entry.id === "key" || !!e.transcription_key?.set);
+        // Shown on a plan without transcription of its own, where the key takes over after the month's minutes, or
+        // whenever a key is saved.
+        return !!e && (isLocked(e, "platform_transcription") || keyAfterMinutes(e) !== null || !!e.transcription_key?.set) && (entry.id === "key" || !!e.transcription_key?.set);
       case "plan.upgrade":
         return allowed && !open && plansAbove(e).length > 0;
       case "plan.promo":

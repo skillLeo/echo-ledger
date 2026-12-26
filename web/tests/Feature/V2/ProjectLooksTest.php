@@ -39,6 +39,11 @@ it('takes the first letters of the first two words, or two letters of one word, 
         ->and(ProjectLooks::initials('  acme   holdings  ltd '))->toBe('AH')
         ->and(ProjectLooks::initials('Acme', '🦊'))->toBe('🦊')
         ->and(ProjectLooks::initials(''))->toBe('')
+        // A sign between two words is no letter; a name of signs alone keeps them.
+        ->and(ProjectLooks::initials('Ali & Sons'))->toBe('AS')
+        ->and(ProjectLooks::initials('James · Harbor Foods'))->toBe('JH')
+        ->and(ProjectLooks::initials('(Q3) Audit'))->toBe('QA')
+        ->and(ProjectLooks::initials('🦊'))->toBe('🦊')
         // A letter with a combining mark stays one letter (a grapheme), in Latin and Urdu.
         ->and(ProjectLooks::initials("e\u{0301}cole Paris"))->toBe("E\u{0301}P")
         ->and(ProjectLooks::initials('اسلام آباد'))->toBe('اآ');
