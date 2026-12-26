@@ -1520,8 +1520,8 @@ So all of them share one pause ("What the relay needs from the server", `refused
 - Each call hears `sentences` `off` with `why: "resting"`, and `looks` `off`, once. With the first answer it hears both again
   as `on`. A call that begins meanwhile has them in `ready`.
 - Captions, the translation of the live engine, the second ear, listening again and the checks by code go on. "What did I
-  miss?" is answered with what code chooses. A translation that only a model could write is `not_here`, a card stands without
-  its sentence, and no older sentence is shown in its place.
+  miss?" is answered with what code chooses, and a card has its sentence when code writes it. A translation that only a model
+  could write is `not_here`, and nothing older stands in for what only a model could say.
 - A refused question costs nothing and is not one of the questions of the call.
 - The server is told once for each pause, whatever the number of calls, and the admin sees one message.
 

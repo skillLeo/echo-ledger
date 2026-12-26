@@ -508,7 +508,7 @@ the other times and says in a note when a call misses them, all but the first ro
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
   `resting` means that the models answer nobody for now, in no call. It ends by itself when `sentences` is `on` again, and may come and go in the middle
   of a call. A window says in one quiet sentence that suggested answers are paused for now and that the captions go on, names no company and no money, and
-  says it once and not with every line. What needs no model stays: `say.missed` still has its answer.
+  says it once and not with every line. What needs no model stays: `say.missed` still has its answer, and a card the sentence that code writes.
 - `looks?`: `on`, or `off` while no model looks at the lines (switched off, no key, its money used, or it does not answer). Missing means `on`. The second
   ear goes on, so `checks` stays `on`, but only the plainest prices are compared.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough

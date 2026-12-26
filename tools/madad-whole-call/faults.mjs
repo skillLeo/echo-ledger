@@ -14,10 +14,13 @@
 //   late      lines whose first words were said then
 //   open      lines that the live engine had not finished when it went away: they end there, up to a second later
 //   starts    so often the live streams start
+//   call      the call that it goes wrong in, when it is not the one of ten lines
+//   rests     the models take nothing of our account: one question goes out, and the call says once that answers are paused
 
 /** Before the first word is said. */
 const FROM_THE_START = 0;
 const SECOND_EAR = 'groq-whisper';
+const MODEL = 'claude-messages';
 const EVERY_LINE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const ASLEEP = { at_ms: 12_400, ms: 60_000 };
 
@@ -87,5 +90,11 @@ export const FAULTS = {
     one_ear: [3],
     ends_as: { 3: ['not_checked'] },
     starts: 2,
+  },
+  'no-credit': {
+    says: 'the credit of our account at the models is used up, all through the call',
+    call: 'wrong-price',
+    happens: [[FROM_THE_START, ({ companies }) => companies.fail(MODEL, 'no-money')]],
+    rests: true,
   },
 };

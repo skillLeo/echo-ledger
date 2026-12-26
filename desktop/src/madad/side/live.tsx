@@ -10,7 +10,7 @@ import type { FileFacts } from "../pages/fileFacts";
 import type { Proof, Why } from "../store/events";
 import { useLineStore } from "../store/hooks";
 import type { CallView } from "../store/lineStore";
-import { noneCome, noneComeWords, usedUp, whyNoAsk } from "../strip";
+import { noneCome, noneComeWords, resting, usedUp, whyNoAsk } from "../strip";
 import type { Send } from "../strip/live";
 import { word, type WindowLang } from "../words";
 import { AskPanel } from "./AskPanel";
@@ -74,8 +74,7 @@ export function useSidePanel({ lang, digits, assistant, call, them, facts, live,
   useStopWith(opened.proof, of);
   useAhead(call.card?.proof);
   useAhead(call.say?.sources);
-  const used = usedUp(call.state);
-  const { questions, ask, add } = useQuestions({ of, whole, say: call.say, gone: call.sayGone, file_id, onAsk: live ? onAsk : null, used });
+  const { questions, ask, add } = useQuestions({ of, whole, say: call.say, gone: call.sayGone, file_id, onAsk: live ? onAsk : null, used: usedUp(call.state), rests: resting(call.state) });
   const [draft, setDraft] = useState({ of, text: "" });
   const panel = (tab: Parameters<FrameViewProps["panel"]>[0]): ReactNode => {
     if (tab === "file" && (call.state || facts)) {

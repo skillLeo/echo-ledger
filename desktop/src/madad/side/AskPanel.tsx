@@ -51,7 +51,7 @@ export function AskPanel({ lang, digits, assistant, questions, privacy, text, on
               <li key={one.id} className="mdx-question">
                 {one.text !== undefined && <p className="mdx-asked"><span className="mdf-only-heard">{word("side.youAsked", lang)}: </span><Said own text={one.text} lang="" /></p>}
                 {one.state === "looking" && <p className="mdx-quiet mdx-looking" role="status"><FrameIcon name="again" /><Said own text={word("side.looking", lang)} lang={lang} /></p>}
-                {one.state === "used_up" && <p className="mdx-quiet"><Said own text={word("strip.usedUp", lang)} lang={lang} /></p>}
+                {(one.state === "used_up" || one.state === "resting") && <p className="mdx-quiet"><Said own text={word(one.state === "resting" ? "strip.resting" : "strip.usedUp", lang)} lang={lang} /></p>}
                 {one.state === "unsure" && <Hint text={word("side.unsure", lang)} said={lang} lang={lang} />}
                 {one.state === "answered" && <Answer say={one.say} privacy={privacy} lang={lang} digits={digits} onHear={onHear} onOpen={onOpen} />}
               </li>

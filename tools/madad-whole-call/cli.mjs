@@ -84,8 +84,11 @@ async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, 
   if (unknown.length) throw new Error(`there is no fault ${unknown.join(', ')}; there are ${Object.keys(FAULTS).join(', ')}`);
   const place = folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-whole-call-'));
   if (!built) await build();
-  // The faults say which lines of the first call they hit. Every other call is played as it is.
-  const games = calls.flatMap((name) => (name === CALLS[0] ? faults.map((one) => ({ name, fault: one, as: one })) : [{ name, fault: 'none', as: name }]));
+  // The faults say which lines of the first call they hit, or name another call. Every other call is played as it is, and that one too.
+  const games = calls.flatMap((name) => [
+    ...(name === CALLS[0] ? [] : [{ name, fault: 'none', as: name }]),
+    ...faults.filter((one) => (FAULTS[one].call ?? CALLS[0]) === name).map((one) => ({ name, fault: one, as: one })),
+  ]);
   const waiting = [...games];
   const wrong = [];
   const player = async () => {

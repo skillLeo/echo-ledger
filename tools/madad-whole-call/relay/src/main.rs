@@ -14,7 +14,7 @@ use assist_relay::hearing::translate::Translator;
 use assist_relay::hearing::ears::SecondEars;
 use assist_relay::internal::{InternalApi, ProviderKeys, Reporter, spawn_provider_refresh};
 use assist_relay::pack::Pack;
-use assist_relay::provider::Providers;
+use assist_relay::provider::{Providers, Rest};
 use assist_relay::telemetry::LogSink;
 use assist_relay::{Parts, app_state, logging, runtime, server};
 use madad_engines::testing::{KEY, PretendVendor};
@@ -35,12 +35,13 @@ async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
     let server = Arc::new(InternalApi::new(&url, settings.secrets.clone())?);
     spawn_provider_refresh(server.clone(), file.clone(), config.clone(), Arc::new(ProviderKeys::default()));
 
+    let reports = Arc::new(Reporter::spawn(server.clone()));
     let mut state = app_state(Parts {
         config: config.clone(),
         pack: Pack::built_in(),
         providers: Providers::mock_service(&file),
         telemetry: Arc::new(LogSink),
-        reports: Arc::new(Reporter::spawn(server.clone())),
+        reports: reports.clone(),
         secrets: settings.secrets.clone(),
         issuer: settings.token_issuer.clone(),
     });
@@ -59,8 +60,10 @@ async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
     };
     let ears = Arc::new(SecondEars::made_by(file.ears.clone(), file.again.clone(), Box::new(make), Box::new(make_judge)));
     let models = format!("http://127.0.0.1:{port}");
-    let checks = Arc::new(Kit::at(&models, config.clone(), Arc::new(LogCosts)));
-    let translator = Arc::new(Translator::at(&models, config.clone(), Arc::new(LogCosts)));
+    // One pause for both while our account gets no answers, and the server is told, as the real relay does it.
+    let rest = Rest::new(reports);
+    let checks = Arc::new(Kit::at(&models, config.clone(), Arc::new(LogCosts)).sharing(rest.clone()));
+    let translator = Arc::new(Translator::at(&models, config.clone(), Arc::new(LogCosts)).sharing(rest));
     state.calls = Calls::with_models(config, settings.token_issuer, ears, checks, translator);
     state.calls.fetch_keys(server.clone());
     state.calls.for_website(&url);

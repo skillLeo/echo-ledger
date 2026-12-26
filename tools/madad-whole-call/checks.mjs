@@ -243,9 +243,25 @@ export function waitOf({ asked, clips, lines, tries, held, sound_ms }) {
   };
 }
 
+/** What is wrong while the models take nothing of our account: more than one question, and anything but one calm word of it. */
+function restsOf({ messages, requests, server: { rests } }) {
+  const questions = requests.filter(({ engine }) => engine === MODEL);
+  const first = questions.findIndex(({ status }) => status === 400);
+  const states = messages.filter(({ type }) => type === 'call.state').map(({ data }) => data);
+  const told = states.filter((state, i) => state.sentences_why === 'resting' && states[i - 1]?.sentences_why !== 'resting').length;
+  return [
+    first < 0 && 'nobody was refused',
+    first >= 0 && questions.length > first + 1 && `${questions.length - first - 1} questions went out after the first refusal`,
+    told !== 1 && `it was said ${told} times`,
+    // The two words come one after the other.
+    states.filter(({ state }) => state === 'live').at(-1)?.looks !== 'off' && 'the call never says that no model looks at its lines',
+    !(rests && rests.since === rests.last_at) && `the admin's message is ${JSON.stringify(rests ?? null)}`,
+  ].filter(Boolean);
+}
+
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], stays = [], happens = [], starts = 1, asked, asleep } = fault;
+  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], stays = [], happens = [], starts = 1, asked, asleep, rests } = fault;
   const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
   const times = timesOf(call, bytes);
   const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, starts, asleep });
@@ -331,6 +347,8 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const open = rows.flatMap(({ line }) => (line?.facts ?? []).filter(({ state }) => !['clear', 'ask', 'unsure', 'not_checked'].includes(state)).map(({ id, state }) => `${id} is ${state}`));
   add('no fact is left without its mark', open, `${rows.flatMap(({ line }) => line?.facts ?? []).length} facts`);
 
+  if (rests) add('one question goes out, and it is said once', restsOf({ messages: times.messages, requests, server }), 'answers are paused for now, and the admin has one message');
+
   // A fault may close a company; else each takes what it is asked. The last question can be on its way when the call ends.
   const refused = requests.filter(({ status, hung_up }) => !hung_up && status !== null && !(status === 101 || (status >= 200 && status < 300))).map(({ engine, status }) => `${engine ?? 'an unknown address'} said ${status}`);
   if (!happens.length) add('every company answers', [...new Set(refused)], `${requests.length} requests`);
@@ -367,7 +385,8 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     Math.abs(booked - counted) > 1 && `the ledger says ${Math.round(booked)} millionths of a dollar, and the table of the week ${counted}`,
     // Of an engine that failed nobody knows whether it takes its price, so then the highest one stays.
     !happens.length && Math.abs(booked - price) > clips.length && `${Math.round(booked)} millionths of a dollar for ${clips.length} clips that cost ${Math.round(price)}`,
-    call.file && !sumOf(byModel, 'cost_micro_usd') && 'the checking model cost nothing',
+    call.file && !rests && !sumOf(byModel, 'cost_micro_usd') && 'the checking model cost nothing',
+    rests && sumOf(byModel, 'cost_micro_usd') > 0 && 'a question that was refused cost something',
   ].filter(Boolean), `$${(booked / 1_000_000).toFixed(6)} for ${clips.length} clips${call.file ? ` and ${sumOf(byModel, 'tries')} questions` : ''}`);
   const questions = requests.filter(({ engine, body }) => engine === MODEL && JSON.parse(body.toString('utf8')).max_tokens > 0).length;
   add('the numbers of the engines', [

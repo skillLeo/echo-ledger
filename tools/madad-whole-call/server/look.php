@@ -6,6 +6,7 @@ declare(strict_types=1);
 // numbers the relay sent, and what was agreed.
 
 use App\Models\ClientAgreement;
+use App\Services\Usage\AiRest;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\DB;
@@ -20,4 +21,6 @@ foreach (['capture_sessions', 'usage_ledger', 'stt_grants', 'madad_calls', 'mada
 }
 // The text of an agreement is encrypted in its row: here it is as the client's page shows it.
 $rows['agreements_shown'] = ClientAgreement::query()->withoutGlobalScopes()->get()->map(static fn (ClientAgreement $one): array => ['id' => $one->id, 'version' => $one->version, 'shown' => $one->shown()]);
+// What the admin's banner says while our account gets no answers from the models.
+$rows['rests'] = AiRest::open();
 echo json_encode($rows, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), "\n";
