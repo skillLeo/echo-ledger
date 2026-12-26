@@ -369,7 +369,7 @@ class V2UpgradeParityTest : ScreenTest() {
             assertTrue("0123 before 8901", leftOf("0123 4567 8901", "0123") < leftOf("0123 4567 8901", "8901"))
             assertTrue("PK00 before 6789", leftOf("PK00 XXXX", "PK00") < leftOf("PK00 XXXX", "6789"))
             // What Copy copies has no marks.
-            press("JazzCash نمبر کاپی کریں")
+            press("\u200FJazzCash نمبر کاپی کریں")
             assertEquals("03001234567", clipboard())
         } finally {
             Locale.setDefault(was)

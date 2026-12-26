@@ -5306,7 +5306,7 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-submission .el-row-item.is-removed .el-tile,
 .el-submission .el-row-item.is-removed .el-row-title { opacity: 0.55; }
 .el-message { --el-msg-gray: #6B7280; --el-msg-red: #C0362C; --el-msg-amber: #B25E09; --el-msg-green: #1F7A4D; --el-msg-blue: #1F5FBF; --el-msg-purple: #7A3FB8;
-    font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+    font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; text-align: start; }
 .dark .el-message { --el-msg-gray: #A1A1AA; --el-msg-red: #F97066; --el-msg-amber: #FDB022; --el-msg-green: #4ADE80; --el-msg-blue: #7CB4FF; --el-msg-purple: #C4A2F5; }
 .el-message > :first-child { margin-top: 0; }
 .el-message > :last-child { margin-bottom: 0; }
@@ -5319,10 +5319,19 @@ html[lang='ur'] .fi-simple-main .fi-sc-actions > .fi-ac.fi-width-full > .fi-link
 .el-message :is(ul, ol, table):not([dir='rtl']) :is(li, td, th):not([dir='rtl']) > p { text-align: left; }
 .el-message ul { list-style: disc; }
 .el-message ol { list-style: decimal; }
-/* An English list in a message on an Urdu page: its dots right before the words, not at the card's other side. */
-html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }
-/* The words of an item from the editor are a paragraph of their own: it runs on from the dot, not on the line below. */
-html[dir='rtl'] .el-message[dir='auto'] li > p:first-child { display: inline; }
+/* A list or table reads the way the cleaner marked it, whatever the page or the message around it does: its dots and numbers
+   stand before its own words, in the space the list keeps for them. */
+.el-message :is(ul, ol, table):not([dir='rtl']) { direction: ltr; }
+/* One line of the other language in it has its dot beside the others: Safari goes by the item's first paragraph, so that one
+   takes the list's side too. Its words keep their own order. */
+.el-message li:not([dir='rtl']), .el-message li:not([dir='rtl']) > p, .el-message li > p:not([dir='rtl']) { direction: inherit; unicode-bidi: plaintext; }
+/* A line the cleaner marked right to left runs from the right also when its first word is Latin ("WhatsApp پر …"), on an Urdu
+   page too, where the console goes by the first letter. */
+.el-message :is(ul, ol, table, blockquote)[dir='rtl'] :is(p, h2, h3)[dir='rtl'] { unicode-bidi: isolate; }
+/* What is written in English reads from the left on an Urdu page too. Each block is asked for its own side, never the whole
+   message: our editor marks every block with dir="auto", and a box whose blocks are all marked counts as left to right. */
+html[dir='rtl'] .el-message > :is(p, h2, h3):dir(ltr),
+html[dir='rtl'] .el-message > blockquote:not([dir='rtl']) > p:dir(ltr) { text-align: left; }
 .el-message h2 { font-size: 20px; font-weight: 600; }
 .el-message h3 { font-size: 16px; font-weight: 600; }
 .el-message blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: var(--space-3); color: var(--text-muted); }
