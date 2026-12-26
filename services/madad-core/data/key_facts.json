@@ -19030,6 +19030,66 @@
    "text": "المدير غيّر السعر",
    "facts": [],
    "note": "the manager changed the price"
+  },
+  {
+   "id": "R1503",
+   "lang": "ar",
+   "text": "غيّر لي متأكد",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "behind the \"for me\" stands nothing that people change"
+  },
+  {
+   "id": "R1504",
+   "lang": "ar",
+   "text": "سنة 5 و30 ألف درهم",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "amount",
+     30000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1505",
+   "lang": "ar",
+   "text": "السعر 105 و70 ألف درهم",
+   "facts": [
+    [
+     "amount",
+     175000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1506",
+   "lang": "ar",
+   "text": "السعر 2005 و30 ألف درهم",
+   "facts": [
+    [
+     "number",
+     2005,
+     null
+    ],
+    [
+     "amount",
+     30000,
+     "dirham"
+    ]
+   ],
+   "note": "nobody says two thousand and thirty-five thousand"
   }
  ],
  "compare": [
@@ -23090,7 +23150,13 @@
    "first": "غيّر السعر الحين",
    "second": "غير السعر الحين",
    "second_lang": null,
-   "doubts": []
+   "doubts": [
+    [
+     "not",
+     null,
+     "not"
+    ]
+   ]
   },
   {
    "id": "C370",

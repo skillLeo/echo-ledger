@@ -27,7 +27,7 @@ final class Reader
     private const MARK = '/[,،.!?؟;؛:۔]/u';
 
     /** The same, a line break and an open end too: a new part of the line begins behind it. */
-    public const PART = '/[,،.!?؟;؛:۔…\n]/u';
+    private const PART = '/[,،.!?؟;؛:۔…\n]/u';
 
     public readonly string $lang;
 
@@ -1138,13 +1138,17 @@ final class Reader
             return null;
         }
         $next = $at + 1;
+        $scale = ($this->look($next)[0] ?? '') === 'scale';
+        if ($cur >= 1000 && ($size > 1 || $scale)) {
+            return null; // nobody says "two thousand and thirty-five thousand": the year 2005, and 30,000
+        }
         $length = $this->durationAt($next)[0] ?? null;
         $small = array_any($this->b->smallMoney, fn (array $money): bool => $money[0]->at($this->toks, $next) !== null);
         if ($small || $length === 'minute' || $this->isAny(['month', 'clock_after'], $next) || $this->partOfDay($next) !== null) {
             return null;
         }
         $counts = $size > 1 || $tens >= 60 || $length !== null || $this->isAny(['percent', 'currency'], $next)
-            || ($this->look($next)[0] ?? '') === 'scale' || $this->thingAfter($at);
+            || $scale || $this->thingAfter($at);
 
         return $counts ? Text::tidy($cur * $size + $d) : null;
     }
@@ -1705,7 +1709,9 @@ final class Reader
         }
         if (str_contains($this->toks[$i]->text, "\u{0651}")) {
             // An engine may write one that nobody said: غيّر متأكد is "not sure".
-            return ! $this->endsPart($i + 1) && ($this->b->has('change_what', $this->word($i + 1)) || $this->b->has('change_for', $this->word($i + 1)));
+            $what = ! $this->endsPart($i + 1) && $this->b->has('change_for', $this->word($i + 1)) ? $i + 2 : $i + 1;
+
+            return ! $this->endsPart($what) && $this->b->has('change_what', $this->word($what));
         }
         $please = function (int $n): ?int {
             $hit = $this->at('change_please', $n);

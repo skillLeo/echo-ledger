@@ -408,8 +408,8 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Option<Place>
         // Something else stands at the same words, and is one more reading of this fact. No vote can settle both.
         return None;
     }
-    if fact.readings.iter().any(|reading| facts::in_pieces(&fact.kind, reading)) {
-        // "6 to 7,000 dollars": who writes these words once more has not said which number it was.
+    if fact.readings.iter().any(|reading| facts::in_pieces(&fact.kind, reading)) || facts::or_a_thousandth(fact) {
+        // "6 to 7,000 dollars", "750.000 dinars": who writes these words once more has not said which number it was.
         return None;
     }
     let second = if of_both {

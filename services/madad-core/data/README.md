@@ -39,11 +39,12 @@ In `number_words.json`:
 | `when.month_link` | what may stand between a day and its month; `joined` is written into the month (7 ليونيو) |
 | `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |
 | `units.three_decimals` | money with three digits after the point (Kuwait, Bahrain, Oman): 12.500 KWD is 12.5. "12.500 riyals" stays 12,500 |
+| `units.three_decimals_maybe` | a dinar with no country: 750.000 is 750,000 or 750, both readings stay, and two ears that wrote it are a question |
 | `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |
 | `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
 | `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
 | `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
-| `meaning.change_it` | غيّر is "change it" and no "not"; without its double letter only in front of a word of `what`, with a `please` or a word of `to`. With it only in front of a word of `what` or `for`: غيّر متأكد is "not sure" |
+| `meaning.change_it` | غيّر is "change it" and no "not"; without its double letter only in front of a word of `what`, with a `please` or a word of `to`. With it only in front of a word of `what`, also behind a word of `for`: غيّر متأكد is "not sure" |
 | `meaning.name_before_not` | علي ما بيجي is "Ali is not coming", على ما يبدو "as it seems": told by the letters of the name |
 | `meaning.turned` | "before" and "after", "no later than": the same without a number |
 

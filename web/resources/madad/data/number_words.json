@@ -3315,6 +3315,9 @@
    "BHD",
    "OMR"
   ],
+  "three_decimals_maybe": [
+   "dinar"
+  ],
   "small_money": {
    "paisa": {
     "words": [
@@ -6625,7 +6628,7 @@
    }
   },
   "change_it": {
-   "about": "غيّر is 'change it', غير is a 'not'. With its double letter written it is the first, but only in front of a word of `what` or `for`: an engine may write a double letter that nobody said, and 'not included' and 'not sure' must not be lost. Without it only as the first word of its part of the line (or behind a `please`), in front of a word of `what`, and with a `please` in the same part or a word of `to` behind it: غير السعر من فضلك, غير الموعد إلى الخميس. Everything else stays a 'not': غير السعر alone is 'apart from the price' too",
+   "about": "غيّر is 'change it', غير is a 'not'. With its double letter written it is the first, but only in front of a word of `what`, or with a word of `for` between the two: an engine may write a double letter that nobody said, and 'not included' and 'not sure' must not be lost. Without it only as the first word of its part of the line (or behind a `please`), in front of a word of `what`, and with a `please` in the same part or a word of `to` behind it: غير السعر من فضلك, غير الموعد إلى الخميس. Everything else stays a 'not': غير السعر alone is 'apart from the price' too",
    "what": [
     "السعر",
     "الموعد",

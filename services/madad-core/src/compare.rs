@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, which_day};
+use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -487,6 +487,7 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     in_one(&mut lb, broken_b, |or| or != Or::Nothing || keep);
     with_point(&mut la, &lb, &|own, other| beside.touch(own, other));
     with_point(&mut lb, &la, &|own, other| beside.touch(other, own));
+    or_a_thousand(&mut la, &mut lb, &|own, other| beside.touch(own, other));
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
     with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
     let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
@@ -577,6 +578,28 @@ fn with_point(own: &mut Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range
             f.value = g.value.clone();
             f.also.clear();
         }
+    }
+}
+
+/// "750.000 دينار" is 750,000 in Iraq and 750 in Kuwait, and no ear hears a point. When both wrote so many digits, one side says the first
+/// and the other one the second: then the two are a doubt. When one ear wrote 750, it is 750.
+fn or_a_thousand(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let (toks_a, toks_b) = (&a.toks, &b.toks);
+    for f in a.every.iter_mut() {
+        let r = span(toks_a, f);
+        let there = |g: &&mut Fact| matches!(g.kind.as_str(), "amount" | "number") && (units_fit(f, g) || same_money(f, g)) && touch(&r, &span(toks_b, g));
+        let Some(g) = b.every.iter_mut().find(there) else { continue };
+        let Some(small) = or_a_thousandth(f).or_else(|| or_a_thousandth(g)) else { continue };
+        let is_small = |f: &Fact| f.value.num() == Some(small);
+        if is_small(f) || is_small(g) {
+            (f.value, g.value) = (Value::Num(small), Value::Num(small));
+        } else if f.value == g.value {
+            g.value = Value::Num(small);
+        } else {
+            continue;
+        }
+        f.also.clear();
+        g.also.clear();
     }
 }
 

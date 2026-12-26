@@ -561,7 +561,7 @@ impl Keeper {
         }
         let mine = reading_of(&fact);
         let is_odd = fact.state == State::Clear
-            && (mine == self.standing(i, &old.id) && self.is_odd(i, &old.id) || mine.is_some_and(|k| facts::in_pieces(&fact.kind, &fact.readings[k])));
+            && (mine == self.standing(i, &old.id) && self.is_odd(i, &old.id) || mine.is_some_and(|k| facts::in_pieces(&fact.kind, &fact.readings[k])) || facts::or_a_thousandth(&fact));
         if is_odd {
             fact.state = State::Held;
         }
@@ -1490,7 +1490,7 @@ mod tests {
     /// them a price, and our user can choose either one.
     #[test]
     fn a_price_in_two_pieces_is_a_question_that_only_our_user_closes() {
-        for (text, lang) in [("It is 8-1000 riyals.", "en"), ("It costs 6-6,000 dollars.", "en"), ("The rent is 9 to 7,000 rupees.", "en"), ("السعر 8، و60,000 درهم.", "ar")] {
+        for (text, lang) in [("It is 8-1000 riyals.", "en"), ("It costs 6-6,000 dollars.", "en"), ("The rent is 9 to 7,000 rupees.", "en"), ("السعر 8، و60,000 درهم.", "ar"), ("قطعة 8 و60 ألف درهم.", "ar"), ("الإيجار 750.000 دينار.", "ar")] {
             for heard_again in [false, true] {
                 let mut call = heard_by_both(text, lang, None, false);
                 let [doubt] = facts_of(&call).try_into().expect("one price");

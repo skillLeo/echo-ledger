@@ -1028,6 +1028,7 @@ pub(crate) struct Lists {
     pub(crate) same_money: Vec<HashSet<String>>,
     /// Money with three digits after its point: 12.500 KWD is twelve and a half.
     pub(crate) three_decimals: HashSet<String>,
+    pub(crate) three_decimals_maybe: HashSet<String>,
     /// hour -> (minute, 60): 90 minutes are an hour and a half. A month is no number of days.
     pub(crate) lengths: HashMap<String, (String, f64)>,
     two_meanings: HashMap<String, Vec<String>>,
@@ -1048,6 +1049,7 @@ pub(crate) fn lists() -> &'static Lists {
             between: strings(&d["range_link"]["between"]).iter().map(|w| fold(w, "ar")).collect(),
             same_money: d["units"]["same_currency"].as_array().into_iter().flatten().map(|p| strings(p).into_iter().collect()).collect(),
             three_decimals: strings(&d["units"]["three_decimals"]).into_iter().collect(),
+            three_decimals_maybe: strings(&d["units"]["three_decimals_maybe"]).into_iter().collect(),
             lengths: d["units"]["duration_length"]
                 .as_object()
                 .into_iter()
@@ -1480,7 +1482,7 @@ impl<'a> Reader<'a> {
 
     /// A new part of the line begins at word `i`.
     fn begins_part(&self, i: usize) -> bool {
-        begins_part(&self.toks, i)
+        i == 0 || self.toks.get(i).is_some_and(|t| t.gap.contains([',', '،', '.', '!', '?', '؟', ';', '؛', ':', '۔', '…', '\n']))
     }
 
     /// Nothing more of this part of the line stands at word `i`.
@@ -1999,7 +2001,7 @@ impl<'a> Reader<'a> {
 
     /// "8 و60 ألف" is 68,000, واحد و90,000 is 91,000 and "5 و70 درهم" is 75: Arabic says the ones, an "and" and the tens, and an engine
     /// writes digits for them. `at`: the tens behind the و. Only as the first words of a line or behind a price word: "month 7 and 20,000"
-    /// is no 27,000. Behind any other word it is a question (`ones_apart`).
+    /// is no 27,000. Behind any other word it is a question (`ones_apart`), so a word that is in no list never makes a wrong price.
     fn ones_and_tens(&self, i: usize, at: usize, cur: Option<f64>, last_scale: Option<f64>) -> Option<f64> {
         self.ones_before_tens(at, cur.filter(|_| at >= i + 2)?, last_scale).filter(|_| i == 0 && !self.is_piece || !self.has_own_number(i) && self.price_in_front(i))
     }
@@ -2018,13 +2020,17 @@ impl<'a> Reader<'a> {
             return None;
         }
         let (b, next) = (self.b, at + 1);
+        let scale = self.look(next).is_some_and(|k| k.kind == K::Scale);
+        if c >= 1000.0 && (size > 1.0 || scale) {
+            return None; // nobody says "two thousand and thirty-five thousand": the year 2005, and 30,000
+        }
         let there = |p: &Phrases| p.at(&self.toks, next, false).is_some();
         let small = || b.small_money.iter().any(|(words, _)| there(words));
         let length = self.duration_at(next).map(|(unit, _)| unit.name());
         if there(&b.month) || there(&b.clock_after) || self.part_of_day(next).is_some() || small() || length.as_deref() == Some("minute") {
             return None;
         }
-        let counts = size > 1.0 || tens >= 60.0 || length.is_some() || there(&b.percent) || there(&b.currency) || self.look(next).is_some_and(|k| k.kind == K::Scale) || self.thing_after(at);
+        let counts = size > 1.0 || tens >= 60.0 || length.is_some() || there(&b.percent) || there(&b.currency) || scale || self.thing_after(at);
         counts.then_some(c * size + d)
     }
 
@@ -2310,8 +2316,8 @@ impl<'a> Reader<'a> {
     }
 
     /// "8، و60,000" and "8 40,000" are 68,000 and 48,000 in Arabic, and "35. ألف" is 35,000: a comma, a full stop or a lost و inside of one
-    /// number. Not behind a word that has a number of its own: "package 8, 40,000 riyals". Behind a word that may have one, "the meeting 4
-    /// and 20,000", nobody can tell: the words stay, and it is a question.
+    /// number. Not behind a word that has a number of its own: "package 8, 40,000 riyals". With an "and", "the
+    /// meeting 4 and 20,000", nobody can tell: the words stay, and it is a question, whatever the other ear wrote.
     fn ones_apart(&self, a: &Fact, b: &Fact, (last, first): (usize, usize)) -> Option<Pieces> {
         if self.lang != "ar" || a.start != self.toks[last].start as i64 {
             return None;
@@ -2322,8 +2328,8 @@ impl<'a> Reader<'a> {
         let k = self.look(first)?;
         let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And);
         let nobody_knows = and && self.ones_before_tens(first, x, None).is_some();
-        // "the price of the unit 8 and 60,000": unit 8, or 68,000
-        if self.has_own_number(last) && !(nobody_knows && self.price_in_front(last - 1)) {
+        let is_two = if nobody_knows { last > 0 && lists().between.contains(self.word(last - 1)) } else { self.has_own_number(last) };
+        if is_two {
             return None;
         }
         let at = (a.start, self.toks[first].end as i64);
@@ -2336,7 +2342,7 @@ impl<'a> Reader<'a> {
             (_, true) => if k.and { cut(first) } else { gap(first).is_empty() },
             _ => false,
         };
-        let y = self.one_number(first).filter(|_| is_apart && (1.0..10.0).contains(&x))?;
+        let y = self.one_number(first).filter(|_| is_apart && (nobody_knows || (1.0..10.0).contains(&x)))?;
         let (size, in_digits) = self.thousand_of(first, y);
         let tens = if in_digits { (y / size).floor() } else { y };
         let is_tens = (20.0..=90.0).contains(&tens) && py_mod(tens, 10.0) == 0.0;
@@ -2345,11 +2351,7 @@ impl<'a> Reader<'a> {
             return None;
         }
         let written = if in_digits { x * size + y } else { x + y };
-        let or = match () {
-            _ if nobody_knows => Or::Two,
-            _ if !and && !k.and && x == 1.0 => Or::Said,
-            _ => Or::Nothing,
-        };
+        let or = if nobody_knows || !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
         Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: true, or })
     }
 
@@ -2650,7 +2652,8 @@ impl<'a> Reader<'a> {
         }
         if has_double_letter(&t[i]) {
             // an engine may write one that nobody said: غيّر متأكد is "not sure"
-            return !self.ends_part(i + 1) && [&b.change_what, &b.change_for].iter().any(|list| list.contains(&t[i + 1].word));
+            let what = if !self.ends_part(i + 1) && b.change_for.contains(&t[i + 1].word) { i + 2 } else { i + 1 };
+            return !self.ends_part(what) && b.change_what.contains(&t[what].word);
         }
         let please = |n: usize| b.change_please.at(t, n, false).map(|(_, m)| n + m);
         let end = (i + 1..t.len()).find(|n| self.begins_part(*n)).unwrap_or(t.len());
@@ -4041,15 +4044,21 @@ fn has_double_letter(t: &Token) -> bool {
     t.text.contains('\u{0651}')
 }
 
-/// غيّر with its double letter, and not as the first word of its part, where it asks for a change: "the manager changed the price". The
-/// same words without that letter are "not the price".
+/// غيّر with its double letter: "the manager changed the price". The same words without that letter are "not the price".
 pub(crate) fn is_changed_by_a_letter(toks: &[Token], i: usize) -> bool {
-    toks.get(i).is_some_and(|t| has_double_letter(t) && t.word.ends_with("غير")) && !begins_part(toks, i)
+    toks.get(i).is_some_and(|t| has_double_letter(t) && t.word.ends_with("غير"))
 }
 
-/// Word `i` is the first one of its part of the line.
-fn begins_part(toks: &[Token], i: usize) -> bool {
-    i == 0 || toks.get(i).is_some_and(|t| t.gap.contains([',', '،', '.', '!', '?', '؟', ';', '؛', ':', '۔', '…', '\n']))
+/// Money that has three digits after its point in one country and none in another one: a dinar with no country.
+pub fn has_maybe_three_decimals(unit: &str) -> bool {
+    lists().three_decimals_maybe.contains(unit)
+}
+
+/// A dinar with no country and three digits after the point, "750.000 دينار": 750,000 in Iraq and 750 in Kuwait. The smaller one.
+pub fn or_a_thousandth(f: &Fact) -> Option<f64> {
+    let is_maybe = f.kind == "amount" && f.unit.as_deref().is_some_and(has_maybe_three_decimals);
+    let v = f.value.num().filter(|_| is_maybe)?;
+    f.also.iter().filter_map(|(_, small)| small.num()).find(|small| *small * 1000.0 == v)
 }
 
 /// The 12.5 of "12.500": what it is when three digits stand after the point.

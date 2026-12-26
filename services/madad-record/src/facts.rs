@@ -115,10 +115,18 @@ pub fn nobody_says(text: &str, lang: &str, place: Place) -> bool {
     found.iter().any(|piece| read::overlap(piece.at, span) && piece.core.as_ref().is_some_and(|core| core.odd))
 }
 
-/// Whether a reading has the words of two numbers, "9 to 7,000 rupees". Whoever hears these words once more still does not know the price,
-/// so only a person can choose it.
+/// Whether a reading has the words of two numbers, "9 to 7,000 rupees", or a dinar that may be a thousandth, "750.000 دينار". Whoever hears
+/// these words once more still does not know the price, so only a person can choose it.
 pub fn in_pieces(kind: &str, reading: &Reading) -> bool {
     say::in_pieces(reading.kind.as_deref().unwrap_or(kind), reading)
+}
+
+/// Whether one reading of a fact is a thousandth of another one, in dinars with no country: "750.000 دينار" is 750,000 or 750. No ear hears
+/// which, so only a person can choose it.
+pub fn or_a_thousandth(fact: &Fact) -> bool {
+    let is_maybe = fact.kind == "amount" && fact.unit.as_deref().is_some_and(madad_core::key_facts::has_maybe_three_decimals);
+    let values: Vec<f64> = fact.readings.iter().filter(|_| is_maybe).filter_map(|reading| reading.value.as_ref()?.as_f64()).collect();
+    values.iter().any(|small| values.contains(&(small * 1000.0)) && *small != 0.0)
 }
 
 /// Whether two facts say the same: 9,000 and SAR 9,000 do. Never said (`null`) is only the same as never said, and two names

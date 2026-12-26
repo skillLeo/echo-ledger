@@ -66,15 +66,12 @@ final class Line
         return array_any($this->every, static fn (Fact $f): bool => $f->kind === 'duration' && Text::same($f->value, 1) && $f->unit === $per->value);
     }
 
-    /**
-     * غيّر with its double letter, and not as the first word of its part, where it asks for a change: "the manager changed the
-     * price". The same words without that letter are "not the price".
-     */
+    /** غيّر with its double letter: "the manager changed the price". The same words without that letter are "not the price". */
     public function isChangedByALetter(int $i): bool
     {
         $t = $this->toks[$i] ?? null;
 
-        return $t !== null && $i > 0 && str_contains($t->text, "\u{0651}") && str_ends_with($t->word, 'غير') && preg_match(Reader::PART, $t->gap) !== 1;
+        return $t !== null && str_contains($t->text, "\u{0651}") && str_ends_with($t->word, 'غير');
     }
 
     /**

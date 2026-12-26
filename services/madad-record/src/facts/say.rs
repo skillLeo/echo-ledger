@@ -285,7 +285,14 @@ fn as_written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Opt
 
 /// See [`super::in_pieces`].
 pub(super) fn in_pieces(kind: &str, reading: &Reading) -> bool {
-    counts(kind) && numbers_of(reading).len() > 1
+    counts(kind) && (numbers_of(reading).len() > 1 || is_dinar_or_thousandth(&reading.text))
+}
+
+/// "750.000 دينار": who writes these digits once more has not said the country.
+fn is_dinar_or_thousandth(words: &str) -> bool {
+    let words = latin_digits(words);
+    let found = madad_core::key_facts::read(&words, Some(madad_core::key_facts::guess_lang(&words)));
+    found.iter().any(|f| madad_core::key_facts::or_a_thousandth(f).is_some())
 }
 
 /// The numbers in the words of a reading. "4 و20 ألف" is 24,000 as a line of its own, and behind "the meeting" it can be 4 and 20,000: the

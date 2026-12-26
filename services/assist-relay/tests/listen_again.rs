@@ -229,9 +229,12 @@ async fn a_price_in_two_pieces_is_asked_at_once() {
         ("It is 8-1000 riyals.", "It is 8-1000 riyals.", "en", [81_000, 1_000]),
         ("It costs 6-6,000 dollars.", "It costs 6-6,000 dollars.", "en", [66_000, 6_000]),
         ("السعر 8، و60,000 درهم.", "السعر ثمانية، وستين ألف درهم.", "ar", [68_000, 60_000]),
+        // The plot may own the 8, and a dinar may be from Iraq or from Kuwait.
+        ("قطعة 8 و60 ألف درهم.", "قطعة 68 ألف درهم.", "ar", [60_000, 68_000]),
+        ("الإيجار 750.000 دينار.", "الإيجار 750.000 دينار.", "ar", [750_000, 750]),
     ] {
         // In time, and when the line has settled without ear 2 already.
-        for (after, unsure) in [(600, ""), (600, "7,000 60,000"), (1_700, "")] {
+        for (after, unsure) in [(600, ""), (600, "7,000 60,000 60 750.000"), (1_700, "")] {
             let relay = relay();
             relay.stage.does("mai-2.5", says(after, two));
             relay.stage.does("groq-whisper", says(500, two));
@@ -273,6 +276,8 @@ async fn a_price_in_two_pieces_without_ear_2_is_never_clear() {
         ("It is 6 to 7,000 dollars.", "It is 67,000 dollars.", "en"),
         ("Fitting is 200 and 50 dirhams.", "Fitting is 250 dirhams.", "en"),
         ("السعر 8، و60,000 درهم.", "السعر 68 ألف درهم.", "ar"),
+        ("قطعة 8 و60 ألف درهم.", "قطعة 68 ألف درهم.", "ar"),
+        ("الإيجار 750.000 دينار.", "الإيجار 750 دينار.", "ar"),
     ] {
         for (ear2, third, unsure) in [
             (fails(300, EngineError::Network), one, ""),
@@ -291,7 +296,7 @@ async fn a_price_in_two_pieces_without_ear_2_is_never_clear() {
             app.pass(10_000).await;
             let shown = app.now_shown();
             for fact in shown["facts"].as_array().unwrap() {
-                let is_whole = fact["value"].as_u64().is_some_and(|value| [97_000, 67_000, 250, 68_000].contains(&value));
+                let is_whole = fact["value"].as_u64().is_some_and(|value| [97_000, 67_000, 250, 68_000, 750].contains(&value));
                 assert!(fact["state"] != "clear" || is_whole, "{one} / {third} / {unsure}: {shown}");
             }
         }
