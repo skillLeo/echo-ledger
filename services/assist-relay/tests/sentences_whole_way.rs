@@ -201,7 +201,8 @@ async fn call(world: &World, n: usize, user: usize, row: &Row) -> (Option<Value>
 async fn all<T>(rows: &[Row], look: impl Fn(usize, &Row, Option<Value>, &[Value]) -> T) -> Vec<T> {
     let look = &look;
     let part = |first: usize| async move {
-        let world = World::with(knows).await;
+        // With the cards of check 4 too, which people do not see today: their sentences are among the 250.
+        let world = World::with_days_off(knows).await;
         world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [say::MODEL], "timeout_ms": 1_500, "most_asks": 100, "most_cents": 15}));
         let mut said = Vec::new();
         for (n, row) in rows.iter().enumerate().skip(first).step_by(AT_ONCE) {
