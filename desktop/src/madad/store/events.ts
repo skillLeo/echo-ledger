@@ -124,6 +124,8 @@ interface AnyLine {
   rev: number;
   start_ms: number;
   lang?: string;
+  /** Only without `lang`: what its side spoke when the line began. */
+  side_lang?: string;
   dialect?: string;
   speaker?: string;
   ears: number;

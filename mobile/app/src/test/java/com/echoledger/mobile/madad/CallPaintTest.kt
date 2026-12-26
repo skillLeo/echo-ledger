@@ -47,6 +47,14 @@ class CallPaintTest {
         CallState("live", checks = checks, sides = CallState.Sides(me = CallState.Side("ar"), them = CallState.Side("ur")))
 
     @Test
+    fun `a line from before a change of language stays in the one its side spoke then`() {
+        val line = theirs(translation = null).copy(lang = null, sideLang = "en")
+        assertEquals("en", paint(line, call = call("on")).big.lang)
+        assertEquals("without it the line is in the language of its side now", "ur", paint(line.copy(sideLang = null), call = call("on")).big.lang)
+        assertEquals("what the engine named counts more", "ar", paint(line.copy(lang = "ar"), call = call("on")).big.lang)
+    }
+
+    @Test
     fun `while the person speaks, what may still change is grey in both rows`() {
         val moving = theirs(translation = CallLine.Translation("en", "So it's seven", "moving", 7))
             .copy(state = "moving", lang = "ar", shown = CallLine.Shown("إذن سبعة آلاف", stable = 4))

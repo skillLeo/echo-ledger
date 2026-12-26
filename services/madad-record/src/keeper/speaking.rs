@@ -33,6 +33,8 @@ pub struct Speaking {
     /// So many of them are final. That never changes.
     firm: usize,
     lang: Option<String>,
+    /// What its side spoke when it began.
+    side_lang: String,
     dialect: Option<String>,
     speaker: Option<String>,
     /// The first words of ear 1's text that stand in the line before this one already ([`Over`]).
@@ -162,6 +164,7 @@ impl Keeper {
             said: Vec::new(),
             firm: 0,
             lang: None,
+            side_lang: self.side_lang(side).to_string(),
             dialect: None,
             speaker: None,
             skip,
@@ -285,6 +288,7 @@ impl Keeper {
         self.by_id.insert(line.id.clone(), i);
         self.lines.push(Entry {
             line,
+            side_lang: speaking.side_lang.clone(),
             ear_line: speaking.ear_line,
             phase: Phase::Speaking,
             highest: 0,
