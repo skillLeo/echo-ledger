@@ -441,6 +441,9 @@ final class ValueGate
         if ($money && Nearby::isOnlyAtFirst($here)) {
             return Refusal::Condition;
         }
+        if ($kind === 'price' && Steps::isFor($here)) {
+            return Refusal::Range;
+        }
         // "The website is 80% done": a percentage is a part of the price only when something says so.
         if ($money && $fact->kind === 'percent' && $line->isRead($fact) && ! Nearby::stands('share', $here, 'clause') && ! ($kind === 'payment' && (self::isPaid($here) || self::isOtherShare($line, $before)))) {
             return Refusal::Use;

@@ -350,7 +350,7 @@ final class Belongs
         if ($next === []) {
             return 'piece';
         }
-        $isNumber = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->start === $at + $next[0]->start && in_array($fact->kind, ['number', 'amount', 'duration', 'percent'], true) && $fact->value !== 1) !== [];
+        $isNumber = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->start <= $at + $next[0]->start && $fact->end > $at + $next[0]->start && in_array($fact->kind, ['number', 'amount', 'duration', 'percent'], true) && $fact->value !== 1) !== [];
         if ($isNumber || Text::startsWithDigit($next[0]->word) || Words::startsWith('part_of_year', $rest, $lang)) {
             return null;
         }

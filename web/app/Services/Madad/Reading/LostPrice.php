@@ -11,6 +11,7 @@ use App\Services\Madad\Facts\Nearby;
 use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\Facts\Steps;
 use App\Services\Madad\Facts\ValueGate;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
@@ -81,7 +82,9 @@ final readonly class LostPrice
             [$here, $price] = $isChange ? [null, null] : self::value($line, $claim) ?? [null, null];
             // "I have eight lamps here" counts them.
             $isCount = $here !== null && $price < 100 && array_any($names->in($line), static fn (Named $one): bool => $one->from >= $here->to && Nearby::words($line, $here->to, $one->from) === 0);
-            ($price === null && ! $isChange) || $isCount ? null : $unread[] = ['topic' => $claim->topic, 'line' => $line, 'price' => $price];
+            // "Eighty if you take ten", "eighty for more than twenty": for one of them the old price holds.
+            $isOnlyIf = $here !== null && (Words::has('condition', $here->sentence(PHP_INT_MAX)->text(), $line->lang()) || Steps::isFor($here));
+            ($price === null && ! $isChange) || $isCount || $isOnlyIf ? null : $unread[] = ['topic' => $claim->topic, 'line' => $line, 'price' => $price];
         }
 
         return new self(new Claims($claims, $placed->topics), $back, $earlier, $unread);
