@@ -256,6 +256,12 @@
    "ur": ["میرے لیے", "ہمارے لیے", "مجھے", "ہمیں", "میں", "ہم", "جی", "بھائی", "معاف کریں"],
    "ur-Latn": ["mere liye", "hamare liye", "mujhe", "hamein", "main", "hum", "ji", "bhai", "sorry"]
   },
+  "only_a_part": {
+   "en": ["deposit", "deposit of", "advance", "in advance", "advance of", "upfront", "up front", "down payment", "down payment of", "first payment", "first payment of", "second payment", "second payment of", "final payment", "final payment of", "part payment", "instalment", "installment", "remaining"],
+   "ar": ["مقدم", "مقدما", "عربون", "دفعة", "دفعة أولى", "قسط", "الباقي", "المتبقي"],
+   "ur": ["ایڈوانس", "پیشگی", "بیعانہ", "قسط", "بقایا", "باقی"],
+   "ur-Latn": ["advance", "peshgi", "bayana", "deposit", "qist", "baqaya", "baqi", "baaki"]
+  },
   "links": {
    "en": ["be", "is", "are", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that"],
    "ar": ["يكون", "تكون", "راح", "راح يكون", "هو", "هي", "هذا", "هذي", "فيه", "فيها", "عليه", "عليها"],

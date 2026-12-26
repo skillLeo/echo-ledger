@@ -57,12 +57,14 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
     }
     let denied = later.denied();
     let is_question = later.answer().is_some_and(|answer| answer.act == Act::Question);
+    // "4,500 is a lot but I will pay it": it may be the newer price, whatever else it is.
+    let is_in_doubt = |fact: usize| said::refused(known, at, fact) == Refused::Perhaps;
     let is_another = |fact: usize, takes_back: bool| {
         let (said, value) = (&later.line.facts[fact], as_like(known, &later.line.facts[fact], now));
         let is_open = said.range.is_some() || !said.also.is_empty() || !said.two_meanings.is_empty();
         let is_for_the_checks = || finding.what.before().is_some_and(|before| value::same(&known.in_code(before), &value)) && said.range.is_none();
         let is_out = match card {
-            Card::Open => said.state != State::Clear || later.is_asked(&later.places[fact], is_question) || is_for_the_checks(),
+            Card::Open => said.state != State::Clear || (!is_in_doubt(fact) && (later.is_asked(&later.places[fact], is_question) || is_for_the_checks())),
             Card::Away | Card::New => later.is_asked(&later.places[fact], is_question),
             Card::Late => false,
         };
@@ -72,7 +74,7 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
     if let Some(answer) = later.answer() {
         return answer.facts.iter().any(|pointed| {
             let Some(topic) = pointed.topic.iter().chain(&pointed.covers).find(|topic| finding.is_about(topic)) else { return false };
-            let takes_back = pointed.when == Use::NotThis || denied.contains(&pointed.fact);
+            let takes_back = (pointed.when == Use::NotThis || denied.contains(&pointed.fact)) && !is_in_doubt(pointed.fact);
             let is_the_whole = || known.topic(topic).map_or(pointed.is == Is::Total, |topic| said::is_the_whole(known, at, pointed, topic));
             // Only a new card is careful with a number of which nobody knows what it is.
             let is_of_its_kind = takes_back || is_the_whole() || (pointed.is == Is::Other && !is_on_the_screen);
@@ -85,7 +87,7 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
     names.dedup();
     let others = names.iter().filter(|name| !finding.is_about(name)).count();
     // Both ends of "4,500 to 4,600" are one number.
-    let mut numbers: Vec<&str> = later.numbers().filter(|(fact, _)| (!is_on_the_screen || is_a_price(known, at, finding, now, *fact)) && is_another(*fact, denied.contains(fact))).map(|(_, fact)| fact.range.as_ref().map_or(fact.id.as_str(), |range| range.with.as_str().min(&fact.id))).collect();
+    let mut numbers: Vec<&str> = later.numbers().filter(|(fact, _)| (!is_on_the_screen || is_a_price(known, at, finding, now, *fact)) && is_another(*fact, denied.contains(fact) && !is_in_doubt(*fact))).map(|(_, fact)| fact.range.as_ref().map_or(fact.id.as_str(), |range| range.with.as_str().min(&fact.id))).collect();
     numbers.dedup();
     let numbers = numbers.len();
     numbers > others || (numbers > 0 && others < names.len())
@@ -105,9 +107,10 @@ fn is_a_price(known: &Known, at: usize, finding: &Finding, now: &Worth, fact: us
     let is_its_name = |word: &Range<usize>| named.iter().any(|named| named.words.start < word.end && word.start < named.words.end);
     let is_beside = |word: &Range<usize>| clause.contains(&word.start) && (word.end == place.start || word.start == place.end);
     let is_one = |word: &Range<usize>| is_beside(word) && !is_its_name(word);
-    // "4,500 more or less" is about 4,500.
-    let is_a_difference = || !said.soft && topic.kind == TopicKind::Price && words::places(&[List::Change], &seen.words, seen.lang).any(|word| is_one(&word));
-    (matches!(said.kind.as_str(), "amount" | "percent") || has_a_word() || is_the_deal()) && !year.1 && !phone.1 && !is_a_difference()
+    // "4,500 more or less" is about 4,500. "3,500 at the end" may be all of it, "a deposit of 2,000" is not.
+    // And "4,500 زیادہ نہیں" is no "4,500 more".
+    let is_no_whole = || !said.soft && said::refused(known, at, fact) == Refused::No && topic.kind == TopicKind::Price && words::places(&[List::Change, List::OnlyAPart], &seen.words, seen.lang).any(|word| is_one(&word));
+    (matches!(said.kind.as_str(), "amount" | "percent") || has_a_word() || is_the_deal()) && !year.1 && !phone.1 && !is_no_whole()
 }
 
 /// Of one kind, and not so far away that it is hardly about the same thing. Another money or another time is still a price.
