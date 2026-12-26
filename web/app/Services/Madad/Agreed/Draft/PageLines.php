@@ -234,7 +234,9 @@ final class PageLines
         }
         try {
             $price = isset($point->value['of']) ? [self::publicLine($lines[$point->value['of']])] : [];
-            Body::checked(['people' => self::PEOPLE, 'points' => [...$price, self::publicLine(self::line($point, $words, $languages))]]);
+            // A value that the owner still has to tap is checked as if it stood there: "on Thursday" in the words would not go with it.
+            $filled = $point->value === [] && $point->options !== [] ? $point->with($point->options[0]) : $point;
+            Body::checked(['people' => self::PEOPLE, 'points' => [...$price, self::publicLine(self::line($filled, $words, $languages))]]);
         } catch (Refused) {
             return Problem::NotWritten;
         }
@@ -318,7 +320,7 @@ final class PageLines
         return match (true) {
             isset($call['ordered'][$quote->line->ref]) => Problem::Order,
             Said::isMaybe($sentence, $lang) => Problem::Maybe,
-            count(DayOnPage::in($quote->line->text, $quote->from, $quote->to, $lang, $call['day'], PointGate::near($call['lines'], $quote->line->ref))) > 1 => Problem::TwoDays,
+            count(DayOnPage::in($quote->line->text, $quote->from, $quote->to, $lang, $call['day'], PointGate::near($call['lines'], $quote->line->ref))) > 0 => Problem::TwoDays,
             default => Problem::Missing,
         };
     }

@@ -55,7 +55,8 @@ it('makes the lines of a page from a call, and reads, writes and checks once', f
 
     $seen = draftSeen($w);
     expect($seen['state'])->toBe('ready')
-        ->and(draftLinesOf($seen))->toBe(['Website {"money":500000,"unit":"SAR"} ask which money was meant', 'Photos {"date":"2027-01-07"}'])
+        ->and(draftLinesOf($seen))->toBe(['Website {"money":500000,"unit":"SAR"} ask which money was meant', 'Photos null ask two days are possible'])
+        ->and($seen['page']['lines'][1]['options'])->toBe([['date' => '2027-01-07']]) // even one day alone waits for the tap
         ->and(array_column($seen['page']['not_said'], 'id'))->toBe(['changes', 'hosting'])
         ->and($seen['page']['now'])->toBe(['confirm', 'price or date'])
         ->and([$this->model->asked, $this->writer->asked, $this->second->asked])->toBe([1, 1, 1])
@@ -362,7 +363,13 @@ it('asks which voice is the owner when a recording has one channel', function ()
 });
 
 it('gives a page of two languages to Body as it stands', function () {
-    $w = draftCall();
+    $dated = draftCall();
+    draftWanted($dated, ['en', 'ar']);
+    draftRun();
+    // A price without its money and a day that nobody has tapped: nothing of them goes on a page.
+    expect(app(PageDrafts::class)->body($dated['session'], $dated['user'], array_column(draftSeen($dated)['page']['lines'], 'id'))['points'])->toBe([]);
+
+    $w = draftCall(DRAFT_CALL_WITHOUT_A_DAY);
     draftWanted($w, ['en', 'ar']);
     draftRun();
     $lines = draftSeen($w)['page']['lines'];
@@ -374,7 +381,7 @@ it('gives a page of two languages to Body as it stands', function () {
 });
 
 it('forgets a tap when the line is another one by now', function () {
-    $w = draftCall();
+    $w = draftCall(DRAFT_CALL_WITHOUT_A_DAY);
     draftWanted($w);
     draftRun();
     $before = array_column(draftSeen($w)['page']['lines'], null, 'id');

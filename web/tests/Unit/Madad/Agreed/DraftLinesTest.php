@@ -26,9 +26,9 @@ require_once __DIR__.'/Support/short_calls.php';
  */
 function draftLine(array $of, array $words): array
 {
-    $of += ['kind' => 'price', 'group' => 'price_dates', 'quote' => 'The website is 5,000 riyals', 'lang' => 'en', 'who' => null, 'value' => ['money' => 500000, 'unit' => 'SAR'], 'note' => [], 'topic' => [], 'asks' => []];
+    $of += ['kind' => 'price', 'group' => 'price_dates', 'quote' => 'The website is 5,000 riyals', 'lang' => 'en', 'who' => null, 'value' => ['money' => 500000, 'unit' => 'SAR'], 'note' => [], 'topic' => [], 'asks' => [], 'options' => []];
     $lines = Lines::ofCall([['start_ms' => 0, 'end_ms' => 4000, 'speaker' => 'Me', 'language' => $of['lang'], 'words' => [], 'text' => $of['quote'].'.'], ['start_ms' => 5000, 'end_ms' => 7000, 'speaker' => 'Client', 'language' => 'en', 'words' => [], 'text' => 'Okay, agreed.']], null);
-    $point = new Point('p1', $of['group'], $of['kind'], $of['who'], $of['topic'], null, $of['value'], [['L1', $of['quote']], ['L2', 'Okay, agreed.']], [$of['quote'], $of['lang']], 0, 4000, [0, 0], $of['group'] !== 'tasks', $of['note'], $of['asks']);
+    $point = new Point('p1', $of['group'], $of['kind'], $of['who'], $of['topic'], null, $of['value'], [['L1', $of['quote']], ['L2', 'Okay, agreed.']], [$of['quote'], $of['lang']], 0, 4000, [0, 0], $of['group'] !== 'tasks', $of['note'], $of['asks'], $of['options']);
     $points = new ReflectionClass(Points::class)->newInstanceWithoutConstructor();
     $points->points = [$point];
 
@@ -77,6 +77,8 @@ it('leaves out a line that says more, less or something else', function (array $
     'the languages say two things' => [['quote' => 'The website with 8 pages and 2 forms is 5,000 riyals'], ['en' => line('Website', '8 pages'), 'ar' => line('الموقع', '2 نموذج')], Problem::Languages],
     'a word a page never says' => [[], ['en' => line('Website', 'This is legally binding')], Problem::Forbidden],
     'a name nobody said' => [SEND_ON_THURSDAY, ['en' => line('First pages', 'Send them to Marlow')], Problem::OtherMeaning],
+    'a weekday that is still a question' => [['value' => [], 'asks' => [Problem::TwoDays], 'options' => [['date' => '2027-01-07']]] + SEND_ON_THURSDAY, ['en' => line('First pages', 'Sent on Thursday')], Problem::NotWritten],
+    'a tomorrow that is still a question' => [['value' => [], 'asks' => [Problem::TwoDays], 'options' => [['date' => '2027-01-06']], 'quote' => 'I will send the first pages tomorrow'] + SEND_ON_THURSDAY, ['en' => line('First pages', 'Sent tomorrow')], Problem::NotWritten],
     'one language is missing' => [[], ['en' => line('Website'), 'ar' => line('')], Problem::NotWritten],
     'a whole speech' => [[], ['en' => line('Website', str_repeat('very nice pages and ', 8))], Problem::NotWritten],
     '"maybe" is lost' => [['kind' => 'promise', 'group' => 'tasks', 'who' => 'me', 'quote' => 'Maybe I can bring the photos', 'value' => [], 'asks' => [Problem::Maybe]], ['en' => line('Photos', 'Bring the photos')], Problem::OtherMeaning],

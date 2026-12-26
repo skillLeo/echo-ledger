@@ -187,19 +187,34 @@ final class Points
         // A line with a day has no "if" beside it: "on Sunday, if you pay" stays as it was said, in words.
         if (in_array($fact['kind'], ['date', 'promise', 'payment'], true) && ! Said::isIf($quote->sentence()->text(), $quote->line->lang())) {
             $days = DayOnPage::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::near($this->call['lines'], $quote->line->ref));
-            $over = array_filter($days, fn (string $day): bool => $day < $this->about['day']);
-            if ($over !== []) {
-                return count($over) === count($days) ? Problem::OtherPerson : ['value' => [], 'asks' => [Problem::TwoDays], 'options' => self::dates($days)];
+            if ($days === []) {
+                return ['value' => [], 'asks' => $asks, 'options' => []];
+            }
+            if (array_all($days, fn (string $day): bool => $day < $this->about['day'])) {
+                return Problem::OtherPerson;
             }
 
-            return match (count($days)) {
-                0 => ['value' => [], 'asks' => $asks, 'options' => []],
-                1 => ['value' => ['date' => $days[0]], 'asks' => $asks, 'options' => []],
-                default => ['value' => [], 'asks' => [...$asks, Problem::TwoDays], 'options' => self::dates($days)],
-            };
+            // Code never prints a day by itself, not even "tomorrow": it offers days, and the owner taps the right one.
+            return ['value' => [], 'asks' => [...$asks, Problem::TwoDays], 'options' => self::dates([...$days, ...$this->daysOfYes($fact)])];
         }
 
         return ['value' => [], 'asks' => $asks, 'options' => []];
+    }
+
+    /**
+     * "Okay, but Friday is better": the days of the answer belong to the choice. A "but" is no yes, so without one it is the line
+     * right behind, when the other side says it.
+     *
+     * @param  Read  $fact
+     * @return list<string>
+     */
+    private function daysOfYes(array $fact): array
+    {
+        $line = $this->lines['L'.((int) $fact['line'] + 1)] ?? null;
+        $behind = $this->lines['L'.((int) $fact['line'] + 2)] ?? null;
+        $yes = $this->lines['L'.((int) ($fact['answer']['segment_index'] ?? -1) + 1)] ?? ($behind?->side === $line?->side ? null : $behind);
+
+        return $yes === null ? [] : array_values(array_filter(PossibleDays::named($yes->text, $yes->lang(), $this->about['day']), fn (string $day): bool => $day >= $this->about['day']));
     }
 
     /**
@@ -375,6 +390,9 @@ final class Points
      */
     private static function dates(array $days): array
     {
+        $days = array_values(array_unique($days));
+        sort($days);
+
         return array_map(static fn (string $day): array => ['date' => $day], $days);
     }
 

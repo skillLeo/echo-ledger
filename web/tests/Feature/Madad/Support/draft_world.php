@@ -98,6 +98,8 @@ final class PretendSecondReader implements SecondReader
 
 const DRAFT_CALL = [['Me', 'The website is five thousand riyals.'], ['Client', 'Okay, agreed.'], ['Me', 'I will send the photos on Thursday the 7th.'], ['Client', 'Thank you.']];
 
+const DRAFT_CALL_WITHOUT_A_DAY = [DRAFT_CALL[0], DRAFT_CALL[1], ['Me', 'I will send the photos.'], DRAFT_CALL[3]];
+
 /** A finished call of a file, and nobody has read it yet. */
 function draftCall(array $said = DRAFT_CALL, array $call = []): array
 {

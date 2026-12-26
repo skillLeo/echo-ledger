@@ -12,11 +12,13 @@ use DateTimeImmutable;
 use DateTimeZone;
 
 /**
- * Which day may a line of a page print? One: it is sure. More: the owner taps the right one. None: the words stay as they were said.
+ * Which days does the owner get to tap for a day of the call? None: the words stay as they were said.
  *
- * No list of words knows every way to say that a day is over or another one ("we painted it on Monday", "I am away until the 12th",
- * "the week after"). So nothing is looked for that could make a day wrong; only these are sure, and everything else is a question:
- *  - two parts right beside each other that say the same day: "Thursday the 14th", الاثنين 18, "Monday, 18 January"
+ * A page never prints one of these days by itself, not even when the list has only one (Points). No list of words knows every way to
+ * say that a day is over or another one: "we painted it on Monday", "Thursday the 14th or the day after", "on the same day",
+ * "I will send you on Thursday 21 photos". So this class only makes the list short and right, and the tap makes the day.
+ * One day alone is offered for:
+ *  - two parts right beside each other that say the same day: "Thursday the 14th", "Monday, 18 January"
  *  - "the 10th of next month", and a date with its year
  *  - today, tomorrow and the day after, in a sentence that says one single thing and names no other time; کل only with "I will"
  */
@@ -51,9 +53,14 @@ final class DayOnPage
         $groups = self::groups($text, $lang, $from - $start, $to - $start);
         [$first, $last] = Sentences::around($line, $from, $to, clauses: false);
         $sentence = mb_substr($line, $first, $last - $first, 'UTF-8');
-        $sure = count($groups) === 1 ? self::sure($groups[0], $text, $sentence, $lang, $callDay) : null;
-        if ($sure !== null) {
-            return [$sure];
+        $likely = count($groups) === 1 ? self::likely($groups[0], $text, $sentence, $lang, $callDay) : null;
+        if ($likely !== null) {
+            // "On Thursday 21 photos": the number can count something, and then the coming Thursday was meant.
+            $isCount = in_array('number', array_column($groups[0], 'kind'), true);
+            $days = array_values(array_unique([$likely, ...$isCount ? PossibleDays::of(self::words([$groups[0][0]], $text), $lang, $callDay) : []]));
+            sort($days);
+
+            return $days;
         }
         $coming = array_merge([], ...array_map(static fn (array $group): array => PossibleDays::of(self::words($group, $text), $lang, $callDay), $groups));
         // Two times in one sentence: the owner chooses between them. One alone: this one, the one before and the one behind it.
@@ -94,7 +101,7 @@ final class DayOnPage
     }
 
     /** @param  non-empty-list<Fact>  $group */
-    private static function sure(array $group, string $text, string $sentence, string $lang, string $callDay): ?string
+    private static function likely(array $group, string $text, string $sentence, string $lang, string $callDay): ?string
     {
         if (count($group) === 1 && $group[0]->kind === 'day') {
             $later = array_search($group[0]->value, self::NEAR, true);
@@ -170,7 +177,7 @@ final class DayOnPage
     }
 
     /**
-     * Which other months and weeks were spoken of near it. They only make the choice longer, and never a day sure.
+     * Which other months and weeks were spoken of near it. They only make the choice longer.
      *
      * @param  list<string>  $near
      * @return array{0: list<DateTimeImmutable>, 1: list<int>} the first day of each month, and how many weeks later

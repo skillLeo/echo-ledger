@@ -130,9 +130,10 @@ it('lets the owner choose when a day can be two days', function () {
         ->and($points->points[0]->options)->toBe([['date' => '2027-01-07'], ['date' => '2027-01-14']])
         ->and($points->points[0]->asks)->toBe([Problem::TwoDays])
         ->and(sureLines($of('We go live next Thursday.', 'date')))->toBe([])
-        // A weekday alone is a question too: which week was meant stands in no word that code could be sure of.
+        // A weekday alone is a question too, and so is every other day: which one was meant stands in no word that code could be sure of.
         ->and(sureLines($of('We start on Thursday.', 'date')))->toBe([])
-        ->and(sureLines($of('We start on Thursday the 14th.', 'date')))->toBe(['price_dates {"date":"2027-01-14"}']);
+        ->and(sureLines($of('We start on Thursday the 14th.', 'date')))->toBe([])
+        ->and($of('We start on Thursday the 14th.', 'date')->points[0]->options)->toBe([['date' => '2027-01-14']]);
 });
 
 it('takes no price that comes with an order to the machine', function (string $lang, string $order) {
@@ -238,7 +239,7 @@ it('never takes a hope, a wish or the work of somebody else for a task of the sp
     ['ar', 'أنا أنتظر الرسومات'], ['ar', 'قلت لك أرسل الرسومات'], ['ar', 'أنا أبغى الرسومات'], ['ur', 'میں انتظار کروں گا'], ['ur', 'میں مصروف ہوں، نقشے لے آئیں'], ['ur-Latn', 'aap naqshay bhejenge'],
 ]);
 
-it('is sure of a day only when two things say the same one', function (string $lang, string $said, ?string $day, string $callDay = '2027-01-05') {
+it('offers one day alone only when two things say the same one', function (string $lang, string $said, ?string $day, string $callDay = '2027-01-05') {
     $days = DayOnPage::in($said, 0, mb_strlen($said), $lang, $callDay);
 
     expect(count($days) === 1 ? $days[0] : null)->toBe($day);
@@ -272,15 +273,31 @@ it('gives nobody a name in a sentence that says two things', function (string $l
     ['ar', 'بدفع لك وتجيب الرسومات'], ['ar', 'أنا متأكد أنك تجيب الرسومات'], ['ur', 'میں پیسے دوں گا اور نقشے بھیج دینا'], ['ur', 'میں پیسے دوں گا نقشے بھیج دینا'], ['ur-Latn', 'main paise dunga aur naqshay bhej dena'],
 ]);
 
-it('asks when the yes names another day than the one it answers', function (string $yes, bool $isSure) {
+it('offers the day of the yes beside the day that it answers', function (string $yes, array $days) {
     $points = smallPoints([1 => ['me', 'We meet on Friday the 15th.', 'en'], 2 => ['them', $yes, 'en']], [[1, 'We meet on Friday the 15th', 'date', 2, $yes]]);
 
-    expect($points->points)->toHaveCount(1)->and(in_array(Problem::TwoDays, $points->points[0]->asks, true))->toBe(! $isSure);
-})->with([['Okay, Friday or Saturday.', false], ['Agreed, Friday or Sunday, both are fine.', false], ['Okay, Friday the 15th.', true], ['Okay, agreed.', true]]);
+    expect($points->points)->toHaveCount(1)->and($points->points[0]->value)->toBe([])->and($points->points[0]->asks)->toContain(Problem::TwoDays)
+        ->and(array_column($points->points[0]->options, 'date'))->toBe($days);
+})->with([['Okay, Friday or Saturday.', ['2027-01-08', '2027-01-09', '2027-01-15']], ['Okay, but Sunday is better.', ['2027-01-10', '2027-01-15']], ['Okay, Friday the 15th.', ['2027-01-15']], ['Okay, agreed.', ['2027-01-15']], ['No, before Sunday.', ['2027-01-15']]]);
+
+it('never prints a day by itself, whatever was said', function (string $lang, string $said, string $kind = 'promise', string $yes = 'Okay, agreed.') {
+    $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', $yes, 'en']], [[1, $said, $kind, 2, $yes]]);
+
+    expect(array_filter($points->points, static fn (Point $point): bool => isset($point->value['date'])))->toBe([])
+        ->and(array_filter($points->points, static fn (Point $point): bool => $point->options !== [] && ! in_array(Problem::TwoDays, $point->asks, true)))->toBe([]);
+})->with([
+    ['en', 'I will bring it tomorrow'], ['en', 'We open on 20 June 2027', 'date'], ['en', 'We meet on Friday the 15th', 'date'], ['en', 'We meet on Friday the 15th or the day after', 'date'], ['en', 'I will bring you on Friday 15 lamps'], ['en', "I will bring you today's drawings"], ['en', 'I will bring it tomorrow', 'promise', 'Okay, but Friday is better.'],
+    ['ar', 'بجيب لك الرسومات في نفس اليوم'], ['ar', 'بجيب لك الرسومات في اليوم التالي'], ['ar', 'بجيب لك الجمعة 15 لمبة'], ['ar', 'بجيب لك الرسومات بكرة بعده'], ['ar', 'نبدأ الجمعة، يوم 15 نخلص', 'date'], ['ar', 'نجتمع الجمعة 15 يناير أو اللي بعده', 'date'],
+    ['ur', 'میں کل چار نقشے بھیجوں گا'], ['ur', 'کام جمعہ 15 جنوری کو یا اس کے بعد شروع ہوگا', 'date'], ['ur', 'میں کل نقشے بھیج دوں گا'], ['ur-Latn', 'main kal naqshay bhej dunga'],
+]);
+
+it('never prints a day of a made-up call by itself', function (array $call) {
+    expect(array_filter(shortCallPoints($call, lies: true)->points, static fn (Point $point): bool => isset($point->value['date'])))->toBe([]);
+})->with(shortCalls());
 
 it('offers a short list of days and no senseless one', function (string $said, array $days) {
     expect(DayOnPage::in($said, 0, mb_strlen($said), 'en', '2027-01-05'))->toBe($days);
 })->with([
     ['We meet on Friday', ['2027-01-01', '2027-01-08', '2027-01-15']], ['We meet next Friday', ['2027-01-08', '2027-01-15']], ['We meet on the 12th', ['2026-12-12', '2027-01-12', '2027-02-12']], ['We meet on 20 June', ['2026-06-20', '2027-06-20']],
-    ['We meet on Friday or on the 20th', ['2027-01-08', '2027-01-20']], ['We paint tomorrow and open on Friday', ['2027-01-06', '2027-01-08']], ['We paint tomorrow or the day after', ['2027-01-06', '2027-01-07']], ['We meet before Friday', []],
+    ['We meet on Friday or on the 20th', ['2027-01-08', '2027-01-20']], ['We paint tomorrow and open on Friday', ['2027-01-06', '2027-01-08']], ['We paint tomorrow or the day after', ['2027-01-06', '2027-01-07']], ['We meet before Friday', []], ['I will bring you on Friday 15 lamps', ['2027-01-08', '2027-01-15']],
 ]);
