@@ -371,7 +371,7 @@ final class Shell
         $list = [
             ['home', 'Home', '', Dashboard::getUrl(panel: 'app'), 'dashboard start overview', true],
             ['library', 'Library', '', CaptureSessionResource::getUrl('index', panel: 'app'), 'recordings calls voice notes', CaptureSessionResource::canAccess()],
-            ['projects', PlaceNames::key('name'), '', ClientResource::getUrl('index', panel: 'app'), 'folders customers', ClientResource::canAccess()],
+            ['projects', PlaceNames::key('name'), '', PeoplePages::home('app'), 'folders customers', ClientResource::canAccess()],
             ['activity', 'Activity', '', Activity::getUrl(panel: 'app'), 'notifications bell problems', Activity::canAccess()],
             ['upload', 'Upload', '', Upload::getUrl(panel: 'app'), 'import files add audio video', Upload::canAccess()],
             ['search', 'Search', '', Search::getUrl(panel: 'app'), 'find words transcript', Search::canAccess()],

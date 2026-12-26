@@ -10,6 +10,7 @@ use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Pages\LiveAssist\AssistPrepPage;
 use App\Filament\Pages\LiveAssist\AssistReportPage;
 use App\Filament\Pages\Madad\OnTheScreen;
+use App\Filament\Pages\Madad\Person;
 use App\Filament\Pages\Upgrade\PayForPlan;
 use App\Filament\Pages\Upgrade\RequestStatus;
 use App\Filament\Pages\Upgrade\SendReceipt;
@@ -81,7 +82,7 @@ uses(ApiClient::class);
 const PRIVATE_DOORS_OWN_COPY = 'export of the whole account';
 
 /** The doors that may show Bob his own facts, agreements and topics: his full copy. Add his own pages here, nothing else. */
-const PRIVATE_DOORS_THAT_SHOW_FACTS = [PRIVATE_DOORS_OWN_COPY];
+const PRIVATE_DOORS_THAT_SHOW_FACTS = [PRIVATE_DOORS_OWN_COPY, 'People', 'Person', 'Person tab facts', 'Person tab calls', 'Person tab documents', 'Person tab rules'];
 
 beforeEach(function () {
     Fx::fakeRecordingsDisk();
@@ -290,7 +291,7 @@ it('shows Bob\'s private rule on no page, tab, widget or search of the console, 
         'start_ms' => 0, 'end_ms' => 900, 'lang' => 'en', 'ears' => 2, 'heard' => ['text' => 'Good morning'], 'shown' => ['text' => 'Good morning', 'from' => 'ear1'], 'facts' => []]]]));
     $records = [CaptureSession::class => $b['session'], Client::class => $b['client'], Device::class => $b['device']];
     $ids = [
-        OnTheScreen::class => ['recording' => $b['session']->id],
+        OnTheScreen::class => ['recording' => $b['session']->id], Person::class => ['project' => $b['client']->id],
         AssistPrepPage::class => ['prep' => $b['assistPrep']->id], AssistReportPage::class => ['session' => $b['assistSession']->id],
         PayForPlan::class => ['request' => $b['upgrade']->id], RequestStatus::class => ['request' => $b['upgrade']->id], SendReceipt::class => ['request' => $b['upgrade']->id],
     ];
@@ -330,6 +331,10 @@ it('shows Bob\'s private rule on no page, tab, widget or search of the console, 
     foreach (['overview', 'recordings', 'screens', 'files', 'ask', 'rules', 'memory', 'members', 'settings'] as $tab) {
         $open("project tab {$tab}", route('filament.app.resources.clients.view', ['record' => $b['client']->id, 'tab' => $tab]));
     }
+    // His own page of the project, with the tab where his rules are: it counts them, and their words come only when he presses Show.
+    foreach ($allOn ? Person::TABS : [] as $tab) {
+        $open("Person tab {$tab}", Person::getUrl(['project' => $b['client']->id, 'tab' => $tab]));
+    }
     foreach ($panel->getWidgets() as $widget) {
         $shown[class_basename($widget)] = Livewire::test($widget)->html();
     }
@@ -340,14 +345,14 @@ it('shows Bob\'s private rule on no page, tab, widget or search of the console, 
 
     expect($missing)->toBe([], 'A new page with an id, or a resource of a new model, in the console: say above with which record of Bob\'s it opens.')
         // Workspace is a page of its own, opened above; a person on a paid plan has no transcription key of their own.
-        ->and($shut)->toBe([...($allOn ? [] : ['Ask' => 403, 'Live' => 403, 'OnTheScreen' => 404, 'SentByMe' => 403, 'CardPaymentDone' => 404]), 'settings/transcription-key' => 404,
+        ->and($shut)->toBe([...($allOn ? [] : ['Ask' => 403, 'Live' => 403, 'OnTheScreen' => 404, 'People' => 404, 'Person' => 404, 'SentByMe' => 403, 'CardPaymentDone' => 404]), 'settings/transcription-key' => 404,
             ...($allOn ? [] : ['settings/labels' => 404]), 'settings/workspace' => 302],
             'Other pages than these did not open, so nothing was searched there.');
     expectRuleNowhere($shown);
     expectFactsNotShownYet($shown);
     expectLookedInto($shown, ['CaptureSessionResource index', 'CaptureSessionResource view', 'ClientResource index', 'ClientResource view', 'ClientResource edit',
         'project tab overview', 'project tab recordings', 'project tab files', 'project tab ask', 'AssistPrepPage', 'AssistReportPage', 'search "riyals"', 'search "'.PRIVATE_DOORS_PLANT.'"',
-        ...($allOn ? ['project tab memory', 'V2RecentRecordingsWidget'] : [])]);
+        ...($allOn ? ['project tab memory', 'V2RecentRecordingsWidget', 'People', 'Person', 'Person tab facts', 'Person tab calls', 'Person tab documents', 'Person tab rules'] : [])]);
 })->with(['as the console is today' => false, 'with every part that can be switched on' => true]);
 
 // ---- Files, apps and other people ---------------------------------------------------------------------------------

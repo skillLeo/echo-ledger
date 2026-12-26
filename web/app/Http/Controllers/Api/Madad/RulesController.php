@@ -8,11 +8,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\Madad\Rules;
-use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -71,25 +69,9 @@ final class RulesController extends Controller
     private function typed(Request $request, bool $saves = true): array
     {
         /** @var array{text: string, op?: string|null, kind?: string|null, topic_id?: string|null, language?: string|null} $typed */
-        $typed = $request->validate([
-            'text' => ['required', 'string', 'max:'.config('madad.MM-15a.letters'), self::plain()],
-            'op' => [$saves ? 'required' : 'nullable', Rule::in(Rules::OPS)],
-            'kind' => [$saves ? 'required_without:topic_id' : 'nullable', 'nullable', Rule::in(Rules::KINDS)],
-            'topic_id' => ['nullable', 'string', 'max:26'],
-            'language' => ['nullable', Rule::in(Rules::LANGUAGES)],
-        ]);
+        $typed = $request->validate(Rules::fields($saves));
 
         return $typed;
-    }
-
-    /** One line of words: control characters are no words a person typed. */
-    private static function plain(): Closure
-    {
-        return static function (string $field, mixed $value, Closure $fail): void {
-            if (is_string($value) && preg_match('/\p{Cc}/u', $value) !== 0) {
-                $fail('validation.regex')->translate();
-            }
-        };
     }
 
     private static function answer(mixed $data, int $status = 200): JsonResponse

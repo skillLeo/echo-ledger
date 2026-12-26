@@ -11,7 +11,9 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\CallPack;
+use Closure;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -59,6 +61,27 @@ final readonly class Rules
     public static function of(Client $file): self
     {
         return new self(ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id));
+    }
+
+    /**
+     * What a typed rule may be made of, for every door that takes one. [$saves] is false where only its meaning is asked.
+     *
+     * @return array<string, list<mixed>>
+     */
+    public static function fields(bool $saves = true): array
+    {
+        return [
+            // One line of words: control characters are no words a person typed.
+            'text' => ['required', 'string', 'max:'.config('madad.MM-15a.letters'), static function (string $field, mixed $value, Closure $fail): void {
+                if (is_string($value) && preg_match('/\p{Cc}/u', $value) !== 0) {
+                    $fail('validation.regex')->translate();
+                }
+            }],
+            'op' => [$saves ? 'required' : 'nullable', Rule::in(self::OPS)],
+            'kind' => [$saves ? 'required_without:topic_id' : 'nullable', 'nullable', Rule::in(self::KINDS)],
+            'topic_id' => ['nullable', 'string', 'max:26'],
+            'language' => ['nullable', Rule::in(self::LANGUAGES)],
+        ];
     }
 
     /** @return list<Shown> in the order they were added */

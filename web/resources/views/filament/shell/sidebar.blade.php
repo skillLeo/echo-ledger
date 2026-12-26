@@ -115,7 +115,7 @@
                     @if (ClientResource::canAccess())
                         <div class="el-sb-group">
                             <div class="el-sb-row">
-                                @include('filament.shell.sidebar-item', ['label' => \App\Support\PlaceNames::t('name'), 'url' => ClientResource::getUrl('index'), 'icon' => 'folder', 'active' => request()->routeIs('filament.app.resources.clients.*')])
+                                @include('filament.shell.sidebar-item', ['label' => \App\Support\PlaceNames::t('name'), 'url' => \App\Filament\Support\PeoplePages::home(), 'icon' => 'folder', 'active' => request()->routeIs('filament.app.resources.clients.*', ...\App\Filament\Support\PeoplePages::ROUTES)])
                                 @if ($pinned !== [])
                                     @include('filament.shell.sidebar-expander', ['group' => 'projects', 'label' => 'pinned projects'])
                                 @endif
