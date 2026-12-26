@@ -3228,6 +3228,12 @@
       "ur": "اسسٹنٹ مصروف ہے۔ ایک لمحے بعد دوبارہ کوشش کریں۔",
       "note": "New text, not in the design: Look at screen"
     },
+    "look.resting": {
+      "en": "Look at screen is paused for now",
+      "ar": "«انظر للشاشة» متوقف مؤقتًا",
+      "ur": "”اسکرین دیکھیں“ ابھی رکا ہوا ہے",
+      "note": "New text, not in the design: the models answer nobody for now. No company, no money, no offer"
+    },
     "look.notInPlan": {
       "en": "Look at screen is not in your plan",
       "ar": "«انظر للشاشة» ليس ضمن خطتك",

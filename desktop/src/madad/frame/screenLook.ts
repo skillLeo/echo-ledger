@@ -84,6 +84,7 @@ export const CODES: Readonly<Record<string, WordKey>> = {
   screen_http_unavailable: "look.connection",
   rate_limited: "look.busy",
   model_declined: "look.declined",
+  turned_off: "look.resting",
 };
 const has = <T,>(of: Readonly<Record<string, T>>, key: string) => Object.prototype.hasOwnProperty.call(of, key);
 /** A sentence nobody has words for here is never shown as it came: it would be English in an Arabic window. */
