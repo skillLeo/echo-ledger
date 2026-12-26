@@ -93,6 +93,8 @@ export type ShellProps = {
   onRecord?: () => unknown;
   /** "Needs setup" in the status line opens Setup & health. */
   onSetup?: () => void;
+  /** "Record this call?" in the status line records the call that goes on after its question. */
+  onRecordOffered?: () => unknown;
   onVoiceNote?: () => void;
   /** Upload files (the Record menu), Search (the palette, with its keys) and Help & shortcuts, as classic's sidebar. */
   onUpload?: () => void;
@@ -386,7 +388,7 @@ export function Shell(props: ShellProps) {
 }
 
 /** The three levels: Live and Ask are the shell's own pages, as in the sidebar; the rest are MainApp's tabs. */
-function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, activity, activityTone, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onSearch,
+function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, activity, activityTone, recording, onRecord, onSetup, onRecordOffered, onVoiceNote, onUpload, onNewProject, onSearch,
   searchKeys, onHelp, projectTree, projectId = null, onProject, library, footStart, nav, children }: ShellProps) {
   const [own, setOwn] = useState<"live" | "coach" | "ask" | null>(null);
   // The redesigned Projects sidebar (projects_v2): its search box, opened from the panel's head, and its rows' menu.
@@ -465,7 +467,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}
       recording={recording} onRecord={onRecord} onUpload={onUpload} onVoiceNote={onVoiceNote} callRecording={nav?.callRecording}
       paused={nav?.recordingControls?.paused} onPause={nav?.recordingControls?.onPause} screensOn={nav?.recordingControls?.screensOn} onCapture={nav?.recordingControls?.onCapture} captureKeys={nav?.recordingControls?.captureKeys} onDiscard={nav?.recordingControls?.onDiscard}
-      onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} upkeep={nav?.upkeep} notices={notices} banners={banners}>
+      onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} upkeep={nav?.upkeep} onRecordOffered={onRecordOffered} notices={notices} banners={banners}>
       {own === "live" && live ? <section className="content page-live">{live}</section>
         : own === "coach" ? (coach ? <section className="content page-coach">{coach}</section> : live ? <section className="content page-live">{live}</section> : children)
         : own === "ask" && ask ? <section className="content page-ask">{ask}</section>
@@ -475,7 +477,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
   );
 }
 
-function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, meEnd, libraryAttention, children }: ShellProps) {
+function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, activity, recording, onRecord, onSetup, onRecordOffered, onVoiceNote, onUpload, onNewProject, onRequestLink, onSearch, searchKeys, onHelp, onAdmin, places, projectTree, pinnedProjects = [], projectId = null, onProject, shared, rail, onRail, width, onWidth, uploading, uploadsWait = false, workspace, library, footStart, meEnd, libraryAttention, children }: ShellProps) {
   // One press records or stops: while that is under way (the core answering, then the status saying so) more presses
   // and held-down keys do nothing, so a double click never starts and stops at once.
   const [pressing, setPressing] = useState<{ from: boolean } | null>(null);
@@ -626,6 +628,10 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
                 <button type="button" className="el-shell__status-fix" onClick={onSetup} aria-describedby="el-shell-setup-hint">
                   <Status kind={status.kind} live>{status.text}</Status>
                   <span className="el-visually-hidden" id="el-shell-setup-hint">{t("Opens Setup & health")}</span>
+                </button>
+              ) : status.kind === "offered" && onRecordOffered ? (
+                <button type="button" className="el-shell__status-fix" onClick={() => void onRecordOffered()}>
+                  <Status kind={status.kind} live>{status.text}</Status>
                 </button>
               ) : <Status kind={status.kind} live>{status.text}</Status>}
             </div>

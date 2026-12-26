@@ -388,6 +388,12 @@ EchoLedger can start recording when a call starts.
   Claude and Gemini are never recorded.
 - **Ask me when an unknown app uses the microphone** shows a small question instead of recording. It closes
   after 8 seconds.
+- A page in your browser that EchoLedger doesn't know, with the microphone and sound both on, is asked about also with
+  that switch off. Not when **Don't record calls** is chosen, for viewers, or for a site you never record. On a Mac,
+  EchoLedger knows the site only once you let it read the address of the tab. Until then it may ask about ChatGPT,
+  Claude or Gemini too, and it records nothing unless you say so.
+- Missed the question? While the call goes on, choose **Record this call?** in the EchoLedger icon's menu or in the
+  window. It records both sides from then on.
 - **Phone:** open the **Record** tab and turn on **Auto-record WhatsApp calls**.
 - **On Android 16 and 17** (for example a Galaxy S25 with the latest update), the phone records **only the other
   person** in WhatsApp calls. During a call, these Android versions give the microphone only to the calling app and

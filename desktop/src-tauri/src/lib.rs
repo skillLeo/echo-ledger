@@ -1021,6 +1021,7 @@ pub fn run() {
             commands::toggle_voice_note,
             commands::toggle_mic_note,
             commands::record_now,
+            commands::record_offered,
             commands::record_into,
             commands::client_archive,
             commands::notification_test,

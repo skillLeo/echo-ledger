@@ -2,7 +2,8 @@
 // line. Normally "✓ Synced · Auto-record on" (a viewer's: "Recording is off for viewers", a grey dot, nothing to fix);
 // while recording what and for how long; on a problem the problem and its
 // one action on the line itself ("Calls won't record · Fix", "3 recordings didn't upload · Retry", "Couldn't sync ·
-// Retry", "3 waiting to upload · Update"); uploads the server holds for maintenance say why, with nothing to press.
+// Retry", "3 waiting to upload · Update"); uploads the server holds for maintenance say why, with nothing to press. A call
+// that goes on unrecorded after its question: "Record this call? · Record", one press, before anything about uploads.
 // A press on the line opens its details: a problem's words in full (the line may be cut short), when it last synced
 // (or why it couldn't) and why uploads wait, each once, then the problem's action, Sync now and Auto-record calls &
 // meetings. A hidden live region beside the line says a change of
@@ -37,18 +38,20 @@ export type PanelLineInput = {
 };
 
 export type PanelLine = {
-  /** off: a viewer's, recording is off for them (a grey dot, nothing to fix). */
-  tone: "ok" | "quiet" | "busy" | "problem" | "recording" | "off";
+  /** off: a viewer's, recording is off for them (a grey dot, nothing to fix); offered: a call nothing records. */
+  tone: "ok" | "quiet" | "busy" | "problem" | "recording" | "off" | "offered";
   text: string;
   time?: string;
-  /** The problem's one action, on the line: Fix (the setup), Retry (failed uploads, or a sync), Update (EchoLedger). */
-  action?: "fix" | "retry" | "sync" | "update";
+  /** The problem's one action, on the line: Fix (the setup), Retry (failed uploads, or a sync), Update (EchoLedger); or
+   * Record, for the call offered. */
+  action?: "fix" | "retry" | "sync" | "update" | "record";
 };
 
 /** What the line says (pure): recording first, then a problem, then uploads or a sync under way, else all is well. */
 export function panelLine(s: PanelLineInput): PanelLine {
   if (s.status.kind === "recording") return { tone: "recording", text: s.status.text, ...(s.status.time ? { time: s.status.time } : {}) };
   if (s.status.kind === "setup") return { tone: "problem", text: t("Calls won't record"), action: "fix" };
+  if (s.status.kind === "offered") return { tone: "offered", text: s.status.text, action: "record" };
   if (s.failed > 0) return { tone: "problem", text: tc(":count recording didn't upload|:count recordings didn't upload", s.failed), action: "retry" };
   // The server holds them (DT-NAV-010): why, and Update where an update lets them go; Retry would do nothing.
   if (s.pending > 0 && s.waiting === "maintenance") return { tone: "problem", text: tc("Server maintenance: :count waiting", s.pending) };
@@ -65,20 +68,20 @@ export function panelLine(s: PanelLineInput): PanelLine {
   return { tone: "ok", text: s.auto === null ? t("Synced") : s.auto ? t("Synced · Auto-record on") : t("Synced · Auto-record off") };
 }
 
-const ACTION_WORDS = { fix: "Fix", retry: "Try again", sync: "Try again", update: "Update" } as const;
+const ACTION_WORDS = { fix: "Fix", retry: "Try again", sync: "Try again", update: "Update", record: "chip_context.record" } as const;
 
 /**
- * Whether the line can show how a sync went (pure): nothing above a sync on it, as a recording, a setup problem, failed
- * uploads or uploads the server holds are (panelLine's order).
+ * Whether the line can show how a sync went (pure): nothing above a sync on it, as a recording, a setup problem, a call
+ * offered, failed uploads or uploads the server holds are (panelLine's order).
  */
 export function lineShowsSync(s: Pick<PanelLineInput, "status" | "failed" | "pending" | "waiting">): boolean {
-  return s.status.kind !== "recording" && s.status.kind !== "setup" && s.failed === 0 && !(s.pending > 0 && !!s.waiting);
+  return s.status.kind !== "recording" && s.status.kind !== "setup" && s.status.kind !== "offered" && s.failed === 0 && !(s.pending > 0 && !!s.waiting);
 }
 
-/** What the live region says on a change: a problem by its words, a recording by its words (not its clock), else all is well. */
-const sayKey = (line: PanelLine) => (line.tone === "problem" || line.tone === "recording" ? `${line.tone}:${line.text}` : "well");
+/** What the live region says on a change: a problem, a call offered or a recording by its words (not its clock), else all is well. */
+const sayKey = (line: PanelLine) => (line.tone === "problem" || line.tone === "offered" || line.tone === "recording" ? `${line.tone}:${line.text}` : "well");
 
-export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, onSync, onFix, onRetry, onUpdate, onAutoRecord }: {
+export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, onSync, onFix, onRetry, onUpdate, onRecordOffered, onAutoRecord }: {
   status: ShellStatus;
   auto: boolean | null;
   pending: number;
@@ -92,6 +95,8 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   onRetry: () => Promise<unknown> | void;
   /** Gets the update the server asks for. */
   onUpdate: () => void;
+  /** Records the call offered ("Record this call?"); while what it returns runs, Record is off. */
+  onRecordOffered?: () => unknown;
   /** Turns Auto-record calls & meetings on or off; none where nothing records. */
   onAutoRecord?: () => void;
 }) {
@@ -106,18 +111,20 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   useSyncSpeaker(showsSync);
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  // One Retry at a time: a second press while the first runs does nothing.
-  const [retrying, setRetrying] = useState(false);
+  // One Retry (or Record) at a time: a second press while the first runs does nothing.
+  const [running, setRunning] = useState(false);
   const busy = useRef(false);
-  const retry = () => {
+  const once = (job: () => unknown) => () => {
     if (busy.current) return;
     busy.current = true;
-    setRetrying(true);
-    void Promise.resolve(onRetry()).catch(() => undefined).finally(() => {
+    setRunning(true);
+    void Promise.resolve(job()).catch(() => undefined).finally(() => {
       busy.current = false;
-      setRetrying(false);
+      setRunning(false);
     });
   };
+  const retry = once(onRetry);
+  const record = once(() => onRecordOffered?.());
   // The live region: empty at first; a change of problem or recording is said, and how a Sync now went. Emptied, then
   // given its words on the next frame, so the same words twice (two Sync nows that went alike) are said twice.
   const [said, setSaid] = useState("");
@@ -146,9 +153,10 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
     lastKey.current = key;
     say(line.text);
   }, [key, line.text, clock.answered]);
-  const act = { fix: onFix, retry, sync: onSync, update: onUpdate };
+  const act = { fix: onFix, retry, sync: onSync, update: onUpdate, record };
   const details: MenuItem[] = [
-    ...(line.action === "retry" ? [{ label: t("Try again"), icon: Icons.RefreshIcon, onPick: retry, disabled: retrying }] : []),
+    ...(line.action === "retry" ? [{ label: t("Try again"), icon: Icons.RefreshIcon, onPick: retry, disabled: running }] : []),
+    ...(line.action === "record" ? [{ label: t("chip_context.record"), icon: Icons.RecordIcon, onPick: record, disabled: running }] : []),
     ...(line.action === "update" ? [{ label: t("Update"), icon: Icons.RefreshIcon, onPick: onUpdate }] : []),
     ...(line.action === "fix" ? [{ label: t("Fix"), icon: Icons.ReadyIcon, onPick: onFix }] : []),
     { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: onSync, disabled: clock.asked && clock.syncing },
@@ -161,7 +169,7 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   const why = pending > 0 && waiting && !lineSaysWhy ? tc(":count recording waits: :why|:count recordings wait: :why", pending, {
     why: t(waiting === "maintenance" ? "the server is in maintenance" : "update EchoLedger"),
   }) : null;
-  const title = [line.tone === "problem" && line.action !== "sync" ? line.text : null,
+  const title = [(line.tone === "problem" && line.action !== "sync") || line.tone === "offered" ? line.text : null,
     clock.error ? t("Couldn't sync: :error", { error: clock.error }) : clock.words, why].filter(Boolean).join(" · ");
   // Its details open above the line, from its start (the right edge in right to left), never over it.
   const open = () => {
@@ -178,7 +186,8 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
           {line.tone === "ok" ? <Icon icon={Icons.CheckIcon} /> : line.tone === "problem" ? <Icon icon={Icons.WarningIcon} />
             : line.tone === "busy" ? <span className="el-spinner" />
               : line.tone === "recording" ? <span className="el-status el-status--recording"><span className="el-status__dot" /></span>
-                : line.tone === "off" ? <span className="el-status el-status--idle"><span className="el-status__dot" /></span> : null}
+                : line.tone === "offered" ? <span className="el-status el-status--offered"><span className="el-status__dot" /></span>
+                  : line.tone === "off" ? <span className="el-status el-status--idle"><span className="el-status__dot" /></span> : null}
         </span>
         <span className="el-panel-status__words">
           <span className="el-panel-status__text" dir="auto">{line.text}</span>
@@ -193,8 +202,8 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
       {line.action && (
         <>
           <span className="el-panel-status__sep" aria-hidden="true">{" · "}</span>
-          {/* Off while Retry runs, focus kept on it (aria-disabled and the guard, not disabled, which would drop it). */}
-          <button type="button" className="el-panel-status__action" aria-disabled={line.action === "retry" && retrying ? true : undefined} onClick={act[line.action]}>
+          {/* Off while Retry or Record runs, focus kept on it (aria-disabled and the guard, not disabled, which would drop it). */}
+          <button type="button" className="el-panel-status__action" aria-disabled={(line.action === "retry" || line.action === "record") && running ? true : undefined} onClick={act[line.action]}>
             {t(ACTION_WORDS[line.action])}
           </button>
         </>

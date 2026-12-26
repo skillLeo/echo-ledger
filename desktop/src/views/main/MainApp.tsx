@@ -1307,6 +1307,8 @@ export default function MainApp() {
     if (next) setStatus(next);
   };
   const record = () => void run(status.recording ? api.stopRecording : api.recordNow);
+  // The status line's "Record this call?": the call that goes on after its question, with both sides.
+  const recordOffered = () => run(api.recordOffered);
   const voiceNote = () => void run(api.toggleMicNote);
 
   // The Library's places with their counts: the server's, and what only this computer knows (v1.6, P4.2).
@@ -1637,6 +1639,7 @@ export default function MainApp() {
           <ShellV2 tab={tab} onGo={goTo} status={shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app))}
             rail={collapsed} onRail={toggleSidebar} width={sidebarWidth} onWidth={resizeSidebar} uploading={uploadingIn()} uploadsWait={!!waitingFor}
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
+            onRecordOffered={canRecord ? recordOffered : undefined}
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
             pinnedProjects={(projects ?? []).filter((p) => p.pinned).map((p) => ({ id: p.id, name: p.name }))} projectId={projectId} onProject={(id) => openProject(id)}
             projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at,
@@ -1812,7 +1815,7 @@ export default function MainApp() {
           onActivity={() => goTo("activity")} onAccount={() => openAccount("overview")} onPlan={() => openAccount("plan")}
           onAdmin={() => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true))}
           onWorkspaces={() => void api.openServerPage("app/workspace").catch((e) => notify(errorMessage(e), true))}
-          onReady={() => goTo("record")} onRecord={record} onVoiceNote={voiceNote} onUpload={() => void pickImport()} onNewProject={newProject}
+          onReady={() => goTo("record")} onRecordOffered={() => void recordOffered()} onRecord={record} onVoiceNote={voiceNote} onUpload={() => void pickImport()} onNewProject={newProject}
           onRequestLink={() => setRequestSheet({ projectId: null })} onHelp={() => setHelp(true)} onSignOut={() => void signOut()} canRecord={canRecord} />
         <main ref={contentRef} className={`content page-${tab}`}>
           {banners}

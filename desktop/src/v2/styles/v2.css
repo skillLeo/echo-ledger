@@ -746,6 +746,7 @@ input.el-input:not([type="date"]):dir(rtl):not(:lang(ur)) { padding-inline-start
 .el-status--setup .el-status__dot { color: var(--el-role-warning-default); }
 .el-status--recording .el-status__dot { color: var(--el-role-record-default); animation: el-pulse var(--el-component-recording-dot-pulse) ease-in-out infinite; }
 .el-status--idle .el-status__dot { color: var(--el-role-text-secondary); }
+.el-status--offered .el-status__dot { color: var(--el-role-accent-default); }
 /* Something needs you: a small dot in the accent, as the sidebar's counts that need attention (the Library header's
    needs button leads with it). Over 3:1 on the page and on a quiet button's hover, in both themes. */
 .el-attention-dot { display: block; inline-size: var(--el-component-status-dot-size); block-size: var(--el-component-status-dot-size); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); flex: none; }
@@ -3951,7 +3952,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status .el-num { font: inherit; font-variant-numeric: tabular-nums; }
 .el-panel-status__mark { display: inline-flex; flex: none; }
 .el-panel-status--ok .el-panel-status__mark { color: var(--el-role-success-default); }
-.el-panel-status--problem { color: var(--el-role-text-primary); }
+.el-panel-status--problem, .el-panel-status--offered { color: var(--el-role-text-primary); }
 .el-panel-status--problem .el-panel-status__mark { color: var(--el-role-warning-default); }
 .el-panel-status__time { flex: none; }
 .el-panel-status__sep { flex: none; }
