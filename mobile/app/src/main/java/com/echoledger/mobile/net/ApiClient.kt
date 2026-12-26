@@ -1750,13 +1750,14 @@ class ApiClient(
     /**
      * `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket that lets this call's sound be checked, and
      * the server's own time in the answer (this phone's clock may be hours out). Each language only when it is known, and
-     * whose file it is only when our user picked.
+     * whose file it is only when our user picked; with [fileV] only on top of that choice.
      */
     suspend fun callTicket(
         session: String,
         me: String? = null,
         them: String? = null,
-        person: com.echoledger.mobile.madad.relay.Person = com.echoledger.mobile.madad.relay.Person.AsBefore
+        person: com.echoledger.mobile.madad.relay.Person = com.echoledger.mobile.madad.relay.Person.AsBefore,
+        fileV: Long? = null
     ): Pair<com.echoledger.mobile.madad.relay.CallTicketAnswer, Long?> = withContext(Dispatchers.IO) {
         val langs = buildJsonObject {
             me?.let { put("me", it) }
@@ -1768,6 +1769,7 @@ class ApiClient(
                 com.echoledger.mobile.madad.relay.Person.Nobody -> put("file_id", JsonNull)
                 is com.echoledger.mobile.madad.relay.Person.Is -> put("file_id", person.id)
             }
+            fileV?.let { put("file_v", it) }
             if (langs.isNotEmpty()) put("langs", langs)
         }
         liveHttp.newCall(request("madad/calls/${segment(session)}/ticket").post(body).build()).execute().use { resp ->

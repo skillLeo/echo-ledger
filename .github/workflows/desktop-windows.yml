@@ -285,6 +285,16 @@ jobs:
         shell: pwsh
         run: cargo test --test caption_latency -- --nocapture --exact the_first_grey_word_of_a_call_on_soniox_waits_for_the_engine_and_for_nothing_else
 
+      # Left out of the tests above, because it writes about 700 MB: a device whose clock is wrong, for three hours. The
+      # test must have run, not only passed.
+      - name: Three hours with a wrong clock
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: |
+          $hours = cargo test --test hearing_sender -- --nocapture --ignored --exact three_hours_with_a_wrong_clock | Out-String
+          Write-Output $hours
+          if ($LASTEXITCODE -ne 0 -or $hours -notmatch "1 passed") { exit 1 }
+
       # Authenticode: the certificate (a base64 .pfx) goes into this runner's user store for the build only, and the
       # Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint. Main, v1.1 and
       # v* tags only.

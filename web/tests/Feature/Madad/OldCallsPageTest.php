@@ -157,3 +157,10 @@ it('is there for nobody else, and never while Madad is shut', function (Closure 
         expect(CurrentWorkspace::id())->toBe($team->id);
     }],
 ]);
+
+it('begins no Urdu sentence of the page with a Latin word, because the console takes the direction of a line from its first letter', function () {
+    preg_match_all('/(?:__|trans_choice)\(\'([^\']+)\'/', (string) file_get_contents(resource_path('views/livewire/madad/old-calls.blade.php')), $found);
+    $urdu = array_map(static fn (string $text): string => __($text, locale: 'ur'), $found[1]);
+    expect(count($urdu))->toBeGreaterThan(20)
+        ->and(array_values(preg_grep('/(?:^|\|)(?![^\p{L}]*\x{200F})[^\p{L}:]*\p{Latin}/u', $urdu) ?: []))->toBe([]);
+});

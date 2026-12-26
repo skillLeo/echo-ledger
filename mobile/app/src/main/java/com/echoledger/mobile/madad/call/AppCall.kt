@@ -28,6 +28,7 @@ import com.echoledger.mobile.madad.keeper.ToRelay
 import com.echoledger.mobile.madad.keeper.Watcher
 import com.echoledger.mobile.madad.relay.CallNews as RelayNews
 import com.echoledger.mobile.madad.relay.CallRelay
+import com.echoledger.mobile.madad.relay.Choice
 import com.echoledger.mobile.madad.relay.Networks
 import com.echoledger.mobile.madad.relay.PhoneNetworks
 import com.echoledger.mobile.madad.relay.Picked
@@ -83,6 +84,9 @@ internal class AppCall(
     /** Whether the library with the rules is here. A test loads its own, by its place. */
     private val library: () -> Boolean = { Keeper.load() }
 ) : CallParts {
+    /** It belongs to the call and not to one connection: a record that begins again after a fault gets a new one. */
+    private val choice = Choice()
+
     override fun record(first: Recorded, recordedMs: () -> Long, relay: ToRelay, watcher: Watcher) =
         KeptCall.start(context, first, recordedMs, relay, watcher)
 
@@ -216,9 +220,9 @@ internal class AppCall(
         private val sound = CallSound(tap)
         private val picked = Picked()
         private val relay = CallRelay(
-            ServerTickets({ !left }, host::session, host::relayPins, picked) { session, person ->
+            ServerTickets({ !left }, host::session, host::relayPins, picked, choice) { session, person, fileV ->
                 val now = host.now()
-                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person)
+                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person, fileV)
             },
             talk,
             sound,

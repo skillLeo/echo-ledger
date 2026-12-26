@@ -841,7 +841,7 @@ describe('the pretend engines', () => {
   });
 
   describe('Soniox while somebody speaks', () => {
-    const SAY = { model: 'stt-rt-v5', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 500 };
+    const SAY = { model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 500 };
     const silence = (ms) => Buffer.alloc(ms * 32);
     const settled = (answers) => answers.flatMap((answer) => answer.tokens ?? []).filter((token) => token.is_final).map((token) => token.text).join('');
     const nextTurn = () => new Promise((done) => { setTimeout(done, 5); });
@@ -1025,7 +1025,7 @@ describe('the pretend engines', () => {
       for (const [fault, code] of [['no-key', 401], ['no-money', 402], ['busy', 429], ['down', 503]]) assert.deepEqual((await run(fault)).answers.map((answer) => answer.error_code), [code], fault);
       const again = (await run('repeats')).answers;
       assert.deepEqual([again.length, again[0].error_code], [1, 400], 'at the first words');
-      for (const secret of [KEY, 'the price is nine thousand', 'stt-rt-v5']) assert.ok(again[0].error_message.includes(secret), secret);
+      for (const secret of [KEY, 'the price is nine thousand', 'stt-rt-v6']) assert.ok(again[0].error_message.includes(secret), secret);
       assert.match((await run('repeats', {}, [silence(700), ''])).answers.at(-1).error_message, /^repeats had no words to say again/);
       assert.equal(settled((await run('empty')).answers), '');
       assert.match(settled((await run('nonsense')).answers), /^zub 88 zub/);

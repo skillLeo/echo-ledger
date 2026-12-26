@@ -70,6 +70,15 @@ beforeEach(() => {
 });
 afterEach(() => { theLine(); vi.unstubAllGlobals(); });
 
+describe("what opens over a tool", () => {
+  it("has a title of its own and is no second head of the window, for a screen reader", async () => {
+    await openWindow();
+    fireEvent.click(button("Look at screen"));
+    expect(within(popUp()!).getByRole("heading", { name: "Look at screen" })).toBeTruthy();
+    expect(within(popUp()!).queryByRole("banner")).toBeNull();
+  });
+});
+
 describe("Look at screen", () => {
   it("is grey with its reason while the server does not offer it, and asks nothing of the core", async () => {
     respond("ui_flags", flags(false));

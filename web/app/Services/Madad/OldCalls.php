@@ -15,6 +15,7 @@ use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Lines;
 use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\FactModel;
+use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
@@ -188,7 +189,8 @@ final readonly class OldCalls
         } catch (ApiError $e) {
             return $e;
         }
-        if (! app()->bound(FactModel::class)) {
+        // Admin > AI in calls has a switch of its own for the reading: while it is off nothing would wait, and the button would do nothing.
+        if (! app()->bound(FactModel::class) || ! app(Paying::class)->isOn()) {
             return new ApiError(409, 'ai_unavailable', ClientWorkspace::NOT_SET_UP);
         }
 

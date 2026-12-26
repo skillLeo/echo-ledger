@@ -3,7 +3,7 @@
 // widths and with letters at 100, 150 and 200%, in the Windows engine (Chromium) and the Mac engine (WebKit), and writes one list, list.md,
 // with a small picture for each mistake and whose folder it is.
 //   sh ~/EchoLedgerTeam/team-kit/heavy.sh node scripts/madadEveryScreen.mjs <outdir>
-//     [--only=page,page:look]  as madadFrame or "madadFrame:adjust"   [--quick]  one theme, one engine, the sizes 1440 and 418 at 100%
+//     [--only=page,page:look]  as madadFrame or "madadFrame:a doubt, not heard"   [--quick]  one theme, one engine, the sizes 1440 and 418 at 100%
 //     [--langs=en,ar,ur] [--themes=dark,light] [--engines=chromium,webkit] [--jobs=3]
 //     [--built=<folder>]  the built pages are kept there and used again
 //     [--pictures]  measures nothing: a picture of every look in its widest and narrowest window, the three languages side by side in
@@ -25,7 +25,7 @@ import { book, Findings, write } from "./madad-every-screen/report.mjs";
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out || out.startsWith("--")) throw new Error("give an output folder");
-const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? dflt).split(",").filter(Boolean);
+const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? dflt).split(/,(?! )/).filter(Boolean);
 const quick = process.argv.includes("--quick");
 const draw = process.argv.includes("--pictures");
 const only = arg("only", "").map((one) => one.split(":"));

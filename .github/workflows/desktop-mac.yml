@@ -251,6 +251,14 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo test --test caption_latency --target ${{ matrix.target }} -- --nocapture --exact the_first_grey_word_of_a_call_on_soniox_waits_for_the_engine_and_for_nothing_else
 
+      # Left out of the tests above, because it writes about 700 MB: a device whose clock is wrong, for three hours. The
+      # test must have run, not only passed.
+      - name: Three hours with a wrong clock
+        working-directory: desktop/src-tauri
+        run: |
+          cargo test --test hearing_sender --target ${{ matrix.target }} -- --nocapture --ignored --exact three_hours_with_a_wrong_clock | tee "$RUNNER_TEMP/three-hours.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/three-hours.txt"
+
       # The updater's package and .sig (docs/SIGNING.md): only with the updater key, never stored in the repo.
       - name: Turn on the signed updater package
         if: env.HAS_UPDATER_KEY == 'true' && env.SIGNING_REF == 'true'

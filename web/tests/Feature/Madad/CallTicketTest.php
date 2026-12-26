@@ -136,7 +136,7 @@ describe('what a ticket says', function (): void {
         $call = runningCall($this->device);
         $answer = askTicket($this->device, $call, ['langs' => ['me' => 'ur', 'them' => 'ar-AE']])->assertOk()->assertHeader('Cache-Control', 'no-store, private');
 
-        expect(array_keys($answer->json()))->toBe(['url', 'token', 'expires_at', 'rights'])
+        expect(array_keys($answer->json()))->toBe(['url', 'token', 'expires_at', 'rights', 'file_id', 'file_v'])
             ->and($answer->json('url'))->toBe('wss://relay.example.com/v1/call')
             ->and($answer->json('expires_at'))->toBe(now()->addSeconds(900)->toAtomString());
         $claims = callClaims($answer->json('token'));
@@ -233,12 +233,12 @@ describe('what a ticket says', function (): void {
             ->and($file(['file_id' => $first->id, 'file_v' => 3]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
 
-    it('takes each pick of the app in turn, which sends no number', function (): void {
+    it('takes each pick of the app in turn, which sends no number the first time', function (): void {
         $call = runningCall($this->device);
         $says = fn (array $asked): array => array_intersect_key(callClaims(askTicket($this->device, $call, $asked)->assertOk()->json('token')), ['file_id' => 1, 'file_v' => 1]);
         [$first, $second] = [Fx::client($this->device->user, 'First'), Fx::client($this->device->user, 'Second')];
 
-        // The bodies of the computer's asked() (desktop/src-tauri/src/hearing/app.rs): a person, nobody, as before.
+        // The bodies of the computer's Choice::asks (desktop/src-tauri/src/hearing/app.rs): a person, nobody, as before.
         expect($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1])
             ->and($says(['file_id' => $second->id]))->toBe(['file_id' => $second->id, 'file_v' => 2])
             ->and($says([]))->toBe(['file_id' => $second->id, 'file_v' => 2])
@@ -304,6 +304,25 @@ describe('what a ticket says', function (): void {
             askTicket($this->device, $call, ['file_id' => $first->id, 'file_v' => $wrong])->assertUnprocessable();
         }
     })->with(['to another project' => false, 'back to the Inbox' => true]);
+
+    it('names the choice that counts beside each ticket, and leaves a move alone when a pick is told again because its answer was lost', function (): void {
+        $call = runningCall($this->device);
+        [$first, $second] = [Fx::client($this->device->user, 'First'), Fx::client($this->device->user, 'Second')];
+        $says = fn (array $asked = []): array => array_intersect_key(askTicket($this->device, $call, $asked)->assertOk()->json(), ['file_id' => 1, 'file_v' => 1]);
+        $moves = fn (?Client $to) => app(LibraryOrganiser::class)->update($call->fresh(), ['client_id' => $to?->id]);
+        expect($says())->toBe(['file_id' => null, 'file_v' => 0]);
+
+        // The bodies of the two apps: a pick without a number, and with the last one they heard when they tell it again.
+        expect($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 1]);
+        $call->fresh()->update(['client_id' => $first->id]);
+        $moves($second);
+        expect($says(['file_id' => $first->id, 'file_v' => 0]))->toBe(['file_id' => $second->id, 'file_v' => 2]);
+        $moves(null);
+        expect($says(['file_id' => $first->id, 'file_v' => 0]))->toBe(['file_id' => null, 'file_v' => 3])
+            ->and($says())->toBe(['file_id' => null, 'file_v' => 3])
+            // Picked after the move, it is the newest.
+            ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
+    });
 
     it('does not find a file of somebody else, and gives no ticket and changes no choice', function (): void {
         $call = runningCall($this->device);

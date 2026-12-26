@@ -76,7 +76,7 @@ final class CallTicket
      * first whose it is, then whether it runs, then what the person may do, then the money.
      *
      * @param  array{file_id?: string|null, file_v?: int, langs?: array{me?: string|null, them?: string|null}}  $asked
-     * @return array{url: string, token: string, expires_at: string, rights: list<string>}
+     * @return array{url: string, token: string, expires_at: string, rights: list<string>, file_id: string|null, file_v: int}
      */
     public function for(Device $device, string $callId, array $asked = []): array
     {
@@ -100,7 +100,7 @@ final class CallTicket
             $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
             $cents = $this->mayStillSpend($user, $call->id);
             // An app that says which choice it knew picks only on top of that one: the call may have been moved on the website
-            // since. Without the number a pick counts: the app asks with one when its person picks, and never again.
+            // since. Without the number a pick counts in any case.
             if (array_key_exists('file_id', $asked) && $row->client_id !== $file && (! isset($asked['file_v']) || $asked['file_v'] === (int) $row->file_version)) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
@@ -126,7 +126,8 @@ final class CallTicket
             $claims['quiet'] = $off;
         }
 
-        return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights];
+        // Which choice counts now, also when that is no file: the app says this number with its next pick.
+        return $this->answer($url, [...$claims, 'cents' => $row->held_cents], $now) + ['rights' => $rights, 'file_id' => $row->client_id, 'file_v' => (int) $row->file_version];
     }
 
     /**

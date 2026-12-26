@@ -67,7 +67,7 @@ python3 bench.py --lang ar,ur,en --engines A,B                            # ever
 python3 compare.py runs/<one>/table.json runs/<two>/table.json            # the same command twice: within 1 point
 
 ./run_layer1.sh                  # all of it; ./install_nightly.sh runs it at 03:30
-python3 -m unittest test_counting test_bench test_path test_assemblyai_check      # tests of the bench itself
+python3 -m unittest test_counting test_bench test_path test_real_way test_assemblyai_check      # tests of the bench itself
 python3 -m unittest test_names                                            # in a run of its own: the rules read the list of names at their start
 ```
 
@@ -78,6 +78,7 @@ python3 round.py 7 --rules <commit> --ear2 B --changed "what changed since the l
 python3 round.py 7 --rules <commit> --ear2 B --fresh                      # hears everything again: twice the same command, twice the same table
 python3 round.py 7 --rules <commit> --ear2 B --talks ar,ur                # a look at these kinds of talk as soon as they are heard; the whole round follows
 python3 round.py 7 --rules <commit> --count runs/<folder>                 # counts a finished run again, after the count itself was mended
+python3 round.py 7 --rules <commit> --way <commit> --ear2 B               # every line through the product's own code of that commit: the number that counts
 python3 one_model.py python3 early.py 7 A                                 # hears the clips of round 7 that are spoken already
 ```
 
@@ -124,6 +125,10 @@ compare, listen again up to three times, and ask where nobody knows. It gives th
 contract (one line, one record), and `record.py` takes from it what stands on the screen at the end. The relay, the app or a saved call can take the
 place of `path_full.py` without a change in the count.
 
+- `path_full.py` is a model of the app, and a model can be kinder or harder than the app. `round.py --way <commit>` leaves it out: `real_way.py` builds
+  the app's record (`services/madad-record`) and the relay that hears a line again (`services/assist-relay`) of that commit, and only the engines
+  pretend: they say what was kept of the real ones. A goal is met only with a number that was made this way. The model stays for ideas that the
+  product does not have yet.
 - A question ("15% or 50%?") counts as a red line, never as right. What is wrong under a grey "Not checked" counts as wrong, and has its own row.
 - Time is counted, not waited for: an engine's measured milliseconds move a clock. Engines on this computer count with a fixed time, because how
   fast they are beside other work says nothing about the product. Every row that rests on such a time says "assumed".

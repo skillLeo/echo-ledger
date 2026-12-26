@@ -855,7 +855,7 @@ fn a_device_with_a_wrong_clock_never_moves_the_sound_away_from_its_place() {
     }
 }
 
-/// Three hours, about 700 MB on the disk for as long as it runs: by hand.
+/// Three hours, about 700 MB on the disk for as long as it runs: the builds of the apps run it by its name (desktop-mac.yml, desktop-windows.yml).
 #[test]
 #[ignore]
 fn three_hours_with_a_wrong_clock() {
@@ -1099,7 +1099,7 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
         });
         common::init_tls();
         let api = ApiClient::new(&base, &[], Some("device-token".into())).unwrap();
-        let answer = ticket(&api, "s-1", &Person::AsBefore, vec!["pin".into()]).await;
+        let answer = ticket(&api, "s-1", &Person::AsBefore, &Mutex::default(), vec!["pin".into()]).await;
         (served.await.unwrap(), answer)
     }
     let (request, answer) = asked(200, r#"{"url": "wss://relay.example.com/v1/call", "token": "t1", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2"]}"#).await;
@@ -1114,5 +1114,5 @@ async fn the_ticket_of_a_call_is_asked_for_and_read() {
         assert_eq!(asked(status, body).await.1, Err(NoTicket::Later), "{status}");
     }
     let nobody = ApiClient::new("http://127.0.0.1:1", &[], Some("t".into())).unwrap();
-    assert_eq!(ticket(&nobody, "s-1", &Person::AsBefore, vec![]).await, Err(NoTicket::Later));
+    assert_eq!(ticket(&nobody, "s-1", &Person::AsBefore, &Mutex::default(), vec![]).await, Err(NoTicket::Later));
 }

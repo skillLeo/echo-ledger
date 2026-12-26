@@ -9,7 +9,7 @@ import { COMPANIES, WayOut } from './way-out.mjs';
 
 const KEYS = { soniox: 'test-soniox-behind-the-way-out', assemblyai: 'test-assemblyai-behind-the-way-out' };
 const MADE_UP = 'pretend-key-of-the-run';
-const FIRST = { model: 'stt-rt-v5', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 500 };
+const FIRST = { model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1, language_hints: ['en'], enable_endpoint_detection: true, max_endpoint_delay_ms: 500 };
 
 let far; // stands for the real companies
 let near; // the pretend companies of a run

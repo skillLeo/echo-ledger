@@ -4,6 +4,11 @@ import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.bodyText
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,8 +22,8 @@ class CallTicketTest {
     private val path = "/api/madad/calls/01JCALL/ticket"
     private val api = ApiClient(server.baseUrl, pins = emptyList(), token = "7|eld_0123456789abcdef")
     private val picked = Picked()
-    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }, picked) { session, person ->
-        api.callTicket(session, me = "ur", them = "ar-AE", person)
+    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }, picked) { session, person, fileV ->
+        api.callTicket(session, me = "ur", them = "ar-AE", person, fileV)
     }
 
     @After
@@ -111,6 +116,83 @@ class CallTicketTest {
         val before = bodies().size
         assertEquals(TicketAnswer.Never, ask())
         assertEquals(before + 1, bodies().size)
+    }
+
+    // The server with one call: a pick counts when it names no number, or the one of the choice that counts (CallTicket.php).
+    private var file: String? = null
+    private var number = 0L
+    private var arrives = true
+    private var answers = true
+    private var isOld = false
+
+    private fun moves(to: String?) {
+        file = to
+        number++
+    }
+
+    private fun hasTheCall() = server.on("POST", path) { request ->
+        val asked = Json.parseToJsonElement(request.bodyText()).jsonObject
+        val id = asked["file_id"]?.jsonPrimitive?.contentOrNull
+        val isOnTop = (asked["file_v"]?.jsonPrimitive?.long ?: number) == number
+        if (arrives && "file_id" in asked && id != file && isOnTop) moves(id)
+        val chosen = if (isOld) "" else ""","file_id":${file?.let { "\"$it\"" }},"file_v":$number"""
+        if (arrives && answers) {
+            FakeServer.json(200, given.dropLast(1) + chosen + "}")
+        } else {
+            FakeServer.json(503, """{"code":"relay_unavailable","message":"Later."}""")
+        }
+    }
+
+    private fun picks(id: String?, arrives: Boolean = true, answers: Boolean = true) {
+        this.arrives = arrives
+        this.answers = answers
+        picked.pick(id)
+        ask()
+        this.arrives = true
+        this.answers = true
+    }
+
+    @Test
+    fun `a pick told again never undoes a move on the website`() {
+        hasTheCall()
+        for (moved in listOf("p_2", null)) {
+            ask()
+            val knew = number
+            picks("p_1", answers = false)
+            assertEquals("the server has it, and the phone does not know", "p_1", file)
+            moves(moved)
+            ask()
+            assertEquals("""{"file_id":"p_1","file_v":$knew,$langs}""" to moved, bodies().last() to file)
+            ask()
+            assertEquals("and it is told no more", "{$langs}" to moved, bodies().last() to file)
+            picks("p_3")
+            assertEquals("a newer pick counts", """{"file_id":"p_3",$langs}""" to "p_3", bodies().last() to file)
+        }
+    }
+
+    @Test
+    fun `a pick counts when it is told again, also after an older one whose answer was lost`() {
+        hasTheCall()
+        picks("p_1", arrives = false)
+        ask()
+        assertEquals("p_1", file)
+
+        picks("p_2", answers = false)
+        picks(null, arrives = false)
+        val before = bodies().size
+        ask()
+        assertEquals("our own older pick stood in its way: asked once more", null to 2, file to bodies().size - before)
+        assertEquals("""{"file_id":null,$langs}""", bodies().last())
+    }
+
+    @Test
+    fun `an older server that names no number gets none`() {
+        isOld = true
+        hasTheCall()
+        ask()
+        picks("p_1", arrives = false)
+        ask()
+        assertEquals("""{"file_id":"p_1",$langs}""" to "p_1", bodies().last() to file)
     }
 
     @Test
