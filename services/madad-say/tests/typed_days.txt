@@ -329,6 +329,681 @@ friday|stays|مو يوم العطلة
 friday|stays|يوم اجازتنا لا
 friday|stays|جمعرات سے اگلے دن نہیں
 #
+# While a rule tells a day, every name of a day stays, whichever it is, and every number from 1 to 31 that counts nothing.
+friday|stays|how do I ask who comes to the meeting on monday
+friday|stays|tomoz is thursday
+friday|stays|we have 2 or 18
+friday|stays|on the 18 people come
+friday|stays|in 3 weeks
+friday|stays|by 5 people say
+tomorrow|stays|tomoz is bad
+friday|stays|نهاية الأسبوع
+friday|stays|15 janury
+friday|stays|15,01
+january|stays|كانون الثاني
+friday|stays|tell her we cannot do the 18th
+friday|stays|we can't do dec 18
+friday|stays|18 dec is out
+friday|stays|18/12 is out
+friday|stays|18th december is out
+friday|stays|december eighteenth is out
+friday|stays|the eighteenth is out
+friday|stays|the twenty second is out
+friday|stays|the twenty-second is out
+friday|stays|the fifteenth of jan is out
+friday|stays|on the eighteenth we are closed
+friday|stays|not on eighteen
+friday|stays|not on the 18
+friday|stays|not the 18
+friday|stays|18 is out
+friday|stays|anything but the 18th please
+friday|stays|between thursday and saturday we are closed
+friday|stays|we are off after thursday
+friday|stays|end of the week is out
+friday|stays|the last working day is out
+friday|stays|tgif is out
+friday|stays|we only work sunday through thursday
+friday|stays|sat to thu only
+friday|stays|we close thursday night and open saturday morning
+friday|stays|in three days is out
+friday|stays|3 days from now is out
+friday|stays|in 10 days is out
+friday|stays|two days after wednesday is out
+friday|stays|the day before the weekend
+friday|stays|christmas day is out
+friday|stays|25 december is out
+friday|stays|xmas is out
+friday|stays|good friday is out
+friday|stays|black friday is out
+friday|stays|FRI. is out
+friday|stays|fri: closed
+friday|stays|fri=closed
+friday|stays|fri; sat closed
+friday|stays|closed fri...
+friday|stays|fri-closed
+friday|stays|fr. closed
+friday|stays|friday's closed
+friday|stays|f-r-i-d-a-y closed
+friday|stays|fri🙏closed
+friday|stays|🚫fri
+friday|stays|fri\sat closed
+friday|stays|fr!day closed
+friday|stays|fr*day closed
+friday|stays|friiiiday closed
+friday|stays|ffriday closed
+friday|stays|fridaay closed
+friday|stays|friady closed
+friday|stays|froday closed
+friday|stays|fdiday closed
+friday|stays|friay closed
+friday|stays|firdays closed
+friday|stays|jumma mubarak wala din band
+friday|stays|juma band hai
+friday|stays|jumma band hai
+friday|stays|jumuah closed
+friday|stays|jummah closed
+friday|stays|jumatul mubarak band
+friday|stays|jumme se pehle bhej den ge
+friday|stays|jumeraat tak bhejna hai baad mein nahi
+friday|stays|jumerat k bad nahi
+friday|stays|hafte se pehle nahi
+friday|stays|agle jume nahi
+friday|stays|is jume nahi
+friday|stays|har jumay chutti hoti hai
+friday|stays|chutti ka din hai us din nahi
+friday|stays|18 december nahi
+friday|stays|athara december nahi
+friday|stays|atharah tareekh nahi
+friday|stays|athara ko nahi
+friday|stays|18 dec ko nahi
+friday|stays|namaz e juma ke waqt nahi
+friday|stays|teen din baad nahi
+friday|stays|الجمعة ما نشتغل
+friday|stays|جمعه ما نشتغل
+friday|stays|الجمعهه ما نشتغل
+friday|stays|الجمعات ما نشتغل
+friday|stays|الجمع ما نشتغل
+friday|stays|كل جمعة ما نشتغل
+friday|stays|يوم الجمعه ما نشتغل
+friday|stays|ليوم الجمعة لا
+friday|stays|وبالجمعة لا
+friday|stays|بعد الخميس ما نشتغل
+friday|stays|بعد يوم الخميس ما نشتغل
+friday|stays|قبل يوم السبت ما نشتغل
+friday|stays|من السبت للخميس بس
+friday|stays|من الأحد للخميس بس
+friday|stays|الخميس والسبت بس
+friday|stays|الويك إند ما نشتغل
+friday|stays|ويكند ما نشتغل
+friday|stays|نهاية الاسبوع ما نشتغل
+friday|stays|عطلة نهاية الأسبوع
+friday|stays|١٨ ديسمبر لا
+friday|stays|١٨ ديسمبر ما يناسب
+friday|stays|١٨/١٢ ما يناسب
+friday|stays|١٨-١٢ ما يناسب
+friday|stays|ثمانية عشر ديسمبر لا
+friday|stays|ثمنطعش ديسمبر لا
+friday|stays|يوم ثمنطعش لا
+friday|stays|١٨ كانون الأول لا
+friday|stays|١٨ دجنبر لا
+friday|stays|يوم الإجازة لا
+friday|stays|بعد ثلاثة أيام لا
+friday|stays|جمعہ کو بند ہے
+friday|stays|جمعے کو بند ہے
+friday|stays|جمعے والے دن بند ہے
+friday|stays|جمعتہ المبارک کو بند ہے
+friday|stays|جمعۃ المبارک کو بند ہے
+friday|stays|جمعہ بند
+friday|stays|جمعوں کو بند
+friday|stays|جمہ کو بند
+friday|stays|جمعا کو بند
+friday|stays|جمعرات کی شام کے بعد نہیں
+friday|stays|جمعرات اور ہفتہ کے بیچ والا دن نہیں
+friday|stays|ہفتے سے جمعرات تک
+friday|stays|سنیچر سے پہلے نہیں
+friday|stays|پیر سے جمعرات
+friday|stays|18 دسمبر کو نہیں
+friday|stays|۱۸ دسمبر نہیں
+friday|stays|اٹھارہ دسمبر نہیں
+friday|stays|اٹھارہ تاریخ نہیں
+friday|stays|اٹھارہ کو نہیں
+friday|stays|۱۸/۱۲ نہیں
+friday|stays|تین دن بعد نہیں
+friday|stays|ویکینڈ پر نہیں
+friday|stays|چھٹی والے دن نہیں
+friday|stays|فرائڈے نہیں
+friday|stays|فرائیڈے نہیں
+friday|stays|فرایڈے نہیں
+thursday|stays|jumeraat/jumma band
+thursday|stays|thurs. closed
+thursday|stays|thr closed
+thursday|stays|thirsty closed on thursay
+thursday|stays|thursay closed
+thursday|stays|جمعرات بند
+thursday|stays|خمیس بند
+thursday|stays|الخميس لا
+thursday|stays|17 dec no
+thursday|stays|بدھ کے بعد نہیں
+thursday|stays|day before friday no
+thursday|stays|friday se ek din pehle nahi
+thursday|stays|jume se pehle nahi
+sunday|stays|itwar band
+sunday|stays|اتوار بند
+sunday|stays|الاحد لا
+sunday|stays|الأحد لا
+sunday|stays|سنڈے بند
+sunday|stays|20.12. no
+sunday|stays|weekend no
+sunday|stays|اتوار/پیر بند
+sunday|stays|sonday closed
+monday|stays|پیر بند
+monday|stays|peer band
+monday|stays|سوموار بند
+monday|stays|monady closed
+monday|stays|21 dec closed
+monday|stays|بعد الأحد لا
+wednesday|stays|بدھ بند
+wednesday|stays|budh band
+wednesday|stays|wednessday closed
+wednesday|stays|الأربعاء لا
+wednesday|stays|الاربعا لا
+wednesday|stays|اربعاء لا
+tuesday|stays|منگل بند
+tuesday|stays|mangal band
+tuesday|stays|الثلاثاء لا
+tuesday|stays|الثلاثا لا
+tuesday|stays|tuesady closed
+saturday|stays|ہفتہ بند
+saturday|stays|hafta band
+saturday|stays|السبت لا
+saturday|stays|saturaday closed
+saturday|stays|satrday closed
+saturday|stays|jumme ke baad nahi
+saturday|stays|سنیچر بند
+january|stays|the 20ieth no
+january|stays|20 يناير لا
+january|stays|عشرين يناير لا
+january|stays|بيوم ٢٠ لا
+january|stays|20 جنوری نہیں
+january|stays|20.Jan.27
+january|stays|Jan-20
+january|stays|20 / 1
+january|stays|20 -01- 27
+january|stays|xx-20
+january|stays|1st month 20
+january|stays|jan the 20th
+january|stays|mid january no
+january|stays|next month no
+january|stays|wed 20
+january|stays|janurary 20
+january|stays|jaunary no
+january|stays|in jan 27
+january|stays|two zero january
+january|stays|2 weeks after 6 jan
+january|stays|XX January
+january|stays|جنوري لا
+january|stays|جنوری نہیں
+january|stays|يناير لا
+january|stays|شهر واحد لا
+january|stays|شهر 1 لا
+march|stays|march 5
+march|stays|5 march
+march|stays|5/3
+march|stays|5.3.27
+march|stays|5.3
+march|stays|3/5
+march|stays|the 5th
+march|stays|the fifth
+march|stays|paanch march
+march|stays|panch ko nahi
+march|stays|in march
+march|stays|marsh 5
+march|stays|مارچ میں نہیں
+march|stays|في مارس لا
+march|stays|٥ مارس
+march|stays|آذار لا
+tomorrow|stays|tomorrow no
+tomorrow|stays|tomoz no
+tomorrow|stays|tmw no
+tomorrow|stays|tom no
+tomorrow|stays|kal nai
+tomorrow|stays|کل نہیں
+tomorrow|stays|بكرا لا
+tomorrow|stays|بكره لا
+tomorrow|stays|باچر لا
+tomorrow|stays|باكر لا
+tomorrow|stays|غدوة لا
+tomorrow|stays|wed no
+tomorrow|stays|بدھ نہیں
+tomorrow|stays|الأربعاء لا
+tomorrow|stays|in 24 hours no
+tomorrow|stays|16 dec no
+tomorrow|stays|the 16th no
+tomorrow|stays|day after today no
+today|stays|today no
+today|stays|2day no
+today|stays|aaj nahi
+today|stays|آج نہیں
+today|stays|اليوم لا
+today|stays|tonight no
+today|stays|tdy no
+today|stays|15 dec no
+days|stays|friday no
+days|stays|juma ko nahi
+days|stays|جمعہ کو نہیں
+days|stays|not before 18 dec
+days|stays|weekend no
+week|stays|tuesday no
+week|stays|22 dec no
+week|stays|agle hafte nahi
+ramadan|stays|ramzan mein nahi
+ramadan|stays|ramdan no
+ramadan|stays|في رمضان لا
+ramadan|stays|رمضان میں نہیں
+ramadan|stays|rozon mein nahi
+friday|stays|جمعتہ المبارک کو نہیں
+friday|stays|ان سے کیسے کہوں کہ جمعتہ المبارک کو ہم بند ہیں
+friday|stays|جمعة المبارک کو نہیں
+friday|stays|جمعہ مبارک کے دن نہیں
+friday|stays|جمعتہ کو نہیں
+friday|stays|جمعتہ المبارک
+friday|stays|جمعة المباركة لا
+friday|stays|jumma tul mubarak ko nahi
+friday|stays|jumatul mubarak ko nahi
+friday|stays|jummatul mubarak ko nahi
+friday|stays|jumma-tul-mubarik nahi
+friday|stays|juma tul mubarak nahi
+friday|stays|جمعوں کو نہیں
+friday|stays|jumon ko nahi
+friday|stays|في الجمع لا
+friday|stays|أيام الجمعة لا
+friday|stays|أيام الجمع لا
+friday|stays|كيف أقول لهم بعد يوم الخميس لا يناسب
+friday|stays|بعد يوم الخميس لا
+friday|stays|قبل يوم السبت لا
+friday|stays|حتى يوم الخميس بس
+friday|stays|لغاية الخميس بس
+friday|stays|لغاية يوم الخميس بس
+friday|stays|لحد الخميس بس
+friday|stays|بعد مساء الخميس لا
+friday|stays|بين الخميس والسبت لا
+friday|stays|ما عدا الخميس
+friday|stays|اليوم الذي يلي الخميس لا
+friday|stays|اليوم التالي للخميس لا
+friday|stays|عقب الخميس لا
+friday|stays|ورا الخميس لا
+friday|stays|جمعرات کے دن کے بعد نہیں
+friday|stays|جمعرات کے فورا بعد نہیں
+friday|stays|صرف جمعرات تک
+friday|stays|جمعرات تک ہی
+friday|stays|ہفتہ کے دن سے پہلے نہیں
+friday|stays|ہفتے والے دن سے پہلے نہیں
+friday|stays|after thursday night no
+friday|stays|after next thursday no
+friday|stays|after this thursday no
+friday|stays|before next saturday no
+friday|stays|before this saturday no
+friday|stays|until late thursday
+friday|stays|thursday is the last day
+friday|stays|thursday at the latest
+friday|stays|no later than thursday
+friday|stays|thursday or earlier
+friday|stays|saturday or later
+friday|stays|saturday at the earliest
+friday|stays|jumeraat ki shaam ke baad nahi
+friday|stays|jumerat ke din ke baad nahi
+friday|stays|jumerat ki raat tak
+thursday|stays|بعد يوم الأربعاء لا
+thursday|stays|before next friday no
+thursday|stays|قبل يوم الجمعة لا
+monday|stays|بعد يوم الأحد لا
+sunday|stays|قبل يوم الاثنين لا
+sunday|stays|پیر کے دن سے پہلے نہیں
+friday|stays|the 18 is out
+friday|stays|the twenty-fifth is out
+friday|stays|the twenty-ninth is out
+friday|stays|on the twenty-second we are closed
+friday|stays|not until the twenty-second
+friday|stays|الثاني والعشرين لا
+friday|stays|يوم الثاني والعشرين لا
+friday|stays|بائیسویں کو نہیں
+friday|stays|22ویں کو نہیں
+friday|stays|22 والے دن نہیں
+friday|stays|22 wale din nahi
+friday|stays|22 dec nahi
+friday|stays|day 22 no
+friday|stays|22 december and 25 december
+january|stays|twenty no
+january|stays|1/27 no
+january|stays|month 1 no
+january|stays|jaunary
+january|stays|janaury
+january|stays|جنورى
+january|stays|جنوری
+january|stays|جنوى
+january|stays|ینایر
+january|stays|ينايير
+march|stays|mach
+march|stays|mrach
+march|stays|marhc
+march|stays|مارس
+march|stays|مارچ
+tomorrow|stays|tomoz
+tomorrow|stays|tomo no
+tomorrow|stays|tmo no
+tomorrow|stays|tomorrw no
+tomorrow|stays|tomorro no
+tomorrow|stays|tomrow no
+tomorrow|stays|tomorow no
+tomorrow|stays|2morrow no
+tomorrow|stays|2mrw no
+tomorrow|stays|toomorrow no
+tomorrow|stays|tomrrow no
+tomorrow|stays|tomorroe no
+tomorrow|stays|torromow no
+tomorrow|stays|the day after today no
+tomorrow|stays|day after no
+tomorrow|stays|one day later
+tomorrow|stays|in one day
+tomorrow|stays|in a day
+tomorrow|stays|kal subah nahi
+tomorrow|stays|aane wala kal nahi
+tomorrow|stays|الغد لا
+tomorrow|stays|بالغد لا
+tomorrow|stays|يوم غد لا
+tomorrow|stays|بكره الصبح لا
+tomorrow|stays|غداة لا
+tomorrow|stays|بعد يوم لا
+tomorrow|stays|ایک دن بعد نہیں
+# One slip in the name.
+monday|stays|mmonday is closed
+monday|stays|mnday is closed
+monday|stays|mnoday is closed
+monday|stays|moday is closed
+monday|stays|modnay is closed
+monday|stays|monady is closed
+monday|stays|monay is closed
+monday|stays|monda is closed
+monday|stays|mondaay is closed
+monday|stays|mondayy is closed
+monday|stays|mondday is closed
+monday|stays|mondy is closed
+monday|stays|mondya is closed
+monday|stays|monnday is closed
+monday|stays|moonday is closed
+monday|stays|omnday is closed
+monday|stays|osmwar is closed
+monday|stays|smowar is closed
+monday|stays|smwar is closed
+monday|stays|somar is closed
+monday|stays|somawr is closed
+monday|stays|sommwar is closed
+monday|stays|somwa is closed
+monday|stays|somwaar is closed
+monday|stays|somwarr is closed
+monday|stays|somwr is closed
+monday|stays|somwra is closed
+monday|stays|somwwar is closed
+monday|stays|soomwar is closed
+monday|stays|sowar is closed
+monday|stays|sowmar is closed
+monday|stays|ssomwar is closed
+tuesday|stays|tesday is closed
+tuesday|stays|teusday is closed
+tuesday|stays|ttuesday is closed
+tuesday|stays|tueday is closed
+tuesday|stays|tuedsay is closed
+tuesday|stays|tueesday is closed
+tuesday|stays|tuesady is closed
+tuesday|stays|tuesay is closed
+tuesday|stays|tuesda is closed
+tuesday|stays|tuesdaay is closed
+tuesday|stays|tuesdayy is closed
+tuesday|stays|tuesdday is closed
+tuesday|stays|tuesdy is closed
+tuesday|stays|tuesdya is closed
+tuesday|stays|tuessday is closed
+tuesday|stays|tusday is closed
+tuesday|stays|tuseday is closed
+tuesday|stays|tuuesday is closed
+tuesday|stays|utesday is closed
+tuesday|stays|amngal is closed
+tuesday|stays|maangal is closed
+tuesday|stays|magal is closed
+tuesday|stays|magnal is closed
+tuesday|stays|managl is closed
+tuesday|stays|manal is closed
+tuesday|stays|manga is closed
+tuesday|stays|mangaal is closed
+tuesday|stays|mangall is closed
+tuesday|stays|manggal is closed
+tuesday|stays|mangl is closed
+tuesday|stays|mangla is closed
+tuesday|stays|manngal is closed
+tuesday|stays|mmangal is closed
+tuesday|stays|mnagal is closed
+tuesday|stays|mngal is closed
+wednesday|stays|ewdnesday is closed
+wednesday|stays|wdenesday is closed
+wednesday|stays|wdnesday is closed
+wednesday|stays|weddnesday is closed
+wednesday|stays|wedensday is closed
+wednesday|stays|wedesday is closed
+wednesday|stays|wedneday is closed
+wednesday|stays|wednedsay is closed
+wednesday|stays|wedneesday is closed
+wednesday|stays|wednesady is closed
+wednesday|stays|wednesay is closed
+wednesday|stays|wednesda is closed
+wednesday|stays|wednesdaay is closed
+wednesday|stays|wednesdayy is closed
+wednesday|stays|wednesdday is closed
+wednesday|stays|wednesdy is closed
+wednesday|stays|wednesdya is closed
+wednesday|stays|wednessday is closed
+wednesday|stays|wednnesday is closed
+wednesday|stays|wednsday is closed
+wednesday|stays|wednseday is closed
+wednesday|stays|weednesday is closed
+wednesday|stays|wendesday is closed
+wednesday|stays|wenesday is closed
+wednesday|stays|wwednesday is closed
+thursday|stays|htursday is closed
+thursday|stays|thhursday is closed
+thursday|stays|thrsday is closed
+thursday|stays|thrusday is closed
+thursday|stays|thurday is closed
+thursday|stays|thurdsay is closed
+thursday|stays|thurrsday is closed
+thursday|stays|thursady is closed
+thursday|stays|thursay is closed
+thursday|stays|thursda is closed
+thursday|stays|thursdaay is closed
+thursday|stays|thursdayy is closed
+thursday|stays|thursdday is closed
+thursday|stays|thursdy is closed
+thursday|stays|thursdya is closed
+thursday|stays|thurssday is closed
+thursday|stays|thusday is closed
+thursday|stays|thusrday is closed
+thursday|stays|thuursday is closed
+thursday|stays|tthursday is closed
+thursday|stays|tuhrsday is closed
+thursday|stays|tursday is closed
+thursday|stays|jjumeraat is closed
+thursday|stays|jmeraat is closed
+thursday|stays|jmueraat is closed
+thursday|stays|juemraat is closed
+thursday|stays|jueraat is closed
+thursday|stays|jumeaat is closed
+thursday|stays|jumearat is closed
+thursday|stays|jumeeraat is closed
+thursday|stays|jumeraa is closed
+thursday|stays|jumeraaat is closed
+thursday|stays|jumeraatt is closed
+thursday|stays|jumerat is closed
+thursday|stays|jumerata is closed
+thursday|stays|jumerraat is closed
+thursday|stays|jummeraat is closed
+thursday|stays|jumraat is closed
+thursday|stays|jumreaat is closed
+thursday|stays|juumeraat is closed
+thursday|stays|ujmeraat is closed
+thursday|stays|hkamees is closed
+thursday|stays|kahmees is closed
+thursday|stays|kamees is closed
+thursday|stays|khaamees is closed
+thursday|stays|khaees is closed
+thursday|stays|khaemes is closed
+thursday|stays|khamee is closed
+thursday|stays|khameees is closed
+thursday|stays|khameess is closed
+thursday|stays|khames is closed
+thursday|stays|khamese is closed
+thursday|stays|khammees is closed
+thursday|stays|khhamees is closed
+thursday|stays|khmaees is closed
+thursday|stays|khmees is closed
+thursday|stays|kkhamees is closed
+friday|stays|ffriday is closed
+friday|stays|fiday is closed
+friday|stays|firday is closed
+friday|stays|frday is closed
+friday|stays|frdiay is closed
+friday|stays|friady is closed
+friday|stays|friay is closed
+friday|stays|frida is closed
+friday|stays|fridaay is closed
+friday|stays|fridayy is closed
+friday|stays|fridday is closed
+friday|stays|fridy is closed
+friday|stays|fridya is closed
+friday|stays|friiday is closed
+friday|stays|frriday is closed
+friday|stays|rfiday is closed
+friday|stays|jjumuah is closed
+friday|stays|jmuah is closed
+friday|stays|jmuuah is closed
+friday|stays|jumah is closed
+friday|stays|jumauh is closed
+friday|stays|jummuah is closed
+friday|stays|jumua is closed
+friday|stays|jumuaah is closed
+friday|stays|jumuahh is closed
+friday|stays|jumuh is closed
+friday|stays|jumuha is closed
+friday|stays|jumuuah is closed
+friday|stays|juuah is closed
+friday|stays|juumah is closed
+friday|stays|juumuah is closed
+friday|stays|ujmuah is closed
+saturday|stays|asturday is closed
+saturday|stays|saaturday is closed
+saturday|stays|satrday is closed
+saturday|stays|satruday is closed
+saturday|stays|satturday is closed
+saturday|stays|satuday is closed
+saturday|stays|satudray is closed
+saturday|stays|saturady is closed
+saturday|stays|saturay is closed
+saturday|stays|saturda is closed
+saturday|stays|saturdaay is closed
+saturday|stays|saturdayy is closed
+saturday|stays|saturdday is closed
+saturday|stays|saturdy is closed
+saturday|stays|saturdya is closed
+saturday|stays|saturrday is closed
+saturday|stays|satuurday is closed
+saturday|stays|saurday is closed
+saturday|stays|sautrday is closed
+saturday|stays|ssaturday is closed
+saturday|stays|staurday is closed
+saturday|stays|sturday is closed
+sunday|stays|snday is closed
+sunday|stays|snuday is closed
+sunday|stays|ssunday is closed
+sunday|stays|suday is closed
+sunday|stays|sudnay is closed
+sunday|stays|sunady is closed
+sunday|stays|sunay is closed
+sunday|stays|sunda is closed
+sunday|stays|sundaay is closed
+sunday|stays|sundayy is closed
+sunday|stays|sundday is closed
+sunday|stays|sundy is closed
+sunday|stays|sundya is closed
+sunday|stays|sunnday is closed
+sunday|stays|suunday is closed
+sunday|stays|usnday is closed
+#
+# A third list, written after the stricter rule and without looking at it.
+friday|stays|we cannot come on the twelfth
+friday|stays|the eleventh is not possible
+friday|stays|is 25 fine for them
+friday|stays|25 is fine
+friday|stays|say no to 1st january
+friday|stays|between 17 and 19 we are away
+friday|stays|from 17 until 19 we are away
+friday|stays|17-19 we are away
+friday|stays|17 to 19 no
+friday|stays|we only work until thursday noon
+friday|stays|anything but thursday plus one
+friday|stays|thursday night is the last time
+friday|stays|saturday morning at the earliest
+friday|stays|we rest one day before saturday
+friday|stays|the fifth working day
+friday|stays|namaz e juma ki wajah se nahi
+friday|stays|jumma mubarak wale din nahi
+friday|stays|jumeraat raat ke baad band
+friday|stays|hafte ko khulega us se pehle nahi
+friday|stays|25 december ko nahi
+friday|stays|pachees ko nahi
+friday|stays|pachees tareekh nahi
+friday|stays|25 ko nai ho sakta
+friday|stays|athara wale din nahi
+friday|stays|18 aur 19 nahi
+friday|stays|جمعے والے دن نہیں
+friday|stays|جمعۃ المبارک نہیں
+friday|stays|ہفتے کی صبح سے پہلے نہیں
+friday|stays|پچیس کو نہیں
+friday|stays|۲۵ والے دن نہیں
+friday|stays|اٹھارہ اور انیس نہیں
+friday|stays|يوم الجمعه بعد الصلاه لا
+friday|stays|ليلة الخميس وبعدها لا
+friday|stays|السبت أول يوم
+friday|stays|٢٥ ما يناسب
+friday|stays|الخامس والعشرين لا
+friday|stays|الثامن عشر لا يناسب
+friday|stays|من ١٧ إلى ١٩ لا
+friday|stays|خمسة وعشرين ما نقدر
+friday|stays|يوم العطلة الأسبوعية
+friday|stays|firday is bad
+friday|stays|fridaay is bad
+friday|stays|thrusday is the last
+friday|stays|satuday is the first
+friday|stays|الجمعا لا
+friday|stays|الخمييس آخر
+friday|stays|جمعرت آخری
+january|stays|20 is the end
+january|stays|twenty is the end
+january|stays|the 20th or later
+january|stays|after nineteen no
+january|stays|janurary no
+january|stays|jan end no
+january|stays|jan ke aakhir tak nahi
+january|stays|جنوری کے آخر تک نہیں
+january|stays|نهاية يناير لا
+january|stays|bees ek nahi
+january|stays|1/20 no
+january|stays|wednesday no
+tomorrow|stays|wednesday no
+tomorrow|stays|budh ko nahi
+tomorrow|stays|tmrrw no
+tomorrow|stays|16 no
+tomorrow|stays|kal tak nahi
+friday|stays|ہفتے کی صبح تک نہیں
+friday|stays|jama ko nahi
+#
 # What says nothing about a day still leaves.
 friday|leaves|How do I tell them that we need two more days?
 friday|leaves|How do I politely say no?
@@ -340,7 +1015,6 @@ friday|leaves|how do I tell them it is 5.000 riyals
 friday|leaves|how do I tell them it is 12 500 riyals
 friday|leaves|how do I tell them I did not get it
 friday|leaves|how do I tell them we sent 3 photos and 2 videos
-friday|leaves|how do I ask who comes to the meeting on monday
 friday|leaves|how do I say sorry for the late reply
 friday|leaves|how do I ask them if they had time to read it
 friday|leaves|how do I tell them I just sat down with the team
@@ -599,6 +1273,86 @@ friday|leaves|ان سے کیسے کہوں کہ ۳ تصویریں بھیجی ہی
 friday|leaves|ان سے کیسے کہوں کہ تین ہفتے لگیں گے
 friday|leaves|unko kaise kahun ke 3 photos bheji hain
 january|leaves|how do I tell them we share it 50/50
+friday|leaves|how do I tell them the design is almost ready
+friday|leaves|how do I tell them we need the text in Arabic too
+friday|leaves|how do I ask if they want a shop on the website
+friday|leaves|how do I tell them the first version is ready
+friday|leaves|how do I tell them we need two photos of the shop
+friday|leaves|how do I tell them it costs 5 percent more
+friday|leaves|how do I tell them it costs 5% more
+friday|leaves|how do I tell them the discount is 10%
+friday|leaves|how do I tell them it takes 3 weeks
+friday|leaves|how do I tell them hosting is $20
+friday|leaves|how do I tell them hosting is 20 dollars a year
+friday|leaves|how do I tell them page 5 has a mistake
+friday|leaves|how do I ask them to look at option 2
+friday|leaves|how do I tell them we have one designer
+friday|leaves|how do I tell them there are 3 languages
+friday|leaves|how do I ask them to call me at 5
+friday|leaves|how do I ask them to call me at 5:30
+friday|leaves|how do I tell them it takes 2 hours
+friday|leaves|how do I tell them it takes 20 minutes
+friday|leaves|how do I tell them we want both of them
+friday|leaves|how do I ask them to wait a second
+friday|leaves|how do I say I have a second question
+friday|leaves|how do I ask for more time
+friday|leaves|how do I say thanks for the invoice
+friday|leaves|how do I tell them the invoice is wrong
+friday|leaves|how do I tell them we did not get the payment
+friday|leaves|how do I ask who owns the domain
+friday|leaves|how do I tell them the domain is not included
+friday|leaves|how do I tell them our son is sick
+friday|leaves|how do I tell them the mp3 does not open
+friday|leaves|how do I ask for an iphone 15 photo
+friday|leaves|how do I tell them we need fifteen photos
+friday|leaves|how do I tell them it is for ten people
+friday|leaves|how do I tell them the meeting was good
+friday|leaves|how do I tell them I agree with the third point
+friday|leaves|how do I ask what comes next
+friday|leaves|how do I tell them we start after the payment
+friday|leaves|how do I tell them we pay in two parts
+friday|leaves|how do I tell them we pay in 2 parts
+friday|leaves|how do I ask to change the first page
+friday|leaves|unko kaise kahun ke design acha laga
+friday|leaves|unko kaise kahun ke paise jama karwa diye
+friday|leaves|unko kaise kahun ke website per kaam shuru hai
+friday|leaves|unko kaise kahun ke 10 tasveerein bheji hain
+friday|leaves|unko kaise kahun ke do ghante lagenge
+friday|leaves|unko kaise kahun ke 2 ghante lagenge
+friday|leaves|unko kaise kahun ke ek hafta lagega
+friday|leaves|unko kaise kahun ke teen hafte lagenge
+friday|leaves|unko kaise kahun ke bara logo chahiye
+friday|leaves|unko kaise poochun ke tera kya khayal hai
+friday|leaves|unko kaise kahun ke baat samajh aa gayi
+friday|leaves|unko kaise kahun ke 5 baje call karein
+friday|leaves|unko kaise kahun ke qeemat zyada hai
+friday|leaves|unko kaise bolun ke shukriya
+friday|leaves|unse kaise maangun advance
+friday|leaves|unko kaise samjhaun ke ye mushkil hai
+friday|leaves|unko kaise kahun ke hum doosra rang chahte hain
+friday|leaves|ان سے کیسے کہوں کہ ڈیزائن اچھا لگا
+friday|leaves|ان سے کیسے کہوں کہ پیسے جمع کروا دیے
+friday|leaves|ان سے کیسے کہوں کہ ۱۰ تصویریں بھیجی ہیں
+friday|leaves|ان سے کیسے کہوں کہ دو گھنٹے لگیں گے
+friday|leaves|ان سے کیسے کہوں کہ ایک ہفتہ لگے گا
+friday|leaves|ان سے کیسے کہوں کہ قیمت زیادہ ہے
+friday|leaves|ان سے کیسے کہوں کہ ۵ بجے کال کریں
+friday|leaves|ان سے کیسے کہوں کہ دس لوگ آئیں گے
+friday|leaves|كيف أقول لهم التصميم أعجبنا
+friday|leaves|كيف أشرح لهم السبب
+friday|leaves|كيف أقول لهم أرسلنا عشر صور
+friday|leaves|كيف أقول لهم أرسلنا ١٠ صور
+friday|leaves|كيف أقول لهم يحتاج ساعتين
+friday|leaves|كيف أقول لهم يحتاج ٣ أسابيع
+friday|leaves|كيف أقول لهم السعر مرتفع
+friday|leaves|كيف أقول لهم أحد الموظفين مريض
+friday|leaves|كيف أقول لهم نحتاج أربعة أشخاص
+friday|leaves|كيف أقول لهم الخصم ١٠٪
+friday|leaves|كيف أقول لهم اتصلوا الساعة ٥
+friday|leaves|كيف أقول لهم الموقع الثاني أجمل
+friday|leaves|كيف أشكرهم على الاجتماع
+friday|leaves|كيف أقول لهم المبلغ بالجملة أقل
+friday|leaves|كيف أقول لهم نجمع الملفات الآن
 # Without a day in any rule everything is as before.
 price|leaves|tell them not fri/sat
 price|leaves|tell them jume ko

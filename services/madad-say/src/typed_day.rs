@@ -1,9 +1,12 @@
 //! A day as people type it: "fri/sat", "Fri-Sat", "20.01.27", "jume ko", "jum3a". The shared reader knows how a day is spoken and
-//! written well. Here somebody types in a hurry, in the letters they like, and what they type may tell a day of their own rules. So this
-//! reader is strict: while a rule tells a day, every date and every row of days counts as that day, and so does a word that nobody knows
-//! where a day would stand, a number beside a month or before "ko", and two days in one text. It only ever keeps a text here. It reads nothing for a sentence or for a card.
+//! written well. Here somebody types in a hurry, in the letters they like, and what they type may tell a day of their own rules.
+//!
+//! So this reader is strict. While a rule tells a day, these stay here, whichever day it is: every name of a day, also with one slip, every
+//! date, every number from 1 to 31 that does not clearly count a thing ("5 pages"), a weekend and a day off, and a word that nobody knows
+//! where a day would stand. "Not after Thursday" tells a Friday, and so does its date. It only ever keeps a text here. It reads nothing for
+//! a sentence or for a card.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use madad_core::data::{number_words, strings};
@@ -16,7 +19,7 @@ use crate::value::{RAMADAN, What};
 use crate::view::typed_short;
 
 /// The days of the week in Latin letters, as patterns ([`fits`]) for a word in small letters without its signs. Monday is 0.
-const WEEKDAYS: [(usize, &str); 38] = [
+const WEEKDAYS: [(usize, &str); 39] = [
     (0, "mons?"),
     (0, "m[aeiouy]+n+d+[aeiy]+s?"),
     (0, "p[ei]+[ae]?r"),
@@ -43,6 +46,7 @@ const WEEKDAYS: [(usize, &str); 38] = [
     (4, "[ae]?l?[jg][uo]+m+[aeiouyh3t]*"),
     (4, "[ae]?l?[jg][uo]+m+[aeiouyh3]*(k[aeiou]+|tak|se|par|pe|w[aeiou]l[aeiou]).*"),
     (4, "jm+[ae3h]+"),
+    (4, "j[uo]+m+[aeiou]*t[uai]l.*"),
     (4, "jh?[aei]m+[aeiou3]+h?"),
     (5, "sats?"),
     (5, "s[aeiou]+t+[aeiou]*r*[aeiou]*r*d[aeiy]+s?"),
@@ -58,10 +62,19 @@ const WEEKDAYS: [(usize, &str); 38] = [
 ];
 
 /// Friday and the others in Arabic letters, as [`fold`] writes them, where the shared reader wants a word before it: جمعة alone.
-const IN_ARABIC: [(usize, &str); 10] =
-    [(0, "[اإ]?[تث]نين"), (1, "[تث]لا[تث][اه]*"), (2, "[اإ]ربعا?"), (3, "خميس"), (4, "جو?مع?[اهيو]+(كو|تك|سي|كي)?"), (4, "فرا[اي]+([ڈد][اي]+)?"), (5, "سبت"), (5, "هفت[هي]"), (6, "احد"), (6, "حد")];
-/// "Somebody", "two" and "four" too. One of them alone counts only for a rule about its day, whatever stands beside it.
-const NO_DAY_TOO: [&str; 9] = ["احد", "حد", "اثنين", "اتنين", "تنين", "ثنين", "اربع", "اربعا", "ربع"];
+const IN_ARABIC: [(usize, &str); 11] =
+    [(0, "[اإ]?[تث]نين"), (1, "[تث]لا[تث][اه]*"), (2, "[اإ]ربعا?"), (3, "خميس"), (4, "جو?مع?[اهيو]+(كو|تك|سي|كي)?"), (4, "جمع(ت|ون|وں|ات).*"), (4, "فرا[اي]+([ڈد][اي]+)?"), (5, "سبت"), (5, "هفت[هي]"), (6, "احد"), (6, "حد")];
+/// "Somebody", "two", "four", "per" and "deposit" too. One of these counts only for a rule about its own day, or beside a word that
+/// says it is a day.
+const NO_DAY_TOO: &str = "احد حد اثنين اتنين تنين ثنين اربع اربعا ربع per pir jama jamah jamaa";
+/// "They sat down": no Saturday.
+const SAT: &str = "down with in there here together at next beside";
+/// "The day after", "the last working day", اليوم بعد
+const WHICH_DAY: &str = "after before next last first following working previous بعد قبل baad pehle";
+/// Beside a word of [`NO_DAY_TOO`] these say nothing: "one of us", احد من الفريق.
+const NO_SIDE: &str = "من from to و سي se say";
+/// A slip away from the name of a day, and words of their own: the total, the university, an association.
+const NO_SLIP: &str = "الجمله الجامعه الجمعيه jumla jumlay";
 /// و ب ل ف ك and the article, before a day.
 const BEFORE_IT: &str = "[وفبلك]?(ال|ل)?";
 
@@ -73,13 +86,15 @@ const END: &str = "end ends day days نهايه اخر آخر اينڈ انڈ ا
 /// "Our day off", چھٹی کے دن, يوم العطلة: the free day of a week is a day that somebody can work out.
 const DAY: &str = "day days din دن دنوں يوم ايام";
 const OFF: &str = "off chutti chutthi chuti چهٹي عطله العطله عطلتنا اجازه الاجازه اجازتنا";
+/// Feasts with a date that everybody knows.
+const FEAST: &str = "xmas christmas newyear newyears tgif";
 const WEEKEND_IN_ARABIC: &str = "(ال)?وي*كي?ا?ي?ن[دڈ]";
-const TOMORROW: [&str; 6] = ["k[ae]*l+", "tm+r*[wo]?[wo]?", "(2|t[ou]*)m+[aou]+r+[aeiou]*w*s?", "(2|t[ou]*)m+r[ow]+", "b[ou]+k+r[aeio]+h?", "g?h?[ae]?ghad+[ae]n?"];
+const TOMORROW: [&str; 9] = ["2?tom(m?[aeiouzsx].*)?", "t[aoumr]+w[aeiou]*", "[وفبلك]?(ال|ل)?غد.*", "k[ae]*l+", "tm+r*[wo]?[wo]?", "(2|t[ou]*)m+[aou]+r+[aeiou]*w*s?", "(2|t[ou]*)m+r[ow]+", "b[ou]+k+r[aeio]+h?", "g?h?[ae]?ghad+[ae]n?"];
 const OVERMORROW: &str = "p[aeu]*r+s+[oun]+";
 /// "The next day", "agle din"
 const NEXT_DAY: [(&str, &str); 4] = [("next|following|coming", "day"), ("agl[aeiy]+|dusr[aeiy]+", "din"), ("اگل[اي]+", "دن"), ("اليوم", "التالي|القادم|الجاي")];
-const TODAY: [&str; 3] = ["tod+[aeiy]+", "2d[aeiy]+", "[ae]+j"];
-const EID: &str = "[3ai]?[ei]+d+s?";
+const TODAY: [&str; 4] = ["to?a?d[aeiy]*y", "tod+[aeiy]+", "2d[aeiy]+", "[ae]+j"];
+const FEASTS: [&str; 5] = ["[3ai]?[ei]+d+s?", "r[ae]*m[aezh]*[dz]+h?[ae]*n", "roz[aeo]+n?", "روز(ه|ون|وں|ي|ے)", "(ال)?صي?[او]م"];
 
 /// Behind these words a day can stand, and before those: "on friday", "jumma ko".
 const BEFORE_A_DAY: &str = "on by until untill till til before after this next every each since not never no yoom youm yom yawm al el";
@@ -91,6 +106,29 @@ const NO_DAY: &str = "un in is us unn inn iss uss jin jis kin kis kisi sab aap a
      ne na nahi nahin kuch kuchh aur ya bhi hi to agar lekin magar main mein mai meri mera mere hamara hamari hamare unka unki unke apna apni \
      apne ghar office daftar whatsapp sms pdf ok okay ready ur ny fyi asap eta btw pls plz thx instagram facebook youtube google gmail \
      linkedin tiktok twitter snapchat telegram zoom teams paypal stripe shopify wordpress android iphone figma canva excel";
+/// Beside a number they say that it counts something. Of all other numbers from 1 to 31 nobody knows that they are no day of the month.
+const THINGS: &str = "more other page photo picture pic image video file document doc word letter line item product logo design option version point step part phase \
+     room floor person people man men woman women child children employee designer developer writer worker client customer user guest member friend \
+     team company shop store office branch website site app screen button form field color colour size time minute min hour hr second sec year \
+     percent riyal sar rial dollar usd euro eur pound gbp rupee rs pkr dirham aed dinar egp k thousand million hundred lakh lac crore km kg cm mm mb gb tb \
+     pm am clock call message email question problem mistake thing reason copy copies box boxes chair table car language review change round draft \
+     sample post reel story stories banner poster flyer card section chapter paragraph sentence x \
+     log logon bande banday aadmi admi tasveer tasveeren tasveerein tasweer tasweeren safha safhe safhay ghante ghanta ghantay saal baje bje bajay hazar \
+     hazaar sau rupay rupaye rupees feesad fisad cheez cheezen cheezein dafa bar baar martaba sawal kamre \
+     شخص اشخاص ناس نفر صور صوره صفحات صفحه ساعات ساعه دقائق دقيقه سنه سنوات الاف الف مئه ميه مليون ريال دولار درهم دينار جنيه يورو بالمئه بالميه مرات مره \
+     كراسي كرسي طاولات غرف ملفات فيديوهات فيديو تصاميم شعارات شعار منتجات منتج اسئله خيارات نسخ موظفين مصممين مصمم عملاء زبائن رسائل ايميلات لغات \
+     لوگ لوگوں افراد بندے آدمی تصویر تصویریں تصاویر صفحے صفحہ گھنٹے گھنٹہ منٹ سال بجے ہزار سو لاکھ کروڑ روپے ڈالر فیصد چیزیں چیز دفعہ بار مرتبہ سوال \
+     کرسیاں میزیں کمرے فائلیں فائل ویڈیوز ویڈیو فوٹو لوگو ڈیزائن ڈیزائنر زبانیں";
+/// They count too, but "in 3 weeks" is a day.
+const LENGTHS: &str = "week month hafte haftay hafta mahine mahina اسابيع اسبوع اشهر شهر شهور ہفتے ہفتہ مہینے مہینہ";
+const LATER: &str = "in within after before bad baad pehle بعد قبل خلال میں";
+/// Between a number and what it counts.
+const KIND: &str = "new old big small good bad extra free full different black white short long naye nayi naya bare bari chote choti acche achi نئے نئی بڑے بڑی چھوٹے چھوٹی";
+/// "Page 5", "at 5"
+const COUNTED: &str = "page option version number phase step part level room floor size chapter section at iphone صفحه الساعه رقم نمبر usd";
+/// Behind one of these a number is a day, whatever stands behind it: "on the 18 people come". Behind one of those it can be one.
+const ON: &str = "on by until untill till til before after since";
+const NEAR: &str = "from to between and or not";
 /// Words beside a day that turn "Thursday" into the days before or behind it.
 const AWAY_FROM: &str = "b4 be4 bfr befor aftr afta aft past following preceding upto before after until untill till til from since to but except besides between through thru baad bad bbad pehle pehlay pehley \
      tak tk siwa siwaye magar qabl gabl ba3d baed illa ila hatta se say قبل بعد حتي الي من الا عدا غير پهلي تك سوا سوايي مگر سي تا علاوه";
@@ -131,24 +169,30 @@ pub(crate) fn could_tell(text: &str, rules: &[What], cal: &Calendar) -> bool {
         return true;
     }
     let words = words_in(&parts);
-    let days = weekdays(&words);
+    // "Paise jama karwa diye" is a deposit, and "three weeks" are no Saturday.
+    let is_deposit = |at: usize| words[at].starts_with("jam") && words.get(at + 1).is_some_and(|w| ["kar", "kra", "kr", "ho", "hu"].iter().any(|start| w.starts_with(start)));
+    let is_counted = |at: usize| at > 0 && (listed(NO_DAY_TOO, &words[at]) || listed(WEEK, &words[at])) && (words[at - 1].parse::<u32>().is_ok() || day_number(&words[at - 1]));
+    let days: Vec<(usize, usize)> = weekdays(&words).into_iter().filter(|(at, _)| !is_deposit(*at) && !is_counted(*at)).collect();
     let has = |list: &str| words.iter().any(|w| listed(list, w));
-    // "Before the friday", "jumeraat ke baad", جمعرات کے بعد
+    // Next to a word that is not only a day: "before saturday", ہفتے سے پہلے
     let small = |w: &String| ["the", "ke", "kay", "كي"].contains(&w.as_str());
-    let beside = |w: Option<&String>, next: Option<&String>| w.is_some_and(|w| listed(AWAY_FROM, w) || (small(w) && next.is_some_and(|w| listed(AWAY_FROM, w))));
+    let away = |w: &String| listed(AWAY_FROM, w) && !listed(NO_SIDE, w);
+    let beside = |w: Option<&String>, next: Option<&String>| w.is_some_and(|w| away(w) || (small(w) && next.is_some_and(away)));
     let before = |at: usize| beside(at.checked_sub(1).and_then(|i| words.get(i)), at.checked_sub(2).and_then(|i| words.get(i)));
     let behind = |at: usize| beside(words.get(at + 1), words.get(at + 2)) || beside(words.get(at + 2), words.get(at + 3));
-    let is_sure = |at: usize| !NO_DAY_TOO.contains(&words[at].as_str());
-    // Two days are a row of days, and one that stands beside "after" or "the day" is another one.
-    let row = days.iter().any(|(at, day)| *day != days[0].1 || (is_sure(*at) && (before(*at) || behind(*at) || has("day days"))));
-    let is_weekend = || words.iter().any(|w| fits(WEEKEND, w) || fits(WEEKEND_IN_ARABIC, w)) || words.windows(2).any(|w| fits(WEEKEND, &w.concat())) || (has(WEEK) && has(END)) || (has(DAY) && has(OFF));
+    let is_sure = |at: usize| !listed(NO_DAY_TOO, &words[at]) && !(words[at] == "sat" && words.get(at + 1).is_some_and(|w| listed(SAT, w)));
+    let beside_day = |at: usize| words.get(at + 1).is_some_and(|w| listed(DAY, w) || listed(DAY_BEFORE, w)) || (at > 0 && listed(DAY, &words[at - 1])) || words.get(at + 2).is_some_and(|w| listed(DAY, w));
+    let any_day = days.iter().any(|(at, day)| is_sure(*at) || *day != days[0].1 || before(*at) || behind(*at) || beside_day(*at));
+    let is_weekend = || words.iter().any(|w| fits(WEEKEND, w) || fits(WEEKEND_IN_ARABIC, w)) || words.windows(2).any(|w| fits(WEEKEND, &w.concat())) || (has(WEEK) && has(END)) || (has(DAY) && has(OFF)) || has(FEAST) || words.windows(2).any(|w| w[0] == "new" && w[1].starts_with("year"));
     let next_day = || words.windows(2).any(|w| NEXT_DAY.iter().any(|(a, b)| is_one_of(&a.split('|').collect::<Vec<_>>(), &w[0]) && is_one_of(&b.split('|').collect::<Vec<_>>(), &w[1])));
     // "The next day" beside a day is the one after it: جمعرات کے اگلے دن.
-    let is_strange = || row || (!days.is_empty() && next_day()) || is_weekend() || close_to_a_date(&parts) || has_its_month(&parts) || strange_day(&words);
+    // "The day after", "the last working day"
+    let which_day = || (0..words.len()).filter(|at| listed(DAY, &words[*at])).any(|at| words[at.saturating_sub(2)..(at + 2).min(words.len())].iter().any(|w| listed(WHICH_DAY, w)));
+    let is_strange = || any_day || which_day() || (!days.is_empty() && next_day()) || is_weekend() || has_its_month(&parts) || is_no_count(text) || words.iter().any(|w| slip(w)) || strange_day(&words);
     let is_rel = |n: i64| told(&What::Rel(n));
     (is_strict && is_strange())
         || days.iter().any(|(_, day)| told(&What::Weekday(*day)))
-        || (rules.iter().any(|rule| matches!(rule, What::Near { .. })) && words.iter().any(|w| fits(EID, w)))
+        || (rules.iter().any(|rule| matches!(rule, What::Near { .. })) && words.iter().any(|w| is_one_of(&FEASTS, w)))
         || (words.iter().any(|w| is_one_of(&TOMORROW, w)) && (is_rel(1) || is_rel(-1)))
         || (next_day() && is_rel(1))
         || (words.iter().any(|w| fits(OVERMORROW, w) && !known(w)) && (is_rel(2) || is_rel(-2)))
@@ -263,14 +307,78 @@ fn day_number(word: &str) -> bool {
     words.contains(word)
 }
 
-/// "Not after the 19th", "between 19 and 21": the day beside it.
-fn close_to_a_date(parts: &[Part]) -> bool {
+/// A number from 1 to 31, in digits or in words, that does not clearly count a thing: "the 18 does not work", "22 wale din", "the twenty-second".
+fn is_no_count(text: &str) -> bool {
+    static LISTS: OnceLock<[HashSet<String>; 3]> = OnceLock::new();
+    let [things, lengths, kinds] = LISTS.get_or_init(|| [THINGS, LENGTHS, KIND].map(|list| list.split_whitespace().map(|w| fold(w, "ur")).collect()));
+    let has = |list: &HashSet<String>, w: &str| list.contains(w) || w.strip_suffix('s').is_some_and(|w| list.contains(w));
+    // The signs of money and of a share are words here, so that one at the end counts too.
+    let parts = parts_of(&text.replace(['%', '٪'], " percent ").replace(['$', '€', '£'], " usd "));
     let word = |at: usize| parts.get(at).map_or("", |p| p.text.as_str());
-    let is_day = |at: usize| parts[at].is_number && word(at).parse::<u32>().is_ok_and(|n| (1..=31).contains(&n));
-    (1..parts.len()).filter(|at| is_day(*at)).any(|at| {
-        let before = if word(at - 1) == "the" && at > 1 { word(at - 2) } else { word(at - 1) };
-        listed(AWAY_FROM, before) && ["", "st", "nd", "rd", "th", "and", "to", "or", "tak", "ko", "se", "of"].contains(&word(at + 1))
+    let small = |at: usize| parts[at].is_number && parts[at].text.len() <= 2 && (1..=31).contains(&word(at).parse::<u32>().unwrap_or(0));
+    let is_number = |at: usize| parts.get(at).is_some_and(|p| p.is_number || day_number(&p.text) || is_tens(&p.text));
+    (0..parts.len()).any(|at| {
+        let nth = if parts[at].is_number { None } else { ordinal(word(at)) };
+        let before = if at == 0 { "" } else { word(at - 1) };
+        let is_the = |w: &str| ["the", "this", "that"].contains(&w);
+        let says_when = |w: &str| listed(ON, w) || listed(DAY_BEHIND, w);
+        let is_on = says_when(before) || (is_the(before) && at > 1 && says_when(word(at - 2)));
+        let is_near = is_on || listed(NEAR, before) || (is_the(before) && at > 1 && listed(NEAR, word(at - 2)));
+        let counts = match nth {
+            // "Five" and "the five of us" are no days. "Fifteen" is one, and so is "the fifth".
+            None if !parts[at].is_number => spoken(word(at)).is_some_and(|n| n >= 10 || is_near),
+            Some(n) => n >= 10 || is_near || is_the(before) || before.is_empty() || !word(at).is_ascii(),
+            None => small(at),
+        };
+        if !counts || (at > 0 && parts[at].is_number && glued_to_a_name(&parts, at)) {
+            return false;
+        }
+        // One of several digits: 12,500 and 5:30 and 2.5 are read by others.
+        let is_joined = |at: usize| parts.get(at).is_some_and(|p| p.is_number && !p.gap.is_empty() && !p.gap.contains(char::is_whitespace));
+        if parts[at].is_number && (is_joined(at + 1) || (at > 0 && parts[at - 1].is_number && is_joined(at)) || parts.get(at + 1).is_some_and(|next| is_thousands(&parts[at], next))) {
+            return false;
+        }
+        // "Twenty five thousand": the number ends behind its last word.
+        let mut next = at + 1;
+        while is_number(next) || ["st", "nd", "rd", "th", "and", "o"].contains(&word(next)) && is_number(next + 1) {
+            next += 1;
+        }
+        let what = if has(kinds, word(next)) { word(next + 1) } else { word(next) };
+        let is_length = has(lengths, what) && !listed(LATER, before) && !listed(LATER, word(next + 1));
+        // الموقع الثاني: in Arabic the thing stands before it.
+        let is_behind_it = nth.is_some() && !word(at).is_ascii() && before.starts_with("ال") && !before.starts_with("اليوم");
+        let is_thing = has(things, what) || is_length || is_behind_it || (nth.is_none() && listed(COUNTED, before));
+        // "By 15%" is a share. Any other thing behind "by 5" may begin the next words.
+        !is_thing || (is_on && word(at + 1) != "percent")
     })
+}
+
+/// "Mp3", "v2" and "b2b" are names. "Jan15" and "on15" are not.
+fn glued_to_a_name(parts: &[Part], at: usize) -> bool {
+    let before = &parts[at - 1];
+    parts[at].gap.is_empty() && !before.is_number && before.text.is_ascii() && !known(&before.text) && !listed(BEFORE_A_DAY, &before.text) && month_of(&before.text).is_empty() && weekday(&before.text).is_none()
+}
+
+/// "Forty" and the others over 31: they stand behind no day, but they carry a number on.
+fn is_tens(word: &str) -> bool {
+    ["forty", "fourty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred"].contains(&word)
+}
+
+/// Number words that are no other word. "Bara" is big and "tera" is yours.
+fn spoken(word: &str) -> Option<u32> {
+    static WORDS: OnceLock<HashMap<String, u32>> = OnceLock::new();
+    let words = WORDS.get_or_init(|| {
+        let all = number_words()["numbers"].as_object().into_iter().flatten().flat_map(|(_, lang)| words_of_numbers(lang));
+        all.filter(|(n, w)| (2..=31).contains(n) && !["bara", "tera", "do", "couple", "sat", "che", "char"].contains(&w.as_str())).map(|(n, w)| (fold(&w, "ur"), n)).collect()
+    });
+    words.get(word).copied()
+}
+
+/// "Fifth", "twenty" + "second", الخامس, بائیسویں
+fn ordinal(word: &str) -> Option<u32> {
+    let own = [(1, "first الاول"), (2, "second الثاني"), (3, "third الثالث"), (4, "الرابع"), (5, "fifth الخامس"), (6, "السادس"), (7, "السابع"), (8, "eighth الثامن"), (9, "ninth التاسع"), (10, "العاشر"), (12, "twelfth"), (20, "twentieth العشرين العشرون"), (30, "thirtieth الثلاثين الثلاثون")];
+    let stem = ["th", "وين", "واں", "wein", "ween", "wen", "win", "vein", "veen", "vin"].iter().find_map(|end| word.strip_suffix(end)).filter(|w| w.chars().count() > 1);
+    own.iter().find(|(_, words)| listed(words, word)).map(|(n, _)| *n).or_else(|| spoken(stem?))
 }
 
 /// 200127, 20012027, 20270120, 270120, and 2001 for the 20th of January.
@@ -345,6 +453,20 @@ fn weekday(word: &str) -> Option<usize> {
     if is_word { None } else { WEEKDAYS.iter().find(has).map(|(day, _)| *day).or_else(arabic) }
 }
 
+/// One letter wrong in the name of a day, in a word that nobody knows: "monady", "thursay", "friay".
+fn slip(word: &str) -> bool {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let all = number_words()["when"]["weekday"].as_object().expect("the days of the week");
+        let own = ["khamees", "jumuah", "itwaar", "jumeraat"].map(String::from);
+        let long = |name: &String| name.chars().count() > 5 && !name.contains(' ');
+        all.iter().flat_map(|(day, names)| std::iter::once(day.clone()).chain(strings(names))).map(|name| fold(&name, "ur")).filter(long).chain(own).collect()
+    });
+    let glued = word.strip_prefix("not").or_else(|| word.strip_prefix("no")).or_else(|| word.strip_prefix("on"));
+    let is = |w: &str| w.chars().count() > 3 && !known(w) && !listed(NO_SLIP, w) && names.iter().any(|name| one_apart(name, w));
+    is(word) || is(word.strip_suffix('s').unwrap_or(word)) || glued.is_some_and(is)
+}
+
 /// The names of the shared reader in Arabic and Urdu letters: جمعرات, پیر, منڈے. "من ڈے" is one word here.
 fn shared_day(word: &str) -> Option<usize> {
     static DAYS: OnceLock<Vec<(usize, String)>> = OnceLock::new();
@@ -386,7 +508,7 @@ fn month_of(word: &str) -> Vec<u32> {
     });
     // Each of these is worked out once for the word, not once for each month.
     let (is_known, heard) = (known(word), bones(word));
-    let same = |name: &str, form: &str| name == form || (name.is_ascii() && name.len() > 4 && form.is_ascii() && !(if form == word { is_known } else { known(form) }) && one_apart(name, form));
+    let same = |name: &str, form: &str| name == form || (name.chars().count() > 4 && name.is_ascii() == form.is_ascii() && !(if form == word { is_known } else { known(form) }) && one_apart(name, form));
     let sound = |name: &str, sounds: &str| name.is_ascii() && name.len() > 5 && !is_known && one_apart(sounds, &heard);
     let is = |name: &str, sounds: &str, as_it_is: bool| if as_it_is { forms(word).any(|form| form == name) } else { forms(word).any(|form| same(name, form)) || sound(name, sounds) };
     let may = fits("ma+[iy]+[iy]*e?", word).then_some(5);
@@ -446,13 +568,13 @@ fn bones(word: &str) -> String {
 
 /// One letter more, less, another one, or two that changed places.
 fn one_apart(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let same = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let (a, b) = (&a[same..], &b[same..]);
     match a.len().cmp(&b.len()) {
         std::cmp::Ordering::Equal => a.is_empty() || a[1..] == b[1..] || (a.len() > 1 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..]),
-        std::cmp::Ordering::Less => a == &b[1..],
-        std::cmp::Ordering::Greater => &a[1..] == b,
+        std::cmp::Ordering::Less => *a == b[1..],
+        std::cmp::Ordering::Greater => a[1..] == *b,
     }
 }
 
