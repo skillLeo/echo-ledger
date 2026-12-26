@@ -500,8 +500,8 @@ final class ValueGate
     }
 
     /**
-     * "Delivery is 340 more": the price of what always costs something of its own, on top of the rest. "The kitchen is 340 more" and
-     * "delivery is 340 more than before" tell a difference.
+     * "The kitchen is 18,000 and delivery is 340 more": the price of what always costs something of its own, on top of the price of
+     * another thing that stands in front of it. "Delivery is 340 more", "the old delivery was 100, now it is 340 more" tell a difference.
      *
      * @param  list<array{0: int, 1: int}>  $topics
      * @return list<array{0: int, 1: int}> where the "more" stands
@@ -513,7 +513,16 @@ final class ValueGate
         $isOwn = array_any($topics, static fn (array $span): bool => $span[1] <= $here->from && $clause->holds($span[0], $span[1]) && Words::has('own_thing', mb_substr($line->text, $span[0], $span[1] - $span[0], 'UTF-8'), $lang));
         $behind = mb_substr($line->text, $here->to, max(0, $clause->to - $here->to), 'UTF-8');
 
-        return $isOwn && Nearby::isOnly(['more_of', 'filler'], $behind, $lang) ? Words::spans('more_of', $line->text, $lang) : [];
+        if (! $isOwn || ! Nearby::isOnly(['more_of', 'filler'], $behind, $lang) || Words::has('past', $line->text, $lang) || Words::has('happens_now', $line->text, $lang)) {
+            return [];
+        }
+        $isOnTop = array_any($line->facts(), static function (Fact $fact) use ($line, $here, $topics): bool {
+            $area = (new Span($line, $fact->start, $fact->end))->clause();
+
+            return $fact->kind === 'amount' && $fact->end <= $here->from && ! array_any($topics, static fn (array $span): bool => $area->holds($span[0], $span[1]));
+        });
+
+        return $isOnTop ? Words::spans('more_of', $line->text, $lang) : [];
     }
 
     /**

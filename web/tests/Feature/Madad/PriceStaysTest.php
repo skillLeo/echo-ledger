@@ -165,7 +165,16 @@ it('takes the yes back when its giver says no to the thing beside another number
     ['ur-Latn', 'mujhe nahi chahiye, sirf ink 340 riyal ki.', 'offered'],
     ['ur-Latn', 'manzoor nahi, 1000 riyal.', 'offered'],
     ['ur-Latn', 'hargiz nahi, 1000 riyal.', 'offered'],
+    ['en', 'No, cancel that, just the ink for 340 riyals.', 'offered'],
+    ['en', 'I refuse, 1,000 riyals.', 'offered'],
+    ['ur-Latn', 'main mutafiq nahi, 1000 riyal.', 'offered'],
+    ['ur', 'میں متفق نہیں، 1000 ریال۔', 'offered'],
     // The "not" is for something else.
+    ['en', "Don't cancel the printer, the ink is 340 riyals.", 'accepted'],
+    ['en', 'Without the printer, the ink is 340 riyals.', 'accepted'],
+    ['ur', 'پرنٹر کینسل نہ کریں، سیاہی 340 ریال کی ہے۔', 'accepted'],
+    ['ur-Latn', 'printer cancel na karein, ink 340 riyal ki hai.', 'accepted'],
+    ['ar', 'لا تلغي الطابعة، الحبر 340 ريال.', 'accepted'],
     ['en', "I'm not in the office tomorrow, the ink is 340 riyals.", 'accepted'],
     ['en', "Don't forget the ink, 340 riyals.", 'accepted'],
     ['en', 'The old one does not print well, the ink is 340 riyals.', 'accepted'],
@@ -182,6 +191,22 @@ it('takes the yes back when its giver says no to the thing beside another number
     ['ur', 'پرانا والا ٹھیک نہیں چھاپتا، سیاہی 340 ریال کی ہے۔', 'accepted'],
     ['ur-Latn', 'main kal office mein nahi hoon, ink 340 riyal ki hai.', 'accepted'],
     ['ur-Latn', 'ink na bhoolna, 340 riyal.', 'accepted'],
+]);
+
+it('takes the yes back when the same person calls it off right behind it', function (string $language, string $line, string $status) {
+    $file = pricedFile(User::factory()->create());
+    pricedCall($file, 'printer', $language, [PRICED['printer']['costs'][$language], 'them: '.PRICED_YES[$language].' '.$line], [[0, PRICED_1200[$language], 1]]);
+    expect(pricedRows($file))->toBe(["printer 1200 {$status}"]);
+})->with([
+    ['en', 'Cancel it.', 'offered'],
+    ['en', "I don't want the printer.", 'offered'],
+    ['en', 'Forget it.', 'offered'],
+    ['ur-Latn', 'printer cancel kar dein.', 'offered'],
+    ['ur', 'پرنٹر کینسل کر دیں۔', 'offered'],
+    ['ar', 'كنسل الطابعة.', 'offered'],
+    ['en', 'Cancel the ink.', 'accepted'],
+    ['en', "Don't cancel it.", 'accepted'],
+    ['en', 'We start on Sunday.', 'accepted'],
 ]);
 
 it('tries more than 500 sentences', function () {

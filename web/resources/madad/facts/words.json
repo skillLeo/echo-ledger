@@ -53,6 +53,24 @@
    "ur": ["یہ", "وہ", "آپ", "آپ کو"],
    "ur-Latn": ["ye", "yeh", "wo", "woh", "aap", "aap ko"]
   },
+  "wants_it": {
+   "en": ["you want it", "you want that", "you want one", "you want them", "you want", "you need it", "you need that", "you need one", "you need them", "you need", "you'd like it", "you would like it", "you'd like that", "you would like that"],
+   "ar": ["تبي", "تبغى", "تبين", "تبغين", "تبون", "تبغون", "تحتاج", "تحتاجين", "تحتاجون", "تريد", "تريدون", "تبيه", "تبيها", "تبينه", "تبينها", "تبونه", "تبونها", "تبغاه", "تبغاها", "تبغونه", "تبغونها", "تحتاجه", "تحتاجها", "تحتاجونه", "تحتاجونها", "تريده", "تريدها", "تريدونه", "تريدونها", "عايزه", "عايزها", "بدك", "بدكم"],
+   "ur": ["چاہیے", "چاہئے", "چاہیے ہو", "چاہیے ہو تو", "آپ کو", "آپ کو چاہیے", "آپ چاہیں"],
+   "ur-Latn": ["chahiye", "chahiyay", "chahiye ho", "aap ko", "aap ko chahiye", "aap chahein"]
+  },
+  "we_meet": {
+   "en": ["meet", "we meet", "talk", "we talk"],
+   "ar": ["نتقابل", "نجتمع", "نلتقي", "نتكلم", "أشوفك", "نشوفكم"],
+   "ur": ["ملتے", "ملیں گے", "ملنا", "بات کرتے"],
+   "ur-Latn": ["milte", "milenge", "milna", "baat karte"]
+  },
+  "happens_now": {
+   "en": ["now", "went up", "has gone up", "gone up", "old", "last", "before", "became", "used to"],
+   "ar": ["صار", "صارت", "الحين", "ارتفع", "زاد", "القديم", "القديمة", "قبل", "أول", "أصبح"],
+   "ur": ["اب", "بڑھ گیا", "بڑھ گئی", "پرانی", "پرانا", "پہلے", "ہو گئی", "ہو گیا"],
+   "ur-Latn": ["ab", "barh gaya", "barh gayi", "purani", "purana", "pehle", "ho gayi", "ho gaya"]
+  },
   "limit_after": {
    "en": ["at least", "at most", "maximum", "max", "minimum", "min", "or more", "or less", "and up", "and above", "upwards", "tops"],
    "ar": ["على الأقل", "عالأقل", "كحد أدنى", "كحد أقصى", "بحد أدنى", "بحد أقصى", "وفوق", "وأكثر", "وطالع", "أو أكثر", "أو أقل"],
@@ -90,7 +108,7 @@
    "ur-Latn": ["ki bajaye", "ke bajaye", "ki bajae", "ki jagah"]
   },
   "rejected": {
-   "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "unacceptable", "ridiculous", "is a lot", "are a lot", "that's a lot", "a lot for", "a lot of money for", "quite a lot", "steep", "hard for", "difficult for", "joking", "are you kidding", "above our budget", "above my budget", "out of budget", "out of my range", "out of our range", "out of reach", "off the table", "who would pay", "big number", "way too", "not worth", "not for us", "not for me", "i pass", "insane", "crazy", "shocking", "i can't", "we can't", "i cannot", "we cannot", "by mistake", "a mistake", "my mistake", "is wrong", "was wrong", "wrong price", "a typo", "an error", "over my budget", "my dream", "a dream", "in my dreams", "a lot of money", "lot of money", "oh come on", "come on man", "come on brother", "come on my friend", "come on now", "come on that", "that's wrong", "not right", "not correct", "not true", "not so", "too many", "too few", "not enough"],
+   "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "unacceptable", "ridiculous", "is a lot", "are a lot", "that's a lot", "a lot for", "a lot of money for", "quite a lot", "steep", "hard for", "difficult for", "joking", "are you kidding", "above our budget", "above my budget", "out of budget", "out of my range", "out of our range", "out of reach", "off the table", "who would pay", "big number", "way too", "not worth", "not for us", "not for me", "i pass", "insane", "crazy", "shocking", "i can't", "we can't", "i cannot", "we cannot", "by mistake", "a mistake", "my mistake", "is wrong", "was wrong", "wrong price", "a typo", "an error", "over my budget", "my dream", "a dream", "in my dreams", "a lot of money", "lot of money", "oh come on", "come on man", "come on brother", "come on my friend", "come on now", "come on that", "that's wrong", "not right", "not correct", "not true", "not so", "too many", "too few", "not enough", "i refuse", "we refuse"],
    "ar": ["كثير", "كثيرة", "غالي", "غالية", "وايد", "واجد", "قليل", "قليلة", "مرتفع", "مستحيل", "انسى", "انس", "ما أحد", "محد", "مرفوض", "مبالغ فيه", "كتير", "صعب", "صعبة", "ثقيل", "ثقيلة", "فوق طاقتي", "فوق طاقتنا", "حرام", "حرام عليك", "من وين أجيب", "من وين", "بلاش", "مافي مجال", "ما في مجال", "مبالغة", "ده كلام", "مو معقول", "ما أقدر", "ما نقدر", "ما اقدر", "يا رجل", "تمزح", "بالغلط", "غلط", "خطأ", "غلطة", "فوق ميزانيتي", "حلم", "مبلغ كبير", "فلوس كثيرة", "مو صحيح", "مو صح"],
    "ur": ["بہت زیادہ", "مہنگا", "مہنگی", "مہنگے", "زیادہ ہے", "زیادہ ہیں", "کم ہے", "کم ہیں", "ناممکن", "نا ممکن", "بھول جائیں", "بھول جاؤ", "کوئی نہیں", "ناقابل قبول", "ہرگز", "بہت ہیں", "بہت ہے", "تو بہت", "مشکل", "کہاں سے لاؤں", "کہاں سے", "خدا کا خوف", "پہنچ سے باہر", "بھاری", "جان نکال", "مذاق", "نہیں ہو سکتا", "بس کی بات نہیں", "گنجائش نہیں", "غلط", "غلطی", "بجٹ سے باہر", "خواب", "بڑی رقم", "بہت پیسے", "یہ درست نہیں"],
    "ur-Latn": ["bahut zyada", "bohat zyada", "mehnga", "mehngi", "mehnge", "zyada hai", "zyada hain", "kam hai", "kam hain", "namumkin", "na mumkin", "impossible", "bhool jaein", "bhool jao", "koi nahi", "koi nahin", "hargiz", "bohat hain", "bohat hai", "bahut hain", "bahut hai", "to bohat", "mushkil", "kahan se laoon", "kahan se", "khuda ka khauf", "pohanch se bahar", "bhari", "jaan nikal", "mazaq", "nahi ho sakta", "bas ki baat nahi", "gunjaish nahi", "ghalat", "galat", "ghalti", "galti", "budget se bahar", "khwab", "bari raqam", "bohat paise", "bahut paise", "ye theek nahi"]
@@ -1376,8 +1394,8 @@
   "not_wanted": {
    "en": ["need", "needs", "needed", "want", "wants", "wanted", "necessary", "pay", "pays", "paid", "buy", "order", "ordered", "take", "takes", "money", "price", "cost", "worth", "deal", "job", "work", "taking", "wanting", "paying", "buying"],
    "ar": ["أبغى", "أبي", "نبي", "نبغى", "أبغاه", "أبغاها", "نبيه", "نبيها", "أريد", "نريد", "عايز", "عايزين", "بدي", "بدنا", "أحتاج", "نحتاج", "نحتاجه", "نحتاجها", "يحتاج", "يلزم", "لازم", "ضروري", "أدفع", "ندفع", "بدفع", "أشتري", "نشتري", "أطلب", "نطلب", "تطلب", "فلوس", "سعر", "السعر", "الاتفاق", "الشغل", "أبيه", "أبيها", "نبغاه", "نبغاها", "آخذه", "آخذها", "ناخذه", "ناخذها"],
-   "ur": ["چاہیے", "چاہئے", "چاہییں", "چاہتا", "چاہتی", "چاہتے", "ضرورت", "لینا", "لیں گے", "لوں گا", "لوں گی", "خریدنا", "منگوانا", "منگوائیں", "پیسے", "قیمت", "سودا", "دینا", "دوں گا", "دیں گے", "کام"],
-   "ur-Latn": ["chahiye", "chahiyen", "chahta", "chahti", "chahte", "zaroorat", "lena", "lenge", "lunga", "khareedna", "mangwana", "mangwayein", "paise", "qeemat", "sauda", "dena", "dunga", "denge", "kaam", "razi", "raazi"]
+   "ur": ["چاہیے", "چاہئے", "چاہییں", "چاہتا", "چاہتی", "چاہتے", "ضرورت", "لینا", "لیں گے", "لوں گا", "لوں گی", "خریدنا", "منگوانا", "منگوائیں", "پیسے", "قیمت", "سودا", "دینا", "دوں گا", "دیں گے", "کام", "متفق", "راضی"],
+   "ur-Latn": ["chahiye", "chahiyen", "chahta", "chahti", "chahte", "zaroorat", "lena", "lenge", "lunga", "khareedna", "mangwana", "mangwayein", "paise", "qeemat", "sauda", "dena", "dunga", "denge", "kaam", "razi", "raazi", "mutafiq"]
   },
   "no_number": {
    "en": ["teen"],

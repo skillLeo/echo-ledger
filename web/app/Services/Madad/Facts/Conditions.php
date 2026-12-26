@@ -49,10 +49,13 @@ final class Conditions
         }
         [$text, $lang] = [$part->text(), $here->line->lang()];
         $names = Words::places($topicWords, $text, $lang);
-        // "The paint is 150, if you want it.": it was named right before.
-        $isNamed = $names !== [] || ($part->from >= $here->to && Words::places($topicWords, mb_substr($here->line->text, 0, $here->from, 'UTF-8'), $lang) !== []);
+        // "The paint is 150, if you want it.": it was named right before. "If you take it all", "if you want it now" ask for more.
+        if ($names === []) {
+            return $part->from >= $here->to && Words::has('wants_it', $text, $lang) && Nearby::isOnly(['condition', 'wants_it'], $text, $lang)
+                && Words::places($topicWords, mb_substr($here->line->text, 0, $here->from, 'UTF-8'), $lang) !== [];
+        }
 
-        return $isNamed && Words::has('if_want', $text, $lang) && Nearby::isOnly([...self::SMALL, 'it_words'], $text, $lang, $names);
+        return Words::has('if_want', $text, $lang) && Nearby::isOnly(self::SMALL, $text, $lang, $names);
     }
 
     /** The part of the sentence with the "if", up to what it is about; null when there is none or more than one. */

@@ -102,10 +102,13 @@ final class AfterYes
     /** "Forget it", "I did not agree", or the value again with a "not" or "too much". */
     public static function isCalledOff(string $text, string $lang, Offer $offer): bool
     {
-        if (Nearby::free('calls_off', new Line(ref: '', text: $text, language: $lang)) !== []) {
+        $line = $offer->read($text, $lang);
+        // "Don't cancel it."
+        $isDenied = static fn (array $span): bool => array_any(Nearby::nots(new Span($line, $span[0], $span[1]), [$span]), static fn (array $not): bool => $not[1] <= $span[0] && Nearby::words($line, $not[1], $span[0]) === 0
+            && ! Nearby::isOnly(['take_back'], mb_substr($text, $not[0], $not[1] - $not[0], 'UTF-8'), $lang));
+        if (array_any(Nearby::free('calls_off', $line), static fn (array $span): bool => ! $isDenied($span))) {
             return true;
         }
-        $line = $offer->read($text, $lang);
         // "Put some bread out, will you." – "Then no bread for anybody.": words that hold no value are called off by their thing.
         $said = $offer->value === null ? Words::places($offer->topicWords, $text, $lang) : $offer->said($text, $lang);
         foreach ($said as [$from, $to]) {
@@ -118,18 +121,26 @@ final class AfterYes
         return $offer->value !== null && self::isCancelled($line, $offer);
     }
 
-    /** "Cancel the kitchen": the thing by its name, and no other one in that part. "Cancel the cable for the printer" is for the cable. */
+    /**
+     * "Cancel the kitchen", "no, cancel that": the thing by its name or by "it", and no other one in that part. "Cancel the cable for
+     * the printer" is for the cable, and "don't cancel the printer", "without the printer" cancel nothing.
+     */
     private static function isCancelled(Line $line, Offer $offer): bool
     {
+        $lang = $line->lang();
         $cancels = Nearby::free('cancel', $line);
-        $names = $cancels === [] ? [] : Words::places($offer->topicWords, $line->text, $line->lang());
+        $names = $cancels === [] ? [] : Words::places($offer->topicWords, $line->text, $lang);
 
-        return array_any($names, static function (array $name) use ($line, $cancels, $names): bool {
-            $part = (new Span($line, $name[0], $name[1]))->clause();
-            $known = [...$names, ...$cancels];
-            $others = array_filter(Offer::names($part->text(), $line->lang()), static fn (Token $token): bool => ! Nearby::isInside($part->from + $token->start, $part->from + $token->end, $known));
+        return array_any($cancels, static function (array $cancel) use ($line, $lang, $cancels, $names): bool {
+            $part = (new Span($line, $cancel[0], $cancel[1]))->clause();
+            $isDenied = array_any(Nearby::nots($part, $cancels), static fn (array $not): bool => ! Nearby::isOnly(['take_back'], mb_substr($line->text, $not[0], $not[1] - $not[0], 'UTF-8'), $lang) || ($not[0] >= $cancel[1] && Nearby::words($line, $cancel[1], $not[0]) <= 1));
+            if ($isDenied || Words::has('without', $part->text(), $lang)) {
+                return false;
+            }
+            $known = [...$names, ...$cancels, ...Words::spans('it_words', $line->text, $lang)];
+            $others = array_filter(Offer::names($part->text(), $lang), static fn (Token $token): bool => ! Nearby::isInside($part->from + $token->start, $part->from + $token->end, $known));
 
-            return $others === [] && array_any($cancels, static fn (array $span): bool => $part->holds($span[0], $span[1]));
+            return $others === [] && (array_any($names, static fn (array $name): bool => $part->holds($name[0], $name[1])) || Words::has('it_words', $part->text(), $lang));
         });
     }
 
