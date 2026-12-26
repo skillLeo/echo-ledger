@@ -280,6 +280,13 @@ it('offers the day of the yes beside the day that it answers', function (string 
         ->and(array_column($points->points[0]->options, 'date'))->toBe($days);
 })->with([['Okay, Friday or Saturday.', ['2027-01-08', '2027-01-09', '2027-01-15']], ['Okay, but Sunday is better.', ['2027-01-10', '2027-01-15']], ['Okay, Friday the 15th.', ['2027-01-15']], ['Okay, agreed.', ['2027-01-15']], ['No, before Sunday.', ['2027-01-15']]]);
 
+it('lets the owner tap the day of every kind of line', function (string $kind, string $said, array $days) {
+    $points = smallPoints([1 => ['me', $said, 'en'], 2 => ['them', 'Okay, agreed.', 'en']], [[1, $said, $kind, 2, 'Okay, agreed.']]);
+
+    expect($points->points)->toHaveCount(1)->and($points->points[0]->value)->toBe([])->and($points->points[0]->asks)->toContain(Problem::TwoDays)
+        ->and(array_column($points->points[0]->options, 'date'))->toBe($days);
+})->with([['place', 'We meet in the workshop on Friday', ['2027-01-01', '2027-01-08', '2027-01-15']], ['quantity', 'You get 10 lamps on Friday the 15th', ['2027-01-15']], ['condition', 'You bring the frames on Friday the 15th', ['2027-01-15']]]);
+
 it('never prints a day by itself, whatever was said', function (string $lang, string $said, string $kind = 'promise', string $yes = 'Okay, agreed.') {
     $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', $yes, 'en']], [[1, $said, $kind, 2, $yes]]);
 

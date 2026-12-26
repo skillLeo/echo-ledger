@@ -185,7 +185,7 @@ final class Points
             return is_numeric($number) && floor((float) $number) === (float) $number && $number > 0 && $number <= 100 ? ['value' => ['percent' => (int) $number], 'asks' => $asks, 'options' => []] : Problem::Unsure;
         }
         // A line with a day has no "if" beside it: "on Sunday, if you pay" stays as it was said, in words.
-        if (in_array($fact['kind'], ['date', 'promise', 'payment'], true) && ! Said::isIf($quote->sentence()->text(), $quote->line->lang())) {
+        if (! Said::isIf($quote->sentence()->text(), $quote->line->lang())) {
             $days = DayOnPage::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::near($this->call['lines'], $quote->line->ref));
             if ($days === []) {
                 return ['value' => [], 'asks' => $asks, 'options' => []];

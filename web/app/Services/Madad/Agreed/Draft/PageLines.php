@@ -11,6 +11,8 @@ use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
@@ -218,6 +220,9 @@ final class PageLines
             if ($stop !== null) {
                 return $stop;
             }
+            if (self::namesADay($says[$language], $language)) {
+                return Problem::NotWritten;
+            }
             // Beside a value the owner is asked. Without one only the words can say that it was maybe.
             if ($point->value === [] && $point->options === [] && in_array(Problem::Maybe, $problems, true)) {
                 return Problem::OtherMeaning;
@@ -242,6 +247,15 @@ final class PageLines
         }
 
         return null;
+    }
+
+    /**
+     * "In the office on Thursday": the day of a page is always the one that the owner tapped, so no words may name one, whatever the
+     * line is about. They are read as what they are written for and as what they look like.
+     */
+    private static function namesADay(string $text, string $language): bool
+    {
+        return array_any(array_unique([$language, KeyFacts::guessLang($text)]), static fn (string $as): bool => array_any(KeyFacts::read($text, $as), static fn (Fact $fact): bool => in_array($fact->kind, ['weekday', 'month', 'date'], true)));
     }
 
     /** A name or a brand that nobody said. In a quote of another writing nobody can compare it; the second reader looks at those. */
