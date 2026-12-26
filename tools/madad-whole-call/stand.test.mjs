@@ -3,7 +3,7 @@
 //   node --test tools/madad-whole-call/stand.test.mjs
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -355,6 +355,20 @@ test('the pretend Groq of a practice says what is left too, and no practice touc
 
 const call = readCall(TEST_CALL);
 const lineOf = (n) => call.lines.find((line) => line.n === n);
+
+test('a second machine can stand on other ports, beside one that an app uses', async () => {
+  const start_on = (ports) => spawnSync(process.execPath, ['tools/madad-whole-call/cli.mjs', 'start', '--folder', newFolder(), '--ports', ports], { encoding: 'utf8' });
+  for (const wrong of ['8890', '8890,8890', '8890,x', '80,8891', '8890,70000', '8890,8891,8892']) {
+    const { status, stderr } = start_on(wrong);
+    assert.deepEqual([status, /--ports is two different numbers/.test(stderr)], [1, true], `${wrong}: ${stderr}`);
+  }
+  // Somebody has the one it was told to take, so it says which one, and nothing stands.
+  const taken = await listen(0);
+  const { relay } = await freePorts();
+  const { status, stderr } = start_on(`${taken.address().port},${relay}`);
+  assert.deepEqual([status, stderr.includes(`somebody else has port ${taken.address().port}, where the server would stand`)], [1, true], stderr);
+  await new Promise((closed) => taken.close(closed));
+});
 
 test('the script has what the plan of the first call has', () => {
   assert.equal(call.file.agreed.value, 5000);

@@ -73,6 +73,7 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   --groq-day the file that keeps what Groq said last of its day. When left out, "start" takes groq-today.json in --folder, and
              "run" keeps and knows nothing of the day. Behind AssemblyAI a play may ask it ${MOST_OF_A_PLAY} times. One that would pass what is left today is not played: exit code 3
   --groq-left with "play" and "run": so many are left at Groq now, when somebody has just seen it
+  --ports    with "start": where the server and the relay stand (8790,8791 when left out), for a second machine beside one of an app
   --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out
   --practice the same way without money: made-up keys, and pretend companies at its end. --call is one of ${CALLS.join()}`;
 
@@ -260,8 +261,16 @@ function numberOf(left) {
   return left === undefined ? undefined : Number(left);
 }
 
+/** Where the server and the relay stand, when it is not the usual place: an app may be using the machine there. */
+function portsOf(ports) {
+  if (ports === undefined) return undefined;
+  const [server, relay, ...more] = ports.split(',').map((one) => (/^\d+$/.test(one) ? Number(one) : NaN));
+  if (more.length || server === relay || ![server, relay].every((port) => port >= 1024 && port <= 65_535)) throw new Error('--ports is two different numbers from 1024 to 65535, for the server and the relay: --ports 8890,8891');
+  return { server, relay };
+}
+
 /** The machine that stays: what each of its commands says. */
-async function stand(command, { folder, call: name, real, practice, voices: said, 'assemblyai-may-hear-me': may_hear_me, 'groq-day': groq_day, 'groq-left': left, 'most-usd': most = MOST_USD }) {
+async function stand(command, { folder, call: name, real, practice, voices: said, 'assemblyai-may-hear-me': may_hear_me, 'groq-day': groq_day, 'groq-left': left, 'most-usd': most = MOST_USD, ports }) {
   if (!folder) throw new Error('say with --folder where it stands');
   if (command === 'keep') return keep({ folder: resolve(folder) });
   if (command === 'start') {
@@ -270,7 +279,7 @@ async function stand(command, { folder, call: name, real, practice, voices: said
     if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2');
     const companies = real === undefined ? undefined : companiesOf(real);
     const speaks = whoSpeaks({ companies, voices: said, may_hear_me });
-    const now = await start({ folder, companies, most_usd, practice, speaks, groq_day });
+    const now = await start({ folder, companies, most_usd, practice, speaks, groq_day, ports: portsOf(ports) });
     console.log([
       `it stands: ${addresses(now)}`,
       now.sign_in ? `sign in with ${now.sign_in.email} and the password ${now.sign_in.password} (a made-up person, on this machine alone)` : 'nobody can sign in: only the voices of a computer speak there, through "play"',
@@ -299,7 +308,7 @@ const { positionals, values } = parseArgs({
     call: { type: 'string' }, fault: { type: 'string', default: 'none' }, folder: { type: 'string' }, built: { type: 'boolean', default: false },
     real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, voices: { type: 'string' },
     'assemblyai-may-hear-me': { type: 'boolean', default: false }, 'groq-day': { type: 'string' }, 'groq-left': { type: 'string' },
-    only: { type: 'string' }, tries: { type: 'string' },
+    only: { type: 'string' }, tries: { type: 'string' }, ports: { type: 'string' },
   },
 });
 // The keeper has an end of its own: it closes everything and counts before it goes. So has the start, which ends the keeper.
