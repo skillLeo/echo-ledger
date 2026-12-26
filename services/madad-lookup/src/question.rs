@@ -33,6 +33,13 @@ impl Date {
             .then_some(Date { year, month, day })
     }
 
+    /// 0 is Monday.
+    pub(crate) fn day_of_week(self) -> usize {
+        let days = (1..self.month).map(|month| Date::length(self.year, month)).sum::<u32>() + self.day;
+        let before = i64::from(self.year - 1);
+        ((before * 365 + before / 4 - before / 100 + before / 400 + i64::from(days) + 6) % 7) as usize
+    }
+
     pub(crate) fn length(year: i32, month: u32) -> u32 {
         match month {
             2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,

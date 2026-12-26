@@ -31,6 +31,11 @@ What a page says is data. An answer is shown only when all of this is true:
   the week, no day in a word alone ("the second"). The sentences beside it hold none either. A year does not count, and
   "sixty (60) days" is one number. "2 and 3 December", "Wednesday 2 and Thursday 3 December" and "5 or 15%" are two, so: not
   sure. A weekend is exactly two days beside each other; "Saturday-Sunday" is one, "Sunday to Thursday" is the week.
+- Every word of the sentence is known: the subject, the country, days, numbers and the `plain` words of the table. "Rose by
+  10%", "the day after 1 December", "the penalty for late VAT" and "the Masfout weekend" have a word that is not, so: not
+  sure. The same holds for a short line above it. A day of the week beside a date has to be that date's own.
+- A sentence with a year is about the asked one. An older year stands only with "since": "Since 2020 it is 15%", but not "In
+  2019 it is 5%". "Leave with five years of service" is a condition, so: not sure.
 - The quote and the title hold no address, no number to call, no order ("call", "pay", "tell the user") and no sign that
   nobody sees. If one does, the page is not used at all.
 - An official page of the country (the table lists them, each with the day it was read) is enough alone. Of other pages

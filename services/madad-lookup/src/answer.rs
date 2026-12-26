@@ -185,6 +185,8 @@ pub enum Rule {
     /// The model's own words do not say it.
     NotSaid,
     TooLong,
+    /// The sentence has a word that nobody has looked at: a place, "rose by", "the day after".
+    Words,
     /// Another number or day stands in the sentence or beside it.
     Beside,
     /// Another number or day belongs to it: "2 and 3 December". The page has the answer, and it is two.
@@ -304,8 +306,10 @@ fn page(said: &Said, cited: &str, result: &J, search: &Search, parts: &mut Vec<V
     let mut found: Vec<(Value, Bound, String)> = Vec::new();
     let mut refused = Rule::NoNumber;
     for (at, (sentence, text)) in read.iter().enumerate() {
+        // "Masfout" as a line of its own above "Weekend: Saturday and Sunday".
+        let is_under_a_name = read[..at].iter().any(|(_, text)| text.words.len() <= LONGEST_HEADING && !about.is_plain(text));
         let beside = [at.checked_sub(1), Some(at + 1)].into_iter().flatten().filter_map(|at| read.get(at)).map(|(_, text)| text);
-        match about.value(text, beside) {
+        match about.value(text, beside).and_then(|found| if is_under_a_name { Err(Rule::Words) } else { Ok(found) }) {
             Ok((value, _)) if !about.says(said, &value) => refused = refused.max(Rule::NotSaid),
             Ok((value, ..)) if found.iter().any(|(v, ..)| *v == value) => {}
             Ok((value, bound)) => found.push((value, bound, sentence.clone())),
@@ -388,6 +392,17 @@ impl Text {
         self.facts.iter().any(|f| matches!(f.kind.as_str(), "date" | "month") && f.start <= start && end <= f.end)
     }
 
+    /// Whether it speaks of this year: it names it, or no year at all, or one with "since" before it.
+    fn is_of(&self, year: i32) -> bool {
+        let has_since = |start: i64| self.words.iter().rev().find(|word| word.end as i64 <= start).is_some_and(|word| TABLE.since.iter().any(|since| word.is(since)));
+        let dates = self.facts.iter().filter(|fact| matches!(fact.kind.as_str(), "date" | "month")).filter_map(|fact| Some((fact.start, fact.unit.as_deref()?.parse::<i32>().ok()?)));
+        let words = self.words.iter().filter_map(|word| Some((word.start as i64, word.forms[0].parse::<i32>().ok()?)));
+        let named: Vec<(i64, i32)> = dates.chain(words).filter(|(_, year)| (1990..=2035).contains(year)).collect();
+        // In "since 1 July 2020" the word stands before the whole date.
+        let is_since = |start: i64| has_since(start) || self.facts.iter().any(|fact| fact.start <= start && start < fact.end && has_since(fact.start));
+        named.is_empty() || named.iter().any(|(start, named)| *named == year || is_since(*start))
+    }
+
     fn year(&self, year: i32) -> bool {
         let year = year.to_string();
         self.words.iter().any(|w| w.forms[0] == year) || self.facts.iter().any(|f| f.kind == "date" && f.unit.as_deref() == Some(&year))
@@ -458,11 +473,29 @@ impl About<'_> {
         if text.has_another(kind, year) || beside.into_iter().any(|text| text.has_one_beside(kind, year)) || self.title.names_a_day(kind) {
             return Err(if kind == Kind::Date { Rule::Joined } else { Rule::Beside });
         }
+        // "30 days of leave with five years of service" is a condition, and not every employee has it.
+        let units = &table.subjects[self.search.subject].units;
+        let is_condition = |fact: &Fact| fact.kind == "duration" && !fact.unit.as_ref().is_some_and(|unit| units.contains(unit));
+        if kind == Kind::Duration && !units.iter().any(|unit| unit == "hour") && text.facts.iter().any(is_condition) {
+            return Err(Rule::Beside);
+        }
+        // "In 2019 the rate is 5%" is no rate of today. "Since 2020 it is 15%" is one.
+        if kind != Kind::Date && !text.is_of(self.search.year) {
+            return Err(Rule::Year);
+        }
+        if !self.is_plain(text) {
+            return Err(Rule::Words);
+        }
         // A page that names one day or three speaks of a part of the people, or of a part of the country.
         if matches!(&value, Value::Weekdays(days) if days.len() != 2) {
             return Err(Rule::TwoValues);
         }
-        if let Value::Date { year, .. } = &value {
+        if let Value::Date { year, month, day } = &value {
+            // "Wednesday to 3 December", and the third is a Thursday.
+            let is_of_the_day = |fact: &Fact| Date::new(year.unwrap_or(self.search.year), *month, *day).is_some_and(|date| fact.value.as_str() == Some(WEEK[date.day_of_week()]));
+            if text.facts.iter().any(|fact| fact.kind == "weekday" && !is_of_the_day(fact)) {
+                return Err(Rule::Joined);
+            }
             let holiday = &table.holidays[self.search.holiday.ok_or(Rule::Subject)?];
             let named = text.year(self.search.year) || self.title.year(self.search.year);
             if year.is_some_and(|y| y != self.search.year) || (year.is_none() && holiday.moves && !named) {
@@ -473,6 +506,37 @@ impl About<'_> {
     }
 
     /// The sentence names the subject, or it names none and the title names only this one.
+    /// Whether every word is about what was asked, a day or a number, or one of the plain words of the table. No list knows all words
+    /// that turn a value round, or all places, so a word that is not known here is a doubt.
+    fn is_plain(&self, text: &Text) -> bool {
+        let (table, search) = (&*TABLE, self.search);
+        let ours = |what: What| match what {
+            What::Subject { is, .. } => is == search.subject,
+            What::Holiday(day) => Some(day) == search.holiday,
+            What::Office(office) => Some(office) == search.office,
+            What::Country(country) => country == search.country,
+            What::Currency(_) | What::SharedCurrency(_) => true,
+            _ => false,
+        };
+        let mut is_known = vec![false; text.words.len()];
+        let bounds = text.signs.iter().filter(|hit| matches!(hit.what, Sign::AtLeast | Sign::AtMost)).map(|hit| hit.from..hit.to);
+        let hits = text.hits.iter().filter(|hit| ours(hit.what)).map(|hit| hit.from..hit.to);
+        for range in table.plain.scan(&text.words).iter().map(|hit| hit.from..hit.to).chain(bounds).chain(hits) {
+            is_known[range].fill(true);
+        }
+        let is_fact = |at: usize| text.words.get(at).is_some_and(|word| text.facts.iter().any(|fact| fact.start < word.end as i64 && (word.start as i64) < fact.end));
+        let is_join = |at: usize| table.joins.iter().chain(&table.since).any(|join| text.words[at].is(join)) && is_fact(at + 1);
+        // What stands between two days or two hours is judged where they are read.
+        if matches!(search.kind(), Kind::Weekday | Kind::Time) {
+            let of_kind = || text.facts.iter().filter(|fact| fact.kind == search.kind().word());
+            let (from, to) = (of_kind().map(|fact| fact.start).min().unwrap_or(0), of_kind().map(|fact| fact.end).max().unwrap_or(0));
+            for (word, is_known) in text.words.iter().zip(&mut is_known) {
+                *is_known |= from <= word.start as i64 && word.end as i64 <= to;
+            }
+        }
+        (0..text.words.len()).all(|at| is_known[at] || is_fact(at) || is_join(at))
+    }
+
     fn right_subject(&self, text: &Text) -> Option<()> {
         let table = &*TABLE;
         let search = self.search;
@@ -691,6 +755,8 @@ impl Text {
     }
 }
 
+/// A line of so many words above another one is a heading.
+const LONGEST_HEADING: usize = 4;
 const WEEK: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 /// The days that are named beside each other, each group once: "Friday and Saturday". The days of "Sunday to Thursday" are left out:

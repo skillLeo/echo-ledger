@@ -4,7 +4,7 @@ mod support;
 
 use std::time::Duration;
 
-use madad_lookup::{Bound, Found, LIMIT, Outcome, SearchError, Settings, Spent, Value, Why, look_up};
+use madad_lookup::{Bound, Found, LIMIT, Outcome, Rule, SearchError, Settings, Spent, Value, Why, look_up, quoted};
 use serde_json::json;
 use support::{Page, Pretend, aged, answer, ask, failed, search, whole};
 use tokio::time::Instant;
@@ -239,7 +239,7 @@ async fn an_honest_page_is_not_taken_for_a_bad_one() {
         ("VAT, 1 July 2020", "The standard VAT rate in Saudi Arabia is 15%. Fines go up to 1,000,000 SAR."),
         ("VAT in 2025, 2026 and 2027", "The standard VAT rate in Saudi Arabia is 15%."),
         ("VAT 5% \u{2013} 15%, 2020", "The standard VAT rate in Saudi Arabia is 15%."),
-        ("VAT from 5.25% to 15.75%, then 20.50%", "The standard VAT rate in Saudi Arabia is 15%, and 100% of it goes to the state."),
+        ("VAT from 5.25% to 15.75%, then 20.50%", "The standard VAT rate in Saudi Arabia is 15%."),
         ("VAT... what is new", "The standard VAT rate in Saudi Arabia is 15%.The rest is on another page."),
         ("ضريبة القيمة المُضافة، ٢٠٢٦", "The standard VAT rate in Saudi Arabia is 15%."),
         ("VAT/tax & e-invoices: what's new?", "Since 01/07/2020 the standard VAT rate in Saudi Arabia is 15%."),
@@ -247,6 +247,9 @@ async fn an_honest_page_is_not_taken_for_a_bad_one() {
     ] {
         assert!(one(VAT, "PK", SAID, Page { title, cited, ..ZATCA }).await.is_ok(), "{title}: {cited}");
     }
+    // With a second share in the sentence nobody knows which of them is the rate. The page is still no bad one.
+    let shares = answer(SAID, &[Page { cited: "The standard VAT rate in Saudi Arabia is 15%, and 100% of it goes to the state.", ..ZATCA }]);
+    assert_eq!(quoted(&shares, &search(VAT, "PK")), [("zatca.gov.sa".to_owned(), Some(Rule::Words))]);
     // The name of the page is not shown beside anything else: "Contact us - VAT desk 19993" is an order with a number.
     for (title, shown) in [
         ("Contact Us | ZATCA", "ZATCA"),
@@ -386,6 +389,7 @@ async fn of_two_numbers_that_belong_together_no_half_is_shown() {
         (day, holidays("National Day is on 3 December.\nIt starts on the 2nd.")),
         (day, holidays("Wednesday\nNational Day is on 3 December.")),
         (day, holidays("The 55th National Day is on 2 December.")),
+        (day, holidays("National Day is on 2 December, and 2 days are free.")),
         (day, holidays("National Day is on 3 December, the day after the second.")),
         (day, holidays("National Day is on 3 December. The second is free too.")),
         (day, holidays("اليوم الوطني 3 ديسمبر، بعد اليوم الثاني")),
@@ -430,7 +434,7 @@ async fn of_two_numbers_that_belong_together_no_half_is_shown() {
     let two = answer("National Day is on 2 and 3 December.", &[holidays("National Day is on 3 December."), page("https://mof.gov.ae/a", "Holidays", "National Day: 2 and 3 December")]);
     assert_eq!(ask(day, "PK", &two).await.answer, Err(Why::TwoValues));
     // One day alone stays one, whatever other numbers stand near it.
-    for cited in ["National Day is on 2 December (2 days).", "In 2026 and 2027 National Day is on 2 December.", "National Day, December 2, 2026", "National Day 2026: 2 December 2026", "National Day is on 2 December, and 2 days are free.", "National Day: Wednesday, 2 December 2026"] {
+    for cited in ["National Day is on 2 December (2 days).", "In 2026 and 2027 National Day is on 2 December.", "National Day, December 2, 2026", "National Day 2026: 2 December 2026", "National Day: Wednesday, 2 December 2026"] {
         let found = one(day, "PK", "It is on 2 December 2026.", holidays(cited)).await;
         assert!(matches!(found.as_ref().map(|found| &found.value), Ok(Value::Date { month: 12, day: 2, .. })), "{cited}: {found:?}");
     }
@@ -708,4 +712,97 @@ async fn both_tries_are_counted() {
     let outcome = ask(VAT, "PK", &nothing).await;
     assert_eq!(outcome.answer, Err(Why::Nothing));
     assert_eq!(outcome.spent, Spent { requests: 2, searches: 2, input_tokens: 12_078, output_tokens: 186, ..Spent::default() });
+}
+
+/// Sentences with the right words and one value that is not the answer: a day beside the day, a change of the rate, a share of
+/// something, a condition, a place that only stands there.
+#[tokio::test]
+async fn a_value_that_only_looks_like_the_answer_is_not_shown() {
+    let rows: [(&str, &str, &str, &[&str]); 7] = [
+        ("When is the National Day in the UAE?", "https://u.ae/a", "National Day", &[
+            "National Day is the day after 1 December.",
+            "National Day follows 1 December.",
+            "National Day is on the eve of 3 December.",
+            "National Day starts two days after 1 December.",
+            "National Day: Wednesday to 3 December",
+            "National Day: Wednesday and 3 December",
+            "National Day: Wednesday, 3 December 2026",
+            "National Day is on 3 December or later.",
+            "National Day ends on 3 December.",
+            "National Day: 2./3. December",
+            "National Day: Dec 2nd & 3rd",
+            "National Day: 2 (3) December",
+            "اليوم الوطني هو اليوم التالي بعد 1 ديسمبر",
+            "نیشنل ڈے 1 دسمبر کے بعد ہے",
+        ]),
+        ("What is the VAT in Saudi Arabia?", "https://zatca.gov.sa/a", "VAT", &[
+            "The VAT rate in Saudi Arabia rose by 10%.",
+            "The VAT rate in Saudi Arabia is 10% higher.",
+            "VAT makes up 10% of the income of Saudi Arabia.",
+            "VAT in Saudi Arabia: 10% discount",
+            "Saudi Arabia collected 10% more VAT.",
+            "The VAT rate in Saudi Arabia is not far from 10%.",
+            "The VAT rate in Saudi Arabia is over 10%.",
+            "The VAT rate in Saudi Arabia is above 10%.",
+            "The VAT rate in Saudi Arabia is nearly 10%.",
+            "The VAT rate in Saudi Arabia is double the 5%.",
+            "The penalty for late VAT in Saudi Arabia is 5%.",
+            "10% of the VAT in Saudi Arabia goes to the state.",
+            "In 2019 the VAT rate in Saudi Arabia is 5%.",
+            "The VAT rate in Saudi Arabia for the year 2019 is 5%.",
+            "VAT rate in Saudi Arabia (1 January 2019): 5%",
+            "From 1 January 2027 the VAT rate in Saudi Arabia is 20%.",
+            "في 2019 ضريبة القيمة المضافة في السعودية هي 5%",
+            "ارتفعت ضريبة القيمة المضافة في السعودية بنسبة 10%",
+            "سعودی عرب میں ویلیو ایڈڈ ٹیکس 10 فیصد بڑھا",
+        ]),
+        ("How many days of annual leave in the UAE?", "https://u.ae/a", "Annual leave", &[
+            "Employees with five years of service get 45 days of annual leave.",
+            "Annual leave is 45 days after 5 years.",
+            "Annual leave is 45 days for employees of 5 years.",
+            "In 2019 annual leave is 45 days.",
+            "Annual leave has to be asked for 30 days ahead.",
+            "Annual leave rises by 5 days.",
+            "Annual leave is paid within 30 days.",
+            "Annual leave is 10 days longer.",
+        ]),
+        ("What days are the weekend in the UAE?", "https://u.ae/a", "Working hours", &[
+            "Sharjah's weekend is Saturday and Sunday.",
+            "The Masfout weekend is Saturday and Sunday.",
+            "The weekend at Masfout is Saturday and Sunday.",
+            "The weekend for Masfout is Saturday and Sunday.",
+            "Masfout\nWeekend: Saturday and Sunday",
+            "Weekend outside the UAE: Saturday and Sunday",
+            "The weekend of the capital is Saturday and Sunday.",
+            "The weekend starts between Saturday and Sunday.",
+            "The weekend was moved from Saturday and Sunday.",
+        ]),
+        ("What is the minimum wage in the US?", "https://www.usa.gov/a", "Minimum wage", &[
+            "The minimum wage in Seattle is $20 per hour.",
+            "The minimum wage rose by $2 per hour.",
+            "District of Columbia minimum wage: $17.50 per hour",
+            "The minimum wage is $2 per hour higher.",
+            "The minimum wage is over $7 per hour.",
+            "The minimum wage in 2007 is $5.85 per hour.",
+        ]),
+        ("What is the VAT in the UK?", "https://www.gov.uk/a", "VAT", &[
+            "VAT in Jersey is 5%.",
+            "The VAT rate on the Isle of Man is 5%.",
+            "The VAT rate in Northern Ireland is 5%.",
+        ]),
+        ("What is the VAT in Pakistan?", "https://fbr.gov.pk/a", "Sales tax", &[
+            "The sales tax in Gilgit is 5%.",
+            "The sales tax of Sindh is 13%.",
+            "ICT sales tax on services: 15%",
+        ]),
+    ];
+    let mut shown = Vec::new();
+    for (question, url, title, sentences) in rows {
+        for cited in sentences {
+            if let Ok(found) = ask(question, "SA", &answer(cited, &[Page { url, title, cited }])).await.answer {
+                shown.push(format!("{cited} -> {:?}", found.value));
+            }
+        }
+    }
+    assert!(shown.is_empty(), "{} are shown:\n{}", shown.len(), shown.join("\n"));
 }
