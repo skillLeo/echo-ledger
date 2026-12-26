@@ -396,8 +396,7 @@ fn is_counted(fact: &Fact) -> bool {
 fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fact>, NoVote> {
     let lined = two_ears(&ear.text, heard, lang);
     // "5,000, sorry, 8,000": one number more than the ear has. Nobody knows which of them stands at the place.
-    let is_new = |doubt: &Doubt| doubt.first.is_none() && doubt.second.as_ref().is_some_and(|new| is_counted(new) && !is_far_smaller(ear, fact, new, heard, lang));
-    if is_counted(fact) && lined.doubts.iter().any(is_new) {
+    if is_counted(fact) && lined.doubts.iter().any(|doubt| doubt.first.is_none() && doubt.second.as_ref().is_some_and(is_counted)) {
         return Err(NoVote::Elsewhere);
     }
     let here = |f: &Fact| f.kind == fact.kind && (f.start, f.end) == (fact.start, fact.end);
@@ -420,13 +419,6 @@ fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fac
         Some(words) if folded(&words, lang) == folded(fact, lang) => Ok(Some(fact.clone())),
         _ => Err(NoVote::Elsewhere),
     }
-}
-
-/// "4,000 riyals and the 2 shops": the 2 behind other words of the line is no other price. "4,000, no, 5" may be one.
-fn is_far_smaller(ear: &Ear, fact: &Fact, new: &Fact, heard: &str, lang: &str) -> bool {
-    let is_small = new.kind == "number" && new.value.num().zip(fact.value.num()).is_some_and(|(new, own)| new.abs() * 100.0 < own.abs());
-    let is_beside = || between(ear, fact, heard, lang).is_none_or(|(_, there)| there.iter().any(|word| (word.start as i64) < new.end && new.start < word.end as i64));
-    is_small && !is_beside()
 }
 
 /// The numbers of `text` that may be one number in two pieces: that number, and the pieces as they stand there.

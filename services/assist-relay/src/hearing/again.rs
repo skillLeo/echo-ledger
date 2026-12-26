@@ -1027,7 +1027,11 @@ fn as_read(open: &Open, place: &Place, heard: &Core, names: &NameList) -> Option
     let (_, was) = read_at(&ear.text, end)?;
     let there = format!("{before}{}{behind}", heard.text);
     let (new_kind, mut reading) = read_at(&there, start + heard.text.chars().count())?;
-    if !is_same(&reading, &Reading { value: heard.value.num().map(|value| json!(value)), unit: None, ..reading.clone() }, &new_kind) && is_number(&new_kind) {
+    let as_heard = Reading {
+        value: heard.value.num().map(|value| json!(value)),
+        ..reading.clone()
+    };
+    if is_number(&new_kind) && !is_same(&reading, &as_heard, &new_kind) {
         // Beside the words of the line it would be another number. Nobody has heard that one.
         return None;
     }
