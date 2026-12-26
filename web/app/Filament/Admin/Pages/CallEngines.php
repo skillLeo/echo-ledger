@@ -183,20 +183,18 @@ class CallEngines extends Page
         }
 
         $by = (int) auth()->id();
-        $log = [];
+        // A line for each change, right after it is saved: all of them in one are longer than a line of the log can be.
+        $log = static fn (string $what) => app(AuditLog::class)->record('settings_changed', $by, null, 'Engines for calls: '.$what);
         foreach ($since as $company => $day) {
             $engines->setTrainingOff($company, $day, $by);
-            $log[] = self::COMPANIES[$company].($day === null ? ': training is not confirmed as off any more' : ": training off since {$day}");
+            $log(self::COMPANIES[$company].($day === null ? ': training is not confirmed as off any more' : ": training off since {$day}"));
         }
         foreach ($rows as $id => $row) {
             $engines->set($id, $row['on'], $row['seconds'] * 1000, $by);
-            $log[] = ($engines->row($id)['model'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s";
-        }
-        if ($log !== []) {
-            app(AuditLog::class)->record('settings_changed', $by, null, 'Engines for calls: '.implode(' · ', $log));
+            $log(($engines->row($id)['model'] ?? $id).' '.($row['on'] ? 'on' : 'off').", {$row['seconds']} s");
         }
         $this->fillForm($engines);
-        Notification::make()->title($log === [] ? 'Nothing to save' : 'Saved')->success()->send();
+        Notification::make()->title($since === [] && $rows === [] ? 'Nothing to save' : 'Saved')->success()->send();
     }
 
     /**
