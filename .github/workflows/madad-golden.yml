@@ -5,7 +5,10 @@
 # - what the golden file says about each line against what the reader of key facts (services/madad-core) reads in it, and
 #   the golden red lines against the doubts it finds between the two ears of each saved line;
 # - every fault of the pretend engines (tools/madad-pretend-engines) against every driver of services/madad-engines, and
-#   the answer that came of it against the same reader: a broken second ear must never make a fact clear.
+#   the answer that came of it against the same reader: a broken second ear must never make a fact clear;
+# - ten faults put into a copy of the relay and of the record, one at a time, against the calls that break in the middle
+#   (tools/madad-break, services/assist-relay/tests/call_breaks.rs): each has to turn its tests red. A job of its own, as it
+#   builds the relay.
 #
 # Only parts that exist are asked. What nothing here looks at yet: the cards, sentences and the deal of the golden file
 # (the program that will make them is not there), names, the red line on an ordinary word, the translations, and the
@@ -20,6 +23,11 @@ on:
       - 'tools/madad-golden.test.mjs'
       - 'tools/madad-pretend-call/**'
       - 'tools/madad-pretend-engines/**'
+      - 'tools/madad-break/**'
+      - 'services/assist-relay/src/hearing/**'
+      - 'services/assist-relay/tests/call_breaks.rs'
+      - 'services/assist-relay/tests/stage/**'
+      - 'services/madad-record/**'
       - 'services/madad-core/**'
       - 'services/madad-engines/**'
       - 'docs/madad-contract.schema.json'
@@ -58,7 +66,8 @@ jobs:
           run=true
           if [ "$ALWAYS" != true ] && base=$(git merge-base HEAD origin/madad/main) &&
             git diff --quiet "$base" HEAD -- tools/madad-golden tools/madad-golden.test.mjs tools/madad-pretend-call \
-              tools/madad-pretend-engines services/madad-core services/madad-engines docs/madad-contract.schema.json \
+              tools/madad-pretend-engines tools/madad-break services/assist-relay/src/hearing services/assist-relay/tests/call_breaks.rs \
+              services/assist-relay/tests/stage services/madad-record services/madad-core services/madad-engines docs/madad-contract.schema.json \
               .github/workflows/madad-golden.yml; then
             echo "Nothing of it changed since the branch left madad/main at $base."
             run=false
@@ -338,3 +347,34 @@ jobs:
           for (const one of wrong) console.log(`::error title=Break switch::${one}`);
           process.exit(wrong.length ? 1 : 0);
           JS
+
+  breaks:
+    name: Every fault put into a whole call
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The script builds a copy of services/ in here: only the crates of the copy are built each time.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/services/assist-relay/target
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26.15.0
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: services/assist-relay -> target
+
+      - name: Each fault turns its tests red, and without one all are green
+        run: node tools/madad-break/breaks.mjs
