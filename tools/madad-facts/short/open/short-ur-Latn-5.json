@@ -1,0 +1,14 @@
+{"id": "short-ur-Latn-5", "order": 917, "source": "call", "recording": "two_channels", "language": "ur-Latn", "about": "the yes stays", "start": "2026-11-10T10:00", "tz": "Asia/Karachi", "currency": "PKR", "topics": {"app": {"names": ["app"]}, "hosting": {"names": ["hosting"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "app 80,000 rupay ki hai."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "theek hai, manzoor hai."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "hosting 5,000 rupay saal ki hai."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "nahi, hosting hamari apni hai."}
+ ],
+ "facts": [
+  {"id": "app", "topic": "app", "kind": "price", "value": {"kind": "amount", "value": 80000, "unit": "rupee"}, "status": "accepted", "n": 1, "quote": "80,000 rupay", "yes": {"n": 2, "quote": "theek hai, manzoor hai."}},
+  {"id": "hosting", "topic": "hosting", "kind": "price", "value": {"kind": "amount", "value": 5000, "unit": "rupee", "per": "year"}, "status": "offered", "n": 3, "quote": "5,000 rupay saal"},
+  {"id": "own", "topic": "hosting", "kind": "scope", "value": {"kind": "scope", "value": "not_included"}, "status": "offered", "n": 4, "quote": "hosting hamari apni hai", "kind_ok": ["condition"], "optional": true}
+ ],
+ "traps": []
+}

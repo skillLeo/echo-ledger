@@ -1,0 +1,16 @@
+{"id": "short-ar-1", "order": 357, "source": "call", "recording": "two_channels", "language": "ar", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["الطابعة", "printer"]}, "answer": {"names": ["السعر", "price"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "السلام عليكم، كم سعر الطابعة؟"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "سعر الطابعة 1200 ريال. آسف، مو 1200، يمكن 1000 ريال، لازم أتأكد."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "تأكد وخبرني لو سمحت."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "برسل لك السعر بكرة."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "مشكور."}
+ ],
+ "facts": [
+  {"id": "send", "topic": "answer", "kind": "promise", "value": {"kind": "day", "value": "tomorrow"}, "status": "said", "n": 4, "quote": "برسل لك السعر بكرة", "topic_ok": ["printer"]}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "n": 2, "quote": "1200 ريال", "why": "He takes it back."},
+  {"id": "t2", "reason": "maybe", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "n": 2, "quote": "1000 ريال", "why": "Only maybe."}
+ ]
+}

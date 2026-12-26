@@ -1,0 +1,16 @@
+{"id": "short-ur-Latn-1", "order": 250, "source": "call", "recording": "two_channels", "language": "ur-Latn", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "delivery": {"names": ["delivery"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "printer kitne ka hai?"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "printer 1200 riyal ka hai. 1200 nahi, 1000 riyal, main purani list dekh raha tha."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "delivery us mein shamil hai?"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "ji, delivery shamil hai."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "shukriya, khuda hafiz."}
+ ],
+ "facts": [
+  {"id": "price", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "status": "offered", "n": 2, "quote": "1000 riyal"},
+  {"id": "delivery", "topic": "delivery", "kind": "scope", "value": {"kind": "scope", "value": "included"}, "status": "offered", "n": 4, "quote": "delivery shamil hai", "topic_ok": ["printer"]}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "n": 2, "quote": "1200 riyal", "why": "Taken back in the same breath."}
+ ]
+}

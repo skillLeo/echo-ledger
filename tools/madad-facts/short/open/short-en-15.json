@@ -1,0 +1,14 @@
+{"id": "short-en-15", "order": 25, "source": "call", "recording": "two_channels", "language": "en", "about": "no with a number", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "The printer is 1,200 riyals."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "Okay, agreed."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "No, I don't agree, 1,000 riyals."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "I can't do 1,000."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "Then I have to think."}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "1,200 riyals", "yes_gone": true},
+  {"id": "theirs", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "1,000 riyals", "optional": true}
+ ],
+ "traps": []
+}

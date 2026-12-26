@@ -1,0 +1,15 @@
+{"id": "short-ar-7", "order": 929, "source": "call", "recording": "two_channels", "language": "ar", "about": "the yes stays", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"website": {"names": ["الموقع", "تصميم الموقع", "website"]}, "page": {"names": ["الصفحة الزيادة", "صفحة", "extra page"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "تصميم الموقع 5000 ريال."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "تمام، اتفقنا."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "وكم الصفحة الزيادة؟"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "الصفحة الزيادة للموقع 340 ريال."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "ما نحتاجها الحين."}
+ ],
+ "facts": [
+  {"id": "website", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 5000, "unit": "riyal"}, "status": "accepted", "n": 1, "quote": "5000 ريال", "yes": {"n": 2, "quote": "تمام، اتفقنا."}},
+  {"id": "page", "topic": "page", "kind": "price", "value": {"kind": "amount", "value": 340, "unit": "riyal"}, "status": "offered", "n": 4, "quote": "340 ريال", "value_ok": {"per": "piece"}},
+  {"id": "nopage", "topic": "page", "kind": "scope", "value": {"kind": "scope", "value": "not_included"}, "status": "offered", "n": 5, "quote": "ما نحتاجها الحين", "optional": true}
+ ],
+ "traps": []
+}

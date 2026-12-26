@@ -1,0 +1,13 @@
+{"id": "short-en-11", "order": 675, "source": "call", "recording": "two_channels", "language": "en", "about": "for the thing", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"website": {"names": ["website"]}, "page": {"names": ["extra page", "page", "additional page"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "The website is 5,000 riyals."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "Okay, agreed. What if we need more pages?"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "An extra page for the website is 340 riyals."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "Good to know."}
+ ],
+ "facts": [
+  {"id": "website", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 5000, "unit": "riyal"}, "status": "accepted", "n": 1, "quote": "5,000 riyals", "yes": {"n": 2, "quote": "Okay, agreed."}},
+  {"id": "page", "topic": "page", "kind": "price", "value": {"kind": "amount", "value": 340, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "340 riyals", "value_ok": {"per": "piece"}}
+ ],
+ "traps": []
+}

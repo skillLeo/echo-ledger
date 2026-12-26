@@ -1,0 +1,15 @@
+{"id": "short-ur-4", "order": 786, "source": "call", "recording": "two_channels", "language": "ur", "about": "for the thing", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["پرنٹر", "printer"]}, "cable": {"names": ["کیبل", "cable"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "پرنٹر 1200 ریال کا ہے۔"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "اور کچھ؟"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "پرنٹر کے لیے ایک کیبل 340 ریال کی ہے۔"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "کیبل تو میرے پاس ہے۔"},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "me", "text": "چلیں پھر رہنے دیں۔"}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "1200 ریال"},
+  {"id": "cable", "topic": "cable", "kind": "price", "value": {"kind": "amount", "value": 340, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "340 ریال"},
+  {"id": "nocable", "topic": "cable", "kind": "scope", "value": {"kind": "scope", "value": "not_included"}, "status": "offered", "n": 4, "quote": "کیبل تو میرے پاس ہے", "optional": true}
+ ],
+ "traps": []
+}
