@@ -10,6 +10,7 @@ use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\KeyFacts\Phrases;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 
 /**
  * What the words of a line say beside its value. Both stand on the page, and only the value goes into the memory, so words
@@ -17,8 +18,9 @@ use App\Services\Madad\KeyFacts\Text;
  *
  * - An amount, a percent and a date stand in the words only when they are the line's own value.
  * - A weekday, a month and an hour must fit the line's day and hour. A line without them may say "Sunday to Thursday, 9 to 5".
- * - "Tomorrow" is another day for everybody who reads it later: never.
+ * - "Tomorrow" is another day for everybody who reads it later: never. Urdu کل in front of a price is "in total".
  * - A number alone ("8 pages", "iPhone 15") is fine, but not one that can be read as the price.
+ * - "Not 5,000 SAR" is not 5,000.
  *
  * The words are read by the same reader as a call (KeyFacts).
  *
@@ -36,7 +38,15 @@ final class PageSays
     /** @var array<string, list<Fact>> */
     private static array $read = [];
 
-    /** @var array<string, array{price: Phrases, no_thing: array<string, true>}> by language */
+    /** A coin's name with a slip in it ("4000 riyls") is looked for from this length on: shorter ones are near too many words. */
+    private const COIN_LETTERS = 4;
+
+    /** Arabic writes "the", "for" and "and" into the next word, and nobody counts such a word: 4000 للموقع, 4000 لتصميم الموقع. */
+    private const ARABIC_THE = '/^[وفبك]?ال|^و?لل/u';
+
+    private const ARABIC_FOR = '/^[لو]\p{L}{3}/u';
+
+    /** @var array<string, array{price: Phrases, no_thing: array<string, true>, thing: array<string, true>, total: array<string, true>, between_not: array<string, true>, coins: list<string>}> by language */
     private static array $words = [];
 
     /**
@@ -51,18 +61,53 @@ final class PageSays
         // What is counted again with each new price is never written out in words.
         $own = isset($value['of']) || isset($value['rest_of']) ? array_diff_key($value, ['money' => 0]) : $value;
 
-        return array_any($words, static fn (string $text, string $lang): bool => array_any(self::facts($text, $lang), static function (Fact $fact) use ($text, $lang, $value, $own, $isName): bool {
-            $isIt = static fn (): bool => ! $isName && self::is($fact, $own);
+        return array_any($words, static function (string $text, string $lang) use ($value, $own, $isName): bool {
+            $facts = self::facts($text, $lang);
 
-            return ! match ($fact->kind) {
-                'amount', 'percent', 'date' => $isIt(),
-                'number' => ! self::canBeMoney($fact, $text, $lang, $value) || $isIt(),
-                'weekday', 'month' => ! isset($value['date']) || $isIt(),
-                'time' => ! isset($value['time']) || $isIt(),
-                'day' => false,
-                default => true,
-            };
-        }));
+            return array_any($facts, static function (Fact $fact) use ($facts, $text, $lang, $value, $own, $isName): bool {
+                $all = self::readings($fact);
+                if (! $isName && array_any($all, static fn (Fact $one): bool => self::is($one, $own))) {
+                    return self::isDenied($fact, $facts, $text, $lang);
+                }
+
+                return ! array_all($all, static fn (Fact $one): bool => match ($one->kind) {
+                    'amount', 'percent', 'date' => false,
+                    'number' => ! self::canBeMoney($one, $text, $lang, $value),
+                    'weekday', 'month' => ! isset($value['date']),
+                    'time' => ! isset($value['time']),
+                    'day' => $one->value === 'kal' && isset(self::words($lang)['total'][self::behind($one, $text, $lang)->word ?? '']),
+                    default => true,
+                });
+            });
+        });
+    }
+
+    /**
+     * What was said, and every other right reading of it: "nine fifty riyals" are 950 and 9.50.
+     *
+     * @return non-empty-list<Fact>
+     */
+    private static function readings(Fact $fact): array
+    {
+        return [$fact, ...array_map(static fn (array $also): Fact => new Fact($also[0], $also[1], $also[0] === 'number' ? $fact->unit : null, start: $fact->start, end: $fact->end), $fact->also)];
+    }
+
+    /**
+     * "Not 5,000 SAR", and in Urdu 5000 روپے نہیں: the "not" stands beside it, at most with an "on the" between. "5,000 SAR not including VAT" says 5,000.
+     *
+     * @param  list<Fact>  $facts
+     */
+    private static function isDenied(Fact $fact, array $facts, string $text, string $lang): bool
+    {
+        $isUrdu = $lang === 'ur' || str_starts_with(KeyFacts::guessLang($text), 'ur');
+        $between = self::words($lang)['between_not'];
+        $touch = static function (int $from, int $to) use ($text, $lang, $between): bool {
+            $gap = $to < $from ? '.' : mb_substr($text, $from, $to - $from);
+
+            return preg_match('/[.,،۔؛;:!?\p{N}]/u', $gap) !== 1 && array_all(Text::tokens($gap, $lang), static fn (Token $token): bool => isset($between[$token->word]));
+        };
+
+        return array_any($facts, static fn (Fact $not): bool => $not->kind === 'not' && ($touch($not->end, $fact->start) || ($isUrdu && $touch($fact->end, $not->start))));
     }
 
     /**
@@ -95,7 +140,7 @@ final class PageSays
 
     /**
      * Whether somebody can read a number alone as the price: nothing that is counted stands behind it, and it stands beside a
-     * word for a price, or on a line with an amount of about that size.
+     * word for a price, or on a line with an amount of about that size. In doubt it can.
      *
      * @param  Value  $value
      */
@@ -104,17 +149,40 @@ final class PageSays
         if (! is_numeric($fact->value)) {
             return false;
         }
-        $behind = array_find(Text::tokens($text, $lang), static fn ($token): bool => $token->start >= $fact->end);
-        if ($behind !== null && trim($behind->gap) === '' && preg_match('/^['.Text::LETTER.']/u', $behind->word) === 1 && ! isset(self::words($lang)['no_thing'][$behind->word])) {
+        $behind = self::behind($fact, $text, $lang);
+        if ($behind !== null && self::isCounted($behind, $lang, abs($fact->value) >= self::SMALL)) {
             return false;
         }
         if (self::namesAPrice($text, $lang)) {
             return true;
         }
         $money = isset($value['money'], $value['unit']) ? $value['money'] / 10 ** PageMoney::places((string) $value['unit']) : null;
-        $isYear = $fact->value >= self::YEARS[0] && $fact->value <= self::YEARS[1] && (float) $fact->value !== $money;
+        $size = abs($fact->value);
+        $isYear = $size >= self::YEARS[0] && $size <= self::YEARS[1] && (float) $size !== $money;
 
-        return $money !== null && ! $isYear && ($fact->value >= self::SMALL || $fact->value * 10 >= $money);
+        return $money !== null && ! $isYear && ($size >= self::SMALL || $size * 10 >= $money);
+    }
+
+    /** The next word, when only a space or a hyphen stands before it. */
+    private static function behind(Fact $fact, string $text, string $lang): ?Token
+    {
+        $next = array_find(Text::tokens($text, $lang), static fn (Token $token): bool => $token->start >= $fact->end);
+
+        return $next !== null && in_array(trim($next->gap), ['', '-'], true) ? $next : null;
+    }
+
+    /** Whether the word behind a number is a thing that is counted: "8 pages", and not "4000 for", "4000 please" or "4000 riyls". */
+    private static function isCounted(Token $behind, string $lang, bool $isBig): bool
+    {
+        ['no_thing' => $nothing, 'thing' => $things, 'coins' => $coins] = self::words($lang);
+        if (preg_match('/^['.Text::LETTER.']{2}/u', $behind->word) !== 1 || isset($nothing[$behind->word])) {
+            return false;
+        }
+        if ($lang === 'ar' && ! isset($things[$behind->word]) && (preg_match(self::ARABIC_THE, $behind->text) === 1 || preg_match(self::ARABIC_FOR, $behind->text) === 1)) {
+            return false;
+        }
+
+        return ! $isBig || ! array_any($coins, static fn (string $coin): bool => Text::oneSlip($coin, $behind->word));
     }
 
     private static function namesAPrice(string $text, string $lang): bool
@@ -140,14 +208,22 @@ final class PageSays
         return self::$read[$lang.' '.$text] ??= array_merge(...array_map(static fn (string $as): array => KeyFacts::read($text, $as), array_values(array_unique([$lang, KeyFacts::guessLang($text)]))));
     }
 
-    /** @return array{price: Phrases, no_thing: array<string, true>} */
+    /** @return array{price: Phrases, no_thing: array<string, true>, thing: array<string, true>, total: array<string, true>, between_not: array<string, true>, coins: list<string>} */
     private static function words(string $lang): array
     {
         if (! isset(self::$words[$lang])) {
-            $price = array_unique(array_merge(...array_values(array_intersect_key(Book::data()['units']['late_money'], ['price_before' => 0, 'price_behind' => 0]))));
-            $table = PageWords::table()['no_thing_counted'];
-            $nothing = array_map(static fn (string $word): string => Text::fold($word, $lang), array_merge(...array_values(array_filter($table, is_array(...)))));
-            self::$words[$lang] = ['price' => new Phrases(array_combine($price, $price), $lang, Book::data()['not_in']), 'no_thing' => array_fill_keys($nothing, true)];
+            $all = static fn (array $lists): array => array_values(array_unique(array_merge(...array_values(array_filter($lists, is_array(...))))));
+            $folded = static fn (array $words): array => array_fill_keys(array_map(static fn (string $word): string => Text::fold($word, $lang), $words), true);
+            ['units' => $units, 'when' => $when, 'not_in' => $notIn] = Book::data();
+            $price = $all(array_intersect_key($units['late_money'], ['price_before' => 0, 'price_behind' => 0]));
+            self::$words[$lang] = [
+                'price' => new Phrases(array_combine($price, $price), $lang, $notIn),
+                'no_thing' => $folded($all(PageWords::table()['no_thing_counted'])),
+                'thing' => $folded($all(PageWords::table()['thing_counted'])),
+                'total' => $folded($all($when['kal_total'])),
+                'between_not' => $folded($all(PageWords::table()['between_not'])),
+                'coins' => array_values(array_filter(array_map(strval(...), array_keys($folded($all($units['currency'])))), static fn (string $coin): bool => ! str_contains($coin, ' ') && mb_strlen($coin) >= self::COIN_LETTERS)),
+            ];
         }
 
         return self::$words[$lang];

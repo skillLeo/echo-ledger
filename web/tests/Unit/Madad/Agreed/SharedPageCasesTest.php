@@ -63,9 +63,9 @@ it('gives every page of the table its known fingerprint', function () {
 
 it('begins a page with only what may be on one', function (array $row) {
     $pages = Book::table('agreed_page')['pages'];
-    $body = $pages[$row['page']];
+    $body = [...$pages[$row['page']], ...array_intersect_key($row, ['title' => 0])];
     foreach ($body['points'] as &$line) {
-        $line = array_filter([...$line, ...$row['set'][$line['id']] ?? []], fn (mixed $is): bool => $is !== null);
+        $line = array_filter([...$line, ...($row['set'][$line['id']] ?? [])], fn (mixed $is): bool => $is !== null);
     }
     unset($line);
     $got = Story::attempt(fn (): array => Body::checked($body));
@@ -77,6 +77,49 @@ it('begins a page with only what may be on one', function (array $row) {
         expect(array_map(fn (array $value): int => $value['money'], array_column($got['points'], 'value', 'id')))->toBe($row['money']);
     }
 })->with(pageRows('checked'));
+
+it('cleans what somebody typed', function (array $row) {
+    expect(PageText::typed($row['typed']))->toBe($row['text']);
+})->with(pageRows('typed'));
+
+it('takes no line whose words say another value than it has', function (array $row) {
+    $people = [['id' => 'khalid', 'name' => ['en' => 'Khalid']], ['id' => 'james', 'name' => ['en' => 'James']]];
+    $field = $row['field'] ?? 'text';
+    $line = ['id' => 'line', 'group' => 'price_dates', $field => [$row['lang'] => $row['text']], ...array_intersect_key($row, ['value' => 0])];
+    $page = fn (array ...$points): array => ['people' => $people, 'points' => [['id' => 'price', 'group' => 'price_dates', 'label' => ['en' => 'Website'], 'value' => ['money' => 500000, 'unit' => 'SAR']], ...$points]];
+    $refused = $row['ok'] ? null : 'refused: words and value differ';
+    $got = Story::attempt(fn (): array => Body::checked($page($line)));
+    expect(is_array($got) ? null : $got)->toBe($refused);
+    if ($field === 'label' || isset($row['value']['of']) || isset($row['value']['rest_of'])) {
+        return; // the other side writes neither
+    }
+    // The same words, written by the other side into a line of their own.
+    $changes = Body::changes([['id' => 'c1', 'kind' => 'add', 'why' => 'said', 'line' => $line]]);
+    $got = Story::attempt(fn (): array => Body::withChanges(Body::checked($page()), $changes));
+    expect(is_array($got) ? null : $got)->toBe($refused);
+})->with(pageRows('words'));
+
+it('still takes an answer to a page that our reader would refuse today', function () {
+    $body = Body::checked(Book::table('agreed_page')['pages']['website']);
+    $body['points'][4]['text']['en'] = 'Confirms the 4,000 SAR in writing'; // sent before the reader knew these words
+    $change = fn (string $line, array $what): array => Body::changes([['id' => 'c1', 'kind' => 'change', 'why' => 'want', 'line' => $line, ...$what]]);
+    $date = fn (string $line): ?string => array_column(Body::withChanges($body, $change('live', ['value' => ['date' => '2027-01-18']]))['points'], 'value', 'id')[$line]['date'] ?? null;
+    expect($date('live'))->toBe('2027-01-18')
+        ->and(array_column(Body::withPicks($body, ['logo' => ['date' => '2027-01-08']])['points'], 'group', 'id')['logo'])->toBe('price_dates')
+        ->and(Story::attempt(fn (): array => Body::withChanges($body, $change('vat', ['value' => ['date' => '2027-01-18']]))))->toBe('refused: words and value differ');
+});
+
+it('remembers a line of the other side under what our own code found, never under their word', function () {
+    $page = Page::draft(Book::table('agreed_page')['pages']['website'], 'khalid', ['james']);
+    $page->send($page->fingerprint(), 0);
+    $line = ['id' => 'host', 'group' => 'price_dates', 'topic' => 'website price', 'text' => ['en' => 'Hosting for a year'], 'value' => ['money' => 30000, 'unit' => 'SAR']];
+    $page->ask('james', $page->fingerprint(), [['id' => 'c1', 'kind' => 'add', 'why' => 'said', 'line' => $line]], 'James Carter', 'p1', 10);
+    $page->reply(['c1' => 'accept'], $page->standing(), 20);
+    $about = fn (array $topics): array => array_column($page->forMemory($topics), 'topic', 'line');
+    expect($about([])['host'] ?? null)->toBeNull()
+        ->and($about(['host' => 'hosting', 'price' => 'something else']))->toBe([...$about([]), 'host' => 'hosting'])
+        ->and($about([])['price'])->toBe('website price');
+});
 
 it('finds what no page may say', function (array $row) {
     expect(PageWords::forbidden($row['text']) === [])->toBe($row['ok']);
@@ -123,7 +166,7 @@ it('lives every life of the table', function (array $row) {
 
 it('runs every group of the table, or says whose it is', function () {
     $groups = array_keys(array_filter(Book::table('agreed_page'), is_array(...)));
-    $here = ['money', 'to_coins', 'days', 'fingerprint', 'forbidden', 'strength', 'lock', 'pages', 'page_fingerprints', 'checked', 'stories'];
+    $here = ['money', 'to_coins', 'days', 'fingerprint', 'forbidden', 'strength', 'lock', 'pages', 'page_fingerprints', 'checked', 'typed', 'words', 'stories'];
     // Which day was meant, what Madad offers, what an AI may put on a page, and two languages that say the same: the rules that
     // prepare a page read these, not the page itself.
     $preparing = ['possible_days', 'recommend', 'gates', 'two_languages'];

@@ -50,12 +50,13 @@ final class Body
     private const ID = '/^(?=.*[a-z])[a-z0-9_-]{1,64}$/iD'; // with a letter: PHP makes a number of a field called "12"
 
     /**
-     * A page to begin with: only what may be on one, everything counted.
+     * A page to begin with, or the owner's next one: only what may be on one, everything counted.
      *
      * @param  array<string, mixed>  $body
+     * @param  array<string, mixed>  $was  the page before, when there is one
      * @return array<string, mixed>
      */
-    public static function checked(array $body): array
+    public static function checked(array $body, array $was = []): array
     {
         if (! is_array($body['points'] ?? null) || $body['points'] === []) {
             throw new Refused(Reason::EmptyPage);
@@ -67,6 +68,7 @@ final class Body
             'people' => array_map(static fn (array $one): array => array_filter(['id' => $one['id'], 'name' => self::publicWords($one['name'] ?? null)]), array_values(array_filter($body['people'] ?? [], static fn (mixed $one): bool => is_array($one) && self::isId($one['id'] ?? null)))),
         ];
         $points = [];
+        $before = array_column($was['points'] ?? [], null, 'id');
         foreach ($body['points'] as $line) {
             $line = self::publicLine(is_array($line) ? $line : []);
             if (! self::isId($line['id'] ?? null) || ! in_array($line['group'] ?? null, self::GROUPS, true) || (! isset($line['label']) && ! isset($line['text']))
@@ -81,6 +83,9 @@ final class Body
                 if (! self::fitsTogether(self::value($value, [...self::VALUE, ...self::COUNTED]))) {
                     throw new Refused(Reason::BadValue);
                 }
+            }
+            if (($line['tag'] ?? null) === self::STANDARD && isset($before[$line['id']]) && ! self::saysTheSame($line, $before[$line['id']], ['tag' => 0])) {
+                unset($line['tag']);
             }
             $points[$line['id']] = $line;
         }
@@ -116,17 +121,24 @@ final class Body
     }
 
     /**
-     * The page with everything counted, when the words of each line still say what its value says.
+     * The page with everything counted, when the words of each line still say what its value says. A line that is as it was is
+     * not read again: our reader learns new words, and a page that was sent before must still take an answer.
      *
      * @param  array<string, mixed>  $body
+     * @param  array<string, Line>  $was  the lines before, by id
      * @return array<string, mixed>
      */
-    private static function settledValues(array $body): array
+    private static function settledValues(array $body, array $was = []): array
     {
         $body = self::recalculated($body);
         foreach ($body['points'] as $line) {
+            if (isset($was[$line['id']]) && self::saysTheSame($line, $was[$line['id']])) {
+                continue;
+            }
             $value = $line['value'] ?? [];
-            if (PageSays::another($line['text'] ?? [], $value) || PageSays::another($line['label'] ?? [], $value, isName: true) || PageSays::another($line['note'] ?? [], $value, isName: true)) {
+            // The words of a question stay when it is answered, so they must fit every answer that is offered.
+            $values = [$value, ...array_map(static fn (array $one): array => [...$value, ...$one], $line['offered'] ?? [])];
+            if (array_any($values, static fn (array $value): bool => PageSays::another($line['text'] ?? [], $value)) || PageSays::another($line['label'] ?? [], $value, isName: true) || PageSays::another($line['note'] ?? [], $value, isName: true)) {
                 throw new Refused(Reason::WordsDiffer);
             }
         }
@@ -197,6 +209,7 @@ final class Body
      */
     public static function withPicks(array $body, array $picks): array
     {
+        $before = array_column($body['points'], null, 'id');
         foreach ($picks as $question => $value) {
             $at = self::at($body, $question);
             $line = $body['points'][$at];
@@ -209,7 +222,7 @@ final class Body
             $body['points'][$at] = self::settled([...$line, 'value' => self::changed($line['value'] ?? [], $value)]);
         }
 
-        return $picks === [] ? $body : self::settledValues($body);
+        return $picks === [] ? $body : self::settledValues($body, $before);
     }
 
     /**
@@ -251,7 +264,7 @@ final class Body
             throw new Refused(Reason::EmptyPage);
         }
 
-        return self::settledValues(self::sameDays($body, $before, $changes));
+        return self::settledValues(self::sameDays($body, $before, $changes), $before);
     }
 
     /**
@@ -339,6 +352,20 @@ final class Body
         return PageText::of($one) === PageText::of($other);
     }
 
+    /**
+     * Whether a line has the same words and the same value as it had.
+     *
+     * @param  Line  $line
+     * @param  Line  $was
+     * @param  array<string, int>  $also  what else must be as it was
+     */
+    private static function saysTheSame(array $line, array $was, array $also = []): bool
+    {
+        $says = ['id' => 0, 'label' => 0, 'text' => 0, 'note' => 0, 'value' => 0, ...$also];
+
+        return self::same(array_intersect_key($line, $says), array_intersect_key($was, $says));
+    }
+
     public static function isId(mixed $id): bool
     {
         return is_string($id) && preg_match(self::ID, $id) === 1;
@@ -412,7 +439,7 @@ final class Body
 
     /**
      * "First payment, 5 January" and "James sends the first payment, 5 January" are one day in two lines: one moves, and the
-     * other goes with it, unless it was changed too. They are about one topic and had the same day.
+     * other goes with it, unless it got a day of its own. They are about one topic and had the same day.
      *
      * @param  array<string, mixed>  $body
      * @param  array<string, Line>  $before  the lines before the changes, by id
@@ -421,7 +448,7 @@ final class Body
      */
     private static function sameDays(array $body, array $before, array $changes): array
     {
-        $changed = array_flip(array_filter(array_column($changes, 'line'), is_string(...)));
+        $changed = array_flip(array_column(array_filter($changes, static fn (array $change): bool => isset($change['value']['date']) && is_string($change['line'])), 'line'));
         foreach ($changes as $change) {
             $old = is_string($change['line']) ? $before[$change['line']] ?? [] : [];
             if (! isset($change['value']['date'], $old['value']['date'], $old['topic'])) {

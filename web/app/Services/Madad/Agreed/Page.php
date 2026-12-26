@@ -261,7 +261,7 @@ final class Page
     {
         $this->mustBeOut();
         $this->mustStand($seen);
-        $body = Body::checked($body);
+        $body = Body::checked($body, was: $this->body());
         if (array_diff([$this->owner, ...$this->others], Body::people($body)) !== []) {
             throw new Refused(Reason::WhoAnswers);
         }

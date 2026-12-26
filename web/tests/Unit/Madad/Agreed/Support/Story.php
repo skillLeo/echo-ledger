@@ -77,17 +77,22 @@ final class Story
     {
         $page = $this->page;
         $agreed = $page->state()->isAgreed();
-        $values = array_column(($agreed ? $page->agreedBody() : $page->body())['points'], 'value', 'id');
+        $lines = array_column(($agreed ? $page->agreedBody() : $page->body())['points'], null, 'id');
         $memory = $page->forMemory();
-        $of = fn (string $field): array => array_combine(array_keys($asked[$field]), array_map(fn (string $line): mixed => $values[$line][$field] ?? null, array_keys($asked[$field])));
+        $of = fn (string $field): array => array_combine(array_keys($asked[$field]), array_map(fn (string $line): mixed => match ($field) {
+            'text' => $lines[$line]['text']['en'] ?? null,
+            'tag', 'topic' => $lines[$line][$field] ?? null,
+            default => $lines[$line]['value'][$field] ?? null,
+        }, array_keys($asked[$field])));
         $end = [];
         foreach ($asked as $key => $want) {
             $end[$key] = match ($key) {
                 'state' => $page->state()->value,
                 'version' => $page->version(),
                 'events' => count($page->events()),
-                'money', 'date' => $of($key),
+                'money', 'date', 'text', 'tag', 'topic' => $of($key),
                 'memory' => implode(', ', array_unique(array_map(fn (array $one): string => $one['strength']->value, $memory))) ?: null,
+                'remembered' => array_column($memory, 'line'),
                 'not_in_memory' => array_values(array_diff($want, array_column($memory, 'topic'))),
             };
         }
