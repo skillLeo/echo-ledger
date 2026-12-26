@@ -261,16 +261,32 @@ it('shows a kind whose saved number is out of its range as off, as calls have it
 
     $page = ($this->openPage)()->assertSetStrict("data.asks.{$id}.on", false)->assertFormFieldEnabled("asks.{$id}.on");
     expect(app(AiSteps::class)->give())->toBe([])->and(substr_count(($this->text)($page), $why))->toBe(1)->and(($this->text)($page))->toContain('The kinds that are on now: US$0.00.');
+
+    // Saved as it stands there, it is off for good: a wider range later does not switch it on by itself.
+    $page->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
+    expect(app(SettingsRepository::class)->get("madad.ask.{$id}"))->toMatchArray(['on' => false, ...$usual])->and(($this->text)($page))->not->toContain('out of its range');
     $page->call('save')->assertNotified('Nothing to save');
 
     // Switched on again it has the number that stands there, and calls ask it.
     $page->fillForm(['asks' => [$id => ['on' => true]]])->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
     expect(($this->row)($id))->toMatchArray(['on' => true, ...$usual])->and(array_keys(app(AiSteps::class)->give()))->toBe([$id])->and(($this->text)($page))->not->toContain('out of its range')
-        ->and(AuditEvent::query()->where('event', 'settings_changed')->sole()->summary)->toContain(' off → on, ');
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->orderBy('id')->pluck('summary')->all())->sequence(fn ($said) => $said->toContain(' on → off, '), fn ($said) => $said->toContain(' off → on, '));
 })->with([
     'too many questions' => ['most_asks', 9_000, 'first_look', 'Most questions in one call'], 'too much money' => ['most_cents', 5_000, 'first_look', 'Most money in one call'],
     'too long' => ['timeout_ms', 60_000, 'first_look', 'Time limit'], 'too long to the first words' => ['timeout_ms', 60_000, 'sentence', 'Time to the first words'],
 ]);
+
+it('leaves a kind alone that somebody else put right and switched on since the page was opened', function () {
+    openEngines();
+    app(SettingsRepository::class)->set('madad.ask.first_look', ['on' => true, 'timeout_ms' => 1200, 'most_asks' => 9_000, 'most_cents' => 15, 'by' => 0, 'at' => now()->toIso8601String()]);
+    $this->signInAsAdmin();
+
+    $old = ($this->openPage)();
+    app(AiSteps::class)->set('first_look', true, 1200, 900, 15, 0);
+    $old->call('save')->assertHasNoFormErrors()->assertNotified('Nothing to save');
+
+    expect(($this->row)('first_look'))->toMatchArray(['on' => true, 'most_asks' => 900, 'by' => 0])->and(AuditEvent::query()->where('event', 'settings_changed')->count())->toBe(0);
+});
 
 it('says nothing of a range for a kind that is off anyway', function () {
     openEngines();
