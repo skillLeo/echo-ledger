@@ -505,6 +505,10 @@ async fn a_point_that_goes_after_the_yes_is_told_in_a_message_of_its_own() {
     assert_eq!(topics(&saved[2]["items"]), ["t-website"]);
     let at = |of: &Value| of["agreed_at"].as_str().unwrap().to_owned();
     assert!(at(&saved[2]) > at(&saved[1]), "{} {}", at(&saved[1]), at(&saved[2]));
+    // The app finds what is saved by the time that it shows itself: the one of the yes.
+    let shown = &newest(&app, "agreed.changed").expect("the deal")["agreed_at"];
+    assert_eq!((saved[1].get("yes_at"), &saved[1]["agreed_at"]), (None, shown));
+    assert_eq!(&saved[2]["yes_at"], shown);
 }
 
 /// They take the second yes back at once. The first price counts again, by the count that the app has now and by its own yes.
@@ -527,6 +531,7 @@ async fn an_older_price_that_counts_again_goes_with_the_count_of_the_app() {
     let yes = of(&first).2;
     assert_eq!(of(&first), (Some(1), Some(5_000.0), yes.clone()));
     assert_eq!(of(&again), (Some(2), Some(5_000.0), yes));
+    assert_eq!((first.get("yes_at"), &again["yes_at"]), (None, &first["agreed_at"]));
 }
 
 /// Our user takes out what was agreed before this relay was there: the server is told, though nothing else is agreed.

@@ -166,6 +166,8 @@ pub(super) struct CallAgreed {
     is_new: bool,
     /// What was given to be saved last, and what before that.
     wanted: [Vec<Value>; 2],
+    /// When both had said yes to each of these two.
+    yes_of: [Option<String>; 2],
     say: VecDeque<Word>,
     to_read: Option<ToRead>,
     counts: Counts,
@@ -242,6 +244,7 @@ impl CallAgreed {
             card: None,
             is_new: false,
             wanted: [Vec::new(), Vec::new()],
+            yes_of: [None, None],
             say: VecDeque::new(),
             to_read: None,
             counts: Counts::default(),
@@ -302,6 +305,7 @@ impl CallAgreed {
             file_v,
             langs: self.langs(),
             at: self.time(),
+            yes_at: None,
             items: Vec::new(),
             keeps: Vec::new(),
             is_less,
@@ -814,8 +818,8 @@ impl CallAgreed {
             let now: Option<Vec<Value>> = wanted.iter().map(now).collect();
             now.filter(|now| !now.is_empty())
         };
-        let items = if is_agreed && can_be_written {
-            points
+        let (items, yes_at) = if is_agreed && can_be_written {
+            (points, deal.agreed_at.clone())
         } else {
             if is_agreed {
                 tracing::warn!(event = "agreement_not_writable", call = %self.call, points = deal.items.len());
@@ -823,8 +827,11 @@ impl CallAgreed {
             // Also then no older value stays with the server beside the one that both said yes to now.
             match standing(&self.wanted[0]) {
                 Some(_) if !is_less && !is_news => return,
-                Some(items) => items,
-                None => standing(&self.wanted[1]).unwrap_or_default(),
+                Some(items) => (items, self.yes_of[0].clone()),
+                None => match standing(&self.wanted[1]) {
+                    Some(items) => (items, self.yes_of[1].clone()),
+                    None => (Vec::new(), None),
+                },
             }
         };
         if items == self.wanted[0] && !is_less && !is_news {
@@ -836,10 +843,13 @@ impl CallAgreed {
         let at = deal.agreed_at.clone().filter(is_of_now);
         let at = at.unwrap_or_else(|| self.time());
         self.wanted = [items.clone(), mem::take(&mut self.wanted[0])];
+        self.yes_of = [yes_at.clone(), self.yes_of[0].take()];
+        let yes_at = yes_at.filter(|yes| *yes != at);
         self.tell_saver(Order::Now(Agreement {
             file_v,
             langs: self.langs(),
             at,
+            yes_at,
             items,
             keeps: self.before.iter().filter_map(kept).collect(),
             is_less,

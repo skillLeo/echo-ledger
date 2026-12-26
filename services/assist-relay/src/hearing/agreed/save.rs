@@ -38,6 +38,9 @@ pub(super) struct Agreement {
     pub langs: Vec<&'static str>,
     /// When both had said yes, or when that was over. For the server it is the name of this message: each has another one.
     pub at: String,
+    /// When both had said yes, when that was before `at`: a point went since then, or an older value counts again. The app has
+    /// this time, and finds by it what is saved.
+    pub yes_at: Option<String>,
     /// The points as the server takes them. None: nothing is agreed any more.
     pub items: Vec<Value>,
     /// The topics that were agreed in this call before this relay was there, each with its version and its yes. The server
@@ -200,6 +203,7 @@ impl Way<'_> {
             file_v,
             langs,
             at,
+            yes_at,
             items,
             keeps,
             ..
@@ -208,6 +212,9 @@ impl Way<'_> {
         let mut body = json!({"call": call, "file_v": file_v, "langs": langs, "agreed_at": at, "items": items});
         if !keeps.is_empty() {
             body["keeps"] = json!(keeps);
+        }
+        if let Some(yes_at) = yes_at {
+            body["yes_at"] = json!(yes_at);
         }
         let body = body.to_string().into_bytes();
         let (mut wait, mut ended) = (FIRST_WAIT, None);

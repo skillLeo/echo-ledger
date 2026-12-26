@@ -272,6 +272,29 @@ it('keeps the time of the yes when a point only goes, or an older value counts a
     expect(array_slice($times(), 3))->toBe(['08:16:00', '08:18:00']);
 });
 
+it('saves when they said yes to it, however late the message is, and the app finds it by that time', function (): void {
+    $times = fn (): array => array_map(static fn (array $deal): string => $deal['agreed_at']->toTimeString(), dealsOf($this->file));
+    $found = fn () => $this->withToken($this->device->createToken('app', ['library:read'])->plainTextToken)->getJson("/api/madad/calls/{$this->call}/agreement")->assertOk()->json('data');
+    sendDeal(dealBody($this->call, [dealItem(5000), dealDeposit()], '2027-01-05T11:10:00+03:00'))->assertJsonPath('version', 1);
+    expect($found())->toMatchArray(['version' => 1, 'agreed_at' => '2027-01-05T08:10:00.000000Z']);
+    // Our user takes a point out.
+    sendDeal(dealBody($this->call, [dealItem(5000)], '2027-01-05T11:11:00+03:00', ['yes_at' => '2027-01-05T11:10:00+03:00']))->assertJsonPath('version', 2);
+    expect($found())->toMatchArray(['version' => 2, 'agreed_at' => '2027-01-05T08:10:00.000000Z']);
+    // Another price, which they take back: the first one counts again.
+    sendDeal(dealBody($this->call, [dealItem(4500, ['version' => 2, 'deal' => ['proof' => [2 => ['line_id' => 'them-20']]]])], '2027-01-05T11:12:00+03:00'))->assertJsonPath('version', 3);
+    sendDeal(dealBody($this->call, [dealItem(5000, ['version' => 3])], '2027-01-05T11:14:00+03:00', ['yes_at' => '2027-01-05T11:10:00+03:00']))->assertJsonPath('version', 4);
+    expect($found())->toMatchArray(['version' => 4, 'agreed_at' => '2027-01-05T08:10:00.000000Z'])
+        ->and($times())->toBe(['08:10:00', '08:10:00', '08:12:00', '08:10:00']);
+    // A relay that does not say it: what only stays keeps the time that it had.
+    sendDeal(dealBody($this->call, [dealItem(5000, ['version' => 4])], '2027-01-05T11:15:00+03:00'))->assertJsonPath('version', 5);
+    expect($found())->toMatchArray(['version' => 5, 'agreed_at' => '2027-01-05T08:10:00.000000Z']);
+    // Never before the call, and nothing that is no time.
+    sendDeal(dealBody($this->call, [dealItem(4000)], '2027-01-05T11:16:00+03:00', ['yes_at' => '2026-01-05T11:10:00+03:00']))->assertJsonPath('version', 6);
+    expect($times()[5])->toBe(CaptureSession::acrossPeople()->findOrFail($this->call)->created_at->toTimeString());
+    sendDeal(dealBody($this->call, [dealItem(3000)], '2027-01-05T11:17:00+03:00', ['yes_at' => 'today']))->assertStatus(422);
+    expect(dealsSaved())->toBe(6);
+});
+
 it('takes another point for another deal, also when it has the same value', function (): void {
     sendDeal(dealBody($this->call, [dealItem(5000)]))->assertOk()->assertJsonPath('version', 1);
     $deposit = dealItem(5000, ['topic' => ['id' => 'deposit', 'names' => ['en' => 'Deposit', 'ar' => 'العربون', 'ur' => 'بیعانہ']]]);
