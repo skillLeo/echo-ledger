@@ -27,7 +27,7 @@ use App\Services\Madad\KeyFacts\Text;
  * @phpstan-import-type Verdict from SecondReader
  *
  * @phpstan-type Row array{ref: string, words: string, side: string|null, start_ms: int, why: string, fact: string|null}
- * @phpstan-type Draft array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, asks: list<string>, options: list<Value>, proof: non-empty-list<array{0: string, 1: string}>, start_ms: int, fact: string|null}
+ * @phpstan-type Draft array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, asks: list<string>, options: list<Value>, proof: non-empty-list<array{0: string, 1: string}>, start_ms: int, end_ms: int, fact: string|null}
  */
 final class PageLines
 {
@@ -235,7 +235,7 @@ final class PageLines
 
         return ['id' => $point->id, 'group' => $point->group, 'who' => $point->who, 'topic' => $point->topicId, 'label' => $of('label'), 'text' => $of('text'), 'value' => $point->value,
             'note' => array_intersect_key($point->note, array_flip($languages)), 'asks' => array_map(static fn (Problem $ask): string => $ask->value, $point->asks), 'options' => $point->options,
-            'proof' => $point->proof, 'start_ms' => $point->startMs, 'fact' => $point->factId];
+            'proof' => $point->proof, 'start_ms' => $point->startMs, 'end_ms' => $point->endMs, 'fact' => $point->factId];
     }
 
     /**

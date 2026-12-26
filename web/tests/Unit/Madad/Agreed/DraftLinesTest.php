@@ -28,7 +28,7 @@ function draftLine(array $of, array $words): array
 {
     $of += ['kind' => 'price', 'group' => 'price_dates', 'quote' => 'The website is 5,000 riyals', 'lang' => 'en', 'who' => null, 'value' => ['money' => 500000, 'unit' => 'SAR'], 'note' => [], 'topic' => [], 'asks' => []];
     $lines = Lines::ofCall([['start_ms' => 0, 'end_ms' => 4000, 'speaker' => 'Me', 'language' => $of['lang'], 'words' => [], 'text' => $of['quote'].'.'], ['start_ms' => 5000, 'end_ms' => 7000, 'speaker' => 'Client', 'language' => 'en', 'words' => [], 'text' => 'Okay, agreed.']], null);
-    $point = new Point('p1', $of['group'], $of['kind'], $of['who'], $of['topic'], null, $of['value'], [['L1', $of['quote']], ['L2', 'Okay, agreed.']], [$of['quote'], $of['lang']], 0, [0, 0], $of['group'] !== 'tasks', $of['note'], $of['asks']);
+    $point = new Point('p1', $of['group'], $of['kind'], $of['who'], $of['topic'], null, $of['value'], [['L1', $of['quote']], ['L2', 'Okay, agreed.']], [$of['quote'], $of['lang']], 0, 4000, [0, 0], $of['group'] !== 'tasks', $of['note'], $of['asks']);
     $points = new ReflectionClass(Points::class)->newInstanceWithoutConstructor();
     $points->points = [$point];
 

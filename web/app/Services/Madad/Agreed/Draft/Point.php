@@ -37,6 +37,7 @@ final readonly class Point
         public array $proof,
         public array $beside,
         public int $startMs,
+        public int $endMs,
         public array $place,
         public bool $needsYes,
         public array $note = [],
@@ -53,7 +54,7 @@ final readonly class Point
      */
     public function with(?array $value = null, ?array $asks = null, ?array $options = null): self
     {
-        return new self($this->id, $this->group, $this->kind, $this->who, $this->topic, $this->topicId, $value ?? $this->value, $this->proof, $this->beside, $this->startMs, $this->place, $this->needsYes,
+        return new self($this->id, $this->group, $this->kind, $this->who, $this->topic, $this->topicId, $value ?? $this->value, $this->proof, $this->beside, $this->startMs, $this->endMs, $this->place, $this->needsYes,
             $this->note, $asks === null ? $this->asks : array_values(array_unique([...$this->asks, ...$asks], SORT_REGULAR)), $options ?? $this->options, $this->factId, $this->says);
     }
 

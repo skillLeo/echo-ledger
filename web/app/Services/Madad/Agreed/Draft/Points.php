@@ -135,7 +135,7 @@ final class Points
         $code = DraftWords::said();
 
         return new Point($id, $group, $fact['kind'], $group === 'tasks' ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
-            [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
+            [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
             note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $value['asks'], options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null);
     }
 
