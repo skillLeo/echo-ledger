@@ -80,7 +80,9 @@
       "so that i|we understand correctly|well|right?", "you are now? saying|asking",
       "i|we am|are still? staying|keeping|sticking with|to|at the|that|this|it|our?",
       "i|we am|are just? checking|reading|looking|writing|noting at|up|down? the|my|our|it|this|that? date|notes|agreement|note?",
-      "being clear|open|honest with me|us?", "dated", "i|we missed it|that|this|the? last? part?", "thank|thanks you? for calling",
+      "being clear|open|honest with me|us?", "dated", "i|we missed it|that|this|the? last? part?", "thank|thanks you? for calling", "thank|thanks you? for telling|informing me|us", "thank|thanks you? for letting me|us know",
+      "i|we am|are so|very|really? sorry to hear that|this", "sorry to hear that|this", "i|we am|are so|very|really? sorry to hear about the accident", "sorry to hear about the accident", "i|we hope everyone|everybody|you is|are all? safe|okay|well|alright|unhurt",
+      "the? @ alone",
       "our agreement of|from", "says", "have an|our agreement|deal|price", "still stands|counts", "stands",
       "the line|sound|connection|audio was|is bad|poor|weak|breaking for|up? a? second|moment|little?",
       "i|we will|can|want to? go|come|get back to? you|our|my|it|the? conversation|notes|call|agreement|with|on? you|it?",
@@ -210,6 +212,8 @@
   "calm_ask": {
     "en": [
       "can|could|shall|should|may|do|will|would we|i|you both? still|just? keep|stay|stick|remain|hold|continue with|to|on|at|by|it|this|that|the|our? the|our|this|that? price|agreement|same|deal|number? as|like? that|this|it|we|agreed|is|was? was|agreed|is?",
+      "can|could|shall|should|may|would we|i still|just? keep|leave it that|this way", "which one should|shall|may i|we note|write|put down?",
+      "is|are everyone|everybody|you|they all? safe|okay|well|alright|unhurt",
       "can|could|shall|should|may|would|will we|i|you please? look|go|check|read|come back|over|through|at|it|that? at|over|to|through|on? it|this|that|the|our|your|my? agreement|notes|note|message|side|end|file|list? again|once|together? more|time? together|please?",
       "let us keep|stay|stick with|to? it|this|that|the?",
       "can|could|would|will you please? tell|remind|help|show me|us what|why|how|understand|again the|it|that|this|we|has|is|you? reason|difference|price|number|amount|figure|has|is|was? changed|agreed|said|happened|different|mean|heard? now|today|then|on?",
@@ -315,11 +319,12 @@
   },
   "calm_ask_apart": {
     "en": [
-      "shall|can|could|should we|i look at it|that|this separately", "shall|can|could|should we|i talk about it|that|this separately", "shall|can|could|should we|i discuss|add it|that|this separately",
-      "shall|can|could|should we|i look at adding it|that|this separately"
+      "shall|can|could|should we|i look at it|that|this|them separately", "shall|can|could|should we|i talk about it|that|this|them separately", "shall|can|could|should we|i discuss|add it|that|this|them separately",
+      "shall|can|could|should we|i look at adding it|that|this|them separately",
+      "would you like us|me to look at|discuss it|that|this|them separately", "would you like us|me to talk about it|that|this|them separately"
     ],
     "ar": ["هل نتكلم|نتحدث عنه|عنها بشكل منفصل", "نناقشه|نناقشها بشكل منفصل"],
-    "ur": ["کیا ہم اسے|اس کو|پر? الگ سے دیکھ|دیکھیں|بات لیں|کریں?"]
+    "ur": ["کیا ہم اسے|انہیں|اس|ان کو|پر? الگ سے دیکھ|دیکھیں|بات لیں|کریں?"]
   },
   "calm_not": {
     "en": [
@@ -370,7 +375,7 @@
     "en": [
       "# less|more|lower|higher than #", "# less|more|lower|higher than what? we|you? agreed|said|before on?",
       "# less|more|lower|higher than on|at|in? #", "this|that|it is|was less|more|lower|higher than what? we|you agreed|said",
-      "the|our? agreed? price|number|amount|figure|total we? agreed|said? on|for|of? the? @? is|was|stays #ours", "the|this? @ price is|was #", "the? @ stays on|at #ours",
+      "the|our? agreed? price|number|amount|figure|total we? agreed|said? on|for|of? the? @? is|was|stays #ours", "the|this? @ price is|was #", "the? @ stays on|at #ours", "we|i|you? both|already? agreed on|to a|an #ours",
       "the price|number|amount|figure|total is|was still? the same #ours?", "the? difference is|was #",
       "the? difference between these|the|two? numbers|amounts|prices? is|was #", "between # and #", "this|the price is|was only? for the @",
       "#ours is|was the|our agreed? price|number|amount|figure|total", "has|have its|their own price", "the? @ price does|do not include",

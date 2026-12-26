@@ -406,3 +406,19 @@ en|The app is not part of that price, it has its own. Shall we look at it separa
 en|The mobile app is not part of the price we agreed. Shall we look at adding it separately?|ur|موبائل ایپ ہماری قیمت میں شامل نہیں ہے۔ کیا ہم اسے الگ سے دیکھیں؟
 @ start
 en|The launch stays on 14 January. Is that okay for you?
+
+# The same from the 121 calls, the half that was used to improve the lists.
+@ price
+en|We agreed 5,000 riyals for the website alone on 1 December. Can we keep it that way?
+en|Thank you for telling me. We agreed 5,000 riyals for the website.
+en|I'm sorry to hear about the accident. Is everyone okay?
+en|Sorry to hear that. I hope everyone is safe.
+@ in_call_price
+en|You said 5,000 riyals for the website before, and now 4,500 riyals. Which one should I write down?
+en|I heard 5,000 riyals for the website before, and now 4,500 riyals. Which one should we note?
+@ advance
+en|We agreed on a 50% advance payment. Can we keep it that way?
+@ extra
+en|The app is not part of that price. Would you like us to look at it separately?
+@ start_of_work
+en|We agreed on 12 January for the start of the work. Can we keep that day?|ur|ہم نے کام کے آغاز کے لیے 12 جنوری طے کیا تھا۔ کیا ہم وہی دن رکھ سکتے ہیں؟

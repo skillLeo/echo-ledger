@@ -616,3 +616,9 @@ en|You said 4,000 riyals. Let us look at the number again.
 # Free only on a card about a thing with a price of its own.
 en|We agreed 5,000 riyals for the website. Shall we look at it separately?
 en|We agreed 5,000 riyals for the website. Can we talk about it separately?
+# The soft neighbours of what was made free on 26 December 2026.
+en|We agreed 5,000 riyals for the website. Which one should we go with?
+en|We agreed 5,000 riyals for the website. Let me check with our team first.
+en|We agreed 5,000 riyals for the website. Would you like us to look at it separately?
+en|We agreed 5,000 riyals for the website. Sorry to hear that you cannot pay more.
+en|We agreed 5,000 riyals for the website. Which one should we leave?
