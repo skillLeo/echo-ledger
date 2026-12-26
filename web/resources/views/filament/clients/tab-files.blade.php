@@ -10,7 +10,15 @@
         'failed' => ['label' => __('Failed'), 'tone' => 'danger', 'icon' => 'heroicon-o-exclamation-circle', 'spin' => false],
         default => null,
     };
-    $type = fn (\App\Models\ClientFile $f): string => $f->path === null ? __('Instructions') : strtoupper(\App\Services\ClientAi\ClientWorkspace::FILE_TYPES[$f->mime] ?? (str_starts_with($f->mime, 'image/') ? 'image' : 'file'));
+    // What a file is, in the words of the computer app (desktop/src/v2/workspace/FilesTab.tsx).
+    $type = fn (\App\Models\ClientFile $f): string => $f->path === null ? __('Instructions') : match (\App\Services\ClientAi\ClientWorkspace::FILE_TYPES[$f->mime] ?? null) {
+        'pdf' => 'PDF',
+        'docx' => 'Word',
+        'xlsx' => 'Excel',
+        'md' => 'Markdown',
+        'txt' => __('client_context.kind_text'),
+        default => str_starts_with($f->mime, 'image/') ? __('Photo') : __('File'),
+    };
     // A document's size is one isolate in Urdu, so the right-to-left line reads "1.2 MB" as written, never "MB 1.2".
     $size = fn (int $bytes): string => \App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale())
         ? \App\Support\Translation\IsolatingTranslator::isolate(\App\Support\Formats::size($bytes)) : \App\Support\Formats::size($bytes);
