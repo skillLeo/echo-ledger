@@ -39,7 +39,7 @@ use Throwable;
  * @phpstan-type Line array<string, string|int>
  * @phpstan-type Topic array{topic: string|null, words: Words, ...}
  * @phpstan-type Kept array{topic: string|null, version: int|null, yes: string|null, words: Words}
- * @phpstan-type DealPoint array{call: string, topic: string|null, version: int, value: array<string, mixed>, words: Words, proof: array{value: list<Line>, me: Line, them: Line}}
+ * @phpstan-type DealPoint array{call: string, topic: string|null, version?: int, value: array<string, mixed>, words: Words, proof: array{value: list<Line>, me: Line, them: Line}}
  */
 final class CallAgreementController extends Controller
 {

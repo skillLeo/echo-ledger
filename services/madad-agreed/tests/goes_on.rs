@@ -171,6 +171,31 @@ fn an_older_deal_of_the_file_is_not_shown_as_the_newest() {
     }
 }
 
+/// Another call agreed on 5,000 while this one goes on, and in this one both had said yes once before the relay was there. The
+/// deal of the file has the same count, and it is not the one of this call.
+#[test]
+fn a_deal_of_the_file_with_the_same_count_is_not_the_one_of_this_call() {
+    let proof = json!([{"kind": "call", "recording_id": "r_1", "start_ms": 1_000, "end_ms": 2_000, "said_by": "them",
+        "quote": "5,000 for the website is fine.", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}]);
+    let value = json!({"kind": "amount", "value": 5_000, "unit": "SAR"});
+    let point = FilePoint {
+        topic: topic("t-website"),
+        version: 1,
+        deal: Some(common::from(json!({"value": value, "proof": proof}))),
+        offer: None,
+    };
+    for has_yes in [true, false] {
+        let mut call = Call::new("en");
+        call.file(vec![point.clone()]);
+        let mut of_app = known("ag-1", 1, topic("t-website"));
+        of_app.yes.take_if(|_| !has_yes);
+        call.act(|deals, now| deals.goes_on(now, vec![of_app]));
+        // Without a yes of this call it is the deal of the file that the app shows as well.
+        assert_eq!(call.item("t-website").is_none(), has_yes);
+        assert_eq!(call.seen.before_of.len(), usize::from(has_yes));
+    }
+}
+
 #[test]
 fn its_own_word_that_comes_back_changes_nothing() {
     let mut call = Call::new("en");

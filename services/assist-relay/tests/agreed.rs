@@ -402,7 +402,7 @@ async fn a_yes_by_hand_while_no_relay_was_there_is_not_the_old_price() {
     app.put("relay", json!("away")).await;
     app.command("agreed.they_said_yes", json!({})).await;
     let website = ("t-website".to_owned(), 2, 4_500.0);
-    assert_eq!(points(&app), [website.clone()]);
+    assert_eq!(points(&app), std::slice::from_ref(&website));
 
     let (relay, server) = world().await;
     app.moves_to(&relay, &with_file(2, "p_1", 1)).await;

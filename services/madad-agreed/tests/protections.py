@@ -159,6 +159,8 @@ ALL = [
     ("a point that is not known here is not shown", D, "[[offer.is_none() && self.is_known(k)]] { continue; }", "false"),
     ("a new yes makes the point one of ours", D, "self.known.retain(|known| known.id != point.id)", "if !crate::out(N) { self.known.retain(|known| known.id != point.id) }"),
     ("the server does not keep an older value than the app has", D, "known.version > 0 && [[!self.outdated.contains(&known.id)]]", "true"),
+    ("a deal of the file with the same count is not the one of this call", D, "point.version >= known.version && [[is_closed_here]]", "true"),
+    ("the deal of the file that the app shows is the same one", D, "[[known.yes.is_none()]] || self.closed", "false"),
     ("a yes that is gone in the app is gone here", D, "old.yes = known.yes;", "if !crate::out(N) { old.yes = known.yes; }"),
     ("that is told at once", D, "if !is_new { self.send(Reason::FactChanged, &mut out);", "if !is_new { if !crate::out(N) { self.send(Reason::FactChanged, &mut out); }"),
     ("an older word of the app changes no yes", D, "if [[known.version >= old.version]]", "true"),

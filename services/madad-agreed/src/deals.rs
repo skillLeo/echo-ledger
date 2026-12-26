@@ -391,9 +391,13 @@ impl Deals {
             let mut points = self.points.iter();
             points.position(|point| is_same_topic(&point.topic, &known.topic))
         });
+        // The count of a deal of the file says nothing here: another call may have agreed on it while this one goes on. So a yes
+        // of this call is ours only when this point was closed here.
         let is_ours = k.is_some_and(|k| {
             let point = &self.points[k];
-            point.id == known.id && point.version >= known.version
+            let is_of_k = |closed: &Closed| closed.round.frozen.iter().any(|offered| offered.point == k);
+            let is_closed_here = known.yes.is_none() || self.closed.iter().any(is_of_k);
+            point.id == known.id && point.version >= known.version && is_closed_here
         });
         if is_ours {
             return false;
