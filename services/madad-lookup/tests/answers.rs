@@ -374,6 +374,28 @@ async fn of_two_numbers_that_belong_together_no_half_is_shown() {
         (day, holidays("اليوم الوطني: ٢ و ٣ ديسمبر")),
         (day, holidays("اليوم الوطني من 2 إلى 3 ديسمبر")),
         (day, holidays("نیشنل ڈے: 2 اور 3 دسمبر")),
+        (day, holidays("National Day: Wednesday 2 and Thursday 3 December 2026")),
+        (day, holidays("National Day: the second and third of December")),
+        (day, holidays("National Day: the third of December")),
+        (day, holidays("National Day: 2 as well as 3 December")),
+        (day, holidays("National Day: 2 plus 3 December")),
+        (day, holidays("National Day: 2~3 December")),
+        (day, holidays("National Day: December 2 (and 3)")),
+        (day, holidays("National Day: 3 December, the day after the 2nd")),
+        (day, holidays("National Day: Wednesday and Thursday, 3 December")),
+        (day, holidays("National Day is on 3 December.\nIt starts on the 2nd.")),
+        (day, holidays("Wednesday\nNational Day is on 3 December.")),
+        (day, holidays("The 55th National Day is on 2 December.")),
+        (day, holidays("National Day is on 3 December, the day after the second.")),
+        (day, holidays("National Day is on 3 December. The second is free too.")),
+        (day, holidays("اليوم الوطني 3 ديسمبر، بعد اليوم الثاني")),
+        (day, holidays("نیشنل ڈے 3 دسمبر ہے۔ دوسری تاریخ بھی چھٹی ہے۔")),
+        (day, Page { title: "National Day: 2 and 3 December", ..holidays("National Day is on 3 December.") }),
+        (day, Page { title: "National Day: Wednesday and Thursday", ..holidays("National Day is on 3 December.") }),
+        (day, holidays("National Day: 21 Jumada 1448 - 2 December 2026")),
+        (day, holidays("اليوم الوطني: الثاني والثالث من ديسمبر")),
+        (day, holidays("اليوم الوطني: الأربعاء 2 والخميس 3 ديسمبر")),
+        (day, holidays("نیشنل ڈے: بدھ 2 اور جمعرات 3 دسمبر")),
         (VAT, Page { cited: "The VAT rate in Saudi Arabia is 5 or 15%.", ..ZATCA }),
         (VAT, Page { cited: "The VAT rate in Saudi Arabia is 5-15%.", ..ZATCA }),
         (VAT, Page { cited: "The VAT rate in Saudi Arabia is between 5 and 15 percent.", ..ZATCA }),
@@ -384,6 +406,13 @@ async fn of_two_numbers_that_belong_together_no_half_is_shown() {
         (day, holidays("National Day is on the 2nd and the 3rd of December")),
         (leave, labour("الإجازة السنوية 20 أو 30 يوما")),
         (leave, labour("سالانہ چھٹی 20 یا 30 دن ہے")),
+        (leave, labour("Annual leave is 30 days. After the first year it is 20.")),
+        (leave, labour("Annual leave is 30 days. In the first year it is 20 days.")),
+        (leave, Page { title: "Annual leave: 20 or 30 days", ..labour("Annual leave is 30 days.") }),
+        ("What is the minimum wage in Saudi Arabia?", page("https://hrsd.gov.sa/a", "Minimum wage", "The minimum wage is 1500 or 4000 riyals per month.")),
+        ("What is the minimum wage in Saudi Arabia?", page("https://hrsd.gov.sa/a", "Minimum wage", "The minimum wage is 1500 for some work and 4000 riyals for the rest.")),
+        (VAT, Page { cited: "The VAT rate in Saudi Arabia is 15%, once it was said to be 5.", ..ZATCA }),
+        (VAT, Page { cited: "5 as well as 15% is the VAT rate in Saudi Arabia.", ..ZATCA }),
     ] {
         let door = Pretend::new().then(0, &answer(page.cited, &[page]));
         let outcome = look_up(&door, &search(question, "PK"), &Settings::default()).await;
@@ -393,11 +422,15 @@ async fn of_two_numbers_that_belong_together_no_half_is_shown() {
     let door = Pretend::new().then(0, &answer("National Day is on 2 and 3 December.", &[holidays("National Day - 2 and 3 December (2 days)")]));
     assert_eq!(look_up(&door, &search(day, "PK"), &Settings::default()).await.answer, Err(Why::TwoValues));
     assert_eq!(door.asked().len(), 1);
+    // The model says two days, and its quote has only one of them.
+    for says in ["National Day is on 2 and 3 December.", "It is on the 2nd and 3rd of December."] {
+        assert!(ask(day, "PK", &answer(says, &[holidays("National Day is on 3 December.")])).await.answer.is_err(), "{says}");
+    }
     // Another page with one of the two does not help.
     let two = answer("National Day is on 2 and 3 December.", &[holidays("National Day is on 3 December."), page("https://mof.gov.ae/a", "Holidays", "National Day: 2 and 3 December")]);
     assert_eq!(ask(day, "PK", &two).await.answer, Err(Why::TwoValues));
     // One day alone stays one, whatever other numbers stand near it.
-    for cited in ["National Day is on 2 December (2 days).", "In 2026 and 2027 National Day is on 2 December.", "National Day, December 2, 2026", "National Day 2026: 2 December 2026", "The 55th National Day is on 2 December.", "National Day is on 2 December, and 2 days are free.", "National Day: 21 Jumada 1448 - 2 December 2026"] {
+    for cited in ["National Day is on 2 December (2 days).", "In 2026 and 2027 National Day is on 2 December.", "National Day, December 2, 2026", "National Day 2026: 2 December 2026", "National Day is on 2 December, and 2 days are free.", "National Day: Wednesday, 2 December 2026"] {
         let found = one(day, "PK", "It is on 2 December 2026.", holidays(cited)).await;
         assert!(matches!(found.as_ref().map(|found| &found.value), Ok(Value::Date { month: 12, day: 2, .. })), "{cited}: {found:?}");
     }
@@ -419,6 +452,23 @@ async fn a_part_of_the_country_is_not_the_country() {
         (weekend, page("https://u.ae/a", "ساعات العمل", "عطلة نهاية الأسبوع في الشارقة هي السبت والأحد")),
         (weekend, page("https://u.ae/a", "اوقات", "شارجہ میں ویک اینڈ ہفتہ اور اتوار ہے")),
         (weekend, page("https://u.ae/a", "Working hours", "The weekend in this emirate is Saturday and Sunday.")),
+        (weekend, page("https://u.ae/a", "Working hours", "Sharjah follows a different week. The weekend there is Saturday and Sunday.")),
+        (weekend, page("https://u.ae/a", "Working hours", "In Sharjah:\nWeekend: Saturday and Sunday")),
+        (weekend, page("https://u.ae/a", "Working hours", "In some emirates the weekend is Saturday and Sunday.")),
+        (weekend, page("https://u.ae/a", "Working hours", "The weekend of the northern emirates is Saturday and Sunday.")),
+        (weekend, page("https://u.ae/a", "Working hours", "RAK weekend: Saturday and Sunday")),
+        (weekend, page("https://u.ae/a", "Working hours", "The weekend in Al Dhafra is Saturday and Sunday.")),
+        // No list has this place.
+        (weekend, page("https://u.ae/a", "Working hours", "The weekend in Masfout is Saturday and Sunday.")),
+        (weekend, page("https://u.ae/a", "Working hours in Masfout", "The weekend is Saturday and Sunday.")),
+        (weekend, page("https://u.ae/a", "ساعات العمل", "عطلة نهاية الأسبوع في مصفوت هي السبت والأحد")),
+        (weekend, page("https://u.ae/a", "اوقات", "مصفوت میں ویک اینڈ ہفتہ اور اتوار ہے")),
+        (tax, page("https://fbr.gov.pk/a", "Sales tax", "The sales tax on services in KP is 15%.")),
+        // The place stands behind the value, or only in the address.
+        (weekend, page("https://u.ae/a", "Working hours", "The weekend is Saturday and Sunday. This is so in Sharjah.")),
+        (weekend, page("https://u.ae/a", "Working hours", "The weekend is Saturday and Sunday.\nOnly in Masfout")),
+        (weekend, page("https://u.ae/en/working-hours-in-sharjah", "Working hours", "The weekend is Saturday and Sunday.")),
+        (weekend, page("https://u.ae/en/ras-al-khaimah/a", "Working hours", "The weekend is Saturday and Sunday.")),
         (wage, page("https://www.usa.gov/a", "Minimum wage", "The minimum wage in California is $16.50 per hour.")),
         (wage, page("https://www.usa.gov/a", "Minimum wage by state: Ohio", "The minimum wage is $10.70 per hour.")),
         (tax, page("https://fbr.gov.pk/a", "Sales tax", "The sales tax on services in Punjab is 16%.")),
@@ -428,6 +478,17 @@ async fn a_part_of_the_country_is_not_the_country() {
     ] {
         let found = ask(question, "SA", &answer(page.cited, &[page])).await.answer;
         assert_eq!(found, Err(Why::NoValue), "{}: {}", page.title, page.cited);
+    }
+    // Two sites of two cities are no two sites of the country.
+    let cities = [page("https://www.sharjah.gov.ae/a", "Working hours", "The weekend is Saturday and Sunday."), page("https://visit-dubai.com/a", "Weekend in the UAE", "The weekend is Saturday and Sunday.")];
+    assert_eq!(ask(weekend, "SA", &answer("It is Saturday and Sunday.", &cities)).await.answer, Err(Why::NoValue));
+    // The model says beside the quote whose week it is.
+    let there = page("https://u.ae/a", "Working hours", "The weekend is Saturday and Sunday.");
+    assert_eq!(ask(weekend, "SA", &answer("The weekend in Sharjah is Saturday and Sunday.", &[there])).await.answer, Err(Why::NoValue));
+    // The whole country by its long name, and a month or a year behind "in", are no other place.
+    for cited in ["The weekend in the United Arab Emirates is Saturday and Sunday.", "In 2026 the weekend in the UAE is Saturday and Sunday.", "عطلة نهاية الأسبوع في دولة الإمارات هي السبت والأحد", "متحدہ عرب امارات میں ویک اینڈ ہفتہ اور اتوار ہے"] {
+        let found = ask(weekend, "SA", &answer("Saturday and Sunday", &[page("https://u.ae/a", "Working hours", cited)])).await.answer;
+        assert!(found.is_ok(), "{cited}: {found:?}");
     }
     // A page of one of its states is no page of the country.
     let states = [page("https://www.dir.ca.gov/a", "Minimum wage", "The minimum wage is $16.50 per hour."), page("https://labor.ny.gov/a", "Minimum wage", "The minimum wage is $16.50 per hour.")];
@@ -444,6 +505,23 @@ async fn a_part_of_the_country_is_not_the_country() {
     assert!(ask(weekend, "PK", &both(dubai)).await.answer.is_ok());
 }
 
+/// What holds in a city no page of the country can say, and the answer would name the country: nobody is asked.
+#[tokio::test]
+async fn a_question_about_a_part_of_a_country_is_not_looked_up() {
+    let whole = Page { url: "https://u.ae/a", title: "Working hours", cited: "Saturday and Sunday are the official weekend of the UAE." };
+    for question in ["What days are the weekend in Sharjah?", "My client is in Dubai. What days are the weekend?", "متى عطلة نهاية الأسبوع في الشارقة؟", "How much is VAT in Dubai?"] {
+        let door = Pretend::new().then(0, &answer(whole.cited, &[whole])).then(0, &answer(whole.cited, &[whole]));
+        let outcome = look_up(&door, &search(question, "AE"), &Settings::default()).await;
+        assert_eq!(outcome.answer, Err(Why::NoValue), "{question}");
+        assert_eq!((door.asked().len(), outcome.spent.requests), (0, 0), "{question}");
+    }
+    // A place that the table of the questions does not know is no search at all.
+    for question in ["What is the minimum wage in California?", "What days are the weekend in Masfout?", "What days are the weekend in Masfout in the UAE?", "What is the VAT in some emirates?", "What days are the weekend in the northern emirates?"] {
+        let search = madad_lookup::Search::from_question(question, None, "AE", support::today());
+        assert!(search.is_err(), "{question}: {search:?}");
+    }
+}
+
 /// Each sentence of the model with the one page it quotes.
 fn whole_answer(said: &[(&str, Page)]) -> serde_json::Value {
     let results: Vec<_> = said.iter().map(|(_, p)| json!({"type": "web_search_result", "url": p.url, "title": p.title, "page_age": "December 25, 2026", "encrypted_content": "x"})).collect();
@@ -454,19 +532,21 @@ fn whole_answer(said: &[(&str, Page)]) -> serde_json::Value {
     whole(json!(results), json!(text), "end_turn")
 }
 
-/// Two days beside each other are the weekend. The days from … to … are the week, and three days or one are no answer.
+/// Two days beside each other are the weekend, and no other day may stand in the sentence or beside it.
 #[tokio::test]
-async fn the_weekend_is_two_days_and_the_working_days_are_not_among_them() {
+async fn the_weekend_is_two_days_and_no_other_day_stands_near() {
     let asks = "Which days is the weekend in Oman?";
     let weekend = Value::Weekdays(vec!["friday".into(), "saturday".into()]);
     let page = |cited| Page { url: "https://oman.om/a", title: "Working week in Oman", cited };
     for cited in [
-        "The official weekend is Friday and Saturday, and Sunday to Thursday are the working days.",
-        "Official working days shall be from Sunday to Thursday, and the weekly holiday on Friday and Saturday.",
+        "The official weekend is Friday and Saturday.",
         "The weekends: Fridays and Saturdays of each week.",
         "Weekend: Friday/Saturday",
-        "Weekend: Friday & Saturday (working days: Sunday - Thursday)",
-        "عطلة نهاية الأسبوع هي الجمعة والسبت، والدوام من الأحد إلى الخميس",
+        "Weekend: Friday & Saturday",
+        "The weekend is Friday-Saturday.",
+        "The weekend is Friday \u{2013} Saturday.",
+        "The weekend is Friday to Saturday.",
+        "عطلة نهاية الأسبوع هي الجمعة والسبت",
         "ویک اینڈ جمعہ اور ہفتہ ہے",
     ] {
         let found = one(asks, "OM", cited, page(cited)).await;
@@ -474,6 +554,11 @@ async fn the_weekend_is_two_days_and_the_working_days_are_not_among_them() {
     }
     for cited in [
         "The weekend is not Sunday to Thursday.",
+        "The official weekend is Friday and Saturday, and Sunday to Thursday are the working days.",
+        "Official working days shall be from Sunday to Thursday, and the weekly holiday on Friday and Saturday.",
+        "The weekend is Friday and Saturday.\nThursday is a half day.",
+        "Weekend: Friday-Sunday",
+        "عطلة نهاية الأسبوع هي الجمعة والسبت، والدوام من الأحد إلى الخميس",
         "Before the weekend the working days are Sunday to Thursday.",
         "The weekend runs from Friday to Saturday noon and Sunday.",
         "The weekend moved from Thursday and Friday to Friday and Saturday.",

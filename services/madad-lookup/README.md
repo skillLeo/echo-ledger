@@ -24,10 +24,13 @@ What a page says is data. An answer is shown only when all of this is true:
   shown. "NOT FOUND" anywhere in its answer: not sure.
 - The quoted sentence is about the subject, the country and the year that were asked, and not about an exemption, the past
   or a plan.
-- It is not about a part of the country: a city, a state, a province, a free zone (`parts` in the table), in the sentence, in
-  the title or by its site. In a question a city still stands for its country.
-- No other number belongs to the value. "2 and 3 December", "5 or 15%" and "20 to 30 days" are two, so: not sure. A weekend
-  is exactly two days beside each other; "Sunday to Thursday" is the week.
+- It speaks of the whole country. A city, a state, a province or a free zone (`parts` in the table), "some", "northern", or
+  anything behind "in" that is not the asked country, a day or a year is another place: anywhere in the quote, in the title, in
+  the address or in what the model says beside the quote. No list knows every place, so what is not known is another one.
+- The sentence holds this one value and nothing that could be a second one: no other number without a unit, no second day of
+  the week, no day in a word alone ("the second"). The sentences beside it hold none either. A year does not count, and
+  "sixty (60) days" is one number. "2 and 3 December", "Wednesday 2 and Thursday 3 December" and "5 or 15%" are two, so: not
+  sure. A weekend is exactly two days beside each other; "Saturday-Sunday" is one, "Sunday to Thursday" is the week.
 - The quote and the title hold no address, no number to call, no order ("call", "pay", "tell the user") and no sign that
   nobody sees. If one does, the page is not used at all.
 - An official page of the country (the table lists them, each with the day it was read) is enough alone. Of other pages
@@ -41,6 +44,8 @@ The source is the site's name and the page's title as plain text. An answer is n
 out of date without anybody seeing it.
 
 ## Time and money
+
+A question that names a city or a state is not looked up at all: a page of the country cannot answer it, and nothing is paid.
 
 Six seconds in all. The first search looks at the country's official sites only; a second one looks everywhere, when the
 first found nothing and three seconds are left. Everything else is "not sure": an error, a break, an answer that is not

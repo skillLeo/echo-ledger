@@ -133,6 +133,14 @@ pub(crate) struct Table {
     /// Cities, states, provinces and zones, and the words for them. In a question a city stands for its country; on a page it is only
     /// itself.
     pub parts: Book<()>,
+    /// The names among them in Latin letters, written together as in the name of a site: "rasalkhaimah".
+    pub part_labels: Vec<String>,
+    /// "Some", "northern": a part without its name.
+    pub vague: Book<()>,
+    /// Small words with a place behind them ("in"), or before them ("میں"), and what may stand between: "in the Kingdom of".
+    pub before_a_place: Vec<String>,
+    pub after_a_place: Vec<String>,
+    pub in_a_place_name: Vec<String>,
     /// What many sites call a page of theirs. As a whole part of a title it is a name and no order: "Contact us | FBR".
     pub page_names: Vec<String>,
     /// Names of countries in capitals that are other words in small letters: US.
@@ -216,12 +224,18 @@ impl Table {
 
         let mut parts = Book::new();
         parts.add_all(&strings(v, "parts")?, ());
+        let mut part_labels = Vec::new();
+        let places = v.get("vague_places")?;
+        let mut vague = Book::new();
+        vague.add_all(&strings(places, "some")?, ());
         let mut countries = Vec::new();
         let mut exact = Vec::new();
         for (n, c) in list("countries")?.iter().enumerate() {
             book.add_all(&strings(c, "words")?, What::Country(n));
             exact.extend(strings(c, "exact")?.into_iter().map(|word| (word, n)));
-            parts.add_all(&strings(c, "parts")?, ());
+            let of_country = strings(c, "parts")?;
+            parts.add_all(&of_country, ());
+            part_labels.extend(of_country.iter().filter(|name| name.is_ascii()).map(|name| name.replace([' ', '-'], "")));
             let currency = string(c, "currency")?;
             let sites = c.get("sites")?.as_array()?;
             countries.push(Country {
@@ -284,6 +298,11 @@ impl Table {
             book,
             signs,
             parts,
+            part_labels,
+            vague,
+            before_a_place: folded(places, "before")?,
+            after_a_place: folded(places, "after")?,
+            in_a_place_name: folded(places, "belongs_to_a_name")?,
             page_names: strings(quote, "page_names")?,
             exact,
             links: folded(question, "links")?,

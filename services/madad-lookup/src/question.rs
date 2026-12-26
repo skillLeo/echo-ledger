@@ -116,6 +116,8 @@ pub struct Search {
     /// From and to.
     pub(crate) currencies: Option<(usize, usize)>,
     pub(crate) today: Date,
+    /// The question names a city, a state or a zone. What holds there no page of the country can say, so nothing is looked up.
+    pub(crate) is_about_a_part: bool,
 }
 
 impl Search {
@@ -131,7 +133,8 @@ impl Search {
         let around: Vec<usize> =
             sentences.iter().enumerate().filter(|(n, _)| *n != asked).flat_map(|(_, s)| s.countries().map(|(c, _)| c)).collect();
         let around = around.first().copied().filter(|first| around.iter().all(|c| c == first));
-        sentences[asked].search(home, around, today)
+        let is_about_a_part = sentences.iter().any(|sentence| !TABLE.parts.scan(&sentence.words).is_empty());
+        Ok(Search { is_about_a_part, ..sentences[asked].search(home, around, today)? })
     }
 
     /// The words that go to the web, all of them from the table.
@@ -265,7 +268,7 @@ impl Sentence {
 
         let named = self.country(at)?.or(around);
         let mut search =
-            Search { subject, country: named.unwrap_or(home), year, holiday: None, office: None, currencies: None, today };
+            Search { subject, country: named.unwrap_or(home), year, holiday: None, office: None, currencies: None, today, is_about_a_part: false };
         if subject == table.exchange {
             if self.has(What::OtherDay) {
                 return Err(NoSearch::OtherDay);

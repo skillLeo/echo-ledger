@@ -185,7 +185,9 @@ pub enum Rule {
     /// The model's own words do not say it.
     NotSaid,
     TooLong,
-    /// Another number belongs to it: "2 and 3 December".
+    /// Another number or day stands in the sentence or beside it.
+    Beside,
+    /// Another number or day belongs to it: "2 and 3 December". The page has the answer, and it is two.
     Joined,
 }
 
@@ -291,19 +293,24 @@ fn page(said: &Said, cited: &str, result: &J, search: &Search, parts: &mut Vec<V
     let country = &table.countries[search.country];
     let official = country.sites.iter().any(|site| address.under(site));
     let at_home = official || country.ends.iter().any(|end| address.host.ends_with(end.as_str()));
-    let is_part = about_title.is_part || country.part_sites.iter().any(|site| address.under(site));
+    let read: Vec<(String, Text)> = sentences(&cited).into_iter().map(|sentence| (sentence.clone(), Text::read(&sentence))).collect();
+    // "Sharjah has a week of its own. The weekend there is …": a place holds for the whole quote, wherever it stands. The heading, the
+    // address and what the model says beside the quote may name it as well.
+    let is_part = read.iter().map(|(_, text)| text).chain([&about_title, &said.here]).any(|text| text.is_elsewhere(search.country))
+        || address.is_of_a_part()
+        || country.part_sites.iter().any(|site| address.under(site));
     let about = About { title: about_title, at_home, is_part, search };
 
     let mut found: Vec<(Value, Bound, String)> = Vec::new();
     let mut refused = Rule::NoNumber;
-    for sentence in sentences(&cited) {
-        let text = Text::read(&sentence);
-        match about.value(&text) {
+    for (at, (sentence, text)) in read.iter().enumerate() {
+        let beside = [at.checked_sub(1), Some(at + 1)].into_iter().flatten().filter_map(|at| read.get(at)).map(|(_, text)| text);
+        match about.value(text, beside) {
             Ok((value, _)) if !about.says(said, &value) => refused = refused.max(Rule::NotSaid),
             Ok((value, ..)) if found.iter().any(|(v, ..)| *v == value) => {}
-            Ok((value, bound)) => found.push((value, bound, sentence)),
+            Ok((value, bound)) => found.push((value, bound, sentence.clone())),
             Err(rule) => {
-                let values = values(&text, search);
+                let values = values(text, search);
                 if !values.is_empty() {
                     refused = refused.max(rule);
                 }
@@ -398,12 +405,14 @@ struct About<'a> {
 
 impl About<'_> {
     /// The one value of the sentence, when the sentence answers the question.
-    fn value(&self, text: &Text) -> Result<(Value, Bound), Rule> {
+    /// `beside`: the sentences next to it.
+    fn value<'t>(&self, text: &Text, beside: impl Iterator<Item = &'t Text>) -> Result<(Value, Bound), Rule> {
         let table = &*TABLE;
         let kind = self.search.kind();
         self.right_subject(text).ok_or(Rule::Subject)?;
         self.right_country(text).ok_or(Rule::Country)?;
-        if (self.is_part || text.is_part) && self.search.subject != table.exchange {
+        // A currency has one rate, wherever the page stands.
+        if self.is_part && self.search.subject != table.exchange {
             return Err(Rule::Part);
         }
 
@@ -437,8 +446,17 @@ impl About<'_> {
         let mut values = values(text, self.search);
         values.dedup();
         let [value] = <[Value; 1]>::try_from(values).map_err(|values| if values.is_empty() { Rule::NoNumber } else { Rule::TwoValues })?;
-        if text.is_joined(kind) {
+        // "Annual leave: 20 or 30 days" above "30 days". A title with two rates tells how the rate has changed.
+        if kind != Kind::Percent && self::values(&self.title, self.search).iter().any(|other| !same(other, &value)) {
+            return Err(Rule::TwoValues);
+        }
+        let year = self.search.year;
+        if text.is_joined(kind, year) || self.title.is_joined(kind, year) {
             return Err(Rule::Joined);
+        }
+        // No word between two numbers is trusted to say that they are one: any other number or day here is a doubt.
+        if text.has_another(kind, year) || beside.into_iter().any(|text| text.has_one_beside(kind, year)) || self.title.names_a_day(kind) {
+            return Err(if kind == Kind::Date { Rule::Joined } else { Rule::Beside });
         }
         // A page that names one day or three speaks of a part of the people, or of a part of the country.
         if matches!(&value, Value::Weekdays(days) if days.len() != 2) {
@@ -510,6 +528,10 @@ impl About<'_> {
     /// cut in the middle of a number ("5%" of "15%").
     fn says(&self, said: &Said, value: &Value) -> bool {
         let is_it = |said: &Value| same(said, value);
+        // "2 and 3 December" reads as the third, and the model has said two.
+        if [&said.here, said.whole].iter().any(|text| text.is_joined(self.search.kind(), self.search.year)) {
+            return false;
+        }
         let whole = || values(said.whole, self.search);
         values(&said.here, self.search).iter().any(is_it) || (!whole().is_empty() && whole().iter().all(is_it))
     }
@@ -565,14 +587,13 @@ impl Text {
         days.windows(2).any(|two| two[0].end <= at && at < two[1].start && self.between(two[0].end, two[1].start) == Between::To)
     }
 
-    /// Whether another number belongs to the one value of this kind: "2 and 3 December", "5-15%", "December 2 and 3". A year does not.
-    fn is_joined(&self, kind: Kind) -> bool {
-        if matches!(kind, Kind::Weekday | Kind::Time) {
-            return false;
-        }
-        // Numbers without a unit of their own, and "2nd" without a month: (from, to, value). "8 hours a day or 48 hours a week" are two
-        // values, and `values` has seen both.
-        let is_year = |value: f64| (1990.0..=2035.0).contains(&value) || (1400.0..=1500.0).contains(&value);
+    /// The numbers without a unit of their own, "2nd" without a month, and digits that the reader makes nothing of: (from, to, value).
+    /// A year is none; beside an amount only one near the asked year is, because "1500 or 2000 riyals" are two amounts. "8 hours a day or 48 hours a week" are two values, and `values` has seen both.
+    fn bare(&self, kind: Kind, asked: i32) -> Vec<(i64, i64, Option<f64>)> {
+        let is_year = |value: f64| match kind {
+            Kind::Amount => (value - f64::from(asked)).abs() <= 3.0,
+            _ => (1990.0..=2035.0).contains(&value) || (1400.0..=1500.0).contains(&value),
+        };
         let mut bare: Vec<(i64, i64, Option<f64>)> = Vec::new();
         for fact in &self.facts {
             let value = fact.value.num().or_else(|| fact.value.as_str()?.parse().ok());
@@ -581,41 +602,108 @@ impl Text {
                 bare.push((fact.start, fact.end, value));
             }
         }
-        // Digits that the reader makes nothing of are a number too.
-        for word in &self.words {
-            let (start, end) = (word.start as i64, word.end as i64);
-            let digits = digits_of(&word.raw.chars().collect::<Vec<_>>());
-            if !digits.is_empty() && !self.facts.iter().any(|fact| fact.start < end && start < fact.end) {
-                bare.push((start, end, None));
+        let is_free = |at: usize| text::digit_value(self.chars[at]).is_some() && !self.facts.iter().any(|fact| fact.start <= at as i64 && (at as i64) < fact.end);
+        let mut at = 0;
+        while at < self.chars.len() {
+            let end = (at..self.chars.len()).find(|n| !is_free(*n)).unwrap_or(self.chars.len());
+            if end > at {
+                let value = digits_of(&self.chars[at..end]).iter().fold(0.0, |value, digit| value * 10.0 + f64::from(*digit));
+                if !is_year(value) {
+                    bare.push((at as i64, end as i64, Some(value)));
+                }
             }
+            at = end.max(at + 1);
         }
         bare.sort_by_key(|(start, ..)| *start);
+        bare
+    }
+
+    /// Whether another number belongs to the one value of this kind: "2 and 3 December", "5-15%", "December 2 and 3".
+    fn is_joined(&self, kind: Kind, asked: i32) -> bool {
+        if matches!(kind, Kind::Weekday | Kind::Time) {
+            return false;
+        }
+        let bare = self.bare(kind, asked);
         self.facts.iter().filter(|fact| fact.kind == kind.word()).any(|fact| {
-            if fact.range.is_some() {
-                return true;
+            let before = bare.iter().rev().find(|(_, end, _)| *end <= fact.start).is_some_and(|(_, end, _)| self.between(*end, fact.start) != Between::Other);
+            let after = bare.iter().find(|(start, ..)| *start >= fact.end).is_some_and(|(start, ..)| self.between(fact.end, *start) != Between::Other);
+            fact.range.is_some() || before || after
+        })
+    }
+
+    /// Whether anything else in this sentence could be a second value: any bare number but the value itself ("sixty (60) days"), a
+    /// second day of the week, or a day of the month in words, where "the second and third" reads as the third.
+    fn has_another(&self, kind: Kind, asked: i32) -> bool {
+        let of_kind = || self.facts.iter().filter(|fact| fact.kind == kind.word());
+        let days = self.facts.iter().filter(|fact| fact.kind == "weekday").count();
+        let is_another = |number: &Option<f64>| number.is_none() || of_kind().all(|fact| fact.value.num() != *number);
+        let has_number = self.bare(kind, asked).iter().any(|(_, _, number)| is_another(number));
+        has_number
+            || match kind {
+                Kind::Weekday => days != 2,
+                Kind::Date => days > 1 || self.has_ordinal() || of_kind().any(|fact| !fact.text.chars().any(|c| text::digit_value(c).is_some())),
+                _ => false,
             }
-            let value = fact.value.num();
-            // "sixty (60) days" is one number, so what stands before "sixty" counts.
-            let mut from = fact.start;
-            for (start, end, number) in bare.iter().rev().filter(|(_, end, _)| *end <= fact.start) {
-                if self.between(*end, from) != Between::Other {
-                    return true;
-                }
-                if value.is_none() || *number != value || from - end > 2 {
-                    break;
-                }
-                from = *start;
-            }
-            bare.iter().find(|(start, ..)| *start >= fact.end).is_some_and(|(start, ..)| self.between(fact.end, *start) != Between::Other)
+    }
+
+    /// The same for a sentence that stands beside the one with the value.
+    fn has_one_beside(&self, kind: Kind, asked: i32) -> bool {
+        !self.bare(kind, asked).is_empty() || self.names_a_day(kind)
+    }
+
+    /// Where a day is asked: whether it names a day of the week, or one of the month in a word alone.
+    fn names_a_day(&self, kind: Kind) -> bool {
+        matches!(kind, Kind::Weekday | Kind::Date) && self.facts.iter().any(|fact| fact.kind == "weekday") || (kind == Kind::Date && self.has_ordinal())
+    }
+
+    /// "The second" without its month is no fact. With a month behind it our reader says whether the word can be a day.
+    fn has_ordinal(&self) -> bool {
+        let lang = guess_lang(&self.chars.iter().collect::<String>());
+        self.words.iter().any(|word| {
+            let is_read = self.facts.iter().any(|fact| fact.start < word.end as i64 && (word.start as i64) < fact.end);
+            let day = match lang {
+                "ar" => format!("{} من ديسمبر", word.raw),
+                "ur" => format!("{} دسمبر", word.raw),
+                _ => format!("the {} of December", word.raw),
+            };
+            !is_read && key_facts::read(&day, Some(lang)).iter().any(|fact| fact.kind == "date")
+        })
+    }
+
+    /// Whether it speaks of any place but the whole asked country: a city or a zone, "some", "northern", or whatever stands behind "in"
+    /// and is not the country, a day, a month or a year. No list knows all places, so what is not known is another one.
+    fn is_elsewhere(&self, country: usize) -> bool {
+        let table = &*TABLE;
+        if self.is_part || !table.vague.scan(&self.words).is_empty() {
+            return true;
+        }
+        let is_one_of = |at: usize, list: &[String]| self.words[at].forms.iter().any(|form| list.contains(form));
+        let is_known = |at: usize| {
+            let (start, end) = (self.words[at].start as i64, self.words[at].end as i64);
+            let is_country = self.hits.iter().any(|hit| hit.what == What::Country(country) && hit.from <= at && at < hit.to);
+            is_country || self.facts.iter().any(|fact| matches!(fact.kind.as_str(), "date" | "month" | "number") && fact.start < end && start < fact.end)
+        };
+        (0..self.words.len()).any(|at| {
+            let behind = is_one_of(at, &table.before_a_place).then(|| (at + 1..self.words.len()).find(|n| !is_one_of(*n, &table.in_a_place_name)));
+            let ahead = is_one_of(at, &table.after_a_place).then(|| (0..at).rev().find(|n| !is_one_of(*n, &table.in_a_place_name)));
+            [behind, ahead].into_iter().flatten().flatten().any(|place| !is_known(place))
         })
     }
 }
+
+const WEEK: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 /// The days that are named beside each other, each group once: "Friday and Saturday". The days of "Sunday to Thursday" are left out:
 /// those are the week, and nobody writes a weekend like that.
 fn weekdays(text: &Text) -> Vec<Vec<String>> {
     let days: Vec<(&str, &Fact)> = text.facts.iter().filter(|f| f.kind == "weekday").filter_map(|f| Some((f.value.as_str()?, f))).collect();
-    let links: Vec<Between> = days.windows(2).map(|two| text.between(two[0].1.end, two[1].1.start)).collect();
+    // From one day to the next one there is nothing between them: "Saturday-Sunday" are these two.
+    let is_next = |one: &str, other: &str| WEEK.iter().position(|day| *day == one).is_some_and(|at| WEEK[(at + 1) % 7] == other);
+    let link = |two: &[(&str, &Fact)]| match text.between(two[0].1.end, two[1].1.start) {
+        Between::To if is_next(two[0].0, two[1].0) => Between::And,
+        link => link,
+    };
+    let links: Vec<Between> = days.windows(2).map(link).collect();
     let in_range = |at: usize| links.get(at) == Some(&Between::To) || at.checked_sub(1).is_some_and(|before| links[before] == Between::To);
     let mut groups: Vec<Vec<String>> = Vec::new();
     let mut goes_on = false;
@@ -997,6 +1085,14 @@ impl Address {
 
     fn under(&self, site: &str) -> bool {
         self.host == site || self.host.strip_suffix(site).is_some_and(|front| front.ends_with('.'))
+    }
+
+    /// The address holds the name of a city, a state or a zone: "sharjah.gov.ae", "visit-dubai.com", "/working-hours-in-dubai". Short
+    /// names only as a whole.
+    fn is_of_a_part(&self) -> bool {
+        let is_part = |label: &str| TABLE.part_labels.iter().any(|part| if part.len() < 5 { label == part } else { label.contains(part.as_str()) });
+        let folders = self.path.split('/').map(|folder| folder.to_ascii_lowercase().replace(['-', '_', '.'], ""));
+        self.host.split(['.', '-']).any(is_part) || folders.into_iter().any(|folder| is_part(&folder))
     }
 
     fn site(&self) -> &str {

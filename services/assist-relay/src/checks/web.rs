@@ -15,6 +15,9 @@ use super::used::{Asker, Kind, Leave, Question, Sent, WhyNot};
 use crate::config::{Secret, Shared};
 use crate::provider::Usage;
 
+/// Whether a question of our user is answered from the web. `false`: nobody is asked, nothing is paid, and the answer is "not sure",
+/// whatever the ticket allows. Everything behind it stays and is tested ([`super::run::Kit::with_web`]).
+pub(super) const ANSWERS: bool = true;
 /// One of the models of the server's row for [`Kind::Answer`].
 pub const MODEL: &str = "claude-opus-5-5";
 /// Each request searches once.

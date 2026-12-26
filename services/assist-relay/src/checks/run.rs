@@ -45,7 +45,7 @@ use super::missed::Minute;
 use super::pack::{self, Brought, Whose};
 use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
 use super::try_it::TRIES_AT_ONCE;
-use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS};
+use super::used::{Asker, Asks, COMPANY, Door, Kind, Kinds, WRITERS, WhyNot};
 use super::web::{Looks as OnTheWeb, Web};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::lines::MAX_ID_BYTES;
@@ -87,6 +87,8 @@ pub struct Kit {
     pub(super) tries: Semaphore,
     /// Whether check 4 shows its cards here whatever the crate says.
     days_off: bool,
+    /// Whether questions are answered from the web here: [`super::web::ANSWERS`], or what a test says.
+    has_web: bool,
 }
 
 impl Kit {
@@ -108,12 +110,17 @@ impl Kit {
     fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
         let say = SayModel::on(base, key.clone(), config, costs, look.connections());
-        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE), days_off: false }
+        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE), days_off: false, has_web: super::web::ANSWERS }
     }
 
     /// The same with the cards of check 4, also while no call shows them: for their tests.
     pub fn with_days_off(self) -> Self {
         Kit { days_off: true, ..self }
+    }
+
+    /// The same with the answers from the web, or without them, whatever the product does: for their tests.
+    pub fn with_web(self, has_web: bool) -> Self {
+        Kit { has_web, ..self }
     }
 
     fn checks(&self) -> Checks {
@@ -122,6 +129,9 @@ impl Kit {
 
     /// Looks up a public fact on the web for a call, with its money and its counts.
     pub(crate) fn look_up(&self, call: &str, money: Money, kinds: Kinds, clock: Instant, search: Search) -> OnTheWeb {
+        if !self.has_web {
+            return Box::pin(std::future::ready(Err(WhyNot::Off)));
+        }
         let books = self.look.books();
         let door = Door::new(self.asks.clone(), self.rooms.clone(), &books, money, kinds);
         self.web.ask(&Asker::new(door, books, call, clock), search)
