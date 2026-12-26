@@ -18,6 +18,7 @@ use crate::days::Days;
 use crate::known::{Known, ROOM};
 use crate::line::Seen;
 use crate::look::{self, Look, LookId, LookQuestion, Looked};
+use crate::newer;
 use crate::pack::{Deal, Pack};
 use crate::promises::Promises;
 use crate::quiet::{self, Quiet, quiet_when};
@@ -444,6 +445,7 @@ impl Checks {
                 None if is_late => Looked::Late,
                 None => Looked::Lies,
             };
+            seen.is_compared = false;
             if is_late && matches!(seen.look, Looked::Fits(_)) {
                 (seen.is_late, seen.is_checked) = (true, false);
                 self.known.check_all_after(at);
@@ -458,7 +460,7 @@ impl Checks {
     pub fn not_yet(&mut self, id: &LookId) -> Vec<Out> {
         let mut out = Vec::new();
         if let Some(at) = self.waiting(id).filter(|at| matches!(self.known.lines[*at].look, Looked::Waiting)) {
-            self.known.lines[at].look = Looked::Slow;
+            (self.known.lines[at].look, self.known.lines[at].is_compared) = (Looked::Slow, false);
             self.go_on(&mut out);
         }
         self.one_for_a_number(out)
@@ -468,7 +470,7 @@ impl Checks {
     pub fn no_look(&mut self, id: &LookId) -> Vec<Out> {
         let mut out = Vec::new();
         if let Some(at) = self.waiting(id) {
-            self.known.lines[at].look = Looked::Late;
+            (self.known.lines[at].look, self.known.lines[at].is_compared) = (Looked::Late, false);
             self.go_on(&mut out);
         }
         self.one_for_a_number(out)
@@ -535,6 +537,30 @@ impl Checks {
         if waiting.map(|seen| seen.is_checked = false).count() > 0 {
             self.in_turn(out);
         }
+        self.make_way(out);
+    }
+
+    /// A card goes when its side has said a later number that may be about the same thing, and that line brought nothing better. It
+    /// comes back when the number was about something else.
+    fn make_way(&mut self, out: &mut Vec<Out>) {
+        // Only the lines with something new in them: a call has thousands.
+        let new: Vec<usize> = (0..self.known.lines.len()).filter(|at| !self.known.lines[*at].is_compared).collect();
+        let is_old = |open: &&Open| quiet_when(NEWER_WAS_SAID, self.has_newer(open, |at| new.iter().filter(|n| **n > at).map(|n| &self.known.lines[*n]).collect()).is_some());
+        let old: Vec<String> = self.cards.iter().filter(is_old).map(|open| open.id.clone()).collect();
+        self.close(Reason::FactChanged, None, |open| old.contains(&open.id), out);
+        for at in new {
+            // Before its turn it may still answer a card, and what stands then has to look at it once more.
+            let seen = &mut self.known.lines[at];
+            seen.is_compared = !matches!(seen.look, Looked::Waiting) && (seen.is_checked || !seen.counts());
+        }
+    }
+
+    /// The same for the card of a rule and the card about the value, when both are about one number: "5,000 is too much" leaves both.
+    fn has_newer<'a>(&'a self, open: &Open, later: impl Fn(usize) -> Vec<&'a Seen>) -> Option<bool> {
+        let of_the_value = |other: &&Open| other.finding.what.is_a_value_before() && other.is_about_the_number(&open.line_id, &open.finding);
+        let finding = self.cards.iter().find(of_the_value).map_or(&open.finding, |other| &other.finding);
+        let at = self.known.position(&open.line_id)?;
+        newer::number(&self.known, at, later(at).into_iter(), finding, newer::Card::Open)
     }
 
     fn in_turn(&mut self, out: &mut Vec<Out>) {
@@ -580,14 +606,22 @@ impl Checks {
             !is_asked
         });
         let mut waits = false;
-        if self.known.lines[at].is_late {
-            findings.retain(|finding| {
-                let Some(rule) = self.comes_too_late(at, finding, &mut waits) else { return true };
-                // The counts tell of no private rule.
-                kept_quiet.extend((!finding.is_private()).then_some(rule));
-                false
-            });
-        }
+        let is_late = self.known.lines[at].is_late;
+        findings.retain(|finding| {
+            let late = is_late.then(|| self.comes_too_late(at, finding, &mut waits)).flatten();
+            // The very card that is on the screen stays as it is. As soon as anything of it changes, it would come again.
+            let open = self.cards.iter().find(|open| open.line_id == self.known.lines[at].line.id && open.finding == *finding);
+            let later = || self.known.lines[at + 1..].iter();
+            let newer = open.map_or_else(|| newer::number(&self.known, at, later(), finding, newer::Card::New), |open| self.has_newer(open, |_| later().collect()));
+            // A later line that had a card about it keeps this one back by itself (`said_before_that`).
+            let newer = newer.filter(|_| late.is_none() && !self.quiet.is_said_before(&self.known.lines[at], finding));
+            waits |= newer == Some(true);
+            let newer = quiet_when(NEWER_WAS_SAID, newer.is_some()).then_some(NEWER_WAS_SAID);
+            let Some(rule) = late.or(newer) else { return true };
+            // The counts tell of no private rule.
+            kept_quiet.extend((!finding.is_private()).then_some(rule));
+            false
+        });
         let seen = &mut self.known.lines[at];
         seen.waits = waits;
         if seen.kept_quiet != kept_quiet {
@@ -613,17 +647,13 @@ impl Checks {
         if self.cards.iter().any(is_it) {
             return None;
         }
-        let later = || self.known.lines[at + 1..].iter().filter(|later| later.is_spoken());
+        let mut later = self.known.lines[at + 1..].iter().filter(|later| later.is_spoken());
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
-        // "Sorry, 4,500": as long as nobody has understood what it is about, it may be the newer price. When nobody ever does, no
-        // card is better than one with an old price.
-        let may_be_newer = |later: &&Seen| deals::is_unread(later) && finding.what.now().is_some_and(|now| !deals::read_like(&self.known, later, now).is_empty());
-        let is_newer = later().any(is_newer);
-        let mut unread = later().filter(may_be_newer).peekable();
-        let has_newer = is_newer || unread.peek().is_some();
-        *waits |= !is_newer && unread.any(|later| matches!(later.look, Looked::Waiting | Looked::Slow | Looked::Fits(_)));
-        quiet_when(NEWER_WAS_SAID, has_newer).then_some(NEWER_WAS_SAID)
+        let is_newer = later.any(is_newer);
+        let number = newer::number(&self.known, at, self.known.lines[at + 1..].iter(), finding, newer::Card::Late).filter(|_| !is_newer);
+        *waits |= number == Some(true);
+        quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)
     }
 
     /// Gives out what the line says for its topics. The lines behind it are checked again: a bare number of theirs may mean

@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.6. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.8. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -134,6 +134,12 @@ the card about our own slip ("Sorry, five thousand"). A number in doubt takes no
 in the order of speech, and the lines behind it are checked once more. What it says is the same as if it had come in time, but for this:
 - A card that is there already is not sent again. When the answer knows more, the same card gets it. When it knows better ("that was the price of somebody else"), the card goes.
 - No new card when somebody has said something newer about its topic, or a number beside its name (`newer_was_said`), and none about a number whose card our user has closed (`closed_before`).
+
+**The newest number wins (`newer_was_said`).** While the same side has said a later number that may be about the same thing, no card about the older one comes new, is sent again or stays: no card is better than one with an old price.
+- It counts when nobody has read that line yet, or ever will: a number of the same kind that stands beside no name of another thing, and is not ten times more or less. And it counts when a rule keeps the number itself from having a card: "around 4,500", "4,500 to 4,600", another money, and "not 4,000" about the 4,000 of the card.
+- The same number again is no newer one. Neither is a part, a tax, a number of before or of somebody else.
+- An open card has the 1.2 seconds of the later line: when that is read in time, the card changes in place, with the same `id`. Then it goes, `fact_changed`. A question ("can it be 3,500?"), the agreed value ("5,000 is too much") and a number in doubt leave it open, as in section 8.
+- When the number was about something else, the card comes again.
 - An answer that does not fit its question changes nothing: the line stays as it is without a model.
 - Other words in the line, a line that is gone, another file: the question is over, as always.
 
@@ -211,6 +217,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.8 | 2026-12-26 | The newest number wins, read or not (section 7) · a price for one piece counts when the file has a price for one piece |
 | 1.7 | 2026-12-26 | Real answers of the first look take 1.1 to 2.9 seconds. After 1.2 the line goes the way without the model (`not_yet`), and an answer until 3.5 still counts (section 7) · no `Gone` for a card that nobody was told of |
 | 1.6 | 2026-12-26 | Agreed in the call: a yes is a known form of the whole line, and so is the line behind it · "I take that back" at any time · a "no" keeps the deal only behind a question that names something else · another number around a tap · a price without "per month" is paid once |
 | 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) · a pack that comes late: `pack` answers with the lines before it that the first look has to see once more, `LookId.again` |
