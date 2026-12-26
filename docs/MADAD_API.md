@@ -696,7 +696,8 @@ Right, Fix or Not important, from the page after a call, the page before one or 
   call: one clear value of the same kind. A number without its money has the money of the value it corrects ("4,500" for
   5,000 SAR is 4,500 SAR), and `per` and `tax` stay as they were unless the text names others ("4,500 a year"). A price takes
   no share ("10%"). A day without its year is the first one from the call on, in the person's time zone. The old value stays
-  readable, and is replaced.
+  readable, and is replaced. A promise corrected to one that somebody else keeps ("The client sends the drawings" for our own
+  "I will send the drawings") has no `by` from then on: nobody was heard promising it, so nobody is said to have.
 - `{"answer": "not_important"}`: it is in no list and no question any more.
 
 `200` with the fact as it stands now, in the shape of `learned`; after a correction it is the new one:
@@ -1484,6 +1485,12 @@ Such a rule only rewrites the text of later transcripts. While `md_people` is on
 | `"listed"` | The name is among the person's words now, or was already (in any capitals) | "“Farah” is remembered for Khalid" |
 | `"full"` | The person has 200 words. The rule is saved, nothing is pushed out | "“Farah” is written from now on. The word list of Khalid is full, so a live call may still get it wrong." |
 | `null` | It is no name for a list: no capital letter (except in a script without them), a number in digits or words, or longer than a word may be | "“Farah” is remembered for Khalid" |
+
+The newest correction counts for the older ones of that person too: after "Fara → Farah" and then "Farah → Farrah" both are
+written "Farrah", and "Farah" is no longer among the words. A correction that is taken back this way ("Farah → Fara") leaves
+one rule, the newest. `replacements` in the answer is the list as it is then. And while `md_people` is on, `learn` in
+`PATCH /api/transcripts/{id}` doesn't offer to turn one person of the project, or one of its words, into another: the line is
+changed, and no rule is made of it.
 
 While `md_people` is off, and for a rule without a `client_id`, the key is not there and nothing is put on a list. An app that
 doesn't know the key misses only the sentence of the full list. The words are in no log and no error.
