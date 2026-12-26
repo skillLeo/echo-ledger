@@ -35,11 +35,6 @@ pub fn after(now: u32, style: Style) -> u32 {
 /// Clicks go through the window to what is under it, or to the window. Posted to the main thread, never waited for.
 pub fn click_through<R: Runtime>(window: &WebviewWindow<R>, through: bool) -> tauri::Result<()> {
     #[cfg(windows)]
-    if !cfg!(debug_assertions) {
-        let before = window;
-        return before.set_ignore_cursor_events(through);
-    }
-    #[cfg(windows)]
     return post(window, Style::ClickThrough(through));
     #[cfg(not(windows))]
     window.set_ignore_cursor_events(through)
@@ -47,11 +42,6 @@ pub fn click_through<R: Runtime>(window: &WebviewWindow<R>, through: bool) -> ta
 
 /// Whether a press in the window gives it the keyboard. It never takes it by this. Posted as [`click_through`].
 pub fn keyboard_by_press<R: Runtime>(window: &WebviewWindow<R>, on: bool) -> tauri::Result<()> {
-    #[cfg(windows)]
-    if !cfg!(debug_assertions) {
-        let before = window;
-        return before.set_focusable(on);
-    }
     #[cfg(windows)]
     return post(window, Style::KeyboardByPress(on));
     #[cfg(not(windows))]
