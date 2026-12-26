@@ -118,17 +118,9 @@ final readonly class AfterCall
     /** @return list<array<string, mixed>> what was promised before this call, and offers nobody answered */
     private function open(): array
     {
-        $newest = [];
-        foreach ($this->known->facts as $fact) {
-            if ($fact['topic_id'] !== null && $fact['kind'] !== 'promise' && ($fact['value'] ?? []) !== []) {
-                $newest[$fact['topic_id']] ??= $fact;
-            }
-        }
-        $offers = array_filter($newest, static fn (array $fact): bool => $fact['status'] === 'offered');
-
         return array_slice([
             ...$this->promises(fromThisCall: false),
-            ...array_values(array_map(fn (array $fact): array => ['what' => 'offer', ...self::entry($fact, $this->known->topics, $this->known->zone)], $offers)),
+            ...array_map(fn (array $fact): array => ['what' => 'offer', ...self::entry($fact, $this->known->topics, $this->known->zone)], $this->known->points()->offers()),
         ], 0, self::MOST_OPEN);
     }
 

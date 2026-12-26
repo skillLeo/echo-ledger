@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\User;
 use App\Services\Madad\OpenPoints;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\TwoValues;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Carbon;
 
@@ -91,7 +92,7 @@ final readonly class Known
         $promises = [];
         foreach ($this->points()->promises() as $promise) {
             $said = array_values(array_filter(array_slice($promise['said'], 0, count($promise['said']) - $promise['shaken']), static fn (array $fact): bool => $fact['checked']));
-            if ($said !== [] && ($promise['said'][0]['checked'] || ($said[0]['value']['due'] ?? null) === $promise['due'])) {
+            if ($said !== []) {
                 $promises[] = $this->promise(['due' => $promise['due'], 'said' => $said]);
             }
         }
@@ -101,13 +102,28 @@ final readonly class Known
 
     /**
      * What was said about each topic, newest first. Another price that waits beside the one its thing has is there too, as
-     * something nobody has looked at: what is older is not the last word.
+     * something nobody has looked at: what is older is not the last word. It is gone as soon as nobody is asked about it any
+     * more (TwoValues), because the person said which one is right.
      *
      * @return array<string, non-empty-list<FactRow>> by topic id
      */
     public function words(): array
     {
-        $words = [...$this->facts, ...array_map(static fn (array $fact): array => [...$fact, 'checked' => false], $this->doubts)];
+        $prices = $doubts = $waiting = [];
+        foreach ($this->facts as $fact) {
+            if ($fact['kind'] === 'price' && $fact['value'] !== null) {
+                $prices[$fact['topic_id'] ?? ''][] = $fact;
+            }
+        }
+        foreach ($this->doubts as $fact) {
+            $doubts[$fact['topic_id'] ?? ''][] = $fact;
+        }
+        foreach ($doubts as $topic => $of) {
+            foreach (TwoValues::waiting($prices[$topic] ?? [], $of, $this->replaced) as $fact) {
+                $waiting[] = [...$fact, 'checked' => false];
+            }
+        }
+        $words = [...$this->facts, ...$waiting];
         usort($words, static fn (array $a, array $b): int => OpenPoints::moment($b) <=> OpenPoints::moment($a));
         $of = [];
         foreach ($words as $fact) {

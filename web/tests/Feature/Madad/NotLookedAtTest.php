@@ -17,6 +17,7 @@ use App\Services\Madad\Pack\Known;
 use App\Services\Madad\Pack\SentencePoint;
 use App\Services\Madad\People;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\TwoValues;
 use Illuminate\Support\Facades\File;
 
 require_once __DIR__.'/Support/pack_world.php';
@@ -205,7 +206,9 @@ it('hears of another price that waits, and takes the older one for the last word
     $topic = $agreed ?? 'app';
     if ($agreed === null) {
         $first = notLookedAtFound($story, packCall($file, '2026-12-08 12:00:00'), 'app', ['status' => 'offered', 'said_by' => 'me', 'speaker' => 'Me', 'quote' => 'The app is 1,200 riyals.', 'value' => ['kind' => 'amount', 'value' => 1200, 'unit' => 'riyal']]);
+        $this->travelTo(packTime('2026-12-08 13:00'));
         Known::of($file)->door->confirm((string) $first);
+        $this->travelTo(packTime('2026-12-25 11:00'));
         expect(array_column(CallPack::of($file->fresh())['topics'], null, 'id')['mobile-app']['last']['value']['value'])->toBe(1200);
     }
     $id = notLookedAtFound($story, packCall($file, '2026-12-16 10:00:00'), $topic, ['status' => 'offered', 'said_by' => $by, 'quote' => 'It is 900 riyals.', 'value' => ['kind' => 'amount', 'value' => 900, 'unit' => 'riyal']]);
@@ -214,6 +217,13 @@ it('hears of another price that waits, and takes the older one for the last word
 
     expect($pack['last'])->toBe([...$last, 'at' => '2026-12-16T10:00:01+03:00'])->and($pack['deal']['value']['value'] ?? null)->toBe($agreed === null ? null : 5000)
         ->and(array_filter(SentencePoint::ofPage($known = Known::of($file->fresh()), BeforeCall::page($file, $known)), static fn (SentencePoint $point): bool => $point->what === 'offer' && $point->topic['slug'] === 'mobile-app'))->toBe([]);
+
+    // "Right" to the older one, after all that: nobody is asked about the newer one any more, and nothing waits.
+    expect(TwoValues::ask(Known::of($file->fresh())))->not->toBeNull();
+    $known->door->confirm((string) ($first ?? $facts['website']->id));
+    $pack = array_column(CallPack::of($file->fresh())['topics'], null, 'id')[$topic === 'app' ? 'mobile-app' : $topic];
+    expect(TwoValues::ask(Known::of($file->fresh())))->toBeNull()->and($pack['deal']['value']['value'] ?? $pack['last']['value']['value'])->toBe($agreed === null ? 1200 : 5000)
+        ->and(isset($pack['deal'], $pack['last']))->toBeFalse();
 })->with([
     'after our own offer' => [null, 'me', ['status' => 'offered', 'by' => 'me']],
     'theirs after our own offer' => [null, 'them', ['status' => 'offered', 'by' => 'them']],
@@ -243,6 +253,27 @@ it('lets a call-off that nobody has looked at settle nothing', function (bool $h
     'said' => false, 'with a yes' => true,
 ])->with(['them', 'me']);
 
+it('keeps the day that somebody has looked at beside a new one that nobody has', function (?string $due, array $open, array $spoken) {
+    $story = packStory();
+    ['file' => $file, 'facts' => $facts] = $story;
+    $door = Known::of($file)->door;
+    ClientFact::acrossPeople()->where('topic_id', $facts['logo']->topic_id)->pluck('id')->each(static fn (string $id) => $door->confirm($id));
+    $id = (string) notLookedAtFound($story, packCall($file, '2026-12-20 10:00:00'), 'logo', ['quote' => 'The logo, I need more time.', 'value' => ['kind' => 'day', 'value' => 'later', ...($due === null ? [] : ['due' => $due])]]);
+    $this->travelTo(packTime('2026-12-29 11:00'));
+    $shown = static fn (): array => array_values(array_map(static fn (array $point): array => [$point['due'] ?? null, $point['late'], $point['checked'] ?? true, $point['times']],
+        array_filter(BeforeCall::page($file, Known::of($file->fresh()))['open'], static fn (array $point): bool => $point['what'] === 'promise')));
+    $said = static fn (): array => array_map(static fn (array $promise): array => [$promise['due'] ?? null, $promise['times']], CallPack::of($file->fresh())['promises']);
+    expect($shown())->toBe($open)->and($said())->toBe($spoken);
+
+    // "Right" to the new one: it is one promise again, with the new day.
+    $door->confirm($id);
+    expect($shown())->toBe([[$due, $due !== null && $due < '2026-12-29', true, 3]])->and($said())->toBe([[$due, 3]]);
+})->with([
+    'another day' => ['2027-01-10', [['2026-12-27', true, true, 2], ['2027-01-10', false, false, 1]], []],
+    'no day' => [null, [['2026-12-27', true, true, 2], [null, false, false, 1]], []],
+    'the same day' => ['2026-12-27', [['2026-12-27', true, false, 3]], [['2026-12-27', 2]]],
+]);
+
 it('speaks of a promise that was made again after such words only when somebody has looked at the new one', function (bool $isSeen, array $times) {
     $story = packStory();
     ['file' => $file, 'facts' => $facts] = $story;
@@ -267,11 +298,14 @@ it('keeps an offer that somebody has looked at on the list beside a newer word t
 
     expect(array_values(array_filter(array_map(static fn (array $point): ?array => $point['what'] === 'offer' ? [$point['value']['value'], $point['checked'] ?? true] : null, $page['open']))))->toBe($open)
         ->and(array_filter(SentencePoint::ofPage($known, $page), static fn (SentencePoint $point): bool => $point->what === 'offer'))->toBe([])
-        ->and(array_column(CallPack::of($file->fresh())['topics'], null, 'id')['first-payment']['last'])->not->toHaveKey('value');
+        ->and(array_column(CallPack::of($file->fresh())['topics'], null, 'id')['first-payment']['last'])->not->toHaveKey('value')
+        // The page after another call has the same list.
+        ->and(array_values(array_filter(array_map(static fn (array $point): ?array => $point['what'] === 'offer' ? [$point['value']['value'], $point['checked'] ?? true] : null, AfterCall::of($story['calls']['first']->load('finalTranscript'), $file)['open']))))->toBe($open);
 })->with([
     'said' => [[], [[50, true]]],
     'offered' => [['status' => 'offered'], [[30, false], [50, true]]],
     'the same once more' => [['status' => 'offered', 'value' => ['kind' => 'percent', 'value' => 50]], [[50, false]]],
+    'the same, only said' => [['value' => ['kind' => 'percent', 'value' => 50]], [[50, true]]],
 ]);
 
 it('gives no deal to a yes in another call while the call of the deal is in the bin', function () {

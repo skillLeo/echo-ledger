@@ -48,8 +48,9 @@ final readonly class OpenPoints
      * The promises that are still open, newest first: one for each topic and side, however often it was made. The newest one
      * says until when. A promise that was kept, or that is "Not important" to the person, settles every older one of its
      * side. So does calling it off; when the side that does it promised nothing, it lets the other side go. Until the person
-     * has looked at the words that call it off the promise stays open; `shaken` is how many of its lines, the oldest ones, were
-     * said before those words: they see them, and nobody speaks of them.
+     * has looked at the words that call it off the promise stays open, and so does the day they looked at beside a new one that
+     * they did not. `shaken` is how many of its lines, the oldest ones, were said before such words: the person sees them, and
+     * nobody speaks of them. Words of nobody we know, as those of a paper, shake nothing: they have no button to answer them.
      *
      * @return list<array{due: string|null, said: non-empty-list<TFact>, shaken: int}>
      */
@@ -91,7 +92,14 @@ final readonly class OpenPoints
         $promises = [];
         foreach ($open as $topic => $sides) {
             foreach ($sides as $by => $said) {
-                $promises[] = ['due' => self::day(end($said)['value']['due'] ?? null), 'said' => array_reverse($said), 'shaken' => $shaken[$topic][$by] ?? 0];
+                $before = $shaken[$topic][$by] ?? 0;
+                $seen = array_key_last(array_filter($said, self::isChecked(...)));
+                if ($seen !== null && self::due($said[$seen]) !== self::due($said[array_key_last($said)])) {
+                    $known = array_splice($said, 0, $seen + 1);
+                    $promises[] = ['due' => self::due(end($known)), 'said' => array_reverse($known), 'shaken' => count($known)];
+                    $before = max(0, $before - count($known));
+                }
+                $promises[] = ['due' => self::due($said[array_key_last($said)]), 'said' => array_reverse($said), 'shaken' => $before];
             }
         }
         usort($promises, static fn (array $a, array $b): int => self::moment($b['said'][0]) <=> self::moment($a['said'][0]));
@@ -133,11 +141,11 @@ final readonly class OpenPoints
 
     /**
      * The newest word with a value on a topic, when it is an offer. What is promised stands with the promises. While nobody has
-     * looked at that word, the newest one that somebody has looked at counts too, unless both say the same.
+     * looked at that word, the newest one that somebody has looked at counts too, unless both offer the same.
      *
      * @return list<TFact>
      */
-    private function offers(): array
+    public function offers(): array
     {
         $newest = $words = [];
         foreach ($this->facts as $fact) {
@@ -148,7 +156,7 @@ final readonly class OpenPoints
             $unseen = $newest[$topic] ?? null;
             if ($unseen === null || (! self::isChecked($unseen) && self::isChecked($fact))) {
                 $newest[$topic] = $fact;
-                if ($unseen === null || $unseen['value'] != $fact['value']) {
+                if ($unseen === null || $unseen['status'] !== 'offered' || $unseen['value'] != $fact['value']) {
                     $words[] = $fact;
                 }
             }
@@ -178,9 +186,15 @@ final readonly class OpenPoints
         return [$fact['happened_at'], $fact['source']['start_ms'] ?? $fact['start_ms'] ?? null, $fact['id']];
     }
 
-    /** The last day of a promise, stored with the fact as a real date ("2026-12-13"). */
-    private static function day(mixed $due): ?string
+    /**
+     * The last day of a promise, stored with the fact as a real date ("2026-12-13").
+     *
+     * @param  ClientFact|array<string, mixed>  $fact
+     */
+    private static function due(ClientFact|array $fact): ?string
     {
+        $due = $fact['value']['due'] ?? null;
+
         return is_string($due) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $due) === 1 ? $due : null;
     }
 }

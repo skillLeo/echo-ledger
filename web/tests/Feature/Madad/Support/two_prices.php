@@ -121,9 +121,9 @@ function pricedPack(array $file, string $thing): array
     $known = Known::of($file['client']->fresh());
     $stands = array_find($known->facts, static fn (array $fact): bool => ($known->topics[$fact['topic_id'] ?? '']['slug'] ?? null) === "{$thing}-price" && $fact['kind'] === 'price' && $fact['value'] !== null);
     $isDeal = $stands !== null && $stands['id'] === ($topic['deal']['fact_id'] ?? null);
-    $moment = static fn (array $fact): array => [$fact['happened_at'], $fact['source']['start_ms'] ?? null];
-    $isOlder = $stands !== null && array_any($known->doubts, static fn (array $fact): bool => $fact['topic_id'] === $stands['topic_id'] && $moment($fact) > $moment($stands));
-    // The pack has the number only once somebody has looked at it, and while no newer price waits for the person.
+    $asked = TwoValues::ask($known);
+    $isOlder = $stands !== null && $asked !== null && $asked['topic_id'] === $stands['topic_id'] && $asked['facts'][0]['id'] !== $stands['id'];
+    // The pack has the number only once somebody has looked at it, and while the person is not asked about a newer price.
     expect($topic['last']['value']['value'] ?? null)->toBe($stands === null || $isDeal || $isOlder || ! $stands['checked'] ? null : $stands['value']['value']);
 
     return ['deal' => $topic['deal']['value']['value'] ?? null, 'last' => $isDeal ? null : $stands['value']['value'] ?? null];
