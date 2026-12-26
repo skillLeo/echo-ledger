@@ -27,7 +27,12 @@ final class PaperPrice
     /** A full page of a PDF, in small print; one with more counts as several. */
     private const FULL_PAGE = 6000;
 
-    /** USD for a page: its picture and its part of the question. Estimated, not measured yet. */
+    /**
+     * USD for each question about up to five pages, and for each page. Of the first papers that were paid, one page cost up to 0.081 and
+     * two pages 0.087, most of it for the thinking and not for the pages. The person says yes to this number, so it is never the lower one.
+     */
+    private const USD_A_QUESTION = 0.06;
+
     private const USD_A_PAGE = 0.03;
 
     /** Word, Excel and a text have no pages: so many letters count as one. */
@@ -80,9 +85,14 @@ final class PaperPrice
         return max(1, (int) ceil(array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) / self::LETTERS));
     }
 
-    /** What the person sees, in USD, rounded up to a cent. */
-    public static function usd(int $pages): float
+    /**
+     * What it costs to read these papers, each with so many pages: every paper asks its own questions, so ten short ones cost more than
+     * one with as many pages.
+     */
+    public static function usd(int ...$pages): float
     {
-        return ceil(round($pages * self::USD_A_PAGE * 100, 6)) / 100;
+        $usd = array_sum(array_map(static fn (int $of): float => (int) ceil($of / PageQuestion::PAGES) * self::USD_A_QUESTION + $of * self::USD_A_PAGE, $pages));
+
+        return ceil(round($usd * 100, 6)) / 100;
     }
 }

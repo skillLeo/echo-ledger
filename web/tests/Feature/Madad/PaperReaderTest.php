@@ -96,12 +96,13 @@ describe('what it may cost', function (): void {
         $picture = "0 0 0 rg 72 600 200 40 re f\n";
         $paper = paperOf($this->w, pagePdf([...array_fill(0, 12, ''), $sheet, '', $picture, ...array_fill(0, 12, ''), $sheet, $sheet, $sheet, $sheet, '']));
         $numbers = pageReader([[seenPage(13, ['5,000']), seenPage(28, ['5,000']), seenPage(29, ['5,000']), seenPage(30, ['5,000'])], [seenPage(31, ['5,000'])]]);
-        $words = wordReader([[wordsOfPage(15, 'The app is 7,000 riyals.')]]);
+        $words = wordReader([[wordsOfPage(15, 'The app is 7,000 riyals.')], [wordsOfPage(1, 'The app is 7,000 riyals.'), wordsOfPage(2, '')]]);
 
         readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => $numbers, 'words' => $words]), allowed: 6);
 
         $shown = static fn (array $sent): array => array_map(static fn (array $question): array => array_column(array_filter($question['messages'][0]['content'], static fn (array $block): bool => $block['type'] === 'text'), 'text'), $sent);
-        expect($shown($words->sent))->toBe([['Page 15:']])
+        // The second question is about the two halves of page 15.
+        expect($shown($words->sent))->toBe([['Page 15:'], ['Page 1:', 'Page 2:']])
             ->and($shown($numbers->sent))->toBe([['Page 13:', 'Page 28:', 'Page 29:', 'Page 30:'], ['Page 31:']])
             ->and(paperState($paper))->toBe(['state' => 'read', 'reason' => null])
             ->and(paperFacts($paper))->toBe(['P13:L2 website-price 5000 ok', 'P15:L1 app-price 7000 waiting', 'P28:L2 website-price 5000 ok', 'P29:L2 website-price 5000 ok', 'P30:L2 website-price 5000 ok', 'P31:L2 website-price 5000 ok'])
@@ -160,8 +161,8 @@ describe('what it may cost', function (): void {
 
         expect(paperState($paper))->toBe($state);
     })->with([
-        'eight pages, and money for seven' => [0.21, ['state' => 'waiting', 'reason' => 'money']],
-        'and money for them' => [0.25, ['state' => 'read', 'reason' => null]],
+        'eight pages, and money for seven' => [0.35, ['state' => 'waiting', 'reason' => 'money']],
+        'and money for them' => [0.37, ['state' => 'read', 'reason' => null]],
     ]);
 
     it('waits for the next month when Madad\'s own does not hold all of it, before anything of it is paid', function (int $left, array $state) {
@@ -172,12 +173,14 @@ describe('what it may cost', function (): void {
 
         expect(paperState($paper))->toBe($state)->and($this->model->asked === [])->toBe($state['state'] === 'waiting');
     })->with([
-        'eight pages, and money for seven' => [21, ['state' => 'waiting', 'reason' => 'money']],
-        'and money for them' => [25, ['state' => 'read', 'reason' => null]],
+        'eight pages, and money for seven' => [35, ['state' => 'waiting', 'reason' => 'money']],
+        'and money for them' => [37, ['state' => 'read', 'reason' => null]],
     ]);
 
     it('rounds the price up to a cent', function () {
-        expect(array_map(PaperPrice::usd(...), [1, 10, 11]))->toBe([0.03, 0.3, 0.33]);
+        expect(array_map(PaperPrice::usd(...), [0, 1, 2, 5, 6, 10, 11]))->toBe([0.0, 0.09, 0.12, 0.21, 0.3, 0.42, 0.51])
+            // Three short papers ask three questions, one with as many pages asks one.
+            ->and([PaperPrice::usd(1, 1, 1), PaperPrice::usd(3), PaperPrice::usd()])->toBe([0.27, 0.15, 0.0]);
     });
 });
 
@@ -226,10 +229,10 @@ describe('a PDF', function (): void {
     it('has a scanned page read from its picture; its number waits for the person', function () {
         $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
 
-        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.")]]));
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.")], [wordsOfPage(1, "Offer\nThe website is 5,000 riyals."), wordsOfPage(2, '')]]));
 
         expect(paperFacts($paper))->toBe(['P1:L2 website-price 5000 waiting'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'look'])
-            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1]);
+            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 2]);
     });
 
     it('lets everything wait that its two readings do not have the same, also what has no number', function (?array $again, array $states) {
@@ -316,13 +319,13 @@ describe('a PDF', function (): void {
 describe('a photo of a paper', function (): void {
     it('is read as one page, upright and small, and each of its numbers waits for the person', function () {
         $paper = paperOf($this->w, phonePhoto(), 'image/jpeg');
-        $words = wordReader([[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nThe app is 3,000 riyals.")]]);
+        $words = wordReader([[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nThe app is 3,000 riyals.")], [wordsOfPage(1, "Offer\nThe website is 5,000 riyals."), wordsOfPage(2, 'The app is 3,000 riyals.')]]);
 
         expect(readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => pageReader([]), 'words' => $words]), allowed: PaperPrice::BY_ITSELF))->toBeNull();
 
         expect(paperFacts($paper))->toBe(['P1:L2 website-price 5000 waiting', 'P1:L3 app-price 3000 waiting'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'look'])
             ->and(ClientFact::query()->withoutGlobalScopes()->pluck('page')->all())->toBe([1, 1])
-            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1])->and($words->sent)->toHaveCount(1);
+            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 2])->and($words->sent)->toHaveCount(2);
         $sent = $words->sent[0]['messages'][0]['content'][1]['source'];
         $picture = imagecreatefromstring((string) base64_decode($sent['data']));
         // The note how to turn it is gone, and it stands upright: its red edge is on top.

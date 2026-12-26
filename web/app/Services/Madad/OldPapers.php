@@ -57,7 +57,7 @@ final readonly class OldPapers
 
         return [
             'papers' => $papers,
-            'price' => ['papers' => count($papers), 'pages' => $pages, 'usd' => PaperPrice::usd($pages)],
+            'price' => ['papers' => count($papers), 'pages' => $pages, 'usd' => PaperPrice::usd(...array_column($papers, 'pages'))],
             'more' => count($unread) - count($papers),
             ...self::counts($far),
             'failed' => $this->failed($far, $names),

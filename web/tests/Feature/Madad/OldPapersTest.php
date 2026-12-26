@@ -56,19 +56,19 @@ it('names each paper that waits with its price, and reads it for a yes to that v
     $long = yesPaper($this->w, 'Contract', 11);
     yesRun();
     yesAsk($this->w)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertExactJson(['data' => [
-        'papers' => [['paper_id' => $long->id, 'name' => 'Contract', 'pages' => 11, 'usd' => 0.33, 'again' => false]], 'price' => ['papers' => 1, 'pages' => 11, 'usd' => 0.33],
+        'papers' => [['paper_id' => $long->id, 'name' => 'Contract', 'pages' => 11, 'usd' => 0.51, 'again' => false]], 'price' => ['papers' => 1, 'pages' => 11, 'usd' => 0.51],
         'more' => 0, 'counting' => 0, 'waiting' => 0, 'done' => 0, 'waits_for' => null, 'look_again' => false, 'failed' => [], 'off' => null,
         'credits_left_usd' => yesAsk($this->w)->json('data.credits_left_usd'),
     ]]);
 
-    yesAsk($this->w, ['paper_ids' => [$long->id], 'usd' => 0.32])->assertConflict()->assertJson(['code' => 'price_changed', 'price' => ['papers' => 1, 'pages' => 11, 'usd' => 0.33]]);
+    yesAsk($this->w, ['paper_ids' => [$long->id], 'usd' => 0.50])->assertConflict()->assertJson(['code' => 'price_changed', 'price' => ['papers' => 1, 'pages' => 11, 'usd' => 0.51]]);
     foreach ([[], ['usd' => 1], ['paper_ids' => [], 'usd' => 1], ['paper_ids' => [$long->id]], ['paper_ids' => $long->id, 'usd' => 1], ['paper_ids' => [$long->id], 'usd' => -1], ['paper_ids' => ['x'], 'usd' => 1]] as $none) {
         yesAsk($this->w, $none)->assertUnprocessable();
     }
     yesRun();
     expect($this->model->asked)->toBe([])->and(yesPaid())->toBe(0);
 
-    yesAsk($this->w, ['paper_ids' => [$long->id], 'usd' => 0.33])->assertStatus(202)->assertJson(['data' => ['papers' => [], 'waiting' => 1, 'done' => 0, 'look_again' => true]]);
+    yesAsk($this->w, ['paper_ids' => [$long->id], 'usd' => 0.51])->assertStatus(202)->assertJson(['data' => ['papers' => [], 'waiting' => 1, 'done' => 0, 'look_again' => true]]);
     yesRun();
     yesAsk($this->w)->assertJson(['data' => ['papers' => [], 'waiting' => 0, 'done' => 1, 'look_again' => false]]);
     expect(paperFacts($long))->toHaveCount(1);
@@ -81,14 +81,14 @@ it('counts an old paper for nothing when somebody looks, and says when to look a
     yesAsk($this->w, ['paper_ids' => [$old->id], 'usd' => 99])->assertConflict()->assertJson(['code' => 'price_changed']);
     yesRun();
     expect($this->model->asked)->toBe([])->and(UsageLedgerEntry::query()->withoutGlobalScopes()->count())->toBe(0);
-    yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'Old offer', 'pages' => 4, 'usd' => 0.12]], 'counting' => 0, 'look_again' => false]]);
+    yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'Old offer', 'pages' => 4, 'usd' => 0.18]], 'counting' => 0, 'look_again' => false]]);
 });
 
 it('reads only the papers they said yes to', function () {
     [$one, $two] = [yesPaper($this->w, 'One', 11), yesPaper($this->w, 'Two', 12)];
     yesRun();
-    yesAsk($this->w)->assertJson(['data' => ['price' => ['papers' => 2, 'pages' => 23, 'usd' => 0.69]]]);
-    yesAsk($this->w, ['paper_ids' => [$two->id], 'usd' => 0.36])->assertStatus(202)->assertJson(['data' => ['papers' => [['name' => 'One']], 'waiting' => 1]]);
+    yesAsk($this->w)->assertJson(['data' => ['price' => ['papers' => 2, 'pages' => 23, 'usd' => 1.05]]]);
+    yesAsk($this->w, ['paper_ids' => [$two->id], 'usd' => 0.54])->assertStatus(202)->assertJson(['data' => ['papers' => [['name' => 'One']], 'waiting' => 1]]);
     yesRun();
     expect(paperState($two)['state'])->toBe('read')->and(paperState($one))->toBe(['state' => 'waiting', 'reason' => 'long']);
 });
@@ -96,10 +96,10 @@ it('reads only the papers they said yes to', function () {
 it('does not take the yes to one sum for another paper that came while they looked', function () {
     $one = yesPaper($this->w, 'One', 11);
     yesRun();
-    yesAsk($this->w)->assertJson(['data' => ['price' => ['usd' => 0.33]]]);
+    yesAsk($this->w)->assertJson(['data' => ['price' => ['usd' => 0.51]]]);
     $new = yesPaper($this->w, 'New', 11);
     yesRun();
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202)->assertJson(['data' => ['papers' => [['name' => 'New']]]]);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202)->assertJson(['data' => ['papers' => [['name' => 'New']]]]);
     yesRun();
     expect(paperState($new))->toBe(['state' => 'waiting', 'reason' => 'long']);
 });
@@ -108,14 +108,14 @@ it('reads once and pays once when two devices say yes', function () {
     [$one, $two] = [yesPaper($this->w, 'One', 11), yesPaper($this->w, 'Two', 12)];
     yesRun();
     $other = Fx::device($this->w['user']);
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202);
     // The other one still shows both, and says yes to both.
-    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id, $two->id], 'usd' => 0.69], $other)->assertStatus(202)->assertJson(['data' => ['waiting' => 2, 'papers' => []]]);
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202);
+    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id, $two->id], 'usd' => 1.05], $other)->assertStatus(202)->assertJson(['data' => ['waiting' => 2, 'papers' => []]]);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202);
     yesRun();
     $paid = yesPaid();
     // And once more when all is read: the answer was lost on the way.
-    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 0.69], $other)->assertStatus(202)->assertJson(['data' => ['done' => 2, 'waiting' => 0]]);
+    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 1.05], $other)->assertStatus(202)->assertJson(['data' => ['done' => 2, 'waiting' => 0]]);
     yesRun();
     expect(yesPaid())->toBe($paid)->and($this->model->asked)->toHaveCount($paid)->and(paperFacts($one))->toHaveCount(1)->and(paperFacts($two))->toHaveCount(1);
 });
@@ -124,10 +124,10 @@ it('reads nothing for a yes to a paper that went between the price and the yes',
     [$one, $two] = [yesPaper($this->w, 'One', 11), yesPaper($this->w, 'Two', 12)];
     yesRun();
     $went($this->w, ClientFile::query()->findOrFail($one->id));
-    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 0.69])->assertNotFound();
+    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 1.05])->assertNotFound();
     yesRun();
     expect($this->model->asked)->toBe([]);
-    yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'Two']], 'price' => ['usd' => 0.36]]]);
+    yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'Two']], 'price' => ['usd' => 0.54]]]);
 })->with([
     'deleted' => [fn (array $w, ClientFile $paper) => app(ClientWorkspace::class)->deleteFile($paper)],
     'in another project' => [fn (array $w, ClientFile $paper) => $paper->forceFill(['client_id' => Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id])->id])->save()],
@@ -138,27 +138,27 @@ it('says so when Madad\'s own month does not hold it, without a sum, and reads n
     [$one, $two] = [yesPaper($this->w, 'One', 11), yesPaper($this->w, 'Two', 12)];
     yesRun();
     spendBooked($this->w, 'client_call_facts', 1000 - 34);
-    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 0.69])->assertForbidden()->assertJson(['code' => 'ai_budget_reached', 'message' => Spending::TOO_MUCH]);
+    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 1.05])->assertForbidden()->assertJson(['code' => 'ai_budget_reached', 'message' => Spending::TOO_MUCH]);
     yesRun();
     expect($this->model->asked)->toBe([])->and(Spending::TOO_MUCH)->not->toMatch('/[0-9$]/');
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202)->assertJson(['data' => ['waiting' => 1]]);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202)->assertJson(['data' => ['waiting' => 1]]);
 });
 
 it('says so when the credits do not pay it, and reads nothing', function () {
-    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.34);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.52);
     [$one, $two] = [yesPaper($this->w, 'One', 11), yesPaper($this->w, 'Two', 12)];
     yesRun();
-    yesAsk($this->w)->assertJson(['data' => ['credits_left_usd' => 0.34, 'price' => ['usd' => 0.69], 'off' => null]]);
-    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 0.69])->assertConflict()->assertJson(['code' => 'not_enough_credits', 'message' => 'You have $0.34 of AI credits left this month. That is not enough for this.']);
+    yesAsk($this->w)->assertJson(['data' => ['credits_left_usd' => 0.52, 'price' => ['usd' => 1.05], 'off' => null]]);
+    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 1.05])->assertConflict()->assertJson(['code' => 'not_enough_credits', 'message' => 'You have $0.52 of AI credits left this month. That is not enough for this.']);
     yesRun();
     expect($this->model->asked)->toBe([]);
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202)->assertJson(['data' => ['waiting' => 1]]);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202)->assertJson(['data' => ['waiting' => 1]]);
 });
 
 it('says what a paper waits for when the credits ended after the yes', function () {
     $one = yesPaper($this->w, 'One', 11);
     yesRun();
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202);
     app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.1);
     yesRun();
     yesAsk($this->w)->assertJson(['data' => ['papers' => [], 'waiting' => 1, 'waits_for' => 'credits', 'look_again' => false]]);
@@ -167,7 +167,7 @@ it('says what a paper waits for when the credits ended after the yes', function 
 it('offers one that could not be read once more, with its price, and names those that nobody can read', function () {
     $one = yesPaper($this->w, 'One', 11);
     yesRun();
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202);
     $this->model->during = static fn () => throw new NotRead('refused');
     yesRun();
     $locked = yesPaper($this->w, 'Locked', 1);
@@ -175,11 +175,11 @@ it('offers one that could not be read once more, with its price, and names those
     foreach ([[$locked, 'password'], [$strange, 'broken']] as [$paper, $why]) {
         ClientFactSource::query()->where('client_file_id', $paper->id)->update(['state' => 'failed', 'reason' => $why, 'pages' => null]);
     }
-    $now = yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'One', 'usd' => 0.33, 'again' => true]]]])->json('data.failed');
+    $now = yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'One', 'usd' => 0.51, 'again' => true]]]])->json('data.failed');
     expect(collect($now)->pluck('why', 'name')->all())->toEqual(['Locked' => 'password', 'Strange' => 'not_readable']);
 
     $this->model->during = null;
-    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202);
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.51])->assertStatus(202);
     yesRun();
     expect(paperState($one)['state'])->toBe('read');
 });
@@ -192,8 +192,8 @@ it('shows a list somebody sees the end of, and says how many follow', function (
         return yesPaper($this->w, "Paper $n", 11);
     }, [1, 2, 3]);
     yesRun();
-    yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'Paper 3'], ['name' => 'Paper 2']], 'price' => ['papers' => 2, 'usd' => 0.66], 'more' => 1]]);
-    yesAsk($this->w, ['paper_ids' => array_column($papers, 'id'), 'usd' => 0.99])->assertUnprocessable();
+    yesAsk($this->w)->assertJson(['data' => ['papers' => [['name' => 'Paper 3'], ['name' => 'Paper 2']], 'price' => ['papers' => 2, 'usd' => 1.02], 'more' => 1]]);
+    yesAsk($this->w, ['paper_ids' => array_column($papers, 'id'), 'usd' => 1.53])->assertUnprocessable();
 });
 
 it('reads nothing while the notes are off, without a key, or while the reading is switched off', function (Closure $off, int $status, string $code) {
@@ -201,7 +201,7 @@ it('reads nothing while the notes are off, without a key, or while the reading i
     yesRun();
     $off($this->w);
     yesAsk($this->w)->assertOk()->assertJson(['data' => ['papers' => [['name' => 'Contract']], 'off' => ['code' => $code]]]);
-    yesAsk($this->w, ['paper_ids' => [$long->id], 'usd' => 0.33])->assertStatus($status)->assertJson(['code' => $code]);
+    yesAsk($this->w, ['paper_ids' => [$long->id], 'usd' => 0.51])->assertStatus($status)->assertJson(['code' => $code]);
     yesRun();
     expect($this->model->asked)->toBe([])->and(paperState($long))->toBe(['state' => 'waiting', 'reason' => 'long']);
 })->with([

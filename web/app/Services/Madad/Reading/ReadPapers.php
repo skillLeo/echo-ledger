@@ -117,7 +117,7 @@ final class ReadPapers
         }
         $pages = (int) array_sum(array_column($counted, 'pages'));
 
-        return ['papers' => count($counted), 'pages' => $pages, 'usd' => PaperPrice::usd($pages), 'counting' => count($papers) - count($counted)];
+        return ['papers' => count($counted), 'pages' => $pages, 'usd' => PaperPrice::usd(...array_column($counted, 'pages')), 'counting' => count($papers) - count($counted)];
     }
 
     /**
@@ -132,7 +132,7 @@ final class ReadPapers
             return 0;
         }
         $papers = array_filter($this->waiting($file, $only), static fn (array $paper): bool => $paper['pages'] > 0);
-        if (PaperPrice::usd((int) array_sum(array_column($papers, 'pages'))) > $seenUsd) {
+        if (PaperPrice::usd(...array_column($papers, 'pages')) > $seenUsd) {
             return null;
         }
         $door = $this->door($file);
