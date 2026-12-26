@@ -26,7 +26,7 @@ const PRETENDS = [
 
 /** Parts of a call that this one never comes to: "ok" above says nothing about them. */
 const NOT_PLAYED = [
-  'a sentence of "What to say", and the web',
+  'the web',
   'a page of the website that follows the call',
 ];
 
@@ -89,7 +89,8 @@ async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, 
   };
   await Promise.all(Array.from({ length: AT_ONCE }, player));
   for (const one of PRETENDS) console.log(`only pretends: ${one}`);
-  for (const one of NOT_PLAYED) console.log(`not played: ${one}`);
+  // Only the test call has a sentence of "What to say".
+  for (const one of [...(calls.includes(TEST_CALL) ? [] : ['a sentence of "What to say"']), ...NOT_PLAYED]) console.log(`not played: ${one}`);
   console.log(`\n${table([['call', 'says'], ...games.map((one) => [one.as, wrong.includes(one) ? 'wrong' : 'ok'])])}`);
   return wrong.length ? 1 : 0;
 }
@@ -240,14 +241,14 @@ const { positionals, values } = parseArgs({
     real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, voices: { type: 'string' },
   },
 });
-// The keeper has an end of its own: it closes everything and counts before it goes.
-if (positionals.join() !== 'keep') {
+// The keeper has an end of its own: it closes everything and counts before it goes. So has the start, which ends the keeper.
+if (!['keep', 'start'].includes(positionals.join())) {
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => Promise.all([...running].map((machine) => machine.stop())).finally(() => process.exit(130)));
 }
 if (positionals.join() === 'run') process.exitCode = await run(values);
 else if (positionals.join() === 'voices') await voices(values);
 else if (positionals.join() === 'build') await build();
-else if (['start', 'play', 'stop', 'keep'].includes(positionals.join())) process.exitCode = await stand(positionals[0], values).catch((error) => { console.error(error.message); return 1; });
+else if (['start', 'play', 'stop', 'keep'].includes(positionals.join())) process.exitCode = await stand(positionals[0], values).catch((error) => { console.error(error.message); return error.exit_code ?? 1; });
 else {
   console.error(USAGE);
   process.exitCode = 2;

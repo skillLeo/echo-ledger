@@ -21,6 +21,8 @@ import { seenOf, seenTable } from './seen.mjs';
 const CLI = fileURLToPath(new URL('cli.mjs', import.meta.url));
 /** The app remembers the address of its server, so it is the same after every start. */
 export const PORTS = { server: 8790, relay: 8791 };
+/** What tells a program to end: `stop`, Ctrl-C, and a window that is closed. */
+const ENDS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 const STANDS_WITHIN_MS = 120_000;
 const ENDS_WITHIN_MS = 25_000;
 /** Who may get what an app sends. AssemblyAI gets no person's voice, only a computer's: those calls are played by `run`. */
@@ -114,10 +116,17 @@ export async function start({ folder, companies, most_usd, practice, ports = POR
   }
   const mine = { state: 'starts', since: new Date().toISOString(), place, ports, companies: companies && (practice ? [] : companies) };
   write(root, { ...mine, keeper: await known('the start', process.pid) });
+  // Ctrl-C, or a window that is closed, ends the keeper too: it is a program of its own and would go on, with the keys.
+  const quit = new AbortController();
+  const break_off = () => quit.abort();
+  const broken_off = new Promise((done) => { quit.signal.onabort = done; });
+  for (const signal of ENDS) process.on(signal, break_off);
+  const go_on = () => { if (quit.signal.aborted) throw new Error('it was stopped before it stood'); };
   let keeper;
   try {
     for (const [name, port] of Object.entries(ports)) if (await answers(port)) throw new Error(`somebody else has port ${port}, where the ${name} would stand`);
-    const keys = companies && (practice ? Object.fromEntries(companies.map((name) => [name, `test-key-of-a-practice-${name}`])) : keysIn(input.isTTY ? '' : await all(input), companies));
+    const keys = companies && (practice ? Object.fromEntries(companies.map((name) => [name, `test-key-of-a-practice-${name}`])) : keysIn(input.isTTY ? '' : await Promise.race([all(input), broken_off.then(go_on)]), companies));
+    go_on();
     mkdirSync(place, { mode: 0o700 });
     const out = openSync(join(place, 'keeper.txt'), 'a', 0o600);
     keeper = spawn(process.execPath, [CLI, 'keep', '--folder', root], { stdio: ['pipe', out, out], detached: true, env: withoutKeys(process.env) });
@@ -126,15 +135,21 @@ export async function start({ folder, companies, most_usd, practice, ports = POR
     keeper.once('exit', () => { over = true; }).once('error', () => { over = true; });
     keeper.stdin.on('error', () => {});
     write(root, { ...mine, keeper: await known('the keeper', keeper.pid) });
+    go_on();
     keeper.stdin.end(JSON.stringify({ ...mine, keys, most_usd, practice, password: randomBytes(9).toString('base64url') }));
-    await until(STANDS_WITHIN_MS, () => over || read(root)?.state === 'stands');
+    await until(STANDS_WITHIN_MS, () => quit.signal.aborted || over || read(root)?.state === 'stands');
+    go_on();
     const now = read(root);
     if (now?.state !== 'stands') throw new Error(`it did not come to stand:\n${readFileSync(join(place, 'keeper.txt'), 'utf8').trim().split('\n').slice(-12).join('\n')}`);
     keeper.unref();
     return now;
   } catch (error) {
-    await stop({ folder: root });
-    throw error;
+    const { left } = await stop({ folder: root });
+    if (!quit.signal.aborted) throw error;
+    input.destroy(); // nobody waits for the keys any more
+    throw Object.assign(new Error(`it was stopped before it stood, and ${left.length ? `this is LEFT: ${left.join(', ')}` : 'nothing is left of it'}`), { exit_code: 130 });
+  } finally {
+    for (const signal of ENDS) process.off(signal, break_off);
   }
 }
 
@@ -161,7 +176,7 @@ export async function keep({ folder }) {
     })();
     return ending;
   };
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => end(0));
+  for (const signal of ENDS) process.on(signal, () => end(0));
   machine.started = async () => { if (!ending) say({ programs: await programs() }); };
   // One of them that ends by itself takes nobody with it: the app goes on with what is left, and `stop` says so.
   machine.ended = (name) => { if (!ending) say({ gone: [...(state.gone ?? []), name] }); };
@@ -243,7 +258,7 @@ export async function play({ folder, call }) {
   const { checks } = everywhere({ call, bytes, report, server, folder: now.place, own: [place], secrets: { relay: now.relay_secret, token: now.paired.token }, heard });
   writeFileSync(join(place, 'seen.json'), JSON.stringify({ call: call.name, companies: now.companies ?? [], rows, checks: checks.map(({ name, state }) => ({ name, state })) }, null, 1));
   const text = `${seenTable(rows)}\n\n${table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])])}`;
-  return { place, rows, checks, text, ok: rows.every(({ came }) => came) && checks.every(({ state }) => state !== 'wrong') };
+  return { place, rows, checks, text, ok: rows.every(({ came }) => came !== false) && checks.every(({ state }) => state !== 'wrong') };
 }
 
 /** Where the app finds it. The name and not the number: that is what the app's own page shows as an example. */

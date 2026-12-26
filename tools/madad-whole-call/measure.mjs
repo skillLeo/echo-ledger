@@ -228,7 +228,7 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
     row('a red line stays, s', seconds(red.middle), red.n ? `${seconds(red.most)}, ${seconds(red.longest)} the longest of ${red.n}` : ''),
     row('red lines still there at the end', red.still),
     row('second ear answers, ms', whole(ear2.middle), `${whole(ear2.most)}, ${ear2.n} clips`),
-    row('cost, US cents', cents(usd.live_captions + usd.call_checks), `${cents(usd.live_captions)} live, ${cents(usd.call_checks)} second ear`),
+    row('cost, US cents', cents(usd.live_captions + usd.call_checks), `${cents(usd.live_captions)} live, ${cents(usd.call_checks)} second ear and models`),
   ];
   return { checks, rows: table_rows, numbers: { ...numbers, ear2, usd } };
 }
