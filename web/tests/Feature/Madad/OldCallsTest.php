@@ -10,10 +10,12 @@ use App\Models\ClientFactSource;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\AiSteps;
 use App\Services\Madad\OldCalls;
 use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Facades\Cache;
@@ -252,7 +254,7 @@ it('takes no second yes while the first one is still being written down', functi
     oldCallsAsk($w, '/read', ['calls' => 3, 'usd' => 0.6])->assertStatus(202);
 });
 
-it('reads nothing while the notes are off, without a key, or before anything can read', function (Closure $off, int $status, string $code) {
+it('reads nothing while the notes are off, without a key, before anything can read, or while the reading is switched off', function (Closure $off, int $status, string $code) {
     $w = oldCallsFile();
     $off($w);
     oldCallsAsk($w)->assertOk()->assertJson(['data' => ['offer' => null, 'off' => ['code' => $code]]]);
@@ -263,6 +265,8 @@ it('reads nothing while the notes are off, without a key, or before anything can
     'the file' => [fn (array $w) => $w['client']->update(['ai_notes' => false]), 409, 'ai_notes_off'],
     'no key' => [fn (array $w) => app(CredentialVault::class)->put('anthropic', 'api_key', ''), 409, 'ai_unavailable'],
     'no model' => [fn (array $w) => app()->offsetUnset(FactModel::class), 409, 'ai_unavailable'],
+    // Admin > AI in calls. The page showed a price here, and its button did nothing and said nothing.
+    'the switch of the reading' => [fn (array $w) => app(AiSteps::class)->set(Paying::STEP, false, 60_000, 5, 50, (int) $w['user']->id), 409, 'ai_unavailable'],
 ]);
 
 it('reads nothing more of a file that went, or once Madad is shut', function (Closure $gone) {

@@ -1530,7 +1530,7 @@ Every answer is the whole state, so an app draws the screen from the last one:
 | 409 | `price_changed` | It costs more than `usd`, or fewer calls fit the credits; `offer` is the new one (`null` for an answer) |
 | 409 | `busy` | Another device said yes at this very moment. Try again in a moment |
 | 409 | `being_read` | This call is being read right now: the answer can be given again when it is done |
-| 409 | `ai_notes_off`, `ai_unavailable` | The file has its AI notes off, or nothing can read |
+| 409 | `ai_notes_off`, `ai_unavailable` | The file has its AI notes off, or nothing can read: no key, no model, or the reading is switched off in Admin |
 | 403 | `ai_budget_reached`, `feature_not_in_plan`, `turned_off` | As for the call notes |
 | 422 | `no_such_voice` | Not one of the two voices, or nobody asked for this call to be read |
 
