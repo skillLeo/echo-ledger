@@ -51,7 +51,7 @@ it('writes one yes when a slow phone sends the same press twice at the same mome
     $press = [...pageForm(pageGet($token)), 'answer' => 'yes', 'name' => 'James Carter'];
     $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($token, $press)->assertOk());
 
-    pagePost($token, $press)->assertOk()->assertSee('Thank you');
+    pagePost($token, $press)->assertOk()->assertSee('Both of you said yes.');
     expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent', 'yes']);
 });
 

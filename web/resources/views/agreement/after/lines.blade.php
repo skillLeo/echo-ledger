@@ -41,16 +41,16 @@
 @endif
 <p class="t2 call">{{ $when }}</p>
 @php($groups = collect($look->groups())->groupBy(fn (array $group): string => match ($group['group']) {
-    'open', 'not_included' => 'pair',
+    'open', 'not_included' => 'beside',
     'terms' => 'last',
     default => 'first',
 }))
 @foreach ($groups->get('first', []) as $group)
     @include('agreement.after.group')
 @endforeach
-@if ($groups->has('pair'))
-    <div class="pair">
-        @foreach ($groups['pair'] as $group)
+@if ($groups->has('beside'))
+    <div class="beside">
+        @foreach ($groups['beside'] as $group)
             @include('agreement.after.group')
         @endforeach
     </div>

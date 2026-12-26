@@ -116,6 +116,7 @@
 
         .done { display: flex; flex-direction: column; padding: 12px 18px 20px; text-align: center; }
         .ring { flex: none; display: flex; align-items: center; justify-content: center; width: 82px; height: 82px; margin: 0 auto 8px; border: 1px solid var(--line2); border-radius: 50%; background: var(--card); color: var(--acc); }
+        [lang="ur"] .ring { margin-bottom: 20px; }
         .ring.good { border-color: var(--okl); background: var(--okb); color: var(--ok); }
         .ring svg { width: 42px; height: 42px; }
         h1.good { font-size: 1.875rem; color: var(--ok); }
@@ -166,8 +167,8 @@
             h1, .h1 { font-size: 1.875rem; }
             .page > main > .h1, .page > main > h1, .page > main > .call, .page > main > .by { padding: 0 14px; }
             .page > .done > h1 { padding: 0; }
-            .pair { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-gap: 12px; }
-            .pair .not_included { order: -1; }
+            .beside { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-gap: 12px; }
+            .beside .not_included { order: -1; }
             .price_dates { border: 0; border-radius: 12px 12px 0 0; margin-top: 26px; }
             .price_dates li { display: grid; grid-template-columns: 190px minmax(0, 1fr); grid-gap: 0 12px; align-items: center; padding: 10px 14px; }
             .price_dates .k { grid-column: 1; grid-row: 1 / span 9; }
