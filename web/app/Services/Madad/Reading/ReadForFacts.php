@@ -64,6 +64,7 @@ final class ReadForFacts
         private readonly ClientWorkspace $workspace,
         private readonly PlanLimits $plans,
         private readonly Workspaces $workspaces,
+        private readonly Paying $paying,
     ) {}
 
     /** Transcript::saved: a call has words now, or other ones. */
@@ -332,10 +333,10 @@ final class ReadForFacts
         return ! $person->isSuspended() && $this->workspaces->roleOf($person, $workspaceId)?->records() === true;
     }
 
-    /** As the call notes: the file has them on, and the plan of its person has them. */
+    /** As the call notes: the file has them on, and the plan of its person has them. And reading is switched on in Admin. */
     public function mayAsk(Client $file, User $person): bool
     {
-        return $file->ai_notes && $this->records($person, (int) $file->workspace_id) && $this->plans->allows((int) $file->workspace_id, 'ai_notes', (int) $person->id);
+        return $file->ai_notes && $this->paying->isOn() && $this->records($person, (int) $file->workspace_id) && $this->plans->allows((int) $file->workspace_id, 'ai_notes', (int) $person->id);
     }
 
     /** A second engine still hears the unsure words, and we know that it will. */

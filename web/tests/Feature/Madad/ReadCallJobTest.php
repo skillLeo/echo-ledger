@@ -286,7 +286,7 @@ it('reads a long call in parts, each saved by itself, and a line that two parts 
         $seen[] = [readJobSource($w)->state, count(readJobFacts($w))];
     };
     readJobRun();
-    expect($this->model->lines)->toBe([450, 450, 40])
+    expect($this->model->lines)->toBe([200, 200, 40])
         ->and($seen)->toBe([['reading', 0], ['reading', 1], ['reading', 2]])
         ->and(readJobSource($w)->only(['state', 'tries']))->toBe(['state' => 'read', 'tries' => 1])
         ->and(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 accepted', 'website-price 5000 accepted']);
@@ -739,14 +739,14 @@ it('goes on after the part that was paid last, whatever came between', function 
     $w = readJobLong(readJobFile());
     $this->model->during = fn (int $question) => $question === 2 ? $stops($w) : null;
     readJobRun();
-    expect(readJobSource($w)->only(['state', 'reason', 'parts']))->toBe([...$state, 'parts' => 2])->and($this->model->lines)->toBe([450, 450]);
+    expect(readJobSource($w)->only(['state', 'reason', 'parts']))->toBe([...$state, 'parts' => 2])->and($this->model->lines)->toBe([200, 200]);
 
     $again();
     $this->travel(1)->days();
     Cache::flush();
     app(ReadForFacts::class)->nightly();
     readJobRun();
-    expect($this->model->lines)->toBe([450, 450, 40])->and(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 offered', 'website-price 5000 offered'])
+    expect($this->model->lines)->toBe([200, 200, 40])->and(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 offered', 'website-price 5000 offered'])
         ->and(readJobSource($w)->only(['state', 'parts']))->toBe(['state' => 'read', 'parts' => 0]);
 })->with([
     'the money of the month is used up' => [fn (array $w) => app(SettingsRepository::class)->set('client_ai.monthly_usd', 0), fn () => app(SettingsRepository::class)->set('client_ai.monthly_usd', 5), ['state' => 'waiting', 'reason' => 'money']],
@@ -784,7 +784,7 @@ it('hides the old price of a call that is read in part and waits, as soon as its
     $this->travel(1)->days();
     app(ReadForFacts::class)->nightly();
     readJobRun();
-    expect(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 offered', 'website-price 6000 offered'])->and($this->model->lines)->toBe([450, 450, 40]);
+    expect(readJobFacts($w))->toBe(['- ? said', 'app-price 3000 offered', 'website-price 6000 offered'])->and($this->model->lines)->toBe([200, 200, 40]);
 });
 
 it('looks at words that were saved right before the call was taken with the old ones', function () {

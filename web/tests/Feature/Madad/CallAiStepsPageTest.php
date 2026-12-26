@@ -244,7 +244,7 @@ it('says what happens at a limit, and counts what all limits together cost for o
     app(AiSteps::class)->set('first_look', true, 1200, 1000, 15, 0);
     $this->signInAsAdmin();
     $page = ($this->openPage)();
-    expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('together: US$5.25 for one call at the most. The kinds that are on now: US$0.15.');
+    expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('together: US$8.60 for one call at the most. The kinds that are on now: US$0.15.');
 
     $page->fillForm(['asks' => ['first_look' => ['cents' => 1000], 'sentence' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
     expect(($this->text)($page))->toContain('together: US$15.10 for one call at the most. The kinds that are on now: US$11.30.');
@@ -286,7 +286,7 @@ it('says what its limits do in Urdu too', function () {
     app()->setLocale('ur');
     $text = ($this->text)(($this->openPage)());
 
-    $filled = ['all' => 'US$5.25', 'on' => 'US$0.00', 'fields' => 'Most questions in one call'];
+    $filled = ['all' => 'US$8.60', 'on' => 'US$0.00', 'fields' => 'Most questions in one call'];
     foreach (CallAiSteps::LIMITS as $sentence) {
         $said = __($sentence, $filled);
         expect($said)->toMatch('/\p{Arabic}/u')->not->toMatch('/:[a-z]/')->and($text)->toContain($said)->not->toContain(__($sentence, $filled, 'en'));

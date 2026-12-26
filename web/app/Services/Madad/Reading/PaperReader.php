@@ -46,8 +46,8 @@ use Throwable;
  */
 final class PaperReader
 {
-    /** So many lines, or so many letters, of a paper without pages are asked about at once: about twelve pages. */
-    private const LINES = 450;
+    /** So many lines, or so many letters, of a paper without pages are asked about at once: about five pages of a price list (CallReader::PART). */
+    private const LINES = 200;
 
     private const LETTERS = 40_000;
 
@@ -82,6 +82,7 @@ final class PaperReader
         private readonly PageText $pages,
         private readonly PaperPrice $price,
         private readonly ClientWorkspace $workspace,
+        private readonly Paying $paying,
         private readonly RecordingFiles $files,
         private readonly Saver $saver,
         private readonly SettingsRepository $settings,
@@ -144,8 +145,7 @@ final class PaperReader
                     return $over('waiting', $why, asked: false);
                 }
             }
-            $pay = fn (string $purpose): Closure => fn (array $worst, Closure $call): array => $this->spend($file, $purpose, $worst, $call);
-            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pages, $pay('file')));
+            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pages, fn (array $worst, Closure $call): array => $this->spend($file, $worst, $call)));
             if ($read['why'] !== null) {
                 return $not($read['why']);
             }
@@ -166,7 +166,7 @@ final class PaperReader
             }
             $near = max(0, $from - self::BEFORE);
             $claims = ! $hasWords ? new Claims([]) : PaidCall::forProject($file, null,
-                fn (): Claims => $this->model->read('document', self::readable(array_slice($lines, $near, $to - $near)), $door->topics(), $pay('paper_facts')));
+                fn (): Claims => $this->model->read('document', self::readable(array_slice($lines, $near, $to - $near)), $door->topics(), $this->paying->of($file, 'paper_facts')));
             $refs = array_flip(array_column($own, 'ref'));
             $claims = (new Claims(array_values(array_filter($claims->claims, static fn (Claim $claim): bool => isset($refs[$claim->ref]))), $claims->topics))->where($lines);
             // Which numbers of a line are sure takes time, so only the lines that were pointed at are looked at for it.
@@ -179,7 +179,7 @@ final class PaperReader
 
             return null;
         } catch (NotRead $e) {
-            return $over($e->later && $taken['try'] < self::TRIES ? 'waiting' : 'failed', $e->why);
+            return $over($e->later && (! $e->asked || $taken['try'] < self::TRIES) ? 'waiting' : 'failed', $e->why, $e->asked);
         } catch (ApiError $e) {
             // Nothing was asked: no key, turned off, or the money of the month is used up. It waits for better days.
             return $over('waiting', $e->apiCode() === 'ai_budget_reached' ? 'money' : 'key', asked: false);
@@ -366,9 +366,9 @@ final class PaperReader
      * @param  Closure(): array<string, mixed>  $call
      * @return array<string, mixed>
      */
-    private function spend(Client $file, string $purpose, array $worst, Closure $call): array
+    private function spend(Client $file, array $worst, Closure $call): array
     {
-        return $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], $purpose, $worst, $call);
+        return $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], 'file', $worst, $call);
     }
 
     /** The file as it was sent, or the words of a pasted text. */

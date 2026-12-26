@@ -279,8 +279,8 @@ it('reads a long text in parts, by its lines and by its letters, and nothing is 
     expect(array_map(static fn (string $fact): string => strtok($fact, ' '), paperFacts($paper)))->toBe($places)
         ->and(array_column($this->model->asked, 0))->toBe($first)->and(paperPaid())->toBe(['client_paper_facts' => count($first)]);
 })->with([
-    'many lines' => [paperText(1000, array_fill_keys([1, 440, 450, 451, 900, 901, 1000], 'The website is 5,000 riyals.')), ['L1', 'L440', 'L450', 'L451', 'L900', 'L901', 'L1000'], ['L1', 'L431', 'L881']],
-    'exactly one part' => [paperText(450, [450 => 'The website is 5,000 riyals.']), ['L450'], ['L1']],
+    'many lines' => [paperText(500, array_fill_keys([1, 190, 200, 201, 400, 401, 500], 'The website is 5,000 riyals.')), ['L1', 'L190', 'L200', 'L201', 'L400', 'L401', 'L500'], ['L1', 'L181', 'L381']],
+    'exactly one part' => [paperText(200, [200 => 'The website is 5,000 riyals.']), ['L200'], ['L1']],
     'few lines, very long' => [implode("\n", array_map(static fn (int $n): string => str_repeat('Nothing of money. ', 440).($n % 4 === 1 ? 'The website is 5,000 riyals.' : 'Good.'), range(1, 11))), ['L1', 'L5', 'L9'], ['L1', 'L1', 'L1']],
 ]);
 
@@ -355,7 +355,7 @@ it('says that a file is gone from the disk', function () {
 });
 
 it('ends a long paper whose file goes between two parts', function () {
-    $paper = paperOf($this->w, paperText(900, [1 => 'The website is 5,000 riyals.']), 'text/plain');
+    $paper = paperOf($this->w, paperText(400, [1 => 'The website is 5,000 riyals.']), 'text/plain');
     readPaper($this->w, $paper, paperReader($this->model), toItsEnd: false);
     Storage::disk('recordings')->delete((string) $paper->path);
 
@@ -438,7 +438,7 @@ it('asks once when two workers have the same paper, and not again when it was re
 });
 
 it('asks once when the job of a next part comes twice', function () {
-    $paper = paperOf($this->w, paperText(900, [1 => 'The website is 5,000 riyals.', 900 => 'The app is 3,000 riyals.']), null);
+    $paper = paperOf($this->w, paperText(400, [1 => 'The website is 5,000 riyals.', 400 => 'The app is 3,000 riyals.']), null);
     $reader = paperReader($this->model);
     readPaper($this->w, $paper, $reader, toItsEnd: false);
     $going = Queue::pushed(ReadForFactsJob::class)->sole()->going;
@@ -446,11 +446,11 @@ it('asks once when the job of a next part comes twice', function () {
     readPaper($this->w, $paper, $reader, going: $going);
     readPaper($this->w, $paper, $reader, going: $going);
 
-    expect($this->model->asked)->toHaveCount(2)->and(paperFacts($paper))->toBe(['L1 website-price 5000 ok', 'L900 app-price 3000 ok'])->and(paperState($paper)['state'])->toBe('read');
+    expect($this->model->asked)->toHaveCount(2)->and(paperFacts($paper))->toBe(['L1 website-price 5000 ok', 'L400 app-price 3000 ok'])->and(paperState($paper)['state'])->toBe('read');
 });
 
 it('says to look only when no number of any part is sure', function (string $first, string $last, ?string $reason) {
-    $paper = paperOf($this->w, paperText(900, [1 => $first, 900 => $last]), null);
+    $paper = paperOf($this->w, paperText(400, [1 => $first, 400 => $last]), null);
 
     readPaper($this->w, $paper, paperReader($this->model));
 
@@ -463,9 +463,9 @@ it('says to look only when no number of any part is sure', function (string $fir
 ]);
 
 it('ends with nothing of it when the words are other ones by the next part', function () {
-    $paper = paperOf($this->w, paperText(900, [1 => 'The website is 5,000 riyals.', 900 => 'The app is 3,000 riyals.']), null);
+    $paper = paperOf($this->w, paperText(400, [1 => 'The website is 5,000 riyals.', 400 => 'The app is 3,000 riyals.']), null);
     readPaper($this->w, $paper, paperReader($this->model), toItsEnd: false);
-    $paper->update(['text' => paperText(900, [1 => 'The website is 4,000 riyals.', 900 => 'The app is 2,000 riyals.'])]);
+    $paper->update(['text' => paperText(400, [1 => 'The website is 4,000 riyals.', 400 => 'The app is 2,000 riyals.'])]);
 
     readPaper($this->w, $paper, paperReader($this->model), going: Queue::pushed(ReadForFactsJob::class)->sole()->going);
 
@@ -488,7 +488,7 @@ it('goes on after the part that was paid when a later one had to wait, and still
 });
 
 it('asks nobody once more about a part whose worker never came back, and leaves no half of the paper', function () {
-    $paper = paperOf($this->w, paperText(900, [1 => 'The website is 5,000 riyals.', 900 => 'The app is 3,000 riyals.']), null);
+    $paper = paperOf($this->w, paperText(400, [1 => 'The website is 5,000 riyals.', 400 => 'The app is 3,000 riyals.']), null);
     $reader = paperReader($this->model);
     readPaper($this->w, $paper, $reader, toItsEnd: false);
     $going = Queue::pushed(ReadForFactsJob::class)->sole()->going;
