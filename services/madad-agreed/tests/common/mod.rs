@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use madad_agreed::{Deals, FilePoint, News, Now, Out, Said};
+use madad_agreed::{Deals, FilePoint, KnownPoint, News, Now, Out, Said};
 use madad_core::key_facts::{Fact as Core, answer, read};
 use madad_core::text::fold;
 use madad_record::record::*;
@@ -154,6 +154,8 @@ pub struct Seen {
     /// Beside the last of them: which points were agreed here, which topics before, and which points the readers keep.
     pub here: Vec<String>,
     pub before: Vec<String>,
+    /// The version and the yes of each of these topics.
+    pub before_of: Vec<(u32, String)>,
     pub keeps: Vec<String>,
     pub cards: Vec<Card>,
     /// The green card that is out.
@@ -169,7 +171,9 @@ impl Seen {
             match one {
                 Out::Changed(changed) => {
                     self.here = changed.made_here;
-                    self.before = changed.before.into_iter().map(|topic| topic.id).collect();
+                    let of = |known: &KnownPoint| (known.version, known.yes.clone().unwrap_or_default());
+                    self.before_of = changed.before.iter().map(of).collect();
+                    self.before = changed.before.into_iter().map(|known| known.topic.id).collect();
                     self.keeps = changed.deal.keeps;
                     self.deals.push(changed.deal.item);
                 }

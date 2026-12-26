@@ -15,6 +15,7 @@ fn known(id: &str, version: u32, topic: Topic) -> KnownPoint {
         id: id.to_string(),
         version,
         topic,
+        yes: (version > 0).then(|| format!("them-{version}")),
     }
 }
 
@@ -45,6 +46,9 @@ fn a_new_yes_is_counted_on_from_what_the_app_has() {
     assert!(deal.items.is_empty() && deal.state != AgreedState::Agreed);
     assert_eq!(call.seen.keeps, ["ag-2", "ag-4"]);
     assert_eq!(call.seen.before, ["t-website", "t-app"]);
+    // The server may have an older deal than our user confirmed by hand: this tells which one the app has.
+    let of = [(2, "them-2".to_string()), (1, "them-1".to_string())];
+    assert_eq!(call.seen.before_of, of);
 
     call.them("The website is 4,500 riyals.");
     let item = call.item("t-website").expect("the point");
@@ -67,6 +71,71 @@ fn a_new_yes_is_counted_on_from_what_the_app_has() {
     // A topic that nobody had before gets a number that is free.
     call.them("Care plan is 900 riyals.");
     assert_eq!(call.item("t-care").expect("a new point").id, "ag-5");
+}
+
+/// Of the deal that the app has only their yes is read, and only by its name. In a form that the server does not take it is none.
+#[test]
+fn a_point_of_the_app_says_which_yes_it_stands_on() {
+    let ours = json!({"kind": "this_call", "line_id": "me-8", "start_ms": 1, "end_ms": 2, "said_by": "me", "quote": "x", "quote_lang": "en"});
+    let line = |side: &str, id: &str| json!({"kind": "this_call", "line_id": id, "start_ms": 3, "end_ms": 4, "said_by": side, "quote": "Yes.", "quote_lang": "en"});
+    let by_hand = |said_by: &str, at: &str| json!({"kind": "user", "text": "x", "at": at, "said_by": said_by});
+    let of_file = json!({"kind": "call", "recording_id": "r_1", "said_by": "them", "quote": "x", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00"});
+    const AT: &str = "2027-01-05T11:19:50+03:00";
+    let mut rows = vec![
+        (json!([ours, line("them", "them-9")]), Some("them-9")),
+        // Agreed in another call: that is with the server in any case.
+        (json!([of_file]), None),
+        (json!([line("them", "them-9"), ours]), None),
+        (json!([line("them", "them-9"), by_hand("me", AT)]), None),
+        (json!([ours, line("me", "them-9")]), None),
+        (json!([]), None),
+        (json!("them-9"), None),
+        (json!([ours, {"kind": 7, "said_by": ["them"]}]), None),
+    ];
+    for id in ["them-", "them-1234567890", "me-9", "them-9 ", "them-٩", "them--9", ""] {
+        rows.push((json!([ours, line("them", id)]), None));
+    }
+    for at in [AT, "2027-01-05T08:19:50Z", "2027-01-05T08:19:50.123456Z", "2027-01-05T08:19:50.1-08:00"] {
+        rows.push((json!([ours, by_hand("them", at)]), Some(at)));
+    }
+    for at in ["2027-01-05", "2027-01-05T08:19:50", "2027-01-05 08:19:50Z", "2027-01-05T08:19:50.Z", "2027-01-05T08:19:50.1234567Z", "2027-01-05T08:19:50+0300", "2027-01-05T08:19:5٠Z", "later", ""] {
+        rows.push((json!([ours, by_hand("them", at)]), None));
+    }
+    for (proof, yes) in rows {
+        let deal = json!({"value": {"kind": "a later one"}, "proof": proof});
+        let item = json!({"id": "ag-1", "version": 1, "topic": topic("t-website"), "deal": deal, "offer": {"by": "them"}});
+        let known: KnownPoint = common::from(item);
+        assert_eq!(known.yes.as_deref(), yes, "{proof}");
+        let call = goes_on(vec![known]);
+        assert_eq!(call.seen.keeps, ["ag-1"]);
+        assert_eq!(call.seen.before_of, [(1, yes.unwrap_or_default().to_string())]);
+    }
+    for deal in [json!(null), json!("yes"), json!({"proof": null})] {
+        let nothing = json!({"id": "ag-1", "version": 1, "topic": topic("t-website"), "deal": deal});
+        assert!(common::from::<KnownPoint>(nothing).yes.is_none());
+    }
+    let nothing = json!({"id": "ag-1", "version": 1, "topic": topic("t-website")});
+    assert!(common::from::<KnownPoint>(nothing).yes.is_none());
+}
+
+/// A line of it was corrected in the app: there it is not agreed any more, and whoever has it saved has to hear that. A read back
+/// that runs goes on.
+#[test]
+fn a_deal_that_is_gone_in_the_app_is_told_as_gone() {
+    let mut call = second();
+    call.them("The website is 4,500 riyals.");
+    call.act(|deals, now| deals.read_back(now));
+    let mut gone = known("ag-4", 1, topic("t-app"));
+    gone.yes = None;
+    call.act(|deals, now| deals.goes_on(now, vec![gone]));
+    let of = [(2, "them-2".to_string()), (1, String::new())];
+    assert_eq!(call.seen.before_of, of);
+    assert_eq!(call.seen.keeps, ["ag-2", "ag-4"]);
+    assert!(call.state_now() == AgreedState::ReadingBack);
+    // What it said before that, once more: it is not agreed again by an older version.
+    let older = known("ag-2", 1, topic("t-website"));
+    call.act(|deals, now| deals.goes_on(now, vec![older]));
+    assert_eq!(call.seen.before_of, of);
 }
 
 #[test]
@@ -99,6 +168,31 @@ fn an_older_deal_of_the_file_is_not_shown_as_the_newest() {
         call.them("The website is 4,500 riyals.");
         let item = call.item("t-website").expect("the point");
         assert!(item.id == "ag-3" && item.version == 2 && item.deal.is_none());
+    }
+}
+
+/// Another call agreed on 5,000 while this one goes on, and in this one both had said yes once before the relay was there. The
+/// deal of the file has the same count, and it is not the one of this call.
+#[test]
+fn a_deal_of_the_file_with_the_same_count_is_not_the_one_of_this_call() {
+    let proof = json!([{"kind": "call", "recording_id": "r_1", "start_ms": 1_000, "end_ms": 2_000, "said_by": "them",
+        "quote": "5,000 for the website is fine.", "quote_lang": "en", "at": "2026-12-01T15:12:00+03:00", "playable": true}]);
+    let value = json!({"kind": "amount", "value": 5_000, "unit": "SAR"});
+    let point = FilePoint {
+        topic: topic("t-website"),
+        version: 1,
+        deal: Some(common::from(json!({"value": value, "proof": proof}))),
+        offer: None,
+    };
+    for has_yes in [true, false] {
+        let mut call = Call::new("en");
+        call.file(vec![point.clone()]);
+        let mut of_app = known("ag-1", 1, topic("t-website"));
+        of_app.yes.take_if(|_| !has_yes);
+        call.act(|deals, now| deals.goes_on(now, vec![of_app]));
+        // Without a yes of this call it is the deal of the file that the app shows as well.
+        assert_eq!(call.item("t-website").is_none(), has_yes);
+        assert_eq!(call.seen.before_of.len(), usize::from(has_yes));
     }
 }
 

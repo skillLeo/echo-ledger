@@ -30,7 +30,8 @@ pub use proof::{by_hand, said_by};
 
 use madad_record::input::{Away, FromChecks, FromDeal};
 use madad_record::record::{Card, Deal, Offer, Side, Topic, Worth};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 /// The two clocks at this moment.
 #[derive(Clone, Copy)]
@@ -85,11 +86,57 @@ pub struct FilePoint {
 }
 
 /// A point of the deal as the app has it: which one it is, and how often both sides agreed on it.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 pub struct KnownPoint {
     pub id: String,
     pub version: u32,
     pub topic: Topic,
+    /// The yes of the other side that its deal stands on, by name: their line, or the time of one that our user confirmed by
+    /// hand. `None`: nothing is agreed of it in this call.
+    #[serde(default, rename = "deal", deserialize_with = "their_yes")]
+    pub yes: Option<String>,
+}
+
+/// Nothing else is read of a deal that somebody else says, and never its value. A deal in another form has no yes here, and
+/// the points beside it count all the same.
+fn their_yes<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    let deal = Option::<Value>::deserialize(from)?;
+    // Their yes is the last one of a proof (contract, section 6.3).
+    let proof = deal.as_ref().and_then(|deal| deal["proof"].as_array());
+    let Some(last) = proof.and_then(|proof| proof.last()) else {
+        return Ok(None);
+    };
+    let name = match (last["said_by"].as_str(), last["kind"].as_str()) {
+        (Some("them"), Some("this_call")) => last["line_id"].as_str().filter(|id| is_line_of_them(id)),
+        (Some("them"), Some("user")) => last["at"].as_str().filter(|at| is_time(at)),
+        _ => None,
+    };
+    Ok(name.map(str::to_string))
+}
+
+/// `them-7`: the server takes no other form.
+fn is_line_of_them(id: &str) -> bool {
+    let number = id.strip_prefix("them-").unwrap_or_default();
+    (1..=9).contains(&number.len()) && number.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// `2027-01-05T11:19:50+03:00`, with parts of a second or without: neither does it take another time.
+fn is_time(at: &str) -> bool {
+    let is_like = |text: &str, form: &str| {
+        let same = |(byte, of_form): (u8, u8)| byte == of_form || (of_form == b'0' && byte.is_ascii_digit());
+        text.len() == form.len() && text.bytes().zip(form.bytes()).all(same)
+    };
+    let Some((clock, mut zone)) = at.split_at_checked(19) else {
+        return false;
+    };
+    if let Some(parts) = zone.strip_prefix('.') {
+        zone = parts.trim_start_matches(|c: char| c.is_ascii_digit());
+        if !(1..=6).contains(&(parts.len() - zone.len())) {
+            return false;
+        }
+    }
+    let is_zone = zone == "Z" || is_like(zone, "+00:00") || is_like(zone, "-00:00");
+    is_like(clock, "0000-00-00T00:00:00") && is_zone
 }
 
 /// The whole deal, for the app and for whoever saves it.
@@ -98,9 +145,10 @@ pub struct Changed {
     pub deal: FromDeal,
     /// The ids of the points with an agreement of this call that was made here.
     pub made_here: Vec<String>,
-    /// What both sides agreed on in this call, and not here ([`Deals::goes_on`]). Nobody knows here what it was. A topic that
-    /// the server has with an older value than the app is not among them: better nothing agreed there than a wrong number.
-    pub before: Vec<Topic>,
+    /// What the app had before this relay was there ([`Deals::goes_on`]). Nobody knows here what it was. The server may have an
+    /// older value than the app, so each says its version and its yes, and one that is known to be older there is not among
+    /// them: better nothing agreed there than a wrong number. One without a yes is not agreed in this call as the app has it.
+    pub before: Vec<KnownPoint>,
 }
 
 /// One frozen point of a read back: all that the sentence to say needs.

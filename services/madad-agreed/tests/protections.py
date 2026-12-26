@@ -14,7 +14,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-A, D, F, L, V = "answer.rs", "deals.rs", "forms.rs", "lines.rs", "value.rs"
+A, B, D, F, L, V = "answer.rs", "lib.rs", "deals.rs", "forms.rs", "lines.rs", "value.rs"
 
 # What it protects, the file, the code, and the code without the protection. "[[ ]]" marks the condition when more code is
 # needed to find the place. Code with `out(N)` takes the place of the whole piece.
@@ -159,6 +159,17 @@ ALL = [
     ("a point that is not known here is not shown", D, "[[offer.is_none() && self.is_known(k)]] { continue; }", "false"),
     ("a new yes makes the point one of ours", D, "self.known.retain(|known| known.id != point.id)", "if !crate::out(N) { self.known.retain(|known| known.id != point.id) }"),
     ("the server does not keep an older value than the app has", D, "known.version > 0 && [[!self.outdated.contains(&known.id)]]", "true"),
+    ("a deal of the file with the same count is not the one of this call", D, "point.version >= known.version && [[is_closed_here]]", "true"),
+    ("the deal of the file that the app shows is the same one", D, "[[known.yes.is_none()]] || self.closed", "false"),
+    ("a yes that is gone in the app is gone here", D, "old.yes = known.yes;", "if !crate::out(N) { old.yes = known.yes; }"),
+    ("that is told at once", D, "if !is_new { self.send(Reason::FactChanged, &mut out);", "if !is_new { if !crate::out(N) { self.send(Reason::FactChanged, &mut out); }"),
+    ("an older word of the app changes no yes", D, "if [[known.version >= old.version]]", "true"),
+    ("a line of them has the form that the server takes", B, ".filter(|id| [[is_line_of_them(id)]])", "true"),
+    ("its number is not too long", B, "[[(1..=9).contains(&number.len())]]", "true"),
+    ("and has digits only", B, "[[number.bytes().all(|byte| byte.is_ascii_digit())]]", "true"),
+    ("so has a time", B, ".filter(|at| [[is_time(at)]])", "true"),
+    ("a time has its zone", B, "&& [[is_zone]]", "true"),
+    ("and not too many parts of a second", B, "[[!(1..=6).contains(&(parts.len() - zone.len()))]]", "false"),
     ("what was agreed here is out of date once the app has a newer one", D, "if [[!std::mem::take(&mut point.made).is_empty()]] { self.outdated", "if !std::mem::take(&mut point.made).is_empty() && !crate::out(N) { self.outdated"),
     ("a new yes counts more than what the app had", D, "[[!point.made.is_empty()]] { point.version += 1; self.known.remove(j);", "false"),
     ("only an agreement has a date", D, ".filter(|_| self.state == State::Agreed); Agreed", ".filter(|_| self.state == State::Agreed || crate::out(N)); Agreed"),

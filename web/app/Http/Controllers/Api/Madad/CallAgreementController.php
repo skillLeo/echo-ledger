@@ -38,7 +38,8 @@ use Throwable;
  * @phpstan-type Words array<string, array{0: string, 1: string}>
  * @phpstan-type Line array<string, string|int>
  * @phpstan-type Topic array{topic: string|null, words: Words, ...}
- * @phpstan-type DealPoint array{call: string, topic: string|null, value: array<string, mixed>, words: Words, proof: array{value: list<Line>, me: Line, them: Line}}
+ * @phpstan-type Kept array{topic: string|null, version: int|null, yes: string|null, words: Words}
+ * @phpstan-type DealPoint array{call: string, topic: string|null, version?: int, value: array<string, mixed>, words: Words, proof: array{value: list<Line>, me: Line, them: Line}}
  */
 final class CallAgreementController extends Controller
 {
@@ -61,6 +62,8 @@ final class CallAgreementController extends Controller
     private const TIME = '/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)$/D';
 
     private const ID = '/^[0-9a-hjkmnp-tv-z]{26}$/iD';
+
+    private const THEIR_LINE = '/^them-\d{1,9}$/D';
 
     public function __construct(
         private readonly CallRights $rights,
@@ -107,7 +110,7 @@ final class CallAgreementController extends Controller
      * Which ones those are is known only here, behind the lock of the file: then nothing is written, and the answer is how to
      * do it all once more with [$also] locked too.
      *
-     * @param  array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, points: list<DealPoint>, keeps: list<Topic>}  $sent
+     * @param  array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, yes_at: CarbonImmutable|null, points: list<DealPoint>, keeps: list<Kept>}  $sent
      * @param  list<string>|null  $also  the other recordings of the file; null: nobody asked for them yet
      * @return array{saved: bool, agreement: string|null, version: int|null}|Closure(): array{saved: bool, agreement: string|null, version: int|null}
      */
@@ -130,7 +133,7 @@ final class CallAgreementController extends Controller
         if (! $goesOn || $call->ticket_ends_at === null || $call->ticket_ends_at->lt($late)) {
             throw new ApiError(409, 'call_over', 'This call ended too long ago.');
         }
-        $at = $sent['at']->utc()->format('Y-m-d\TH:i:s.u\Z');
+        [$at, $yesAt] = [self::written($sent['at']), $sent['yes_at'] === null ? null : self::written($sent['yes_at'])];
         // Nothing of this call is agreed any more. That asks for no file: another one may have been chosen since, and what the
         // call agreed goes in each of them.
         if ($sent['points'] === [] && $sent['keeps'] === []) {
@@ -208,6 +211,8 @@ final class CallAgreementController extends Controller
         }
         foreach ($next as ['previous' => $previous, 'points' => $all]) {
             $root = $previous === null ? null : $previous['root_id'] ?? $previous['id'];
+            // When a point only goes, nobody said yes to anything now.
+            $same = $yesAt === null && $previous !== null && self::hasNoNewYes($points, $previous['lines']['points']) ? $previous : null;
             $door->addAgreement(
                 $this->shown($sent['langs'], $all, $person, $recording),
                 array_map(static fn (array $point): array => ['topic' => $point['topic'], 'value' => $point['value']], $all),
@@ -218,10 +223,9 @@ final class CallAgreementController extends Controller
                     // The recording stands there only while it is filed in this file; `lines` names the call in any case.
                     'capture_session_id' => $recording->client_id === $file ? $callId : null,
                     'status' => 'agreed',
-                    // The app's clock may be wrong: never before the call, never in the future. When a point only goes, nobody said
-                    // yes to anything now.
-                    'agreed_at' => $points === [] && $previous !== null ? $previous['agreed_at'] : $sent['at']->utc()->max($recording->created_at)->min(now()),
-                    'lines' => self::lines($callId, $at, $all),
+                    // The app's clock may be wrong: never before the call, never in the future.
+                    'agreed_at' => $same['agreed_at'] ?? ($sent['yes_at'] ?? $sent['at'])->utc()->max($recording->created_at)->min(now()),
+                    'lines' => self::lines($callId, $at, $yesAt ?? $same['lines']['yes_at'] ?? $same['lines']['at'] ?? $at, $all),
                 ],
             );
         }
@@ -283,13 +287,14 @@ final class CallAgreementController extends Controller
      * the place in the call stays, and a value and a yes are short.
      *
      * @param  list<DealPoint>  $points
-     * @return array{call: string, at: string, points: list<DealPoint>}
+     * @param  string  $yesAt  when both had said yes, as the app has it: by that it knows which version is saved
+     * @return array{call: string, at: string, yes_at: string, points: list<DealPoint>}
      */
-    private static function lines(string $callId, string $at, array $points): array
+    private static function lines(string $callId, string $at, string $yesAt, array $points): array
     {
         foreach ([null, 300, 120, 40] as $letters) {
             $cut = static fn (array $line): array => $letters === null || ! isset($line['quote']) ? $line : [...$line, 'quote' => Str::limit($line['quote'], $letters, '…')];
-            $lines = ['call' => $callId, 'at' => $at, 'points' => array_map(static fn (array $point): array => [...$point, 'proof' => [
+            $lines = ['call' => $callId, 'at' => $at, 'yes_at' => $yesAt, 'points' => array_map(static fn (array $point): array => [...$point, 'proof' => [
                 'value' => array_map($cut, $point['proof']['value']), 'me' => $cut($point['proof']['me']), 'them' => $cut($point['proof']['them']),
             ]], $points)];
             if (strlen((string) json_encode($lines)) <= self::LINES_BYTES) {
@@ -323,9 +328,13 @@ final class CallAgreementController extends Controller
      * again in the call does not know what was agreed before, only that it was. It stands as it was saved, never as anybody
      * says now, and a topic without a saved point is nothing.
      *
+     * Our user can say by hand that both agree while no relay is there, and then the app has a newer value than this server.
+     * So a point is kept only when it has the version and stands on the yes that the app says: a missing one is asked again,
+     * and a wrong number is not.
+     *
      * @param  list<DealPoint>  $old
      * @param  list<DealPoint>  $new
-     * @param  list<Topic>  $keeps
+     * @param  list<Kept>  $keeps
      * @return list<DealPoint>
      */
     private static function together(array $old, array $new, string $callId, array $keeps): array
@@ -336,12 +345,38 @@ final class CallAgreementController extends Controller
             if ($place !== null) {
                 $points[] = $new[$place];
                 unset($new[$place]);
-            } elseif ($point['call'] !== $callId || self::placeOf($point, $keeps) !== null) {
+            } elseif ($point['call'] !== $callId || self::isKept($point, $keeps)) {
                 $points[] = $point;
             }
         }
 
         return [...$points, ...array_values($new)];
+    }
+
+    /**
+     * @param  DealPoint  $point  one that was saved without a version is kept by nobody
+     * @param  list<Kept>  $keeps
+     */
+    private static function isKept(array $point, array $keeps): bool
+    {
+        $named = array_filter($keeps, static fn (array $kept): bool => self::isSameTopic($point, $kept));
+
+        return $named !== [] && array_all($named, static fn (array $kept): bool => $kept['version'] !== null && $kept['yes'] !== null
+            && [$kept['version'], $kept['yes']] === self::yesOf($point));
+    }
+
+    /**
+     * Which yes a point stands on: how often both had agreed on it by then, and their line, or the time of one by hand.
+     *
+     * @param  DealPoint  $point
+     * @return array{int|null, string|null}
+     */
+    private static function yesOf(array $point): array
+    {
+        $them = $point['proof']['them'];
+        $yes = $them['line_id'] ?? $them['at'] ?? null;
+
+        return [$point['version'] ?? null, $yes === null ? null : (string) $yes];
     }
 
     /**
@@ -387,8 +422,16 @@ final class CallAgreementController extends Controller
      */
     private static function placeOf(array $point, array $points): ?int
     {
-        return array_find_key($points, static fn (array $other): bool => $point['topic'] !== null && $other['topic'] !== null
-            ? $point['topic'] === $other['topic'] : self::name($point) === self::name($other));
+        return array_find_key($points, static fn (array $other): bool => self::isSameTopic($point, $other));
+    }
+
+    /**
+     * @param  Topic  $one
+     * @param  Topic  $other
+     */
+    private static function isSameTopic(array $one, array $other): bool
+    {
+        return $one['topic'] !== null && $other['topic'] !== null ? $one['topic'] === $other['topic'] : self::name($one) === self::name($other);
     }
 
     /** @param  Topic  $point */
@@ -399,7 +442,8 @@ final class CallAgreementController extends Controller
 
     /**
      * Whether nothing changed: every point is about the same topic, has the same name in each language, and the same value
-     * with its unit. "Price 5,000" is not "deposit 5,000".
+     * with its unit. "Price 5,000" is not "deposit 5,000". Both may say yes to a value of this call once more, after another
+     * one was named in between: that is the one the app has then, so it is saved, or a later relay could not keep it.
      *
      * @param  list<DealPoint>  $new
      * @param  list<DealPoint>  $old
@@ -408,7 +452,20 @@ final class CallAgreementController extends Controller
     {
         $all = static fn (array $points): array => array_map(static fn (array $point): array => [$point['topic'], array_map(static fn (array $words): string => $words[0], $point['words']), $point['value']], $points);
 
-        return $all($new) === $all($old);
+        return $all($new) === $all($old)
+            && array_all($new, static fn (array $point, int $n): bool => $point['call'] !== $old[$n]['call'] || self::yesOf($point) === self::yesOf($old[$n]));
+    }
+
+    /**
+     * Whether nobody said yes to anything that was not saved before: a point only went, or an older value counts again.
+     *
+     * @param  list<DealPoint>  $new
+     * @param  list<DealPoint>  $old
+     */
+    private static function hasNoNewYes(array $new, array $old): bool
+    {
+        return array_all($new, static fn (array $point): bool => array_any($old, static fn (array $other): bool => $point['call'] === $other['call']
+            && self::isSameTopic($point, $other) && $point['value'] === $other['value'] && self::yesOf($point)[1] === self::yesOf($other)[1]));
     }
 
     /**
@@ -438,12 +495,12 @@ final class CallAgreementController extends Controller
     /**
      * The message, or 422. Only what is named here is taken. A refusal names the place, never what was sent.
      *
-     * @return array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, points: list<DealPoint>, keeps: list<Topic>}
+     * @return array{call: string, file_v: int, langs: non-empty-list<string>, at: CarbonImmutable, yes_at: CarbonImmutable|null, points: list<DealPoint>, keeps: list<Kept>}
      */
     private static function read(mixed $body): array
     {
-        if (! is_array($body) || array_diff_key($body, ['call' => 0, 'file_v' => 0, 'langs' => 0, 'agreed_at' => 0, 'items' => 0, 'keeps' => 0]) !== []) {
-            throw self::refused('The body holds call, file_v, langs, agreed_at, items and keeps, and nothing else.');
+        if (! is_array($body) || array_diff_key($body, ['call' => 0, 'file_v' => 0, 'langs' => 0, 'agreed_at' => 0, 'yes_at' => 0, 'items' => 0, 'keeps' => 0]) !== []) {
+            throw self::refused('The body holds call, file_v, langs, agreed_at, yes_at, items and keeps, and nothing else.');
         }
         $callId = $body['call'] ?? null;
         if (! is_string($callId) || preg_match(self::ID, $callId) !== 1) {
@@ -462,6 +519,7 @@ final class CallAgreementController extends Controller
             throw self::refused('langs lists the languages of the card, each once: en, ar, ur.');
         }
         $at = self::time($body['agreed_at'] ?? null) ?? throw self::refused('agreed_at is a date and time with its offset.');
+        $yesAt = isset($body['yes_at']) ? self::time($body['yes_at']) ?? throw self::refused('yes_at is a date and time with its offset.') : null;
         if (! is_array($items) || ! array_is_list($items) || count($items) > self::MOST_POINTS) {
             throw self::refused('items is a list of at most '.self::MOST_POINTS.' points; an empty one takes back what this call agreed.');
         }
@@ -480,14 +538,21 @@ final class CallAgreementController extends Controller
         $keeps = [];
         foreach ($kept as $place => $topic) {
             $no = 'keeps '.($place + 1);
-            if (! is_array($topic) || array_diff_key($topic, ['id' => 0, 'names' => 0]) !== []) {
-                throw self::refused("{$no} holds id and names, and nothing that was agreed.");
+            if (! is_array($topic) || array_diff_key($topic, ['id' => 0, 'version' => 0, 'yes' => 0, 'names' => 0]) !== []) {
+                throw self::refused("{$no} holds id, version, yes and names, and nothing that was agreed.");
             }
             [$id, $names] = self::topic($topic, $no);
-            $keeps[] = ['topic' => $id, 'words' => array_map(static fn (string $name): array => [$name, ''], $names)];
+            // The app says these two. One that cannot be right keeps nothing, and the rest of the message counts all the same:
+            // it may be the one that takes a deal back.
+            [$count, $yes] = [$topic['version'] ?? null, $topic['yes'] ?? null];
+            $keeps[] = [
+                'topic' => $id, 'version' => is_int($count) && $count > 0 ? $count : null,
+                'yes' => is_string($yes) && (preg_match(self::THEIR_LINE, $yes) === 1 || self::time($yes) !== null) ? $yes : null,
+                'words' => array_map(static fn (string $name): array => [$name, ''], $names),
+            ];
         }
 
-        return ['call' => $callId, 'file_v' => $version, 'langs' => $languages, 'at' => $at, 'points' => $points, 'keeps' => $keeps];
+        return ['call' => $callId, 'file_v' => $version, 'langs' => $languages, 'at' => $at, 'yes_at' => $yesAt, 'points' => $points, 'keeps' => $keeps];
     }
 
     /** @return DealPoint */
@@ -495,7 +560,12 @@ final class CallAgreementController extends Controller
     {
         // An item with an `offer` is not agreed yet, so it is refused with every other name that is not known here.
         if (! is_array($item) || array_diff_key($item, ['id' => 0, 'version' => 0, 'topic' => 0, 'deal' => 0, 'words' => 0]) !== []) {
-            throw self::refused("{$no} holds topic, deal and words, and nothing that is still open.");
+            throw self::refused("{$no} holds id, version, topic, deal and words, and nothing that is still open.");
+        }
+        // Without one the point is saved, and no later relay can keep it.
+        $version = $item['version'] ?? null;
+        if ($version !== null && (! is_int($version) || $version < 1)) {
+            throw self::refused("{$no}: version is the number that the app has of this point, 1 or more.");
         }
         [$topic, $names] = self::topic($item['topic'] ?? null, $no);
         $deal = is_array($item['deal'] ?? null) ? $item['deal'] : [];
@@ -510,7 +580,7 @@ final class CallAgreementController extends Controller
             $both[$language] = [$names[$language], $said];
         }
 
-        return ['call' => $callId, 'topic' => $topic, 'value' => $value, 'words' => $both, 'proof' => self::proof($deal['proof'] ?? null, $value, $no)];
+        return ['call' => $callId, 'topic' => $topic, ...($version === null ? [] : ['version' => $version]), 'value' => $value, 'words' => $both, 'proof' => self::proof($deal['proof'] ?? null, $value, $no)];
     }
 
     /** @return array{string, array<string, string>} the id of a topic, and its name in every language */
@@ -729,6 +799,11 @@ final class CallAgreementController extends Controller
         } catch (Throwable) {
             return null;
         }
+    }
+
+    private static function written(CarbonImmutable $time): string
+    {
+        return $time->utc()->format('Y-m-d\TH:i:s.u\Z');
     }
 
     private static function refused(string $why): ApiError

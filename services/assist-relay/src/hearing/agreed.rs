@@ -7,8 +7,8 @@
 //!   the words of the second one must be a yes as well. What an ear heard was said at the place it listened to, wherever the
 //!   app puts the line later.
 //! - **The state** of the agreement comes from here and from nowhere else. An app that sends `agreed.changed`, a fact or a
-//!   corrected line changes nothing by that. Of `agreed.changed` only the names of the points and their versions are read: a
-//!   relay that was not there from the beginning goes on from them ([`Deals::goes_on`]).
+//!   corrected line changes nothing by that. Of `agreed.changed` only the names of the points are read, their versions
+//!   and which yes each stands on: a relay that was not there from the beginning goes on from them ([`Deals::goes_on`]).
 //! - **While no second ear can hear,** a value stands as the app has it, and both yeses are only possible by our user's own
 //!   hand. The proof then says so. When an ear is there again, only what stands in such an agreement stays.
 //!
@@ -146,6 +146,8 @@ pub(super) struct CallAgreed {
     ms: u64,
     /// The last time of day that was given out. Each one is later than the one before.
     said_at: i64,
+    /// The one of the step that runs now.
+    step_at: String,
     deals: Deals,
     rows: HashMap<String, Row>,
     /// When old lines are looked for next.
@@ -155,8 +157,8 @@ pub(super) struct CallAgreed {
     commands: VecDeque<String>,
     /// The points of the newest `agreed.changed`, until their file is open here.
     known: Option<Known>,
-    /// What both sides agreed on in this call before this relay was there, by its topics.
-    before: Vec<Topic>,
+    /// What both sides agreed on in this call before this relay was there: which one the app has of each topic.
+    before: Vec<KnownPoint>,
     /// The deal as the app has it, and the open green card.
     deal: Option<FromDeal>,
     card: Option<(String, Value)>,
@@ -164,6 +166,8 @@ pub(super) struct CallAgreed {
     is_new: bool,
     /// What was given to be saved last, and what before that.
     wanted: [Vec<Value>; 2],
+    /// When both had said yes to each of these two.
+    yes_of: [Option<String>; 2],
     say: VecDeque<Word>,
     to_read: Option<ToRead>,
     counts: Counts,
@@ -228,6 +232,7 @@ impl CallAgreed {
             file: None,
             ms: 0,
             said_at: 0,
+            step_at: String::new(),
             deals: Deals::new(),
             rows: HashMap::new(),
             tidy_ms: KEPT_MS,
@@ -239,6 +244,7 @@ impl CallAgreed {
             card: None,
             is_new: false,
             wanted: [Vec::new(), Vec::new()],
+            yes_of: [None, None],
             say: VecDeque::new(),
             to_read: None,
             counts: Counts::default(),
@@ -299,9 +305,11 @@ impl CallAgreed {
             file_v,
             langs: self.langs(),
             at: self.time(),
+            yes_at: None,
             items: Vec::new(),
             keeps: Vec::new(),
             is_less,
+            is_news: false,
         };
         self.tell_saver(Order::Now(nothing));
     }
@@ -693,10 +701,10 @@ impl CallAgreed {
 
     /// One step of the rules, at this place of the recording and this time of day.
     fn step(&mut self, step: impl FnOnce(&mut Deals, Now) -> Vec<Out>) {
-        let at = self.time();
+        self.step_at = self.time();
         let now = Now {
             ms: self.ms,
-            wall: &at,
+            wall: &self.step_at,
         };
         let out = step(&mut self.deals, now);
         for out in out {
@@ -780,59 +788,72 @@ impl CallAgreed {
     /// any more, so does the whole: then the one before it counts again, or nothing.
     ///
     /// `before`: what was agreed in this call and not here. The server has it, and it stays there until our user takes it out.
-    fn save(&mut self, deal: &Agreed, made_here: &[String], before: Vec<Topic>) {
+    /// The server may have an older value: our user can say by hand that they agree while no relay is there, and a corrected
+    /// line can end an agreement. It is told which one the app has, also when nothing else is agreed here, and keeps no other.
+    fn save(&mut self, deal: &Agreed, made_here: &[String], before: Vec<KnownPoint>) {
         let Some((_, file_v)) = self.file else { return };
         let is_agreed = deal.state == AgreedState::Agreed;
-        let is_out = |topic: &Topic| {
+        let is_out = |old: &KnownPoint| {
             let is_new =
-                |item: &AgreedItem| item.topic.id == topic.id && made_here.contains(&item.id);
-            !before.contains(topic) && !deal.items.iter().any(is_new)
+                |item: &AgreedItem| item.topic.id == old.topic.id && made_here.contains(&item.id);
+            !before.iter().any(|known| known.topic == old.topic)
+                && !deal.items.iter().any(is_new)
         };
         let is_less = self.before.iter().any(is_out);
+        let is_news = before.iter().any(|known| !self.before.contains(known));
         self.before = before;
-        if !is_agreed && !is_less && self.wanted[0].is_empty() {
+        if !is_agreed && !is_less && !is_news && self.wanted[0].is_empty() {
             return;
         }
         let made_here = deal
             .items
             .iter()
-            .filter(|item| made_here.contains(&item.id));
-        let points: Option<Vec<Value>> = made_here
-            .filter(|item| item.deal.is_some())
-            .map(point)
-            .collect();
-        let points = points.filter(|points| points.len() <= MOST_POINTS);
-        let stand = |wanted: &[Value]| {
-            let now = points.iter().flatten();
-            !wanted.is_empty()
-                && wanted
-                    .iter()
-                    .all(|one| now.clone().any(|other| is_same(one, other)))
+            .filter(|item| made_here.contains(&item.id) && item.deal.is_some());
+        let points: Vec<Option<Value>> = made_here.map(point).collect();
+        let can_be_written = points.len() <= MOST_POINTS && points.iter().all(Option::is_some);
+        let points: Vec<Value> = points.into_iter().flatten().collect();
+        // Each as it stands now: with the version that the app has.
+        let standing = |wanted: &[Value]| -> Option<Vec<Value>> {
+            let now = |one: &Value| points.iter().find(|other| is_same(one, other)).cloned();
+            let now: Option<Vec<Value>> = wanted.iter().map(now).collect();
+            now.filter(|now| !now.is_empty())
         };
-        let items = match &points {
-            None if is_agreed => {
+        let (items, yes_at) = if is_agreed && can_be_written {
+            (points, deal.agreed_at.clone())
+        } else {
+            if is_agreed {
                 tracing::warn!(event = "agreement_not_writable", call = %self.call, points = deal.items.len());
-                return;
             }
-            Some(points) if is_agreed => points.clone(),
-            _ if stand(&self.wanted[0]) && !is_less => return,
-            _ if stand(&self.wanted[0]) => self.wanted[0].clone(),
-            _ if stand(&self.wanted[1]) => self.wanted[1].clone(),
-            _ => Vec::new(),
+            // Also then no older value stays with the server beside the one that both said yes to now.
+            match standing(&self.wanted[0]) {
+                Some(_) if !is_less && !is_news => return,
+                Some(items) => (items, self.yes_of[0].clone()),
+                None => match standing(&self.wanted[1]) {
+                    Some(items) => (items, self.yes_of[1].clone()),
+                    None => (Vec::new(), None),
+                },
+            }
         };
-        if items == self.wanted[0] && !is_less {
+        if items == self.wanted[0] && !is_less && !is_news {
             return;
         }
-        let at = deal.agreed_at.clone().filter(|_| is_agreed);
+        // The server knows a message by its time, and takes one that it knows for the same once more. So only the first message
+        // of a yes has the time of that yes: when a point is taken out after it, that is another one.
+        let is_of_now = |at: &String| is_agreed && *at == self.step_at;
+        let at = deal.agreed_at.clone().filter(is_of_now);
         let at = at.unwrap_or_else(|| self.time());
         self.wanted = [items.clone(), mem::take(&mut self.wanted[0])];
+        self.yes_of = [yes_at.clone(), self.yes_of[0].take()];
+        let yes_at = yes_at.filter(|yes| *yes != at);
         self.tell_saver(Order::Now(Agreement {
             file_v,
             langs: self.langs(),
             at,
+            yes_at,
             items,
-            keeps: self.before.iter().filter_map(topic).collect(),
+            keeps: self.before.iter().filter_map(kept).collect(),
             is_less,
+            is_news,
         }));
     }
 
@@ -896,13 +917,24 @@ impl CallAgreed {
 fn point(item: &AgreedItem) -> Option<Value> {
     let deal = item.deal.as_ref()?;
     Some(json!({
+        "version": item.version,
         "topic": topic(&item.topic)?,
         "words": words::words(&deal.value)?,
         "deal": deal,
     }))
 }
 
-/// A topic as the server takes it, with a name in every language.
+/// What the server keeps of an agreement from before: the topic, and the version and the yes it has to have. Never what it was.
+/// `None`: the app does not have it as agreed, or the server cannot take its name.
+fn kept(known: &KnownPoint) -> Option<Value> {
+    let mut kept = topic(&known.topic)?;
+    kept["version"] = json!(known.version);
+    kept["yes"] = json!(known.yes.as_ref()?);
+    Some(kept)
+}
+
+/// A topic as the server takes it, with a name in every language. `None`: a name holds a sign that no card can have. The server
+/// would refuse the whole message for it, also one that takes a deal back.
 fn topic(topic: &Topic) -> Option<Value> {
     // A point that came up in the call may have its name in one language only.
     let names = &topic.names;
@@ -916,8 +948,14 @@ fn topic(topic: &Topic) -> Option<Value> {
             name.clone()
         }
     };
-    let names = json!({"en": or_any(&names.en), "ar": or_any(&names.ar), "ur": or_any(&names.ur)});
-    Some(json!({"id": topic.id, "names": names}))
+    let names = [&names.en, &names.ar, &names.ur].map(or_any);
+    let is_sign =
+        |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    if topic.id.is_empty() || names.iter().any(|name| name.contains(is_sign)) {
+        return None;
+    }
+    let [en, ar, ur] = names;
+    Some(json!({"id": topic.id, "names": {"en": en, "ar": ar, "ur": ur}}))
 }
 
 /// The same point with the same value. Where it stands may have changed.

@@ -44,7 +44,8 @@ export function pageAnswer({ page: { state, sent, first_yes, answers } }: SavedC
 const second = (at: string | null | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
 /** One version of one agreement: the next agreement of a call counts its versions from 1 again. */
 const versionOf = (agreement: string, version: number) => `${agreement} ${version}`;
-const dealOf = ({ items }: Agreed) => JSON.stringify(items.map(({ id, topic, deal }) => [id, topic.names, deal?.value]));
+/** What both said yes to. A point that nobody said a value for comes and goes with the file, and is on no card and in no saved version. */
+const dealOf = ({ items }: Agreed) => JSON.stringify(items.flatMap(({ id, topic, deal }) => (deal ? [[id, topic.names, deal.value]] : [])));
 
 function base64(file: Blob): Promise<string> {
   return new Promise((done, failed) => {
@@ -89,8 +90,17 @@ export function useSendCard({ of, agreed, mine, theirs, name }: CardOfCall): Car
   // What was agreed at which moment. A yes to the same words again is no new version for the server: then the older one is this one.
   const seen = useRef(new Map<string, string>());
   if (wants) seen.current.set(`${of} ${at}`, says);
-  const isThis = (card: SavedCard | null | undefined) =>
-    Boolean(card && !card.taken_back && (second(card.agreed_at) === at || seen.current.get(`${of} ${second(card.agreed_at)}`) === says));
+  // The words that each saved version was found with. When a point is taken out, the time of the yes stays: then the version from before
+  // still has that point, and the next one is waited for.
+  const foundWith = useRef(new Map<string, string>());
+  const isThis = (card: SavedCard | null | undefined) => {
+    if (!wants || !card || card.taken_back) return false;
+    const when = second(card.agreed_at);
+    if (when !== at && seen.current.get(`${of} ${when}`) !== says) return false;
+    const version = versionOf(card.agreement, card.version);
+    if (!foundWith.current.has(version)) foundWith.current.set(version, says);
+    return foundWith.current.get(version) === says;
+  };
 
   const [found, setFound] = useState<{ of?: string; card: SavedCard | null }>({ card: null });
   const card = found.of === of ? found.card : null;

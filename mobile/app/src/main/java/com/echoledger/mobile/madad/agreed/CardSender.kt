@@ -80,6 +80,12 @@ internal class CardSender(
      */
     private val said = HashMap<Long, List<Any?>>()
 
+    /**
+     * The words that each saved version was found with. When a point is taken out, the time of the yes stays: then the version
+     * from before still has that point, and the next one is waited for.
+     */
+    private val foundWith = HashMap<String, List<Any?>>()
+
     /** What the screen shows as agreed. Null: nothing, or there is no screen any more. */
     fun shows(deal: DealNow?) {
         if (deal == shown?.deal) return
@@ -161,9 +167,11 @@ internal class CardSender(
     }
 
     private fun isSaved(): Boolean {
-        val deal = shown?.deal?.agreed ?: return false
-        val at = secondOf(saved?.agreedAt)
-        return saved?.takenBack == false && at != null && (at == secondOf(deal.agreedAt) || said[at] == deal.words())
+        val words = shown?.deal?.agreed?.words() ?: return false
+        val card = saved?.takeIf { !it.takenBack } ?: return false
+        val at = secondOf(card.agreedAt) ?: return false
+        val isOfNow = at == secondOf(shown?.deal?.agreed?.agreedAt) || said[at] == words
+        return isOfNow && foundWith.getOrPut(card.agreement) { words } == words
     }
 
     private fun tell() {
@@ -176,7 +184,11 @@ internal class CardSender(
         }
     }
 
-    private fun Agreed.words(): List<Any?> = items.map { Triple(it.id, it.topic.names, it.deal?.value) }
+    /**
+     * What both said yes to. A point that nobody said a value for comes and goes with the file, and is on no card and in no
+     * saved version.
+     */
+    private fun Agreed.words(): List<Any?> = items.mapNotNull { item -> item.deal?.let { Triple(item.id, item.topic.names, it.value) } }
 
     /** Nothing about a failure is kept or written down: its text could hold what the server sent. */
     private inline fun <T> orNull(ask: () -> T): T? = try {

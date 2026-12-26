@@ -305,6 +305,37 @@ describe("the card for the client", () => {
     expect(reason(button())).not.toBeNull();
   });
 
+  it("waits for the next version when a point was taken out after the yes, and then sends that one", async () => {
+    const both = [item(4000, "deal"), { ...item(300, "deal"), id: "hosting", topic: { id: "hosting", names: names("Hosting") } }];
+    respond("madad_card", null);
+    const { say } = await agreed();
+    say("agreed.changed", { ...deals.agreed, items: both });
+    respond("madad_card", saved());
+    await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
+    expect(reason(button())).toBeNull();
+    // The time of the yes stays. What is saved still has the point that is out.
+    say("agreed.changed", { ...deals.agreed, items: both.slice(0, 1) });
+    await act(flushAsync);
+    expect(reason(button())).toBe("You can send it as soon as it is saved.");
+    fireEvent.click(button());
+    expect(callsOf("madad_card_link")).toEqual([]);
+    respond("madad_card", saved({ agreement: "01J00000000000000000000001", version: 2 }));
+    await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
+    expect(reason(button())).toBeNull();
+  });
+
+  it("stays saved while a point that nobody said a value for comes or goes", async () => {
+    respond("madad_card", saved());
+    const { say } = await agreed();
+    const open = { id: "ag-2", version: 0, topic: { id: "hosting", names: names("Hosting") } };
+    for (const items of [[item(4000, "deal")], [item(4000, "deal"), open], [open, item(4000, "deal")], [item(4000, "deal")]]) {
+      say("agreed.changed", { ...deals.agreed, items });
+      await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
+      expect(reason(button())).toBeNull();
+      expect(reads("tab")).toContain("Saved in the file of James.");
+    }
+  });
+
   it("opens WhatsApp with the picture and the text, the link at its end, and says what is left to do", async () => {
     respond("madad_card", saved());
     respond("madad_card_link", URL_OF_CARD);

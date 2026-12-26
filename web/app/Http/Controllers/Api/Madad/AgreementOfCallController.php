@@ -48,7 +48,8 @@ final class AgreementOfCallController extends Controller
             'version' => $newest['version'],
             'langs' => array_keys($newest['shown']),
             // The moment of the yes and nothing about what: the app must not send a version before the one its person just saw.
-            'agreed_at' => $newest['lines']['at'] ?? null,
+            // A point that went, or a price that counts again, is a later message about the same yes.
+            'agreed_at' => $newest['lines']['yes_at'] ?? $newest['lines']['at'] ?? null,
             'taken_back' => $newest['withdrawn_at'] !== null,
         ]])->header('Cache-Control', 'no-store, private');
     }
