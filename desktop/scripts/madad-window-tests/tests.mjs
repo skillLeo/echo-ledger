@@ -55,8 +55,10 @@ async function compare(page, call) {
   }
   for (const { id } of knows.lines) if (!call.reader.lines.has(id)) problems.push(`${id} is not in the call any more`);
   let count = 0;
-  for (const [name, list] of [["me", drawn.me], ["them", drawn.them]]) {
-    const wanted = lines.filter(({ side }) => (side === "me" ? "me" : "them") === name).slice(-DRAWN);
+  // In a narrow window, or when the person wants it so, both sides stand in one column.
+  const columns = drawn.all ? [["all", drawn.all]] : [["me", drawn.me], ["them", drawn.them]];
+  for (const [name, list] of columns) {
+    const wanted = lines.filter(({ side }) => name === "all" || (side === "me" ? "me" : "them") === name).slice(-DRAWN);
     const ids = list.map(({ id }) => id);
     count += ids.length;
     for (const { id, shown } of wanted) {
@@ -342,6 +344,38 @@ export const TESTS = [
         problems, pictures,
         number: `${seen.down.length} lines came down, ${seen.jumps.length} jumped, ${seen.words.length} words moved in ${Math.round(until / 1000)} s; ${seen.off.length} times not at the newest words; late by ${seconds(share(late, 0.95))} (95 of 100), ${seconds(Math.max(...late))} at most; one paint ${share(seen.busy, 0.5).toFixed(0)} ms, ${Math.max(...seen.busy).toFixed(0)} ms at most; ${Math.max(...seen.frames).toFixed(0)} ms at most between two pictures of the screen`,
       };
+    },
+  },
+  {
+    number: 13,
+    name: "A new word after an hour: no more lines are drawn with all they have than in the first minutes",
+    async run({ open, make }) {
+      const { page, call } = await open({ call: make("three-hours"), again: true });
+      const problems = [];
+      const counted = [];
+      for (const minute of [6, 60]) {
+        await call.play(minute * 60_000, 400);
+        // Two lines more as fast as people talk: what goes up at the top has gone, and the words come one by one.
+        await call.play(minute * 60_000 + 12_000, 2);
+        await caughtUp(page, call);
+        const sides = await page.evaluate(() => [...document.querySelectorAll(".mdb-box")].map((box) => {
+          const lines = [...box.querySelectorAll(".mdw-line")];
+          const { top, bottom } = box.getBoundingClientRect();
+          const isSeen = (line) => { const at = line.getBoundingClientRect(); return at.bottom > top && at.top < bottom; };
+          return { lines: lines.length, seen: lines.filter(isSeen).length, whole: lines.filter((line) => line.querySelector(".mdg-again")?.checkVisibility({ contentVisibilityAuto: true })).length };
+        }));
+        counted.push({ minute, sides });
+      }
+      const [first, later] = counted.map(({ sides }) => sides);
+      need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
+      for (const [i, { lines, seen, whole }] of later.entries()) {
+        const side = i ? "them" : "me";
+        if (whole < seen || whole === lines) problems.push(`${side}: ${whole} of the ${lines} lines of the page are drawn with all they have, ${seen} are seen`);
+        // A window may show a line or two more at one moment than at another.
+        if (whole > first[i].whole + 3) problems.push(`${side}: ${whole} lines are drawn with all they have after an hour, ${first[i].whole} after six minutes`);
+      }
+      await call.close();
+      return { problems, number: counted.map(({ minute, sides }) => `after ${minute} minutes ${sides.map(({ lines, seen, whole }) => `${whole} of ${lines} with all they have, ${seen} seen`).join(" and ")}`).join("; ") };
     },
   },
   {

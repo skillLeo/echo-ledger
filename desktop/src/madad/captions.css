@@ -37,8 +37,8 @@
 
 /* The lines of one side, the newest at the bottom. Under it the place of its small words is always free, so
    "Listening again" comes and goes and no caption moves. */
-.mdw-lines { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--el-call-caption-gap-them); padding-block-end: var(--el-call-caption-note-room); }
-.mdw-lines--me { gap: var(--el-call-caption-gap-me); }
+.mdw-lines { --mdw-between: var(--el-call-caption-gap-them); display: flex; flex-direction: column; justify-content: flex-end; gap: var(--mdw-between); padding-block-end: var(--el-call-caption-note-room); }
+.mdw-lines--me { --mdw-between: var(--el-call-caption-gap-me); }
 
 /* One sentence. Theirs: their words small and grey above, your language big below. Yours the other way round: your
    words big above, what they hear small below. Both rows keep their place from the first word, so a translation

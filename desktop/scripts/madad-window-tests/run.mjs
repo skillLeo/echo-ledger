@@ -88,14 +88,14 @@ async function runTest(test, engine, address, named = "") {
   const clients = new Map();
   let readerName = "";
   try {
-    const open = async ({ call: bytes, on, lang = "en", size: [width, height] = [1440, 900], zoom = 1, letters, layout = "split", still = false, slower, clock }) => {
+    const open = async ({ call: bytes, on, lang = "en", size: [width, height] = [1440, 900], zoom = 1, letters, layout = "split", still = false, slower, clock, again }) => {
       const call = on ?? (await startCall(bytes));
       if (!on) opened.push(call);
       const context = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round(height / zoom) }, deviceScaleFactor: zoom, colorScheme: "dark", reducedMotion: still ? "reduce" : "no-preference" });
       const page = await context.newPage();
       page.on("pageerror", (error) => errors.push(error.message));
       if (clock) await page.addInitScript(movableClock);
-      const query = new URLSearchParams({ source: call.url, lang, layout, platform: engine === "webkit" ? "macos" : "windows", ...(letters && { letters }) });
+      const query = new URLSearchParams({ source: call.url, lang, layout, platform: engine === "webkit" ? "macos" : "windows", ...(letters && { letters }), ...(again && { again: 1 }) });
       await page.goto(`${address}?${query}`);
       await page.waitForFunction(() => window.madad);
       await page.evaluate(() => document.fonts.ready);

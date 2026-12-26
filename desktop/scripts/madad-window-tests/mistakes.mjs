@@ -67,6 +67,13 @@ export const MISTAKES = [
     to: "if (true || window.matchMedia",
   },
   {
+    test: 13,
+    what: "the lines far above are drawn with all they have for every word",
+    file: "src/madad/captions/stayPut.ts",
+    from: "line.setAttribute(\"data-far\", \"\");",
+    to: "",
+  },
+  {
     test: 10,
     what: "every line of three hours stands in the page",
     file: "src/madad/store/lineList.ts",
