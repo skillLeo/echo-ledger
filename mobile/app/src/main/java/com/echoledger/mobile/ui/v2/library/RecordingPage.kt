@@ -141,7 +141,10 @@ class RecordingPage internal constructor(
         val asked = words
         scope.launch {
             var state = vm.transcriptViews(id)
-            if (state == null || state.status == "none" || state.status == "failed") state = vm.makeTranscriptViews(id) ?: state
+            if (state == null || state.status == "none" || state.status == "failed") {
+                // Refused: the server keeps why, and the line under the menu says it.
+                state = vm.makeTranscriptViews(id) ?: vm.transcriptViews(id) ?: state
+            }
             // Other words came in meanwhile: this is no view of them.
             if (asked != words) return@launch
             views = state

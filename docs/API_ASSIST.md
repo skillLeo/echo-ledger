@@ -2,11 +2,11 @@
 
 1.10.12 (the AI answers nothing for now; built on 1.10.11; docs/API.md 2.0.0-cz): while the AI provider takes no request
 of our account (no credit, or its spend limit), one request finds out, then nothing is sent for 5 minutes, then one
-request tries again. `POST /api/assist/sessions`, `POST /api/assist/sessions/{id}/ask` and Get ready answer `403
-turned_off` with `reason: "resting"` ("Suggestions are paused for now. Your recording and captions go on.", "Practice is
-paused for now. Your recordings are safe: try again later.", "Get ready is paused for now. …"); a build or a bubble on
-its way fails with `error` `turned_off`; a suggestion or a Practice question that no provider answers ends with a stream
-`error` `turned_off` (`retry: false`, not counted as a try of `practice_next`); the report has `ai.status` `skipped` with
+request tries again. `POST /api/assist/sessions/{id}/ask` and Get ready answer `403 turned_off` with `reason: "resting"`
+("AI is paused for now. …", "Get ready is paused for now. …"); a build or a bubble on its way fails with `error`
+`turned_off`. `POST /api/assist/sessions` starts a session as always, since the second provider may answer; a suggestion or
+a Practice question that no provider answers ends with a stream `error` `turned_off` (`retry: false`, not counted as a try
+of `practice_next`: "Suggestions are paused for now. Your recording and captions go on.", "Practice is paused for now. …"); the report has `ai.status` `skipped` with
 `ai.reason` `resting`, and is made again by itself, each hour for at most 14 days, until the AI's part is there. New
 `POST /api/internal/assist/refused`. Additions only; captions, turns and the recording go on.
 

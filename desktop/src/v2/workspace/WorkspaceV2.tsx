@@ -490,7 +490,7 @@ function Memory({ projectId, projectName, ws, onChanged, onOpenRecording, say, a
     try {
       await fn();
     } catch (e) {
-      setError(errorMessage(e));
+      setError(t(errorMessage(e)));
     } finally {
       setBusySet((cur) => {
         const next = new Set(cur);

@@ -134,6 +134,9 @@ it('says one calm sentence in every place, and that the recording is safe', func
     $first();
     $note->forceFill(['status' => 'ready', 'error' => null, 'sections' => ['asked_for' => [['text' => 'A login page', 'lines' => [0], 'verify' => false, 'at_ms' => 0]]]])->save();
     expect(app(ClientWorkspace::class)->refreshBrief($project)->error)->toBe(AiRest::AI);
+    $first();
+    $pdf = app(ClientWorkspace::class)->addFile($project, UploadedFile::fake()->createWithContent('scope.pdf', "%PDF-1.4\nSCOPE\n%%EOF"), $device->user_id)->fresh();
+    expect($pdf)->toMatchArray(['status' => 'failed', 'error' => AiRest::AI])->and(Storage::disk('recordings')->exists($pdf->path))->toBeTrue();
     foreach (["/api/clients/{$project->id}/ask", "/api/sessions/{$session->id}/ask", '/api/ask'] as $ask) {
         $first();
         $api->postJson($ask, ['question' => 'When is the invoice due?'])->assertForbidden()->assertJsonPath('code', AiOff::CODE)->assertJsonPath('reason', AiRest::REASON)->assertJsonPath('message', AiRest::AI);

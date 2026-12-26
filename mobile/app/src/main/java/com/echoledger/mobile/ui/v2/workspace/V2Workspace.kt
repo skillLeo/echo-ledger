@@ -805,7 +805,10 @@ private fun FilesTab(vm: MainViewModel, project: ClientDto, w: WorkspaceDto, onC
                     meta = when (file.status) {
                         "extracting" -> stringResource(R.string.v2_ws_file_reading)
 
-                        "failed" -> stringResource(R.string.v2_ws_file_failed)
+                        // A PDF that came while the AI answers nothing: the file is fine.
+                        "failed" -> stringResource(
+                            if (file.error == Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_file_failed
+                        )
 
                         else -> listOfNotNull(
                             if (file.instructions) {
