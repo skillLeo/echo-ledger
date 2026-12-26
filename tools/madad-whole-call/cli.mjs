@@ -14,7 +14,7 @@ import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
 import { addresses, keep, play as playInto, start, stop, whoSpeaks } from './stand.mjs';
-import { companiesOf } from './way-out.mjs';
+import { companiesOf, mostUsdOf } from './way-out.mjs';
 
 const PRETENDS = [
   'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
@@ -175,11 +175,11 @@ async function runReal({ name, folder, built, real, practice, most = MOST_USD, g
   const companies = companiesOf(real);
   const keys = keysOf(companies, practice);
   const most_usd = Number(most);
-  if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2 for one call');
   if (practice ? !CALLS.includes(name) : !existsSync(join(name ?? '', 'call.json'))) throw new Error(practice ? `a practice plays one of ${CALLS.join(', ')}` : 'say with --call the folder of one call that "voices" wrote');
   process.env.MADAD_RULES ??= await rulesOfThisBuild();
   await count([]); // before any money is spent: without the bench there would be no table
   const call = practice ? readCall(name) : readFolder(name);
+  if (!(most_usd > 0 && most_usd <= mostUsdOf(call))) throw new Error(`--most-usd is more than 0 and at most ${mostUsdOf(call).toFixed(2)} for this call`);
   const place = join(folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-real-call-')), `${call.name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   if (!built) await build();
   mkdirSync(place, { recursive: true });
