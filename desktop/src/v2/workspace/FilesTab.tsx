@@ -9,7 +9,7 @@ import { claimFileDrops } from "../../lib/dropTarget";
 import { confirmAction } from "../../lib/confirm";
 import { fileSize as formatSize } from "../../lib/format";
 import { isImportable } from "../../lib/importFiles";
-import { CLIENT_FILE_TYPES, PHOTO_TYPES, fileExtension } from "../../views/main/ClientWorkspace";
+import { CLIENT_FILE_TYPES, PHOTO_TYPES, fileExtension, whyNotAdded } from "../../views/main/ClientWorkspace";
 import { Button, Card, EmptyState, Icons, List, ListRow, TextArea, TextField } from "../components";
 import { ImportSheetV2 } from "../library/ImportSheetV2";
 import { isolate, isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
@@ -54,7 +54,8 @@ export function FilesTab({ projectId, files, onChanged, say }: {
     const wanted = paths.filter((p) => (CLIENT_FILE_TYPES as readonly string[]).includes(fileExtension(p)));
     const heard = paths.filter(isImportable);
     if (heard.length > 0) setSounds(heard);
-    if (wanted.length + heard.length < paths.length) setError(t("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added."));
+    const others = paths.filter((p) => !wanted.includes(p) && !heard.includes(p));
+    if (others.length > 0) setError(whyNotAdded(others, t));
     for (const path of wanted) {
       setUploading((list) => [...list, path]);
       try {

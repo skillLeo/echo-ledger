@@ -3,7 +3,7 @@
 import { claimFileDrops } from "../../lib/dropTarget";
 import { api, errorMessage } from "../../lib/ipc";
 import { t } from "../../i18n";
-import { CLIENT_FILE_TYPES, fileExtension } from "../../views/main/ClientWorkspace";
+import { CLIENT_FILE_TYPES, fileExtension, whyNotAdded } from "../../views/main/ClientWorkspace";
 import { whereAnswer } from "../../madad/pages/beforeAnswer";
 import { calledName } from "../../madad/pages/entries";
 import { listFrom, meaningOf, personFrom, teachingFrom, type ListAnswer, type PageAnswer, type PlaceAnswer, type RuleAnswer, type RuleReading } from "./answers";
@@ -85,7 +85,7 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
     addFiles: async (id, files) => {
       const paths = files.filter((file): file is string => typeof file === "string");
       const wanted = paths.filter((path) => (CLIENT_FILE_TYPES as readonly string[]).includes(fileExtension(path)));
-      let wrong = wanted.length < paths.length ? t("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.") : "";
+      let wrong = whyNotAdded(paths.filter((path) => !wanted.includes(path)), t, words.w("heicPhoto"));
       // One that is refused does not stop the others.
       for (const path of wanted) await api.uploadClientFile(id, path).catch((e: unknown) => { wrong = `${baseName(path)}: ${errorMessage(e)}`; });
       if (wrong) throw new PeopleError("failed", wrong);

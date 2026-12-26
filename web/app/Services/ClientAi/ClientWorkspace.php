@@ -108,6 +108,9 @@ final class ClientWorkspace
     /** A sound or film file dropped on a project's documents. */
     public const A_RECORDING = 'This is a recording. Import it as a recording and pick this project: what is said in it is written down there.';
 
+    /** A photo as an iPhone keeps it. Nothing here opens it, so the person is told what to do. */
+    public const A_HEIC_PHOTO = "This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.";
+
     public const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
     /** The most a Word file's body (`word/document.xml`) may unpack to: a small file can otherwise unpack into gigabytes. */
@@ -775,14 +778,15 @@ final class ClientWorkspace
     {
         $name = $upload->getClientOriginalName() ?: 'File';
         $declared = self::fileType($upload->getClientMimeType(), $name);
+        $path = (string) $upload->getRealPath();
         if ($declared === null) {
             throw self::refusedFile(match (true) {
                 ConsoleUploads::storedMime($name, $upload->getClientMimeType()) !== null => self::A_RECORDING,
+                self::isHeic($path, $name) => self::A_HEIC_PHOTO,
                 strtolower(pathinfo($name, PATHINFO_EXTENSION)) === 'xls' => self::SHEET_SAYS[SheetText::OLD],
                 default => 'Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.',
             });
         }
-        $path = (string) $upload->getRealPath();
         $bytes = (string) file_get_contents($path);
         $mime = $declared === self::XLSX ? self::sheetType($bytes) : DocumentText::sniff($bytes, $declared);
         if ($mime !== null && DocumentText::isImage($mime) && DocumentText::photoPixels($bytes) > DocumentText::MAX_PHOTO_PIXELS) {
@@ -790,7 +794,7 @@ final class ClientWorkspace
         }
         $body = $mime === DocumentText::DOCX ? self::wordFileBodySize($path) : null;
         if ($mime === null || ($mime === DocumentText::DOCX && $body === null)) {
-            throw self::refusedFile(self::NOT_WHAT_IT_SAYS);
+            throw self::refusedFile(self::isHeic($path) ? self::A_HEIC_PHOTO : self::NOT_WHAT_IT_SAYS);
         }
         if ($body !== null && $body > self::MAX_WORD_BODY_BYTES) {
             throw self::refusedFile(self::WORD_TOO_LARGE);
@@ -808,6 +812,22 @@ final class ClientWorkspace
         }
 
         return str_starts_with($bytes, "PK\x03\x04") && str_contains($bytes, 'xl/workbook.xml') ? self::XLSX : null;
+    }
+
+    /** Whether the file at [$path] is a HEIC photo, by its [$name] or by its first box: the kind it names, or for a general one what else it can be read as. */
+    private static function isHeic(string $path, string $name = ''): bool
+    {
+        if (in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), ['heic', 'heif'], true)) {
+            return true;
+        }
+        $head = (string) file_get_contents($path, length: 64);
+        if (substr($head, 4, 4) !== 'ftyp') {
+            return false;
+        }
+        $kinds = str_split(substr($head, 8, max(0, min(64, (int) hexdec(bin2hex(substr($head, 0, 4)))) - 8)), 4);
+        $heic = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx'];
+
+        return in_array($kinds[0] ?? '', $heic, true) || (in_array($kinds[0] ?? '', ['mif1', 'msf1'], true) && array_intersect($kinds, $heic) !== []);
     }
 
     private static function refusedFile(string $message): ApiError

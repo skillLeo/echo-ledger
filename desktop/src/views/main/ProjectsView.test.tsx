@@ -626,6 +626,15 @@ describe("Files", () => {
     expect(within(files).getByText("Reading…")).toBeInTheDocument();
   });
 
+  it("says what to do with a photo of an iPhone", async () => {
+    respond("client_files_pick", ["C:\\docs\\IMG_0412.HEIC"]);
+    await renderProjects();
+    tab("Files");
+    fireEvent.click(screen.getByRole("button", { name: "Add files" }));
+    await waitFor(() => expect(props.notify).toHaveBeenCalledWith("This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.", true, undefined));
+    expect(callsOf("client_file_upload")).toEqual([]);
+  });
+
   it("adds picked files, and refuses types the workspace cannot read", async () => {
     respond("client_files_pick", ["C:\\docs\\scope v2.pdf", "C:\\docs\\setup.exe"]);
     respondWith("client_file_upload", ({ path }) => ({ data: { id: "f9", name: String(path).split("\\").pop(), mime: "application/pdf", size_bytes: 10, pages: null, status: "extracting", error: null, instructions: false, created_at: null } }));

@@ -187,6 +187,11 @@ const LINES = {
   dropKinds: ["PDF, Word, Excel, pictures, text and voice notes", "PDF وWord وExcel والصور والنصوص والرسائل الصوتية", "PDF، Word، Excel، تصویریں، متن اور وائس نوٹس"],
 
   dropKindsApp: ["PDF, Word, Excel, pictures and text", "PDF وWord وExcel والصور والنصوص", "PDF، Word، Excel، تصویریں اور متن"],
+  heicPhoto: [
+    "This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.",
+    "هذه الصورة بصيغة HEIC من آبل. احفظها بصيغة JPEG أو PNG ثم أضفها مرة أخرى.",
+    "یہ تصویر ایپل کے HEIC فارمیٹ میں ہے۔ اسے JPEG یا PNG میں محفوظ کریں اور دوبارہ شامل کریں۔",
+  ],
   adding: ["Adding", "تتم الإضافة", "شامل ہو رہا ہے"],
 
   // Your rules.

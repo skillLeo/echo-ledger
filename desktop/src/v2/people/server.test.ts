@@ -134,6 +134,19 @@ describe("what a press sends", () => {
     expect(error?.said).toBe("Old.pdf: This file is too big.");
   });
 
+  it.each([
+    ["en", "This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again."],
+    ["ur", "یہ تصویر ایپل کے HEIC فارمیٹ میں ہے۔ اسے JPEG یا PNG میں محفوظ کریں اور دوبارہ شامل کریں۔"],
+    ["ar", "هذه الصورة بصيغة HEIC من آبل. احفظها بصيغة JPEG أو PNG ثم أضفها مرة أخرى."],
+  ] as const)("says what to do with a photo of an iPhone, and adds the others (%s)", async (lang, says) => {
+    respondWith("client_file_upload", () => ({ data: {} }));
+    for (const name of ["IMG_0412.HEIC", "IMG_0412.heif"]) {
+      const error = await failed(serverSource(lang).addFiles("p1", ["/x/Quote.docx", `/x/${name}`]));
+      expect(error?.said).toBe(says);
+    }
+    expect(callsOf("client_file_upload").map(({ path }) => path)).toEqual(["/x/Quote.docx", "/x/Quote.docx"]);
+  });
+
   it("does not say a new person was not saved when only the label did not arrive", async () => {
     respondWith("person_label", code("failed"));
     expect(await source().add("Sara", "client")).toBe("p9");

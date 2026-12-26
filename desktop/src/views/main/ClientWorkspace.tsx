@@ -60,6 +60,11 @@ export function workspaceBusy(ws: Workspace | null): boolean {
 }
 
 export const fileExtension = (path: string): string => (/\.([^.\\/]+)$/.exec(path)?.[1] ?? "").toLowerCase();
+/** A photo as an iPhone keeps it. Nothing on the server opens it. */
+const isHeic = (path: string): boolean => ["heic", "heif"].includes(fileExtension(path));
+/** Why these files are not added, in the words of `t`: a photo of an iPhone is one, so it is told what to do with it. */
+export const whyNotAdded = (paths: readonly string[], t: (text: string) => string, heic = t("This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.")): string =>
+  [paths.some(isHeic) && heic, paths.some((path) => !isHeic(path)) && t("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.")].filter(Boolean).join(" ");
 const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 /** A file's size as every app writes it (lib/format's fileSize); nothing for a file with no size. */
 const sizeOf = (bytes: number | null): string => (bytes ? fileSize(bytes) : "");
@@ -681,7 +686,7 @@ function Files({ ws, clientId, notify, onChange }: { ws: Workspace; clientId: st
 
   const upload = async (paths: string[]) => {
     const wanted = paths.filter((p) => (CLIENT_FILE_TYPES as readonly string[]).includes(fileExtension(p)));
-    if (wanted.length < paths.length) notify("Only PDF, Word (.docx), Excel (.xlsx), text and Markdown files and photos can be added.", wanted.length === 0, NO_TARGET);
+    if (wanted.length < paths.length) notify(whyNotAdded(paths.filter((p) => !wanted.includes(p)), (text) => text), wanted.length === 0, NO_TARGET);
     for (const path of wanted) {
       setUploading((list) => [...list, path]);
       try {
