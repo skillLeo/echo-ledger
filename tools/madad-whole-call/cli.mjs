@@ -10,9 +10,10 @@ import { CALLS, readCall, TEST_CALL } from './call.mjs';
 import { checksOf, MISSING, table, timeTable } from './checks.mjs';
 import { earsAway, FAULTS } from './faults.mjs';
 import { build, Machine, timesIn } from './machine.mjs';
+import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
-import { addresses, keep, play as playInto, start, stop } from './stand.mjs';
+import { addresses, keep, play as playInto, start, stop, whoSpeaks } from './stand.mjs';
 import { companiesOf } from './way-out.mjs';
 
 const PRETENDS = [
@@ -33,7 +34,7 @@ const NOT_PLAYED = [
 /** What pretends in a call with real companies, beside the last three of PRETENDS. */
 const PRETENDS_BESIDE_REAL = [
   'every other company: tools/madad-pretend-engines answers for it. The checking model is one of them unless --real names "anthropic"; then it knows a line only when the script says what the line is about',
-  'that AssemblyAI may hear customers: it may not, and hears only the voices of a computer here (tools/madad-whole-call/server/start.php)',
+  'that AssemblyAI may hear customers: it may not, and hears only the voices of a computer here, or a person who has said yes to it (tools/madad-whole-call/server/start.php)',
 ];
 
 /** So many calls play side by side: each of them is quiet for most of its time. */
@@ -43,12 +44,15 @@ const AT_ONCE = 4;
 const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY', anthropic: 'MADAD_CLAUDE_TEST_KEY' };
 const MOST_USD = '0.50';
 
-const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai]
+const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai,groq]
   build      builds the two Rust programs, and plays nothing
   run        plays the calls and says what came of them; exit code 0 when only what is known to be missing is missing
   start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
              --real soniox,groq,anthropic the keys come on standard input, a line for each company: soniox=<key>. Without
-             "anthropic" the checking model pretends
+             "anthropic" the checking model pretends. AssemblyAI (soniox,assemblyai,groq,anthropic) hears a line again only with
+             one of these two, and Groq is behind it then:
+               --voices computer            only "play" speaks there, and nobody can sign in
+               --assemblyai-may-hear-me     a person speaks, who has said yes, and training is switched off at AssemblyAI
   play       plays the call "${TEST_CALL}", or the folder of --call, into what stands in --folder, and says what must be seen
   stop       ends what stands in --folder, and looks that nothing is left
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud
@@ -61,13 +65,16 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
              MADAD_STARTER the folder that the bench counts with. It reads the facts with the rules of this commit, which are built
              the first time (MADAD_RULES: another program that is there). The keys come from the Keychain, and from nowhere else:
              el-secret --env ${KEY_IN.soniox}=<name> -- el-secret --env ${KEY_IN.assemblyai}=<name> -- node … run --real soniox,assemblyai
+  --groq-day the file that keeps what Groq said last of its day (groq-today.json in --folder when left out). Behind AssemblyAI a
+             play may ask it ${MOST_OF_A_PLAY} times. One that would pass what is left today is not played: exit code 3
+  --groq-left with "play" and "run": so many are left at Groq now, when somebody has just seen it
   --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out
   --practice the same way without money: made-up keys, and pretend companies at its end. --call is one of ${CALLS.join()}`;
 
 const running = new Set();
 
-async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, built, real, practice, 'most-usd': most }) {
-  if (real !== undefined) return runReal({ name: names, folder, built, real, practice, most });
+async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, built, real, practice, 'most-usd': most, 'groq-day': groq_day, 'groq-left': left }) {
+  if (real !== undefined) return runReal({ name: names, folder, built, real, practice, most, groq_day, groq_left: numberOf(left) });
   if (practice || most !== undefined) throw new Error('--practice and --most-usd belong to --real');
   const calls = names.split(',');
   const strange = calls.filter((one) => ![...CALLS, TEST_CALL].includes(one));
@@ -161,7 +168,7 @@ function keysOf(companies, practice) {
 }
 
 /** One call out to real companies, or a practice of it. Its table goes into the folder as table.json, without a word of the call. */
-async function runReal({ name, folder, built, real, practice, most = MOST_USD }) {
+async function runReal({ name, folder, built, real, practice, most = MOST_USD, groq_day, groq_left }) {
   const companies = companiesOf(real);
   const keys = keysOf(companies, practice);
   const most_usd = Number(most);
@@ -173,21 +180,24 @@ async function runReal({ name, folder, built, real, practice, most = MOST_USD })
   const place = join(folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-real-call-')), `${call.name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   if (!built) await build();
   mkdirSync(place, { recursive: true });
-  const machine = new Machine(place, call, { keys, most_usd, practice });
+  const machine = new Machine(place, call, { keys, most_usd, practice, groq_day: groq_day && resolve(groq_day) });
   running.add(machine);
   try {
     await machine.start();
+    machine.way.plays({ lines: call.lines.length, left: groq_left });
     const { report, messages: bytes } = await machine.play();
     await machine.stopRelay();
     const server = await machine.look();
     const { checks, rows, numbers } = await realChecks({ call, bytes, report, server, folder: place, secrets: machine.secrets, asked: machine.way.asked });
     writeFileSync(join(place, 'table.json'), JSON.stringify({ call: call.name, practice: Boolean(practice), numbers, rows, checks: checks.map(({ name: what, state }) => ({ what, state })) }, null, 1));
     writeFileSync(join(place, 'asked.json'), JSON.stringify(machine.way.asked));
+    const groq = machine.way.groq();
     const { times, files } = timesIn(place, machine.way.secrets());
     checks.push({ name: 'no real key in any file of the run', state: times ? 'wrong' : 'ok', says: `${times} times in ${files} files` });
     console.log([
       `\n=== ${call.name}${practice ? ', a practice with pretend companies' : `, out to ${companies.join(' and ')}`}: ${call.title}`, `${call.lines.length} lines, ${(call.duration_ms / 1000).toFixed(0)} s, in ${place}`, '',
       realTable(rows), '', table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])]), '',
+      ...(groq ? [`Asked at Groq in this play: ${groqSays(groq)}`] : []),
       ...[...PRETENDS_BESIDE_REAL, ...PRETENDS.slice(-3)].map((one) => `only pretends: ${one}`),
     ].join('\n'));
     return checks.some(({ state }) => state === 'wrong') || rows.some(({ reached }) => reached === false) ? 1 : 0;
@@ -207,17 +217,28 @@ async function voices({ call: names, folder, voices: file }) {
   }
 }
 
+/** What somebody has just seen at Groq. */
+function numberOf(left) {
+  if (left !== undefined && !/^\d+$/.test(left)) throw new Error('--groq-left is a whole number');
+  return left === undefined ? undefined : Number(left);
+}
+
 /** The machine that stays: what each of its commands says. */
-async function stand(command, { folder, call: name, real, practice, 'most-usd': most = MOST_USD }) {
+async function stand(command, { folder, call: name, real, practice, voices: said, 'assemblyai-may-hear-me': may_hear_me, 'groq-day': groq_day, 'groq-left': left, 'most-usd': most = MOST_USD }) {
   if (!folder) throw new Error('say with --folder where it stands');
   if (command === 'keep') return keep({ folder: resolve(folder) });
   if (command === 'start') {
     if (practice && real === undefined) throw new Error('--practice belongs to --real');
     const most_usd = Number(most);
     if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2');
-    const now = await start({ folder, companies: real === undefined ? undefined : companiesOf(real), most_usd, practice });
+    const companies = real === undefined ? undefined : companiesOf(real);
+    const speaks = whoSpeaks({ companies, voices: said, may_hear_me });
+    const now = await start({ folder, companies, most_usd, practice, speaks, groq_day });
     console.log([
-      `it stands: ${addresses(now)}`, `sign in with ${now.sign_in.email} and the password ${now.sign_in.password} (a made-up person, on this machine alone)`,
+      `it stands: ${addresses(now)}`,
+      now.sign_in ? `sign in with ${now.sign_in.email} and the password ${now.sign_in.password} (a made-up person, on this machine alone)` : 'nobody can sign in: only the voices of a computer speak there, through "play"',
+      ...(companies?.includes('assemblyai') ? ['AssemblyAI hears every line again, and Groq only in a doubt or when AssemblyAI does not answer'] : []),
+      ...(now.cost?.groq ? [`Groq: ${groqSays(now.cost.groq)}`] : []),
       now.companies?.length ? `out to ${now.companies.join(' and ')}, for at most $${most_usd} until it is stopped` : 'every company is a pretend one, and nothing costs money',
       `its files: ${now.place}`, `stop it: node tools/madad-whole-call/cli.mjs stop --folder ${folder}`,
     ].join('\n'));
@@ -229,7 +250,7 @@ async function stand(command, { folder, call: name, real, practice, 'most-usd': 
     return left.length ? 1 : 0;
   }
   const call = [undefined, TEST_CALL].includes(name) ? readCall(TEST_CALL) : readFolder(name);
-  const { place, text, ok } = await playInto({ folder, call });
+  const { place, text, ok } = await playInto({ folder, call, groq_left: numberOf(left) });
   console.log(`\n=== ${call.name}: ${call.title}\nin ${place}\n\n${text}`);
   return ok ? 0 : 1;
 }
@@ -239,13 +260,20 @@ const { positionals, values } = parseArgs({
   options: {
     call: { type: 'string' }, fault: { type: 'string', default: 'none' }, folder: { type: 'string' }, built: { type: 'boolean', default: false },
     real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, voices: { type: 'string' },
+    'assemblyai-may-hear-me': { type: 'boolean', default: false }, 'groq-day': { type: 'string' }, 'groq-left': { type: 'string' },
   },
 });
 // The keeper has an end of its own: it closes everything and counts before it goes. So has the start, which ends the keeper.
 if (!['keep', 'start'].includes(positionals.join())) {
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => Promise.all([...running].map((machine) => machine.stop())).finally(() => process.exit(130)));
 }
-if (positionals.join() === 'run') process.exitCode = await run(values);
+if (positionals.join() === 'run') {
+  process.exitCode = await run(values).catch((error) => {
+    if (!error.exit_code) throw error;
+    console.error(`not played: ${error.message}`);
+    return error.exit_code;
+  });
+}
 else if (positionals.join() === 'voices') await voices(values);
 else if (positionals.join() === 'build') await build();
 else if (['start', 'play', 'stop', 'keep'].includes(positionals.join())) process.exitCode = await stand(positionals[0], values).catch((error) => { console.error(error.message); return error.exit_code ?? 1; });

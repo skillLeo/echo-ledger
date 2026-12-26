@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { answersOf, looksOf, readCall, TEST_CALL } from './call.mjs';
 import { wayOf } from './checks.mjs';
 import { seenOf, seenTable } from './seen.mjs';
-import { keysIn, modelsIn, read, start, stop } from './stand.mjs';
+import { keysIn, modelsIn, read, start, stop, whoSpeaks } from './stand.mjs';
 import { companiesOf } from './way-out.mjs';
 
 const folders = [];
@@ -48,7 +48,14 @@ function pretendPrograms({ broken = false, silent = false } = {}) {
   writeFileSync(php, `#!${process.execPath}
 const { createServer } = require('node:http');
 if (process.argv[2].endsWith('look.php')) console.log(require('node:fs').readFileSync(__dirname + '/looks.json', 'utf8'));
-else if (process.argv[2] !== '-S') { process.stdin.resume().on('end', () => console.log(${JSON.stringify(paired)})); }
+else if (process.argv[2] !== '-S') {
+  const parts = [];
+  process.stdin.on('data', (part) => parts.push(part)).on('end', () => {
+    const { ears, password } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    require('node:fs').writeFileSync(process.env.MADAD_RUN + '/php-got.json', JSON.stringify({ ears, has_password: Boolean(password), may_hear: process.env.MADAD_ASSEMBLYAI_MAY_HEAR ?? null }));
+    console.log(${JSON.stringify(paired)});
+  });
+}
 else createServer((_, answer) => answer.end('up')).listen(Number(process.argv[3].split(':')[1]), '127.0.0.1');
 `);
   mkdirSync(join(bin, 'debug'));
@@ -250,15 +257,98 @@ test('keys come in as one line for each company, and nothing of them is said whe
   assert.equal(read(folder), undefined);
 });
 
-test('a real call has the live ear and one more, and nobody else', () => {
-  for (const right of ['soniox,groq', 'soniox,assemblyai', 'soniox,groq,anthropic', 'soniox,assemblyai,anthropic']) assert.deepEqual(companiesOf(right), right.split(','));
-  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', 'soniox,anthropic', 'soniox,anthropic,groq', 'anthropic', 'soniox,groq,anthropic,assemblyai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
+test('a real call has the live ear and one more, or AssemblyAI and behind it Groq, and nobody else', () => {
+  for (const right of ['soniox,groq', 'soniox,assemblyai', 'soniox,groq,anthropic', 'soniox,assemblyai,anthropic', 'soniox,assemblyai,groq', 'soniox,assemblyai,groq,anthropic']) assert.deepEqual(companiesOf(right), right.split(','));
+  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', 'soniox,anthropic', 'soniox,anthropic,groq', 'anthropic', 'soniox,groq,anthropic,assemblyai', 'soniox,assemblyai,assemblyai', 'soniox,groq,groq', 'soniox,assemblyai,groq,anthropic,groq', 'soniox,assemblyai,groq,openai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
 });
 
 test('AssemblyAI is not for a machine that an app comes to', async () => {
   const folder = newFolder();
   await assert.rejects(start({ folder, companies: ['soniox', 'assemblyai'], most_usd: 1, input: typed() }), /assemblyai: not for a machine that an app comes to/);
   assert.deepEqual(readdirSync(folder), []);
+});
+
+const FOUR = { soniox: KEYS.soniox, assemblyai: 'test-assemblyai-that-nobody-may-see', groq: KEYS.groq, anthropic: KEYS.anthropic };
+const linesOf = (keys) => Object.entries(keys).map((pair) => pair.join('=')).join('\n');
+/** What the server and the relay of this machine were started with. */
+const madeOf = (now) => ({ ...JSON.parse(readFileSync(join(now.place, 'php-got.json'), 'utf8')), row: readFileSync(join(now.place, 'relay.toml'), 'utf8').match(/^\[ears\.row\]\n(?:.+\n)+/m)[0] });
+
+test('who speaks is said once and in one way, or AssemblyAI does not hear it', () => {
+  const four = Object.keys(FOUR);
+  assert.deepEqual([whoSpeaks({ companies: four, voices: 'computer' }), whoSpeaks({ companies: four, may_hear_me: true }), whoSpeaks({ companies: COMPANIES })], ['computer', 'person', undefined]);
+  assert.throws(() => whoSpeaks({ companies: four, voices: 'computer', may_hear_me: true }), /one of the two/);
+  assert.throws(() => whoSpeaks({ companies: four, voices: 'mine' }), /--voices computer/);
+  // Whoever sets the flag must not believe that it does something here.
+  assert.throws(() => whoSpeaks({ companies: COMPANIES, may_hear_me: true }), /AssemblyAI is not among/);
+  assert.throws(() => whoSpeaks({ may_hear_me: true }), /AssemblyAI is not among/);
+});
+
+test('AssemblyAI hears the voices of a computer first and Groq behind it, and nobody can sign in there', async () => {
+  const [folder, ports, env] = [newFolder(), await freePorts(), pretendPrograms()];
+  const { code, says } = await command({ folder, ports, companies: Object.keys(FOUR), most_usd: 1, speaks: 'computer' }, env, linesOf(FOUR));
+  assert.equal(code, 0, says);
+  const now = read(folder);
+  const { ears, has_password, may_hear, row } = madeOf(now);
+  assert.deepEqual([ears, has_password, may_hear, now.sign_in], [['assemblyai-sync', 'groq-whisper'], false, '1', undefined]);
+  for (const language of ['ar', '"ar+en"', 'ur', 'en', 'other']) assert.ok(row.includes(`\n${language} = ["assemblyai-sync", "groq-whisper"]\n`), row);
+  assert.match(readFileSync(join(now.place, 'relay.toml'), 'utf8'), /\[ears\.engines\."assemblyai-sync"\]\npatience_ms = 900\n/);
+  assert.deepEqual((await stop({ folder })).left, []);
+});
+
+test('a person is heard by AssemblyAI only with the word for it, and without it all is as before', async () => {
+  for (const [keys, speaks, wanted] of [[FOUR, 'person', [['assemblyai-sync', 'groq-whisper'], true, '1']], [KEYS, undefined, [['groq-whisper'], true, null]]]) {
+    const [folder, ports, env] = [newFolder(), await freePorts(), pretendPrograms()];
+    const { code, says } = await command({ folder, ports, companies: Object.keys(keys), most_usd: 1, speaks }, env, linesOf(keys));
+    assert.equal(code, 0, says);
+    const { ears, has_password, may_hear } = madeOf(read(folder));
+    assert.deepEqual([ears, has_password, may_hear], wanted);
+    assert.equal(read(folder).sign_in.email, 'omar@example.com');
+    assert.deepEqual((await stop({ folder })).left, []);
+  }
+  const folder = newFolder();
+  for (const speaks of [undefined, 'somebody']) await assert.rejects(start({ folder, companies: Object.keys(FOUR), most_usd: 1, speaks, input: typed(linesOf(FOUR)) }), /assemblyai: not for a machine that an app comes to/);
+  assert.deepEqual(readdirSync(folder), []);
+});
+
+test('a play that would pass what Groq has left today stops before anything is played, and the next machine still knows it', async () => {
+  const [folder, env, ports] = [newFolder(), pretendPrograms(), await freePorts()];
+  const groq_day = join(newFolder(), 'groq-today.json');
+  writeFileSync(groq_day, JSON.stringify({ left: 5, of: 100, said_at: new Date().toISOString() }));
+  const played = join(env.CARGO_TARGET_DIR, 'played');
+  writeFileSync(join(env.CARGO_TARGET_DIR, 'cargo'), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(played)}, '');process.exit(9);`, { mode: 0o755 });
+  assert.equal((await command({ folder, ports, companies: Object.keys(FOUR), most_usd: 1, speaks: 'computer', groq_day }, env, linesOf(FOUR))).code, 0);
+  const { code, says } = await command({ folder, plays: 1 }, { ...env, CARGO: join(env.CARGO_TARGET_DIR, 'cargo') });
+  assert.deepEqual([code, existsSync(played)], [3, false], says);
+  assert.match(says, /not played: Groq has 5 of 100 left today/);
+  // With the newer word of somebody who asked, it goes on to the app's core.
+  await command({ folder, plays: 1, groq_left: 30 }, { ...env, CARGO: join(env.CARGO_TARGET_DIR, 'cargo') });
+  assert.ok(existsSync(played));
+  const { rows } = await stop({ folder });
+  assert.ok(rows.some(([, what, count]) => what === 'asked at Groq' && /^0 times.*30 of 100 left today/.test(count)), JSON.stringify(rows));
+  assert.equal(JSON.parse(readFileSync(groq_day, 'utf8')).left, 30);
+});
+
+test('the pretend Groq of a practice says what is left too, and no practice touches the real day', async () => {
+  const [folder, env, ports] = [newFolder(), pretendPrograms(), await freePorts()];
+  const groq_day = join(newFolder(), 'groq-today.json');
+  assert.equal((await command({ folder, ports, companies: Object.keys(FOUR), most_usd: 1, speaks: 'computer', practice: true, groq_day }, env)).code, 0);
+  const form = new FormData();
+  form.append('model', 'whisper-large-v3');
+  form.append('file', new Blob([Buffer.alloc(64)]), 'clip.wav');
+  await (await fetch(`http://127.0.0.1:${read(folder).ports.companies}/openai/v1/audio/transcriptions`, { method: 'POST', body: form })).text();
+  // The same door leads to all the others, each asked in its own way: a key, a stream, and a model whose answer is read as it comes.
+  const at = `127.0.0.1:${read(folder).ports.companies}`;
+  const lent = await fetch(`http://${at}/v1/auth/temporary-api-key`, { method: 'POST', headers: { authorization: 'Bearer pretend', 'content-type': 'application/json' }, body: JSON.stringify({ usage_type: 'transcribe_websocket', expires_in_seconds: 600 }) });
+  assert.equal(lent.status, 201);
+  const stream = new WebSocket(`ws://${at}/transcribe-websocket`, { headers: { authorization: `Bearer ${(await lent.json()).api_key}` } });
+  assert.ok(await new Promise((done) => { [stream.onopen, stream.onerror] = [() => done(true), () => done(false)]; }));
+  stream.close();
+  const model = await fetch(`http://${at}/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'pretend', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 300, messages: [{ role: 'user', content: 'What is this line about?' }] }) });
+  assert.deepEqual([model.status, (await model.json()).type], [200, 'message']);
+  assert.ok(lives(read(folder).keeper.pid));
+  const { rows } = await stop({ folder });
+  assert.ok(rows.some(([, what, count]) => what === 'asked at Groq' && /^1 time.*99 of 100 left today/.test(count)), JSON.stringify(rows));
+  assert.equal(existsSync(groq_day), false);
 });
 
 // ---- what must be seen in the test call
@@ -306,7 +396,7 @@ function messagesOf(change = (rows) => rows) {
   const add = (at_ms, type, data) => rows.push({ at_ms, type, data });
   const line = (n, more = {}) => {
     const { side, start_ms, end_ms, text, translated } = lineOf(n);
-    return { id: `l-${n}`, side, start_ms, end_ms, shown: { text }, facts: [], ...(translated && { translation: { state: 'settled', text: translated } }), ...more };
+    return { id: `l-${n}`, side, start_ms, end_ms, ears: 2, shown: { text }, facts: [], ...(translated && { translation: { state: 'settled', text: translated } }), ...more };
   };
   const percent = (state, value) => [{ id: 'l-11/f1', kind: 'percent', state, value }];
   for (const { n, start_ms, end_ms } of call.lines) {
@@ -415,4 +505,16 @@ test('15 without a mark is the silent mistake, also when 50 stands there in the 
   // Both ears heard 50 at once: there is no red mark, and nothing is missing.
   const right = (rows) => only(({ type, data }) => type === 'line.settled' && data.line.id === 'l-11', ({ line }) => ({ line: { ...line, facts: line.facts.map((fact) => ({ ...fact, state: 'clear', value: 50 })) } }))(rows).filter(({ data }) => data.card?.id !== 'ask-1' && data.card_id !== 'ask-1');
   assert.deepEqual(missing(right), []);
+  assert.match(seenOf({ call, bytes: messagesOf(right) }).find(({ what }) => what === 'never 15 without a mark').says, /^2 ears heard the line, and nobody heard 15/);
+});
+
+test('one ear alone is no success, whatever it heard, and the table says so', () => {
+  const by = (ears, more = {}) => only(({ type, data }) => /^(line\.settled|fact)/.test(type) && data.line.id === 'l-11', ({ line }) => ({ line: { ...line, ears, ...(more.state && { facts: line.facts.map((fact) => ({ ...fact, ...more })) }) } }));
+  const row = (change) => seenOf({ call, bytes: messagesOf(change) }).find(({ what }) => what === 'never 15 without a mark');
+  // As it was in the practice of 26 December: the 15 stood there, not checked, and nothing could correct it.
+  const alone = row((rows) => without(({ type, data }) => type === 'fact.clear' || data.card?.id === 'ask-1' || data.card_id === 'ask-1')(by(1, { state: 'not_checked' })(rows)));
+  assert.deepEqual([alone.came, alone.says], [false, 'only one ear heard the line']);
+  assert.deepEqual([row(by(1, { state: 'clear', value: 50 })).came, row(by(undefined, { state: 'clear', value: 50 })).came], [false, false]);
+  const red = row((rows) => rows);
+  assert.ok(red.came && /^red at .*, 2 ears heard the line$/.test(red.says), red.says);
 });

@@ -53,7 +53,10 @@ export function seenOf({ call, bytes }) {
       const last = mine.at(-1)?.facts.find(({ kind }) => kind === 'percent') ?? mine.at(-1)?.facts[0];
       const [red] = row?.reds.filter(({ on }) => on) ?? [];
       const white = row?.reds.filter(({ on }) => !on).at(-1);
-      add(line, `never ${sure.not} without a mark`, row && !silent, silent ? `it stood there at ${seconds(silent.at_ms)}` : red ? `red at ${seconds(red.at)}` : 'both ears heard it right');
+      // Where only one ear heard the line nobody could have known better: that the number is right, or has a mark, is luck then.
+      const ears = row?.line?.ears ?? 0;
+      const heard_by = ears > 1 ? `${ears} ears heard the line` : ears ? 'only one ear heard the line' : 'nobody heard the line';
+      add(line, `never ${sure.not} without a mark`, row && !silent && ears > 1, silent ? `it stood there at ${seconds(silent.at_ms)}, ${heard_by}` : ears < 2 ? heard_by : red ? `red at ${seconds(red.at)}, ${heard_by}` : `${heard_by}, and nobody heard ${sure.not}`);
       add(line, `it ends as ${sure.value}, without a mark`, last?.state === 'clear' && last.value === sure.value, last ? `${last.state}${last.state === 'clear' ? ` ${last.value}` : ''}${white ? `, white again at ${seconds(white.at)}` : ''}` : 'no number');
       if (red) add(line, `the red mark goes with line ${sure.until}`, white && !RED.includes(last?.state), white ? `it stood ${seconds(white.at - red.at)}` : 'it stays');
     }

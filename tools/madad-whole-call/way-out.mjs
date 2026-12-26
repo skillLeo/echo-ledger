@@ -9,6 +9,7 @@ import { createServer, request as askPlain } from 'node:http';
 import { Agent, request as askSafely } from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
+import { MOST_OF_A_PLAY, notEnough, stillGood } from './groq-day.mjs';
 
 const HOUR_MS = 3_600_000;
 
@@ -53,17 +54,21 @@ const LONG_QUESTION = 100_000;
  */
 const FOR_MODELS = 0.5;
 const USD_A_SEARCH = 0.01;
-/** Those that hear a line again. */
-const SECOND_EARS = ['assemblyai', 'groq'];
+/** Those that hear a line again, the first one first: with both, Groq is asked only in a doubt or when AssemblyAI does not answer. */
+export const SECOND_EARS = ['assemblyai', 'groq'];
+/** The relay asks a company that was busy again after this long. */
+const HELD_BACK_S = 5;
+/** Asked by `play`, and by nobody else: a play begins, and may ask Groq so often; and how often Groq was asked. */
+const [PLAYS, GROQ] = ['POST /way-out/plays', 'GET /way-out/groq'];
 
 /**
- * The live ear and one that hears a line again: with one ear alone it is no whole call, and with two the relay would choose.
+ * The live ear and one that hears a line again, or both of them, AssemblyAI first: with one ear alone it is no whole call.
  * Behind them the checking model, which also translates and writes sentences; without it a pretended one answers.
  */
 export function companiesOf(real) {
-  const [live, again, model, ...more] = real.split(',');
-  if (live !== 'soniox' || !SECOND_EARS.includes(again) || ![undefined, 'anthropic'].includes(model) || more.length) throw new Error(`--real is ${SECOND_EARS.map((one) => `soniox,${one}`).join(' or ')}, and behind it ",anthropic" for the real checking model: one ear is not a whole call, and nobody else is let through`);
-  return [live, again, ...(model ? [model] : [])];
+  const ears = [...SECOND_EARS, SECOND_EARS.join()];
+  if (!ears.some((again) => [`soniox,${again}`, `soniox,${again},anthropic`].includes(real))) throw new Error(`--real is ${ears.map((one) => `soniox,${one}`).join(' or ')}, and behind it ",anthropic" for the real checking model: one ear is not a whole call, and nobody else is let through`);
+  return real.split(',');
 }
 
 /** The dollars of an answer, by what it says it used. */
@@ -111,17 +116,23 @@ export class WayOut {
   /** The real key of a stream, by the made-up one that the server and the app know. */
   #streams = new Map();
   #seen = new Set();
+  /** What Groq said last about its day, how often it may still be asked in this play, and how often it was not for that reason. */
+  #day;
+  #may_ask_groq = Infinity;
+  #held_back = 0;
 
   /**
    * `keys` holds the real key of each company that is let through. `most_usd` is all that this way out may cost: nothing new
-   * goes out once it is reached, and a stream that runs then is closed. `ask` opens a request; tests give their own.
+   * goes out once it is reached, and a stream that runs then is closed. `ask` opens a request; tests give their own. `day` is
+   * what Groq said last about its day (groq-day.mjs), and `told` hears each new word.
    */
-  static async start({ keys, pretend, most_usd, ask = askSafely }) {
+  static async start({ keys, pretend, most_usd, ask = askSafely, day, told = () => {} }) {
     const unknown = Object.keys(keys).filter((name) => !Object.hasOwn(COMPANIES, name));
     if (unknown.length) throw new Error(`no way out to ${unknown.join(', ')}; there is one to ${Object.keys(COMPANIES).join(', ')}`);
     if (!(most_usd > 0)) throw new Error('say how much the run may cost');
     const way = new WayOut();
-    Object.assign(way, { keys, pretend, most_usd, ask });
+    Object.assign(way, { keys, pretend, most_usd, ask, told });
+    way.#day = day;
     for (const key of Object.values(keys)) way.#seen.add(key);
     way.#server.on('upgrade', (request, socket, head) => way.#stream(request, socket, head)).on('connection', (socket) => {
       way.#sockets.add(socket.once('close', () => way.#sockets.delete(socket)));
@@ -138,6 +149,41 @@ export class WayOut {
 
   #usdOf(rows) {
     return rows.reduce((sum, { company, audio_ms, usd }) => sum + (usd ?? (audio_ms / HOUR_MS) * COMPANIES[company].usd_an_hour), 0);
+  }
+
+  /** How often Groq was asked since the start, and what is left of its day; undefined when it is none of the companies. */
+  groq() {
+    if (!this.keys.groq) return undefined;
+    return { asked: this.asked.filter(({ company }) => company === 'groq').length, held_back: this.#held_back, ...stillGood(this.#day) };
+  }
+
+  /**
+   * A play of so many lines begins. Behind AssemblyAI Groq gets a few clips of it, alone it may get one for each line: a play
+   * for which too little of its day is left does not begin. `left` is what somebody knows better than its last word.
+   */
+  plays({ lines, left }) {
+    if (!this.keys.groq) return;
+    if (left !== undefined) this.#knowsOfDay({ left, of: this.#day?.of, said_at: new Date().toISOString() });
+    const is_third = this.keys.assemblyai !== undefined;
+    const [needs, day] = [is_third ? MOST_OF_A_PLAY : lines, stillGood(this.#day)];
+    if (day && day.left < needs) throw notEnough(day, needs);
+    this.#may_ask_groq = is_third ? MOST_OF_A_PLAY : Infinity;
+  }
+
+  #knowsOfDay(day) {
+    this.#day = day;
+    try {
+      this.told(day);
+    } catch {
+      // Only the next machine misses it. The call goes on.
+    }
+  }
+
+  /** What an answer of Groq says of its day. One that says nothing, or never came, counts as one clip. */
+  #hearOfDay(headers = {}) {
+    const [left, of] = ['remaining', 'limit'].map((name) => /^\d+$/.test(headers[`x-ratelimit-${name}-requests`] ?? '') ? Number(headers[`x-ratelimit-${name}-requests`]) : undefined);
+    if (left !== undefined) this.#knowsOfDay({ left, of: of ?? this.#day?.of, said_at: new Date().toISOString() });
+    else if (this.#day) this.#knowsOfDay({ ...this.#day, left: Math.max(0, this.#day.left - 1) });
   }
 
   /** Every real key that this program has held, to look for them in what the run left. */
@@ -157,9 +203,9 @@ export class WayOut {
     return company && { company, route, ...COMPANIES[company].routes[route] };
   }
 
-  #refuse(answer, status, why) {
+  #refuse(answer, status, why, headers) {
     if (answer.headersSent) return answer.destroy();
-    answer.writeHead(status, REFUSED).end(JSON.stringify({ error: `the way out: ${why}` }));
+    answer.writeHead(status, { ...REFUSED, ...headers }).end(JSON.stringify({ error: `the way out: ${why}` }));
   }
 
   #headersFor(place, headers, key) {
@@ -179,21 +225,42 @@ export class WayOut {
     if (!this.#isFromHere(request)) return this.#refuse(answer, 403, 'only programs on this computer');
     const place = this.#placeOf(request);
     const body = await bodyOf(request);
+    const own = `${request.method} ${request.url}`;
+    if (own === PLAYS || own === GROQ) return this.#ofGroq(own === PLAYS && body, answer);
     if (!place) return this.#pretend(request, body, answer);
     if (place.stream) return this.#refuse(answer, 426, 'this address is a stream');
     if (place.by_token) return this.#askModel(place, request, body, answer);
     if (this.usd() >= this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
 
+    const is_groq = place.company === 'groq';
+    if (is_groq && this.#may_ask_groq <= 0) {
+      this.#held_back += 1;
+      return this.#refuse(answer, 429, `this play has asked Groq ${MOST_OF_A_PLAY} times`, { 'retry-after': String(HELD_BACK_S) });
+    }
+    if (is_groq) this.#may_ask_groq -= 1;
     const { row, ended } = this.#note(place);
     // The sound in a form is nearly all of it, so this counts a little too much.
     if (!place.gives_key) row.audio_ms = Math.max(COMPANIES[place.company].least_ms ?? 0, Math.ceil(body.length / BYTES_PER_MS));
     const options = { agent: this.#agent, rejectUnauthorized: true, host: place.host, port: 443, method: request.method, path: request.url, headers: { ...this.#headersFor(place, request.headers, this.keys[place.company]), 'content-length': body.length } };
-    const came = await new Promise((ready, failed) => this.ask(options, ready).once('error', () => failed(new Error(`${place.host} did not answer`))).end(body));
+    const came = await new Promise((ready, failed) => this.ask(options, ready).once('error', () => {
+      if (is_groq) this.#hearOfDay();
+      failed(new Error(`${place.host} did not answer`));
+    }).end(body));
+    if (is_groq) this.#hearOfDay(came.headers);
     const said = await bodyOf(came);
     ended(came.statusCode);
     if (came.statusCode >= 300 && came.statusCode < 400) return this.#refuse(answer, 502, `${place.host} sends somewhere else, and nobody goes there`);
     const headers = Object.fromEntries(['content-type', 'retry-after'].filter((name) => came.headers[name]).map((name) => [name, came.headers[name]]));
     answer.writeHead(came.statusCode, headers).end(place.gives_key && came.statusCode < 300 ? this.#withoutKey(said) : said);
+  }
+
+  #ofGroq(play, answer) {
+    try {
+      if (play) this.plays(JSON.parse(play));
+    } catch (error) {
+      return this.#refuse(answer, 409, error.message);
+    }
+    answer.writeHead(200, REFUSED).end(JSON.stringify(this.groq() ?? {}));
   }
 
   /**

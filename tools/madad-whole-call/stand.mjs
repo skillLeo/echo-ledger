@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { readCall, TEST_CALL } from './call.mjs';
 import { everywhere, table, timesOf } from './checks.mjs';
+import { groqSays, NOT_PLAYED } from './groq-day.mjs';
 import { Machine, timesIn } from './machine.mjs';
 import { seenOf, seenTable } from './seen.mjs';
 
@@ -25,8 +26,10 @@ export const PORTS = { server: 8790, relay: 8791 };
 const ENDS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 const STANDS_WITHIN_MS = 120_000;
 const ENDS_WITHIN_MS = 25_000;
-/** Who may get what an app sends. AssemblyAI gets no person's voice, only a computer's: those calls are played by `run`. */
+/** Who may get what an app sends. AssemblyAI only when somebody has said who speaks (`whoSpeaks`). */
 const FOR_AN_APP = ['soniox', 'groq', 'anthropic'];
+/** `computer`: nobody signs in, and only `play` speaks. `person`: whoever speaks has said yes to AssemblyAI. */
+const SPEAKS = ['computer', 'person'];
 /** So often the keeper writes down what has gone out to real companies. */
 const COUNTS_EVERY_MS = 5_000;
 
@@ -96,13 +99,21 @@ export function keysIn(text, companies) {
   return keys;
 }
 
+/** Who speaks into the machine, by the two flags of `start`; undefined when neither is there. Then AssemblyAI hears nothing. */
+export function whoSpeaks({ companies, voices, may_hear_me }) {
+  if (voices !== undefined && voices !== 'computer') throw new Error('for "start" it is --voices computer: only "play" speaks there');
+  if (voices && may_hear_me) throw new Error('--voices computer or --assemblyai-may-hear-me: one of the two');
+  if (may_hear_me && !companies?.includes('assemblyai')) throw new Error('--assemblyai-may-hear-me, but AssemblyAI is not among the companies of --real');
+  return voices ?? (may_hear_me ? 'person' : undefined);
+}
+
 /**
  * Starts all of it, and comes back when it can be used. `companies` are those that are really asked: with `practice` they are
- * pretend ones too, and no key is read.
+ * pretend ones too, and no key is read. `speaks` is what `whoSpeaks` says, and `groq_day` the file with Groq's last word on its day.
  */
-export async function start({ folder, companies, most_usd, practice, ports = PORTS, input = process.stdin }) {
-  const not_here = companies?.filter((name) => !FOR_AN_APP.includes(name)) ?? [];
-  if (not_here.length) throw new Error(`${not_here.join(' and ')}: not for a machine that an app comes to, where a person may speak; it is --real ${FOR_AN_APP.join()}`);
+export async function start({ folder, companies, most_usd, practice, speaks, groq_day, ports = PORTS, input = process.stdin }) {
+  const not_here = companies?.filter((name) => !FOR_AN_APP.includes(name) && !(name === 'assemblyai' && SPEAKS.includes(speaks))) ?? [];
+  if (not_here.length) throw new Error(`${not_here.join(' and ')}: not for a machine that an app comes to, where a person may speak; it is --real ${FOR_AN_APP.join()}, or say who speaks: --voices computer, or --assemblyai-may-hear-me`);
   const root = resolve(folder);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const place = join(root, new Date().toISOString().replace(/[:.]/g, '-'));
@@ -136,7 +147,9 @@ export async function start({ folder, companies, most_usd, practice, ports = POR
     keeper.stdin.on('error', () => {});
     write(root, { ...mine, keeper: await known('the keeper', keeper.pid) });
     go_on();
-    keeper.stdin.end(JSON.stringify({ ...mine, keys, most_usd, practice, password: randomBytes(9).toString('base64url') }));
+    // Where only a computer speaks there is no password, so no app can come in and bring a person's voice.
+    const password = speaks === 'computer' ? undefined : randomBytes(9).toString('base64url');
+    keeper.stdin.end(JSON.stringify({ ...mine, keys, most_usd, practice, speaks, groq_day: resolve(groq_day ?? join(root, 'groq-today.json')), password }));
     await until(STANDS_WITHIN_MS, () => quit.signal.aborted || over || read(root)?.state === 'stands');
     go_on();
     const now = read(root);
@@ -158,11 +171,11 @@ const withoutKeys = (env) => Object.fromEntries(Object.entries(env).filter(([nam
 
 /** What `start` started: it holds the machine until somebody stops it. */
 export async function keep({ folder }) {
-  const { keys, most_usd, practice, password, ...mine } = JSON.parse(await all(process.stdin));
-  const machine = new Machine(mine.place, readCall(TEST_CALL), keys && { keys, most_usd, practice }, { ports: mine.ports, password });
+  const { keys, most_usd, practice, password, speaks, groq_day, ...mine } = JSON.parse(await all(process.stdin));
+  const machine = new Machine(mine.place, readCall(TEST_CALL), keys && { keys, most_usd, practice, groq_day }, { ports: mine.ports, password, speaks });
   const me = await known('the keeper', process.pid);
   const programs = () => Promise.all(machine.programs().map(({ name, pid }) => known(name, pid)));
-  const cost = () => machine.way && { usd: Number(machine.way.usd().toFixed(4)), most_usd, requests: machine.way.asked.length };
+  const cost = () => machine.way && { usd: Number(machine.way.usd().toFixed(4)), most_usd, requests: machine.way.asked.length, groq: machine.way.groq() };
   let [state, counting, ending] = [{ ...mine, keeper: me }, undefined, undefined];
   const say = (more) => { state = { ...state, ...more }; write(folder, state); };
   const end = (code) => {
@@ -187,7 +200,7 @@ export async function keep({ folder }) {
     return end(1);
   }
   if (ending) return ending;
-  say({ state: 'stands', programs: await programs(), sign_in: { email: machine.paired.email, password }, cost: cost(), ...machine.standing(), relay_secret: machine.secrets.relay });
+  say({ state: 'stands', programs: await programs(), ...(password && { sign_in: { email: machine.paired.email, password } }), cost: cost(), ...machine.standing(), relay_secret: machine.secrets.relay });
   if (machine.way) counting = setInterval(() => say({ cost: cost() }), COUNTS_EVERY_MS);
   return new Promise(() => {});
 }
@@ -236,6 +249,7 @@ export async function stop({ folder }) {
   if (now.keys_in_files !== undefined) add(now.keys_in_files > 0, 'a real key in a file of the run', `${now.keys_in_files} times in ${now.files} files`);
   else if (was.cost) rows.push(['note', 'real keys in the files of the run', 'not counted: the keeper did not come to its end']);
   if (now.cost) rows.push(['note', 'gone out to companies', `at most $${now.cost.usd}, ${now.cost.requests} requests`]);
+  if (now.cost?.groq) rows.push(['note', 'asked at Groq', groqSays(now.cost.groq)]);
   if (!left.length) renameSync(stateOf(root), existsSync(was.place) ? join(was.place, 'stand.json') : join(root, `stand-${Date.now()}.json`));
   return { was, left, rows };
 }
@@ -250,13 +264,25 @@ export function modelsIn({ madad_numbers }) {
   });
 }
 
+/** What the way out says of Groq; undefined when Groq is not asked. With `play` it hears that a play begins. */
+async function groqOf({ ports, cost }, play) {
+  if (!cost?.groq) return undefined;
+  const at = `http://127.0.0.1:${ports.companies}/way-out`;
+  const answer = await (play ? fetch(`${at}/plays`, { method: 'POST', body: JSON.stringify(play) }) : fetch(`${at}/groq`));
+  const said = await answer.json();
+  if (!answer.ok) throw Object.assign(new Error(`not played: ${said.error.replace('the way out: ', '')}`), { exit_code: NOT_PLAYED });
+  return said;
+}
+
 /**
  * Plays one call into what stands here, through the app's core and without a window, and says what of it must be seen.
- * Nothing starts anew, so the second one finds the server and the relay as the first one left them.
+ * Nothing starts anew, so the second one finds the server and the relay as the first one left them. `groq_left` is what
+ * somebody has just seen at Groq, when its last word here is older.
  */
-export async function play({ folder, call }) {
+export async function play({ folder, call, groq_left }) {
   const now = read(resolve(folder));
   if (now?.state !== 'stands') throw new Error(`nothing stands in ${folder}: start it first`);
+  const before = await groqOf(now, { lines: call.lines.length, left: groq_left });
   const place = join(now.place, 'calls', `${call.name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   mkdirSync(place, { recursive: true, mode: 0o700 });
   const machine = new Machine(place, call);
@@ -265,10 +291,12 @@ export async function play({ folder, call }) {
   const server = await machine.look();
   const rows = seenOf({ call, bytes });
   const models = modelsIn(server);
+  const after = await groqOf(now);
+  const groq = after && { ...after, asked: after.asked - before.asked, held_back: after.held_back - before.held_back };
   const heard = [...new Set(timesOf(call, bytes).rows.flatMap(({ line }) => [line?.shown?.text, line?.translation?.text]).filter((text) => text?.includes(' ')))];
   const { checks } = everywhere({ call, bytes, report, server, folder: now.place, own: [place], secrets: { relay: now.relay_secret, token: now.paired.token }, heard });
-  writeFileSync(join(place, 'seen.json'), JSON.stringify({ call: call.name, companies: now.companies ?? [], rows, models, checks: checks.map(({ name, state }) => ({ name, state })) }, null, 1));
-  const text = `${seenTable(rows)}\n\n${models.length ? `The models since the start:\n${table(models)}\n\n` : ''}${table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])])}`;
+  writeFileSync(join(place, 'seen.json'), JSON.stringify({ call: call.name, companies: now.companies ?? [], rows, models, groq, checks: checks.map(({ name, state }) => ({ name, state })) }, null, 1));
+  const text = `${seenTable(rows)}\n\n${models.length ? `The models since the start:\n${table(models)}\n\n` : ''}${groq ? `Asked at Groq in this play: ${groqSays(groq)}\n\n` : ''}${table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])])}`;
   return { place, rows, checks, text, ok: rows.every(({ came }) => came !== false) && checks.every(({ state }) => state !== 'wrong') };
 }
 

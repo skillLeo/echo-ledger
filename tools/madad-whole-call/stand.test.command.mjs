@@ -1,5 +1,5 @@
 // `start` of stand.mjs as a program of its own, for stand.test.mjs: node stand.test.command.mjs '{"folder": …, "ports": …}'
-// With "plays" it plays the test call so many times into what stands there.
+// With "plays" it plays the test call so many times into what stands there, the first time with "groq_left".
 
 import { readCall, TEST_CALL } from './call.mjs';
 import { play, start } from './stand.mjs';

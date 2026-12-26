@@ -42,13 +42,14 @@ return (static function (): Application {
         if (! in_array('groq', $real, true)) {
             config(['madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
         } // else its real limits hold: past them it says no to everybody who has this account
-        if (in_array('assemblyai', $real, true) && getenv('MADAD_STANDS') !== '1') {
+        if (in_array('assemblyai', $real, true) && (getenv('MADAD_STANDS') !== '1' || getenv('MADAD_ASSEMBLYAI_MAY_HEAR') === '1')) {
             // No customer's sound goes to AssemblyAI, and none does here: the voices of such a run are a computer's, the
             // database lives as long as the run, and the key it holds is a made-up one (way-out.mjs). A machine that stands is
-            // for an app, and there a person may speak: it stays not allowed.
+            // for an app, and there a person may speak: it stays not allowed, unless `start` was told who speaks there.
             $rights = 'madad.MA-04d.rights';
+            $ears = array_values(array_intersect(['assemblyai', 'groq'], $real));
             config(['madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), ['assemblyai'])),
-                "{$rights}.ear2.engines" => ['assemblyai'], "{$rights}.again.engines" => ['assemblyai']]);
+                "{$rights}.ear2.engines" => $ears, "{$rights}.again.engines" => $ears]);
         } elseif ($real === []) {
             // OpenAI hears a line again in the calls that show every end of a doubt, as if our privacy page named it: one company
             // alone cannot outvote the live engine. Only this copy of the list says so.

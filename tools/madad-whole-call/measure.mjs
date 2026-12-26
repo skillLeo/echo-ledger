@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { everywhere, table, timesOf } from './checks.mjs';
+import { SECOND_EARS } from './way-out.mjs';
 
 /** The goals of card MD-01d in ms, and those of gate A for 95 of 100 lines, which are harder: a line may take longer when the second ear changed it. */
 const GOAL = { first: 1_000, translated: 3_000 };
@@ -206,7 +207,9 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
   add('the companies answered', Object.entries(Object.groupBy(said_no, ({ route, status }) => `${route}: ${status}`)).map(([what, all]) => `${all.length} times ${what}`), `${asked.length} requests`);
 
   const { first, settled, as_heard, changed, translated, untranslated, lost, doubled, strange, words, kinds, facts, red } = numbers;
-  const ear2 = spread(asked.filter(({ company, status }) => ['assemblyai', 'groq'].includes(company) && status === 200).map(({ ms }) => ms));
+  // With two of them the first one is the second ear, and the other one hears only what is in doubt.
+  const second = SECOND_EARS.find((name) => asked.some(({ company }) => company === name));
+  const ear2 = spread(asked.filter(({ company, status }) => company === second && status === 200).map(({ ms }) => ms));
   const row = (what, value, more = '', goal = '', reached = undefined, gate = '') => ({ what, value, more, goal, reached, gate });
   const gate = (name, { n, most }) => (n ? `${GATE_A[name] / 1000} s: ${most <= GATE_A[name] ? 'reached' : 'NOT YET'}` : '-');
   const table_rows = [
