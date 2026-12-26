@@ -136,7 +136,9 @@ function beside(source, answer, came) {
   const places = isKind(answer, came) ? placesOf(answer).filter((place) => samePlace(source, place, came)) : [];
   if (places.length === 0) return null;
   const hasValue = Boolean(answer.value && came.value) && (isValueOf(source, answer, came) || (isOnlyPer(answer, came) && isValueOf(source, answer, came, { per: undefined })));
-  if (answer.value && !hasValue && (came.value || !WORDS.has(answer.kind))) return null;
+  // The sheet itself allows this fact as a promise or a condition too (`kind_ok`), and those have no value: their words are the fact.
+  const isWords = answer.kind !== came.kind && WORDS.has(came.kind) && !came.value;
+  if (answer.value && !hasValue && !isWords && (came.value || !WORDS.has(answer.kind))) return null;
   if (topicOf(source, answer, came) === 'another') return ANOTHER_THING;
 
   return hasValue || places.some((place) => hasWords(place, came)) ? '' : FEW_WORDS;

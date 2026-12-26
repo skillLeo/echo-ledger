@@ -78,6 +78,15 @@ final class KeptAnswers
         fclose($this->lock);
     }
 
+    /**
+     * The answer came whole, and still the product had given up: it waits 45 seconds for the first word, and here an answer is handed on only when all of it is
+     * there. That is no fault of the product, so the call is read once more, from the kept answer.
+     */
+    public function isOnlyLate(?string $why): bool
+    {
+        return $why === 'busy' && $this->why === null && $this->file !== '' && self::read($this->file)['whole'];
+    }
+
     /** What stands in the folder: how many questions, how many without a whole answer, and US$. */
     public function sum(): array
     {

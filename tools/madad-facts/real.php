@@ -207,15 +207,18 @@ unset($key);
 $model = $options['say'] === '' ? new ClaudeFactModel(app(CredentialVault::class), app(AiSteps::class), new Http(['handler' => $kept])) : new SheetSays;
 app()->instance(FactModel::class, $model);
 foreach ($sheets as $sheet) {
-    [$file, $person, $session, $transcript, $segments] = fileOf($sheet);
-    $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $person->id);
     $kept->call = $sheet['id'];
     $model instanceof SheetSays ? $model->sheet = $sheet : null;
     $asked = $kept->asked;
-    try {
-        $why = app(CallReader::class)->read($door, $file, $person, $session, $transcript, null);
-    } catch (NoMoreQuestions) {
-        $why = 'error';
+    for ($try = 1, $isLate = true; $try <= 2 && $isLate; $try++) {
+        [$file, $person, $session, $transcript, $segments] = fileOf($sheet);
+        $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $person->id);
+        try {
+            $why = app(CallReader::class)->read($door, $file, $person, $session, $transcript, null);
+        } catch (NoMoreQuestions) {
+            $why = 'error';
+        }
+        $isLate = $kept->isOnlyLate($why);
     }
     if ($why !== null && $kept->why === 'not asked yet') {
         // CallReader gives every error one fixed word; the reason of this one is ours.

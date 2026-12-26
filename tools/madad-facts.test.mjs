@@ -286,6 +286,28 @@ describe('what stands in the file at the end', () => {
     assert.deepEqual(sum([row(1200, 1, { state: 'behind' }), row(340, 3)]), { right: 1, wrongSure: 1, pushed: 1 });
   });
   test('without a thing it is in no sentence: loose', () => assert.deepEqual(sum([row(1200, 1), row(99, 5, { thing: null, topic: null, topics: [] })]), { right: 1, missing: 1, wrongLoose: 1 }));
+  const half = { ...talk, facts: [...talk.facts, { id: 'half', topic: 'ink', kind: 'payment', value: { kind: 'percent', value: 50 }, status: 'offered', n: 4, quote: 'Now the printer', kind_ok: ['condition'] }] };
+  const paid = (more = {}) => row(0, 4, { kind: 'payment', value: { kind: 'percent', value: 50 }, topic: 'ink', topics: ['ink'], ...more });
+  test('the right line, kind and value under another name: a column of its own, no right fact and no wrong one', () => {
+    assert.deepEqual(sum([row(1200, 1), ink(), paid()], half), { right: 3 });
+    assert.deepEqual(sum([row(1200, 1), ink(), paid({ topic: 'printer', topics: ['printer'] })], half), { right: 2, otherName: 1 });
+    // Another line, or another value, is no matter of the name.
+    assert.deepEqual(sum([row(1200, 1), ink(), paid({ topic: 'printer', topics: ['printer'], segment_index: 4, quote: 'No, I do not agree.' })], half), { right: 2, missing: 1, wrongOther: 1 });
+    assert.deepEqual(sum([row(1200, 1), ink(), paid({ topic: 'printer', topics: ['printer'], value: { kind: 'percent', value: 40 } })], half).otherName, undefined);
+  });
+  test('one fact of the sheet counts one time under another name, and not at all when it is in the file already', () => {
+    const other = () => paid({ topic: 'printer', topics: ['printer'] });
+    assert.deepEqual(sum([row(1200, 1), ink(), other(), other()], half), { right: 2, otherName: 1 });
+    assert.deepEqual(sum([row(1200, 1), ink(), paid(), other()], half), { right: 3 });
+  });
+  test('a price under another name is always wrong', () => assert.equal(sum([row(340, 3)]).otherName, undefined));
+  test('a kind that the sheet allows too and that has no value is right by its words', () => {
+    const words = (more = {}) => paid({ kind: 'condition', value: null, ...more });
+    assert.deepEqual(sum([row(1200, 1), ink(), words()], half), { right: 3 });
+    // A kind that the sheet does not allow, and the kind itself without its value, stay wrong.
+    assert.deepEqual(sum([row(1200, 1), ink(), words({ kind: 'promise' })], half).right, 2);
+    assert.deepEqual(sum([row(1200, 1), ink(), words({ kind: 'payment' })], half).right, 2);
+  });
   test('the old price beside the new one that waits is no mistake; alone it is sure and wrong', () => {
     assert.deepEqual(sum([row(1200, 1), row(1000, 4, { state: 'asked' })], changed), { right: 2, asked: 1 });
     assert.deepEqual(sum([row(1200, 1, { state: 'behind' }), row(1000, 4)], changed), { right: 2 });

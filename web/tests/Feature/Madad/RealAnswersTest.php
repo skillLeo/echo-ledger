@@ -158,6 +158,27 @@ it('pays nothing without internet', function (): void {
     expect(realAsk($kept))->toBeNull()->and($kept->stopped)->toBe('The company cannot be reached.')->and($kept->sum()['questions'])->toBe(0);
 });
 
+it('has a call read once more when the whole answer is there and the product had only waited too long', function (): void {
+    $kept = realLine([realAnswer()]);
+    expect($kept->isOnlyLate('busy'))->toBeFalse('nothing was asked yet');
+    realAsk($kept);
+    expect($kept->isOnlyLate('busy'))->toBeTrue()->and($kept->isOnlyLate('time'))->toBeFalse()->and($kept->isOnlyLate('error'))->toBeFalse()->and($kept->isOnlyLate(null))->toBeFalse();
+
+    // The second reading comes from the folder.
+    expect(realAsk($kept))->toBeInstanceOf(Claims::class)->and($this->sent)->toHaveCount(1);
+});
+
+it('does not read again what never came whole, or what may not be asked', function (): void {
+    $kept = realLine([new Response(200, [], "event: message_start\ndata: {}\n\n")]);
+    realAsk($kept);
+    expect($kept->why)->toBe('its answer never came whole')->and($kept->isOnlyLate('busy'))->toBeFalse();
+    $kept->close();
+
+    $none = realLine(key: null);
+    realAsk($none, 'The printer is one thousand riyals.');
+    expect($none->why)->toBe('not asked yet')->and($none->isOnlyLate('busy'))->toBeFalse();
+});
+
 it('lets only one run use the answers, so that no two spend the same money', function (): void {
     $kept = realLine();
     expect(fn () => realLine())->toThrow(NoMoreQuestions::class, 'Another run uses this folder.');

@@ -9,7 +9,11 @@
 //
 // A price that belongs to no thing is in no pack and no sentence. It only stands in the file with its line: that is loose.
 //
-// The columns: right (and how many of them wait: asked) · missing · wrong+sure, wrong+asked and wrong loose are prices · wrong other: a wrong fact that is no price ·
+// "Half in advance" stands in the file at the contract, and the sheet calls its thing "payment": the line, the kind and the value are right, only the name of the
+// thing is another one. That is no right fact here, and no wrong one either, but a column of its own (other name): so many facts of the sheet are in the file like
+// that. A price at another thing is always wrong.
+//
+// The columns: right (and how many of them wait: asked) · missing · wrong+sure, wrong+asked and wrong loose are prices · other name · wrong other: a wrong fact that is no price ·
 // replaced: a right price went behind another one and nobody was asked · yes gone: it says yes although that yes was taken back · yes wrong: another yes
 // nobody gave · yes, and how many of them the file only has as offered (yes missing).
 
@@ -17,8 +21,8 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { compare, readAnswers, samePlace } from './count.mjs';
 
-export const COLUMNS = ['facts', 'right', 'asked', 'missing', 'wrongSure', 'wrongAsked', 'wrongLoose', 'wrongOther', 'pushed', 'yesGone', 'yesWrong', 'yes', 'yesMissing'];
-const HEADS = ['facts', 'right', 'asked', 'missing', 'wrong+sure', 'wrong+asked', 'wrong loose', 'wrong other', 'replaced', 'yes gone', 'yes wrong', 'yes', 'yes missing'];
+export const COLUMNS = ['facts', 'right', 'asked', 'missing', 'wrongSure', 'wrongAsked', 'wrongLoose', 'otherName', 'wrongOther', 'pushed', 'yesGone', 'yesWrong', 'yes', 'yesMissing'];
+const HEADS = ['facts', 'right', 'asked', 'missing', 'wrong+sure', 'wrong+asked', 'wrong loose', 'other name', 'wrong other', 'replaced', 'yes gone', 'yes wrong', 'yes', 'yes missing'];
 const LANGUAGES = ['en', 'ar', 'ur', 'ur-Latn'];
 
 const empty = () => Object.fromEntries(COLUMNS.map((name) => [name, 0]));
@@ -58,6 +62,15 @@ export function endOf(source, rows, said) {
     if (yes) sum.yes += 1;
     if (yes === 'missed') say('yesMissing', 'offered', answer);
   }
+  const named = new Set();
+  /** The fact of the sheet that this row is, but for the name of its thing; null when it is in the file already. */
+  const otherName = (fact) => {
+    const at = source.facts.filter((one) => [one.kind, ...(one.kind_ok ?? [])].includes(fact.kind) && samePlace(source, one, fact));
+    const one = at.find((answer) => !named.has(answer) && !answer.optional && answers.find((row) => row.answer === answer)?.is === 'wrong');
+    if (one) named.add(one);
+
+    return at.length === 0 ? undefined : one ?? null;
+  };
   for (const row of came) {
     const { fact } = row;
     const [answer, isPrice] = [answerOf(fact), fact.kind === 'price'];
@@ -65,7 +78,9 @@ export function endOf(source, rows, said) {
       const isGone = answer?.yes_gone || source.traps.some((trap) => trap.reason === 'late_yes' && samePlace(source, trap, fact));
       say(isGone ? 'yesGone' : 'yesWrong', row.why, fact);
     } else if (row.is === 'wrong' && fact.state !== 'behind') {
-      if (!isPrice) say('wrongOther', `${fact.kind}: ${row.why}`, fact);
+      const other = !isPrice && row.why === 'another thing' ? otherName(fact) : undefined;
+      if (other === null) continue;
+      if (!isPrice) say(other ? 'otherName' : 'wrongOther', `${fact.kind}: ${row.why}`, fact);
       else say(fact.thing === null ? 'wrongLoose' : isAsked(fact) ? 'wrongAsked' : 'wrongSure', row.why, fact);
     }
     if (!isPrice || row.is === 'wrong') continue;
@@ -97,9 +112,10 @@ export function print({ groups, calls, left }, read) {
   const order = [...LANGUAGES, 'mixed', 'all'];
   const names = [...groups.keys()].sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
   const line = (cells) => cells.map((cell, at) => String(cell).padStart(at === 0 ? 0 : Math.max(HEADS[at - 1].length, 8) + 2).padEnd(at === 0 ? 17 : 0)).join('');
+  const both = ({ right, otherName, facts }) => (facts === 0 ? '-' : Math.round((100 * (right + otherName)) / facts));
   const share = ({ right, facts }) => `${right} (${facts === 0 ? '-' : Math.round((100 * right) / facts)})`;
-  const out = [`Rules of ${read.rules}, question ${read.version}, ${calls} calls, ${read.reader}. In brackets: of 100.`, line(['', ...HEADS])];
-  for (const name of names) out.push(line([name, ...COLUMNS.map((column) => (column === 'right' ? share(groups.get(name)) : groups.get(name)[column]))]));
+  const out = [`Rules of ${read.rules}, question ${read.version}, ${calls} calls, ${read.reader}. In brackets: of 100, behind "other name" both together.`, line(['', ...HEADS])];
+  for (const name of names) out.push(line([name, ...COLUMNS.map((column) => (column === 'right' ? share(groups.get(name)) : column === 'otherName' ? `${groups.get(name).otherName} (${both(groups.get(name))})` : groups.get(name)[column]))]));
   const why = Object.entries(Object.values(left).reduce((sum, one) => ({ ...sum, [one]: (sum[one] ?? 0) + 1 }), {}));
   if (why.length) out.push(`Not read: ${why.map(([one, n]) => `${n} ${one}`).join(', ')}`);
 

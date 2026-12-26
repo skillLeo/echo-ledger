@@ -1374,10 +1374,10 @@
    "ur-Latn": ["ke baghair", "baghair", "ke bagair", "bagair", "bina", "ke bina", "se pehle", "jab tak"]
   },
   "not_wanted": {
-   "en": ["need", "needs", "needed", "want", "wants", "wanted", "necessary", "pay", "pays", "paid", "buy", "order", "ordered", "take", "takes", "money", "price", "cost", "worth", "deal", "job", "work"],
-   "ar": ["أبغى", "أبي", "نبي", "نبغى", "أبغاه", "أبغاها", "نبيه", "نبيها", "أريد", "نريد", "عايز", "عايزين", "بدي", "بدنا", "أحتاج", "نحتاج", "نحتاجه", "نحتاجها", "يحتاج", "يلزم", "لازم", "ضروري", "أدفع", "ندفع", "بدفع", "أشتري", "نشتري", "أطلب", "نطلب", "تطلب", "فلوس", "سعر", "السعر", "الاتفاق", "الشغل"],
+   "en": ["need", "needs", "needed", "want", "wants", "wanted", "necessary", "pay", "pays", "paid", "buy", "order", "ordered", "take", "takes", "money", "price", "cost", "worth", "deal", "job", "work", "taking", "wanting", "paying", "buying"],
+   "ar": ["أبغى", "أبي", "نبي", "نبغى", "أبغاه", "أبغاها", "نبيه", "نبيها", "أريد", "نريد", "عايز", "عايزين", "بدي", "بدنا", "أحتاج", "نحتاج", "نحتاجه", "نحتاجها", "يحتاج", "يلزم", "لازم", "ضروري", "أدفع", "ندفع", "بدفع", "أشتري", "نشتري", "أطلب", "نطلب", "تطلب", "فلوس", "سعر", "السعر", "الاتفاق", "الشغل", "أبيه", "أبيها", "نبغاه", "نبغاها", "آخذه", "آخذها", "ناخذه", "ناخذها"],
    "ur": ["چاہیے", "چاہئے", "چاہییں", "چاہتا", "چاہتی", "چاہتے", "ضرورت", "لینا", "لیں گے", "لوں گا", "لوں گی", "خریدنا", "منگوانا", "منگوائیں", "پیسے", "قیمت", "سودا", "دینا", "دوں گا", "دیں گے", "کام"],
-   "ur-Latn": ["chahiye", "chahiyen", "chahta", "chahti", "chahte", "zaroorat", "lena", "lenge", "lunga", "khareedna", "mangwana", "mangwayein", "paise", "qeemat", "sauda", "dena", "dunga", "denge", "kaam"]
+   "ur-Latn": ["chahiye", "chahiyen", "chahta", "chahti", "chahte", "zaroorat", "lena", "lenge", "lunga", "khareedna", "mangwana", "mangwayein", "paise", "qeemat", "sauda", "dena", "dunga", "denge", "kaam", "razi", "raazi"]
   },
   "no_number": {
    "en": ["teen"],
