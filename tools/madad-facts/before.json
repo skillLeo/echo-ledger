@@ -1,0 +1,134 @@
+{
+  "about": "Ten made-up projects for the page before a call: what was agreed, offered and promised, and the private rules of the person. Nobody in them is real. more.php asks one question for each.",
+  "rows": [
+    {
+      "id": "before-01",
+      "topics": {
+        "website": {"kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+        "logo-payment": {"kind": "promise", "names": {"en": "Logo payment", "ar": "دفعة الشعار", "ur": "لوگو کی ادائیگی"}},
+        "first-payment": {"kind": "payment", "names": {"en": "First payment", "ar": "الدفعة الأولى", "ur": "پہلی ادائیگی"}}
+      },
+      "points": [
+        {"what": "agreed", "topic": "website", "value": {"kind": "amount", "value": 5000, "unit": "riyal", "tax": "plus"}},
+        {"what": "promise", "topic": "logo-payment", "due": "2026-12-27"},
+        {"what": "offer", "topic": "first-payment", "by": "me", "value": {"kind": "percent", "value": 50}}
+      ],
+      "rules": [{"topic": "website", "op": "at_least", "value": {"kind": "amount", "value": 4300, "unit": "SAR"}, "text": "Never below 4,300 riyals"}]
+    },
+    {
+      "id": "before-02",
+      "topics": {
+        "cleaning": {"kind": "price", "names": {"en": "Office cleaning", "ar": "تنظيف المكتب", "ur": "دفتر کی صفائی"}},
+        "contract-length": {"kind": "condition", "names": {"en": "Contract length", "ar": "مدة العقد", "ur": "معاہدے کی مدت"}}
+      },
+      "points": [
+        {"what": "offer", "topic": "cleaning", "by": "them", "value": {"kind": "amount", "value": 2400, "unit": "dirham", "per": "month"}},
+        {"what": "offer", "topic": "contract-length", "by": "me", "value": {"kind": "duration", "value": 12, "unit": "month"}}
+      ],
+      "rules": [{"topic": "cleaning", "op": "at_most", "value": {"kind": "amount", "value": 2600, "unit": "AED"}, "text": "Not more than 2,600 dirhams a month"}]
+    },
+    {
+      "id": "before-03",
+      "topics": {
+        "solar-panels": {"kind": "price", "names": {"en": "Solar panels", "ar": "الألواح الشمسية", "ur": "سولر پینل"}},
+        "drawings": {"kind": "promise", "names": {"en": "Roof drawings", "ar": "مخططات السطح", "ur": "چھت کے نقشے"}},
+        "transport": {"kind": "price", "names": {"en": "Transport", "ar": "النقل", "ur": "ٹرانسپورٹ"}}
+      },
+      "points": [
+        {"what": "agreed", "topic": "solar-panels", "value": {"kind": "amount", "value": 850000, "unit": "rupee"}},
+        {"what": "promise", "topic": "drawings", "due": "2026-12-20"},
+        {"what": "offer", "topic": "transport", "by": "them", "value": {"kind": "amount", "value": 18000, "unit": "rupee"}}
+      ]
+    },
+    {
+      "id": "before-04",
+      "topics": {
+        "kitchen": {"kind": "price", "names": {"en": "Kitchen", "ar": "المطبخ", "ur": "کچن"}},
+        "delivery": {"kind": "date", "names": {"en": "Delivery", "ar": "التسليم", "ur": "ڈیلیوری"}}
+      },
+      "points": [
+        {"what": "agreed", "topic": "kitchen", "value": {"kind": "amount", "value": 32500, "unit": "dirham", "tax": "included"}},
+        {"what": "offer", "topic": "delivery", "by": "them", "value": {"kind": "date", "value": "15-1", "unit": "2027"}}
+      ],
+      "rules": [{"topic": "delivery", "op": "at_most", "value": {"kind": "date", "value": "20-1", "unit": "2027"}, "text": "Not later than 20 January"}]
+    },
+    {
+      "id": "before-05",
+      "topics": {
+        "support": {"kind": "price", "names": {"en": "Support", "ar": "الدعم", "ur": "سپورٹ"}},
+        "training-days": {"kind": "quantity", "names": {"en": "Training days", "ar": "أيام التدريب", "ur": "ٹریننگ کے دن"}},
+        "test-account": {"kind": "promise", "names": {"en": "Test account", "ar": "الحساب التجريبي", "ur": "ٹیسٹ اکاؤنٹ"}}
+      },
+      "points": [
+        {"what": "offer", "topic": "support", "by": "me", "value": {"kind": "amount", "value": 950, "unit": "dollar", "per": "month"}},
+        {"what": "offer", "topic": "training-days", "by": "them", "value": {"kind": "number", "value": 4}},
+        {"what": "promise", "topic": "test-account", "by": "me", "due": "2026-12-28"}
+      ],
+      "rules": [{"topic": "support", "op": "at_least", "value": {"kind": "amount", "value": 800, "unit": "USD"}, "text": "Support never under 800 dollars"}]
+    },
+    {
+      "id": "before-06",
+      "topics": {
+        "rent": {"kind": "price", "names": {"en": "Warehouse rent", "ar": "إيجار المستودع", "ur": "گودام کا کرایہ"}},
+        "deposit": {"kind": "payment", "names": {"en": "Deposit", "ar": "التأمين", "ur": "ڈپازٹ"}},
+        "notice": {"kind": "condition", "names": {"en": "Notice period", "ar": "فترة الإشعار", "ur": "نوٹس کی مدت"}}
+      },
+      "points": [
+        {"what": "offer", "topic": "rent", "by": "them", "value": {"kind": "amount", "value": 140000, "unit": "riyal", "per": "year"}},
+        {"what": "agreed", "topic": "deposit", "value": {"kind": "amount", "value": 10000, "unit": "riyal"}},
+        {"what": "offer", "topic": "notice", "by": "me", "value": {"kind": "duration", "value": 60, "unit": "day"}}
+      ],
+      "rules": [{"topic": "rent", "op": "at_most", "value": {"kind": "amount", "value": 125000, "unit": "SAR"}, "text": "Rent at most 125,000 riyals"}]
+    },
+    {
+      "id": "before-07",
+      "topics": {
+        "wedding-photos": {"kind": "price", "names": {"en": "Wedding photos", "ar": "صور الزفاف", "ur": "شادی کی تصویریں"}},
+        "album": {"kind": "promise", "names": {"en": "Album", "ar": "الألبوم", "ur": "البم"}}
+      },
+      "points": [
+        {"what": "agreed", "topic": "wedding-photos", "value": {"kind": "amount", "value": 120000, "unit": "rupee"}},
+        {"what": "promise", "topic": "album", "by": "me", "due": "2027-01-10"}
+      ]
+    },
+    {
+      "id": "before-08",
+      "topics": {
+        "steel": {"kind": "price", "names": {"en": "Steel", "ar": "الحديد", "ur": "سٹیل"}},
+        "quantity": {"kind": "quantity", "names": {"en": "Number of doors", "ar": "عدد الأبواب", "ur": "دروازوں کی تعداد"}},
+        "sample": {"kind": "promise", "names": {"en": "Sample door", "ar": "باب العينة", "ur": "نمونے کا دروازہ"}}
+      },
+      "points": [
+        {"what": "offer", "topic": "steel", "by": "them", "value": {"kind": "amount", "value": 2750, "unit": "riyal", "tax": "plus"}},
+        {"what": "offer", "topic": "quantity", "by": "me", "value": {"kind": "number", "value": 36}},
+        {"what": "promise", "topic": "sample", "due": "2026-12-30"}
+      ],
+      "rules": [{"topic": "steel", "op": "at_most", "value": {"kind": "amount", "value": 2600, "unit": "SAR"}, "text": "No more than 2,600 for the steel"}]
+    },
+    {
+      "id": "before-09",
+      "topics": {
+        "app": {"kind": "price", "names": {"en": "Mobile app", "ar": "تطبيق الجوال", "ur": "موبائل ایپ"}},
+        "second-payment": {"kind": "payment", "names": {"en": "Second payment", "ar": "الدفعة الثانية", "ur": "دوسری ادائیگی"}},
+        "hosting": {"kind": "price", "names": {"en": "Hosting", "ar": "الاستضافة", "ur": "ہوسٹنگ"}}
+      },
+      "points": [
+        {"what": "agreed", "topic": "app", "value": {"kind": "amount", "value": 14000, "unit": "pound"}},
+        {"what": "offer", "topic": "second-payment", "by": "them", "value": {"kind": "percent", "value": 30}},
+        {"what": "offer", "topic": "hosting", "by": "me", "value": {"kind": "amount", "value": 45, "unit": "pound", "per": "month"}}
+      ],
+      "rules": [{"topic": "second-payment", "op": "at_least", "value": {"kind": "percent", "value": 40}, "text": "Second payment at least 40 percent"}]
+    },
+    {
+      "id": "before-10",
+      "topics": {
+        "catering": {"kind": "price", "names": {"en": "Catering", "ar": "الضيافة", "ur": "کیٹرنگ"}},
+        "guest-list": {"kind": "promise", "names": {"en": "Guest list", "ar": "قائمة الضيوف", "ur": "مہمانوں کی فہرست"}}
+      },
+      "points": [
+        {"what": "offer", "topic": "catering", "by": "me", "value": {"kind": "amount", "value": 85, "unit": "dirham", "per": "piece"}},
+        {"what": "promise", "topic": "guest-list", "due": "2026-12-22"}
+      ]
+    }
+  ]
+}
