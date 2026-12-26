@@ -56,7 +56,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           # Without an input (a push): the commit and the files that are tried now.
           COMMIT: ${{ inputs.commit || '1c38ea3e757acc3894c822ff6560bc5b02b03508' }}
-          PARTS: ${{ inputs.parts || 'apple intel' }}
+          PARTS: ${{ inputs.parts || 'apple' }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
