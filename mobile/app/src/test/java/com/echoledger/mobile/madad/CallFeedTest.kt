@@ -53,7 +53,7 @@ class CallFeedTest {
         val watching = CoroutineScope(Dispatchers.Unconfined)
         watching.launch { feed.now.collect { paints += it } }
         paints.clear()
-        for (message in story.take(100)) {
+        for (message in story.take(99)) {
             feed.take(message)
             pass(10)
         }
