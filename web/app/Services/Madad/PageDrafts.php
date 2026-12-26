@@ -53,13 +53,20 @@ final class PageDrafts
         if ($file === null || $languages === [] || count($languages) > 2 || ! $this->mayMake($file, $owner)) {
             return null;
         }
-        $draft = ClientPageDraft::query()->withoutGlobalScopes()->createOrFirst(['capture_session_id' => $session->id], [
+        $begin = static fn (): ClientPageDraft => ClientPageDraft::query()->withoutGlobalScopes()->createOrFirst(['capture_session_id' => $session->id], [
             'workspace_id' => $file->workspace_id, 'user_id' => $owner->id, 'client_id' => $file->id, 'state' => 'waiting', 'languages' => implode(',', $languages), 'wanted_at' => now(),
         ]);
-        $draft = DB::transaction(static function () use ($draft, $file, $languages): ClientPageDraft {
+        $draft = $begin();
+        if ($draft->client_id !== $file->id) {
+            // The call went to this person while the pages were off ([callChanged] hears nothing then). A page never moves along.
+            ClientPageDraft::query()->withoutGlobalScopes()->whereKey($draft->id)->where('client_id', '!=', $file->id)->delete();
+            $draft = $begin();
+        }
+        $voice = self::voice($session, $file, $owner);
+        $draft = DB::transaction(static function () use ($draft, $languages, $voice): ClientPageDraft {
             $now = ClientPageDraft::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($draft->id);
-            if ($now->state === 'failed' || $now->reason === 'who' || $now->languages !== implode(',', $languages) || $now->client_id !== $file->id) {
-                $now->fill(['client_id' => $file->id, 'state' => 'waiting', 'reason' => null, 'languages' => implode(',', $languages), 'tries' => 0, 'rounds' => 0, 'text_hash' => null, 'body' => null, 'wanted_at' => now()])->save();
+            if ($now->state === 'failed' || $now->reason === 'who' || $now->languages !== implode(',', $languages) || ($now->state === 'ready' && self::isOtherVoice($now, $voice))) {
+                $now->fill(['state' => 'waiting', 'reason' => null, 'languages' => implode(',', $languages), 'tries' => 0, 'rounds' => 0, 'text_hash' => null, 'body' => null, 'wanted_at' => now()])->save();
             }
 
             return $now;
@@ -76,7 +83,30 @@ final class PageDrafts
         $draft = $file === null || ! $this->switch->isOn($owner, (int) $file->workspace_id) ? null
             : ClientPageDraft::query()->withoutGlobalScopes()->where(['capture_session_id' => $session->id, 'client_id' => $file->id, 'user_id' => $owner->id])->first();
 
+        if ($draft?->state === 'ready' && self::isOtherVoice($draft, self::voice($session, $file, $owner))) {
+            // The owner said that the other voice is theirs: what stands there as "me" is "them". It is made again, once.
+            ClientPageDraft::query()->withoutGlobalScopes()->whereKey($draft->id)->where('state', 'ready')
+                ->update(['state' => 'waiting', 'reason' => null, 'tries' => 0, 'rounds' => 0, 'busy_at' => null, 'text_hash' => null, 'body' => null, 'wanted_at' => now()]);
+            MakePageDraftJob::dispatch($draft->id);
+            $draft->refresh();
+        }
+
         return $draft === null ? null : self::seen($draft);
+    }
+
+    /** Which voice of which words of the call is the owner's. Null: nobody has to say it, or nobody did yet. */
+    public static function voice(CaptureSession $session, Client $file, User $owner): ?string
+    {
+        $words = $session->finalTranscript()->first();
+        $label = $words === null ? null : ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $owner->id)->mySpeaker($session->id, $words->id);
+
+        return $label === null ? null : "{$words->id} {$label}";
+    }
+
+    /** A page was made with another voice as the owner's than the one [$voice] that they name now. */
+    public static function isOtherVoice(ClientPageDraft $draft, ?string $voice): bool
+    {
+        return $voice !== null && ($draft->body['voice'] ?? null) !== $voice;
     }
 
     /**
@@ -95,17 +125,28 @@ final class PageDrafts
     /**
      * The pages in preparation of a file, for the export of its owner: what stands on them, what was left out and why.
      *
-     * @return list<array{recording_id: string, lines: list<array<string, mixed>>, left_out: list<array<string, mixed>>}>
+     * @return list<array{recording_id: string, lines: list<array<string, mixed>>, left_out: list<array<string, mixed>>, could_not_be_opened?: true}>
      */
     public static function kept(Client $file): array
     {
-        return array_values(ClientPageDraft::query()->withoutGlobalScopes()->where(['client_id' => $file->id, 'user_id' => $file->user_id])->orderBy('id')->get()
-            ->filter(static fn (ClientPageDraft $draft): bool => self::seen($draft)['page'] !== null)
-            ->map(static fn (ClientPageDraft $draft): array => [
-                'recording_id' => $draft->capture_session_id,
-                'lines' => array_map(static fn (array $line): array => array_intersect_key($line, array_flip(['group', 'who', 'label', 'text', 'value', 'note'])), $draft->body['lines'] ?? []),
-                'left_out' => array_map(static fn (array $row): array => array_intersect_key($row, array_flip(['words', 'why'])), $draft->body['left_out'] ?? []),
-            ])->all());
+        $kept = [];
+        foreach (ClientPageDraft::query()->withoutGlobalScopes()->where(['client_id' => $file->id, 'user_id' => $file->user_id])->orderBy('id')->get() as $draft) {
+            try {
+                if (self::seen($draft)['page'] !== null) {
+                    $kept[] = [
+                        'recording_id' => $draft->capture_session_id,
+                        'lines' => array_map(static fn (array $line): array => array_intersect_key($line, array_flip(['group', 'who', 'label', 'text', 'value', 'note'])), $draft->body['lines'] ?? []),
+                        'left_out' => array_map(static fn (array $row): array => array_intersect_key($row, array_flip(['words', 'why'])), $draft->body['left_out'] ?? []),
+                    ];
+                }
+            } catch (Throwable $e) {
+                // One that cannot be opened never keeps the rest from the person, and it is named (as KnownForExport::open).
+                report($e);
+                $kept[] = ['recording_id' => $draft->capture_session_id, 'lines' => [], 'left_out' => [], 'could_not_be_opened' => true];
+            }
+        }
+
+        return $kept;
     }
 
     /** Whether a page may be made for this person now: the pages and the memory are on for them, and the AI notes are. */

@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  * @phpstan-import-type Row from PageLines
  * @phpstan-import-type Question from OftenForgotten
  *
- * @phpstan-type DraftBody array{lines: list<Draft>, left_out: list<Row>, not_said: list<Question>, now: array{0: string, 1: string}, changed: list<string>}
+ * @phpstan-type DraftBody array{lines: list<Draft>, left_out: list<Row>, not_said: list<Question>, now: array{0: string, 1: string}, changed: list<string>, voice?: string|null}
  *
  * @property string $id
  * @property int $workspace_id

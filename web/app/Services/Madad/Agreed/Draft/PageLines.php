@@ -78,7 +78,10 @@ final class PageLines
             $why = self::whyNot($point, $written[$point->id] ?? [], $call, $languages, $lines);
             $words = $written[$point->id] ?? [];
             if ($why !== null && self::byCode($point, $languages) !== []) {
-                // "Website" beside its price says what the price is for, and no model is needed for that.
+                // "Website" beside its price says what the price is for, and no model is needed for that. What the writer had there
+                // and may not stand ("until the opening", "for at least 20 photos") is never lost without a word.
+                $isShorter = array_any($words, static fn (array $one): bool => trim($one['label'].$one['text']) !== '');
+                $point = $isShorter ? $point->with(asks: [Problem::MoreSaid]) : $point;
                 $words = self::byCode($point, $languages);
                 $why = self::whyNot($point, $words, $call, $languages, $lines);
             }

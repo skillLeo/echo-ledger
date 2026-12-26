@@ -17,6 +17,7 @@ use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\PageDrafts;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Madad\Reading\ReadForFacts;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -399,4 +400,94 @@ it('forgets a tap when the line is another one by now', function () {
     draftWanted($w, ['en', 'ar']);
     draftRun();
     expect(draftSeen($w)['state'])->toBe('ready')->and($body(array_keys($before)))->toBe([]);
+});
+
+it('makes a page again when the owner says that the other voice is theirs', function () {
+    $w = draftCall([['Speaker A', 'The website is five thousand riyals.'], ['Speaker B', 'Okay, agreed.'], ['Speaker A', 'I will send the photos.'], ['Speaker B', 'Thank you.']]);
+    draftWanted($w);
+    draftRun();
+    app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker A');
+    draftWanted($w);
+    draftRun();
+    $first = draftSeen($w);
+    $task = array_find($first['page']['lines'], static fn (array $line): bool => $line['group'] === 'tasks');
+    expect($first['state'])->toBe('ready')->and($task['who'])->toBe('me')->and(app(PageDrafts::class)->body($w['session'], $w['user'], [$task['id']])['points'])->toHaveCount(1);
+
+    app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker B');
+
+    // The old page is shown to nobody any more, and the old tap lets nothing out.
+    expect(draftSeen($w))->toMatchArray(['state' => 'waiting', 'page' => null])->and(app(PageDrafts::class)->body($w['session'], $w['user'], [$task['id']]))->toBeNull();
+    draftRun();
+    $again = draftSeen($w);
+    expect($again['state'])->toBe('ready')->and(array_find($again['page']['lines'], static fn (array $line): bool => $line['group'] === 'tasks')['who'])->toBe('them')
+        ->and($this->writer->asked)->toBe(2);
+
+    // Looked at once more it is the same page, and nothing is paid.
+    draftSeen($w);
+    draftWanted($w);
+    draftRun();
+    expect(draftSeen($w)['id'])->toBe($again['id'])->and($this->writer->asked)->toBe(2);
+});
+
+it('begins again when the voice is corrected while the writer thinks', function () {
+    $w = draftCall([['Speaker A', 'The website is five thousand riyals.'], ['Speaker B', 'Okay, agreed.'], ['Speaker A', 'I will send the photos.'], ['Speaker B', 'Thank you.']]);
+    draftWanted($w);
+    draftRun();
+    app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker A');
+    $this->writer->during = function () use ($w): void {
+        $this->writer->during = null;
+        app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker B');
+    };
+    draftWanted($w);
+    draftRun();
+
+    $seen = draftSeen($w);
+    expect($seen['state'])->toBe('ready')->and(array_find($seen['page']['lines'], static fn (array $line): bool => $line['group'] === 'tasks')['who'])->toBe('them');
+});
+
+it('makes a new page for a call that went to another person while the pages were off', function () {
+    $w = draftCall();
+    draftWanted($w);
+    draftRun();
+    $old = draftRow($w)->id;
+    $to = Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id]);
+    config(['madad.open' => false]);
+    $w['session']->update(['client_id' => $to->id]);
+    config(['madad.open' => true]);
+    expect(draftRow($w)->id)->toBe($old)->and(draftSeen($w))->toBeNull();
+
+    expect(draftWanted($w))->toMatchArray(['state' => 'waiting', 'page' => null])
+        ->and(draftRow($w)->client_id)->toBe($to->id)->and(draftRow($w)->id)->not->toBe($old)
+        ->and(ClientPageDraft::query()->withoutGlobalScopes()->count())->toBe(1);
+});
+
+it('gives the other pages of a file when one of them cannot be opened, and names that one', function () {
+    $w = draftCall();
+    draftWanted($w);
+    draftRun();
+    $closed = readJobCall($w, DRAFT_CALL);
+    draftWanted($closed);
+    draftRun();
+    expect(PageDrafts::kept($w['client']))->toHaveCount(2);
+    DB::table('client_page_drafts')->where('capture_session_id', $closed['session']->id)->update(['body' => 'no sealed words']);
+
+    $kept = array_column(PageDrafts::kept($w['client']), null, 'recording_id');
+    expect($kept[$w['session']->id]['lines'])->not->toBe([])->and($kept[$closed['session']->id])->toBe(['recording_id' => $closed['session']->id, 'lines' => [], 'left_out' => [], 'could_not_be_opened' => true]);
+});
+
+it('makes the page again when the voice is corrected hours later and the job looks before the owner does', function () {
+    $w = draftCall([['Speaker A', 'The website is five thousand riyals.'], ['Speaker B', 'Okay, agreed.'], ['Speaker A', 'I will send the photos.'], ['Speaker B', 'Thank you.']]);
+    draftWanted($w);
+    draftRun();
+    app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker A');
+    draftWanted($w);
+    draftRun();
+    $this->travel(3)->hours();
+    app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker B');
+
+    for ($wait = app(PageMaker::class)->step(draftRow($w)->id), $steps = 0; $wait !== null && $steps < 5; $steps++) {
+        $wait = app(PageMaker::class)->step(draftRow($w)->id);
+    }
+
+    expect(draftSeen($w))->toMatchArray(['state' => 'ready', 'reason' => null])->and($this->writer->asked)->toBe(2);
 });

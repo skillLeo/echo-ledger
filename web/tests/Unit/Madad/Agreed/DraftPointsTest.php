@@ -287,22 +287,59 @@ it('lets the owner tap the day of every kind of line', function (string $kind, s
         ->and(array_column($points->points[0]->options, 'date'))->toBe($days);
 })->with([['place', 'We meet in the workshop on Friday', ['2027-01-01', '2027-01-08', '2027-01-15']], ['quantity', 'You get 10 lamps on Friday the 15th', ['2027-01-15']], ['condition', 'You bring the frames on Friday the 15th', ['2027-01-15']]]);
 
-it('asks about a time that the line would lose or that counts from the day of the call', function (string $kind, string $said, string $lang = 'en', array $options = []) {
+it('asks about a time that the line would lose or that counts from the day of the call', function (string $kind, string $said, string $lang = 'en', array $options = [], Problem $ask = Problem::Time) {
     $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', 'Okay, agreed.', 'en']], [[1, $said, $kind, 2, 'Okay, agreed.']]);
 
-    expect($points->points)->toHaveCount(1)->and($points->points[0]->asks)->toContain(Problem::TwoDays)->and($points->points[0]->options)->toBe($options);
+    expect($points->points)->toHaveCount(1)->and($points->points[0]->asks)->toContain($ask)->and($points->points[0]->options)->toBe($options);
 })->with([
-    ['price', 'The frames are 700 riyals until Friday'], ['price', 'البراويز بـ 700 ريال لين الجمعة', 'ar'], ['price', 'فریم 700 ریال کے ہیں جمعے تک', 'ur'],
-    ['payment', 'You pay 700 riyals on Friday the 15th', 'en', [['money' => 70000, 'unit' => 'SAR', 'date' => '2027-01-15']]],
+    ['price', 'The frames are 700 riyals until Friday', 'en', [], Problem::TwoDays], ['price', 'البراويز بـ 700 ريال لين الجمعة', 'ar', [], Problem::TwoDays], ['price', 'فریم 700 ریال کے ہیں جمعے تک', 'ur', [], Problem::TwoDays],
+    ['payment', 'You pay 700 riyals on Friday the 15th', 'en', [['money' => 70000, 'unit' => 'SAR', 'date' => '2027-01-15']], Problem::TwoDays],
     ['promise', 'I will bring the frames in three days'], ['promise', 'I will bring the frames this weekend'], ['promise', 'بجيب البراويز نهاية الأسبوع', 'ar'], ['promise', 'بجيب البراويز بعد ثلاثة أيام', 'ar'], ['promise', 'میں تین دن میں فریم لے آؤں گا', 'ur'], ['promise', 'میں اس ہفتے فریم لے آؤں گا', 'ur'], ['promise', 'main is haftay frame le aunga', 'ur-Latn'],
     ['quantity', 'You get 10 lamps in three days'], ['payment', 'The rest is paid after six months'],
 ]);
 
-it('asks nothing about a time that is a part of the deal', function (string $kind, string $said) {
-    $points = smallPoints([1 => ['me', $said, 'en'], 2 => ['them', 'Okay, agreed.', 'en']], [[1, $said, $kind, 2, 'Okay, agreed.']]);
+it('writes "each month" only when it was said right at the price', function (string $said, string $lang, string $note = 'each month') {
+    $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', 'Okay, agreed.', 'en']], [[1, $said, 'price', 2, 'Okay, agreed.']]);
 
-    expect($points->points)->toHaveCount(1)->and($points->points[0]->asks)->not->toContain(Problem::TwoDays);
-})->with([['condition', 'The care is for 12 months'], ['quantity', 'You get 8 lamps a month'], ['price', 'The care is 700 riyals a month'], ['price', 'The frames are 700 riyals']]);
+    expect($points->points)->toHaveCount(1)->and($points->points[0]->note['en'] ?? null)->toBe($note)->and($points->points[0]->asks)->not->toContain(Problem::Time);
+})->with([
+    ['The care is 700 riyals a month', 'en'], ['The care is 700 riyals each month.', 'en'], ['The care is 700 riyals per month, the lamps are free', 'en'], ['The care is 700 riyals monthly, for all lamps', 'en'], ['The care is 700 riyals a year', 'en', 'each year'],
+    ['الصيانة بـ 700 ريال شهريا', 'ar'], ['الصيانة بـ 700 ريال بالشهر', 'ar'], ['الصيانة بـ 700 ريال كل شهر', 'ar'], ['مرمت 700 ریال ماہانہ', 'ur'], ['maramat 700 riyal har mahine', 'ur-Latn'],
+]);
+
+it('asks when a price is for one period, or when nobody can be sure that it comes again', function (string $said, string $lang) {
+    $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', 'Okay, agreed.', 'en']], [[1, $said, 'price', 2, 'Okay, agreed.']]);
+
+    expect($points->points)->toHaveCount(1)->and($points->points[0]->note)->toBe([])->and($points->points[0]->asks)->toContain(Problem::Time);
+})->with([
+    ['The lamps are 3,000 riyals for one month', 'en'], ['The lamps are 3,000 riyals for a month', 'en'], ['The room is 500 riyals for one year', 'en'], ['The room is 500 riyals until the end of the year', 'en'], ['The room is 500 riyals until Eid', 'en'],
+    ['اللمبات بـ 3000 ريال لمدة شهر', 'ar'], ['اللمبات بـ 3000 ريال لشهر واحد', 'ar'], ['اللمبات بـ 3000 ريال للشهر', 'ar'], ['الغرفة بـ 500 ريال لنهاية السنة', 'ar'], ['الغرفة بـ 500 ريال كل شهر ونص', 'ar'],
+    // A comma or another word between them, or the period in front: it can belong to another thing.
+    ['The photos are 700 riyals, monthly', 'en'], ['The photos are 700 riyals, every month', 'en'], ['The photos are 700 riyals, per year', 'en'], ['You get a free report every month, 700 riyals', 'en'], ['I come every day, 700 riyals', 'en'], ['I come every day 700 riyals', 'en'], ['It is 700 riyals monthly reports are free', 'en'], ['The care is 700 riyals monthly for all lamps', 'en'],
+    ['الصور بـ 700 ريال، شهريا', 'ar'], ['الصور بـ 700 ريال، كل شهر', 'ar'], ['أجي كل يوم 700 ريال', 'ar'], ['تصویریں 700 ریال، ماہانہ', 'ur'], ['ہر مہینے 700 ریال', 'ur'], ['مرمت 700 ریال ماہانہ ہے', 'ur'],
+    ['لیمپ ایک مہینے کے لیے 3000 ریال کے ہیں', 'ur'], ['یہ کمرہ 500 ریال ہے سال کے آخر تک', 'ur'], ['کمرہ 500 ریال مہینے کے آخر تک', 'ur'], ['lamp ek mahine ke liye 3000 riyal ke hain', 'ur-Latn'],
+]);
+
+it('asks about every time that counts from the call', function (string $kind, string $said, string $lang = 'en') {
+    $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', 'Okay, agreed.', 'en']], [[1, $said, $kind, 2, 'Okay, agreed.']]);
+
+    expect($points->points)->toHaveCount(1)->and(array_intersect([Problem::Time->value, Problem::TwoDays->value], array_column($points->points[0]->asks, 'value')))->not->toBe([]);
+})->with([
+    ['payment', 'You pay 700 riyals after one month'], ['payment', 'You pay 700 riyals in a month'], ['promise', 'I will bring the lamps in a month'], ['promise', 'I will bring the lamps in two hours'], ['promise', 'I will bring the lamps this evening'], ['promise', 'I will bring the lamps in the morning'], ['promise', 'I will bring the lamps next year'], ['promise', 'I will bring the lamps in a year'],
+    ['payment', 'تدفع 700 ريال بعد شهر', 'ar'], ['promise', 'بجيب اللمبات بعد ساعتين', 'ar'], ['promise', 'بجيب اللمبات المساء', 'ar'], ['promise', 'بجيب اللمبات السنة الجاية', 'ar'],
+    ['payment', 'آپ 700 ریال ایک مہینے بعد دیں گے', 'ur'], ['promise', 'میں دو گھنٹے میں لیمپ لے آؤں گا', 'ur'], ['promise', 'میں شام کو لیمپ لے آؤں گا', 'ur'], ['promise', 'میں اگلے سال لیمپ لے آؤں گا', 'ur'], ['promise', 'main do ghante mein lamp le aunga', 'ur-Latn'],
+    ['condition', 'The care starts in a month'], ['condition', 'The care is for 12 months'], ['quantity', 'You get 8 lamps a month'],
+]);
+
+it('asks when an older call of the same person says another price', function () {
+    $about = ['day' => '2027-01-05', 'countries' => ['SA'], 'private' => [], 'topics' => ['it' => ['en' => 'website']]];
+    $call = ['source' => 'call', 'recording' => 'two_channels', 'language' => 'en', 'start' => '2027-01-05T10:00', 'currency' => 'SAR', 'topics' => ['it' => ['names' => ['website']]], 'traps' => [],
+        'lines' => [['n' => 1, 'at_ms' => 0, 'end_ms' => 4000, 'who' => 'me', 'text' => 'The website is 6,000 riyals.'], ['n' => 2, 'at_ms' => 5000, 'end_ms' => 7000, 'who' => 'them', 'text' => 'Okay, agreed.']]];
+    $read = shortRead($call, [['topic' => 'it', 'n' => 1, 'quote' => 'The website is 6,000 riyals', 'kind' => 'price', 'status' => 'offered', 'yes' => ['n' => 2, 'quote' => 'Okay, agreed.']]]);
+
+    expect(Points::of($read, shortLines($call), $about)->points[0]->asks)->toBe([])
+        ->and(Points::of([[...$read[0], 'in_doubt' => true]], shortLines($call), $about)->points[0]->asks)->toBe([Problem::Doubt]);
+});
 
 it('never prints a day by itself, whatever was said', function (string $lang, string $said, string $kind = 'promise', string $yes = 'Okay, agreed.') {
     $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', $yes, 'en']], [[1, $said, $kind, 2, $yes]]);

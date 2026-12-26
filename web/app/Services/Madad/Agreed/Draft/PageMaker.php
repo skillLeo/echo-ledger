@@ -41,7 +41,7 @@ use Throwable;
  * @phpstan-import-type Draft from PageLines
  * @phpstan-import-type DraftBody from ClientPageDraft
  *
- * @phpstan-type World array{session: CaptureSession, file: Client, owner: User, door: ProjectFacts, lines: list<Line>, about: About, call: Call, hash: string}
+ * @phpstan-type World array{session: CaptureSession, file: Client, owner: User, door: ProjectFacts, lines: list<Line>, about: About, call: Call, hash: string, voice: string|null}
  */
 final class PageMaker
 {
@@ -116,6 +116,9 @@ final class PageMaker
             };
         }
         $world = $this->world($session, $file, $owner, $transcript);
+        if ($draft->body !== null && PageDrafts::isOtherVoice($draft, $world['voice'])) {
+            $draft->fill(['state' => 'waiting', 'reason' => null, 'tries' => 0, 'rounds' => 0, 'busy_at' => null, 'text_hash' => null, 'body' => null, 'wanted_at' => now()])->save(); // "me" was "them"
+        }
         if ($draft->state === 'ready') {
             $this->compare($draft, $world);
 
@@ -197,7 +200,7 @@ final class PageMaker
             $made = PageLines::written($points, $world['call'], $written, $languages);
             $made = $state === 'written' ? $made : PageLines::named($made);
 
-            return $this->save($draft, $world, $state, [...$made, 'not_said' => [], 'now' => $this->whatNow($points, $world), 'changed' => []]);
+            return $this->save($draft, $world, $state, [...$made, 'not_said' => [], 'now' => $this->whatNow($points, $world), 'changed' => [], 'voice' => $world['voice']]);
         };
         if ($points->points === []) {
             $save([], 'ready');
@@ -294,7 +297,7 @@ final class PageMaker
                 return false;
             }
             $words = $now->finalTranscript()->first();
-            if ($words === null || CallReader::hash($words->segments ?? []) !== $world['hash']) {
+            if ($words === null || CallReader::hash($words->segments ?? []) !== $world['hash'] || PageDrafts::voice($now, $world['file'], $world['owner']) !== $world['voice']) {
                 $row->fill(['busy_at' => null, 'tries' => 0, 'text_hash' => $world['hash']])->save(); // the next step sees that the words are others
 
                 return false;
@@ -351,7 +354,7 @@ final class PageMaker
             'topics' => array_column($door->topics(), 'names', 'id'),
         ];
 
-        return ['session' => $session, 'file' => $file, 'owner' => $owner, 'door' => $door, 'lines' => $lines, 'about' => $about, 'call' => Points::call($lines, $about), 'hash' => CallReader::hash($transcript->segments ?? [])];
+        return ['session' => $session, 'file' => $file, 'owner' => $owner, 'door' => $door, 'lines' => $lines, 'about' => $about, 'call' => Points::call($lines, $about), 'hash' => CallReader::hash($transcript->segments ?? []), 'voice' => PageDrafts::voice($session, $file, $owner)];
     }
 
     /** @param  World  $world */
@@ -359,7 +362,7 @@ final class PageMaker
     {
         $facts = array_map(static fn (array $fact): array => [
             ...array_intersect_key($fact, array_flip(['id', 'topic_id', 'kind', 'value', 'status', 'said_by', 'quote', 'answer', 'verdict'])),
-            'line' => $fact['source']['line'], 'start_ms' => $fact['source']['start_ms'], 'replaced' => $fact['replaced_at'] !== null,
+            'line' => $fact['source']['line'], 'start_ms' => $fact['source']['start_ms'], 'replaced' => $fact['replaced_at'] !== null, 'in_doubt' => $fact['in_doubt'],
         ], $world['door']->heardIn($world['session']->id)['facts']);
 
         return Points::of($facts, $world['lines'], $world['about']);

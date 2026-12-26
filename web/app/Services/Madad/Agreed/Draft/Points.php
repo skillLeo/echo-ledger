@@ -10,7 +10,6 @@ use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\KeyFacts\Fact;
-use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Lists;
 
 /**
@@ -23,7 +22,7 @@ use App\Services\Madad\KeyFacts\Lists;
  * @phpstan-import-type Value from Point
  * @phpstan-import-type Call from PointGate
  *
- * @phpstan-type Read array{id: string, topic_id: string|null, kind: string, value: array<string, mixed>|null, status: string, said_by: string|null, quote: string, answer: array<string, mixed>|null, line: int|null, start_ms: int|null, replaced: bool, verdict: string|null}
+ * @phpstan-type Read array{id: string, topic_id: string|null, kind: string, value: array<string, mixed>|null, status: string, said_by: string|null, quote: string, answer: array<string, mixed>|null, line: int|null, start_ms: int|null, replaced: bool, verdict: string|null, in_doubt?: bool}
  * @phpstan-type About array{day: string, countries: list<string|null>, private: list<array{0: int, 1: string}>, topics: array<string, array<string, string>>}
  */
 final class Points
@@ -143,11 +142,14 @@ final class Points
         }
         $isSpeaker = $group === 'tasks' && WhoDoes::isSpeaker($quote->sentence()->text(), $line->lang());
         $asks = $group === 'tasks' && ! $isSpeaker ? [...$value['asks'], Problem::Who] : $value['asks'];
+        if (($fact['in_doubt'] ?? false) === true) {
+            $asks[] = Problem::Doubt;
+        }
         $code = DraftWords::said();
 
         return new Point($id, $group, $fact['kind'], $isSpeaker ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
             [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
-            note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $asks, options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
+            note: self::joined([$code['per'][$value['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $asks, options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
             accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true));
     }
 
@@ -204,28 +206,32 @@ final class Points
     }
 
     /**
-     * "The photos are 500 riyals until Thursday", "in two days", "this weekend": the sentence says a time that the line does not print.
-     * It never gets lost without a word, and who reads "in two days" later counts from another day. So the owner is asked. A time that
-     * is a part of the deal and no day ("hosting for 12 months", "8 posts a month") is no question.
+     * "The photos are 500 riyals until Thursday", "for one month", "in two days": the sentence says a time that the line does not
+     * print. It never gets lost without a word, and who reads "in two days" later counts from another day. So the owner is asked.
      *
      * @param  array{value: Value, asks: list<Problem>, options: list<Value>}  $value
      * @param  Read  $fact
-     * @return array{value: Value, asks: list<Problem>, options: list<Value>}
+     * @return array{value: Value, asks: list<Problem>, options: list<Value>, per: string|null}
      */
     private function withTime(array $value, array $fact, Span $quote): array
     {
-        $sentence = $quote->sentence()->text();
-        $lang = Said::language($sentence, $quote->line->lang());
-        $isTime = static fn (Fact $said): bool => in_array($said->kind, ['weekday', 'date', 'day', 'month'], true)
-            || ($said->kind === 'duration' && (in_array($said->unit, ['day', 'week'], true) || ($said->unit === 'month' && $said->value !== 1 && in_array($fact['kind'], ['date', 'promise', 'payment'], true))));
-        // "Main is haftay frame le aunga" looks like English too, so Latin letters are read as both.
-        $says = static fn (string $as): bool => array_any(KeyFacts::read($sentence, $as), $isTime) || DraftWords::has('loose_time', $sentence, $as);
-        if (in_array(Problem::TwoDays, $value['asks'], true) || ! array_any(in_array($lang, ['en', 'ur-Latn'], true) ? ['en', 'ur-Latn'] : [$lang], $says)) {
-            return $value;
+        $sentence = $quote->sentence();
+        $isPriced = isset($value['value']['money']) || isset($value['value']['percent']);
+        $per = $fact['value']['per'] ?? null;
+        $each = array_values(array_filter(Times::each($sentence), static fn (array $one): bool => $one['per']->value === $per && $quote->touches($one['price']->start, $one['price']->end) && $one['price']->value == ($fact['value']['value'] ?? null)));
+        $isEach = $per === null || $per === 'piece' || $each !== [];
+        $ask = Times::ask($sentence, $fact['kind'], $isPriced, $each);
+        $asks = $value['asks'];
+        if ($ask === Problem::TwoDays && ! in_array(Problem::TwoDays, $asks, true)) {
+            $asks[] = Problem::TwoDays;
+            $days = isset($value['value']['money']) && $value['options'] === [] ? DayOnPage::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::near($this->call['lines'], $quote->line->ref)) : [];
+            $value['options'] = $days === [] ? $value['options'] : array_map(static fn (array $day): array => [...$value['value'], ...$day], self::dates($days));
         }
-        $days = isset($value['value']['money']) && $value['options'] === [] ? DayOnPage::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::near($this->call['lines'], $quote->line->ref)) : [];
+        if (! $isEach || ($ask === Problem::Time && ! in_array(Problem::TwoDays, $asks, true))) {
+            $asks[] = Problem::Time;
+        }
 
-        return ['value' => $value['value'], 'asks' => [...$value['asks'], Problem::TwoDays], 'options' => $days === [] ? $value['options'] : array_map(static fn (array $day): array => [...$value['value'], ...$day], self::dates($days))];
+        return ['value' => $value['value'], 'asks' => $asks, 'options' => $value['options'], 'per' => $isEach ? $per : null];
     }
 
     /**
