@@ -30,6 +30,8 @@
             @include('madad.check.question')
         @elseif ($line['waits'])
             <p class="held" lang="{{ $language }}" dir="{{ $dir }}">{{ $say('waits_price') }}</p>
+        @elseif (! $isReady && $may)
+            <p class="held" lang="{{ $language }}" dir="{{ $dir }}">{{ $say('has_question') }}</p>
         @endif
     @endif
 </div>

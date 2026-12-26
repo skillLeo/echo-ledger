@@ -8,8 +8,14 @@
     const swap = (html, address) => {
         const next = new DOMParser().parseFromString(html, 'text/html').getElementById('all');
         if (!next) return location.assign(address);
+        failed(false);
         all().replaceWith(document.importNode(next, true));
         begin();
+    };
+    // Without a connection nothing goes: what is typed stays where it is, and is sent again with the next key or press.
+    const failed = (is = true) => {
+        document.getElementById('failed').hidden = !is;
+        if (is) last = '';
     };
     const go = (address, options = {}, quiet = false) => {
         if (busy) return;
@@ -28,7 +34,7 @@
                 at?.scrollIntoView({ block: 'nearest' });
                 (document.querySelector('[aria-invalid="true"]') ?? document.querySelector('#edit input.field'))?.focus({ preventScroll: true });
             });
-        }).catch(() => { if (!quiet) location.reload(); }).finally(() => { busy = false; });
+        }).catch(() => { if (!quiet) failed(); }).finally(() => { busy = false; });
     };
 
     // What is typed in a line, a moment after the last key, and at once when the tab goes away.

@@ -11,7 +11,9 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\SecondReader;
 use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
+use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\PageDrafts;
 use App\Services\Madad\ProjectFacts;
@@ -239,6 +241,50 @@ it('changes a line, and says beside it when nobody said that in the call', funct
     expect(checkMade($w)['points'][0])->toMatchArray(['value' => ['money' => 550000, 'unit' => 'SAR']])->not->toHaveKey('tag');
 });
 
+it('closes only the question that the typed value answers', function (array $asks, array $options, array $typed, array $stillAsked) {
+    $w = checkWorld([checkLine('l1', ['asks' => $asks, 'options' => $options]), checkLine('l2', ['label' => ['en' => 'App']])]);
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '5,000', 'unit' => 'SAR', 'date' => '', 'time' => '', ...$typed])->assertStatus(303);
+    $line = CheckPage::of($w['session']->id, $w['user'], (int) $w['client']->workspace_id)->line('l1');
+    expect($line['open'])->toBe($stillAsked);
+    checkNext($w)->assertStatus(303);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe($stillAsked === [] ? ['l1', 'l2'] : ['l2']);
+})->with(function (): array {
+    [$money, $day, $two, $red] = ['ask which money was meant', 'ask two days are possible', 'ask two answers in the call', 'ask the words are not sure'];
+    $both = [['money' => 500000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'USD'], ['date' => '2027-01-07'], ['date' => '2027-01-14']];
+    $amounts = [['money' => 500000, 'unit' => 'SAR'], ['money' => 600000, 'unit' => 'SAR']];
+
+    return [
+        'a day, and the money stays asked' => [[$money, $day], $both, ['date' => '2027-01-14'], [$money]],
+        'the money, and the day stays asked' => [[$money, $day], $both, ['unit' => 'USD'], [$day]],
+        'a time is no day' => [[$money, $day], $both, ['time' => '14:00'], [$money, $day]],
+        'both' => [[$money, $day], $both, ['unit' => 'USD', 'date' => '2027-01-14'], []],
+        'a day says nothing about two amounts' => [[$two], $amounts, ['date' => '2027-01-14'], [$two]],
+        'one of two amounts' => [[$two], $amounts, ['money' => '6,000'], []],
+        'a day says nothing about a sound that was not clear' => [[$red], [], ['date' => '2027-01-14'], [$red]],
+    ];
+});
+
+it('keeps the time that was typed when a day is tapped after it', function () {
+    $w = checkWorld([checkTask('l1', ['value' => ['date' => '2027-01-07', 'time' => '09:00'], 'asks' => ['ask two days are possible'], 'options' => [['date' => '2027-01-07', 'time' => '09:00'], ['date' => '2027-01-14']]])]);
+    $day = ['ask' => 'ask two days are possible', 'n' => '1'];
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends the photos'], 'date' => '2027-01-07', 'time' => '14:00'])->assertStatus(303);
+    checkPress($w, 'pick', 'l1', $day)->assertStatus(303);
+    checkNext($w);
+    expect(checkMade($w)['points'][0]['value'])->toBe(['date' => '2027-01-14', 'time' => '14:00']);
+});
+
+it('offers the money that was heard where the amount is typed', function () {
+    $w = checkWorld([checkLine('l1', ['value' => [], 'asks' => ['ask two readings of the amount'], 'options' => [['money' => 1250000, 'unit' => 'KWD'], ['money' => 12500, 'unit' => 'KWD']]])]);
+    checkOpen($w, '?edit=l1')->assertOk()->assertSee('<option value="KWD" selected', false);
+});
+
+it('shows no amount as sure in What now while something about it is asked', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask which money was meant'], 'options' => [['money' => 500000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'USD']]])]);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('Website')->assertSee('Madad has a question here')->assertDontSee('5,000');
+    checkPress($w, 'pick', 'l1', ['ask' => 'ask which money was meant', 'n' => '1']);
+    $this->get($w['at'])->assertSee(PageMoney::write(500000, 'USD', 'en'))->assertDontSee('Madad has a question here');
+});
+
 it('refuses what no page may say, and changes nothing then', function (array $typed) {
     $w = checkWorld([checkLine('l1'), checkTask('l2')]);
     checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '5,000', 'unit' => 'SAR', ...$typed])->assertStatus(422);
@@ -410,13 +456,14 @@ it('reads in the language of the account', function () {
 
 it('asks about one old promise of the other person, and only when nothing else is asked', function () {
     $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe']])]);
-    $old = readJobCall($w, call: ['started_at' => now()->subDays(20), 'ended_at' => now()->subDays(20)->addMinutes(5)]);
+    $old = readJobCall($w, call: ['caller_name' => 'James Miller', 'caller_source' => 'phone', 'started_at' => now()->subDays(20), 'ended_at' => now()->subDays(20)->addMinutes(5)]);
     $topic = factsTopic($w, 'logo-payment', 'payment', 'Logo');
     factsFact($old, ['kind' => 'promise', 'status' => 'said', 'said_by' => 'them', 'speaker' => 'Client', 'topic_id' => $topic->id, 'value' => null, 'answer' => null, 'segment_index' => 1, 'start_ms' => 10_000, 'end_ms' => 14_000,
         'quote' => 'Okay, agreed.', 'quote_start' => 0, 'quote_end' => 13, 'happened_at' => now()->subDays(20)]);
     checkOpen($w)->assertDontSee('is still open');
     checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
-    $page = checkOpen($w)->assertSee('is still open')->assertSee('Logo');
+    $page = checkOpen($w)->assertSee('is still open')->assertSee('Logo')->assertSee('/app/sessions/'.$old['session']->id.'?t=10000', false); // its proof opens
+    $this->get($w['at'])->assertSee('/app/sessions/'.$old['session']->id.'?t=10000', false);
     $id = Str::match('/value="(promise:[0-9a-z]+)"/', (string) $page->getContent());
     checkPress($w, 'ask', $id)->assertStatus(303);
     checkOpen($w)->assertDontSee('is still open');
@@ -424,6 +471,26 @@ it('asks about one old promise of the other person, and only when nothing else i
     expect(checkMade($w)['points'][1])->toMatchArray(['group' => 'open', 'asks' => 'them', 'label' => ['en' => 'Logo'], 'text' => ['en' => 'On which day?'], 'tag' => 'added after the call'])
         ->and(json_encode(checkMade($w)))->not->toContain('Okay, agreed');
 });
+
+it('never puts the promise of one person to another', function (array $caller, array $contacts, bool $isAsked) {
+    $w = checkWorld([checkLine('l1')]);
+    foreach ($contacts as $name) {
+        $w['client']->contacts()->create(['name' => $name]);
+    }
+    $old = readJobCall($w, call: [...$caller, 'started_at' => now()->subDays(20), 'ended_at' => now()->subDays(20)->addMinutes(5)]);
+    $topic = factsTopic($w, 'logo-payment', 'payment', 'Logo');
+    factsFact($old, ['kind' => 'promise', 'status' => 'said', 'said_by' => 'them', 'speaker' => 'Client', 'topic_id' => $topic->id, 'value' => null, 'answer' => null, 'segment_index' => 1, 'start_ms' => 10_000, 'end_ms' => 14_000,
+        'quote' => 'Okay, agreed.', 'quote_start' => 0, 'quote_end' => 13, 'happened_at' => now()->subDays(20)]);
+    foreach ([checkOpen($w), $this->get($w['at'])] as $page) {
+        $isAsked ? $page->assertOk()->assertSee('Okay, agreed.') : $page->assertOk()->assertDontSee('Okay, agreed.');
+    }
+})->with([
+    'the same person' => [['caller_name' => 'james miller ', 'caller_source' => 'phone'], ['James Miller', 'Helen Ward'], true],
+    'another one of the file' => [['caller_name' => 'Helen Ward', 'caller_source' => 'phone'], ['James Miller', 'Helen Ward'], false],
+    'nobody knows who, and the file has two' => [['caller_name' => null, 'caller_source' => null], ['James Miller', 'Helen Ward'], false],
+    'nobody knows who, and the file has none' => [['caller_name' => null, 'caller_source' => null], [], false],
+    'the only person of the file' => [['caller_name' => null, 'caller_source' => null], ['James Miller'], true],
+]);
 
 it('lets whoever may only look at the workspace press nothing', function () {
     $w = checkWorld([checkLine('l1')]);

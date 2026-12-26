@@ -201,6 +201,12 @@ final class CheckPage
         return array_find($this->lines(), static fn (array $line): bool => $line['id'] === $id) ?? throw new CannotCheck('changed', status: 404);
     }
 
+    /** @return Value the value of a line as it came from the call, whatever its owner did with it */
+    public function heard(string $id): array
+    {
+        return array_find($this->draft['page']['lines'] ?? [], static fn (array $line): bool => $line['id'] === $id)['value'] ?? [];
+    }
+
     /**
      * The one question that is open, and how far they are; null: nothing to ask.
      *
@@ -274,9 +280,9 @@ final class CheckPage
     }
 
     /**
-     * One thing the other person promised in an earlier call and that nobody spoke of in this one. Only while nothing else is asked.
+     * One thing the same person promised in an earlier call and that nobody spoke of in this one. Only while nothing else is asked.
      *
-     * @return array{id: string, names: array<string, string>, quote: string, times: int, at: Carbon|null}|null
+     * @return array{id: string, names: array<string, string>, quote: string, at: Carbon|null, call: string, start_ms: int}|null
      */
     public function oldPoint(): ?array
     {
@@ -290,8 +296,8 @@ final class CheckPage
             $fact = $promise['said'][0];
             $names = array_intersect_key($known->topics[$fact['topic_id']]['names'] ?? [], array_flip(Body::LANGUAGES));
             if ($promise['shaken'] === 0 && $fact['said_by'] === 'them' && $fact['source']['recording_id'] !== $this->call->id && $names !== [] && ! in_array($fact['topic_id'], $here, true)
-                && $fact['happened_at'] !== null && $fact['happened_at']->lessThan($this->call->started_at) && ! in_array('promise:'.$fact['id'], $over, true)) {
-                return ['id' => 'promise:'.$fact['id'], 'names' => $names, 'quote' => $fact['quote'], 'times' => count($promise['said']), 'at' => $fact['happened_at']];
+                && $fact['happened_at'] !== null && $fact['happened_at']->lessThan($this->call->started_at) && ! in_array('promise:'.$fact['id'], $over, true) && $this->isSamePerson($fact['source']['recording_id'])) {
+                return ['id' => 'promise:'.$fact['id'], 'names' => $names, 'quote' => $fact['quote'], 'at' => $fact['happened_at'], 'call' => (string) $fact['source']['recording_id'], 'start_ms' => (int) $fact['source']['start_ms']];
             }
         }
 
@@ -303,14 +309,36 @@ final class CheckPage
     /** @return list<string> who the other person can be */
     public function people(): array
     {
-        $caller = in_array($this->call->caller_source, ['window_title', 'calendar'], true) || GenericTitles::namesNobody((string) $this->call->caller_name) ? [] : [trim((string) $this->call->caller_name)];
-        $contacts = $this->file->contacts()->orderBy('id')->limit(6)->pluck('name')->map(trim(...))->filter()->all();
+        $caller = array_filter([self::caller($this->call)]);
+        $contacts = $this->contacts();
 
         return array_values(array_unique(match (true) {
             $caller !== [] => $caller,
             $contacts !== [] => $contacts,
             default => [trim($this->file->name)],
         }));
+    }
+
+    /** The name that a call itself has for the other person; a window and a calendar name a meeting. */
+    private static function caller(CaptureSession $call): ?string
+    {
+        return in_array($call->caller_source, ['window_title', 'calendar'], true) || GenericTitles::namesNobody((string) $call->caller_name) ? null : trim((string) $call->caller_name);
+    }
+
+    /** @return list<string> */
+    private function contacts(): array
+    {
+        return array_values($this->file->contacts()->orderBy('id')->limit(6)->pluck('name')->map(trim(...))->filter()->all());
+    }
+
+    /** Whether an earlier call was with the person of this one. A file can have more people, and nobody reads what another one said. */
+    private function isSamePerson(?string $callId): bool
+    {
+        $call = $callId === null || ! $this->isPersonKnown() ? null : CaptureSession::acrossPeople()->whereKey($callId)->where(['user_id' => $this->owner->id, 'workspace_id' => $this->call->workspace_id])->first();
+        $contacts = $this->contacts();
+        $was = $call === null ? null : self::caller($call) ?? (count($contacts) === 1 ? $contacts[0] : null);
+
+        return $was !== null && mb_strtolower($was) === mb_strtolower($this->them());
     }
 
     public function them(): string

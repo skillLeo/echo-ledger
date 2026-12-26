@@ -24,7 +24,7 @@ final class CheckSheet
     /** @var array<string, string> the page's own words */
     public readonly array $words;
 
-    public function __construct(private readonly CheckPage $check, private readonly string $language)
+    public function __construct(private readonly CheckPage $check, public readonly string $language)
     {
         $all = require resource_path('views/agreement/words.php');
         $this->words = $all[$language] ?? $all['en'];

@@ -36,6 +36,7 @@
     @endif
     @yield('page')
 </div>
+<p id="failed" class="note" role="alert" hidden>{{ $say('not_saved') }}</p>
 @if (($sound ?? null) !== null)
     <audio id="sound" preload="none" src="{{ $sound }}"></audio>
 @endif

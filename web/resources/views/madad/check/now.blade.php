@@ -5,9 +5,9 @@
         'you talked about signing' => 'why_signing', 'big amount' => 'why_big', 'price or date' => 'why_price', 'a task' => 'why_task'];
     $because = isset($reasons[$why]) ? $say($reasons[$why]) : '';
     $isReady = $state === 'ready' || ($state === 'failed' && $check->hasLines());
-    // The first price of the call, for the small picture of what the other person gets.
+    // The first price that nothing is asked about, for the small picture of what the other person gets.
     $yes = (require resource_path('views/agreement/words.php'))[$language]['yes'];
-    $price = $sheet === null ? null : array_find($check->lines(), static fn (array $line): bool => ! $line['out'] && isset($line['value']['money']));
+    $price = $sheet === null ? null : array_find($check->lines(), static fn (array $line): bool => \App\Services\Madad\Checking\CheckPage::isReady($line) && isset($line['value']['money']));
     $quote = $language === 'ar' ? ['«', '»'] : ['“', '”'];
     $fail = ['key' => 'fail_key', 'words' => 'fail_words', 'money' => 'fail_money'][$reason] ?? 'fail_wait';
 @endphp
@@ -99,9 +99,9 @@
         @foreach ($sheet->groups() as $group)
             <section class="{{ $group['group'] }}">
                 <h3>{{ $group['title'] }}</h3>
-                @foreach ($group['rows'] as ['line' => $line, 'shown' => $shown])
+                @foreach ($group['rows'] as ['line' => $line, 'shown' => $shown, 'isReady' => $isSure])
                     <div class="told-line">
-                        <p dir="auto">@if ($group['group'] === 'price_dates')@if ($shown['about'] !== '')<span class="t2">{{ $shown['about'] }}</span>@endif<b>{{ $shown['says'] }}</b>@else @if ($shown['who'] !== '')<b>{{ $shown['who'] }}</b> · @endif{{ $shown['says'] }}@endif</p>
+                        <p dir="{{ \App\Services\Madad\Checking\CheckWords::isRightToLeft($sheet->language) ? 'rtl' : 'ltr' }}">@if (! $isSure)<span class="t2">{{ $sheet->name($line, $sheet->language) }}</span><span class="open-ask">{{ $say('has_question') }}</span>@elseif ($group['group'] === 'price_dates')@if ($shown['about'] !== '')<span class="t2">{{ $shown['about'] }}</span>@endif<b>{{ $shown['says'] }}</b>@else @if ($shown['who'] !== '')<b>{{ $shown['who'] }}</b> · @endif{{ $shown['says'] }}@endif</p>
                         @if ($line['start_ms'] !== null)@include('madad.check.minute')@endif
                     </div>
                 @endforeach
@@ -112,7 +112,7 @@
                 <h3 class="with">@include('madad.check.icon', ['icon' => 'clock']){{ $say('still_open') }}</h3>
                 <p><b>{{ $old['names'][$language] ?? $old['names']['en'] ?? array_values($old['names'])[0] }}</b></p>
                 <p dir="auto">{{ $quote[0] }}{{ $old['quote'] }}{{ $quote[1] }}</p>
-                <p class="t2">{{ $day($old['at']) }}</p>
+                <p class="t2">{{ $day($old['at']) }} <a class="minute" href="{{ $moment($old['call'], $old['start_ms']) }}" target="_blank" rel="noopener" aria-label="{{ $say('hear', ['time' => $clock($old['start_ms'])]) }}">@include('madad.check.icon', ['icon' => 'play'])<bdi>{{ $clock($old['start_ms']) }}</bdi></a></p>
             </section>
         @endif
     </aside>

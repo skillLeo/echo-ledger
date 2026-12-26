@@ -239,6 +239,8 @@ final class CheckPageController extends Controller
             'here' => static fn (string $route, array $more = []): string => route('madad.calls.page'.$route, ['session' => $check->call->id, ...array_diff_key($kept, $more), ...array_filter($more, static fn (mixed $is): bool => $is !== null)], false),
             'send' => $check->pageId() === null ? null : $this->send($request, $check->pageId()),
             'clock' => ClientWorkspace::clock(...),
+            // An earlier call, at the moment that is quoted: what is said about it can be heard.
+            'moment' => static fn (string $call, int $ms): string => CaptureSessionResource::getUrl('view', ['record' => $call], panel: 'app').'?t='.$ms,
             'day' => $this->day($request, $language),
             'no' => $no,
             ...$with,

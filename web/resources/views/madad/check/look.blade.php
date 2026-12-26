@@ -58,6 +58,11 @@
     .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .note { padding: 10px 14px; border: 1px solid var(--warnl); border-radius: 14px; background: var(--warnb); color: var(--warn); font-weight: 600; }
 
+    #failed { position: fixed; bottom: 100px; left: 16px; right: 16px; max-width: 460px; margin: 0 auto; z-index: 2; }
+    .open-ask { color: var(--warn); font-size: .9375rem; }
+    .told .price_dates p > .open-ask { font-weight: 500; }
+    .told-line p > .open-ask { display: block; }
+
     /* What now? */
     .now { width: 100%; max-width: 820px; margin: 0 auto; padding: 28px 16px 32px; }
     .now.mid { max-width: 620px; }
@@ -149,6 +154,8 @@
     .line.waits > .words .v { color: var(--t2); }
     .line .beside { position: absolute; top: 9px; inset-inline-end: 0; line-height: 1; }
     .minute { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--t2); font: inherit; font-size: .875rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    a.minute { position: relative; text-decoration: none; }
+    a.minute::after { content: ""; position: absolute; inset: -8px -4px; }
     button.minute { cursor: pointer; }
     button.minute::after { content: ""; position: absolute; inset: -8px -4px; }
     .minute.on svg { fill: currentColor; }

@@ -31,8 +31,13 @@ final class Press
     /** Where the owner may write a line of their own. An open question has its own button. */
     public const GROUPS = ['price_dates', 'tasks', 'not_included', 'terms'];
 
-    /** Everything that a new amount or a new day answers. */
-    private const BY_TYPING = [Problem::TwoReadings, Problem::WhichMoney, Problem::About, Problem::TwoDays, Problem::TwoAnswers, Problem::Red];
+    /** Which question a typed field answers: a day says nothing about the money. What is not here is answered only by its own tap. */
+    private const ANSWERED_BY = [
+        Problem::TwoReadings->value => ['money', 'percent'],
+        Problem::WhichMoney->value => ['money', 'unit'],
+        Problem::About->value => ['money', 'percent'],
+        Problem::TwoDays->value => ['date'],
+    ];
 
     /**
      * @param  Work  $work
@@ -74,13 +79,15 @@ final class Press
             $number = is_string($typed['n'] ?? null) && ctype_digit($typed['n']) ? (int) $typed['n'] : -1;
             $pick = $options[$number] ?? throw new CannotCheck('changed');
             // Two answers in the call are two whole answers: nothing of the other one stays.
-            $change = ['value' => $ask === Problem::TwoAnswers->value ? $pick : [...array_diff_key($line['value'], isset($pick['date']) ? ['time' => 0] : []), ...$pick]];
+            // A time belongs to its day, but one that the owner typed is theirs.
+            $time = isset($pick['date']) ? self::ownTime($check, $line) : [];
+            $change = ['value' => $ask === Problem::TwoAnswers->value ? $pick : [...array_diff_key($line['value'], isset($pick['date']) ? ['time' => 0] : []), ...$pick, ...$time]];
         } elseif ($do === 'day' || $do === 'no_day') {
             $day = $do === 'day' ? PageText::plainDigits(is_string($typed['date'] ?? null) ? $typed['date'] : '') : null;
             if (! $isDay || ($day !== null && ! PageDay::isDay($day))) {
                 throw new CannotCheck('bad_day', 'date');
             }
-            $value = [...array_diff_key($line['value'], ['date' => 0, 'time' => 0]), ...($day === null ? [] : ['date' => $day])];
+            $value = [...array_diff_key($line['value'], ['date' => 0, 'time' => 0]), ...($day === null ? [] : ['date' => $day, ...self::ownTime($check, $line)])];
             // "Go live" without a day says nothing. It is taken out, where its owner sees it, and never left as half a line.
             $isEmpty = $value === [] && $line['group'] === 'price_dates' && $line['text'] === [];
             $change = ['value' => $value, ...($isEmpty ? ['out' => true] : [])];
@@ -97,6 +104,28 @@ final class Press
         }
 
         return self::on($work, $line, [...$change, 'done' => [...array_diff($line['asked'], $line['open']), $ask]]);
+    }
+
+    /**
+     * The fields in which some values are not the same.
+     *
+     * @param  list<Value>  $values
+     * @return list<string>
+     */
+    private static function others(array $values): array
+    {
+        return array_values(array_filter(['money', 'unit', 'percent', 'of', 'date', 'time'], static fn (string $field): bool => count(array_unique(array_map(static fn (array $value): string => (string) ($value[$field] ?? ''), $values))) > 1));
+    }
+
+    /**
+     * @param  Checked  $line
+     * @return array{time?: string} the time of a line when it is not the one of the call
+     */
+    private static function ownTime(CheckPage $check, array $line): array
+    {
+        $time = $line['value']['time'] ?? null;
+
+        return $time === null || $time === ($check->heard($line['id'])['time'] ?? null) ? [] : ['time' => $time];
     }
 
     /**
@@ -159,9 +188,11 @@ final class Press
         if ($change !== [] && ! in_array($why, ['said', 'want'], true)) {
             throw new CannotCheck('no_kind', 'why');
         }
-        // An open question stays open when nothing was typed that answers it.
-        $asks = array_map(static fn (Problem $one): string => $one->value, self::BY_TYPING);
-        $done = isset($change['value']) ? array_intersect($line['asked'], $asks) : [];
+        // An open question stays open when nothing was typed that answers this very question.
+        $fields = isset($change['value']) ? self::others([$line['value'], $change['value']]) : [];
+        $done = array_filter($line['asked'], static fn (string $ask): bool => $ask === Problem::TwoAnswers->value
+            ? ($between = self::others($line['options'])) !== [] && array_diff($between, $fields) === []
+            : array_intersect(self::ANSWERED_BY[$ask] ?? [], $fields) !== []);
         $done = isset($change['who']) ? [...$done, ...array_intersect($line['asked'], [Problem::Who->value])] : $done;
         $done = $change === [] ? [] : [...$done, ...array_intersect($line['asked'], [CheckPage::LOOK, CheckPage::CHANGED])];
         $change = $change === [] ? [] : [...$change, 'new' => $why === 'want'];
