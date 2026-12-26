@@ -54,6 +54,12 @@ export const checksUsedUp = (state: CallState | undefined) => state?.checks === 
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
 
+/** Nobody gets a suggested answer for now, in no call. It ends by itself, also while this call runs. */
+export const resting = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "resting" && !isOver(state);
+
+/** Suggested answers do not come, and our user is told why in the place where they ask for one. `null`: nothing is to be told. */
+export const noneCome = (state: CallState | undefined): WordKey | null => (usedUp(state) ? "strip.usedUp" : resting(state) ? "strip.resting" : null);
+
 /** Why nobody can be asked for an answer now. What is used up does not come back by itself, so it is never "right now". */
 export function whyNoAsk(state: CallState | undefined): WordKey {
   if (!state || isOver(state)) return "L.needCall";
@@ -61,12 +67,16 @@ export function whyNoAsk(state: CallState | undefined): WordKey {
   if (checksUsedUp(state)) return "strip.checksUsedUp";
   if (usedUp(state)) return "strip.usedUp";
   if (state.checks !== "on") return "strip.noChecks";
+  if (resting(state)) return "strip.resting";
   return state.sentences === "off" ? "strip.noAnswers" : "strip.firstWords";
 }
 
-/** The words for it. That the rest goes on stands there only while it does. */
-export const usedUpWords = (state: CallState, lang: WindowLang) =>
-  [word("strip.usedUp", lang), ...(state.state === "live" && state.captions !== "off" && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
+/** The words for it. What goes on stands behind them only while it does: with answers that are paused not every check runs either. */
+export function noneComeWords(state: CallState, lang: WindowLang): string {
+  const captions = state.state === "live" && state.captions !== "off";
+  if (resting(state)) return [word("strip.resting", lang), ...(captions ? [word("strip.captionsGoOn", lang)] : [])].join(" ");
+  return [word("strip.usedUp", lang), ...(captions && state.checks === "on" ? [word("strip.goOn", lang)] : [])].join(" ");
+}
 
 /** Why nothing is checked now. A pause for a moment ends by itself; checks that are used up do not, so our user is told. */
 const noChecksWords = (state: CallState, lang: WindowLang) =>

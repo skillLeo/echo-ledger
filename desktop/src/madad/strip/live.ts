@@ -4,6 +4,7 @@ import { api } from "../../lib/ipc";
 import { uuidV4 } from "../../lib/sites";
 import type { CallState, Command, CommandData, Level } from "../store/events";
 import { NO_ACTIONS, type StripActions } from "./actions";
+import { resting } from "./shown";
 
 /** Sends one command and gives back its `command_id`: an answer that comes later names it. */
 export type Send = <C extends keyof CommandData>(command: C, data: CommandData[C]) => string;
@@ -36,13 +37,15 @@ export function stripActions(state: CallState | undefined, send: Send | null, sa
   };
   if (state.state === "after" || state.checks !== "on") return own;
   const checked: StripActions = { ...own, onDay: ({ id }, date) => void send("card.day", { card_id: id, date }) };
-  if (state.sentences === "off") return checked;
+  // What was missed is chosen by code when no model answers.
+  const onMissed = said ? () => void send("say.missed", {}) : null;
+  if (state.sentences === "off") return resting(state) ? { ...checked, onMissed } : checked;
   return {
     ...checked,
     onAnother: ({ id }) => void send("say.another", { id }),
     // Without words: any good answer to their newest line.
     onAsk: said ? (text) => void send("say.ask", { text }) : null,
-    onMissed: said ? () => void send("say.missed", {}) : null,
+    onMissed,
   };
 }
 

@@ -1232,8 +1232,8 @@ while Madad in calls is switched off (MM-14d).
 
 `before_call` and `after_call` are never in `asks`. The server calls `AiSteps::ask()` right before every single question, with
 how often this call was asked and what that has cost. It reads the switch and the company's key again each time, also in a job
-that runs for minutes, and names no model of a company that told us to wait (`wait_seconds`, MA-14a). `null`: the question is
-not sent.
+that runs for minutes, and names no model of a company that told us to wait (`wait_seconds`, MA-14a) or that takes no request
+of our account for now (`App\Services\Usage\AiRest`, one pause for the whole server). `null`: the question is not sent.
 
 **Count first, then ask.** `AiSteps::ask()` keeps no count, it trusts the one it is given: two questions of one call at the same
 moment would both hear yes for the last free place. So whatever calls it takes its place before it sends anything, in one
@@ -1257,7 +1257,7 @@ somebody said yes to it. What may not be asked now waits, and no try is counted:
 |---|---|---|
 | `key` | the kind or all of Madad in calls is switched off, or the company does not take our key | the night after it is on again, or with the next call of the project |
 | `money` | one of the two limits is reached, or the money of the month is used up | the same |
-| `busy` | the company told us to wait, or could not be reached | after 10 minutes |
+| `busy` | the company told us to wait, could not be reached, or takes no request of our account for now | after 10 minutes |
 
 A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
 `after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
@@ -1418,6 +1418,7 @@ word is in a table, a log or an error, on either side.
 |---|---|
 | `402 budget_exhausted` | The month's AI money is used up (`reason`: `ai_paused`) |
 | `403 turned_off`, `feature`: `call_checks` | The checks are switched off for this person |
+| `403 turned_off`, `reason`: `resting` | The models answer nobody for now ([API.md](API.md), "Usage and monthly limit"). It ends by itself |
 | `403 turned_off`, `feature`: `madad` | Madad in calls is switched off for everybody (MM-14d) |
 | `403 feature_not_in_plan` | The plan has no checks |
 | `404` | Not the caller's own project, or the flag is off |

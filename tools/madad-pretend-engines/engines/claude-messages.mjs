@@ -103,7 +103,8 @@ export default {
   stops: event(wrong('overloaded_error', 'Overloaded')),
   refuse: {
     key: refuse(401, 'authentication_error', 'invalid x-api-key'),
-    money: refuse(402, 'billing_error', 'Your credit balance is too low to access the API.'),
+    // The real one says it as a mistake in the request, so only its words tell it from one.
+    money: invalid('Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'),
     // That it says how long to wait is on the page of limits; how long is guessed.
     busy: refuse(429, 'rate_limit_error', 'This request would exceed your rate limit.', { 'retry-after': '1' }),
     down: refuse(529, 'overloaded_error', 'Overloaded'),

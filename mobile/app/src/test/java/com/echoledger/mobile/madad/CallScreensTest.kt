@@ -468,6 +468,36 @@ class CallScreensTest {
         assertFalse(has(words("strip.usedUp")) || has(words("L.another")))
     }
 
+    /** The words for suggested answers that nobody gets for now, with or without the second sentence. */
+    private fun resting(goesOn: Boolean = true) = words("strip.resting") + if (goesOn) " " + words("strip.captionsGoOn") else ""
+
+    @Test
+    fun `suggested answers that are paused for now are said once in the place of their button, and come back`() {
+        val rests = live.copy(sentences = "off", sentencesWhy = "resting", looks = "off")
+        val lines = listOf(StoredLine(line("them-1", "clear")))
+        show(CallNow(live, lines = lines))
+        for (reads in listOf("ur", "ar", "en")) {
+            language = reads
+            now = CallNow(rests, lines = lines)
+            compose.waitForIdle()
+            assertTrue(reads, has(resting()))
+            assertFalse("$reads: nobody is asked in vain", has(words("L.whatT")))
+            assertFalse("$reads: they are not used up", has(words("strip.usedUp")))
+            assertFalse("$reads: nobody looked at it", has(words("L.okQuiet")))
+            now = CallNow(live.copy(sentences = "on", looks = "on"), lines = lines)
+            compose.waitForIdle()
+            assertTrue("$reads: the button is back", has(words("L.whatT")) && !has(words("strip.resting")))
+        }
+        for (state in listOf(rests.copy(captions = "off"), rests.copy(state = "paused"))) {
+            now = CallNow(state, lines = lines)
+            compose.waitForIdle()
+            assertTrue("$state", has(resting(goesOn = false)) && !has(words("strip.captionsGoOn")))
+        }
+        now = CallNow(rests.copy(state = "after"), lines = lines)
+        compose.waitForIdle()
+        assertFalse("the call is over", has(words("strip.resting")))
+    }
+
     @Test
     fun `a screen reader says by itself only once that they are used up`() {
         val used = live.copy(sentences = "off", sentencesWhy = "used_up")

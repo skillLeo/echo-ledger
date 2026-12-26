@@ -2904,6 +2904,12 @@
       "ur": "ترجمہ اور تنبیہات جاری ہیں۔",
       "note": "New text, not in the design: behind strip.usedUp, while it is true"
     },
+    "strip.resting": {
+      "en": "Suggested answers are paused for now.",
+      "ar": "الردود المقترحة متوقفة مؤقتًا.",
+      "ur": "تجویز کردہ جواب ابھی رکے ہوئے ہیں۔",
+      "note": "New text, not in the design: the models answer nobody for now (sentences_why resting). It ends by itself. strip.captionsGoOn stands behind it. No company, no money, no offer"
+    },
     "agreed.pageReady": {
       "en": "The link is ready. No answer yet.",
       "ar": "الرابط جاهز. لا رد بعد.",

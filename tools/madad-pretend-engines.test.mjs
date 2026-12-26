@@ -812,7 +812,7 @@ describe('the pretend engines', () => {
 
     test('its errors, and what it does not take', async () => {
       const why = async (...args) => { const answer = await send(...args); const json = await answer.json(); assert.deepEqual(Object.keys(json), ['type', 'error', 'request_id']); return [answer.status, json.error.type]; };
-      for (const [fault, status, type] of [['no-key', 401, 'authentication_error'], ['no-money', 402, 'billing_error'], ['busy', 429, 'rate_limit_error'], ['down', 529, 'overloaded_error'], ['repeats', 400, 'invalid_request_error']]) {
+      for (const [fault, status, type] of [['no-key', 401, 'authentication_error'], ['no-money', 400, 'invalid_request_error'], ['busy', 429, 'rate_limit_error'], ['down', 529, 'overloaded_error'], ['repeats', 400, 'invalid_request_error']]) {
         engines.fail('claude-messages', fault);
         assert.deepEqual(await why(), [status, type]);
       }

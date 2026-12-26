@@ -3,6 +3,9 @@
 //! and the first answer ends it for every session. The fallback models of other companies answer meanwhile, and the
 //! server is told once for each pause (the admin console says what to do). The server has the same rest for its own
 //! requests (web/app/Services/Usage/AiRest.php).
+//!
+//! There is one for the whole relay: the live answers and the questions of the calls (`checks::used`, `hearing::translate`)
+//! go to the same account, so what one of them hears counts for all.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -10,7 +13,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::ProviderError;
-use crate::internal::{Report, ReportSink};
+use crate::internal::{NoReports, Report, ReportSink};
 
 pub const PAUSE: Duration = Duration::from_secs(300);
 /// How long the one request that tries again keeps the others waiting, when it hears nothing (it was cancelled).
@@ -64,9 +67,22 @@ pub struct Rest {
     reports: Arc<dyn ReportSink>,
 }
 
+/// One that tells nobody.
+impl Default for Rest {
+    fn default() -> Self {
+        Rest::new(Arc::new(NoReports))
+    }
+}
+
 impl Rest {
     pub fn new(reports: Arc<dyn ReportSink>) -> Self {
         Rest { state: Arc::default(), reports }
+    }
+
+    /// Whether the last thing that was heard of our account is a refusal. It stays so after the pause, until an answer
+    /// comes: who reads it on a screen is not told every five minutes that everything is well.
+    pub fn is_on(&self) -> bool {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).is_some()
     }
 
     /// A request is about to be sent: when, for [`Rest::heard`], or why none is sent now.
@@ -139,6 +155,7 @@ mod tests {
         assert_eq!(reports.reports().len(), 1, "two sessions refused at the same moment are told once");
 
         tokio::time::advance(PAUSE).await;
+        assert!(rest.is_on(), "nobody has heard an answer yet");
         let again = rest.begin().unwrap();
         assert!(rest.begin().is_err(), "the others wait for what the first one hears");
         rest.heard(again, EMPTY);
@@ -148,7 +165,7 @@ mod tests {
         tokio::time::advance(PAUSE).await;
         let again = rest.begin().unwrap();
         rest.heard(again, None);
-        assert!(rest.begin().is_ok() && rest.begin().is_ok());
+        assert!(!rest.is_on() && rest.begin().is_ok() && rest.begin().is_ok());
     }
 
     #[tokio::test(start_paused = true)]

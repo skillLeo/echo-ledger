@@ -343,7 +343,7 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
     val card = now.card
     val name = now.state?.sides?.them?.name
     val about = card?.why?.let { why -> now.lines.lastOrNull { it.line.id == why.lineId }?.line }
-    val told = remember(now.state?.usedUp) { mutableStateOf(false) }
+    val told = remember(now.state?.usedUp, now.state?.resting) { mutableStateOf(false) }
     val text = remember(card, words, name, about, around.hidden) { card?.let { cardText(it, words, name, about, around.hidden) } }
     Edge()
     Column(
@@ -374,8 +374,8 @@ private fun Help(now: CallNow, around: CallAround, actions: CallActions, modifie
             // A question needs something that was said.
             val canAsk = now.state?.state == "live" && now.state.writesSentences && now.lines.any { !it.gone }
             val canMark = actions.mark != null && !isOver
-            if (now.state?.usedUp == true) {
-                UsedUpRow(now.state, told, actions)
+            if (now.state?.noneCome == true) {
+                NoneComeRow(now.state, told, actions)
             } else {
                 SideBySide(listOfNotNull("ask".takeIf { canAsk }, "mark".takeIf { canMark })) { item, place ->
                     if (item == "ask") {
@@ -395,19 +395,19 @@ private fun MarkButton(actions: CallActions, modifier: Modifier) =
 
 /** The words get all the room the mark leaves, so they need no more height than the two buttons did. */
 @Composable
-private fun UsedUpRow(state: CallState, told: MutableState<Boolean>, actions: CallActions) {
+private fun NoneComeRow(state: CallState, told: MutableState<Boolean>, actions: CallActions) {
     // It comes back after each card: a screen reader says it by itself only the first time.
     val first = remember { !told.value }
     LaunchedEffect(Unit) { told.value = true }
     val gap = Arrangement.spacedBy(EchoTokens.Space.s8)
     if (largeText()) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = gap) {
-            UsedUp(state, Modifier.fillMaxWidth(), first)
+            NoneCome(state, Modifier.fillMaxWidth(), first)
             if (actions.mark != null) MarkButton(actions, Modifier.fillMaxWidth())
         }
     } else {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            UsedUp(state, Modifier.weight(1f), first)
+            NoneCome(state, Modifier.weight(1f), first)
             if (actions.mark != null) MarkButton(actions, Modifier)
         }
     }

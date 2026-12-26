@@ -4,7 +4,8 @@
 //! 1. **The switch.** The server names every kind of question that may be asked, with its models, its time and its limits
 //!    (`asks` in `GET /api/internal/madad/engines`, docs/MADAD_API.md). A kind that is not named is off, in a running call too.
 //! 2. **The room** at the company ([`crate::hearing::room`]): the live answers and the work of the server run in the same
-//!    account, and they come first.
+//!    account, and they come first. While the company takes nothing of that account there is none: one question hears it, and
+//!    then all calls are quiet until its pause is over ([`crate::provider::rest`]).
 //! 3. **The money**: that of the kind in this call, and that of the call ([`crate::hearing::money`]). The highest price the
 //!    question can have is set aside; what it did not cost comes back with the answer.
 //!
@@ -39,8 +40,8 @@ use crate::budget::cost_micros;
 use crate::config::{RelayConfig, Shared};
 use crate::hearing::money::{Held, Money};
 use crate::hearing::numbers::{Job, Row as CountsIn};
-use crate::hearing::room::{Pass, Rooms};
-use crate::provider::{ProviderError, Usage};
+use crate::hearing::room::{BUSY, Pass, Rooms};
+use crate::provider::{ProviderError, Refusal, Usage};
 
 /// The company of every model that reads the words of a call, by the server's name for it.
 pub const COMPANY: &str = "anthropic";
@@ -113,6 +114,8 @@ pub enum WhyNot {
     Off,
     /// Not asked: what this call may spend on them is used up.
     NoMoney,
+    /// The company takes no request of our account for now. One question hears that, and then none is asked.
+    Resting(Refusal),
 }
 
 impl WhyNot {
@@ -120,9 +123,9 @@ impl WhyNot {
     fn word(self) -> &'static str {
         match self {
             WhyNot::Late => "timeout",
-            WhyNot::Busy => "rate_limited",
+            WhyNot::Busy => BUSY,
             WhyNot::Down => "network",
-            WhyNot::Refused => "refused",
+            WhyNot::Refused | WhyNot::Resting(_) => "refused",
             WhyNot::Unreadable => "bad_answer",
             WhyNot::NoKey => "auth",
             // These never left.
@@ -138,7 +141,8 @@ impl From<ProviderError> for WhyNot {
             ProviderError::RateLimited => WhyNot::Busy,
             ProviderError::Unavailable => WhyNot::Down,
             ProviderError::Timeout => WhyNot::Late,
-            ProviderError::Declined | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Protocol | ProviderError::Resting(_) => WhyNot::Refused,
+            ProviderError::Resting(why) => WhyNot::Resting(why),
+            ProviderError::Declined | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Protocol => WhyNot::Refused,
         }
     }
 }
@@ -299,7 +303,7 @@ impl Door {
     /// Asks for one question that costs `price` at most, in millionths of a US dollar. It counts in this row of the call.
     fn open(&self, kind: Kind, model: &'static str, language: &'static str, price: u64) -> Result<Paid, WhyNot> {
         let row = self.row(kind, model).ok_or(WhyNot::Off)?;
-        let pass = self.rooms.one(COMPANY).map_err(|_| WhyNot::Busy)?;
+        let pass = self.rooms.one(COMPANY)?;
         let mut all = self.kinds.all();
         let used = all.of.entry(kind).or_default();
         let counts_in = CountsIn { language, engine: model, job: kind.job() };
@@ -348,7 +352,7 @@ impl Paid {
             used.aside = used.aside.saturating_sub(self.price);
         });
         // After "too many" all calls leave the company alone for a while.
-        self.pass.answered(failed == Some(WhyNot::Busy.word()));
+        self.pass.answered(failed);
     }
 }
 
@@ -579,6 +583,9 @@ impl Sent {
     /// There is none, or one that nobody can use. What it used, when the company said so: a request that it did not take used
     /// nothing. `None`: nobody knows how far it came.
     pub fn failed(mut self, why: WhyNot, used: Option<Usage>) {
+        if let (WhyNot::Resting(why), Some(paid)) = (why, &self.paid) {
+            paid.pass.refused(why);
+        }
         self.end = Some(End { used, failed: Some(why.word()) });
     }
 }

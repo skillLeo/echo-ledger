@@ -102,6 +102,8 @@ describe("while no card is open", () => {
     // Nobody writes a sentence, and the lines are looked at as before.
     [{ sentences: "off" }, "L.okQuiet"],
     [{ sentences: "off", sentences_why: "used_up" }, "L.okQuiet"],
+    // No model answers: "Nothing to fix" would be a guess.
+    [{ sentences: "off", sentences_why: "resting", looks: "off" }, "strip.notAll"],
     [null, "strip.emptyCheck"],
     [{ checks: "paused" }, "strip.noChecks"],
     [{ checks: "off", pack: undefined, looks: "off" }, "strip.noChecks"],
@@ -561,6 +563,7 @@ describe("a question of the user", () => {
       [{ checks: "paused", checks_why: "used_up" }, "strip.checksUsedUp"],
       [{ checks: "paused", checks_why: "used_up", sentences: "off", sentences_why: "used_up" }, "strip.checksUsedUp"],
       [{ sentences: "off", sentences_why: "used_up" }, "strip.usedUp"],
+      [{ sentences: "off", sentences_why: "resting" }, "strip.resting"],
       [{ checks: "paused" }, "strip.noChecks"],
       [{ sentences: "off" }, "strip.noAnswers"],
       [{}, "strip.firstWords"],
@@ -703,6 +706,50 @@ describe("when the checks of the call are used up", () => {
     expect(check).toContain("Checks are used up for this call. The captions go on.");
     // "Captions and checks go on" would be wrong here.
     expect(answers).toBe(word("L.whatT", "en") + "Suggested answers are used up for this call.");
+  });
+});
+
+describe("while no model answers anybody", () => {
+  const rests: CallState = { ...state, sentences: "off", sentences_why: "resting", looks: "off" };
+  const WORDS = { en: "Suggested answers are paused for now. The captions go on.", ar: "الردود المقترحة متوقفة مؤقتًا. الترجمة مستمرة.", ur: "تجویز کردہ جواب ابھی رکے ہوئے ہیں۔ ترجمہ جاری ہے۔" };
+  const place = () => document.querySelector(".mds-place--say, .mds-over")!;
+  const actions = () => ({ ...all(), onAsk: null, onAnother: null });
+
+  it("says so in one quiet sentence in place of the field, and what was missed can still be asked for", () => {
+    for (const lang of LANGS) {
+      for (const as of ["cards", "row", "stack"] as const) {
+        const { rerender } = draw({ lang, as, actions: all() });
+        if (as === "row") fireEvent.click(button(word("L.whatT", lang)));
+        const missed = word("phone.missed", lang);
+        rerender(strip({ lang, as, actions: actions(), call: { state: rests } }));
+        const section = place().querySelector("section")!;
+        expect([section.querySelectorAll(".mds-quiet").length, section.querySelector(".mds-quiet")!.textContent], `${lang} ${as}`).toEqual([1, WORDS[lang]]);
+        expect([section.querySelectorAll("input, [role=alert], a, [data-tone]").length, section.querySelectorAll("button").length], `${lang} ${as}`).toEqual([0, 1]);
+        expect(button(missed).getAttribute("aria-disabled"), `${lang} ${as}`).not.toBe("true");
+        cleanup();
+      }
+    }
+  });
+
+  it("is told to a screen reader once and not with every line, and goes when answers come again", () => {
+    const { rerender } = draw({ call: { state } });
+    const told = () => screen.getAllByRole("status").map((el) => el.textContent).filter((text) => text?.includes("paused for now"));
+    for (const wall of ["2026-12-25T11:12:00+03:00", "2026-12-25T11:12:09+03:00", "2026-12-25T11:12:20+03:00"]) {
+      rerender(strip({ call: { state: { ...rests, wall } } }));
+      expect(told()).toEqual([word("strip.resting", "en")]);
+    }
+    rerender(strip({ call: { state: { ...state, sentences: "on", looks: "on" } } }));
+    expect([told(), text().includes("paused for now")]).toEqual([[], false]);
+    expect(screen.getByRole("textbox")).toBeTruthy();
+  });
+
+  it("gives the reason on the button for another sentence, and says nothing of it once the call is over", () => {
+    draw({ call: { state: rests, say }, actions: actions() });
+    const again = button("Say it another way");
+    expect([again.getAttribute("aria-disabled"), document.getElementById(again.getAttribute("aria-describedby")!)!.textContent]).toEqual(["true", "Suggested answers are paused for now."]);
+    cleanup();
+    draw({ call: { state: { ...rests, state: "after" }, say } });
+    expect(text()).not.toContain("paused for now");
   });
 });
 

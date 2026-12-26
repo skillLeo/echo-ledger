@@ -624,6 +624,8 @@ pub enum ChecksWhy {
 pub enum SentencesWhy {
     /// This call has had as many as it may. It stays so until the call ends.
     UsedUp,
+    /// The models answer nobody for now, in every call. It ends by itself, also in the middle of a call.
+    Resting,
     #[serde(other, skip_serializing)]
     Unknown,
 }

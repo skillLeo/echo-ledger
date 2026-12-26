@@ -10,6 +10,9 @@
 //! (429). All engines and judges of one company share that room. A question that finds none does not leave and costs nothing:
 //! the next engine is asked, or the line stays with one ear. What one engine keeps to by itself, whatever the server says,
 //! stands in `madad_engines::quota`.
+//!
+//! The company of the models has one more reason for no room: it takes no request of our account for now
+//! ([`crate::provider::rest`]). One question hears that, and then none leaves until the pause is over, of no call.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::convert::Infallible;
@@ -29,8 +32,9 @@ use serde_json::Value;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::calls::Calls;
-use crate::checks::used::Asks;
+use crate::checks::used::{Asks, WhyNot};
 use crate::internal::InternalApi;
+use crate::provider::{ProviderError, Refusal, Rest};
 
 /// How often the server is asked, and how long an answer may take: together the most an engine still gets clips after it was
 /// switched off.
@@ -46,6 +50,9 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long all engines of a company stay away after its 429 to one of them, when it names no wait, and at most.
 const GIVE_WAY: Duration = Duration::from_secs(30);
 const LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// The server's word for "too many".
+pub(crate) const BUSY: &str = "rate_limited";
 
 /// Calls that one question makes: a judge is asked twice.
 const CLIP: u32 = 1;
@@ -141,7 +148,11 @@ impl Share {
 
 /// The room at every company. One for the relay, for all calls together.
 #[derive(Debug, Default)]
-pub struct Rooms(Mutex<HashMap<&'static str, Room>>);
+pub struct Rooms {
+    at: Mutex<HashMap<&'static str, Room>>,
+    /// What is known of our account at the company of the models.
+    rest: Rest,
+}
 
 #[derive(Debug, Default)]
 struct Room {
@@ -195,9 +206,19 @@ impl Room {
 }
 
 impl Rooms {
+    /// The same with what everybody else in the relay knows of our account.
+    pub fn sharing(rest: Rest) -> Self {
+        Rooms { rest, ..Rooms::default() }
+    }
+
+    /// The company of the models takes no request of our account: so it was when somebody asked last.
+    pub fn is_resting(&self) -> bool {
+        self.rest.is_on()
+    }
+
     fn all(&self) -> MutexGuard<'_, HashMap<&'static str, Room>> {
         // A panic while holding the lock leaves plain numbers behind; carry on with them.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.at.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What the server says of a company now.
@@ -217,16 +238,27 @@ impl Rooms {
             vendor,
             calls,
             began,
+            asked: None,
         })
     }
 
     /// Room for one question to a model. Without a word of the server on the room at its company there is none: nobody knows
-    /// what a question may take from our customers.
-    pub(crate) fn one(self: &Arc<Self>, vendor: &'static str) -> Result<Pass, EngineError> {
+    /// what a question may take from our customers. And there is none while the company takes nothing of our account.
+    pub(crate) fn one(self: &Arc<Self>, vendor: &'static str) -> Result<Pass, WhyNot> {
         if !self.all().contains_key(vendor) {
-            return Err(EngineError::RateLimited { retry_after: None });
+            return Err(WhyNot::Busy);
         }
-        self.enter(vendor, 1)
+        let mut pass = self.enter(vendor, 1).map_err(|_| WhyNot::Busy)?;
+        match self.rest.begin() {
+            Ok(asked) => {
+                pass.asked = Some(asked);
+                Ok(pass)
+            }
+            Err(why) => {
+                pass.unused();
+                Err(WhyNot::from(why))
+            }
+        }
     }
 
     /// Nothing goes to this company for so long.
@@ -246,20 +278,36 @@ pub(crate) struct Pass {
     vendor: &'static str,
     calls: u32,
     began: Instant,
+    /// Of a question to a model: when it asked whether our account gets answers.
+    asked: Option<Instant>,
 }
 
 impl Pass {
     /// The question did not leave.
     pub(crate) fn unused(self) {
+        // It may have been the one that tries again: then the next one does.
+        self.heard(Some(ProviderError::Unavailable));
         self.over(false, None);
     }
 
-    /// It left. `is_busy`: the company answered "too many".
-    pub(crate) fn answered(self, is_busy: bool) {
+    /// The company took it not, because of our account.
+    pub(crate) fn refused(&self, why: Refusal) {
+        self.heard(Some(ProviderError::Resting(why)));
+    }
+
+    /// It left. `failed`: the server's word for why there is no answer.
+    pub(crate) fn answered(self, failed: Option<&'static str>) {
+        self.heard(failed.map(|_| ProviderError::Unavailable));
         self.over(
             true,
-            is_busy.then_some(EngineError::RateLimited { retry_after: None }),
+            (failed == Some(BUSY)).then_some(EngineError::RateLimited { retry_after: None }),
         );
+    }
+
+    fn heard(&self, error: Option<ProviderError>) {
+        if let Some(asked) = self.asked {
+            self.rooms.rest.heard(asked, error);
+        }
     }
 
     /// There is an answer. When the question never left, the company knows nothing of it; and one that is busy is left alone

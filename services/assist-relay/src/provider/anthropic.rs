@@ -52,7 +52,7 @@ use super::{CompletionRequest, Provider, ProviderError, Refusal, StreamEvent, To
 use crate::config::caches_an_hour;
 use crate::context::{Context, Role, SegmentKind};
 use crate::domain::ProviderKind;
-use crate::internal::{NoReports, ProviderKeys, ReportSink};
+use crate::internal::ProviderKeys;
 
 pub const BASE_URL: &str = "https://api.anthropic.com";
 pub const API_VERSION: &str = "2026-10-21";
@@ -74,12 +74,12 @@ pub struct Anthropic {
 
 impl Anthropic {
     pub fn new(base: &str, keys: Arc<ProviderKeys>, http: reqwest::Client, retry: Retry) -> Self {
-        Anthropic { base: base.trim_end_matches('/').to_owned(), keys, http, retry, tap: None, rest: Rest::new(Arc::new(NoReports)) }
+        Anthropic { base: base.trim_end_matches('/').to_owned(), keys, http, retry, tap: None, rest: Rest::default() }
     }
 
-    /// Tells `reports` when no request of our account is taken for now.
-    pub fn telling(mut self, reports: Arc<dyn ReportSink>) -> Self {
-        self.rest = Rest::new(reports);
+    /// Shares what is known of our account with everybody else who asks in it.
+    pub fn sharing(mut self, rest: Rest) -> Self {
+        self.rest = rest;
         self
     }
 

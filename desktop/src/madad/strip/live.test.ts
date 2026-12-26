@@ -100,6 +100,9 @@ describe("what can be done", () => {
     }
     // Nobody can write a sentence: the card and its week are still there.
     expect(can(stripActions(live({ sentences: "off" }), send, true))).toEqual([...OWN, "onDay"].sort());
+    // No model answers for now: what was missed is chosen by code, and needs a line that was said.
+    const resting = live({ sentences: "off", sentences_why: "resting" });
+    expect([can(stripActions(resting, send, true)), can(stripActions(resting, send, false))]).toEqual([[...OWN, "onDay", "onMissed"].sort(), [...OWN, "onDay"].sort()]);
     expect(can(stripActions(live({ sentences: "on" }), send, true))).toEqual(ALL);
     // Nothing settled yet: there is nothing to ask about.
     expect(can(stripActions(live(), send, false))).toEqual([...OWN, "onAnother", "onDay"].sort());

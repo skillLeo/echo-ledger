@@ -135,6 +135,9 @@ describe("the side panel in the real window", () => {
     show({ ask: null });
     expect(text("ask")).toBe("You asked: From the strip?Suggested answers are used up for this call.Suggested answers are used up for this call. Captions and checks go on.");
     expect(screen.getByRole<HTMLInputElement>("textbox").disabled).toBe(true);
+    // No model answers for now: it comes back, so it is said in other words.
+    say("call.state", state({ sentences: "off", sentences_why: "resting" }));
+    expect(document.querySelector("form")!.textContent).toBe("Suggested answers are paused for now. The captions go on.");
     // Off for another reason: nobody is told that they are used up.
     say("call.state", state({ sentences: "off" }));
     expect(document.querySelector("form")!.textContent).toBe(word("strip.noAnswers", "en"));

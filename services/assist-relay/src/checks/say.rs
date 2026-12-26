@@ -1345,7 +1345,7 @@ impl SayModel {
             (NoAnswer::Down, error.is_connect())
         })?;
         if !response.status().is_success() {
-            let error = http::status_error(ProviderKind::Anthropic, response.status());
+            let error = http::refused(ProviderKind::Anthropic, response).await;
             // It did not take the request, so it did nothing. One that is down does not say how far it came.
             return Err((NoAnswer::from(error), error != ProviderError::Unavailable));
         }
@@ -1473,6 +1473,7 @@ pub struct SayCounts {
     pub paused: u32,
     pub off: u32,
     pub no_money: u32,
+    pub resting: u32,
     pub too_many: u32,
     pub not_shown: u32,
     pub same: u32,
@@ -1941,6 +1942,7 @@ impl Sayings {
                     NoAnswer::Paused => &mut counts.paused,
                     NoAnswer::Off => &mut counts.off,
                     NoAnswer::NoMoney => &mut counts.no_money,
+                    NoAnswer::Resting(_) => &mut counts.resting,
                 },
                 WhyNot::TooMany => &mut counts.too_many,
                 WhyNot::NotShown(_) => &mut counts.not_shown,

@@ -10,6 +10,7 @@ use Anthropic\Core\Exceptions\APIConnectionException;
 use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Support\Facades\Log;
 
@@ -87,6 +88,8 @@ class ClaudeAssistReportAi implements AssistReportAi
                 // No retries here: every attempt is billed, and the report counts and charges each one it makes.
                 requestOptions: ['timeout' => self::TIMEOUT_SECONDS, 'maxRetries' => 0],
             ));
+        } catch (AiResting $e) {
+            throw $e;
         } catch (AnthropicException $e) {
             Log::warning('Live Assist report request failed', ['error' => mb_substr($e->getMessage(), 0, 300)]);
 

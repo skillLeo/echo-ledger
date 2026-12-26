@@ -93,6 +93,24 @@ pub fn status_error(kind: ProviderKind, status: StatusCode) -> ProviderError {
     }
 }
 
+/// The error for an answer that is none, for those who read answers in their own way. When it is about our account the
+/// words of the company say so, so its body is read then, and never kept.
+pub async fn refused(kind: ProviderKind, response: Response) -> ProviderError {
+    let status = response.status();
+    if may_be_account(kind, status) {
+        let body = response.bytes().await.unwrap_or_default();
+        if let Some(why) = Refusal::of(status.as_u16(), &body) {
+            return ProviderError::Resting(why);
+        }
+    }
+    status_error(kind, status)
+}
+
+/// An empty account and a reached limit of its own come with these, and so do other things.
+fn may_be_account(kind: ProviderKind, status: StatusCode) -> bool {
+    kind == ProviderKind::Anthropic && matches!(status.as_u16(), 400 | 402 | 429)
+}
+
 fn retry_after(response: &Response) -> Option<Duration> {
     let value = response.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
     value.trim().parse::<f64>().ok().filter(|s| s.is_finite() && *s >= 0.0).map(Duration::from_secs_f64)
@@ -107,7 +125,7 @@ pub async fn send(kind: ProviderKind, retry: Retry, build: impl Fn() -> RequestB
             Ok(response) if response.status().is_success() => return Ok(response),
             Ok(response) => {
                 let (status, after) = (response.status(), retry_after(&response));
-                let account = kind == ProviderKind::Anthropic && matches!(status.as_u16(), 400 | 402 | 429);
+                let account = may_be_account(kind, status);
                 if account || status == StatusCode::BAD_REQUEST {
                     let body = response.bytes().await.unwrap_or_default();
                     // Our account gets no answers for now: every request would be refused, so none is tried again.

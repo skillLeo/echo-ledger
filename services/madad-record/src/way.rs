@@ -203,6 +203,8 @@ struct Said {
     whole: Option<bool>,
     code: Option<String>,
     sentences: Option<String>,
+    sentences_why: Option<String>,
+    why: Option<String>,
     looks: Option<String>,
     pack: Option<String>,
     file_id: Option<String>,
@@ -383,7 +385,7 @@ impl Way {
         if said.kind == "ready" {
             // Each connection begins these anew. The relay says there only what is off, and what it has of the file.
             let all = vec![
-                sentences(said.sentences.as_deref().unwrap_or("on"), None),
+                sentences(said.sentences.as_deref().unwrap_or("on"), for_now(said.sentences_why.as_deref())),
                 looks(said.looks.as_deref().unwrap_or("on")),
                 pack(said.pack.as_deref().unwrap_or("none"), said.file_id),
             ];
@@ -412,7 +414,7 @@ impl Way {
                     None
                 }
             },
-            ("sentences", Some(state)) if is_for_us => Some(sentences(state, None)),
+            ("sentences", Some(state)) if is_for_us => Some(sentences(state, for_now(said.why.as_deref()))),
             ("looks", Some(state)) if is_for_us => Some(looks(state)),
             ("pack", Some(state)) if is_for_us => Some(pack(state, said.file_id.clone())),
             // The checks were never away: only the money for sentences is used up.
@@ -575,11 +577,16 @@ impl Way {
 /// is away for a while is better than one that does nothing.
 fn sentences(state: &str, why: Option<&str>) -> Says {
     let data = match (state, why) {
-        ("on", None) => json!({"state": "on"}),
+        ("on", _) => json!({"state": "on"}),
         (_, None) => json!({"state": "off"}),
         (_, Some(why)) => json!({"state": "off", "why": why}),
     };
     Says::Result(json!({"in": "sentences", "data": data}).to_string())
+}
+
+/// The reason that the relay gives beside `off`. One of a later relay is no reason: nobody knows what to say about it.
+fn for_now(why: Option<&str>) -> Option<&str> {
+    why.filter(|why| *why == "resting")
 }
 
 /// Whether a model looks at the lines, as the record takes it. A state of a later relay counts as "none does": "nothing to fix"

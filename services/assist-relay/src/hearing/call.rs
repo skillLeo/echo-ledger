@@ -574,7 +574,7 @@ impl Call {
         self.checks.say_again();
         self.agreed.say_again();
         let (rights, sound) = (self.claims.allowed(), self.claims.allows_sound());
-        let sentences = (!self.checks.sentences()).then_some("off");
+        let write = self.checks.sentences();
         let looks = (!self.checks.looks()).then_some("off");
         let pack = self.checks.file_now();
         self.send(
@@ -584,7 +584,8 @@ impl Call {
                 rights,
                 sound,
                 piece: self.config.again.enabled,
-                sentences,
+                sentences: (!write.is_on).then_some("off"),
+                sentences_why: write.why,
                 looks,
                 pack: pack.as_ref().map(|now| now.state),
                 file_id: pack.as_ref().and_then(|now| now.file_id.as_deref()),
@@ -725,10 +726,10 @@ impl Call {
             self.send(reply.text()).await;
         }
         if self.wire.is_some()
-            && let Some(can_write) = self.checks.sentences_changed()
+            && let Some(write) = self.checks.sentences_changed()
         {
-            let (call, state) = (self.record.as_deref(), if can_write { "on" } else { "off" });
-            let reply = Reply::Sentences { call, state }.text();
+            let (call, state) = (self.record.as_deref(), if write.is_on { "on" } else { "off" });
+            let reply = Reply::Sentences { call, state, why: write.why }.text();
             self.send(reply).await;
         }
         if self.wire.is_some()

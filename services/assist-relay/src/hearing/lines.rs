@@ -940,6 +940,9 @@ pub(super) enum Reply<'a> {
         /// `off`: nobody can write a sentence now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         sentences: Option<&'static str>,
+        /// Only beside `off`, and only when our user is told more than that: `resting`, for now.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sentences_why: Option<&'static str>,
         /// `off`: no model looks at the lines now. Missing means on.
         #[serde(skip_serializing_if = "Option::is_none")]
         looks: Option<&'static str>,
@@ -955,6 +958,8 @@ pub(super) enum Reply<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
         state: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        why: Option<&'static str>,
     },
     /// The same for the first look at every line.
     Looks {

@@ -260,7 +260,7 @@ data class CallState(
     @SerialName("checks_why") val checksWhy: String? = null,
     /** Whether anybody can write a sentence to say: on or off. */
     val sentences: String = "on",
-    /** used_up beside off: this call has had as many suggested answers as it may. */
+    /** used_up beside off: this call has had as many suggested answers as it may. resting: nobody gets any for now. */
     @SerialName("sentences_why") val sentencesWhy: String? = null,
     /** Whether a model looks at the lines: on or off. Without one only the plainest prices are compared. */
     val looks: String = "on",
@@ -279,7 +279,12 @@ data class CallState(
     val checksUsedUp get() = checks == "paused" && checksWhy == "used_up" && (state == "live" || state == "paused")
 
     /** The suggested answers of this call are used up, and it still runs. */
-    val usedUp get() = sentences == "off" && sentencesWhy == "used_up" && (state == "live" || state == "paused")
+    val usedUp get() = noneFor("used_up")
+
+    /** Nobody gets a suggested answer for now, in no call. It ends by itself, also while this call runs. */
+    val resting get() = noneFor("resting")
+
+    private fun noneFor(why: String) = sentences == "off" && sentencesWhy == why && (state == "live" || state == "paused")
 
     @Serializable
     data class Sides(val me: Side, val them: Side)

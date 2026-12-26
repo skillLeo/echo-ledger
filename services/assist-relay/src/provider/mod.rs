@@ -30,7 +30,7 @@ pub use gemini::Gemini;
 pub use http::Retry;
 pub use mock::{MockBehavior, MockProvider, MockStats};
 pub use openai_compat::OpenAiCompatible;
-pub use rest::Refusal;
+pub use rest::{Refusal, Rest};
 pub use unconfigured::Unconfigured;
 
 /// The user part of a request as one text, with the Now block (the per-request settings and task) last: providers
@@ -257,6 +257,7 @@ impl Default for Endpoints {
 #[derive(Debug, Clone)]
 pub struct Providers {
     by_kind: BTreeMap<ProviderKind, Arc<dyn Provider>>,
+    rest: Rest,
 }
 
 impl Providers {
@@ -268,14 +269,14 @@ impl Providers {
 
     /// [`Providers::live`], telling `reports` when a provider takes no request of our account.
     pub fn live_telling(keys: Arc<ProviderKeys>, endpoints: &Endpoints, retry: Retry, reports: Arc<dyn ReportSink>) -> Self {
-        let client = http::client();
+        let (client, rest) = (http::client(), Rest::new(reports));
         let mut by_kind: BTreeMap<ProviderKind, Arc<dyn Provider>> = BTreeMap::new();
-        by_kind.insert(ProviderKind::Anthropic, Arc::new(Anthropic::new(&endpoints.anthropic, keys.clone(), client.clone(), retry).telling(reports)));
+        by_kind.insert(ProviderKind::Anthropic, Arc::new(Anthropic::new(&endpoints.anthropic, keys.clone(), client.clone(), retry).sharing(rest.clone())));
         for (kind, base) in [(ProviderKind::Groq, &endpoints.groq), (ProviderKind::Openai, &endpoints.openai)] {
             by_kind.insert(kind, Arc::new(OpenAiCompatible::new(kind, base, keys.clone(), client.clone(), retry)));
         }
         by_kind.insert(ProviderKind::Gemini, Arc::new(Gemini::new(&endpoints.gemini, keys.clone(), client.clone(), retry)));
-        Providers { by_kind }
+        Providers { by_kind, rest }
     }
 
     /// Deterministic mocks for every kind, with each model's latency from the settings; they share `stats`.
@@ -283,7 +284,7 @@ impl Providers {
         let mocks: BTreeMap<ProviderKind, Arc<MockProvider>> =
             ProviderKind::ALL.into_iter().map(|kind| (kind, Arc::new(MockProvider::new(kind, config, stats.clone())))).collect();
         let by_kind = mocks.iter().map(|(kind, mock)| (*kind, mock.clone() as Arc<dyn Provider>)).collect();
-        (Providers { by_kind }, mocks)
+        (Providers { by_kind, rest: Rest::default() }, mocks)
     }
 
     /// The same mocks for a relay that runs on them for as long as it likes (`RELAY_PROVIDERS=mock`): nobody looks at what
@@ -294,7 +295,12 @@ impl Providers {
             .into_iter()
             .map(|kind| (kind, Arc::new(MockProvider::forgetful(kind, config, stats.clone())) as Arc<dyn Provider>))
             .collect();
-        Providers { by_kind }
+        Providers { by_kind, rest: Rest::default() }
+    }
+
+    /// What is known of our account at Anthropic, for the calls, which ask there too.
+    pub fn rest(&self) -> Rest {
+        self.rest.clone()
     }
 
     pub fn get(&self, kind: ProviderKind) -> Arc<dyn Provider> {

@@ -42,14 +42,14 @@ use tokio::time::{Instant, timeout_at};
 use super::lines::MAX_LINES_BYTES;
 use super::money::{Held, Money};
 use super::numbers::{Job, Row as CountsIn, row_of};
-use super::room::{Pass, Rooms, Rows};
+use super::room::{BUSY, Pass, Rooms, Rows};
 use crate::checks::look::{FAULTS_IN_A_ROW, PAUSE};
 use crate::checks::used::{Books, COMPANY, CostLine, Costs, LogCosts, Row, WhyNot};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
 use crate::provider::anthropic::{API_VERSION, BASE_URL};
 use crate::provider::http::{self, Retry};
-use crate::provider::{ProviderError, Usage};
+use crate::provider::{ProviderError, Rest, Usage};
 use crate::text::{estimate_tokens, upper_tokens};
 
 /// Its name in the server's switches, on the line about its money and in the results for the app.
@@ -231,9 +231,9 @@ enum End {
 fn word(why: WhyNot) -> &'static str {
     match why {
         WhyNot::Late => "timeout",
-        WhyNot::Busy => "rate_limited",
+        WhyNot::Busy => BUSY,
         WhyNot::Down => "network",
-        WhyNot::Refused => "refused",
+        WhyNot::Refused | WhyNot::Resting(_) => "refused",
         WhyNot::Unreadable => "bad_answer",
         WhyNot::NoKey => "auth",
         WhyNot::Paused | WhyNot::Off | WhyNot::NoMoney => "other",
@@ -274,6 +274,11 @@ impl Translator {
             costs,
             http: http::client(),
         }
+    }
+
+    /// The same with what everybody else in the relay knows of our account there.
+    pub fn sharing(self, rest: Rest) -> Self {
+        Translator { rooms: Arc::new(Rooms::sharing(rest)), ..self }
     }
 
     /// The key as the server has it now. `None`: it gives none.
@@ -329,6 +334,9 @@ impl Translator {
                 let did_nothing =
                     !matches!(error, ProviderError::Unavailable | ProviderError::Timeout);
                 let why = WhyNot::from(error);
+                if let (WhyNot::Resting(why), Some((_, pass))) = (why, &sent.paid) {
+                    pass.refused(why);
+                }
                 sent.ended(did_nothing.then(Usage::default), Some(why));
                 return End::Fault(why);
             }
@@ -358,7 +366,7 @@ impl Translator {
         if price == 0 {
             return Err(WhyNot::Off);
         }
-        let pass = self.rooms.one(COMPANY).map_err(|_| WhyNot::Busy)?;
+        let pass = self.rooms.one(COMPANY)?;
         let counts_in = CountsIn {
             language: question.language,
             engine: question.model,
@@ -486,7 +494,7 @@ impl Drop for Sent {
             }
             self.asker.used.settle(self.price, cost);
             // After "too many" all calls leave the company alone for a while.
-            pass.answered(failed == Some(word(WhyNot::Busy)));
+            pass.answered(failed);
         }
         self.translator.costs.wrote(&CostLine {
             call: self.asker.call.to_string(),

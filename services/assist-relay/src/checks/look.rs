@@ -438,7 +438,7 @@ impl FirstLook {
             (WhyNot::Down, error.is_connect().then(Usage::default))
         })?;
         if !response.status().is_success() {
-            let error = http::status_error(ProviderKind::Anthropic, response.status());
+            let error = http::refused(ProviderKind::Anthropic, response).await;
             // It did not take the request, so it did nothing. One that is down does not say how far it came.
             let did_nothing = error != ProviderError::Unavailable;
             return Err((WhyNot::from(error), did_nothing.then(Usage::default)));
@@ -465,6 +465,7 @@ pub struct LookCounts {
     pub paused: u32,
     pub off: u32,
     pub no_money: u32,
+    pub resting: u32,
     pub stopped: u32,
 }
 
@@ -733,6 +734,7 @@ impl Looks {
             Err(WhyNot::Paused) => &mut self.counts.paused,
             Err(WhyNot::Off) => &mut self.counts.off,
             Err(WhyNot::NoMoney) => &mut self.counts.no_money,
+            Err(WhyNot::Resting(_)) => &mut self.counts.resting,
         } += 1;
         Answered { id, came: answer.map_or_else(Came::Nothing, Came::Answer) }
     }

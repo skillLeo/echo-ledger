@@ -1158,7 +1158,15 @@ describe('what one half of a sentence in the text says', () => {
       'A window says it once and calmly, without red and without an offer.');
     const { data } = sample('call.state-answers-used-up');
     assert.deepEqual([data.sentences, data.sentences_why, data.captions, data.checks], ['off', 'used_up', 'on', 'on']);
-    assert.deepEqual(good('call.state', { ...data, sentences_why: 'later' }), ['sentences_why is not one of used_up']);
+    assert.deepEqual(good('call.state', { ...data, sentences_why: 'later' }), ['sentences_why is not one of used_up, resting']);
+    for (const sentences of ['on', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), ['sentences_why is not allowed here'], sentences);
+  });
+
+  test('while the models answer nobody, the state of the call says so until they are on again', () => {
+    says('`resting` means that the models answer nobody for now, in no call. It ends by itself when `sentences` is `on` again',
+      'names no company and no money, and says it once and not with every line.', 'What needs no model stays: `say.missed` still has its answer.');
+    const { data } = sample('call.state-answers-resting');
+    assert.deepEqual([data.sentences, data.sentences_why, data.looks, data.captions, data.checks], ['off', 'resting', 'off', 'on', 'on']);
     for (const sentences of ['on', undefined]) assert.deepEqual(good('call.state', JSON.parse(JSON.stringify({ ...data, sentences }))), ['sentences_why is not allowed here'], sentences);
   });
 

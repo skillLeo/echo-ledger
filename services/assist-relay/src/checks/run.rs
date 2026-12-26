@@ -52,7 +52,7 @@ use crate::hearing::lines::MAX_ID_BYTES;
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
 use crate::internal::InternalApi;
-use crate::provider::anthropic;
+use crate::provider::{Rest, anthropic};
 
 /// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
@@ -109,6 +109,11 @@ impl Kit {
         Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
     }
 
+    /// The same with what everybody else in the relay knows of our account at the company.
+    pub fn sharing(self, rest: Rest) -> Self {
+        Kit { rooms: Arc::new(Rooms::sharing(rest)), ..self }
+    }
+
     /// Looks up a public fact on the web for a call, with its money and its counts.
     pub(crate) fn look_up(&self, call: &str, money: Money, kinds: Kinds, clock: Instant, search: Search) -> OnTheWeb {
         let books = self.look.books();
@@ -136,6 +141,17 @@ impl Kit {
         self.asks.set(if share.is_some() { rows.asks.clone() } else { Asks::new() });
     }
 }
+
+/// Whether somebody can write a sentence now, as the app hears it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CanWrite {
+    pub is_on: bool,
+    /// Only when nobody can, and our user is told more than that: [`RESTING`].
+    pub why: Option<&'static str>,
+}
+
+/// The company takes no request of our account for now. It ends by itself, with the first answer.
+const RESTING: &str = "resting";
 
 /// Something for our user.
 pub(crate) enum Say<'a> {
@@ -232,7 +248,7 @@ pub(crate) struct CallChecks {
     /// The ticket allows sentences.
     may_write: bool,
     /// What the app believes: whether somebody can write a sentence.
-    told_can_write: bool,
+    told_can_write: CanWrite,
     told_can_look: bool,
     /// The same for the file: [`CallChecks::file_state`].
     told_file: FileState,
@@ -348,7 +364,7 @@ impl CallChecks {
             allowed: false,
             no_ticket: false,
             may_write: false,
-            told_can_write: true,
+            told_can_write: CanWrite { is_on: true, why: None },
             told_can_look: true,
             told_file: FileState { file_id: None, state: NO_FILE },
             state: None,
@@ -1052,7 +1068,12 @@ impl CallChecks {
 
     /// Whether a question for a sentence can have an answer now: the ticket allows it, the server gives the key and names a
     /// kind that writes, and there is money for it. A company that is busy for a moment does not count.
-    fn can_write(&self) -> bool {
+    fn can_write(&self) -> CanWrite {
+        let (could, rests) = (self.could_write(), self.kit.rooms.is_resting());
+        CanWrite { is_on: could && !rests, why: (could && rests).then_some(RESTING) }
+    }
+
+    fn could_write(&self) -> bool {
         if !self.may_write || self.kit.key.get().is_none() || self.money.is_used_up() {
             return false;
         }
@@ -1066,7 +1087,7 @@ impl CallChecks {
     /// the plainest prices are compared, so a window that says "Nothing to fix" then says more than anybody knows.
     fn can_look(&self) -> bool {
         let is_away = self.looks.as_ref().is_some_and(Looks::is_away);
-        self.allowed && !is_away && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
+        self.allowed && !is_away && !self.kit.rooms.is_resting() && self.kit.key.get().is_some() && !self.money.is_used_up() && self.door.closed(Kind::FirstLook, look::MODEL).is_none()
     }
 
     /// For the first message of a connection: whether the lines are looked at.
@@ -1086,13 +1107,13 @@ impl CallChecks {
     }
 
     /// For the first message of a connection: whether somebody can write a sentence.
-    pub fn sentences(&mut self) -> bool {
+    pub fn sentences(&mut self) -> CanWrite {
         self.told_can_write = self.can_write();
         self.told_can_write
     }
 
     /// The same, only when it is not what the app was told last.
-    pub fn sentences_changed(&mut self) -> Option<bool> {
+    pub fn sentences_changed(&mut self) -> Option<CanWrite> {
         (self.can_write() != self.told_can_write).then(|| self.sentences())
     }
 
@@ -1185,9 +1206,9 @@ mod tests {
     use serde_json::json;
 
     use super::super::look::MODEL;
-    use super::super::used::{Asker, Kind, Question};
+    use super::super::used::{Asker, Kind, Question, WhyNot};
     use super::*;
-    use crate::provider::Usage;
+    use crate::provider::{Refusal, Usage};
 
     fn whose() -> Whose {
         Whose { call: "c-1".into(), person: "31".into(), workspace: "12".into() }
@@ -1451,6 +1472,9 @@ mod tests {
         assert_eq!(asked, 6, "three quarters of eight");
     }
 
+    const ON: CanWrite = CanWrite { is_on: true, why: None };
+    const OFF: CanWrite = CanWrite { is_on: false, why: None };
+
     /// The checks of a call whose sentences have these limits, a way to ask for one, and a sentence of about a cent.
     fn with_writer(most_asks: u32, most_cents: u64) -> (CallChecks, Asker, Question) {
         let kit = Arc::new(Kit::new(Arc::new(Shared::new(RelayConfig::built_in()))));
@@ -1461,9 +1485,9 @@ mod tests {
         let (books, now) = (kit.look.books(), Instant::now());
         let most = Usage { input_tokens: 10_000, ..Usage::default() };
         let mut checks = CallChecks::new(kit, whose(), Money::of(50), Kinds::default());
-        assert_eq!(checks.sentences_changed(), Some(false), "no ticket allows it yet");
+        assert_eq!(checks.sentences_changed(), Some(OFF), "no ticket allows it yet");
         checks.allow_sentences(true);
-        assert_eq!(checks.sentences_changed(), Some(true));
+        assert_eq!(checks.sentences_changed(), Some(ON));
         let asker = Asker::new(checks.door.clone(), books, "c-1", now);
         (checks, asker, Question { kind: Kind::Sentence, model: MODEL, language: "en", most, until: now + Duration::from_secs(9) })
     }
@@ -1474,13 +1498,32 @@ mod tests {
         asker.open(sentence).expect("the first").sent().answered(None);
         assert_eq!(checks.sentences_changed(), None);
         asker.open(sentence).expect("the second").sent().answered(None);
-        assert_eq!(checks.sentences_changed(), Some(false), "both questions of this call were sent");
+        assert_eq!(checks.sentences_changed(), Some(OFF), "both questions of this call were sent");
         assert_eq!(checks.sentences_changed(), None);
 
         // The next one may cost more than is left for sentences.
         let (mut checks, asker, sentence) = with_writer(99, 1);
         let dear = Question { most: Usage { input_tokens: 1_000_000, ..sentence.most }, ..sentence };
         assert!(asker.open(dear).is_err());
-        assert_eq!((checks.sentences_changed(), checks.tells_no_money(), checks.tells_no_money()), (Some(false), true, false));
+        assert_eq!((checks.sentences_changed(), checks.tells_no_money(), checks.tells_no_money()), (Some(OFF), true, false));
+    }
+
+    #[tokio::test]
+    async fn an_account_that_gets_no_answers_is_told_with_its_reason_until_one_comes() {
+        let (mut checks, asker, sentence) = with_writer(9, 10);
+        let refused = asker.open(sentence).expect("nobody knows it yet").sent();
+        let answered = asker.open(sentence).expect("at the same moment").sent();
+        refused.failed(WhyNot::Resting(Refusal::NoCredit), Some(Usage::default()));
+        assert_eq!((checks.sentences_changed(), checks.looks()), (Some(CanWrite { is_on: false, why: Some("resting") }), false));
+        assert_eq!(asker.open(sentence).err(), Some(WhyNot::Resting(Refusal::NoCredit)));
+        assert_eq!((checks.sentences_changed(), checks.tells_no_money()), (None, false), "it is said once, and it is not the money of this call");
+        // Who may have no sentences is not told that they are paused.
+        checks.allow_sentences(false);
+        assert_eq!(checks.sentences_changed(), Some(OFF));
+        checks.allow_sentences(true);
+        assert_eq!(checks.sentences(), CanWrite { is_on: false, why: Some("resting") });
+        // One that was sent before the refusal says nothing about the account now.
+        answered.answered(None);
+        assert_eq!(checks.sentences_changed(), None);
     }
 }

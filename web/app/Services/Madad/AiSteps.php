@@ -7,6 +7,7 @@ namespace App\Services\Madad;
 use App\Services\CredentialVault;
 use App\Services\Madad\Costs\CallCosts;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiRest;
 use Illuminate\Support\Carbon;
 
 /**
@@ -50,6 +51,9 @@ final class AiSteps
     public const MAX_CENTS = 1_000;
 
     private const SAVED = 'madad.ask.';
+
+    /** The company whose account AiRest knows. */
+    private const RESTS = 'anthropic';
 
     public function __construct(
         private readonly SettingsRepository $settings,
@@ -159,7 +163,7 @@ final class AiSteps
     /**
      * For a question of this server itself, right before it is sent: the models and the time limit, or null, and then it is not
      * sent. Reads the switch and the company's key again each time, because a job can run for minutes, and asks nothing of a
-     * company that told us to wait (CompanyRoom). It trusts [$asks] and [$cents]: count first, then ask (docs/MADAD_API.md).
+     * company that told us to wait (CompanyRoom), or that takes nothing of our account for now (AiRest). It trusts [$asks] and [$cents]: count first, then ask (docs/MADAD_API.md).
      *
      * @param  int  $asks  how often this call was asked for this before
      * @param  float  $cents  what that has cost
@@ -180,7 +184,11 @@ final class AiSteps
             return null;
         }
         $asked = $this->asked($row);
-        $asked['models'] = array_values(array_filter($asked['models'], fn (string $model): bool => $this->room->of((string) ($this->engines->row($model)['company'] ?? ''))['wait_seconds'] === 0));
+        $asked['models'] = array_values(array_filter($asked['models'], function (string $model): bool {
+            $company = (string) ($this->engines->row($model)['company'] ?? '');
+
+            return $this->room->of($company)['wait_seconds'] === 0 && ! ($company === self::RESTS && AiRest::on());
+        }));
 
         return $asked['models'] === [] ? null : $asked;
     }

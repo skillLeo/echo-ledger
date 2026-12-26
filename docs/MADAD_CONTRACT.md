@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.11.0
+# Madad contract · one line, one record · version 1.12.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.11.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.12.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -506,6 +506,9 @@ the other times and says in a note when a call misses them, all but the first ro
 - `sentences?`: `on`, or `off` while nobody can write a sentence (switched off, no key, this month's money used). Missing means `on`. With `off` a
   window sends no question (`say.ask`), and its button says why. `sentences_why?` stands only beside `off`: `used_up` means that this call has had as
   many as it may. It stays so until the call ends, and the next call begins with `on`. A window says it once and calmly, without red and without an offer.
+  `resting` means that the models answer nobody for now, in no call. It ends by itself when `sentences` is `on` again, and may come and go in the middle
+  of a call. A window says in one quiet sentence that suggested answers are paused for now and that the captions go on, names no company and no money, and
+  says it once and not with every line. What needs no model stays: `say.missed` still has its answer.
 - `looks?`: `on`, or `off` while no model looks at the lines (switched off, no key, its money used, or it does not answer). Missing means `on`. The second
   ear goes on, so `checks` stays `on`, but only the plainest prices are compared.
 - `sides`: `lang`, and what is known of `name`, `tz`, `country` and `city?`, an `id` of `services/madad-days/data/cities.json`. The time zone is not enough
@@ -627,6 +630,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.12.0 | 2026-12-27 | `resting` as `sentences_why`: while the models answered nobody a window said nothing or that suggested answers are off, as if somebody had switched them off, and a question went out in vain |
 | 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |
 | 1.10.0 | 2026-12-25 | Said exactly, no new field: what else `shown.names` allows, and where a "not" stands that the ear wrote into another word. "750 reals" and «موكراتشي» stood on the screen as the engine wrote them, without a red line, and the translation was made from them |

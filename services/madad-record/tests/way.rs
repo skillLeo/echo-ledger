@@ -657,6 +657,14 @@ fn whether_somebody_can_write_a_sentence_reaches_the_record() {
     // Each connection says it anew, and says nothing while somebody can.
     assert_eq!(heard(&READY.replace("true}", r#"true,"sentences":"off"}"#))[..1], is(json!({"state": "off"})));
     assert_eq!(heard(READY)[..1], is(json!({"state": "on"})));
+    // The models answer nobody for now: the relay gives the reason in both places, and takes it back.
+    let resting = || is(json!({"state": "off", "why": "resting"}));
+    assert_eq!(heard(r#"{"type":"sentences","call":"c_1","state":"off","why":"resting"}"#), resting());
+    assert_eq!(heard(&READY.replace("true}", r#"true,"sentences":"off","sentences_why":"resting"}"#))[..1], resting());
+    assert_eq!(heard(r#"{"type":"sentences","call":"c_1","state":"on"}"#), is(json!({"state": "on"})));
+    // A reason of a later relay is none.
+    assert_eq!(heard(r#"{"type":"sentences","call":"c_1","state":"off","why":"later"}"#), is(json!({"state": "off"})));
+    assert_eq!(heard(&READY.replace("true}", r#"true,"sentences":"off","sentences_why":"later"}"#))[..1], is(json!({"state": "off"})));
     // A state of a later relay: no button that does nothing.
     assert_eq!(heard(r#"{"type":"sentences","call":"c_1","state":"later"}"#), is(json!({"state": "off"})));
     assert_eq!(heard(&READY.replace("true}", r#"true,"sentences":"later"}"#))[..1], is(json!({"state": "off"})));
@@ -832,6 +840,29 @@ impl Joined {
     fn checks_are(&mut self, state: &str, code: &str) {
         self.relay(&json!({"type": "checks", "call": "c_1", "state": state, "code": code, "message": "…"}).to_string());
     }
+}
+
+#[test]
+fn sentences_that_are_paused_for_now_say_so_once_and_come_back_by_themselves() {
+    const RESTING: (Option<&str>, Option<&str>) = (Some("off"), Some("resting"));
+    const PAUSED: &str = r#"{"type":"sentences","call":"c_1","state":"off","why":"resting"}"#;
+    let mut call = Joined::new();
+    assert_eq!(call.sentences(), (None, None));
+    let before = call.states.len();
+    call.relay(PAUSED);
+    assert_eq!((call.sentences(), call.states.len(), call.checks().0), (RESTING, before + 1, Some("on")), "the second ear goes on");
+    call.relay(PAUSED);
+    assert_eq!((call.ask(), call.states.len()), (0, before + 1), "nobody is asked in vain, and it is said once");
+    // A connection that comes back says it anew.
+    call.relay(&READY.replace("true}", r#"true,"sentences":"off","sentences_why":"resting"}"#));
+    assert_eq!(call.sentences(), RESTING);
+    call.relay(r#"{"type":"sentences","call":"c_1","state":"on"}"#);
+    assert_eq!(call.sentences(), (Some("on"), None));
+    assert_eq!(call.ask(), 1);
+    // Used up is for the whole call, whatever comes behind it.
+    call.relay(USED_UP);
+    call.relay(PAUSED);
+    assert_eq!(call.sentences(), (Some("off"), Some("used_up")));
 }
 
 #[test]

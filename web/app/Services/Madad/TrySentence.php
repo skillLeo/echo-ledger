@@ -15,6 +15,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
 use DateTimeZone;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -86,6 +87,8 @@ final class TrySentence
         if (AiPause::on()) {
             throw new ApiError(402, 'budget_exhausted', AiPause::AI, ['reason' => AiPause::REASON]);
         }
+        // The relay would ask the same account.
+        AiRest::refuse(AiRest::AI);
         if ($this->rights->withEngine(['checks']) === []) {
             throw self::unavailable();
         }

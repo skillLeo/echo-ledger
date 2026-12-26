@@ -1364,17 +1364,20 @@ the call: the names of languages, engines and jobs are the relay's own, and a la
 Each has the `call` of its record, once the app has named one, and none has `seq`, `at_ms` or `rev`: the app numbers what
 it passes on.
 
-- `ready` `{"resumed", "rights", "sound", "piece"?, "sentences"?, "looks"?, "pack"?, "file_id"?}`: `rights` are the ones that count, `sound` whether sound is
+- `ready` `{"resumed", "rights", "sound", "piece"?, "sentences"?, "sentences_why"?, "looks"?, "pack"?, "file_id"?}`: `rights` are the ones that count, `sound` whether sound is
   wanted at all. `piece: true`: this relay takes the sound of an older line with its job ("An older line", above). Without it the
   app sends none. `sentences: "off"`: nobody can write a sentence now; missing means on, so each `ready` begins it anew.
-- `sentences` `{"state": "off" | "on"}`: the same when it changes after `ready`, once each way. `off` while the ticket has no
+  `sentences_why` stands only beside it, as `why` below.
+- `sentences` `{"state": "off" | "on", "why"?}`: the same when it changes after `ready`, once each way. `off` while the ticket has no
   right `sentences`, the server gives no key for the models or has every kind that writes switched off (`sentence`,
   `short_reply`, `answer` in `asks`), or their money or that of the call or of the month is used up. A company that is busy for
   a moment does not count. The app puts it into `call.state.sentences`, so no window sends a question that nobody can answer.
+  `why: "resting"`, beside `off`: the company of the models takes no request of our account ("While our account gets no answers",
+  below), and else this call could have sentences. An older app does not know the word, and says that they are off.
 - `looks` `{"state": "off" | "on"}`: whether a model looks at the lines, told like `sentences`: `looks: "off"` in `ready`, and once
   each way when it changes. `off` while the ticket has no right `checks`, the server gives no key for the models or has
-  `first_look` switched off, its money or that of the call is used up, or five questions in a row had no answer that can be
-  used, until one has. The captions go on, and only the plainest prices are still compared, by code. So without a card nobody
+  `first_look` switched off, its money or that of the call is used up, the company takes no request of our account, or five
+  questions in a row had no answer that can be used, until one has. The captions go on, and only the plainest prices are still compared, by code. So without a card nobody
   knows whether a line fits, and no window says "Nothing to fix" (contract, section 6.4).
   The app puts it into `call.state.looks`; `checks` stays `on` there, because the second ear goes on.
 - `pack` `{"state": "none" | "reading" | "ready", "file_id"?}`: what the checks have of the file of this call, whenever it changes.
@@ -1504,6 +1507,23 @@ deal a value goes when only a rule proves it, and with its last value the whole 
 the rule. Whatever else names a rule goes whole. `meta` of a line (the names, times and costs of the engines) never goes. A
 type that is not in the contract's section 6 comes as `hidden`, with its number and without its content, so that no page takes
 the number for lost. A message without a number, as a job, never goes to a page.
+
+### While our account gets no answers
+
+The company of the models may take no request of our account at all: its credit is used up, or a limit of the account is
+reached. Then its answer is a refusal and no answer, and it is the same for every call and for the live answers of a session.
+So all of them share one pause ("What the relay needs from the server", `refused`):
+
+- After the first refusal nobody asks for 5 minutes. Then one question tries, whichever comes first, and all others wait for it.
+  An answer ends the pause for everybody; a refusal begins the next one. Nothing is sent again on purpose: the words that are
+  said next ask.
+- Each call hears `sentences` `off` with `why: "resting"`, and `looks` `off`, once. With the first answer it hears both again
+  as `on`. A call that begins meanwhile has them in `ready`.
+- Captions, the translation of the live engine, the second ear, listening again and the checks by code go on. "What did I
+  miss?" is answered with what code chooses. A translation that only a model could write is `not_here`, a card stands without
+  its sentence, and no older sentence is shown in its place.
+- A refused question costs nothing and is not one of the questions of the call.
+- The server is told once for each pause, whatever the number of calls, and the admin sees one message.
 
 ### Limits of a call
 

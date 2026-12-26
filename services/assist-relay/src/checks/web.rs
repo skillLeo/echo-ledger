@@ -8,12 +8,12 @@ use std::future::{Future, ready};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use madad_lookup::{Company, LIMIT, Outcome, Search, Settings, Sites, Spent, Why, look_once};
+use madad_lookup::{Company, Door, LIMIT, NoConnection, Outcome, Reply, Search, Settings, Sites, Spent, Why, look_once};
 use tokio::time::Instant;
 
 use super::used::{Asker, Kind, Leave, Question, Sent, WhyNot};
 use crate::config::{Secret, Shared};
-use crate::provider::Usage;
+use crate::provider::{Refusal, Usage};
 
 /// One of the models of the server's row for [`Kind::Answer`].
 pub const MODEL: &str = "claude-opus-5-5";
@@ -110,14 +110,33 @@ impl Web {
 async fn once(leave: Leave, company: &Company, search: &Search, settings: &Settings, sites: Sites) -> Outcome {
     let until = leave.until();
     let sent = leave.sent();
-    let outcome = look_once(company, search, settings, sites, until).await;
-    pay(sent, &outcome);
+    let door = Hears { company, refusal: Mutex::default() };
+    let outcome = look_once(&door, search, settings, sites, until).await;
+    pay(sent, &outcome, door.refusal.into_inner().unwrap_or_else(PoisonError::into_inner));
     outcome
 }
 
-fn pay(mut sent: Sent, outcome: &Outcome) {
+/// The door to the company. It also hears when our account is refused: `madad-lookup` knows a request that was not taken, and
+/// not why.
+struct Hears<'a> {
+    company: &'a Company,
+    refusal: Mutex<Option<Refusal>>,
+}
+
+impl Door for Hears<'_> {
+    async fn ask(&self, body: String) -> Result<Reply, NoConnection> {
+        let reply = self.company.ask(body).await?;
+        if reply.status != 200 {
+            *self.refusal.lock().unwrap_or_else(PoisonError::into_inner) = Refusal::of(reply.status, &reply.body);
+        }
+        Ok(reply)
+    }
+}
+
+fn pay(mut sent: Sent, outcome: &Outcome, refusal: Option<Refusal>) {
     let Spent { searches, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, unknown, .. } = outcome.spent;
     let why = match outcome.answer {
+        _ if refusal.is_some() => refusal.map(WhyNot::Resting),
         Err(Why::TooSlow) => Some(WhyNot::Late),
         Err(Why::Busy) => Some(WhyNot::Busy),
         Err(Why::NoConnection | Why::Server) => Some(WhyNot::Down),

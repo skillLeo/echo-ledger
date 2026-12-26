@@ -278,7 +278,7 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
             // Reading it aloud is our user's own yes; the line can be missed, so a tap says it too.
             readsBack && now.agreed.state == "reading_back" -> ReadBackButtons(actions)
 
-            sentence != null && !readsBack && now.state?.usedUp == true -> UsedUp(now.state, Modifier.fillMaxWidth())
+            sentence != null && !readsBack && now.state?.noneCome == true -> NoneCome(now.state, Modifier.fillMaxWidth())
 
             sentence != null && !readsBack && now.state.writesSentences -> {
                 CallButton(words.word("L.another"), EchoIcons.Refresh, ButtonLook.LINED, Modifier.fillMaxWidth()) {
@@ -289,15 +289,24 @@ internal fun SayPart(say: Say, now: CallNow, actions: CallActions, modifier: Mod
     }
 }
 
+/** Suggested answers do not come, and our user is told why in the place where they ask for one. */
+internal val CallState.noneCome get() = usedUp || resting
+
 /**
- * In the place of the button that asks for a sentence, and no higher than it: this call has had all its suggested answers. That
- * the rest goes on stands there only while it does. [tells]: a screen reader says it by itself.
+ * In the place of the button that asks for a sentence, and no higher than it: this call has had all its suggested answers, or
+ * nobody gets one for now. What goes on stands there only while it does: with answers that are paused not every check runs
+ * either. [tells]: a screen reader says it by itself.
  */
 @Composable
-internal fun UsedUp(state: CallState, modifier: Modifier = Modifier, tells: Boolean = false) {
+internal fun NoneCome(state: CallState, modifier: Modifier = Modifier, tells: Boolean = false) {
     val words = CallLook.words
-    val goesOn = state.state == "live" && state.captions != "off" && state.checks == "on"
-    val text = listOfNotNull(words.word("strip.usedUp"), if (goesOn) words.word("strip.goOn") else null).joinToString(" ")
+    val captions = state.state == "live" && state.captions != "off"
+    val keys = if (state.resting) {
+        listOfNotNull("strip.resting", "strip.captionsGoOn".takeIf { captions })
+    } else {
+        listOfNotNull("strip.usedUp", "strip.goOn".takeIf { captions && state.checks == "on" })
+    }
+    val text = keys.joinToString(" ") { words.word(it) }
     Box(modifier.heightIn(min = EchoTokens.Phone.callRowHeight), contentAlignment = Alignment.CenterStart) {
         val told = if (tells) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
         Word(text, EchoTokens.Phone.callStatus, CallLook.colors.app.textSecondary, told)

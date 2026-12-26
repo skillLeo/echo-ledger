@@ -13,6 +13,7 @@ use App\Services\Madad\FirstEar;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\PaidCall;
 use Illuminate\Support\Facades\Cache;
@@ -103,7 +104,11 @@ final readonly class NameForms
         if ($may === null || $this->steps->openModels([NameWriter::MODEL]) === []) {
             return 0;
         }
-        $answer = PaidCall::forProject($file, null, fn (): array => $this->writer->write($names, (int) $may['timeout_ms']));
+        try {
+            $answer = PaidCall::forProject($file, null, fn (): array => $this->writer->write($names, (int) $may['timeout_ms']));
+        } catch (AiResting) {
+            return 0; // Nobody was asked: the page wants them again later (wanted()).
+        }
         $this->bill($file, $answer['input_tokens'], $answer['output_tokens']);
         if ($answer['names'] === []) {
             // It refused, or its answer cannot be read: nobody was told anything about these names. Asked again tomorrow.

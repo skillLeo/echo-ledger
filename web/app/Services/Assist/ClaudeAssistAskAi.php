@@ -10,6 +10,7 @@ use Anthropic\Core\Exceptions\APIConnectionException;
 use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Support\Facades\Log;
 
@@ -48,6 +49,8 @@ class ClaudeAssistAskAi implements AssistAskAi
                 outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
                 requestOptions: ['timeout' => self::TIMEOUT_SECONDS, 'maxRetries' => 0],
             ));
+        } catch (AiResting $e) {
+            throw $e;
         } catch (AnthropicException $e) {
             Log::warning('Live Assist ask failed', ['error' => mb_substr($e->getMessage(), 0, 300)]);
             $sent = $e instanceof APIConnectionException;

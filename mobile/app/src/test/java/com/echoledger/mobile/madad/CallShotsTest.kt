@@ -43,12 +43,14 @@ class CallShotsTest {
         val dark: Boolean = true,
         val scale: Float = 1f,
         val used: Boolean = false,
-        val checksUsed: Boolean = false
+        val checksUsed: Boolean = false,
+        val rests: Boolean = false
     ) {
-        /** [used]: with suggested answers that are used up, [checksUsed]: with checks that are. */
+        /** [used]: with suggested answers that are used up, [checksUsed]: with checks that are, [rests]: no model answers for now. */
         fun call(): CallNow {
             var call = SavedCall.at(language, ms)
             if (used) call = call.copy(state = call.state?.copy(sentences = "off", sentencesWhy = "used_up"))
+            if (rests) call = call.copy(state = call.state?.copy(sentences = "off", sentencesWhy = "resting", looks = "off"))
             if (checksUsed) call = call.copy(state = call.state?.copy(checks = "paused", checksWhy = "used_up"))
             return call
         }
@@ -121,6 +123,14 @@ class CallShotsTest {
             val on = "narrow-$name"
             listOf(1f, 1.5f, 2f).map { Shot(on, ms, "ur", scale = it, used = true) } + Shot(on, ms, "en", used = true)
         }
+    )
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun `suggested answers that are paused for now`() = take(
+        listOf("ur", "ar", "en").map { Shot("narrow-resting", SavedCall.TALK, it, rests = true) } +
+            Shot("narrow-resting", SavedCall.TALK, "ur", dark = false, scale = 2f, rests = true) +
+            Shot("narrow-resting-sentence", SavedCall.PRICE, "ur", rests = true)
     )
 
     @Test

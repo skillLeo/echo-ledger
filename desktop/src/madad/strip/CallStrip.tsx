@@ -17,7 +17,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
+import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, placesFor, noneCome, noneComeWords, sayFor, stillOpen, toldOf, usedUp, whyNoAsk, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -144,9 +144,11 @@ interface Asking {
 
 function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, missed = true, text, onText }: Place & Asking) {
   const { now, ask } = useMissed(say, actions.onMissed);
-  const used = usedUp(state);
+  const none = noneCome(state);
+  // What was missed needs no model, so it can be asked for while the answers are only paused.
+  const asksMissed = missed && !usedUp(state);
   if (say) {
-    return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} used={used} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
+    return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} none={none} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
   }
   const sides = state?.sides;
   const hint = sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
@@ -154,18 +156,16 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, 
     <section className="mds-ask">
       <div className="mds-ask-head">
         <h2><FrameIcon name="say" />{word("L.whatT", lang)}</h2>
-        {missed && !used && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : word(whyNoAsk(state), lang)} onPress={ask} />}
+        {asksMissed && <MissedButton lang={lang} asked={now === "asked"} why={actions.onMissed ? null : word(whyNoAsk(state), lang)} onPress={ask} />}
       </div>
       {/* No field and no button beside it: what is asked now would wait for an answer that cannot come. */}
-      {state && used ? <p className="mds-quiet mds-used">{usedUpWords(state, lang)}</p> : (
-        <>
-          {now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
-          {missed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
-          <AskRow onSubmit={() => { if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
-            <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
-            <Act look="tint" submit reason={actions.onAsk ? null : word(whyNoAsk(state), lang)}>{word("L.helpMe", lang)}</Act>
-          </AskRow>
-        </>
+      {state && none ? <p className="mds-quiet mds-used">{noneComeWords(state, lang)}</p> : now !== "nothing" && <p className="mds-quiet">{word("strip.sayIdle", lang)}</p>}
+      {asksMissed && <p className="mds-news" role="status">{now === "nothing" && word("missed.nothing", lang)}</p>}
+      {!none && (
+        <AskRow onSubmit={() => { if (!actions.onAsk) return; actions.onAsk(text.trim()); onText(""); }}>
+          <input type="text" aria-label={hint} placeholder={hint} value={text} maxLength={ASK_LETTERS} dir={text ? "auto" : undefined} onChange={(e) => onText(e.target.value)} />
+          <Act look="tint" submit reason={actions.onAsk ? null : word(whyNoAsk(state), lang)}>{word("L.helpMe", lang)}</Act>
+        </AskRow>
       )}
     </section>
   );
@@ -223,10 +223,11 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call, props.choices);
   const around = { name: call.state?.sides.them.name || undefined, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
+  const none = places.say ? noneCome(call.state) : null;
   const told = [
     places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "",
     places.say && call.say ? toldOf(call.say, (line_id) => pointFrom(line_id, undefined, lang, around.name)) : "",
-    places.say && usedUp(call.state) ? word("strip.usedUp", lang) : "",
+    none ? word(none, lang) : "",
     places.check && checksUsedUp(call.state) ? word("strip.checksUsedUp", lang) : "",
   ];
   return (

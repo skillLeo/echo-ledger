@@ -260,7 +260,7 @@ export interface CallState {
   /** `off`: nobody can write a sentence in this call. Missing means on. */
   sentences?: "on" | "off";
   /** Beside `off`: this call has had as many as it may, until it ends. */
-  sentences_why?: "used_up";
+  sentences_why?: "used_up" | "resting";
   /** `off`: no model looks at the lines, and only the plainest prices are compared. The second ear goes on. Missing means on. */
   looks?: "on" | "off";
   /** The time of day at this message. */

@@ -33,7 +33,7 @@ You need Node 22 or newer. There is nothing to install. Run the commands from th
 | `nonsense` | a 200 in the right shape, with words and a number that nobody said |
 | `refuses` | the model will not answer this question (judges and `claude-messages`) |
 | `no-key` | the key was taken away: 401 |
-| `no-money` | the money is used up: 402, or what this engine sends. OpenAI sends a 429, as for `busy`; Groq a 400; Azure a 403 |
+| `no-money` | the money is used up: 402, or what this engine sends. OpenAI sends a 429, as for `busy`; Groq and `claude-messages` a 400; Azure a 403 |
 | `busy` | too many requests: 429. It says how long to wait only when the real one does; with `ms` it always does, in whole seconds |
 | `down` | the engine is overloaded: 503, for Munsit 500, for Claude 529 |
 | `repeats` | an error that says the key, every text of the request, the id in its address and the words of the clip again: none of it may reach a log |

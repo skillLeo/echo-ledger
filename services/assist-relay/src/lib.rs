@@ -38,8 +38,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use auth::TokenVerifier;
+use checks::run::Kit;
 use config::{RelayConfig, Secret, Shared};
 use hearing::Calls;
+use hearing::translate::Translator;
 use internal::ReportSink;
 use pack::Pack;
 use provider::Providers;
@@ -84,7 +86,11 @@ pub fn app_state(parts: Parts) -> AppState {
         verifier: verifier.clone(),
         latency: Arc::default(),
     };
-    let calls = Calls::new(parts.config.clone(), parts.issuer, hearing::ears::engines(&deps));
+    // The questions of the calls go to the same account as the live answers.
+    let rest = deps.providers.rest();
+    let checks = Arc::new(Kit::new(parts.config.clone()).sharing(rest.clone()));
+    let translator = Arc::new(Translator::new(parts.config.clone()).sharing(rest));
+    let calls = Calls::with_models(parts.config.clone(), parts.issuer, hearing::ears::engines(&deps), checks, translator);
     AppState {
         registry: Registry::new(deps),
         verifier,

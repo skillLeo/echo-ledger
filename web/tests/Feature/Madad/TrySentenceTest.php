@@ -14,6 +14,7 @@ use App\Services\Madad\CallTicket;
 use App\Services\Madad\TrySentence;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as Sent;
 use Illuminate\Support\Facades\Http;
@@ -208,6 +209,17 @@ it('stops when the month\'s AI money is used up', function (): void {
     expect(AiPause::on())->toBeTrue();
     trySentence($this->device, $this->story['file'])->assertStatus(402)->assertJsonPath('code', 'budget_exhausted')->assertJsonPath('reason', AiPause::REASON);
     expect(triesSent())->toBe([]);
+});
+
+it('says that it is paused while the company takes nothing of our account, and sends and counts nothing', function (): void {
+    tryRelayAnswers();
+    AiRest::refused(AiRest::NO_CREDIT);
+    trySentence($this->device, $this->story['file'])->assertStatus(403)->assertJsonPath('code', 'turned_off')->assertJsonPath('reason', AiRest::REASON)->assertJsonPath('message', AiRest::AI);
+    expect(triesSent())->toBe([]);
+
+    $this->travel(AiRest::PAUSE_SECONDS + 1)->seconds();
+    trySentence($this->device, $this->story['file'])->assertOk();
+    expect(triesSent())->toHaveCount(1);
 });
 
 it('allows twenty an hour and a hundred a day, on all devices of the person together', function (): void {
