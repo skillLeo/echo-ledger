@@ -19,6 +19,8 @@ use App\Models\CaptureSession;
 use App\Models\ClientFile;
 use App\Models\Transcript;
 use App\Services\Madad\CompanyRoom;
+use App\Services\Madad\Reading\ClaudeFactModel;
+use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Reading\ReadPapers;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -60,6 +62,11 @@ final class MadadServiceProvider extends ServiceProvider
         'public' => ['prefix' => 'm', 'as' => 'public.madad.', 'middleware' => [MadadPublicPage::class.':{card}', EnsureMadadOpen::class, 'web'],
             'excluded_middleware' => [EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]],
     ];
+
+    public function register(): void
+    {
+        $this->app->bind(FactModel::class, ClaudeFactModel::class);
+    }
 
     public function boot(): void
     {

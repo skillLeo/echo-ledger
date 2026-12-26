@@ -7,7 +7,7 @@ namespace App\Services\Assist\Http\Ai;
 /**
  * How long a model may stay silent: until its first word the model's own first-token timeout counts from the request
  * (bytes that carry no word do not reset it); after the first word, a stream that sends nothing for the stall timeout
- * has failed (services/assist-relay/src/session.rs `spawn_attempt`).
+ * has failed (services/assist-relay/src/session.rs `spawn_attempt`). With [$allSeconds] the whole answer must be there by then.
  */
 final class Deadline
 {
@@ -17,7 +17,7 @@ final class Deadline
 
     private bool $seen = false;
 
-    public function __construct(public readonly float $firstSeconds, public readonly float $stallSeconds)
+    public function __construct(public readonly float $firstSeconds, public readonly float $stallSeconds, public readonly ?float $allSeconds = null)
     {
         $this->start = $this->last = microtime(true);
     }
@@ -47,6 +47,9 @@ final class Deadline
     public function exceeded(): bool
     {
         $now = microtime(true);
+        if ($this->allSeconds !== null && $now - $this->start > $this->allSeconds) {
+            return true;
+        }
 
         return $this->seen ? $now - $this->last > $this->stallSeconds : $now - $this->start > $this->firstSeconds;
     }

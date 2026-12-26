@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Storage;
 
 require_once __DIR__.'/../../Facts/Support/fact_world.php';
 require_once __DIR__.'/page_answers.php';
+require_once __DIR__.'/reading_on.php';
 
 /*
 | A project with papers for the tests of the paper reader: real files, sealed as the app keeps them, a model that points at
@@ -42,6 +43,11 @@ final class PaperModel implements FactModel
 
     /** @var (Closure(list<Line>): list<Claim>)|null what it says instead */
     public ?Closure $says = null;
+
+    public function __construct()
+    {
+        readingOn(); // Else nobody would ask it.
+    }
 
     public function read(string $source, array $lines, array $topics, Closure $pay): Claims
     {

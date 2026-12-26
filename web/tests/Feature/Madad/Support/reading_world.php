@@ -20,6 +20,7 @@ use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Queue;
 
 require_once dirname(__DIR__, 2).'/Facts/Support/fact_world.php';
+require_once __DIR__.'/reading_on.php';
 
 /*
 | For the tests of calls that are read for facts: a stand-in for the model that points at the same words wherever it finds
@@ -43,6 +44,7 @@ final class ReadCallJobModel implements FactModel
 
     public function __construct()
     {
+        readingOn(); // Else nobody would ask it.
         $this->ran = new WeakMap;
     }
 

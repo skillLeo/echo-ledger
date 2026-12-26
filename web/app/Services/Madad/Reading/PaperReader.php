@@ -46,8 +46,8 @@ use Throwable;
  */
 final class PaperReader
 {
-    /** So many lines, or so many letters, of a paper without pages are asked about at once: about twelve pages. */
-    private const LINES = 450;
+    /** So many lines, or so many letters, of a paper without pages are asked about at once: about five pages of a price list (CallReader::PART). */
+    private const LINES = 200;
 
     private const LETTERS = 40_000;
 
@@ -82,6 +82,7 @@ final class PaperReader
         private readonly PageText $pages,
         private readonly PaperPrice $price,
         private readonly ClientWorkspace $workspace,
+        private readonly Paying $paying,
         private readonly RecordingFiles $files,
         private readonly Saver $saver,
         private readonly SettingsRepository $settings,
@@ -104,11 +105,13 @@ final class PaperReader
         }
         $part = $taken['part'];
         $count = null;
+        $isPaid = false; // The pages were asked about: whoever begins again pays for them once more.
         $over = function (string $state, string $why, bool $asked = true) use ($door, $taken, $part, &$count): string {
             $door->wasRead($taken, $state, ['reason' => $why, 'asked' => $asked, 'pages' => $count], $part === 0);
 
             return $why;
         };
+        $wait = static fn (string $why, bool $asked): string => $over(! $asked || $taken['try'] < self::TRIES ? 'waiting' : 'failed', $why, $asked);
         // Its worker died with this very question, maybe because of it, and it is paid: nobody asks it once more by himself.
         if ($taken['lost']) {
             return $over('failed', 'lost');
@@ -139,13 +142,18 @@ final class PaperReader
                     return $over('skipped', 'empty');
                 }
                 ['pages' => $pages, 'count' => $count] = $counted;
-                $why = $part === 0 ? $this->tooMuch($file, $count, $taken['pages']) : null;
+                $why = ($part === 0 ? $this->tooMuch($file, $count, $taken['pages']) : null) ?? $this->paying->whyNot();
                 if ($why !== null) {
                     return $over('waiting', $why, asked: false);
                 }
             }
-            $pay = fn (string $purpose): Closure => fn (array $worst, Closure $call): array => $this->spend($file, $purpose, $worst, $call);
-            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pages, $pay('file')));
+            $pay = function (array $worst, Closure $call) use ($file, &$isPaid): array {
+                $answer = $this->spend($file, $worst, $call);
+                $isPaid = true;
+
+                return $answer;
+            };
+            $read = PaidCall::forProject($file, null, fn (): array => $this->part($paper->mime, $bytes, $part, $pages, $pay));
             if ($read['why'] !== null) {
                 return $not($read['why']);
             }
@@ -166,7 +174,7 @@ final class PaperReader
             }
             $near = max(0, $from - self::BEFORE);
             $claims = ! $hasWords ? new Claims([]) : PaidCall::forProject($file, null,
-                fn (): Claims => $this->model->read('document', self::readable(array_slice($lines, $near, $to - $near)), $door->topics(), $pay('paper_facts')));
+                fn (): Claims => $this->model->read('document', self::readable(array_slice($lines, $near, $to - $near)), $door->topics(), $this->paying->of($file, 'paper_facts')));
             $refs = array_flip(array_column($own, 'ref'));
             $claims = (new Claims(array_values(array_filter($claims->claims, static fn (Claim $claim): bool => isset($refs[$claim->ref]))), $claims->topics))->where($lines);
             // Which numbers of a line are sure takes time, so only the lines that were pointed at are looked at for it.
@@ -179,10 +187,10 @@ final class PaperReader
 
             return null;
         } catch (NotRead $e) {
-            return $over($e->later && $taken['try'] < self::TRIES ? 'waiting' : 'failed', $e->why);
+            return $e->later ? $wait($e->why, $e->asked || $isPaid) : $over('failed', $e->why, $e->asked);
         } catch (ApiError $e) {
-            // Nothing was asked: no key, turned off, or the money of the month is used up. It waits for better days.
-            return $over('waiting', $e->apiCode() === 'ai_budget_reached' ? 'money' : 'key', asked: false);
+            // This question was not asked: no key, turned off, or the money of the month is used up. It waits for better days.
+            return $wait($e->apiCode() === 'ai_budget_reached' ? 'money' : 'key', $isPaid);
         } catch (Throwable $e) {
             Log::warning('A paper was not read for facts', ['file' => $paper->id, 'error' => $e::class]);
 
@@ -366,9 +374,9 @@ final class PaperReader
      * @param  Closure(): array<string, mixed>  $call
      * @return array<string, mixed>
      */
-    private function spend(Client $file, string $purpose, array $worst, Closure $call): array
+    private function spend(Client $file, array $worst, Closure $call): array
     {
-        return $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], $purpose, $worst, $call);
+        return $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], 'file', $worst, $call);
     }
 
     /** The file as it was sent, or the words of a pasted text. */

@@ -124,6 +124,12 @@ final class AiSteps
         return array_values(array_filter(self::PARTS, static fn (string $part): bool => ! $there[$part]));
     }
 
+    /** Whether a kind is asked at all now: its own switch, the one for all of them, and a model that is open. */
+    public function isOn(string $id): bool
+    {
+        return $this->calls->on() && $this->missing($id) === [];
+    }
+
     public function set(string $id, bool $on, int $timeoutMs, int $asks, int $cents, int $by, bool $fast = false): void
     {
         $limits = self::limits($id, ['timeout_ms' => $timeoutMs, 'most_asks' => $asks, 'most_cents' => $cents]);
@@ -164,7 +170,7 @@ final class AiSteps
     {
         $this->settings->flush();
         $this->vault->flush();
-        if (! $this->calls->on() || ! in_array($id, self::OURS, true) || $this->missing($id) !== []) {
+        if (! in_array($id, self::OURS, true) || ! $this->isOn($id)) {
             return null;
         }
         $row = (array) $this->row($id);

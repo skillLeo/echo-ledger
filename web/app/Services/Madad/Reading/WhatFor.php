@@ -20,11 +20,14 @@ final class WhatFor
 {
     public const MONEY = ['price', 'payment'];
 
+    /** What each thing has for itself: a cable has its own price, and is in the price or not without its printer. */
+    private const OWNED = ['price', 'scope'];
+
     /** Between a value and the words before it: "is", "will be about". */
-    private const JOINS = ['is_words', 'links', 'comes_to', 'becomes', 'before_thing', 'filler', 'roughly', 'in_front', 'for_thing'];
+    public const JOINS = ['is_words', 'links', 'comes_to', 'becomes', 'before_thing', 'filler', 'roughly', 'in_front', 'for_thing'];
 
     /** Between a value and the thing behind it: "5,000 a month plus VAT for the website", «پانچ ہزار کی ویب سائٹ». */
-    private const LEADS = ['for_thing', 'of_it', 'before_thing', 'piece_of', 'per_month', 'per_year', 'per_week', 'per_day', 'tax', 'tax_with', 'tax_without', 'is_words', 'was_words', 'filler'];
+    public const LEADS = ['for_thing', 'of_it', 'before_thing', 'piece_of', 'per_month', 'per_year', 'per_week', 'per_day', 'tax', 'tax_with', 'tax_without', 'is_words', 'was_words', 'filler'];
 
     /** Behind a value: what belongs to it, "3,000 a month plus VAT", and the "the" of the next thing. */
     private const ADDS = ['per_month', 'per_year', 'per_week', 'per_day', 'tax', 'tax_with', 'tax_without', 'each', 'piece', 'is_words', 'was_words', 'of_it', 'before_thing', 'filler'];
@@ -47,6 +50,9 @@ final class WhatFor
         $line = $value->line;
         $in = $value->sentence(PHP_INT_MAX);
         $names = array_values(array_filter($names, static fn (Named $one): bool => $in->holds($one->from, $one->to)));
+        if (in_array($kind, self::OWNED, true) && OtherThing::has($value, $names, $topic)) {
+            return false;
+        }
         $roles = self::roles($line, $names, $value, $kind);
         // "Three hours", "five shirts and one coat": the value counts the thing itself.
         $counted = array_find($names, static fn (Named $one): bool => $value->holds($one->from, $one->to) || ($kind === 'quantity' && $one->from >= $value->to && trim(self::text($line, $value->to, $one->from)) === ''))
@@ -73,7 +79,7 @@ final class WhatFor
         if ($left === [] && $right === []) {
             $own = array_filter($roles, static fn (array $one): bool => $one[0]->is($topic));
 
-            return $own !== [] && array_all($own, static fn (array $one): bool => $one[1] === Role::Not) ? false : null;
+            return $own !== [] && array_all($own, static fn (array $one): bool => in_array($one[1], [Role::Not, Role::Which], true)) ? false : null;
         }
         [$group, $isRow] = self::group($line, $left === [] ? $right : $left, $left !== []);
         $isIt = array_map(static fn (Named $one): bool => $one->is($topic), $group);
@@ -123,6 +129,9 @@ final class WhatFor
                 self::isCounted($line, $name, $value) || ($isMoney && self::isUnit($line, $name)) => Role::Counted,
                 default => Role::Head,
             };
+            // "The cable for the printer": what is said there is not said of the printer.
+            $isOnlyWhich = in_array($kind, self::OWNED, true) && ($role === Role::Head || ($role === Role::Part && ! $isWith) || ($role === Role::Not && $kind === 'scope')) && OtherThing::isOnlyWhich($line, $name, $names, $name->topics[0]);
+            $role = $isOnlyWhich ? Role::Which : $role;
             if ($role === Role::Head && $before !== null) {
                 // "Without the app and the shop": what is said of the first is said of the next one too, but not "the drawers are
                 // oak and the kitchen …".
