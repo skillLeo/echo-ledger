@@ -78,6 +78,9 @@ class ClientAgreement extends Model
     /** Never changed once the version is there. */
     private const FROZEN = ['root_id', 'previous_id', 'version', 'text', 'text_hash', 'languages', 'kind'];
 
+    /** What says who must answer a page. Its owner chooses that until it is sent (Page::answeredBy). */
+    private const WHO_ANSWERS = ['text', 'text_hash'];
+
     /** Written once, with the yes. */
     private const ONCE = ['lines', 'agreed_at', 'yes_hash'];
 
@@ -125,12 +128,19 @@ class ClientAgreement extends Model
         static::updating(function (self $agreement): void {
             $once = array_filter(self::ONCE, fn (string $column): bool => $agreement->getRawOriginal($column) !== null);
             $yes = $agreement->getRawOriginal('client_answer') === 'yes' ? ['client_answer', 'client_answered_at'] : [];
-            if ($agreement->isDirty([...self::FROZEN, ...$once, ...$yes])) {
+            if ($agreement->isDirty([...array_diff(self::FROZEN, $agreement->isUnsentPage() ? self::WHO_ANSWERS : []), ...$once, ...$yes])) {
                 throw new LogicException('A version of an agreement never changes, and neither does a yes to it; a change is a new version.');
             }
         });
         static::created(static fn (self $agreement) => $agreement->sent_at === null ? null : AgreementLinks::newVersionSent($agreement->root_id, $agreement->workspace_id, $agreement->user_id));
         static::updated(static fn (self $agreement) => $agreement->sent_at === null || ! $agreement->wasChanged('sent_at') ? null : AgreementLinks::newVersionSent($agreement->root_id, $agreement->workspace_id, $agreement->user_id));
+    }
+
+    /** A page after a call that was a draft without one press before this change: nobody but its owner has it. */
+    private function isUnsentPage(): bool
+    {
+        return $this->getRawOriginal('kind') !== null && $this->getRawOriginal('root_id') === null && $this->getRawOriginal('status') === 'draft'
+            && $this->getRawOriginal('sent_at') === null && $this->getRawOriginal('last_event_hash') === null;
     }
 
     /** Whoever reads only the status must not be told of a yes, a sending or an end that did not happen. */

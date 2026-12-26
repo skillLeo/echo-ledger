@@ -30,7 +30,7 @@ use Symfony\Component\HttpFoundation\Cookie;
  * - The address ends in 22 letters and digits, more than 128 random bits: chat apps cut "-" and "_" off. Its owner can see it
  *   again, so it is kept, encrypted, beside its SHA-256.
  * - The lock (Agreed\Lock): it opens by itself for 24 hours after it was sent, then it asks for the last four digits of the
- *   person's phone. A phone that used it once stays open for KNOWN_DAYS.
+ *   person's phone. A phone that used it once stays open for KNOWN_DAYS. Its owner can send it without a lock.
  * - Opening the address changes nothing. An answer, right digits and the sign that the page was really on a screen are POSTs.
  */
 final class PageLinks
@@ -94,6 +94,15 @@ final class PageLinks
         }, 3));
     }
 
+    /** The link [$person] has now, for the page's owner to send again; null when they need a new one. */
+    public function current(string $pageId, int $workspaceId, int $userId, string $person): ?ClientAgreementLink
+    {
+        $link = ClientAgreementLink::acrossPeople()->where(['agreement_id' => $pageId, 'workspace_id' => $workspaceId, 'user_id' => $userId, 'person' => $person])
+            ->whereNull('withdrawn_at')->orderByDesc('created_at')->orderByDesc('id')->first();
+
+        return $link?->isOpen() === true && $link->secret !== null && self::lockOf($link)->look(now()->getTimestamp()) !== LockState::Stopped ? $link : null;
+    }
+
     /** The address once more, for the page's owner; null when the link is over. */
     public function address(ClientAgreementLink $link): ?string
     {
@@ -125,7 +134,7 @@ final class PageLinks
     /** What the lock says to this phone or computer now. Nothing is counted. */
     public function lock(ClientAgreementLink $link, Request $request): LockState
     {
-        return self::lockOf($link)->look(now()->getTimestamp(), self::isKnown($link, $request));
+        return $link->locks ? self::lockOf($link)->look(now()->getTimestamp(), self::isKnown($link, $request)) : LockState::Open;
     }
 
     /** One try at the lock. Two at the same moment are two. */
@@ -135,6 +144,9 @@ final class PageLinks
             $now = $this->links->locked($link);
             if ($now === null) {
                 return LockState::Stopped;
+            }
+            if (! $now->locks) {
+                return LockState::Open;
             }
             $lock = self::lockOf($now);
             $says = $lock->tryDigits($digits, now()->getTimestamp());

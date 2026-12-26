@@ -56,7 +56,7 @@ final class Page
      * @param  list<Event>  $events
      * @param  (Closure(int): (Event|null))|null  $open  the press with this number, for a page that was saved in part
      */
-    private function __construct(private array $versions, public readonly string $owner, public readonly array $others, public readonly Kind $kind, private array $events, private readonly ?Closure $open = null)
+    private function __construct(private array $versions, public readonly string $owner, public private(set) array $others, public readonly Kind $kind, private array $events, private readonly ?Closure $open = null)
     {
         $this->fingerprints = array_map(PageText::fingerprint(...), $versions);
     }
@@ -271,6 +271,20 @@ final class Page
     }
 
     // ---- The owner ----------------------------------------------------------------------------------------------------
+
+    /**
+     * Who must say yes, as the owner chooses it with the press that sends the page. Only before anything was pressed: once
+     * somebody has the page, everybody who answers stays the same.
+     *
+     * @param  list<string>  $others
+     */
+    public function answeredBy(array $others): void
+    {
+        if ($this->events !== []) {
+            throw new Refused(Reason::SentAlready);
+        }
+        $this->others = self::draft($this->body(), $this->owner, $others, $this->kind)->others;
+    }
 
     /** Sends this version. It is the owner's own yes to it, so [$seen] is the fingerprint of the page they looked at. */
     public function send(string $seen, int $at): State
