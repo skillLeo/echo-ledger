@@ -51,7 +51,10 @@
    "ثاني",
    "ثالث",
    "رابع",
-   "آخر"
+   "آخر",
+   "عقب",
+   "أقرب",
+   "اقرب"
   ],
   "ur": [
    "پچھلے",
@@ -102,7 +105,9 @@
    "ago",
    "onwards",
    "onward",
-   "from now"
+   "from now",
+   "at the earliest",
+   "earliest"
   ],
   "ar": [
    "الماضي",
@@ -205,7 +210,7 @@
   ]
  },
  "day_over": {
-  "about": "The sentence tells what was: its day can be over. Beside the lists \"past\" and \"has_done\" of the reading. A day in it is asked for.",
+  "about": "The sentence tells what was: its day can be over. Beside the lists \"past\" and \"has_done\" of the reading. Only makes a choice longer: what a page may print is decided by DayOnPage.",
   "en": [
    "sent",
    "delivered",
@@ -298,27 +303,6 @@
    "gaya",
    "gayi",
    "gaye"
-  ]
- },
- "from_now": {
-  "about": "Right in front of \"two weeks\", in Urdu behind it, they count from the day of the call.",
-  "en": [
-   "in",
-   "after",
-   "another"
-  ],
-  "ar": [
-   "بعد",
-   "عقب"
-  ],
-  "ur": [
-   "بعد",
-   "میں"
-  ],
-  "ur-Latn": [
-   "baad",
-   "mein",
-   "main"
   ]
  },
  "i_do": {

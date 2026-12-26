@@ -318,7 +318,7 @@ final class PageLines
         return match (true) {
             isset($call['ordered'][$quote->line->ref]) => Problem::Order,
             Said::isMaybe($sentence, $lang) => Problem::Maybe,
-            count(PossibleDays::in($quote->line->text, $quote->from, $quote->to, $lang, $call['day'], PointGate::near($call['lines'], $quote->line->ref))) > 1 => Problem::TwoDays,
+            count(DayOnPage::in($quote->line->text, $quote->from, $quote->to, $lang, $call['day'], PointGate::near($call['lines'], $quote->line->ref))) > 1 => Problem::TwoDays,
             default => Problem::Missing,
         };
     }

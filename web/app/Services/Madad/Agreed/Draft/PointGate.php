@@ -109,7 +109,7 @@ final class PointGate
     }
 
     /**
-     * The few lines around a line, for PossibleDays.
+     * The few lines around a line, for DayOnPage.
      *
      * @param  array<string, array{side: string|null, lang: string, text: string, red?: bool}>  $lines  in the order of the call
      * @return list<string>
@@ -121,7 +121,7 @@ final class PointGate
             return [];
         }
 
-        return array_column([...array_slice($lines, max(0, $at - PossibleDays::LINES), min($at, PossibleDays::LINES)), ...array_slice($lines, $at + 1, PossibleDays::LINES)], 'text');
+        return array_column([...array_slice($lines, max(0, $at - DayOnPage::LINES), min($at, DayOnPage::LINES)), ...array_slice($lines, $at + 1, DayOnPage::LINES)], 'text');
     }
 
     /**
@@ -147,7 +147,7 @@ final class PointGate
         if (count(array_unique($values)) > 1) {
             return Problem::Unsure; // "5,000 riyals, or 5,000 dollars", and only "5,000" was copied
         }
-        $days = array_map(static fn (Span $place): array => PossibleDays::in($text, $place->from, $place->to, $lang, $callDay, $near), $places);
+        $days = array_map(static fn (Span $place): array => DayOnPage::in($text, $place->from, $place->to, $lang, $callDay, $near), $places);
         $own = $places[0]->text();
 
         return [

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Services\Madad\Agreed\Draft\DayOnPage;
 use App\Services\Madad\Agreed\Draft\LeftOut;
 use App\Services\Madad\Agreed\Draft\Point;
 use App\Services\Madad\Agreed\Draft\Points;
-use App\Services\Madad\Agreed\Draft\PossibleDays;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\WhoDoes;
 use App\Services\Madad\Agreed\PageMoney;
@@ -208,13 +208,13 @@ it('asks for the day when the lines before moved it', function (array $said, str
     $points = smallPoints($lines, [[$n, $quote, 'promise']]);
 
     expect($points->points)->toHaveCount(1)->and($points->points[0]->value)->toBe([])->and($points->points[0]->asks)->toContain(Problem::TwoDays)
-        ->and(array_diff($days, array_column($points->points[0]->options, 'date')))->toBe([]);
+        ->and(array_column($points->points[0]->options, 'date'))->toBe($days);
 })->with([
-    'next month' => [['Shall we do it next month?', 'Yes. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2027-01-12', '2027-02-12']],
-    'the name of a month' => [['Is the opening in March?', 'Yes. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2027-01-12', '2027-03-12']],
-    'next week' => [['Then next week?', 'Yes. I will send the drawings on Friday.'], 'I will send the drawings on Friday', ['2027-01-08', '2027-01-15']],
-    'in two weeks' => [['So in two weeks?', 'Yes. I will send the drawings on Friday.'], 'I will send the drawings on Friday', ['2027-01-08', '2027-01-22']],
-    'in the same line' => [['Good morning.', 'Let us say next month. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2027-01-12', '2027-02-12']],
+    'next month' => [['Shall we do it next month?', 'Yes. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2026-12-12', '2027-01-12', '2027-02-12']],
+    'the name of a month' => [['Is the opening in March?', 'Yes. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2026-12-12', '2027-01-12', '2027-02-12', '2027-03-12']],
+    'next week' => [['Then next week?', 'Yes. I will send the drawings on Friday.'], 'I will send the drawings on Friday', ['2027-01-01', '2027-01-08', '2027-01-15']],
+    'in two weeks' => [['So in two weeks?', 'Yes. I will send the drawings on Friday.'], 'I will send the drawings on Friday', ['2027-01-01', '2027-01-08', '2027-01-15', '2027-01-22']],
+    'in the same line' => [['Good morning.', 'Let us say next month. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2026-12-12', '2027-01-12', '2027-02-12']],
 ]);
 
 it('gives a task to whoever says that they do it, and asks where nobody says it', function (string $lang, string $said, ?string $who) {
@@ -239,7 +239,7 @@ it('never takes a hope, a wish or the work of somebody else for a task of the sp
 ]);
 
 it('is sure of a day only when two things say the same one', function (string $lang, string $said, ?string $day, string $callDay = '2027-01-05') {
-    $days = PossibleDays::in($said, 0, mb_strlen($said), $lang, $callDay);
+    $days = DayOnPage::in($said, 0, mb_strlen($said), $lang, $callDay);
 
     expect(count($days) === 1 ? $days[0] : null)->toBe($day);
 })->with([
@@ -248,12 +248,16 @@ it('is sure of a day only when two things say the same one', function (string $l
     ['en', 'I will bring the drawings on Friday', null], ['en', 'We tiled the floor on Friday', null], ['en', 'We hung it on the 3rd', null], ['en', 'We moved the office on 20 June', null], ['en', 'They will have hung it on Friday', null], ['en', 'I will bring it the following Friday', null],
     ['ar', 'راح أجيب الرسومات يوم الجمعة', null], ['ar', 'لصقنا الورق يوم الجمعة', null], ['ar', 'فتحنا المحل يوم 20 يونيو', null], ['ar', 'راح سالم المكتب يوم الجمعة', null], ['ar', 'أنا علقت الرسومات بنفسي يوم الجمعة', null],
     ['ur', 'جمعے کو کام ختم ہو گیا ہوگا', null], ['ur', 'کل کام ختم ہو گیا ہوگا', null], ['ur-Latn', 'kal kaam khatam ho gaya hoga', null], ['ur', 'کل', null], ['ur', 'میں جمعے کو نقشے بھیج دوں گا', null], ['ur-Latn', 'jumay ko kaam khatam hua', null],
+    // Two times in one sentence that only fit by chance, and a tomorrow that is not alone.
+    ['en', 'The paint comes Friday and dries by the 15th', null], ['ar', 'نصبغ يوم الجمعة ونفتح يوم 15', null], ['ur', 'رنگ جمعے کو ہوگا اور 15 تاریخ کو سوکھے گا', null], ['ur-Latn', 'rang jumay ko hoga aur 15 tareekh ko sookhega', null],
+    ['en', 'We paint on the 12th and open next month', null], ['ar', 'نصبغ يوم 12 ونفتح الشهر القادم', null], ['en', 'We paint on Friday the 15th and open next month', '2027-01-15'],
+    ['ar', 'نصبغ عقب باكر', null], ['ar', 'نصبغ بعد بكرة', '2027-01-07'], ['en', 'We paint tomorrow or the day after', null], ['en', 'We paint tomorrow at the earliest', null], ['ar', 'نصبغ بكرة أو بعده', null], ['ur', 'کل رنگ شروع ہوا باقی جلدی کریں گے', null],
     // The 11th of February and of March 2027 are both a Thursday.
     ['en', 'We hung it on Thursday the 11th', null, '2027-02-20'], ['en', 'Thursday the 11th', null, '2027-03-05'], ['en', 'Thursday the 11th', '2027-02-11', '2027-02-08'],
 ]);
 
 it('offers the day that was meant, whatever the lines around it said', function (string $said, array $near, string $day) {
-    expect(PossibleDays::in($said, 0, mb_strlen($said), 'en', '2027-01-05', $near))->toContain($day);
+    expect(DayOnPage::in($said, 0, mb_strlen($said), 'en', '2027-01-05', $near))->toContain($day);
 })->with([
     ['We tiled the floor on Friday', [], '2027-01-01'], ['I will bring it on Friday', [], '2027-01-08'], ['I will bring it on Friday', ['Not this one, the week after.'], '2027-01-15'], ['I will bring it on Friday', ['In three weeks?'], '2027-01-29'],
     ['We hung it on the 3rd', [], '2027-01-03'], ['I will bring it on the 12th', [], '2027-01-12'], ['I will bring it on the 12th', ['Is it in March?'], '2027-03-12'], ['I will bring it on the 12th', ['The month after?'], '2027-02-12'],
@@ -273,3 +277,10 @@ it('asks when the yes names another day than the one it answers', function (stri
 
     expect($points->points)->toHaveCount(1)->and(in_array(Problem::TwoDays, $points->points[0]->asks, true))->toBe(! $isSure);
 })->with([['Okay, Friday or Saturday.', false], ['Agreed, Friday or Sunday, both are fine.', false], ['Okay, Friday the 15th.', true], ['Okay, agreed.', true]]);
+
+it('offers a short list of days and no senseless one', function (string $said, array $days) {
+    expect(DayOnPage::in($said, 0, mb_strlen($said), 'en', '2027-01-05'))->toBe($days);
+})->with([
+    ['We meet on Friday', ['2027-01-01', '2027-01-08', '2027-01-15']], ['We meet next Friday', ['2027-01-08', '2027-01-15']], ['We meet on the 12th', ['2026-12-12', '2027-01-12', '2027-02-12']], ['We meet on 20 June', ['2026-06-20', '2027-06-20']],
+    ['We meet on Friday or on the 20th', ['2027-01-08', '2027-01-20']], ['We paint tomorrow and open on Friday', ['2027-01-06', '2027-01-08']], ['We paint tomorrow or the day after', ['2027-01-06', '2027-01-07']], ['We meet before Friday', []],
+]);
