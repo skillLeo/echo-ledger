@@ -334,17 +334,47 @@
    "ur": ["کی ہے", "کا ہے", "کے ہیں", "ہی ہے", "ابھی بھی", "اب بھی", "کی نہیں ہے", "کا نہیں ہے", "کے نہیں ہیں"],
    "ur-Latn": ["ki hai", "ka hai", "ke hain", "kay hain", "hi hai", "abhi bhi", "ab bhi", "ki nahi hai", "ka nahi hai", "ke nahi hain"]
   },
+  "asks_what_was_given": {
+   "en": ["did you write", "you gave me", "you gave us", "didn't we shake hands on", "did we not shake hands on", "did you offer me", "did you offer us", "did you promise me", "did you promise us"],
+   "ar": ["عطيتني", "أعطيتني", "عطيتنا", "أعطيتنا", "أنت كتبت", "انت كتبت", "إنت كتبت"],
+   "ur": ["لکھا تھا", "لکھے تھے"],
+   "ur-Latn": ["likha tha", "likhe thay"]
+  },
   "asks_what_was_said": {
    "en": ["was it", "wasn't it", "was that", "wasn't that", "was the", "wasn't the", "were we", "weren't we", "what was", "did we say", "didn't we say", "did we agree", "didn't we agree", "did you say", "didn't you say", "did i say", "didn't i say", "did they say", "have we agreed", "haven't we agreed", "you said", "we said", "i said", "you told", "you tell me", "you tell us", "told me", "told us", "we agreed", "you agreed", "did you agree", "did you tell", "you promised", "you offered", "you confirmed", "you wrote", "we settled", "we fixed", "was agreed", "as agreed"],
    "ar": ["ما كان", "مو كان", "مش كان", "ما قلنا", "مو قلنا", "ما اتفقنا", "مو اتفقنا", "قلت لي", "قلت لنا", "قلتلي", "قلتوا لي", "قلتوا لنا", "قلتوا", "قلت", "قلنا", "اتفقنا", "متفقين", "أكدت لي", "أكدت", "وعدتني", "وعدتنا", "عرضت علي", "كتبت لي"],
    "ur": ["ہی تھا", "ہی تھی", "نہیں تھا", "نہیں تھی", "کہا تھا", "کہے تھے", "کہی تھی", "بتایا تھا", "بتائے تھے", "بولا تھا", "بولے تھے", "طے تھا", "طے تھے", "طے کیا تھا", "طے کیے تھے", "طے ہوا تھا", "طے ہوئے تھے", "طے ہوئی تھی", "طے نہیں تھا", "بات ہوئی تھی", "کی تھی", "کا تھا", "کے تھے", "آپ نے کہا", "ہم نے کہا", "آپ نے بتایا", "وعدہ کیا تھا"],
    "ur-Latn": ["hi tha", "hi thi", "nahi tha", "nahi thi", "kaha tha", "kahe thay", "kahe the", "kahi thi", "bataya tha", "bataye thay", "bola tha", "bole thay", "tay tha", "tay thay", "tay kiya tha", "tay kiye thay", "tay hua tha", "tay huay thay", "tay hui thi", "tay nahi tha", "baat hui thi", "ki thi", "ka tha", "ke thay", "aap ne kaha", "hum ne kaha", "aap ne bataya", "wada kiya tha"]
   },
+  "our_yes": {
+   "en": ["you win", "we have a deal", "you have a deal", "you've got a deal"],
+   "ar": ["ليش لا", "ليه لا", "أقبل", "نقبل", "قبلت", "أقبلها", "ما عندي مشكلة", "ما عندنا مشكلة", "ما عندي مانع", "ما عندنا مانع", "ما فيه مشكلة", "ما في مشكلة", "لك بهالسعر", "أعطيك إياه", "أعطيك إياها", "نعطيك إياه", "نعطيك إياها"],
+   "ur": ["کیوں نہیں", "سودا پکا", "قبول ہے", "قبول کرتا ہوں", "قبول کرتی ہوں", "قبول کرتے ہیں", "کوئی مسئلہ نہیں", "مسئلہ نہیں", "ایسا ہی کرتے ہیں", "بالکل ہو سکتا ہے", "ضرور ہو سکتا ہے", "ایسے ہی کرتے ہیں"],
+   "ur-Latn": ["kyun nahi", "kyun nahin", "kyon nahi", "deal", "sauda pakka", "qubool hai", "qabool hai", "qubool karta hoon", "qabool karta hoon", "qubool karti hoon", "qubool karte hain", "koi masla nahi", "koi masla nahin", "masla nahi", "aitraz nahi", "aisa hi karte hain", "bilkul ho sakta hai", "zaroor ho sakta hai", "aise hi karte hain"]
+  },
+  "beside_our_yes": {
+   "en": ["can have it", "can have that", "can give you that", "can give you it", "can give it to you", "for that price", "at that price", "with that price", "do that price", "no problem", "no issue", "happily", "gladly", "by me", "both of us", "shake on it", "shake on that", "let's do it that way", "we do it that way", "we'll do it that way", "we can do it that way", "let's do it like that", "we can do it like that", "let's settle on that", "let's settle for that", "we settle on that"],
+   "ar": ["بهالسعر", "بهذا السعر", "بالسعر هذا", "هذا عدل", "نسويه", "أسويه", "بسويه", "نسويها", "أسويها", "نقدر نسوي كذا", "نقدر نسويه", "نقدر نسويها", "نقدر نمشيه", "نقدر نمشيها", "أقدر أسويه", "أقدر أسويها", "توكل على الله", "نمشيه", "ماشي عندي", "تمام عندي", "موافق عندي", "زين عندي", "من جهتي", "من طرفي", "خذها", "خذه", "تناسبني", "تناسبنا", "أبشر", "ابشر", "تم", "راضين"],
+   "ur": ["اتنے میں", "اتنے ہی میں", "اس قیمت میں", "اس قیمت پر", "اسی قیمت میں", "اسی قیمت پر", "اسی میں لے لیں", "ہی سہی", "مل جائے گی", "مل جائے گا", "مانتا ہوں", "مانتی ہوں", "کی بات مان لیتے ہیں", "کی بات مان لیتا ہوں", "کی بات مانتے ہیں", "کی بات مانتا ہوں", "ہو سکتی ہے", "میری طرف سے", "ہماری طرف سے", "کر دیتا", "کر دیتی", "کر دیتے", "کر دوں گا", "کر دوں گی", "کر دیں گے", "دے دیتا", "دے دیتی", "دے دیتے", "دے دوں گا", "دے دوں گی", "دے دیں گے", "لے لیں", "لے لیجیے", "ہو جائے گا", "ہو جائے گی", "راضی ہوں", "راضی ہیں", "خوشی سے", "ہم مانتے ہیں"],
+   "ur-Latn": ["itne mein", "itne hi mein", "is qeemat mein", "is qeemat par", "isi qeemat mein", "isi qeemat par", "isi mein le lein", "hi sahi", "mil jayegi", "mil jayega", "mil jaye gi", "mil jaye ga", "maanta hoon", "maanti hoon", "ki baat maan lete hain", "ki baat maan leta hoon", "ki baat maante hain", "ki baat maanta hoon", "ho sakti hai", "meri taraf se", "hamari taraf se", "kar deta", "kar deti", "kar dete", "kar dunga", "kar doonga", "kar dungi", "kar denge", "de deta", "de deti", "de dete", "de dunga", "de doonga", "de dungi", "de denge", "le lein", "le lijiye", "ho jayega", "ho jayegi", "raazi hoon", "razi hoon", "raazi hain", "razi hain", "khushi se", "hum maante hain"]
+  },
+  "beside_our_number": {
+   "en": ["make it", "leave it at", "keep it at", "let's call it", "let's say", "settle on", "settle for"],
+   "ar": ["خلها", "خليها", "خلنا", "خلينا", "نخليها", "نقول", "السعر", "نتفق على", "كويسة", "زينة", "حلوة", "طيب"],
+   "ur": ["رکھ لیتے ہیں", "رکھتے ہیں", "پر", "فائنل", "اچھے"],
+   "ur-Latn": ["rakh lete hain", "rakhte hain", "par", "mein", "achay", "achhe", "ache"]
+  },
+  "tells": {
+   "en": ["says", "said", "wrote", "written", "noted", "offered", "promised", "told", "remember", "settled", "confirmed", "approved", "was", "were", "message", "email", "mail", "notes", "named", "clear", "papers", "in your message", "in your email", "in your mail"],
+   "ar": ["مكتوب", "مكتوبة", "كتبته", "كتبتها", "كاتب", "عرضت", "قلت", "قلتوا", "وعدتني", "ثبتنا", "اتفقنا", "أذكر", "أتذكر", "أكدت", "كان", "كانت", "رسالتك", "رسالتكم", "إيميلك", "إيميلكم", "أوراقي", "واضح", "بنفسك"],
+   "ur": ["لکھا", "لکھی", "لکھے", "کہا", "کہے", "کہی", "بتایا", "بتائے", "بتائی", "وعدہ", "طے", "یاد", "تھا", "تھی", "تھے", "پیغام", "میسج", "ای میل", "نوٹ", "صاف کہا", "کاغذ"],
+   "ur-Latn": ["likha", "likhi", "likhe", "kaha", "kahe", "kahi", "bataya", "bataye", "batayi", "wada", "waada", "tay", "yaad", "tha", "thi", "thay", "message", "paigham", "paighaam", "email", "note", "saaf kaha", "kaghaz"]
+  },
   "asks_for": {
-   "en": ["can", "could", "would", "shall", "should", "possible", "if", "what if", "what about", "how about", "okay", "ok", "fine", "enough", "instead", "please", "hoping", "hope", "thinking of", "thinking about", "accept", "agree to", "problem", "chance", "able to", "negotiable", "to ask", "let's say", "let us say", "make it"],
-   "ar": ["ممكن", "يمكن", "يصير", "ينفع", "تقدر", "تقدرون", "نقدر", "أقدر", "يمديك", "لو", "إذا", "نخليها", "تخليها", "خليها", "خلها", "نستطيع", "تستطيع", "تقبل", "تقبلون", "توافق", "توافقون", "نتفق", "ترضى", "ترضون", "تاخذ", "تأخذ", "مانع", "وش قلت", "ايش قلت", "إيش قلت", "أفكر", "أتمنى", "نقول", "تسويه", "تسويها", "تعطيني", "من فضلك", "لو سمحت"],
-   "ur": ["سکتا", "سکتی", "سکتے", "ممکن", "اگر", "ہو جائے", "کر دیں", "کر لیں", "چلے گا", "چلے گی", "طے کریں", "طے کر لیں", "مانیں گے", "مان لیں", "منظور", "سوچ رہا", "سوچ رہی", "لے لیں", "دے دیں", "دیں گے", "لیں گے", "گنجائش", "مشکل", "کیوں نہیں", "پلیز", "براہ مہربانی"],
-   "ur-Latn": ["sakta", "sakti", "sakte", "saktay", "mumkin", "agar", "ho jaye", "kar dein", "kar lein", "chalega", "chale ga", "chalegi", "chale gi", "tay karein", "tay kar lein", "maanein ge", "maan lein", "manzoor", "soch raha", "soch rahi", "le lein", "de dein", "dein ge", "lein ge", "denge", "lenge", "gunjaish", "mushkil", "kyun nahi", "please", "baraye meherbani"]
+   "en": ["can", "could", "would", "shall", "should", "possible", "if", "what if", "what about", "how about", "okay", "ok", "fine", "enough", "instead", "please", "hoping", "hope", "thinking of", "thinking about", "accept", "agree to", "problem", "chance", "able to", "negotiable", "to ask", "let's say", "let us say", "make it", "ask for", "my wish", "as a wish", "wish", "hoped", "i want", "we want", "i'd like", "i would like", "say you gave", "say you offered", "say you said"],
+   "ar": ["ممكن", "يمكن", "يصير", "ينفع", "تقدر", "تقدرون", "نقدر", "أقدر", "يمديك", "لو", "إذا", "نخليها", "تخليها", "خليها", "خلها", "نستطيع", "تستطيع", "تقبل", "تقبلون", "توافق", "توافقون", "نتفق", "ترضى", "ترضون", "تاخذ", "تأخذ", "مانع", "وش قلت", "ايش قلت", "إيش قلت", "أفكر", "أتمنى", "نقول", "تسويه", "تسويها", "تعطيني", "من فضلك", "لو سمحت", "كأمنية", "أمنية", "ياليت", "يا ليت", "أبغى", "ابغى", "أبي", "نبغى", "نبي", "ليتك", "ليتكم"],
+   "ur": ["سکتا", "سکتی", "سکتے", "ممکن", "اگر", "ہو جائے", "کر دیں", "کر لیں", "چلے گا", "چلے گی", "طے کریں", "طے کر لیں", "مانیں گے", "مان لیں", "منظور", "سوچ رہا", "سوچ رہی", "لے لیں", "دے دیں", "دیں گے", "لیں گے", "گنجائش", "مشکل", "کیوں نہیں", "پلیز", "براہ مہربانی", "خواہش", "کاش", "چاہیے"],
+   "ur-Latn": ["sakta", "sakti", "sakte", "saktay", "mumkin", "agar", "ho jaye", "kar dein", "kar lein", "chalega", "chale ga", "chalegi", "chale gi", "tay karein", "tay kar lein", "maanein ge", "maan lein", "manzoor", "soch raha", "soch rahi", "le lein", "de dein", "dein ge", "lein ge", "denge", "lenge", "gunjaish", "mushkil", "kyun nahi", "please", "baraye meherbani", "khwahish", "kash", "chahiye"]
   },
   "judges": {
    "en": ["fair", "enough", "reasonable", "better", "good", "great", "too much", "too high", "too low", "too little", "a lot", "plenty", "cheap", "cheaper", "expensive", "realistic", "normal", "usual", "possible", "why not", "work", "cover"],

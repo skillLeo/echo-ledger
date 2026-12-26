@@ -325,7 +325,7 @@ impl Checks {
 
     /// They only asked for the value of this card, and our user said yes to it.
     fn came_by_our_yes(&self, open: &Open) -> bool {
-        self.known.line(&open.line_id).is_some_and(|seen| quiet::is_asked_for(seen, &open.finding))
+        self.known.line(&open.line_id).is_some_and(|seen| quiet::is_asked_for(&self.known, seen, &open.finding))
     }
 
     /// Its place among the lines. `None`: there is nothing new in it.
