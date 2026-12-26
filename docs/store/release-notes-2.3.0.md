@@ -37,7 +37,6 @@ speech changes how apps connect to it. Version 2.3.0 connects the new way. Recor
 - **Windows:** the captions window and the assistant's card show on the screen again, and come back by themselves if
   their page stops.
 - **Calls in the browser:** EchoLedger asks whether to record, and leaves a way back when you miss the question.
-- **Windows on Arm** has its own setup file.
 
 ## Installing
 
