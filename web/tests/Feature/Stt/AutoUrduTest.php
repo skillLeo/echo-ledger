@@ -30,7 +30,7 @@ uses(InteractsWithDeviceApi::class);
 const URDU_SAID = 'جی بالکل، میں کل صبح آپ کو قیمت بتا دوں گا اور پھر ہم معاہدہ بھیج دیں گے';
 const ARABIC_SAID = 'نعم بالتأكيد، سوف أرسل لكم السعر غدا صباحا ثم نكتب العقد ونوقع عليه في المكتب';
 const ENGLISH_SAID = 'Yes of course, I will tell you the price tomorrow morning and then we send the contract';
-const HINDI_LETTERS = 'जी बिल्कुल, मैं कल सुबह आपको कीमत बता दूंगा और फिर हम अनुबंध भेज देंगे';
+const URDU_IN_HINDI_LETTERS = 'जी बिल्कुल, मैं कल सुबह आपको कीमत बता दूंगा और फिर हम अनुबंध भेज देंगे';
 const AUTO_MODELS = ['assemblyai-stt-3-7', 'universal-2'];
 
 beforeEach(function () {
@@ -87,7 +87,7 @@ it('goes by the recording\'s own captions', function (string $said, array $earli
         ->and($this->sent[0])->not->toHaveKeys(['language_code', 'language_codes']);
 })->with([
     'Urdu' => [URDU_SAID, [], ['universal-2']],
-    'Urdu in Hindi letters' => [HINDI_LETTERS, [], ['universal-2']],
+    'Urdu in Hindi letters' => [URDU_IN_HINDI_LETTERS, [], ['universal-2']],
     'Urdu with many English words' => [ENGLISH_SAID.' '.URDU_SAID, [], ['universal-2']],
     'one Urdu sentence in an English call' => [str_repeat(ENGLISH_SAID.' ', 9).URDU_SAID, [], AUTO_MODELS],
     'Arabic' => [ARABIC_SAID, [], AUTO_MODELS],
@@ -171,7 +171,7 @@ it('runs Hindi letters from AssemblyAI-STT-3.7 once more as Urdu, on Universal-2
     $driver = app(AssemblyAiDriver::class);
 
     // What 3.7 answers for Urdu on Auto: it names the language right and writes it in Hindi letters.
-    app(TranscriptStore::class)->complete($transcript, $driver->normalize($answer('assemblyai-stt-3-7', HINDI_LETTERS)));
+    app(TranscriptStore::class)->complete($transcript, $driver->normalize($answer('assemblyai-stt-3-7', URDU_IN_HINDI_LETTERS)));
 
     $transcript->refresh();
     expect($this->sent[0]['speech_models'])->toBe(AUTO_MODELS)
