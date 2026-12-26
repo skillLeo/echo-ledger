@@ -242,6 +242,13 @@ impl Saved {
         is_whole.then_some(text)
     }
 
+    /// What it costs in the middle of a long call: the file is in the company's memory already. In the short calls of the table
+    /// nearly every question pays for writing it there.
+    pub fn micro_usd_when_warm(&self) -> u64 {
+        let used = Usage { cached_input_tokens: self.used.cached_input_tokens + self.used.cache_write_tokens, cache_write_tokens: 0, ..self.used };
+        Claude::named(&self.by).map_or(self.micro_usd, |by| cost_micros(&by.price(), &used))
+    }
+
     /// Each row can be read by `php artisan echoledger:call-costs` too.
     fn row(&self, call: &str) -> Value {
         let answer = if self.is_stream { json!(self.answer) } else { serde_json::from_str(&self.answer).unwrap_or(Value::Null) };
@@ -544,7 +551,7 @@ impl Lane {
         self.now.lock().unwrap().exactly = Some(saved.clone());
     }
 
-    /// Questions of this call whose answer was not in the file.
+    /// Questions of this call whose answer was not in the file, also those whose answer the relay did not wait for.
     pub fn anew(&self) -> usize {
         self.anew.load(Ordering::SeqCst)
     }
@@ -604,9 +611,11 @@ async fn pass(Of(lane): Of<Arc<Lane>>, headers: HeaderMap, body: String) -> Resp
                 _ => (Step::Sentence, now.say.unwrap_or(TODAY)),
             };
             by.asks(&mut body);
+            // Counted before the answer: a relay that does not wait for it ends this function here.
+            lane.anew.fetch_add(1, Ordering::SeqCst);
             let (answer, was_there) = lane.gate.ask(step, by, &now.call, &headers, &body).await;
-            if !was_there {
-                lane.anew.fetch_add(1, Ordering::SeqCst);
+            if was_there {
+                lane.anew.fetch_sub(1, Ordering::SeqCst);
             }
             let Ok(saved) = answer else {
                 lane.failed.fetch_add(1, Ordering::SeqCst);

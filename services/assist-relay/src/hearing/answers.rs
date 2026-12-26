@@ -136,8 +136,8 @@ pub(super) struct CallAnswers {
     file_id: Option<String>,
     pack: Option<Pack>,
     known: Call,
-    /// The line of each entry of `known.said`, and the memory of its proof.
-    said_in: Vec<(String, Hold)>,
+    /// The line of each entry of `known.said`, when it began, and the memory of its proof.
+    said_in: Vec<(String, u64, Hold)>,
     held: Arc<Meter>,
     lines: HashMap<String, Heard>,
     /// The lines with what is agreed in this call.
@@ -292,12 +292,15 @@ impl CallAnswers {
                     let Ok(one) = serde_json::from_value(one) else {
                         continue;
                     };
+                    // The newest word counts, and a look at an older line can come after the one at the next line.
+                    let start_ms = heard.start_ms;
                     if self.known.said.len() == MOST_SAID {
                         self.known.said.remove(0);
                         self.said_in.remove(0);
                     }
-                    self.known.said.push(one);
-                    self.said_in.push((said.line_id.clone(), held));
+                    let at = self.said_in.partition_point(|(_, began, _)| *began <= start_ms);
+                    self.known.said.insert(at, one);
+                    self.said_in.insert(at, (said.line_id.clone(), start_ms, held));
                 }
             }
         }
@@ -614,7 +617,7 @@ impl CallAnswers {
 
     /// The words of a line stay as long as an answer can stand on them: also those of a price from an hour ago.
     fn forget_old_lines(&mut self) {
-        let said_in = self.said_in.iter().map(|(line, _)| line.as_str());
+        let said_in = self.said_in.iter().map(|(line, ..)| line.as_str());
         let agreed_in = self.agreed_in.iter().map(String::as_str);
         let is_needed: HashSet<&str> = said_in.chain(agreed_in).collect();
         let ms = self.ms;
@@ -634,7 +637,7 @@ impl CallAnswers {
     /// About the memory of the lines it keeps, and of what was said in them.
     pub fn kept_bytes(&self) -> usize {
         let lines = self.lines.values().map(|heard| heard.held.bytes());
-        let said = self.said_in.iter().map(|(_, held)| held.bytes());
+        let said = self.said_in.iter().map(|(.., held)| held.bytes());
         lines.chain(said).sum()
     }
 
@@ -643,8 +646,8 @@ impl CallAnswers {
         let mut lines = self.said_in.iter();
         self.known
             .said
-            .retain(|_| lines.next().is_none_or(|(line, _)| line != line_id));
-        self.said_in.retain(|(line, _)| line != line_id);
+            .retain(|_| lines.next().is_none_or(|(line, ..)| line != line_id));
+        self.said_in.retain(|(line, ..)| line != line_id);
         self.see_inside();
     }
 

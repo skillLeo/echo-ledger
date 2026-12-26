@@ -118,6 +118,11 @@ impl Talk {
     /// `act`: what the first look says the line does.
     fn names_a_price(&mut self, line_id: &str, text: &str, amount: u32, act: &str) {
         self.hears_a_line(line_id, Side::Them, text);
+        self.learns_a_price(line_id, amount, act);
+    }
+
+    /// What the checks found in that line, which can be later than the line.
+    fn learns_a_price(&mut self, line_id: &str, amount: u32, act: &str) {
         let said = json!({"line_id": line_id, "fact_id": format!("{line_id}/f1"), "side": "them",
             "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
             "value": {"kind": "amount", "value": amount, "unit": "SAR"}, "act": act});
@@ -208,6 +213,27 @@ fn a_price_of_this_call_is_told_with_its_line_and_goes_with_it() {
     );
     talk.asks(PRICE);
     assert!(!note(&talk.answer()).contains("5,000"));
+}
+
+/// The first look at a line can take longer than the one at the next line. What counts is who spoke last.
+#[test]
+fn a_look_that_comes_late_does_not_make_an_old_price_the_newest() {
+    let mut talk = Talk::new();
+    talk.hears_a_line("them-1", Side::Them, "The website is 5,000 riyals.");
+    talk.hears_a_line("them-2", Side::Them, "The website is 6,000 riyals.");
+    talk.learns_a_price("them-2", 6_000, "offer");
+    talk.learns_a_price("them-1", 5_000, "offer");
+    talk.asks(PRICE);
+    let say = talk.answer();
+    assert!(note(&say).contains("6,000") && !note(&say).contains("5,000"), "{}", note(&say));
+    assert_eq!(say["item"]["why"]["line_id"], "them-2");
+    // And each keeps its own proof: when the newest line goes, the one before it counts again.
+    talk.send("line.gone", &json!({"line_id": "them-2", "reason": "echo"}));
+    talk.hears();
+    talk.asks(PRICE);
+    let say = talk.answer();
+    assert!(note(&say).contains("5,000"), "{}", note(&say));
+    assert_eq!(say["made_from"][0]["text"], "The website is 5,000 riyals.");
 }
 
 /// "Four thousand is too little for us" holds a price too. They never offered it.

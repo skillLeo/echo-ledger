@@ -61,7 +61,7 @@ it('shows every kind with what stops when it is off, and no switch that can be u
         expect(substr_count($text, app(AiSteps::class)->row($id)['name']))->toBeGreaterThan(0);
     }
     $page->assertFormFieldDoesNotExist('asks.second_look.on')->assertFormFieldDoesNotExist('asks.judge.on')
-        ->assertSet('data.asks.first_look', ['on' => false, 'seconds' => 1.2, 'asks' => 1000, 'cents' => 15]);
+        ->assertSet('data.asks.first_look', ['on' => false, 'seconds' => 3.5, 'asks' => 1000, 'cents' => 15]);
 });
 
 it('has words of its own for each kind', function () {
@@ -83,7 +83,7 @@ it('switches a kind on and off with its limits, and says who did it and when', f
     ($this->openPage)()->fillForm(['asks' => ['first_look' => ['on' => false]]])->call('save')->assertHasNoFormErrors();
     expect(($this->row)('first_look'))->toMatchArray(['on' => false, 'timeout_ms' => 1500, 'most_asks' => 800, 'most_cents' => 12])
         ->and(AuditEvent::query()->where('event', 'settings_changed')->orderBy('id')->pluck('summary')->all())->toBe([
-            'AI in calls: First look off → on, 1.2 → 1.5 s, 1000 → 800 questions, 15 → 12 cents', 'AI in calls: First look on → off, 1.5 s, 800 questions, 12 cents',
+            'AI in calls: First look off → on, 3.5 → 1.5 s, 1000 → 800 questions, 15 → 12 cents', 'AI in calls: First look on → off, 1.5 s, 800 questions, 12 cents',
         ]);
 });
 

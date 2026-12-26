@@ -117,16 +117,22 @@ struct Played {
     not_asked: Vec<String>,
 }
 
+#[derive(Clone)]
 struct Ask {
     looks: Looks,
     /// `None`: no sentences at all.
     say: Option<Claude>,
-    is_live: bool,
+    /// `Some`: an answer takes as long as it really took, and the relay waits so long for a first look. `None`: every answer out of
+    /// the file is there at once.
+    waits_ms: Option<u64>,
 }
 
-fn switch(world: &World, has_sentences: bool) {
+fn switch(world: &World, ask: &Ask) {
     world.switch(|rows| {
-        if has_sentences {
+        if let Some(ms) = ask.waits_ms {
+            rows["asks"]["first_look"]["timeout_ms"] = json!(ms);
+        }
+        if ask.say.is_some() {
             rows["asks"]["sentence"] = json!({"models": [assist_relay::checks::say::MODEL], "timeout_ms": 1_500, "most_asks": 1_000, "most_cents": 100});
         }
     });
@@ -190,14 +196,14 @@ async fn all(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], ask: &Ask, la
     let lane = || async move {
         let (lane, base) = Lane::new(gate).await;
         let world = World::asking(&base).await;
-        switch(&world, ask.say.is_some());
+        switch(&world, ask);
         let mut played = Vec::new();
         loop {
             let n = next.fetch_add(1, Ordering::SeqCst);
             let Some(row) = rows.get(n) else { return played };
             let mut came = None;
             for _ in 0..PLAYS {
-                lane.begins(text(row, "id"), ask.looks.clone(), ask.say, ask.is_live, &[table.own(row)]);
+                lane.begins(text(row, "id"), ask.looks.clone(), ask.say, ask.waits_ms.is_some(), &[table.own(row)]);
                 let now = once(table, &world, &lane, row).await;
                 if lane.failed() > 0 {
                     break;
@@ -226,6 +232,17 @@ fn within(times: &mut [u64], part: usize) -> f64 {
 
 fn dollars(micro_usd: u64) -> f64 {
     micro_usd as f64 / 1_000_000.0
+}
+
+/// So many questions has an hour of a call in which cards come only when they are needed (the plan of Madad).
+const LOOKS_AN_HOUR: usize = 300;
+const SENTENCES_AN_HOUR: usize = 25;
+
+/// The price of so many of them in one long call: the file is written into the company's memory once and read from it every time.
+fn an_hour(got: &[&Arc<Saved>], times: usize) -> f64 {
+    let warm = dollars(got.iter().map(|saved| saved.micro_usd_when_warm()).sum()) / got.len().max(1) as f64;
+    let first = got.iter().map(|saved| saved.micro_usd).max().map_or(0.0, dollars);
+    warm.mul_add(times as f64, first)
 }
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -276,6 +293,7 @@ struct Written {
     ms: u64,
     first_ms: Option<u64>,
     micro_usd: u64,
+    saved: Arc<Saved>,
 }
 
 /// The numbers in digits, without what stands between them.
@@ -292,7 +310,7 @@ fn written(by: Claude, played: &[Option<Played>]) -> Vec<Written> {
             let is_shown = lines.as_ref().is_some_and(|(say, _)| played.says.iter().any(|shown| shown["text"] == **say));
             let known = numbers(&about.to_string());
             let strange = lines.iter().flat_map(|(say, meaning)| numbers(&format!("{say} {meaning}"))).filter(|number| !known.contains(number)).collect();
-            all.push(Written { row, by: by.name, lines, is_shown, strange, about: about.clone(), ms: saved.ms, first_ms: saved.first_ms, micro_usd: saved.micro_usd });
+            all.push(Written { row, by: by.name, lines, is_shown, strange, about: about.clone(), ms: saved.ms, first_ms: saved.first_ms, micro_usd: saved.micro_usd, saved: saved.clone() });
         }
     }
     all
@@ -339,6 +357,8 @@ async fn judged(gate: &Arc<Gate>, rows: &[Value], all: &[Written], at_once: usiz
 
 struct Run {
     looks: Vec<Claude>,
+    /// Each of them is played once more for each of these times, as quick or slow as the answers really came.
+    waits_ms: Vec<u64>,
     sentences: Vec<Claude>,
     is_judged: bool,
     lanes: usize,
@@ -349,40 +369,54 @@ struct Result {
     report: String,
     sentences: Vec<Value>,
     looks: Vec<(&'static str, Cards)>,
+    waited: Vec<(&'static str, u64, Cards)>,
     leaks: usize,
 }
 
 async fn run(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], how: &Run) -> Result {
     use std::fmt::Write as _;
-    let (mut report, mut notes, mut looks, mut leaks) = (String::new(), String::new(), Vec::new(), 0);
+    let (mut report, mut notes, mut looks, mut waited, mut leaks) = (String::new(), String::new(), Vec::new(), Vec::new(), 0);
     let quiet = rows.iter().filter(|row| expected(row).is_empty()).count();
     let cards: usize = rows.iter().map(|row| expected(row).len()).sum();
     let _ = writeln!(report, "{} calls: {cards} cards must come, {quiet} calls must have none.\n", rows.len());
-    let _ = writeln!(report, "| First look | right card | missed | wrong card | spoke when quiet | whole call right | half, s | 95 of 100, s | within 1.2 s | US$ a look |\n|---|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(report, "| First look | right card | missed | wrong card | spoke when quiet | whole call right | half, s | 95 of 100, s | US$ a look | US$ an hour |\n|---|---|---|---|---|---|---|---|---|---|");
+    let mut in_time = String::from("\n| First look, when the relay waits so long | came in time | right card | missed | wrong card | spoke when quiet | whole call right |\n|---|---|---|---|---|---|---|\n");
     for claude in &how.looks {
-        let ask = Ask { looks: Looks::By(*claude), say: None, is_live: false };
+        let ask = Ask { looks: Looks::By(*claude), say: None, waits_ms: None };
         let played = all(gate, table, rows, &ask, how.lanes).await;
         let all = count(rows, &played);
         let got: Vec<&Arc<Saved>> = played.iter().flatten().flat_map(|played| &played.got).map(|(saved, _)| saved).collect();
         let mut times: Vec<u64> = got.iter().map(|saved| saved.ms).collect();
-        let in_time = times.iter().filter(|ms| **ms <= 1_200).count();
         let price = dollars(got.iter().map(|saved| saved.micro_usd).sum()) / got.len().max(1) as f64;
-        let _ = writeln!(report, "| {} | {} of {cards} | {} | {} | {} | {} of {} | {:.2} | {:.2} | {in_time} of {} | {price:.5} |", claude.name, all.right, all.missed, all.wrong, all.spoke, all.whole, all.calls, within(&mut times, 50), within(&mut times, 95), got.len());
+        let hour = an_hour(&got, LOOKS_AN_HOUR);
+        let _ = writeln!(report, "| {} | {} of {cards} | {} | {} | {} | {} of {} | {:.2} | {:.2} | {price:.5} | {hour:.2} |", claude.name, all.right, all.missed, all.wrong, all.spoke, all.whole, all.calls, within(&mut times, 50), within(&mut times, 95));
         let _ = writeln!(notes, "\n### {}: where it was not right\n{}", claude.name, all.notes.iter().map(|note| format!("- {note}\n")).collect::<String>());
+        for said in rows.iter().zip(&played).flat_map(|(row, played)| played.iter().flat_map(|played| &played.not_asked).map(|said| format!("{}: {said}", text(row, "id")))) {
+            let _ = writeln!(notes, "- the relay did not ask about a line of {said}");
+        }
         leaks += played.iter().flatten().map(|played| played.leaks.len()).sum::<usize>();
         looks.push((claude.name, all));
+        for ms in &how.waits_ms {
+            let played = self::all(gate, table, rows, &Ask { waits_ms: Some(*ms), ..ask.clone() }, how.lanes).await;
+            let all = count(rows, &played);
+            let came = times.iter().filter(|took| *took <= ms).count();
+            let _ = writeln!(in_time, "| {}, {:.1} s | {came} of {} | {} of {cards} | {} | {} | {} | {} of {} |", claude.name, *ms as f64 / 1_000.0, times.len(), all.right, all.missed, all.wrong, all.spoke, all.whole, all.calls);
+            leaks += played.iter().flatten().map(|played| played.leaks.len()).sum::<usize>();
+            waited.push((claude.name, *ms, all));
+        }
     }
+    report.push_str(&in_time);
     // Every model gets the same cards: those that must come.
     let mut all_written = Vec::new();
     for claude in &how.sentences {
-        let ask = Ask { looks: table.looks_right(), say: Some(*claude), is_live: false };
+        let ask = Ask { looks: table.looks_right(), say: Some(*claude), waits_ms: None };
         let rows: Vec<Value> = rows.iter().map(|row| if expected(row).is_empty() && row["help"] != true { json!({"id": row["id"], "file": row["file"], "lines": []}) } else { row.clone() }).collect();
         let played = all(gate, table, &rows, &ask, how.lanes).await;
         leaks += played.iter().flatten().map(|played| played.leaks.len()).sum::<usize>();
         all_written.extend(written(*claude, &played));
     }
     let judged = if how.is_judged { judged(gate, rows, &all_written, how.lanes).await } else { vec![None; all_written.len()] };
-    let _ = writeln!(report, "\n| Sentence | written | shown | held back | of these good (judge) | shown with a fault (judge) | strange number shown | like a person, 1 to 5 | fits, 1 to 5 | first word: half, 95 of 100, s | whole: half, 95 of 100, s | within 1.5 s | US$ a sentence |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(report, "\n| Sentence | written | shown | held back | of these good (judge) | shown with a fault (judge) | strange number shown | like a person, 1 to 5 | fits, 1 to 5 | first word: half, 95 of 100, s | whole: half, 95 of 100, s | within 1.5 s | US$ a sentence | US$ an hour |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let mut sentences = Vec::new();
     for claude in &how.sentences {
         let of: Vec<(&Written, &Option<Value>)> = all_written.iter().zip(&judged).filter(|(written, _)| written.by == claude.name).collect();
@@ -399,7 +433,8 @@ async fn run(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], how: &Run) ->
         let mut first: Vec<u64> = of.iter().filter_map(|(written, _)| written.first_ms).collect();
         let in_time = whole.iter().filter(|ms| **ms <= 1_500).count();
         let price = dollars(of.iter().map(|(written, _)| written.micro_usd).sum()) / of.len().max(1) as f64;
-        let _ = writeln!(report, "| {} | {} | {shown} | {} | {held_good} | {shown_bad} | {strange} | {} | {} | {:.2}, {:.2} | {:.2}, {:.2} | {in_time} of {} | {price:.5} |", claude.name, of.len(), of.len() - shown, mean("like_a_person"), mean("fits_the_moment"), within(&mut first, 50), within(&mut first, 95), within(&mut whole, 50), within(&mut whole, 95), of.len());
+        let hour = an_hour(&of.iter().map(|(written, _)| &written.saved).collect::<Vec<_>>(), SENTENCES_AN_HOUR);
+        let _ = writeln!(report, "| {} | {} | {shown} | {} | {held_good} | {shown_bad} | {strange} | {} | {} | {:.2}, {:.2} | {:.2}, {:.2} | {in_time} of {} | {price:.5} | {hour:.2} |", claude.name, of.len(), of.len() - shown, mean("like_a_person"), mean("fits_the_moment"), within(&mut first, 50), within(&mut first, 95), within(&mut whole, 50), within(&mut whole, 95), of.len());
         for (written, told) in of {
             sentences.push(json!({"call": rows[written.row]["id"], "by": claude.name, "shown": written.is_shown, "text": written.lines.as_ref().map(|lines| &lines.0), "meaning": written.lines.as_ref().map(|lines| &lines.1),
                 "strange": written.strange, "line": written.about["line"], "about": written.about["about"], "facts": written.about["facts"], "ms": written.ms, "judge": told}));
@@ -410,7 +445,7 @@ async fn run(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], how: &Run) ->
         let _ = writeln!(report, "\n**Nothing more was asked: {why}.** Calls without all their answers are not counted.");
     }
     report.push_str(&notes);
-    Result { report, sentences, looks, leaks }
+    Result { report, sentences, looks, waited, leaks }
 }
 
 /// So many of them, from the whole table.
@@ -436,7 +471,7 @@ async fn ask_the_real_claude() {
     drop(key);
     let table = table(&set("REAL_LANG", "en"));
     let rows = some(&table.rows.rows, set("REAL_CALLS", "10").parse().expect("how many calls"));
-    let how = Run { looks: models("REAL_LOOKS", "haiku-5.5,sonnet-5.6,opus-5.6"), sentences: models("REAL_SENTENCES", "opus-5.5-fast,haiku-5.5,sonnet-5.6,opus-5.6"), is_judged: set("REAL_JUDGE", "yes") == "yes", lanes: set("REAL_LANES", "8").parse().expect("lanes") };
+    let how = Run { looks: models("REAL_LOOKS", "haiku-5.5,sonnet-5.6,opus-5.6"), waits_ms: vec![1_200, 2_500, 3_500], sentences: models("REAL_SENTENCES", "opus-5.5-fast,haiku-5.5,sonnet-5.6,opus-5.6"), is_judged: set("REAL_JUDGE", "yes") == "yes", lanes: set("REAL_LANES", "8").parse().expect("lanes") };
     let result = run(&gate, &table, &rows, &how).await;
     std::fs::write(folder.join("report.md"), &result.report).expect("the report");
     std::fs::write(folder.join("sentences.jsonl"), result.sentences.iter().map(|one| format!("{one}\n")).collect::<String>()).expect("the sentences");
@@ -461,7 +496,7 @@ async fn with_the_right_looks_exactly_the_right_cards_come() {
             nothing()
         })
     }));
-    let ask = Ask { looks, say: None, is_live: false };
+    let ask = Ask { looks, say: None, waits_ms: None };
     let played = all(&gate, &table, &table.rows.rows, &ask, 6).await;
     let count = count(&table.rows.rows, &played);
     assert_eq!(count.notes, Vec::<String>::new());
@@ -516,10 +551,15 @@ struct Company {
 impl Company {
     /// `says`: the answer to the question with this number, from 0.
     async fn new(takes: Duration, says: impl Fn(usize, &Value) -> Response + Send + Sync + 'static) -> Company {
+        Company::slow(move |_| takes, says).await
+    }
+
+    /// `takes`: how long the answer to a question takes.
+    async fn slow(takes: impl Fn(&Value) -> Duration + Send + Sync + 'static, says: impl Fn(usize, &Value) -> Response + Send + Sync + 'static) -> Company {
         let asked: Arc<Mutex<Vec<(HeaderMap, Value)>>> = Arc::default();
-        let (all, says): (_, Arc<Says>) = (asked.clone(), Arc::new(says));
+        let (all, says, takes): (_, Arc<Says>, _) = (asked.clone(), Arc::new(says), Arc::new(takes));
         let answer = move |headers: HeaderMap, body: String| {
-            let (all, says) = (all.clone(), says.clone());
+            let (all, says, takes) = (all.clone(), says.clone(), takes.clone());
             async move {
                 let body: Value = serde_json::from_str(&body).expect("JSON");
                 let n = {
@@ -527,7 +567,7 @@ impl Company {
                     all.push((headers, body.clone()));
                     all.len() - 1
                 };
-                sleep(takes).await;
+                sleep(takes(&body)).await;
                 says(n, &body)
             }
         };
@@ -766,7 +806,7 @@ async fn the_whole_run_counts_what_is_there() {
     })
     .await;
     let rows = some(&table.rows.rows, 20);
-    let how = Run { looks: vec![HAIKU, SONNET], sentences: vec![TODAY], is_judged: true, lanes: 4 };
+    let how = Run { looks: vec![HAIKU, SONNET], waits_ms: vec![], sentences: vec![TODAY], is_judged: true, lanes: 4 };
     let gate = company.gate(&folder, 50_000_000);
     let first = run(&gate, &table, &rows, &how).await;
     assert_eq!(gate.over(), None, "{}", first.report);
@@ -797,18 +837,22 @@ async fn the_whole_run_counts_what_is_there() {
     assert_eq!(first.sentences, second.sentences);
 }
 
-/// The real company needs longer than the relay waits (seen on 26 December 2026: all first looks of Haiku). Then a call is played
-/// again with the answer out of the file, and what is counted is the same as with a quick one.
+/// The real company can need longer than the relay waits. Then a call is played again with the answer out of the file, and what is
+/// counted is the same as with a quick one. How many cards our user really sees is counted for each time limit.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_slow_answer_is_counted_like_a_quick_one() {
     let folder = Folder::new("slow");
     let table = table("en");
     let known = table.clone();
-    let company = Company::new(Duration::from_millis(1_500), move |_, body| says(&known.right(&block(body, 1, "call")).unwrap_or_else(nothing).to_string())).await;
+    // Longer than the relay ever waits, or in between, by the length of the line.
+    let company = Company::slow(|body| Duration::from_millis(if block(body, 1, "call")["line"].to_string().len() % 2 == 0 { 3_800 } else { 1_700 }), move |_, body| says(&known.right(&block(body, 1, "call")).unwrap_or_else(nothing).to_string())).await;
     let rows = some(&table.rows.rows, 10);
-    let how = Run { looks: vec![HAIKU], sentences: vec![], is_judged: false, lanes: 5 };
+    let how = Run { looks: vec![HAIKU], waits_ms: vec![1_200, 2_500], sentences: vec![], is_judged: false, lanes: 5 };
     let gate = company.gate(&folder, 50_000_000);
     let result = run(&gate, &table, &rows, &how).await;
     let must: usize = rows.iter().map(|row| expected(row).len()).sum();
     assert_eq!((result.looks[0].1.right, result.looks[0].1.whole), (must, rows.len()), "{}", result.report);
+    let [(_, 1_200, short), (_, 2_500, long)] = &result.waited[..] else { panic!("{}", result.report) };
+    assert!(short.right < long.right && long.right < must, "{}", result.report);
+    assert_eq!((short.wrong, short.spoke, long.wrong, long.spoke), (0, 0, 0, 0), "{}", result.report);
 }
