@@ -85,12 +85,12 @@ it('cleans what somebody typed', function (array $row) {
 it('takes no line whose words say another value than it has', function (array $row) {
     $people = [['id' => 'khalid', 'name' => ['en' => 'Khalid']], ['id' => 'james', 'name' => ['en' => 'James']]];
     $field = $row['field'] ?? 'text';
-    $line = ['id' => 'line', 'group' => 'price_dates', $field => [$row['lang'] => $row['text']], ...array_intersect_key($row, ['value' => 0])];
+    $line = ['id' => 'line', 'group' => 'price_dates', ...($field === 'note' ? ['label' => ['en' => 'Website']] : []), $field => [$row['lang'] => $row['text']], ...array_intersect_key($row, ['value' => 0])];
     $page = fn (array ...$points): array => ['people' => $people, 'points' => [['id' => 'price', 'group' => 'price_dates', 'label' => ['en' => 'Website'], 'value' => ['money' => 500000, 'unit' => 'SAR']], ...$points]];
     $refused = $row['ok'] ? null : 'refused: words and value differ';
     $got = Story::attempt(fn (): array => Body::checked($page($line)));
     expect(is_array($got) ? null : $got)->toBe($refused);
-    if ($field === 'label' || isset($row['value']['of']) || isset($row['value']['rest_of'])) {
+    if ($field !== 'text' || isset($row['value']['of']) || isset($row['value']['rest_of'])) {
         return; // the other side writes neither
     }
     // The same words, written by the other side into a line of their own.
@@ -98,6 +98,15 @@ it('takes no line whose words say another value than it has', function (array $r
     $got = Story::attempt(fn (): array => Body::withChanges(Body::checked($page()), $changes));
     expect(is_array($got) ? null : $got)->toBe($refused);
 })->with(pageRows('words'));
+
+it('takes no line that is made from a value and a no', function (array $row) {
+    $texts = [''];
+    foreach ($row['parts'] as $parts) {
+        $texts = array_merge(...array_map(fn (string $text): array => array_map(fn (string $part): string => trim(str_replace(' ,', ',', $text.' '.$part)), $parts), $texts));
+    }
+    $taken = fn (string $text): bool => is_array(Story::attempt(fn (): array => Body::checked(['people' => [], 'points' => [['id' => 'line', 'group' => 'price_dates', 'text' => [$row['lang'] => $text], 'value' => $row['value']]]])));
+    expect(array_values(array_filter($texts, $taken)))->toBe([])->and(count($texts) > 20)->toBeTrue();
+})->with(pageRows('words_made'));
 
 it('still takes an answer to a page that our reader would refuse today', function () {
     $body = Body::checked(Book::table('agreed_page')['pages']['website']);
@@ -166,7 +175,7 @@ it('lives every life of the table', function (array $row) {
 
 it('runs every group of the table, or says whose it is', function () {
     $groups = array_keys(array_filter(Book::table('agreed_page'), is_array(...)));
-    $here = ['money', 'to_coins', 'days', 'fingerprint', 'forbidden', 'strength', 'lock', 'pages', 'page_fingerprints', 'checked', 'typed', 'words', 'stories'];
+    $here = ['money', 'to_coins', 'days', 'fingerprint', 'forbidden', 'strength', 'lock', 'pages', 'page_fingerprints', 'checked', 'typed', 'words', 'words_made', 'stories'];
     // Which day was meant, what Madad offers, what an AI may put on a page, and two languages that say the same: the rules that
     // prepare a page read these, not the page itself.
     $preparing = ['possible_days', 'recommend', 'gates', 'two_languages'];
