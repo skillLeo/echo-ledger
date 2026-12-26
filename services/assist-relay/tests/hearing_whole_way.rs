@@ -40,6 +40,8 @@ const CUT: &str = "[cut]";
 /// So much sound around its line a second engine gets: 0.3 s before it and after it (plan 10, section 4). A clip that starts at
 /// the pause has edges on whole packets of 20 ms.
 const AROUND_MS: u64 = 300 + 20;
+/// An ear can put the edge of a line so far inside its words. Without this much sound beside it nobody knows whether a word is cut.
+const EDGE_MS: u64 = 150;
 /// A call that this machine was too slow for says nothing about the way: it runs again, so often in all. What left the relay is
 /// looked at every time, and one wrong clip is one too many.
 const TRIES: usize = 3;
@@ -167,8 +169,8 @@ struct Call {
     lines: Vec<Line>,
     sides: [(Side, Vec<Vec<u8>>); 2],
     dictionary: Vec<Sounds>,
-    /// The piece that starts here gets lost.
-    lost_ms: Option<u64>,
+    /// The pieces of the other side that start here get lost.
+    lost_ms: Vec<u64>,
 }
 
 impl Call {
@@ -184,7 +186,7 @@ impl Call {
             lines: Vec::new(),
             sides: [(Side::Them, Vec::new()), (Side::Me, Vec::new())],
             dictionary: Vec::new(),
-            lost_ms: None,
+            lost_ms: Vec::new(),
         };
         // Two people in a room that is not quite silent.
         let mut noise = Numbers::new(7 + number as u64);
@@ -251,9 +253,10 @@ impl Call {
         call
     }
 
-    /// Whether the piece that got lost has sound of this line, as ear 1 puts its edges.
+    /// Whether a piece that got lost can have sound of this line, by what ear 1 says about its edges.
     fn is_lost(&self, line: &Line) -> bool {
-        line.side == Side::Them && self.lost_ms.is_some_and(|lost| lost < line.ear1_ms.1 && line.ear1_ms.0 < lost + 100)
+        let is_in = |lost: &u64| *lost < line.ear1_ms.1 + EDGE_MS && line.ear1_ms.0 < lost + 100 + EDGE_MS;
+        line.side == Side::Them && self.lost_ms.iter().any(is_in)
     }
 
     fn name(&self) -> &'static str {
@@ -526,7 +529,7 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
     for (side, packets) in &call.sides {
         for (n, piece) in packets.chunks(5).enumerate() {
             let from_ms = n as u64 * 100;
-            if call.lost_ms != Some(from_ms) || *side == Side::Me {
+            if !call.lost_ms.contains(&from_ms) || *side == Side::Me {
                 goes.push((from_ms + 100 + call.late_ms, Goes::Piece(*side, from_ms, piece)));
             }
         }
@@ -598,27 +601,59 @@ async fn fifty_of_fifty_lines_reach_the_engines_with_all_their_words_and_no_othe
     assert_eq!(whole, 50);
 }
 
-/// A line with a hole in its sound, at its start, in the middle or at its end, is given to nobody, and the app is told: an engine
-/// would hear a part of it and take that for all. The lines before and after it are as whole as ever.
+/// A line with a hole in its sound is given to nobody, and the app is told: an engine would hear a part of it and take that for
+/// all. That holds beside the edges of ear 1 too, which lie inside the words. The lines around it are as whole as ever, and one
+/// with a hole further away has all its words.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_lost_a_piece_of_its_sound_reaches_no_engine_and_its_neighbours_are_whole() {
     let mut calls = calls();
     calls.truncate(9);
     for call in &mut calls {
-        // The line before, the line itself, and the one after it.
-        call.lines.truncate(3);
-        let until_ms = call.lines[2].ends_ms + 500;
-        for (_, packets) in &mut call.sides {
-            packets.truncate((until_ms / 100 * 5) as usize);
-        }
-        // Every language with each of the three holes. The first line has no early start, the second one has.
-        let line = &call.lines[1];
-        let hole = [line.ear1_ms.0, line.from_ms.midpoint(line.to_ms), line.ear1_ms.1 - 1][call.number / 3];
-        call.lost_ms = Some(hole / 100 * 100);
-        assert!(call.is_lost(line) && !call.is_lost(&call.lines[2]));
+        // Two lines of each call, so that every language has each kind. The first line has no early start, these have.
+        let (one, two) = (&call.lines[1], &call.lines[4]);
+        let hole = |at_ms: u64| at_ms / 100 * 100;
+        let inside = [one.ear1_ms.0, one.from_ms.midpoint(one.to_ms), one.ear1_ms.1 - 1][call.number / 3];
+        let (first, last) = (hole(two.from_ms), hole(two.to_ms - 1));
+        let (from_ms, to_ms) = two.ear1_ms;
+        let (beside, ear1_ms) = match call.number / 3 {
+            // The first sound of the line is gone, and ear 1 says that it begins right behind that.
+            0 => (first, (first + 100, to_ms)),
+            // The same at its end.
+            1 => (last, (from_ms, last - 10)),
+            // This one lies before the line.
+            _ => (hole(from_ms - EDGE_MS) - 100, (from_ms, to_ms)),
+        };
+        call.lost_ms = vec![hole(inside), beside];
+        call.lines[4].ear1_ms = ear1_ms;
+        let lost: Vec<bool> = call.lines.iter().map(|line| call.is_lost(line)).collect();
+        assert_eq!(lost, [false, true, false, false, call.number < 6], "call {}", call.number);
     }
-    let whole = run_and_check(&calls).await;
-    assert_eq!(whole, 9 * 2);
+    assert_eq!(run_and_check(&calls).await, 6 * 3 + 3 * 4);
+}
+
+/// Sound that comes later than the relay waits for it: a line gets no clip then, and never one without its last word.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_whose_last_sound_is_too_late_reaches_no_engine() {
+    let mut calls = calls().split_off(4);
+    for (call, late_ms) in calls.iter_mut().zip([1_150, 1_250, 1_350, 1_450, 1_550, 1_650]) {
+        call.late_ms = late_ms;
+    }
+    let calls: Vec<&Call> = calls.iter().collect();
+    let (apps, left) = run(&calls).await;
+    let (mut wrong, mut known, mut told) = (Vec::new(), vec![false; left.len()], 0);
+    for (call, app) in calls.iter().zip(&apps) {
+        looks_at(call, app, &left, &mut known, &mut wrong);
+        told += app.no_clip.iter().filter(|why| *why == "not_yet").count();
+    }
+    wrong.extend(unknown(&left, &known));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(told > 0, "no line was too late");
+}
+
+/// The clips that hold no line of any call.
+fn unknown<'a>(left: &'a [Left], known: &'a [bool]) -> impl Iterator<Item = String> + 'a {
+    let clips = left.iter().zip(known).filter(|(_, known)| !**known).map(|(clip, _)| clip);
+    clips.map(|clip| format!("no line of any call in {} ms for {}: {}", clip.ms, clip.engine, clip.text()))
 }
 
 /// Runs the calls and looks at every clip that left. How many lines reached an engine whole and alone.
@@ -641,9 +676,7 @@ async fn run_and_check(calls: &[Call]) -> usize {
                 wrong.extend(missing);
             }
         }
-        for clip in left.iter().zip(&known).filter(|(_, known)| !**known).map(|(clip, _)| clip) {
-            wrong.push(format!("no line of any call in {} ms for {}: {}", clip.ms, clip.engine, clip.text()));
-        }
+        wrong.extend(unknown(&left, &known));
         println!("{whole} lines whole and alone until now, {} clips", left.len());
         assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
         calls = again;
