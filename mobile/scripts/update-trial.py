@@ -173,10 +173,15 @@ def not_ours(screen):
 
 
 def no_sheet():
-    """What's new may slide over any page a moment after the sign-in: it is closed."""
-    sheet = find(nodes(), "Got it")
-    if sheet:
-        tap(sheet)
+    """A sheet may slide over any page: What's new after the sign-in, the question about the Record tile after the first
+    recording. Each is closed as a person does it, with its own "no" first."""
+    for _ in range(4):
+        screen = nodes()
+        button = find(screen, "Got it", "Not now") or (find(screen, "Close sheet") and find(screen, "Close"))
+        if not button:
+            return
+        tap(button)
+        time.sleep(2)
 
 
 def settle(sign_in, name):
