@@ -10,9 +10,8 @@ use crate::allowed::{Allowed, Part, Role, Val};
 use crate::input::{Lang, Names, Rule};
 use crate::read_back::{MAX_POINTS, POINT_WORDS};
 use crate::ready::{MAX_WORDS, Sentence};
-use crate::rule::{Calendar, tells};
+use crate::rule::{Calendar, names_day, tells};
 use crate::table::{Known, Phrases, bare, cover, words};
-use crate::typed_day;
 use crate::value::{Fit, Kind, What, fits};
 use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short, words_of};
 
@@ -408,12 +407,13 @@ pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule]) -> bool {
         return true;
     }
     let allowed = Allowed::new(today);
-    let cal = Calendar::new(&allowed);
-    let values = rules.iter().filter_map(|r| What::of(r.value.as_ref()?, allowed.today));
-    let told: Vec<What> = values.chain(rules.iter().flat_map(Rule::said).cloned()).chain(rules.iter().flat_map(Rule::typed_days)).collect();
-    if typed_day::could_tell(text, &told, &cal) {
+    // A day can be typed in more ways than anybody can list, so while a rule is about one, nothing that was typed leaves.
+    if rules.iter().any(|rule| rule.is_about_a_day(allowed.today)) {
         return true;
     }
+    let cal = Calendar::new(&allowed);
+    let values = rules.iter().filter_map(|r| What::of(r.value.as_ref()?, allowed.today));
+    let told: Vec<What> = values.chain(rules.iter().flat_map(Rule::said).cloned()).collect();
     [text, &spelled(text)].into_iter().any(|text| {
         let reads = |lang: Lang| Ctx { v: View::new(text, lang, &allowed), allowed: &allowed, rules, table: false, read_back: false, aloud: true, most: 0 };
         let guards: [Guard; 4] = [private_value, private_open, private_text, limit];
@@ -450,6 +450,11 @@ fn spelled(text: &str) -> String {
         all.push(' ');
     }
     all
+}
+
+/// A day in the words of a rule, read as each language: "bees tareekh", the 20th.
+pub(crate) fn reads_a_day(text: &str) -> bool {
+    READERS.iter().flat_map(|(lang, _)| read(text, Some(lang))).filter_map(|f| What::read(&f)).any(|what| names_day(&what))
 }
 
 /// The values in the words of a rule: "not below 4,500", "never on a Friday". They are heard as in a sentence.

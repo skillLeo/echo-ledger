@@ -8,8 +8,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as J};
 
-use crate::check::said_in;
+use crate::check::{reads_a_day, said_in};
 use crate::date::Day;
+use crate::rule::names_day;
 use crate::typed_day;
 use crate::value::What;
 use crate::view::{Word, words_of};
@@ -152,6 +153,9 @@ pub struct Rule {
     words: [OnceLock<Vec<Vec<Word>>>; 3],
     #[serde(skip)]
     said: OnceLock<Vec<What>>,
+    /// Its words speak of a day.
+    #[serde(skip)]
+    has_day: OnceLock<bool>,
 }
 
 macro_rules! prints_no_content {
@@ -178,9 +182,11 @@ impl Rule {
         self.words[lang as usize].get_or_init(|| self.texts().map(|text| words_of(text, lang)).collect())
     }
 
-    /// The days of the week in them as people type them: "jume ko kabhi nahi".
-    pub(crate) fn typed_days(&self) -> impl Iterator<Item = What> {
-        self.texts().flat_map(typed_day::said_in)
+    /// Whether it is about a day: by its value, by a day or a length of time in its words, or by its words as people type them.
+    pub(crate) fn is_about_a_day(&self, today: Option<Day>) -> bool {
+        let value = self.value.as_ref().and_then(|value| What::of(value, today));
+        let has_day = || self.said().iter().any(names_day) || self.texts().any(|text| typed_day::is_about_a_day(text) || reads_a_day(text));
+        value.is_some_and(|value| names_day(&value)) || *self.has_day.get_or_init(has_day)
     }
 
     /// The numbers, days and times in them. Many rules have no other value: "never on a Friday".

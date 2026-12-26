@@ -56,7 +56,7 @@ fn same_clock(a: &What, b: &What) -> bool {
 }
 
 /// A length of time in days. None for anything else, also for "three installments".
-pub(crate) fn in_days(what: &What) -> Option<f64> {
+fn in_days(what: &What) -> Option<f64> {
     let What::Count { kind: Kind::Length, n, unit } = what else { return None };
     match base(*n, unit) {
         (n, "minute") => Some(n / 1440.0),

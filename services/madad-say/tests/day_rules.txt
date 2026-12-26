@@ -1,0 +1,131 @@
+# The words of a rule whose value is a price. `day`: they speak of a day too, so nothing that is typed goes to a model while it stands.
+# `price`: they do not, and everything is as it was. Everything is invented.
+# A day of the week.
+day|7,000 at most, and never on a Friday
+day|7,000 at most, not on fri
+day|7,000 at most, not fri/sat
+day|7,000 at most, closed Fridays
+day|7,000 at most, closed on firday
+day|7,000 at most, not on thrusday
+day|7,000 at most, FriSat closed
+day|7,000 at most, not before sat
+day|7,000 at most, only mon to thu
+day|7,000 at most, jume ko kabhi nahi
+day|7,000 at most, jumma ko nahi
+day|7,000 at most, jumeraat ke baad nahi
+day|7,000 at most, pir ko nahi
+day|7,000 at most, itwar band
+day|7,000 at most, hafte ko nahi
+day|زیادہ سے زیادہ 7000، جمعہ کو نہیں
+day|زیادہ سے زیادہ 7000، جمعے کو نہیں
+day|زیادہ سے زیادہ 7000، جمعتہ المبارک کو نہیں
+day|زیادہ سے زیادہ 7000، جمعرات کے بعد نہیں
+day|زیادہ سے زیادہ 7000، پیر کو نہیں
+day|زیادہ سے زیادہ 7000، ہفتے کو نہیں
+day|بحد أقصى 7000 وليس يوم الجمعة
+day|بحد أقصى 7000 والجمعة لا
+day|بحد أقصى 7000 وليس بعد الخميس
+day|بحد أقصى 7000 ويوم الأحد لا
+# A date and a month.
+day|7,000 at most, not before 20 January
+day|7,000 at most, not before the 20th
+day|7,000 at most, not before 20/1
+day|7,000 at most, not before 20.01.27
+day|7,000 at most, not before 2027-01-20
+day|7,000 at most, not in January
+day|7,000 at most, bees tareekh se pehle nahi
+day|7,000 at most, 20 tareekh se pehle nahi
+day|7,000 at most, janwari mein nahi
+day|زیادہ سے زیادہ 7000، بیس جنوری سے پہلے نہیں
+day|زیادہ سے زیادہ 7000، ۲۰ تاریخ سے پہلے نہیں
+day|زیادہ سے زیادہ 7000، جنوری میں نہیں
+day|بحد أقصى 7000 وليس قبل 20 يناير
+day|بحد أقصى 7000 وليس قبل ٢٠/١
+day|بحد أقصى 7000 وليس في يناير
+day|بحد أقصى 7000 وليس قبل ٢٠ كانون الثاني
+day|بحد أقصى 7000 وليس في شهر رجب
+# The weekend and a day off.
+day|7,000 at most, not at the weekend
+day|7,000 at most, not on the week-end
+day|7,000 at most, not on weekends
+day|7,000 at most, never on our day off
+day|7,000 at most, not on a holiday
+day|7,000 at most, weekend par nahi
+day|7,000 at most, chutti wale din nahi
+day|زیادہ سے زیادہ 7000، ویک اینڈ پر نہیں
+day|زیادہ سے زیادہ 7000، چھٹی کے دن نہیں
+day|بحد أقصى 7000 وليس في عطلة نهاية الأسبوع
+day|بحد أقصى 7000 وليس في الويكند
+day|بحد أقصى 7000 وليس يوم العطلة
+# The end of a month, and other parts of the year.
+day|7,000 at most, not at month end
+day|7,000 at most, not at the end of the month
+day|7,000 at most, not at the end of the year
+day|7,000 at most, not in the first week of the month
+day|7,000 at most, not next month
+day|7,000 at most, mahine ke aakhir mein nahi
+day|7,000 at most, mahine ke shuru mein nahi
+day|زیادہ سے زیادہ 7000، مہینے کے آخر میں نہیں
+day|زیادہ سے زیادہ 7000، سال کے آخر میں نہیں
+day|بحد أقصى 7000 وليس في نهاية الشهر
+day|بحد أقصى 7000 وليس في آخر السنة
+day|بحد أقصى 7000 وليس في بداية الشهر
+# Tomorrow and the other days near to today.
+day|7,000 at most, not tomorrow
+day|7,000 at most, not tmrw
+day|7,000 at most, not today
+day|7,000 at most, not the day after
+day|7,000 at most, kal nahi
+day|7,000 at most, parson nahi
+day|زیادہ سے زیادہ 7000، کل نہیں
+day|زیادہ سے زیادہ 7000، آج نہیں
+day|بحد أقصى 7000 وليس بكرة
+day|بحد أقصى 7000 وليس غداً
+day|بحد أقصى 7000 وليس اليوم
+# A feast, and a length of time.
+day|7,000 at most, not before Eid
+day|7,000 at most, not in Ramadan
+day|7,000 at most, not at Christmas
+day|زیادہ سے زیادہ 7000، عید سے پہلے نہیں
+day|زیادہ سے زیادہ 7000، رمضان میں نہیں
+day|بحد أقصى 7000 وليس قبل العيد
+day|بحد أقصى 7000 وليس في رمضان
+day|7,000 at most, and we need three weeks
+day|7,000 at most, ready within 10 days
+day|زیادہ سے زیادہ 7000، تین ہفتے چاہییں
+day|بحد أقصى 7000 ونحتاج ثلاثة أسابيع
+# Only a price, a share, a number or a name.
+price|never below 7,000 for the website
+price|our lowest is 7,000
+price|7,000 is the most we pay
+price|7,000 per page is too much
+price|7,000 at most for the two of us
+price|7,000 at most, half now and half later
+price|7,000 at most, 50/50
+price|7,000 at most, 1/2 now
+price|7,000 at most, support is 24/7
+price|7,000 at most for 5 pages
+price|7,000 at most for 12 photos and 2 videos
+price|7,000 at most, you may go to 6,500 first
+price|7,000 at most, they sat on the offer
+price|7,000 at most for the shop near the sun
+price|7,000 at most, tell nobody
+price|7,000 at most for the Nissan
+price|keep the partnership with Zahid secret
+price|do not tell them that the designer left
+price|7000 se kam nahi
+price|7000 se zyada nahi dena
+price|is se zyada nahi, 7000 aakhri hai
+price|paise jama hone tak 7000
+price|website ke 7000 se kam nahi
+price|7000 per page nahi
+price|سات ہزار سے کم نہیں
+price|ویب سائٹ کے سات ہزار سے زیادہ نہیں
+price|انہیں نہ بتائیں کہ ڈیزائنر چلا گیا
+price|پیسے جمع ہونے تک 7000
+price|لا أقل من 7000 للموقع
+price|آخر سعر 7000
+price|بحد أقصى 7000 لأحد الموظفين
+price|بحد أقصى 7000 لاثنين من المصممين
+price|بحد أقصى 7000 لأربع صور
+price|لا تخبرهم أن المصمم ترك العمل
