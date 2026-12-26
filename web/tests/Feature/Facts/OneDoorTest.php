@@ -53,6 +53,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/AfterCall.php',
     // The draft of a page after a call, which only its owner sees: made from the facts of their own call.
     'app/Services/Madad/Agreed/Draft/PageMaker.php',
+    // "Check": its owner makes the page of what they looked at, and sees what was heard in their own call while it is prepared.
+    'app/Services/Madad/Checking/CheckPage.php', 'app/Services/Madad/Checking/HeardSoFar.php',
     // What they typed in place of a value.
     'app/Services/Madad/Correction.php',
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
