@@ -1178,7 +1178,8 @@ the call has used of its limits stays used. A connection may name 20 records; on
 - `names` `{"names": [{"id", "kind"?, "forms": ["…"]}]}`: the people, companies, places and products of this call, the
   likeliest first, each as it is written in every alphabet. The engines listen for them. Sent after `ready`, and again
   when they change; the newest list counts, at most 500. In `forms` one of more than 120 characters is left out, and of the
-  others the first 16 spellings of a name count, so the usual ones stand first. A call without names is usual.
+  others the first 16 spellings of a name count, so the usual ones stand first. A call without names is usual. The app need not
+  send any: the relay takes the names of the open file from its pack, and says what it has ("names", below).
 - `ticket` `{"token": "…"}`: a newer ticket, before the old one ends. A right it does not name any more stops at once.
 
 ```json
@@ -1382,6 +1383,31 @@ it passes on.
   can read what it gives, and then the relay asks again,
   after 1 second and then after twice as long each time, 30 seconds at most. An old pack counts while a newer one is on its way.
   The app says in `call.state.pack` never more than this: without `ready` no window says "Nothing to fix" (contract, section 6.4).
+- `names` `{"file_id"?, "names": [{"id", "kind"?, "forms": ["…"]}]}`: the names this relay works with in this call, the likeliest first,
+  each with its spellings, in the form of the app's own `names`. The second ear listens for them, a doubt about a name and a listen again
+  are judged with them, and a translation is written with them; with the same list the app checks a line and its translation.
+  - What is in it: the names of the app's own `names`, then those of the pack of the open file. Each stands there once: two that share
+    a spelling are one, with the spellings of both and the `id` of the first. `kind` is `person`, `company`, `place` or `product`; a word our user
+    corrected comes as `product`.
+  - At most 500 names, 16 spellings of each, 120 characters a spelling and 60,000 bytes for all; what is less likely is left out, here and
+    for the engines alike. A spelling that holds a number, in digits or in words, is in no list: no price, no day, no telephone number. Nothing
+    of the private rules is in it, and no fact.
+  - When: always the whole list, and the newest one counts. After the app has named its record, as soon as the pack is there, and so before
+    the first result that was made with it. Again when the pack brings other names, when the app sends other ones, and when our user picks
+    another file or it is taken away: then the names of the old file go at once, before the new pack is asked for, and `names: []`
+    says that there are none. The same list is not sent twice in a row on one connection.
+  - `ready` and a new record take the list away. A relay that knows the call sends it again after the first message that names the record. No such message
+    means no names: a call without a file, a file without names, a pack that cannot be had, a ticket without the right `checks`, or a relay before
+    this. The app then does as it does today.
+  - `file_id` is the file whose names are among them; missing: they are only the app's own. When our user has picked another file by now, the
+    app drops the message. The list is for the app's own checks: it goes to no window, no web page, no snapshot and no log.
+
+```json
+{"type": "names", "call": "c_1", "file_id": "p_1", "names": [
+  {"id": "n-c7", "kind": "person", "forms": ["Yusuf Haddad", "يوسف حداد", "یوسف حداد"]},
+  {"id": "n-k3", "kind": "product", "forms": ["Zentrix"]}]}
+```
+
 - `result` `{"line_id", "text", "of", "data"}`: `text` is the exact `heard` it was made from; when the line says something
   else by now, the app drops the result.
   - `of: "ear2"`: `data` is what the app's keeper takes for a settled line: `shown`, `ears`, `ear2` and `facts`
