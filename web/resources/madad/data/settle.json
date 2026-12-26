@@ -8574,17 +8574,17 @@
   },
   {
    "id": "W794",
-   "name": "two misspelled numbers in one line: the first may be 29,000 or 31,000 and stays a guess when the second one is read",
+   "name": "two misspelled numbers in one line: the first may be 40,000 or 46,000 and stays a guess when the second one is read",
    "lang": "ur",
-   "ear1": "پہلی قیمت 31,000 روپے ہے اور دوسری 74,000 روپے",
-   "ear2": "پہلی قیمت اتیس ہزار روپے ہے اور دوسری چوتر ہزار روپے",
+   "ear1": "پہلی قیمت 46,000 روپے ہے اور دوسری 74,000 روپے",
+   "ear2": "پہلی قیمت چھالیس ہزار روپے ہے اور دوسری چوتر ہزار روپے",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 0,
    "quiet": 1,
    "clear": 1,
    "word": null,
-   "shown": "پہلی قیمت 31,000 روپے ہے اور دوسری 74,000 روپے"
+   "shown": "پہلی قیمت 46,000 روپے ہے اور دوسری 74,000 روپے"
   },
   {
    "id": "W795",
@@ -8613,6 +8613,34 @@
    "clear": 0,
    "word": null,
    "shown": "ہم بارہ ہزار ڈبے دے سکتے ہیں"
+  },
+  {
+   "id": "W819",
+   "name": "30% beside a word that is nearer to \"thirteen\": these two are always mixed up, so it is a question and no spelling of 30",
+   "lang": "ar",
+   "ear1": "نسبة الخصم 30%",
+   "ear2": "نسبة الخصم تيرتين برسنت",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "نسبة الخصم 30%"
+  },
+  {
+   "id": "W820",
+   "name": "13% beside the same word: thirteen is the nearest number",
+   "lang": "ar",
+   "ear1": "نسبة الخصم 13%",
+   "ear2": "نسبة الخصم تيرتين برسنت",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "نسبة الخصم 13%"
   }
  ]
 }

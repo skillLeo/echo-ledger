@@ -17,7 +17,7 @@ use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
 use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, line_said, lists, or_a_thousandth, spellings, which_day};
-use crate::spelled::{CLEARLY, Role, near_numbers};
+use crate::spelled::{CLEARLY, Near, Role, near_numbers};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -571,7 +571,10 @@ fn read_as(own: &Line, text: &str, f: &Fact, r: &Range<usize>, lang: &str, tries
         let toks = &own.toks[at.clone()];
         let word: String = toks.iter().map(|t| t.word.as_str()).collect();
         let near = near_numbers(&word, spellings(lang, toks[0].latin));
-        for one in &near {
+        // تيرتين is nearer to thirteen than to thirty, and every ear mixes these two up: this one heard the other of them
+        let is_teen = |teen: f64, ten: f64| (13.0..20.0).contains(&teen) && (teen - 10.0) * 10.0 == ten;
+        let is_other = |x: &Near| x.wrong >= near[0].wrong + CLEARLY && (is_teen(near[0].spelling.value, x.spelling.value) || is_teen(x.spelling.value, near[0].spelling.value));
+        for one in near.iter().filter(|x| !is_other(x)) {
             // a line full of such words costs no more than any other: the rest stays as the ears wrote it
             *tries = tries.checked_sub(1)?;
             let mut said = own.said.clone();
