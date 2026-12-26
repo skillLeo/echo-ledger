@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\RequestUpload;
 use App\Models\User;
+use App\Services\Documents\DocumentText;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\ProjectFacts;
 use Closure;
@@ -48,6 +49,15 @@ final class ReadPapers
         }
         if ((is_string($from) || $isReady) && ReadForFacts::isOpen()) {
             self::later($paper->id, static fn (self $papers) => $papers->arrived($paper->id));
+        }
+    }
+
+    /** RequestUpload::saved: what somebody sent through a link is a file of the project now. A photo of theirs was not stored before. */
+    public static function sent(RequestUpload $upload): void
+    {
+        $paper = $upload->wasChanged('client_file_id') ? $upload->client_file_id : null;
+        if ($paper !== null && ReadForFacts::isOpen()) {
+            self::later($paper, static fn (self $papers) => $papers->arrived($paper));
         }
     }
 
@@ -141,6 +151,10 @@ final class ReadPapers
         $file = $paper === null ? null : Client::acrossPeople()->whereKey($paper->client_id)->where(['workspace_id' => $paper->workspace_id, 'user_id' => $paper->user_id])->first();
         $person = $file === null ? null : User::query()->find($file->user_id);
         if ($paper === null || $file === null || $person === null || ! $this->mayRead($file, $person)) {
+            return;
+        }
+        // A photo is ready before it is stored. sent() comes again when it is.
+        if ($paper->path === null && DocumentText::isImage($paper->mime)) {
             return;
         }
         // One that came through a request link is a stranger's: it costs nothing before the person said yes, however short it is.

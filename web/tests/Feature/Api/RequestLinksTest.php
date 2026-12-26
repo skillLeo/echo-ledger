@@ -328,6 +328,20 @@ describe('the page', function () {
         visitor($this)->postJson(parse_url($link['url'], PHP_URL_PATH)."/files/{$id}/complete")->assertOk()->assertExactJson(['status' => 'ready']);
     });
 
+    it('stores a file of somebody else outside of any transaction, so that nothing of its owner waits for it', function () {
+        $link = requestLink($this);
+        [$began, $levels] = [DB::transactionLevel(), []];
+        DB::listen(function ($query) use (&$levels): void {
+            if (preg_match('/^(insert into|update) .client_files.|^update .request_uploads. set .client_file_id/', $query->sql, $what) === 1) {
+                $levels[] = [str_replace(['"', '`'], '', $what[0]), DB::transactionLevel()];
+            }
+        });
+        sendWhole($this, $link['url'], 'The website is 5,000 riyals.', 'offer.txt')->assertOk();
+
+        // The row, then its bytes, and only then the short moment in which its place and its sender are written together.
+        expect(array_slice($levels, 0, 3))->toBe([['insert into client_files', $began], ['update client_files', $began + 1], ['update request_uploads set client_file_id', $began + 1]]);
+    });
+
     it('keeps a document\'s parts when storing it fails, with no row left behind, and complete can be sent again', function () {
         $link = requestLink($this);
         $text = "Plain notes from the client.\n";

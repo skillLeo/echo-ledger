@@ -858,7 +858,7 @@ final class ClientWorkspace
      * cannot hold it. [$counted] bytes of it are counted already (since 2.0.0-cc, a request message's part, held with
      * its submission): only what the file adds needs room, and a file that adds nothing is never refused.
      */
-    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId, int $counted = 0, bool $readPhoto = false): ClientFile
+    public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId, int $counted = 0, bool $readPhoto = false, ?Closure $stored = null): ClientFile
     {
         $image = str_starts_with($mime, 'image/');
         $isRead = ! $image || $readPhoto;
@@ -882,14 +882,23 @@ final class ClientWorkspace
         $files = app(RecordingFiles::class);
         try {
             $files->encryptInto($plainPath, $relative, $file->id);
+            // Storing takes its time, so only what follows is one transaction: nobody waits for the bytes of a file.
+            $isThere = DB::transaction(static function () use ($file, $relative, $stored): bool {
+                // Its project was deleted while it was encrypted: the row went with it, and nothing would ever find the file again.
+                if (ClientFile::query()->withoutGlobalScopes()->whereKey($file->id)->update(['path' => $relative]) === 0) {
+                    return false;
+                }
+                $stored === null ?: $stored($file);
+
+                return true;
+            });
         } catch (Throwable $e) {
             // No row without its file. A bucket may have kept what it was sent with only its answer lost: that goes too.
             $files->erase($relative);
             $file->delete();
             throw $e;
         }
-        // Its project was deleted while it was encrypted: the row went with it, and nothing would ever find the file again.
-        if (ClientFile::query()->withoutGlobalScopes()->whereKey($file->id)->update(['path' => $relative]) === 0) {
+        if (! $isThere) {
             $files->erase($relative);
             throw new ApiError(404, 'client_not_found', 'Project not found.');
         }
