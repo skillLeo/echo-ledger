@@ -566,21 +566,33 @@ After the call the server adds `final_checked` and `final_same` (what the best e
 
 ### When a paper is read for facts
 
-A PDF, a Word file, an Excel file, a text file and pasted text of a project give facts too, with the page, the cell or the line
+A PDF, a photo of a paper, a Word file, an Excel file, a text file and pasted text of a project give facts too, with the page, the cell or the line
 as their place. Nothing from a paper is ever "agreed": at most it was offered, and a number that only one of two readers saw
-waits for the person's look (`check`). No address starts it; the server does, for the person who made the project:
+waits for the person's look (`check`).
+
+- **Words that a model read** (a scan, a photo, a PDF in Arabic or Urdu) are read a second time, from the two halves of the page,
+  drawn larger. A line that the two do not have the same, letter by letter, gives only facts that wait (`proof_state` `waiting`), also a
+  name, a condition or a day. Without a second reading all lines of the page wait. A line in which a stamp or a stain hides
+  something gives nothing, and the reading ends with the reason `pages`.
+- **Tables:** each number is looked at with the head of its column. A row says "Item: Care | Price SAR: 750", a column of days
+  says of what ("Date (Painting): 15/01/2027"). Where nobody can tell which head belongs to a cell, there is none.
+- **A share of a price** ("30 percent more") is a `condition` with its words, never a `price`.
+
+No address starts it; the server does, for the person who made the project:
 
 - **By itself:** a paper of at most 10 pages that came in the last 7 days, when it fits into what is left of the project's month.
 - **After a yes to its price:** a longer one and every older one. Its pages are counted for nothing (those with a word or a
   picture on them; 3,000 letters of a file without pages count as one). Until the yes its `state` in the list of sources
   (MM-15) is `null`. The addresses for the price and the yes come with their page.
-- **Once:** the very same paper twice in one project is read once. A picture is not read for facts yet.
+- **Its price:** 6 US cents for each question of up to five pages and 3 for each page, several papers added up one by one: more than was paid for
+  the first ones, never less.
+- **Once:** the very same paper twice in one project is read once.
 - A paper that is deleted takes along what it said, also what the person answered. One that moves to another project is
   forgotten in the old one and counts as new there, or as old when it came more than 7 days ago.
 
 ### `GET /api/madad/projects/{project}/files/{file}/pages/{page}`
 
-One page of a PDF as a picture, for "Check this": the person looks at the page a fact came from. App token, right
+One page of a PDF, or a photo of a paper as its page 1, as a picture, for "Check this": the person looks at the page a fact came from. App token, right
 `library:read`, flag `md_people`. `page` counts from 1; it is the number in a fact's place (`P2:L14` is line 14 of page 2).
 
 Answers `200` with `image/png`, at most 1568 pixels on the long side, and `Cache-Control: no-store, private`. The server makes

@@ -14,7 +14,7 @@ use App\Services\Madad\KeyFacts\Text;
 final readonly class TwoReadings
 {
     /** What a reader writes in the place of what it cannot read for certain (PageWords). */
-    private const UNREAD = '[?]';
+    public const UNREAD = '[?]';
 
     /** Signs that a line cannot hold: a point inside a number, and two numbers beside each other. */
     private const POINT = "\x01";

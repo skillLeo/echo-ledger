@@ -312,10 +312,10 @@ final class PaperReader
         if ($own === []) {
             return self::not('broken');
         }
-        $text = $this->pages->read($pdf, function (array $pages) use ($pdf, $own, $pay): array {
+        $text = $this->pages->read($pdf, function (array $pages) use ($pdf, $own, $pay, $until): array {
             $mine = array_values(array_intersect($pages, $own));
 
-            return $mine === [] ? [] : $this->words->of($pdf, $mine, $pay);
+            return $mine === [] ? [] : $this->words->of($pdf, $mine, $pay, $until);
         });
         if (! $text->ok()) {
             return self::not(self::why($text->state));
@@ -332,7 +332,13 @@ final class PaperReader
         $doubt = DocumentLines::inDoubt($upTo, $this->words->again($pdf, array_column($byModel, 'number'), $pay, $until));
 
         return ['why' => null, 'lines' => $lines, 'doubt' => $doubt, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => max($own) === max($filled),
-            'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && $page->state === PdfPage::BROKEN)];
+            'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && ($page->state === PdfPage::BROKEN || self::hasGaps($page)))];
+    }
+
+    /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */
+    private static function hasGaps(PdfPage $page): bool
+    {
+        return $page->by === PdfPage::MODEL && str_contains($page->text, TwoReadings::UNREAD);
     }
 
     /**
@@ -348,7 +354,7 @@ final class PaperReader
         } catch (RuntimeException) {
             return self::not('broken'); // Its header says that it is a picture, and the rest of it is none.
         }
-        $page = PageText::fromPicture(1, $this->words->ofPhoto($picture, $pay));
+        $page = PageText::fromPicture(1, $this->words->ofPhoto($picture, $pay, $until));
         $text = new PdfText(PopplerTool::OK, [$page]);
         $lines = DocumentLines::ofPdf($text, [], []);
         if (self::letters($lines) > self::ON_PAGES) {
@@ -356,7 +362,7 @@ final class PaperReader
         }
         $again = $lines === [] ? null : $this->words->photoAgain(DocumentText::scaledPhoto($photo, PageWords::LARGE), $pay, $until);
 
-        return ['why' => null, 'lines' => $lines, 'doubt' => DocumentLines::inDoubt($text, [1 => $again]), 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($text, [], $sure), 'from' => 0, 'to' => count($lines), 'last' => true, 'missed' => $page->state === PdfPage::BROKEN];
+        return ['why' => null, 'lines' => $lines, 'doubt' => DocumentLines::inDoubt($text, [1 => $again]), 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($text, [], $sure), 'from' => 0, 'to' => count($lines), 'last' => true, 'missed' => $page->state === PdfPage::BROKEN || self::hasGaps($page)];
     }
 
     /**

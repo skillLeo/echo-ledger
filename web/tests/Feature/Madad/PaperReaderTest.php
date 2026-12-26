@@ -252,6 +252,16 @@ describe('a PDF', function (): void {
         'nobody read it again' => [null, ['person' => 'waiting', 'condition' => 'waiting']],
     ]);
 
+    it('takes nothing from a line in which a stamp hides a number, and says that something could not be read', function () {
+        $says = "Offer\nThe website is [?]00 riyals.\nThe app is 3,000 riyals.";
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', '00 riyals', 'price', 'offered', topic: 'Website'), new Claim('P1:L3', 'The app is 3,000 riyals', 'price', 'offered', topic: 'App')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $says)], [wordsOfPage(1, $says), wordsOfPage(2, '')]]));
+
+        expect(paperFacts($paper))->toHaveCount(1)->and(paperFacts($paper)[0])->toStartWith('P1:L3')->toEndWith('3000 waiting')->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'pages']);
+    });
+
     it('is not read a second time when the first one took long, so that the paper is still read, and all of it waits', function () {
         $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
         $slow = function (): array {

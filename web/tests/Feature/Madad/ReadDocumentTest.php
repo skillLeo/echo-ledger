@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use App\Exceptions\ApiError;
+use App\Models\Client;
+use App\Models\ClientFact;
+use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\Documents\PageText;
 use App\Services\Documents\PdfPage;
@@ -17,6 +20,7 @@ use App\Services\Madad\Reading\PageWords;
 use App\Services\Usage\UnusableAnswer;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -28,6 +32,7 @@ beforeEach(fn () => madadOpen(base_path('routes/madad')));
 require_once dirname(__DIR__, 2).'/Support/left_behind.php';
 require_once __DIR__.'/Support/page_answers.php';
 require_once __DIR__.'/Support/page_pdf.php';
+require_once __DIR__.'/Support/paper_world.php';
 require_once __DIR__.'/Support/photos.php';
 require_once __DIR__.'/Support/project_papers.php';
 require_once __DIR__.'/Support/madad_routes.php';
@@ -119,6 +124,32 @@ describe('the words of a page that code cannot read', function (): void {
                 ->and(count($dark))->toBeGreaterThan(20)->and(min($dark))->toBeGreaterThan(5)->and(max($dark))->toBeLessThan(imagesy($half) - 5);
         }
     });
+
+    it('are read once more from a page that lies on its side, turned upright, and so are its halves', function (string $top, array $at): void {
+        // A white sheet of 600 by 300 with one red edge: where the top of the page is.
+        $image = imagecreatetruecolor(600, 300);
+        imagefill($image, 0, 0, (int) imagecolorallocate($image, 255, 255, 255));
+        imagefilledrectangle($image, ...[...$at, (int) imagecolorallocate($image, 255, 0, 0)]);
+        ob_start();
+        imagejpeg($image, null, 95);
+        $photo = (string) ob_get_clean();
+        $booked = [];
+        $reader = wordReader([[[...wordsOfPage(1, 'x y z'), 'top' => $top]], [[...wordsOfPage(1, 'The offer'), 'top' => 'up']], [wordsOfPage(1, 'The offer'), wordsOfPage(2, '')]]);
+
+        expect($reader->ofPhoto($photo, payInto($booked)))->toBe('The offer')->and($reader->photoAgain($photo, payInto($booked)))->toBe(['The offer', ''])->and($reader->sent)->toHaveCount(3);
+        foreach ([1, 2] as $question) {
+            $picture = imagecreatefromstring((string) base64_decode($reader->sent[$question]['messages'][0]['content'][1]['source']['data']));
+            $colour = imagecolorat($picture, intdiv(imagesx($picture), 2), 5);
+            expect($colour >> 16)->toBeGreaterThan(200)->and($colour & 0xFF)->toBeLessThan(80);
+        }
+    })->with(['right' => ['right', [560, 0, 599, 299]], 'down' => ['down', [0, 260, 599, 299]], 'left' => ['left', [0, 0, 40, 299]]]);
+
+    it('stay as they were read when the turned page is no better, or nobody can be asked again', function (array|int $second): void {
+        $booked = [];
+        $reader = wordReader([[[...wordsOfPage(1, 'The offer'), 'top' => 'left']], $second]);
+
+        expect($reader->ofPhoto(phonePhoto(), payInto($booked)))->toBe('The offer')->and($reader->sent)->toHaveCount(2);
+    })->with(['it lies again' => [[[...wordsOfPage(1, 'nothing'), 'top' => 'down']]], 'refused' => [400], 'no answer about it' => [[]]]);
 
     it('go on without a second reading when nobody can be asked for it, and ask no more', function (int|string $answer, int $asked): void {
         requirePoppler();
@@ -265,6 +296,29 @@ it('shows the person the page a fact came from, and keeps nothing', function () 
     foreach ([3, 0, 'x', '1.5', '-1'] as $page) {
         $this->getJson(pageAddress($file, $page))->assertNotFound();
     }
+});
+
+it('opens for every fact of a long paper the very page it came from', function () {
+    requirePoppler();
+    [$device, $token] = $this->enroll();
+    madadFlag('md_people', true);
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $prices = [1 => '5,000', 7 => '6,000', 23 => '7,000', 40 => '8,000'];
+    $pdf = pagePdf(array_map(static fn (int $n): string => letters(72, 700, isset($prices[$n]) ? "The website is {$prices[$n]} riyals." : 'Nothing of money stands here.'), range(1, 40)));
+    $paper = projectPaper($device, $pdf);
+    Queue::fake();
+    $model = new PaperModel;
+    $w = ['client' => Client::query()->withoutGlobalScopes()->findOrFail($paper->client_id), 'user' => User::query()->findOrFail($paper->user_id)];
+    readPaper($w, $paper, paperReader($model, array_map(static fn (int $n): array => [seenPage($n, [$prices[$n]])], array_keys($prices))));
+
+    $facts = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('page')->get();
+    expect($facts->pluck('page')->all())->toBe(array_keys($prices))->and($facts->pluck('line_ref')->all())->toBe(['P1:L1', 'P7:L1', 'P23:L1', 'P40:L1']);
+    $this->asToken($token);
+    foreach ($facts as $fact) {
+        expect($fact->quote)->toContain($prices[$fact->page])
+            ->and($this->get(pageAddress($paper, $fact->page))->assertOk()->getContent() === app(PopplerTool::class)->picture($pdf, $fact->page))->toBeTrue();
+    }
+    expect(app(PopplerTool::class)->picture($pdf, 7) === app(PopplerTool::class)->picture($pdf, 23))->toBeFalse();
 });
 
 it('shows a photo of a paper as its page 1, upright, also on a server that cannot draw pages', function () {
