@@ -32,8 +32,10 @@ pub(crate) struct Seen {
     pub again: bool,
     /// The answer of the first look came when the line had gone the way without it already.
     pub is_late: bool,
-    /// Our user closed a card about these facts of it before that answer was there.
+    /// A card about these facts of it had left before that answer was there: our user closed it, or it had its answer.
     pub closed: Vec<String>,
+    /// A card of it waits: behind it stands a number that could be the newer one, and the first look at that line is not over.
+    pub waits: bool,
     /// Its turn was there, and nothing it stands on has changed since.
     pub is_checked: bool,
     /// What was given out for it.
@@ -141,6 +143,7 @@ impl Seen {
             again: false,
             is_late: false,
             closed: Vec::new(),
+            waits: false,
             is_checked: false,
             said: Vec::new(),
             no_day: None,

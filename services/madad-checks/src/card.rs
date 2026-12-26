@@ -139,6 +139,14 @@ impl What {
         }
     }
 
+    /// The value that the line says.
+    pub fn now(&self) -> Option<&Worth> {
+        match self {
+            What::Deal { now, .. } | What::SameCall { now, .. } | What::YourRule { now, .. } => Some(now),
+            _ => None,
+        }
+    }
+
     /// Another value than before for the same thing: in the file, or earlier in this call.
     pub fn is_a_value_before(&self) -> bool {
         matches!(self, What::Deal { .. } | What::SameCall { .. })

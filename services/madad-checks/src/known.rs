@@ -120,6 +120,13 @@ impl Known {
         }
     }
 
+    /// A card about this fact has left while the first look at its line was still on its way.
+    pub fn has_left(&mut self, line_id: &str, fact: Option<&String>) {
+        if let Some(seen) = self.lines.iter_mut().find(|seen| seen.line.id == line_id && matches!(seen.look, Looked::Slow)) {
+            seen.closed.extend(fact.cloned());
+        }
+    }
+
     /// Line `at` is only understood now, and those behind it have had their turn without it: all of them have it again.
     pub fn check_all_after(&mut self, at: usize) {
         self.lines[at + 1..].iter_mut().for_each(|seen| seen.is_checked = false);
