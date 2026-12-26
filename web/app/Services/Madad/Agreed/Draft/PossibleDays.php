@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Agreed\Draft;
 
+use App\Services\Madad\Facts\Sentences;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use DateTimeImmutable;
@@ -21,15 +22,42 @@ final class PossibleDays
 
     private const NEAR = ['today', 'tomorrow', 'day after tomorrow'];
 
+    /** "Monday, the 18th": a weekday and a date with no more than this between them are one day. */
+    private const APART = 6;
+
     /**
-     * @param  string  $callDay  the day of the call where the speaker was: 2027-01-05
+     * The same for a piece [$from, $to) of a line of the call. "Thursday" can be cut out of "before Thursday", "next Thursday" or
+     * "Thursday, 14 January", so the words around the piece are read with it.
+     *
      * @return list<string>
      */
-    public static function of(string $text, string $lang, string $callDay): array
+    public static function in(string $line, int $from, int $to, string $lang, string $callDay): array
+    {
+        $lang = Said::language($line, $lang);
+        $days = array_values(array_filter(KeyFacts::read($line, $lang), static fn (Fact $fact): bool => in_array($fact->kind, ['weekday', 'date'], true)));
+        if (array_any($days, static fn (Fact $fact): bool => $fact->start < $to && $fact->end > $from)) {
+            foreach ([...$days, ...array_reverse($days)] as $fact) {
+                if ($fact->start - $to <= self::APART && $from - $fact->end <= self::APART) {
+                    [$from, $to] = [min($from, $fact->start), max($to, $fact->end)];
+                }
+            }
+        }
+        [$start, $end] = Sentences::around($line, $from, $to, clauses: true);
+
+        return self::of(mb_substr($line, $start, $end - $start, 'UTF-8'), $lang, $callDay, [$from - $start, $to - $start]);
+    }
+
+    /**
+     * @param  string  $callDay  the day of the call where the speaker was: 2027-01-05
+     * @param  array{0: int, 1: int}|null  $piece  only a day that stands here is meant; the rest of the text says how
+     * @return list<string>
+     */
+    public static function of(string $text, string $lang, string $callDay, ?array $piece = null): array
     {
         $lang = Said::language($text, $lang);
-        $facts = KeyFacts::read($text, $lang);
-        if (self::isNotIt($text, $lang, $facts)) {
+        $all = KeyFacts::read($text, $lang);
+        $facts = $piece === null ? $all : array_values(array_filter($all, static fn (Fact $fact): bool => $fact->start < $piece[1] && $fact->end > $piece[0]));
+        if (array_any($all, static fn (Fact $fact): bool => Said::turns($fact, $text)) || self::isNotIt($text, $lang, $facts)) {
             return [];
         }
         $call = self::day($callDay);
@@ -91,7 +119,7 @@ final class PossibleDays
     }
 
     /**
-     * The words name a day that they do not mean: with "before", "last" or "every" right beside it, with a "not", or by the moon.
+     * The words name a day that they do not mean: with "before", "last" or "every" right beside it, or by the moon.
      *
      * @param  list<Fact>  $facts
      */
@@ -99,7 +127,7 @@ final class PossibleDays
     {
         $isMoon = static fn (Fact $fact): bool => $fact->kind === 'event' || ($fact->kind === 'date' && str_contains((string) $fact->value, 'ramadan'));
 
-        return array_any($facts, static fn (Fact $fact): bool => $isMoon($fact) || Said::turns($fact, $text)
+        return array_any($facts, static fn (Fact $fact): bool => $isMoon($fact)
             || (in_array($fact->kind, ['weekday', 'date', 'day'], true) && (
                 DraftWords::ends('day_in_front', mb_substr($text, 0, $fact->start, 'UTF-8'), $lang) || DraftWords::begins('day_behind', mb_substr($text, $fact->end, null, 'UTF-8'), $lang)
             )));

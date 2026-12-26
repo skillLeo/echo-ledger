@@ -54,6 +54,12 @@ final class DraftWords
         return $phrases->at($words, $at)[1] ?? ($lang === 'ar' ? $phrases->at($words, $at, strip: true)[1] ?? null : null);
     }
 
+    /** @return array{per: array<string, array<string, string>>, tax: array<string, array<string, string>>, countries: array<string, string>} what code writes beside a value, and the money of each country */
+    public static function said(): array
+    {
+        return array_intersect_key(self::table(), ['per' => 0, 'tax' => 0, 'countries' => 0]);
+    }
+
     /** @return array<string, mixed> */
     private static function table(): array
     {

@@ -22,7 +22,7 @@ function draftRows(string $group, bool $shared = true): array
     $rows = $table[$group];
     $cases = [];
     foreach ($rows['cases'] ?? $rows as $row) {
-        $cases[trim($row['id'].' '.($row['name'] ?? $row['note'] ?? ''))] = [isset($rows['call']) ? [...$row, 'call' => $rows['call']] : $row];
+        $cases[trim($row['id'].' '.($row['name'] ?? $row['note'] ?? ''))] = [isset($rows['call']) ? ['call' => $rows['call'], ...$row] : $row];
     }
 
     return $cases;

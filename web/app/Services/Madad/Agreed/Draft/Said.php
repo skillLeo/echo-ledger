@@ -6,6 +6,7 @@ namespace App\Services\Madad\Agreed\Draft;
 
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Sentences;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
@@ -77,22 +78,15 @@ final class Said
     }
 
     /**
-     * The part of the line, between two marks, in which the quote stands: whoever copies "the logo is 800" out of "maybe the logo
-     * is 800" lost a word that counts. The comma of "5,000" is no mark. An "if" holds beyond the next comma, so for it the whole
-     * [$sentence] counts.
+     * The part of the line, between two marks, that holds the characters [$from, $to): whoever copies "the logo is 800" out of
+     * "maybe the logo is 800" lost a word that counts. The comma of "5,000" is no mark. An "if" holds beyond the next comma, so
+     * for it the whole [$sentence] counts.
      */
-    public static function around(string $line, string $quote, bool $sentence = false): string
+    public static function around(string $line, int $from, int $to, bool $sentence = false): string
     {
-        $at = mb_strpos($line, $quote, 0, 'UTF-8');
-        if ($at === false) {
-            return $quote;
-        }
-        $mark = $sentence ? '/[.!?؟;؛۔\n](?!\d)/u' : '/[.!?؟;؛،,۔:\n](?!\d)/u';
-        $before = mb_substr($line, 0, $at, 'UTF-8');
-        $behind = mb_substr($line, $at + mb_strlen($quote, 'UTF-8'), null, 'UTF-8');
-        $parts = preg_split($mark, $before) ?: [''];
+        [$from, $to] = Sentences::around($line, $from, $to, clauses: ! $sentence);
 
-        return end($parts).$quote.(preg_split($mark, $behind, 2) ?: [''])[0];
+        return mb_substr($line, $from, $to - $from, 'UTF-8');
     }
 
     /** One way to write spaces and letters: a quote is the same one with two spaces in it. */

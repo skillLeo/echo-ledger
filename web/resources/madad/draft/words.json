@@ -2,16 +2,158 @@
  "about": "Words for the rules that prepare a page after a call (App\\Services\\Madad\\Agreed\\Draft). Only the server reads them. A native reader must check Arabic and Urdu.",
  "day_in_front": {
   "about": "Right in front of a day they say that it is another day, a day that is over, or no single day: \"before Thursday\", \"last Thursday\", \"every Thursday\".",
-  "en": ["last", "past", "before", "after", "since", "except", "every", "each", "until", "till", "from", "between", "around", "other than", "any day but"],
-  "ar": ["قبل", "بعد", "منذ", "من", "كل", "لين", "حتى", "إلى", "الى", "غير", "إلا", "ما عدا", "بين", "حوالي"],
-  "ur": ["پچھلے", "پچھلی", "پچھلا", "گزشتہ", "گذشتہ", "ہر", "سوائے", "تقریبا", "تقریباً"],
-  "ur-Latn": ["pichle", "pichli", "pichla", "guzishta", "har", "siwaye", "taqreeban"]
+  "en": [
+   "last",
+   "past",
+   "before",
+   "after",
+   "since",
+   "except",
+   "every",
+   "each",
+   "until",
+   "till",
+   "from",
+   "between",
+   "around",
+   "other than",
+   "any day but"
+  ],
+  "ar": [
+   "قبل",
+   "بعد",
+   "منذ",
+   "من",
+   "كل",
+   "لين",
+   "حتى",
+   "إلى",
+   "الى",
+   "غير",
+   "إلا",
+   "ما عدا",
+   "بين",
+   "حوالي"
+  ],
+  "ur": [
+   "پچھلے",
+   "پچھلی",
+   "پچھلا",
+   "گزشتہ",
+   "گذشتہ",
+   "ہر",
+   "سوائے",
+   "تقریبا",
+   "تقریباً"
+  ],
+  "ur-Latn": [
+   "pichle",
+   "pichli",
+   "pichla",
+   "guzishta",
+   "har",
+   "siwaye",
+   "taqreeban"
+  ]
  },
  "day_behind": {
   "about": "The same right behind it: جمعرات سے پہلے, الخميس الماضي.",
-  "en": ["before", "after", "at the latest", "or earlier", "or later", "ago", "onwards", "onward"],
-  "ar": ["الماضي", "الماضية", "الفائت", "الفائتة", "اللي فات", "اللي راح", "كحد أقصى", "على الأكثر"],
-  "ur": ["سے پہلے", "کے بعد", "سے", "تک", "کے علاوہ"],
-  "ur-Latn": ["se pehle", "se pehlay", "ke baad", "se", "tak", "ke ilawa"]
+  "en": [
+   "before",
+   "after",
+   "at the latest",
+   "or earlier",
+   "or later",
+   "ago",
+   "onwards",
+   "onward"
+  ],
+  "ar": [
+   "الماضي",
+   "الماضية",
+   "الفائت",
+   "الفائتة",
+   "اللي فات",
+   "اللي راح",
+   "كحد أقصى",
+   "على الأكثر"
+  ],
+  "ur": [
+   "سے پہلے",
+   "کے بعد",
+   "سے",
+   "تک",
+   "کے علاوہ"
+  ],
+  "ur-Latn": [
+   "se pehle",
+   "se pehlay",
+   "ke baad",
+   "se",
+   "tak",
+   "ke ilawa"
+  ]
+ },
+ "per": {
+  "about": "What a price is paid for, written by code beside the thing: \"each month\". Without it 340 a month would be 340.",
+  "hour": {
+   "en": "each hour",
+   "ar": "كل ساعة",
+   "ur": "ہر گھنٹہ"
+  },
+  "day": {
+   "en": "each day",
+   "ar": "كل يوم",
+   "ur": "ہر دن"
+  },
+  "week": {
+   "en": "each week",
+   "ar": "كل أسبوع",
+   "ur": "ہر ہفتہ"
+  },
+  "month": {
+   "en": "each month",
+   "ar": "كل شهر",
+   "ur": "ہر ماہ"
+  },
+  "year": {
+   "en": "each year",
+   "ar": "كل سنة",
+   "ur": "ہر سال"
+  },
+  "piece": {
+   "en": "each piece",
+   "ar": "لكل قطعة",
+   "ur": "فی عدد"
+  }
+ },
+ "tax": {
+  "about": "What was said about the tax, written by code.",
+  "plus": {
+   "en": "without VAT",
+   "ar": "بدون الضريبة",
+   "ur": "ٹیکس کے بغیر"
+  },
+  "included": {
+   "en": "with VAT",
+   "ar": "مع الضريبة",
+   "ur": "ٹیکس کے ساتھ"
+  }
+ },
+ "countries": {
+  "about": "The money of a country, for \"riyals\" and \"dinars\" that were said without the country.",
+  "SA": "SAR",
+  "AE": "AED",
+  "QA": "QAR",
+  "KW": "KWD",
+  "BH": "BHD",
+  "OM": "OMR",
+  "PK": "PKR",
+  "US": "USD",
+  "GB": "GBP",
+  "IN": "INR",
+  "EG": "EGP",
+  "JO": "JOD",
+  "IQ": "IQD"
  }
 }

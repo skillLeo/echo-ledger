@@ -1,0 +1,328 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Agreed\Draft;
+
+use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Agreed\PageWords;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\Span;
+use App\Services\Madad\KeyFacts\Lists;
+
+/**
+ * Makes points for a page out of the facts that a finished call was read for. The call is not read again: a fact that passed the
+ * gates of the reading (Facts\Gates) is looked at once more with the stricter eyes of a page (PointGate), and its value is put
+ * into the form of a page by code. What does not pass is left out with its reason, or the owner is asked.
+ *
+ * Nothing in here knows a model, a clock or the database.
+ *
+ * @phpstan-import-type Value from Point
+ * @phpstan-import-type Call from PointGate
+ *
+ * @phpstan-type Read array{id: string, topic_id: string|null, kind: string, value: array<string, mixed>|null, status: string, said_by: string|null, quote: string, answer: array<string, mixed>|null, line: int|null, start_ms: int|null, replaced: bool, verdict: string|null}
+ * @phpstan-type About array{day: string, countries: list<string|null>, private: list<array{0: int, 1: string}>, topics: array<string, array<string, string>>}
+ */
+final class Points
+{
+    /** More lines nobody reads on a phone. */
+    public const MOST = 40;
+
+    private const GROUPS = ['price' => 'price_dates', 'payment' => 'price_dates', 'date' => 'price_dates', 'quantity' => 'price_dates', 'promise' => 'tasks', 'condition' => 'terms', 'place' => 'terms'];
+
+    /** Of these a thing has one, so two different ones are two answers. */
+    private const ONE_FOR_A_THING = ['price', 'date'];
+
+    /** @var array<string, Line> */
+    private array $lines;
+
+    /** @var Call */
+    private array $call;
+
+    /** @var list<Point> */
+    public array $points = [];
+
+    /** @var list<LeftOut> */
+    public array $leftOut = [];
+
+    /**
+     * @param  list<Read>  $facts  what was read in this call
+     * @param  list<Line>  $lines  the call
+     * @param  About  $about
+     */
+    private function __construct(array $facts, array $lines, private readonly array $about)
+    {
+        $this->lines = array_combine(array_map(static fn (Line $line): string => $line->ref, $lines), $lines);
+        $this->call = self::call($lines, $about);
+        usort($facts, static fn (array $a, array $b): int => [$a['line'] ?? -1, $a['start_ms'] ?? 0, $a['id']] <=> [$b['line'] ?? -1, $b['start_ms'] ?? 0, $b['id']]);
+        $made = [];
+        foreach ($facts as $fact) {
+            if ($fact['verdict'] === 'not_important') {
+                continue; // the owner said so
+            }
+            $point = $this->point($fact, 'p'.(count($made) + 1));
+            if ($point instanceof Point) {
+                $made[] = $point;
+            } elseif ($point instanceof Problem) {
+                $this->leave($fact, $point);
+            }
+        }
+        $made = $this->partsOfPrices($this->oneAnswer($made));
+        foreach ($made as $point) {
+            $problems = array_values(array_unique([...$point->asks, ...$this->problems($point)], SORT_REGULAR));
+            $stop = array_find($problems, static fn (Problem $problem): bool => $problem->stops());
+            $stop ??= count($this->points) >= self::MOST ? Problem::TooMany : null;
+            $stop === null ? $this->points[] = $point->with(asks: $problems) : $this->leaves($point, $stop);
+        }
+    }
+
+    /**
+     * @param  list<Read>  $facts
+     * @param  list<Line>  $lines
+     * @param  About  $about
+     */
+    public static function of(array $facts, array $lines, array $about): self
+    {
+        return new self($facts, $lines, $about);
+    }
+
+    /**
+     * What the gates need to know of the call.
+     *
+     * @param  list<Line>  $lines
+     * @param  About  $about
+     * @return Call
+     */
+    public static function call(array $lines, array $about): array
+    {
+        $said = [];
+        foreach ($lines as $line) {
+            $said[$line->ref] = ['side' => $line->side, 'lang' => $line->lang(), 'text' => $line->text, 'red' => ! $line->clear];
+        }
+
+        return ['day' => $about['day'], 'private' => $about['private'], 'lines' => $said, 'ordered' => PointGate::ordered($said)];
+    }
+
+    /** @param  Read  $fact */
+    private function point(array $fact, string $id): Point|Problem
+    {
+        $line = $this->lines['L'.((int) $fact['line'] + 1)] ?? null;
+        $quote = $fact['line'] === null || $line === null ? null : QuoteGate::find($line, $fact['quote']);
+        if ($line === null || ! $quote instanceof Span) {
+            return Problem::NoQuote;
+        }
+        if ($fact['replaced']) {
+            return Problem::Replaced;
+        }
+        $scope = ($fact['value']['kind'] ?? null) === 'scope' ? $fact['value']['value'] : null;
+        $group = $fact['kind'] === 'scope' ? ($scope === 'included' ? 'price_dates' : 'not_included') : self::GROUPS[$fact['kind']] ?? null;
+        if ($group === null) {
+            return Problem::NotForPage;
+        }
+        if ($line->side === null) {
+            return Problem::Unsure;
+        }
+        $value = $this->value($fact, $quote);
+        if ($value instanceof Problem) {
+            return $value;
+        }
+        $proof = [[$line->ref, $quote->text()]];
+        $yes = $this->lines['L'.((int) ($fact['answer']['segment_index'] ?? -1) + 1)] ?? null;
+        if ($yes !== null && is_string($fact['answer']['quote'] ?? null)) {
+            $proof[] = [$yes->ref, $fact['answer']['quote']];
+        }
+        $code = DraftWords::said();
+
+        return new Point($id, $group, $fact['kind'], $group === 'tasks' ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
+            [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
+            note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $value['asks'], options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null);
+    }
+
+    /**
+     * The value in the form of a page. Only what the number reader found in the quote, never a word of a model.
+     *
+     * @param  Read  $fact
+     * @return array{value: Value, asks: list<Problem>, options: list<Value>}|Problem
+     */
+    private function value(array $fact, Span $quote): array|Problem
+    {
+        $is = $fact['value'] ?? [];
+        $kind = $is['kind'] ?? null;
+        $number = $is['value'] ?? null;
+        $asks = ($is['soft'] ?? false) === true ? [Problem::About] : [];
+        if ($kind === 'amount' || ($kind === 'number' && in_array($fact['kind'], ['price', 'payment'], true))) {
+            if (! is_int($number) && ! is_float($number)) {
+                return Problem::Unsure;
+            }
+            $units = $this->units(is_string($is['unit'] ?? null) ? $is['unit'] : null);
+            $options = [];
+            foreach ($units as $unit) {
+                $coins = round($number * 10 ** PageMoney::places($unit), 3);
+                if ($coins < 0 || $coins > PageMoney::MOST || floor($coins) !== $coins) {
+                    return Problem::Unsure; // a part of the smallest coin
+                }
+                $options[] = ['money' => (int) $coins, 'unit' => $unit];
+            }
+
+            return match (count($options)) {
+                0 => Problem::Unsure,
+                1 => ['value' => $options[0], 'asks' => isset($is['unit']) ? $asks : [...$asks, Problem::WhichMoney], 'options' => []],
+                default => ['value' => $options[0], 'asks' => [...$asks, Problem::WhichMoney], 'options' => $options],
+            };
+        }
+        if ($kind === 'percent' && $fact['kind'] === 'payment') {
+            return is_numeric($number) && floor((float) $number) === (float) $number && $number > 0 && $number <= 100 ? ['value' => ['percent' => (int) $number], 'asks' => $asks, 'options' => []] : Problem::Unsure;
+        }
+        if (in_array($fact['kind'], ['date', 'promise', 'payment'], true)) {
+            $days = PossibleDays::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day']);
+            $over = array_filter($days, fn (string $day): bool => $day < $this->about['day']);
+            if ($over !== []) {
+                return count($over) === count($days) ? Problem::OtherPerson : ['value' => [], 'asks' => [Problem::TwoDays], 'options' => self::dates($days)];
+            }
+
+            return match (count($days)) {
+                0 => ['value' => [], 'asks' => $asks, 'options' => []],
+                1 => ['value' => ['date' => $days[0]], 'asks' => $asks, 'options' => []],
+                default => ['value' => [], 'asks' => [...$asks, Problem::TwoDays], 'options' => self::dates($days)],
+            };
+        }
+
+        return ['value' => [], 'asks' => $asks, 'options' => []];
+    }
+
+    /**
+     * The money of a page that these words can mean, the likely one first. "Riyals" are those of the country of one of the two,
+     * or of an amount in this call that names it. Money that no page can write gives none.
+     *
+     * @return list<string>
+     */
+    private function units(?string $said): array
+    {
+        if ($said !== null && PageMoney::isUnit($said)) {
+            return [$said];
+        }
+        $money = DraftWords::said()['countries'];
+        $fits = static fn (string $unit): bool => $said === null || Lists::all()->sameMoney($said, $unit);
+        $here = array_values(array_unique(array_filter(array_map(static fn (?string $country): ?string => $money[$country ?? ''] ?? null, $this->about['countries']))));
+        $named = array_values(array_filter($here, $fits));
+        if ($named === [] && $said !== null) {
+            $named = array_values(array_filter(array_keys(PageWords::table()['money']['en']), $fits));
+        }
+
+        return array_values(array_filter($named, PageMoney::isUnit(...)));
+    }
+
+    /**
+     * Of two different prices or days for one thing the last one that both said yes to holds. Without a yes nobody knows, and the
+     * owner is asked about the last one. A value that somebody named after the yes is an open wish: it changes nothing by itself.
+     *
+     * @param  list<Point>  $points
+     * @return list<Point>
+     */
+    private function oneAnswer(array $points): array
+    {
+        $same = [];
+        foreach ($points as $n => $point) {
+            if ($point->topicId !== null && in_array($point->kind, self::ONE_FOR_A_THING, true)) {
+                $same[json_encode([$point->topicId, $point->kind, $point->note])][] = $n;
+            }
+        }
+        $gone = [];
+        foreach ($same as $places) {
+            $isYes = static fn (int $n): bool => count($points[$n]->proof) > 1;
+            $stays = array_find(array_reverse($places), $isYes) ?? $places[count($places) - 1];
+            foreach ($places as $n) {
+                if ($n === $stays) {
+                    continue;
+                }
+                $isSame = $points[$n]->value === $points[$stays]->value && $points[$n]->options === $points[$stays]->options;
+                $gone[$n] = $isSame ? null : ($n > $stays ? Problem::OneSide : Problem::Replaced);
+                if (! $isSame && ($n > $stays || ! $isYes($stays) || $isYes($n))) {
+                    $points[$stays] = $points[$stays]->with(asks: [Problem::TwoAnswers]);
+                }
+            }
+        }
+        foreach ($gone as $n => $why) {
+            $why === null ? null : $this->leaves($points[$n], $why);
+        }
+
+        return array_values(array_diff_key($points, $gone));
+    }
+
+    /**
+     * "Half first": half of which price? Of the only one, else the owner says it. Without a price a percent says nothing.
+     *
+     * @param  list<Point>  $points
+     * @return list<Point>
+     */
+    private function partsOfPrices(array $points): array
+    {
+        $prices = array_values(array_filter($points, static fn (Point $point): bool => $point->kind === 'price' && isset($point->value['money']) && $point->note === []));
+        $out = [];
+        foreach ($points as $point) {
+            if (! isset($point->value['percent'])) {
+                $out[] = $point;
+
+                continue;
+            }
+            if ($prices === []) {
+                $this->leaves($point, Problem::Unsure);
+
+                continue;
+            }
+            $out[] = $point->with([...$point->value, 'of' => $prices[0]->id], count($prices) > 1 ? [Problem::OfWhat] : [], count($prices) > 1 ? array_map(static fn (Point $price): array => [...$point->value, 'of' => $price->id], $prices) : []);
+        }
+
+        return $out;
+    }
+
+    /** @return list<Problem> what the gate says before there are words: its value, its yes, and how sure it was */
+    private function problems(Point $point): array
+    {
+        $line = $this->lines[$point->proof[0][0]];
+        $problems = PointGate::problems($point->asked(null, $line->lang()), $this->call);
+
+        // Beside a price stands no "if": nobody reads it as a price that may never hold.
+        return isset($point->value['money']) && Said::isIf($point->beside[0], $point->beside[1]) ? [...$problems, Problem::LostIf] : $problems;
+    }
+
+    /** @param  Read  $fact */
+    private function leave(array $fact, Problem $why): void
+    {
+        $line = $this->lines['L'.((int) $fact['line'] + 1)] ?? null;
+        if ($line !== null && $why !== Problem::NoQuote) {
+            $this->leftOut[] = new LeftOut($line->ref, $fact['quote'], $line->side, (int) $line->startMs, $why, $fact['id']);
+        }
+    }
+
+    private function leaves(Point $point, Problem $why): void
+    {
+        $this->leftOut[] = new LeftOut($point->proof[0][0], $point->proof[0][1], $this->lines[$point->proof[0][0]]->side, $point->startMs, $why, $point->factId);
+    }
+
+    /**
+     * @param  list<string>  $days
+     * @return list<Value>
+     */
+    private static function dates(array $days): array
+    {
+        return array_map(static fn (string $day): array => ['date' => $day], $days);
+    }
+
+    /**
+     * @param  list<array<string, string>>  $parts  by language
+     * @return array<string, string>
+     */
+    private static function joined(array $parts): array
+    {
+        $out = [];
+        foreach (array_filter($parts) as $part) {
+            foreach ($part as $lang => $text) {
+                $out[$lang] = isset($out[$lang]) ? $out[$lang].($lang === 'en' ? ', ' : '، ').$text : $text;
+            }
+        }
+
+        return $out;
+    }
+}
