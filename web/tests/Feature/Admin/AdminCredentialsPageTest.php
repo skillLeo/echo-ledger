@@ -5,10 +5,13 @@ declare(strict_types=1);
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Models\Credential;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 uses(AdminTestHelpers::class);
@@ -321,4 +324,86 @@ it('tells password managers to leave the key boxes alone', function () {
 
     expect($this->panelComponent(ApiCredentials::class)->html())
         ->toContain('data-1p-ignore')->toContain('data-lpignore')->toContain('data-form-type="other"');
+});
+
+/** The page's Test button beside the key of [$provider], pressed. */
+function pressTest(object $page, string $provider): object
+{
+    return $page->call('mountAction', "test_{$provider}", [], ['schemaComponent' => "form.{$provider}__api_key"]);
+}
+
+it('tests a saved key with one small request to the address the transcripts use, and says what came back', function (string $provider, array $settings, string $url, string $header, string $before) {
+    Http::preventStrayRequests();
+    Http::fake(['*' => Http::response([])]);
+    $key = "transcript-key-marker-{$provider}-0123456789";
+    adminVault()->put($provider, 'api_key', $key);
+    array_walk($settings, fn (string $value, string $name) => app(SettingsRepository::class)->set($name, $value));
+    $this->signInAsAdmin();
+
+    $page = pressTest($this->panelComponent(ApiCredentials::class), $provider)->assertNotified();
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $r): bool => $r->url() === $url && $r->header($header) === [$before.$key] && $r->body() === '');
+    expect($page->html())->toContain('Works. It answered in ')->not->toContain('marker');
+})->with([
+    'AssemblyAI' => ['assemblyai', [], 'https://api.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
+    'AssemblyAI in Europe' => ['assemblyai', ['assemblyai.region' => 'eu'], 'https://api.eu.assemblyai.com/v2/transcript?limit=1', 'Authorization', ''],
+    'ElevenLabs' => ['elevenlabs', [], 'https://api.elevenlabs.io/v1/models', 'xi-api-key', ''],
+    'ElevenLabs in Europe' => ['elevenlabs', ['elevenlabs.base_url' => 'https://api.eu.residency.elevenlabs.io/'], 'https://api.eu.residency.elevenlabs.io/v1/models', 'xi-api-key', ''],
+    'Azure by its region' => ['azure', ['azure.region' => 'centralindia'], 'https://centralindia.api.cognitive.microsoft.com/sts/v1.0/issueToken', 'Ocp-Apim-Subscription-Key', ''],
+    'Azure by its endpoint' => ['azure', ['azure.endpoint' => 'https://westeurope.api.cognitive.microsoft.com'], 'https://westeurope.api.cognitive.microsoft.com/sts/v1.0/issueToken', 'Ocp-Apim-Subscription-Key', ''],
+    'Soniox' => ['soniox', [], 'https://api.soniox.com/v1/models', 'Authorization', 'Bearer '],
+    'Groq' => ['groq', [], 'https://api.groq.com/openai/v1/models', 'Authorization', 'Bearer '],
+    'Gemini' => ['gemini', [], 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', 'x-goog-api-key', ''],
+    'Claude' => ['anthropic', [], 'https://api.anthropic.com/v1/models?limit=1', 'x-api-key', ''],
+    'OpenAI' => ['openai', [], 'https://api.openai.com/v1/models', 'Authorization', 'Bearer '],
+]);
+
+it('says of a tested key what is wrong with it, and where to look', function (string $provider, array $settings, ?int $status, string $says) {
+    Http::preventStrayRequests();
+    Http::fake($status === null ? [] : ['*' => Http::response('Incorrect API key provided: a-key-marker-0123456789', $status)]);
+    adminVault()->put($provider, 'api_key', 'a-key-marker-0123456789');
+    array_walk($settings, fn (string $value, string $name) => app(SettingsRepository::class)->set($name, $value));
+    $this->signInAsAdmin();
+
+    $page = pressTest($this->panelComponent(ApiCredentials::class), $provider)->assertNotified();
+
+    Http::assertSentCount($status === null ? 0 : 1);
+    expect(html_entity_decode($page->html(), ENT_QUOTES))->toContain($says)->not->toContain('marker');
+})->with([
+    'a wrong key' => ['groq', [], 401, 'The company does not know this key. Copy it again, the whole key.'],
+    'a wrong key, or one of another region' => ['assemblyai', [], 401, 'The company does not know this key. Copy it again, the whole key. If it was made for another region, change that in Settings.'],
+    'no region' => ['azure', ['azure.endpoint' => 'https://our-speech.cognitiveservices.azure.com'], null, 'Set the region of Azure Speech in Settings first.'],
+    'an address that is not the company\'s own' => ['elevenlabs', ['elevenlabs.base_url' => 'https://elsewhere.example'], null, 'Set the address of ElevenLabs in Settings first.'],
+]);
+
+it('has a Test button for a saved key of a company only, and forgets the answer with the next key', function () {
+    Http::fake(['*' => Http::response([])]);
+    adminVault()->put('groq', 'api_key', 'gsk-the-first-key-0123456789');
+    adminVault()->put('moonshot', 'api_key', 'a-key-nobody-uses-yet-0123');
+    $this->signInAsAdmin();
+
+    $page = $this->panelComponent(ApiCredentials::class);
+    expect($page->html())->toContain('test_groq')->not->toContain('test_soniox')->not->toContain('test_moonshot')->not->toContain('Works.');
+
+    expect(pressTest($page, 'groq')->html())->toContain('Works.');
+    expect($page->fillForm(['groq__api_key' => 'gsk-the-second-key-0123456789'])->call('save')->assertHasNoErrors()->html())->not->toContain('Works.')->toContain('test_groq');
+});
+
+it('tests no key more than five times an hour, and none for somebody who lost the right', function () {
+    Http::fake(['*' => Http::response([])]);
+    adminVault()->put('groq', 'api_key', 'gsk-the-first-key-0123456789');
+    $admin = $this->signInAsAdmin();
+
+    $page = $this->panelComponent(ApiCredentials::class);
+    foreach (range(1, 6) as $_) {
+        pressTest($page, 'groq');
+    }
+    Http::assertSentCount(5);
+    expect($page->html())->toContain('Tested 5 times in this hour');
+
+    $this->travel(61)->minutes();
+    $admin->forceFill(['is_super_admin' => false])->save();
+    pressTest($page, 'groq')->assertForbidden();
+    Http::assertSentCount(5);
 });

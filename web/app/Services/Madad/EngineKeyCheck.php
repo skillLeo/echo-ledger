@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad;
 
+use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
+use App\Stt\ProviderEndpoints;
 use App\Support\Limits;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -15,8 +18,8 @@ use SensitiveParameter;
 use Throwable;
 
 /**
- * Asks a company whether it knows the key saved for calls: the smallest request that needs the key, with no sound and no
- * words in it. The company's answer is read for its status only and never shown, kept or logged, as it can repeat the key.
+ * Asks a company whether it knows the key saved for calls, or the server's own one (API Credentials): the smallest request
+ * that needs the key, with no sound and no words in it. The company's answer is read for its status only and never shown, kept or logged, as it can repeat the key.
  */
 final class EngineKeyCheck
 {
@@ -31,7 +34,9 @@ final class EngineKeyCheck
         'munsit' => ['ae' => 'ae.api.munsit.com', 'sa' => 'sa.api.munsit.com', 'global' => 'api.munsit.com'],
     ];
 
-    public function __construct(private readonly EngineKeys $keys) {}
+    private const UNKNOWN = 'The company does not know this key. Copy it again, the whole key.';
+
+    public function __construct(private readonly EngineKeys $keys, private readonly CredentialVault $vault, private readonly SettingsRepository $settings) {}
 
     /** @return array{state: 'works'|'limited'|'no', text: string} */
     public function check(string $company): array
@@ -44,13 +49,93 @@ final class EngineKeyCheck
         if ($place === null && EngineKeys::places($company) !== []) {
             return self::no('Choose the place of this key and save it first.');
         }
-        $limit = 'madad-key-check:'.$company;
+
+        return $this->test($company, $key, self::address($company, $place), 'madad-key-check:'.$company, $place === null ? self::UNKNOWN
+            : 'The company does not know this key at this place. Check the place, or copy the whole key again.');
+    }
+
+    /** Whether the server's own key of [$provider], as CredentialVault names it, can be tested here. */
+    public static function knows(string $provider): bool
+    {
+        return self::companyOf($provider) !== null;
+    }
+
+    /**
+     * The same for the server's own key of [$provider], at the address where the transcripts use it.
+     *
+     * @return array{state: 'works'|'limited'|'no', text: string}
+     */
+    public function checkOwn(string $provider): array
+    {
+        $key = $this->vault->get($provider, 'api_key');
+        $company = self::companyOf($provider);
+        if ($key === null || $company === null) {
+            return self::no('Save a key first.');
+        }
+        $address = $this->ownAddress($provider, $company);
+        if ($address === null) {
+            return self::no($provider === 'azure' ? 'Set the region of Azure Speech in Settings first.' : 'Set the address of ElevenLabs in Settings first.');
+        }
+
+        return $this->test($company, $key, $address, 'own-key-check:'.$provider,
+            self::UNKNOWN.(in_array($provider, ['assemblyai', 'azure', 'elevenlabs'], true) ? ' If it was made for another region, change that in Settings.' : ''));
+    }
+
+    private static function companyOf(string $provider): ?string
+    {
+        return array_find_key(EngineKeys::COMPANIES, static fn (array $company): bool => ($company['transcripts'] ?? null) === $provider);
+    }
+
+    /** Where the server itself sends the key of [$provider], as its drivers do (App\Stt\Drivers); null while Settings do not say it. */
+    private function ownAddress(string $provider, string $company): ?string
+    {
+        $set = fn (string $name): string => is_string($value = $this->settings->get($name)) ? rtrim($value, '/') : '';
+
+        return match ($provider) {
+            'assemblyai' => $set('assemblyai.region') === 'eu' ? 'https://api.eu.assemblyai.com' : self::address($company, null),
+            'elevenlabs' => match (true) {
+                $set('elevenlabs.base_url') === '' => self::address($company, 'global'),
+                ProviderEndpoints::allowsElevenLabs($set('elevenlabs.base_url')) => $set('elevenlabs.base_url'),
+                default => null,
+            },
+            // Microsoft's pages name this request at the address of a region only, not at that of a resource.
+            'azure' => match (true) {
+                ProviderEndpoints::allowsAzureRegion($set('azure.region')) => self::address($company, $set('azure.region')),
+                preg_match('~^https://[a-z0-9]{2,32}\.api\.cognitive\.microsoft\.com\z~', $set('azure.endpoint')) === 1 => $set('azure.endpoint'),
+                default => null,
+            },
+            'soniox' => self::address($company, 'us'),
+            default => self::address($company, null),
+        };
+    }
+
+    /** The company's own host, at [$place] where its keys belong to one. */
+    private static function address(string $company, ?string $place): string
+    {
+        return 'https://'.match ($company) {
+            'groq' => 'api.groq.com',
+            'assemblyai' => 'api.assemblyai.com',
+            'gemini' => 'generativelanguage.googleapis.com',
+            'azure_mai' => "{$place}.api.cognitive.microsoft.com",
+            'openai' => 'api.openai.com',
+            'echonova' => 'api.echonova.ai',
+            'anthropic' => 'api.anthropic.com',
+            default => self::HOSTS[$company][$place ?? ''] ?? throw new InvalidArgumentException("No address for {$company}."),
+        };
+    }
+
+    /**
+     * @param  string  $unknown  what to say when the company does not know the key
+     * @return array{state: 'works'|'limited'|'no', text: string}
+     */
+    private function test(string $company, #[SensitiveParameter] string $key, string $address, string $limit, string $unknown): array
+    {
         if (! Limits::take($limit, self::PER_HOUR, 3600)) {
             return self::no('Tested '.self::PER_HOUR.' times in this hour. Try again in '.max(1, (int) ceil(RateLimiter::availableIn($limit) / 60)).' minutes.');
         }
         $started = hrtime(true);
         try {
-            $answer = $this->ask($company, $key, $place);
+            $answer = $this->ask($company, $key, $address);
         } catch (ConnectionException) {
             return self::no('No answer within '.self::SECONDS.' seconds. Try again later.');
         } catch (Throwable) {
@@ -58,7 +143,7 @@ final class EngineKeyCheck
             return self::no('The test could not be sent. Save the key again, then test it once more.');
         }
 
-        return self::read($company, $answer, intdiv(hrtime(true) - $started, 1_000_000));
+        return self::read($company, $answer, intdiv(hrtime(true) - $started, 1_000_000), $unknown);
     }
 
     /**
@@ -70,31 +155,30 @@ final class EngineKeyCheck
      * echonova.ai/docs/developers/overview (its voices: "charges nothing") · docs.munsit.com/text-to-speech/models ·
      * platform.claude.com/docs/en/api/models-list (and /errors, /versioning).
      */
-    private function ask(string $company, #[SensitiveParameter] string $key, ?string $place): Response
+    private function ask(string $company, #[SensitiveParameter] string $key, string $address): Response
     {
         // A key goes to the company's own host and nowhere else, so an answer that points to another address ends here.
         $http = Http::acceptJson()->withoutRedirecting()->connectTimeout(self::SECONDS)->timeout(self::SECONDS);
         $bearer = fn (): PendingRequest => $http->withHeaders(['Authorization' => 'Bearer '.$key]);
-        $host = self::HOSTS[$company][$place ?? ''] ?? '';
 
         return match ($company) {
-            'soniox' => $bearer()->get("https://{$host}/v1/models"),
-            'groq' => $bearer()->get('https://api.groq.com/openai/v1/models'),
-            'elevenlabs' => $http->withHeaders(['xi-api-key' => $key])->get("https://{$host}/v1/models"),
-            'assemblyai' => $http->withHeaders(['Authorization' => $key])->get('https://api.assemblyai.com/v2/transcript', ['limit' => 1]),
-            'gemini' => $http->withHeaders(['x-goog-api-key' => $key])->get('https://generativelanguage.googleapis.com/v1beta/models', ['pageSize' => 1]),
+            'soniox' => $bearer()->get("{$address}/v1/models"),
+            'groq' => $bearer()->get("{$address}/openai/v1/models"),
+            'elevenlabs' => $http->withHeaders(['xi-api-key' => $key])->get("{$address}/v1/models"),
+            'assemblyai' => $http->withHeaders(['Authorization' => $key])->get("{$address}/v2/transcript", ['limit' => 1]),
+            'gemini' => $http->withHeaders(['x-goog-api-key' => $key])->get("{$address}/v1beta/models", ['pageSize' => 1]),
             'azure_mai' => $http->withHeaders(['Ocp-Apim-Subscription-Key' => $key])->withBody('', 'application/x-www-form-urlencoded')
-                ->post("https://{$place}.api.cognitive.microsoft.com/sts/v1.0/issueToken"),
-            'openai' => $bearer()->get('https://api.openai.com/v1/models'),
-            'echonova' => $bearer()->get('https://api.echonova.ai/v1/text-to-speech/voices'),
-            'munsit' => $http->withHeaders(['x-api-key' => $key])->get("https://{$host}/api/v1/models"),
-            'anthropic' => $http->withHeaders(['x-api-key' => $key, 'anthropic-version' => '2026-10-21'])->get('https://api.anthropic.com/v1/models', ['limit' => 1]),
+                ->post("{$address}/sts/v1.0/issueToken"),
+            'openai' => $bearer()->get("{$address}/v1/models"),
+            'echonova' => $bearer()->get("{$address}/v1/text-to-speech/voices"),
+            'munsit' => $http->withHeaders(['x-api-key' => $key])->get("{$address}/api/v1/models"),
+            'anthropic' => $http->withHeaders(['x-api-key' => $key, 'anthropic-version' => '2026-10-21'])->get("{$address}/v1/models", ['limit' => 1]),
             default => throw new InvalidArgumentException("No company named {$company}."),
         };
     }
 
     /** @return array{state: 'works'|'limited'|'no', text: string} */
-    private static function read(string $company, Response $answer, int $ms): array
+    private static function read(string $company, Response $answer, int $ms, string $unknown): array
     {
         $status = $answer->status();
 
@@ -103,9 +187,7 @@ final class EngineKeyCheck
             // A key that may only hear is known, and that is all this can say.
             $status === 403 || ($status === 401 && self::namesRights($answer)) => ['state' => 'limited',
                 'text' => 'The company knows this key but did not allow the test. Check there that the key may turn speech into text.'],
-            $status === 401 || ($status === 400 && $company === 'gemini') => self::no(EngineKeys::places($company) === []
-                ? 'The company does not know this key. Copy it again, the whole key.'
-                : 'The company does not know this key at this place. Check the place, or copy the whole key again.'),
+            $status === 401 || ($status === 400 && $company === 'gemini') => self::no($unknown),
             $status === 402 => self::no('The account has no money left.'),
             // Its own number for a spend limit that is reached, and for an account on hold.
             $status === 400 && $company === 'anthropic' => self::no('The account takes no requests now. Look at its spend limit and its messages there.'),
