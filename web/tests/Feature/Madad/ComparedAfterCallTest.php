@@ -5,12 +5,14 @@ declare(strict_types=1);
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Http\Controllers\Api\SessionController;
 use App\Jobs\CompareAfterCallJob;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\MadadNumber;
 use App\Models\MadadScreenNumber;
 use App\Models\Transcript;
+use App\Services\Madad\CallLines;
 use App\Services\Madad\ComparedAfterCall;
 use App\Services\Retranscriber;
 use App\Services\TranscriptEditor;
@@ -783,6 +785,36 @@ describe('it costs nobody anything', function (): void {
 
         [$seconds, $bytes] = [$spent() - $before, memory_get_peak_usage() - $memory];
         expect(toConfirm($this, $call)['points'])->toHaveCount(5)->and($seconds)->toBeLessThan(20)->and($bytes)->toBeLessThan(200 * 1024 * 1024);
+    });
+
+    it('lays the largest call there can be beside its captions, long before its job is ended', function (string $what): void {
+        // As many captions as the server takes of one call, and as many lines (CallLines::MAX_LINES): a fact in every other.
+        $count = $what === 'captions' ? SessionController::MAX_SEGMENTS : CallLines::MAX_LINES;
+        $call = calledFor($this, ['duration_ms' => $count * 1500 + 5000]);
+        $row = static fn (int $n, int $price): array => [1 + $n % 2, $n * 1500, $n % 2 === 0 ? "It costs {$price} riyals." : 'We talk again today.'];
+        $best = array_map(static fn (int $n): array => $row($n, 1000 + $n), range(0, $count - 1));
+        $screen = array_map(static fn (int $n): array => $row($n, $n % 2000 === 0 ? 70_000 + $n : 1000 + $n), range(0, $count - 1));
+        Queue::fake([CompareAfterCallJob::class]);
+        sendCaptions($this, $call, $what === 'captions' ? $screen : array_slice($screen, 0, 10));
+        bestTranscript($call, $best);
+        if ($what === 'lines') {
+            sendRecords($this, $call, $screen);
+        }
+        $spent = static fn (): float => array_sum(array_map(static fn (string $of): float => getrusage()["ru_{$of}.tv_sec"] + getrusage()["ru_{$of}.tv_usec"] / 1e6, ['utime', 'stime']));
+        $before = $spent();
+
+        $job = new CompareAfterCallJob($call->id);
+        $job->handle(app(ComparedAfterCall::class));
+
+        $seconds = $spent() - $before;
+        expect(toConfirm($this, $call)['points'])->toHaveCount(5)->and($seconds)->toBeLessThan($job->timeout / 6);
+    })->with(['captions', 'lines']);
+
+    it('is not tried again when it was ended for its length: it stands in one line with everybody\'s transcripts', function (): void {
+        config(['queue.default' => 'database']);
+        CompareAfterCallJob::dispatch(calledFor($this)->id);
+
+        expect(json_decode((string) DB::table('jobs')->sole()->payload, true))->toMatchArray(['failOnTimeout' => true, 'timeout' => 120]);
     });
 });
 

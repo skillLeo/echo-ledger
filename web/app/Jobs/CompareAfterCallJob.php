@@ -28,6 +28,9 @@ final class CompareAfterCallJob implements ShouldBeUniqueUntilProcessing, Should
 
     public int $timeout = 120;
 
+    /** One that takes this long would again: it is not tried anew, in the line where everybody's transcripts wait. */
+    public bool $failOnTimeout = true;
+
     public int $uniqueFor = 900;
 
     /** Every minute for a quarter of an hour, then every ten minutes: a day. After that it starts when somebody looks. */
