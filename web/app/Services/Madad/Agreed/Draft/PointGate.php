@@ -190,8 +190,8 @@ final class PointGate
             $days = array_values(array_unique(array_merge(...array_column($said, 'days'))));
             if (! in_array($value['date'], $days, true)) {
                 $out[] = Problem::OtherDay;
-            } elseif (count($said[0]['days']) > 1 || array_any($said, static fn (array $one): bool => $one['days'] !== [] && ! in_array($value['date'], $one['days'], true))) {
-                $out[] = Problem::TwoDays; // "Yes, Thursday" says no other day than the sentence before it
+            } elseif (count($said[0]['days']) > 1 || array_any($said, static fn (array $one, int $n): bool => ($one['days'] !== [] && ! in_array($value['date'], $one['days'], true)) || ($n > 0 && array_diff(PossibleDays::named($one['line'], $one['lang'], $call['day']), [$value['date']]) !== []))) {
+                $out[] = Problem::TwoDays; // "Yes, Thursday" says no other day, and "okay, Thursday or Friday" does
             }
         }
 

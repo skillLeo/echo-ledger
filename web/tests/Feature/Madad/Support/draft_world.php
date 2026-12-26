@@ -96,7 +96,7 @@ final class PretendSecondReader implements SecondReader
     }
 }
 
-const DRAFT_CALL = [['Me', 'The website is five thousand riyals.'], ['Client', 'Okay, agreed.'], ['Me', 'I will send the photos on Thursday.'], ['Client', 'Thank you.']];
+const DRAFT_CALL = [['Me', 'The website is five thousand riyals.'], ['Client', 'Okay, agreed.'], ['Me', 'I will send the photos on Thursday the 7th.'], ['Client', 'Thank you.']];
 
 /** A finished call of a file, and nobody has read it yet. */
 function draftCall(array $said = DRAFT_CALL, array $call = []): array

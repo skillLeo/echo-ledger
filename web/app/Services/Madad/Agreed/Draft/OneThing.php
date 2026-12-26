@@ -11,10 +11,10 @@ use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
- * A sentence that says one single thing: "Yes, I will send it on Thursday". Only of such a sentence code can tell who does it and
- * whether its day is still to come. "I pay, and you send it" says two things, and which of them the day belongs to is a question.
+ * A sentence that says one single thing: "Yes, I will send it on Thursday". Only of such a sentence code can tell who does
+ * it: "I pay, and you send it" says two things.
  *
- * In doubt it is not one: that costs the owner a tap, and the other way round a page would hold a wrong name or a wrong day.
+ * In doubt it is not one: that costs the owner a tap, and the other way round a page would hold a wrong name.
  */
 final class OneThing
 {
