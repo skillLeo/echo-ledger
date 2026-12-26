@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import file from "../../../../tokens/words/call.json";
 import { timeText } from "../cards/valueText";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 import { startWhy, TheirYes, YesStep, type YesStepProps, type YesStepState } from "./index";
 import { pressedAt } from "./said";
 
@@ -52,6 +52,42 @@ describe("the step before a call", () => {
     expect(screen.queryByRole("button", { name: /yes/i })).toBeNull();
     press("Ask again");
     expect(onAskAgain).toHaveBeenCalledOnce();
+  });
+
+  describe("a start that failed", () => {
+    const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+    const reason = (lang: WindowLang, why: string) => {
+      const { unmount } = render(<YesStep lang={lang} step={{ ...one, why }} onYes={vi.fn()} onNo={vi.fn()} onNotYet={vi.fn()} onAskAgain={vi.fn()} />);
+      const text = screen.getByRole("alert").querySelector("p")!.textContent!;
+      unmount();
+      return text;
+    };
+    /** What a start can say (actions.rs, start_call_recording_with), as the core writes it in English. */
+    const SAID: [string, string, WordKey][] = [
+      ["error.rs", "Audio error: {0}", "readOnly.why.no_sound"],
+      ["error.rs", "I/O error: {0}", "yes.why.notKept"],
+      ["error.rs", "This computer is not signed in to an EchoLedger server yet.", "yes.why.signedOut"],
+      ["permissions.rs", "The microphone and system audio are both off for EchoLedger, so there is nothing to record. Allow them in System Settings.", "yes.why.notAllowed"],
+      ["storage.rs", "Not recorded: your storage is full. Free up space to record calls again.", "yes.why.storageFull"],
+      ["updates.rs", "EchoLedger is installing an update and restarts in a moment.", "yes.why.updating"],
+      ["account.rs", "You are a viewer in this workspace: you can open what is shared with you, not record.", "yes.why.viewer"],
+      ["account.rs", "You are a viewer in :name: you can open what is shared with you, not record.", "yes.why.viewer"],
+    ];
+
+    it("says why in the window's language, and in English in the core's own words", () => {
+      for (const [file, sentence, key] of SAID) {
+        expect(readFileSync(join(ROOT, "desktop/src-tauri/src", file), "utf8"), `the core says it otherwise now: ${sentence}`).toContain(sentence);
+        const why = sentence.replace("{0}", "The device is in use (os error 35)").replace(":name", "مكتب جدة");
+        expect(reason("en", why)).toBe(why);
+        for (const lang of ["ar", "ur"] as const) expect(reason(lang, why), sentence).toBe(word(key, lang));
+      }
+    });
+
+    it("never shows a sentence nobody has words for as it came, but in English", () => {
+      for (const lang of ["ar", "ur"] as const) expect(reason(lang, "Tauri error: window not found")).toBe(word("yes.why.other", lang));
+      // The core says some of them in the app's Urdu by itself.
+      expect(reason("ur", "آپ کی اسٹوریج بھر گئی ہے۔")).toBe("آپ کی اسٹوریج بھر گئی ہے۔");
+    });
   });
 
   it("takes no focus by itself when it opens: somebody may be typing", () => {
