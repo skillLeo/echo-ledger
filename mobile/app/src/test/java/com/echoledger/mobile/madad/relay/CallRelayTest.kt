@@ -672,7 +672,7 @@ class CallRelayTest {
         var wanted = false
         var session: String? = null
         val fetched = CopyOnWriteArrayList<String>()
-        val tickets = ServerTickets({ wanted }, { session }, { emptyList() }) { id, _ ->
+        val tickets = ServerTickets({ wanted }, { session }, { emptyList() }) { id, _, _ ->
             fetched += id
             CallTicketAnswer(relay.url, "t1", "2030-01-01T00:15:00+00:00") to 1_893_456_000_000
         }

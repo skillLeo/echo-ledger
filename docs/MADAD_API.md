@@ -160,17 +160,21 @@ missing:
 ```
 
 - `file_id`: the project chosen for the call. Left out, the last choice stays; `null` means no file.
-- `file_v`: the number of the choice the app knew when its person picked, as in the ticket; `0` before the first. When another
-  choice counts by now (the call was moved on the website), `file_id` changes nothing: the ticket names the choice that counts, and
-  the app shows that one. Left out, `file_id` counts in any case: so an app sends it once, when its person picks, and not again when
-  it only asks for the next ticket.
+- `file_v`: the number of the choice the app knew when its person picked, as in the last answer; `0` before the first. When another
+  choice counts by now (the call was moved on the website), `file_id` changes nothing: the answer names the choice that counts.
+  Left out, `file_id` counts in any case. So an app sends a pick once without `file_v`, because the newest pick counts; again with
+  it, when the answer was lost; and no `file_id` when it only asks for the next ticket. When it told more than one pick without an
+  answer, the choice that counts can be an older one of its own: then it sends the newest once more, without `file_v`.
 - `langs`: the language of each side, when known.
 
 `200`, never kept by a cache:
 
 ```json
-{"url": "wss://relay.example.com/v1/call", "token": "…", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2", "checks"]}
+{"url": "wss://relay.example.com/v1/call", "token": "…", "expires_at": "2026-12-25T12:15:00+00:00", "rights": ["ear2", "checks"],
+ "file_id": "01J…", "file_v": 1}
 ```
+
+`file_id` and `file_v` are the choice that counts and its number, always: `null` when the call has no file, `0` when nobody chose yet.
 
 The app opens `url` with the token in the `Authorization` header, never in the address. A ticket lasts 15 minutes; ask
 for the next one 2 minutes before its end. When there is no ticket the captions go on without checks.

@@ -100,7 +100,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     }
     let (looks, keeps) = (app.clone(), app.clone());
     let calls = Calls::new(
-        Arc::new(App(app.clone())),
+        Arc::new(App(app.clone(), Arc::default())),
         tauri::async_runtime::handle().inner().clone(),
     );
     let (links, records) = (calls.links(), app.clone());
@@ -127,7 +127,7 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
         }
     };
     calls.joined(door.clone());
-    let languages = languages::Changes::new(Arc::new(App(app.clone())));
+    let languages = languages::Changes::new(Arc::new(App(app.clone(), Arc::default())));
     let watch = Watch::new(languages.clone());
     hears(&door, move |told| watch.hears(told));
     let (tells, to) = (app.clone(), door.clone());

@@ -96,9 +96,71 @@ class Picked {
     }
 }
 
-/** The server's answer to `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md). */
+/**
+ * What the phone knows of the choices of a file in one call. Our user may move the call on the website too, so a pick that
+ * is told a second time, because its answer was lost, says on top of which choice it was made (docs/MADAD_API.md,
+ * `file_v`): the server then leaves a move that came after it alone. The first time a pick counts in any case: it is the
+ * newest. The computer's app has the same (desktop/src-tauri/src/hearing/app.rs, `Choice`). From any thread.
+ */
+class Choice {
+    private var session = ""
+
+    /** The number of the choice in the server's last answer. Null: this server names none. */
+    private var number: Long? = null
+
+    /** The files that were picked since then, in this order, without an answer. Any of them may count at the server. */
+    private val lost = mutableListOf<String?>()
+
+    /** The number that goes along with [person] in the next question; null: none. */
+    @Synchronized
+    fun asks(session: String, person: Person): Long? {
+        if (this.session != session) {
+            this.session = session
+            number = 0
+            lost.clear()
+        }
+        if (person == Person.AsBefore) return null
+        val file = fileOf(person)
+        if (lost.isNotEmpty() && lost.last() == file) return number
+        lost += file
+        return null
+    }
+
+    /**
+     * The server gave a ticket for [person]. True: it left the pick alone for an older one of ours whose answer was lost,
+     * and not for a move on the website. Then it has to be asked once more.
+     */
+    @Synchronized
+    fun heard(person: Person, now: CallTicketAnswer): Boolean {
+        val most = number?.plus(lost.size)
+        val isOther = person != Person.AsBefore && fileOf(person) != now.fileId
+        val isOurs = isOther && now.fileId in lost && now.fileV != null && most != null && now.fileV <= most
+        number = now.fileV
+        lost.clear()
+        return isOurs
+    }
+
+    /** The server does not have the person who was picked last, so that pick can't count there. */
+    @Synchronized
+    fun hasNot() {
+        lost.removeLastOrNull()
+    }
+
+    private fun fileOf(person: Person) = (person as? Person.Is)?.id
+}
+
+/**
+ * The server's answer to `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md). [fileId] and [fileV]: whose file the
+ * call has, and which choice that is; an older server names none.
+ */
 @Serializable
-class CallTicketAnswer(val url: String, val token: String, @SerialName("expires_at") val expiresAt: String) {
+class CallTicketAnswer(
+    val url: String,
+    val token: String,
+    @SerialName("expires_at") val expiresAt: String,
+    @SerialName("file_id") val fileId: String? = null,
+    @SerialName("file_v") val fileV: Long? = null
+) {
     override fun toString(): String = "CallTicketAnswer"
 
     /**
@@ -127,31 +189,36 @@ class ServerTickets(
     private val session: () -> String?,
     private val pins: () -> List<String>,
     private val picked: Picked = Picked(),
-    /** The server's answer for a recording with the file of a person, and the server's own time in it. */
-    private val fetch: suspend (session: String, person: Person) -> Pair<CallTicketAnswer, Long?>
+    private val choice: Choice = Choice(),
+    /** The server's answer for a recording with the file of a person, on top of the choice [fileV], and the server's own time in it. */
+    private val fetch: suspend (session: String, person: Person, fileV: Long?) -> Pair<CallTicketAnswer, Long?>
 ) : Tickets {
     override suspend fun ask(): TicketAnswer {
         if (!wanted()) return TicketAnswer.NotYet
         val id = session()?.takeIf { it.isNotBlank() } ?: return TicketAnswer.NotYet
         val person = picked.ask()
         return try {
-            val (answer, serverNow) = answer(id, person)
-            val lasts = answer.lastsMs(serverNow) ?: return TicketAnswer.Later
-            picked.told(person)
-            TicketAnswer.Here(CallTicket(answer.url, answer.token, lasts, pins()))
+            given(id, person)?.also { picked.told(person) } ?: TicketAnswer.Later
         } catch (e: Exception) {
             TicketAnswer.of(e)
         }
     }
 
     /**
-     * When the server does not have that person (deleted a moment ago, or shared with our user no more), the call goes on
-     * without a file: it never loses its checks for that.
+     * The ticket with the file of [person]; null: its end can't be read. When the server does not have that person (deleted
+     * a moment ago, or shared with our user no more), the call goes on without a file: it never loses its checks for that.
      */
-    private suspend fun answer(id: String, person: Person) = try {
-        fetch(id, person)
-    } catch (e: ApiException) {
-        if (person !is Person.Is || (e.status != 422 && e.code != "file_not_found")) throw e
-        fetch(id, Person.Nobody)
+    private suspend fun given(id: String, person: Person): TicketAnswer? {
+        val (answer, serverNow) = try {
+            fetch(id, person, choice.asks(id, person))
+        } catch (e: ApiException) {
+            if (person !is Person.Is || (e.status != 422 && e.code != "file_not_found")) throw e
+            choice.hasNot()
+            return given(id, Person.Nobody)
+        }
+        val lasts = answer.lastsMs(serverNow) ?: return null
+        // After that nothing is lost any more, so it is asked at most once again.
+        if (choice.heard(person, answer)) return given(id, person)
+        return TicketAnswer.Here(CallTicket(answer.url, answer.token, lasts, pins()))
     }
 }

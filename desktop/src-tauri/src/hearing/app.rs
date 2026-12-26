@@ -2,7 +2,7 @@
 //! (`madad::languages::Around`).
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
@@ -25,7 +25,8 @@ use crate::net::api::{ApiClient, EarSide};
 use crate::smoke::stands::made_up_recording;
 use crate::stt::heard::{Languages, ears};
 
-pub struct App(pub AppHandle);
+/// The app itself, and what it knows of the file of the call at the server.
+pub struct App(pub AppHandle, pub Arc<Mutex<Choice>>);
 
 impl Here for App {
     fn recording(&self) -> Option<Arc<str>> {
@@ -41,7 +42,8 @@ impl Here for App {
         let state = self.0.state::<AppState>();
         let pins = crate::assist::relay_pins(state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref());
         let api = state.api();
-        Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, &person, pins).await })
+        let choice = self.1.clone();
+        Box::pin(async move { ticket(&api.map_err(|_| NoTicket::Later)?, &session, &person, &choice, pins).await })
     }
 
     fn listen(&self, recording: &str, side: Channel, sink: Option<CheckSink>) {
@@ -149,34 +151,100 @@ pub fn read_only_translated(recording: &str, speaks: Option<&str>) -> Option<Lan
     translated(&languages::reads(recording), speaks, false)
 }
 
+/// What the app knows of the choices of a file in one call. Our user may move the call on the website too, so a pick that is
+/// told a second time, because its answer was lost, says on top of which choice it was made (docs/MADAD_API.md, `file_v`):
+/// the server then leaves a move that came after it alone. The first time a pick counts in any case: it is the newest.
+#[derive(Default)]
+pub struct Choice {
+    session: String,
+    /// The number of the choice in the server's last answer. `None`: this server names none.
+    number: Option<u64>,
+    /// The files that were picked since then, in this order, without an answer. Any of them may count at the server.
+    lost: Vec<Option<String>>,
+}
+
+/// Which file the server has for the call, beside a ticket.
+#[derive(Deserialize)]
+struct Chosen {
+    file_id: Option<String>,
+    file_v: Option<u64>,
+}
+
+impl Choice {
+    /// What the server is asked with for this person.
+    fn asks(&mut self, session: &str, person: &Person) -> Value {
+        if self.session != session {
+            *self = Self { session: session.into(), number: Some(0), lost: Vec::new() };
+        }
+        let Some(file) = file_of(person) else { return json!({}) };
+        if self.lost.last() != Some(&file) {
+            self.lost.push(file.clone());
+            return json!({"file_id": file});
+        }
+        match self.number {
+            Some(number) => json!({"file_id": file, "file_v": number}),
+            None => json!({"file_id": file}),
+        }
+    }
+
+    /// The server gave a ticket for this person. `true`: it left the pick alone for an older one of ours whose answer was
+    /// lost, and not for a move on the website. Then it has to be asked once more.
+    fn heard(&mut self, person: &Person, now: Chosen) -> bool {
+        let is_other = file_of(person).is_some_and(|file| file != now.file_id);
+        let most = self.number.map(|number| number + self.lost.len() as u64);
+        let is_ours = is_other && self.lost.contains(&now.file_id) && now.file_v.is_some() && now.file_v <= most;
+        (self.number, self.lost) = (now.file_v, Vec::new());
+        is_ours
+    }
+
+    /// The server does not have the person who was picked last, so that pick can't count there.
+    fn has_not(&mut self) {
+        self.lost.pop();
+    }
+}
+
+/// The file that is picked with this person; `None`: nothing was picked.
+fn file_of(person: &Person) -> Option<Option<String>> {
+    match person {
+        Person::AsBefore => None,
+        Person::Nobody => Some(None),
+        Person::Is(id) => Some(Some(id.clone())),
+    }
+}
+
 /// `POST /api/madad/calls/{session}/ticket` (docs/MADAD_API.md): the ticket with which this call goes to the relay, and with
 /// it the file of the person our user picked. When the server does not have that person (deleted a moment ago, or shared
 /// with him no more), the call goes on without a file: it never loses its second hearing for that.
-pub async fn ticket(api: &ApiClient, session: &str, person: &Person, pins: Vec<String>) -> Result<RelayGrant, NoTicket> {
+pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mutex<Choice>, pins: Vec<String>) -> Result<RelayGrant, NoTicket> {
     let path = format!("madad/calls/{session}/ticket");
-    let mut answer = api.account_request("POST", &path, &asked(person)).await;
+    let choice = || -> MutexGuard<'_, Choice> { choice.lock().unwrap_or_else(PoisonError::into_inner) };
     let is_unknown = |reply: &AccountReply| reply.status == 422 || reply.code.as_deref() == Some("file_not_found");
-    if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
-        answer = api.account_request("POST", &path, &asked(&Person::Nobody)).await;
+    let mut person = person.clone();
+    loop {
+        let body = choice().asks(session, &person);
+        let answer = api.account_request("POST", &path, &body).await;
+        if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
+            choice().has_not();
+            person = Person::Nobody;
+            continue;
+        }
+        if answer.as_ref().is_ok_and(is_turned_off) {
+            ears().turned_off(Instant::now());
+        }
+        let now = answer.as_ref().ok().and_then(|reply| Chosen::deserialize(&reply.data).ok());
+        let given = read(answer, pins.clone());
+        // After that nothing is lost any more, so it is asked at most once again.
+        if given.is_ok() && now.is_some_and(|now| choice().heard(&person, now)) {
+            continue;
+        }
+        return given;
     }
-    if answer.as_ref().is_ok_and(is_turned_off) {
-        ears().turned_off(Instant::now());
-    }
-    read(answer, pins)
 }
 
 /// Whether Madad in calls is switched off for everybody (pure). A part that is off for this person or not in the plan ends
 /// no stream that runs.
 fn is_turned_off(reply: &AccountReply) -> bool {
     (reply.status, reply.code.as_deref(), reply.feature.as_deref()) == (403, Some("turned_off"), Some("madad"))
-}
-
-fn asked(person: &Person) -> Value {
-    match person {
-        Person::AsBefore => json!({}),
-        Person::Nobody => json!({"file_id": null}),
-        Person::Is(id) => json!({"file_id": id}),
-    }
 }
 
 /// What the server's answer means (pure). A no of the server is one for this call: the person, the plan, the money, or a
