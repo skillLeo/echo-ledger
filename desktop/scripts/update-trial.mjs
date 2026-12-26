@@ -306,10 +306,19 @@ try {
   await sleep(60000); // long enough for a second copy to show
   check(upload(a).length === 1 && upload(a)[0].ok, "recording A was uploaded once, whole, the same bytes as before the update", `Recording A was uploaded ${upload(a).length} times.`);
   const others = uploads().filter((u) => u.sha256 !== a.sha);
-  const recovered = ["recording.ogg", "recording.flac"].some((f) => size(join(b.folder, f)) > 0);
+  const isBack = () => uploads().some((u) => u.sha256 !== a.sha) || ["recording.ogg", "recording.flac"].some((f) => size(join(b.folder, f)) > 0);
+  const recovered = isBack();
   check(others.length === 1 || (others.length === 0 && recovered),
     others.length ? `recording B was recovered and uploaded once (${Math.round(Number(others[0].declared_duration_ms) / 1000)} s)` : "recording B was recovered and waits for Keep or Discard",
     `Recording B was not recovered (uploads: ${others.length}, in its folder: ${existsSync(b.folder) ? readdirSync(b.folder).join(", ") : "no folder"}).`);
+
+  if (!recovered) {
+    // Failed already. What it means for the person: is it gone for good, or does the next start bring it back?
+    await kill();
+    await start();
+    note(await until(120, isBack) ? "Recording B came back only when the app was started again." : "Recording B did not come back at the next start either.");
+    await sleep(20000);
+  }
 
   // ---- 6. Recording C, with the new version --------------------------------------------------------------------------------
   const before = uploads().length;
