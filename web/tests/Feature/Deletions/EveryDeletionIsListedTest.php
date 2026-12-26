@@ -15,6 +15,7 @@ use App\Models\AuditEvent;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallNote;
 use App\Models\ClientAgreementAnswer;
+use App\Models\ClientAgreementEvent;
 use App\Models\ClientBrief;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
@@ -98,6 +99,7 @@ function modelsWithoutAKind(): array
         AssistTurn::class => $sameContent,
         CallNote::class => $sameContent,
         ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
+        ClientAgreementEvent::class => $sameContent.' (what was pressed on a page after a call; it is only added to)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
         ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',
@@ -256,6 +258,7 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Deletions/DeletedKinds.php: message_removed_at' => [$again, $again],
         'Services/Deletions/DeletedKinds.php: removed_at' => [$again, $again],
         'Services/Madad/AgreementLinks.php: withdrawn_at' => [$told],
+        'Services/Madad/PageLinks.php: withdrawn_at' => [$told],
         'Services/Madad/ProjectFacts.php: withdrawn_at' => [$told],
         'Services/RetentionPolicy.php: audio_deleted_at' => ['moveGuarded() writes the line'],
         'Services/RetentionPolicy.php: deleted_at' => ['moveGuarded() tells the model\'s events itself'],

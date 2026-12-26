@@ -1544,3 +1544,65 @@ Body, each part may be missing: `{"name": "Ali Hassan", "number": "+966 50 123 4
 - The same name counts in other Arabic letters (علي, علی), with emoji, and with what a meeting adds ("(Guest)", "(Host)").
   A name that is only similar, or the same one in another script, is not suggested: they may be two people.
 - A teammate's file, one of another workspace and a deleted one are never suggested, and nothing tells that they are there.
+
+## AG-02
+
+A page both sides answer after a call: yes, changes or no. It is on the address of MM-13a, with a link for each person, so we
+know who answered. A key of 22 letters and digits is one of these; 43 signs are a link of MM-13a, which stays as it was. It
+stands behind `md_page` of the page's owner (`App\Services\Madad\PageSwitch`): off, or not in the list of switches yet, every
+address answers `404`.
+
+| Address | What it does |
+|---|---|
+| `GET /m/a/{key}` | The page as it stands, or its lock. Shows only: not one row changes, whoever opens it. `?lang=`, `?step=no` the reasons, `?step=done` the last answer's page |
+| `POST /m/a/{key}` | One press, by `answer` (below) |
+| `GET /m/a/{key}/copy` | The same in all its languages, as `agreement-record.html`. Behind the lock too |
+
+| `answer` | With it | What it does |
+|---|---|---|
+| `digits` | `digits`: four, also ٤٧١١ or ۴۷۱۱ | Opens the lock on this phone |
+| `opened` | `code` | The page was on a screen for a moment. Always `204`, counts once, never as an answer |
+| `yes` | `fingerprint`, `code`, `name` | Yes to this version |
+| `no` | `fingerprint`, `code`, `reason` (`not what we said`, `more time`, `talk first`, `do not want`), `words` (at most 500 letters) | No |
+| `changes` | `fingerprint`, `code`, `name`, `changes`: a JSON list as `Agreed\Page` takes it, at most 64 KB | Asks for changes. The server gives every change and every new line an id of its own |
+| `back` | `fingerprint`, `code` | Takes the last answer back |
+
+`fingerprint` and `code` stand in the page that was opened. The code is the name of the press: the same press sent twice is
+saved once and gets the same answer; other words under a code that was used are `422`.
+
+| HTTP | When |
+|---|---|
+| `200` | Saved, or right digits |
+| `404` | Guessed, ended, taken back, replaced by a newer link, not sent yet, not whole, or the switch is off. Always the same page |
+| `409` | The page is another one now (it is shown), or everybody said yes already |
+| `422` | Not saved: something is missing or wrong, a code older than 24 hours, another website, the lock is closed, the owner's own press, 30 days are over, nobody waits for this person |
+| `429` | 30 answers came through this link within an hour |
+
+- **The lock.** A link opens by itself for 24 hours after it was sent. Then it asks for the last four digits of the person's
+  phone. Five wrong ones pause it for an hour, fifteen close it for good: the owner makes a new link. Something that is not
+  four digits is no try. A phone that answered, opened the page or typed the digits stays open for 30 days (cookie, only for
+  this link). With no phone number known only such a phone opens it later, or the owner sends it again.
+- **A link ends** 90 days after it was last sent or used, at once with the page (taken back or closed), and when the same
+  person gets a new one.
+- **One press is one transaction**: the project is locked, then the page is read whole, counted by `Agreed\Page`, and the
+  press is added. Two in the same second go one after the other, and the second one sees what the first one did.
+- **Presses are only added** (`client_agreement_events`), each with the hash of the one before. Every night at 04:10
+  (`madad-pages-are-whole`) every page is read whole. One that somebody changed in the database is shown to nobody, and the
+  admins are told once. Its lines and names are not in that message.
+- A press through a link rings the owner's bell like an answer of MM-13a. It moves no fact and changes no recording.
+
+For the server's own code; everything of a page goes through the door of its project:
+
+```php
+$door = ProjectFacts::of($projectId, $workspaceId, $userId);
+$pageId = $door->addPage($body, $ownerId, $otherIds, Kind::Confirm, $recordingId);        // a draft; nobody sees it
+$door->press($pageId, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at)); // any press of the owner; throws Refused
+$door->page($pageId);                                                                      // the Page to read, or null
+
+['link' => $link, 'url' => $url] = $pageLinks->make($pageId, $projectId, $workspaceId, $userId, $personId, $last4, $email, $language); // after it was sent
+$pageLinks->address($link);          // the same address again for its owner; null when it is over
+app(AgreementLinks::class)->sentAgain($link); // a message with it went out again: 24 hours without the lock, 90 days in all
+```
+
+`make` for somebody who is on the page but not among those who must answer gives a link to read. While a new version of an
+agreement waits for its owner's signature, its links answer `404`.

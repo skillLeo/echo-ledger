@@ -20,9 +20,9 @@ use App\Services\Madad\PageSwitch;
 use App\Services\Madad\ProjectFacts;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\DatabaseNotification;
-use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -561,14 +562,17 @@ it('finds a copy of the state that somebody wrote by hand', function () {
 });
 
 it('checks every night, and only where the doors are open', function () {
-    expect(pageNightly()->expression)->toBe('10 4 * * *')->and(pageNightly()->filtersPass(app()))->toBeTrue();
+    expect(pageNightly()->expression)->toBe('10 4 * * *');
     config(['madad.open' => false]);
-    expect(pageNightly()->filtersPass(app()))->toBeFalse();
+    expect(fn () => pageNightly())->toThrow(ItemNotFoundException::class);
 });
 
 /** The check of each night, as the server runs it. */
 function pageNightly(): ScheduledEvent
 {
+    // Made anew: the doors were opened after the application started.
+    app()->forgetInstance(Schedule::class);
+
     return collect(app(Schedule::class)->events())->sole(fn (ScheduledEvent $event): bool => $event->description === 'madad-pages-are-whole');
 }
 

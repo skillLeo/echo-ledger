@@ -81,8 +81,8 @@ final class MadadServiceProvider extends ServiceProvider
         ClientFile::saved(ReadPapers::saved(...));
         ClientFile::deleted(static fn (ClientFile $paper) => ReadPapers::gone($paper));
         // Every night each page after a call is read whole: a press or a version that somebody changed in the database is told to the admins.
-        $this->callAfterResolving(Schedule::class, static fn (Schedule $schedule) => $schedule->call(static fn () => app(AgreementNotices::class)->broken(PageRows::broken()))
-            ->dailyAt('04:10')->name('madad-pages-are-whole')->withoutOverlapping(60)->when(static fn (): bool => config('madad.open') === true));
+        $this->callAfterResolving(Schedule::class, static fn (Schedule $schedule) => config('madad.open') !== true ? null
+            : $schedule->call(static fn () => app(AgreementNotices::class)->broken(PageRows::broken()))->dailyAt('04:10')->name('madad-pages-are-whole')->withoutOverlapping(60));
         // With the routes cached (php artisan route:cache) they are read from there, as the door was when it was made.
         if (config('madad.open') === true && ! $this->app->routesAreCached()) {
             self::load(base_path('routes/madad'));

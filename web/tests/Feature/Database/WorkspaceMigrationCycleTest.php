@@ -2562,6 +2562,47 @@ it('adds the links of an agreement and their answers, and takes only these two a
     expect($db->table('client_agreement_links')->count())->toBe(0)->and($db->table('client_agreement_answers')->count())->toBe(0);
 });
 
+/** The page both sides answer after a call: its presses, its kind and one link for each person (Madad). */
+const CYCLE_PAGE_PRESSES = '2027_03_16_000001_a_page_keeps_every_press';
+
+it('adds the presses of a page and changes no agreement, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    if (($newer = cycleStepsFrom(CYCLE_PAGE_PRESSES) - 1) > 0) {
+        cycleArtisan('migrate:rollback', ['--step' => $newer]);
+    }
+    cycleArtisan('migrate:rollback', ['--step' => 1]);
+    $columns = fn (): array => [$schema->getColumnListing('client_agreements'), $schema->getColumnListing('client_agreement_links')];
+    $before = $columns();
+
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    [$agreement, $link] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('client_agreements')->insert(['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, ...$made]);
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $rows = fn (): array => [(array) $db->table('client_agreements')->sole(), (array) $db->table('client_agreement_links')->sole()];
+    $old = $rows();
+
+    cycleArtisan('migrate');
+    [$page, $door] = $rows();
+    expect(array_intersect_key($page, $old[0]))->toBe($old[0])->and(array_intersect_key($door, $old[1]))->toBe($old[1])
+        ->and([$page['kind'], $page['page_state'], $page['last_event_hash'], $door['person'], $door['secret'], (int) $door['wrong'], (int) $door['pause_until']])->toBe([null, null, null, null, null, 0, 0]);
+    $press = ['client_id' => $project, 'agreement_id' => $agreement, 'n' => 1, 'version' => 1, 'what' => 'sent', 'event' => 'sealed', 'hash' => str_repeat('e', 64), ...$owner, 'created_at' => now()];
+    $db->table('client_agreement_events')->insert(['id' => (string) Str::ulid(), ...$press]);
+    // Two presses are never both the next one.
+    expect(fn () => $db->table('client_agreement_events')->insert(['id' => (string) Str::ulid(), ...$press]))->toThrow(QueryException::class);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_PRESSES)]);
+    expect($schema->hasTable('client_agreement_events'))->toBeFalse()->and($columns())->toBe($before)->and($rows())->toBe($old);
+
+    // The presses go with their agreement.
+    cycleArtisan('migrate');
+    $db->table('client_agreement_events')->insert(['id' => (string) Str::ulid(), ...$press]);
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    expect($db->table('client_agreement_events')->count())->toBe(0);
+});
+
 /**
  * A person, their project and a paper in it, put in without the models.
  *

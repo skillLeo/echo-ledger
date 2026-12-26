@@ -13,6 +13,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
 use LogicException;
 
 /**
@@ -75,7 +76,7 @@ class ClientAgreementEvent extends Model
     public function press(): ?array
     {
         try {
-            $event = json_decode($this->event, true);
+            $event = json_decode(Crypt::decryptString($this->getAttributes()['event'] ?? ''), true);
         } catch (DecryptException) {
             return null;
         }

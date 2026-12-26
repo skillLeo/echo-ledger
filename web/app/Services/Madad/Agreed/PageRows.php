@@ -6,9 +6,7 @@ namespace App\Services\Madad\Agreed;
 
 use App\Models\ClientAgreement;
 use App\Models\ClientAgreementEvent;
-use Closure;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -59,11 +57,11 @@ final class PageRows
     public static function of(Builder $versions, Builder $events, string $pageId, bool $lock = false): ?self
     {
         try {
-            return self::read($versions, $events, $pageId, static fn (Builder $query): Builder => $lock ? $query->lockForUpdate() : $query);
+            return self::read($versions, $events, $pageId, $lock ? 'write' : null);
         } catch (Refused $refused) {
             if (! $lock) {
                 try {
-                    return DB::transaction(static fn (): ?self => self::read($versions, $events, $pageId, static fn (Builder $query): Builder => $query->sharedLock()));
+                    return DB::transaction(static fn (): ?self => self::read($versions, $events, $pageId, 'read'));
                 } catch (Refused) {
                     // As below: it is not the one that was saved.
                 }
@@ -77,16 +75,21 @@ final class PageRows
     /**
      * @param  Builder<ClientAgreement>  $versions
      * @param  Builder<ClientAgreementEvent>  $events
-     * @param  Closure(Builder<covariant Model>): Builder<covariant Model>  $read  how: with which lock
+     * @param  'write'|'read'|null  $lock  with which lock: nobody else reads it to write, nobody else writes, or none
      */
-    private static function read(Builder $versions, Builder $events, string $pageId, Closure $read): ?self
+    private static function read(Builder $versions, Builder $events, string $pageId, ?string $lock): ?self
     {
-        $first = $read($versions->clone()->whereKey($pageId)->whereNotNull('kind')->whereNull('root_id'))->first();
+        [$versions, $events] = [$versions->clone(), $events->clone()];
+        if ($lock !== null) {
+            $versions->lock($lock === 'write');
+            $events->lock($lock === 'write');
+        }
+        $first = $versions->clone()->whereKey($pageId)->whereNotNull('kind')->whereNull('root_id')->first();
         if (! $first instanceof ClientAgreement) {
             return null;
         }
-        $rows = [$first, ...$read($versions->clone()->where('root_id', $pageId)->orderBy('version'))->get()];
-        $pressed = $read($events->clone()->where('agreement_id', $pageId)->orderBy('n'))->get()->map(static fn (ClientAgreementEvent $row): ?array => $row->press())->all();
+        $rows = [$first, ...$versions->clone()->where('root_id', $pageId)->orderBy('version')->get()];
+        $pressed = $events->clone()->where('agreement_id', $pageId)->orderBy('n')->get()->map(static fn (ClientAgreementEvent $row): ?array => $row->press())->all();
 
         return new self($rows, self::whole($rows, $pressed));
     }
