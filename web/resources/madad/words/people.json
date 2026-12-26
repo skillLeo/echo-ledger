@@ -12,6 +12,7 @@
   "more": ["More", "المزيد", "مزید"],
   "noneFound": ["Nothing found", "لا توجد نتائج", "کچھ نہیں ملا"],
   "noneFoundAbout": ["Try another name, price or word.", "جرّب اسمًا أو سعرًا أو كلمة أخرى.", "کوئی اور نام، قیمت یا لفظ آزمائیں۔"],
+  "loading": ["Loading", "جارٍ التحميل", "لوڈ ہو رہا ہے"],
   "failed": ["This could not be opened", "تعذّر فتح هذه الصفحة", "یہ صفحہ نہیں کھل سکا"],
   "failedAbout": ["Nothing is lost. Try again in a moment.", "لم يُفقد شيء. حاول مرة أخرى بعد لحظات.", "کچھ ضائع نہیں ہوا۔ تھوڑی دیر میں دوبارہ کوشش کریں۔"],
   "notSaved": ["This was not saved. Try again.", "لم يتم الحفظ. حاول مرة أخرى.", "یہ محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔"],

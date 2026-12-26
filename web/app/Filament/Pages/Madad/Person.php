@@ -11,6 +11,8 @@ use App\Filament\Support\PeoplePages;
 use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
 use App\Models\Client;
+use App\Models\ClientFile;
+use App\Services\Madad\PagePicture;
 use App\Services\Madad\Places;
 use App\Services\Madad\Shown\PeopleView;
 use App\Services\Madad\Where;
@@ -18,9 +20,13 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
 use Filament\Panel;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
+use Livewire\Attributes\Renderless;
 use Livewire\Attributes\Url;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * One person or project on the website (design picture 23): what is known, each with its proof and the way to it, the calls,
@@ -94,6 +100,36 @@ class Person extends Page
             ->action(fn (array $data) => $this->say((string) $data['place']));
     }
 
+    /** "Open" beside a fact from a paper: the page it stands on, and the way to all files. */
+    public function paperAction(): Action
+    {
+        $words = self::words();
+        $title = fn (array $arguments): string => $words->dots($this->paper((string) $arguments['file'])->name, $words->w('page', ['n' => (int) $arguments['page']]));
+
+        return Action::make('paper')->modalWidth('3xl')
+            // A window's title takes its direction from its first letter: the name of a paper would turn an Arabic one around.
+            ->modalHeading(static fn (array $arguments): HtmlString => new HtmlString('<bdi lang="'.$words->lang.'" dir="'.($words->rtl ? 'rtl' : 'ltr').'">'.e($title($arguments)).'</bdi>'))
+            ->modalContent(static fn (array $arguments): View => view('filament.madad.paper-page', ['words' => $words, 'title' => $title($arguments), 'file' => (string) $arguments['file'], 'page' => (int) $arguments['page']]))
+            ->modalSubmitAction(false)->modalCancelActionLabel($words->w('close'))
+            ->extraModalFooterActions(fn (): array => [Action::make('allFiles')->label($words->w('allFiles'))->color('gray')->url($this->project().'?tab=files')]);
+    }
+
+    /**
+     * The picture of a page is the answer to one look and stands in nothing that Livewire sends along.
+     *
+     * @return array{picture: string}|array{why: string}
+     */
+    #[Renderless]
+    public function paperPage(string $file, int $page): array
+    {
+        $project = PeoplePages::file($this->projectId);
+        try {
+            return ['picture' => 'data:image/png;base64,'.base64_encode(app(PagePicture::class)->of((int) $project->workspace_id, (int) $project->user_id, (string) $project->id, $file, $page))];
+        } catch (ApiError $e) {
+            return ['why' => self::words()->w($e->apiCode() === 'rate_limited' ? 'why.rate_limited' : 'failedAbout')];
+        }
+    }
+
     /** Yes to the place the page asked about, and to no other: the question may be older than what is known now. */
     public function sayYes(string $place): void
     {
@@ -122,8 +158,22 @@ class Person extends Page
             'words' => self::words(), 'file' => $file, 'one' => $view->one($file), 'where' => $view->where($file),
             'at' => in_array($this->tab, self::TABS, true) ? $this->tab : self::TABS[0],
             'recording' => static fn (string $id, ?int $ms = null): string => CaptureSessionResource::getUrl('view', ['record' => $id]).($ms === null ? '' : '?t='.$ms),
-            'project' => ClientResource::getUrl('view', ['record' => $file]),
+            'project' => $this->project(),
         ];
+    }
+
+    /** The page of the project, with its files. */
+    private function project(): string
+    {
+        return ClientResource::getUrl('view', ['record' => PeoplePages::file($this->projectId)]);
+    }
+
+    /** A paper of this file; every other one does not exist. */
+    private function paper(string $id): ClientFile
+    {
+        $file = PeoplePages::file($this->projectId);
+
+        return ClientFile::query()->where(['client_id' => $file->id, 'workspace_id' => $file->workspace_id, 'user_id' => $file->user_id])->find($id) ?? throw new NotFoundHttpException;
     }
 
     private function say(string $place): void
