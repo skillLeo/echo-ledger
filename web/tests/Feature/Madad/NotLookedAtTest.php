@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientAgreement;
+use App\Models\ClientFact;
+use App\Models\User;
+use App\Services\Madad\AfterCall;
+use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\Facts\Gates;
+use App\Services\Madad\Facts\Lines;
+use App\Services\Madad\Pack\BeforeCall;
+use App\Services\Madad\Pack\CallPack;
+use App\Services\Madad\Pack\Known;
+use App\Services\Madad\Pack\SentencePoint;
+use App\Services\Madad\People;
+use App\Services\Madad\ProjectFacts;
+use Illuminate\Support\Facades\File;
+
+require_once __DIR__.'/Support/pack_world.php';
+require_once __DIR__.'/../../Unit/Madad/Facts/Support/gate_world.php';
+
+/*
+| What was read in a finished call or a paper is never sure before the person has looked at it, however right or wrong the reader was.
+| One rule over every sentence we have: those of all reviews (tests/Unit/Madad/Facts/Support/talk_cases_more.json) and the ones below,
+| which the reader still understands wrongly. Until somebody says "Right" none of their numbers is in what a live call gets, none is a
+| deal, no sentence is made of one, and every page that shows one says that nobody has looked at it.
+*/
+
+/** Sentences that the reader took wrongly in the last review, with the price a model points at and what it is said to be for. */
+const STILL_WRONG = [
+    ['en', 'me: Every month upfront, the hosting is 4,200 riyals.', '4,200 riyals', 'hosting'],
+    ['en', 'me: The hosting is 4,200 riyals. Every month updates.', '4,200 riyals', 'hosting'],
+    ['ar', 'me: كل شهر مقدم، الاستضافة 4200 ريال.', '4200 ريال', 'الاستضافة'],
+    ['ur', 'me: ہوسٹنگ 4200 ریال۔ ہر مہینے نہیں۔', '4200 ریال', 'ہوسٹنگ'],
+    ['ur-Latn', 'me: hosting 4200 riyal. har mahine nahi.', '4200 riyal', 'hosting'],
+    ['en', 'me: The kitchen is still 18,000 riyals, only delivery is 340 riyals more.', '340 riyals', 'delivery'],
+    ['ar', 'me: المطبخ نفسه 18000 ريال، بس التوصيل هالسنة 340 ريال زيادة.', '340 ريال', 'التوصيل'],
+    ['en', 'me: The paint is 150 riyals if you like the colour.', '150 riyals', 'paint'],
+    ['en', 'me: The printer is 1,200 riyals.', '1,200 riyals', 'printer', "them: Okay, agreed. I can't wait."],
+    ['en', 'me: The printer is 1,200 riyals.', '1,200 riyals', 'printer', 'them: Okay, agreed. Not the printer.'],
+    ['ar', 'me: الطابعة 1200 ريال.', '1200 ريال', 'الطابعة', 'them: تمام، اتفقنا. ما أبيها.'],
+    ['ur', 'me: پرنٹر 1200 ریال کا ہے۔', '1200 ریال', 'پرنٹر', 'them: ٹھیک ہے، منظور ہے۔ مجھے نہیں چاہیے۔'],
+    ['ur-Latn', 'me: printer 1200 riyal ka hai.', '1200 riyal', 'printer', 'them: theek hai, manzoor hai. hamein nahi chahiye.'],
+];
+
+/** @return list<array{l: string, t: list<mixed>, c: list<list<mixed>>}> */
+function notLookedAtRows(): array
+{
+    $talk = json_decode((string) file_get_contents(__DIR__.'/../../Unit/Madad/Facts/Support/talk_cases_more.json'), true, flags: JSON_THROW_ON_ERROR);
+    $wrong = array_map(static fn (array $of): array => ['l' => $of[0], 't' => [$of[1], ...array_slice($of, 4)], 'c' => [['L1', $of[2], 'price', [$of[3]], ...(isset($of[4]) ? ['L2', substr($of[4], 6)] : [])]]], STILL_WRONG);
+
+    return [...$wrong, ...array_values(array_filter($talk, static fn (array $row): bool => ($row['s'] ?? 'call') === 'call'))];
+}
+
+/**
+ * Every row as a finished call of [$file] that was read: what the gates let through is saved as the reader saves it, each about a thing
+ * of its own.
+ *
+ * @param  list<array<string, mixed>>  $rows
+ * @return list<string> the quotes that are in the file now
+ */
+function notLookedAtRead(Client $file, array $rows): array
+{
+    $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+    $quotes = [];
+    foreach ($rows as $n => $row) {
+        $claims = array_map(static fn (array $claim): Claim => new Claim($claim[0], $claim[1], $claim[2], 'offered', topic: $claim[6] ?? 'T1', topicWords: $claim[3] ?? [], yesRef: $claim[4] ?? null, yesQuote: $claim[5] ?? null), $row['c']);
+        $call = packCall($file, now()->subDays(30)->addMinutes($n)->toDateTimeString());
+        foreach (Gates::run('call', Lines::ofCall(gateSegments($row['t'], $row['l'] ?: null)), $claims, null)->facts as $found) {
+            $topic = packTopic($file, "thing-{$n}-{$found->topic}-{$found->kind}", $found->kind, ['en' => 'Thing'])->id ?? null;
+            $id = $door->addRead([...$found->columns(), 'topic_id' => $topic, 'capture_session_id' => $call->id, 'transcript_id' => $call->finalTranscript->id, 'made_by' => 'after_call',
+                'happened_at' => $call->started_at->copy()->addMilliseconds((int) $found->quote->line->startMs)], $found->changes);
+            $quotes = $id === null ? $quotes : [...$quotes, $found->quote->text()];
+        }
+    }
+
+    return $quotes;
+}
+
+/** @return list<string> what stands on a page with a proof and does not say that nobody has looked at it */
+function notLookedAtUnmarked(mixed $page): array
+{
+    if (! is_array($page)) {
+        return [];
+    }
+    $own = isset($page['id'], $page['proof']) && ($page['checked'] ?? null) !== false ? [(string) json_encode($page, JSON_UNESCAPED_UNICODE)] : [];
+
+    return [...$own, ...array_merge(...array_values(array_map(notLookedAtUnmarked(...), $page)))];
+}
+
+it('uses nothing as sure that nobody has looked at, whatever the reader made of it', function (int $part) {
+    $file = Client::factory()->create(['user_id' => User::factory()->create()->id]);
+    $rows = array_values(array_filter(notLookedAtRows(), static fn (int $n): bool => $n % 24 === $part, ARRAY_FILTER_USE_KEY));
+    $quotes = notLookedAtRead($file, $rows);
+    expect(count($quotes))->toBeGreaterThan(20);
+
+    // A live call, its first look, its answers and a sentence somebody tries: all of them get this pack and nothing else.
+    $pack = json_decode((string) json_encode(CallPack::of($file->fresh())), true);
+    $words = (string) json_encode($pack, JSON_UNESCAPED_UNICODE);
+    expect($pack['promises'])->toBe([])->and($pack['money'])->toBe([])->and($pack['topics'])->not->toBe([])
+        ->and(array_values(array_filter($quotes, static fn (string $quote): bool => str_contains($words, $quote))))->toBe([]);
+    foreach ($pack['topics'] as $topic) {
+        expect($topic)->not->toHaveKeys(['deal'])->not->toHaveKey('apart')->and(array_diff(array_keys($topic['last'] ?? []), ['status', 'by', 'at']))->toBe([]);
+    }
+
+    $known = Known::of($file->fresh());
+    $page = BeforeCall::page($file, $known);
+    expect($known->deals)->toBe([])->and(array_column($known->facts, 'checked'))->each->toBeFalse()
+        ->and($page['last_agreed'])->toBeNull()->and($page['counts']['agreed'])->toBe(0)
+        ->and(SentencePoint::ofPage($known, $page))->toBe([]) // No sentence to begin with.
+        ->and($known->door->agreements())->toBe([])->and(ClientAgreement::acrossPeople()->count())->toBe(0); // And so no page of a client.
+
+    // The person sees them, each with its words, and each says that nobody has looked at it.
+    $calls = CaptureSession::query()->where('client_id', $file->id)->with('finalTranscript')->limit(5)->get()->map(static fn (CaptureSession $call): array => AfterCall::of($call, $file))->all();
+    expect(notLookedAtUnmarked([$page, People::one($file), $calls]))->toBe([]);
+
+    // "Right" on each of them: then they are used, so all of this did look in the right places.
+    ClientFact::acrossPeople()->where('client_id', $file->id)->pluck('id')->each(static fn (string $id) => $known->door->confirm($id));
+    $after = json_decode((string) json_encode(CallPack::of($file->fresh())), true)['topics'];
+    expect(count(array_filter($after, static fn (array $topic): bool => isset($topic['deal']) || isset($topic['last']['value']))))->toBeGreaterThan(10);
+})->with(range(0, 23));
+
+it('lets no older word pass for the last one while nobody has looked at the newer one', function (array $newer, ?array $last, bool $isDeal) {
+    ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
+    packSaid($calls['third'], $topics['website'], 1000, 'The website, four thousand.', ['value' => ['kind' => 'amount', 'value' => 4000, 'unit' => 'riyal'], ...$newer]);
+    $website = array_column(CallPack::of($file->fresh())['topics'], null, 'id')['website'];
+
+    expect($website['last'] ?? null)->toBe($last === null ? null : [...$last, 'at' => '2026-12-15T10:00:01+03:00'])->and(isset($website['deal']))->toBe($isDeal);
+})->with([
+    'offered by us' => [['status' => 'offered', 'said_by' => 'me'], ['status' => 'offered', 'by' => 'me'], true],
+    'a yes' => [['status' => 'accepted', 'answer' => ['said_by' => 'me', 'quote' => 'Yes.', 'start_ms' => 5000]], ['status' => 'accepted', 'by' => 'them'], false],
+    'called off' => [['kind' => 'scope', 'status' => 'said', 'value' => ['kind' => 'scope', 'value' => 'cancelled']], ['status' => 'cancelled', 'by' => 'them'], true],
+    'not important to the person' => [['status' => 'said', 'verdict' => 'not_important'], null, true],
+]);
+
+it('speaks of a promise only with what somebody has looked at', function (Closure $story, array $promises) {
+    ['file' => $file, 'calls' => $calls, 'topics' => $topics, 'facts' => $facts] = packStory();
+    $story($facts, fn (string $due): ClientFact => packSaid(packCall($file, '2026-12-20 10:00:00'), $topics['logo'], 5000, 'The logo again.', ['value' => ['kind' => 'day', 'value' => 'next week', 'due' => $due]]));
+
+    expect(array_map(static fn (array $promise): array => [$promise['due'] ?? null, array_column($promise['proof'], 'quote')], CallPack::of($file->fresh())['promises']))->toBe($promises);
+})->with([
+    'nobody looked' => [fn (array $facts, Closure $again) => null, []],
+    'one was looked at' => [fn (array $facts, Closure $again) => $facts['logo']->update(['verdict' => 'right', 'confirmed_at' => now()]), [['2026-12-27', ['The logo, next week.']]]],
+    'said once more, for the same day' => [function (array $facts, Closure $again): void {
+        $facts['logo']->update(['verdict' => 'right', 'confirmed_at' => now()]);
+        $again('2026-12-27');
+    }, [['2026-12-27', ['The logo, next week.']]]],
+    'said once more, for another day' => [function (array $facts, Closure $again): void {
+        $facts['logo']->update(['verdict' => 'right', 'confirmed_at' => now()]);
+        $again('2027-01-03');
+    }, []],
+]);
+
+it('lets no reading close a deal', function (array $deal) {
+    ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
+    $row = ['topic_id' => $topics['app']->id, 'kind' => 'price', 'said_by' => 'them', 'source_type' => 'call', 'capture_session_id' => $calls['third']->id, 'transcript_id' => $calls['third']->finalTranscript->id,
+        'quote' => 'Two thousand for the app.', 'answer' => ['said_by' => 'me', 'quote' => 'Yes.'], 'made_by' => 'after_call', 'happened_at' => now(), ...$deal];
+
+    expect(fn () => ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id)->addRead($row))->toThrow(LogicException::class, 'closes no deal');
+})->with(['agreed' => [['status' => 'agreed', 'closed_by' => 'user']], 'read back' => [['status' => 'agreed', 'closed_by' => 'read_back']], 'cancelled' => [['status' => 'cancelled', 'closed_by' => 'user']]]);
+
+it('gives facts to nobody but the parts that are looked at here', function () {
+    $uses = collect(File::allFiles(app_path()))->filter(static fn (SplFileInfo $file): bool => preg_match('/\bKnown::of\(|\bdoor->(?:facts|doubts|heardIn|waiting|deal)\(/', (string) file_get_contents($file->getPathname())) === 1)
+        ->map(static fn (SplFileInfo $file): string => str_replace(app_path().'/', '', $file->getPathname()))->sort()->values()->all();
+
+    // A new one? It leaves out what nobody has looked at, or says beside it that it is not checked. Then it gets its line here.
+    expect($uses)->toBe([
+        'Services/Madad/AfterCall.php', // Says it, and takes the answer.
+        'Services/Madad/Pack/BeforeCall.php', // Says it.
+        'Services/Madad/Pack/CallPack.php', // Leaves it out.
+        'Services/Madad/Pack/Known.php', // Hands it on with its mark.
+        'Services/Madad/Pack/LikelyNames.php', // Names for the ears, no value.
+        'Services/Madad/Pack/Sentences.php', // Leaves it out (SentencePoint).
+        'Services/Madad/People.php', // Says it.
+        'Services/Madad/Rules.php', // Leaves it out.
+    ]);
+});

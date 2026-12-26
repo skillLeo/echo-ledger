@@ -50,10 +50,10 @@ it('counts what a file holds, and says what was agreed last and what is to settl
         'calls' => 3, 'voice_notes' => 1, 'documents' => 2, 'last_call_at' => packTime('2026-12-15 10:00:00'), 'read' => ['done' => 5, 'of' => 5],
         'knows' => 4, 'agreed' => 1, 'open' => 2,
         'last_agreed' => [['what' => 'agreed', 'id' => $facts['website']->id, 'topic' => $names('website'), 'by' => 'them', 'yes_by' => null, 'value' => $facts['website']->value, 'at' => $facts['website']->happened_at,
-            'due' => null, 'late' => false, 'times' => 1]],
+            'due' => null, 'late' => false, 'checked' => true, 'times' => 1]],
         'to_settle' => [
-            ['what' => 'promise', 'id' => $facts['logo']->id, 'topic' => $names('logo'), 'by' => 'them', 'yes_by' => null, 'value' => $facts['logo']->value, 'at' => $facts['logo']->happened_at, 'due' => '2026-12-27', 'late' => false, 'times' => 2],
-            ['what' => 'offer', 'id' => $facts['payment']->id, 'topic' => $names('payment'), 'by' => 'me', 'yes_by' => null, 'value' => $facts['payment']->value, 'at' => $facts['payment']->happened_at, 'due' => null, 'late' => false, 'times' => 1],
+            ['what' => 'promise', 'id' => $facts['logo']->id, 'topic' => $names('logo'), 'by' => 'them', 'yes_by' => null, 'value' => $facts['logo']->value, 'at' => $facts['logo']->happened_at, 'due' => '2026-12-27', 'late' => false, 'checked' => false, 'times' => 2],
+            ['what' => 'offer', 'id' => $facts['payment']->id, 'topic' => $names('payment'), 'by' => 'me', 'yes_by' => null, 'value' => $facts['payment']->value, 'at' => $facts['payment']->happened_at, 'due' => null, 'late' => false, 'checked' => false, 'times' => 1],
         ],
         'private' => ['rules' => 2],
     ])

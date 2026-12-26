@@ -54,12 +54,12 @@ it('shows what was agreed last and what is open, each with where it was said', f
         'which' => null,
         'open' => [
             ['what' => 'promise', 'id' => $story['facts']['logo']->id, 'topic' => ['id' => 'logo-payment', 'kind' => 'promise', 'names' => ['en' => 'Logo payment', 'ar' => 'دفعة الشعار', 'ur' => 'لوگو کی ادائیگی']],
-                'by' => 'them', 'due' => '2026-12-27', 'late' => false, 'times' => 2, 'proof' => [
+                'by' => 'them', 'due' => '2026-12-27', 'late' => false, 'checked' => false, 'times' => 2, 'proof' => [
                     $line('third', 224_000, 'them', 'The logo, next week.', '2026-12-15T10:03:44+03:00'),
                     $line('first', 1_204_000, 'them', 'I will pay for the logo next week.', '2026-12-01T15:17:32+03:00'),
                 ]],
             ['what' => 'offer', 'id' => $story['facts']['payment']->id, 'topic' => ['id' => 'first-payment', 'kind' => 'payment', 'names' => ['en' => 'First payment', 'ar' => 'الدفعة الأولى', 'ur' => 'پہلی ادائیگی']],
-                'by' => 'me', 'value' => ['kind' => 'percent', 'value' => 50], 'at' => '2026-12-08T10:06:10+03:00',
+                'by' => 'me', 'value' => ['kind' => 'percent', 'value' => 50], 'at' => '2026-12-08T10:06:10+03:00', 'checked' => false,
                 'proof' => [$line('second', 370_000, 'me', 'Fifty percent before we start.', '2026-12-08T10:06:10+03:00')]],
         ],
         'sentences' => ['state' => 'none', 'items' => []],

@@ -118,8 +118,13 @@ function pricedRows(array $file): array
 function pricedPack(array $file, string $thing): array
 {
     $topic = array_column(CallPack::of($file['client'])['topics'], null, 'id')["{$thing}-price"] ?? [];
+    $known = Known::of($file['client']->fresh());
+    $stands = array_find($known->facts, static fn (array $fact): bool => ($known->topics[$fact['topic_id'] ?? '']['slug'] ?? null) === "{$thing}-price" && $fact['kind'] === 'price' && $fact['value'] !== null);
+    $isDeal = $stands !== null && $stands['id'] === ($topic['deal']['fact_id'] ?? null);
+    // The pack has the number only once somebody has looked at it.
+    expect($topic['last']['value']['value'] ?? null)->toBe($stands === null || $isDeal || ! $stands['checked'] ? null : $stands['value']['value']);
 
-    return ['deal' => $topic['deal']['value']['value'] ?? null, 'last' => $topic['last']['value']['value'] ?? null];
+    return ['deal' => $topic['deal']['value']['value'] ?? null, 'last' => $isDeal ? null : $stands['value']['value'] ?? null];
 }
 
 /** @return list<int|float>|null the two prices the person is asked about, the newer one first */

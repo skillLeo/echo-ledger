@@ -207,7 +207,8 @@ final readonly class Rules
         }
         $units = [];
         foreach ($this->door->facts() as $fact) {
-            if (($fact['value']['kind'] ?? null) === 'amount' && is_string($fact['value']['unit'] ?? null)) {
+            // What nobody has looked at names no money for a rule: the person is asked which one it is.
+            if ($fact['checked'] && ($fact['value']['kind'] ?? null) === 'amount' && is_string($fact['value']['unit'] ?? null)) {
                 $units[$fact['value']['unit']] = true;
             }
         }

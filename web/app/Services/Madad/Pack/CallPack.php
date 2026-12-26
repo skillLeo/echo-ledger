@@ -168,7 +168,7 @@ final readonly class CallPack
             'holds' => array_values(array_filter(array_map(fn (string $id): ?string => $this->known->topics[$id]['slug'] ?? null, $topic['holds']))),
             'deal' => $deal,
             'last' => $this->last($facts, $deal),
-            'apart' => $scope === null || ! in_array($scope['value']['value'] ?? null, self::APART, true) ? null : ['how' => $scope['value']['value'], 'proof' => $scope['proof']],
+            'apart' => $scope === null || ! $scope['checked'] || ! in_array($scope['value']['value'] ?? null, self::APART, true) ? null : ['how' => $scope['value']['value'], 'proof' => $scope['proof']],
         ], static fn (mixed $part): bool => $part !== null && $part !== []);
     }
 
@@ -191,6 +191,11 @@ final readonly class CallPack
             }
             if ($fact['id'] === ($deal['fact_id'] ?? null) || (! $isOff && ! in_array($value['kind'], self::LASTING, true))) {
                 return null;
+            }
+
+            // Nobody has looked at it: only that there is such a word, so that nothing older is taken for the last one.
+            if (! $fact['checked']) {
+                return array_filter(['status' => $isOff ? 'cancelled' : $fact['status'], 'by' => $fact['said_by'], 'at' => $this->known->at($fact['happened_at'])]);
             }
 
             return array_filter([
@@ -227,7 +232,7 @@ final readonly class CallPack
         return array_map(static fn (array $promise): array => array_filter([
             'id' => $promise['id'], 'topic' => $promise['topic']['slug'], 'by' => $promise['by'], 'what' => $promise['topic']['names'],
             'due' => $promise['due'], 'times' => $promise['times'], 'proof' => $promise['proof'],
-        ], static fn (mixed $part): bool => $part !== null), $this->known->promises());
+        ], static fn (mixed $part): bool => $part !== null), $this->known->checkedPromises());
     }
 
     /**
@@ -263,17 +268,18 @@ final readonly class CallPack
      * Which money a word means in this project: "riyals" are the ones whose code stands in it, when that is only one. A
      * number without a money word (`bare`) is in the money of all the others, when they have the same. What was agreed, said
      * in a call or set as a rule decides. The money of a paper or a web page counts only while none of those names a code: one
-     * line in the price list of the other side would silence the person's own rule else.
+     * line in the price list of the other side would silence the person's own rule else. What nobody has looked at names none.
      *
      * @param  list<RuleRow>  $rules
      * @return array<string, string>
      */
     private function money(array $rules): array
     {
-        $said = array_filter($this->known->facts, static fn (array $fact): bool => ! in_array($fact['source']['type'], ['document', 'web'], true));
+        $checked = array_filter($this->known->facts, static fn (array $fact): bool => $fact['checked']);
+        $said = array_filter($checked, static fn (array $fact): bool => ! in_array($fact['source']['type'], ['document', 'web'], true));
         $units = self::moneyOf([...$rules, ...array_values($this->known->deals), ...array_values($said)]);
         if (array_intersect($units, array_column(Book::data()['units']['same_currency'], 1)) === []) {
-            $units += self::moneyOf($this->known->facts);
+            $units += self::moneyOf(array_values($checked));
         }
         $codes = [];
         foreach (Book::data()['units']['same_currency'] as [$word, $code]) {

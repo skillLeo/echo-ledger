@@ -187,7 +187,7 @@ it('says of all twenty together only what a paper says: on the pages, in the nex
     foreach ([$sent, json_decode((string) json_encode(CallPack::of($file)), true)] as $pack) {
         ['website' => $website, 'mobile-app' => $app] = array_column($pack['topics'], null, 'id');
         expect($website['deal']['value']['value'])->toBe(5000)->and($website)->not->toHaveKey('last')
-            ->and($app)->not->toHaveKey('deal')->and($app['last'])->not->toHaveKey('by')->and([$app['last']['status'], $app['last']['proof'][0]['kind']])->toBe(['said', 'document'])
+            ->and($app)->not->toHaveKey('deal')->and(array_keys($app['last']))->toBe(['status', 'at'])->and($app['last']['status'])->toBe('said') // Nobody has looked at it.
             ->and(array_column($pack['private']['rules'], 'text'))->toEqualCanonicalizing(['Never below 4,321 riyals', 'No discount over 700']);
     }
 });

@@ -27,7 +27,10 @@ require_once __DIR__.'/Support/pack_world.php';
 | price. So most of these tests are about what is NOT in it.
 */
 
-beforeEach(fn () => assistRelaySetUp());
+beforeEach(function (): void {
+    assistRelaySetUp();
+    packAllLookedAt();
+});
 
 /** @return array<string, mixed> */
 function packOf(Client $file): array
@@ -182,12 +185,12 @@ it('says how the newest value stood, and with which proof', function (Closure $c
 
     expect($topic)->not->toHaveKey('deal')
         ->and(array_diff_key($topic['last'], ['at' => 0, 'proof' => 0]))->toBe($last)
-        ->and(array_column($topic['last']['proof'], 'quote'))->toBe($quotes);
+        ->and(array_column($topic['last']['proof'] ?? [], 'quote'))->toBe($quotes);
 })->with(fn (): array => [
     'closed, and a later call is unread' => [fn (array $s) => packCall($s['file'], '2026-12-20 10:00', read: false),
         ['value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal'], 'tax' => 'plus', 'status' => 'agreed', 'by' => 'them'], ['Five thousand for the website is fine.', 'Yes, agreed.']],
     'a yes that nobody confirmed' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'Four thousand five hundred.', 4500, ['status' => 'accepted', 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null]),
-        ['value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'riyal'], 'status' => 'accepted', 'by' => 'them'], ['Four thousand five hundred.', 'Yes, agreed.']],
+        ['status' => 'accepted', 'by' => 'them'], []],
     'called off, without a number' => [fn (array $s) => packDeal($s['calls']['third'], $s['topics']['website'], 1000, 'We leave the website.', 0, ['status' => 'cancelled', 'value' => null]),
         ['status' => 'cancelled', 'by' => 'them'], ['We leave the website.', 'Yes, agreed.']],
     'about so much' => [function (array $s): void {

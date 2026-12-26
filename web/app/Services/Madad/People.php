@@ -96,7 +96,7 @@ final readonly class People
         return array_filter([
             'what' => $point['what'], 'id' => $point['id'], 'topic' => $point['topic'], 'by' => $point['by'], 'yes_by' => $point['yes_by'],
             ...self::value($point['value']),
-            'at' => $this->at($point['at']),
+            'at' => $this->at($point['at']), 'checked' => $point['checked'] ? null : false,
             ...($point['what'] === 'promise' ? Arr::only($point, ['due', 'late', 'times']) : []),
         ], static fn (mixed $part): bool => $part !== null);
     }

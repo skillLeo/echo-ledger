@@ -56,7 +56,8 @@ final readonly class SentencePoint
         $points = [];
         foreach ([...($page['last_agreed'] === null ? [] : [['what' => 'agreed', ...$page['last_agreed']]]), ...$page['open']] as $shown) {
             $topic = $topics[$shown['topic']['id'] ?? ''] ?? null;
-            if ($topic === null || $topic['slug'] === $unsure || $topic['kind'] === 'person' || ($shown['value']['value'] ?? null) === 'cancelled') {
+            // What nobody has looked at yet is said to nobody.
+            if ($topic === null || ($shown['checked'] ?? true) === false || $topic['slug'] === $unsure || $topic['kind'] === 'person' || ($shown['value']['value'] ?? null) === 'cancelled') {
                 continue;
             }
             $names = array_filter(array_intersect_key($topic['names'], ['en' => 0, 'ar' => 0, 'ur' => 0]), self::isName(...));

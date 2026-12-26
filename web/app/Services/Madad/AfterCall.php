@@ -75,6 +75,7 @@ final readonly class AfterCall
             'status' => $fact['status'],
             'yes_by' => $saidYes,
             'answer' => $fact['verdict'],
+            'checked' => $fact['checked'] ? null : false,
             'at' => ($fact['happened_at'] ?? $fact['confirmed_at'])?->copy()->setTimezone($zone)->toIso8601String(),
             'proof' => $fact['proof'],
         ], static fn (mixed $part): bool => $part !== null);
@@ -141,7 +142,7 @@ final readonly class AfterCall
 
         return array_map(static fn (array $promise): array => array_filter([
             'what' => 'promise', 'id' => $promise['id'], 'topic' => self::topic($promise['topic']), 'by' => $promise['by'], 'due' => $promise['due'],
-            'late' => $promise['due'] !== null && $promise['due'] < $today, 'times' => $promise['times'], 'proof' => $promise['proof'],
+            'late' => $promise['due'] !== null && $promise['due'] < $today, 'checked' => $promise['checked'] ? null : false, 'times' => $promise['times'], 'proof' => $promise['proof'],
         ], static fn (mixed $part): bool => $part !== null), $promises);
     }
 

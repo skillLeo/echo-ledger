@@ -15,6 +15,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Providers\MadadServiceProvider;
 use App\Services\InterfaceFlags;
+use App\Services\Madad\OpenPoints;
 use App\Services\Madad\Where;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
@@ -126,6 +127,19 @@ function packCalledOff(CaptureSession $call, ClientTopic $topic, string $by = 't
 function packOff(): array
 {
     return ['kind' => 'scope', 'status' => 'said', 'said_by' => null, 'speaker' => null, 'value' => ['kind' => 'scope', 'value' => 'cancelled'], 'happened_at' => packTime('2026-12-24 10:00')];
+}
+
+/**
+ * From here on the person has said "Right" to everything that is said or offered, in calls and in papers. Not to a line that nobody
+ * is known to have said, and not to one that calls something off. What nobody has looked at: NotLookedAtTest.
+ */
+function packAllLookedAt(): void
+{
+    ClientFact::creating(static function (ClientFact $fact): void {
+        if (in_array($fact->status, ['said', 'offered'], true) && ! $fact->isChecked() && ! OpenPoints::isCalledOff($fact) && ($fact->said_by !== null || $fact->source_type === 'document')) {
+            $fact->fill(['verdict' => 'right', 'confirmed_at' => $fact->happened_at]);
+        }
+    });
 }
 
 /**

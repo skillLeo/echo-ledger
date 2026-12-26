@@ -41,20 +41,20 @@ it('shows the promises of the call, what is still open, and what was learned, ea
         ->and($page->json('state'))->toBe('ready')
         ->and($page->json('file'))->toBe(['id' => $story['file']->id, 'name' => 'James · Harbor Foods', 'kind' => 'client'])
         ->and($page->json('steps'))->toEqual([
-            ['what' => 'promise', 'id' => $heard['contract']->id, 'topic' => $topic('contract', 'promise', 'Contract'), 'by' => 'me', 'due' => '2026-12-28', 'late' => false, 'times' => 1,
+            ['what' => 'promise', 'id' => $heard['contract']->id, 'topic' => $topic('contract', 'promise', 'Contract'), 'by' => 'me', 'due' => '2026-12-28', 'late' => false, 'checked' => false, 'times' => 1,
                 'proof' => [$line(240_000, 'me', 'I will send the contract on Monday.', '2026-12-25T10:04:00+03:00')]],
-            ['what' => 'promise', 'id' => $heard['photos']->id, 'topic' => $topic('photos', 'promise', 'Photos'), 'by' => 'them', 'late' => false, 'times' => 1,
+            ['what' => 'promise', 'id' => $heard['photos']->id, 'topic' => $topic('photos', 'promise', 'Photos'), 'by' => 'them', 'late' => false, 'checked' => false, 'times' => 1,
                 'proof' => [$line(300_000, 'them', 'The photos, soon.', '2026-12-25T10:05:00+03:00')]],
         ])
         ->and($page->json('learned'))->toEqual([
             ['id' => $heard['website']->id, 'topic' => ['id' => 'website', 'kind' => 'price', 'names' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ']], 'kind' => 'price', 'by' => 'me',
-                'value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR'], 'status' => 'accepted', 'yes_by' => 'them', 'at' => '2026-12-25T10:02:00+03:00',
+                'value' => ['kind' => 'amount', 'value' => 6000, 'unit' => 'SAR'], 'status' => 'accepted', 'yes_by' => 'them', 'at' => '2026-12-25T10:02:00+03:00', 'checked' => false,
                 'proof' => [$line(120_000, 'me', 'Then the website for six thousand.', '2026-12-25T10:02:00+03:00'),
                     ['end_ms' => 125_500] + $line(124_000, 'them', 'Yes, fine.', '2026-12-25T10:02:04+03:00')]],
             ['id' => $heard['pages']->id, 'topic' => $topic('pages', 'quantity', 'Pages'), 'kind' => 'quantity', 'by' => 'them', 'value' => ['kind' => 'number', 'value' => 12], 'status' => 'said',
-                'at' => '2026-12-25T10:01:00+03:00', 'proof' => [$line(60_000, 'them', 'Twelve pages in all.', '2026-12-25T10:01:00+03:00')]],
+                'at' => '2026-12-25T10:01:00+03:00', 'checked' => false, 'proof' => [$line(60_000, 'them', 'Twelve pages in all.', '2026-12-25T10:01:00+03:00')]],
             ['id' => $heard['contact']->id, 'topic' => $topic('contact', 'person', 'Contact'), 'kind' => 'person', 'by' => 'them', 'status' => 'said',
-                'at' => '2026-12-25T10:03:00+03:00', 'proof' => [$line(180_000, 'them', 'Sara signs for us.', '2026-12-25T10:03:00+03:00')]],
+                'at' => '2026-12-25T10:03:00+03:00', 'checked' => false, 'proof' => [$line(180_000, 'them', 'Sara signs for us.', '2026-12-25T10:03:00+03:00')]],
         ])
         // From before this call: the logo they promised twice, and our offer nobody answered.
         ->and(array_map(fn (array $open): array => [$open['what'], $open['id']], $page->json('open')))->toBe([['promise', $story['facts']['logo']->id], ['offer', $story['facts']['payment']->id]]);
