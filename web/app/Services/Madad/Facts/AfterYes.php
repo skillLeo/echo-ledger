@@ -107,7 +107,7 @@ final class AfterYes
         $isDenied = static fn (array $span): bool => array_any(Nearby::nots(new Span($line, $span[0], $span[1]), [$span]), static fn (array $not): bool => $not[1] <= $span[0] && Nearby::words($line, $not[1], $span[0]) === 0
             && ! Nearby::isOnly(['take_back'], mb_substr($text, $not[0], $not[1] - $not[0], 'UTF-8'), $lang));
         // "Ink cancel kar dein": in Urdu what is called off stands in front of it.
-        $known = in_array($lang, ['ur', 'ur-Latn'], true) ? [...Words::places($offer->topicWords, $text, $lang), ...array_merge(...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['it_words', 'not_wanted', 'all_of_it']))] : [];
+        $known = in_array($lang, ['ur', 'ur-Latn'], true) ? [...Words::places($offer->topicWords, $text, $lang), ...array_merge(...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['it_words', 'not_wanted', 'whole_deal']))] : [];
         $isOther = static function (array $span) use ($line, $lang, $known): bool {
             $before = Nearby::wordBefore((new Span($line, $span[0], $span[1]))->clause(), $span[0]);
 

@@ -65,7 +65,9 @@
    "ur": ["ملتے", "ملیں گے", "ملنا", "بات کرتے", "رپورٹ", "سروس", "بیک اپ", "صفائی", "دورہ", "مرمت"],
    "ur-Latn": ["milte", "milenge", "milna", "baat karte", "report", "service", "backup", "safai", "visit", "maintenance"]
   },
-  "all_of_it": {
+  "whole_deal": {
+   "en": ["the order", "the deal", "the booking", "the contract"],
+   "ar": ["الطلب", "الحجز", "الاتفاق", "العقد"],
    "ur": ["آرڈر", "سب", "سب کچھ", "پورا", "سارا", "ڈیل", "معاہدہ", "بکنگ"],
    "ur-Latn": ["order", "sab", "sab kuch", "poora", "sara", "deal", "contract", "booking"]
   },
