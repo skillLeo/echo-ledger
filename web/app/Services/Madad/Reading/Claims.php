@@ -9,10 +9,15 @@ use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 
 /** What a model says it saw in a source, and which topics it means. */
 final readonly class Claims
 {
+    /** So many numbers behind one price are asked about at most. */
+    private const SECONDS = 5;
+
     /**
      * @param  list<Claim>  $claims
      * @param  array<string, NamedTopic>  $topics  by the key the claims name them with
@@ -35,13 +40,18 @@ final readonly class Claims
      */
     public function where(array $lines): self
     {
-        $seconds = $this->seconds($lines);
-        if ($seconds !== []) {
-            $all = (new self([...$this->claims, ...$seconds], $this->topics))->where($lines);
-            $own = count($this->claims);
+        $own = count($this->claims);
+        $claims = (new self([...$this->claims, ...$this->seconds($lines)], $this->topics))->about($lines);
 
-            return new self(array_values(array_filter($all->claims, static fn (Claim $claim, int $n): bool => $n < $own || $claim->topic !== null, ARRAY_FILTER_USE_BOTH)), $this->topics);
-        }
+        return new self(array_values(array_filter($claims, static fn (Claim $claim, int $n): bool => $n < $own || $claim->topic !== null, ARRAY_FILTER_USE_BOTH)), $this->topics);
+    }
+
+    /**
+     * @param  list<Line>  $lines
+     * @return list<Claim> in the order of the claims
+     */
+    private function about(array $lines): array
+    {
         $talk = new Talk($lines, new Names($this->topics), $this->claims, $this->topics);
         $claims = $this->placed($talk, $lines, $this->topics);
         $kept = array_column($claims, 'topic');
@@ -51,11 +61,12 @@ final readonly class Claims
             $claims = $this->placed(new Talk($lines, new Names($topics), $this->claims, $topics), $lines, $topics);
         }
 
-        return new self($claims, $this->topics);
+        return $claims;
     }
 
     /**
-     * The numbers that would have taken the place of a claimed price in its own line, and that nobody claimed.
+     * The numbers that would have taken the place of a claimed price in its own line, and that nobody claimed: "1,200, no, 1,000,
+     * sorry, 900" has two. Every one stands behind the one before it, so a line comes to its end.
      *
      * @param  list<Line>  $lines
      * @return list<Claim>
@@ -63,20 +74,26 @@ final readonly class Claims
     private function seconds(array $lines): array
     {
         $byRef = array_column($lines, null, 'ref');
-        $quoted = [];
-        foreach ($this->claims as $claim) {
-            $quote = isset($byRef[$claim->ref]) ? QuoteGate::find($byRef[$claim->ref], $claim->quote) : null;
-            $quote instanceof Span ? $quoted[] = [$claim, $quote] : null;
-        }
         $seconds = [];
-        foreach ($quoted as [$claim, $quote]) {
-            $second = $claim->kind === 'price' && $claim->topic !== null && $claim->use === 'now' ? Change::second($quote, $claim->topicWords) : null;
-            if ($second !== null && ! array_any($quoted, static fn (array $other): bool => $other[1]->line === $quote->line && $other[1]->holds($second->start, $second->end))) {
-                $seconds["{$claim->ref} {$second->start}"] = new Claim($claim->ref, mb_substr($quote->line->text, $second->start, $second->end - $second->start, 'UTF-8'), 'price', 'offered', topic: $claim->topic, topicWords: $claim->topicWords);
+        foreach ($this->claims as $claim) {
+            $line = $byRef[$claim->ref] ?? null;
+            $quote = $line !== null && $claim->kind === 'price' && $claim->topic !== null && $claim->use === 'now' ? QuoteGate::find($line, $claim->quote) : null;
+            for ($n = 0; $n < self::SECONDS && $quote instanceof Span && ($next = Change::second($quote, $claim->topicWords)) !== null; $n++) {
+                $quote = new Span($line, $next->start, $next->end);
+                if (! $this->isClaimed($line, $next)) {
+                    $seconds["{$claim->ref} {$next->start}"] ??= new Claim($claim->ref, $quote->text(), 'price', 'offered', topic: $claim->topic, topicWords: $claim->topicWords);
+                }
             }
         }
 
         return array_values($seconds);
+    }
+
+    /** The same number of this line stands in the words of a claim, wherever in the line. "1,000, yes, 1,000" is one number. */
+    private function isClaimed(Line $line, Fact $number): bool
+    {
+        return array_any($this->claims, static fn (Claim $claim): bool => $claim->ref === $line->ref
+            && array_any((new Line(ref: '', text: $claim->quote, language: $line->language))->facts(), static fn (Fact $said): bool => KeyFacts::same($said, $number)));
     }
 
     /**

@@ -98,6 +98,7 @@ it('keeps the price when only the first number of a line was claimed, and asks o
     'the same thing' => ['The printer is 1,200 riyals. Sorry, the printer is 1,000 riyals.', ['printer 1200 offered', 'printer 1000 offered waits'], [1000, 1200]],
     'nothing named' => ['The printer is 1,200 riyals, sorry, 1,000 riyals.', ['printer 1200 offered', 'printer 1000 offered waits'], [1000, 1200]],
     'a better offer' => ['The printer is 1,200 riyals okay for you I make it 1,000 riyals.', ['printer 1200 offered', 'printer 1000 offered waits'], [1000, 1200]],
+    'the new number said two times' => ['The printer is 1,200 riyals, sorry, 1,000 riyals, yes, 1,000 riyals.', ['printer 1200 offered', 'printer 1000 offered waits'], [1000, 1200]],
     'hang on' => ['The printer is 1,200 riyals, hang on, no, 1,000 riyals with the valve.', ['printer 1200 offered', 'printer 1000 offered waits'], [1000, 1200]],
     'the old price is named: only the new one stands' => ['The printer is 1,200 riyals. Sorry, not 1,200 but 1,000 riyals.', ['printer 1000 offered'], null],
     'no "sorry" at all' => ['The printer is 1,200 riyals and the ink is 340 riyals.', ['printer 1200 offered'], null],
