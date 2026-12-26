@@ -270,9 +270,13 @@ def voice_note(name, seconds, stop=True):
     begun = time.time()
     time.sleep(max(1, seconds / 2))
     look(f"{name}-recording")
-    # Who listens to the machine's microphone while the phone records: without the emulator in it the phone hears nothing.
+    # Who listens to the machine's microphone while the phone records. Without the emulator the phone hears nothing, the
+    # app keeps nothing, as it should, and all that follows would look like a fault of the app.
+    listeners = subprocess.run(["pactl", "list", "source-outputs"], capture_output=True, text=True, timeout=30).stdout
     with open(os.path.join(args.out, f"microphone-{name}.txt"), "w", encoding="utf-8") as file:
-        file.write(subprocess.run(["pactl", "list", "source-outputs"], capture_output=True, text=True, timeout=30).stdout)
+        file.write(listeners)
+    if not any("Remapped Stream" not in one for one in listeners.split("Source Output #")[1:]):
+        raise RuntimeError(f"Voice note {name}: the virtual phone does not listen to the microphone. A fault of the trial's machine, not of the app.")
     time.sleep(max(0, seconds - (time.time() - begun)))
     if stop:
         press("Stop", "Stop recording")
@@ -349,8 +353,9 @@ try:
     new = version()
     launch()
     check(settle(True, "new"), f"{new} is installed after the old app was removed, and signed in", f"{new} did not reach its first page after the sign-in.")
-    seen = [n for n in library("new-library") if "voice note" in f"{n['text']} {n['desc']}".lower()]
-    check(len(seen) >= 2, f"the Library of {new} shows the recordings made with {old}", f"The Library of {new} shows {len(seen)} of the 2 voice notes.")
+    # The Library's own count: the words "voice notes" stand on an empty one too.
+    library("new-library")
+    check(until(60, lambda: find(nodes(), "All · 2")), f"the Library of {new} shows both recordings made with {old}", f"The Library of {new} does not show 2 recordings.")
 
     # 6. The new version records.
     took = voice_note("C", args.minutes * 60)
