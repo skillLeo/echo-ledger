@@ -258,6 +258,31 @@ async fn an_older_line_gets_the_same_answer_as_a_young_one_for_the_same_price() 
     }
 }
 
+/// An engine writes a second number behind an older line, and the person says that number now, ten minutes later. That is not the line that came
+/// after it, so the old number is not clear.
+#[tokio::test(start_paused = true)]
+async fn what_is_said_now_is_no_next_line_of_an_older_one() {
+    let relay = relay();
+    let (mut app, line) = a_line_and_then(&relay, 300_000).await;
+    app.renew(&assist_relay::hearing::ticket::CallClaims {
+        n: 2,
+        ..claims(AGAIN, CALL, "user-1")
+    })
+    .await;
+    app.goes_on(300_000).await;
+    two_hear(&relay, "We can deliver 4000 pieces in March, I mean 6000 pieces.");
+    app.announces(&line, line.sound()).await;
+    app.hands_over(line.sound()).await;
+    app.line("I mean 6000 pieces.", "en", "").await;
+    while app.state_of(&line).await["state"] == "checking" {
+        app.pass(100).await;
+    }
+    app.goes_on(3_000).await;
+    let fact = app.state_of(&line).await;
+    assert_eq!(fact["state"], "not_checked", "{fact}");
+    assert!(relay.stage.asked().iter().any(|asked| asked.engine == "groq-whisper"), "another company listened");
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_relay_says_first_whether_it_takes_an_older_line() {
     let off = |config: &mut assist_relay::config::RelayConfig| config.again.enabled = false;
