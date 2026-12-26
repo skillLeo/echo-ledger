@@ -89,8 +89,12 @@ pub(crate) enum List {
     Fee,
     /// "is", "really", ہے: they tie a number to what is said about it.
     Links,
-    /// "but", "only", لیکن: what stands before it is not the last word.
-    But,
+    /// "forget the", "can't pay": right before a number that they do not take.
+    RefusedBefore,
+    /// "impossible", "out of our budget": the last word about a number that they do not take.
+    RefusedBehind,
+    /// "but", "I'll pay", لیکن: behind "it is a lot" they may take it all the same.
+    AllTheSame,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
     /// "hmm", "well", يعني, اچھا
@@ -98,7 +102,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 40] = [
+    pub const ALL: [List; 42] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -136,7 +140,9 @@ impl List {
         List::Plain,
         List::Fee,
         List::Links,
-        List::But,
+        List::RefusedBefore,
+        List::RefusedBehind,
+        List::AllTheSame,
         List::TakesBack,
         List::Filler,
     ];
@@ -180,7 +186,9 @@ impl List {
             List::Plain => "plain",
             List::Fee => "fee",
             List::Links => "links",
-            List::But => "but",
+            List::RefusedBefore => "refused_before",
+            List::RefusedBehind => "refused_behind",
+            List::AllTheSame => "all_the_same",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
         }
