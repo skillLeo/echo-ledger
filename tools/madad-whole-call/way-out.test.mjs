@@ -167,6 +167,25 @@ test('a question that never left costs nothing', async () => {
   await open({ keys: MODEL_KEYS, ask: at(closed) });
   for (const n of [1, 2, 3]) assert.equal((await send('POST', '/v1/messages', question({ model: 'claude-opus-5-5', max_tokens: 1_000 }))).status, 502, `${n}`);
   assert.deepEqual([asked.length, way.usd()], [3, 0]);
+  // A name with two addresses, as the company's has: the error of both together does not say what failed.
+  const both = (options, came) => { asked.push(options); return askPlain({ ...options, agent: false, host: 'two.example.com', port: closed, autoSelectFamily: true, lookup: (_, __, found) => found(null, [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }]) }, came); };
+  way.ask = both;
+  assert.equal((await send('POST', '/v1/messages', question())).status, 502);
+  assert.deepEqual([asked.length, way.usd()], [4, 0]);
+});
+
+test('a question that waits for its connection until it is given up costs nothing', async () => {
+  // The name is never found.
+  await open({ keys: MODEL_KEYS, ask: (options, came) => { asked.push(options); return askPlain({ ...options, agent: false, host: 'slow.example.com', lookup: () => {} }, came); } });
+  const { body, headers } = question();
+  const stop = new AbortController();
+  const asking = fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers, signal: stop.signal }).catch(() => 'given up');
+  while (!asked.length) await new Promise((soon) => setTimeout(soon, 10));
+  assert.ok(way.usd() > 0, 'until then it counts');
+  stop.abort();
+  assert.equal(await asking, 'given up');
+  for (let i = 0; i < 100 && way.usd(); i++) await new Promise((soon) => setTimeout(soon, 10));
+  assert.equal(way.usd(), 0);
 });
 
 test('a question that is given up after it began costs what it was asked with, and the longest answer', async () => {

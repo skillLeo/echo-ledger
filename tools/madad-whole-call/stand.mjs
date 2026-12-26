@@ -264,10 +264,10 @@ export async function play({ folder, call }) {
   const { report, messages: bytes } = await machine.play();
   const server = await machine.look();
   const rows = seenOf({ call, bytes });
+  const models = modelsIn(server);
   const heard = [...new Set(timesOf(call, bytes).rows.flatMap(({ line }) => [line?.shown?.text, line?.translation?.text]).filter((text) => text?.includes(' ')))];
   const { checks } = everywhere({ call, bytes, report, server, folder: now.place, own: [place], secrets: { relay: now.relay_secret, token: now.paired.token }, heard });
   writeFileSync(join(place, 'seen.json'), JSON.stringify({ call: call.name, companies: now.companies ?? [], rows, models, checks: checks.map(({ name, state }) => ({ name, state })) }, null, 1));
-  const models = modelsIn(server);
   const text = `${seenTable(rows)}\n\n${models.length ? `The models since the start:\n${table(models)}\n\n` : ''}${table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])])}`;
   return { place, rows, checks, text, ok: rows.every(({ came }) => came !== false) && checks.every(({ state }) => state !== 'wrong') };
 }
