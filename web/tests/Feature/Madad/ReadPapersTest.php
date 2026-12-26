@@ -11,6 +11,7 @@ use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientFile;
 use App\Models\ClientTopic;
+use App\Models\RequestSubmission;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
@@ -24,9 +25,12 @@ use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Reading\ReadPapers;
+use App\Services\Sharing\RequestLinks;
+use App\Services\Sharing\RequestSubmissionFiling;
 use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 
 require_once __DIR__.'/Support/paper_world.php';
 
@@ -91,6 +95,23 @@ function papersOld(array $w, string $text = PAPER_SAYS, int $days = 8): ClientFi
     $paper->forceFill(['created_at' => now()->subDays($days), 'updated_at' => now()->subDays($days)])->saveQuietly();
 
     return $paper;
+}
+
+/** What somebody without an account wrote to the project through a request link, filed as the app files it. */
+function papersFromStranger(array $w, string $text = PAPER_SAYS): ClientFile
+{
+    Storage::fake('recordings');
+    $link = app(RequestLinks::class)->create((int) $w['client']->workspace_id, $w['user']->id, $w['client']->refresh(), 'Send me the offer', null, 20, 100)['link'];
+    $sent = RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id, 'user_id' => $link->user_id, 'client_id' => $w['client']->id,
+        'sender_name' => 'A stranger', 'message_text' => $text, 'message_html' => '<p>x</p>', 'message_chars' => mb_strlen($text), 'voice_notes' => 0, 'screenshots' => 0, 'recordings' => 0, 'files' => 0]);
+    app(RequestSubmissionFiling::class)->file($sent);
+    foreach (Queue::pushedJobs() as $class => $jobs) {
+        foreach ($class === ReadForFactsJob::class ? [] : $jobs as $job) {
+            app()->call([$job['job'], 'handle']);
+        }
+    }
+
+    return ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $sent->id)->sole();
 }
 
 /** @return list<string> the names of things the project knows */
@@ -207,6 +228,34 @@ describe('a new paper', function (): void {
         papersRun();
         expect($this->model->sources)->toBe(['call', 'document'])->and(paperState($paper)['state'])->toBe('read')
             ->and(ClientFact::query()->withoutGlobalScopes()->whereNotNull('capture_session_id')->count())->toBe(1);
+    });
+});
+
+describe('a paper that came through a request link', function (): void {
+    it('costs its owner nothing before their yes, however short it is', function (int $pages) {
+        $paper = papersFromStranger($this->w, papersOfPages($pages));
+        papersRun();
+        $this->papers->nightly();
+        $this->travel(2)->days();
+        papersRun();
+
+        expect($paper->status)->toBe('ready')->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([])
+            ->and(paperState($paper, 'pages'))->toBe(['state' => 'waiting', 'reason' => 'long', 'pages' => $pages]);
+
+        $usd = PaperPrice::usd($pages);
+        expect($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => $pages, 'usd' => $usd, 'counting' => 0])
+            ->and($this->papers->readOld($this->w['client'], $this->w['user'], $usd))->toBe(1);
+        papersRun();
+        expect(paperState($paper)['state'])->toBe('read')->and(paperFacts($paper))->toHaveCount(1);
+    })->with([1, 10, 11]);
+
+    it('still waits when it goes to another project', function () {
+        $paper = papersFromStranger($this->w);
+        $other = Client::factory()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id]);
+        $paper->forceFill(['client_id' => $other->id])->save();
+        papersRun();
+
+        expect(paperState($paper))->toBe(['state' => 'waiting', 'reason' => 'long'])->and($this->model->asked)->toBe([]);
     });
 });
 
