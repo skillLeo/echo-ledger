@@ -94,10 +94,17 @@ impl Computer {
         }
     }
 
-    /// Record, on the prompt or on the way back.
+    /// Record, on the prompt or on the way back, as `record_tree` does it: followed, then started.
     fn record(&mut self, pid: u32) {
         self.call.adopt(pid);
+        self.call.started(pid);
+        self.ask.recorded(self.now * 1_000, pid);
         self.recording = true;
+    }
+
+    /// Stop, by hand.
+    fn stop(&mut self) {
+        self.recording = false;
     }
 }
 
@@ -330,9 +337,142 @@ fn a_call_right_after_a_recorded_one_is_asked_about() {
     mac.record(CHROME);
     mac.see(60, &[page(CHROME, true)]);
     mac.see(6, &[]);
-    assert_eq!(mac.events, [(8, MicUseEvent::Start(SourceApp::Other)), (70, MicUseEvent::Stop(SourceApp::Other))]);
+    assert_eq!(mac.events, [(70, MicUseEvent::Stop(SourceApp::Other))], "started once, by the press");
     mac.see(4, &[page(CHROME, true)]);
     assert_eq!(mac.asked, [(3, CHROME), (74, CHROME)], "one second after the recording stopped");
+}
+
+/// Meet in Edge, a call EchoLedger records by itself.
+fn meet() -> TreeAudio {
+    TreeAudio { urls: vec!["meet.google.com".into()], ..page(EDGE, true) }
+}
+
+#[test]
+fn the_end_of_another_call_never_stops_the_one_record_was_pressed_for() {
+    // Meet is recorded by itself and stopped by hand, its page still open; then a page in Chrome, recorded from the way back.
+    for other in [meet(), page(EDGE, true)] {
+        let known = other.urls == meet().urls;
+        let mut mac = Computer::new();
+        mac.see(5, std::slice::from_ref(&other));
+        if !known {
+            mac.record(EDGE);
+        }
+        mac.see(20, std::slice::from_ref(&other));
+        assert!(mac.recording);
+        mac.stop();
+        let both = [other.clone(), page(CHROME, true)];
+        mac.see(5, &both);
+        assert_eq!(mac.asked.last(), Some(&(28, CHROME)));
+        mac.goes_unanswered(CHROME);
+        assert_eq!(mac.see(1, &both).way_back, way(CHROME, true));
+        mac.record(CHROME);
+        assert_eq!(mac.see(10, &both).recorded, Some((CHROME, SourceApp::Other)));
+        // The other call hangs up: Chrome's recording goes on until Chrome's call is over.
+        let before = mac.events.len();
+        mac.see(600, &[page(CHROME, true)]);
+        assert!(mac.recording && mac.events.len() == before, "{:?}", mac.events);
+        mac.see(6, &[]);
+        assert_eq!(mac.events[before..], [(646, MicUseEvent::Stop(SourceApp::Other))]);
+    }
+}
+
+#[test]
+fn a_call_stopped_by_hand_stays_stopped_after_another_one_was_recorded() {
+    let mut mac = Computer::new();
+    mac.see(20, &[meet()]);
+    mac.stop();
+    let both = [meet(), page(CHROME, true)];
+    mac.see(5, &both);
+    mac.record(CHROME);
+    mac.see(60, &both);
+    // Chrome's call is over, Meet's page still open: it was stopped by the person, so it is not started again.
+    let seen = mac.see(60, &[meet()]);
+    assert_eq!(mac.events[1..], [(90, MicUseEvent::Stop(SourceApp::Other))]);
+    assert_eq!((mac.recording, seen.candidate), (false, None), "nor by the watchdog");
+    // Let go of and taken again, it is a new call, recorded by itself 3 s in, as ever.
+    mac.see(10, &[]);
+    mac.see(5, &[meet()]);
+    assert_eq!(mac.events[2..], [(158, MicUseEvent::Start(SourceApp::GoogleMeet))]);
+}
+
+#[test]
+fn record_pressed_when_the_call_is_just_over_is_stopped_again() {
+    // The way back is up to a second old: the page let go of the microphone in between, before the start or during it.
+    for during in [false, true] {
+        let mut mac = Computer::new();
+        mac.see(5, &[page(CHROME, true)]);
+        mac.goes_unanswered(CHROME);
+        assert_eq!(mac.see(1, &[page(CHROME, true)]).way_back, way(CHROME, true));
+        mac.call.adopt(CHROME);
+        if during {
+            mac.see(1, &[]);
+        }
+        mac.call.started(CHROME);
+        mac.recording = true;
+        mac.see(10, &[]);
+        assert!(!mac.recording && matches!(mac.events[..], [(_, MicUseEvent::Stop(SourceApp::Other))]), "during {during}: {:?}", mac.events);
+    }
+}
+
+#[test]
+fn stop_right_after_record_stays_stopped() {
+    for seconds in [0, 1, 2, 4] {
+        let mut mac = Computer::new();
+        mac.see(5, &[page(CHROME, true)]);
+        mac.goes_unanswered(CHROME);
+        mac.record(CHROME);
+        if seconds > 0 {
+            mac.see(seconds, &[page(CHROME, true)]);
+        }
+        mac.stop();
+        let seen = mac.see(1_200, &[page(CHROME, true)]);
+        assert_eq!((mac.recording, mac.events.len(), mac.asked.len()), (false, 0, 1), "after {seconds} s");
+        assert!(seen.way_back.is_some());
+        // Pressed again, it follows the same call to its end.
+        mac.record(CHROME);
+        mac.see(10, &[page(CHROME, true)]);
+        mac.see(6, &[]);
+        assert!(!mac.recording && mac.events.len() == 1, "{:?}", mac.events);
+    }
+}
+
+#[test]
+fn a_recording_started_with_record_now_and_stopped_asks_nothing_about_the_call_it_was_for() {
+    let mut mac = Computer::new();
+    mac.see(2, &[page(CHROME, true)]);
+    mac.recording = true; // Record now, before the question; it follows no app
+    mac.see(1_200, &[page(CHROME, true)]);
+    // Silent at the moment of Stop, too.
+    mac.see(2, &[page(CHROME, false)]);
+    mac.stop();
+    mac.see(2, &[page(CHROME, false)]);
+    let seen = mac.see(1_200, &[page(CHROME, true)]);
+    assert_eq!((mac.asked.len(), seen.way_back), (0, way(CHROME, false)));
+    // The next call has its question; so has one that began while a call that EchoLedger follows was recorded.
+    mac.see(5, &[]);
+    mac.see(5, &[page(CHROME, true)]);
+    assert_eq!(mac.asked.len(), 1);
+    let mut mac = Computer::new();
+    mac.see(20, &[meet()]);
+    mac.see(20, &[meet(), page(CHROME, true)]);
+    mac.see(10, &[page(CHROME, true)]);
+    assert_eq!((mac.recording, mac.asked.as_slice()), (false, [(46, CHROME)].as_slice()));
+}
+
+#[test]
+fn a_page_that_turns_out_to_be_one_never_recorded_takes_its_question_off_the_screen() {
+    // A Mac reads no tab address before the person allows it, so the page looks unknown until then.
+    let hidden = TreeAudio { urls: Vec::new(), ..page(CHROME, true) };
+    let mut mac = Computer::new();
+    mac.see(5, std::slice::from_ref(&hidden));
+    assert_eq!(mac.asked, [(3, CHROME)]);
+    let chatgpt = TreeAudio { urls: vec!["chatgpt.com".into()], ..page(CHROME, true) };
+    let seen = mac.see(1, std::slice::from_ref(&chatgpt));
+    assert_eq!((seen.over.as_slice(), seen.way_back), ([CHROME].as_slice(), None));
+    // The address known from the start: never asked about, also in the next call.
+    mac.see(5, &[]);
+    assert_eq!(mac.see(1_200, &[chatgpt]).way_back, None);
+    assert_eq!(mac.asked.len(), 1);
 }
 
 // ---- The evening of 26 December -------------------------------------------------------------------------------------
@@ -357,13 +497,17 @@ fn the_evening_of_26_december_is_recorded() {
     let seen = mac.see(300, &[page(CHROME, true)]);
     assert_eq!((seen.recorded, seen.way_back), (Some((CHROME, SourceApp::Other)), None));
     mac.see(10, &[]);
-    assert!(matches!(mac.events[..], [(_, MicUseEvent::Start(SourceApp::Other)), (639, MicUseEvent::Stop(SourceApp::Other))]), "{:?}", mac.events);
+    assert_eq!(mac.events, [(639, MicUseEvent::Stop(SourceApp::Other))]);
     assert_eq!(mac.asked.len(), 2);
     // Record on the prompt and on the way back is one start: a call's, my side and theirs.
     let detect = include_str!("../src/detect/mod.rs");
     let start = &detect[detect.find("async fn record_tree(").expect("the one start")..];
     let start = &start[..start.find("\n}\n").unwrap()];
-    assert!(start.contains("crate::actions::start_call_recording(app, SourceApp::Other.as_str(), true).await?;"), "{start}");
+    let (before, after) = start.split_once("crate::actions::start_call_recording(app, SourceApp::Other.as_str(), true).await?;").expect("a call's start");
+    assert!(before.contains("lock(&state.detect.call).adopt(root_pid);"), "{start}");
+    // Followed only once this press has started a recording (never one that ran already), before anything can stop it.
+    let started = &after[after.find("if let Some(started) = chip_started(").expect("only a recording this press started")..];
+    assert!(started.contains("lock(&state.detect.call).started(root_pid);\n            lock(&state.detect.ask).recorded(steady_ms(), root_pid);"), "{start}");
     let actions = include_str!("../src/actions.rs");
     let call = &actions[actions.find("pub async fn start_call_recording_with(").unwrap()..];
     assert!(call[..call.find("\n}\n").unwrap()].contains("state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id)"));

@@ -323,7 +323,7 @@ impl DetectState {
         changed
     }
 
-    /// Takes out the prompts of the trees whose call is `over`.
+    /// Takes out the prompts of these trees ([`Look::over`]).
     fn take_over(&self, over: &[u32]) -> Vec<String> {
         lock(&self.asks).extract_if(|_, t| over.contains(&t.root_pid)).map(|(id, _)| id).collect()
     }
@@ -611,14 +611,14 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let policy = crate::call_rules::Policy::of(&state);
     let wishes = Wishes::of(settings, &policy, can_record, state.is_paired());
     let auto_mode = wishes.auto_mode;
-    let Look { verdicts, event, recorded, ask: chip, over, way_back } = look(&mut lock(&detect.call), &mut lock(&detect.ask), now_ms, trees, &wishes, recording);
+    let Look { verdicts, event, candidate, recorded, ask: chip, over, way_back } = look(&mut lock(&detect.call), &mut lock(&detect.ask), now_ms, trees, &wishes, recording);
 
     // The watchdog (Phase 1C, A5): the meeting auto mode would record, recorded by now or started here.
-    let detected = auto_mode.then(|| pick_candidate(trees, &verdicts).map(|(_, app)| app)).flatten().or(recorded.map(|(_, app)| app).filter(|_| auto_mode));
+    let detected = candidate.map(|(_, app)| app).filter(|_| auto_mode).or(recorded.map(|(_, app)| app).filter(|_| auto_mode));
     // Read first: no lock is held while the backup start is logged and set going.
     let backup = lock(&detect.watchdog).tick(now_ms, detected, recording);
     if let Some(source) = backup {
-        let set_off = pick_candidate(trees, &verdicts).or(recorded).and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
+        let set_off = candidate.or(recorded).and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
         if let Some(t) = set_off {
             crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Backup, t, source, rules, BACKUP_WHY));
         }
@@ -701,7 +701,8 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         None => {}
     }
 
-    // A question still on the screen for a call that is over goes: the next call has its own.
+    // A question still on the screen for a call that is over goes, as the next call has its own; so does one about a page
+    // that turned out to be on the never-record list.
     for id in detect.take_over(&over) {
         hide_target(app, &id);
     }
@@ -1067,6 +1068,11 @@ async fn record_tree(app: &AppHandle, tree: Option<(u32, &str)>) -> AppResult<()
     if let Some(started) = chip_started(before.as_deref(), state.capture.info().map(|i| i.client_ref)) {
         crate::recovery::mark_by_hand(&crate::net::sync::paths::recordings(&state.data_dir).join(&started));
         *state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()) = Some(started);
+        // Its call decides when it ends: this one's, also when it let go of the microphone while the recording started.
+        if let Some((root_pid, _)) = tree {
+            lock(&state.detect.call).started(root_pid);
+            lock(&state.detect.ask).recorded(steady_ms(), root_pid);
+        }
     }
     Ok(())
 }

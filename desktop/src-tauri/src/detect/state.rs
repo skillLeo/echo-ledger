@@ -62,6 +62,11 @@ impl MicUseStateMachine {
         event
     }
 
+    /// A recording the person started for `app`: followed from now on, with no start of its own.
+    pub fn record(&mut self, app: SourceApp) {
+        self.state = MicUseState::Recording { app };
+    }
+
     /// Manual stop/start overrides reset the machine.
     pub fn reset(&mut self) {
         self.state = MicUseState::Idle;

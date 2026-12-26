@@ -185,6 +185,11 @@ pub struct CallTracker {
     candidate_pid: Option<u32>,
     recorded: Option<(u32, SourceApp)>,
     adopted: Option<u32>,
+    /// Calls stopped by hand that went on while the person had another one recorded, and since when each has let go of the
+    /// microphone: not started again by themselves until they are over ([`STOP_AFTER_MS`]).
+    left: HashMap<u32, Option<u64>>,
+    /// What records now is, or was until its call ended, the recording of a tree followed here.
+    follows: bool,
 }
 
 impl Default for CallTracker {
@@ -195,7 +200,7 @@ impl Default for CallTracker {
 
 impl CallTracker {
     pub fn new() -> Self {
-        Self { machine: MicUseStateMachine::new(START_AFTER_MS, STOP_AFTER_MS), candidate_pid: None, recorded: None, adopted: None }
+        Self { machine: MicUseStateMachine::new(START_AFTER_MS, STOP_AFTER_MS), candidate_pid: None, recorded: None, adopted: None, left: HashMap::new(), follows: false }
     }
 
     pub fn state(&self) -> MicUseState {
@@ -216,6 +221,20 @@ impl CallTracker {
         self.adopted = Some(root_pid);
     }
 
+    /// The person's Record started a recording for the tree: its call decides from now on when that ends, never one that was
+    /// recorded before and stopped by hand. A tree that has let go of the microphone meanwhile ends it as any call's end does.
+    pub fn started(&mut self, root_pid: u32) {
+        let before = self.recorded().map(|(pid, _)| pid);
+        if before == Some(root_pid) {
+            return;
+        }
+        self.left.extend(before.map(|pid| (pid, None)));
+        self.left.remove(&root_pid);
+        self.machine.record(SourceApp::Other);
+        self.candidate_pid = Some(root_pid);
+        self.recorded = Some((root_pid, SourceApp::Other));
+    }
+
     /// The tree the person chose to record from the prompt, while it holds the microphone.
     pub fn adopted(&self) -> Option<u32> {
         self.adopted
@@ -225,7 +244,10 @@ impl CallTracker {
     /// tried again by itself. Only while nothing records.
     pub fn let_go(&mut self, root_pid: u32) {
         if self.adopted == Some(root_pid) {
+            let mut left = std::mem::take(&mut self.left);
+            left.extend(self.recorded().filter(|(pid, _)| *pid != root_pid).map(|(pid, _)| (pid, None)));
             self.reset();
+            self.left = left;
         }
     }
 
@@ -234,15 +256,39 @@ impl CallTracker {
         self.candidate_pid = None;
         self.recorded = None;
         self.adopted = None;
+        self.left.clear();
+    }
+
+    /// The tree auto mode would record ([`pick_candidate`]), but for a call the person stopped.
+    pub fn candidate(&self, trees: &[TreeAudio], verdicts: &[Verdict]) -> Option<(u32, SourceApp)> {
+        if self.left.is_empty() {
+            return pick_candidate(trees, verdicts);
+        }
+        let wanted: Vec<Verdict> = trees
+            .iter()
+            .zip(verdicts)
+            .map(|(t, v)| if self.left.contains_key(&t.root_pid) { Verdict::Ignore(IgnoreReason::AutoOff) } else { v.clone() })
+            .collect();
+        pick_candidate(trees, &wanted)
+    }
+
+    /// Whether what records now follows no tree (pure but for what it remembers): "Record now", which the person stops.
+    fn by_hand(&mut self, recording: bool, followed: bool) -> bool {
+        self.follows = recording && (self.follows || followed);
+        recording && !self.follows
     }
 
     pub fn tick(&mut self, now_ms: u64, trees: &[TreeAudio], verdicts: &[Verdict]) -> Option<MicUseEvent> {
         if self.adopted.is_some_and(|pid| !holds_mic(trees, pid)) {
             self.adopted = None;
         }
+        self.left.retain(|pid, free_since| {
+            *free_since = if holds_mic(trees, *pid) { None } else { free_since.or(Some(now_ms)) };
+            free_since.is_none_or(|since| now_ms.saturating_sub(since) < STOP_AFTER_MS)
+        });
         match self.machine.state() {
             MicUseState::Idle | MicUseState::Candidate { .. } => {
-                let pick = self.adopted.map(|pid| (pid, SourceApp::Other)).or_else(|| pick_candidate(trees, verdicts));
+                let pick = self.adopted.map(|pid| (pid, SourceApp::Other)).or_else(|| self.candidate(trees, verdicts));
                 let pid = pick.map(|(pid, _)| pid);
                 if self.candidate_pid.is_some() && pid.is_some() && self.candidate_pid != pid {
                     self.machine.reset(); // another tree: its start window begins now
@@ -287,6 +333,14 @@ struct Asked {
     after: Option<After>,
     /// Since when the tree has let go of the microphone.
     free_since: Option<u64>,
+    /// "Record now" records while this call goes on.
+    by_hand: bool,
+}
+
+impl Asked {
+    fn new(at: u64) -> Self {
+        Self { at, settled: false, after: None, free_since: None, by_hand: false }
+    }
 }
 
 /// A call that goes on with nothing recording it, after its question: the menu and the window still offer to record it.
@@ -346,9 +400,40 @@ impl AskTracker {
 
     /// The tree's call is being recorded: stopped by hand, it isn't asked about again, and can still be recorded.
     pub fn recorded(&mut self, now_ms: u64, root_pid: u32) {
-        let asked = self.shown.entry(root_pid).or_insert(Asked { at: now_ms, settled: true, after: None, free_since: None });
+        let asked = self.shown.entry(root_pid).or_insert(Asked::new(now_ms));
         asked.settled = true;
         asked.after = Some(After::Answered);
+    }
+
+    /// "Record now" records while the tree's call goes on: once stopped, the call isn't asked about ([`Self::hand_let_go`]).
+    fn recorded_by_hand(&mut self, now_ms: u64, root_pid: u32, asks: bool) {
+        if asks {
+            self.shown.entry(root_pid).or_insert(Asked::new(now_ms));
+        }
+        if let Some(asked) = self.shown.get_mut(&root_pid) {
+            asked.by_hand = true;
+        }
+    }
+
+    /// Nothing records (any more): the calls that went on during a "Record now" are as after any recording stopped by hand.
+    fn hand_let_go(&mut self) {
+        for asked in self.shown.values_mut().filter(|a| a.by_hand) {
+            // One nobody answered stays so; Never for … stays without a way back.
+            if !asked.settled {
+                asked.after.get_or_insert(After::Answered);
+            }
+            asked.settled = true;
+            asked.by_hand = false;
+        }
+    }
+
+    /// The tree shows a site that is never recorded while its question is on the screen, whether the question goes. Another
+    /// page there later isn't asked about in this call, and can still be recorded.
+    fn never_after_all(&mut self, root_pid: u32) -> bool {
+        let Some(asked) = self.shown.get_mut(&root_pid).filter(|a| a.after.is_none() && !a.settled) else { return false };
+        asked.after = Some(After::Missed);
+        asked.settled = true;
+        true
     }
 
     /// Follows who holds the microphone, before anything is decided at `now_ms`: the trees whose call is over, their
@@ -409,7 +494,7 @@ impl AskTracker {
             .collect();
         ready.sort_unstable();
         let pid = ready.first().copied()?;
-        self.shown.insert(pid, Asked { at: now_ms, settled: false, after: None, free_since: None });
+        self.shown.insert(pid, Asked::new(now_ms));
         Some(pid)
     }
 }
@@ -448,11 +533,13 @@ pub struct Look {
     /// One for each tree, in their order.
     pub verdicts: Vec<Verdict>,
     pub event: Option<MicUseEvent>,
+    /// The tree auto mode would record now, never a call the person stopped.
+    pub candidate: Option<(u32, SourceApp)>,
     /// The tree auto mode records, and its label.
     pub recorded: Option<(u32, SourceApp)>,
     /// The tree to ask about now.
     pub ask: Option<u32>,
-    /// The trees whose call is over: a question still on the screen for one goes.
+    /// The trees whose question goes if it is still on the screen: their call is over, or their page is never recorded.
     pub over: Vec<u32>,
     pub way_back: Option<WayBack>,
 }
@@ -460,12 +547,16 @@ pub struct Look {
 /// One look at `trees` at `now_ms` (pure but for the two trackers): what is recorded, asked about and still offered.
 /// `recording` is whether anything records now.
 pub fn look(call: &mut CallTracker, ask: &mut AskTracker, now_ms: u64, trees: &[TreeAudio], wishes: &Wishes, recording: bool) -> Look {
-    let over = ask.follow(now_ms, trees);
+    let mut over = ask.follow(now_ms, trees);
+    if !recording {
+        ask.hand_let_go();
+    }
     let mut verdicts: Vec<Verdict> = trees
         .iter()
         .map(|t| decide(t, wishes.rules, asks_about(t, wishes.ask_unknown, wishes.signed_in), wishes.auto_mode))
         .map(|v| apply_call_rules(apply_app_switches(v, wishes.apps), wishes.policy))
         .collect();
+    over.extend(trees.iter().zip(&verdicts).filter(|(t, v)| **v == Verdict::Ignore(IgnoreReason::NeverRecord) && ask.never_after_all(t.root_pid)).map(|(t, _)| t.root_pid));
     // "Ignore" on the chip: the tree counts as unknown until it releases the microphone.
     for (t, v) in trees.iter().zip(verdicts.iter_mut()) {
         if *v == Verdict::Ask && ask.is_suppressed(t.root_pid) {
@@ -480,11 +571,17 @@ pub fn look(call: &mut CallTracker, ask: &mut AskTracker, now_ms: u64, trees: &[
     };
     let recorded = call.recorded();
     // A call that is recorded, by itself or as the person chose, also under another tab's title since: not asked about
-    // once it is stopped by hand.
-    if recording && let Some(pid) = recorded.map(|(pid, _)| pid).or(call.adopted()).filter(|pid| holds_mic(trees, *pid)) {
+    // once it is stopped by hand. "Record now" follows none: it is for every call that goes on meanwhile.
+    let followed = recorded.map(|(pid, _)| pid).or(call.adopted());
+    if call.by_hand(recording, followed.is_some()) {
+        for (t, v) in trees.iter().zip(&verdicts) {
+            ask.recorded_by_hand(now_ms, t.root_pid, *v == Verdict::Ask);
+        }
+    } else if recording && let Some(pid) = followed.filter(|pid| holds_mic(trees, *pid)) {
         ask.recorded(now_ms, pid);
     }
     let chip = ask.tick(now_ms, trees, &verdicts, recording);
     let way_back = ask.way_back(trees, &verdicts, recording);
-    Look { verdicts, event, recorded, ask: chip, over, way_back }
+    let candidate = call.candidate(trees, &verdicts);
+    Look { verdicts, event, candidate, recorded, ask: chip, over, way_back }
 }
