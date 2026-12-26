@@ -12,7 +12,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  */
 
 it('adds when the file of a call was chosen, unknown for every call there is, and takes only that away again', function (): void {
-    $migration = require database_path('migrations/2027_03_17_000001_a_call_remembers_when_its_file_was_chosen.php');
+    $migration = require database_path('migrations/2027_03_17_000002_a_call_remembers_when_its_file_was_chosen.php');
     $columns = Schema::getColumnListing('madad_calls');
     $migration->down();
     expect(array_values(array_diff($columns, Schema::getColumnListing('madad_calls'))))->toBe(['file_chosen_ms']);

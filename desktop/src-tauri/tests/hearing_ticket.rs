@@ -190,6 +190,15 @@ impl Call {
         later().await;
     }
 
+    /// Somebody deletes this person: the server takes them out of the call by itself (`client_id` is null then).
+    fn deletes(&self, person: &'static str) {
+        let mut files = self.files.lock().unwrap();
+        files.gone.push(person);
+        if files.file.as_deref() == Some(person) {
+            files.file = None;
+        }
+    }
+
     async fn moves_later(&self, file: Option<&str>) {
         self.moves(file);
         later().await;
@@ -320,7 +329,7 @@ async fn a_call_that_was_moved_stays_there_when_the_person_who_was_picked_is_del
     for call in [Call::timed(), Call::new(false)] {
         call.picks(&is("p_james"), Some(NotAnswered)).await;
         call.moves_later(Some("p_sara")).await;
-        call.files.lock().unwrap().gone.push("p_james");
+        call.deletes("p_james");
         let (bodies, file) = call.asks(is("p_james")).await;
         assert_eq!((bodies, file.as_deref()), (vec![json!({"file_id": "p_james", "file_v": 0}), nobody(0)], Some("p_sara")));
         assert_eq!(call.asks(Person::AsBefore).await.1.as_deref(), Some("p_sara"));
@@ -337,7 +346,7 @@ async fn a_call_that_was_moved_stays_there_when_the_person_who_was_picked_is_del
     // Nobody moved it. A person who is gone leaves no file in the call, also when they counted before.
     for call in [Call::timed(), Call::new(false)] {
         call.picks(&is("p_james"), Some(NotAnswered)).await;
-        call.files.lock().unwrap().gone.push("p_james");
+        call.deletes("p_james");
         assert_eq!(call.tells_again(&is("p_james")).await.1, None);
     }
 }
