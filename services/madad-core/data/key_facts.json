@@ -24197,6 +24197,372 @@
    "lang": "ur",
    "text": "بالکل نیا ہے",
    "answer": null
+  },
+  {
+   "id": "A102",
+   "lang": "en",
+   "text": "No objection.",
+   "answer": null
+  },
+  {
+   "id": "A103",
+   "lang": "en",
+   "text": "Yes, no objection.",
+   "answer": "yes"
+  },
+  {
+   "id": "A104",
+   "lang": "en",
+   "text": "Yes, no objection?",
+   "answer": null
+  },
+  {
+   "id": "A105",
+   "lang": "en",
+   "text": "Okay, no worries.",
+   "answer": "no"
+  },
+  {
+   "id": "A106",
+   "lang": "en",
+   "text": "No, no objection.",
+   "answer": "no"
+  },
+  {
+   "id": "A107",
+   "lang": "en",
+   "text": "No objection, but we need it Monday.",
+   "answer": null
+  },
+  {
+   "id": "A108",
+   "lang": "en",
+   "text": "There is no objection to the contract.",
+   "answer": null
+  },
+  {
+   "id": "A109",
+   "lang": "ar",
+   "text": "لا مانع",
+   "answer": null
+  },
+  {
+   "id": "A110",
+   "lang": "ar",
+   "text": "نعم، لا مانع",
+   "answer": "yes"
+  },
+  {
+   "id": "A111",
+   "lang": "ar",
+   "text": "نعم، لا مانع؟",
+   "answer": null
+  },
+  {
+   "id": "A112",
+   "lang": "ar",
+   "text": "لا، لا مانع",
+   "answer": "no"
+  },
+  {
+   "id": "A113",
+   "lang": "ar",
+   "text": "أكيد، ما في مانع.",
+   "answer": "yes"
+  },
+  {
+   "id": "A114",
+   "lang": "ar",
+   "text": "نعم، لا مانع، بس السعر عالي",
+   "answer": "not yet"
+  },
+  {
+   "id": "A115",
+   "lang": "ur",
+   "text": "کوئی اعتراض نہیں",
+   "answer": null
+  },
+  {
+   "id": "A116",
+   "lang": "ur",
+   "text": "ٹھیک ہے، کوئی بات نہیں۔",
+   "answer": "no"
+  },
+  {
+   "id": "A117",
+   "lang": "ur",
+   "text": "جی ہاں، کوئی اعتراض نہیں",
+   "answer": "yes"
+  },
+  {
+   "id": "A118",
+   "lang": "ur-Latn",
+   "text": "koi aitraz nahi",
+   "answer": null
+  },
+  {
+   "id": "A119",
+   "lang": "ur-Latn",
+   "text": "Haan, koi aitraz nahi",
+   "answer": "yes"
+  },
+  {
+   "id": "A120",
+   "lang": "en",
+   "text": "Definitely, let's do it.",
+   "answer": "yes"
+  },
+  {
+   "id": "A121",
+   "lang": "en",
+   "text": "All right, let's go ahead.",
+   "answer": "yes"
+  },
+  {
+   "id": "A122",
+   "lang": "en",
+   "text": "Great, that works for us.",
+   "answer": "yes"
+  },
+  {
+   "id": "A123",
+   "lang": "en",
+   "text": "I agree.",
+   "answer": "yes"
+  },
+  {
+   "id": "A124",
+   "lang": "en",
+   "text": "We accept that.",
+   "answer": "yes"
+  },
+  {
+   "id": "A125",
+   "lang": "ar",
+   "text": "ما عندي مشكلة.",
+   "answer": "yes"
+  },
+  {
+   "id": "A126",
+   "lang": "ar",
+   "text": "خلاص تم، خمسة آلاف.",
+   "answer": "yes"
+  },
+  {
+   "id": "A127",
+   "lang": "ar",
+   "text": "إي تم، توكلنا على الله.",
+   "answer": "yes"
+  },
+  {
+   "id": "A128",
+   "lang": "ar",
+   "text": "خلاص تم الدفع",
+   "answer": null
+  },
+  {
+   "id": "A129",
+   "lang": "ur",
+   "text": "جی، صحیح ہے۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A130",
+   "lang": "ur",
+   "text": "بالکل صحیح۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A131",
+   "lang": "ur",
+   "text": "جی، میں متفق ہوں۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A132",
+   "lang": "ur",
+   "text": "جی، ہم متفق ہیں۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A133",
+   "lang": "ur",
+   "text": "جی، درست ہے۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A134",
+   "lang": "ur",
+   "text": "جی، قبول ہے۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A135",
+   "lang": "ur",
+   "text": "جی، ہم راضی ہیں۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A136",
+   "lang": "ur",
+   "text": "ہو گیا، ڈیل پکی۔",
+   "answer": "yes"
+  },
+  {
+   "id": "A137",
+   "lang": "ur-Latn",
+   "text": "Ji, sahi hai.",
+   "answer": "yes"
+  },
+  {
+   "id": "A138",
+   "lang": "ur-Latn",
+   "text": "Ji, main raazi hoon.",
+   "answer": "yes"
+  },
+  {
+   "id": "A139",
+   "lang": "ur-Latn",
+   "text": "Ji, hum raazi hain.",
+   "answer": "yes"
+  },
+  {
+   "id": "A140",
+   "lang": "ur-Latn",
+   "text": "Ji, qabool hai.",
+   "answer": "yes"
+  },
+  {
+   "id": "A141",
+   "lang": "ur-Latn",
+   "text": "Haan, koi issue nahi.",
+   "answer": "yes"
+  },
+  {
+   "id": "A142",
+   "lang": "en",
+   "text": "Do you think I agree?",
+   "answer": null
+  },
+  {
+   "id": "A143",
+   "lang": "en",
+   "text": "Definitely not.",
+   "answer": null
+  },
+  {
+   "id": "A144",
+   "lang": "en",
+   "text": "I agree, but not at this price.",
+   "answer": "not yet"
+  },
+  {
+   "id": "A145",
+   "lang": "en",
+   "text": "He says I agree with everything.",
+   "answer": null
+  },
+  {
+   "id": "A146",
+   "lang": "en",
+   "text": "If I agree, what do I get?",
+   "answer": null
+  },
+  {
+   "id": "A147",
+   "lang": "en",
+   "text": "Let's do it tomorrow.",
+   "answer": null
+  },
+  {
+   "id": "A148",
+   "lang": "en",
+   "text": "That works for us only in March.",
+   "answer": null
+  },
+  {
+   "id": "A149",
+   "lang": "en",
+   "text": "So five thousand, correct.",
+   "answer": null
+  },
+  {
+   "id": "A150",
+   "lang": "ar",
+   "text": "ما عندي مشكلة، بس السعر عالي",
+   "answer": "not yet"
+  },
+  {
+   "id": "A151",
+   "lang": "ar",
+   "text": "ما عندي مشكلة؟",
+   "answer": null
+  },
+  {
+   "id": "A152",
+   "lang": "ar",
+   "text": "السعر خمسة آلاف، صح",
+   "answer": null
+  },
+  {
+   "id": "A153",
+   "lang": "ur",
+   "text": "جی، درست ہے؟",
+   "answer": null
+  },
+  {
+   "id": "A154",
+   "lang": "ur",
+   "text": "کیا قبول ہے",
+   "answer": null
+  },
+  {
+   "id": "A155",
+   "lang": "ur",
+   "text": "جی، قبول ہے لیکن کم کریں",
+   "answer": "not yet"
+  },
+  {
+   "id": "A156",
+   "lang": "ur",
+   "text": "قبول نہیں ہے",
+   "answer": "no"
+  },
+  {
+   "id": "A157",
+   "lang": "ur",
+   "text": "وہ راضی ہیں",
+   "answer": null
+  },
+  {
+   "id": "A158",
+   "lang": "ur",
+   "text": "پانچ ہزار، درست ہے",
+   "answer": null
+  },
+  {
+   "id": "A159",
+   "lang": "ur-Latn",
+   "text": "Ji, qabool hai?",
+   "answer": null
+  },
+  {
+   "id": "A160",
+   "lang": "ur-Latn",
+   "text": "Main raazi nahi hoon",
+   "answer": "no"
+  },
+  {
+   "id": "A161",
+   "lang": "ur-Latn",
+   "text": "Wo raazi hain",
+   "answer": null
+  },
+  {
+   "id": "A162",
+   "lang": "ur-Latn",
+   "text": "Kal koi issue nahi tha",
+   "answer": "no"
   }
  ],
  "which_day": [

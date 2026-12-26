@@ -41,8 +41,10 @@ In `number_words.json`:
 | `units.three_decimals` | money with three digits after the point (Kuwait, Bahrain, Oman): 12.500 KWD is 12.5. "12.500 riyals" stays 12,500 |
 | `units.three_decimals_maybe` | a dinar with no country: 750.000 is 750,000 or 750, both readings stay, and two ears that wrote it are a question |
 | `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |
+| `meaning.answer` | what a line answers. `not a no`: a "no" in it and none ("no objection", لا مانع), so "yes, no objection" is a yes; alone it is no answer |
+| `meaning.answer_never_mind` | "no worries", کوئی بات نہیں: said to a yes and also when nothing comes of it, so never a yes; no vote when a line is heard again |
 | `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
-| `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
+| `meaning.answer_short` | زين, خلاص, بالکل, "definitely", قبول ہے: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it. A new yes belongs here. "Correct", صح, درست and "sahi hai" stay out: they also end a question |
 | `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
 | `meaning.change_it` | غيّر is "change it" and no "not"; without its double letter only in front of a word of `what`, with a `please` or a word of `to`. With it only in front of a word of `what`, also behind a word of `for`: غيّر متأكد is "not sure" |
 | `meaning.name_before_not` | علي ما بيجي is "Ali is not coming", على ما يبدو "as it seems": told by the letters of the name |

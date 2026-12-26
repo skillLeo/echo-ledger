@@ -10,9 +10,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 /// For each writing: the real yeses that are not taken, and how many of them this crate refuses. The others are missed
-/// because the shared number reader finds no answer in their words, so the ears never compare one.
+/// because the shared number reader finds no answer in their words, so the ears never compare one: "Correct.", صح, درست and
+/// "Sahi hai." also stand at the end of a question ("five thousand, correct").
 const MISSED: [(&str, usize, usize); 4] =
-    [("en", 6, 0), ("ar", 3, 0), ("ur", 9, 0), ("ur-Latn", 6, 0)];
+    [("en", 1, 0), ("ar", 1, 0), ("ur", 1, 0), ("ur-Latn", 1, 0)];
 
 #[derive(Deserialize)]
 struct Row {

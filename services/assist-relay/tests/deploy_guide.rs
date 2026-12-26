@@ -72,3 +72,20 @@ fn cargo_deny_checks_licences_and_allows_no_copyleft_one() {
     let hardening = read(relay.join("../../deploy/relay/HARDENING.md"));
     assert!(hardening.lines().any(|line| line.trim() == "cargo deny check"), "HARDENING.md runs every check");
 }
+
+/// The app and the relay are written by others: what the relay leaves out of a list of names has to stand in its protocol.
+#[test]
+fn the_protocol_tells_the_limits_of_the_names() {
+    let relay = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let code = read(relay.join("src/hearing/lines.rs"));
+    let limit = |name: &str| {
+        let (_, value) = code.split_once(&format!("const {name}: usize = ")).unwrap_or_else(|| panic!("no {name} in lines.rs"));
+        value.split(';').next().unwrap_or_default().to_owned()
+    };
+    let protocol = read(relay.join("PROTOCOL.md")).split_whitespace().collect::<Vec<_>>().join(" ");
+    let (_, names) = protocol.split_once("- `names` `{\"names\":").expect("the names");
+    let names = names.split(" - `").next().unwrap_or_default();
+    for says in [format!("at most {}.", limit("MAX_NAMES")), format!("more than {} characters", limit("MAX_FORM_CHARS")), format!("the first {} spellings", limit("MAX_FORMS"))] {
+        assert!(names.contains(&says), "PROTOCOL.md does not say \"{says}\": {names}");
+    }
+}

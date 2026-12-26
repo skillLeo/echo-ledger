@@ -1177,7 +1177,8 @@ the call has used of its limits stays used. A connection may name 20 records; on
   (services/madad-record/README.md); it has no `seq`.
 - `names` `{"names": [{"id", "kind"?, "forms": ["…"]}]}`: the people, companies, places and products of this call, the
   likeliest first, each as it is written in every alphabet. The engines listen for them. Sent after `ready`, and again
-  when they change; the newest list counts, at most 500. A call without names is usual.
+  when they change; the newest list counts, at most 500. In `forms` one of more than 120 characters is left out, and of the
+  others the first 16 spellings of a name count, so the usual ones stand first. A call without names is usual.
 - `ticket` `{"token": "…"}`: a newer ticket, before the old one ends. A right it does not name any more stops at once.
 
 ```json

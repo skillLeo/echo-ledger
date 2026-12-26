@@ -463,6 +463,54 @@ fn a_newer_pack_asks_nothing_again() {
     assert!(looks.is_empty() && cards_of(&json_of(out)).is_empty());
 }
 
+/// The old lines are looked at one by one, and have their turn together: as long as one of them is not read, nobody knows whether it
+/// puts another one right.
+#[test]
+fn the_lines_from_before_the_pack_have_their_turn_together() {
+    for turned in [false, true] {
+        let mut checks = before_the_pack();
+        for (id, start_ms, text) in [("them-1", 0, "The website is 4,600 riyals."), ("me-2", 2_000, "The app is 6,000 riyals."), ("them-3", 4_000, "The app is 6,000 riyals.")] {
+            let id = asked(checks.line(&line(id, start_ms, text)).0);
+            checks.no_look(&id);
+        }
+        let (mut looks, _) = late_pack(&mut checks, &pack());
+        if turned {
+            looks.reverse();
+        }
+        let of = |id: &LookId| if id.line_id == "them-1" { "t-website" } else { "t-app" };
+        let came: Vec<usize> = looks.iter().map(|id| cards_of(&json_of(checks.look(id, Look::new(answer("offer", &[("f1", of(id))]))))).len()).collect();
+        assert_eq!(came, [0, 0, 1], "turned: {turned}");
+    }
+}
+
+/// A line that is too old to be asked again keeps its answer, and the topic in it is the one of the file from then on. It shows when
+/// the line has its turn once more, here because the one before it was heard differently.
+#[test]
+fn an_old_answer_speaks_about_the_topic_of_the_file() {
+    let mut checks = before_the_pack();
+    for (n, text, kind, name) in [(1, "The website is 4,000 riyals.", "price", "website"), (2, "The first payment is 50%.", "payment", "first payment")] {
+        let id = asked(checks.line(&line(&format!("them-{n}"), 4_000 * n, text)).0);
+        let mut look = answer("statement", &[("f1", "n1")]);
+        look["new_topics"] = json!([{"key": "n1", "kind": kind, "names": {"en": name}}]);
+        checks.look(&id, Look::new(look));
+    }
+    for (n, text) in [(3, "How are you today?"), (4, "I hope you are well.")] {
+        assert!(checks.line(&line(&format!("me-{n}"), 170_000 + 10_000 * n, text)).0 == Step::Quiet);
+    }
+    let (looks, _) = late_pack(&mut checks, &pack());
+    assert!(looks.is_empty(), "two minutes are over");
+    let mut other = line("them-1", 4_000, "The website is 4,200 riyals.");
+    other.rev = 2;
+    let (step, out) = checks.line(&other);
+    let topics: Vec<(Value, Value)> = json_of(out).iter().filter_map(|out| out.get("said")).map(|said| (said["line_id"].clone(), said["topic"]["id"].clone())).collect();
+    assert_eq!(topics, [(json!("them-2"), json!("t-first-payment"))]);
+    checks.look(&asked(step), Look::new(answer("statement", &[("f1", "t-website")])));
+    // So the share that they name now is another one than before.
+    let out = say(&mut checks, &line("them-5", 230_000, "The first payment is 30%."), answer("statement", &[("f1", "t-first-payment")]));
+    let vars = &out.iter().find_map(|out| out.get("card")).unwrap_or_else(|| panic!("{out:?}"))["item"]["vars"];
+    assert_eq!((&vars["before"]["value"], &vars["now"]["value"]), (&json!(50), &json!(30)));
+}
+
 /// Both sides agreed on something that had no name in the file yet. It counts for the topic of the file, also when the agreement
 /// comes once more under its old name.
 #[test]

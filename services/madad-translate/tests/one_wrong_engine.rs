@@ -289,6 +289,9 @@ fn an_agreement_that_is_only_wanted_asks_a_second_engine() {
         ("إيه، مجلس الإدارة اعتمده", "ar", "en", "Yes, the board approved it"),
         ("موافقين على السعر", "ar", "en", "The price works for us"),
         ("نقدر الاثنين؟", "ar", "en", "Does Monday work for us?"),
+        // The line says that it suits them, in words that are no agreement.
+        ("هالوقت تناسبني", "ar", "en", "It works for me"),
+        ("We'll take it", "en", "ar", "بأكد لك"),
     ]);
 }
 
@@ -307,6 +310,10 @@ fn a_question_with_what_is_no_not() {
         ("ما هو عند المدير", "ar", "en", "It's not with the manager"),
         ("العقد ما هو جاهز؟", "ar", "en", "Isn't the contract ready?"),
         ("ما هو جاهز؟", "ar", "en", "Isn't it ready?"),
+        // The translation asks without a "what": at the beginning, behind a mark, and before "the hours of the office".
+        ("ما هي أوقات دوامكم؟", "ar", "en", "When are you open?"),
+        ("طيب، ما هي أوقات دوامكم؟", "ar", "en", "Okay, when are you open?"),
+        ("طيب ما هي ساعات العمل؟", "ar", "en", "Okay, when are you open?"),
     ]);
     asked(&[
         ("ما هي أوقات الدوام؟", "ar", "en", "Those aren't the working hours."),
@@ -345,6 +352,8 @@ fn what_costs_more_than_a_second_asks_a_second_engine() {
         ("بس الدور الأول", "ar", "en", "The first floor"),
         ("نشوفك يوم الاثنين", "ar", "en", "See you on Monday and we'll pay all of it"),
         ("See you on Monday", "en", "ar", "نشوفك الاثنين ونوقع العقد"),
+        ("See you on Monday", "en", "ar", "نشوفك الاثنين مع العقد"),
+        ("نشوفك يوم الاثنين", "ar", "en", "See you on Monday with the contract"),
         ("مو مشكلة، نكمل بكرة", "ar", "en", "It's a problem, we'll go on tomorrow"),
         ("هذا ما يصير هالأسبوع", "ar", "en", "This will happen this week"),
     ]);
@@ -355,6 +364,8 @@ fn what_costs_more_than_a_second_asks_a_second_engine() {
         ("أقدر أرد عليك بكرة؟", "ar", "en", "Can I answer you tomorrow"),
         ("بس، ما أقدر أجي", "ar", "en", "But I can't come"),
         ("بس، تعبت", "ar", "en", "Enough, I'm tired"),
+        ("بس، تعبت", "ar", "en", "Stop, I'm tired"),
+        ("بس الوقت ضيق", "ar", "en", "However, the time is short"),
         ("كم سعر المتر؟", "ar", "en", "How much is a metre?"),
         ("بكم هذا؟", "ar", "en", "What does this cost?"),
         ("مو مشكلة، نكمل بكرة", "ar", "en", "No problem, we'll go on tomorrow"),

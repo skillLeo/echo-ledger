@@ -858,6 +858,11 @@ async fn what_was_missed_is_never_of_the_record_before_or_for_another_person() {
     missed(&mut app, "k-3").await;
     let came = results(&app.stay(Duration::from_millis(2_000)).await);
     assert!(of(&came, "say").is_empty(), "nothing was said in this record: {came:?}");
+    // Also when the new record has come as far as the old lines stood in theirs.
+    app.at_ms = 7_000;
+    missed(&mut app, "k-quiet").await;
+    let came = results(&app.stay(Duration::from_millis(2_000)).await);
+    assert!(of(&came, "say").is_empty(), "these are lines of the record before: {came:?}");
     say_two_lines(&mut app).await;
     missed(&mut app, "k-4").await;
     let came = until(&mut app, "say", 1).await;
@@ -877,4 +882,27 @@ async fn what_did_i_miss_needs_the_right_to_sentences_and_no_checks() {
         let came = if times == 0 { results(&app.stay(A_MOMENT * 3).await) } else { until(&mut app, "say", times).await };
         assert_eq!((of(&came, "say").len(), of(&came, "card").len()), (times, 0), "{right}: {came:?}");
     }
+}
+
+/// The points of the last press are no sentence about a card, so nothing that is known of a card takes them from the next connection.
+#[tokio::test]
+async fn a_new_connection_has_the_last_points_beside_a_sentence_too() {
+    let world = World::simple().await;
+    world.sentences(|_| Some(KEEP.into()));
+    let points_of = |came: &[(String, Value)]| -> Vec<Value> {
+        of(came, "say").into_iter().map(|say| &say["item"]).filter(|item| item["purpose"] == "missed").map(|item| json!([item["command_id"], item["points"]])).collect()
+    };
+    let (mut app, _, _) = with_a_sentence(&world).await;
+    app.at_ms = 6_000;
+    app.say("line.settled", json!({"line": plain(2, "The office moved to the second floor.")})).await;
+    missed(&mut app, "k-1").await;
+    let first = points_of(&until(&mut app, "say", 1).await);
+    assert_eq!(first.iter().map(|points| &points[0]).collect::<Vec<_>>(), ["k-1"]);
+    drop(app);
+    // A call opens one connection in a second.
+    sleep(Duration::from_millis(1_100)).await;
+    let mut app = world.relay.open(&number(2, james())).await.expect("a place");
+    app.say("call.state", state(Some("p_james"))).await;
+    let came = until(&mut app, "say", 2).await;
+    assert_eq!((of(&came, "say").len(), points_of(&came)), (2, first), "the sentence of the card and the points: {came:?}");
 }
