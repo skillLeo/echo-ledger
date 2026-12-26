@@ -2,8 +2,9 @@
 // is given (the core's states) and decides nothing; the styles are in captions.css. memo: a line redraws only when its
 // own words change, never because another line did.
 import { Fragment, memo, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { bidiRuns, langProps, localDigits, rowPieces } from "./bidi";
+import { bidiRuns, langProps, localDigits, rowPieces, type Face } from "./bidi";
 import { CaptionIcon } from "./captions/icons";
+import { reach } from "./reach";
 import { word, type WindowLang } from "./words";
 
 /** How a piece of text looks. The states of docs/MADAD_CONTRACT.md, section 5; without one it is settled and white. */
@@ -64,13 +65,17 @@ export interface PaintedLine {
   letters?: number;
 }
 
+/** The looks with the red wave: only they need to know how deep the letters are. */
+const WAVY: ReadonlySet<Look | undefined> = new Set<Look>(["checking", "ask", "unsure"]);
+
 /** Some words with one look. `inside`: they stand in a <bdi> already. */
-function Worn({ text, wears: s, rtl, inside }: { text: string; wears: Segment; rtl: boolean; inside?: boolean }) {
+function Worn({ text, wears: s, rtl, face, inside }: { text: string; wears: Segment; rtl: boolean; face: Face; inside?: boolean }) {
   const runs = inside ? [{ text, isolate: false }] : bidiRuns(text, rtl);
   const words = runs.map((r, j) => (r.isolate ? <bdi key={j}>{r.text}</bdi> : r.text));
   if (s.unseen) return <span hidden>{text}</span>;
   if (!s.look && !s.mark && !s.corrected && !s.soft) return <span>{words}</span>;
-  const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined };
+  const deep = WAVY.has(s.look) ? reach(text, face) : 0;
+  const look = { className: "mdw-w", "data-look": s.look, "data-mark": s.mark, "data-corrected": s.corrected ? "" : undefined, "data-soft": s.soft ? "" : undefined, style: deep ? ({ "--mdw-reach": deep } as CSSProperties) : undefined };
   // One number or one name carries its look itself: WebKit draws a box around a <bdi> in two pieces.
   if (runs.length === 1 && runs[0].isolate && s.mark !== "agreed") return <bdi {...look}>{runs[0].text}</bdi>;
   return (
@@ -86,7 +91,7 @@ function Words({ row, local }: { row: Row; local?: boolean }) {
   const rtl = dir === "rtl";
   const texts = row.segments.map(({ text }) => (local ? localDigits(text, face) : text));
   const words = rowPieces(texts, rtl).map(({ isolate, pieces }, i) => {
-    const words = pieces.map(({ text, of }, j) => <Worn key={j} text={text} wears={row.segments[of]} rtl={rtl} inside={isolate} />);
+    const words = pieces.map(({ text, of }, j) => <Worn key={j} text={text} wears={row.segments[of]} rtl={rtl} face={face} inside={isolate} />);
     return isolate ? <bdi key={i}>{words}</bdi> : <Fragment key={i}>{words}</Fragment>;
   });
   return <>{row.isEnd && <span className="mdw-cut" aria-hidden="true">…</span>}{words}</>;

@@ -1,8 +1,9 @@
 // Every look of a caption line in the call window (flag md_window), for the pictures of MC-01.
-//   madadStates.html?board=moments|looks&lang=en|ar|ur&theme=dark|light&platform=macos|windows
+//   madadStates.html?board=moments|looks|wave&lang=en|ar|ur&theme=dark|light&platform=macos|windows
 // board=moments is design picture 04 (the four moments of the red line, English, Arabic and Urdu side by side).
 // board=looks is every state of section 1 of the captions plan and the two marks, at the window's own sizes, in one
-// language. The lines are drawn by the window's own painter (src/madad/CaptionLine.tsx) and styles; the sample
+// language. board=wave is the red wave under the letters that reach deepest, at every caption size, in one language:
+// madadShots measures there that the wave touches no letter. The lines are drawn by the window's own painter (src/madad/CaptionLine.tsx) and styles; the sample
 // words are the design's (design/source Red-line and Main, table TURNS), not from any call.
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -14,7 +15,7 @@ import type { WindowLang } from "../../src/madad/words";
 
 const params = new URLSearchParams(location.search);
 const theme = params.get("theme") === "light" ? "light" : "dark";
-const board = params.get("board") === "looks" ? "looks" : "moments";
+const board = (["looks", "wave"].includes(params.get("board") ?? "") ? params.get("board") : "moments") as "moments" | "looks" | "wave";
 const lang = (["en", "ar", "ur"].includes(params.get("lang") ?? "") ? params.get("lang") : "ar") as WindowLang;
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
@@ -277,4 +278,54 @@ function Looks() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode>{board === "looks" ? <Looks /> : <Moments />}</React.StrictMode>);
+// Board 3: the red wave at every size a caption can have: the newest line from the smallest pick (22) to the largest (44)
+// and the largest of "Only the last line" (44 + 14), yours at 72% of it, older lines and the small rows. Every word in
+// doubt ends in a letter that reaches deep (ي in Arabic, م in Urdu) or has dots or a hook under it, and one is a number; the
+// words of the second row are tall ones, so the wave is also seen against what stands under it.
+const WAVE_SIZES = [22, 26, 30, 36, 44, 58];
+const DEEP: Record<WindowLang, { worn: string; tall: string; small: string; hears: string }> = {
+  ar: { worn: "{u:فريقي} {r:شيء} {u:على} {r:المبلغ} {u:صحيح} {u:7,000}", tall: "كل الإيجار لا كما قال أحمد الآن", small: "My team, a thing, on the amount, right, 7,000", hears: "James" },
+  ur: { worn: "{u:ٹیم} {r:کام} {u:پیچھے} {r:لڑکی} {u:چاہیے} {u:7,000}", tall: "کل کا خرچہ ٹھیک لگا تھا اور", small: "Team, work, behind, girl, wanted, 7,000", hears: "James" },
+  en: { worn: "{u:pay} {r:fifty} {u:agency} {r:(page)} {u:7,000}", tall: "But the rent had to be lower", small: "My team, a thing, right, 7,000", hears: "James" },
+};
+
+function Wave() {
+  const l = lang;
+  const { worn, tall, small, hears } = DEEP[l];
+  const en = { lang: "en", segments: seg(small) };
+  const two = big(l, `${worn}\n${tall}`);
+  const listening = { kind: "listening" } as const;
+  const rows: { name: string; size?: number; line: PaintedLine }[] = [
+    ...WAVE_SIZES.flatMap((size) => [
+      { name: `them ${size}`, size, line: { side: "them", uiLang: l, small: en, big: big(l, worn), note: listening } as PaintedLine },
+      { name: `them ${size}, two rows`, size, line: { side: "them", uiLang: l, small: en, big: two } as PaintedLine },
+      { name: `me ${size}`, size, line: { side: "me", uiLang: l, hearsName: hears, small: en, big: big(l, worn), note: listening } as PaintedLine },
+    ]),
+    { name: "them older", line: { side: "them", old: true, uiLang: l, small: en, big: two } },
+    { name: "me older", line: { side: "me", old: true, uiLang: l, small: en, big: big(l, worn) } },
+    { name: "small row", line: { side: "them", uiLang: l, small: big(l, worn), big: big(l, tall) } },
+    { name: "small row, two rows", line: { side: "them", uiLang: l, small: two, big: big(l, tall) } },
+    { name: "small row older", line: { side: "them", old: true, uiLang: l, small: big(l, worn), big: big(l, tall) } },
+  ];
+  return (
+    <main className="mdb">
+      <header className="mdb-head">
+        <h1>The red wave under the deepest letters, at every caption size</h1>
+        <p>It touches no letter of its own words and not the small note under them. Where a second row follows, tall letters of that row can reach into it.</p>
+      </header>
+      <div className="mdb-waves" dir={l === "en" ? "ltr" : "rtl"}>
+        {rows.map(({ name, size, line }) => (
+          <section key={name} className="mdb-wave" data-wave={name} data-wide={(size ?? 0) > 40 || undefined}>
+            <code dir="ltr">{name}</code>
+            <div className="mdw" style={size ? ({ "--mdw-size": `${size}px` } as React.CSSProperties) : undefined}>
+              <CaptionLine line={line} />
+            </div>
+          </section>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+const Board = { moments: Moments, looks: Looks, wave: Wave }[board];
+ReactDOM.createRoot(document.getElementById("root")!).render(<React.StrictMode><Board /></React.StrictMode>);

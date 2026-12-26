@@ -87,19 +87,22 @@
 .mdw-w:is([data-look="moving"], [data-look="held"], [data-look="not_checked"]) { color: var(--el-role-text-secondary); }
 /* The wave is a small picture that repeats (tokens: the red of the theme), because each browser draws its own wavy
    underline differently. It hangs --mdw-gap under the baseline: 0.2412em is Inter's descent, where the word's box ends,
-   and padding on a word never moves a line. Urdu letters reach deeper, so its rows keep a wider gap. Never add
-   box-decoration-break: clone here: it wraps the line anew. */
+   and padding on a word never moves a line. Arabic and Urdu letters reach deeper: the wave hangs free under the deepest
+   letter of its own word (--mdw-reach, reach.ts; 0.21em is Inter's g and comma), and no deeper, for the row below begins
+   right there. Urdu rows keep a wider gap also under a number. Never add box-decoration-break: clone here: it wraps the
+   line anew. */
 .mdw-w { --mdw-gap: var(--el-call-mark-wave-offset); }
 .mdw-line .mdw-small .mdw-w, .mdw-line--old .mdw-big .mdw-w { --mdw-gap: var(--el-call-mark-wave-offset-small); }
 .mdw-line [data-face="ur"] .mdw-w { --mdw-deep: 0.45em; }
+.mdw-w { --mdw-free: max(var(--mdw-gap), var(--mdw-deep, 0px), calc(1em * var(--mdw-reach, 0.21) + 1.5px)); }
 .mdw-w:is([data-look="checking"], [data-look="ask"], [data-look="unsure"]) {
   color: var(--el-role-danger-default);
-  padding-block-end: calc(max(var(--mdw-gap), var(--mdw-deep, 0px)) + 8px - 0.2412em);
+  padding-block-end: calc(var(--mdw-free) + 8px - 0.2412em);
   background: var(--el-call-mark-wave-picture) left bottom / 44px 8px repeat-x;
 }
 /* Windows contrast themes have no theme red: there the browser's own wave, in the system's text colour. */
 @media (forced-colors: active) {
-  .mdw-w:is([data-look="checking"], [data-look="ask"], [data-look="unsure"]) { padding-block-end: 0; background: none; text-decoration: underline wavy; text-decoration-thickness: var(--el-call-mark-wave); text-decoration-skip-ink: none; text-underline-offset: max(var(--mdw-gap), var(--mdw-deep, 0px)); }
+  .mdw-w:is([data-look="checking"], [data-look="ask"], [data-look="unsure"]) { padding-block-end: 0; background: none; text-decoration: underline wavy; text-decoration-thickness: var(--el-call-mark-wave); text-decoration-skip-ink: none; text-underline-offset: var(--mdw-free); }
 }
 /* Not about hearing, so another shape: amber straight = heard well but different from the deal; teal = a hint. */
 .mdw-w[data-mark="diff"] {
@@ -127,6 +130,8 @@
 
 /* The small words under a line: Listening again, Clear, Ask. In the free place under it, on one row. */
 .mdw-note { position: absolute; inset-inline: 0; inset-block-start: calc(100% + var(--el-call-caption-note-gap)); display: flex; align-items: center; gap: 7px; font-size: var(--el-call-caption-note); line-height: var(--el-call-caption-note-line); font-weight: 500; white-space: nowrap; }
+/* Under a big Arabic row it stands at the foot of its room, so the wave under a deep letter (ي) does not lie on it. */
+.mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) { inset-block-start: calc(100% + var(--el-call-caption-note-room) - var(--el-call-caption-note-line)); }
 .mdw-note[data-face="ur"] { inset-block-start: calc(100% + var(--el-call-caption-note-room) - var(--el-call-caption-note-line-urdu)); line-height: var(--el-call-caption-note-line-urdu); }
 /* A note in the window's language under captions that run the other way stands under their beginning. */
 .mdw-line[data-big-dir="rtl"] .mdw-note[dir="ltr"], .mdw-line[data-big-dir="ltr"] .mdw-note[dir="rtl"] { justify-content: flex-end; }
