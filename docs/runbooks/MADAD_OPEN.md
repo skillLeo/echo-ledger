@@ -1,0 +1,107 @@
+# Madad: put it on the live server, open it for one person, open it for more, close it
+
+Madad is everything a call gets besides its recording and today's captions: the translation under each line, the second
+ear with its red line, the checks with their proof, What to say, People & projects. This page is the whole order for the
+live server. The steps of an ordinary release stay where they are: [LAUNCH_DAY.md](LAUNCH_DAY.md) (relay, then web),
+[ROLLBACK.md](ROLLBACK.md) (the way back), `services/assist-relay/DEPLOY.md` and `web/DEPLOY.md`.
+
+`<server>` is the console and website, `<relay host>` the relay. No key stands on this page, and none is ever typed into
+a command here: keys are pasted in the admin pages only.
+
+**Nothing on this page touches a recording.** With every switch off, and also when Madad is closed in the middle of a
+call, the recording and today's captions go on.
+
+## 1. What still keeps it shut, whatever is switched on
+
+Look at these first. They are lines of `web/config/madad.php`, so each needs a release: no admin page can change them. Once
+the door is open (section 4), Admin › Engines for calls shows them under each company.
+
+| Company | What it does in a call | What is open | Line |
+|---|---|---|---|
+| Anthropic | checks, What to say, reading after the call | the privacy page has to say that it keeps what it gets for up to 30 days; then its line in `MA-14a.to_do` goes | `to_do`, `anthropic` |
+| Groq | second ear | its paid plan, and the limits of our account written into `MA-14a.limits` (today 10 lines a minute and 100 a day, which one call uses up); then its line goes | `to_do`, `groq` |
+| AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed` | `engines_not_allowed` |
+
+What follows from it, for the person Madad is open for:
+
+- Anthropic's line still there: **no checks, no What to say, no reading after the call**, whatever is switched on. Also the
+  checks that ask no model need it, because the ticket of a call has no `checks` in it then (`CallRights::withEngine`).
+- No second ear open: **no red line.** No number of the call is compared with a second hearing.
+- Neither of them open: a call gets no ticket at all (`503`, "not set up"), and only the translated captions are left.
+- The translated captions need neither of them. They come from Soniox and need its key and room at Soniox.
+- `MA-06a.open_streams` is 4: **two translated calls at the same time, for everybody together.** It is under half of the 10
+  streams that Soniox gives an account. Enough for one person who tries it, not for customers.
+
+## 2. Before the day
+
+| What | Where | How one sees it is done |
+|---|---|---|
+| The release commit is green: web, MariaDB, relay, crates | GitHub | all runs of that commit |
+| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` | written down; from `v1.1` 651016f41 to 91257261a there are 25 |
+| The person's account is on Pro, Business or the trial | Admin › Customers | the plan's name; the feature is `call_translate`, which the migration `2027_02_11_000001` gives to these plans |
+| A database backup, made on the day, and its size looked at | `services/assist-relay/DEPLOY.md`, step 2 of section 12 | the file with its size |
+| The relay's release now, for the way back | `readlink /opt/assist-relay/current` | written down |
+
+The 25 migrations make new tables, and add columns that may be empty to `clients`. One gives the plans their new feature.
+One takes a foreign key away, from a table that this same release makes. No recording, transcript or account changes.
+The site is down for the swap of the code and the migrations. Keep it under a minute, in a quiet hour: the relay asks the
+website every 15 seconds.
+
+## 3. Put it there, everything off
+
+1. **Relay** (`services/assist-relay/DEPLOY.md`, section 4): build and install the release, note the old one.
+   - nginx: the four places `/v1/call`, `/v1/call/view`, `/v1/madad/try` and `/healthz` as in section 6, with the two zones
+     `relay_try_conn` and `relay_try`. Without `/v1/call` no call is checked, without `/v1/call/view` the page of the
+     website that follows a call stays empty, and without `/v1/madad/try` "Try a sentence" fails for everybody. Then
+     `sudo nginx -t` and a reload.
+   - Leave `[calls] enabled = false`. Restart, then the health checks of section 12.
+2. **Web** (`web/DEPLOY.md`, "Updating"): the code with `public/build`, `vendor/` when `composer.lock` changed, backup, down,
+   swap, migrate, up. `MADAD_OPEN` is not set: every address of Madad answers 404 and no page of it is in the menu.
+3. **Look:** preflight says Ready, one ordinary recording is made and gets its transcript, the relay's journal shows
+   `providers_fetched`. Leave it like this until somebody wants to try it.
+
+## 4. Open it for one person
+
+In this order. Each step is off again by its opposite.
+
+| # | Step | Where | How one sees it |
+|---|---|---|---|
+| 1 | The relay takes the sound of calls: a settings file named by `RELAY_CONFIG` in `/etc/assist-relay/relay.env`, a copy of `config/relay.toml` with `enabled = true` under `[calls]`; restart in a quiet minute. The website does not switch this | relay | `/healthz` lists `call` in `features` |
+| 2 | The door: `MADAD_OPEN=true` in the website's settings, then `php artisan config:cache && php artisan route:cache` | web | Admin › System has Engines for calls, Keys for calls and AI in calls |
+| 3 | The worker that reads finished calls. On shared hosting the cron starts it by itself while the door is open; on a VPS add its program (docs/DEPLOY_VPS.md). One is enough for one person; **two before pages after a call are switched on for customers** | web | preflight, "Queue workers", names `madad-reading` |
+| 4 | The key that signs the calls' tickets | Admin › API Credentials, the button "New key for calls" (it is there once the door is open) | the page says when it was made |
+| 5 | The companies' keys: **Soniox** (API Credentials; the translated captions use the one that is there), **Anthropic** and the company of the second ear (Keys for calls; a key of its own, never the one of the transcripts) | Admin | "saved", with the day and the last four letters |
+| 6 | The engines: only rows in which nothing is missing (section 1) | Admin › Engines for calls | the row says it is on |
+| 7 | What a call may ask a model: first look, translation, sentence, keep warm, reading after the call | Admin › AI in calls | each row on, with its limits |
+| 8 | The switches, **for this one account only: put its id into the list, "everyone" stays off and the percentage stays 0** | Admin › Interface flags: `gt_captions`, `gt_doubt`, `md_window`, `md_ear2`, `md_check`, `md_agreed`, `md_people` | the list holds one account |
+| 9 | Last: the one switch for all of Madad in calls | Admin › AI in calls, first row | on, with who did it and when |
+
+`md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off.
+
+**Then look with a second account that is in no list:** nothing of Madad is in its menu, its call is recorded with today's
+captions, and `/api/madad/projects` answers 404. If it sees anything of Madad, do step 9 backwards at once.
+
+The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the build of the joined version.
+
+## 5. Close it in one minute
+
+| | What | It takes |
+|---|---|---|
+| 1 | **Admin › AI in calls, first row: off, Save.** For everybody, at once: no new ticket, no question to a model, the running calls lose their checks. Recording and today's captions go on. A translated stream that runs ends by itself, after 15 minutes at the latest | one click; running calls within a minute |
+| 2 | For one account: take it out of the lists in Interface flags | the app sees it when it reads its settings again |
+| 3 | The whole door: `MADAD_OPEN=false`, then `config:cache` and `route:cache` | every address of Madad answers 404 |
+| 4 | The code before this release: [ROLLBACK.md](ROLLBACK.md), web first, then relay, with the number of migrations written down in section 2. **What people saved in People & projects is gone after it:** the tables go with the migrations. So first 1 to 3, which lose nothing | about as long as the release |
+
+## 6. Open it for customers
+
+Not the same as section 4 with "everyone". Before it, all of this is true:
+
+- Section 1 is empty for Anthropic and for one second ear.
+- Soniox gives the account more streams, and `MA-14a.limits.soniox.streams` and `MA-06a.open_streams` are raised together.
+  With today's numbers the third call at the same moment gets no translation.
+- The company of the second ear allows more than 10 lines a minute and 100 a day.
+- Two workers read finished calls.
+- What a person's month may cost is what the owner decided (`MA-04d`).
+
+Then the same seven switches, first a list of a few accounts for a day, then a percentage, then everyone. Look at Admin ›
+Usage, "Checks: how often are they wrong?", and at the cost of a call, before each step.
