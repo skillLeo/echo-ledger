@@ -1,7 +1,7 @@
 // The count of the facts of papers: strict, true for a person, and wrong and sure. Everything here is invented.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keyOf, report, forPerson } from './madad-facts/papers.mjs';
+import { keyOf, report, forPerson, withHours } from './madad-facts/papers.mjs';
 
 const price = (value) => ({ kind: 'amount', value, unit: 'SAR' });
 const sheet = {
@@ -31,6 +31,15 @@ test('a fact that no answer knows is wrong until somebody says that it is true',
   const old = fact(4, 'price', 'the hall', price(700), '700 SAR');
   assert.equal(forPerson([sheet], { p1: [...right, old] }).sure.length, 1);
   assert.equal(forPerson([sheet], { p1: [...right, old] }, new Set([keyOf('p1', old)])).sure.length, 0);
+});
+
+test('an hour that the sheet writes as a clock shows it is found, and seven in the morning is not 19:00', () => {
+  const plan = withHours({ ...sheet, facts: [{ id: 'h', n: 1, kind: 'date', topic: 'hall', value: { kind: 'time', value: '19:00' }, words: '19:00' },
+    { id: 'd', n: 2, kind: 'date', topic: 'deposit', value: { kind: 'date', value: '5-1' }, value_ok: { hour: '13:30' }, words: '5 January, 13:30' }] });
+  const at = (unit, half) => forPerson([plan], { p1: [fact(1, 'date', 'the hall', { kind: 'time', value: 420, unit }, '19:00'), fact(2, 'date', 'the deposit', { kind: 'date', value: '5-1', time: 90, half }, '5 January, 13:30')] });
+  assert.deepEqual([at('pm', 'pm').strict, at('pm', 'pm').halves], [2, 0]);
+  assert.equal(at('am', 'pm').halves, 1);
+  assert.equal(at('am', 'am').halves, 2);
 });
 
 test('of sealed papers only numbers are printed', () => {

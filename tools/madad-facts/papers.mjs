@@ -17,12 +17,37 @@ import { compare, count, print } from './count.mjs';
 const ofAll = (part, all) => `${part} of ${all} (${((100 * part) / Math.max(1, all)).toFixed(1)} of 100)`;
 export const keyOf = (id, fact) => `${id} ${fact.line_ref} ${fact.kind} ${fact.quote}`;
 
+const minutes = (hour) => { const found = /^(\d{1,2}):(\d{2})$/.exec(String(hour ?? '')); return found ? Number(found[1]) * 60 + Number(found[2]) : null; };
+
+/** A sheet can write an hour as a clock shows it ("19:00"): for the count it is minutes, and `clock` keeps the half of the day. */
+export function withHours(sheet) {
+  const of = (answer) => {
+    const own = answer.value?.kind === 'time' ? minutes(answer.value.value) : null;
+    const beside = minutes(answer.value_ok?.hour ?? answer.value?.hour ?? answer.value?.time);
+    if (own === null && beside === null) return answer;
+    const value = own === null ? { ...answer.value } : { ...answer.value, value: own };
+    if (minutes(value.hour) !== null) delete value.hour;
+    if (minutes(value.time) !== null) value.time = beside;
+
+    return { ...answer, value, clock: own ?? beside, ...(beside === null ? {} : { value_ok: { ...answer.value_ok, time: beside } }) };
+  };
+
+  return { ...sheet, facts: sheet.facts.map(of), traps: sheet.traps.map(of) };
+}
+
+/** 19:00 that came as seven in the morning; a half that did not come at all is no mistake. */
+const isOtherHalf = (answer, fact) => {
+  const half = fact.value?.kind === 'time' ? fact.value.unit : fact.value?.half;
+
+  return answer.clock !== undefined && ['am', 'pm'].includes(half) && (half === 'pm') !== (answer.clock % 1440 >= 720);
+};
+
 /** The same sheet, in which a fact may also stand under the main thing of its paper. */
 const underMain = (sheet) => (sheet.main ? { ...sheet, facts: sheet.facts.map((answer) => ({ ...answer, topic_ok: [...(answer.topic_ok ?? []), sheet.main] })) } : sheet);
 
-/** @returns {{strict: number, person: number, answers: number, came: number, waits: number, wrong: number, sure: {id: string, fact: object, why: string}[]}} */
+/** @returns {{strict: number, person: number, halves: number, answers: number, came: number, waits: number, wrong: number, sure: {id: string, fact: object, why: string}[]}} */
 export function forPerson(sheets, facts, isTrue = new Set()) {
-  const sum = { strict: 0, person: 0, answers: 0, came: 0, waits: 0, wrong: 0, sure: [] };
+  const sum = { strict: 0, person: 0, halves: 0, answers: 0, came: 0, waits: 0, wrong: 0, sure: [] };
   for (const sheet of sheets) {
     const mine = facts[sheet.id] ?? [];
     const strict = compare(sheet, mine);
@@ -32,6 +57,7 @@ export function forPerson(sheets, facts, isTrue = new Set()) {
     // Right in the strict count stays right here: a wide name may take the place of the sheet's own answer.
     sum.person += Math.max(strict.answers.filter(({ is }) => is === 'right').length, wide.answers.filter(({ is }) => is === 'right').length);
     sum.came += mine.length;
+    sum.halves += mine.filter((fact) => fact.state === 'ok' && sheet.facts.some((answer) => isOtherHalf(answer, fact) && compare({ ...sheet, facts: [answer], traps: [] }, [fact]).came[0].is === 'right')).length;
     sum.waits += mine.filter((fact) => fact.state !== 'ok').length;
     for (const [n, { fact, is, why }] of wide.came.entries()) {
       if (is !== 'wrong' || strict.came[n].is !== 'wrong' || isTrue.has(keyOf(sheet.id, fact))) continue;
@@ -54,6 +80,7 @@ export function report(sheets, read, { counts = false, isTrue = new Set() } = {}
     `strict, facts right: ${ofAll(all.right, all.answers)}, the goal is 90 (95 for all of Madad)`,
     `true for a person: ${ofAll(person.person, person.answers)}`,
     `wrong and sure: ${person.sure.length} (goal 0) · wrong and "look at it": ${person.wrong - person.sure.length} · facts that came: ${person.came}, of them "look at it": ${person.waits}`,
+    `hours in the wrong half of the day, sure of it: ${person.halves} (goal 0)`,
     `prices at a wrong thing, sure of it: ${person.sure.filter(({ fact, why }) => fact.kind === 'price' && why === 'another thing').length} (goal 0)`,
     `papers read: ${came.length} of ${sheets.length}, ${pages} pages as the price counts them${Object.entries(read.notRead).map(([id, why]) => `; ${id} not read: ${why}`).join('')}`,
     `paid: US$${read.cost.usd.toFixed(4)} for ${read.cost.questions} questions${pages && !Object.keys(read.notRead).length ? `, US$${(read.cost.usd / pages).toFixed(4)} a page; the product says US$${says.toFixed(2)} for these papers before the yes${says < read.cost.usd ? ', TOO LOW' : ''}` : ''}; seconds together ${read.cost.seconds.toFixed(0)}`,
@@ -73,6 +100,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const known = more ? JSON.parse(readFileSync(more, 'utf8')) : {};
   const sheets = readdirSync(join(folder, 'open')).filter((name) => name.endsWith('.json')).sort()
     .map((name) => ({ part: 'open', ...JSON.parse(readFileSync(join(folder, 'open', name), 'utf8')) })).filter((sheet) => sheet.source === 'document')
-    .map((sheet) => ({ ...sheet, main: sheet.main ?? known.main?.[sheet.id] }));
+    .map((sheet) => withHours({ ...sheet, main: sheet.main ?? known.main?.[sheet.id] }));
   console.log(report(sheets, JSON.parse(readFileSync(at, 'utf8')), { counts: words.includes('--counts'), isTrue: new Set(known.true ?? []) }));
 }
