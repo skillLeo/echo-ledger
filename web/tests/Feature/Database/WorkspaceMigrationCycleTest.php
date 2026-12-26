@@ -2608,7 +2608,9 @@ const CYCLE_AGREED_PAPERS = '2027_03_17_000001_an_agreed_page_keeps_its_pdf';
 
 it('adds the PDFs of agreed pages, one for each version, and takes only that away again', function () {
     $db = cycleConnection();
-    $tables = fn (): array => array_column($db->getSchemaBuilder()->getTables(), 'name');
+    $schema = $db->getSchemaBuilder();
+    // This database's own tables: without its name MariaDB lists those of every database of the server.
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
     cycleArtisan('migrate:fresh');
     $everything = $tables();
     [$owner, $project] = cycleProjectWithPaper($db);

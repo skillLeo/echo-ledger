@@ -18,7 +18,6 @@
     [lang="ar"] body { line-height: 1.65; }
     [lang="ur"] body { font-family: "EL Nastaliq", system-ui, sans-serif; line-height: 2.1; }
     .lang[lang="en"], .lang[lang="ar"] { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Geeza Pro", sans-serif; line-height: 1.5; }
-    .lang[lang="ur"] { font-family: "Noto Nastaliq Urdu", "EL Nastaliq", system-ui, "Noto Sans Arabic", "Geeza Pro", sans-serif; }
     h1, p { margin: 0; }
     h1 { font-size: 1.625rem; line-height: 1.3; font-weight: 600; }
     [lang="ar"] h1 { line-height: 1.5; }
