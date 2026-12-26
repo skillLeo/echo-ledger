@@ -13,7 +13,7 @@ $world = static function (Device $owner): array {
     $user = $owner->user()->firstOrFail();
     $file = Client::factory()->create(['user_id' => $user->id, 'name' => 'James']);
     $website = packTopic($file, 'website', 'price', ['en' => 'Website']);
-    $page = agreedPage($file, null, [agreedLine('price', $website, agreedMoney(5000))], '2026-12-02 10:00');
+    $page = agreedYesPage($file, null, [agreedLine('price', $website, agreedMoney(5000))], '2026-12-02 10:00');
     $fact = packDeal(packCall($file, '2026-12-10 10:00'), $website, 60_000, 'Okay, then 4,500.', 4500);
 
     return ['uri' => "/madad/pages/{$page}/only-change", 'body' => ['fact' => $fact->id]];

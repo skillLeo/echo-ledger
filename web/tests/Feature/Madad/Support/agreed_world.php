@@ -43,7 +43,7 @@ function agreedMoney(int $riyals): array
  *
  * @param  list<array<string, mixed>>  $points
  */
-function agreedPage(Client $file, ?CaptureSession $call, array $points, string $at, string $until = 'yes', Kind $kind = Kind::Confirm): string
+function agreedYesPage(Client $file, ?CaptureSession $call, array $points, string $at, string $until = 'yes', Kind $kind = Kind::Confirm): string
 {
     $was = now();
     test()->travelTo(packTime($at));

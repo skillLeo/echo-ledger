@@ -36,7 +36,7 @@ beforeEach(function () {
         agreedLine('live', $this->live, ['date' => '2027-01-14'], 'Go live'),
         agreedLine('logo', null, [], 'Logo', ['group' => 'tasks', 'who' => 'them', 'text' => ['en' => 'Sends the logo']]),
     ];
-    $this->agree = fn (Kind $kind = Kind::Confirm): string => agreedPage($this->file, packCall($this->file, '2026-12-01 15:00'), $this->points, '2026-12-02 10:00', kind: $kind);
+    $this->agree = fn (Kind $kind = Kind::Confirm): string => agreedYesPage($this->file, packCall($this->file, '2026-12-01 15:00'), $this->points, '2026-12-02 10:00', kind: $kind);
     $this->later = packCall($this->file, '2026-12-10 10:30');
     $this->ask = fn (array $more = [], ?CaptureSession $call = null) => packDeal($call ?? $this->later, $this->website, 60_000, 'Okay, then 4,500.', 4500, $more);
     $this->post = fn (string $page, mixed $fact, ?User $by = null) => $this->actingAs($by ?? $this->person)->post("/madad/pages/{$page}/only-change", ['fact' => $fact]);
@@ -112,7 +112,7 @@ it('offers it only after the call it was said in, and only about the page that s
     $page = ($this->agree)();
     $fact = ($this->ask)();
     $other = packCall($this->file, '2026-12-11 10:00');
-    $second = agreedPage($this->file, $other, [agreedLine('price', $this->website, agreedMoney(4800))], '2026-12-11 12:00');
+    $second = agreedYesPage($this->file, $other, [agreedLine('price', $this->website, agreedMoney(4800))], '2026-12-11 12:00');
 
     expect(OnlyThisChange::offers($this->file, $other->id))->toBe([])->and(OnlyThisChange::offers($this->file, $this->later->id))->toBe([])
         ->and(OnlyThisChange::make($this->file, $page, $fact->id))->toBeNull()->and(OnlyThisChange::make($this->file, $second, $fact->id))->toBeNull();
@@ -140,7 +140,7 @@ it('is there for nobody else, and says no when there is nothing to send any more
 
     $file = Client::factory()->create(['user_id' => $this->person->id, 'name' => 'Omar']);
     $website = packTopic($file, 'website', 'price', ['en' => 'Website']);
-    $omars = agreedPage($file, null, [agreedLine('price', $website, agreedMoney(9000))], '2026-12-02 10:00');
+    $omars = agreedYesPage($file, null, [agreedLine('price', $website, agreedMoney(9000))], '2026-12-02 10:00');
     // A page of one person and the words of another: nothing.
     ($this->post)($omars, $fact->id)->assertNotFound();
     ($this->post)($page, 'no-such-fact')->assertNotFound();
