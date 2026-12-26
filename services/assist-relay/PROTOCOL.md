@@ -1218,9 +1218,11 @@ for: "5000, no wait, 7000", "5000 deposit, I mean 7000" and "5000 riyals and the
 price takes no yes away ("5000 riyals for 12 months"), a thing does: "5000 riyals and 12 shops" and "5000 riyals, no, 7000 shop rent" look
 the same, so ear 1 must have written the 12 too. A small word that is a number too ("one", "half", "سو") is one here, whatever it means
 there. The digits alone are not enough. In ear 1's own line a price is no count ("7000 people" is not the 7,000 of "I mean 7000 riyals"), and
-two things are one when they are written nearly alike or have the same word beside them. In its next line the same word or coin stands behind
-both numbers; when nothing stands behind one of them, all words before it in that line are the engine's too ("I mean 7000." is, "Extension
-7000." is not). An answer of more than 4,000 characters is not read. When the next line is not there yet, the
+two things are one when they are written nearly alike or have the same word beside them. In its next line the number counts only with a coin
+behind both, and it is the same coin ("7000 riyals" twice): "I mean 7000.", "7000 is better" and "12 shops" may be something else there, like
+"Extension 7000.", so the fact stays red. A percent, years, an hour and a weekday say themselves what they are, a day only with its month. A
+number in two pieces ("7000 and 500 riyals") is put together before it is compared, in ear 1's words too; no such number is ever shown or
+voted for. An answer of more than 4,000 characters is not read. When the next line is not there yet, the
 fact waits for it within the same six seconds, while the others are asked as always; when nobody is left to ask it is `checking`, so
 red, until the line comes. A next line without the number, or none in time, ends it as `not_checked`, still red. A line that was taken
 back is no next line, nor is one that began more than 1.8 seconds after this one: nobody has heard it in the clip. For a line that is half

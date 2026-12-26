@@ -11,7 +11,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 use madad_core::compare::{Doubt, two_ears};
-use madad_core::key_facts::Fact;
+use madad_core::key_facts::{Fact, read};
 use madad_core::listen_again::{self, LIMIT_MS, Options};
 use madad_core::settle::word_doubt;
 use madad_core::value::Value;
@@ -1712,16 +1712,24 @@ fn ends_before(place: &Place, third: &str, next: &str) -> (State, Vec<String>) {
     (done.news.state, done.news.readings.iter().filter_map(|reading| Some(reading.fact.as_ref()?.text.clone())).collect())
 }
 
+/// Whether every number of these words says itself what it is: a price with its coin, a percent, years, an hour or a day.
+fn has_its_coin(text: &str, lang: &str) -> bool {
+    read(text, Some(lang)).iter().all(|fact| fact.kind != "number")
+}
+
 fn without_times(marked: &str) -> String {
     marked.split_whitespace().filter(|word| !word.starts_with('|')).collect::<Vec<_>>().join(" ")
 }
 
 /// A second later or right behind it, with a pause or without one: "and for the rest 900" is no yes for the price before it as long as only the
-/// third engine has written it. When it stands in the next line of ear 1 too, the person sees both, and the yes stays.
+/// third engine has written it. When it stands in the next line of ear 1 too, with its coin, the person sees both, and the yes stays.
 #[test]
 fn a_number_a_second_later_needs_ear_1_too() {
     let mut wrong = Vec::new();
     for (lang, line, third, next) in [
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and for the rest |3400 900 riyals.", "And for the rest 900 riyals."),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 والباقي |3400 900 ريال.", "والباقي 900 ريال."),
+        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور باقی |3400 900 روپے۔", "اور باقی 900 روپے۔"),
         ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and for the rest |3400 900.", "And for the rest 900."),
         ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals and for the rest 900.", "And for the rest 900."),
         ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals, |2600 let me check, |3400 7000 riyals.", "Let me check, 7000 riyals."),
@@ -1739,6 +1747,8 @@ fn a_number_a_second_later_needs_ear_1_too() {
         let place = said_at(lang, line, Some((20_600, 21_000)));
         for text in [third.to_owned(), without_times(third)] {
             for (next, want) in [("", false), ("We start on Monday.", false), (next, true)] {
+                // Without a coin the digits may be those of something else.
+                let want = want && has_its_coin(next, lang);
                 let (state, texts) = ends_before(&place, &text, next);
                 if (state == State::Clear) != want {
                     wrong.push(format!("{text} / {next:?}: {state:?} {texts:?}"));
@@ -1943,7 +1953,7 @@ fn a_second_number_is_no_yes_unless_ear_1_wrote_it_too() {
         let third = format!("{line}{more}.");
         let place = quiet(lang, &format!("{line}."));
         let own = more.trim_start_matches([',', '.', '،', ' ']);
-        for (next, want) in [("", false), ("Okay, so what do you think?", false), (own, true)] {
+        for (next, want) in [("", false), ("Okay, so what do you think?", false), (own, has_its_coin(own, lang))] {
             let (state, texts) = ends_before(&place, &third, next);
             if (state == State::Clear) != want {
                 wrong.push(format!("{lang} {third} / next {next:?}: {state:?} {texts:?}"));
@@ -1986,7 +1996,8 @@ fn a_number_of_another_sort_takes_no_yes_away() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// A thing behind the second number excuses nothing: "7000 shop rent" is a price. Ear 1 must have written it, like every other number.
+/// A thing behind the second number excuses nothing: "7000 shop rent" is a price. Ear 1 must have written it, like every other number, and in its
+/// next line with a coin.
 #[test]
 fn a_counted_thing_needs_ear_1_too() {
     for (line, more) in [
@@ -1996,7 +2007,7 @@ fn a_counted_thing_needs_ear_1_too() {
         ("The price is 5000 riyals", "and 3 shops"),
     ] {
         let (alone, third) = (format!("{line}."), format!("{line}, {more}."));
-        for (ear1, next, want) in [(&alone, "", false), (&alone, more, true), (&third, "", true)] {
+        for (ear1, next, want) in [(&alone, "", false), (&alone, more, has_its_coin(more, "en")), (&third, "", true)] {
             let (state, texts) = ends_before(&quiet("en", ear1), &third, next);
             assert_eq!(state == State::Clear, want, "{ear1} / {third} / {next}: {texts:?}");
         }
@@ -2080,21 +2091,24 @@ fn a_plain_yes_of_the_next_engine_needs_no_next_line() {
     assert_eq!((done.news.state, done.counts.ms, told.len()), (State::Clear, 1_400, 0));
 }
 
-/// The same digits in ear 1's next line are the other number only when the same word or coin stands behind both. When nothing stands behind one of
-/// them, all words before it in that line are the engine's words too: "Extension 7000." is no price.
+/// The same digits in ear 1's next line are the other number only when the same coin stands behind both. A same word is not enough ("is", "in"),
+/// and neither is nothing at all: "Extension 7000." is no price. A number in two pieces is one number here.
 #[test]
 fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
     let mut wrong = Vec::new();
-    let price = "The price is 5000 riyals";
-    let workers = "We need 15 workers";
-    for (line, more, next, is_clear) in [
+    let [price, price_ar, price_ur] = [("en", "The price is 5000 riyals"), ("ar", "السعر 5000 ريال"), ("ur", "قیمت 5000 روپے ہے")];
+    let workers = ("en", "We need 15 workers");
+    for ((lang, line), more, next, is_clear) in [
         (price, "I mean 7000 riyals", "I mean 7000 riyals.", true),
         (price, "I mean 7000 riyals", "The other one is 7000 riyals.", true),
-        (price, "I mean 7000 riyals", "I mean 7000.", true),
-        (price, "I mean 7000 riyals", "7000.", true),
-        (price, "I mean 7000", "I mean 7000 riyals.", true),
-        (price, "no, 7000 works", "No, 7000 works.", true),
-        (price, "I mean 7000 works", "I mean 7000.", true),
+        (price_ar, "لا، 7000 ريال", "الثاني 7000 ريال.", true),
+        (price_ur, "نہیں، 7000 روپے", "دوسرا 7000 روپے ہے۔", true),
+        (price, "I mean 7000 riyals", "I mean 7000.", false),
+        (price, "I mean 7000 riyals", "7000.", false),
+        (price, "I mean 7000", "I mean 7000 riyals.", false),
+        (price, "I mean 7000", "I mean 7000.", false),
+        (price, "no, 7000 works", "No, 7000 works.", false),
+        (price, "I mean 7000 works", "I mean 7000.", false),
         (price, "I mean 7000 riyals", "I mean 7000 dirhams.", false),
         (price, "I mean 7000 riyals", "We have 7000 people here.", false),
         (price, "I mean 7000 riyals", "We have 7000 laptops here.", false),
@@ -2104,11 +2118,38 @@ fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
         (price, "no, 7000 works", "We have 7000 people here.", false),
         (price, "no, 7000 works", "We sold 7000 laptops.", false),
         (price, "I mean 7000", "I mean 7000 people.", false),
-        // One of them may have left out the coin, and nobody knows it.
         (price, "I mean 7000 riyals for you", "I mean 7000 for you.", false),
+        // The same word behind both.
+        (price, "no, 7000 is better", "7000 is my extension.", false),
+        (price_ar, "لا، 7000 في السنة", "عندنا 7000 في المخزن.", false),
+        (price_ur, "نہیں، 7000 ہے", "میرا ایکسٹینشن 7000 ہے۔", false),
+        // In two pieces, by the engine, by ear 1 or by both.
+        (price, "no, 7000 and 500 works", "We have 7500 people here.", false),
+        (price, "no, 7000 and 500 works", "We have 7000 and 500 people here.", false),
+        (price, "no, 7000 and 500 works", "No, 7000 and 500 works.", false),
+        (price, "no, 7000 and 500", "Extension 7500.", false),
+        (price, "no, 7000 and 500 riyals", "Extension 7500.", false),
+        (price, "no, 7000 and 500 riyals", "We have 7500 people here.", false),
         (price, "I mean 7000 and 500 riyals", "I mean 7500 people.", false),
-        (workers, "I mean 50 people", "I mean 50 people.", true),
-        (workers, "I mean 50 people", "I mean 50.", true),
+        (price, "no, 7000 and 500 riyals", "So 7500 dirhams.", false),
+        (price, "no, 500 riyals", "The other one is 7000 and 500 riyals.", false),
+        (price_ar, "لا، 7000 و500 بالذات", "عندنا 7500 شخص هنا.", false),
+        (price_ar, "لا، 7000 و500 ريال", "التحويلة 7500.", false),
+        (price_ur, "نہیں، 7000 اور 500 رکھیں", "7500 لوگ آئیں گے۔", false),
+        (price_ur, "نہیں، 7000 اور 500 روپے", "ایکسٹینشن 7500۔", false),
+        (price, "no, 7000 and 500 riyals", "So 7500 riyals then.", true),
+        (price, "no, 7000 and 500 riyals", "No, 7000 and 500 riyals.", true),
+        (price_ar, "لا، 7000 و500 ريال", "يعني 7500 ريال.", true),
+        (price_ur, "نہیں، 7000 اور 500 روپے", "یعنی 7500 روپے۔", true),
+        // A day without its month is only a number, an hour and a percent say what they are.
+        (("ar", "نلتقي يوم 15"), "لا، يوم 20", "يوم 20 عندي سفر.", false),
+        (("en", "We come on March 15"), "no, the 20th", "The 20th is better.", false),
+        (("ur", "ہم 15 تاریخ کو ملیں گے"), "نہیں، 20 تاریخ کو", "20 تاریخ کو چھٹی ہے۔", false),
+        (("en", "We come on March 15"), "no, on March 20", "So on March 20.", true),
+        (("en", "We meet at 5 pm"), "no, at 6 pm", "So at 6 pm.", true),
+        (("en", "I can pay 15 percent"), "no, 50 percent", "So 50 percent.", true),
+        (workers, "I mean 50 people", "I mean 50 people.", false),
+        (workers, "I mean 50 people", "I mean 50.", false),
         (workers, "I mean 50 people", "I mean 50 boxes.", false),
         (workers, "I mean 50 people", "It costs 50 percent more.", false),
         (workers, "I mean 50 people", "It costs 50 riyals.", false),
@@ -2116,9 +2157,39 @@ fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
         let third: &'static str = String::leak(format!("{line}, {more}."));
         let mut bench = Bench::new().engine("groq-whisper", [(700, words(third))]).engine("gpt-transcribe", [(700, words(third))]);
         bench.sound.next = Some((0, next.to_owned()));
-        let (done, _) = bench.listen(&quiet("en", &format!("{line}.")));
+        let (done, _) = bench.listen(&quiet(lang, &format!("{line}.")));
         if (done.news.state == State::Clear) != is_clear {
             wrong.push(format!("{third} / {next}: {:?}", done.news.state));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A second number in two pieces is one number, whatever ear 1 has. A piece of it that is a price or may be one is not let go because the other
+/// one counts days, and it is no second yes for the first number.
+#[test]
+fn a_second_number_in_two_pieces_is_put_together_first() {
+    let mut wrong = Vec::new();
+    for (lang, ear1, third, is_clear) in [
+        ("en", "The price is 5000 riyals and 7500 people came.", "The price is 5000 riyals, no, 7000 and 500 works.", false),
+        ("en", "The price is 5000 riyals and 7000 and 500 people came.", "The price is 5000 riyals, no, 7000 and 500 works.", false),
+        ("en", "The price is 5000 riyals and 7000 and 500 people came.", "The price is 5000 riyals, no, 7000 and we start.", false),
+        ("en", "The price is 5000 riyals and 7500 people came.", "The price is 5000 riyals, no, 7000 and 500 riyals.", false),
+        ("en", "The price is 5000 riyals and 7000 and 3 people came.", "The price is 5000 riyals, no, 7000 and 3 shops.", false),
+        ("en", "The price is 5000 riyals and 7000 and 3 shops are ready.", "The price is 5000 riyals and 7000 and 3 shops are ready.", true),
+        ("ar", "السعر 5000 ريال وعندنا 7500 شخص.", "السعر 5000 ريال، لا، 7000 و500 بالذات.", false),
+        ("ur", "قیمت 5000 روپے ہے اور 7500 لوگ آئے۔", "قیمت 5000 روپے ہے، نہیں، 7000 اور 500 رکھیں۔", false),
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 and 30 days to pay.", false),
+        ("en", "The price is 7500 riyals.", "The price is 7500 riyals, no, 7000 and 500 deposit.", false),
+        ("en", "The price is 5000 riyals and the rent is 7500 riyals.", "The price is 5000 riyals and the rent is 7000 and 500 riyals.", true),
+        ("en", "The price is 5000 riyals and the rent is 7000 and 500 riyals.", "The price is 5000 riyals and the rent is 7000 and 500 riyals.", true),
+        ("en", "The price is 5000 riyals and we have 7500 people.", "The price is 5000 riyals and we have 7000 and 500 people.", true),
+        ("ar", "السعر 5000 ريال والإيجار 7500 ريال.", "السعر 5000 ريال والإيجار 7000 و500 ريال.", true),
+        ("ur", "قیمت 5000 روپے ہے اور کرایہ 7500 روپے ہے۔", "قیمت 5000 روپے ہے اور کرایہ 7000 اور 500 روپے ہے۔", true),
+    ] {
+        let (state, texts) = ends_before(&quiet(lang, ear1), third, "");
+        if (state == State::Clear) != is_clear {
+            wrong.push(format!("{ear1} / {third}: {state:?} {texts:?}"));
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));

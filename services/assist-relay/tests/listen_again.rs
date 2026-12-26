@@ -2272,6 +2272,11 @@ async fn a_second_number_that_ear_1_has_not_written_is_red() {
         ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال، لا، 7000 غرفة وصالة."),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے، نہیں، 7000 دکان کا کرایہ ہے۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے، نہیں، 7000 کمرے کا۔"),
+        // In two pieces, and the second one may count something else.
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals, no, 7000 and 500 works."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals, no, 7000 and 30 days to pay."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال، لا، 7000 و500 بالذات."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے، نہیں، 7000 اور 500 رکھیں۔"),
         // A word that may be a number and may be none, behind any other word.
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals, no, thousand."),
         ("en", "I can give 15 percent.", "15", "I can give 15 percent, no, half."),
@@ -2323,34 +2328,41 @@ async fn another_number_with_a_strange_word_behind_it_is_asked() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+const SMALL_WORDS_AND_THINGS: [(&str, &str, &str, &str); 25] = [
+    ("en", "The price is 5000 riyals.", "5000", "One moment please."),
+    ("en", "The price is 5000 riyals.", "5000", "And one more thing."),
+    ("en", "The price is 5000 riyals.", "5000", "No, one works."),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "اور ایک بات اور۔"),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "اسی لیے۔"),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "نو پرابلم۔"),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "سو ہم کل آئیں گے۔"),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "نہیں، سو رکھیں۔"),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "نہیں، نو کردیں۔"),
+    ("en", "The price is 5000 riyals.", "5000", "In 3 parts."),
+    ("en", "The price is 5000 riyals.", "5000", "And 3 shops are ready."),
+    ("en", "The price is 5000 riyals.", "5000", "And 3 shops."),
+    ("en", "The price is 5000 riyals.", "5000", "And 12 shops are ready."),
+    ("en", "The price is 5000 riyals.", "5000", "And 20 boxes."),
+    ("en", "The price is 5000 riyals.", "5000", "And 12 pieces."),
+    ("en", "The price is 5000 riyals.", "5000", "And 120 boxes."),
+    ("en", "The price is 5000 riyals now.", "5000", "2 people signed."),
+    ("en", "The price is 5000 riyals.", "5000", "Per 1 shop."),
+    ("en", "It is 15 percent.", "15", "And 40 boxes."),
+    ("ar", "الإيجار 4000 ريال.", "4000", "وعندنا 2 محل جاهز."),
+    ("ar", "السعر 5000 ريال.", "5000", "و12 محل جاهز."),
+    ("ar", "السعر 5000 ريال.", "5000", "و3 محلات جاهزة."),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "اور 12 دکانیں تیار ہیں۔"),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "اور 3 دکانیں۔"),
+    ("ur", "قیمت 5000 روپے ہے۔", "5000", "اور 15 مزدور آئیں گے۔"),
+];
+
 /// Small words that are numbers too: "one", "so" (a hundred), "no" (nine), "this very" (eighty), and a number with its own thing behind it. Nobody
 /// can say whether somebody meant that or a price ("7000 shop rent"), so they are like any other number: red when only the third engine wrote them,
-/// and no matter when ear 1 did, behind the number in its next line or anywhere in its own one.
+/// and no matter when ear 1 did in its own line. In its next line they have no coin, so they may be something else there.
 #[tokio::test(start_paused = true)]
 async fn a_small_word_or_a_counted_thing_needs_ear_1_too() {
     let mut wrong = Vec::new();
-    for (lang, line, unsure, more) in [
-        ("en", "The price is 5000 riyals.", "5000", "One moment please."),
-        ("en", "The price is 5000 riyals.", "5000", "And one more thing."),
-        ("en", "The price is 5000 riyals.", "5000", "No, one works."),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "اور ایک بات اور۔"),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "اسی لیے۔"),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "نو پرابلم۔"),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "سو ہم کل آئیں گے۔"),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "نہیں، سو رکھیں۔"),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "نہیں، نو کردیں۔"),
-        ("en", "The price is 5000 riyals.", "5000", "In 3 parts."),
-        ("en", "The price is 5000 riyals.", "5000", "And 3 shops are ready."),
-        ("en", "The price is 5000 riyals.", "5000", "And 120 boxes."),
-        ("en", "The price is 5000 riyals now.", "5000", "2 people signed."),
-        ("en", "The price is 5000 riyals.", "5000", "Per 1 shop."),
-        ("en", "It is 15 percent.", "15", "And 40 boxes."),
-        ("ar", "الإيجار 4000 ريال.", "4000", "وعندنا 2 محل جاهز."),
-        ("ar", "السعر 5000 ريال.", "5000", "و12 محل جاهز."),
-        ("ar", "السعر 5000 ريال.", "5000", "و3 محلات جاهزة."),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "اور 12 دکانیں تیار ہیں۔"),
-        ("ur", "قیمت 5000 روپے ہے۔", "5000", "اور 15 مزدور آئیں گے۔"),
-    ] {
+    for (lang, line, unsure, more) in SMALL_WORDS_AND_THINGS {
         let third: &'static str = String::leak(format!("{line} {more}"));
         for (unsure, sound, late) in ways(unsure) {
             let end = the_end(lang, (line, unsure, sound), line, third, late).await;
@@ -2359,8 +2371,25 @@ async fn a_small_word_or_a_counted_thing_needs_ear_1_too() {
             }
             let next = Next { side: Side::Them, after_ms: 500, text: more, is_gone: false };
             let states = goes_on(lang, (line, unsure, sound), if late { 1_400 } else { 600 }, third, next).await;
-            if states.last().is_none_or(|(_, state)| state != "clear") {
+            if states.iter().any(|(_, state)| state == "clear") || !states.iter().any(|(_, state)| state == "checking") {
                 wrong.push(format!("{third} with the next line, {sound:?}, late {late}: {states:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The same words in ear 1's own line, behind the number and before it: our user sees them, so the yes stays.
+#[tokio::test(start_paused = true)]
+async fn a_small_word_or_a_counted_thing_in_ear_1s_own_line_takes_no_yes_away() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, more) in SMALL_WORDS_AND_THINGS {
+        let third: &'static str = String::leak(format!("{line} {more}"));
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (third, unsure, sound), third, third, late).await;
+            let price = |fact: &&Value| fact["value"] == json!(if line.contains("4000") { 4000 } else if line.contains("5000") { 5000 } else { 15 });
+            if !end.line["facts"].as_array().unwrap().iter().find(price).is_some_and(|fact| fact["state"] == "clear") {
+                wrong.push(format!("{third} in its own line, {sound:?}, late {late}: {}", end.line["facts"]));
             }
         }
     }
@@ -2386,7 +2415,8 @@ async fn a_small_word_or_a_counted_thing_needs_ear_1_too() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Ear 1's next line has the digits of the second number for something else. They are not that number, so our user has not seen it.
+/// Ear 1's next line has the digits of the second number for something else, or without a coin on both sides, so that nobody knows it. Our user has
+/// not seen that number. In two pieces it is the same one number.
 #[tokio::test(start_paused = true)]
 async fn the_same_digits_of_something_else_in_the_next_line_leave_it_red() {
     let mut wrong = Vec::new();
@@ -2398,6 +2428,21 @@ async fn the_same_digits_of_something_else_in_the_next_line_leave_it_red() {
         ("ar", "السعر 5000 ريال.", "السعر 5000 ريال، لا، 7000 ريال.", "التحويلة 7000."),
         ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے، نہیں، 7000 رکھیں۔", "7000 لوگ آئیں گے۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے، نہیں، 7000 روپے۔", "ایکسٹینشن 7000۔"),
+        // The same word behind both, or before both.
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 is better.", "7000 is my extension."),
+        ("ar", "السعر 5000 ريال.", "السعر 5000 ريال، لا، 7000 في السنة.", "عندنا 7000 في المخزن."),
+        ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے، نہیں، 7000 ہے۔", "میرا ایکسٹینشن 7000 ہے۔"),
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals. The deposit is 900.", "The deposit is 900 riyals and we start on Monday."),
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals. The deposit is 900 riyals.", "The deposit is 900."),
+        // In two pieces.
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 and 500 works.", "We have 7500 people here."),
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 and 500 works.", "We have 7000 and 500 people here."),
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 and 500.", "Extension 7500."),
+        ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 and 500 riyals.", "We have 7500 people here."),
+        ("ar", "السعر 5000 ريال.", "السعر 5000 ريال، لا، 7000 و500 بالذات.", "عندنا 7500 شخص هنا."),
+        ("ar", "السعر 5000 ريال.", "السعر 5000 ريال، لا، 7000 و500 ريال.", "التحويلة 7500."),
+        ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے، نہیں، 7000 اور 500 رکھیں۔", "7500 لوگ آئیں گے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے، نہیں، 7000 اور 500 روپے۔", "ایکسٹینشن 7500۔"),
     ] {
         for (unsure, sound) in [("5000", None), ("", Some("quiet"))] {
             for ear2_ms in [600, 1_400, 3_000] {
@@ -2471,12 +2516,16 @@ async fn goes_on(lang: &str, (line, unsure, sound): (&'static str, &str, Option<
     states
 }
 
-const WITH_DEPOSIT: [(&str, &str, &str, &str); 5] = [
+const WITH_DEPOSIT: [(&str, &str, &str, &str); 8] = [
     ("en", "The price is 5000 riyals.", "The price is 5000 riyals and the deposit is 900 riyals.", "And the deposit is 900 riyals."),
     ("en", "The price is 5000 riyals.", "The price is 5000 riyals, I mean 7000 riyals.", "I mean 7000 riyals."),
-    ("en", "The price is 5000 riyals.", "The price is 5000 riyals. The deposit is 900.", "The deposit is 900 riyals and we start on Monday."),
+    ("en", "The price is 5000 riyals.", "The price is 5000 riyals. The deposit is 900 riyals.", "The deposit is 900 riyals and we start on Monday."),
     ("ar", "السعر 5000 ريال.", "السعر 5000 ريال والعربون 900 ريال.", "والعربون 900 ريال."),
     ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے اور ایڈوانس 900 روپے۔", "اور ایڈوانس 900 روپے۔"),
+    // The engine writes it in two pieces.
+    ("en", "The price is 5000 riyals.", "The price is 5000 riyals, no, 7000 and 500 riyals.", "No, 7500 riyals."),
+    ("ar", "السعر 5000 ريال.", "السعر 5000 ريال، لا، 7000 و500 ريال.", "لا، 7500 ريال."),
+    ("ur", "قیمت 5000 روپے ہے۔", "قیمت 5000 روپے ہے، نہیں، 7000 اور 500 روپے۔", "نہیں، 7500 روپے۔"),
 ];
 
 /// Ear 1 writes the second number in the next line of the same person: our user sees both, and the first one is clear, also when the red line was
@@ -2514,6 +2563,7 @@ async fn a_next_line_that_does_not_count_makes_nothing_clear() {
             // The same digits of something else are not that number.
             ("so many people", Side::Them, 500, "We have 900 people and 7000 people here.", false, 600),
             ("so many of something", Side::Them, 500, "We have 900 laptops and 7000 laptops here.", false, 600),
+            ("so many of something, for two pieces", Side::Them, 500, "We have 900 laptops and 7500 laptops and 7000 people here.", false, 600),
             ("the other person", Side::Me, 500, text, false, 600),
             // The third engine heard 1.8 seconds more than the line, so it has nothing of this one.
             ("begins when the clip is over", Side::Them, 1_900, text, false, 600),

@@ -696,68 +696,47 @@ fn stands_once(vote: &Fact, (ear, fact): (&Ear, &Fact), own: &str, lang: &str) -
 /// `at`: the words of `vote` among `all`, `line_end`: where the words of the line end there. `next`: `None` takes every number behind the line
 /// for one of the next line.
 fn is_alone_there(place: &Place, vote: &Fact, (text, all, line_end): (&str, &[Token], usize), at: &Range<usize>, next: Option<&str>, lang: &str) -> bool {
+    // Ear 1's numbers beside its own one, each in one piece.
     let of_ear = |text: &str| {
         let own = place.ear1.fact.as_ref()?;
         let line = tokens(text, lang);
-        Some(numbers_beside((text, &line), &span(&line, own)?, own, lang))
+        let at = span(&line, own)?;
+        let wholes: Vec<Beside> = put_together(text, &line, lang).into_iter().filter(|whole| !whole.covers(&at)).collect();
+        let [before, behind] = numbers_beside((text, &line), &at, own, lang).map(|numbers| numbers.into_iter().filter(|one| !wholes.iter().any(|whole| whole.covers(&one.at))).collect::<Vec<_>>());
+        let (first, last): (Vec<_>, Vec<_>) = wholes.into_iter().partition(|whole| whole.at.start < at.start);
+        Some([before.into_iter().chain(first).collect::<Vec<_>>(), behind.into_iter().chain(last).collect()])
     };
     let line = of_ear(&place.ear1.text).unwrap_or_default();
-    let with_next = next.map(|next| {
-        let text = format!("{}. {next}", place.ear1.text);
-        (of_ear(&text).unwrap_or_default(), tokens(&text, lang), tokens(&place.ear1.text, lang).len())
-    });
-    // "900 and 15 dirhams" is the 915 of an ear, when the number in doubt is no piece of it.
-    let wholes = in_pieces(text, lang);
-    let chars = |words: &Range<usize>| (all[words.start].start as i64, all[words.end - 1].end as i64);
-    let covers = |whole: &Fact, words: &Range<usize>| {
-        let from = whole.pieces.as_ref().map_or(whole.start, |two| two.at.0);
-        from < chars(words).1 && chars(words).0 < whole.end
-    };
+    let with_next = next.map(|next| (of_ear(&format!("{}. {next}", place.ear1.text)).unwrap_or_default(), tokens(&place.ear1.text, lang).len()));
+    let wholes = put_together(text, all, lang);
     let is_there = |side: usize, one: &Beside| {
-        let whole = wholes.iter().find(|whole| covers(whole, &one.at));
-        // "5000 and" in this line and "900 dirhams" in the next one: nobody has said 5,000.
-        let is_one = whole.is_some_and(|whole| covers(whole, at));
+        let whole = wholes.iter().find(|whole| whole.covers(&one.at));
+        // "5000 and" in this line and "900 dirhams" in the next one: nobody has said 5,000. And "900 and 15 dirhams" is the 915 of an ear, when
+        // the number in doubt is no piece of it.
+        let is_one = whole.is_some_and(|whole| whole.covers(at));
+        let one = whole.filter(|_| !is_one).unwrap_or(one);
         // A "9" somewhere is no "9 days".
-        let of_its_sort = |own: &&Beside| sort(&own.number) == sort(&one.number);
-        let is_whole = |own: &Beside| whole.is_some_and(|whole| !is_one && same(&own.number, whole) && own.number.unit.is_some() == whole.unit.is_some());
-        let has_too = |own: &Beside| same(&own.number, &one.number) && own.may_be(one) || whole.is_some_and(|whole| !is_one && same(&own.number, whole));
-        let goes_on = |(sides, words, from): &([Vec<Beside>; 2], Vec<Token>, usize)| {
-            let is_next = |own: &Beside| own.at.start >= *from && (same(&own.number, &one.number) && is_said_again((own, words), *from, (one, all)) || is_whole(own));
-            sides[side].iter().filter(of_its_sort).any(is_next)
-        };
-        line[side].iter().filter(of_its_sort).any(has_too) || one.at.start >= line_end && !is_one && with_next.as_ref().is_none_or(goes_on)
+        let is_same = |own: &Beside| sort(&own.number) == sort(&one.number) && same(&own.number, &one.number);
+        let goes_on = |(sides, from): &([Vec<Beside>; 2], usize)| sides[side].iter().any(|own| own.at.start >= *from && is_same(own) && own.is_said_again(one));
+        line[side].iter().any(|own| is_same(own) && own.may_be(one)) || one.at.start >= line_end && !is_one && with_next.as_ref().is_none_or(goes_on)
     };
     // Said once more it is no other number, unless it has another coin than an ear's.
     let is_ours = |number: &Fact| same(number, vote) && place.facts().all(|(_, reading)| !same(vote, reading) || same(number, reading));
     let this = Beside::new(vote.clone(), at.clone(), all, lang);
     let [before, behind] = numbers_beside((text, all), at, vote, lang);
+    // Each piece by itself: "7000 and 30 days to pay" may be a price and a time.
     before.iter().all(|one| !are_alike(one, &this, all, lang) || is_ours(&one.number) || is_there(0, one))
         && behind.iter().all(|one| !are_alike(&this, one, all, lang) || is_ours(&one.number) || is_there(1, one))
 }
 
-/// Whether ear 1's next line says the number of another engine (`one` in `all`) once more, and not something else with the same digits (`own` in
-/// `words`, `from`: where that line begins). The same word or coin must stand behind both. When nothing stands behind one of them, all words before
-/// it in that line must be the engine's too: "Extension 7000." is not the 7,000 of "no, 7000 riyals".
-fn is_said_again((own, words): (&Beside, &[Token]), from: usize, (one, all): (&Beside, &[Token])) -> bool {
-    let ends = |word: &Token| word.gap.contains(['.', '?', '!', '؟', '۔']);
-    let behind = |of: &Beside, words: &[Token]| words.get(of.at.end).filter(|word| !ends(word)).map(|word| word.word.clone());
-    let leads = || {
-        let (theirs, ours) = (&words[from..own.at.start], &all[..one.at.start]);
-        ours.len() >= theirs.len() && theirs.iter().map(|word| &word.word).eq(ours[ours.len() - theirs.len()..].iter().map(|word| &word.word))
+/// The numbers of [`in_pieces`] with all their words: "7000 and 500" is compared as 7,500.
+fn put_together(text: &str, words: &[Token], lang: &str) -> Vec<Beside> {
+    let of_two = |whole: Fact| {
+        let start = whole.pieces.as_ref()?.at.0;
+        let at = span(words, &Fact { start, ..whole.clone() })?;
+        Some(Beside::new(whole, at, words, lang))
     };
-    if sort(&one.number) != "number" {
-        return true;
-    }
-    match (own.number.unit.is_some(), one.number.unit.is_some()) {
-        (true, true) => true,
-        (true, false) => behind(one, all).is_none() && leads(),
-        (false, true) => behind(own, words).is_none() && leads(),
-        (false, false) => match (behind(own, words), behind(one, all)) {
-            (Some(own), Some(one)) => own == one,
-            (None, _) => leads(),
-            (Some(_), None) => false,
-        },
-    }
+    in_pieces(text, lang).into_iter().filter_map(of_two).collect()
 }
 
 /// A number of an answer or a line.
@@ -811,6 +790,21 @@ impl Beside {
             (false, false) => true,
             _ => goes_on || !self.is_count && self.number.kind == "number",
         }
+    }
+
+    /// Whether ear 1's next line says the number of another engine once more, and not something else with the same digits: "We have 7000 people",
+    /// "Extension 7000." A same word behind both does not say it, only a coin does. A percent, years, an hour and a weekday say themselves what
+    /// they are, a day only with its month: "the 20th" is a bare number.
+    fn is_said_again(&self, other: &Beside) -> bool {
+        [self, other].iter().all(|one| match one.number.kind.as_str() {
+            "number" | "amount" | "code" => one.number.unit.is_some(),
+            "date" => one.number.value.py_str().contains('-'),
+            _ => true,
+        })
+    }
+
+    fn covers(&self, words: &Range<usize>) -> bool {
+        self.at.start < words.end && words.start < self.at.end
     }
 
     fn of(&self, lang: &str) -> Of {
