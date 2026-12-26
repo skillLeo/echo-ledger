@@ -16,6 +16,7 @@ use App\Services\Accounts\AccountExporter;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\DB;
@@ -193,6 +194,7 @@ const OWN_EXPORT_HAS = [
     'client_agreement_links' => ['projects/*/agreements.json', '"last_sent_at"'],
     'client_agreement_answers' => ['projects/*/agreements.json', 'Not 5,000'],
     'client_agreement_events' => ['projects/*/agreements.json', '"what": "sent"'],
+    'client_agreement_papers' => ['projects/*/agreed/agreed-page-v1-*.pdf', '%PDF-'],
     'assist_preps' => ['live-assist/preps.json', 'Interview'],
     'assist_prep_documents' => ['live-assist/preps.json', 'notes.pdf'],
     'assist_prep_items' => ['live-assist/get-ready.json', 'The job'],
@@ -262,7 +264,10 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     ClientSentences::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'user_id' => $w->person->id, 'client_id' => $w->project->id, 'mark' => hash('sha256', 'one'), 'state' => 'written',
         'items' => [['n' => 0, 'en' => 'Shall we begin with the invoice?', 'ar' => 'x', 'ur' => 'x']]]);
     $door = ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
-    $door->press($door->addPage(Book::table('agreed_page')['pages']['website'], 'khalid', ['james']), fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $pageId = $door->addPage(Book::table('agreed_page')['pages']['website'], 'khalid', ['james']);
+    $door->press($pageId, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $door->press($pageId, fn (Page $page, int $at) => $page->yes('james', $page->fingerprint(), 'James Carter', 'p1', $at));
+    app(AgreedPapers::class)->make($pageId, $w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
     $w->prep->forceFill(['client_id' => $w->project->id])->save();
     $w->prep->documents()->attach($w->file->id);
     AssistSuggestion::query()->create(['assist_session_id' => $w->callAssistant->id, 'suggestion_id' => 'one', 'kind' => 'answer', 'mode' => 'fast', 'model' => 'a-model', 'text' => 'Say yes to May']);

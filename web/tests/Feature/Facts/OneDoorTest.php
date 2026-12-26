@@ -22,14 +22,15 @@ require_once __DIR__.'/Support/fact_world.php';
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement|ClientAgreementEvent|ClientSentences)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements|agreement_events|sentences)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
-    'app/Models/ClientAgreement.php', 'app/Models/ClientAgreementEvent.php', 'app/Models/ClientSentences.php',
+    'app/Models/ClientAgreement.php', 'app/Models/ClientAgreementEvent.php', 'app/Models/ClientAgreementPaper.php', 'app/Models/ClientSentences.php',
     // A page after a call as its rows, for the door only (see ONE_DOOR_PAGE_ROWS).
     'app/Services/Madad/Agreed/PageRows.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
     // "Export my data": every row of the project's own maker at once, where the door gives one project's. Its test counts the rows.
     'app/Services/Madad/KnownForExport.php',
     'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
     'database/migrations/2027_03_10_000001_add_second_to_client_facts.php', 'database/migrations/2027_03_12_000001_a_long_call_remembers_its_part.php', 'database/migrations/2027_03_13_000001_create_client_sentences_table.php',
-    'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php', 'database/migrations/2027_03_16_000001_a_page_keeps_every_press.php'];
+    'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php', 'database/migrations/2027_03_16_000001_a_page_keeps_every_press.php',
+    'database/migrations/2027_03_17_000001_an_agreed_page_keeps_its_pdf.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
@@ -51,6 +52,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/OldCalls.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    // The PDF of a page that everybody said yes to: the page of the ids it was asked with, and no other row.
+    'app/Services/Madad/Papers/AgreedPapers.php',
     // The names an engine is told before it hears a call, and how they are written in the other alphabets.
     'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The sentences before a call: what they are made from, the check of each one, and the one question for them.

@@ -25,7 +25,7 @@ require_once __DIR__.'/Support/madad_routes.php';
 uses(ApiClient::class);
 
 /** The files of pages without sign-in that may be in routes/madad: a new one is a decision, never an accident. */
-const MADAD_PUBLIC_FILES = ['MM-13a.public.php'];
+const MADAD_PUBLIC_FILES = ['AG-10.public.php', 'MM-13a.public.php'];
 
 /**
  * The relay addresses that belong to nobody: the public keys of calls, the open engines, the companies' keys. Their case says
