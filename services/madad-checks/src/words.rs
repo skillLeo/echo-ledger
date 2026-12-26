@@ -50,6 +50,9 @@ pub(crate) enum List {
     AsksWhatWas,
     /// "you said", "wasn't it", اتفقنا, کہا تھا: a question about what was said, also with a "can" in it.
     AsksWhatWasSaid,
+    /// "You gave me", "you forgot", "diya tha": what was said only when it reaches the number, for they also have other objects:
+    /// "you gave me a good offer, can it be 4,000?".
+    AsksWhatWasGiven,
     /// "you win", أقبل, "koi masla nahi": our user says yes to what they want. No other rule takes it for a yes.
     OurYes,
     /// "give you that", "for that price", نسويه, دیتا: small words beside our own yes.
@@ -126,7 +129,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 54] = [
+    pub const ALL: [List; 55] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -144,6 +147,7 @@ impl List {
         List::AsksFirst,
         List::AsksWhatWas,
         List::AsksWhatWasSaid,
+        List::AsksWhatWasGiven,
         List::OurYes,
         List::BesideOurYes,
         List::BesideOurNumber,
@@ -202,6 +206,7 @@ impl List {
             List::AsksFirst => "asks_first",
             List::AsksWhatWas => "asks_what_was",
             List::AsksWhatWasSaid => "asks_what_was_said",
+            List::AsksWhatWasGiven => "asks_what_was_given",
             List::OurYes => "our_yes",
             List::BesideOurYes => "beside_our_yes",
             List::BesideOurNumber => "beside_our_number",

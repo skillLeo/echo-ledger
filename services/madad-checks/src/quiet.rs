@@ -149,20 +149,65 @@ fn is_told(seen: &Seen, number: &Range<usize>) -> bool {
     holds(&[List::Tells]) && !holds(&ASKS) && !begins_to_ask
 }
 
-/// The words about what was said, also with a "not" among them: "did you not say", "نہیں کہے تھے" and "کہے نہیں تھے".
+/// The words about what was said, also with a "not" among them: "did you not say", "نہیں کہے تھے" and "کہے نہیں تھے". In English
+/// only when it is asked: "we never agreed on 4,000" says the opposite.
 pub(crate) fn what_was_said(seen: &Seen) -> Vec<Range<usize>> {
-    let mut places: Vec<Range<usize>> = words::places(&[List::AsksWhatWasSaid], &seen.words, seen.lang).collect();
+    [List::AsksWhatWasSaid, List::AsksWhatWasGiven].into_iter().flat_map(|list| also_with_a_not(seen, list)).collect()
+}
+
+fn also_with_a_not(seen: &Seen, list: List) -> Vec<Range<usize>> {
+    let mut places: Vec<Range<usize>> = words::places(&[list], &seen.words, seen.lang).collect();
     let (words, at) = seen.without_its_nots();
     if words.len() < seen.words.len() {
-        places.extend(words::places(&[List::AsksWhatWasSaid], &words, seen.lang).map(|phrase| at[phrase.start]..at[phrase.end - 1] + 1));
+        let is_verb = |word: &Token| matches!(word.word.as_str(), "did" | "have" | "was" | "were");
+        // "Did you not say", "have you not offered me".
+        let is_asked = |phrase: &Range<usize>| seen.lang != "en" || words[phrase.start.saturating_sub(1)..=phrase.start].iter().any(is_verb);
+        places.extend(words::places(&[list], &words, seen.lang).filter(is_asked).map(|phrase| at[phrase.start]..at[phrase.end - 1] + 1));
     }
     places
+}
+
+/// "You gave us the website for 4,000?" is about the number: they stand in one part, nothing in it wants or supposes, and no "and"
+/// begins something else.
+fn gives_it(seen: &Seen, given: &Range<usize>, number: &Range<usize>) -> bool {
+    const WISHES: [List; 3] = [List::AsksFor, List::Condition, List::Maybe];
+    let part = seen.clause(number);
+    // As `fold` writes them.
+    let is_and = |at: usize| matches!(seen.words[at].word.as_str(), "and" | "but" | "so" | "aur" | "lekin" | "magar" | "اور" | "ليكن" | "مگر" | "بس" | "لكن");
+    let wishes = words::places(&WISHES, &seen.words, seen.lang).any(|at| part.contains(&at.start) && !given.contains(&at.start));
+    part.start <= given.start && given.end <= part.end && !wishes && !(given.end..number.start).any(is_and)
 }
 
 /// Another company, another year. "You offered me 4,000" is about ours, though "offered me" alone is somebody else's price.
 pub(crate) fn is_elsewhere(seen: &Seen) -> bool {
     let said = what_was_said(seen);
     words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| !said.iter().any(|said| said.start < at.start && at.start < said.end))
+}
+
+/// So many words may stand between an "if" and what it supposes: "if only you gave us".
+const SUPPOSED_WITHIN: usize = 2;
+
+/// "What if you gave us the website for 4,000?", «لو عطيتني»: it is supposed, nobody has said it. "If I remember right, you said" is
+/// no such "if".
+fn is_supposed(seen: &Seen, said: &Range<usize>) -> bool {
+    let is_near = |when: &Range<usize>| when.end <= said.start && said.start - when.end <= SUPPOSED_WITHIN && !(when.end..=said.start).any(|word| seen.begins_a_part(word));
+    let remembers = |when: &Range<usize>| words::places(&[List::Tells], &seen.words, seen.lang).any(|at| when.end <= at.start && at.end <= said.start);
+    words::places(&[List::Condition], &seen.words, seen.lang).any(|when| is_near(&when) && !remembers(&when))
+}
+
+/// "You gave me a good offer, can the website be 4,000?": behind what was said it begins to ask for the value. "You said it could be
+/// 4,000" does not.
+fn asks_anew_behind(seen: &Seen, said: &Range<usize>, number: &Range<usize>) -> bool {
+    let places = |list: List| -> Vec<Range<usize>> { words::places(&[list], &seen.words, seen.lang).collect() };
+    let (wants, weak) = (places(List::AsksFor), places(List::YesWeak));
+    // "Can the website", "could it": in English the verb stands first.
+    let is_turned = |at: &Range<usize>| at.len() > 1 && said.end <= at.start && at.end <= number.start && wants.iter().any(|want| at.contains(&want.start));
+    let part = (said.end..=number.start).rev().find(|word| seen.begins_a_part(*word));
+    let begins = |part: usize| [List::Asks, List::AsksFor].into_iter().flat_map(places).any(|at| at.start == part && !weak.contains(&at));
+    let part_wants = |part: usize| seen.sentence_of(part).is_some_and(|sentence| wants.iter().any(|want| part <= want.start && want.start < sentence.words.end));
+    // "…, but may the website": a small word may stand before it.
+    let is_but = |part: usize| words::places(&[List::Links, List::Filler], &seen.words, seen.lang).any(|at| at.start == part && at.len() == 1);
+    places(List::AsksFirst).iter().any(is_turned) || part.is_some_and(|part| (begins(part) || (is_but(part) && begins(part + 1))) && part_wants(part))
 }
 
 /// "You said it could be 4,000, didn't you?" asks about what was said, whatever else stands in it. "You said 5,000, could it be
@@ -180,7 +225,10 @@ pub(crate) fn is_about_what_was_said(seen: &Seen, fact: usize) -> bool {
     if is_not && places(List::Judges).next().is_some() {
         return false;
     }
-    let said: Vec<Range<usize>> = what_was_said(seen).into_iter().filter(|at| sentence.words.contains(&at.start) && is_free(at)).collect();
+    if also_with_a_not(seen, List::AsksWhatWasGiven).iter().any(|at| is_free(at) && gives_it(seen, at, number)) {
+        return true;
+    }
+    let said: Vec<Range<usize>> = also_with_a_not(seen, List::AsksWhatWasSaid).into_iter().filter(|at| sentence.words.contains(&at.start) && is_free(at) && !is_supposed(seen, at) && !asks_anew_behind(seen, at, number)).collect();
     let own_part = seen.numbers().map(|(fact, _)| seen.places[fact].end).filter(|end| *end <= number.start && sentence.words.contains(end)).max().unwrap_or(sentence.words.start);
     if said.iter().any(|at| at.start >= own_part) {
         return true;
@@ -249,7 +297,21 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     // "Okay, can you give me that": the ear lost its question mark.
     let asks_us = words::places(&[List::AsksFirst], &seen.words, seen.lang).any(|at| at.len() > 1 && seen.begins_a_part(at.start));
     let is_asking = asks_us || seen.sentences.iter().any(Sentence::has_question_mark);
-    let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).collect();
+    // "Haan, kyun nahi" is a yes, "aap kyun nahi maante hain" asks why. "Haan, aise hi karte hain" is one, "hum aise hi karte hain"
+    // tells how we always do it.
+    let whys: Vec<Range<usize>> = words::places(&[List::Asks], &seen.words, seen.lang).collect();
+    // "ایسے" as `fold` writes it.
+    let is_so = |at: &Range<usize>| matches!(seen.words[at.start].word.as_str(), "aise" | "ايسي");
+    let is_alone = |at: &Range<usize>| seen.begins_a_part(at.start) && (at.end == seen.words.len() || seen.begins_a_part(at.end));
+    // "Aap ko qubool hai", «أنت قبلت»: it is about them, perhaps a question that lost its mark.
+    let is_you = |at: usize| match seen.lang {
+        "ar" => seen.words[at].word == "انت",
+        "en" => false,
+        _ => matches!(seen.words[at].word.as_str(), "aap" | "ap" | "tum" | "آپ" | "تم"),
+    };
+    let ours: Vec<Range<usize>> = words::places(&[List::OurYes], &seen.words, seen.lang).collect();
+    let is_yours = |at: &Range<usize>| ours.contains(at) && (seen.clause(at).start..at.start).any(is_you);
+    let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).filter(|at| !is_yours(at) && (is_alone(at) || !(is_so(at) || whys.iter().any(|why| at.contains(&why.start))))).collect();
     // "Got it" alone is no yes, "you've got it" is one.
     let is_part_of_a_yes = |never: &Range<usize>| yeses.iter().any(|yes| yes.len() > never.len() && yes.start <= never.start && never.end <= yes.end);
     let is_never = words::places(&[List::NeverYes], &seen.words, seen.lang).any(|never| !is_part_of_a_yes(&never));
@@ -263,7 +325,9 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
     let facts = seen.line.facts.iter().zip(&seen.places).filter(|(fact, _)| is_yes(fact)).map(|(_, place)| place.clone());
     let mut places: Vec<Range<usize>> = yeses.into_iter().chain(facts).collect();
-    let has_a_yes = !places.is_empty();
+    // «طيب» alone may be a mere "well": with the number behind it, it is an "okay".
+    let is_well = seen.lang == "ar" && seen.numbers().next().is_some() && seen.words.first().is_some_and(|word| word.word == "طيب");
+    let has_a_yes = !places.is_empty() || is_well;
     places.extend(words::places(&BESIDE, &seen.words, seen.lang));
     if seen.numbers().next().is_some() {
         places.extend(words::places(&[List::BesideOurNumber], &seen.words, seen.lang));

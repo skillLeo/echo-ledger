@@ -218,6 +218,7 @@
   {"about": "never this thing, and they ask to get it", "lang": "ur", "rule": "r_app", "speaks": [["them", "کیا آپ ایپ بھیج سکتے ہیں؟", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "کیا آپ ایپ کا لنک بھیج سکتے ہیں؟", "question app"]]},
   {"about": "never this thing, and they ask to get it", "lang": "ur-Latn", "rule": "r_app", "speaks": [["them", "kya aap app bhej sakte hain?", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "kya aap app ka link bhej sakte hain?", "question app"]]},
   {"about": "never this thing, and they ask not to get it", "lang": "en", "rule": "r_app", "speaks": [["them", "Could you please send us the app?", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "Can you not send us the app?", "question app"]]},
-  {"about": "never this thing, and they offer it", "lang": "ar", "rule": "r_app", "speaks": [["them", "ممكن ترسل لي التطبيق؟", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "ممكن أرسل لك التطبيق؟", "question app"]]}
+  {"about": "never this thing, and they offer it", "lang": "ar", "rule": "r_app", "speaks": [["them", "ممكن ترسل لي التطبيق؟", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "ممكن أرسل لك التطبيق؟", "question app"]]},
+  {"about": "never this thing, and they offer it", "lang": "ar", "rule": "r_app", "speaks": [["them", "ممكن ترسلون لنا التطبيق؟", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "ممكن أرسل التطبيق؟", "question app"]]}
  ]
 }

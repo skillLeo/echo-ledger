@@ -640,7 +640,8 @@ impl<'a> Beside<'a> {
         let is_behind = |at: &Range<usize>| self.name.end <= at.start;
         let is_missing = [Word::Asks, Word::Lacks, Word::Late, Word::Wants].into_iter().flat_map(|word| self.marks.of(word)).any(is_behind) || seen.every_not().any(is_behind);
         // In English the verb stands before the name: another one behind it is what came of it.
-        let came = seen.lang == "en" && [Word::Does, Word::Gets, Word::Comes, Word::Kept].into_iter().flat_map(|word| self.marks.of(word)).any(is_behind);
+        let goes_on = seen.words[self.name.end..].iter().any(|word| word.word == "and");
+        let came = seen.lang == "en" && (goes_on || [Word::Does, Word::Gets, Word::Comes, Word::Kept].into_iter().flat_map(|word| self.marks.of(word)).any(is_behind));
         is_missing || (self.clause.end == seen.words.len() && !came)
     }
 
