@@ -137,6 +137,18 @@ class CardSenderTest {
     }
 
     @Test
+    fun `it stays saved while a point that nobody said a value for comes or goes`() = runTest {
+        val sender = sender()
+        val open = agreed.items.first().copy(id = "ag-new", version = 0, deal = null)
+        for (items in listOf(agreed.items + open, listOf(open) + agreed.items, agreed.items)) {
+            sender.shows(deal.copy(agreed = agreed.copy(items = items)))
+            assertEquals(CardNow(canGo = true), sender.state.value)
+        }
+        assertTrue(sender.send())
+        assertEquals("A2", server.presses.single().first)
+    }
+
+    @Test
     fun `one that was taken back has no button, and its press sends nothing`() = runTest {
         val sender = sender()
         assertEquals(true, sender.state.value?.canGo)

@@ -44,7 +44,8 @@ export function pageAnswer({ page: { state, sent, first_yes, answers } }: SavedC
 const second = (at: string | null | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
 /** One version of one agreement: the next agreement of a call counts its versions from 1 again. */
 const versionOf = (agreement: string, version: number) => `${agreement} ${version}`;
-const dealOf = ({ items }: Agreed) => JSON.stringify(items.map(({ id, topic, deal }) => [id, topic.names, deal?.value]));
+/** What both said yes to. A point that nobody said a value for comes and goes with the file, and is on no card and in no saved version. */
+const dealOf = ({ items }: Agreed) => JSON.stringify(items.flatMap(({ id, topic, deal }) => (deal ? [[id, topic.names, deal.value]] : [])));
 
 function base64(file: Blob): Promise<string> {
   return new Promise((done, failed) => {

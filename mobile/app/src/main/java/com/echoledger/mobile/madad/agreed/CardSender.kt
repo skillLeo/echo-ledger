@@ -184,7 +184,11 @@ internal class CardSender(
         }
     }
 
-    private fun Agreed.words(): List<Any?> = items.map { Triple(it.id, it.topic.names, it.deal?.value) }
+    /**
+     * What both said yes to. A point that nobody said a value for comes and goes with the file, and is on no card and in no
+     * saved version.
+     */
+    private fun Agreed.words(): List<Any?> = items.mapNotNull { item -> item.deal?.let { Triple(item.id, item.topic.names, it.value) } }
 
     /** Nothing about a failure is kept or written down: its text could hold what the server sent. */
     private inline fun <T> orNull(ask: () -> T): T? = try {
