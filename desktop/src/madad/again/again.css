@@ -10,6 +10,8 @@
 /* Beside "Not heard clearly". The room begins right under the line, so the way from the words to the button is still the line:
    otherwise the note would go on the way, and the button with it. */
 .mdg-place[data-beside] { inset-block-start: 100%; padding-block-start: var(--el-space-4); pointer-events: auto; container-type: inline-size; }
+/* Under a big Arabic row the note stands at the foot of the room (captions.css), so the button beside it does too. */
+.mdw-big[data-face="ar"] + .mdw-note:not([data-face="ur"]) + .mdg-place[data-beside] { --mdg-high: var(--el-call-caption-note-line); padding-block-start: calc(var(--el-call-caption-note-room) - var(--el-call-caption-note-line)); }
 .mdg-note-room { flex: none; margin-inline-end: var(--el-space-16); font-size: var(--el-call-caption-note); font-weight: 500; line-height: 1; white-space: nowrap; visibility: hidden; }
 .mdg-note-room::before { content: attr(data-words); }
 .mdw-line[data-big-dir="rtl"] .mdg-place[data-beside][dir="ltr"] .mdg-note-room, .mdw-line[data-big-dir="ltr"] .mdg-place[data-beside][dir="rtl"] .mdg-note-room { order: 1; margin-inline: var(--el-space-16) 0; }

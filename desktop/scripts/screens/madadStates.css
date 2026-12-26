@@ -65,3 +65,10 @@ html, body { margin: 0; }
 .mdb-look--wide .mdw > section { flex: 1; min-width: 0; padding-inline: 4px 24px; }
 .mdb-look--wide .mdw > section + section { padding-inline: 24px 4px; border-inline-start: 1px solid var(--b-line); }
 .mdb-side { margin: 0 0 10px; font-size: 13px; line-height: 18px; color: var(--el-role-text-secondary); font-weight: 500; }
+
+/* Board 3: the wave under the deepest letters. The second row of words begins where the sample says so. */
+.mdb-waves { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-content: start; }
+.mdb-wave { min-width: 0; padding: 14px 22px 40px; border-radius: 16px; background: var(--b-panel); border: 1px solid var(--b-line); }
+.mdb-wave[data-wide] { grid-column: 1 / -1; }
+.mdb-wave code { display: block; margin-block-end: 8px; color: var(--el-role-text-secondary); font: 12px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.mdb-wave :is(.mdw-big, .mdw-small) { white-space: pre-line; }
