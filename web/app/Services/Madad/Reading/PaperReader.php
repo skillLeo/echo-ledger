@@ -10,6 +10,7 @@ use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Documents\DocumentText;
 use App\Services\Documents\PageText;
 use App\Services\Documents\PdfPage;
 use App\Services\Documents\PdfText;
@@ -32,6 +33,7 @@ use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -131,11 +133,12 @@ final class PaperReader
                 $why === 'slow' && $taken['try'] < self::TRIES => $over('waiting', $why),
                 default => $over($why === 'kind' ? 'skipped' : 'failed', $why),
             };
-            // The pages of a PDF are asked about first of all; whatever else there is becomes lines without a question. Only
-            // the pages that were counted are ever asked about, and none when they could not be.
+            // The pages of a PDF and a photo are asked about first of all; whatever else there is becomes lines without a
+            // question. Only the pages that were counted are ever asked about, and none when they could not be.
             $pages = [];
-            if ($paper->mime === self::PDF) {
-                $counted = $this->price->ofPdf($bytes);
+            $isPicture = DocumentText::isImage($paper->mime);
+            if ($paper->mime === self::PDF || $isPicture) {
+                $counted = $isPicture ? PaperPrice::ofPhoto($bytes) : $this->price->ofPdf($bytes);
                 if ($counted['state'] !== PopplerTool::OK) {
                     return $not(self::why($counted['state']));
                 }
@@ -169,7 +172,7 @@ final class PaperReader
             $own = array_slice($lines, $from, $to - $from);
             $hasWords = array_any(self::readable($own), static fn (Line $line): bool => $line->clear);
             $count ??= PaperPrice::pagesFor($lines);
-            $why = $part === 0 && $paper->mime !== self::PDF ? $this->tooMuch($file, $count, $taken['pages']) : null;
+            $why = $part === 0 && $pages === [] ? $this->tooMuch($file, $count, $taken['pages']) : null;
             if ($why !== null) {
                 return $over('waiting', $why, asked: false);
             }
@@ -270,6 +273,9 @@ final class PaperReader
         if ($mime === self::PDF) {
             return $this->pages($bytes, array_slice($pages, $part * PageQuestion::PAGES, PageQuestion::PAGES), $pages, $pay);
         }
+        if (DocumentText::isImage($mime)) {
+            return $this->photo($bytes, $pay);
+        }
         if ($mime === self::WORD || $mime === self::SHEET) {
             $file = $mime === self::WORD ? WordText::read($bytes) : SheetText::read($bytes);
             if (! $file->ok()) {
@@ -318,6 +324,29 @@ final class PaperReader
 
         return ['why' => null, 'lines' => $lines, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => max($own) === max($filled),
             'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && $page->state === PdfPage::BROKEN)];
+    }
+
+    /**
+     * A photo of a paper, as its one page. Only one reader sees it, so every number of it waits for the person, who gets the
+     * photo beside it (PagePicture).
+     *
+     * @return Part
+     */
+    private function photo(string $photo, Closure $pay): array
+    {
+        try {
+            $picture = DocumentText::scaledPhoto($photo, DocumentText::PHOTO_EDGE_PX);
+        } catch (RuntimeException) {
+            return self::not('broken'); // Its header says that it is a picture, and the rest of it is none.
+        }
+        $page = PageText::fromPicture(1, $this->words->ofPhoto($picture, $pay));
+        $text = new PdfText(PopplerTool::OK, [$page]);
+        $lines = DocumentLines::ofPdf($text, [], []);
+        if (self::letters($lines) > self::ON_PAGES) {
+            return self::not('large');
+        }
+
+        return ['why' => null, 'lines' => $lines, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($text, [], $sure), 'from' => 0, 'to' => count($lines), 'last' => true, 'missed' => $page->state === PdfPage::BROKEN];
     }
 
     /**

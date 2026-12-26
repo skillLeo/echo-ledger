@@ -23,6 +23,7 @@ use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
+use App\Services\Madad\Reading\PageWords;
 use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
 use App\Services\Madad\Reading\ReadForFacts;
@@ -37,6 +38,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 require_once __DIR__.'/Support/paper_world.php';
+require_once __DIR__.'/Support/photos.php';
 
 /*
 | When a paper of a project is read for facts, what the person sees the price of first, and what stays of a paper that is
@@ -116,6 +118,15 @@ function papersFromStranger(array $w, string $text = PAPER_SAYS): ClientFile
     }
 
     return ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $sent->id)->sole();
+}
+
+/** A photo as it stood when no photo was read: a row that says so, with the [$pages] of that time. */
+function papersLeftOut(array $w, ?int $pages): ClientFile
+{
+    $photo = papersShut(fn (): ClientFile => paperOf($w, phonePhoto(), 'image/jpeg'));
+    ProjectFacts::of($w['client']->id, $w['client']->workspace_id, $w['user']->id)->waits([...PaperReader::source($photo), 'pages' => $pages], skip: 'kind');
+
+    return $photo;
 }
 
 /** @return list<string> the names of things the project knows */
@@ -243,14 +254,41 @@ describe('a new paper', function (): void {
         expect($this->model->asked)->toHaveCount(1)->and(paperState($paper)['state'])->toBe('read');
     });
 
-    it('leaves a picture alone, and does not count it as unread', function () {
-        $photo = ClientFile::query()->create(['workspace_id' => $this->w['client']->workspace_id, 'user_id' => $this->w['user']->id, 'client_id' => $this->w['client']->id,
-            'name' => 'Photo.jpg', 'mime' => 'image/jpeg', 'size_bytes' => 9, 'status' => 'ready', 'path' => 'x']);
+    it('is read by itself when it is a photo, as one page, and its number waits for the person', function () {
+        app()->instance(PageWords::class, wordReader([[wordsOfPage(1, PAPER_SAYS)]]));
+        $photo = paperOf($this->w, phonePhoto(), 'image/jpeg');
+        papersRun();
 
-        expect(paperState($photo))->toBe(['state' => 'skipped', 'reason' => 'kind']);
-        Queue::assertNothingPushed();
-        expect(ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id)->reading())->toBe(['done' => 0, 'of' => 0, 'unread' => null]);
+        expect(paperState($photo))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($photo))->toBe(['P1:L1 website-price 5000 waiting'])
+            ->and(ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id)->reading())->toBe(['done' => 1, 'of' => 1, 'unread' => null]);
     });
+
+    it('waits for a yes when it is a photo that was left out before anybody could read one, or that a stranger sent', function (Closure $photo) {
+        app()->instance(PageWords::class, wordReader([[wordsOfPage(1, PAPER_SAYS)]]));
+        $this->w['client']->refresh(); // with what the database gives a new project
+        $photo = $photo($this->w);
+        $this->papers->nightly();
+        papersRun();
+        expect($this->papers->priceOf($this->w['client'], $this->w['user'])['usd'])->toBeIn([0.0, 0.03]);
+        papersRun();
+        expect($this->model->asked)->toBe([])->and(paperPaid())->toBe([])->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => 1, 'usd' => 0.03, 'counting' => 0]);
+
+        expect($this->papers->readOld($this->w['client'], $this->w['user'], 0.03))->toBe(1);
+        papersRun();
+        expect(paperFacts($photo))->toBe(['P1:L1 website-price 5000 waiting']);
+    })->with([
+        'left out' => [fn (array $w): ClientFile => papersLeftOut($w, null)],
+        'left out, from a stranger' => [fn (array $w): ClientFile => papersLeftOut($w, 0)],
+        'just sent by a stranger' => [function (array $w): ClientFile {
+            $sent = papersFromStranger($w);
+            $photo = papersShut(fn (): ClientFile => paperOf($w, phonePhoto(), 'image/jpeg'));
+            $photo->forceFill(['request_submission_id' => $sent->request_submission_id, 'status' => 'extracting'])->saveQuietly();
+            ClientFile::query()->findOrFail($sent->id)->delete();
+            ClientFile::query()->findOrFail($photo->id)->forceFill(['status' => 'ready'])->save();
+
+            return $photo;
+        }],
+    ]);
 
     it('stops nothing behind it when it costs more than is left', function () {
         $budget = app(ClientWorkspace::class)->budget((int) $this->w['client']->workspace_id)['budget_usd'];

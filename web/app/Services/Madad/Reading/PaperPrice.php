@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Reading;
 
+use App\Services\Documents\DocumentText;
 use App\Services\Documents\PageText;
 use App\Services\Documents\PopplerTool;
 use App\Services\Documents\SheetText;
@@ -49,6 +50,23 @@ final class PaperPrice
 
         return $state !== PopplerTool::OK ? ['state' => $state, 'pages' => [], 'count' => 0]
             : ['state' => $state, 'pages' => array_keys($pages), 'count' => (int) array_sum(array_map(static fn (int $letters): int => max(1, (int) ceil($letters / self::FULL_PAGE)), $pages))];
+    }
+
+    /**
+     * A photo of a paper is one page. Its header says whether it can be opened at all; nothing of it is decoded for that.
+     *
+     * @return array{state: string, pages: list<int>, count: int}
+     */
+    public static function ofPhoto(string $photo): array
+    {
+        $pixels = DocumentText::photoPixels($photo);
+        $state = match (true) {
+            $pixels === null => PopplerTool::BROKEN,
+            $pixels > DocumentText::MAX_PHOTO_PIXELS => SheetText::TOO_LARGE,
+            default => PopplerTool::OK,
+        };
+
+        return $state === PopplerTool::OK ? ['state' => $state, 'pages' => [1], 'count' => 1] : ['state' => $state, 'pages' => [], 'count' => 0];
     }
 
     /**

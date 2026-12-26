@@ -1562,17 +1562,24 @@ final class ProjectFacts
 
     /**
      * The papers of this file that nobody read and that wait for the person, newest first: for the price of them. With the
-     * pages of each: null when nobody was told about it, 0 when it waits to be counted.
+     * pages of each: null when nobody was told about it, 0 when it waits to be counted. A photo that was left out while
+     * nobody could read one is one of them.
      *
      * @return list<array{source_type: string, client_file_id: string, happened_at: Carbon, pages: int|null}>
      */
     public function unreadPapers(): array
     {
         $known = $this->rows(ClientFactSource::class)->whereNotNull('client_file_id')->get(['client_file_id', 'state', 'reason', 'pages'])->keyBy('client_file_id');
+        $papers = $this->rows(ClientFile::class)->where('status', 'ready')->orderByDesc('created_at')->orderByDesc('id')->get(['id', 'mime', 'created_at']);
+        foreach ($papers as $paper) {
+            $row = $known->get($paper->id);
+            if ($row?->state === 'skipped' && $row->reason === 'kind' && str_starts_with($paper->mime, 'image/')) {
+                $known->forget([$paper->id]);
+            }
+        }
         $waits = static fn (?ClientFactSource $row): bool => $row === null || self::isForThePerson($row) || ($row->state === 'failed' && $row->pages > 0);
 
-        return array_values($this->rows(ClientFile::class)->where('status', 'ready')->orderByDesc('created_at')->orderByDesc('id')->get(['id', 'created_at'])
-            ->filter(static fn (ClientFile $paper): bool => $waits($known->get($paper->id)))
+        return array_values($papers->filter(static fn (ClientFile $paper): bool => $waits($known->get($paper->id)))
             ->map(static fn (ClientFile $paper): array => ['source_type' => 'document', 'client_file_id' => $paper->id, 'happened_at' => $paper->created_at, 'pages' => $known->get($paper->id)?->pages])->all());
     }
 

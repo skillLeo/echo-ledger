@@ -18,7 +18,7 @@ use Throwable;
 /**
  * Which papers of a project are read for facts, and when; the queue, its order and who may ask are those of the calls
  * (ReadForFacts). A new paper is read by itself when it has at most PaperPrice::BY_ITSELF pages and fits into what is left of
- * the month. A longer one, every older one and every one that came through a request link is only counted, which costs
+ * the month; a photo of a paper has one page. A longer one, every older one and every one that came through a request link is only counted, which costs
  * nothing: the person sees the price first.
  *
  * @phpstan-import-type Going from CallReader
@@ -100,7 +100,7 @@ final class ReadPapers
         $counted = array_filter($papers, static fn (array $paper): bool => $paper['pages'] > 0);
         if (count($counted) < count($papers)) {
             foreach (array_filter($papers, static fn (array $paper): bool => $paper['pages'] === null) as $paper) {
-                $this->door($file)->waits([...$paper, 'pages' => 0]);
+                $this->door($file)->waits([...$paper, 'pages' => 0], again: true);
             }
             ReadForFacts::start($file);
         }
@@ -142,11 +142,9 @@ final class ReadPapers
         if ($paper === null || $file === null || $person === null || ! $this->mayRead($file, $person)) {
             return;
         }
-        // A picture is kept as it is, and nobody reads it yet.
-        $skip = str_starts_with($paper->mime, 'image/') ? 'kind' : null;
         // One that came through a request link is a stranger's: it costs nothing before the person said yes, however short it is.
         $goesByItself = $paper->request_submission_id === null && $paper->created_at->isAfter(now()->subDays(self::NEW_DAYS));
-        if ($this->door($file)->waits([...PaperReader::source($paper), 'pages' => $goesByItself ? null : 0], skip: $skip, again: $skip === null)) {
+        if ($this->door($file)->waits([...PaperReader::source($paper), 'pages' => $goesByItself ? null : 0], again: true)) {
             ReadForFacts::start($file);
         }
     }
