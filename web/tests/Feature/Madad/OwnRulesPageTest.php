@@ -6,6 +6,7 @@ use App\Enums\WorkspaceRole;
 use App\Filament\Pages\Madad\Person;
 use App\Livewire\Madad\OwnRules;
 use App\Models\Client;
+use App\Models\ClientFact;
 use App\Models\ClientRule;
 use App\Models\User;
 use App\Services\InterfaceFlags;
@@ -26,6 +27,8 @@ use Livewire\Livewire;
 require_once __DIR__.'/Support/pack_world.php';
 
 beforeEach(function (): void {
+    // "Riyals" is SAR where the person has looked at a price in SAR. Before that the page asks which money it is.
+    packAllLookedAt();
     ['user' => $this->person, 'file' => $this->file, 'rules' => $this->rules] = packStory();
     packDoor();
     $this->actingAs($this->person, 'web');
@@ -72,6 +75,14 @@ it('writes, changes and deletes a rule, and brings a deleted one back', function
     expect($gone['text'])->toBe('Not below 4,800 SAR for the shop')->and(ClientRule::query()->withoutGlobalScopes()->whereKey($rule->id)->exists())->toBeFalse();
     $part->call('add', $gone['text'], $gone['op'], $gone['kind'], $gone['topic'])->assertReturned(['done' => true]);
     expect(ClientRule::query()->withoutGlobalScopes()->where('client_id', $this->file->id)->count())->toBe(3);
+});
+
+it('asks which money "riyals" is as long as nobody has looked at a price of the project', function (): void {
+    ClientFact::query()->withoutGlobalScopes()->update(['verdict' => null, 'confirmed_at' => null]);
+    $before = ClientRule::query()->withoutGlobalScopes()->count();
+    ownRules($this)->call('add', 'Not below 4,500 riyals for the shop')->assertReturned(fn (array $said): bool => str_starts_with($said['why'] ?? '', 'Which money is it?'));
+
+    expect(ClientRule::query()->withoutGlobalScopes()->count())->toBe($before);
 });
 
 it('never writes over a change made in another window: words and the moment they are from come together', function (): void {

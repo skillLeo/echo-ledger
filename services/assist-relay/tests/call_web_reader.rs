@@ -576,6 +576,8 @@ async fn when_the_server_stops_the_call_its_pages_end_and_the_tickets_from_befor
     let mut app = relay.live(&ticket("user-1", "ws-1", "c-1")).await;
     let mut page = page(&relay, Some(2));
     app.next().await;
+    // Signed before the stop, whatever second it is when the page shows it.
+    let before = sign(&mine());
     let now = unix_now();
     relay.calls.stop("c-1", Until { n: 1, signed: now });
     let end = page.end().await;
@@ -583,7 +585,7 @@ async fn when_the_server_stops_the_call_its_pages_end_and_the_tickets_from_befor
         ["ticket_refused", "stopped"].contains(&end.as_str()),
         "{end}"
     );
-    assert_eq!(refused(&relay, &sign(&mine())), Refused::Stopped);
+    assert_eq!(refused(&relay, &before), Refused::Stopped);
     // The server gave out both again: it knew.
     let later = with(with(mine(), "iat", json!(now + 5)), "exp", json!(now + 300));
     assert_eq!(refused(&relay, &sign(&later)), Refused::NotRunning);
@@ -591,7 +593,7 @@ async fn when_the_server_stops_the_call_its_pages_end_and_the_tickets_from_befor
     newer.iat = now + 5;
     sleep(SECOND).await;
     let _app = relay.live(&newer).await;
-    assert_eq!(refused(&relay, &sign(&mine())), Refused::Stopped);
+    assert_eq!(refused(&relay, &before), Refused::Stopped);
     assert!(relay.calls.view(&sign(&later), None).is_ok());
 }
 

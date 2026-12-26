@@ -16836,6 +16836,12 @@
                 "/terms"
             ]
         },
+        "check": {
+            "status": 404,
+            "links": [
+                "contact@skillleo.com"
+            ]
+        },
         "contact": {
             "status": 200,
             "links": [
@@ -17090,6 +17096,12 @@
                 "/security",
                 "/sign-up",
                 "/terms"
+            ]
+        },
+        "check": {
+            "status": 404,
+            "links": [
+                "contact@skillleo.com"
             ]
         },
         "contact": {

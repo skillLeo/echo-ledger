@@ -18,6 +18,8 @@ require_once __DIR__.'/../Madad/Support/sentence_world.php';
 
 beforeEach(function (): void {
     nobodyIsReached();
+    // A sentence is made only of what the person has looked at.
+    packAllLookedAt();
     saveForEverybody($this);
 });
 
