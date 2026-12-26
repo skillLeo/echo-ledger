@@ -542,6 +542,14 @@
   {"id": "Q186 why not beside a plain yes is one", "file": "client", "lines": [["them", "Can you do the website for 4,000 riyals?", "question website"], ["me", "Yes, why not."]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"]},
   {"id": "Q187 why not beside a plain yes is one", "file": "client", "lines": [["them", "Can you do the website for 4,000 riyals?", "question website"], ["me", "Why not, 4,000 riyals then.", "statement website"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"]},
   {"id": "Q188 why not beside a plain yes is one", "file": "client", "lines": [["them", "ممكن الموقع بـ 4,000 ريال؟", "question website"], ["me", "إي، ليش لا."]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"]},
-  {"id": "Q190 why not beside a plain yes is one", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "جی، کیوں نہیں۔"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"]}
+  {"id": "Q190 why not beside a plain yes is one", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "جی، کیوں نہیں۔"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"]},
+  {"id": "Y1 a price for one piece", "file": "pages", "lines": [["them", "A page is 40 riyals now.", {"act": "statement", "facts": [[0, "pages", "unit"]]}]], "cards": ["1: 1 pages: 50 SAR/piece > 40 SAR"]},
+  {"id": "Y2 each of them", "file": "pages", "lines": [["them", "The pages are 40 riyals each.", {"act": "offer", "facts": [[0, "pages", "unit"]]}]], "cards": ["1: 1 pages: 50 SAR/piece > 40 SAR/piece"]},
+  {"id": "Y3 one piece as agreed", "file": "pages", "lines": [["them", "50 riyals for one page, like before.", {"act": "statement", "facts": [[0, "pages", "unit"]]}]]},
+  {"id": "Y4 one piece of a thing with a price for all of it", "file": "client", "lines": [["them", "One website is 4,000 riyals.", {"act": "statement", "facts": [[0, "website", "unit"]]}]], "rule": "not_the_whole_value"},
+  {"id": "Y5 one piece, and the price is for a month", "file": "hosting", "lines": [["them", "The hosting is 40 riyals for one.", {"act": "statement", "facts": [[0, "hosting", "unit"]]}]], "rule": "not_the_whole_value"},
+  {"id": "Y6 a part of a price for one piece", "file": "pages", "lines": [["them", "A page is 40 riyals now.", {"act": "statement", "facts": [[0, "pages", "part"]]}]], "rule": "not_the_whole_value"},
+  {"id": "Y7 one piece a month", "file": "pages", "lines": [["them", "A page is 40 riyals a month.", {"act": "statement", "facts": [[0, "pages", "unit"]]}]], "rule": "not_the_whole_value"},
+  {"id": "Y8 one piece for somebody else", "file": "pages", "lines": [["them", "Another customer pays 40 riyals for a page.", {"act": "statement", "facts": [[0, "pages", "unit", "other_person"]]}]], "rule": "not_now"}
  ]
 }
