@@ -398,6 +398,14 @@ impl CaptureController {
         self.start_on(root, mode, source_app, client_id, platform::start)
     }
 
+    /// The smoke test's recording: a call of a made-up tone, written as every recording is. No device is opened.
+    pub fn start_tone(&self, root: &Path) -> AppResult<RecordingInfo> {
+        self.start_on(root, RecordingMode::Call, "smoke", None, |_, tx| {
+            let tone = mock::LiveTone::start(tx).map_err(|e| types::CaptureError::Device(e.to_string()))?;
+            Ok(Box::new(tone) as Box<dyn CaptureBackend>)
+        })
+    }
+
     /// [`CaptureController::start`] on the backend `open` gives: the platform's, or a test's own.
     fn start_on(
         &self,

@@ -19,6 +19,7 @@ pub mod keyboard;
 pub mod pill_life;
 pub mod place;
 pub mod stack;
+pub mod styles;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod pointer;
@@ -747,7 +748,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
             });
         }
     }
-    let _ = window.set_ignore_cursor_events(true);
+    let _ = styles::click_through(&window, true);
     match label {
         // Small by default: where it was left on this display, else its default place.
         OVERLAY | ASSIST if floating::open(&window) => {}
@@ -985,7 +986,7 @@ pub fn create_translate_window<R: Runtime>(app: &AppHandle<R>, subtitles: bool) 
     crate::translate::window_built();
     #[cfg(target_os = "macos")]
     macos::keep_above_everything(&window);
-    let _ = window.set_ignore_cursor_events(true);
+    let _ = styles::click_through(&window, true);
     if let (Some(desk), Some((_, outer))) = (Desk::read(&window), frame_of(&window)) {
         let (area, scale) = desk.primary();
         // At its size on the primary display, which may have another scale than the one it was built on.
@@ -1442,7 +1443,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                         Err(_) => true,
                     },
                 } };
-                if (resync || ignoring.get(label) != Some(&want_ignore)) && window.set_ignore_cursor_events(want_ignore).is_ok() {
+                if (resync || ignoring.get(label) != Some(&want_ignore)) && styles::click_through(&window, want_ignore).is_ok() {
                     ignoring.insert(label, want_ignore);
                 }
                 // Small by default (RD-1), the captions and the card show their tab while the pointer is over the body or
@@ -1739,7 +1740,7 @@ pub(crate) fn make_click_through(app: &AppHandle, label: &str) {
         map.remove(label);
     }
     if let Some(w) = app.get_webview_window(label) {
-        let _ = w.set_ignore_cursor_events(true);
+        let _ = styles::click_through(&w, true);
     }
 }
 

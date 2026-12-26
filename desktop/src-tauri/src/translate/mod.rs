@@ -288,7 +288,7 @@ pub fn toggle_lock(app: &AppHandle) {
         .map(|f| f.locked)
         .unwrap_or(true);
     if let Some(w) = app.get_webview_window(WINDOW) {
-        let _ = w.set_ignore_cursor_events(locked);
+        let _ = crate::overlay::styles::click_through(&w, locked);
     }
 }
 

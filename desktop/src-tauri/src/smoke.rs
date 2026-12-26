@@ -3,7 +3,8 @@
 //! A window that does not come up, or a hang past [`TIMEOUT`], exits non-zero. The CI workflows run it on the built app
 //! (`desktop/scripts/smoke-mac.sh`, `smoke-windows.ps1`).
 //!
-//! It does nothing else, and it is harmless if a person runs it: no network, no capture, no permission asked, no
+//! It ends its pages' processes while it records a made-up tone, too: the recording must go on and the pages come back.
+//! It does nothing else, and it is harmless if a person runs it: no network, no device opened, no permission asked, no
 //! shortcut taken, no keychain read, nothing written to the real data folder, and a running EchoLedger is left alone
 //! (the single-instance hand-over is not installed, so the test is its own process). `run()` in lib.rs returns from
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
@@ -19,7 +20,7 @@ use crate::screens::store::KeySource;
 pub const ARG: &str = "--smoke-test";
 pub const ENV: &str = "ECHOLEDGER_SMOKE_TEST";
 /// The whole test, from the first window asked for to the last one ready (a first WebView2 start on a runner is slow).
-pub const TIMEOUT: Duration = Duration::from_secs(120);
+pub const TIMEOUT: Duration = Duration::from_secs(170);
 /// How often the windows are looked at.
 const POLL: Duration = Duration::from_millis(200);
 /// What `lifecycle` calls the test's use of a window.
@@ -35,6 +36,20 @@ pub const EXIT_CAPTURE_POLICY: i32 = 10;
 /// Two floating windows cover each other with room for them all on the display (`stack_problem`, PILL-06), or they did
 /// not stand still within [`STACK_SETTLE_WITHIN`].
 pub const EXIT_STACK: i32 = 11;
+/// Windows does not have a window on the screen that EchoLedger shows, or has one there that it put away
+/// ([`on_screen_problem`]).
+pub const EXIT_ON_SCREEN: i32 = 13;
+/// The windows' pages were ended while a recording ran, and a page did not come back or the recording lost sound
+/// ([`recording_outlives_its_pages`]).
+pub const EXIT_PAGE_LOST: i32 = 14;
+/// How long the pages may take to come back.
+pub const BACK_WITHIN: Duration = Duration::from_secs(30);
+/// What a recording may miss of the time it ran, and each side of its length: its start and its end.
+pub const SOUND_SLACK: Duration = Duration::from_millis(500);
+/// The recording runs at least this long, however fast the pages are back.
+pub const RECORD_AT_LEAST: Duration = Duration::from_secs(6);
+/// How long after a window was shown, put away or changed Windows is asked whether it is on the screen.
+pub const ON_SCREEN_AFTER: Duration = Duration::from_secs(1);
 /// How long the floating windows may take to stand still once the rest has passed ([`stood_still`]).
 pub const STACK_SETTLE_WITHIN: Duration = Duration::from_secs(10);
 /// The async runtime (where windows are built and the pages' commands run) made no progress for [`STALL`].
@@ -155,7 +170,16 @@ pub fn frames_words(frames: &[(&str, overlay::stack::Frame)]) -> String {
 pub fn windows_capture_problem(reads: &[(&str, Option<crate::privacy::share::Read>)], supported: bool) -> Option<String> {
     let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, false, true, [None; 4], false);
     let hides = |label: &str| crate::privacy::protected(crate::privacy::kind_for(label), &defaults);
-    reads.iter().filter(|(label, _)| supported || !hides(label)).find_map(|(label, read)| crate::privacy::policy_problem(label, *read, &defaults))
+    let wrong: Vec<String> = reads.iter().filter(|(label, _)| supported || !hides(label)).filter_map(|(label, read)| crate::privacy::policy_problem(label, *read, &defaults)).collect();
+    (!wrong.is_empty()).then(|| wrong.join("; "))
+}
+
+/// Which windows are not as EchoLedger wants them, all on the screen or (`wanted` false) all off it (pure): `reads` are
+/// the window and what `IsWindowVisible` says, none for one that could not be asked. What EchoLedger noted itself is not
+/// enough: the captions and the card were shown by it and hidden again by the window library, and every page still drew.
+pub fn on_screen_problem(reads: &[(&str, Option<bool>)], wanted: bool, when: &str) -> Option<String> {
+    let wrong: Vec<&str> = reads.iter().filter(|(_, on)| *on != Some(wanted)).map(|(label, _)| *label).collect();
+    (!wrong.is_empty()).then(|| format!("{} {when}: {}", if wanted { "not on the screen" } else { "still on the screen" }, wrong.join(", ")))
 }
 
 /// What is wrong with the main window, if anything (pure). The floating windows are built as panels by swapping NSWindow's
@@ -327,7 +351,7 @@ pub fn drive(app: tauri::AppHandle) {
     let watched = dir.clone();
     std::thread::spawn(move || {
         std::thread::sleep(TIMEOUT);
-        say(&format!("failed: not every window was ready after {} s", TIMEOUT.as_secs()));
+        say(&format!("failed: not done after {} s", TIMEOUT.as_secs()));
         finish(&watched, EXIT_TIMED_OUT);
     });
 
@@ -439,6 +463,15 @@ pub fn drive(app: tauri::AppHandle) {
         } else {
             say("ok: this display has no room for every floating window beside the pill; their order is checked on a larger one");
         }
+        // The pages die while a recording runs: it goes on, and they come back. What is wrong is said now and ends the test
+        // after the checks below, so one run says everything.
+        let outlived = recording_outlives_its_pages(&app, &dir, &labels);
+        // As the person opens it: for the checks below it is in front again.
+        lifecycle::show_main(&app);
+        match &outlived {
+            Ok(told) => say(&format!("ok: {told}")),
+            Err(problem) => say(&format!("failed: {problem}")),
+        }
         // A Mac: the app runs as a normal one, its quit answer is in and the floating windows are panels.
         #[cfg(target_os = "macos")]
         {
@@ -451,6 +484,11 @@ pub fn drive(app: tauri::AppHandle) {
                 say("failed: a floating window could not be read");
                 finish(&dir, EXIT_MAC_APP);
             }
+            if !catches_the_system() {
+                say("failed: an exception of the system on a worker could not be caught");
+                finish(&dir, EXIT_MAC_APP);
+            }
+            say("ok: an exception of the system on a worker is caught, and the app goes on");
             // Built at the same time as the floating panels: still an ordinary window with its buttons.
             let main = app.get_webview_window(MAIN).and_then(|window| overlay::macos::window_facts(&window, MAIN)).unwrap_or_else(|| crate::mac_check::WindowFacts::missing(MAIN));
             if let Some(problem) = mac_app_problem(crate::app_life::mac::answers_quits(), &main, &windows) {
@@ -464,23 +502,62 @@ pub fn drive(app: tauri::AppHandle) {
             let setter = windows.iter().filter(|w| w.activation_setter).count();
             say(&format!("ok: quits from the Dock keep a recording first; the floating windows are non-activating panels (activation setter applied to {setter} of {}), clear and see-through until their page said it drew; every window's sharing type is the capture policy's", windows.len()));
         }
-        // Windows: every window's display affinity, read back, is the capture policy's.
+        // Windows: every window is on the screen and stays there when clicks go to it and through it again; one that is put
+        // away stays away; and each one's display affinity, read back, is the capture policy's.
         #[cfg(windows)]
         {
             let mut labels = vec![MAIN];
             labels.extend(overlay::WINDOWS);
+            use tauri::Manager;
             use crate::privacy::win::Affinity;
-            let reads: Vec<(&str, Option<crate::privacy::share::Read>)> = labels.iter().map(|label| (*label, crate::privacy::read_flag(&app, label))).collect();
             let (build, session, composed) = (crate::privacy::win::System.build(), crate::privacy::win::session_id(), crate::privacy::win::composition_enabled());
             let supported = crate::privacy::win::flags_supported(build, session, composed);
             if !supported {
                 say(&format!("  this machine cannot keep a capture flag (build {build:?}, session {session:?}, composed {composed:?}): the hidden windows are not checked here"));
             }
-            if let Some(problem) = windows_capture_problem(&reads, supported) {
-                say(&format!("failed: {problem}"));
-                finish(&dir, EXIT_CAPTURE_POLICY);
+            let check = |wanted: bool, when: &str| {
+                std::thread::sleep(ON_SCREEN_AFTER);
+                let on: Vec<(&str, Option<bool>)> = labels.iter().map(|label| (*label, app.get_webview_window(label).and_then(|w| w.is_visible().ok()))).collect();
+                if let Some(problem) = on_screen_problem(&on, wanted, when) {
+                    say(&format!("failed: {problem}"));
+                    finish(&dir, EXIT_ON_SCREEN);
+                }
+                let reads: Vec<(&str, Option<crate::privacy::share::Read>)> = labels.iter().map(|label| (*label, crate::privacy::read_flag(&app, label))).collect();
+                if let Some(problem) = windows_capture_problem(&reads, supported) {
+                    say(&format!("failed: {when}: {problem}"));
+                    finish(&dir, EXIT_CAPTURE_POLICY);
+                }
+                reads.iter().map(|(l, r)| format!("{l} {r:?}")).collect::<Vec<_>>().join(", ")
+            };
+            // As the pointer going over them and away does it, and a press in the card's field.
+            let change = || {
+                for on in [true, false, true, false] {
+                    for window in overlay::WINDOWS.iter().filter_map(|label| app.get_webview_window(label)) {
+                        let _ = overlay::styles::click_through(&window, !on);
+                        let _ = overlay::styles::keyboard_by_press(&window, on);
+                    }
+                }
+            };
+            check(true, "after they were shown");
+            change();
+            check(true, "after clicks went to them and through them");
+            match keyboard_of_the_card(&app) {
+                Ok(told) => say(&told),
+                Err(problem) => {
+                    say(&format!("failed: {problem}"));
+                    finish(&dir, EXIT_ON_SCREEN);
+                }
             }
-            say(&format!("ok: every window's display affinity is the capture policy's ({})", reads.iter().map(|(l, r)| format!("{l} {r:?}")).collect::<Vec<_>>().join(", ")));
+            crate::privacy::set_hidden(&app, crate::privacy::HideReason::Person, true);
+            check(false, "after they were put away");
+            change();
+            check(false, "put away, after a change of clicks and keyboard");
+            crate::privacy::set_hidden(&app, crate::privacy::HideReason::Person, false);
+            let reads = check(true, "after they came back");
+            say(&format!("ok: Windows has every window on the screen, off it once put away and on it again, whatever changed meanwhile; every window's display affinity is the capture policy's ({reads})"));
+        }
+        if outlived.is_err() {
+            finish(&dir, EXIT_PAGE_LOST);
         }
         let _ = std::fs::remove_dir_all(&dir);
         app.exit(0);
@@ -488,6 +565,147 @@ pub fn drive(app: tauri::AppHandle) {
     if let Err(e) = watcher {
         say(&format!("failed: the watcher could not start: {e}"));
     }
+}
+
+/// What a recording that ran for `ran` lost, if anything (pure): its length, and how long each side was heard in it. A
+/// second that was not recorded is missing from the length or is silence in it, and the tone it records has none.
+pub fn recording_problem(ran: Duration, length_ms: u64, heard_ms: [u64; 2]) -> Option<String> {
+    let slack = SOUND_SLACK.as_millis() as u64;
+    let ran = ran.as_millis() as u64;
+    if length_ms + slack < ran {
+        return Some(format!("the recording is {length_ms} ms long and ran for {ran} ms"));
+    }
+    let short = heard_ms.iter().any(|heard| heard + slack < length_ms);
+    short.then(|| format!("of a recording of {length_ms} ms only {} ms of the microphone and {} ms of this computer have sound", heard_ms[0], heard_ms[1]))
+}
+
+/// Records a tone while the processes of every window's page are ended as in a crash, once more while the new ones
+/// start, and on Windows the browser's under them all. The recording must have every second, and each page must say
+/// again that it listens, and still answer after that.
+fn recording_outlives_its_pages(app: &tauri::AppHandle, dir: &Path, labels: &[&'static str]) -> Result<String, String> {
+    use crate::page_life::{Under, end};
+    use tauri::Manager;
+    let state = app.state::<crate::AppState>();
+    let capture = &state.capture;
+    let heard = || -> Vec<u64> { labels.iter().map(|label| lifecycle::times_heard(app, label)).collect() };
+    // Every page said it listens more often than `before`; each second they are `asked` to say it again.
+    let wait_for = |before: &[u64], asked: bool, what: &str| -> Result<Duration, String> {
+        let (started, mut last_asked) = (Instant::now(), None::<Instant>);
+        loop {
+            let missing: Vec<&str> = labels.iter().zip(heard()).zip(before).filter(|((_, now), before)| *now <= **before).map(|((label, _), _)| *label).collect();
+            if missing.is_empty() {
+                return Ok(started.elapsed());
+            }
+            if started.elapsed() > BACK_WITHIN {
+                return Err(format!("{what}, and after {} s these pages did not come back: {}", BACK_WITHIN.as_secs(), missing.join(", ")));
+            }
+            if asked && last_asked.is_none_or(|at| at.elapsed() > Duration::from_secs(1)) {
+                for window in missing.iter().filter_map(|label| app.get_webview_window(label)) {
+                    let _ = window.eval("window.__TAURI_INTERNALS__.invoke('window_ready')");
+                }
+                last_asked = Some(Instant::now());
+            }
+            std::thread::sleep(POLL);
+        }
+    };
+    let kill = |under: Under| -> Result<usize, String> {
+        let windows: Vec<_> = labels.iter().filter_map(|label| app.get_webview_window(label)).collect();
+        match end(&windows, under)? {
+            0 => Err("no process of a page was found".into()),
+            ended => Ok(ended),
+        }
+    };
+    let started = Instant::now();
+    capture.start_tone(&crate::paths::recordings(dir)).map_err(|e| format!("the tone could not be recorded: {e}"))?;
+    let lived = (|| -> Result<Vec<String>, String> {
+        let mut told = Vec::new();
+        let before = heard();
+        let ended = kill(Under::Pages)?;
+        // Again while they load: a page is gone that something in the app is just answering.
+        std::thread::sleep(Duration::from_millis(300));
+        let windows: Vec<_> = labels.iter().filter_map(|label| app.get_webview_window(label)).collect();
+        let again = end(&windows, Under::Pages)?;
+        let back = wait_for(&before, false, "the pages' processes ended")?;
+        told.push(format!("{ended} and then {again} page processes ended, every page back after {} ms", back.as_millis()));
+        if cfg!(windows) {
+            let main_in_front = || app.get_webview_window(MAIN).is_some_and(|main| main.is_focused().unwrap_or(false));
+            let (before, was_in_front) = (heard(), main_in_front());
+            kill(Under::Browser)?;
+            let back = wait_for(&before, false, "the browser's process ended")?;
+            std::thread::sleep(ON_SCREEN_AFTER);
+            if !was_in_front && main_in_front() {
+                return Err("the main window was behind another one, and came back in front of it".into());
+            }
+            told.push(format!("the browser's process ended, every window built again after {} ms, the main one {}", back.as_millis(), if was_in_front { "was in front" } else { "behind the others as before" }));
+        }
+        wait_for(&heard(), true, "the pages came back and were asked once more")?;
+        Ok(told)
+    })();
+    std::thread::sleep(RECORD_AT_LEAST.saturating_sub(started.elapsed()).max(ON_SCREEN_AFTER));
+    let stopped_early = !capture.is_recording() || capture.recorder_stopped();
+    let ran = started.elapsed();
+    let done = capture.stop().map_err(|e| format!("the recording could not be finished: {e}"))?;
+    let told = lived?;
+    if stopped_early {
+        return Err("the recording stopped when the pages ended".into());
+    }
+    let output = done.ok_or("nothing was recorded")?.output;
+    if let Some(problem) = recording_problem(ran, output.duration_ms, output.speech_ms) {
+        return Err(problem);
+    }
+    let size = std::fs::metadata(&output.primary).map_err(|e| format!("the recording's file is not there: {e}"))?.len();
+    Ok(format!("a recording went on while {} ({} ms of {} ms, both sides with sound throughout, {size} bytes)", told.join("; "), output.duration_ms, ran.as_millis()))
+}
+
+/// Windows: a press on the card's field brings the card in front, so that typing goes to it, and leaving the field brings
+/// back the window that was there. Asked from EchoLedger's main window in front: Windows lets only the program in front
+/// do it (a person's press counts as that, and there is none here), so with another program in front it is not measured.
+#[cfg(windows)]
+fn keyboard_of_the_card(app: &tauri::AppHandle) -> Result<String, String> {
+    use tauri::Manager;
+    let own = |label: &str| app.get_webview_window(label).and_then(|w| w.hwnd().ok()).map(|own| own.0 as isize);
+    let (Some(main), Some(card)) = (own(crate::lifecycle::MAIN), own(overlay::ASSIST)) else { return Err("the main window or the card could not be read".into()) };
+    let in_front = |window: isize| {
+        let asked = Instant::now();
+        loop {
+            // SAFETY: it takes nothing and answers a handle, null for none.
+            if unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize == window {
+                return true;
+            }
+            if asked.elapsed() > 2 * ON_SCREEN_AFTER {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let _ = app.get_webview_window(crate::lifecycle::MAIN).map(|window| window.set_focus());
+    if !in_front(main) {
+        return Ok("  the main window did not come in front here: the keyboard of the card is not measured".into());
+    }
+    overlay::keyboard::set(app, true);
+    if !in_front(card) {
+        return Err("a press on the card's field did not bring the card in front: typing would go to another window".into());
+    }
+    overlay::keyboard::set(app, false);
+    if !in_front(main) {
+        return Err("leaving the card's field did not bring back the window that was in front".into());
+    }
+    Ok("ok: a press on the card's field gives the card the keyboard, and leaving it gives it back".into())
+}
+
+/// Whether an exception that the system throws on a worker of the runtime can be caught, as the web view library does for
+/// an answer to a page that is gone. A build that cannot do it ends here, and the smoke test with it (`crate::panics`).
+#[cfg(target_os = "macos")]
+fn catches_the_system() -> bool {
+    tauri::async_runtime::block_on(tauri::async_runtime::spawn(async {
+        let none = objc2_foundation::NSArray::<objc2_foundation::NSObject>::new();
+        let asked = std::panic::AssertUnwindSafe(|| {
+            // SAFETY: NSArray's own method. There is no sixth object, so it throws and gives nothing back.
+            let _: *mut objc2::runtime::AnyObject = unsafe { objc2::msg_send![&*none, objectAtIndex: 5usize] };
+        });
+        objc2::exception::catch(asked).is_err()
+    }))
+    .unwrap_or(false)
 }
 
 /// `--smoke-test --share-check`: the real Share Check in the smoke test's isolation (its own folder, no account, a
@@ -724,7 +942,65 @@ mod tests {
         // One that cannot (before 2004, or session 0): only the windows the policy hides are left out of the check.
         assert_eq!(windows_capture_problem(&[("overlay", Some(Shown)), ("assist", Some(Shown))], false), None);
         assert!(windows_capture_problem(&[("overlay", Some(Shown)), ("pill", Some(Hidden))], false).unwrap().starts_with("recording controls"), "the shown ones are still checked");
+        // Every wrong one is named, not the first alone.
+        let both = windows_capture_problem(&[("overlay", Some(Shown)), ("assist", Some(Shown))], true).unwrap();
+        assert!(both.contains("captions: ") && both.contains("; Live Assist card: "), "{both}");
         assert!(![EXIT_WINDOW_FAILED, EXIT_TIMED_OUT, EXIT_MAC_APP, EXIT_STALLED, EXIT_PERMISSIONS_HUNG, EXIT_CHECK_FAILED, EXIT_CHECK_SKIPPED, EXIT_CHECK_BROKEN].contains(&EXIT_CAPTURE_POLICY), "its own code");
+    }
+
+    #[test]
+    fn a_recording_that_lost_a_second_is_a_problem() {
+        let ran = Duration::from_secs(20);
+        assert_eq!(recording_problem(ran, 19_700, [19_600, 19_500]), None);
+        assert!(recording_problem(ran, 18_000, [18_000, 18_000]).unwrap().contains("ran for 20000 ms"), "it ended before");
+        assert!(recording_problem(ran, 19_900, [19_900, 17_000]).unwrap().contains("17000 ms of this computer"), "a hole on one side");
+        assert!(recording_problem(ran, 0, [0, 0]).is_some());
+        let others = [EXIT_WINDOW_FAILED, EXIT_TIMED_OUT, EXIT_MAC_APP, EXIT_STALLED, EXIT_PERMISSIONS_HUNG, EXIT_CAPTURE_POLICY, EXIT_STACK, EXIT_ON_SCREEN, crate::package_check::EXIT_FAILED];
+        assert!(!others.contains(&EXIT_PAGE_LOST));
+        // On both systems, before the checks of one of them, and never passed over at the end.
+        let code = include_str!("smoke.rs");
+        let drive = &code[code.find("pub fn drive(").unwrap()..code.find("pub fn recording_problem(").unwrap()];
+        let asked = drive.find("let outlived = recording_outlives_its_pages(&app, &dir, &labels);").unwrap();
+        assert!(asked < drive.find("overlay::macos::window_facts").unwrap());
+        assert!(drive.find("if outlived.is_err() {\n            finish(&dir, EXIT_PAGE_LOST);").unwrap() < drive.find("app.exit(0)").unwrap());
+    }
+
+    /// The tone the smoke test records, for a moment: both sides, their whole length, in the files of every recording.
+    #[test]
+    fn the_smoke_test_s_recording_has_sound_on_both_sides_for_as_long_as_it_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let capture = crate::audio::CaptureController::default();
+        let started = Instant::now();
+        capture.start_tone(dir.path()).unwrap();
+        std::thread::sleep(Duration::from_millis(2_500));
+        let ran = started.elapsed();
+        let output = capture.stop().unwrap().unwrap().output;
+        assert_eq!(recording_problem(ran, output.duration_ms, output.speech_ms), None);
+        assert!(output.speech_ms.iter().all(|ms| *ms >= 2_000) && output.primary.is_file(), "{output:?}");
+    }
+
+    #[test]
+    fn the_windows_smoke_test_asks_windows_whether_each_window_is_on_the_screen() {
+        assert_eq!(on_screen_problem(&[(MAIN, Some(true)), ("overlay", Some(true))], true, "after they were shown"), None);
+        // The captions and the card as they were from November to December 2026: built, drawn, and hidden.
+        let gone = on_screen_problem(&[(MAIN, Some(true)), ("overlay", Some(false)), ("assist", Some(false)), ("pill", Some(true))], true, "after they were shown");
+        assert_eq!(gone.unwrap(), "not on the screen after they were shown: overlay, assist");
+        // The recording controls put away, then back by a change of their style.
+        let back = on_screen_problem(&[("overlay", Some(false)), ("pill", Some(true))], false, "after they were put away");
+        assert_eq!(back.unwrap(), "still on the screen after they were put away: pill");
+        assert!(on_screen_problem(&[("overlay", None)], true, "").is_some() && on_screen_problem(&[("overlay", None)], false, "").is_some(), "one that could not be asked is no yes");
+        let others = [EXIT_WINDOW_FAILED, EXIT_TIMED_OUT, EXIT_MAC_APP, EXIT_STALLED, EXIT_PERMISSIONS_HUNG, EXIT_CHECK_FAILED, EXIT_CHECK_SKIPPED, EXIT_CHECK_BROKEN, EXIT_CAPTURE_POLICY, EXIT_STACK];
+        assert!(!others.contains(&EXIT_ON_SCREEN));
+        // Asked on the built app, on the screen and put away, each time after the changes too.
+        let code = include_str!("smoke.rs");
+        let steps = [
+            "check(true, \"after they were shown\");\n            change();\n            check(true,",
+            "HideReason::Person, true);\n            check(false, \"after they were put away\");\n            change();\n            check(false,",
+            "HideReason::Person, false);\n            let reads = check(true,",
+        ];
+        for step in steps {
+            assert_eq!(code.matches(step).count(), 1, "{step}");
+        }
     }
 
     /// The main window as a Mac builds it: tao's class (KVO's once its content is in), titled, closable, miniaturizable,

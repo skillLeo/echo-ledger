@@ -40,6 +40,8 @@ pub mod net;
 pub mod notifications;
 pub mod overlay;
 pub mod owner;
+pub mod page_life;
+pub mod panics;
 pub mod pending;
 pub mod playback_cache;
 pub mod permissions;
@@ -706,6 +708,10 @@ impl AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before every other hook. A debug build goes on after a panic, so that it can be looked at.
+    if !cfg!(debug_assertions) {
+        panics::end_the_app();
+    }
     // Explicit crypto provider before any TLS use (reqwest/websocket would otherwise disagree).
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -726,6 +732,15 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     {
         builder = builder.menu(app_menu::build).activate_ignoring_other_apps(app_life::takes_focus_at_launch(autostart, smoke_dir.is_some()));
+    }
+    // A page whose process ended (Windows: `page_life::watch`).
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.on_web_content_process_terminate(|page| {
+            if let Some(window) = page.app_handle().get_webview_window(page.label()) {
+                page_life::ended(window);
+            }
+        });
     }
     let app = builder
         .plugin(shortcuts::plugin())
@@ -1398,7 +1413,12 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         // A recording's window in front, or not: while one is, the menu bar's commands on the main window's chosen
         // recordings wait (native_menu::picked).
-        WindowEvent::Focused(on) => recording_window::focused(window.label(), *on),
+        WindowEvent::Focused(on) => {
+            recording_window::focused(window.label(), *on);
+            if *on && window.label() == lifecycle::MAIN {
+                page_life::main_in_front(window);
+            }
+        }
         WindowEvent::Destroyed => {
             recording_window::focused(window.label(), false);
             privacy::destroyed(window.app_handle(), window.label());
