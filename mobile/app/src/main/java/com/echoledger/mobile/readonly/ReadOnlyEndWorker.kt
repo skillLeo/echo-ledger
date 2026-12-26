@@ -41,7 +41,11 @@ class ReadOnlyEndWorker(context: Context, params: WorkerParameters) : CoroutineW
                     note.gone(call)
                 } catch (e: ApiException) {
                     // 404: it is gone. Any other lasting no stays written down for the next start of the app.
-                    if (e.status == 404) note.gone(call) else if (!UploadWorker.isPermanent(e.status)) done = false
+                    if (e.status == 404) {
+                        note.gone(call)
+                    } else if (!UploadWorker.isPermanent(e.status)) {
+                        done = false
+                    }
                 } catch (_: IOException) {
                     done = false
                 }

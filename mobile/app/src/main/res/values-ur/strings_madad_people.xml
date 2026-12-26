@@ -181,7 +181,7 @@
     <string name="md_pe_why_ai">کالز ابھی پڑھی نہیں جا سکتیں۔</string>
     <string name="md_pe_why_credits">اس مہینے کے AI کریڈٹس ختم ہو گئے۔</string>
     <string name="md_pe_why_storage">اسٹوریج بھر گئی ہے۔ پہلے جگہ بنائیں۔</string>
-    <string name="md_pe_why_kind">صرف PDF، Word (.docx)، ٹیکسٹ اور Markdown فائلیں شامل کی جا سکتی ہیں۔</string>
+    <string name="md_pe_why_kind">صرف PDF، Word \u2066(.docx)\u2069، ٹیکسٹ اور Markdown فائلیں شامل کی جا سکتی ہیں۔</string>
     <string name="md_pe_why_large">یہ فائل بہت بڑی ہے۔</string>
     <string name="md_pe_why_file">یہ فائل نہیں کھل سکی۔</string>
 

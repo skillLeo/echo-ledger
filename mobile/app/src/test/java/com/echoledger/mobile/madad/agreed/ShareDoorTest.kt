@@ -106,7 +106,8 @@ class ShareDoorTest : AppTest() {
     fun `the server is asked for this call's agreement, its page and one address`() = runBlocking {
         val api = ApiClient(server.baseUrl, emptyList(), token = "t")
         assertNull("nothing is saved yet", api.callAgreement("01J0000000000000000000CALL"))
-        val saved = """{"data":{"agreement":"01J00000000000000000AGREED","version":2,"langs":["en","ar"],"agreed_at":"2026-12-22T08:09:32.000000Z","taken_back":false}}"""
+        val saved =
+            """{"data":{"agreement":"01J00000000000000000AGREED","version":2,"langs":["en","ar"],"agreed_at":"2026-12-22T08:09:32.000000Z","taken_back":false}}"""
         server.on("GET", "/api/madad/calls/01J0000000000000000000CALL/agreement", FakeServer.json(200, saved))
         assertEquals(
             SavedAgreement("01J00000000000000000AGREED", "2026-12-22T08:09:32.000000Z"),
