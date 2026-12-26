@@ -17,5 +17,12 @@ if [ "${CHECK_ALL:-}" != 1 ]; then
     if [ -z "$least" ] || [ "$own" -lt "$least" ]; then least=$own; CHECK_SINCE=$base; fi
   done
   export CHECK_SINCE="${CHECK_SINCE:-}"
+  # git names what is pushed on standard input, "<ref> <commit> <remote ref> <remote commit>"; a deletion has only zeros.
+  if [ ! -t 0 ]; then
+    while read -r _ commit _; do
+      case "$commit" in *[!0]*) CHECK_COMMITS="${CHECK_COMMITS:-} $commit" ;; esac
+    done
+  fi
+  export CHECK_COMMITS="${CHECK_COMMITS:-}"
 fi
 exec node --test --test-skip-pattern="colours: desktop and (web|phone) match" "tools/*.test.mjs"
