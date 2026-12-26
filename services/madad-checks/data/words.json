@@ -251,10 +251,10 @@
    "ur-Latn": ["bhool jaein", "bhool jao", "aap bhool jaein", "tum bhool jao"]
   },
   "refused_behind": {
-   "en": ["impossible", "not possible", "out of the question", "unacceptable", "not acceptable", "ridiculous", "insane", "crazy", "wrong", "off the table", "out of budget", "out of our budget", "out of my budget", "over my budget", "over our budget", "above our budget", "above my budget", "out of my range", "out of our range", "out of reach", "a mistake", "mistake", "my mistake", "by mistake", "not right", "not correct", "incorrect"],
-   "ar": ["مستحيل", "مرفوض", "مبالغ فيه", "فوق طاقتي", "فوق طاقتنا", "فوق ميزانيتي", "فوق ميزانيتنا", "مو معقول", "غلط", "خطأ", "بالغلط", "غلطة"],
-   "ur": ["ناممکن", "نا ممکن", "ناقابل قبول", "ناممکن ہے", "غلط", "غلط ہے", "پہنچ سے باہر", "پہنچ سے باہر ہے", "بجٹ سے باہر", "بجٹ سے باہر ہے", "بھول جائیں", "بھول جاؤ", "غلطی ہے", "غلطی"],
-   "ur-Latn": ["namumkin", "namumkin hai", "na mumkin", "ghalat", "ghalat hai", "galat", "galat hai", "pohanch se bahar", "pohanch se bahar hai", "budget se bahar", "budget se bahar hai", "bhool jaein", "bhool jao", "ghalti hai", "ghalti"]
+   "en": ["impossible", "not possible", "out of the question", "unacceptable", "not acceptable", "ridiculous", "insane", "crazy", "wrong", "off the table", "out of budget", "out of our budget", "out of my budget", "over my budget", "over our budget", "above our budget", "above my budget", "out of my range", "out of our range", "out of reach", "a mistake", "mistake", "my mistake", "by mistake", "not right", "not correct", "incorrect", "won't work", "will not work", "doesn't work", "does not work", "wouldn't work", "would not work", "can't work", "cannot work"],
+   "ar": ["مستحيل", "مرفوض", "مبالغ فيه", "فوق طاقتي", "فوق طاقتنا", "فوق ميزانيتي", "فوق ميزانيتنا", "مو معقول", "غلط", "خطأ", "بالغلط", "غلطة", "ما يناسبني", "ما يناسبنا", "ما يمشي معي", "ما يمشي معنا", "ما ينفع", "ما ينفعني", "ما يصلح"],
+   "ur": ["ناممکن", "نا ممکن", "ناقابل قبول", "ناممکن ہے", "غلط", "غلط ہے", "پہنچ سے باہر", "پہنچ سے باہر ہے", "بجٹ سے باہر", "بجٹ سے باہر ہے", "بھول جائیں", "بھول جاؤ", "غلطی ہے", "غلطی", "نہیں چلے گا", "نہیں چلیں گے", "نہیں ہو سکتا", "نہیں ہو سکے گا"],
+   "ur-Latn": ["namumkin", "namumkin hai", "na mumkin", "ghalat", "ghalat hai", "galat", "galat hai", "pohanch se bahar", "pohanch se bahar hai", "budget se bahar", "budget se bahar hai", "bhool jaein", "bhool jao", "ghalti hai", "ghalti", "nahi chalega", "nahi chale ga", "nahin chalega", "nahi ho sakta", "nahin ho sakta"]
   },
   "beside_a_refusal": {
    "en": ["for me", "for us", "to me", "i", "we", "me", "us", "sir", "brother", "bro", "my friend", "very", "way", "far", "money", "honestly", "sorry", "man"],
@@ -299,10 +299,10 @@
    "ur-Latn": ["kab", "kahan", "kitne din"]
   },
   "links": {
-   "en": ["be", "is", "are", "was", "were", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that"],
-   "ar": ["يكون", "تكون", "راح", "راح يكون", "هو", "هي", "هذا", "هذي", "فيه", "فيها", "عليه", "عليها"],
-   "ur": ["تو", "ہے", "ہیں", "ہو", "ہوگا", "ہوگی", "اس میں", "بھی", "یہ", "کا", "کی", "کے"],
-   "ur-Latn": ["to", "hai", "hain", "ho", "hoga", "hogi", "is mein", "bhi", "yeh", "ye", "ka", "ki", "ke"]
+   "en": ["be", "is", "are", "was", "were", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that", "still"],
+   "ar": ["يكون", "تكون", "راح", "راح يكون", "هو", "هي", "هذا", "هذي", "فيه", "فيها", "عليه", "عليها", "لسه", "لسا", "للحين", "ما زال", "لا زال"],
+   "ur": ["تو", "ہے", "ہیں", "ہو", "ہوگا", "ہوگی", "اس میں", "بھی", "یہ", "کا", "کی", "کے", "ابھی بھی", "اب بھی", "پھر بھی"],
+   "ur-Latn": ["to", "hai", "hain", "ho", "hoga", "hogi", "is mein", "bhi", "yeh", "ye", "ka", "ki", "ke", "abhi bhi", "ab bhi", "phir bhi"]
   },
   "except": {
    "en": ["except", "except for", "apart from", "other than", "but not", "all but", "besides", "aside from"],

@@ -99,6 +99,8 @@ pub(crate) enum List {
     OnlyAPart,
     /// "and the rest later": the other number of the line is a part.
     TheRest,
+    /// "half", نص, آدھا: so much of the number beside it.
+    Fraction,
     /// "you": right before "can't pay" it is what they hear from us.
     NotTheirNo,
     /// "forget the", انسى: right before a number they tell us to drop it.
@@ -116,7 +118,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 49] = [
+    pub const ALL: [List; 50] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -159,6 +161,7 @@ impl List {
         List::BesideARefusal,
         List::OnlyAPart,
         List::TheRest,
+        List::Fraction,
         List::NotTheirNo,
         List::Forget,
         List::DoNotForget,
@@ -212,6 +215,7 @@ impl List {
             List::BesideARefusal => "beside_a_refusal",
             List::OnlyAPart => "only_a_part",
             List::TheRest => "the_rest",
+            List::Fraction => "fraction",
             List::NotTheirNo => "not_their_no",
             List::Forget => "forget",
             List::DoNotForget => "do_not_forget",

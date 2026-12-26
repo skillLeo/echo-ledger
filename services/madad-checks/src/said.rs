@@ -12,7 +12,7 @@ use crate::known::{Known, Named};
 use crate::line::Seen;
 use crate::look::{Act, Answer, Is, Pointed, Use};
 use crate::pack::{Topic, TopicKind};
-use crate::quiet::quiet_when;
+use crate::quiet::{self, quiet_when};
 use crate::rules;
 use crate::value;
 use crate::words::{self, List};
@@ -195,8 +195,10 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     // "4,500 زیادہ نہیں": in Urdu the "not" of the word stands behind it.
     let is_turned_at = |word: &Range<usize>| nos.get(word.end) == Some(&true) && !seen.begins_a_part(word.end);
     let is_too_much = rejected.iter().any(|word| is_tied(word) && judged[word.clone()].contains(&true)) || judges.iter().any(|judge| is_tied(judge) && is_turned_at(judge));
-    // Not "4,500 I can't pay more", and not "that is wrong, it is 4,500".
-    let is_the_last_word = |word: &Range<usize>| is_tied(word) && word.end == clause.end;
+    // Not "4,500 I can't pay more", and not "that is wrong, it is 4,500". "4,500 won't work for me" ends with the refusal too.
+    let beside = marks(&[List::BesideARefusal]);
+    let its_end = (place.end..clause.end).rev().take_while(|word| beside[*word]).last().unwrap_or(clause.end);
+    let is_the_last_word = |word: &Range<usize>| is_tied(word) && (its_end..=clause.end).contains(&word.end);
     // "You can't pay 4,500" is no "we can't", and "I won't forget the 4,500", "let's not forget it" no "forget".
     let not_theirs = places(&[List::NotTheirNo]);
     let is_kept = |word: &Range<usize>| seen.every_not().any(|not| clause.contains(&not.start) && not.end <= word.start && word.start - not.end <= NOT_BEFORE_IT && !nos[not.start]);
@@ -225,17 +227,20 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     Some(Refusal { is_sure: is_all && !is_turned, by })
 }
 
-/// It is our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.
+/// It is our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny is none, and
+/// neither is what we only ask back: "is it 3,500 now?". "Would 4,500 work for you?" offers it.
 fn is_our_number(known: &Known, at: usize, fact: usize, topic: Option<&String>) -> bool {
     let number = &known.lines[at].line.facts[fact];
     let ours = |before: &Seen| {
+        let asks_back = |fact: &String| before.line.facts.iter().position(|own| own.id == *fact).is_none_or(|fact| quiet::is_about_what_was_said(before, fact));
         if before.answer().is_some() {
-            let mut same = before.said.iter().filter(|said| topic == Some(&said.topic.id) && !said.asked).peekable();
+            let is_none = |said: &Said| said.asked && said.fact_id.as_ref().is_none_or(asks_back);
+            let mut same = before.said.iter().filter(|said| topic == Some(&said.topic.id) && !is_none(said)).peekable();
             same.peek()?;
             return Some(same.any(|said| said.value.value == number.value));
         }
         let denied = before.denied();
-        let is_it = |at: usize, ours: &Fact| ours.kind == number.kind && ours.value == number.value && !denied.contains(&at) && !before.is_asked(&before.places[at], false);
+        let is_it = |at: usize, ours: &Fact| ours.kind == number.kind && ours.value == number.value && !denied.contains(&at) && !(before.is_asked(&before.places[at], false) && quiet::is_about_what_was_said(before, at));
         before.numbers().any(|(at, ours)| is_it(at, ours)).then_some(true)
     };
     known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours) == Some(true)
@@ -271,7 +276,11 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
         let mut percents = seen.numbers().filter(|(other, fact)| *other != at && fact.kind == "percent").map(|(other, _)| between(&seen.places[other], word));
         percents.any(|words| words <= 1 && words < between(place, word))
     };
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !is_its_side(at) && !(list == List::Part && is_of_a_percent(at) && is_agreed()));
+    // "5,000 riyals, 50 percent now and the rest on Thursday": they only say how they pay it.
+    let shares = std::cell::OnceCell::new();
+    let is_how_it_is_paid = |word: &Range<usize>| shares.get_or_init(|| seen.shares_of(at))[word.start];
+    let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && ((list == List::Part && is_of_a_percent(word)) || is_how_it_is_paid(word)) && is_agreed();
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [
         ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),

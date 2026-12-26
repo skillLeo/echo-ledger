@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::look::{Act, Answer, Looked};
 use crate::said::Said;
 use crate::soft_yes::NoDay;
-use crate::value::{is_day, is_number};
+use crate::value::{self, is_day, is_number};
 use crate::words::{self, List};
 
 pub(crate) struct Seen {
@@ -387,6 +387,39 @@ impl Seen {
         // An engine that writes no comma: "okay 4,500 riyals when can you start?"
         let is_behind = |at: &Range<usize>| at.start >= number.end && at.start < own.end;
         !is_asked && (own.end < sentence.words.end || when.iter().any(is_behind) || places(&[List::AsksFirst]).iter().any(|at| at.len() > 1 && is_behind(at)))
+    }
+
+    /// "5,000 riyals, *50 percent now and the rest on Thursday*", "…, *half now and half later*", "…, *2,500 now and the rest later*": the
+    /// words that only say how this number is paid, because they stand behind a share of it, or with one in another part of the line.
+    /// "5,000 riyals now and the rest on Thursday" has none: there it is a part itself.
+    pub fn shares_of(&self, number: usize) -> Vec<bool> {
+        let (place, count) = (&self.places[number], self.words.len());
+        let size = |fact: &Fact| fact.value.as_ref().and_then(serde_json::Value::as_f64);
+        let whole = size(&self.line.facts[number]);
+        let is_less = |fact: &Fact| matches!(fact.kind.as_str(), "amount" | "number") && whole.zip(size(fact)).is_some_and(|(whole, less)| less < whole && value::is_near(whole, less));
+        let numbers = self.numbers().filter(|(at, fact)| *at != number && (fact.kind == "percent" || is_less(fact))).map(|(at, _)| self.places[at].clone());
+        let shares = words::marks(count, numbers.chain(words::places(&[List::Fraction], &self.words, self.lang)));
+        let behind = (place.end..count).find(|word| shares[*word]).unwrap_or(count);
+        let mut marks = vec![false; count];
+        marks[behind..].fill(true);
+        let (own, mut from) = (self.clause(place), 0);
+        while from < count {
+            let part = self.clause(&(from..from + 1));
+            from = part.end;
+            if part != own && shares[part.clone()].contains(&true) {
+                marks[part].fill(true);
+            }
+        }
+        marks
+    }
+
+    /// Every word about a part of a price says how this number is paid, and there is one.
+    pub fn is_paid_in_parts(&self, number: usize) -> bool {
+        let mut parts = words::places(&[List::Part, List::Sends], &self.words, self.lang).peekable();
+        parts.peek().is_some() && {
+            let shares = self.shares_of(number);
+            parts.all(|part| shares[part.start])
+        }
     }
 
     /// Behind a comma or the end of a sentence they ask for a better price: "5,000 is too much, *can you do better?*", "…, *can you do
