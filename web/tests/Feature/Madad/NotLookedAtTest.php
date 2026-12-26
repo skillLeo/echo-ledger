@@ -160,7 +160,8 @@ it('asks who made it, and takes only the hand of the person for a look', functio
     packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 770, 'unit' => 'riyal'], ...$made]);
     $pack = (string) json_encode(CallPack::of($file->fresh()));
 
-    expect([str_contains($pack, '770'), str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
+    // As a number of its own: the id of a row holds any three digits by chance.
+    expect([preg_match('/(?<![0-9A-Za-z])770(?![0-9A-Za-z])/', $pack) === 1, str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
 })->with([
     'read in a finished call' => [['made_by' => 'after_call'], false],
     'read in an old call' => [['made_by' => 'import'], false],
@@ -178,7 +179,8 @@ it('uses what the person says to it, in whatever order the taps come', function 
     $pack = CallPack::of($file->fresh());
 
     expect(array_column($pack['topics'], null, 'id')['discount']['last']['value']['value'] ?? null)->toBe($value)
-        ->and(str_contains((string) json_encode($pack), '770'))->toBe($value === 770);
+        // As a number of its own: the id of a row holds any three digits by chance.
+        ->and(preg_match('/(?<![0-9A-Za-z])770(?![0-9A-Za-z])/', (string) json_encode($pack)))->toBe($value === 770 ? 1 : 0);
 })->with([
     'nothing yet' => [fn (ProjectFacts $door, string $id, Closure $fix) => null, null],
     'Right, two times' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $door->confirm($id)], 770],
