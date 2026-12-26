@@ -399,6 +399,16 @@ test('the pretend model translates what the live engine left open, and only then
   }
 });
 
+test('a call without a file has answers of the pretend model too, for a practice asks it', () => {
+  const script = readCall('ten-lines');
+  assert.equal(script.file, undefined);
+  const looks = looksOf(script);
+  const writes = (question) => looks.find(({ asks }) => !asks || question.includes(asks))?.writes;
+  assert.equal(JSON.parse(writes('{"line":{"side":"them","lang":"en","text":"A line."}}')).act, 'small_talk');
+  const line = script.lines.find(({ translated }) => translated);
+  assert.equal(writes(`<line>\n${line.text}\n</line>`), line.translated);
+});
+
 test('15 without a mark is the silent mistake, also when 50 stands there in the end', () => {
   const white = only(({ type, data }) => type === 'line.settled' && data.line.id === 'l-11', ({ line }) => ({ line: { ...line, facts: line.facts.map((fact) => ({ ...fact, state: 'clear' })) } }));
   assert.ok(missing(white).includes('never 15 without a mark'));
