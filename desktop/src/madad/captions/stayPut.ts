@@ -81,8 +81,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   /** Lines with free room above them: what is left of the place of a line that was taken back. */
   const holes = new Map<HTMLElement, number>();
   /** Lines far above those that are seen, while the page goes on with the talk. What nobody sees of them is not drawn
-   *  (captionBox.css), so a word costs after three hours what it costs in a new call. Their words stay as they are: whoever
-   *  copies them or listens to the screen has them all. */
+   *  (captionBox.css), so they add little to what a new word costs. Their words stay as they are: whoever copies them or
+   *  listens to the screen has them all. */
   const far = new Set<HTMLElement>();
 
   let at: Look | undefined;

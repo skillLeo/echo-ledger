@@ -193,7 +193,7 @@ if (options.mistakes) {
     const about = { test: `${test.number}`, name: `${test.name}. Mistake: ${mistake.what}`, problems: [], pictures: [] };
     await withPage(mistake, async (address) => {
       for (const engine of engines) {
-        if (test.not?.[engine]) continue;
+        if (test.not?.[engine] || (mistake.engine && mistake.engine !== engine)) continue;
         const good = sound.get(`${test.number} ${engine}`) ?? { result: "BROKEN", problems: ["it did not run"] };
         const found = await runTest(test, engine, address, `-mistake-${i + 1}`);
         say({ ...about, engine, ...verdict(good, found), pictures: found.pictures });
