@@ -118,6 +118,17 @@ it('says nothing about a new call that is read by itself, and offers no Stop for
     expect(oldPageWords($page->call('$refresh')->html()))->toContain('Read earlier calls')->toContain('That is not enough')->not->toContain('Stop')->not->toContain('Reading earlier calls');
 });
 
+it('says that a call is too long and asks no price for it, in both languages', function (string $locale, string $says) {
+    app()->setLocale($locale);
+    readJobShut(fn (): array => readJobCall($this->w, READ_CALL_JOB, ['started_at' => now()->subMonth(), 'ended_at' => now()->subMonth()->addHours(3), 'duration_ms' => 3 * 3_600_000]));
+    $page = Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id]);
+
+    expect(oldPageWords($page->html()))->toEndWith($says)->not->toContain('$')->and($page->html())->not->toContain('data-old-yes', 'role="status"');
+    // Beside one that can be read, only that one has a price.
+    oldPageCall($this->w, 2);
+    expect(oldPageWords(Livewire::test(OldCalls::class, ['clientId' => $this->w['client']->id])->html()))->toContain($says)->toContain('$0.20')->not->toContain('$1.40');
+})->with([['en', '1 call is too long to be read to its end.'], ['ur', '1 کال اتنی لمبی ہے کہ آخر تک نہیں پڑھی جا سکتی۔']]);
+
 it('says why nothing can be read', function () {
     oldPageCall($this->w, 1);
     $this->w['client']->update(['ai_notes' => false]);

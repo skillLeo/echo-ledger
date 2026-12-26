@@ -2070,9 +2070,10 @@ async fn the_highest_price_is_set_aside() {
     call.sayings.stop(&id);
     assert!(most > 40_000 && call.money.used() == 0, "{most}: it was never sent");
 
-    // Enough for one and for what it really costs, not for two. The next question is a little longer.
-    let cents = (most + KNOWN).div_ceil(10_000) + 1;
-    assert!(cents * 10_000 < 2 * most, "{most}");
+    // Enough for one and for what it really costs, not for two. The next question is a little longer. Of every cent of a call three
+    // quarters are for sentences, the rest is kept for the checks.
+    let cents = (most + KNOWN).div_ceil(7_500) + 1;
+    assert!(cents * 7_500 < 2 * most, "{most}");
     let mut call = Call::empty(&claude, cents);
     call.open("p_james", "ar", "en");
     call.pack(&pack_with(&json!([a_rule()])));

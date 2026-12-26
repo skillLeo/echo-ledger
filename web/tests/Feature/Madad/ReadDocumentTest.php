@@ -28,6 +28,7 @@ beforeEach(fn () => madadOpen(base_path('routes/madad')));
 require_once dirname(__DIR__, 2).'/Support/left_behind.php';
 require_once __DIR__.'/Support/page_answers.php';
 require_once __DIR__.'/Support/page_pdf.php';
+require_once __DIR__.'/Support/photos.php';
 require_once __DIR__.'/Support/project_papers.php';
 require_once __DIR__.'/Support/madad_routes.php';
 
@@ -48,6 +49,16 @@ function samplePaper(string $name): string
 
 describe('the words of a page that code cannot read', function (): void {
     beforeEach(fn () => everyPageHasAPicture());
+
+    it('are asked for with the kind that the picture is: a page is a PNG, a photo a JPEG', function (): void {
+        $reader = wordReader([[wordsOfPage(1, 'x')], [wordsOfPage(1, 'x')]]);
+        $booked = [];
+        $reader->of('%PDF-1.7', [1], payInto($booked));
+        $reader->ofPhoto(phonePhoto(), payInto($booked));
+
+        expect(array_map(static fn (array $sent): array => array_diff_key($sent['messages'][0]['content'][1]['source'], ['data' => 1]), $reader->sent))
+            ->toBe([['type' => 'base64', 'media_type' => 'image/png'], ['type' => 'base64', 'media_type' => 'image/jpeg']]);
+    });
 
     it('are copied from its picture, and never from the file', function (): void {
         $reader = wordReader([[wordsOfPage(2, "عرض السعر\nالموقع ٥٠٠٠ ريال"), wordsOfPage(4, '')]]);
@@ -218,6 +229,22 @@ it('shows the person the page a fact came from, and keeps nothing', function () 
         ->and(leftBehind('el-pdf-*', $kept))->toBe([]);
     foreach ([3, 0, 'x', '1.5', '-1'] as $page) {
         $this->getJson(pageAddress($file, $page))->assertNotFound();
+    }
+});
+
+it('shows a photo of a paper as its page 1, upright, also on a server that cannot draw pages', function () {
+    [$device, $token] = $this->enroll();
+    madadFlag('md_people', true);
+    pretendPoppler([]);
+    $file = projectPaper($device, phonePhoto(), 'image/jpeg');
+    $this->asToken($token);
+
+    $answer = $this->get(pageAddress($file))->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('X-Content-Type-Options', 'nosniff');
+    $picture = imagecreatefromstring((string) $answer->getContent());
+    expect(getimagesizefromstring((string) $answer->getContent()))->toMatchArray([300, 600, 'mime' => 'image/png'])->and(imagecolorat($picture, 150, 5) >> 16)->toBeGreaterThan(200)->and(imagecolorat($picture, 150, 5) & 0xFF)->toBeLessThan(60)
+        ->and($answer->getContent())->not->toContain('GPS')->and($answer->headers->get('Cache-Control'))->toContain('no-store');
+    foreach ([[$file, 2], [projectPaper($device, 'no picture', 'image/png'), 1], [projectPaper($device, pictureThatSays(5_001, 5_000), 'image/png'), 1]] as [$none, $page]) {
+        $this->getJson(pageAddress($none, $page))->assertNotFound()->assertJsonPath('code', 'page_not_found');
     }
 });
 

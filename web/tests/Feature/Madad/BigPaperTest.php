@@ -153,7 +153,7 @@ it('is read to its last page after the yes, and an order in the middle of it mak
         // Its own ten lines and twenty before them: the last question is no longer than the fifth.
         ->and(max(array_map(count(...), $this->model->asked)))->toBe(30)
         ->and($this->numbers->sent)->toHaveCount(3)
-        ->and(paperPaid())->toBe(['client_file' => 3, 'client_paper_facts' => BIG_PAGES / 5])
+        ->and(paperPaid())->toBe(['client_paper_facts' => BIG_PAGES / 5, 'client_paper_pages' => 3])
         ->and(paperFacts($this->paper))->toBe(['P3:L1 website-price 5000 ok', 'P250:L1 logo-price 900 ok', 'P'.BIG_PAGES.':L1 app-price 7000 ok']);
     expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $this->paper->id)->pluck('status')->unique()->all())->toBe(['offered']);
 

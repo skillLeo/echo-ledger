@@ -15,6 +15,7 @@ use App\Exceptions\ApiError;
 use App\Jobs\HoldRequestUploadJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientFile;
 use App\Models\Recording;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
@@ -687,8 +688,10 @@ final class RequestLinks
             if ($project === null) {
                 $this->refuse($upload, self::NEEDS_PROJECT);
             }
-            $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, $mime, $upload->size_bytes, $upload->link->user_id);
-            $upload->update(['client_file_id' => $file->id]);
+            // Saved in the same moment as its place: whoever looks at the new file, as Madad does before it reads one, sees that
+            // somebody else sent it.
+            app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, $mime, $upload->size_bytes, $upload->link->user_id,
+                stored: static fn (ClientFile $file): bool => $upload->update(['client_file_id' => $file->id]));
         } finally {
             @unlink($plain);
         }

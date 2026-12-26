@@ -6,7 +6,9 @@ namespace App\Services\Madad\Reading;
 
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\RequestUpload;
 use App\Models\User;
+use App\Services\Documents\DocumentText;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\ProjectFacts;
 use Closure;
@@ -18,7 +20,7 @@ use Throwable;
 /**
  * Which papers of a project are read for facts, and when; the queue, its order and who may ask are those of the calls
  * (ReadForFacts). A new paper is read by itself when it has at most PaperPrice::BY_ITSELF pages and fits into what is left of
- * the month. A longer one, every older one and every one that came through a request link is only counted, which costs
+ * the month; a photo of a paper has one page. A longer one, every older one and every one that came through a request link is only counted, which costs
  * nothing: the person sees the price first.
  *
  * @phpstan-import-type Going from CallReader
@@ -47,6 +49,15 @@ final class ReadPapers
         }
         if ((is_string($from) || $isReady) && ReadForFacts::isOpen()) {
             self::later($paper->id, static fn (self $papers) => $papers->arrived($paper->id));
+        }
+    }
+
+    /** RequestUpload::saved: what somebody sent through a link is a file of the project now. A photo of theirs was not stored before. */
+    public static function sent(RequestUpload $upload): void
+    {
+        $paper = $upload->wasChanged('client_file_id') ? $upload->client_file_id : null;
+        if ($paper !== null && ReadForFacts::isOpen()) {
+            self::later($paper, static fn (self $papers) => $papers->arrived($paper));
         }
     }
 
@@ -88,18 +99,19 @@ final class ReadPapers
     }
 
     /**
-     * What it costs to read the papers of a file that wait for the person, or [$only] one of them: asked before anything is
+     * What it costs to read the papers of a file that wait for the person, or [$only] some of them: asked before anything is
      * paid. Those that nobody counted yet are counted now, by a job and for nothing; ask again while there are some.
      *
+     * @param  list<string>|string|null  $only
      * @return array{papers: int, pages: int, usd: float, counting: int}
      */
-    public function priceOf(Client $file, User $person, ?string $only = null): array
+    public function priceOf(Client $file, User $person, array|string|null $only = null): array
     {
         $papers = $this->mayRead($file, $person) ? $this->waiting($file, $only) : [];
         $counted = array_filter($papers, static fn (array $paper): bool => $paper['pages'] > 0);
         if (count($counted) < count($papers)) {
             foreach (array_filter($papers, static fn (array $paper): bool => $paper['pages'] === null) as $paper) {
-                $this->door($file)->waits([...$paper, 'pages' => 0]);
+                $this->door($file)->waits([...$paper, 'pages' => 0], again: true);
             }
             ReadForFacts::start($file);
         }
@@ -109,11 +121,12 @@ final class ReadPapers
     }
 
     /**
-     * The person says yes to the sum they saw, for all papers that wait for it or for [$only] one.
+     * The person says yes to the sum they saw, for all papers that wait for it or for [$only] some.
      *
+     * @param  list<string>|string|null  $only
      * @return int|null how many wait to be read now; null when it costs more by now than [$seenUsd]: show the new sum
      */
-    public function readOld(Client $file, User $person, float $seenUsd, ?string $only = null): ?int
+    public function readOld(Client $file, User $person, float $seenUsd, array|string|null $only = null): ?int
     {
         if (! $this->mayRead($file, $person)) {
             return 0;
@@ -140,19 +153,25 @@ final class ReadPapers
         if ($paper === null || $file === null || $person === null || ! $this->mayRead($file, $person)) {
             return;
         }
-        // A picture is kept as it is, and nobody reads it yet.
-        $skip = str_starts_with($paper->mime, 'image/') ? 'kind' : null;
+        // A photo is ready before it is stored. sent() comes again when it is.
+        if ($paper->path === null && DocumentText::isImage($paper->mime)) {
+            return;
+        }
         // One that came through a request link is a stranger's: it costs nothing before the person said yes, however short it is.
-        $goesByItself = $paper->request_submission_id === null && $paper->created_at->isAfter(now()->subDays(self::NEW_DAYS));
-        if ($this->door($file)->waits([...PaperReader::source($paper), 'pages' => $goesByItself ? null : 0], skip: $skip, again: $skip === null)) {
+        $isSent = $paper->request_submission_id !== null || RequestUpload::query()->where('client_file_id', $paper->id)->exists();
+        $goesByItself = ! $isSent && $paper->created_at->isAfter(now()->subDays(self::NEW_DAYS));
+        if ($this->door($file)->waits([...PaperReader::source($paper), 'pages' => $goesByItself ? null : 0], again: true)) {
             ReadForFacts::start($file);
         }
     }
 
-    /** @return list<array{source_type: string, client_file_id: string, happened_at: Carbon, pages: int|null}> */
-    private function waiting(Client $file, ?string $only): array
+    /**
+     * @param  list<string>|string|null  $only
+     * @return list<array{source_type: string, client_file_id: string, happened_at: Carbon, pages: int|null}>
+     */
+    private function waiting(Client $file, array|string|null $only): array
     {
-        return array_values(array_filter($this->door($file)->unreadPapers(), static fn (array $paper): bool => $only === null || $paper['client_file_id'] === $only));
+        return array_values(array_filter($this->door($file)->unreadPapers(), static fn (array $paper): bool => $only === null || in_array($paper['client_file_id'], (array) $only, true)));
     }
 
     /** The person's own file, with the page of it and the AI notes on. */

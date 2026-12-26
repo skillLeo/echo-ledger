@@ -17,6 +17,7 @@ use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Spending;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -27,6 +28,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/madad_routes.php';
 require_once __DIR__.'/Support/reading_world.php';
+require_once __DIR__.'/Support/spending.php';
 
 /*
 | Old calls as a source (docs/MADAD_API.md, MM-15c): the price first, the yes to that very sum, how far the reading is, and
@@ -422,4 +424,70 @@ it('opens for the one who made the file and nobody else', function () {
     expect(fn () => OldCalls::of($w['client'], Fx::user())->read(1, 0.2))->not->toThrow(Throwable::class);
     // Asked for by somebody else, nothing waits.
     expect(ClientFactSource::query()->count())->toBe(0);
+});
+
+it('offers only what Madad\'s own month holds too, and never says that credits are missing when they are not', function () {
+    $w = oldCallsFile();
+    spendPlan($w['user'], (int) $w['client']->workspace_id, 'pro');
+    $two = ReadForFacts::priceFor(array_slice(array_column(readJobDoor($w)->unreadCalls(), 'ms'), 0, 2))['usd'];
+    expect(oldCallsAsk($w)->json('data.offer.calls'))->toBe(3);
+
+    spendBooked($w, 'client_paper_facts', 1000 - (int) round(100 * $two));
+    expect(oldCallsAsk($w)->assertJsonPath('data.off', null)->json('data.offer'))->toMatchArray(['calls' => 2, 'usd' => $two]);
+    spendBooked($w, 'client_paper_facts', (int) round(100 * $two) - 1);
+    oldCallsAsk($w)->assertJsonPath('data.offer', null)->assertJsonPath('data.off', ['code' => 'ai_budget_reached', 'message' => Spending::USED_UP]);
+    oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 0.5])->assertForbidden()->assertJsonPath('code', 'ai_budget_reached');
+    expect($this->model->asked)->toBe(0);
+});
+
+it('offers no call that is too long for what one call may cost, and says how many there are', function () {
+    $w = oldCallsFile(2);
+    foreach ([150, 180, 240] as $n => $minutes) {
+        $w['calls'][] = oldCall($w, 3 + $n, minutes: $minutes);
+    }
+    $shown = oldCallsAsk($w)->assertOk()->json('data');
+    expect($shown['too_long'])->toBe(2)->and($shown['price'])->toMatchArray(['calls' => 3, 'minutes' => 210])->and($shown['offer'])->toMatchArray(['calls' => 3]);
+
+    // What the calls cost while they ran counts too: the one of 150 minutes had checks for 40 cents.
+    spendBooked($w, 'call_checks', 40, $w['calls'][2]['session']);
+    $shown = oldCallsAsk($w)->json('data');
+    expect($shown['too_long'])->toBe(3)->and($shown['price']['calls'])->toBe(2);
+    oldCallsAsk($w, '/read', ['calls' => 2, 'usd' => $shown['offer']['usd']])->assertSuccessful();
+    readJobRun();
+    expect($this->model->asked)->toBe(2)->and(oldCallsAsk($w)->json('data'))->toMatchArray(['done' => 2, 'too_long' => 3]);
+});
+
+it('asks for no answer that would be paid and not reach the end: what was read stays', function (int $minutes, int $cost, bool $asks) {
+    $w = oldCallsFile(0);
+    // Only a promise is kept without knowing who made it.
+    $w['calls'][] = oldCall($w, 2, [...oldCallsTwoVoices(), ['A', 'I will send the contract.']], minutes: $minutes);
+    $kept = fn (): array => ClientFact::query()->orderBy('kind')->pluck('kind')->all();
+    oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 1.0])->assertSuccessful();
+    readJobRun();
+    $call = $w['calls'][0];
+    expect($kept())->toBe(['promise'])->and($this->model->asked)->toBe(1);
+    spendBooked($w, 'client_call_facts', $cost, $call['session']);
+
+    $answer = ['recording_id' => $call['session']->id, 'voice' => 'A', 'usd' => 1.0];
+    expect(oldCallsAsk($w)->json('data.questions'))->toHaveCount($asks ? 1 : 0);
+    // A page that still shows the question from before.
+    $asks ? oldCallsAsk($w, '/voice', $answer)->assertSuccessful() : oldCallsAsk($w, '/voice', $answer)->assertConflict()->assertJson(['code' => 'too_long']);
+    readJobRun();
+    expect($this->model->asked)->toBe($asks ? 2 : 1)->and(count($kept()))->toBe($asks ? 3 : 1);
+})->with(['75 minutes, read for 49 cents' => [75, 49, true], '90 minutes, read for 58 cents' => [90, 58, false], 'a short one that was dear' => [10, 75, false]]);
+
+it('counts the lines of a call too: one of 150 minutes in which much was said cannot be read to its end', function (int $lines, int $tooLong) {
+    $w = oldCallsFile(0);
+    oldCall($w, 2, [...READ_CALL_JOB, ...array_fill(0, $lines - count(READ_CALL_JOB), ['Client', 'I see.'])], minutes: 150);
+
+    expect(oldCallsAsk($w)->json('data'))->toMatchArray(['too_long' => $tooLong])->toHaveKey('price.calls', 1 - $tooLong);
+})->with([[1800, 0], [2700, 1]]);
+
+it('says of a call that stopped at the limit only that it is too long, also when a word of it was corrected', function () {
+    $w = oldCallsFile(1);
+    $call = $w['calls'][0];
+    spendBooked($w, 'client_call_facts', 149, $call['session']);
+    ClientFactSource::query()->create(['client_id' => $w['client']->id, 'source_type' => 'call', 'capture_session_id' => $call['session']->id, 'transcript_id' => $call['transcript']->id, 'state' => 'failed', 'reason' => 'changed']);
+
+    expect(oldCallsAsk($w)->json('data'))->toMatchArray(['failed' => [], 'too_long' => 1, 'offer' => null]);
 });

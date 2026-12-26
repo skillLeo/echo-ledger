@@ -79,7 +79,7 @@ use LogicException;
  * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, in_doubt: bool, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, second: list<int|float|string>|null, made_by: string, verdict: ?string, checked: bool, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: CarbonInterface}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null, pages?: int|null}
- * @phpstan-type Taken array{id: string, text_hash: string, try: int, part: int, lost: bool, my_speaker: ?string, pages: ?int, links: array<string, string>}
+ * @phpstan-type Taken array{id: string, text_hash: string, reader?: ?string, prompt?: ?string, try: int, part: int, lost: bool, my_speaker: ?string, pages: ?int, links: array<string, string>}
  * @phpstan-type Unread array{from: Carbon, to: Carbon}
  * @phpstan-type CardPoint array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, yes_by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, checked: bool, times: int}
  * @phpstan-type Counts array{calls: int, voice_notes: int, documents: int, last_call_at: ?Carbon, read: array{done: int, of: int}, knows: int, agreed: int, open: int, last_agreed: list<CardPoint>, to_settle: list<CardPoint>, private: array{rules: int}}
@@ -1562,18 +1562,37 @@ final class ProjectFacts
 
     /**
      * The papers of this file that nobody read and that wait for the person, newest first: for the price of them. With the
-     * pages of each: null when nobody was told about it, 0 when it waits to be counted.
+     * pages of each: null when nobody was told about it, 0 when it waits to be counted. A photo that was left out while
+     * nobody could read one is one of them.
      *
      * @return list<array{source_type: string, client_file_id: string, happened_at: Carbon, pages: int|null}>
      */
     public function unreadPapers(): array
     {
         $known = $this->rows(ClientFactSource::class)->whereNotNull('client_file_id')->get(['client_file_id', 'state', 'reason', 'pages'])->keyBy('client_file_id');
+        $papers = $this->rows(ClientFile::class)->where('status', 'ready')->orderByDesc('created_at')->orderByDesc('id')->get(['id', 'mime', 'created_at']);
+        foreach ($papers as $paper) {
+            $row = $known->get($paper->id);
+            if ($row?->state === 'skipped' && $row->reason === 'kind' && str_starts_with($paper->mime, 'image/')) {
+                $known->forget([$paper->id]);
+            }
+        }
         $waits = static fn (?ClientFactSource $row): bool => $row === null || self::isForThePerson($row) || ($row->state === 'failed' && $row->pages > 0);
 
-        return array_values($this->rows(ClientFile::class)->where('status', 'ready')->orderByDesc('created_at')->orderByDesc('id')->get(['id', 'created_at'])
-            ->filter(static fn (ClientFile $paper): bool => $waits($known->get($paper->id)))
+        return array_values($papers->filter(static fn (ClientFile $paper): bool => $waits($known->get($paper->id)))
             ->map(static fn (ClientFile $paper): array => ['source_type' => 'document', 'client_file_id' => $paper->id, 'happened_at' => $paper->created_at, 'pages' => $known->get($paper->id)?->pages])->all());
+    }
+
+    /**
+     * How far each paper of this file is that a reader was told about: `price` when it waits for a yes to its price or to be
+     * counted for it, else the state of its reading, with the fixed word beside it.
+     *
+     * @return array<string, array{state: string, reason: string|null, pages: int|null}> by the paper
+     */
+    public function papersHowFar(): array
+    {
+        return $this->rows(ClientFactSource::class)->whereIn('client_file_id', $this->rows(ClientFile::class)->select('id'))->get(['client_file_id', 'state', 'reason', 'pages'])
+            ->mapWithKeys(static fn (ClientFactSource $row): array => [(string) $row->client_file_id => ['state' => self::isForThePerson($row) ? 'price' : $row->state, 'reason' => $row->reason, 'pages' => $row->pages]])->all();
     }
 
     /** A paper that nobody reads before the person saw its price and said yes: counted, or still to be counted. */
@@ -1828,12 +1847,13 @@ final class ProjectFacts
     /**
      * How many calls and voice notes of this file are how far, by their state and the fixed word beside it.
      *
+     * @param  list<string>  $without  recordings that are not counted here
      * @return list<array{state: string, reason: string|null, calls: int}>
      */
-    public function howFar(): array
+    public function howFar(array $without = []): array
     {
         return array_values($this->rows(ClientFactSource::class)->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
-            ->toBase()->groupBy('state', 'reason')->orderBy('state')->orderBy('reason')->selectRaw('state, reason, count(*) as calls')->get()
+            ->whereNotIn('capture_session_id', $without)->toBase()->groupBy('state', 'reason')->orderBy('state')->orderBy('reason')->selectRaw('state, reason, count(*) as calls')->get()
             ->map(static fn (object $row): array => ['state' => (string) $row->state, 'reason' => $row->reason === null ? null : (string) $row->reason, 'calls' => (int) $row->calls])->all());
     }
 
@@ -2020,7 +2040,7 @@ final class ProjectFacts
     public function takePart(array $taken, int $seconds): ?array
     {
         return $this->saving(function () use ($taken, $seconds): ?array {
-            $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'parts' => $taken['part'], 'text_hash' => $taken['text_hash']])->lockForUpdate()->first();
+            $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'parts' => $taken['part'], ...self::readWith($taken)])->lockForUpdate()->first();
             $isNext = $row !== null && self::isBetween($row);
             if ($row === null || (! $isNext && $row->updated_at > now()->subSeconds($seconds))) {
                 return null;
@@ -2043,7 +2063,19 @@ final class ProjectFacts
      */
     private static function taken(ClientFactSource $row, bool $isLost, array $links): array
     {
-        return ['id' => $row->id, 'text_hash' => (string) $row->text_hash, 'try' => $row->tries, 'part' => $row->parts, 'lost' => $isLost, 'my_speaker' => self::known($row->my_speaker), 'pages' => $row->pages, 'links' => $links];
+        return ['id' => $row->id, 'text_hash' => (string) $row->text_hash, 'reader' => $row->reader, 'prompt' => $row->prompt, 'try' => $row->tries, 'part' => $row->parts, 'lost' => $isLost, 'my_speaker' => self::known($row->my_speaker), 'pages' => $row->pages, 'links' => $links];
+    }
+
+    /**
+     * The words, the reader and the question of a job: when one of them is another one by now, somebody else reads it. A job
+     * that was in the queue before a deploy says only its words.
+     *
+     * @param  Taken  $taken
+     * @return array<string, string|null>
+     */
+    private static function readWith(array $taken): array
+    {
+        return Arr::only($taken, ['text_hash', 'reader', 'prompt']);
     }
 
     /**
@@ -2055,12 +2087,12 @@ final class ProjectFacts
      *
      * @param  Taken  $taken  what takeToRead gave
      * @param  array{reason?: string|null, kept?: int, dropped?: array<string, int>|null, asked?: bool, pages?: int|null}  $counts  not `asked` (no money): it does not count as a try, and those before it still do; `pages` of a paper, once they are counted
-     * @return bool false when it is not this job's any more: it was taken again, its words are other ones now, or it went
+     * @return bool false when it is not this job's any more: it was taken again, maybe by a newer reader, its words are other ones now, or it went
      */
     public function wasRead(array $taken, string $state, array $counts = [], bool $first = true): bool
     {
         return $this->saving(function () use ($taken, $state, $counts, $first): bool {
-            $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], 'text_hash' => $taken['text_hash']])->lockForUpdate()->first();
+            $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], ...self::readWith($taken)])->lockForUpdate()->first();
             if ($row === null) {
                 return false;
             }
@@ -2070,7 +2102,10 @@ final class ProjectFacts
 
                 return false;
             }
-            if ($first ? in_array($state, ['reading', 'read'], true) : in_array($state, ['failed', 'skipped'], true)) {
+            // A call that has cost what a call may cost keeps what was read of it: it is paid, and nobody can read the rest. It
+            // counts as one that nobody read (reading()), so what the rest may have changed is not sure.
+            $isStopped = $state === 'failed' && ($counts['reason'] ?? null) === 'limit';
+            if ($first ? in_array($state, ['reading', 'read'], true) : in_array($state, ['failed', 'skipped'], true) && ! $isStopped) {
                 $this->letGo($row);
             }
             $dropped = $first ? [] : $row->dropped ?? [];

@@ -88,6 +88,29 @@ it('gives it again when somebody asks after a failure, and when the job never ca
         ->and($door->takeToRead(readCall($w), READ_WITH))->toMatchArray(['try' => 4]);
 });
 
+it('saves nothing of an older reader or question that comes back beside a newer one', function (array $newer) {
+    $w = factsWorld();
+    $door = readDoor($w['client']);
+    $old = $door->takeToRead(readCall($w), READ_WITH);
+    // A deploy in the middle of the reading: the same words, and for the new one it is the first try as well.
+    $new = $door->takeToRead(readCall($w), [...READ_WITH, ...$newer]);
+    expect($new)->toMatchArray(['id' => $old['id'], 'text_hash' => 'h1', 'try' => 1]);
+
+    expect($door->wasRead($old, 'reading', ['kept' => 9]))->toBeFalse()->and($door->wasRead($old, 'read', ['kept' => 9]))->toBeFalse()->and(readRows())->toBe(['reading 1'])
+        ->and($door->wasRead($new, 'reading', ['kept' => 1]))->toBeTrue()
+        // Nor does it take the next part of the newer one, or end it.
+        ->and($door->takePart([...$old, 'part' => 1], 900))->toBeNull()->and($door->wasRead($old, 'failed', first: false))->toBeFalse();
+    expect($part = $door->takePart([...$new, 'part' => 1], 900))->toMatchArray(['try' => 1, 'part' => 1])->and($door->wasRead($part, 'read', ['kept' => 2], first: false))->toBeTrue()
+        ->and(ClientFactSource::query()->sole()->only(['state', 'kept', ...array_keys($newer)]))->toBe(['state' => 'read', 'kept' => 3, ...$newer]);
+})->with(['another question' => [['prompt' => 'p-2']], 'another reader' => [['reader' => 'kf-2']]]);
+
+it('still takes a job that was in the queue before a deploy and does not say its reader', function () {
+    $w = factsWorld();
+    $door = readDoor($w['client']);
+    $taken = array_diff_key($door->takeToRead(readCall($w), READ_WITH), ['reader' => 0, 'prompt' => 0]);
+    expect($door->wasRead($taken, 'reading'))->toBeTrue()->and($door->takePart([...$taken, 'part' => 1], 900))->toMatchArray(['part' => 1]);
+});
+
 it('takes new words at once, and saves nothing of the old ones', function () {
     $w = factsWorld();
     $door = readDoor($w['client']);

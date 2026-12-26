@@ -55,7 +55,7 @@ it('is off at the start, each kind', function (): void {
     }
 });
 
-it('begins with numbers that are in range and leave room for the made-up hour', function (): void {
+it('begins with numbers that are in range, hold the made-up hour, and are never more than one call may cost', function (): void {
     config(['assist.models' => (require config_path('assist.php'))['models']]); // the real prices
     $costs = app(CallCosts::class);
     $costs->engines((string) file_get_contents(resource_path('madad/engines.jsonl')));
@@ -73,7 +73,8 @@ it('begins with numbers that are in range and leave room for the made-up hour', 
         // Both as the comment in config/madad.php says it.
         $hour = $rows->get(CallCosts::STEPS[$id]);
         expect((int) $hour?->sum('answers') * 2.9)->toBeLessThanOrEqual($usual['most_asks'], $id)
-            ->and((int) $hour?->sum('micros') * 2.9)->toBeLessThanOrEqual($usual['most_cents'] * 10_000, $id)
+            ->and((int) $hour?->sum('micros'))->toBeLessThanOrEqual($usual['most_cents'] * 10_000, $id)
+            ->and($usual['most_cents'])->toBeLessThanOrEqual((int) config('madad.MA-04d.ticket_cents'), $id)
             ->and((int) $hour?->sum('answers') === 0)->toBe(in_array($id, ['short_reply', 'missed', 'keep_warm'], true), $id);
     }
 });

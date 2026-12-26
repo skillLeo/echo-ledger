@@ -14,7 +14,7 @@ use App\Services\Views\TranscriptViews;
 use RuntimeException;
 
 /**
- * A question to the model about pages of a PDF. It gets their pictures, never the file or its text: then it sees what a
+ * A question to the model about pages of a PDF, or about a photo of a paper. It gets their pictures, never the file or its text: then it sees what a
  * person sees. Each kind of question says what it wants to know of a page (SYSTEM, answer()) and how much that may take.
  */
 abstract class PageQuestion
@@ -68,7 +68,7 @@ abstract class PageQuestion
     }
 
     /**
-     * One question about these pictures (page => PNG). A page the answer speaks of twice, or that was not asked for, is
+     * One question about these pictures (page => PNG, or JPEG for a photo). A page the answer speaks of twice, or that was not asked for, is
      * not in what comes back.
      *
      * @param  non-empty-array<int, string>  $pictures
@@ -83,7 +83,7 @@ abstract class PageQuestion
         $content = [];
         foreach ($pictures as $page => $picture) {
             $content[] = ['type' => 'text', 'text' => "Page {$page}:"];
-            $content[] = ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => 'image/png', 'data' => base64_encode($picture)]];
+            $content[] = ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => str_starts_with($picture, "\xFF\xD8") ? 'image/jpeg' : 'image/png', 'data' => base64_encode($picture)]];
         }
         $worst = static::worst(count($pictures));
         $message = PaidCall::send(fn () => $this->client($key)->beta->messages->create(

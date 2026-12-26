@@ -50,6 +50,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
     'app/Services/Madad/OldCalls.php',
+    // Papers that wait for a yes to their price: what each costs and how far its reading is; no fact's words.
+    'app/Services/Madad/OldPapers.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
     'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     // The names an engine is told before it hears a call, and how they are written in the other alphabets.
