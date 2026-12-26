@@ -261,6 +261,15 @@ it('keeps Settings search in English exactly as it was', function () {
         ->and(settingsUrduHit(settingsUrduHtml($this, '/app/settings?q='.rawurlencode('پاس ورڈ')), 'security.password')['title'] ?? null)->toBe('Password');
 });
 
+it('finds and marks a setting whose Urdu name begins with a Latin word, by the words a person sees', function () {
+    // Such a name starts with the right-to-left mark (U+200F, UrduJsonKeysTest), which nobody sees or types.
+    app()->setLocale('ur');
+    $hits = (new SettingsIndex(SettingsRegistry::entries()))->search('Google سے سائن اِن')['settings'];
+    expect($hits[0]['entry']['id'] ?? null)->toBe('security.google')->and($hits[0]['score'])->toBeGreaterThan(900)
+        ->and(__('Google sign-in'))->toStartWith("\u{200F}Google")
+        ->and(SettingsIndex::marked(__('Google sign-in'), 'google'))->toContain('Google</mark>');
+});
+
 it('searches a row\'s shown words only in that language, never typo-forgiven', function () {
     $ids = fn (string $query): array => array_map(fn (array $hit): string => (string) $hit['entry']['id'], (new SettingsIndex(SettingsRegistry::entries()))->search($query)['settings']);
 

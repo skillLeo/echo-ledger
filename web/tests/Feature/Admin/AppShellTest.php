@@ -19,6 +19,7 @@ use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -86,6 +87,11 @@ describe('the sidebar', function () {
         $this->actingAs(Fx::superAdmin(), 'web');
         expect(collect(Shell::pages())->pluck('label')->all())->toContain('Admin panel');
     });
+
+    it('puts the page whose name begins with the typed letters first, an Urdu name with a Latin first word too', function () {
+        $result = Process::path(base_path())->timeout(60)->run(['node', '--test', 'tests/js/shell-find.test.mjs']);
+        expect($result->exitCode())->toBe(0, $result->output().$result->errorOutput());
+    })->skip(fn (): bool => trim((string) shell_exec('command -v node')) === '', 'Node is not installed here');
 
     it('gives the small console (a viewer) no Upload, no Projects and no drop targets', function () {
         $owner = Fx::user();

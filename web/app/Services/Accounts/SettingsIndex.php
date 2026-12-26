@@ -437,7 +437,7 @@ final class SettingsIndex
         $text = Normalizer::normalize($text, Normalizer::FORM_KD) ?: $text;
         $text = (string) preg_replace('/\p{Mn}+/u', '', $text);
         $text = mb_strtolower($text);
-        $text = strtr($text, ['ي' => 'ی', 'ى' => 'ی', 'ك' => 'ک', 'ه' => 'ہ', 'ة' => 'ہ', "\u{0640}" => '', "\u{200C}" => '', "\u{200D}" => '']);
+        $text = strtr($text, ['ي' => 'ی', 'ى' => 'ی', 'ك' => 'ک', 'ه' => 'ہ', 'ة' => 'ہ', "\u{0640}" => '', "\u{200C}" => '', "\u{200D}" => '', "\u{200F}" => '']);
         $text = (string) preg_replace('/[\x{064B}-\x{065F}\x{0670}]/u', '', $text);
         $text = (string) preg_replace('/[&,.·›\/()\-\'"‘’“”!?:;،]+/u', ' ', $text);
         $words = preg_split('/\s+/u', trim($text)) ?: [];
