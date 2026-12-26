@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui.v2.workspace
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -45,8 +46,10 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isSpecified
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.shadeEnd
@@ -140,7 +143,9 @@ object ProjectLook {
      */
     fun initials(name: String, avatar: String? = null): String {
         avatar?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val written = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        // "Ali & Sons" is AS: a sign is no letter. A name of signs alone keeps them.
+        val words = written.map { it.replace(NOT_A_LETTER, "") }.filter { it.isNotEmpty() }.ifEmpty { written }
         val letters = when {
             words.isEmpty() -> ""
             words.size == 1 -> graphemes(words[0]).take(2).joinToString("")
@@ -148,6 +153,9 @@ object ProjectLook {
         }
         return letters.uppercase(Locale.ROOT)
     }
+
+    /** What stands before a word's first letter or number. */
+    private val NOT_A_LETTER = Regex("^[^\\p{L}\\p{N}]+")
 
     private fun graphemes(word: String): List<String> {
         val it = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(word) }
@@ -189,6 +197,9 @@ object ProjectLook {
     private const val AA = 4.5f
 }
 
+/** How far a tile's letters grow with the text size. */
+private const val LETTERS_SCALE_MAX = 1.3f
+
 /** A project's tile on its card (44 dp). */
 internal val PROJECT_TILE_CARD: Dp = EchoTokens.Space.s40 + EchoTokens.Space.s4
 
@@ -208,11 +219,19 @@ fun ProjectTile(project: ClientDto, modifier: Modifier = Modifier, size: Dp = Ec
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = look.content, modifier = Modifier.size(size * 0.55f))
         } else {
+            // The tile keeps its size, so its letters grow with the text size only as far as they stand in it. A script with
+            // tall lines (Urdu) is centred on the tile, never cut at its edge.
+            val base = EchoV2.type.label.copy(fontWeight = FontWeight.SemiBold)
+            val k = (LETTERS_SCALE_MAX / LocalDensity.current.fontScale).coerceAtMost(1f)
             Text(
                 ProjectLook.initials(project.name, project.avatar),
-                style = EchoV2.type.label.copy(fontWeight = FontWeight.SemiBold),
+                style = base.copy(
+                    fontSize = base.fontSize * k,
+                    lineHeight = if (base.lineHeight.isSpecified) base.lineHeight * k else base.lineHeight
+                ),
                 color = look.content,
-                maxLines = 1
+                maxLines = 1,
+                modifier = Modifier.wrapContentSize(unbounded = true)
             )
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -224,6 +225,7 @@ internal fun PillToolbar(
     var hint by remember { mutableStateOf<String?>(null) }
     Column(
         modifier
+            .widthIn(max = TOOLBAR_WIDTH)
             .width(IntrinsicSize.Max)
             .background(PILL_BG, RoundedCornerShape(22.dp))
             .then(
@@ -348,6 +350,9 @@ internal fun PillToolbar(
         if (share != null) ShareCaptureLine(share.hidden, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), window = share.window)
     }
 }
+
+/** The toolbar is never wider than its seven buttons in one row: a longer line of words goes on in the next line. */
+internal val TOOLBAR_WIDTH = 348.dp
 
 /** Between the toolbar's buttons and a call's Stop and delete under them. */
 internal val STOP_DELETE_GAP = 12.dp

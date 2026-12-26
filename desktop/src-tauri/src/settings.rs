@@ -383,7 +383,8 @@ pub struct Settings {
     pub always_offered: bool,
     /// Automatic call recordings shorter than this many seconds are skipped quietly (0 = never; v1.5, `skipped`).
     pub skip_calls_shorter_than_s: u32,
-    /// Offer the "Record / Ignore / Always ignore" chip when an unrecognised app or site holds the mic and plays audio.
+    /// Offer the "Record / Ignore / Always ignore" chip when an unrecognised app holds the mic and plays audio. A page in a
+    /// browser is asked about without it too (`detect::decide::asks_about`).
     pub ask_unknown_apps: bool,
     /// User site rules only (built-ins live in `detect::sites`); a user rule with a built-in's id replaces it.
     pub site_rules: Vec<crate::detect::sites::SiteRule>,

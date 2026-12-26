@@ -12,6 +12,8 @@ use crate::call_guard::IN_PERSON_SOURCE as NO_APP;
 
 pub mod gate;
 mod held;
+#[cfg(test)]
+mod in_calls;
 
 /// What is about to begin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

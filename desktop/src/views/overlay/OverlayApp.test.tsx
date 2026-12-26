@@ -537,6 +537,38 @@ describe("caption overlay layout", () => {
     expect(lineStyle.paddingBottom).toBe("2px");
   });
 
+  it("in Urdu the first row has room for its high letters, in every setting of the window the core makes", () => {
+    const css = readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles.css`, "utf8");
+    const size = (rule: RegExp) => Number(css.match(rule)?.[1]);
+    const row = size(/:lang\(ur\) \.overlay-body \.caption-line \{ line-height: ([\d.]+); \}/);
+    expect(size(/:lang\(ur\) \.overlay-root \{ --caption-line-height: calc\(var\(--caption-font\) \* ([\d.]+) \+ 4px\); \}/), "the box counts its rows as they are").toBe(row);
+    expect(row).toBeGreaterThan(1.38);
+    // The Nastaliq's high letters stand up to 0.48 of the text size over their row (measured in WebKit and Chromium).
+    const room = size(/:lang\(ur\) \.overlay-body \{ box-sizing: content-box; padding-top: calc\(var\(--caption-font\) \* ([\d.]+) \+ 2px\);/);
+    expect(room).toBeGreaterThanOrEqual(0.48);
+    const edge = size(/:lang\(ur\) \.overlay-card \{ padding-block: (\d+)px; \}/);
+    // Around the rows: the window's 6 px and the card's edge and line, above and below, and the header.
+    const around = 2 * (6 + edge + 1) + 24;
+    expect(css).toMatch(/:lang\(ur\) \.overlay-head \{ margin-bottom: 0; \}/);
+    // The height in geometry.rs: 62 px, and 28 px a line, times 0.85 or 1.25 for the small and the large size.
+    for (const [name, scale] of [["small", 0.85], ["medium", 1], ["large", 1.25]] as const) {
+      const font = captionFontPx(name);
+      for (const lines of [2, 3, 5]) expect(lines * (font * row + 4) + font * room + 2, `${name}, ${lines} lines`).toBeLessThanOrEqual(Math.round(62 + lines * 28 * scale) - around);
+    }
+  });
+
+  it("knows how many lines stand there while it follows the newest one, so no older one shows its feet above them", async () => {
+    await renderWithLongLines(50);
+    setScrollMetrics(body(), { scrollHeight: 1_500, clientHeight: 74 });
+    await pushChannelMessage(final(1, "Me", "at the end"));
+    expect(body().dataset.follows).toBe("3");
+    userScroll(body(), 600);
+    await screen.findByRole("button", { name: "Jump to live" });
+    expect(body().dataset.follows, "who reads back sees every line").toBeUndefined();
+    const css = readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles.css`, "utf8");
+    for (const lines of [2, 3, 5]) expect(css).toContain(`:lang(ur) .overlay-body[data-follows="${lines}"] > :nth-last-child(n + ${lines + 1})`);
+  });
+
   it("centres the dictation capsule, which shares the overlay styles, in its small window: one 40 px row", () => {
     document.documentElement.dataset.window = "dictation";
     const dictationRoot = document.createElement("div");

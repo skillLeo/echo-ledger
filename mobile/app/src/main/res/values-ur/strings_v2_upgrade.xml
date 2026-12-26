@@ -37,9 +37,9 @@
     <string name="v2_up_account_number">اکاؤنٹ نمبر</string>
     <string name="v2_up_bank">بینک</string>
     <string name="v2_up_pay_by_bank">بینک ٹرانسفر سے ادائیگی</string>
-    <string name="v2_up_pay_by_jazzcash">JazzCash سے ادائیگی</string>
+    <string name="v2_up_pay_by_jazzcash">‏JazzCash سے ادائیگی</string>
     <string name="v2_up_account_name">اکاؤنٹ کا نام</string>
-    <string name="v2_up_jazzcash_number">JazzCash نمبر</string>
+    <string name="v2_up_jazzcash_number">‏JazzCash نمبر</string>
     <string name="v2_up_reference">ریفرنس</string>
     <string name="v2_up_reference_help">اگر آپ کی ادائیگی کی ایپ میں نوٹ یا ریمارکس کا خانہ ہے تو یہ لکھیں۔ بھول جائیں تو کوئی بات نہیں، آپ کی رسید کافی ہے۔</string>
     <string name="v2_up_any_bank">کسی بھی بینک ایپ، JazzCash، Easypaisa، NayaPay یا SadaPay سے ادائیگی کریں۔</string>

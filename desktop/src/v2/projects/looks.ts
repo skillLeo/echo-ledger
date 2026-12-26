@@ -36,7 +36,10 @@ function letters(text: string): string[] {
 export function initialsOf(project: Pick<ProjectLooks, "name" | "avatar">): string {
   const own = project.avatar?.trim();
   if (own) return own;
-  const words = project.name.trim().split(/\s+/).filter(Boolean);
+  const written = project.name.trim().split(/\s+/).filter(Boolean);
+  // "Ali & Sons" is AS: a sign is no letter. A name of signs alone keeps them.
+  const spoken = written.map((word) => word.replace(/^[^\p{L}\p{N}]+/u, "")).filter(Boolean);
+  const words = spoken.length ? spoken : written;
   if (!words.length) return "";
   const picked = words.length > 1 ? [letters(words[0])[0], letters(words[1])[0]] : letters(words[0]).slice(0, 2);
   return picked.join("").toLocaleUpperCase();

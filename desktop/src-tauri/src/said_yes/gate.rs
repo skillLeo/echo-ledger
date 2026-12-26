@@ -154,6 +154,11 @@ pub fn recording_over(app: &AppHandle) {
     tell(app);
 }
 
+/// Whether the recording that runs began with a yes of the call window, and nobody said no to it since.
+pub fn runs() -> bool {
+    held().given().is_some()
+}
+
 /// The app saw that a call is over: the next one is asked for.
 pub fn call_over(app: &AppHandle, source_app: &str) {
     held().call_over(source_app);
@@ -447,6 +452,7 @@ mod tests {
             assert!(commands[line..at].contains("crate::said_yes::gate::asked(crate::start_log::by("), "{start}");
             assert_eq!(commands.matches(&format!("crate::actions::{start}")).count(), 1, "{start}");
         }
+        assert!(commands.contains("crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::detect::record_offered(&app)).await)?;"));
     }
 
     #[test]

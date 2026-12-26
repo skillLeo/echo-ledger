@@ -478,6 +478,7 @@ export default function OverlayApp() {
           hidden={picking || menu}
           ref={bodyRef}
           onScroll={onScroll}
+          data-follows={following && !sized ? lines : undefined}
           style={sized ? undefined : { maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
           {languageError && <div className="caption-line small caption-message">{languageError}</div>}

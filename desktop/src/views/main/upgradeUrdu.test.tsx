@@ -207,7 +207,7 @@ describe("step 2, paying, in Urdu", () => {
     const accounts = makeUpgradeRequest("awaiting_payment").payment!.accounts;
     const sheet = await open(at("awaiting_payment", { accounts: [...accounts, JAZZCASH] }), { step: "pay" });
     expect(sheet()).toHaveAccessibleName(`${iso("Pro")} کی ادائیگی`);
-    expect(within(sheet()).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["بینک ٹرانسفر سے ادائیگی", "JazzCash سے ادائیگی", "حوالہ"]);
+    expect(within(sheet()).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["بینک ٹرانسفر سے ادائیگی", "\u200FJazzCash سے ادائیگی", "حوالہ"]);
     for (const name of ["رقم کاپی کریں", "اکاؤنٹ ٹائٹل کاپی کریں", "اکاؤنٹ نمبر کاپی کریں", "IBAN کاپی کریں", "بینک کاپی کریں", "اکاؤنٹ کا نام کاپی کریں", "JazzCash نمبر کاپی کریں", "حوالہ کاپی کریں"]) {
       expect(button(sheet(), name), name).toBeInTheDocument();
     }

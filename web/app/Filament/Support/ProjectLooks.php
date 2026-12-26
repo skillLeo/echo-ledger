@@ -59,10 +59,13 @@ final class ProjectLooks
         if ($own !== '') {
             return $own;
         }
-        $words = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        if ($words === []) {
+        $written = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if ($written === []) {
             return '';
         }
+        // "Ali & Sons" is AS: a sign is no letter. A name of signs alone keeps them.
+        $spoken = array_map(static fn (string $word): string => (string) preg_replace('/^[^\p{L}\p{N}]+/u', '', $word), $written);
+        $words = array_values(array_filter($spoken, static fn (string $word): bool => $word !== '')) ?: $written;
         $letters = static fn (string $word): array => preg_split('/(\X)/u', $word, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
         $picked = count($words) > 1 ? [$letters($words[0])[0] ?? '', $letters($words[1])[0] ?? ''] : array_slice($letters($words[0]), 0, 2);
 

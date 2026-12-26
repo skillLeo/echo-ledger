@@ -14,7 +14,11 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.shell.ClassicScreens
+import com.echoledger.mobile.ui.v2.shell.EchoV2Shell
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.shell.UiFlags
+import com.echoledger.mobile.ui.v2.shell.V2Route
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.workspace.V2MyLinksPage
@@ -38,7 +42,7 @@ class MyLinksTest : ScreenTest() {
         compose.waitForIdle()
     }
 
-    private fun serve(links: MockResponse) {
+    private fun seed(links: MockResponse) {
         runBlocking { app.pairLocally(server) }
         val library = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem("s1", title = "Payment terms")))
         server.on("GET", "/api/library", FakeServer.json(200, library))
@@ -47,6 +51,10 @@ class MyLinksTest : ScreenTest() {
         server.on("GET", "/api/shares", links)
         vm.refresh()
         pumpUntil("the library and the projects") { vm.library.value.isNotEmpty() && vm.clients.value.isNotEmpty() }
+    }
+
+    private fun serve(links: MockResponse) {
+        seed(links)
         show {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
                 CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
@@ -75,6 +83,30 @@ class MyLinksTest : ScreenTest() {
         press("Payment terms")
         press("Project: Qureshi Textiles")
         assertEquals(listOf("recording s1", "project $PROJECT"), opened)
+    }
+
+    @Test
+    fun backFromAProjectOpenedHereComesBackHere() {
+        seed(FakeServer.json(200, LINKS))
+        val none = ClassicScreens(home = {}, library = {}, live = {}, ask = {}, settings = {}, upgrade = {}, liveEntry = { _, _ -> })
+        val on = listOf(UiFlags.SHELL, UiFlags.LIBRARY, UiFlags.LIVE, UiFlags.ASK, UiFlags.SETTINGS, UiFlags.HOME).associateWith { true }
+        show {
+            EchoV2Shell(
+                vm,
+                UiFlags(on),
+                darkTheme = false,
+                classic = none,
+                onSwitchToClassic = {},
+                language = EchoLanguage.English,
+                onRecordNow = { true },
+                startRoute = V2Route.MyLinks
+            )
+        }
+        pumpUntil("the links") { has("Anyone with the link") }
+        press("Project: Qureshi Textiles")
+        pumpUntil("the project") { has("Qureshi Textiles") && !has("Anyone with the link") }
+        press("Back")
+        pumpUntil("the links again") { has("Anyone with the link") }
     }
 
     @Test

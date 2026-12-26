@@ -878,6 +878,7 @@ pub fn window<'a, R: Runtime, M: Manager<R>>(
     adjust: impl FnOnce(WebviewWindowBuilder<'a, R, M>) -> WebviewWindowBuilder<'a, R, M>,
 ) -> tauri::Result<WebviewWindow<R>> {
     let window = adjust(prepare(app, builder, label, kind)).build()?;
+    crate::page_life::watch(&window);
     built(app, &window);
     Ok(window)
 }

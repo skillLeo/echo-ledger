@@ -8,6 +8,7 @@ use serde_json::json;
 
 use common::{MockServer, Reply, Router};
 use desktop_lib::net::api::ApiClient;
+use desktop_lib::net::models::Entitlements;
 
 const TOKEN: &str = "7|eld_TOKEN_PLACEHOLDER";
 
@@ -56,6 +57,31 @@ async fn entitlements_are_read_tolerantly_and_an_older_server_has_none() {
 
     let older = MockServer::start(Router::new());
     assert_eq!(authed(&older).entitlements().await.unwrap(), None);
+}
+
+/// The window reads `plan` as the core writes it on, so a field the core does not know never gets there: the free
+/// trial's days and its offer were lost that way. The contract's own sample names the fields.
+#[test]
+fn every_part_of_the_plan_the_server_sends_reaches_the_window() {
+    let mut answer: serde_json::Value = serde_json::from_str(include_str!("../../../docs/api-samples/entitlements.json")).unwrap();
+    answer["plan"]["trial"] = json!({"ends_at": "2027-01-01T10:00:00+00:00", "days_left": 7, "after": "free"});
+    answer["plan"]["trial_offer"] = json!({"url": "https://ledger.example.com/app/trial", "days": 7, "plan": "pro"});
+    answer["plan"]["own_key_after_minutes"] = json!(true);
+    let read = |answer: &serde_json::Value| serde_json::to_value(Entitlements::from_answer(&answer.to_string()).unwrap().checked().plan.unwrap()).unwrap();
+
+    let shown = read(&answer);
+    let lost: Vec<&String> = answer["plan"].as_object().unwrap().keys().filter(|key| shown.get(key.as_str()).is_none()).collect();
+    assert!(lost.is_empty(), "the core drops these fields of the plan: {lost:?}");
+    assert_eq!(shown["trial"], answer["plan"]["trial"]);
+    assert_eq!(shown["trial_offer"], answer["plan"]["trial_offer"]);
+    assert_eq!(shown["own_key_after_minutes"], true);
+
+    // A trial without its days is no trial, and takes nothing else of the plan with it.
+    answer["plan"]["trial"] = json!({"ends_at": "2027-01-01T10:00:00+00:00"});
+    answer["plan"]["trial_offer"] = json!("soon");
+    let shown = read(&answer);
+    assert_eq!((&shown["trial"], &shown["trial_offer"]), (&serde_json::Value::Null, &serde_json::Value::Null));
+    assert_eq!(shown["key"], answer["plan"]["key"]);
 }
 
 #[tokio::test]

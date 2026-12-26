@@ -176,6 +176,7 @@ export function HomeV2({ status, onRecord, onStop, onSetup, onReadyCheck, onOpen
         ) : <Status kind={strip.kind} live>{strip.text}</Status>}
         {strip.kind === "recording" ? (onStop && <Button variant="danger" onClick={onStop}>{t("Stop and save")}</Button>)
           : strip.kind === "setup" ? <Button variant="primary" onClick={onSetup}>{t("Fix setup")}</Button>
+            : strip.kind === "offered" && run ? <Button variant="primary" icon={Icons.RecordIcon} onClick={() => run(api.recordOffered)}>{t("home_context.record")}</Button>
             : onRecord && <Button variant="primary" icon={Icons.RecordIcon} onClick={onRecord}>{t("home_context.record")}</Button>}
       </Card>
       {/* A viewer records nothing: said instead of a Record button that isn't there (classic's notice). */}

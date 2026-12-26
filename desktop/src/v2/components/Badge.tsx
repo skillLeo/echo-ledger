@@ -7,7 +7,7 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
   return <span className={`el-badge${tone !== "neutral" ? ` el-badge--${tone}` : ""}`}>{children}</span>;
 }
 
-export type StatusKind = "ready" | "setup" | "recording" | "idle";
+export type StatusKind = "ready" | "setup" | "recording" | "idle" | "offered";
 
 /**
  * A status line with its dot: Ready, Needs setup, Recording 02:14. The words carry the meaning; the dot only repeats

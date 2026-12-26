@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\RequestSubmission;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\RequestLinks;
+use App\Services\Sharing\RequestMessage;
 use App\Services\Sharing\RequestSubmissionNotices;
 use Filament\Facades\Filament;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -61,11 +62,45 @@ it('marks the card a notice opened, also when the bell opens the page in place',
         ->toContain('.el-submission-list > .el-submission { scroll-margin-top: calc(56px + var(--space-4)); }');
 });
 
-it('keeps the dot of a list and its words on one line on an Urdu page', function () {
-    // A dot "inside" stands in the item's first line, and the editor's items begin with a paragraph: a block starts below it.
+it('stands the dots and numbers of a list before its own words, on an English and on an Urdu page', function () {
     $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
-    expect($css)->toContain("html[dir='rtl'] .el-message[dir='auto'] :is(ul, ol) { list-style-position: inside; }")
-        ->toContain("html[dir='rtl'] .el-message[dir='auto'] li > p:first-child { display: inline; }");
+    // The cleaner marks a list that reads right to left; one without the mark reads from the left, whatever is around it.
+    expect($css)->toContain(".el-message :is(ul, ol, table):not([dir='rtl']) { direction: ltr; }")
+        ->and((new RequestMessage)->clean('<p>Hello</p><ul><li><p>قیمت 5,000 ریال</p></li></ul><ul><li><p>Price</p></li></ul>'))
+        ->toBe('<p>Hello</p><ul dir="rtl"><li dir="rtl"><p dir="rtl">قیمت 5,000 ریال</p></li></ul><ul><li><p>Price</p></li></ul>');
+    // An Urdu page isolates each item's words. A dot inside the item then has no letter beside it that says where the line
+    // begins, and stands behind them: it stays in the list's own space.
+    $rules = array_filter(explode("\n", $css), fn (string $line): bool => str_contains($line, '.el-message') && preg_match('/list-style-position|display: inline;/', $line) === 1);
+    expect($rules)->toBe([]);
+});
+
+it('stands the dot of an Urdu line in an English list beside the others', function () {
+    // The editor marks the item and its paragraph; the cleaner leaves both, as the list is an English one.
+    $list = '<ul><li dir="auto"><p dir="auto">Price</p></li><li dir="auto"><p dir="auto">قیمت 5,000 ریال</p></li></ul>';
+    expect((new RequestMessage)->clean($list))->toBe($list)
+        ->and((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain(".el-message li:not([dir='rtl']), .el-message li:not([dir='rtl']) > p, .el-message li > p:not([dir='rtl']) { direction: inherit; unicode-bidi: plaintext; }");
+});
+
+it('runs a line of an Urdu list from the right also when its first word is Latin', function () {
+    // The cleaner says so on the line itself. An Urdu console goes by the first letter of every line (the rule named in the
+    // table's test below: three classes and one element), so this one has to outweigh it.
+    expect((new RequestMessage)->clean('<ul><li dir="auto"><p dir="auto">ڈیلیوری جمعرات کو</p></li><li dir="auto"><p dir="auto">WhatsApp پر جواب دیں</p></li></ul>'))
+        ->toContain('<p dir="rtl">WhatsApp پر جواب دیں</p>')
+        ->and((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain(".el-message :is(ul, ol, table, blockquote)[dir='rtl'] :is(p, h2, h3)[dir='rtl'] { unicode-bidi: isolate; }");
+});
+
+it('gives each block of a message its own side in Safari too, where a card in a list hands on "left"', function () {
+    expect((string) file_get_contents(resource_path('css/filament/admin/theme.css')))->toMatch('/^\.el-message \{[^}]*text-align: start;[^}]*\}/m');
+});
+
+it('reads each English block of a message from the left on an Urdu page, and leaves the Urdu ones', function () {
+    // The editor marks every block. A box whose blocks are all marked counts as left to right, whatever they say, so the rule
+    // never asks the box.
+    expect((new RequestMessage)->clean('<p dir="auto">سلام</p>'))->toBe('<p dir="auto">سلام</p>')
+        ->and((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain("html[dir='rtl'] .el-message > :is(p, h2, h3):dir(ltr),\nhtml[dir='rtl'] .el-message > blockquote:not([dir='rtl']) > p:dir(ltr) { text-align: left; }")->not->toContain(".el-message[dir='auto']:dir(");
 });
 
 it('stands the words of an English table at the left of their cells on an Urdu page', function () {
