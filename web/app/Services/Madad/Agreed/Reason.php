@@ -26,6 +26,7 @@ enum Reason: string
     case LineIsThere = 'line is there already';
     case PriceIsNeeded = 'another line needs this price';
     case PartsAreMore = 'parts are more than the price';
+    case WordsDiffer = 'words and value differ';
     case IsAChange = 'this is a change';
     case NothingChanged = 'nothing changed';
     case NoChanges = 'no changes';

@@ -19,8 +19,14 @@ final class PageText
     /** Deeper than any page. */
     private const DEEPEST = 16;
 
-    /** Signs that turn the letters behind them round: "5,000" would be read as "000,5". */
-    private const TURNING = '/[\x{202a}-\x{202e}\x{2066}-\x{2069}]/u';
+    /**
+     * Signs that nobody sees. Some turn the letters behind them round, so "5,000" is read as "000,5"; others hide between two
+     * digits. The two that join or part Urdu letters stay, but not beside a digit.
+     */
+    private const UNSEEN = '/[\x{00ad}\x{034f}\x{061c}\x{180e}\x{200b}\x{200e}\x{200f}\x{202a}-\x{202e}\x{2060}-\x{206f}\x{feff}]|(?<=\d)[\x{200c}\x{200d}]|[\x{200c}\x{200d}](?=\d)/u';
+
+    /** Letters without a shape: a line or a name of them is empty. */
+    private const BLANK = '\x{115f}\x{1160}\x{2800}\x{3164}\x{ffa0}';
 
     public static function of(mixed $body): string
     {
@@ -57,7 +63,7 @@ final class PageText
             throw new Refused(Reason::BadText);
         }
 
-        return trim((string) preg_replace(['/[\p{Cc}\p{Zl}\p{Zp}]+/u', self::TURNING, '/^[\p{Z}\x{200b}\x{feff}]+|[\p{Z}\x{200b}\x{feff}]+$/u'], [' ', '', ''], $text));
+        return trim((string) preg_replace(['/[\p{Cc}\p{Zl}\p{Zp}'.self::BLANK.']+/u', self::UNSEEN, '/^[\p{Z}\x{200c}\x{200d}]+|[\p{Z}\x{200c}\x{200d}]+$/u'], [' ', '', ''], $text));
     }
 
     /** The digits of an Arabic or Urdu keyboard as 0 to 9, without the signs such a keyboard puts beside them. */

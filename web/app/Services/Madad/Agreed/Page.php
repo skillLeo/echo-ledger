@@ -189,16 +189,20 @@ final class Page
     /**
      * What may be remembered of the page. Nothing at all of one that is not agreed, and no question that is still open.
      *
+     * A line the other side wrote has no topic of its own. It is left out until our code has found one.
+     *
+     * @param  array<string, string>  $topics  what our own code found for such lines, by their id
      * @return list<array{topic: string, line: string, who: string|null, value: Value|null, strength: Strength, version: int, at: int}>
      */
-    public function forMemory(): array
+    public function forMemory(array $topics = []): array
     {
         $state = $this->state();
         if (! $state->isAgreed()) {
             return [];
         }
         $at = $this->events[count($this->events) - 1]['at'];
-        $lines = array_filter($this->agreedBody()['points'], static fn (array $line): bool => $line['group'] !== 'open' && ($line['tag'] ?? null) !== 'standard sentence');
+        $lines = array_filter(array_map(static fn (array $line): array => [...$line, 'topic' => $line['topic'] ?? $topics[$line['id']] ?? null], $this->agreedBody()['points']),
+            static fn (array $line): bool => $line['topic'] !== null && $line['group'] !== 'open' && ($line['tag'] ?? null) !== 'standard sentence');
 
         return array_values(array_map(fn (array $line): array => ['topic' => $line['topic'], 'line' => $line['id'], 'who' => $line['who'] ?? null, 'value' => $line['value'] ?? null,
             'strength' => $state === State::Signed ? Strength::Signed : Strength::Confirmed, 'version' => $this->version(), 'at' => $at], $lines));
@@ -221,8 +225,9 @@ final class Page
     }
 
     /**
-     * Answers the changes that were asked for, every one: "accept", "keep", or ['offer' => value]. It makes a new version. When
-     * every change was accepted as it was asked, that is the page they said yes to already.
+     * Answers the changes that were asked for, every one: "accept", "keep", or ['offer' => value], with 'text' when the words of
+     * the line say the old value. It makes a new version. When every change was accepted as it was asked, that is the page they
+     * said yes to already.
      *
      * @param  array<string, mixed>  $answers  by the id of the change
      * @param  string  $seen  standing() when the owner looked
@@ -238,6 +243,7 @@ final class Page
         if (array_diff_key($answers, $changes) !== [] || array_diff_key($changes, $answers) !== []) {
             throw new Refused(Reason::AnswerEvery);
         }
+        $answers = array_map(self::answerTo(...), $answers);
         $take = array_filter(array_map(fn (array $change): ?array => $this->taken($change, $answers), $changes));
         $body = Body::withChanges(Body::withPicks($this->body(), self::together(array_map(static fn (array $answer): array => $answer['data']['picks'] ?? [], $asked))), self::once($asked, $take));
         $note = $this->words($note);
@@ -469,7 +475,7 @@ final class Page
      * The change the owner's answer leads to; null: the line stays as it is.
      *
      * @param  Change  $change
-     * @param  array<string, mixed>  $answers
+     * @param  array<string, mixed>  $answers  from answerTo()
      * @return Change|null
      */
     private function taken(array $change, array $answers): ?array
@@ -482,16 +488,27 @@ final class Page
             // The lower price was only for the later day.
             return array_all($change['only_if'] ?? [], static fn (string $other): bool => ($answers[$other] ?? null) === 'accept') ? $change : throw new Refused(Reason::NeedsCondition);
         }
-        if (! is_array($how) || array_keys($how) !== ['offer']) {
-            throw new Refused(Reason::UnknownAnswer);
-        }
-        $offer = Body::value($how['offer']);
+        // Their words were for their value. With the owner's value the line has the owner's words, or the ones it had.
+        $words = array_intersect_key($how, ['text' => 0]);
         if (is_array($change['line'])) {
-            return [...$change, 'line' => [...$change['line'], 'value' => $offer]];
+            return [...$change, 'line' => [...$change['line'], ...$words, 'value' => $how['offer']]];
         }
 
         // Another day instead of taking the line out: then it stays, with that day.
-        return [...$change, 'kind' => 'change', 'value' => $offer];
+        return [...array_diff_key($change, ['text' => 0]), ...$words, 'kind' => 'change', 'value' => $how['offer']];
+    }
+
+    /** @return string|array{offer: Value, text?: array<string, string>} what the owner answered to one change, with only what an answer can have */
+    private static function answerTo(mixed $how): string|array
+    {
+        if ($how === 'accept' || $how === 'keep') {
+            return $how;
+        }
+        if (! is_array($how) || ! isset($how['offer']) || array_diff_key($how, ['offer' => 0, 'text' => 0]) !== []) {
+            throw new Refused(Reason::UnknownAnswer);
+        }
+
+        return ['offer' => Body::value($how['offer']), ...(isset($how['text']) ? ['text' => Body::words($how['text'])] : [])];
     }
 
     /**
@@ -612,7 +629,8 @@ final class Page
             throw new Refused(Reason::TooMuch);
         }
 
-        return preg_match('/['.Text::LETTER.']/u', $name) === 1 ? $name : '';
+        // The Arabic stretch is a letter to the computer, and a line to everybody else.
+        return preg_match('/(?!\x{0640})['.Text::LETTER.']/u', $name) === 1 ? $name : '';
     }
 
     private function words(string $words): string

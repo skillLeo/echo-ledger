@@ -23,7 +23,11 @@ final class Body
     /** Where the other side may write a line. A standard sentence is never theirs. */
     private const THEIR_GROUPS = ['price_dates', 'tasks', 'not_included'];
 
-    private const THEIR_FIELDS = ['id', 'group', 'topic', 'who', 'label', 'text', 'value'];
+    /** No topic: nobody sees it on the page, and our memory and our AI would take a stranger's word for it. Our own code finds one. */
+    private const THEIR_FIELDS = ['id', 'group', 'who', 'label', 'text', 'value'];
+
+    /** A sentence we wrote. With other words, or with a value, it is somebody's own. */
+    private const STANDARD = 'standard sentence';
 
     /** When the call was. Nothing else of it stands on a page. */
     private const CALL = ['day', 'time', 'zone', 'other_zone'];
@@ -65,7 +69,7 @@ final class Body
         $points = [];
         foreach ($body['points'] as $line) {
             $line = self::publicLine(is_array($line) ? $line : []);
-            if (! self::isId($line['id'] ?? null) || ! in_array($line['group'] ?? null, self::GROUPS, true) || ! isset($line['topic']) || (! isset($line['label']) && ! isset($line['text']))
+            if (! self::isId($line['id'] ?? null) || ! in_array($line['group'] ?? null, self::GROUPS, true) || (! isset($line['label']) && ! isset($line['text']))
                 || in_array($line['goes_to'] ?? 'tasks', ['open', 'terms'], true) || ! in_array($line['goes_to'] ?? 'tasks', self::GROUPS, true)
                 || array_diff(array_intersect_key($line, ['who' => 0, 'asks' => 0]), $people) !== []) {
                 throw new Refused(Reason::BadLine);
@@ -81,8 +85,12 @@ final class Body
             $points[$line['id']] = $line;
         }
 
+        if (PageSays::money($page['title'] ?? [])) {
+            throw new Refused(Reason::WordsDiffer);
+        }
+
         // As its exact text says it, so a page that was saved and read again is the same one.
-        return json_decode(PageText::of(self::recalculated([...array_filter($page), 'points' => array_values($points)])), true, flags: JSON_THROW_ON_ERROR);
+        return json_decode(PageText::of(self::settledValues([...array_filter($page), 'points' => array_values($points)])), true, flags: JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -108,8 +116,27 @@ final class Body
     }
 
     /**
+     * The page with everything counted, when the words of each line still say what its value says.
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private static function settledValues(array $body): array
+    {
+        $body = self::recalculated($body);
+        foreach ($body['points'] as $line) {
+            $value = $line['value'] ?? [];
+            if (PageSays::another($line['text'] ?? [], $value) || PageSays::another($line['label'] ?? [], $value, isName: true) || PageSays::another($line['note'] ?? [], $value, isName: true)) {
+                throw new Refused(Reason::WordsDiffer);
+            }
+        }
+
+        return $body;
+    }
+
+    /**
      * Half of the price and "the rest" are always counted again, by code. A percent goes to the nearest coin, half a one up; the
-     * rest is what is left, so the parts together are exactly the price.
+     * rest is what is left, so the parts together are exactly the price. Without a line for the rest they are never more than it.
      *
      * @param  array<string, mixed>  $body
      * @return array<string, mixed>
@@ -124,29 +151,39 @@ final class Body
             }
         }
         unset($line);
-        foreach ($lines as $at => &$line) {
-            $of = $line['value']['rest_of'] ?? null;
-            if ($of === null) {
-                continue;
-            }
-            $price = self::price($body, $of);
+        $ofPrice = static fn (array $line): ?string => array_values(array_intersect_key($line['value'] ?? [], array_flip(self::COUNTED)))[0] ?? null;
+        foreach (array_unique(array_filter(array_map($ofPrice, $lines))) as $id) {
+            $price = self::price($body, $id);
             $left = $price['money'];
-            foreach ($lines as $other => $part) {
-                $value = $part['value'] ?? [];
-                if ($other === $at || ! in_array($of, [$value['of'] ?? null, $value['part_of'] ?? null, $value['rest_of'] ?? null], true)) {
-                    continue;
-                }
-                if (isset($value['rest_of']) || $value['unit'] !== $price['unit']) {
+            [$rest, $percents, $percent] = [null, [], 0];
+            foreach (array_filter($lines, static fn (array $line): bool => $ofPrice($line) === $id) as $at => $part) {
+                $value = $part['value'];
+                if (isset($value['rest_of']) ? $rest !== null : $value['unit'] !== $price['unit']) {
                     throw new Refused(Reason::BadValue); // two lines cannot both be the rest, and riyals are not taken from dollars
                 }
+                if (isset($value['rest_of'])) {
+                    $rest = $at;
+
+                    continue;
+                }
                 $left -= $value['money'];
+                if (isset($value['percent'])) {
+                    $percents[] = $at;
+                    $percent += $value['percent'];
+                }
+            }
+            // Two halves of an odd price are one coin more than it: the last one is what is left.
+            if ($percent <= 100 && $percents !== [] && (($left < 0 && -$left < count($percents)) || ($rest === null && $percent === 100 && abs($left) < count($percents)))) {
+                $lines[end($percents)]['value']['money'] += $left;
+                $left = 0;
             }
             if ($left < 0) {
                 throw new Refused(Reason::PartsAreMore);
             }
-            $line['value'] = [...$line['value'], 'money' => $left, 'unit' => $price['unit']];
+            if ($rest !== null) {
+                $lines[$rest]['value'] = [...$lines[$rest]['value'], 'money' => $left, 'unit' => $price['unit']];
+            }
         }
-        unset($line);
 
         return $body;
     }
@@ -172,7 +209,7 @@ final class Body
             $body['points'][$at] = self::settled([...$line, 'value' => self::changed($line['value'] ?? [], $value)]);
         }
 
-        return $picks === [] ? $body : self::recalculated($body);
+        return $picks === [] ? $body : self::settledValues($body);
     }
 
     /**
@@ -184,6 +221,7 @@ final class Body
      */
     public static function withChanges(array $body, array $changes): array
     {
+        $before = array_column($body['points'], null, 'id');
         foreach ($changes as $change) {
             if (is_array($change['line'])) {
                 $body['points'][] = self::added($body, $change['line'], $change['why']);
@@ -200,6 +238,9 @@ final class Body
                 continue;
             }
             $line = [...$body['points'][$at], ...array_intersect_key($change, ['text' => 0])];
+            if (($line['tag'] ?? null) === self::STANDARD) {
+                unset($line['tag']);
+            }
             if (isset($change['value'])) {
                 $line['value'] = self::changed($line['value'] ?? [], $change['value']);
             }
@@ -210,7 +251,7 @@ final class Body
             throw new Refused(Reason::EmptyPage);
         }
 
-        return self::recalculated($body);
+        return self::settledValues(self::sameDays($body, $before, $changes));
     }
 
     /**
@@ -370,6 +411,34 @@ final class Body
     }
 
     /**
+     * "First payment, 5 January" and "James sends the first payment, 5 January" are one day in two lines: one moves, and the
+     * other goes with it, unless it was changed too. They are about one topic and had the same day.
+     *
+     * @param  array<string, mixed>  $body
+     * @param  array<string, Line>  $before  the lines before the changes, by id
+     * @param  list<Change>  $changes
+     * @return array<string, mixed>
+     */
+    private static function sameDays(array $body, array $before, array $changes): array
+    {
+        $changed = array_flip(array_filter(array_column($changes, 'line'), is_string(...)));
+        foreach ($changes as $change) {
+            $old = is_string($change['line']) ? $before[$change['line']] ?? [] : [];
+            if (! isset($change['value']['date'], $old['value']['date'], $old['topic'])) {
+                continue;
+            }
+            foreach ($body['points'] as &$line) {
+                if (! isset($changed[$line['id']]) && ($line['topic'] ?? null) === $old['topic'] && ($line['value']['date'] ?? null) === $old['value']['date']) {
+                    $line['value']['date'] = $change['value']['date'];
+                }
+            }
+            unset($line);
+        }
+
+        return $body;
+    }
+
+    /**
      * An open question that has its answer: a normal line.
      *
      * @param  Line  $line
@@ -411,18 +480,17 @@ final class Body
     private static function theirs(array $line): array
     {
         $line = array_intersect_key($line, array_flip(self::THEIR_FIELDS));
-        $topic = is_string($line['topic'] ?? null) ? PageText::typed($line['topic']) : '';
-        if (! self::isId($line['id'] ?? null) || ! in_array($line['group'] ?? null, self::THEIR_GROUPS, true) || $topic === '' || mb_strlen($topic) > self::MOST_LETTERS
+        if (! self::isId($line['id'] ?? null) || ! in_array($line['group'] ?? null, self::THEIR_GROUPS, true)
             || (isset($line['who']) && ! self::isId($line['who'])) || (! isset($line['label']) && ! isset($line['text']))) {
             throw new Refused(Reason::BadLine);
         }
         $value = array_key_exists('value', $line) ? ['value' => self::value($line['value'])] : [];
 
-        return ['topic' => $topic, ...array_map(self::words(...), array_intersect_key($line, ['label' => 0, 'text' => 0])), ...$value, ...array_diff_key($line, ['topic' => 0, 'label' => 0, 'text' => 0, 'value' => 0])];
+        return [...array_map(self::words(...), array_intersect_key($line, ['label' => 0, 'text' => 0])), ...$value, ...array_diff_key($line, ['label' => 0, 'text' => 0, 'value' => 0])];
     }
 
     /** @return array<string, string> words that somebody typed, by language */
-    private static function words(mixed $words): array
+    public static function words(mixed $words): array
     {
         if (! is_array($words) || $words === [] || array_diff(array_keys($words), self::LANGUAGES) !== [] || array_filter($words, is_string(...)) !== $words) {
             throw new Refused(Reason::BadText);
@@ -438,7 +506,7 @@ final class Body
     /** @return array<string, string>|null */
     private static function publicWords(mixed $words): ?array
     {
-        return is_array($words) ? array_filter(array_intersect_key($words, array_flip(self::LANGUAGES)), static fn (mixed $text): bool => is_string($text) && $text !== '') : null;
+        return is_array($words) ? array_filter(array_map(static fn (mixed $text): string => is_string($text) ? PageText::typed($text) : '', array_intersect_key($words, array_flip(self::LANGUAGES))), static fn (string $text): bool => $text !== '') : null;
     }
 
     /**

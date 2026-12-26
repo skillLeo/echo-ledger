@@ -23,13 +23,14 @@ final class PageMoney
 
     /**
      * "5,000" SAR is 500000 halalas, however the keyboard writes its digits. A comma only stands between thousands: whoever
-     * types "1,5" means one and a half, and never gets 15.
+     * types "1,5" means one and a half, and never gets 15. In Pakistan 150,000 is also written 1,50,000.
      */
     public static function toCoins(string $amount, string $unit): int
     {
         $typed = strtr(PageText::plainDigits($amount), ['٬' => ',', '٫' => '.']);
         $places = self::places($unit);
-        if (! self::isUnit($unit) || preg_match('/^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d*))?$/D', $typed, $found) !== 1 || strlen($found[2] ?? '') > $places) {
+        $pakistan = $unit === 'PKR' ? '|\d{1,2}(?:,\d{2})+,\d{3}' : '';
+        if (! self::isUnit($unit) || preg_match('/^(\d{1,3}(?:,\d{3})+'.$pakistan.'|\d+)(?:\.(\d*))?$/D', $typed, $found) !== 1 || strlen($found[2] ?? '') > $places) {
             throw new Refused(Reason::BadAmount);
         }
         $coins = ltrim(str_replace(',', '', $found[1]).str_pad($found[2] ?? '', $places, '0'), '0');
