@@ -977,6 +977,37 @@ fn what_our_user_types_stays_here_when_it_tells_a_rule() {
     }
 }
 
+/// `tests/typed_days.txt`: every way of typing a day that somebody thought of, and wishes that say nothing about one.
+#[test]
+fn no_way_of_typing_a_private_day_leaves() {
+    let day = |text: &str, d: u32, m: u32, y: i32| json!([{"text": text, "value": {"kind": "date", "value": {"day": d, "month": m, "year": y}}}]);
+    let weekday = |name: &str| json!([{"text": "x", "value": {"kind": "weekday", "value": name}}]);
+    let price = |text: &str| json!([{"text": text, "value": {"kind": "amount", "value": 7000, "unit": "SAR"}}]);
+    let rules = |name: &str| match name {
+        "january" => day("x", 20, 1, 2027),
+        "may" => day("not before 1 May", 1, 5, 2027),
+        "tomorrow" => day("x", 16, 12, 2026),
+        "second" => day("x", 2, 2, 2027),
+        "eid" => json!([{"text": "x", "value": {"kind": "event", "value": "eid", "unit": "before"}}]),
+        "words" => price("never on a Friday, whatever they pay"),
+        "written" => price("jume ko kabhi nahi"),
+        "price" => price("x"),
+        "none" => json!([]),
+        name => weekday(name),
+    };
+    let (mut wrong, mut rows) = (Vec::new(), 0);
+    for row in include_str!("../tests/typed_days.txt").lines().filter(|row| !row.starts_with('#')) {
+        // A text may hold the sign itself: "20|1".
+        let [rule, wanted, text] = row.splitn(3, '|').collect::<Vec<_>>()[..] else { panic!("{row}") };
+        assert!(["stays", "leaves"].contains(&wanted), "{row}");
+        rows += 1;
+        if typed(rules(rule))(text) != (wanted == "stays") {
+            wrong.push(row);
+        }
+    }
+    assert!(rows > 400 && wrong.is_empty(), "{} of {rows} are wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Nobody has written a rule down, and the words are one.
 #[test]
 fn a_limit_that_our_user_types_stays_here_without_any_rule_too() {

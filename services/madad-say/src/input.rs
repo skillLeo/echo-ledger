@@ -10,6 +10,7 @@ use serde_json::{Map, Value as J};
 
 use crate::check::said_in;
 use crate::date::Day;
+use crate::typed_day;
 use crate::value::What;
 use crate::view::{Word, words_of};
 
@@ -175,6 +176,11 @@ impl Rule {
     /// Their words, cut by the same function as those of a sentence.
     pub(crate) fn words(&self, lang: Lang) -> &[Vec<Word>] {
         self.words[lang as usize].get_or_init(|| self.texts().map(|text| words_of(text, lang)).collect())
+    }
+
+    /// The days of the week in them as people type them: "jume ko kabhi nahi".
+    pub(crate) fn typed_days(&self) -> impl Iterator<Item = What> {
+        self.texts().flat_map(typed_day::said_in)
     }
 
     /// The numbers, days and times in them. Many rules have no other value: "never on a Friday".

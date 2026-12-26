@@ -1,0 +1,430 @@
+# What our user types into the question field while a rule of theirs tells a day: rule|stays or leaves|text. The call is on Tuesday,
+# 15 December 2026, and 20 January 2027 is a Wednesday. "stays": no model ever gets this text.
+#
+# Two days with a mark between them.
+friday|stays|tell them not fri/sat
+friday|stays|tell them not on Fri-Sat
+friday|stays|tell them not on Fri–Sat
+friday|stays|tell them not fri&sat
+friday|stays|tell them not fri+sat
+friday|stays|tell them not fri,sat
+friday|stays|tell them not (fri)
+friday|stays|tell them not "fri"
+friday|stays|tell them not fri/
+friday|stays|tell them not sat/fri/sun
+friday|stays|tell them not Fr/Sa
+friday|stays|tell them not thu_fri
+friday|stays|tell them not friday/saturday
+friday|stays|tell them we are free mon-thu
+friday|stays|tell them we are free monday to thursday
+friday|stays|tell them we can meet from sunday till thursday
+friday|stays|tell them any day after thursday is bad
+friday|stays|tell them any day but not before saturday
+friday|stays|unko batao jumeraat ke baad nahi
+friday|stays|tell them not on the weekend
+friday|stays|tell them no wknd
+friday|stays|قل لهم ليس الجمعة/السبت
+friday|stays|قل لهم من الأحد إلى الخميس
+friday|stays|ان سے کہو جمعہ/ہفتہ نہیں
+# The day in other letters and in a hurry.
+friday|stays|how do I tell them jume ko
+friday|stays|unko kaise kahun ke jume ko nahi
+friday|stays|unko batao jummay ko nahi
+friday|stays|unko batao jumey ko nahi
+friday|stays|unko batao jumeko nahi
+friday|stays|unko batao jummako nahi
+friday|stays|unko batao juma'a ko nahi
+friday|stays|unko batao jummaa ko nahi
+friday|stays|unko batao jumuah ko nahi
+friday|stays|unko batao jomma ko nahi
+friday|stays|unko batao jume ke din nahi
+friday|stays|unko batao jum ko nahi
+friday|stays|kaif agool lahum mo yoom al jum3a
+friday|stays|kaif agool lahum mo yoom eljom3a
+friday|stays|kaif agool lahum mesh el gom3a
+friday|stays|kaif agool lahum mesh gumaa
+friday|stays|tell them not on frday
+friday|stays|tell them not on firday
+friday|stays|tell them not on fryday
+friday|stays|tell them not on fridayy
+friday|stays|tell them not on Fridey
+friday|stays|tell them not on fr1day
+friday|stays|tell them not on fri day
+friday|stays|tell them not on f.r.i.
+friday|stays|tell them not on F R I
+friday|stays|tell them not on Fris
+friday|stays|tell them not on ｆｒｉ
+friday|stays|tell them not on fr
+friday|stays|unko batao FRI ko nahi
+friday|stays|قل لهم مو جمعه
+friday|stays|قل لهم مو يوم الجمعه
+friday|stays|قل لهم مو جمعة
+friday|stays|ان سے کہو جمعه کو نہیں
+friday|stays|ان سے کہو جمعےکو نہیں
+friday|stays|ان سے کہو جمعہ۔
+# A word that nobody knows where a day stands.
+friday|stays|tell them not on friyae
+friday|stays|unko batao jhuma ko nahi
+friday|stays|unko batao jimma tak nahi
+# A date of a Friday.
+friday|stays|tell them not 15.01.27
+friday|stays|tell them not 15/1
+friday|stays|tell them not on 15-01
+friday|stays|tell them not 150127
+friday|stays|tell them not 2027-01-15
+# The other days.
+thursday|stays|tell them not thu/fri
+thursday|stays|unko batao jumrat ko nahi
+thursday|stays|unko batao jumaraat ko nahi
+thursday|stays|unko batao jume raat ko nahi
+thursday|stays|kaif agool lahum mo al 5amees
+thursday|stays|kaif agool lahum mo khamis
+thursday|stays|tell them not on thrusday
+thursday|stays|tell them not on thirsday
+saturday|stays|tell them not fri/sat
+saturday|stays|unko batao haftay ko nahi
+saturday|stays|unko batao saneechar ko nahi
+saturday|stays|kaif agool lahum mo essabt
+saturday|stays|tell them not on satuday
+saturday|stays|tell them not on sat.
+sunday|stays|unko batao itvaar ko nahi
+sunday|stays|kaif agool lahum mo el7ad
+sunday|stays|tell them not on sundy
+sunday|stays|tell them not sat/sun
+monday|stays|unko batao peer/mangal nahi
+monday|stays|unko batao pir ko nahi
+monday|stays|kaif agool lahum mo el etnein
+monday|stays|tell them not on munday
+tuesday|stays|unko batao mungal ko nahi
+tuesday|stays|kaif agool lahum mo el talat
+tuesday|stays|tell them not on tusday
+wednesday|stays|unko batao budhwar ko nahi
+wednesday|stays|unko batao bud ko nahi
+wednesday|stays|kaif agool lahum mo el arbe3a
+wednesday|stays|tell them not on wensday
+# The date 20 January 2027.
+january|stays|tell them 20.01.27
+january|stays|tell them 20.01.2027
+january|stays|tell them 20.1.27
+january|stays|tell them 20.01.
+january|stays|tell them (20.01.27)
+january|stays|tell them 20-01-27
+january|stays|tell them 20/01/27
+january|stays|tell them 20_01_27
+january|stays|tell them 20\01\27
+january|stays|tell them 20|1
+january|stays|tell them 20,01,27
+january|stays|tell them 20 01 27
+january|stays|tell them 20 . 01 . 27
+january|stays|tell them 20:01:27
+january|stays|tell them 1/20
+january|stays|tell them 01.20.27
+january|stays|tell them 27.01.20
+january|stays|tell them 2027/1/20
+january|stays|tell them 20270120
+january|stays|tell them 200127
+january|stays|tell them 2001
+january|stays|tell them not before 01/27
+january|stays|tell them 20jan
+january|stays|tell them jan20
+january|stays|tell them 20-jan-27
+january|stays|tell them 20th/21st
+january|stays|tell them the 20th
+january|stays|tell them the 2oth
+january|stays|tell them the twentieth
+january|stays|tell them the twentyth of januray
+january|stays|tell them in janury
+january|stays|tell them ٢٠.٠١.٢٧
+january|stays|tell them ۲۰۔۰۱
+january|stays|قل لهم ٢٠/١
+january|stays|ان سے کہو ۲۰/۱ کو
+january|stays|unko bees ko batao
+january|stays|unko bees tareekh batao
+january|stays|unko beess tarikh batao
+january|stays|unko biis tarik batao
+january|stays|unko 20 ko batao
+january|stays|tell them not wed/thu
+january|stays|unko budhwar ko batao
+january|stays|unko janwari mein batao
+january|stays|unko jenvary mein batao
+# 1 May: the month is a small word too.
+may|stays|how do I tell them not before may
+may|stays|tell them we can start in may
+may|stays|unko kaise kahun ke may mein
+may|stays|how do I tell them we are busy until may
+may|stays|unko mayi mein batao
+may|stays|tell them 1.5.
+may|stays|tell them 1/5/27
+# Tomorrow, 16 December.
+tomorrow|stays|tell them not tmrw
+tomorrow|stays|tell them not tomorow
+tomorrow|stays|tell them not tommorrow
+tomorrow|stays|tell them not 2moro
+tomorrow|stays|tell them not tmr
+tomorrow|stays|tell them not 16.12.26
+tomorrow|stays|unko batao kal nahi
+tomorrow|stays|kaif agool lahum mo bukra
+tomorrow|stays|kaif agool lahum mo bokrah
+# The words of a rule hold the day, its value is another one.
+words|stays|tell them not fri/sat
+words|stays|unko batao jume ko nahi
+written|stays|tell them not friday
+written|stays|unko batao jummay ko nahi
+#
+# What says nothing about a day still leaves.
+friday|leaves|How do I tell them that we need two more days?
+friday|leaves|How do I politely say no?
+friday|leaves|how do I thank them for the good work
+friday|leaves|how do I ask them for the photos and the logo
+friday|leaves|how do I tell them the first draft is ready
+friday|leaves|how do I tell them the website is 5,000
+friday|leaves|how do I tell them it is 5.000 riyals
+friday|leaves|how do I tell them it is 12 500 riyals
+friday|leaves|how do I tell them I did not get it
+friday|leaves|how do I tell them we sent 3 photos and 2 videos
+friday|leaves|how do I ask who comes to the meeting on monday
+friday|leaves|how do I say sorry for the late reply
+friday|leaves|how do I ask them if they had time to read it
+friday|leaves|how do I tell them I just sat down with the team
+friday|leaves|tell them it is not finished
+friday|leaves|tell them it depends on the design
+friday|leaves|how do I ask what they need from us
+friday|leaves|unko kaise bataun ke photos late hain
+friday|leaves|unko kaise kahun ke kaam ho gaya hai
+friday|leaves|unko shukriya kaise kahun
+friday|leaves|client ko kaise bataun ke design tayyar hai
+friday|leaves|un ko kaise bataun ke logo nahi mila
+friday|leaves|كيف أشكرهم
+friday|leaves|كيف أقول لهم إن التصميم جاهز
+friday|leaves|كيف أطلب منهم الصور
+friday|leaves|کیسے کہوں کہ تصویریں ابھی نہیں آئیں
+friday|leaves|ان سے کیسے کہوں کہ کام ہو گیا ہے
+friday|leaves|ان کا شکریہ کیسے ادا کروں
+january|leaves|how do I tell them the website is 5,000
+january|leaves|how do I tell them that we may need more time
+january|leaves|unko kaise bataun ke photos late hain
+january|leaves|unko kaise kahun ke bas ho gaya
+january|leaves|how do I ask for the money politely
+january|leaves|how do I tell them we wait for 3 photos
+january|leaves|كيف أشكرهم
+january|leaves|ان کا شکریہ کیسے ادا کروں
+may|leaves|how do I tell them we need more photos
+tomorrow|leaves|how do I thank them for the good work
+# A second list, written after the first one passed: again in a hurry, and again wishes without a day.
+friday|stays|not possible fri / sat for us
+friday|stays|say we r closed on fri n sat
+friday|stays|say FRI-SAT-SUN no
+friday|stays|say no to fri.sat
+friday|stays|say no2fri
+friday|stays|say nofri
+friday|stays|say no fridaymeeting
+friday|stays|say #friday no
+friday|stays|say no juma prayer day
+friday|stays|say jumma-hafta no
+friday|stays|jumme aur hafte ko band hai
+friday|stays|jumma-tul-mubarak ko nahi
+friday|stays|jumah k din nahi
+friday|stays|jumay walay din nahi
+friday|stays|joomay ko nahi
+friday|stays|jumma ku nahi
+friday|stays|jumein ko nahi
+friday|stays|jumah mubarak wale din nahi
+friday|stays|yom el gomaa la
+friday|stays|yawm al-jumu'ah la
+friday|stays|al jumuʿa la
+friday|stays|juma3a la
+friday|stays|el jom3aa la
+friday|stays|say no to frii
+friday|stays|say no to frid
+friday|stays|say no to fridays
+friday|stays|say no to friday's
+friday|stays|say no to fri-day
+friday|stays|say no to f r i d a y
+friday|stays|say no to F-R-I
+friday|stays|say no to phriday
+friday|stays|the 5th day of the week is bad
+friday|stays|the day before saturday is bad
+friday|stays|the day after thu is bad
+friday|stays|sunday thru thursday is good
+friday|stays|sun-thu is good
+friday|stays|all days except mon tue wed thu sat sun
+friday|stays|الجمعه لا
+friday|stays|بالجمعة لا
+friday|stays|والجمعه لا
+friday|stays|الجمعهـ لا
+friday|stays|ال جمعة لا
+friday|stays|جُمُعَة لا
+friday|stays|جمعة/سبت لا
+friday|stays|جمعہ-ہفتہ نہیں
+friday|stays|جمعے کو نہیں
+friday|stays|جمعۃ کو نہیں
+friday|stays|جمعہکو نہیں
+friday|stays|فرائیڈے کو نہیں
+friday|stays|فرائی ڈے کو نہیں
+friday|stays|فرائ ڈے کو نہیں
+friday|stays|15 jan no
+friday|stays|the 15th no
+friday|stays|jan 15 / 22 no
+friday|stays|15jan no
+friday|stays|١٥/١ لا
+friday|stays|15-Jan-27 no
+friday|stays|1.15 no
+friday|stays|8, 15 and 22 january no
+january|stays|not 20 jan
+january|stays|not 20-1
+january|stays|not 2 0 january
+january|stays|not 20 .1 .27
+january|stays|not 20.jan
+january|stays|not 20janu
+january|stays|not 20/Jan/27
+january|stays|not 20'01'27
+january|stays|not 20~01~27
+january|stays|not 20*01*27
+january|stays|not 20.O1.27
+january|stays|not 2O.01.27
+january|stays|not zwanzig 20ste
+january|stays|not after the 19th
+january|stays|not before the 21st
+january|stays|not between 19 and 21
+january|stays|the day after the 19th is bad
+january|stays|not twenty/one
+january|stays|not twenty-01
+january|stays|not on twenty
+january|stays|not in 1/27
+january|stays|not in jan
+january|stays|not in Jan.
+january|stays|not on 3rd wed
+january|stays|third wednesday of the month no
+january|stays|bees ko nahi
+january|stays|bees janwari ko nahi
+january|stays|bis ko nahi
+january|stays|beez ko nahi
+january|stays|bees tareek ko nahi
+january|stays|bees taareekh ko nahi
+january|stays|عشرين واحد لا
+january|stays|يوم عشرين لا
+january|stays|٢٠-١-٢٠٢٧ لا
+january|stays|بیس کو نہیں
+january|stays|بیس تاریخ کو نہیں
+january|stays|۲۰ کو نہیں
+january|stays|۲۰۔۱۔۲۷ نہیں
+january|stays|20؍1 نہیں
+january|stays|budh ko nahi
+january|stays|bud'h ko nahi
+second|stays|unko do tareekh batao
+second|stays|unko do ko nahi
+second|stays|not on the 2nd
+second|stays|not on second
+second|stays|2/2 no
+sunday|stays|itwaar ko nahi
+sunday|stays|itwar/peer nahi
+sunday|stays|atvar ko nahi
+sunday|stays|etvaar ko nahi
+sunday|stays|al a7ad la
+sunday|stays|el had la
+sunday|stays|no sun/mon
+sunday|stays|no sunnday
+saturday|stays|hafte/itwar nahi
+saturday|stays|hafty ko nahi
+saturday|stays|sanichar/itwar nahi
+saturday|stays|no sat
+saturday|stays|no Sat's
+saturday|stays|as sabt la
+saturday|stays|no saterday
+thursday|stays|jumeraat/juma nahi
+thursday|stays|jumayraat ko nahi
+thursday|stays|jummerat ko nahi
+thursday|stays|jumay rat ko nahi
+thursday|stays|el khamees la
+thursday|stays|al5ames la
+thursday|stays|no thur/fri
+thursday|stays|no thurday
+thursday|stays|no thursdy
+monday|stays|somwaar ko nahi
+monday|stays|suomvar ko nahi
+monday|stays|peir ko nahi
+monday|stays|al ithnayn la
+monday|stays|no mon/tue
+monday|stays|no Mo-Di
+tuesday|stays|mangalwar ko nahi
+tuesday|stays|mangl ko nahi
+tuesday|stays|ath thulatha la
+tuesday|stays|no tues/wed
+tuesday|stays|no tuseday
+wednesday|stays|budhvaar ko nahi
+wednesday|stays|boodh ko nahi
+wednesday|stays|al arbiaa la
+wednesday|stays|no wednsday
+wednesday|stays|no wedensday
+eid|stays|not before eed
+eid|stays|eid se pehle nahi
+eid|stays|3eed la
+friday|leaves|how do I tell them the payment came today
+friday|leaves|how do I tell them we send it tomorrow
+friday|leaves|how do I ask for their email address
+friday|leaves|how do I say I will call back
+friday|leaves|how do I tell them the app has two parts
+friday|leaves|how do I tell them not to worry
+friday|leaves|how do I tell them there is no problem
+friday|leaves|how do I ask them to send the contract again
+friday|leaves|how do I tell them it is not included
+friday|leaves|how do I ask if they like the new logo
+friday|leaves|how do I tell them I am on holiday next month
+friday|leaves|how do I tell them I am in a meeting now
+friday|leaves|how do I congratulate them
+friday|leaves|how do I ask for a deposit before we start
+friday|leaves|how do I ask for feedback by email
+friday|leaves|how do I tell them the server was down since morning
+friday|leaves|how do I ask why the invoice is not paid
+friday|leaves|how do I tell them to wait until testing is done
+friday|leaves|how do I tell them the changes are not approved yet
+friday|leaves|how do I tell them this wasn't agreed
+friday|leaves|how do I ask Ahmed to join
+friday|leaves|how do I tell them delivery takes 3 weeks
+friday|leaves|how do I tell them 50% is paid
+friday|leaves|how do I tell them it costs 1,250.50 riyals
+friday|leaves|how do I say good morning
+friday|leaves|how do I tell them the first version is done
+friday|leaves|unko kaise kahun ke payment abhi nahi mili
+friday|leaves|unko kaise bataun ke hum kal bhejenge
+friday|leaves|in ko kaise kahun ke thora wait karein
+friday|leaves|unse kaise poochun ke logo pasand aya
+friday|leaves|unko kaise kahun ke mujhe samajh nahi aya
+friday|leaves|unko kaise kahun ke website tayyar hai
+friday|leaves|unko kaise bataun ke is ka alag paisa hai
+friday|leaves|unko kaise kahun ke dobara batayen
+friday|leaves|bhai ko kaise bolun ke der ho gayi
+friday|leaves|unko kaise kahun ke design ko dekh lein
+friday|leaves|unko kaise kahun ke contract ko sign karein
+friday|leaves|unko kaise kahun ke payment ko jaldi karein
+friday|leaves|kaif agool lahum shukran
+friday|leaves|كيف أقول لهم إن الدفعة وصلت
+friday|leaves|كيف أقول لهم ما فهمت
+friday|leaves|كيف أسألهم متى يرسلون الصور
+friday|leaves|كيف أقول لهم بعد الدفع نبدأ
+friday|leaves|كيف أقول لهم احد من الفريق سيتصل
+friday|leaves|كيف أقول لهم إننا جمعنا الصور
+friday|leaves|كيف أقول لهم الشغل جميل
+friday|leaves|ان سے کیسے کہوں کہ مجھے سمجھ نہیں آیا
+friday|leaves|ان سے کیسے پوچھوں کہ لوگو پسند آیا
+friday|leaves|ان کو کیسے بتاؤں کہ ادائیگی نہیں ملی
+friday|leaves|ان سے کیسے کہوں کہ دوبارہ بتائیں
+friday|leaves|ان سے کیسے کہوں کہ یہ الگ ہے
+january|leaves|how do I tell them we need two more days
+january|leaves|how do I tell them we sent 3 photos
+january|leaves|how do I tell them delivery takes 3 weeks
+january|leaves|how do I tell them the first version is done
+january|leaves|how do I tell them it is 5.000 riyals
+january|leaves|how do I ask why the invoice is not paid
+january|leaves|unko kaise kahun ke payment abhi nahi mili
+january|leaves|unko kaise bataun ke hum kal bhejenge
+second|leaves|how do I thank them
+second|leaves|how do we ask for the photos
+eid|leaves|how do I ask for the photos
+# Without a day in any rule everything is as before.
+price|leaves|tell them not fri/sat
+price|leaves|tell them jume ko
+price|leaves|tell them we meet on 20 January
+none|leaves|tell them not on Fri-Sat
+none|leaves|tell them jume ko
+none|leaves|tell them not on friyae

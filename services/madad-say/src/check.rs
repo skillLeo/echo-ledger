@@ -12,6 +12,7 @@ use crate::read_back::{MAX_POINTS, POINT_WORDS};
 use crate::ready::{MAX_WORDS, Sentence};
 use crate::rule::{Calendar, tells};
 use crate::table::{Known, Phrases, bare, cover, words};
+use crate::typed_day;
 use crate::value::{Fit, Kind, What, fits};
 use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_number, is_loose, number_word, span, typed_short, words_of};
 
@@ -223,7 +224,7 @@ fn long(c: &Ctx) -> Option<Reason> {
 }
 
 /// "deposits" and "deposited" are known when "deposit" is.
-fn known(word: &str) -> bool {
+pub(crate) fn known(word: &str) -> bool {
     let known = &words().known;
     let stem = |end: &str, add: &str| word.strip_suffix(end).filter(|w| w.len() > 2).is_some_and(|w| known.contains(&format!("{w}{add}")));
     known.contains(word) || [("s", ""), ("es", ""), ("ed", ""), ("d", ""), ("ing", ""), ("ing", "e"), ("ly", ""), ("er", ""), ("est", ""), ("ies", "y")].iter().any(|(end, add)| stem(end, add))
@@ -409,7 +410,10 @@ pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule]) -> bool {
     let allowed = Allowed::new(today);
     let cal = Calendar::new(&allowed);
     let values = rules.iter().filter_map(|r| What::of(r.value.as_ref()?, allowed.today));
-    let told: Vec<What> = values.chain(rules.iter().flat_map(Rule::said).cloned()).collect();
+    let told: Vec<What> = values.chain(rules.iter().flat_map(Rule::said).cloned()).chain(rules.iter().flat_map(Rule::typed_days)).collect();
+    if typed_day::could_tell(text, &told, &cal) {
+        return true;
+    }
     [text, &spelled(text)].into_iter().any(|text| {
         let reads = |lang: Lang| Ctx { v: View::new(text, lang, &allowed), allowed: &allowed, rules, table: false, read_back: false, aloud: true, most: 0 };
         let guards: [Guard; 4] = [private_value, private_open, private_text, limit];
@@ -419,31 +423,14 @@ pub fn tells_a_rule(text: &str, today: &str, rules: &[Rule]) -> bool {
     })
 }
 
-/// "Not on fri.", "20.01.", "them4500": as somebody means it who types in a hurry.
+/// "Them4500" is "them 4500". Days that are typed in a hurry are read by [`typed_day`].
 fn spelled(text: &str) -> String {
     let mut all = String::with_capacity(text.len() + 16);
-    for word in text.split_whitespace() {
-        let word = word.trim_end_matches(['.', ',', '!', '?']);
-        let day = match word.to_lowercase().as_str() {
-            "mon" => "monday",
-            "tue" | "tues" => "tuesday",
-            "wed" | "weds" => "wednesday",
-            "thu" | "thur" | "thurs" => "thursday",
-            "fri" => "friday",
-            "sat" => "saturday",
-            "sun" => "sunday",
-            _ => "",
-        };
-        let is_date = word.split('.').count() == 2 && word.split('.').all(|part| matches!(part.len(), 1 | 2) && part.bytes().all(|b| b.is_ascii_digit()));
-        let mut before = ' ';
-        for letter in if day.is_empty() { word } else { day }.chars() {
-            if letter.is_numeric() && before.is_alphabetic() {
-                all.push(' ');
-            }
-            all.push(if is_date && letter == '.' { '/' } else { letter });
-            before = letter;
+    for letter in text.chars() {
+        if letter.is_numeric() && all.ends_with(char::is_alphabetic) {
+            all.push(' ');
         }
-        all.push(' ');
+        all.push(letter);
     }
     all
 }
