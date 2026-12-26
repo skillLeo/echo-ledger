@@ -16,7 +16,7 @@ use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -56,7 +56,9 @@ pub const SONNET: Claude = claude("sonnet-5.6", "claude-sonnet-5-6", false);
 pub const OPUS: Claude = claude("opus-5.6", "claude-opus-5-6", false);
 /// What the relay asks for a sentence today (`checks/say.rs`).
 pub const TODAY: Claude = claude("opus-5.5-fast", "claude-opus-5-5", true);
-pub const ALL: [Claude; 4] = [HAIKU, SONNET, OPUS, TODAY];
+/// What the relay asks when it looks something up (`checks/web.rs`).
+pub const LOOKS_UP: Claude = claude("opus-5.5", "claude-opus-5-5", false);
+pub const ALL: [Claude; 5] = [HAIKU, SONNET, OPUS, TODAY, LOOKS_UP];
 /// For a first look without thinking.
 const ROOM_OF_HAIKU: u32 = 300;
 
@@ -108,14 +110,22 @@ pub enum Step {
     Sentence,
     /// A strong model reads a sentence and does not know who wrote it.
     Judge,
+    /// "What did I miss?"
+    Missed,
+    /// A question to the web.
+    Web,
 }
 
 impl Step {
+    const EVERY: [Step; 5] = [Step::FirstLook, Step::Sentence, Step::Judge, Step::Missed, Step::Web];
+
     pub fn name(self) -> &'static str {
         match self {
             Step::FirstLook => "first_look",
             Step::Sentence => "sentence",
             Step::Judge => "judge",
+            Step::Missed => "missed",
+            Step::Web => "web",
         }
     }
 }
@@ -274,7 +284,7 @@ impl Saved {
     }
 
     fn read(row: &Value) -> Option<Saved> {
-        let step = [Step::FirstLook, Step::Sentence, Step::Judge].into_iter().find(|step| row["step"] == step.name())?;
+        let step = Step::EVERY.into_iter().find(|step| row["step"] == step.name())?;
         let by = ALL.into_iter().find(|claude| row["model"] == claude.model && claude.is_fast == (row["speed"] == "fast"))?;
         let is_stream = row["answer"].is_string();
         let answer = row["answer"].as_str().map_or_else(|| row["answer"].to_string(), str::to_owned);
@@ -294,6 +304,17 @@ fn used(answer: &str, is_stream: bool) -> Option<Usage> {
         cache_write_hour_tokens: 0,
         output_tokens: of("output_tokens")?,
     })
+}
+
+/// What one search costs beside the words that are read and written: 10 US dollars for 1,000 of them.
+const A_SEARCH: u64 = 10_000;
+/// A question that searches once brings pages, and they are read and paid like the question itself. The relay sets so much aside
+/// (`MOST_READ` in `checks/web.rs`).
+const MOST_READ: u32 = 25_000;
+
+/// The searches that the company counted.
+pub fn searches(answer: &str) -> u64 {
+    serde_json::from_str::<Value>(answer).ok().and_then(|answer| answer["usage"]["server_tool_use"]["web_search_requests"].as_u64()).unwrap_or(0)
 }
 
 // ---- the gate
@@ -319,6 +340,8 @@ pub struct Gate {
     pace: Pace,
     known: Mutex<HashMap<String, Cell>>,
     file: Mutex<File>,
+    /// Notes of what is on its way.
+    away: Mutex<std::fs::File>,
     /// Why nothing is asked any more.
     over: Mutex<Option<String>>,
     /// Questions that left.
@@ -336,6 +359,22 @@ const TRIES: u32 = 6;
 /// Nobody waits longer for one answer.
 const AT_MOST: Duration = Duration::from_secs(90);
 
+/// The file beside the answers with the questions that left, and the rows of those that never came back.
+fn on_their_way(file: &Path) -> std::io::Result<(std::fs::File, Vec<Value>)> {
+    let mut away = OpenOptions::new().read(true).append(true).create(true).open(file.with_extension("away"))?;
+    let mut notes = String::new();
+    away.read_to_string(&mut notes)?;
+    let mut lost: Vec<(Value, Value)> = Vec::new();
+    for note in notes.lines().filter_map(|note| serde_json::from_str::<Value>(note).ok()) {
+        if note["back"].is_null() {
+            lost.push((note["number"].clone(), note["row"].clone()));
+        } else {
+            lost.retain(|(number, _)| *number != note["back"]);
+        }
+    }
+    Ok((away, lost.into_iter().map(|(_, row)| row).collect()))
+}
+
 impl Gate {
     /// `file`: the answers so far. Only one program at a time may write in it. `most`: what everything in it may have cost. Without a
     /// key only what is in the file is given.
@@ -351,7 +390,14 @@ impl Gate {
             // The last run ended in the middle of a row. That one is asked again.
             answers.write_all(b"\n").map_err(|error| error.to_string())?;
         }
-        let rows: Vec<Value> = rows.lines().filter_map(|row| serde_json::from_str(row).ok()).collect();
+        let mut rows: Vec<Value> = rows.lines().filter_map(|row| serde_json::from_str(row).ok()).collect();
+        let (away, lost) = on_their_way(file).map_err(|error| format!("the file of the questions on their way: {error}"))?;
+        for row in lost {
+            // The last run was killed while this one was away: nobody knows what it cost, so it counts as much as it can have been.
+            answers.write_all(format!("{row}\n").as_bytes()).map_err(|error| error.to_string())?;
+            rows.push(row);
+        }
+        away.set_len(0).map_err(|error| error.to_string())?;
         let paid = rows.iter().filter_map(|row| row["micro_usd"].as_u64()).sum();
         let known = rows.iter().filter_map(Saved::read).map(|saved| (saved.asked.clone(), Arc::new(OnceCell::new_with(Some(Arc::new(saved)))))).collect();
         Ok(Arc::new(Gate {
@@ -362,6 +408,7 @@ impl Gate {
             pace: Pace::new(limits),
             known: Mutex::new(known),
             file: Mutex::new(answers),
+            away: Mutex::new(away),
             over: Mutex::new(key_is_empty.then(|| "there is no key: only what is in the file".to_owned())),
             sent: AtomicUsize::new(0),
         }))
@@ -383,8 +430,14 @@ impl Gate {
 
     /// The answer, and whether it was there already. `Err`: nothing is asked any more ([`Gate::over`]).
     pub async fn ask(self: &Arc<Self>, step: Step, by: Claude, call: &str, words: &HeaderMap, body: &Value) -> (Result<Arc<Saved>, ()>, bool) {
+        self.ask_anew(0, step, by, call, words, body).await
+    }
+
+    /// The same question once more, for the time `again`: a model does not answer every time the same. Each time is paid once.
+    pub async fn ask_anew(self: &Arc<Self>, again: usize, step: Step, by: Claude, call: &str, words: &HeaderMap, body: &Value) -> (Result<Arc<Saved>, ()>, bool) {
         let text = body.to_string();
-        let asked: String = Sha256::digest(&text).iter().map(|byte| format!("{byte:02x}")).collect();
+        let name = if again == 0 { text.clone() } else { format!("{text}\n{again}") };
+        let asked: String = Sha256::digest(&name).iter().map(|byte| format!("{byte:02x}")).collect();
         let cell: Cell = self.known.lock().unwrap().entry(asked.clone()).or_default().clone();
         if let Some(saved) = cell.get() {
             return (Ok(saved.clone()), true);
@@ -398,8 +451,9 @@ impl Gate {
     async fn really(&self, step: Step, by: Claude, call: &str, words: &HeaderMap, body: String, asked: String) -> Result<Arc<Saved>, ()> {
         let spec = by.price();
         let most_out = serde_json::from_str::<Value>(&body).ok().and_then(|body| body["max_tokens"].as_u64()).and_then(|most| u32::try_from(most).ok()).expect("every question has its end");
-        let most_in = upper_tokens(&body);
-        let most = cost_micros(&spec, &Usage { cache_write_tokens: most_in, output_tokens: most_out, ..Usage::default() });
+        let looks_up = step == Step::Web;
+        let most_in = upper_tokens(&body) + if looks_up { MOST_READ } else { 0 };
+        let most = cost_micros(&spec, &Usage { cache_write_tokens: most_in, output_tokens: most_out, ..Usage::default() }) + if looks_up { A_SEARCH } else { 0 };
         for again in 0..TRIES {
             let turn = self.pace.turn(u64::from(most_in), u64::from(most_out)).await;
             if self.over().is_some() {
@@ -409,14 +463,20 @@ impl Gate {
                 self.stop("the highest cost is reached");
                 return Err(());
             }
-            self.sent.fetch_add(1, Ordering::SeqCst);
+            let number = self.sent.fetch_add(1, Ordering::SeqCst);
+            let broken = json!({"call": call, "step": step.name(), "model": by.model, "ms": 0, "asked": asked, "micro_usd": most, "answer": {"error": "broken"}});
+            if !self.note(&json!({"number": number, "row": broken})) {
+                self.purse.pays(most, 0);
+                return Err(());
+            }
             let fault = match timeout(AT_MOST, self.send(words, &body)).await {
                 Ok(Ok((answer, is_stream, ms, first_ms, used))) => {
-                    let micro_usd = cost_micros(&spec, &used);
+                    let micro_usd = cost_micros(&spec, &used) + searches(&answer) * A_SEARCH;
                     self.purse.pays(most, micro_usd);
                     self.pace.had(turn, u64::from(used.prompt_tokens()), u64::from(used.output_tokens));
                     let saved = Saved { asked, step, by: by.name.into(), ms, first_ms, answer, is_stream, used, micro_usd };
                     self.write(&saved.row(call));
+                    self.note(&json!({"back": number}));
                     return Ok(Arc::new(saved));
                 }
                 Ok(Err(fault)) => fault,
@@ -427,8 +487,9 @@ impl Gate {
                 self.pace.had(turn, 0, 0);
             } else {
                 // Nobody knows what it cost: it counts as much as it can have been, also in the next run.
-                self.write(&json!({"call": call, "step": step.name(), "model": by.model, "ms": 0, "asked": asked, "micro_usd": most, "answer": {"error": "broken"}}));
+                self.write(&broken);
             }
+            self.note(&json!({"back": number}));
             if fault.is_final {
                 self.stop(&fault.why);
                 return Err(());
@@ -439,6 +500,15 @@ impl Gate {
             }
         }
         Err(())
+    }
+
+    /// Before a question leaves and after its answer is kept: a run that is killed in between is seen by the next one.
+    fn note(&self, what: &Value) -> bool {
+        let is_noted = self.away.lock().unwrap().write_all(format!("{what}\n").as_bytes()).is_ok();
+        if !is_noted {
+            self.stop("the file of the questions on their way cannot be written");
+        }
+        is_noted
     }
 
     fn write(&self, row: &Value) {
@@ -640,4 +710,101 @@ async fn pass(Of(lane): Of<Arc<Lane>>, headers: HeaderMap, body: String) -> Resp
     lane.got.lock().unwrap().push((saved.clone(), about));
     let kind = if saved.is_stream { "text/event-stream; charset=utf-8" } else { "application/json" };
     ([("content-type", kind)], saved.answer.clone()).into_response()
+}
+
+// ---- the place of Claude for a question that is asked as the relay asks it
+
+/// The address of Claude for one lane of `real_more.rs`: whatever comes here goes through the gate.
+pub struct Desk {
+    gate: Arc<Gate>,
+    step: Step,
+    by: Claude,
+    /// The case, and for which time it is asked.
+    now: Mutex<(String, usize)>,
+    /// An answer out of the file takes as long as it really took.
+    is_live: AtomicBool,
+    open: AtomicUsize,
+    /// Questions that were not in the file.
+    pub anew: AtomicUsize,
+    failed: AtomicUsize,
+    got: Mutex<Vec<Arc<Saved>>>,
+}
+
+impl Desk {
+    /// The desk and its address.
+    pub async fn new(gate: &Arc<Gate>, step: Step, by: Claude) -> (Arc<Desk>, String) {
+        let desk = Arc::new(Desk { gate: gate.clone(), step, by, now: Mutex::default(), is_live: AtomicBool::new(true), open: AtomicUsize::new(0), anew: AtomicUsize::new(0), failed: AtomicUsize::new(0), got: Mutex::default() });
+        let base = listen(axum::Router::new().route("/v1/messages", axum::routing::post(hand)).with_state(desk.clone())).await;
+        (desk, base)
+    }
+
+    /// The next case begins.
+    pub fn begins(&self, case: &str, again: usize, is_live: bool) {
+        *self.now.lock().unwrap() = (case.to_owned(), again);
+        self.is_live.store(is_live, Ordering::SeqCst);
+        self.anew.store(0, Ordering::SeqCst);
+        self.failed.store(0, Ordering::SeqCst);
+        self.got.lock().unwrap().clear();
+    }
+
+    /// Every answer to this case, also those that the relay did not wait for. `None`: one of them will never come.
+    pub async fn got(&self) -> Option<Vec<Arc<Saved>>> {
+        while self.open.load(Ordering::SeqCst) > 0 {
+            sleep(Duration::from_millis(20)).await;
+        }
+        (self.failed.load(Ordering::SeqCst) == 0).then(|| self.got.lock().unwrap().clone())
+    }
+
+    async fn answers(self: Arc<Self>, headers: HeaderMap, mut body: Value) -> Option<Arc<Saved>> {
+        let began = Instant::now();
+        let (case, again) = self.now.lock().unwrap().clone();
+        // Another model than the relay's own: to compare the two.
+        if body["model"] != self.by.model {
+            self.by.asks(&mut body);
+        }
+        let (answer, was_there) = self.gate.ask_anew(again, self.step, self.by, &case, &headers, &body).await;
+        match &answer {
+            Ok(saved) if was_there && self.is_live.load(Ordering::SeqCst) => sleep_until(began + Duration::from_millis(saved.ms)).await,
+            Ok(_) if was_there => {}
+            Ok(_) => _ = self.anew.fetch_add(1, Ordering::SeqCst),
+            Err(()) => _ = self.failed.fetch_add(1, Ordering::SeqCst),
+        }
+        self.got.lock().unwrap().extend(answer.clone());
+        self.open.fetch_sub(1, Ordering::SeqCst);
+        answer.ok()
+    }
+}
+
+async fn hand(Of(desk): Of<Arc<Desk>>, headers: HeaderMap, body: String) -> Response {
+    if headers.get("x-api-key").is_none_or(|key| key != KEY) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    desk.open.fetch_add(1, Ordering::SeqCst);
+    // Who does not wait any more ends this function here, and not the question: it is paid.
+    let answer = tokio::spawn(desk.answers(headers, serde_json::from_str(&body).expect("JSON"))).await.expect("the desk");
+    match answer {
+        Some(saved) => ([("content-type", "application/json")], saved.answer.clone()).into_response(),
+        None => StatusCode::from_u16(529).expect("a status").into_response(),
+    }
+}
+
+/// What a run of `real_more.rs` gets from outside: the key through the pipe, the folder of its answers, and the
+/// highest cost of everything in it.
+pub fn from_outside(name: &str) -> (String, std::path::PathBuf, u64) {
+    let set = |name: &str| std::env::var(name).unwrap_or_default();
+    let mut key = String::new();
+    if set("REAL_KEY") == "pipe" {
+        std::io::stdin().read_to_string(&mut key).expect("the key");
+    }
+    let folder = Path::new(&set("REAL_FOLDER")).join(name);
+    std::fs::create_dir_all(&folder).expect("a folder for the answers");
+    let most: f64 = set("REAL_MOST_USD").parse().expect("the highest cost");
+    (key, folder, (most * 1_000_000.0) as u64)
+}
+
+/// The value in seconds that `part` of 100 are not above.
+pub fn within(times: &mut [u64], part: usize) -> f64 {
+    times.sort_unstable();
+    let at = (times.len() * part).div_ceil(100).max(1) - 1;
+    times.get(at).map_or(0.0, |ms| *ms as f64 / 1_000.0)
 }

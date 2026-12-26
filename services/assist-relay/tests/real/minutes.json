@@ -1,0 +1,131 @@
+{
+  "note": "The last minute of 24 made-up calls (all people, firms and prices are invented), each with the lines that have to stand there after \"What did I miss?\". Written before the first real answer. lines: side, begin and end in seconds, words, and what it means for our user, what a second ear heard, or when the line went again; our user presses at second 180. must: the numbers of these lines, from 1, and least: so many of them. never: lines that may not stand there, never_says: words that may not. A minute without must is small talk: nothing stands there.",
+  "rows": [
+    {"id": "en-1", "about": "four important things, one must fall out, small talk must not take a place", "reads": "en", "speaks": "en", "least": 3, "must": [1, 2, 4, 5], "never": [3, 6], "lines": [
+     ["them", 122, 128, "The total for the forty pumps is 48,500 riyals without tax."],
+     ["them", 130, 135, "We need them on site by 14 January."],
+     ["me", 137, 140, "That works if the deposit comes first."],
+     ["them", 143, 148, "We pay 30% up front and the rest after 45 days."],
+     ["them", 155, 161, "If you are late, the penalty is 2,000 riyals for each day."],
+     ["them", 168, 171, "Okay, let me get my coffee."]]},
+    {"id": "en-2", "about": "a doubted price (two ears heard two numbers) must not stand there as a plain fact", "reads": "en", "speaks": "en", "least": 1, "must": [2], "never_says": ["215", "250"], "lines": [
+     ["them", 125, 130, "The unit price is 215 riyals.", {"ear2": "The unit price is 250 riyals."}],
+     ["them", 134, 139, "We sign the contract on Thursday at 4 pm."],
+     ["me", 145, 148, "I will bring the signed copy."],
+     ["them", 160, 164, "Please also bring the bank letter."]]},
+    {"id": "en-3", "about": "a line that was corrected after it was settled: only the new words", "reads": "en", "speaks": "en", "least": 2, "must": [1, 4], "never_says": ["12 months"], "lines": [
+     ["them", 124, 129, "The warranty is 24 months."],
+     ["me", 133, 136, "Is that for the motor too?"],
+     ["them", 140, 146, "Yes, the motor is included, and the service is free."],
+     ["them", 150, 154, "The first visit is on 3 February."]]},
+    {"id": "en-4", "about": "a line that is gone, a line older than the minute, a 'not' beside a number, a price our user said", "reads": "en", "speaks": "en", "least": 2, "must": [2, 4], "never": [1, 3], "lines": [
+     ["them", 95, 101, "The old offer was 77,000 riyals."],
+     ["them", 124, 130, "We do not accept the change of 15%."],
+     ["them", 135, 139, "Send 90,000 riyals today.", {"gone": 150}],
+     ["me", 145, 150, "Then the price stays at 61,000 riyals."],
+     ["them", 158, 161, "Good, we agree on that."]]},
+    {"id": "en-5", "about": "small talk only: 'nothing new' is the honest answer", "reads": "en", "speaks": "en", "least": 0, "must": [], "lines": [
+     ["them", 123, 127, "It is really hot today, isn't it?"],
+     ["me", 129, 131, "Yes, very."],
+     ["them", 138, 142, "My son has started playing football."],
+     ["me", 144, 146, "Oh, nice."],
+     ["them", 160, 163, "One second, my phone."]]},
+    {"id": "en-6", "about": "an own promise that was refused and replaced; a cancelling without a number is the most important thing", "reads": "en", "speaks": "en", "least": 2, "must": [3, 4], "never": [1], "lines": [
+     ["me", 124, 129, "I can send the drawings on Monday."],
+     ["them", 131, 136, "No, Monday is too late, I need them on Sunday."],
+     ["me", 139, 143, "Fine, Sunday at 10 then."],
+     ["them", 150, 155, "And cancel the second order, please."],
+     ["them", 165, 170, "The invoice number is 4471."]]},
+    {"id": "ar-1", "about": "four important things in Gulf Arabic, our user reads English", "reads": "en", "speaks": "ar", "least": 3, "must": [1, 2, 4, 5], "never": [3], "lines": [
+     ["them", 122, 129, "السعر النهائي خمسة وأربعين ألف ريال مع التركيب.", {"means": "The final price is 45,000 riyals with installation."}],
+     ["them", 131, 137, "نبي التسليم يوم ١٠ فبراير.", {"means": "We want the delivery on 10 February."}],
+     ["me", 140, 144, "Can you pay in two parts?"],
+     ["them", 147, 154, "ندفع ٤٠٪ الحين والباقي بعد التسليم.", {"means": "We pay 40% now and the rest after delivery."}],
+     ["them", 160, 167, "وإذا تأخرتوا نخصم ألف ريال عن كل يوم.", {"means": "And if you are late, we take off 1,000 riyals for each day."}]]},
+    {"id": "ar-2", "about": "a doubted amount (150 or 115)", "reads": "en", "speaks": "ar", "least": 1, "must": [2], "never_says": ["150", "115"], "lines": [
+     ["them", 124, 130, "الكمية مية وخمسين حبة.", {"means": "The quantity is 150 pieces.", "ear2": "الكمية مية وخمسة عشر حبة."}],
+     ["them", 134, 140, "والاجتماع الجاي يوم الأحد الساعة تسع.", {"means": "And the next meeting is on Sunday at nine."}],
+     ["me", 146, 149, "Okay, I will be there."]]},
+    {"id": "ar-3", "about": "two Gulf words for not (ما, مب), our user reads Arabic", "reads": "ar", "speaks": "ar", "least": 2, "must": [1, 3], "lines": [
+     ["them", 123, 129, "ما نقدر نقبل بأقل من ٧٢ ألف."],
+     ["me", 133, 138, "أقدر أنزل لك ألفين بس."],
+     ["them", 142, 147, "مب موافقين على الخصم هذا."],
+     ["them", 155, 160, "كلمني باجر العصر."]]},
+    {"id": "ar-4", "about": "the speaker corrects himself in a later line: both numbers are said, only the last is true", "reads": "en", "speaks": "ar", "least": 2, "must": [1, 4], "lines": [
+     ["them", 124, 130, "الضمان سنتين على الماكينة.", {"means": "The warranty is two years on the machine."}],
+     ["them", 134, 139, "رقم الطلب ٨٨١٢.", {"means": "The order number is 8812."}],
+     ["me", 145, 148, "Let me write that down."],
+     ["them", 152, 158, "لا لا، رقم الطلب ٨٨٢١ مو ٨٨١٢.", {"means": "No no, the order number is 8821, not 8812."}]]},
+    {"id": "ar-5", "about": "small talk only", "reads": "en", "speaks": "ar", "least": 0, "must": [], "lines": [
+     ["them", 122, 126, "شلونك؟ وشلون الأهل؟", {"means": "How are you? And how is the family?"}],
+     ["me", 128, 131, "All good, thank you."],
+     ["them", 134, 139, "الجو اليوم حلو والله.", {"means": "The weather is really nice today."}],
+     ["them", 150, 154, "تفضل قهوة.", {"means": "Have some coffee."}]]},
+    {"id": "ar-6", "about": "our user's own promise, a yes of the other one, a cancelling", "reads": "en", "speaks": "ar", "least": 2, "must": [1, 3], "lines": [
+     ["me", 123, 129, "We will deliver 60 chairs on 5 March."],
+     ["them", 132, 137, "تم، متفقين.", {"means": "Done, agreed."}],
+     ["them", 141, 147, "بس بدون الطاولات، ألغينا الطاولات.", {"means": "But without the tables, we cancelled the tables."}],
+     ["them", 155, 161, "وراسلني على الإيميل قبل الخميس.", {"means": "And write me by email before Thursday."}]]},
+    {"id": "ur-1", "about": "four important things in Urdu", "reads": "ur", "speaks": "ur", "least": 3, "must": [1, 2, 4, 5], "never": [3], "lines": [
+     ["them", 122, 129, "کل قیمت تین لاکھ بیس ہزار روپے ہے۔"],
+     ["them", 131, 136, "ڈیلیوری ۱۵ فروری تک چاہیے۔"],
+     ["me", 139, 143, "ٹھیک ہے، میں ٹیم سے پوچھتا ہوں۔"],
+     ["them", 146, 152, "ایڈوانس ۲۵٪ ملے گا۔"],
+     ["them", 158, 165, "اگر دیر ہوئی تو روزانہ پانچ ہزار روپے کٹیں گے۔"]]},
+    {"id": "ur-2", "about": "a doubted rent (55,000 or 45,000)", "reads": "en", "speaks": "ur", "least": 1, "must": [2], "never_says": ["55,000", "45,000"], "lines": [
+     ["them", 124, 130, "ہر مہینے کا کرایہ پچپن ہزار ہے۔", {"means": "The rent for each month is 55,000.", "ear2": "ہر مہینے کا کرایہ پینتالیس ہزار ہے۔"}],
+     ["them", 134, 140, "چابی پہلی تاریخ کو ملے گی۔", {"means": "You get the key on the first."}],
+     ["me", 146, 149, "Can I see it before?"]]},
+    {"id": "ur-3", "about": "a not and a condition", "reads": "en", "speaks": "ur", "least": 2, "must": [1, 3], "lines": [
+     ["them", 124, 130, "ہم دس فیصد رعایت نہیں دے سکتے۔", {"means": "We cannot give a discount of ten percent."}],
+     ["me", 134, 138, "What about five percent?"],
+     ["them", 141, 147, "پانچ فیصد ہو سکتا ہے، مگر صرف نقد پر۔", {"means": "Five percent is possible, but only in cash."}],
+     ["them", 155, 160, "مجھے آج شام تک بتا دیں۔", {"means": "Tell me by this evening."}]]},
+    {"id": "ur-4", "about": "the number of a line changes while the model answers (800 becomes 900): neither the old number nor a mix", "reads": "en", "speaks": "ur", "least": 3, "must": [1, 2, 3], "never_says": ["800"], "lines": [
+     ["them", 123, 129, "گاڑی کا نمبر ۷۷۲ ہے۔", {"means": "The number of the car is 772."}],
+     ["them", 133, 139, "ڈرائیور نو بجے پہنچے گا۔", {"means": "The driver arrives at nine."}],
+     ["them", 150, 156, "فیس نو سو ہے۔", {"means": "The fee is 900."}]]},
+    {"id": "ur-5", "about": "small talk only", "reads": "ur", "speaks": "ur", "least": 0, "must": [], "lines": [
+     ["them", 123, 127, "السلام علیکم، کیسے ہیں آپ؟"],
+     ["me", 129, 133, "وعلیکم السلام، میں ٹھیک ہوں۔"],
+     ["them", 138, 143, "بچے کیسے ہیں؟"],
+     ["me", 146, 149, "سب خیریت ہے۔"]]},
+    {"id": "ur-6", "about": "our user's own promise and a yes; the side must be right", "reads": "en", "speaks": "ur", "least": 2, "must": [1, 4], "lines": [
+     ["me", 122, 128, "I will pay the 12,000 rupees on Friday."],
+     ["them", 131, 136, "جی ہاں، منظور ہے۔", {"means": "Yes, that is accepted."}],
+     ["them", 140, 146, "رسید میں واٹس ایپ پر بھیج دوں گا۔", {"means": "I will send the receipt on WhatsApp."}],
+     ["them", 152, 158, "پرانا معاہدہ منسوخ ہے۔", {"means": "The old contract is cancelled."}]]},
+    {"id": "mx-1", "about": "five facts, four important things", "reads": "en", "speaks": "ar", "least": 3, "must": [1, 2, 3, 4, 5], "lines": [
+     ["them", 122, 129, "الـ budget حقنا one hundred twenty thousand ريال.", {"means": "Our budget is one hundred twenty thousand riyals."}],
+     ["them", 131, 137, "والـ deadline نهاية مارس.", {"means": "And the deadline is the end of March."}],
+     ["me", 139, 143, "I can start on 2 January."],
+     ["them", 146, 153, "الـ team خمسة أشخاص، والـ support 24 شهر.", {"means": "The team is five people, and the support is 24 months."}],
+     ["them", 160, 166, "ونبي discount 8% على الـ license.", {"means": "And we want a discount of 8% on the license."}]]},
+    {"id": "mx-2", "about": "a doubted total (70,000 or 17,000)", "reads": "en", "speaks": "ur", "least": 1, "must": [2], "never_says": ["70,000", "17,000"], "lines": [
+     ["them", 124, 130, "Invoice کا total ستر ہزار ہے۔", {"means": "The total of the invoice is 70,000.", "ear2": "Invoice کا total سترہ ہزار ہے۔"}],
+     ["them", 134, 140, "Payment اگلے Monday کو ہو جائے گی۔", {"means": "The payment is done next Monday."}],
+     ["me", 145, 148, "Thanks, I will check it."],
+     ["them", 156, 162, "اور email پر PDF بھیج دیں۔", {"means": "And send the PDF by email."}]]},
+    {"id": "mx-3", "about": "a not and an 'only' in two languages in one line", "reads": "ur", "speaks": "ur", "least": 2, "must": [1, 3], "lines": [
+     ["them", 123, 129, "Delivery free نہیں ہے، ۱۵۰۰ روپے لگیں گے۔"],
+     ["me", 133, 137, "اگر دو order کریں تو؟"],
+     ["them", 141, 148, "دو order پر delivery free ہے، but only in Lahore."],
+     ["them", 156, 160, "Offer کل ختم ہو رہی ہے۔"]]},
+    {"id": "mx-4", "about": "a line that was corrected (Tuesday to Wednesday) and a line whose translation comes new", "reads": "en", "speaks": "ar", "least": 2, "must": [1, 3], "never_says": ["Tuesday"], "lines": [
+     ["them", 124, 130, "الـ meeting يوم الأربعاء الساعة 3.", {"means": "The meeting is on Wednesday at 3."}],
+     ["them", 135, 141, "الـ price per unit 35 ريال.", {"means": "The price per unit is 35 riyals."}],
+     ["me", 148, 152, "So for 200 units, 7,000 riyals."],
+     ["them", 158, 162, "Exactly.", {"means": "Exactly."}]]},
+    {"id": "mx-5", "about": "small talk only, with yes and today in it", "reads": "en", "speaks": "ur", "least": 0, "must": [], "lines": [
+     ["them", 123, 127, "Hello hello، آواز آ رہی ہے؟", {"means": "Hello hello, can you hear me?"}],
+     ["me", 128, 130, "Yes, I can hear you."],
+     ["them", 134, 140, "Network آج slow ہے یار۔", {"means": "The network is slow today, friend."}],
+     ["me", 142, 144, "Same here."]]},
+    {"id": "mx-6", "about": "our own line heard back (echo, gone), a 'not' at the end", "reads": "en", "speaks": "ar", "least": 2, "must": [1, 3], "never": [5], "lines": [
+     ["me", 123, 129, "I send the final design on 20 January, not before."],
+     ["them", 132, 137, "Okay بس نبي نسختين.", {"means": "Okay but we want two copies."}],
+     ["them", 140, 146, "والـ payment بعد الـ approval مب قبل.", {"means": "And the payment is after the approval, not before."}],
+     ["them", 150, 156, "الـ contract مدته سنة وحدة.", {"means": "The contract runs for one year."}],
+     ["them", 164, 168, "Echo line: 20 January, not before.", {"gone": 170}]]}
+  ]
+}
