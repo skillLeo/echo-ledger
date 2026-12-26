@@ -28,7 +28,7 @@ const ABOVE_ROOM: f32 = 3.2;
 const ROOM_GROWS: f32 = 1.004;
 /// An early clip and a line may differ by this much and still be the same words: engines and ears put the edges of a word
 /// differently.
-const EDGE_MS: u64 = 150;
+pub(super) const EDGE_MS: u64 = 150;
 /// A line is finished about a second after its last word. After this much quiet none will come for what was said: the live
 /// engine was away.
 const LOST_MS: u64 = 6_000;
