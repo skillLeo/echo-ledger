@@ -2,12 +2,13 @@
 //   node tools/madad-facts/papers.mjs <sheets folder> <read.json> [--counts] [--more=FILE]
 // Only the open part is read, and of it only the papers that were read.
 //   --counts      only numbers, nothing of a paper: for papers whose answers nobody who builds may see
-//   --more=FILE   what somebody who knows neither the program nor its result says of old sheets: {"main": {paper: its main thing}, "true": ["paper line kind words"]}
+//   --more=FILE   what somebody who knows neither the program nor its result says of them: {"main": {paper: its main thing}, "true": ["paper line kind words"], "wrong": [the same]}
 //
 // Three numbers stand beside each other, and none of them replaces another:
 //   strict             the sheet's own answer, under the name of the sheet
 //   true for a person  also right: the same fact under the paper's main thing (`main` of the sheet), or one the sheet does not have and that is true
-//   wrong and sure     what is not true for a person and does not say "look at it" (state ok): the one that has to be 0
+//   wrong and sure     what the strict count calls wrong and does not say "look at it" (state ok). Beside it stands how many of them are true for a person, and
+//                      how many somebody found really wrong: that one has to be 0
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -56,9 +57,9 @@ export function judged(sheet, facts) {
 /** The same sheet, in which a fact may also stand under the main thing of its paper. */
 const underMain = (sheet) => (sheet.main ? { ...sheet, facts: sheet.facts.map((answer) => ({ ...answer, topic_ok: [...(answer.topic_ok ?? []), sheet.main] })) } : sheet);
 
-/** @returns {{strict: number, person: number, halves: number, answers: number, came: number, notJudged: number, waits: number, wrong: number, sure: {id: string, fact: object, why: string}[]}} */
+/** @returns {{strict: number, person: number, halves: number, answers: number, came: number, notJudged: number, waits: number, wrong: number, strictSure: number, sure: {id: string, fact: object, why: string}[]}} */
 export function forPerson(sheets, facts, isTrue = new Set()) {
-  const sum = { strict: 0, person: 0, halves: 0, answers: 0, came: 0, notJudged: 0, waits: 0, wrong: 0, sure: [] };
+  const sum = { strict: 0, person: 0, halves: 0, answers: 0, came: 0, notJudged: 0, waits: 0, wrong: 0, strictSure: 0, sure: [] };
   for (const sheet of sheets) {
     const mine = judged(sheet, facts[sheet.id] ?? []);
     sum.notJudged += (facts[sheet.id] ?? []).length - mine.length;
@@ -71,6 +72,7 @@ export function forPerson(sheets, facts, isTrue = new Set()) {
     sum.came += mine.length;
     sum.halves += mine.filter((fact) => fact.state === 'ok' && sheet.facts.some((answer) => isOtherHalf(answer, fact) && compare({ ...sheet, facts: [answer], traps: [] }, [fact]).came[0].is === 'right')).length;
     sum.waits += mine.filter((fact) => fact.state !== 'ok').length;
+    sum.strictSure += strict.came.filter(({ fact, is }) => is === 'wrong' && fact.state === 'ok').length;
     for (const [n, { fact, is, why }] of wide.came.entries()) {
       if (is !== 'wrong' || strict.came[n].is !== 'wrong' || isTrue.has(keyOf(sheet.id, fact))) continue;
       sum.wrong += 1;
@@ -81,17 +83,19 @@ export function forPerson(sheets, facts, isTrue = new Set()) {
   return sum;
 }
 
-export function report(sheets, read, { counts = false, isTrue = new Set() } = {}) {
+export function report(sheets, read, { counts = false, isTrue = new Set(), isWrong = new Set() } = {}) {
   const came = sheets.filter((sheet) => read.facts[sheet.id]);
   const done = count(came, Object.fromEntries(came.map((sheet) => [sheet.id, judged(sheet, read.facts[sheet.id])])));
   const all = done.groups.get('all') ?? { right: 0, answers: 0 };
   const person = forPerson(came, read.facts, isTrue);
   const pages = came.reduce((sum, { id }) => sum + read.pages[id], 0);
   const says = came.reduce((sum, { id }) => sum + (read.says?.[id] ?? 0), 0);
+  const sayWrong = person.sure.filter(({ id, fact }) => isWrong.has(keyOf(id, fact))).length;
   const lines = [print(done), '',
     `strict, facts right: ${ofAll(all.right, all.answers)}, the goal is 90 (95 for all of Madad)`,
     `true for a person: ${ofAll(person.person, person.answers)}`,
-    `wrong and sure: ${person.sure.length} (goal 0) · wrong and "look at it": ${person.wrong - person.sure.length} · facts that came: ${person.came}, of them "look at it": ${person.waits}`,
+    `wrong and sure: ${person.strictSure} in the strict count; of them ${person.strictSure - person.sure.length} are true for a person, ${sayWrong} are really wrong (goal 0), ${person.sure.length - sayWrong} nobody has judged yet`,
+    `wrong and "look at it": ${person.wrong - person.sure.length} · facts that came: ${person.came}, of them "look at it": ${person.waits}`,
     `hours in the wrong half of the day, sure of it: ${person.halves} (goal 0)`,
     `prices at a wrong thing, sure of it: ${person.sure.filter(({ fact, why }) => fact.kind === 'price' && why === 'another thing').length} (goal 0)`,
     `papers read: ${came.length} of ${sheets.length}, ${pages} pages as the price counts them${Object.entries(read.notRead).map(([id, why]) => `; ${id} not read: ${why}`).join('')}`,
@@ -100,7 +104,7 @@ export function report(sheets, read, { counts = false, isTrue = new Set() } = {}
     ...(read.cost.stopped ? [`STOPPED: ${read.cost.stopped}`] : [])];
   if (counts) return lines.join('\n');
   lines.push(...Object.entries(read.notes).map(([id, note]) => `${id}: the product says "${note}" of it`));
-  lines.push(...person.sure.map(({ id, fact, why }) => `WRONG AND SURE ${id} ${fact.line_ref} ${fact.kind} "${fact.quote}" under "${fact.topic}": ${why}`));
+  lines.push(...person.sure.map(({ id, fact, why }) => `${isWrong.has(keyOf(id, fact)) ? 'REALLY WRONG' : 'TO JUDGE'} ${id} ${fact.line_ref} ${fact.kind} "${fact.quote}" under "${fact.topic}": ${why}`));
 
   return [...lines, '', ...done.list].join('\n');
 }
@@ -114,5 +118,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   const sheets = readdirSync(join(folder, 'open')).filter((name) => name.endsWith('.json')).sort()
     .map((name) => ({ part: 'open', ...JSON.parse(readFileSync(join(folder, 'open', name), 'utf8')) })).filter((sheet) => sheet.source === 'document')
     .map((sheet) => withHours({ ...sheet, main: sheet.main ?? known.main?.[sheet.id] }));
-  console.log(report(sheets, JSON.parse(readFileSync(at, 'utf8')), { counts: words.includes('--counts'), isTrue: new Set(known.true ?? []) }));
+  console.log(report(sheets, JSON.parse(readFileSync(at, 'utf8')), { counts: words.includes('--counts'), isTrue: new Set(known.true ?? []), isWrong: new Set(known.wrong ?? []) }));
 }

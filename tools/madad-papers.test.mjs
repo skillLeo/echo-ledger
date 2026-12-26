@@ -57,8 +57,18 @@ test('in a long paper only the places that its sheet names are judged, and the o
 test('of sealed papers only numbers are printed', () => {
   const text = report([sheet], read(...right, fact(4, 'price', 'the hall', price(700), '700 SAR')), { counts: true });
   assert.match(text, /strict, facts right: 3 of 3/);
-  assert.match(text, /wrong and sure: 1/);
+  assert.match(text, /wrong and sure: 1 in the strict count; of them 0 are true for a person, 0 are really wrong \(goal 0\)/);
   assert.doesNotMatch(text, /700 SAR|hall|L4/);
+});
+
+test('beside "wrong and sure" it always says how many are true for a person, and how many are really wrong', () => {
+  const more = [fact(4, 'price', 'the hall', price(700), '700 SAR'), fact(1, 'quantity', 'the hall', null, 'The hall'), fact(3, 'condition', 'chairs', null, 'Chairs are')];
+  const [isTrue, isWrong] = [new Set([keyOf('p1', more[1])]), new Set([keyOf('p1', more[0])])];
+  const text = report([sheet], read(...right, ...more), { isTrue, isWrong });
+  assert.match(text, /wrong and sure: 3 in the strict count; of them 1 are true for a person, 1 are really wrong \(goal 0\), 1 nobody has judged yet/);
+  assert.match(text, /^REALLY WRONG p1 P1:L4/m);
+  assert.match(text, /^TO JUDGE p1 P1:L3/m);
+  assert.doesNotMatch(text, /p1 P1:L1 quantity/);
 });
 
 test('it says when the price before the yes was too low', () => {

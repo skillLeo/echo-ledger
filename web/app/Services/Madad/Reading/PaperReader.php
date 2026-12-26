@@ -66,6 +66,12 @@ final class PaperReader
     /** Seconds the pages may take before the long question is asked: it needs the rest of the job's time. */
     private const FOR_PAGES = 110;
 
+    /**
+     * Kinds that are always for the person to look at. "4 visits" in one cell and "a month" in the next one, or in the head of the page: that a number
+     * was read right does not say of what it is.
+     */
+    private const TO_LOOK_AT = ['quantity'];
+
     /** Seconds after which nobody waits for a second reading of its pages any more: then their words are for the person to look at, and the paper is read all the same. */
     private const FOR_AGAIN = 100;
 
@@ -200,7 +206,7 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || $found->hasUnseenNumber() ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
                 first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);

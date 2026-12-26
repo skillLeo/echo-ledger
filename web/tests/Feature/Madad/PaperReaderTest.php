@@ -461,6 +461,15 @@ it('says that a text with such a line is too large, and asks nobody', function (
     expect(readPaper($this->w, $paper, paperReader($this->model)))->toBe('large')->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'large'])->and($this->model->asked)->toBe([]);
 });
 
+it('lets the person look at every quantity of a paper, because its unit can stand somewhere else', function () {
+    $paper = paperOf($this->w, "Offer for one month\nCleaning: 4 visits.\nThe website is 5,000 riyals.", 'text/plain');
+    $this->model->says = static fn (): array => [new Claim('L2', '4 visits', 'quantity', 'offered'), new Claim('L3', '5,000 riyals', 'price', 'offered')];
+
+    readPaper($this->w, $paper, paperReader($this->model));
+
+    expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('id')->pluck('proof_state', 'kind')->all())->toBe(['quantity' => 'waiting', 'price' => 'ok']);
+});
+
 it('asks nobody about a file with more words than a paper has', function () {
     $paper = paperOf($this->w, str_repeat("Nothing of money here.\n", 50_000), 'text/plain');
 

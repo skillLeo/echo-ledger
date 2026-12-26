@@ -21,17 +21,19 @@ here=$(cd "$(dirname "$0")" && pwd)
 runs="${REAL_FOLDER:-$HOME/EchoLedgerTeam/madad-real-answers}/$which"
 sheets="${OLD_CALLS:-$HOME/EchoLedgerTeam/locked/old-calls}"
 mkdir -p "$runs"
+# What somebody who does not build said of the facts that no answer knows (papers.mjs --more).
+judged=--none; [ -f "$runs/judged.json" ] && judged="--more=$runs/judged.json"
 chmod 700 "$runs"
 case $which in
   before) printf '%s' "$key" | php -d memory_limit=1G "$here/more.php" before "$runs" "--most=$most" "$@" ;;
   papers)
     printf '%s' "$key" | php -d memory_limit=1G "$here/more.php" papers "$runs" "$sheets" "--most=$most" "$@"
-    node "$here/papers.mjs" "$sheets" "$runs/read.json" > "$runs/report.txt"
+    node "$here/papers.mjs" "$sheets" "$runs/read.json" "$judged" > "$runs/report.txt"
     cat "$runs/report.txt" ;;
   papers-2)
     sheets="${NEW_PAPERS:-$HOME/EchoLedgerTeam/locked/papers-2}"
     printf '%s' "$key" | php -d memory_limit=1G "$here/more.php" papers "$runs" "$sheets" "--most=$most" "$@" 2> /dev/null
-    node "$here/papers.mjs" "$sheets" "$runs/read.json" --counts > "$runs/report.txt"
+    node "$here/papers.mjs" "$sheets" "$runs/read.json" --counts "$judged" > "$runs/report.txt"
     cat "$runs/report.txt" ;;
   *) echo "before, papers or papers-2" >&2; exit 2 ;;
 esac
