@@ -88,18 +88,22 @@ $project->keyterms()->createMany(array_map(static fn (string $name): array => ['
 
 $file = $asked['file'] ?? null;
 if ($file !== null || ($asked['model'] ?? false)) {
-    // What a call asks a model for, each with the models and the numbers that its row begins with (config/madad.php).
+    // What a call asks a model for, each with the models and the numbers that its row begins with (config/madad.php). The
+    // fast way is on where there is one, and the file is kept warm: so it is set for real calls too.
     $companies->saveKey('anthropic', 'pretend-anthropic-key-for-calls', null);
     $steps = app(AiSteps::class);
-    foreach (['first_look', 'translation', 'sentence'] as $kind) {
+    $kinds = ['first_look', 'translation', 'sentence', 'keep_warm'];
+    foreach ($kinds as $kind) {
         ['timeout_ms' => $time, 'most_asks' => $asks, 'most_cents' => $cents] = $steps->usual($kind);
         foreach ($steps->row($kind)['models'] as $model) {
             $engines->set($model, true, $time, $user->id);
         }
-        $steps->set($kind, true, $time, $asks, $cents, $user->id);
+        $steps->set($kind, true, $time, $asks, $cents, $user->id, in_array($kind, AiSteps::FAST, true));
     }
-    if ($missing = array_filter(array_map($steps->missing(...), ['first_look', 'translation', 'sentence']))) {
-        fwrite(STDERR, 'a model cannot be asked: '.json_encode($missing));
+    $missing = array_filter(array_combine($kinds, array_map($steps->missing(...), $kinds)));
+    $slow = array_filter(AiSteps::FAST, static fn (string $kind): bool => ! $steps->row($kind)['fast']);
+    if ($missing || $slow) {
+        fwrite(STDERR, 'a model cannot be asked as in a real call: '.json_encode(['missing' => $missing, 'slow' => $slow]));
         exit(1);
     }
 }
