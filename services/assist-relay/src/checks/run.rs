@@ -227,6 +227,8 @@ pub(crate) struct CallChecks {
     money: Money,
     /// The ticket allows them.
     allowed: bool,
+    /// The last ticket is over, and there is no new one: nothing goes to the model.
+    no_ticket: bool,
     /// The ticket allows sentences.
     may_write: bool,
     /// What the app believes: whether somebody can write a sentence.
@@ -344,6 +346,7 @@ impl CallChecks {
             door,
             money,
             allowed: false,
+            no_ticket: false,
             may_write: false,
             told_can_write: true,
             told_can_look: true,
@@ -402,6 +405,7 @@ impl CallChecks {
 
     /// Whether the newest ticket allows them. Without that they know nothing, and what they have shown goes.
     pub fn allow(&mut self, allowed: bool) {
+        self.no_ticket = false;
         if mem::replace(&mut self.allowed, allowed) == allowed {
             return;
         }
@@ -591,6 +595,10 @@ impl CallChecks {
 
     /// Asks for the first look at a line.
     fn look_at(&mut self, id: &LookId) {
+        if self.no_ticket {
+            let out = self.checks.no_look(id);
+            return self.take(out);
+        }
         let began = self.began.unwrap_or_else(Instant::now);
         let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
         let out = looks.ask(&mut self.checks, id);
@@ -644,8 +652,14 @@ impl CallChecks {
         self.take_for(out, None, reason);
     }
 
-    /// The ticket is over: no question goes to the model before there is a new one. What is known stays for that.
-    pub fn stop_asking(&mut self) {
+    /// The ticket is over: no question goes to the model before there is a new one, also when the file comes only now. What is known
+    /// stays for that.
+    pub fn ticket_is_over(&mut self) {
+        self.no_ticket = true;
+        self.stop_asking();
+    }
+
+    fn stop_asking(&mut self) {
         if let Some(looks) = &mut self.looks {
             let out = looks.stop(&mut self.checks);
             self.take(out);
@@ -707,7 +721,7 @@ impl CallChecks {
 
     /// After [`CallChecks::brought`]: the model reads the open file before the first line needs it.
     pub fn warm(&mut self) {
-        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.allowed && state.checks == record::Checks::On) else { return };
+        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.allowed && !self.no_ticket && state.checks == record::Checks::On) else { return };
         let began = self.began.unwrap_or_else(Instant::now);
         let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
         looks.warm(&self.checks, &state.sides.them.lang);

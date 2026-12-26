@@ -495,7 +495,7 @@ impl Checks {
             self.quiet.tapped(&self.known, id, tap);
             let Some(open) = self.cards.iter().find(|open| open.id == *id) else { continue };
             if let Some(seen) = self.known.lines.iter_mut().find(|seen| seen.line.id == open.line_id && matches!(seen.look, Looked::Slow)) {
-                seen.closed.push(open.finding.fact_id.clone());
+                seen.closed.extend(open.finding.fact_id.clone());
             }
         }
         self.cards.retain(|open| !ids.contains(&open.id));
@@ -595,7 +595,7 @@ impl Checks {
     fn comes_too_late(&self, at: usize, finding: &Finding) -> Option<&'static str> {
         let seen = &self.known.lines[at];
         let is_it = |open: &Open| open.line_id == seen.line.id && (quiet::is_about_the_same(&open.finding, finding) || finding.fact_id.is_some() && open.finding.fact_id == finding.fact_id);
-        if quiet_when(CLOSED_BEFORE, seen.closed.contains(&finding.fact_id)) {
+        if quiet_when(CLOSED_BEFORE, finding.fact_id.as_ref().is_some_and(|fact| seen.closed.contains(fact))) {
             return Some(CLOSED_BEFORE);
         }
         // Also a number beside the name of the topic that nobody has understood yet.
@@ -761,16 +761,19 @@ impl Checks {
         // One that came and went in the same step was on no screen: of a price that was put right a moment later nobody hears.
         let mut at = 0;
         while at < sent.len() {
-            let came = match &sent[at] {
-                Out::Gone(away) if !had.contains(&away.id) => sent[..at].iter().rposition(|out| matches!(out, Out::Card(card) if card.item.id == away.id)),
-                _ => None,
+            let Out::Gone(away) = &sent[at] else {
+                at += 1;
+                continue;
             };
+            if had.contains(&away.id) {
+                at += 1;
+                continue;
+            }
+            let came = sent[..at].iter().rposition(|out| matches!(out, Out::Card(card) if card.item.id == away.id));
+            sent.remove(at);
             if let Some(came) = came {
-                sent.remove(at);
                 sent.remove(came);
                 at -= 1;
-            } else {
-                at += 1;
             }
         }
         sent
@@ -848,7 +851,8 @@ mod tests {
     fn show(checks: &mut Checks, findings: Vec<Finding>) -> Vec<Value> {
         let mut out = Vec::new();
         checks.show(1, findings, &mut out);
-        sent(out)
+        // As everything that leaves the checks.
+        sent(checks.one_for_a_number(out))
     }
 
     fn sent(out: Vec<Out>) -> Vec<Value> {

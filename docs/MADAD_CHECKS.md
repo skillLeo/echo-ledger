@@ -21,7 +21,8 @@ impl Checks {
     pub fn line_gone(&mut self, line_id: &str) -> Vec<Out>;
     pub fn question(&self, id: &LookId) -> Option<LookQuestion>; // the data part of the question to the model. The only place that writes it
     pub fn look(&mut self, id: &LookId, a: Look) -> Vec<Out>;    // an answer for other words or another file is dropped
-    pub fn no_look(&mut self, id: &LookId) -> Vec<Out>;          // late, down, refused, unreadable: the way without the model
+    pub fn not_yet(&mut self, id: &LookId) -> Vec<Out>;          // after 1.2 s: the way without the model, and `look` still takes the answer
+    pub fn no_look(&mut self, id: &LookId) -> Vec<Out>;          // too late, down, refused, unreadable: the way without the model, and it is over
     pub fn shown(&mut self, card_id: &str);                      // its check.card came back in the stream: the user can see it
     pub fn tap(&mut self, card_id: &str, t: Tap) -> Vec<Out>;    // not important, wrong, close
     pub fn deal(&mut self, d: &Agreed) -> Vec<Out>;              // what was agreed in this call wins over the pack
@@ -40,7 +41,7 @@ struct Said { line_id: String, fact_id: Option<String>, side: Side, speaker: Opt
 - Types that hold words, names or values have no derived `Debug`.
 - `level: captions`, `checks: paused` or `off`: values are remembered, no card is made. `Said` and `Unsaid` still come, except when `checks` is `off`.
 - **Before the pack is there** nobody knows the topics, so nothing is compared. When it comes, the lines since the file was opened have their turn again: those of the last 2 minutes, with at most 10 questions
-  to the first look, because the first time it did not know the topics of the file. Their cards come together when all of them have their answer (at most 1.2 s), so a price that was put right meanwhile has
+  to the first look, because the first time it did not know the topics of the file. Their cards come together when all of them have their answer (after 1.2 s without those that are slower), so a price that was put right meanwhile has
   none. A topic that came up in the call and has the name of one in the file is that one from then on, also in what was agreed. The relay asks for the pack as soon as the file is open, and says `reading` until
   it has it (PROTOCOL.md, `pack`). As long as that stands there, no window says "Nothing to fix".
 
@@ -129,6 +130,13 @@ is the other way round, as with a yes (section 9): one word more, and nothing is
 taking something back (`takes_back`, `filler`, a yes, a no in front). Then it goes, `answered`. "Twelve thousand is too much" leaves it open. Our own line does the same, but only with
 the card about our own slip ("Sorry, five thousand"). A number in doubt takes nothing back.
 
+**A slow answer.** A line waits 1.2 seconds, then it goes this way (`not_yet`), and so do the lines behind it. The question goes on, at most 3.5 seconds from the start (`no_look`). An answer in between is checked like any other,
+in the order of speech, and the lines behind it are checked once more. What it says is the same as if it had come in time, but for this:
+- A card that is there already is not sent again. When the answer knows more, the same card gets it. When it knows better ("that was the price of somebody else"), the card goes.
+- No new card when somebody has said something newer about its topic, or a number beside its name (`newer_was_said`), and none about a number whose card our user has closed (`closed_before`).
+- An answer that does not fit its question changes nothing: the line stays as it is without a model.
+- Other words in the line, a line that is gone, another file: the question is over, as always.
+
 ## 8. When it stays quiet although the check is right
 
 1. **One card for a topic and its value.** Several topics together are one thing in any order: "the website and the app", "the app and the website". It counts when it was `shown`. A card the screen never showed may come again when the value is said again, with the same `id`.
@@ -203,6 +211,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.7 | 2026-12-26 | Real answers of the first look take 1.1 to 2.9 seconds. After 1.2 the line goes the way without the model (`not_yet`), and an answer until 3.5 still counts (section 7) · no `Gone` for a card that nobody was told of |
 | 1.6 | 2026-12-26 | Agreed in the call: a yes is a known form of the whole line, and so is the line behind it · "I take that back" at any time · a "no" keeps the deal only behind a question that names something else · another number around a tap · a price without "per month" is paid once |
 | 1.5 | 2026-12-25 | A soft yes without a day: `NoDay` and `NoDayGone` (section 10) · a pack that comes late: `pack` answers with the lines before it that the first look has to see once more, `LookId.again` |
 | 1.4 | 2026-12-25 | One number, one card: the card of the rule has the earlier value as its second line, instead of a second card for the same words |

@@ -319,8 +319,8 @@ async fn the_app_is_told_once_each_way_whether_the_lines_are_looked_at() {
         for n in lines {
             say_price(&mut app, n, 7_000 + n).await;
         }
-        // One question waits 1.2 seconds for its answer.
-        let came = app.stay(Duration::from_millis(1_700)).await;
+        // A question ends after 3.5 seconds.
+        let came = app.stay(Duration::from_millis(4_000)).await;
         let heard: Vec<Value> = came.into_iter().filter(|message| message["type"] == "looks").map(|message| message["state"].clone()).collect();
         assert_eq!(heard, hears);
     }
@@ -610,6 +610,109 @@ async fn a_question_ends_when_our_user_switches_the_checks_off() {
     assert_eq!(cards(&came), Vec::<Value>::new());
     let ends: Vec<&str> = world.bills.0.lock().unwrap().iter().map(|bill| bill.how).collect();
     assert_eq!(ends, ["estimated"], "nobody read its end");
+}
+
+// ---- an answer that takes longer than the line waits
+
+/// More than double is a price that only the model takes for the same thing, so its card comes with the answer. The other one has
+/// its card without the model, when the line has waited long enough, and the answer brings no second one.
+#[tokio::test]
+async fn a_slow_answer_brings_its_card_and_none_comes_twice() {
+    for (riyals, is_seen_by_code) in [(12_000, false), (7_100, true)] {
+        let world = World::simple().await;
+        world.model.takes_ms.store(2_000, Ordering::SeqCst);
+        let mut app = world.call(&james()).await;
+        say_price(&mut app, 1, riyals).await;
+        let first = cards(&app.stay(Duration::from_millis(1_600)).await);
+        assert_eq!(first.iter().map(said).collect::<Vec<_>>(), if is_seen_by_code { vec![Some(riyals.into())] } else { vec![] }, "{first:?}");
+        let then = cards(&app.stay(Duration::from_millis(900)).await);
+        assert_eq!(then.iter().map(said).collect::<Vec<_>>(), if is_seen_by_code { vec![] } else { vec![Some(riyals.into())] }, "{then:?}");
+        assert_eq!(world.bills.0.lock().unwrap().iter().map(|bill| bill.how).collect::<Vec<_>>(), ["measured"], "nobody paid for an answer that was thrown away");
+    }
+}
+
+#[tokio::test]
+async fn a_slow_answer_does_not_bring_back_what_our_user_closed() {
+    let world = World::simple().await;
+    world.model.takes_ms.store(2_000, Ordering::SeqCst);
+    let mut app = world.call(&james()).await;
+    say_price(&mut app, 1, 7_100).await;
+    let card = cards(&app.stay(Duration::from_millis(1_600)).await).remove(0);
+    app.say("check.card", json!({"card": card})).await;
+    app.job("command", json!({"command": "card.close", "command_id": "k-1", "call": app.call, "data": {"card_id": card["id"]}})).await;
+    assert_eq!(cards(&app.stay(Duration::from_millis(900)).await), Vec::<Value>::new());
+    assert_eq!(world.bills.0.lock().unwrap().len(), 1, "the answer was there");
+}
+
+/// Two lines about one price. The answer about the second one is there first, and it is the agreed price again.
+#[tokio::test]
+async fn slow_answers_in_the_wrong_order_show_no_old_price() {
+    for (newest, wanted) in [(5_000, vec![]), (12_500, vec![Some(12_500)])] {
+        let world = World::simple().await;
+        world.model.takes_ms.store(2_200, Ordering::SeqCst);
+        let mut app = world.call(&james()).await;
+        say_price(&mut app, 1, 12_000).await;
+        app.stay(A_MOMENT).await;
+        world.model.takes_ms.store(20, Ordering::SeqCst);
+        say_price(&mut app, 2, newest).await;
+        let came = cards(&app.stay(Duration::from_millis(2_800)).await);
+        assert_eq!(came.iter().map(said).collect::<Vec<_>>(), wanted, "{came:?}");
+        assert_eq!(world.bills.0.lock().unwrap().len(), 2, "both answers were there");
+    }
+}
+
+/// The line is taken back while its answer is on the way, or our user opens another file.
+#[tokio::test]
+async fn a_slow_answer_about_a_line_that_is_gone_says_nothing() {
+    for is_other_file in [false, true] {
+        let world = World::simple().await;
+        world.files.has(&pack("p_sara", 5_000));
+        world.model.takes_ms.store(2_000, Ordering::SeqCst);
+        let mut app = world.call(&james()).await;
+        say_price(&mut app, 1, 12_000).await;
+        assert_eq!(cards(&app.stay(Duration::from_millis(1_500)).await), Vec::<Value>::new());
+        if is_other_file {
+            app.say("call.state", state(None)).await;
+        } else {
+            app.say("line.gone", json!({"line_id": "them-1", "reason": "echo"})).await;
+        }
+        assert_eq!(cards(&app.stay(Duration::from_millis(1_200)).await), Vec::<Value>::new());
+        assert_eq!(world.bills.0.lock().unwrap().iter().map(|bill| bill.how).collect::<Vec<_>>(), ["estimated"], "the question ended there");
+    }
+}
+
+/// The model reads the file when it opens, before anybody has said anything.
+#[tokio::test]
+async fn the_file_is_read_before_the_first_line() {
+    let world = World::simple().await;
+    world.switch(|rows| rows["asks"]["keep_warm"] = json!({"models": [assist_relay::checks::look::MODEL], "timeout_ms": 2_000, "most_asks": 60, "most_cents": 30}));
+    let mut app = world.call(&james()).await;
+    app.stay(A_MOMENT).await;
+    let kinds = |world: &World| world.bills.0.lock().unwrap().iter().map(|bill| bill.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(&world), ["keep_warm"]);
+    say_price(&mut app, 1, 12_000).await;
+    assert_eq!(cards(&app.stay(A_MOMENT).await).iter().map(said).collect::<Vec<_>>(), [Some(12_000)]);
+    assert_eq!(kinds(&world), ["keep_warm", "first_look"]);
+}
+
+/// The ticket runs out while the file is on its way. With the file nothing goes to the model any more: not the file, and no line that
+/// was said before it.
+#[tokio::test]
+async fn a_file_that_comes_after_the_ticket_is_over_stays_here() {
+    let world = World::simple().await;
+    world.switch(|rows| rows["asks"]["keep_warm"] = json!({"models": [assist_relay::checks::look::MODEL], "timeout_ms": 2_000, "most_asks": 60, "most_cents": 30}));
+    world.files.takes_ms.store(3_500, Ordering::SeqCst);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock").as_secs() as i64;
+    // Half a minute more is always allowed.
+    let mut app = world.relay.open(&CallClaims { iat: now - 600, exp: now - 28, ..james() }).await.expect("a place");
+    app.say("call.state", state(Some("p_james"))).await;
+    say_price(&mut app, 1, 12_000).await;
+    app.stay(A_MOMENT).await;
+    assert_eq!((world.files.times(), world.model.times()), (1, 1), "the line was asked about while there was a ticket");
+    let came = app.stay(Duration::from_secs(3)).await;
+    assert_eq!(came.last().map(|last| last["reason"].clone()), Some(json!("ticket_refused")), "{came:?}");
+    sleep(Duration::from_millis(2_000)).await;
+    assert_eq!(world.model.times(), 1, "and nothing after it");
 }
 
 // ---- what our user answers

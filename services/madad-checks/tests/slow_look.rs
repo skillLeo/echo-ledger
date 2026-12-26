@@ -25,8 +25,10 @@ fn comes(checks: &mut Checks, id: &LookId, look: Value) -> Vec<Value> {
 
 /// Without what was only said: the cards, and those that go.
 fn cards(out: &[Value]) -> Vec<String> {
-    let of = |one: &Value| Some(one.get("card").map(|card| format!("card {}", card["item"]["id"].as_str().expect("an id"))).or_else(|| one.get("gone").map(|gone| format!("gone {}", gone["id"].as_str().expect("an id"))))?);
-    out.iter().filter_map(of).collect()
+    let id = |of: &Value| of["id"].as_str().expect("an id").to_owned();
+    let card = |one: &Value| one.get("card").map(|card| format!("card {}", id(&card["item"])));
+    let gone = |one: &Value| one.get("gone").map(|gone| format!("gone {}", id(gone)));
+    out.iter().filter_map(|one| card(one).or_else(|| gone(one))).collect()
 }
 
 fn website(act: &str) -> Value {
@@ -65,14 +67,48 @@ fn a_card_that_our_user_has_closed_does_not_come_back() {
         checks.tap("card-them-1-1", tap);
         assert_eq!(cards(&comes(&mut checks, &id, website("offer"))), [""; 0]);
 
-        // Nor as another one about the same number: "for everything" is what the model makes of it.
-        let mut checks = open_call();
+        // Nor as another one about the same number: only the model sees that it is under our user's own limit too.
+        let mut checks = with_a_rule();
         let (id, _) = slow(&mut checks, "them-1", 1_000, LESS);
+        checks.shown("card-them-1-1");
         checks.tap("card-them-1-1", tap);
-        let mut all = website("offer");
-        all["facts"][0]["covers"] = json!(["t-website", "t-app"]);
-        assert_eq!(cards(&comes(&mut checks, &id, all)), [""; 0]);
+        assert_eq!(cards(&comes(&mut checks, &id, website("offer"))), [""; 0]);
     }
+}
+
+fn with_a_rule() -> Checks {
+    let mut pack = pack();
+    pack["private"] = json!({"rules": [{"id": "r-1", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}, "text": "Not below 4,500 for the website"}]});
+    let mut checks = Checks::new();
+    state(&mut checks, &call(Some("p_test")), 0);
+    talk::give_pack(&mut checks, &pack);
+    checks
+}
+
+/// While the card is open, what the model adds stands on the same card.
+#[test]
+fn the_rest_comes_on_the_card_that_is_open() {
+    let mut checks = with_a_rule();
+    let (id, out) = slow(&mut checks, "them-1", 1_000, LESS);
+    assert_eq!((cards(&out), &out[0]["card"]["item"]["check"]), (vec!["card card-them-1-1".to_owned()], &json!(1)));
+    checks.shown("card-them-1-1");
+    let out = comes(&mut checks, &id, website("offer"));
+    let card = out.iter().find_map(|one| one.get("card")).expect("the same card, with the limit on it");
+    assert_eq!((cards(&out), &card["item"]["check"]), (vec!["card card-them-1-1".to_owned()], &json!(6)));
+}
+
+/// They have named another day meanwhile. That line said nothing for a topic, and still it answers.
+#[test]
+fn a_day_off_that_is_no_plan_any_more_has_no_card() {
+    let friday = "Can we do it on Friday the 15th of January?";
+    let mut checks = open_call();
+    let (id, _) = slow(&mut checks, "them-1", 1_000, friday);
+    assert_eq!(cards(&comes(&mut checks, &id, answer("question", &[]))), ["card card-them-1-1"], "a day off in Riyadh");
+
+    let mut checks = open_call();
+    let (id, _) = slow(&mut checks, "them-1", 1_000, friday);
+    say(&mut checks, &line("me-1", 3_000, "Thursday the 14th of January is better."), answer("statement", &[]));
+    assert_eq!(cards(&comes(&mut checks, &id, answer("question", &[]))), [""; 0]);
 }
 
 #[test]
@@ -92,6 +128,10 @@ fn an_answer_that_does_not_fit_leaves_the_plain_card() {
     assert_eq!(cards(&comes(&mut checks, &id, answer("offer", &[("f9", "t-website")]))), [""; 0]);
     assert_eq!(checks.counts().lies, 1);
     assert_eq!(cards(&sent(checks.no_look(&id))), [""; 0], "and it is over");
+    // Also when its line is checked again: a newer file has the same deal.
+    let mut newer = pack();
+    newer["version"] = json!(2);
+    assert_eq!(cards(&sent(talk::give_pack(&mut checks, &newer))), [""; 0]);
 }
 
 /// Two lines about one price, and the answer about the second one is there first.
