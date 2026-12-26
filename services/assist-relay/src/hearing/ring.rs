@@ -18,8 +18,8 @@ use super::pause::EDGE_MS;
 
 /// A hole shorter than this is a piece that got lost.
 const LOST_MS: u64 = 1_000;
-/// Sound that comes so much later than the soonest of its call waited somewhere, and pieces may be lost there. Where the apps
-/// lose sound it is never less than 2.5 seconds: a queue is full, or the connection was away.
+/// Sound that comes so much later than the soonest of its call waited somewhere, and pieces may be lost there: a queue was
+/// full, or the connection was away.
 const LATE_MS: i64 = 1_000;
 /// Two clocks can run apart by one part in so many.
 const DRIFT: i64 = 5_000;
@@ -52,8 +52,17 @@ struct Timing {
     first: Option<(Instant, u64)>,
     /// How many milliseconds the soonest piece came behind its place, and when that was. Both count from the first piece.
     soonest: Option<(i64, i64)>,
-    /// Where the last piece of me and of them ends, and whether it was in time.
-    last: [Option<(u64, bool)>; 2],
+    /// The newest sound of me and of them.
+    last: [Option<Last>; 2],
+}
+
+/// The newest sound of a side.
+#[derive(Clone, Copy)]
+struct Last {
+    /// Since when nothing of it is missing.
+    whole_since_ms: u64,
+    end_ms: u64,
+    in_time: bool,
 }
 
 impl Timing {
@@ -67,10 +76,34 @@ impl Timing {
         if soonest.is_none_or(|soonest| behind <= soonest) {
             self.soonest = Some((behind, since));
         }
+        let before = self.last[side as usize];
+        let whole = before.filter(|before| before.end_ms == start_ms);
+        self.last[side as usize] = Some(Last {
+            whole_since_ms: whole.map_or(start_ms, |before| before.whole_since_ms),
+            end_ms,
+            in_time,
+        });
         // A side that has sent nothing yet was quiet since the other one began.
-        let (from_ms, was_in_time) =
-            self.last[side as usize].replace((end_ms, in_time)).unwrap_or((first_ms, true));
+        let (from_ms, was_in_time) = before.map_or((first_ms, true), |before| (before.end_ms, before.in_time));
         (was_in_time && in_time && start_ms >= from_ms.saturating_add(LOST_MS)).then_some((from_ms, start_ms))
+    }
+
+    /// Nothing of this side comes behind a line that ends at `to_ms`: the other one is far past it, with all its sound around
+    /// that place, and neither waited anywhere.
+    fn is_past(&self, side: Side, to_ms: u64) -> bool {
+        let other = match side {
+            Side::Me => Side::Them,
+            Side::Them => Side::Me,
+        };
+        let is_past = |other: &Last| {
+            other.whole_since_ms <= to_ms.saturating_sub(OTHER_SIDE_MS)
+                && other.end_ms >= to_ms.saturating_add(OTHER_SIDE_MS)
+        };
+        self.is_in_time() && self.last[other as usize].as_ref().is_some_and(is_past)
+    }
+
+    fn is_in_time(&self) -> bool {
+        self.last.iter().flatten().all(|last| last.in_time)
     }
 }
 
@@ -174,8 +207,8 @@ impl CallSound {
 
     /// The recording stands still, and all of its sound is here.
     fn is_still(&self, now: Instant) -> bool {
-        let was_in_time = self.timing.last.iter().flatten().all(|(_, in_time)| *in_time);
-        was_in_time && self.newest.is_some_and(|(came, _)| now.saturating_duration_since(came) >= STILL)
+        self.timing.is_in_time()
+            && self.newest.is_some_and(|(came, _)| now.saturating_duration_since(came) >= STILL)
     }
 
     /// Up to where the sound of a side has come.
@@ -217,15 +250,11 @@ impl CallSound {
     /// call happens meanwhile, so a call cuts one clip at a time. `None`: the cut broke, and only this clip is lost.
     pub(super) async fn cut(&mut self, span: Span, now: Instant) -> Option<Result<Clip, NoClip>> {
         self.age(now);
-        let other = match span.side {
-            Side::Me => Side::Them,
-            Side::Them => Side::Me,
-        };
         let quiet = self.quiet.iter().filter(|(side, ..)| *side == span.side);
         let known = Known {
             gone_ms: self.gone_ms,
             quiet: quiet.map(|(_, from_ms, to_ms)| (*from_ms, *to_ms)).collect(),
-            is_all: self.until_ms(other) >= span.to_ms.saturating_add(OTHER_SIDE_MS) || self.is_still(now),
+            is_all: self.timing.is_past(span.side, span.to_ms) || self.is_still(now),
         };
         let cutter = self.cutter;
         let ring = std::mem::take(&mut self.ring);
@@ -451,6 +480,31 @@ mod tests {
             let now = began + Duration::from_secs(4);
             let got = sound.cut(line(2_000, 3_000), now).await.expect("the cut");
             assert_eq!(got.map(|_| ()).map_err(|why| why.code()), clip, "mine up to {mine_until_ms}");
+        }
+        // Mine is further, but it lost a piece itself or waited somewhere: theirs may have lost its last word there.
+        for (lost, late_ms, clip) in [
+            (0..0, 0, Ok(())),
+            (0..0, 1_000, Ok(())),
+            (0..0, 1_001, Err("not_yet")),
+            (2_500..3_000, 0, Err("not_yet")),
+            (3_000..3_500, 0, Err("not_yet")),
+            (3_000..3_500, 2_500, Err("not_yet")),
+            // Before the line it says nothing about its end.
+            (1_000..1_500, 0, Ok(())),
+        ] {
+            let mut sound = CallSound::new(&Meter::for_all(10_000_000), cut);
+            let began = Instant::now();
+            for start_ms in (0..3_000).step_by(100) {
+                sends(&mut sound, began, Side::Them, start_ms, start_ms);
+            }
+            for start_ms in (0..5_000).step_by(100).filter(|start| !lost.contains(start)) {
+                let late_ms = if start_ms < 3_000 { 0 } else { late_ms };
+                sends(&mut sound, began, Side::Me, start_ms, start_ms + late_ms);
+            }
+            let now = began + Duration::from_millis(5_000 + late_ms);
+            let got = sound.cut(line(2_000, 3_000), now).await.expect("the cut");
+            let got = got.map(|_| ()).map_err(|why| why.code());
+            assert_eq!(got, clip, "mine lost {lost:?} and is {late_ms} late");
         }
         // Nobody sends anything any more: the recording was paused right behind the last word. Or its last sound waits somewhere.
         for (late_ms, waits_ms, clip) in [
