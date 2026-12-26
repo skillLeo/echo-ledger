@@ -589,12 +589,23 @@ fn a_number_they_refuse_is_no_newer_price() {
     say(&mut checks, &line("me-1", 1_000, "The mobile app is 4,500 riyals."), answer("offer", &[("f1", "t-app")]));
     let then = "No, the website is 4,500 riyals.";
     assert_eq!(cards(&say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"))), ["card card-them-2-1"]);
-    // Our own number, with a plain no. Another number behind a no is what they want now.
-    for (then, is_new) in [("No, 4,500 riyals.", false), ("No, 3,500 riyals.", true)] {
+    // Nobody has read our line: "would it work?" is an offer too, "is it 4,500 now?" is none.
+    for (ours, stays) in [("Would 4,500 riyals work for you?", true), ("Is it 4,500 riyals for the website now?", false)] {
         let mut checks = on_the_screen(false);
-        say(&mut checks, &line("me-1", 2_500, "We can do 4,500 riyals for the website."), website("offer"));
-        let out = say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"));
-        assert_eq!(!cards(&out).is_empty(), is_new, "{then} {out:?}");
+        let (one, _) = slow(&mut checks, "me-1", 2_500, ours);
+        checks.no_look(&one);
+        let then = "No no, 4,500 riyals.";
+        let out = say(&mut checks, &line("them-2", 6_000, then), about_its_price(then, "refuse"));
+        assert_eq!(cards(&out).is_empty(), stays, "{ours} {out:?}");
+    }
+    // Our own number, with a plain no, also when we only asked whether it would do. Another number behind a no is what they want now.
+    for (ours, act) in [("We can do 4,500 riyals for the website.", "offer"), ("Can we meet at 4,500 riyals for the website?", "question"), ("Would 4,500 riyals work for you?", "question")] {
+        for (then, is_new) in [("No, 4,500 riyals.", false), ("No, 3,500 riyals.", true)] {
+            let mut checks = on_the_screen(false);
+            say(&mut checks, &line("me-1", 2_500, ours), website(act));
+            let out = say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"));
+            assert_eq!(!cards(&out).is_empty(), is_new, "{ours} {then} {out:?}");
+        }
     }
 }
 
@@ -1124,6 +1135,7 @@ fn a_no_to_a_price_we_only_asked_about_is_no_price_of_theirs() {
         "No, 4,500 riyals won't work for me.",
         "No, 4,500 riyals does not work for us.",
         "4,500 riyals is still too much for me.",
+        "No, 4,500 riyals is still a lot.",
         "لا، 4,500 ريال لسه كثير علي.",
         "نہیں، 4,500 ریال ابھی بھی بہت زیادہ ہے۔",
     ];
@@ -1165,9 +1177,17 @@ fn the_agreed_price_paid_in_parts_ends_the_card() {
         ("Okay, 5,000 riyals, 2,500 riyals now and the rest on Thursday.", true),
         ("طيب، 5,000 ريال، 50 بالمية الحين والباقي يوم الخميس.", true),
         ("ٹھیک ہے، 5,000 ریال، 50 فیصد ابھی اور باقی جمعرات کو۔", true),
+        ("50 percent now and the rest on Thursday, 5,000 riyals.", true),
+        ("Okay 5,000 riyals 50 percent now and the rest on Thursday.", true),
+        ("Okay, 5,000 riyals, half of it when we start.", true),
+        ("طيب، 5,000 ريال، نص الحين والباقي بعدين.", true),
+        ("ٹھیک ہے، 5,000 ریال، آدھے ابھی اور باقی بعد میں۔", true),
+        ("Okay, 5,000 riyals, I will transfer 50 percent now.", true),
         // The 5,000 is a part here, and no price for all of it.
         ("5,000 riyals now and the rest on Thursday.", false),
         ("I will transfer 5,000 riyals now, the rest on Thursday.", false),
+        ("Half of it now is 5,000 riyals and the rest on Thursday.", false),
+        ("5,000 riyals, yes, 5,000 riyals now and the rest on Thursday.", false),
     ];
     for (then, goes) in lines {
         for act in ["accept", "offer", "statement"] {
@@ -1189,8 +1209,47 @@ fn the_agreed_price_paid_in_parts_ends_the_card() {
                         out
                     };
                     assert_eq!(cards(&out), if goes { vec!["gone card-them-1-1"] } else { vec![] }, "{then} {act} {way} rule {rule}");
+                    // Read in time it is an answer, and the price they agree to is said.
+                    if goes && way == "in time" {
+                        let is_said = |one: &Value| one["said"]["value"]["value"] == json!(5_000) && one["said"]["topic"]["id"] == "t-website";
+                        assert!(out.iter().any(is_said) && out.iter().any(|one| one["gone"]["reason"] == "answered"), "{then} {act} rule {rule}: {out:?}");
+                    }
                 }
             }
+        }
+    }
+}
+
+/// Of any other price nobody knows whether it is the advance itself, so it has no card. The older one goes.
+#[test]
+fn another_price_paid_in_parts_has_no_card() {
+    let then = "Okay, 4,500 riyals, 50 percent now and the rest on Thursday.";
+    for act in ["accept", "offer", "statement"] {
+        let out = say(&mut on_the_screen(false), &line("them-2", 3_000, then), about_its_price(then, act));
+        assert_eq!(cards(&out), ["gone card-them-1-1"], "{act}");
+    }
+}
+
+/// The agreed price stands in front of the one they want, and how they pay is about that one. Or they only ask.
+#[test]
+fn the_agreed_price_in_parts_is_no_answer_when_they_want_another_or_only_ask() {
+    let both = json!({"act": "offer", "use": "now", "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none",
+        "facts": [{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "covers": []}, {"f": "f2", "topic": "t-website", "is": "total", "use": "now", "covers": []}]});
+    let rows = [
+        ("5,000 riyals, no, 4,000 riyals, 50 percent now and the rest on Thursday.", both),
+        ("Can it be 5,000 riyals, 50 percent now and the rest on Thursday?", website("question")),
+    ];
+    for (then, read) in rows {
+        for way in ["in time", "late", "never"] {
+            let mut checks = on_the_screen(false);
+            let out = if way == "in time" {
+                say(&mut checks, &line("them-2", 3_000, then), read.clone())
+            } else {
+                let (two, mut out) = slow(&mut checks, "them-2", 3_000, then);
+                out.extend(if way == "late" { comes(&mut checks, &two, read.clone()) } else { sent(checks.no_look(&two)) });
+                out
+            };
+            assert!(!cards(&out).iter().any(|one| one.starts_with("gone")) || cards(&out).last().is_some_and(|one| one.starts_with("card")), "{then} {way}: {out:?}");
         }
     }
 }

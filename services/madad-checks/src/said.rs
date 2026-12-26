@@ -1,5 +1,6 @@
 //! Which number counts (docs/MADAD_CHECKS.md, section 3), and what a side said for a topic with it.
 
+use std::cell::LazyCell;
 use std::ops::Range;
 
 use madad_core::text::tokens;
@@ -277,9 +278,8 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
         percents.any(|words| words <= 1 && words < between(place, word))
     };
     // "5,000 riyals, 50 percent now and the rest on Thursday": they only say how they pay it.
-    let shares = std::cell::OnceCell::new();
-    let is_how_it_is_paid = |word: &Range<usize>| shares.get_or_init(|| seen.shares_of(at))[word.start];
-    let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && ((list == List::Part && is_of_a_percent(word)) || is_how_it_is_paid(word)) && is_agreed();
+    let (is_agreed, shares) = (LazyCell::new(is_agreed), LazyCell::new(|| seen.shares_of(at)));
+    let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && *is_agreed && ((list == List::Part && is_of_a_percent(word)) || shares[word.start]);
     let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [

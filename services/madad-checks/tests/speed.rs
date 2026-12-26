@@ -80,7 +80,7 @@ fn a_line_takes_less_than_a_millisecond() {
 #[test]
 #[ignore = "a measurement: run it in a release build"]
 fn a_line_without_end_does_not_hold_up_the_relay() {
-    let words = ["we will see ", "👍 we will see 5 ", "inshallah maybe later ", "is it good. ", "yes, okay, inshallah. ", "how much is 5 ", "the website is 4000 riyals, ", "you said the app is included, ", "if ", "you ", "you 5 ", "4500 riyals is too much ", "forget the 4500 riyals, "];
+    let words = ["we will see ", "👍 we will see 5 ", "inshallah maybe later ", "is it good. ", "yes, okay, inshallah. ", "how much is 5 ", "the website is 4000 riyals, ", "you said the app is included, ", "if ", "you ", "you 5 ", "4500 riyals is too much ", "forget the 4500 riyals, ", "5000 riyals, half now and the rest later, "];
     let mut slow = Vec::new();
     for word in words {
         for bytes in [2_000, 6_000, 18_000, 60_000] {
