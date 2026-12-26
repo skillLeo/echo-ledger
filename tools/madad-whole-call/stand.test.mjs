@@ -12,6 +12,7 @@ import { Readable } from 'node:stream';
 import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { answersOf, looksOf, readCall, TEST_CALL } from './call.mjs';
+import { wayOf } from './checks.mjs';
 import { seenOf } from './seen.mjs';
 import { keysIn, read, start, stop } from './stand.mjs';
 import { companiesOf } from './way-out.mjs';
@@ -24,8 +25,8 @@ after(async () => {
   for (const folder of folders) { await stop({ folder }); rmSync(folder, { recursive: true, force: true }); }
 });
 
-const KEYS = { soniox: 'test-soniox-that-nobody-may-see', groq: 'test-groq-that-nobody-may-see' };
-const COMPANIES = ['soniox', 'groq'];
+const KEYS = { soniox: 'test-soniox-that-nobody-may-see', groq: 'test-groq-that-nobody-may-see', anthropic: 'test-anthropic-that-nobody-may-see' };
+const COMPANIES = ['soniox', 'groq', 'anthropic'];
 const typed = (text = Object.entries(KEYS).map((pair) => pair.join('=')).join('\n')) => Readable.from([Buffer.from(text)]);
 
 const listen = (port = 0) => new Promise((ready, failed) => {
@@ -166,7 +167,7 @@ test('the keys stand in no file, no argument and no setting of what was started'
   const [folder, ports, env] = [newFolder(), await freePorts(), pretendPrograms()];
   const lines = Object.entries(KEYS).map((pair) => pair.join('=')).join('\n');
   // As when the keys came out of the Keychain into the settings of the shell before.
-  const { code, says } = await command({ folder, ports, companies: COMPANIES, most_usd: 1 }, { ...env, SONIOX_TEST_KEY: KEYS.soniox, GROQ_TEST_KEY: KEYS.groq }, lines);
+  const { code, says } = await command({ folder, ports, companies: COMPANIES, most_usd: 1 }, { ...env, SONIOX_TEST_KEY: KEYS.soniox, GROQ_TEST_KEY: KEYS.groq, MADAD_CLAUDE_TEST_KEY: KEYS.anthropic }, lines);
   assert.equal(code, 0, says);
   const now = read(folder);
   const shown = await new Promise((done) => {
@@ -185,18 +186,18 @@ test('the keys stand in no file, no argument and no setting of what was started'
 });
 
 test('keys come in as one line for each company, and nothing of them is said when they are wrong', async () => {
-  assert.deepEqual(keysIn(`soniox=${KEYS.soniox}\n\ngroq=${KEYS.groq}\n`, COMPANIES), KEYS);
+  assert.deepEqual(keysIn(`soniox=${KEYS.soniox}\n\ngroq=${KEYS.groq}\nanthropic=${KEYS.anthropic}\n`, COMPANIES), KEYS);
   for (const text of ['', `soniox=${KEYS.soniox}`, `${KEYS.soniox}\n${KEYS.groq}`, `openai=${KEYS.groq}`, `soniox=${KEYS.soniox}\nsoniox=${KEYS.groq}`, `soniox=\ngroq=${KEYS.groq}`]) {
     assert.throws(() => keysIn(text, COMPANIES), ({ message }) => /keys|key for/.test(message) && !Object.values(KEYS).some((key) => message.includes(key)), text);
   }
   const folder = newFolder();
-  await assert.rejects(start({ folder, ports: await freePorts(), companies: COMPANIES, most_usd: 1, input: typed('') }), /no key for soniox and groq/);
+  await assert.rejects(start({ folder, ports: await freePorts(), companies: COMPANIES, most_usd: 1, input: typed('') }), /no key for soniox and groq and anthropic/);
   assert.equal(read(folder), undefined);
 });
 
 test('a real call has the live ear and one more, and nobody else', () => {
-  assert.deepEqual([companiesOf('soniox,groq'), companiesOf('soniox,assemblyai')], [['soniox', 'groq'], ['soniox', 'assemblyai']]);
-  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
+  for (const right of ['soniox,groq', 'soniox,assemblyai', 'soniox,groq,anthropic', 'soniox,assemblyai,anthropic']) assert.deepEqual(companiesOf(right), right.split(','));
+  for (const wrong of ['soniox', 'groq', 'groq,soniox', 'soniox,soniox', 'soniox,openai', 'soniox,groq,assemblyai', 'soniox,anthropic', 'soniox,anthropic,groq', 'anthropic', 'soniox,groq,anthropic,assemblyai', '']) assert.throws(() => companiesOf(wrong), /one ear is not a whole call/, wrong);
 });
 
 test('AssemblyAI is not for a machine that an app comes to', async () => {
@@ -287,6 +288,32 @@ test('each thing that does not come, or comes wrong, is said', () => {
     [without(({ type }) => type === 'call.state'), /call is over/],
   ];
   for (const [change, what] of cases) assert.ok(missing(change).some((one) => what.test(one)), `${what}: ${missing(change).join('; ')}`);
+});
+
+test('what the app says at the end of its way to the relay is read number by number', () => {
+  const ends = (counts) => `[echoledger] the second hearing of a call ended: Counts { sent: [81400, 81300], thrown: [0, 20], missed: [5, 0] }, Counts { ${counts} }`;
+  assert.deepEqual(wayOf(ends('sent: 215, dropped: 0, results: 23, unheard: 1, untranslated: 3, undone: 2, unread: 0')), { me: { sent: 81400, thrown: 0, missed: 5 }, them: { sent: 81300, thrown: 20, missed: 0 }, results: 23, unheard: 1, untranslated: 3 });
+  assert.equal(wayOf('nothing of the kind'), undefined);
+});
+
+test('nothing of it hangs on the exact words', () => {
+  const other = { ...call, lines: call.lines.map(({ other_words, ...line }) => ({ ...line, text: other_words ?? line.text })) };
+  assert.equal(call.lines.filter(({ other_words }) => other_words).length, 3);
+  assert.deepEqual(seenOf({ call: other, bytes: messagesOf() }).filter(({ came }) => !came), []);
+  assert.deepEqual(seenOf({ call, bytes: messagesOf((rows) => rows.map((row) => (row.data.line?.id === 'l-8' ? { ...row, data: { line: { ...row.data.line, shown: { text: lineOf(8).other_words } } } } : row))) }).filter(({ came }) => !came), []);
+});
+
+test('the pretend model translates what the live engine left open, and only then', () => {
+  for (const name of ['will-see-ar', 'will-see-ur']) {
+    const script = readCall(name);
+    const looks = looksOf(script);
+    const writes = (text) => looks.find(({ asks }) => !asks || `<names>\nJames\n</names>\n<line>\n${text}\n</line>`.includes(asks)).writes;
+    for (const { text, by_model, translated, side } of script.lines) {
+      assert.ok(side === 'me' ? by_model : translated, `${name}: ${text}`);
+      assert.equal(writes(text), by_model ?? translated);
+    }
+    assert.match(writes('A line that is in no script.'), /small_talk/);
+  }
 });
 
 test('15 without a mark is the silent mistake, also when 50 stands there in the end', () => {

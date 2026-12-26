@@ -32,7 +32,7 @@ const NOT_PLAYED = [
 
 /** What pretends in a call with real companies, beside the last three of PRETENDS. */
 const PRETENDS_BESIDE_REAL = [
-  'every other company: tools/madad-pretend-engines answers for it. The checking model is one of them; it knows a line only when the script says what the line is about',
+  'every other company: tools/madad-pretend-engines answers for it. The checking model is one of them unless --real names "anthropic"; then it knows a line only when the script says what the line is about',
   'that AssemblyAI may hear customers: it may not, and hears only the voices of a computer here (tools/madad-whole-call/server/start.php)',
 ];
 
@@ -40,14 +40,15 @@ const PRETENDS_BESIDE_REAL = [
 const AT_ONCE = 4;
 
 /** Where the key of each company comes from: `el-secret --env` puts it there, and it leaves this program's settings at once. */
-const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY' };
+const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY', anthropic: 'MADAD_CLAUDE_TEST_KEY' };
 const MOST_USD = '0.50';
 
 const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai]
   build      builds the two Rust programs, and plays nothing
   run        plays the calls and says what came of them; exit code 0 when only what is known to be missing is missing
   start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
-             --real soniox,groq the keys come on standard input, a line for each company: soniox=<key>
+             --real soniox,groq,anthropic the keys come on standard input, a line for each company: soniox=<key>. Without
+             "anthropic" the checking model pretends
   play       plays the call "${TEST_CALL}", or the folder of --call, into what stands in --folder, and says what must be seen
   stop       ends what stands in --folder, and looks that nothing is left
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud

@@ -91,10 +91,10 @@ const filesIn = (folder) => (existsSync(folder) ? readdirSync(folder, { recursiv
 /** What the app's way to the relay says in its log when it ends (desktop/src-tauri/src/madad/call.rs), in ms and in messages. */
 export function wayOf(log) {
   const pair = (name) => String.raw`${name}: \[(\d+), (\d+)\]`;
-  const said = log.match(new RegExp(`${pair('sent')}, ${pair('thrown')}, ${pair('missed')} \\}.*?results: (\\d+), unheard: (\\d+)`));
+  const said = log.match(new RegExp(`${pair('sent')}, ${pair('thrown')}, ${pair('missed')} \\}.*?results: (\\d+), unheard: (\\d+), untranslated: (\\d+)`));
   if (!said) return undefined;
-  const [sent_me, sent_them, thrown_me, thrown_them, missed_me, missed_them, results, unheard] = said.slice(1).map(Number);
-  return { me: { sent: sent_me, thrown: thrown_me, missed: missed_me }, them: { sent: sent_them, thrown: thrown_them, missed: missed_them }, results, unheard };
+  const [sent_me, sent_them, thrown_me, thrown_them, missed_me, missed_them, results, unheard, untranslated] = said.slice(1).map(Number);
+  return { me: { sent: sent_me, thrown: thrown_me, missed: missed_me }, them: { sent: sent_them, thrown: thrown_them, missed: missed_them }, results, unheard, untranslated };
 }
 
 /**
@@ -325,7 +325,10 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const short = happens.length || !way ? [] : ['me', 'them'].filter((side) => Math.abs(way[side].sent - (call.duration_ms - mute_ms[side])) > 200).map((side) => `${way[side].sent} ms of ${side} went out`);
   add('the sound of both sides is at the relay', [...strange, ...unheard, ...short, ...muted, ...(way ? [] : ['the app never said how its way to the relay ended'])], `lines ${clips.map(({ line, ms }) => `${line?.n} (${ms} ms)`).join(', ')} heard again`);
 
-  if (!happens.length && !mutes.length) add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
+  if (!happens.length && !mutes.length) {
+    add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
+    add('a translation that no model gave', way?.untranslated ? [`${way.untranslated} lines`] : [], 'none in this call');
+  }
   add('it is the same as with all switched off', report.recording_differs, 'both sides and the upload, byte for byte');
   // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
   const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;

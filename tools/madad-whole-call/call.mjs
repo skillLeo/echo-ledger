@@ -75,6 +75,7 @@ function waysToWrite(text) {
  * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
  * write in digits. A line without a `look` is small talk to it. A `new_topic` is one that no fact of the file is about yet: it
  * has the name that was spoken. `f` is the price of the line when it is not the first fact: "Yes, five thousand" has a yes before it.
+ * It translates too: with `by_model`, or as the live engine does it.
  * With `voices` a real engine writes the line, with its own commas and digits: then it is known by its first three words.
  */
 export function looksOf(call, { voices = false } = {}) {
@@ -85,7 +86,8 @@ export function looksOf(call, { voices = false } = {}) {
   const about = call.lines.filter((line) => line.look).flatMap((line) => [line.text.split(NUMBER)[0], ...(voices ? waysToWrite(line.text) : [])].map((begins) => ({
     engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look),
   })));
-  return call.file ? [...about, { engine: MODEL, writes: answer() }] : [];
+  const translations = call.lines.filter((line) => line.by_model ?? line.translated).map((line) => ({ engine: MODEL, asks: `<line>\n${line.text}\n</line>`, writes: line.by_model ?? line.translated }));
+  return call.file ? [...about, ...translations, { engine: MODEL, writes: answer() }] : [];
 }
 
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */

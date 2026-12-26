@@ -206,7 +206,7 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
   add('the companies answered', Object.entries(Object.groupBy(said_no, ({ route, status }) => `${route}: ${status}`)).map(([what, all]) => `${all.length} times ${what}`), `${asked.length} requests`);
 
   const { first, settled, as_heard, changed, translated, untranslated, lost, doubled, strange, words, kinds, facts, red } = numbers;
-  const ear2 = spread(asked.filter(({ company, status }) => company !== 'soniox' && status === 200).map(({ ms }) => ms));
+  const ear2 = spread(asked.filter(({ company, status }) => ['assemblyai', 'groq'].includes(company) && status === 200).map(({ ms }) => ms));
   const row = (what, value, more = '', goal = '', reached = undefined, gate = '') => ({ what, value, more, goal, reached, gate });
   const gate = (name, { n, most }) => (n ? `${GATE_A[name] / 1000} s: ${most <= GATE_A[name] ? 'reached' : 'NOT YET'}` : '-');
   const table_rows = [

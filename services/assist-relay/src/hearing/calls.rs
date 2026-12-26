@@ -361,6 +361,17 @@ impl Calls {
         Self::made_of(config, issuer, ears, ring::cut, checks, translator)
     }
 
+    /// The same with all models at another place: those of the checks and those of the translations.
+    pub fn with_models(
+        config: Arc<Shared<RelayConfig>>,
+        issuer: impl Into<String>,
+        ears: Arc<dyn Ears>,
+        checks: Arc<Kit>,
+        translator: Arc<Translator>,
+    ) -> Arc<Self> {
+        Self::made_of(config, issuer, ears, ring::cut, checks, translator)
+    }
+
     pub(super) fn with_cutter(
         config: Arc<Shared<RelayConfig>>,
         issuer: impl Into<String>,
