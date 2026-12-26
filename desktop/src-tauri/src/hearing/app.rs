@@ -16,6 +16,7 @@ use crate::AppState;
 use crate::assist::client::RelayGrant;
 use crate::audio::RecordingMode;
 use crate::audio::recorder::CheckSink;
+use crate::audio::sleep::{Reading, SleepClock, SystemClock};
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::madad::call::{Here, Person};
@@ -152,15 +153,25 @@ pub fn read_only_translated(recording: &str, speaks: Option<&str>) -> Option<Lan
 }
 
 /// What the app knows of the choices of a file in one call. Our user may move the call on the website too, so a pick that is
-/// told a second time, because its answer was lost, says on top of which choice it was made (docs/MADAD_API.md, `file_v`):
-/// the server then leaves a move that came after it alone. The first time a pick counts in any case: it is the newest.
+/// told a second time, because its answer was lost, says on top of which choice it was made, and how long ago
+/// (docs/MADAD_API.md, `file_v` and `file_ms`): of the pick and a move the server then keeps the newer one. The first time a
+/// pick counts in any case: it is the newest.
 #[derive(Default)]
 pub struct Choice {
     session: String,
     /// The number of the choice in the server's last answer. `None`: this server names none.
     number: Option<u64>,
-    /// The files that were picked since then, in this order, without an answer. Any of them may count at the server.
+    /// The files that were told since then, in this order, without an answer. Any of them may count at the server.
     lost: Vec<Option<String>>,
+    /// The pick that the server has to hear of.
+    pick: Option<Pick>,
+}
+
+struct Pick {
+    file: Option<String>,
+    since: Reading,
+    /// It was told before, and no answer came.
+    is_again: bool,
 }
 
 /// Which file the server has for the call, beside a ticket.
@@ -172,34 +183,50 @@ struct Chosen {
 
 impl Choice {
     /// What the server is asked with for this person.
-    fn asks(&mut self, session: &str, person: &Person) -> Value {
+    fn asks(&mut self, session: &str, person: &Person, now: Reading) -> Value {
         if self.session != session {
-            *self = Self { session: session.into(), number: Some(0), lost: Vec::new() };
+            *self = Self { session: session.into(), number: Some(0), ..Self::default() };
         }
         let Some(file) = file_of(person) else { return json!({}) };
-        if self.lost.last() != Some(&file) {
+        match &mut self.pick {
+            Some(pick) if pick.file == file => pick.is_again = true,
+            _ => self.pick = Some(Pick { file: file.clone(), since: now, is_again: false }),
+        }
+        self.tells(file, now)
+    }
+
+    /// The server does not have the person of this pick: nobody is told in their place. It is the same pick, so a move that
+    /// came after it stays.
+    fn nobody(&mut self, now: Reading) -> Value {
+        // Told for the first time it can't count there. Before, that person was perhaps still there.
+        if !self.pick.as_ref().is_some_and(|pick| pick.is_again) {
+            self.lost.pop();
+        }
+        self.tells(None, now)
+    }
+
+    fn tells(&mut self, file: Option<String>, now: Reading) -> Value {
+        let told = self.pick.as_ref().filter(|pick| pick.is_again).map(|pick| now.since(pick.since).as_millis() as u64);
+        if self.lost.last() != Some(&file) && (told.is_none() || !self.lost.contains(&file)) {
             self.lost.push(file.clone());
-            return json!({"file_id": file});
         }
-        match self.number {
-            Some(number) => json!({"file_id": file, "file_v": number}),
-            None => json!({"file_id": file}),
+        match (told, self.number) {
+            (Some(ago_ms), Some(number)) => json!({"file_id": file, "file_v": number, "file_ms": ago_ms}),
+            _ => json!({"file_id": file}),
         }
     }
 
-    /// The server gave a ticket for this person. `true`: it left the pick alone for an older one of ours whose answer was
-    /// lost, and not for a move on the website. Then it has to be asked once more.
-    fn heard(&mut self, person: &Person, now: Chosen) -> bool {
-        let is_other = file_of(person).is_some_and(|file| file != now.file_id);
+    /// The server gave a ticket for this person. `Some`: it left the pick alone for an older one of ours whose answer was
+    /// lost, and not for a move on the website. Then it has to be asked once more, with this.
+    fn heard(&mut self, person: &Person, now: Chosen) -> Option<Value> {
         let most = self.number.map(|number| number + self.lost.len() as u64);
-        let is_ours = is_other && self.lost.contains(&now.file_id) && now.file_v.is_some() && now.file_v <= most;
-        (self.number, self.lost) = (now.file_v, Vec::new());
-        is_ours
-    }
-
-    /// The server does not have the person who was picked last, so that pick can't count there.
-    fn has_not(&mut self) {
-        self.lost.pop();
+        let is_ours = self.lost.contains(&now.file_id) && now.file_v.is_some() && now.file_v <= most;
+        let left = file_of(person).filter(|file| is_ours && *file != now.file_id);
+        (self.number, self.lost) = (now.file_v, left.iter().cloned().collect());
+        if left.is_none() {
+            self.pick = None;
+        }
+        left.map(|file| json!({"file_id": file}))
     }
 }
 
@@ -220,12 +247,12 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
     let choice = || -> MutexGuard<'_, Choice> { choice.lock().unwrap_or_else(PoisonError::into_inner) };
     let is_unknown = |reply: &AccountReply| reply.status == 422 || reply.code.as_deref() == Some("file_not_found");
     let mut person = person.clone();
+    let mut body = choice().asks(session, &person, SystemClock.read());
     loop {
-        let body = choice().asks(session, &person);
         let answer = api.account_request("POST", &path, &body).await;
         if matches!(person, Person::Is(_)) && answer.as_ref().is_ok_and(is_unknown) {
-            choice().has_not();
             person = Person::Nobody;
+            body = choice().nobody(SystemClock.read());
             continue;
         }
         if answer.as_ref().is_ok_and(is_turned_off) {
@@ -234,7 +261,10 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
         let now = answer.as_ref().ok().and_then(|reply| Chosen::deserialize(&reply.data).ok());
         let given = read(answer, pins.clone());
         // After that nothing is lost any more, so it is asked at most once again.
-        if given.is_ok() && now.is_some_and(|now| choice().heard(&person, now)) {
+        if given.is_ok()
+            && let Some(left) = now.and_then(|now| choice().heard(&person, now))
+        {
+            body = left;
             continue;
         }
         return given;
@@ -280,6 +310,22 @@ mod tests {
             assert!(!is_turned_off(&no(status, code, feature)), "{status} {code} {feature}");
         }
         assert!(!is_turned_off(&AccountReply::from_answer(200, serde_json::json!({"code": "turned_off", "feature": "madad"}), None)));
+    }
+
+    /// The first time a pick says nothing of a number or a time. Told again, it says how long ago it was made, with the time
+    /// the computer slept in between, also when nobody is told in place of a person who is gone.
+    #[test]
+    fn a_pick_told_again_says_how_long_ago_it_was_made() {
+        let at = |awake_s: u64, asleep_s: u64| Reading { awake_ns: awake_s * 1_000_000_000, asleep_ns: asleep_s * 1_000_000_000 };
+        let (mut choice, james) = (Choice::default(), Person::Is("p_james".into()));
+        assert_eq!(choice.asks("s-1", &james, at(10, 0)), json!({"file_id": "p_james"}));
+        assert_eq!(choice.asks("s-1", &james, at(12, 0)), json!({"file_id": "p_james", "file_v": 0, "file_ms": 2_000}));
+        assert_eq!(choice.asks("s-1", &james, at(15, 600)), json!({"file_id": "p_james", "file_v": 0, "file_ms": 605_000}));
+        assert_eq!(choice.nobody(at(16, 600)), json!({"file_id": null, "file_v": 0, "file_ms": 606_000}));
+        // Another pick, and another call: each begins at its own moment.
+        assert_eq!(choice.asks("s-1", &Person::Nobody, at(20, 600)), json!({"file_id": null}));
+        assert_eq!(choice.asks("s-1", &Person::Nobody, at(21, 600)), json!({"file_id": null, "file_v": 0, "file_ms": 1_000}));
+        assert_eq!(choice.asks("s-2", &Person::Nobody, at(30, 600)), json!({"file_id": null}));
     }
 
     #[test]

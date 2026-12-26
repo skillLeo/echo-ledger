@@ -75,11 +75,12 @@ final class CallTicket
      * A ticket for the call [$callId] of [$device]. The order of the answers says nothing about anybody else's call:
      * first whose it is, then whether it runs, then what the person may do, then the money.
      *
-     * @param  array{file_id?: string|null, file_v?: int, langs?: array{me?: string|null, them?: string|null}}  $asked
+     * @param  array{file_id?: string|null, file_v?: int, file_ms?: int, langs?: array{me?: string|null, them?: string|null}}  $asked
      * @return array{url: string, token: string, expires_at: string, rights: list<string>, file_id: string|null, file_v: int}
      */
     public function for(Device $device, string $callId, array $asked = []): array
     {
+        $came_ms = (int) now()->getTimestampMs();
         $user = $device->user;
         $workspaceId = (int) $device->workspace_id;
         $call = CaptureSession::query()->where(['device_id' => $device->id, 'user_id' => $user->id, 'workspace_id' => $workspaceId])->find($callId);
@@ -95,13 +96,11 @@ final class CallTicket
         $url = $this->address();
 
         // Under a lock on the person, so that tickets asked for at the same time never hold more than is left.
-        [$row, $now] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights): array {
+        [$row, $now] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights, $came_ms): array {
             User::query()->whereKey($user->id)->lockForUpdate()->first();
             $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
             $cents = $this->mayStillSpend($user, $call->id);
-            // An app that says which choice it knew picks only on top of that one: the call may have been moved on the website
-            // since. Without the number a pick counts in any case.
-            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && (! isset($asked['file_v']) || $asked['file_v'] === (int) $row->file_version)) {
+            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && self::isNewest($asked, $row, $came_ms)) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
@@ -149,6 +148,23 @@ final class CallTicket
         $url = $this->address();
 
         return $this->answer($url, [...$this->claims(self::AUDIENCE_VIEW, $call, now()), 'role' => self::ROLE_VIEW, 'rights' => []], now());
+    }
+
+    /**
+     * Whether the pick of an app that asked at [$came_ms] counts. Told for the first time it does: it is the newest. Told again,
+     * because its answer was lost, it names the choice the app knew and how long ago it was made. When another choice counts by
+     * now (the call was moved on the website), the newer one of the two stays; when nobody knows which that is, the one that is
+     * there.
+     *
+     * @param  array{file_v?: int, file_ms?: int}  $asked
+     */
+    private static function isNewest(array $asked, MadadCall $row, int $came_ms): bool
+    {
+        if (! isset($asked['file_v']) || $asked['file_v'] === (int) $row->file_version) {
+            return true;
+        }
+
+        return isset($asked['file_ms'], $row->file_chosen_ms) && $came_ms - $asked['file_ms'] > $row->file_chosen_ms;
     }
 
     /** Whether a recording of this status, open since [$since], is a call that goes on. */

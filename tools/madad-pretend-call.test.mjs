@@ -258,6 +258,23 @@ describe('check of a whole call', () => {
     assert.deepEqual(broken(with2((row) => JSON.stringify({ ...row, data: { ...row.data, app: '\\u0634 "1.0" \n' } }))), [], 'the same signs inside a text are fine');
   });
 
+  test('a computer that slept: the recording stood still, and the time of day went on', () => {
+    const at = (state, at_ms, ms) => [state, at_ms, { data: { wall: new Date(Date.UTC(2027, 0, 11, 9) + at_ms + ms).toISOString() } }];
+    const call = (...slept) => quietCall([at('live', 0, 0), at('live', 2000, slept[0]), at('live', 5000, slept[1]), at('live', 6000, slept[2]), at('after', 9000, slept[2]), at('ended', 9000, slept[2])]);
+    const asleep = { at_ms: 4990, ms: 60_000 };
+    for (const [slept, options, rules] of [
+      [[0, 60_000, 60_000], { asleep }, []],
+      [[0, 60_900, 60_900], { asleep }, []],
+      // A file of its own says nothing of a sleep: whoever checks it has to know.
+      [[0, 60_000, 60_000], {}, ['wall']],
+      // The time of day is still the one from before the sleep, it is another one, it comes in the wrong place, or two times.
+      [[0, 0, 0], { asleep }, ['wall']],
+      [[0, 40_000, 40_000], { asleep }, ['wall']],
+      [[60_000, 60_000, 60_000], { asleep }, ['wall']],
+      [[0, 60_000, 120_000], { asleep }, ['wall']],
+    ]) assert.deepEqual(broken(call(...slept), options), rules, JSON.stringify([slept, options]));
+  });
+
   test('the two clocks and the states of the call', () => {
     const paused = (wait_ms, wall = 0) => [
       ['live', 0], ['paused', 5000], ['live', 5000, { wait_ms, data: { wall: `2027-01-11T09:0${Math.floor((5000 + wait_ms + wall) / 60_000)}:05+00:00` } }],

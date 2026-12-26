@@ -22,8 +22,9 @@ class CallTicketTest {
     private val path = "/api/madad/calls/01JCALL/ticket"
     private val api = ApiClient(server.baseUrl, pins = emptyList(), token = "7|eld_0123456789abcdef")
     private val picked = Picked()
-    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }, picked) { session, person, fileV ->
-        api.callTicket(session, me = "ur", them = "ar-AE", person, fileV)
+    private var nowMs = 50_000L
+    private val tickets = ServerTickets({ true }, { "01JCALL" }, { listOf("sha256/pin") }, picked, Choice { nowMs }) { session, person, again ->
+        api.callTicket(session, me = "ur", them = "ar-AE", person, again)
     }
 
     @After
@@ -118,23 +119,35 @@ class CallTicketTest {
         assertEquals(before + 1, bodies().size)
     }
 
-    // The server with one call: a pick counts when it names no number, or the one of the choice that counts (CallTicket.php).
+    // The server with one call: a pick counts when it names no number, or the one of the choice that counts, or when it was
+    // made after that choice (CallTicket.php).
     private var file: String? = null
     private var number = 0L
+    private var chosenMs = 0L
     private var arrives = true
     private var answers = true
     private var isOld = false
+    private var knowsTime = true
+    private val gone = mutableSetOf<String>()
 
     private fun moves(to: String?) {
+        nowMs += 1_000
+        chooses(to)
+    }
+
+    private fun chooses(to: String?) {
         file = to
         number++
+        chosenMs = nowMs
     }
 
     private fun hasTheCall() = server.on("POST", path) { request ->
         val asked = Json.parseToJsonElement(request.bodyText()).jsonObject
         val id = asked["file_id"]?.jsonPrimitive?.contentOrNull
         val isOnTop = (asked["file_v"]?.jsonPrimitive?.long ?: number) == number
-        if (arrives && "file_id" in asked && id != file && isOnTop) moves(id)
+        val isNewer = knowsTime && asked["file_ms"]?.let { nowMs - it.jsonPrimitive.long > chosenMs } == true
+        if (arrives && id in gone) return@on FakeServer.json(404, """{"code":"file_not_found","message":"No."}""")
+        if (arrives && "file_id" in asked && id != file && (isOnTop || isNewer)) chooses(id)
         val chosen = if (isOld) "" else ""","file_id":${file?.let { "\"$it\"" }},"file_v":$number"""
         if (arrives && answers) {
             FakeServer.json(200, given.dropLast(1) + chosen + "}")
@@ -144,12 +157,21 @@ class CallTicketTest {
     }
 
     private fun picks(id: String?, arrives: Boolean = true, answers: Boolean = true) {
+        nowMs += 1_000
         this.arrives = arrives
         this.answers = answers
         picked.pick(id)
         ask()
         this.arrives = true
         this.answers = true
+    }
+
+    /** The next question after a while, and how often the server was asked for it. */
+    private fun asksAgain(): Int {
+        val before = bodies().size
+        nowMs += 1_000
+        ask()
+        return bodies().size - before
     }
 
     @Test
@@ -161,8 +183,8 @@ class CallTicketTest {
             picks("p_1", answers = false)
             assertEquals("the server has it, and the phone does not know", "p_1", file)
             moves(moved)
-            ask()
-            assertEquals("""{"file_id":"p_1","file_v":$knew,$langs}""" to moved, bodies().last() to file)
+            asksAgain()
+            assertEquals("""{"file_id":"p_1","file_v":$knew,"file_ms":2000,$langs}""" to moved, bodies().last() to file)
             ask()
             assertEquals("and it is told no more", "{$langs}" to moved, bodies().last() to file)
             picks("p_3")
@@ -171,18 +193,65 @@ class CallTicketTest {
     }
 
     @Test
+    fun `the newest choice counts, also when the pick never came the first time`() {
+        hasTheCall()
+        for (moved in listOf("p_2", null)) {
+            picks("p_1")
+            moves(moved)
+            picks("p_3", arrives = false)
+            assertEquals("moved, then picked: the pick", 1 to "p_3", asksAgain() to file)
+
+            picks("p_1")
+            picks("p_3", arrives = false)
+            moves(moved)
+            assertEquals("picked, then moved: the move", 1 to moved, asksAgain() to file)
+        }
+        picks("p_1")
+        moves("p_2")
+        picks(null, arrives = false)
+        assertEquals("nobody is a choice too", 1 to null, asksAgain() to file)
+    }
+
+    @Test
+    fun `a call that was moved stays there when the person who was picked is deleted`() {
+        hasTheCall()
+        ask()
+        picks("p_1", answers = false)
+        moves("p_2")
+        gone += "p_1"
+        assertEquals(2 to "p_2", asksAgain() to file)
+        assertEquals("""{"file_id":null,"file_v":0,"file_ms":2000,$langs}""", bodies().last())
+        assertEquals("told", 1 to "p_2", asksAgain() to file)
+
+        // Nobody in their place never came the first time, and then the call was moved.
+        picks("p_3")
+        gone += "p_4"
+        picks("p_4", answers = false)
+        assertEquals("nobody", null, file)
+        moves("p_2")
+        assertEquals(2 to "p_2", asksAgain() to file)
+        // Not moved: the call of a person who is gone has no file, also when they counted before.
+        picks("p_5", answers = false)
+        gone += "p_5"
+        asksAgain()
+        assertEquals(null, file)
+    }
+
+    @Test
     fun `a pick counts when it is told again, also after an older one whose answer was lost`() {
         hasTheCall()
         picks("p_1", arrives = false)
-        ask()
+        asksAgain()
         assertEquals("p_1", file)
 
-        picks("p_2", answers = false)
-        picks(null, arrives = false)
-        val before = bodies().size
-        ask()
-        assertEquals("our own older pick stood in its way: asked once more", null to 2, file to bodies().size - before)
-        assertEquals("""{"file_id":null,$langs}""", bodies().last())
+        // A server that does not compare the time leaves it alone for our own older pick: asked once more.
+        for ((time, questions) in listOf(false to 2, true to 1)) {
+            knowsTime = time
+            picks("p_2", answers = false)
+            picks(null, arrives = false)
+            assertEquals("$time", questions to null, asksAgain() to file)
+            if (!time) assertEquals("""{"file_id":null,$langs}""", bodies().last())
+        }
     }
 
     @Test
@@ -191,7 +260,7 @@ class CallTicketTest {
         hasTheCall()
         ask()
         picks("p_1", arrives = false)
-        ask()
+        asksAgain()
         assertEquals("""{"file_id":"p_1",$langs}""" to "p_1", bodies().last() to file)
     }
 
