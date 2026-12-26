@@ -42,12 +42,16 @@ const ONE_DOOR_CALLERS = [
     'app/Http/Controllers/Api/Madad/CallAgreementController.php',
     // The person's answers to a fact: Right, Fix, Not important, and which of two values is right.
     'app/Http/Controllers/Api/Madad/FactAnswerController.php',
+    // Which project a page is of whose owner presses "only this change" (AG-12).
+    'app/Http/Controllers/Madad/OnlyThisChangeController.php',
     // A call that is moved: what it agreed is taken back, with the ids of its own row.
     'app/Models/CaptureSession.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
     // Their own page after a call, and what they typed in place of a value.
     'app/Services/Madad/AfterCall.php',
+    // What the pages both sides said yes to mean for the facts of their own project: it takes the shape of a fact and of a topic, and asks for nothing (AG-12).
+    'app/Services/Madad/Agreed/AgreedMemory.php',
     // The bell of a page's owner: who answered it, and with what. No price and no word of theirs.
     'app/Services/Madad/AgreementNotices.php',
     // The owner's own answer to a page that they sent: that page, the presses on it, and the rules only they may see.
@@ -56,7 +60,7 @@ const ONE_DOOR_CALLERS = [
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
     'app/Services/Madad/OldCalls.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
-    'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
+    'app/Services/Madad/Pack/AgreedInPack.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     // The names an engine is told before it hears a call, and how they are written in the other alphabets.
     'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The sentences before a call: what they are made from, the check of each one, and the one question for them.

@@ -27,10 +27,11 @@ final class LikelyNames
         usort($people, static fn (array $a, array $b): int => [$b['made_at'], $b['id']] <=> [$a['made_at'], $a['id']]);
         $people = array_map(static fn (array $topic): array => ['id' => $topic['slug'], 'names' => $topic['names']], $people);
         $forms = $door->nameForms();
-        $names = PackNames::of($file, $people, $forms);
+        $agreed = $door->agreedPages();
+        $names = PackNames::of($file, $people, $forms, agreed: $agreed);
 
         // Whom a promise names matters only when not all of them fit; the facts are many, and a call waits for this.
-        return count($names) <= self::MOST ? $names : PackNames::of($file, $people, $forms, self::promised(Known::of($file)));
+        return count($names) <= self::MOST ? $names : PackNames::of($file, $people, $forms, self::promised(Known::of($file)), $agreed);
     }
 
     /**

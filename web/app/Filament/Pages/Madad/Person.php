@@ -12,7 +12,9 @@ use App\Filament\Support\Refusal;
 use App\Filament\Support\SharingActions;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\User;
 use App\Services\Madad\PagePicture;
+use App\Services\Madad\PageSwitch;
 use App\Services\Madad\Places;
 use App\Services\Madad\Shown\PeopleView;
 use App\Services\Madad\Where;
@@ -37,7 +39,7 @@ class Person extends Page
 {
     use Concerns\IsOwnPeoplePage;
 
-    public const TABS = ['facts', 'calls', 'documents', 'rules'];
+    public const TABS = ['facts', 'agreed', 'calls', 'documents', 'rules'];
 
     protected static bool $shouldRegisterNavigation = false;
 
@@ -153,10 +155,13 @@ class Person extends Page
     {
         $file = PeoplePages::file($this->projectId);
         $view = self::view();
+        // While the pages after a call are switched off there is no such tab, and nothing of a page in the others.
+        $agreed = app(PageSwitch::class)->isOn(User::query()->findOrFail($file->user_id), (int) $file->workspace_id) ? $view->agreed($file) : null;
+        $tabs = array_values(array_filter(self::TABS, static fn (string $tab): bool => $tab !== 'agreed' || $agreed !== null));
 
         return [
             'words' => self::words(), 'file' => $file, 'one' => $view->one($file), 'where' => $view->where($file),
-            'at' => in_array($this->tab, self::TABS, true) ? $this->tab : self::TABS[0],
+            'at' => in_array($this->tab, $tabs, true) ? $this->tab : self::TABS[0], 'agreed' => $agreed,
             'recording' => static fn (string $id, ?int $ms = null): string => CaptureSessionResource::getUrl('view', ['record' => $id]).($ms === null ? '' : '?t='.$ms),
             'project' => $this->project(),
         ];

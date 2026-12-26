@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Pack;
+
+use App\Services\Madad\Agreed\AgreedMemory;
+use App\Services\Madad\OpenPoints;
+use App\Services\Madad\ProjectFacts;
+use Illuminate\Support\Carbon;
+
+/**
+ * What the pages that both sides said yes to put into the pack of a call (docs/MADAD_PACK.md, section 6): what they confirmed, what
+ * is still open since, and what is due in the next seven days. Without such a page nothing of it is there.
+ *
+ * The words follow the strength: "said" is never "you agreed".
+ *
+ * @phpstan-import-type FactRow from ProjectFacts
+ * @phpstan-import-type TopicRow from ProjectFacts
+ * @phpstan-import-type Line from AgreedMemory
+ * @phpstan-import-type Change from AgreedMemory
+ */
+final class AgreedInPack
+{
+    /** Of each list at most so many: the newest page first. */
+    private const MOST = 60;
+
+    private const DUE_DAYS = 7;
+
+    /**
+     * @param  array<string, TopicRow>  $topics  those that are in the pack, by id
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public static function of(Known $known, array $topics): array
+    {
+        if ($known->agreed->lines === []) {
+            return [];
+        }
+        $slug = static fn (?string $topic): ?string => $topics[$topic ?? '']['slug'] ?? null;
+        $stand = self::standing($known);
+        $today = now($known->zone)->toDateString();
+        $until = Carbon::parse($today)->addDays(self::DUE_DAYS)->toDateString();
+
+        $confirmed = array_filter($stand, static fn (array $line): bool => $line['group'] !== 'open');
+        $open = array_filter($stand, static fn (array $line): bool => $line['group'] === 'open');
+        $due = array_filter($confirmed, static fn (array $line): bool => $line['due'] !== null && $line['due'] >= $today && $line['due'] <= $until);
+        usort($due, static fn (array $a, array $b): int => $a['due'] <=> $b['due']);
+        $say = static fn (array $line, bool $withDay = false): array => array_filter(['topic' => $slug($line['topic']), 'about' => $line['label'], 'group' => $line['group'], 'by' => $line['by'], 'due' => $withDay ? $line['due'] : null,
+            'text' => $line['quote'], 'lang' => $line['lang'], 'strength' => $line['strength']->value, 'at' => $known->at($line['at']), 'page' => ['id' => $line['page'], 'version' => $line['version']]], static fn (mixed $part): bool => $part !== null && $part !== []);
+
+        return array_filter([
+            'confirmed' => array_map($say, array_slice(array_values($confirmed), 0, self::MOST)),
+            'open' => array_map($say, array_slice(array_values($open), 0, self::MOST)),
+            'due' => array_map(static fn (array $line): array => $say($line, true), array_slice($due, 0, self::MOST)),
+        ]);
+    }
+
+    /**
+     * The lines that still stand: of a thing about which a newer page says something else only that one, and of nothing twice.
+     *
+     * @return list<Line>
+     */
+    private static function standing(Known $known): array
+    {
+        $said = [];
+
+        return array_values(array_filter($known->agreed->lines, static function (array $line) use ($known, &$said): bool {
+            $deal = $known->deals[$line['topic'] ?? '']['agreed_page'] ?? null;
+            if ($line['group'] === 'price_dates' && $line['values'] !== [] && $deal !== null && $deal['id'] !== $line['page']) {
+                return false; // Another page stands for it.
+            }
+            $key = $line['group'].'|'.($line['topic'] ?? '').'|'.$line['quote'];
+            $isNew = ! isset($said[$key]);
+            $said[$key] = true;
+
+            return $isNew;
+        }));
+    }
+
+    /**
+     * What a deal has more when it stands on a page.
+     *
+     * @param  FactRow  $fact
+     * @return array{strength?: string, page?: array{id: string, version: int}}
+     */
+    public static function strength(array $fact): array
+    {
+        return $fact['agreed_page'] === null ? [] : ['strength' => $fact['strength']->value, 'page' => ['id' => $fact['agreed_page']['id'], 'version' => $fact['agreed_page']['version']]];
+    }
+
+    /**
+     * What was asked for since the page about this topic, beside its deal: an open change, and never the deal. What nobody has looked at
+     * is there without its value, as every such word.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function change(Known $known, string $topicId): ?array
+    {
+        $change = array_find($known->changes, static fn (array $one): bool => $one['topic_id'] === $topicId);
+        if ($change === null) {
+            return null;
+        }
+        if ($change['page'] !== null) {
+            $line = $change['page'];
+
+            return array_filter(['value' => Known::value($line['values'][0]), 'status' => 'agreed', 'strength' => $line['strength']->value, 'at' => $known->at($line['at']), 'text' => $line['quote'], 'lang' => $line['lang'],
+                'page' => ['id' => $line['page'], 'version' => $line['version']]]);
+        }
+        /** @var FactRow $fact */
+        $fact = $change['fact'];
+        $isOff = OpenPoints::isCalledOff($fact);
+
+        return array_filter([
+            'value' => $isOff || ! $fact['checked'] || $fact['value'] === null ? null : Known::value($fact['value']), 'status' => $isOff ? 'cancelled' : $fact['status'],
+            // Said yes to in a call: more than an offer, and still not what the page says.
+            'strength' => $fact['strength']->value, 'by' => $fact['said_by'], 'at' => $known->at($fact['happened_at'] ?? $fact['confirmed_at']),
+            'checked' => $fact['checked'] ? null : false, 'proof' => $fact['checked'] ? $fact['proof'] : null,
+        ], static fn (mixed $part): bool => $part !== null);
+    }
+}

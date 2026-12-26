@@ -89,6 +89,7 @@ final readonly class PeopleWords
     {
         static $file = null;
 
-        return $file ??= json_decode((string) file_get_contents(resource_path('madad/words/people.json')), true, flags: JSON_THROW_ON_ERROR);
+        // What was agreed on a page has its own file: the computer has no words for it yet.
+        return $file ??= array_replace_recursive(...array_map(static fn (string $name): array => json_decode((string) file_get_contents(resource_path("madad/words/{$name}.json")), true, flags: JSON_THROW_ON_ERROR), ['agreed', 'people']));
     }
 }
