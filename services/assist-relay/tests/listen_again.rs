@@ -1925,6 +1925,26 @@ async fn a_piece_of_another_number_at_the_edge_of_the_line_is_no_yes() {
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور اس کے ساتھ 900 ہے۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور ساتھ میں 900 ہے۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے کے ساتھ 900 ہے۔"),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams but add 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams as well as 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams or let us say 4500."),
+        // Somebody who corrects it.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, no wait, 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, no, sorry, 7000 dirhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, no no no, 7000."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 7000, no wait, the price is 5000 dirhams."),
+        ("en", "It takes 2 years.", "2", "It takes 2 years, no wait, 3 years."),
+        ("en", "We meet at 5 pm.", "5", "We meet at 5 pm, no, 6 pm."),
+        ("en", "We come on March 15.", "15.", "We come on March 15, no, March 16."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم لا آسف 7000."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، لا لا، 7000."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے، نہیں نہیں، 7000۔"),
+        ("ur-Latn", "Qeemat 5000 rupay hai.", "5000", "Qeemat 5000 rupay hai, nahi nahi, 7000."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, excuse me, 7000."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, make it 7000 dirhams."),
+        ("en", "We meet at 5 pm.", "5", "We meet at 5 pm, make it 6 pm."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم خليها 7000 درهم."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے، ایک منٹ، 7000 ہے۔"),
         // Hundreds and minutes are no things that somebody counts.
         ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم و9 مئات."),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور 9 سینکڑوں ہے۔"),
@@ -2007,6 +2027,11 @@ async fn a_number_with_its_own_thing_takes_no_yes_away() {
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 12 دکانیں تیار ہیں۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 15 مزدور آئیں گے۔"),
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals on 5 January."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 120 boxes are ready."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals. One moment please."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and one more thing."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور ایک بات اور۔"),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals. The salary is 2000 riyals."),
         // The ears have that number too, further on in the line.
         ("en", "The rent is 5000 riyals and for the rest of the shops 900.", "5000", "The rent is 5000 riyals and for the rest 900."),
         ("en", "We meet at 5 pm.", "5", "We meet at 5 pm for 2 hours."),
@@ -2074,6 +2099,23 @@ async fn another_price_with_a_number_beside_it_is_still_asked() {
         ("ar", "السعر 5000 ريال الآن.", "5000", "السعر 6000 ريال كل 3 أشهر الآن."),
         ("ar", "السعر 5000 ريال.", "5000", "السعر لـ 3 محلات 6000 ريال."),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 2 دکانوں کی 6000 روپے ہے۔"),
+        ("en", "The price is 5000 riyals.", "5000", "The price in 2027 is 6000 riyals."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر حق 2 محل 6000 ريال."),
+        ("ur-Latn", "Qeemat 5000 rupay hai.", "5000", "Qeemat 2 dukanon ki 6000 rupay hai."),
+        // Short answers, with hardly a word that is the same.
+        ("en", "5000 riyals.", "5000", "6000 riyals for 2 months."),
+        ("en", "5000 riyals.", "5000", "6000 riyals and 900."),
+        ("en", "5000 riyals.", "5000", "Yes, 6000 riyals please."),
+        ("en", "5000 riyals.", "5000", "6000."),
+        ("en", "5000.", "5000.", "6000 riyals."),
+        ("en", "So 5000 riyals.", "5000", "6000 riyals for 2 months."),
+        ("en", "Fifty percent.", "Fifty", "Fifteen percent first."),
+        ("en", "5 pm.", "5", "6 pm for 2 hours."),
+        ("en", "March 15.", "15.", "March 5 at 3 pm."),
+        ("ar", "5000 ريال.", "5000", "6000 ريال لمدة 2 شهر."),
+        ("ur", "5000 روپے۔", "5000", "6000 روپے 2 مہینے کے لیے۔"),
+        // Many words are others.
+        ("en", "The total price is 5000 riyals.", "5000", "Total prize was 6000 riyals for the 2 shops."),
     ] {
         for (unsure, sound, late) in ways(unsure) {
             for thirds in [[third, line], [line, third], [third, third]] {
@@ -2089,6 +2131,18 @@ async fn another_price_with_a_number_beside_it_is_still_asked() {
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The other price of a line stands in the answer too, and it is not the one that is asked.
+#[tokio::test(start_paused = true)]
+async fn another_fee_beside_the_same_rent_is_asked() {
+    let line = "The rent is 5000 riyals and the fee is 600 riyals now.";
+    let third = "The rent is 5000 riyals and the fee for 2 shops is 700 riyals now.";
+    for late in [false, true] {
+        let end = the_end_with("en", (line, "600", None), line, [third, line], late).await;
+        assert_eq!((end.states.last().unwrap().as_str(), end.was_red, end.was_clear), ("ask", true, false), "late {late}: {}", end.line);
+        assert_eq!(end.texts(), ["600 riyals", "700 riyals"], "late {late}: {}", end.line);
+    }
 }
 
 /// "8000 riyals and 900" is a "no" to 4000 and no yes for 8,000: it may be 8,900. So two engines that both write it make nothing clear, whether

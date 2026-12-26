@@ -1211,8 +1211,9 @@ of each ear one time and in one piece. In two pieces ("5000 and 600" beside 5,60
 each ear, and nobody is paid for it; two times in one line it is red and then `not_checked`. No number is ever put together from
 two pieces here. An answer with another number near it ("5000 and then 900", "5000 and for the rest 900", "2 hours and a half") is no
 yes, unless an ear wrote that number on that side of its line too, or it surely counts something else ("5000 riyals for 12 months",
-"5000 riyals and 12 shops"). An answer with another value at the place is a "no" in any case, also with more numbers in the line
-("The price for 2 shops is 6000 riyals"), and both stand in the question; with such a number beside it, it is no yes for its own value:
+"5000 riyals and 12 shops", another price with its own coin). The same goes for somebody who corrects it: "5000, no wait, 7000", "5 pm, make
+it 6 pm". An answer with another value at the place is a "no" in any case, also with more numbers in the line ("The price for 2 shops is
+6000 riyals") or with hardly a word of it ("6000 riyals for 2 months" to "5000 riyals."), and both stand in the question; with such a number beside it, it is no yes for its own value:
 two engines that write "8000 riyals and 900" do not make 8,000 clear. When nobody can say which of its numbers is meant ("5000, sorry,
 7000", "6000 and 900 riyals" where the ears wrote 5,000), none of them stands in the question, and the ears' value is not clear any more. "At 5" and "at 5 pm" are one time. Listening again needs the right `again`. What comes of it is a `result` of `fact`: `checking` with the number of `tries`
 while it runs, then `clear` when enough different engines agree, and otherwise both readings with `ask` (`unsure` for an
