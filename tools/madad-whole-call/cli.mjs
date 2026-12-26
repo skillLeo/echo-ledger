@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
-import { CALLS, readCall, TEST_CALL } from './call.mjs';
+import { CALLS, RATE, readCall, TEST_CALL } from './call.mjs';
 import { checksOf, MISSING, table, timeTable } from './checks.mjs';
 import { earsAway, FAULTS } from './faults.mjs';
 import { build, Machine, timesIn } from './machine.mjs';
@@ -60,6 +60,8 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   stop       ends what stands in --folder, and looks that nothing is left
   hear       asks Soniox and AssemblyAI, and nobody else, what they hear in the single lines of --folder (lines.json, and a WAV for
              each; only voices of a computer): --real soniox,assemblyai, --only <beginning of names>, --tries (2 when left out)
+             With --call <folder with voices> --line <number> --opening <file with { first, terms }, what the app and the relay
+             ask with> each line is heard in its place in that call, after all that was said before it. Alone it may be heard in another way.
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud
   --call     which of them, with a comma between (all when left out)
   --fault    what goes wrong in the call "${CALLS[0]}": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
@@ -224,7 +226,7 @@ async function voices({ call: names, folder, voices: file }) {
 }
 
 /** Single lines, to two companies and nobody else: which of them is really hard to hear. */
-async function hear({ folder, real = '', practice, only, tries = '2', 'most-usd': most = '0.10' }) {
+async function hear({ folder, real = '', practice, only, tries = '2', 'most-usd': most = '0.10', call: in_call, line: n, opening: file_of_opening }) {
   if (!folder) throw new Error('say with --folder where the lines are');
   if (real !== HEARS.join()) throw new Error(`only Soniox and AssemblyAI hear single lines: --real ${HEARS.join()}`);
   const [most_usd, times] = [Number(most), Number(tries)];
@@ -232,6 +234,19 @@ async function hear({ folder, real = '', practice, only, tries = '2', 'most-usd'
   if (!(Number.isInteger(times) && times > 0 && times <= 5)) throw new Error('--tries is a number from 1 to 5');
   const keys = keysOf(HEARS, practice);
   const lines = readLines(resolve(folder), only);
+  // As in the call: all that this side said before the line, in the same stream, which is opened as the app opens it.
+  if (![in_call, n, file_of_opening].every((one) => (one === undefined) === (in_call === undefined))) throw new Error('--call, --line and --opening belong together: the folder of a call with voices, the number of the line, and what the app and the relay ask with');
+  let as_in_call = {};
+  if (in_call) {
+    const { lines: script, tapes } = readFolder(resolve(in_call));
+    const line = script.find((one) => String(one.n) === n);
+    if (!line) throw new Error(`the call has no line ${n}`);
+    const tape = tapes[line.side];
+    // Not all at the same moment: Soniox opens ten streams for an account, and an app may need two.
+    const { first: opening, terms } = JSON.parse(readFileSync(resolve(file_of_opening), 'utf8'));
+    if (!opening?.model || !Array.isArray(terms)) throw new Error('--opening is a file with { first, terms }: the first message of the app to Soniox, and the words the relay gives AssemblyAI');
+    as_in_call = { before_it: new Int16Array(tape.buffer, tape.byteOffset, (line.start_ms * RATE) / 1000), opening, terms, at_once: 8 };
+  }
   // Whatever is none of the two ends here. In a practice they are here too, and hear the same in every line.
   const here = await PretendEngines.start({ port: 0, answers: [{ text: 'I can pay 50% first.' }] });
   const ask = practice && ((options, came) => askPlain({ ...options, agent: false, host: '127.0.0.1', port: here.port, headers: { ...options.headers, host: `127.0.0.1:${here.port}` } }, came));
@@ -239,7 +254,7 @@ async function hear({ folder, real = '', practice, only, tries = '2', 'most-usd'
   const standing = { stop: () => Promise.all([way.close(), here.close()]) };
   running.add(standing);
   try {
-    const rows = await hearLines({ port: way.port, lines, tries: times, terms: readCall(TEST_CALL).names.flatMap(({ forms }) => forms) });
+    const rows = await hearLines({ port: way.port, lines, tries: times, terms: readCall(TEST_CALL).names.flatMap(({ forms }) => forms), ...as_in_call });
     const text = JSON.stringify({ practice: Boolean(practice), usd: way.usd(), rows }, null, 1);
     if (way.secrets().some((key) => text.includes(key))) throw new Error('a key stands in what was heard, so nothing is written');
     const file = join(resolve(folder), `heard-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
@@ -308,7 +323,7 @@ const { positionals, values } = parseArgs({
     call: { type: 'string' }, fault: { type: 'string', default: 'none' }, folder: { type: 'string' }, built: { type: 'boolean', default: false },
     real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, voices: { type: 'string' },
     'assemblyai-may-hear-me': { type: 'boolean', default: false }, 'groq-day': { type: 'string' }, 'groq-left': { type: 'string' },
-    only: { type: 'string' }, tries: { type: 'string' }, ports: { type: 'string' },
+    only: { type: 'string' }, tries: { type: 'string' }, line: { type: 'string' }, opening: { type: 'string' }, ports: { type: 'string' },
   },
 });
 // The keeper has an end of its own: it closes everything and counts before it goes. So has the start, which ends the keeper.

@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, request as askPlain } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,6 +80,31 @@ test('a company that takes the question and never answers is given up, and it is
   await new Promise((closed) => silent.close(closed));
 });
 
+test('as in the call: one stream hears what was said before and then the line, opened as the app opens it, and only the line counts', async () => {
+  far.answers([
+    { engine: 'soniox-live', longer_than_ms: 1_500, text: 'For our website it is 4,000 riyals.' }, { engine: 'soniox-live', text: 'I can pay 15% first.', confidence: 0.7, translated: 'میں پہلے 15% دے سکتا ہوں۔' },
+    { engine: 'assemblyai-sync', text: 'I can pay 50% first.' },
+  ]);
+  const before_it = new Int16Array(3_000 * 16);
+  before_it.set(tone(2_000), 200 * 16);
+  const opening = { model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16_000, num_channels: 1, enable_endpoint_detection: true, max_endpoint_delay_ms: 1_000, language_hints: ['en'], translation: { type: 'one_way', target_language: 'ur' }, context: { terms: ['Harbour Works'] } };
+  const [row] = await hearLines({ port: await open(), lines: lines('a'), tries: 1, before_it, opening });
+  assert.deepEqual([row.soniox.text, row.soniox.sure, row.says], ['I can pay 15% first.', 0.7, 'they disagree']);
+  const [stream] = far.requests({ engine: 'soniox-live' }).filter(({ clips }) => clips.length);
+  assert.equal(stream.clips.length, 2, 'all of it in one stream');
+  assert.ok(far.holding('max_endpoint_delay_ms', { engine: 'soniox-live' }).length === 1 && far.holding('Harbour Works', { engine: 'soniox-live' }).length === 1);
+  // AssemblyAI gets the line alone, as the relay gives it.
+  const [{ clip }] = far.requests({ engine: 'assemblyai-sync' });
+  assert.ok(clip.ms > 700 && clip.ms < 1_500, `${clip.ms} ms`);
+});
+
+test('a number that only one of them heard is no red line that a repeat can answer, and it is told apart', async () => {
+  far.answers([{ engine: 'soniox-live', text: 'I can pay first.' }, { engine: 'assemblyai-sync', text: 'I can pay 50% first.' }]);
+  const rows = await hearLines({ port: await open(), lines: lines('a'), tries: 1 });
+  assert.equal(rows[0].says, 'only one heard it');
+  assert.deepEqual(everyTime(rows), []);
+});
+
 test('when the money is used up nothing more goes out, and it is said', async () => {
   far.answers([{ text: 'I can pay 50% first.' }]);
   const rows = await hearLines({ port: await open({ most_usd: 0.000_01 }), lines: lines('a', 'b', 'c'), tries: 2, at_once: 1 });
@@ -127,6 +152,17 @@ test('the command asks these two and nobody else, and leaves no key behind', () 
   assert.equal(status, 0, stdout);
   assert.match(stdout, /fifty-1 +1 .*both right/);
   assert.match(stdout, /the two disagree: no line\n.*both right: fifty-1\n/);
+  // In its place in a call: the three belong together, and the line must be there.
+  const call = join(folder, 'call');
+  mkdirSync(call, { recursive: true });
+  writeFileSync(join(call, 'call.json'), JSON.stringify({ duration_ms: 3_000, lines: [{ n: 1, side: 'them', start_ms: 200, end_ms: 900 }, { n: 2, side: 'them', start_ms: 1_800, end_ms: 2_500 }] }));
+  for (const side of ['me', 'them']) writeFileSync(join(call, `${side}.wav`), wavOf(new Int16Array(3_000 * 16)));
+  writeFileSync(join(folder, 'opening.json'), JSON.stringify({ first: { model: 'stt-rt-v6', audio_format: 'pcm_s16le', sample_rate: 16_000, num_channels: 1, enable_endpoint_detection: true }, terms: ['Omar'] }));
+  const once = ['--real', 'soniox,assemblyai', '--practice', '--only', 'fifty', '--tries', '1', '--call', call];
+  assert.match(run(once).stderr, /belong together/);
+  assert.match(run([...once, '--line', '7', '--opening', join(folder, 'opening.json')]).stderr, /no line 7/);
+  const there = run([...once, '--line', '2', '--opening', join(folder, 'opening.json')]);
+  assert.match(there.stdout, /fifty-1 +1 .*both right/, there.stderr);
   const [file] = readdirSync(folder).filter((name) => name.startsWith('heard-'));
   assert.ok(file && !/test-key/.test(readFileSync(join(folder, file), 'utf8')));
 });
