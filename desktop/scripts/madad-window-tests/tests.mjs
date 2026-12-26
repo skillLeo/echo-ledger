@@ -345,6 +345,38 @@ export const TESTS = [
     },
   },
   {
+    number: 13,
+    name: "A new word after an hour: the browser lays out no more lines for it than in the first minutes",
+    async run({ open, make }) {
+      const { page, call } = await open({ call: make("three-hours") });
+      const problems = [];
+      const counted = [];
+      for (const minute of [6, 60]) {
+        await call.play(minute * 60_000, 400);
+        // Two lines more as fast as people talk: what goes up at the top has gone, and the words come one by one.
+        await call.play(minute * 60_000 + 12_000, 2);
+        await caughtUp(page, call);
+        const sides = await page.evaluate(() => [...document.querySelectorAll(".mdb-box")].map((box) => {
+          const lines = [...box.querySelectorAll(".mdw-line")];
+          const { top, bottom } = box.getBoundingClientRect();
+          const isSeen = (line) => { const at = line.getBoundingClientRect(); return at.bottom > top && at.top < bottom; };
+          return { lines: lines.length, seen: lines.filter(isSeen).length, laidOut: lines.filter((line) => line.querySelector(".mdw-big").checkVisibility({ contentVisibilityAuto: true })).length };
+        }));
+        counted.push({ minute, sides });
+      }
+      const [first, later] = counted.map(({ sides }) => sides);
+      need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
+      for (const [i, { lines, seen, laidOut }] of later.entries()) {
+        const side = i ? "them" : "me";
+        if (laidOut === lines) problems.push(`${side}: all ${lines} lines of the page are laid out, ${seen} are seen`);
+        // A window may show a line or two more at one moment than at another.
+        if (laidOut > first[i].laidOut + 3) problems.push(`${side}: ${laidOut} lines are laid out after an hour, ${first[i].laidOut} after six minutes`);
+      }
+      await call.close();
+      return { problems, number: counted.map(({ minute, sides }) => `after ${minute} minutes ${sides.map(({ lines, seen, laidOut }) => `${laidOut} of ${lines} laid out, ${seen} seen`).join(" and ")}`).join("; ") };
+    },
+  },
+  {
     number: 10,
     name: "Three hours: the memory stays flat after 10 minutes, no freeze over 0.05 s",
     alone: true,
