@@ -23,6 +23,9 @@ final class Words
     /** Taking an Arabic ending off can leave another word by chance: "تمرين" is no two of "تمر". */
     private const LONG_STEM = 4;
 
+    /** «إذاً» is "so". Without its ending it looks like «إذا», "if". */
+    private const SO = '/^[إا]ذ(?:اً|ًا)$/u';
+
     /** «لج», «عشانج»: the Gulf says ج for the ك of "you" to a woman. */
     private const TO_HER = '/^(\p{L}+)ج$/u';
 
@@ -112,6 +115,9 @@ final class Words
         $tokens = Text::tokens($text, $lang);
         $spans = [];
         for ($i = 0, $count = count($tokens); $i < $count; $i++) {
+            if ($lang === 'ar' && preg_match(self::SO, $tokens[$i]->text) === 1) {
+                continue;
+            }
             $best = 0;
             foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
                 foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {

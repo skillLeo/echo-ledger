@@ -36,6 +36,9 @@ final class ShortPrice
     /** Below a thousand an offer and the next one lie within so many times each other. */
     private const NEARER = 2;
 
+    /** Up to twelve a number with a ب can be an hour. */
+    private const LAST_HOUR = 12;
+
     /** The smallest number that a person says for a price sooner than for how many. */
     private const HUNDRED = 100;
 
@@ -54,6 +57,37 @@ final class ShortPrice
         return self::shortened($quote, $lines, $topic, $topics) ?? self::haggled($quote, $lines, $topic, $topics);
     }
 
+    /**
+     * "Forty five." – "Forty five, fine.", or «المخدة بأربعة وعشرين.» – «أربعة وعشرين تمام.»: both sides say it, so other talk may lie
+     * between it and the last price. It counts only when the yes really says the number again.
+     *
+     * @param  list<Line>  $lines
+     * @param  array<string, list<string>>  $topics
+     * @param  list<string>  $topicWords
+     */
+    public static function saidByBoth(Span $quote, array $lines, ?string $topic, array $topics, array $topicWords): ?Fact
+    {
+        return self::haggled($quote, $lines, $topic, $topics, isSaidAgain: true) ?? self::withIts($quote, $topicWords);
+    }
+
+    /**
+     * «المخدة بأربعة وعشرين»: the thing, and right behind it a number with the ب of a price, and nothing else. Up to twelve it can be an hour.
+     *
+     * @param  list<string>  $topicWords
+     */
+    private static function withIts(Span $quote, array $topicWords): ?Fact
+    {
+        [$line, $clause] = [$quote->line, $quote->clause()];
+        $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $clause->holds($fact->start, $fact->end)));
+        if ($line->lang() !== 'ar' || count($facts) !== 1 || $facts[0]->kind !== 'number' || $facts[0]->unit !== null || $facts[0]->maybe || ! is_int($facts[0]->value) || $facts[0]->value <= self::LAST_HOUR || ! $quote->holds($facts[0]->start, $facts[0]->end)) {
+            return null;
+        }
+        $isIts = array_any(Words::places($topicWords, $line->text, 'ar'), static fn (array $name): bool => $clause->holds($name[0], $name[1]) && $name[1] <= $facts[0]->start && Nearby::words($line, $name[1], $facts[0]->start) === 0);
+        $isLast = Nearby::wordAfter($clause, $facts[0]->end) === null;
+
+        return $isIts && $isLast && mb_substr($line->text, $facts[0]->start, 1, 'UTF-8') === 'ب' ? $facts[0] : null;
+    }
+
     /** The number was proven to be a price by what was said before it, not by its size. */
     public static function isHaggled(Fact $price): bool
     {
@@ -64,7 +98,7 @@ final class ShortPrice
      * @param  list<Line>  $lines
      * @param  array<string, list<string>>  $topics
      */
-    private static function haggled(Span $quote, array $lines, ?string $topic, array $topics): ?Fact
+    private static function haggled(Span $quote, array $lines, ?string $topic, array $topics, bool $isSaidAgain = false): ?Fact
     {
         [$line, $lang] = [$quote->line, $quote->line->lang()];
         $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $quote->touches($fact->start, $fact->end) && ! in_array($fact->kind, ['not', 'per'], true)));
@@ -85,6 +119,9 @@ final class ShortPrice
             return null;
         }
         [$paid, $said] = $last;
+        // A question right before it is what the number answers, whatever is said behind it.
+        $just = $lines[(int) array_search($line, $lines, true) - 1] ?? null;
+        $between = $isSaidAgain ? array_filter($between, static fn (Line $one): bool => $one === $just) : $between;
         $isNear = static fn (mixed $value): bool => is_numeric($value) && $value >= $paid->value / self::NEARER && $value <= $paid->value * self::NEARER;
         $sizes = array_values(array_filter($all, static fn (int|float $size): bool => $size < min(self::LEFT_OUT) && $isNear($size)));
         // "Can we say thirty then?" asks about the price, "how many do you need?" about something else.

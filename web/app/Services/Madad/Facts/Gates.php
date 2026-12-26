@@ -296,6 +296,9 @@ final class Gates
         // "From the sixteenth, that is better." – "Agreed, the sixteenth.": what the day is for need not be said then.
         $needsYes = $hasYes && $source === 'call' && $claim->kind === 'date' && in_array($value, [Refusal::Use, Refusal::Range, Refusal::Condition], true) ? $value : null;
         $value = $needsYes === null ? $value : ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, before: $before, agreed: true);
+        // "Forty five." – "Forty five, fine.": a small number is a price when both sides say it.
+        $both = $value === Refusal::Bare && $hasYes && $source === 'call' && $claim->kind === 'price' ? ShortPrice::saidByBoth($quote, $lines, $claim->topic, $prices, $claim->topicWords) : null;
+        [$value, $needsYes] = $both === null ? [$value, $needsYes] : [ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, short: $both, before: $before), $value];
         $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
         $kind = $claim->kind;
         if ($value === Refusal::NoValue && in_array($kind, self::MONEY, true)) {
@@ -318,7 +321,7 @@ final class Gates
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
                 default => AgreedGate::find($lines, $offer, $claim->yesRef, $claim->yesQuote),
             };
-            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mayBeWeak: $needsYes === Refusal::Condition && ! $isQuestion))) {
+            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mustBeNamed: in_array($needsYes, [Refusal::Condition, Refusal::Bare], true) && ! $isQuestion))) {
                 return $needsYes;
             }
         }
