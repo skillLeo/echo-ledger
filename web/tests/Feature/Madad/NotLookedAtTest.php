@@ -58,7 +58,7 @@ function notLookedAtRows(): array
 
 /**
  * Every row as a finished call of [$file] that was read: what the gates let through is saved as the reader saves it, each about a thing
- * of its own.
+ * of its own. An offer and the one that follows it are about the same thing.
  *
  * @param  list<array<string, mixed>>  $rows
  * @return list<string> the quotes that are in the file now
@@ -66,12 +66,13 @@ function notLookedAtRows(): array
 function notLookedAtRead(Client $file, array $rows): array
 {
     $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
-    $quotes = [];
+    $quotes = $things = [];
     foreach ($rows as $n => $row) {
         $claims = array_map(static fn (array $claim): Claim => new Claim($claim[0], $claim[1], $claim[2], 'offered', topic: $claim[6] ?? 'T1', topicWords: $claim[3] ?? [], yesRef: $claim[4] ?? null, yesQuote: $claim[5] ?? null), $row['c']);
         $call = packCall($file, now()->subDays(30)->addMinutes($n)->toDateTimeString());
         foreach (Gates::run('call', Lines::ofCall(gateSegments($row['t'], $row['l'] ?: null)), $claims, null)->facts as $found) {
-            $topic = packTopic($file, "thing-{$n}-{$found->topic}-{$found->kind}", $found->kind, ['en' => 'Thing'])->id ?? null;
+            $slug = "thing-{$n}-{$found->topic}-{$found->kind}";
+            $topic = ($things[$slug] ??= packTopic($file, $slug, $found->kind, ['en' => 'Thing']))->id;
             $id = $door->addRead([...$found->columns(), 'topic_id' => $topic, 'capture_session_id' => $call->id, 'transcript_id' => $call->finalTranscript->id, 'made_by' => 'after_call',
                 'happened_at' => $call->started_at->copy()->addMilliseconds((int) $found->quote->line->startMs)], $found->changes);
             $quotes = $id === null ? $quotes : [...$quotes, $found->quote->text()];
