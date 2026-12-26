@@ -73,6 +73,9 @@ const SAT: &str = "down with in there here together at next beside";
 const WHICH_DAY: &str = "after before next last first following working previous بعد قبل baad pehle";
 /// Beside a word of [`NO_DAY_TOO`] these say nothing: "one of us", احد من الفريق.
 const NO_SIDE: &str = "من from to و سي se say";
+/// "Paise jama karwa diye": only the whole of it is a deposit.
+const MONEY: &str = "paise paisay paisa raqam rakam payment fees advance";
+const DEPOSITED: &str = "karwa karwaye karwaya karwai karwana karaye karaya karai kiye kiya";
 /// A slip away from the name of a day, and words of their own: the total, the university, an association.
 const NO_SLIP: &str = "الجمله الجامعه الجمعيه jumla jumlay";
 /// و ب ل ف ك and the article, before a day.
@@ -106,19 +109,23 @@ const NO_DAY: &str = "un in is us unn inn iss uss jin jis kin kis kisi sab aap a
      ne na nahi nahin kuch kuchh aur ya bhi hi to agar lekin magar main mein mai meri mera mere hamara hamari hamare unka unki unke apna apni \
      apne ghar office daftar whatsapp sms pdf ok okay ready ur ny fyi asap eta btw pls plz thx instagram facebook youtube google gmail \
      linkedin tiktok twitter snapchat telegram zoom teams paypal stripe shopify wordpress android iphone figma canva excel";
-/// Beside a number they say that it counts something. Of all other numbers from 1 to 31 nobody knows that they are no day of the month.
-const THINGS: &str = "more other page photo picture pic image video file document doc word letter line item product logo design option version point step part phase \
-     room floor person people man men woman women child children employee designer developer writer worker client customer user guest member friend \
-     team company shop store office branch website site app screen button form field color colour size time minute min hour hr second sec year \
-     percent riyal sar rial dollar usd euro eur pound gbp rupee rs pkr dirham aed dinar egp k thousand million hundred lakh lac crore km kg cm mm mb gb tb \
-     pm am clock call message email question problem mistake thing reason copy copies box boxes chair table car language review change round draft \
-     sample post reel story stories banner poster flyer card section chapter paragraph sentence x \
-     log logon bande banday aadmi admi tasveer tasveeren tasveerein tasweer tasweeren safha safhe safhay ghante ghanta ghantay saal baje bje bajay hazar \
-     hazaar sau rupay rupaye rupees feesad fisad cheez cheezen cheezein dafa bar baar martaba sawal kamre \
-     شخص اشخاص ناس نفر صور صوره صفحات صفحه ساعات ساعه دقائق دقيقه سنه سنوات الاف الف مئه ميه مليون ريال دولار درهم دينار جنيه يورو بالمئه بالميه مرات مره \
-     كراسي كرسي طاولات غرف ملفات فيديوهات فيديو تصاميم شعارات شعار منتجات منتج اسئله خيارات نسخ موظفين مصممين مصمم عملاء زبائن رسائل ايميلات لغات \
-     لوگ لوگوں افراد بندے آدمی تصویر تصویریں تصاویر صفحے صفحہ گھنٹے گھنٹہ منٹ سال بجے ہزار سو لاکھ کروڑ روپے ڈالر فیصد چیزیں چیز دفعہ بار مرتبہ سوال \
-     کرسیاں میزیں کمرے فائلیں فائل ویڈیوز ویڈیو فوٹو لوگو ڈیزائن ڈیزائنر زبانیں";
+/// Behind a number they say that it counts something, in the singular too: "a 15 minute call". Of all other numbers from 1 to 31 nobody
+/// knows that they are no day of the month.
+const UNITS: &str = "more other page percent minute min hour hr sec year copies boxes riyal sar rial dollar usd euro eur pound gbp rupee rs pkr \
+     dirham aed dinar egp k thousand million hundred lakh lac crore km kg cm mm mb gb tb pm am clock x \
+     tasveeren tasveerein tasweeren safha safhe safhay ghante ghanta ghantay saal baje bje bajay hazar hazaar sau \
+     rupay rupaye rupees feesad fisad cheezen cheezein dafa bar baar martaba kamre \
+     صور صوره صفحات صفحه ساعات ساعه دقائق دقيقه سنه سنوات الاف الف مئه ميه مليون ريال دولار درهم دينار جنيه يورو بالمئه بالميه مرات مره \
+     كراسي كرسي طاولات غرف ملفات فيديوهات تصاميم شعارات منتجات منتج اسئله خيارات نسخ رسائل ايميلات لغات \
+     تصویریں تصاویر صفحے صفحہ گھنٹے گھنٹہ منٹ سال بجے ہزار سو لاکھ کروڑ روپے ڈالر فیصد چیزیں دفعہ بار مرتبہ کرسیاں میزیں کمرے \
+     فائلیں ویڈیوز زبانیں";
+/// "5 people" too, but "the 18 people are away" and "17 to 19 people are away" can tell a day.
+const PEOPLE: &str = "people men women children log logon bande banday aadmi admi شخص اشخاص ناس نفر موظفين مصممين مصمم عملاء زبائن لوگ لوگوں افراد بندے آدمی";
+/// These only as they stand behind a number: "5 clients", "1 office", "the third version". "18 office is closed" and "the 18 clients are busy" tell a day.
+const THINGS: &str = "photo picture pic image video file document doc word letter line item product logo design option version point step part phase room floor person man \
+     woman child employee designer developer writer worker client customer user guest member friend team company shop store office branch website site app screen \
+     button form field color colour size time second call message email question problem mistake thing reason copy box chair table car language review change \
+     round draft sample post reel story banner poster flyer card section chapter paragraph sentence";
 /// They count too, but "in 3 weeks" is a day.
 const LENGTHS: &str = "week month hafte haftay hafta mahine mahina اسابيع اسبوع اشهر شهر شهور ہفتے ہفتہ مہینے مہینہ";
 const LATER: &str = "in within after before bad baad pehle بعد قبل خلال میں";
@@ -169,10 +176,11 @@ pub(crate) fn could_tell(text: &str, rules: &[What], cal: &Calendar) -> bool {
         return true;
     }
     let words = words_in(&parts);
-    // "Paise jama karwa diye" is a deposit, and "three weeks" are no Saturday.
-    let is_deposit = |at: usize| words[at].starts_with("jam") && words.get(at + 1).is_some_and(|w| ["kar", "kra", "kr", "ho", "hu"].iter().any(|start| w.starts_with(start)));
+    // "Paise jama karwa diye" is a deposit, and "three weeks" are no Saturday. A rule about that very day hears "three weeks" all the same.
+    let is_deposit = |at: usize| at > 0 && ["jama", "jamaa", "jamah"].contains(&words[at].as_str()) && listed(MONEY, &words[at - 1]) && words.get(at + 1).is_some_and(|w| listed(DEPOSITED, w));
     let is_counted = |at: usize| at > 0 && (listed(NO_DAY_TOO, &words[at]) || listed(WEEK, &words[at])) && (words[at - 1].parse::<u32>().is_ok() || day_number(&words[at - 1]));
-    let days: Vec<(usize, usize)> = weekdays(&words).into_iter().filter(|(at, _)| !is_deposit(*at) && !is_counted(*at)).collect();
+    let named: Vec<(usize, usize)> = weekdays(&words).into_iter().filter(|(at, _)| !is_deposit(*at)).collect();
+    let days: Vec<(usize, usize)> = named.iter().copied().filter(|(at, _)| !is_counted(*at)).collect();
     let has = |list: &str| words.iter().any(|w| listed(list, w));
     // Next to a word that is not only a day: "before saturday", ہفتے سے پہلے
     let small = |w: &String| ["the", "ke", "kay", "كي"].contains(&w.as_str());
@@ -191,7 +199,7 @@ pub(crate) fn could_tell(text: &str, rules: &[What], cal: &Calendar) -> bool {
     let is_strange = || any_day || which_day() || (!days.is_empty() && next_day()) || is_weekend() || has_its_month(&parts) || is_no_count(text) || words.iter().any(|w| slip(w)) || strange_day(&words);
     let is_rel = |n: i64| told(&What::Rel(n));
     (is_strict && is_strange())
-        || days.iter().any(|(_, day)| told(&What::Weekday(*day)))
+        || named.iter().any(|(_, day)| told(&What::Weekday(*day)))
         || (rules.iter().any(|rule| matches!(rule, What::Near { .. })) && words.iter().any(|w| is_one_of(&FEASTS, w)))
         || (words.iter().any(|w| is_one_of(&TOMORROW, w)) && (is_rel(1) || is_rel(-1)))
         || (next_day() && is_rel(1))
@@ -309,8 +317,8 @@ fn day_number(word: &str) -> bool {
 
 /// A number from 1 to 31, in digits or in words, that does not clearly count a thing: "the 18 does not work", "22 wale din", "the twenty-second".
 fn is_no_count(text: &str) -> bool {
-    static LISTS: OnceLock<[HashSet<String>; 3]> = OnceLock::new();
-    let [things, lengths, kinds] = LISTS.get_or_init(|| [THINGS, LENGTHS, KIND].map(|list| list.split_whitespace().map(|w| fold(w, "ur")).collect()));
+    static LISTS: OnceLock<[HashSet<String>; 5]> = OnceLock::new();
+    let [units, people, things, lengths, kinds] = LISTS.get_or_init(|| [UNITS, PEOPLE, THINGS, LENGTHS, KIND].map(|list| list.split_whitespace().map(|w| fold(w, "ur")).collect()));
     let has = |list: &HashSet<String>, w: &str| list.contains(w) || w.strip_suffix('s').is_some_and(|w| list.contains(w));
     // The signs of money and of a share are words here, so that one at the end counts too.
     let parts = parts_of(&text.replace(['%', '٪'], " percent ").replace(['$', '€', '£'], " usd "));
@@ -338,16 +346,21 @@ fn is_no_count(text: &str) -> bool {
         if parts[at].is_number && (is_joined(at + 1) || (at > 0 && parts[at - 1].is_number && is_joined(at)) || parts.get(at + 1).is_some_and(|next| is_thousands(&parts[at], next))) {
             return false;
         }
-        // "Twenty five thousand": the number ends behind its last word.
+        // "Twenty five thousand": the number ends behind its last word, and "10 to 20 percent" behind its last number.
         let mut next = at + 1;
-        while is_number(next) || ["st", "nd", "rd", "th", "and", "o"].contains(&word(next)) && is_number(next + 1) {
+        let mut is_range = ["between", "from"].contains(&before) || (at > 1 && ["and", "to"].contains(&before) && is_number(at - 2));
+        while is_number(next) || ["st", "nd", "rd", "th", "or", "o", "and", "to"].contains(&word(next)) && is_number(next + 1) {
+            is_range |= ["and", "to"].contains(&word(next));
             next += 1;
         }
         let what = if has(kinds, word(next)) { word(next + 1) } else { word(next) };
         let is_length = has(lengths, what) && !listed(LATER, before) && !listed(LATER, word(next + 1));
         // الموقع الثاني: in Arabic the thing stands before it.
         let is_behind_it = nth.is_some() && !word(at).is_ascii() && before.starts_with("ال") && !before.starts_with("اليوم");
-        let is_thing = has(things, what) || is_length || is_behind_it || (nth.is_none() && listed(COUNTED, before));
+        // "5 clients" and "the third version" count. "18 office" does not, and "the 18", "between 17 and" and "from 17" are days.
+        let is_one = nth.is_some_and(|n| n < 10) || (nth.is_none() && word(at) == "1");
+        let is_many = nth.is_none() && !is_the(before) && !is_range && (has(people, what) || what.strip_suffix('s').is_some_and(|w| things.contains(w)));
+        let is_thing = has(units, what) || is_many || (is_one && things.contains(what)) || is_length || is_behind_it || (nth.is_none() && listed(COUNTED, before));
         // "By 15%" is a share. Any other thing behind "by 5" may begin the next words.
         !is_thing || (is_on && word(at + 1) != "percent")
     })

@@ -1004,6 +1004,33 @@ tomorrow|stays|kal tak nahi
 friday|stays|ہفتے کی صبح تک نہیں
 friday|stays|jama ko nahi
 #
+# A number that only looks as if it counted what stands behind it, and a Friday that only looks like a deposit.
+friday|stays|between 17 and 19 office is closed
+friday|stays|between 17 and 19 the office is closed
+friday|stays|from 17 to 19 team is away
+friday|stays|17 to 19 office closed
+friday|stays|17 and 19 clients are away
+friday|stays|the 18 team is not free
+friday|stays|the 18 clients are busy
+friday|stays|the 18 people are away
+friday|stays|between 17 and 19 people are away
+friday|stays|17 to 19 people are away
+friday|stays|from the 17 to the 19 we are away
+friday|stays|18 office is closed
+friday|stays|18 team busy hai
+friday|stays|18 designer nahi hai
+friday|stays|18 shop band hai
+friday|stays|the eighteenth team is away
+friday|stays|۱۸ ڈیزائنر نہیں ہے
+friday|stays|۱۸ ویڈیو نہیں بنے گی
+friday|stays|jama hum nahi aa sakte
+friday|stays|jama ho to nahi
+friday|stays|jama hoga nahi
+friday|stays|jama kar lenge
+friday|stays|jamma hum band hain
+saturday|stays|15 ہفتہ نہیں
+saturday|stays|15 hafta nahi
+#
 # What says nothing about a day still leaves.
 friday|leaves|How do I tell them that we need two more days?
 friday|leaves|How do I politely say no?
@@ -1353,6 +1380,12 @@ friday|leaves|كيف أقول لهم الموقع الثاني أجمل
 friday|leaves|كيف أشكرهم على الاجتماع
 friday|leaves|كيف أقول لهم المبلغ بالجملة أقل
 friday|leaves|كيف أقول لهم نجمع الملفات الآن
+friday|leaves|how do I tell them we work with 2 or 3 people
+friday|leaves|how do I tell them the 5 pages are ready
+friday|leaves|how do I ask for a 15 minute call
+friday|leaves|how do I tell them it costs between 10 and 20 percent
+friday|leaves|how do I tell them we have 1 office
+friday|leaves|how do I tell them we have 2 offices
 # Without a day in any rule everything is as before.
 price|leaves|tell them not fri/sat
 price|leaves|tell them jume ko
