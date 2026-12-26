@@ -93,8 +93,8 @@ const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php'];
 /** Who may name the rows of these pages: the door, and the check of each night, which takes ids and no row. */
 const ONE_DOOR_PAGE_ROWS = ['app/Providers/MadadServiceProvider.php', 'app/Services/Madad/ProjectFacts.php'];
 
-/** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, and the check that throws a sentence away before anybody sees it. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
+/** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, the check that throws a sentence away before anybody sees it, and the draft of a page, which takes only their numbers and only to stop a line (PageDraftTest). */
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Agreed/Draft/PageMaker.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array
