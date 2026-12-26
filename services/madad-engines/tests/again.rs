@@ -1791,9 +1791,11 @@ fn without_times_to_trust_the_words_decide() {
 /// one, with times or without, and the first number is never clear when another one of its sort and size stands behind them.
 #[test]
 fn whatever_words_stand_between_a_second_number_takes_the_yes_away() {
+    /// What stands before the number, the number, and the second one.
+    type Rows = &'static [(&'static str, &'static str, &'static str)];
     let mut wrong = Vec::new();
     let mut tried = 0;
-    let of_all: [(&str, &str, [&str; 3], &[(&str, &str, &str)]); 3] = [
+    let of_all: [(&str, &str, [&str; 3], Rows); 3] = [
         ("en", "and", ["blorp", "zint", "wemmy"], &[
             ("The price is", "5000 riyals", "7000 riyals"),
             ("The price is", "5000 riyals", "7000"),
@@ -1836,6 +1838,8 @@ fn whatever_words_stand_between_a_second_number_takes_the_yes_away() {
                     for third in [
                         format!("{before} {first} {between}{glue}{second}."),
                         format!("{before} {first}, {between}{glue}{second}."),
+                        format!("{before} {first}. {between}{glue}{second}."),
+                        format!("{before} {first}. {between}. {second}."),
                         format!("|100 {before} |900 {first} |2500 {between}{glue}{second}."),
                     ] {
                         tried += 1;

@@ -768,6 +768,8 @@ fn is_or(word: &Token, lang: &str) -> bool {
 /// Words of somebody who corrects a number: "5000, no wait, 7000".
 const TURNS: &[&str] = &[
     "no", "nope", "sorry", "excuse", "wait", "minute", "moment", "second", "actually", "rather", "instead", "correction", "make", "خليها", "خلها", "چلیں", "چلو", "دقيقة", "لحظة", "منٹ", "سیکنڈ", "آسف", "آسفة", "عفوا", "قصدي", "أقصد", "معليش", "معاف", "معذرت", "سوری", "maaf", "الصحيح", "الأصح",
+    // "Instead of".
+    "بدل", "بدلا",
 ];
 /// The "no" of these languages is a "not" too: "I cannot give more than 5000", "do not give him 400".
 const NOTS: &[&str] = &["لا", "نہیں", "nahi", "nahin"];
@@ -917,6 +919,16 @@ fn names_something_new(words: &[Token], between: Range<usize>, lang: &str) -> bo
     words[between.clone()].iter().filter_map(|word| priced(word, lang)).any(|thing| !is_named(thing))
 }
 
+/// The price itself, as people name it.
+const THE_PRICE: &[&str] = &["price", "سعر", "السعر", "والسعر", "قیمت", "qeemat"];
+
+/// Whether these words name the price, or a thing with one, while the number before them is that of another thing of [`PRICED`].
+fn names_the_price_behind_another(words: &[Token], between: Range<usize>, lang: &str) -> bool {
+    let is_the_price = |word: &Token| THE_PRICE.iter().any(|known| fold(known, lang) == word.word);
+    let is_of_a_thing = words[..between.start].iter().any(|word| priced(word, lang).is_some());
+    is_of_a_thing && (words[between.clone()].iter().any(is_the_price) || names_something_new(words, between, lang))
+}
+
 /// The numbers near `at`, before it and behind it.
 fn numbers_beside(answer: (&str, &[Token], Option<&Times>), at: &Range<usize>, own: &Fact, lang: &str) -> [Vec<Beside>; 2] {
     [false, true].map(|is_behind| numbers_on_side(answer, at, own, is_behind, lang))
@@ -966,16 +978,18 @@ fn numbers_on_side((text, words, times): (&str, &[Token], Option<&Times>), at: &
         // somebody speaks.
         let is_new = names_something_new(words, between.clone(), lang);
         let is_later = is_new && turned.is_none() && !between.clone().any(|k| is_or(&words[k], lang)) && times.is_some_and(|times| times.are_apart(at, &its));
-        // Before it stands another whole price: "the deposit is 900 riyals and the price is 5000 riyals". Whatever was said first, this one came last.
-        let is_first = || !is_behind && is_whole_price(&number) && is_whole_price(own) && turned.is_none() && between.clone().any(|k| !is_joining(k)) && !between.clone().any(|k| is_or(&words[k], lang));
+        // Before it stands the price of something else, and ours is named: "the deposit is 900 riyals and the price is 5000 riyals". Without both names
+        // it can be what was corrected: "7000 riyals instead of 5000 riyals".
+        let is_first = || !is_behind && is_whole_price(&number) && is_whole_price(own) && turned.is_none() && !between.clone().any(|k| is_or(&words[k], lang)) && names_the_price_behind_another(words, between.clone(), lang);
         let is_another = is_later || is_first() || if is_behind { are_two(&this, &it, words, lang) } else { are_two(&it, &this, words, lang) };
         let is_alike = sort(&number) == sort(own);
         // "5000 dirhams, let me see, 7000": nobody can list what people say when they correct a number. One with its own coin is often another price.
         // It counts nothing and is no "4" beside 4,200.
         let is_size = || number.value.num().zip(own.value.num()).is_none_or(|(one, two)| one * 20.0 >= two && two * 20.0 >= one);
         let is_bare = || number.kind == "number" && number.unit.is_none() && it.of(words.get(its.end..).unwrap_or_default(), false, lang) == Of::Unknown;
-        // One of the same sort and size behind it, whatever the words between are, is a correction, unless they name something new.
-        let is_in_its_place = is_behind && is_alike && !is_another && !is_new && !is_over && is_clear && is_size();
+        // One of the same sort and size behind it, whatever the words between are, is a correction, unless they name something new, also behind a
+        // full stop ("5000 dirhams. Let me check. 7000 dirhams.").
+        let is_in_its_place = is_behind && is_alike && !is_another && !is_new && is_clear && is_size();
         let more = if is_in_its_place || is_alike && !is_another && !is_over && is_clear && is_bare() && is_size() { 3 } else { 1 };
         // "5 pm, make it 6 pm", "Monday or Tuesday".
         let has_or = is_clear && between.clone().any(|k| is_or(&words[k], lang));

@@ -2219,6 +2219,13 @@ async fn a_correction_in_any_words_takes_the_yes_away() {
         ("en", "I can pay 15 percent.", "15", "I can pay 15 percent and I meant 50 percent."),
         ("en", "We meet on Monday.", "Monday.", "We meet on Monday and I meant Tuesday."),
         ("ur-Latn", "Qeemat 5000 rupay hai.", "5000", "Qeemat 5000 rupay hai aur sahi 7000 rupay."),
+        // Behind a full stop.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams. Let me check. 7000 dirhams."),
+        // The one that counts stands first.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 7000 dirhams instead of 5000 dirhams."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 7000 درهم بدل 5000 درهم."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 7000 درهم بدلا من 5000 درهم."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 7000 درهم وكان 5000 درهم."),
         // Nothing in the words says that this one is none.
         ("en", "I can pay 15 percent first.", "15", "I can pay 15 percent first and 85 percent later."),
         // "In" and "for" part nothing here.

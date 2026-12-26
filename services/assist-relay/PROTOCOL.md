@@ -1213,7 +1213,7 @@ two pieces here. An answer with another number near it ("5000 and then 900", "50
 yes, unless an ear wrote that number on that side of its line too, or it surely counts something else ("5000 riyals for 12 months",
 "5000 riyals and 12 shops"), or it is the price of something else that is named ("5000 riyals and the deposit is 900 riyals"; the things
 are a list, and one that is missing costs a red line for nothing). Every other number of the same sort and size within three words behind
-it is a correction, whatever the words are, with an "and" or without one: "5000, no wait, 7000", "5000 dirhams, in fact 7000 dirhams",
+it is a correction, whatever the words are, with an "and" or without one, also behind a full stop: "5000, no wait, 7000", "5000 dirhams, in fact 7000 dirhams",
 "5 pm, I mean 6 pm". Another number of the same sort is a "no" in any case, also
 with more numbers in the line ("The price for 2 shops is 6000 riyals"), without a coin or with no word of the line ("It costs 6000." to
 "The price is 5000 riyals."), and both stand in the question; not one that counts a thing ("5000 people"). With another number beside
