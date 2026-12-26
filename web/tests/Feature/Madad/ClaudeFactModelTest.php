@@ -121,7 +121,8 @@ it('waits for a key that is taken without counting a try, and pays nothing', fun
     app(ReadForFacts::class)->nightly();
     readJobRun();
     expect(readJobSource($w)->state)->toBe('read')->and($sent)->toHaveCount(2);
-})->with([[401, 'authentication_error'], [402, 'billing_error'], [403, 'permission_error']]);
+    // Of an account without credit it is known that it ends: RestingTest.
+})->with([[401, 'authentication_error'], [403, 'permission_error']]);
 
 it('waits while the provider is busy, however long, and pays nothing', function (int $status, string $type): void {
     $busy = claudeRefuses($status, $type);

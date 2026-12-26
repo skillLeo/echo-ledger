@@ -72,13 +72,13 @@ function unansweredIsOver(): void
     test()->travel(ReadForFacts::BUSY_MINUTES + 1)->minutes();
 }
 
-it('lets a finished call wait for as long as it takes, and reads it by itself afterwards, paid once', function (): void {
-    $sent = claudeSays([...array_fill(0, 5, unansweredNoCredit()), unansweredReads()]);
+it('lets a finished call wait for as long as it takes, and reads it by itself afterwards, paid once', function (Closure $refusal): void {
+    $sent = claudeSays([...array_fill(0, 5, $refusal()), unansweredReads()]);
     $w = readJobCall(readJobFile());
     readJobRun();
     // More often than a call that was really tried is asked again.
     foreach (range(1, 5) as $refused) {
-        expect($sent)->toHaveCount($refused)->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'busy'])->and(unansweredPaid())->toBe(0);
+        expect($sent)->toHaveCount($refused)->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'busy'])->and(readJobSource($w)->tries)->toBe(0)->and(unansweredPaid())->toBe(0);
         // Whoever looks meanwhile sends nothing.
         readJobNext($w);
         expect($sent)->toHaveCount($refused);
@@ -87,7 +87,10 @@ it('lets a finished call wait for as long as it takes, and reads it by itself af
     }
     expect($sent)->toHaveCount(6)->and(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'read', 'reason' => null])->and(readJobFacts($w))->toBe(['website-price 5000 offered'])
         ->and(unansweredPaid())->toBe(1)->and(AiRest::open())->toBeNull();
-});
+})->with([
+    'as it says it today' => [unansweredNoCredit(...)],
+    'with the number for it' => [static fn (): ResponseInterface => claudeRefuses(402, 'billing_error')],
+]);
 
 it('asks once for the calls of everybody, and says it to us once', function (): void {
     $sent = claudeSays([unansweredNoCredit()]);
