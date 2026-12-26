@@ -305,3 +305,20 @@ it('shows a made-up hour when no file is given, and says that it is made up', fu
     unlink($list);
     expect(Artisan::output())->toContain('A made-up hour', 'Second ear (ear 2)', 'First look', 'What to say', 'Together', 'estimated')->not->toContain(CallCosts::NOT_LISTED)->not->toContain('left out');
 });
+
+/**
+ * The limits of a plan are the owner's to decide. Until then this sentence is true, and whoever changes a price, a model or a
+ * limit reads here what it means for a call.
+ */
+it('says in plain words how long the money of one call lasts', function () {
+    $costs = app(CallCosts::class);
+    foreach (file(resource_path('madad/made-up-hour.jsonl'), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        $costs->add($line);
+    }
+    $rows = array_filter($costs->rows(timed: true), static fn (array $row): bool => in_array($row['step'], ['First look', 'What to say'], true));
+    $hour = (int) round(array_sum(array_column($rows, 'micros')) / 10_000 / $costs->hours());
+    $call = (int) config('madad.MA-04d.ticket_cents');
+    $words = "An hour of first looks and sentences costs {$hour} cents, one call may spend {$call}. "
+        .($hour > $call ? 'After about '.intdiv(60 * $call, $hour).' minutes only the checks by code go on.' : 'That is enough for an hour.');
+    expect($words)->toBe('An hour of first looks and sentences costs 148 cents, one call may spend 50. After about 20 minutes only the checks by code go on.');
+});

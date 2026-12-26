@@ -56,6 +56,7 @@ mod days;
 mod known;
 mod line;
 mod look;
+mod newer;
 mod pack;
 mod promises;
 mod quiet;

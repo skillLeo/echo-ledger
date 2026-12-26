@@ -245,6 +245,12 @@ impl Quiet {
         self.kept.clear();
     }
 
+    /// The newest card about it is from a later line, or a later line has answered it.
+    pub fn is_said_before(&self, seen: &Seen, finding: &Finding) -> bool {
+        let about = About::new(finding);
+        self.kept.iter().any(|kept| kept.about == about && order(seen) < kept.line)
+    }
+
     /// Whether this card may come. `Ok(Some(id))`: it takes the place of the card with this id. `Err`: the rule that keeps it back,
     /// for the counts.
     pub fn speaks(&mut self, known: &Known, seen: &Seen, finding: &Finding) -> Result<Option<String>, &'static str> {

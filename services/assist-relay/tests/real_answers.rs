@@ -1,6 +1,6 @@
 //! What the real Claude says in a call of Madad (card MM-08): is it right, is it quick, is it quiet when it must be, and which model
-//! is the best one for the first look and for the sentence. The calls and their right answers stand in `real/calls-en.json` and
-//! `real/calls-ar.json`; both were written before the first question.
+//! is the best one for the first look and for the sentence. The calls and their right answers stand in `real/calls-en.json`;
+//! they were written before the first question.
 //!
 //! The calls go through the running relay to the app's own record (`phone`), as in `sentences_on_screen.rs`. So the question, the
 //! rules for a card and the check of a sentence are those of the product. Only the address of Claude is another one: `real/mod.rs`.
