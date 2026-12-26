@@ -303,6 +303,8 @@ it('writes the report by itself once the answers are back', function () {
 });
 
 it('takes in, keeps and transcribes a recording byte for byte as with a full account', function () {
+    // One moment for both, so that every time in the answers is the same too.
+    $this->freezeTime();
     $bytes = Fixtures::audio(200_000);
     $run = function (string $says) use ($bytes): array {
         $this->ai->says($says);
@@ -329,7 +331,7 @@ it('takes in, keeps and transcribes a recording byte for byte as with a full acc
         // The title that follows the transcript is asked for, and does not hold it up.
         expect($transcript->status)->toBe(TranscriptStatus::Completed);
 
-        return ['captions' => array_diff_key($captions, array_flip(['grant_id', 'expires_at'])), 'complete' => array_keys((array) $flow['complete']->json()),
+        return ['captions' => array_diff_key($captions, ['grant_id' => true]), 'complete' => array_keys((array) $flow['complete']->json()),
             'status' => $recording->upload_status, 'bytes' => $kept,
             'sent' => hash('sha256', $bytes), 'transcript' => [$transcript->text, $transcript->segments]];
     };
