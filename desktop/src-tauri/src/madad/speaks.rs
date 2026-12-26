@@ -54,6 +54,14 @@ impl Known {
             Heard::Open => Some(Now { speaks: asked.pair.speaks.clone()?, from_ms: line.start_ms }),
         }
     }
+
+    /// The ear before goes on in its language, and the next lines say it again. Not when the next call has begun meanwhile.
+    fn failed(&mut self, of: &Arc<str>, side: Side) {
+        if self.of.as_ref() == Some(of) {
+            self.speaks.failed(side);
+            self.asked = None;
+        }
+    }
 }
 
 impl Watch {
@@ -66,11 +74,10 @@ impl Watch {
         let Input::End(line) = &told.input else { return };
         let Some(asked) = self.changes.asked(&told.recording) else { return };
         let Some(now) = self.known().line(&told.recording, line, &asked) else { return };
-        let (watch, of) = (self.clone(), told.recording.clone());
+        let (watch, of, side) = (self.clone(), told.recording.clone(), line.side);
         tauri::async_runtime::spawn(async move {
             if watch.changes.heard(&of, &asked, &now.speaks, now.from_ms).await.is_err() {
-                // The ear before goes on in its language. The next lines say it again.
-                watch.known().asked = None;
+                watch.known().failed(&of, side);
             }
         });
     }
