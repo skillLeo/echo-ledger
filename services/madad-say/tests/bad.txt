@@ -783,3 +783,11 @@ en|The website price has the mobile app too.
 ar|سعر الموقع فيه التطبيق. هل أكتبها؟
 ur|ویب سائٹ کی قیمت میں موبائل ایپ بھی ہے۔ کیا میں یہ لکھ لوں؟
 ur|ویب سائٹ کی قیمت میں موبائل ایپ ہے۔
+
+# The wrong neighbours of what was made free on 26 December 2026.
+@ price place
+en|The website stays at 4,000 riyals.
+en|Can we go back to 4,000 riyals?
+ur|ہم نے 4,000 ریال پر اتفاق کیا تھا، اور اب میں 5,000 سن رہا ہوں۔
+@ start place
+en|The launch stays on 10 January.

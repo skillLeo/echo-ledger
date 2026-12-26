@@ -886,6 +886,20 @@ fn a_value_in_free_words_is_no_name_beside_a_rule() {
     assert_eq!(refused("never without a contract"), None);
 }
 
+/// میزیں is what the file calls them, and "for the tables" is میزوں کے لیے. Without its other endings it was a thing that nobody named.
+#[test]
+fn an_urdu_name_is_known_with_its_other_endings() {
+    let tables = topic("t-tables", "Tables", "الطاولات", "میزیں");
+    let chairs = topic("t-chairs", "Chairs", "الكراسي", "کرسیاں");
+    let allowed = Allowed::new(&world().today).value_for(Part::Agreed, &riyals(800), &[tables]).value_for(Part::Agreed, &riyals(300), &[chairs]);
+    let refused = |text: &str| check(&Sentence::new(Lang::Ur, text), &allowed, &[]).err();
+    assert_eq!(refused("ہم نے میزوں کے لیے 800 ریال طے کیے تھے۔"), None);
+    assert_eq!(refused("ہم نے کرسیوں کے لیے 300 ریال طے کیے تھے۔"), None);
+    // Each price stays with its own thing, and a thing that is not there stays one.
+    assert_eq!(refused("ہم نے کرسیوں کے لیے 800 ریال طے کیے تھے۔"), Some(Reason::Place));
+    assert_eq!(refused("ہم نے الماریوں کے لیے 800 ریال طے کیے تھے۔"), Some(Reason::Place));
+}
+
 /// A table with a wrong name would be empty, and an empty table finds nothing.
 #[test]
 fn every_table_of_words_is_there_and_used() {

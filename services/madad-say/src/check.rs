@@ -17,6 +17,8 @@ use crate::view::{Line, Mention, Not, Places, Span, Value, View, Word, fine_numb
 
 /// The meaning is only read, not said: Arabic and Urdu need more words than English for the same thing.
 const MAX_MEANING: usize = 34;
+/// A model that is asked for [`MAX_WORDS`] writes one or two more now and then, and that is still one breath.
+const MAX_SAID: usize = MAX_WORDS + 3;
 /// No sentence of 22 words is longer. More than this is not even read.
 const MAX_LETTERS: usize = 400;
 /// A read back has so many sentences: the points, a few words before them and the question behind them.
@@ -112,7 +114,7 @@ pub fn check(sentence: &Sentence, allowed: &Allowed, private: &[Rule]) -> Result
 pub(crate) fn run(s: &Sentence, allowed: &Allowed, rules: &[Rule], left_out: Option<&str>) -> Option<(&'static str, Reason)> {
     let on = |name: &str| left_out != Some(name);
     let mut views = Vec::new();
-    let (said, meant, letters) = if s.is_read_back() { (READ_BACK_LINES * POINT_WORDS, READ_BACK_LINES * MAX_MEANING, READ_BACK_LINES * MAX_LETTERS / 2) } else { (MAX_WORDS, MAX_MEANING, MAX_LETTERS) };
+    let (said, meant, letters) = if s.is_read_back() { (READ_BACK_LINES * POINT_WORDS, READ_BACK_LINES * MAX_MEANING, READ_BACK_LINES * MAX_LETTERS / 2) } else { (MAX_SAID, MAX_MEANING, MAX_LETTERS) };
     for (lang, text, most) in std::iter::once((s.lang(), s.text(), said)).chain(s.meaning().map(|(l, t)| (l, t, meant))) {
         if text.chars().count() > letters {
             return Some(("long", Reason::Long));
@@ -812,7 +814,7 @@ fn not(c: &Ctx) -> Option<Reason> {
 /// `calm_ask` in a question). A word such as "price", "less" or "back" (`risky`) is harmless only in the few phrases of `strict`, most of
 /// them beside a value (`#`) or a name (`@`): harmless words alone can be joined to "we will look at the price again". What praises a
 /// value or goes by it stands only beside a day (`#day`) or a value that is not just their wish (`#ours`). `calm_not` are the hints that
-/// harmless words make together: "that was the first price". A refused sentence costs little, the ready one of the card takes its place.
+/// harmless words make together: "that was the first price". `calm_ask_apart` is only for a card about a thing with a price of its own. A refused sentence costs little, the ready one of the card takes its place.
 fn unexplained(c: &Ctx) -> Option<Reason> {
     let t = words();
     let money = c.allowed.open && c.allowed.values.iter().any(|a| matches!(a.what, What::Count { kind: Kind::Amount | Kind::Percent, .. }));
@@ -826,7 +828,10 @@ fn unexplained(c: &Ctx) -> Option<Reason> {
     let known: Vec<Known> = c.v.words.iter().enumerate().map(what).collect();
     let open = |l: &Line| {
         let asks = if l.question { 2 } else { 1 };
-        let (plain, strict) = (&[&t.calm, &t.calm_ask][..asks], &[&t.strict, &t.strict_ask][..asks]);
+        // "Shall we look at it separately?" is what a card about a thing with a price of its own is there for. On any other card it
+        // could be about the price.
+        let asks_apart = if l.question && !c.allowed.apart.is_empty() { 3 } else { asks };
+        let (plain, strict) = (&[&t.calm, &t.calm_ask, &t.calm_ask_apart][..asks_apart], &[&t.strict, &t.strict_ask][..asks]);
         c.has(&t.calm_not, l.at) || !cover(plain, strict, &t.risky, c.v.lang, &c.v.words, (l.at.from, l.at.to), &known)
     };
     (c.aloud && !c.table && !c.read_back && (money || !c.rules.is_empty()) && c.v.lines.iter().any(open)).then_some(Reason::Limit)

@@ -391,3 +391,18 @@ ur|آواز کٹ رہی ہے۔ کیا آپ دوبارہ کہیں گے؟
 ur|آپ کے وقت کا شکریہ۔
 @ price
 en|Why is it 4,000 riyals now?
+
+# What real models wrote in made-up calls on 26 December 2026, with the values of these cards.
+@ in_call_price
+en|You said 5,000 riyals for the website before, and now 4,500 riyals. Which price is right?|ur|آپ نے پہلے ویب سائٹ کے لیے 5,000 ریال کہا تھا، اور اب 4,500 ریال۔ کون سی قیمت صحیح ہے؟
+en|Just to check: I heard 5,000 riyals for the website before, and now 4,500 riyals. Which applies?|ur|ذرا تصدیق کر لوں: پہلے ویب سائٹ کے لیے 5,000 ریال سنا تھا، اور اب 4,500 ریال۔ کون سی قیمت لاگو ہوگی؟
+@ price
+en|We agreed on 5,000 riyals on 1 December, and now I hear 4,000. Can we keep it at 5,000 riyals?|ur|ہم نے یکم دسمبر کو 5,000 ریال پر اتفاق کیا تھا، اور اب میں 4,000 سن رہا ہوں۔ کیا ہم 5,000 ریال پر ہی رکھ سکتے ہیں؟
+en|We had 5,000 riyals as agreed on 1 December. Could we keep the website at 5,000 riyals?|ur|یکم دسمبر کو ہمارا 5,000 ریال پر اتفاق ہوا تھا۔ کیا ویب سائٹ 5,000 ریال پر ہی رکھ سکتے ہیں؟
+en|We agreed 5,000 riyals for the website. Can we go back to 5,000 riyals?
+en|You said 4,000 riyals, and we agreed on 5,000 riyals for the website on 1 December. Which one is right, and can we keep it?
+@ extra
+en|The app is not part of that price, it has its own. Shall we look at it separately?|ur|موبائل ایپ اس قیمت میں شامل نہیں، اس کی قیمت الگ ہے۔ کیا ہم اسے الگ سے دیکھ لیں؟
+en|The mobile app is not part of the price we agreed. Shall we look at adding it separately?|ur|موبائل ایپ ہماری قیمت میں شامل نہیں ہے۔ کیا ہم اسے الگ سے دیکھیں؟
+@ start
+en|The launch stays on 14 January. Is that okay for you?
