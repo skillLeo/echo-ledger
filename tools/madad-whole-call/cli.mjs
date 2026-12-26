@@ -2,17 +2,18 @@
 // and the app's core are the real ones; what only pretends, and what is never played, stands under every table (PRETENDS and
 // NOT_PLAYED, below). With --real the voices of the call go out to real companies, which costs money (way-out.mjs).
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CALLS, readCall } from './call.mjs';
+import { CALLS, readCall, TEST_CALL } from './call.mjs';
 import { checksOf, MISSING, table, timeTable } from './checks.mjs';
 import { earsAway, FAULTS } from './faults.mjs';
-import { build, Machine } from './machine.mjs';
+import { build, Machine, timesIn } from './machine.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
-import { COMPANIES } from './way-out.mjs';
+import { addresses, keep, play as playInto, start, stop } from './stand.mjs';
+import { companiesOf } from './way-out.mjs';
 
 const PRETENDS = [
   'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
@@ -25,13 +26,13 @@ const PRETENDS = [
 
 /** Parts of a call that this one never comes to: "ok" above says nothing about them. */
 const NOT_PLAYED = [
-  'a sentence of "What to say", and the web',
+  'the web',
   'a page of the website that follows the call',
 ];
 
 /** What pretends in a call with real companies, beside the last three of PRETENDS. */
 const PRETENDS_BESIDE_REAL = [
-  'Groq, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and it knows nothing of this call',
+  'every other company: tools/madad-pretend-engines answers for it. The checking model is one of them unless --real names "anthropic"; then it knows a line only when the script says what the line is about',
   'that AssemblyAI may hear customers: it may not, and hears only the voices of a computer here (tools/madad-whole-call/server/start.php)',
 ];
 
@@ -39,12 +40,17 @@ const PRETENDS_BESIDE_REAL = [
 const AT_ONCE = 4;
 
 /** Where the key of each company comes from: `el-secret --env` puts it there, and it leaves this program's settings at once. */
-const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY' };
+const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY', anthropic: 'MADAD_CLAUDE_TEST_KEY' };
 const MOST_USD = '0.50';
 
-const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai]
+const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai]
   build      builds the two Rust programs, and plays nothing
   run        plays the calls and says what came of them; exit code 0 when only what is known to be missing is missing
+  start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
+             --real soniox,groq,anthropic the keys come on standard input, a line for each company: soniox=<key>. Without
+             "anthropic" the checking model pretends
+  play       plays the call "${TEST_CALL}", or the folder of --call, into what stands in --folder, and says what must be seen
+  stop       ends what stands in --folder, and looks that nothing is left
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud
   --call     which of them, with a comma between (all when left out)
   --fault    what goes wrong in the call "${CALLS[0]}": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
@@ -59,14 +65,13 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   --practice the same way without money: made-up keys, and pretend companies at its end. --call is one of ${CALLS.join()}`;
 
 const running = new Set();
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => Promise.all([...running].map((machine) => machine.stop())).finally(() => process.exit(130)));
 
-async function run({ call: names, fault, folder, built, real, practice, 'most-usd': most }) {
+async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, built, real, practice, 'most-usd': most }) {
   if (real !== undefined) return runReal({ name: names, folder, built, real, practice, most });
   if (practice || most !== undefined) throw new Error('--practice and --most-usd belong to --real');
   const calls = names.split(',');
-  const strange = calls.filter((one) => !CALLS.includes(one));
-  if (strange.length) throw new Error(`there is no call ${strange.join(', ')}; there are ${CALLS.join(', ')}`);
+  const strange = calls.filter((one) => ![...CALLS, TEST_CALL].includes(one));
+  if (strange.length) throw new Error(`there is no call ${strange.join(', ')}; there are ${CALLS.join(', ')}, ${TEST_CALL}`);
   const faults = fault === 'all' ? Object.keys(FAULTS) : fault.split(',');
   const unknown = faults.filter((one) => !Object.hasOwn(FAULTS, one));
   if (unknown.length) throw new Error(`there is no fault ${unknown.join(', ')}; there are ${Object.keys(FAULTS).join(', ')}`);
@@ -78,15 +83,39 @@ async function run({ call: names, fault, folder, built, real, practice, 'most-us
   const wrong = [];
   const player = async () => {
     for (let one = waiting.shift(); one; one = waiting.shift()) {
-      const is_wrong = await play(readCall(one.name), one.fault, join(place, one.as)).catch((error) => { console.log(`\n=== ${one.as}\nwrong: it did not come to its end: ${error.message}`); return true; });
+      const is_wrong = await (one.name === TEST_CALL ? playTwice(join(place, one.as)) : play(readCall(one.name), one.fault, join(place, one.as))).catch((error) => { console.log(`\n=== ${one.as}\nwrong: it did not come to its end: ${error.message}`); return true; });
       if (is_wrong) wrong.push(one);
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, player));
   for (const one of PRETENDS) console.log(`only pretends: ${one}`);
-  for (const one of NOT_PLAYED) console.log(`not played: ${one}`);
+  // Only the test call has a sentence of "What to say".
+  for (const one of [...(calls.includes(TEST_CALL) ? [] : ['a sentence of "What to say"']), ...NOT_PLAYED]) console.log(`not played: ${one}`);
   console.log(`\n${table([['call', 'says'], ...games.map((one) => [one.as, wrong.includes(one) ? 'wrong' : 'ok'])])}`);
   return wrong.length ? 1 : 0;
+}
+
+/** The test call two times into one machine that stands, as for an app: what must be seen in it came both times, and stop leaves nothing. */
+async function playTwice(folder) {
+  const says = [];
+  let wrong = false;
+  const standing = { stop: () => stop({ folder }) };
+  running.add(standing);
+  try {
+    await start({ folder });
+    for (const time of ['first', 'second']) {
+      const { place, text, ok } = await playInto({ folder, call: readCall(TEST_CALL) });
+      says.push(`\n=== ${TEST_CALL}, the ${time} time, into a machine that stands\nin ${place}\n\n${text}`);
+      wrong ||= !ok;
+    }
+  } finally {
+    const { left, rows } = await stop({ folder });
+    says.push(`\n${table(rows.map((row) => row.map(String)))}\n${left.length ? `LEFT: ${left.join(', ')}` : 'nothing is left'}`);
+    wrong ||= left.length > 0;
+    running.delete(standing);
+    console.log(says.join('\n'));
+  }
+  return wrong;
 }
 
 /** One call, with one thing that goes wrong in it. Says whether anything of it is wrong that should not be. */
@@ -131,26 +160,13 @@ function keysOf(companies, practice) {
   return keys;
 }
 
-/** How often one of these texts stands in the files of the folder, whatever kind of file it is. Only the number is said. */
-function timesIn(folder, texts) {
-  const files = readdirSync(folder, { recursive: true }).map((name) => join(folder, name)).filter((path) => statSync(path).isFile());
-  let times = 0;
-  for (const path of files) {
-    const bytes = readFileSync(path);
-    for (const text of texts) for (let at = bytes.indexOf(text); at >= 0; at = bytes.indexOf(text, at + 1)) times += 1;
-  }
-  return { times, files: files.length };
-}
-
 /** One call out to real companies, or a practice of it. Its table goes into the folder as table.json, without a word of the call. */
 async function runReal({ name, folder, built, real, practice, most = MOST_USD }) {
-  const companies = real.split(',');
-  const strange = companies.filter((one) => !Object.hasOwn(COMPANIES, one));
-  if (strange.length || Object.keys(COMPANIES).some((one) => !companies.includes(one))) throw new Error(`--real is ${Object.keys(COMPANIES).join()}: one ear is not a whole call, and nobody else is let through`);
+  const companies = companiesOf(real);
   const keys = keysOf(companies, practice);
   const most_usd = Number(most);
   if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2 for one call');
-  if (practice ? !CALLS.includes(name) : !existsSync(join(name, 'call.json'))) throw new Error(practice ? `a practice plays one of ${CALLS.join(', ')}` : 'say with --call the folder of one call that "voices" wrote');
+  if (practice ? !CALLS.includes(name) : !existsSync(join(name ?? '', 'call.json'))) throw new Error(practice ? `a practice plays one of ${CALLS.join(', ')}` : 'say with --call the folder of one call that "voices" wrote');
   process.env.MADAD_RULES ??= await rulesOfThisBuild();
   await count([]); // before any money is spent: without the bench there would be no table
   const call = practice ? readCall(name) : readFolder(name);
@@ -185,22 +201,54 @@ async function runReal({ name, folder, built, real, practice, most = MOST_USD })
 async function voices({ call: names, folder, voices: file }) {
   if (!folder || !file) throw new Error('say where the sound goes (--folder) and how the voices are started (--voices, the bench\'s voices.json)');
   const engines = JSON.parse(readFileSync(file, 'utf8'));
-  for (const name of names === CALLS.join() ? REAL_CALLS : names.split(',')) {
+  for (const name of names?.split(',') ?? REAL_CALLS) {
     const { lines, duration_ms } = await speak(name, join(resolve(folder), name), engines);
     console.log(`${name}: ${lines.length} lines, ${(duration_ms / 1000).toFixed(0)} s`);
   }
 }
 
+/** The machine that stays: what each of its commands says. */
+async function stand(command, { folder, call: name, real, practice, 'most-usd': most = MOST_USD }) {
+  if (!folder) throw new Error('say with --folder where it stands');
+  if (command === 'keep') return keep({ folder: resolve(folder) });
+  if (command === 'start') {
+    if (practice && real === undefined) throw new Error('--practice belongs to --real');
+    const most_usd = Number(most);
+    if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2');
+    const now = await start({ folder, companies: real === undefined ? undefined : companiesOf(real), most_usd, practice });
+    console.log([
+      `it stands: ${addresses(now)}`, `sign in with ${now.sign_in.email} and the password ${now.sign_in.password} (a made-up person, on this machine alone)`,
+      now.companies?.length ? `out to ${now.companies.join(' and ')}, for at most $${most_usd} until it is stopped` : 'every company is a pretend one, and nothing costs money',
+      `its files: ${now.place}`, `stop it: node tools/madad-whole-call/cli.mjs stop --folder ${folder}`,
+    ].join('\n'));
+    return 0;
+  }
+  if (command === 'stop') {
+    const { left, rows } = await stop({ folder });
+    console.log(`${table(rows.map((row) => row.map(String)))}\n${left.length ? `LEFT: ${left.join(', ')}` : 'nothing is left'}`);
+    return left.length ? 1 : 0;
+  }
+  const call = [undefined, TEST_CALL].includes(name) ? readCall(TEST_CALL) : readFolder(name);
+  const { place, text, ok } = await playInto({ folder, call });
+  console.log(`\n=== ${call.name}: ${call.title}\nin ${place}\n\n${text}`);
+  return ok ? 0 : 1;
+}
+
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    call: { type: 'string', default: CALLS.join() }, fault: { type: 'string', default: 'none' }, folder: { type: 'string' }, built: { type: 'boolean', default: false },
+    call: { type: 'string' }, fault: { type: 'string', default: 'none' }, folder: { type: 'string' }, built: { type: 'boolean', default: false },
     real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, voices: { type: 'string' },
   },
 });
+// The keeper has an end of its own: it closes everything and counts before it goes. So has the start, which ends the keeper.
+if (!['keep', 'start'].includes(positionals.join())) {
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => Promise.all([...running].map((machine) => machine.stop())).finally(() => process.exit(130)));
+}
 if (positionals.join() === 'run') process.exitCode = await run(values);
 else if (positionals.join() === 'voices') await voices(values);
 else if (positionals.join() === 'build') await build();
+else if (['start', 'play', 'stop', 'keep'].includes(positionals.join())) process.exitCode = await stand(positionals[0], values).catch((error) => { console.error(error.message); return error.exit_code ?? 1; });
 else {
   console.error(USAGE);
   process.exitCode = 2;

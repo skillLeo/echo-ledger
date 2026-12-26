@@ -21,11 +21,14 @@ export const MODEL = 'claude-messages';
 const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
 const MORE_OF_THE_CALL_MS = 2_000;
-/** Where the number of a line begins. */
-const NUMBER = / (?:(?:two|three|four|five|six|seven|eight|nine) thousand|بثلاثة آلاف|تین ہزار)/;
+/** Where the number of a line begins, also as the first word of a sentence. */
+const NUMBER = / (?:(?:[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|[Ss]ix|[Ss]even|[Ee]ight|[Nn]ine) thousand|بثلاثة آلاف|تین ہزار)/;
+const THOUSANDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 const HERE = new URL('./calls/', import.meta.url);
-/** Every call there is, the one with the faults first. */
+/** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
+export const TEST_CALL = 'harbour';
+/** Every call that is checked in all its parts, the one with the faults first. */
 export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
 
 /** The call, each line with its number, its loudness and its place. */
@@ -34,10 +37,11 @@ export function readCall(name) {
   let at = call.starts_ms;
   call.name = name;
   call.ears ??= EARS;
-  call.lines = call.lines.map((line, i) => {
+  // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
+  call.lines = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices).map((line, i) => {
     const start_ms = at;
     at += line.ms + call.pause_ms;
-    return { ...line, n: i + 1, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
+    return { ...line, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
   // What our user presses after a line: it is settled by then, and nobody speaks yet.
   call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
@@ -56,20 +60,36 @@ export function tapeOf(call, side) {
   return Buffer.from(tape.buffer);
 }
 
+/** The first three words of a line as an engine may write them: a comma, a full stop or nothing between them, and digits. */
+function waysToWrite(text) {
+  const words = text.replace(NUMBER, (number) => ` ${number.trim().replace(' ', '_')}`).split(/\s+/).slice(0, 3).map((word) => word.replace(/[.,?!]+$/, ''));
+  const forms = (word) => {
+    const thousands = THOUSANDS.indexOf(word.split('_')[0].toLowerCase());
+    return word.includes('_') && thousands >= 0 ? [word.replace('_', ' '), `${thousands},000`, `${thousands}000`] : [word];
+  };
+  const capital = (word) => word[0].toUpperCase() + word.slice(1);
+  return words.slice(1).reduce((ways, word) => ways.flatMap((before) => forms(word).flatMap((one) => [`${before} ${one}`, `${before}, ${one}`, `${before}. ${capital(one)}`])), forms(words[0]));
+}
+
 /**
  * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
  * write in digits. A line without a `look` is small talk to it. A `new_topic` is one that no fact of the file is about yet: it
- * has the name that was spoken.
+ * has the name that was spoken. `f` is the price of the line when it is not the first fact: "Yes, five thousand" has a yes before it.
+ * It translates too: with `by_model`, or as the live engine does it. And it writes the sentence `say` when a price has changed.
+ * With `voices` a real engine writes the line, with its own commas and digits: then it is known by its first three words.
  */
-function looksOf(call) {
+export function looksOf(call, { voices = false } = {}) {
   const answer = ({ topic, new_topic, ...look } = {}) => JSON.stringify({
-    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
+    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
     includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { en: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
-  const about = call.lines.filter((line) => line.look).map((line) => ({
-    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${line.text.split(NUMBER)[0]}`, writes: answer(line.look),
-  }));
-  return call.file ? [...about, { engine: MODEL, writes: answer() }] : [];
+  const about = call.lines.filter((line) => line.look).flatMap((line) => [line.text.split(NUMBER)[0], ...(voices ? waysToWrite(line.text) : [])].map((begins) => ({
+    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look),
+  })));
+  const translations = call.lines.filter((line) => line.by_model ?? line.translated).map((line) => ({ engine: MODEL, asks: `<line>\n${line.text}\n</line>`, writes: line.by_model ?? line.translated }));
+  // A card asks for a sentence: what is spoken, and under it what it means (services/assist-relay/src/checks/say.rs).
+  const sentences = call.lines.filter(({ say }) => say).map(({ say }) => ({ engine: MODEL, asks: '"about":"changed_since_agreed"', writes: `${say.speak}\n${say.read}` }));
+  return [...about, ...translations, ...sentences, { engine: MODEL, writes: answer() }];
 }
 
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */

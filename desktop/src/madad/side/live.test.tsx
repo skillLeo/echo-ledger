@@ -17,6 +17,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 beforeEach(() => { resetTauriMock(); respondAll({ madad_hear_ready: { cannot: null, levels: [] }, madad_hear: null, madad_hear_stop: undefined }); });
 afterEach(async () => { cleanup(); await stopHearing(); });
 
+const FACTS = { id: "p_james", name: "James", about: "Client", counts: { calls: 7, documents: 3 }, facts: [{ id: "d1", topic: "website", about: "Website", value: "5,000 SAR", state: "Agreed 1 Dec", icon: "check", tone: "good" }], pack: undefined } as const;
 const KINDS = Object.keys(PRIVACY) as PrivacyKind[];
 const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
 const sample = (name: string) => (JSON.parse(readFileSync(join(SAMPLES, `${name}.json`), "utf8")) as CallEvent).data;
@@ -74,6 +75,19 @@ describe("the side panel in the real window", () => {
     expect(text("file")).toContain("What Madad knows from earlier calls and documents appears here.");
     expect(text("ask")).toContain("Your questions about this call and their answers appear here.");
     expect(text("agreed")).toBe("");
+  });
+
+  it("shows before the call what is known of the picked file, with this call still waiting, and opens it", async () => {
+    respond("madad_open_file", undefined);
+    const { say } = start({ facts: FACTS, live: false });
+    const plain = () => screen.getByTestId("file").textContent!.replace(/[\u2068\u2069]/g, "");
+    expect(plain()).toMatch(/This callwaiting.*Earlier calls and voice notes7.*Documents3.*What Madad knows about James.*Website.*Agreed 1 Dec5,000 SAR/);
+    expect([screen.getByTestId("ask").textContent, screen.getByTestId("agreed").textContent]).toEqual(["", ""]);
+    fireEvent.click(screen.getByRole("button", { name: "Open the full file" }));
+    await flushAsync();
+    expect(callsOf("madad_open_file")).toEqual([{ file: "p_james" }]);
+    say("call.state", { ...callState, state: "live", file_id: FILE });
+    expect(plain()).not.toContain("waiting");
   });
 
   it("shows how much of the file is read, and the deal of this call with its state", () => {

@@ -6,11 +6,15 @@ declare(strict_types=1);
 | The server of a pretend call: web/ as it is, with two changes. Its files lie in the folder of the run (MADAD_RUN), so
 | nobody's own .env, database or logs are read or written. And whatever it asks outside stays on this machine: the relay's
 | public name goes to the relay of the run (RELAY_PORT), every other host to the pretend companies (PRETEND_COMPANIES).
+| For a machine that an app comes to (MADAD_STANDS) the app is sent there too, with its live words.
 */
 
 use App\Services\Assist\RelayHealth;
+use App\Stt\SonioxFallback;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\LoadConfiguration;
+use Illuminate\Foundation\Http\Events\RequestHandled;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Psr\Http\Message\RequestInterface;
 
@@ -33,14 +37,19 @@ return (static function (): Application {
     $app->booted(static function (): void {
         // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
         // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
-        config(['madad.MA-14a.to_do' => [], 'madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
-        if (getenv('MADAD_REAL') === '1') {
+        config(['madad.MA-14a.to_do' => []]);
+        $real = array_filter(explode(',', (string) getenv('MADAD_REAL')));
+        if (! in_array('groq', $real, true)) {
+            config(['madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);
+        } // else its real limits hold: past them it says no to everybody who has this account
+        if (in_array('assemblyai', $real, true) && getenv('MADAD_STANDS') !== '1') {
             // No customer's sound goes to AssemblyAI, and none does here: the voices of such a run are a computer's, the
-            // database lives as long as the run, and the key it holds is a made-up one (way-out.mjs).
+            // database lives as long as the run, and the key it holds is a made-up one (way-out.mjs). A machine that stands is
+            // for an app, and there a person may speak: it stays not allowed.
             $rights = 'madad.MA-04d.rights';
             config(['madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), ['assemblyai'])),
                 "{$rights}.ear2.engines" => ['assemblyai'], "{$rights}.again.engines" => ['assemblyai']]);
-        } else {
+        } elseif ($real === []) {
             // OpenAI hears a line again in the calls that show every end of a doubt, as if our privacy page named it: one company
             // alone cannot outvote the live engine. Only this copy of the list says so.
             $engines = storage_path('engines.jsonl');
@@ -61,6 +70,17 @@ return (static function (): Application {
 
             return $request->withUri($uri->withScheme('http')->withHost('127.0.0.1')->withPort($port));
         });
+        if (getenv('MADAD_STANDS') === '1') {
+            // The app opens its live words where the server says. Its key is a made-up one, so only the way out can use it.
+            Event::listen(static function (RequestHandled $handled): void {
+                $body = $handled->response->getContent();
+                $here = 'ws://127.0.0.1:'.getenv('PRETEND_COMPANIES').parse_url(SonioxFallback::WS_URL, PHP_URL_PATH);
+                $changed = is_string($body) ? str_replace([SonioxFallback::WS_URL, trim((string) json_encode(SonioxFallback::WS_URL), '"')], $here, $body) : $body;
+                if ($changed !== $body) {
+                    $handled->response->setContent($changed);
+                }
+            });
+        }
     });
 
     return $app;

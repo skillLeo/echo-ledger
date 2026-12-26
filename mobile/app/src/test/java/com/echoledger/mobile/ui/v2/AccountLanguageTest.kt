@@ -138,7 +138,7 @@ class AccountLanguageTest : ScreenTest() {
         val (release, asked) = held()
         server.on("PATCH", "/api/account") { _ ->
             asked.set(true)
-            release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            release.await(30, java.util.concurrent.TimeUnit.SECONDS)
             FakeServer.json(200, account("ur"))
         }
         server.on("GET", "/api/account", FakeServer.json(200, account("en")))
@@ -162,7 +162,7 @@ class AccountLanguageTest : ScreenTest() {
         server.on("PATCH", "/api/account") { req ->
             if (req.bodyText().contains("\"ur\"")) {
                 asked.set(true)
-                release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                release.await(30, java.util.concurrent.TimeUnit.SECONDS)
                 FakeServer.json(200, account("ur"))
             } else {
                 FakeServer.json(200, account("en"))

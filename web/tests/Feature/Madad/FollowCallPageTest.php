@@ -47,6 +47,9 @@ function followData(string $html): array
 
     // The call's page fills its place: without a height here it would be as low as its first two lines.
     expect($html)->toContain('html, body, #madad-call { block-size: 100%; }');
+    // Its Urdu words are drawn in the website's own face: the script's look names it and brings no file for it.
+    expect(preg_match('#@font-face \{ font-family: "EL Nastaliq"; src: url\("[^"]*/(fonts/[^"]+)"\)#', $html, $face))->toBe(1)
+        ->and(base_path('public/'.$face[1]))->toBeFile();
 
     return json_decode(html_entity_decode($m[1], ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
 }

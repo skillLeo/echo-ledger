@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears};
+use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears_of};
 use crate::data::number_words;
 use crate::difflib::SequenceMatcher;
 use crate::glued::{Parted, part};
@@ -242,7 +242,7 @@ fn usual_words(mut shown: Written, text: &str, lang: &str, facts: &[Fact], other
     }
     for f in facts {
         let sure = || !f.late || other.iter().any(|g| g.kind == f.kind && g.value == f.value && !g.late);
-        let one = f.pieces.as_ref().filter(|p| p.at.0 == f.start && sure()).and_then(|p| Some((p.at, p.written.as_ref()?)));
+        let one = f.pieces.as_ref().filter(|p| f.value.num() == Some(p.value) && sure()).and_then(|p| Some((p.at, p.written.as_ref()?)));
         if let Some(((start, end), one)) = one {
             shown.put((start as usize, end as usize), one);
         }
@@ -393,6 +393,7 @@ fn settle_parted(
     names: Option<&NameList>,
 ) -> Settled {
     let (ear1, ear2) = (one.text.as_str(), two.map(|two| two.text.as_str()));
+    let keep = show_from == Some("ear1"); // the line has settled with these words
     let show_from = show_from.unwrap_or_else(|| show_from_default(lang));
     let scores = Scores::new(ear1, lang, confidence, names);
     let low = scores.low();
@@ -440,7 +441,7 @@ fn settle_parted(
         let (shown, facts) = table.done();
         return Settled { shown: shown.text, changes: shown.changes, other: Written::default(), came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts, first: Vec::new(), second };
     }
-    let lined = two_ears(ear1, ear2, lang);
+    let lined = two_ears_of(ear1, ear2, lang, keep);
     let (a, b, near, mut doubts) = (lined.first, lined.second, lined.alike, lined.doubts);
     // names are compared without a list too: two that everybody knows are two people
     let one_sentence = near >= TOO_DIFFERENT || lined.places.few_words() || same_letters(ear1, ear2, lang);

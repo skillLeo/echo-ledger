@@ -1,13 +1,16 @@
 // "Who is this call with?" in the real window: who our user picked, and the choice. Who may be on the call is a question of the server, so
 // its names stand in the choice only, first and with the reason. Nothing of a file is asked for or shown before our user picked it.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../lib/ipc";
 import { useLineStore } from "../store/hooks";
 import type { CallState } from "../store/events";
 import { word, type WindowLang, type WordKey } from "../words";
+import type { BeforeAnswer } from "./beforeAnswer";
 import type { Person } from "./data";
 import { calledName } from "./entries";
+import { factsFrom, type FileFacts } from "./fileFacts";
 import { FilePicker } from "./FilePicker";
+import { useLooks, type Looks } from "./useAfter";
 
 interface Listed {
   id: string;
@@ -24,6 +27,9 @@ export interface WhoAnswer {
 export const WHO_MS = 1500;
 /** The names did not come, offline maybe: they are asked for again after this. */
 export const NAMES_AGAIN_MS = 10_000;
+
+/** Something is still being read, or somebody writes the sentences: the server is asked again. */
+const goesOn = ({ read, sentences }: BeforeAnswer) => read.done < read.of || sentences?.state === "writing";
 
 const personOf = ({ id, name, kind }: Listed): Person => ({ id, name, kind: kind === "team" ? "team" : "person" });
 
@@ -46,6 +52,10 @@ export interface FileNow {
   /** Who our user picked. `name` is null as long as this window does not know it; `called` is how a sentence names them. */
   file: { id: string; name: string | null; called: string | null } | null;
   picker: (close: () => void) => ReactNode;
+  /** What the server knows about it, for the page before a call. */
+  looks: Looks<BeforeAnswer>;
+  /** The same for the head and the side panel, also during the call. Null as long as nobody answered. */
+  facts: FileFacts | null;
   /** The file is not there any more. */
   forget: () => void;
 }
@@ -77,6 +87,8 @@ export function FileOf({ lang, assistant, state, runs, children }: { lang: Windo
     ask();
     return () => { here = false; clearTimeout(later); };
   }, [id, known]);
+  const looks = useLooks(id, () => api.madadBefore(id!) as Promise<BeforeAnswer>, goesOn);
+  const facts = useMemo(() => looks.data && factsFrom(looks.data, lang), [looks.data, lang]);
   const pick = async (file: string | null) => {
     await api.madadPick(runs ? store.callId() ?? null : null, file);
     // In a call the core says who it is with.
@@ -84,6 +96,7 @@ export function FileOf({ lang, assistant, state, runs, children }: { lang: Windo
   };
   return children({
     file: id === null ? null : { id, name: known?.name ?? null, called: known ? calledName(known) : null },
+    looks, facts,
     picker: (close) => <LivePicker lang={lang} assistant={assistant} picked={id} onAll={setAll} onPick={(file) => pick(file).then(close)} />,
     forget: () => { setWaits(null); void api.madadPick(null, null).catch(() => undefined); },
   });

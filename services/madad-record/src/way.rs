@@ -48,8 +48,12 @@ pub struct Counts {
     pub dropped: u64,
     /// Results that went to the record.
     pub results: u64,
-    /// Lines the relay could not hear again, and jobs it does not do.
+    /// Lines the relay could not hear again.
     pub unheard: u64,
+    /// Lines it was asked to translate, and no model gave a translation. The live one stays.
+    pub untranslated: u64,
+    /// Other jobs it does not do. Nobody waits for them.
+    pub undone: u64,
     /// Results for another record, and messages nobody can read.
     pub unread: u64,
 }
@@ -377,8 +381,12 @@ impl Way {
                     self.counts.results += 1;
                     Some(Says::Result(json))
                 }
-                Some(Read::Unheard(json)) => {
-                    self.counts.unheard += 1;
+                Some(Read::NotDone(job, json)) => {
+                    *match job {
+                        Job::Hear => &mut self.counts.unheard,
+                        Job::Translate => &mut self.counts.untranslated,
+                        Job::Other => &mut self.counts.undone,
+                    } += 1;
                     json.map(Says::Result)
                 }
                 Some(Read::Unread) | None => {
@@ -578,8 +586,15 @@ enum Read {
     /// As [`crate::input`] has it.
     Result(String),
     /// Nothing comes for this job: the record need not wait for it, when there is something that waits.
-    Unheard(Option<String>),
+    NotDone(Job, Option<String>),
     Unread,
+}
+
+/// What the relay was asked for.
+enum Job {
+    Hear,
+    Translate,
+    Other,
 }
 
 /// What came of a job, as the record takes it. The words it was made from go with a result: when the line says something else
@@ -592,21 +607,22 @@ fn result(said: Said) -> Read {
     }
     let Some(line_id) = said.line_id else { return Read::Unread };
     if said.kind == "not_here" {
-        return Read::Unheard(match said.job.as_deref() {
-            Some("second_ear") => Some(input("not_heard_again", json!({"line_id": line_id, "why": "not_here"}))),
+        return match said.job.as_deref() {
+            Some("second_ear") => Read::NotDone(Job::Hear, Some(input("not_heard_again", json!({"line_id": line_id, "why": "not_here"})))),
             Some("listen_again") => {
-                Some(input("not_heard_again", json!({"line_id": line_id, "fact_id": said.fact_id, "round": said.round, "why": "not_here"})))
+                let why = json!({"line_id": line_id, "fact_id": said.fact_id, "round": said.round, "why": "not_here"});
+                Read::NotDone(Job::Hear, Some(input("not_heard_again", why)))
             }
-            Some("translate") => Some(input("not_translated", json!({"line_id": line_id}))),
+            Some("translate") => Read::NotDone(Job::Translate, Some(input("not_translated", json!({"line_id": line_id})))),
             // Nobody waits for the others.
-            _ => None,
-        });
+            _ => Read::NotDone(Job::Other, None),
+        };
     }
     let (Some(made_from), Some(Value::Object(mut data))) = (said.text, said.data) else { return Read::Unread };
     match said.of.as_deref() {
         Some("ear2") => {
             if let Some(why) = data.get("no_clip") {
-                return Read::Unheard(Some(input("not_heard_again", json!({"line_id": line_id, "why": why}))));
+                return Read::NotDone(Job::Hear, Some(input("not_heard_again", json!({"line_id": line_id, "why": why}))));
             }
             data.insert("line_id".into(), line_id.into());
             data.insert("made_from".into(), made_from.into());

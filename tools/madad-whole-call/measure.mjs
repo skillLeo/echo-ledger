@@ -206,7 +206,7 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
   add('the companies answered', Object.entries(Object.groupBy(said_no, ({ route, status }) => `${route}: ${status}`)).map(([what, all]) => `${all.length} times ${what}`), `${asked.length} requests`);
 
   const { first, settled, as_heard, changed, translated, untranslated, lost, doubled, strange, words, kinds, facts, red } = numbers;
-  const ear2 = spread(asked.filter(({ company, status }) => company === 'assemblyai' && status === 200).map(({ ms }) => ms));
+  const ear2 = spread(asked.filter(({ company, status }) => ['assemblyai', 'groq'].includes(company) && status === 200).map(({ ms }) => ms));
   const row = (what, value, more = '', goal = '', reached = undefined, gate = '') => ({ what, value, more, goal, reached, gate });
   const gate = (name, { n, most }) => (n ? `${GATE_A[name] / 1000} s: ${most <= GATE_A[name] ? 'reached' : 'NOT YET'}` : '-');
   const table_rows = [
@@ -228,7 +228,7 @@ export async function realChecks({ call, bytes, report, server, folder, secrets,
     row('a red line stays, s', seconds(red.middle), red.n ? `${seconds(red.most)}, ${seconds(red.longest)} the longest of ${red.n}` : ''),
     row('red lines still there at the end', red.still),
     row('second ear answers, ms', whole(ear2.middle), `${whole(ear2.most)}, ${ear2.n} clips`),
-    row('cost, US cents', cents(usd.live_captions + usd.call_checks), `${cents(usd.live_captions)} live, ${cents(usd.call_checks)} second ear`),
+    row('cost, US cents', cents(usd.live_captions + usd.call_checks), `${cents(usd.live_captions)} live, ${cents(usd.call_checks)} second ear and models`),
   ];
   return { checks, rows: table_rows, numbers: { ...numbers, ear2, usd } };
 }

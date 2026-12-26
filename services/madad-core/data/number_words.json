@@ -912,6 +912,51 @@
     "أين",
     "حدة"
    ],
+   "own_number": [
+    "رقم",
+    "غرفة",
+    "شقة",
+    "طابق",
+    "دور",
+    "باقة",
+    "خيار",
+    "طاولة",
+    "موقف",
+    "بوابة",
+    "باب",
+    "مبنى",
+    "بناية",
+    "برج",
+    "فيلا",
+    "صفحة",
+    "بند",
+    "مرحلة",
+    "قسم",
+    "مخرج",
+    "نسخة",
+    "فئة",
+    "نموذج",
+    "موديل",
+    "قاعة",
+    "بلوك",
+    "شارع",
+    "رحلة",
+    "فرع",
+    "مستوى",
+    "مكتب",
+    "محل",
+    "خط",
+    "لوحة",
+    "يوم",
+    "تاريخ",
+    "شهر",
+    "سنة",
+    "عام",
+    "قطعة",
+    "وحدة",
+    "دفعة",
+    "قسط"
+   ],
    "cut_not_first": [
     "أحد",
     "احد",
@@ -3264,6 +3309,14 @@
     "rupee",
     "INR"
    ]
+  ],
+  "three_decimals": [
+   "KWD",
+   "BHD",
+   "OMR"
+  ],
+  "three_decimals_maybe": [
+   "dinar"
   ],
   "small_money": {
    "paisa": {
@@ -6573,6 +6626,70 @@
      "ولا حد"
     ]
    }
+  },
+  "change_it": {
+   "about": "غيّر is 'change it', غير is a 'not'. With its double letter written it is the first, but only in front of a word of `what`, or with a word of `for` between the two: an engine may write a double letter that nobody said, and 'not included' and 'not sure' must not be lost. Without it only as the first word of its part of the line (or behind a `please`), in front of a word of `what`, and with a `please` in the same part or a word of `to` behind it: غير السعر من فضلك, غير الموعد إلى الخميس. Everything else stays a 'not': غير السعر alone is 'apart from the price' too",
+   "what": [
+    "السعر",
+    "الموعد",
+    "التاريخ",
+    "الوقت",
+    "الرقم",
+    "العنوان",
+    "الاسم",
+    "العقد",
+    "الخطة",
+    "الباقة",
+    "المبلغ",
+    "القيمة",
+    "الكمية",
+    "اللون",
+    "المكان",
+    "المقاس",
+    "الحجم",
+    "الشرط",
+    "الشروط",
+    "الاتفاق",
+    "الملخص",
+    "العرض",
+    "الجدول",
+    "النص",
+    "الصورة",
+    "التصميم",
+    "الطلب",
+    "الفاتورة",
+    "الإيميل",
+    "الحجز",
+    "الاجتماع"
+   ],
+   "please": [
+    "من فضلك",
+    "من فضلكم",
+    "لو سمحت",
+    "لو سمحتي",
+    "لو سمحتوا",
+    "لو سمحتم",
+    "لو تكرمت",
+    "رجاء",
+    "رجاءً",
+    "الله يخليك",
+    "الله يعافيك",
+    "إذا ممكن",
+    "اذا ممكن",
+    "بليز",
+    "please"
+   ],
+   "to": [
+    "إلى",
+    "الى"
+   ],
+   "for": [
+    "لي",
+    "لنا",
+    "له",
+    "لها",
+    "لهم"
+   ]
   },
   "except": {
    "about": "words that take one thing out. Lost in one ear or in the translation, the line says the opposite, so they are a 'not'. Not behind another 'not' (ما عندي إلا ألف is 'only'), and not as the first word of a line (إلا وين أنت, 'by the way'). `soft`: the other language may say it without one, کے علاوہ is 'besides' too. `skip`: these are none. `but`: the other language says it with one of these, 'every day but Friday'",

@@ -1600,6 +1600,9 @@ final class Reader
         if ($skip !== null && ! ($skip[1] === 2 && $this->isNameBeforeNot($i, $i + 2))) {
             return [null, $i + $skip[1]];
         }
+        if ($this->isChange($i)) {
+            return null;
+        }
         $w = $this->word($i);
         // "الساعة 5 م موافق" is "at 5 pm, agreed"
         if ($this->b->has('not', $w) || $this->hasNotInside($i, $w) || ($this->b->has('not_rough', $w) && ! $this->holdsHamza($i)) || ((mb_strlen($w) > 1 || $this->used !== $i) && $this->at('not_before', $i) !== null)) {
@@ -1612,6 +1615,47 @@ final class Reader
         }
 
         return null;
+    }
+
+    /** غيّر الموعد, "change the day", and no "not": with its double letter, or as what somebody asks for. See `change_it` in the lists. */
+    private function isChange(int $i): bool
+    {
+        if ($this->lang !== 'ar' || ! in_array($this->word($i), ['غير', 'وغير', 'فغير'], true)) {
+            return false;
+        }
+        if (str_contains($this->toks[$i]->text, "\u{0651}")) {
+            // An engine may write one that nobody said: غيّر متأكد is "not sure".
+            $what = ! $this->endsPart($i + 1) && $this->b->has('change_for', $this->word($i + 1)) ? $i + 2 : $i + 1;
+
+            return ! $this->endsPart($what) && $this->b->has('change_what', $this->word($what));
+        }
+        $please = function (int $n): ?int {
+            $hit = $this->at('change_please', $n);
+
+            return $hit === null ? null : $n + $hit[1];
+        };
+        $end = $i + 1;
+        while ($end < $this->n && ! $this->beginsPart($end)) {
+            $end++;
+        }
+        if ($i + 1 >= $end || ! $this->b->has('change_what', $this->word($i + 1))) {
+            return false;
+        }
+        for ($n = max(0, $i - 3); $n < $i; $n++) {
+            if ($this->beginsPart($n) && $please($n) === $i) {
+                return true;
+            }
+        }
+        if (! $this->beginsPart($i)) {
+            return false;
+        }
+        for ($n = $i + 2; $n < $end; $n++) {
+            if (($n < $i + 4 && $this->b->has('change_to', $this->word($n))) || ($please($n) ?? $end + 1) <= $end) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -2598,6 +2642,10 @@ final class Reader
                 $j = $k;
             }
         }
+        $point = $two === null || $two[1] === null ? $this->threeAfterPoint($i, $j) : null;
+        if ($point !== null) {
+            [$value, $range, $also] = [$point, 1, []];
+        }
         if (! $this->hasUnitAfter($j)) {
             $at = $this->word($i - 1) === 'at';
             $rate = $at && $this->isRate($i - 1);
@@ -2902,6 +2950,29 @@ final class Reader
     }
 
     /**
+     * 12.500 دينار is twelve and a half: Kuwait, Bahrain and Oman write three digits after the point. "12.500 riyals" is 12,500.
+     * The number is the word at [$i], and its coin stands at [$j] or in front of it.
+     */
+    private function threeAfterPoint(int $i, int $j): int|float|null
+    {
+        $small = $j === $i + 1 ? self::smallPoint($this->word($i)) : null;
+        if ($small === null) {
+            return null;
+        }
+        $unit = ($this->at('currency', $j) ?? $this->at('currency', $j, $this->lang === 'ar') ?? $this->unitBefore($i))[0] ?? null;
+
+        return $unit !== null && isset(Lists::all()->threeDecimals[(string) $unit]) ? $small : null;
+    }
+
+    /** The 12.5 of "12.500": what it is when three digits stand after the point. */
+    private static function smallPoint(string $word): int|float|null
+    {
+        $w = str_replace('٫', '.', $word);
+
+        return preg_match('/^\d{1,3}\.\d{3}$/', $w) === 1 ? Text::tidy($w) : null;
+    }
+
+    /**
      * SAR 9,000 or $500 or Rs. 5000 or ريال 500: the currency and its first token.
      *
      * @return array{0: string, 1: int}|null
@@ -2988,6 +3059,11 @@ final class Reader
             if (($a->kind !== 'number' && ! $inFront) || ! in_array($b->kind, [...self::COUNTED, 'time'], true) || $av === null || $bv === null) {
                 continue;
             }
+            // "10.500 to 12.500 KWD": both ends have three digits after the point
+            $three = fn (Fact $own, Fact $other): int|float|null => $own->kind === 'number' && $other->kind === 'amount' && isset(Lists::all()->threeDecimals[$other->unit ?? ''])
+                ? self::smallPoint(Text::fold($own->text, $this->lang)) : null;
+            [$smallA, $smallB] = [$three($a, $b), $inFront ? $three($b, $a) : null];
+            [$av, $bv] = [$smallA ?? $av, $smallB ?? $bv];
             $raw = $this->slice($a->end, $b->start);
             $link = preg_replace('/^[ \-–ـ]+|[ \-–ـ]+$/u', '', $raw) ?? $raw;
             $middle = Text::fold($link, 'ar');
@@ -3013,6 +3089,11 @@ final class Reader
             $whole = $scaled ? Text::tidy($av * $size) : $av;
             if (($inFront && (! $joined || $bare || $whole >= $bv)) || (! $joined && ! ($and && $size > 1 && $a->size == $b->size))) {
                 continue; // SAR 4,000, 5 times
+            }
+            foreach ([[$a, $smallA], [$b, $smallB]] as [$end, $point]) {
+                if ($point !== null) {
+                    [$end->value, $end->also] = [$point, []];
+                }
             }
             if ($scaled) {
                 if (str_contains($b->text, '000') || ($digits($b) && str_contains(Text::fold($b->text, 'ar'), '000'))) {

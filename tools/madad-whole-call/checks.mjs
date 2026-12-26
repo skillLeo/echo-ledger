@@ -91,10 +91,10 @@ const filesIn = (folder) => (existsSync(folder) ? readdirSync(folder, { recursiv
 /** What the app's way to the relay says in its log when it ends (desktop/src-tauri/src/madad/call.rs), in ms and in messages. */
 export function wayOf(log) {
   const pair = (name) => String.raw`${name}: \[(\d+), (\d+)\]`;
-  const said = log.match(new RegExp(`${pair('sent')}, ${pair('thrown')}, ${pair('missed')} \\}.*?results: (\\d+), unheard: (\\d+)`));
+  const said = log.match(new RegExp(`${pair('sent')}, ${pair('thrown')}, ${pair('missed')} \\}.*?results: (\\d+), unheard: (\\d+), untranslated: (\\d+)`));
   if (!said) return undefined;
-  const [sent_me, sent_them, thrown_me, thrown_them, missed_me, missed_them, results, unheard] = said.slice(1).map(Number);
-  return { me: { sent: sent_me, thrown: thrown_me, missed: missed_me }, them: { sent: sent_them, thrown: thrown_them, missed: missed_them }, results, unheard };
+  const [sent_me, sent_them, thrown_me, thrown_them, missed_me, missed_them, results, unheard, untranslated] = said.slice(1).map(Number);
+  return { me: { sent: sent_me, thrown: thrown_me, missed: missed_me }, them: { sent: sent_them, thrown: thrown_them, missed: missed_them }, results, unheard, untranslated };
 }
 
 /**
@@ -127,8 +127,8 @@ function cardsOf({ call, times: { messages, said }, file }) {
   return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
 }
 
-/** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it. */
-export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, heard = [] }) {
+/** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
+export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, heard = [], own = [] }) {
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const { errors, messages } = checkCall(bytes);
@@ -150,8 +150,8 @@ export function everywhere({ call, bytes, report, server, folder, secrets, start
   const left = filesIn(join(folder, 'relay'));
   add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');
 
-  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule.text].filter(Boolean);
-  const logs = [...filesIn(join(folder, 'logs')), ...filesIn(join(folder, 'server/logs'))].map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
+  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule?.text].filter(Boolean);
+  const logs = [folder, ...own].flatMap((one) => [...filesIn(join(one, 'logs')), ...filesIn(join(one, 'server/logs'))]).map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
   const found = logs.flatMap(({ path, text }) => [
     ...words.filter((word) => text.includes(word)).map((word) => `${path} has the words ${JSON.stringify(word)}`),
     ...Object.entries(secrets).filter(([, secret]) => text.includes(secret)).map(([name]) => `${path} has the ${name} key`),
@@ -325,7 +325,10 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const short = happens.length || !way ? [] : ['me', 'them'].filter((side) => Math.abs(way[side].sent - (call.duration_ms - mute_ms[side])) > 200).map((side) => `${way[side].sent} ms of ${side} went out`);
   add('the sound of both sides is at the relay', [...strange, ...unheard, ...short, ...muted, ...(way ? [] : ['the app never said how its way to the relay ended'])], `lines ${clips.map(({ line, ms }) => `${line?.n} (${ms} ms)`).join(', ')} heard again`);
 
-  if (!happens.length && !mutes.length) add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
+  if (!happens.length && !mutes.length) {
+    add('a line the relay could not hear again', way?.unheard ? [`${way.unheard} lines`] : [], 'none in this call');
+    add('a translation that no model gave', way?.untranslated ? [`${way.untranslated} lines`] : [], 'none in this call');
+  }
   add('it is the same as with all switched off', report.recording_differs, 'both sides and the upload, byte for byte');
   // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
   const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;
