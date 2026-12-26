@@ -127,8 +127,8 @@ function cardsOf({ call, times: { messages, said }, file }) {
   return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
 }
 
-/** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it. */
-export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, heard = [] }) {
+/** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
+export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, heard = [], own = [] }) {
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
   const { errors, messages } = checkCall(bytes);
@@ -150,8 +150,8 @@ export function everywhere({ call, bytes, report, server, folder, secrets, start
   const left = filesIn(join(folder, 'relay'));
   add('the relay leaves nothing on the disk', left.map((path) => path.slice(folder.length + 1)), 'its folder is empty');
 
-  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule.text].filter(Boolean);
-  const logs = [...filesIn(join(folder, 'logs')), ...filesIn(join(folder, 'server/logs'))].map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
+  const words = [...call.lines.flatMap((line) => [line.text, line.translated, line.again, ...Object.values(line.hears ?? {}).flat()]), ...call.names.flatMap(({ forms }) => forms), call.project, call.title, call.file?.agreed.quote, call.file?.rule?.text].filter(Boolean);
+  const logs = [folder, ...own].flatMap((one) => [...filesIn(join(one, 'logs')), ...filesIn(join(one, 'server/logs'))]).map((path) => ({ path: path.slice(folder.length + 1), text: readFileSync(path, 'utf8') }));
   const found = logs.flatMap(({ path, text }) => [
     ...words.filter((word) => text.includes(word)).map((word) => `${path} has the words ${JSON.stringify(word)}`),
     ...Object.entries(secrets).filter(([, secret]) => text.includes(secret)).map(([name]) => `${path} has the ${name} key`),

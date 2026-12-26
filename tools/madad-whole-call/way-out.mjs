@@ -14,7 +14,8 @@ const HOUR_MS = 3_600_000;
 
 /**
  * Whom a run may ask, and for what. `usd_an_hour` is for the guard of the money only, and higher than what is paid:
- * our server books 0.12 for a live stream (docs/API.md), and the row of AssemblyAI says 0.30 (web/resources/madad/engines.jsonl).
+ * our server books 0.12 for a live stream (docs/API.md), and the rows of AssemblyAI and Groq say 0.30 and 0.111
+ * (web/resources/madad/engines.jsonl). A clip counts for `least_ms` at least, as the company bills it.
  */
 export const COMPANIES = {
   soniox: {
@@ -30,9 +31,23 @@ export const COMPANIES = {
     key: (key) => key,
     usd_an_hour: 0.45,
   },
+  groq: {
+    routes: { 'POST /openai/v1/audio/transcriptions': { host: 'api.groq.com' } },
+    key: (key) => `Bearer ${key}`,
+    usd_an_hour: 0.17,
+    least_ms: 10_000,
+  },
 };
 
-/** 16-bit samples, 16,000 of them in a second, one channel: what both companies get. */
+/** The live ear and one that hears a line again: with one ear alone it is no whole call, and with two the relay would choose. */
+export function companiesOf(real) {
+  const [live, again, ...more] = real.split(',');
+  const can = Object.keys(COMPANIES).filter((one) => one !== 'soniox');
+  if (live !== 'soniox' || !can.includes(again) || more.length) throw new Error(`--real is ${can.map((one) => `soniox,${one}`).join(' or ')}: one ear is not a whole call, and nobody else is let through`);
+  return [live, again];
+}
+
+/** 16-bit samples, 16,000 of them in a second, one channel: what all of them get. */
 const BYTES_PER_MS = 32;
 const LARGEST_BODY = 64 * 1024 * 1024;
 /** Those a program sets for its own connection. */
@@ -123,7 +138,7 @@ export class WayOut {
 
     const { row, ended } = this.#note(place);
     // The sound in a form is nearly all of it, so this counts a little too much.
-    if (!place.gives_key) row.audio_ms = Math.ceil(body.length / BYTES_PER_MS);
+    if (!place.gives_key) row.audio_ms = Math.max(COMPANIES[place.company].least_ms ?? 0, Math.ceil(body.length / BYTES_PER_MS));
     const options = { agent: this.#agent, rejectUnauthorized: true, host: place.host, port: 443, method: request.method, path: request.url, headers: { ...this.#headersFor(place, request.headers, this.keys[place.company]), 'content-length': body.length } };
     const came = await new Promise((ready, failed) => this.ask(options, ready).once('error', () => failed(new Error(`${place.host} did not answer`))).end(body));
     const said = await bodyOf(came);
