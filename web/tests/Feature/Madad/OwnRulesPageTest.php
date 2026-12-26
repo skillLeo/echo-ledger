@@ -101,9 +101,22 @@ it('says in one line that a rule was deleted in another window, and shows the fr
     $here->call(...['Show or Fix' => ['words', $id], 'Save' => ['change', $id, $seen, 'Never below 4,400 riyals'], 'Delete' => ['remove', $id]][$press])
         ->assertOk()->assertReturned(['why' => 'This rule was deleted somewhere else.', 'gone' => true])->assertDispatched('own-rules-changed');
     expect($here->html())->not->toContain($id)->and(ClientRule::query()->withoutGlobalScopes()->where('client_id', $this->file->id)->count())->toBe(1);
-    // It is on no page any more, so it is an address like any other that does not exist.
-    $here->call('words', $id)->assertStatus(404);
 })->with(['Show or Fix', 'Save', 'Delete']);
+
+it('says the same when the page was drawn anew between Fix and Save, as Save reads the words first', function (): void {
+    $id = $this->rules['website'];
+    [$here, $there] = [ownRules($this), ownRules($this)];
+    $here->call('words', $id);
+    $seen = $here->effects['returns'][0]['seen'];
+    $there->call('remove', $id);
+
+    $here->call('read', 'Never below 4,400 riyals')->assertOk();
+    expect($here->effects['returns'][0]['whole'])->toBeTrue()->and($here->html())->not->toContain($id);
+    $here->call('change', $id, $seen, 'Never below 4,400 riyals')->assertOk()->assertReturned(['why' => 'This rule was deleted somewhere else.', 'gone' => true]);
+    // A rule that this page never showed stays an address that does not exist.
+    $new = ownRules($this);
+    $new->call('change', $id, $seen, 'Never below 4,400 riyals')->assertStatus(404);
+});
 
 it('keeps the words that were typed while a rule was being saved', function (): void {
     $result = Process::path(base_path())->timeout(60)->run(['node', '--test', 'tests/js/own-rules.test.mjs']);

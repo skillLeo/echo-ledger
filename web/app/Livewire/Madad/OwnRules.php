@@ -33,7 +33,7 @@ final class OwnRules extends Component
     #[Locked]
     public string $projectId = '';
 
-    /** @var list<string> the ids of the rules that the page shows */
+    /** @var list<string> the ids of the rules that this page showed since it was opened: one may be deleted elsewhere while it is being changed here */
     #[Locked]
     public array $shown = [];
 
@@ -129,7 +129,7 @@ final class OwnRules extends Component
     {
         $file = PeoplePages::file($this->projectId);
         $rules = array_map(static fn (array $rule): array => ['id' => $rule['id'], 'seen' => $rule['updated_at']], $this->rules()->all());
-        $this->shown = array_column($rules, 'id');
+        $this->shown = array_values(array_unique([...$this->shown, ...array_column($rules, 'id')]));
 
         return view('livewire.madad.own-rules', ['words' => PeopleWords::in(), 'name' => PeopleView::called($file->name, $file->kind), 'rules' => $rules]);
     }
@@ -141,7 +141,7 @@ final class OwnRules extends Component
     }
 
     /**
-     * A rule of this file; null when the page still shows it and it was deleted on another screen. Every other one is an
+     * A rule of this file; null when this page showed it and it was deleted on another screen. Every other one is an
      * address that does not exist.
      *
      * @return array<string, mixed>|null
