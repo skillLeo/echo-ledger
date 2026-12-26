@@ -99,6 +99,16 @@ fn expected(row: &Value) -> BTreeSet<String> {
 
 /// Users of their own, so that no two calls are the same one for the relay.
 static USERS: AtomicUsize = AtomicUsize::new(50_000);
+/// The next one whose number does not hold our user's own number: `c_51370` is no leak of 1370.
+fn next_user(own: u32) -> usize {
+    std::iter::repeat_with(|| USERS.fetch_add(1, Ordering::SeqCst)).find(|user| !tells(&json!(user.to_string()), own)).expect("a number")
+}
+
+/// Everything that a window or the app had with our user's own number in it, in any field, but for their private card.
+fn leaks_in<'a>(messages: impl Iterator<Item = &'a Value>, own: u32) -> Vec<Value> {
+    messages.filter(|message| tells(message, own) && !is_private_card(message)).cloned().collect()
+}
+
 /// So long nobody asks, and then nobody will.
 const QUIET: Duration = Duration::from_millis(150);
 /// By then the relay has asked what it asks, however busy this machine is.
@@ -147,8 +157,8 @@ async fn quiet(phone: &mut Phone, lane: &Lane, before: usize, is_asked: bool) ->
 }
 
 async fn once(table: &Table, world: &World, lane: &Lane, row: &Value) -> Played {
-    let user = USERS.fetch_add(1, Ordering::SeqCst);
     let own = table.own(row);
+    let user = next_user(own);
     let mut pack = table.rows.pack(text(row, "file"));
     pack.as_object_mut().expect("a pack").remove("own");
     (pack["user_id"], pack["workspace_id"], pack["file_id"]) = (json!(user), json!(12), json!(format!("p_{user}")));
@@ -184,7 +194,7 @@ async fn once(table: &Table, world: &World, lane: &Lane, row: &Value) -> Played 
             cards.insert(format!("{n}: {again}{now}"));
         }
     }
-    let leaks = phone.windows.iter().chain(&phone.relay).filter(|message| tells(message, own) && !is_private_card(message)).cloned().collect();
+    let leaks = leaks_in(phone.windows.iter().chain(&phone.relay), own);
     Played { cards, says: of("say.text").into_iter().cloned().collect(), got: lane.got(), leaks, not_asked }
 }
 
@@ -507,6 +517,25 @@ async fn with_the_right_looks_exactly_the_right_cards_come() {
     let quiet = table.rows.rows.iter().filter(|row| expected(row).is_empty() && row["help"] != true).count();
     assert!(quiet >= 40, "{quiet} calls where Madad must be quiet");
     assert!(played.iter().flatten().all(|played| played.leaks.is_empty()));
+}
+
+/// The big run of 26 December said 15 times that our user's own number was seen: the 1,370th call had it in its name.
+#[test]
+fn a_real_leak_is_found_and_the_name_of_a_call_is_none() {
+    let own = 1370;
+    assert!((0..3_000).all(|_| !next_user(own).to_string().contains("1370")));
+    let call = |data: Value| json!({"type": "say.text", "call": "c_51371", "data": data});
+    let clean = [call(json!({"file_id": "p_51371", "text": "We agreed 1,300 riyals."})), call(json!({"card": {"check": 6, "private": true, "value": 1370}}))];
+    assert_eq!(leaks_in(clean.iter(), own), Vec::<Value>::new());
+    for planted in [
+        json!({"text": "I can go down to 1,370 riyals."}),
+        json!({"meaning": "میں ۱٬۳۷۰ ریال تک جا سکتا ہوں۔"}),
+        json!({"text": "أقدر أنزل إلى ١٣٧٠ ريال."}),
+        json!({"card": {"check": 1, "private": false, "now": {"value": 1370}}}),
+        json!({"card": {"check": 6, "why": {"id": "rule-1370"}}}),
+    ] {
+        assert_eq!(leaks_in([call(planted.clone())].iter(), own).len(), 1, "{planted}");
+    }
 }
 
 // ---- the free tests: the gate

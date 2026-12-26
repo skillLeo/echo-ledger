@@ -722,7 +722,9 @@ impl CallChecks {
     /// After [`CallChecks::brought`]: the model reads the open file before the first line needs it.
     pub fn warm(&mut self) {
         let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.allowed && !self.no_ticket && state.checks == record::Checks::On) else { return };
-        let began = self.began.unwrap_or_else(Instant::now);
+        // Before the first line the recording may be running for long already.
+        let (now, so_far) = (Instant::now(), Duration::from_millis(self.at_ms));
+        let began = self.began.unwrap_or_else(|| now.checked_sub(so_far).unwrap_or(now));
         let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
         looks.warm(&self.checks, &state.sides.them.lang);
     }

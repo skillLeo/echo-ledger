@@ -148,6 +148,97 @@ fn answers_in_the_wrong_order_show_only_the_newest_price() {
     }
 }
 
+/// The usual order: the older line is understood while the newer one still waits. Nobody knows yet what its number is about, so the
+/// older price stays away, and for good when the second answer never comes.
+#[test]
+fn an_older_price_waits_until_the_newer_number_is_understood() {
+    for (newest, at_last) in [("Sorry, 4,500 riyals.", vec!["card card-them-2-1"]), ("Sorry, 5,000 riyals as agreed.", vec![])] {
+        for rule in [false, true] {
+            let begin = || {
+                let mut checks = if rule { with_a_rule() } else { open_call() };
+                let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+                let (second, _) = slow(&mut checks, "them-2", 3_000, newest);
+                assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), [""; 0], "{newest}: he has corrected himself");
+                (checks, second)
+            };
+            let (mut checks, second) = begin();
+            assert_eq!(cards(&comes(&mut checks, &second, website("offer"))), at_last);
+
+            let (mut checks, second) = begin();
+            assert_eq!(cards(&sent(checks.no_look(&second))), [""; 0], "{newest}: the second answer never comes");
+            assert_eq!(cards(&sent(checks.line(&line("me-1", 9_000, "Let me write that down.")).1)), [""; 0]);
+
+            let (mut checks, second) = begin();
+            assert_eq!(cards(&comes(&mut checks, &second, answer("offer", &[("f9", "t-website")]))), [""; 0], "{newest}: it does not fit");
+        }
+    }
+}
+
+#[test]
+fn of_three_quick_prices_only_the_last_has_a_card() {
+    let mut checks = open_call();
+    let lines = [("them-1", 1_000, NO_NAME), ("them-2", 2_500, "Sorry, 4,500 riyals."), ("them-3", 4_000, "No, 4,200 riyals.")];
+    let looks = lines.map(|(id, at, text)| slow(&mut checks, id, at, text).0);
+    assert_eq!(cards(&comes(&mut checks, &looks[0], website("offer"))), [""; 0]);
+    assert_eq!(cards(&comes(&mut checks, &looks[1], website("offer"))), [""; 0]);
+    assert_eq!(cards(&comes(&mut checks, &looks[2], answer("offer", &[("f2", "t-website")]))), ["card card-them-3-1"], "\"no\" is its first fact");
+}
+
+/// The newer number was about something else, or its line is gone: then the older price is the newest one.
+#[test]
+fn the_older_price_comes_when_the_newer_number_was_something_else() {
+    let begin = || {
+        let mut checks = open_call();
+        let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+        let (second, _) = slow(&mut checks, "them-2", 3_000, "My brother pays 4,500 riyals.");
+        assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), [""; 0]);
+        (checks, second)
+    };
+    let (mut checks, second) = begin();
+    let mut other = website("statement");
+    (other["use"], other["facts"][0]["use"]) = (json!("other_person"), json!("other_person"));
+    assert_eq!(cards(&comes(&mut checks, &second, other)), ["card card-them-1-1"]);
+    assert_eq!(cards(&sent(checks.line(&line("me-1", 9_000, "Let me write that down.")).1)), [""; 0], "once");
+
+    let (mut checks, _) = begin();
+    assert_eq!(cards(&sent(checks.line_gone("them-2"))), ["card card-them-1-1"]);
+
+    // A number that can be no price holds nothing up.
+    let mut checks = open_call();
+    let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+    slow(&mut checks, "them-2", 3_000, "It takes three weeks.");
+    assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), ["card card-them-1-1"]);
+}
+
+/// The card had its answer before the model did: nothing about that number comes any more, also not that it was under our user's
+/// own limit.
+#[test]
+fn a_card_that_has_its_answer_does_not_come_back() {
+    for (rule, answered) in [(false, "Sorry, the website is 5,000 riyals."), (true, "Sorry, the website is 5,000 riyals."), (false, "Sorry, 5,000 riyals."), (true, "Sorry, 5,000 riyals.")] {
+        let mut checks = if rule { with_a_rule() } else { open_call() };
+        let (first, out) = slow(&mut checks, "them-1", 1_000, LESS);
+        assert_eq!(cards(&out), ["card card-them-1-1"]);
+        let (second, out) = slow(&mut checks, "them-2", 3_000, answered);
+        assert_eq!(cards(&out), ["gone card-them-1-1"]);
+        assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), [""; 0], "{answered} with a rule: {rule}");
+        assert_eq!(cards(&comes(&mut checks, &second, website("accept"))), [""; 0]);
+    }
+}
+
+/// Both said yes to that price while the model was still reading the line: it is the deal now, and no news under our user's limit.
+#[test]
+fn a_price_that_both_have_agreed_on_does_not_come_back() {
+    let mut checks = with_a_rule();
+    let (first, out) = slow(&mut checks, "them-1", 1_000, LESS);
+    assert_eq!(cards(&out), ["card card-them-1-1"]);
+    checks.line(&line("me-1", 3_000, "Okay."));
+    let topic = json!({"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}});
+    let deal = json!({"value": {"kind": "amount", "value": 4000, "unit": "SAR"}, "proof": [{"kind": "user", "text": "Okay.", "at": "2026-12-22T11:00:03+03:00"}]});
+    let agreed = json!({"state": "agreed", "file_id": "p_test", "items": [{"id": "ag-1", "version": 2, "topic": topic, "deal": deal}]});
+    assert_eq!(cards(&sent(checks.deal(&serde_json::from_value(agreed).expect("what is agreed")))), ["gone card-them-1-1"]);
+    assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), [""; 0]);
+}
+
 /// "No" is its first fact.
 const OURS: &str = "No, the website is 5,000 riyals.";
 
