@@ -13,7 +13,7 @@ namespace App\Services\Madad\Agreed;
  * @phpstan-import-type Typed from PageFields
  *
  * @phpstan-type Mark array{id: string, kind: 'add'|'change'|'remove'|'pick', which: string, about: string, old: string, new: string, why: string, needs: list<string>}
- * @phpstan-type Row array{line: Shown, group: string, which: string, old: string, new: string, kind: 'same'|'counted'|'add'|'change'|'remove'|'pick'}
+ * @phpstan-type Row array{line: Shown, group: string, which: string, about: string, old: string, new: string, kind: 'same'|'counted'|'add'|'change'|'remove'|'pick'}
  */
 final class PageMarks
 {
@@ -141,7 +141,7 @@ final class PageMarks
         $kind = $this->asked[$id] ?? ($pair['old'] === $pair['new'] ? 'same' : 'counted');
         $change = $kind === 'add' ? array_find($this->changes->changes, static fn (array $change): bool => self::lineOf($change) === $id) : null;
 
-        return ['line' => $row['line'], 'group' => $row['group'], 'which' => $this->numbers[$id] ?? $change['id'] ?? '', 'old' => $pair['old'], 'new' => $pair['new'], 'kind' => $kind];
+        return ['line' => $row['line'], 'group' => $row['group'], 'which' => $this->numbers[$id] ?? $change['id'] ?? '', ...$pair, 'kind' => $kind];
     }
 
     /**
@@ -154,6 +154,9 @@ final class PageMarks
         [$old, $new] = [$this->was[$id]['line'] ?? null, $this->is[$id]['line'] ?? null];
         $about = static fn (array $line): string => implode(' · ', array_filter([$line['who'], $line['about']]));
         $says = static fn (?array $line): string => $line === null ? '' : implode(' · ', array_filter([$line['says'], $line['more'], $line['note']]));
+        if ($new !== null && ($this->asked[$id] ?? '') === 'pick') {
+            return ['about' => $about($new), 'old' => '', 'new' => $says($new)]; // a question had no answer before
+        }
         if ($old !== null && $new !== null && $about($old) !== $about($new)) {
             // "First payment, 50%" and "First payment, 40%": the name holds a part of the value.
             $whole = static fn (array $line): string => implode(' · ', array_filter([$about($line), $says($line)]));

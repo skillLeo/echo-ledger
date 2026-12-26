@@ -404,6 +404,16 @@ it('begins again with a list that is not from this page, and never fails on it',
     'its own condition' => ['[{"id":"a","kind":"remove","why":"want","line":"live","only_if":["a"]}]'],
 ]);
 
+it('reads no list that is larger than anybody can type', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $large = '['.str_repeat(' ', 65_536).']';
+    foreach ([['do' => 'list'], ['do' => 'put:0'], ['answer' => 'changes', 'name' => 'James Carter']] as $press) {
+        pagePost($token, [...pageForm(pageGet($token)), 'changes' => $large, ...$press])->assertStatus(422)->assertDontSee($large, false);
+    }
+    expect(pagePresses($w))->toBe(['sent'])->and(fn () => PageChanges::read($w['door']->page($w['page']), $large, []))->toThrow(Refused::class, 'too much');
+});
+
 it('never fails on a step that is not there', function (string $do) {
     $w = pageWorld();
     $token = pageLink($w);

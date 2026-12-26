@@ -30,8 +30,11 @@
                     <label class="ask" for="name">{{ $say('name') }}</label>
                     <input class="field" id="name" name="name" type="text" dir="auto" maxlength="120" autocomplete="name" enterkeyhint="send" required value="{{ $wrote['name'] ?? $signed }}" @if (in_array($note, ['no_name', 'long_name'], true)) aria-invalid="true" aria-describedby="note" @endif>
                     <button class="btn main" name="answer" value="changes">@include('agreement.after.icon', ['icon' => 'send'])<span>{{ $counted('send') }}</span></button>
-                    <p class="t2">{{ $toSign ? $say('if_all_sign') : ($isForTwo ? $counted('if_all') : $say('if_all_more')) }} @unless ($toSign){{ $say('asked_again') }}@endunless</p>
+                    <p class="t2">{{ $toSign ? $say('if_all_sign') : ($isForTwo ? $counted('if_all') : $say('if_all_more')) }}</p>
                 </form>
+                @unless ($toSign)
+                    <p class="t2">{{ $say('asked_again') }}</p>
+                @endunless
                 <a class="btn" href="{{ $back }}">{{ $say($answered === 'changes' ? 'keep' : 'take_changes') }}</a>
             @elseif ($has)
                 <form id="page" method="post" action="{{ $here(['lang' => $language]) }}">
@@ -66,19 +69,18 @@
                 <ul>
                     @foreach ($group['lines'] as $row)
                         @php($line = $row['line'])
-                        @php($about = implode(' · ', array_filter([$line['who'], $line['about']])))
                         <li class="has-pen">
                             @if ($group['group'] === 'tasks' && $line['who'] !== '')
                                 <span class="face" aria-hidden="true">{{ mb_strtoupper(mb_substr($line['who'], 0, 1)) }}</span>
                             @endif
                             @if (in_array($row['kind'], ['same', 'counted'], true))
                                 @if ($group['group'] === 'price_dates')
-                                    @if ($about !== '')
-                                        <span class="k">{{ $about }}</span>
+                                    @if ($row['about'] !== '')
+                                        <span class="k">{{ $row['about'] }}</span>
                                     @endif
                                     <span class="v">{{ $row['kind'] === 'counted' ? $row['old'] : $line['says'] }}</span>
                                 @else
-                                    <span class="says">@if ($line['who'] !== '')<b>{{ $line['who'] }}</b> · @endif{{ $row['kind'] === 'counted' ? $row['old'] : $line['says'] }}</span>
+                                    <span class="says">@if ($line['who'] !== '' && $row['about'] !== '')<b>{{ $line['who'] }}</b> · @endif{{ $row['kind'] === 'counted' ? $row['old'] : $line['says'] }}</span>
                                 @endif
                                 @if ($row['kind'] === 'counted')
                                     <span class="s counted">{{ str_replace(':what', $row['new'], $say('with_changes')) }}</span>
@@ -88,12 +90,12 @@
                                     @endforeach
                                 @endif
                             @else
-                                @if ($about !== '')
-                                    <span class="k">{{ $about }}</span>
+                                @if ($row['about'] !== '')
+                                    <span class="k">{{ $row['about'] }}</span>
                                 @endif
                                 @include('agreement.after.pair', ['old' => $row['old'], 'new' => $row['new']])
                             @endif
-                            <button class="pen" form="edit" name="do" value="line:{{ $row['which'] }}" aria-label="{{ str_replace(':what', $about !== '' ? $about : $line['says'], $say('edit_line')) }}">@include('agreement.after.icon', ['icon' => 'pen'])</button>
+                            <button class="pen" form="edit" name="do" value="line:{{ $row['which'] }}" aria-label="{{ str_replace(':what', $row['about'] !== '' ? $row['about'] : $line['says'], $say('edit_line')) }}">@include('agreement.after.icon', ['icon' => 'pen'])</button>
                         </li>
                     @endforeach
                 </ul>

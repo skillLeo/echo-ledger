@@ -20,6 +20,9 @@ final readonly class PageChanges
     /** So many changes one answer takes (Body). */
     public const MOST = 20;
 
+    /** A longer list is refused before anything reads it. Twenty changes of 500 letters each are less. */
+    private const BYTES = 64 * 1024;
+
     /** @var array<string, mixed> the page as they ask for it: their yes is for exactly this one */
     public array $body;
 
@@ -49,6 +52,9 @@ final readonly class PageChanges
      */
     public static function read(Page $page, string $json, array $picks): self
     {
+        if (strlen($json) > self::BYTES) {
+            throw new Refused(Reason::TooMuch);
+        }
         $changes = $json === '' ? [] : PageText::read($json);
 
         return self::of($page, is_array($changes) && array_is_list($changes) ? $changes : throw new Refused(Reason::UnknownChange), $picks);

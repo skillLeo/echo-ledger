@@ -9,11 +9,13 @@
     @unless ($isAgreed)
         <p class="lead">{{ $say($answered === 'yes' ? 'waits' : 'nothing_agreed') }}</p>
     @endunless
+    @if ($count > 0)
+        <p class="t2">{{ $toSign ? $say('if_all_sign') : ($isForTwo ? str_replace(':count', (string) $count, $say('if_all_'.$form)) : $say('if_all_more')) }}@unless ($toSign) {{ $say('asked_again') }}@endunless</p>
+    @endif
     @foreach ($count > 0 ? array_slice($standing, 1) : $standing as $sentence)
         <p class="{{ $isAgreed && $loop->first ? 'lead' : 't2' }}">{{ $sentence }}</p>
     @endforeach
     @if ($count > 0)
-        <p class="t2">{{ $toSign ? $say('if_all_sign') : ($isForTwo ? str_replace(':count', (string) $count, $say('if_all_'.$form)) : $say('if_all_more')) }}@unless ($toSign) {{ $say('asked_again') }}@endunless</p>
         @include('agreement.after.marks', ['canEdit' => false])
     @endif
     @if (($steps = $look->steps()) !== [])

@@ -6,6 +6,8 @@
     $typed = $sheet['typed'];
     $is = fn (string $name): string => $typed[$name] ?? '';
     $asksFor = array_keys($sheet['fields']);
+    // Beside offered answers the rest is for "Something else" only. It stays in view when something is missing in it.
+    $other = $sheet['offered'] !== [] && $note === null ? ' other' : '';
     $isBad = fn (string ...$notes): string => in_array($note, $notes, true) ? ' aria-invalid="true" aria-describedby="note"' : '';
 @endphp
 <form id="edit" class="shut-it" method="post" action="{{ $here(['lang' => $language]) }}">
@@ -61,14 +63,14 @@
             <label class="pick"><input type="radio" name="f[offer]" value="other" @checked($is('offer') === 'other')><span>{{ $say('another_answer') }}</span></label>
         </fieldset>
     @endif
-    <fieldset class="why">
+    <fieldset class="why{{ $other }}">
         <legend class="hear">{{ $say('no_kind') }}</legend>
         @foreach (['said', 'want'] as $why)
             <label class="pick"><input type="radio" name="f[why]" value="{{ $why }}" @required($sheet['offered'] === []) @checked($is('why') === $why)><span>{{ $say('kind_'.$why) }}</span></label>
         @endforeach
     </fieldset>
     @if ($asksFor !== [])
-        <fieldset class="fields">
+        <fieldset class="fields{{ $other }}">
             <legend class="ask">{{ $say('fix') }}</legend>
             @if (count(array_intersect($asksFor, ['money', 'percent'])) === 2)
                 <p class="t2">{{ $say('one_is_enough') }}</p>
@@ -92,7 +94,7 @@
         </fieldset>
     @endif
     @if ($sheet['conditions'] !== [] && ($asksFor !== [] || $sheet['isNew']))
-        <details class="only" @if (($typed['only_if'] ?? []) !== []) open @endif>
+        <details class="only{{ $other }}" @if (($typed['only_if'] ?? []) !== []) open @endif>
             <summary>@include('agreement.after.icon', ['icon' => 'link'])<span>{{ $say('only') }}</span></summary>
             @foreach ($sheet['conditions'] as $id => $condition)
                 <label class="pick"><input type="checkbox" name="f[only_if][]" value="{{ $id }}" @checked(in_array($id, $typed['only_if'] ?? [], true))><span>{{ $condition }}</span></label>
@@ -106,8 +108,8 @@
         @if ($note === 'is_question' || ($asksFor === [] && ! $sheet['isNew']))
             <button class="btn" name="do" value="question" formnovalidate>{{ $say('ask_it') }}</button>
         @endif
-        @if ($sheet['canGo'])
-            <button class="btn" name="do" value="out:{{ $sheet['which'] }}">{{ $say('line_out') }}</button>
-        @endif
     </div>
+    @if ($sheet['canGo'])
+        <button class="btn" name="do" value="out:{{ $sheet['which'] }}">{{ $say('line_out') }}</button>
+    @endif
 </form>
