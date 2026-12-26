@@ -3,18 +3,21 @@
 // NOT_PLAYED, below). With --real the voices of the call go out to real companies, which costs money (way-out.mjs).
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { request as askPlain } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { PretendEngines } from '../madad-pretend-engines/server.mjs';
 import { CALLS, readCall, TEST_CALL } from './call.mjs';
 import { checksOf, MISSING, table, timeTable } from './checks.mjs';
 import { earsAway, FAULTS } from './faults.mjs';
 import { build, Machine, timesIn } from './machine.mjs';
 import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
+import { everyTime, heardTable, hearLines, HEARS, readLines } from './hear.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
 import { addresses, keep, play as playInto, start, stop, whoSpeaks } from './stand.mjs';
-import { companiesOf } from './way-out.mjs';
+import { companiesOf, WayOut } from './way-out.mjs';
 
 const PRETENDS = [
   'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
@@ -55,6 +58,8 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
                --assemblyai-may-hear-me     a person speaks, who has said yes, and training is switched off at AssemblyAI
   play       plays the call "${TEST_CALL}", or the folder of --call, into what stands in --folder, and says what must be seen
   stop       ends what stands in --folder, and looks that nothing is left
+  hear       asks Soniox and AssemblyAI, and nobody else, what they hear in the single lines of --folder (lines.json, and a WAV for
+             each; only voices of a computer): --real soniox,assemblyai, --only <beginning of names>, --tries (2 when left out)
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud
   --call     which of them, with a comma between (all when left out)
   --fault    what goes wrong in the call "${CALLS[0]}": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
@@ -217,6 +222,38 @@ async function voices({ call: names, folder, voices: file }) {
   }
 }
 
+/** Single lines, to two companies and nobody else: which of them is really hard to hear. */
+async function hear({ folder, real = '', practice, only, tries = '2', 'most-usd': most = '0.10' }) {
+  if (!folder) throw new Error('say with --folder where the lines are');
+  if (real !== HEARS.join()) throw new Error(`only Soniox and AssemblyAI hear single lines: --real ${HEARS.join()}`);
+  const [most_usd, times] = [Number(most), Number(tries)];
+  if (!(most_usd > 0 && most_usd <= 0.5)) throw new Error('--most-usd is more than 0 and at most 0.50 for single lines');
+  if (!(Number.isInteger(times) && times > 0 && times <= 5)) throw new Error('--tries is a number from 1 to 5');
+  const keys = keysOf(HEARS, practice);
+  const lines = readLines(resolve(folder), only);
+  // Whatever is none of the two ends here. In a practice they are here too, and hear the same in every line.
+  const here = await PretendEngines.start({ port: 0, answers: [{ text: 'I can pay 50% first.' }] });
+  const ask = practice && ((options, came) => askPlain({ ...options, agent: false, host: '127.0.0.1', port: here.port, headers: { ...options.headers, host: `127.0.0.1:${here.port}` } }, came));
+  const way = await WayOut.start({ keys, most_usd, pretend: here.port, ...(ask && { ask }) });
+  const standing = { stop: () => Promise.all([way.close(), here.close()]) };
+  running.add(standing);
+  try {
+    const rows = await hearLines({ port: way.port, lines, tries: times, terms: readCall(TEST_CALL).names.flatMap(({ forms }) => forms) });
+    const text = JSON.stringify({ practice: Boolean(practice), usd: way.usd(), rows }, null, 1);
+    if (way.secrets().some((key) => text.includes(key))) throw new Error('a key stands in what was heard, so nothing is written');
+    const file = join(resolve(folder), `heard-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+    writeFileSync(file, text);
+    console.log([
+      heardTable(rows), '', ...[['red every time, the two disagree', 'they disagree'], ['clear every time, both right', 'both right'], ['never take it, both wrong', 'BOTH WRONG']].map(([what, says]) => `${what}: ${everyTime(rows, says).join(', ') || 'no line'}`),
+      practice ? 'a practice: nobody real was asked, and it cost nothing' : `at most $${way.usd().toFixed(3)}; nobody but these two was asked`, `in ${file}`,
+    ].join('\n'));
+    return rows.some(({ says }) => says === 'no answer') ? 1 : 0;
+  } finally {
+    await standing.stop();
+    running.delete(standing);
+  }
+}
+
 /** What somebody has just seen at Groq. */
 function numberOf(left) {
   if (left !== undefined && !/^\d+$/.test(left)) throw new Error('--groq-left is a whole number');
@@ -261,6 +298,7 @@ const { positionals, values } = parseArgs({
     call: { type: 'string' }, fault: { type: 'string', default: 'none' }, folder: { type: 'string' }, built: { type: 'boolean', default: false },
     real: { type: 'string' }, practice: { type: 'boolean', default: false }, 'most-usd': { type: 'string' }, voices: { type: 'string' },
     'assemblyai-may-hear-me': { type: 'boolean', default: false }, 'groq-day': { type: 'string' }, 'groq-left': { type: 'string' },
+    only: { type: 'string' }, tries: { type: 'string' },
   },
 });
 // The keeper has an end of its own: it closes everything and counts before it goes. So has the start, which ends the keeper.
@@ -274,6 +312,7 @@ if (positionals.join() === 'run') {
     return error.exit_code;
   });
 }
+else if (positionals.join() === 'hear') process.exitCode = await hear(values).catch((error) => { console.error(error.message); return 1; });
 else if (positionals.join() === 'voices') await voices(values);
 else if (positionals.join() === 'build') await build();
 else if (['start', 'play', 'stop', 'keep'].includes(positionals.join())) process.exitCode = await stand(positionals[0], values).catch((error) => { console.error(error.message); return error.exit_code ?? 1; });
