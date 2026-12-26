@@ -1,0 +1,6 @@
+com.echoledger.mobile.core.PlanStateTest
+com.echoledger.mobile.core.VendorNamesTest
+com.echoledger.mobile.overlay.PillWindowTest
+com.echoledger.mobile.overlay.TouchTargetsTest
+com.echoledger.mobile.ui.LargeTextRowsTest
+com.echoledger.mobile.ui.v2.*
