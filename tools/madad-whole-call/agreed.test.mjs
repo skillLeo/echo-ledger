@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { keptOf, noYesOf, numbersIn } from './agreed.mjs';
+import { CALLS, looksOf, readCall, TEST_CALL } from './call.mjs';
 
 const TOPIC = { id: 'c-1', names: { en: 'mobile app', ar: 'mobile app', ur: 'mobile app' } };
 const price = (value) => ({ kind: 'amount', value, unit: 'SAR' });
@@ -58,3 +59,27 @@ for (const [name, wrong, says_it] of [
 ]) test(`found: ${name}`, () => assert.match(noYesOf({ ...will_see, ...wrong }).join('; '), says_it));
 
 test('numbers are read in every writing', () => assert.deepEqual(['2,000 SAR', '٢٬٠٠٠ ريال', '۲۰۰۰', '1,250.50', 'none'].map(numbersIn), [[2_000], [2_000], [2_000], [1_250.5], []]));
+
+/**
+ * What the pretend checking model says about a topic that it cannot know. The relay gives it the topics of the file that have a
+ * fact, and those that came up in the call (c-1, …), and throws the whole answer away when it names another one. A new topic has
+ * the name that was spoken, in the language of the line.
+ */
+function unknownTopicsOf(call) {
+  const known = new Set([call.file.agreed, ...(call.file.also ?? [])].map(({ topic }) => topic));
+  const came_up = [];
+  return call.lines.filter(({ look }) => look).flatMap(({ n, side, text, look }) => {
+    const { facts, new_topics } = JSON.parse(looksOf({ ...call, lines: [{ side, text, look }] })[0].writes);
+    const faults = new_topics.flatMap(({ names }) => {
+      const [[language, name], ...more] = Object.entries(names);
+      if (!came_up.includes(name)) known.add(`c-${came_up.push(name)}`);
+      return more.length || language !== call.sides[side].speaks || !text.toLowerCase().includes(name.toLowerCase()) ? [`line ${n} calls a new topic ${JSON.stringify(names)}`] : [];
+    });
+    const keys = new_topics.map(({ key }) => key);
+    return [...faults, ...facts.filter(({ topic }) => !known.has(topic) && !keys.includes(topic)).map(({ topic }) => `line ${n} names ${topic}`)];
+  });
+}
+
+for (const name of [...CALLS, TEST_CALL].filter((one) => readCall(one).file)) {
+  test(`the pretend model names only topics that it was given: ${name}`, () => assert.deepEqual(unknownTopicsOf(readCall(name)), []));
+}

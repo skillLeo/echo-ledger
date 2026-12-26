@@ -74,17 +74,19 @@ function waysToWrite(text) {
 /**
  * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
  * write in digits. A line without a `look` is small talk to it. A `new_topic` is one that no fact of the file is about yet: it
- * has the name that was spoken. `f` is the price of the line when it is not the first fact: "Yes, five thousand" has a yes before it.
+ * has the name that was spoken, in the language of the line. A later line in another language calls it `c-1`, as the relay
+ * does. A `topic` that the relay did not give to the model makes the whole answer worth nothing: no offer comes.
+ * `f` is the price of the line when it is not the first fact: "Yes, five thousand" has a yes before it.
  * It translates too: with `by_model`, or as the live engine does it. And it writes the sentence `say` when a price has changed.
  * With `voices` a real engine writes the line, with its own commas and digits: then it is known by its first three words.
  */
 export function looksOf(call, { voices = false } = {}) {
-  const answer = ({ topic, new_topic, ...look } = {}) => JSON.stringify({
+  const answer = ({ topic, new_topic, ...look } = {}, language) => JSON.stringify({
     act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
-    includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { en: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
+    includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { [language]: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
   const about = call.lines.filter((line) => line.look).flatMap((line) => [line.text.split(NUMBER)[0], ...(voices ? waysToWrite(line.text) : [])].map((begins) => ({
-    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look),
+    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look, call.sides[line.side].speaks),
   })));
   const translations = call.lines.filter((line) => line.by_model ?? line.translated).map((line) => ({ engine: MODEL, asks: `<line>\n${line.text}\n</line>`, writes: line.by_model ?? line.translated }));
   // A card asks for a sentence: what is spoken, and under it what it means (services/assist-relay/src/checks/say.rs).
