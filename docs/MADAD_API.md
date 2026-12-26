@@ -1546,6 +1546,10 @@ Every answer is the whole state, so an app draws the screen from the last one:
 
 `App\Services\Madad\OldCalls` is behind these addresses and behind the part over a project's recordings on the website.
 
+Papers of a project that wait for a yes to their price are on the website only (`App\Services\Madad\OldPapers`): the same yes for the
+`usd` that was shown, and the same refusals, with 409 `price_changed` (it brings the new `price`) and 409 `not_enough_credits` (what is
+left of this month's AI credits is less than the papers cost; nothing was read and nothing was paid).
+
 ## MM-16
 
 No address yet.

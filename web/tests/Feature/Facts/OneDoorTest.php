@@ -46,8 +46,12 @@ const ONE_DOOR_CALLERS = [
     'app/Models/CaptureSession.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
-    // Their own page after a call, and what they typed in place of a value.
-    'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
+    // Their own page after a call.
+    'app/Services/Madad/AfterCall.php',
+    // The draft of a page after a call, which only its owner sees: made from the facts of their own call.
+    'app/Services/Madad/Agreed/Draft/PageMaker.php',
+    // What they typed in place of a value.
+    'app/Services/Madad/Correction.php',
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
     'app/Services/Madad/OldCalls.php',
     // Papers that wait for a yes to their price: what each costs and how far its reading is; no fact's words.
@@ -58,6 +62,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The sentences before a call: what they are made from, the check of each one, and the one question for them.
     'app/Services/Madad/Pack/SentenceCheck.php', 'app/Services/Madad/Pack/SentencePoint.php', 'app/Services/Madad/Pack/Sentences.php',
+    // The same draft: which of the call's people its owner is.
+    'app/Services/Madad/PageDrafts.php',
     // The PDF of a page that everybody said yes to: the page of the ids it was asked with, and no other row.
     'app/Services/Madad/Papers/AgreedPapers.php',
     // The person's own list of people, and the page of one of them.
