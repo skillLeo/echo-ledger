@@ -270,6 +270,11 @@ try {
   check(existsSync(a.file) && sha256(a.file) === a.sha, `${next} is installed over ${old}; recording A is untouched`, "Recording A changed or is gone after the installation.");
   check(b.wav > 32000 * 30, `recording B was cut off by the update; ${Math.round((b.wav - 44) / 32000)} s of it are on the disk`, `Recording B has only ${b.wav} bytes of sound after the installation.`);
   if (!windows) {
+    // Only builds of main, v1.1 and a v* tag carry our identity. macOS takes any other one for a foreign app and keeps the
+    // sign-in from it: such a file is never released, and nothing after this would say anything about the update.
+    if (/^Signature=adhoc/m.test(spawnSync("codesign", ["-dv", macApp], { encoding: "utf8" }).stderr)) {
+      throw new Error("This Mac file has no signature of ours: it was not built on v1.1 or a tag. Not a file to release, and not one to try the update with.");
+    }
     const same = requirement() === oldRequirement;
     facts.sameSignature = same;
     (same ? pass : note)(same ? "the new Mac app has the old one's signature, so macOS keeps its permissions" : `The new Mac app has another signature than ${old}: macOS takes it for another app.`);
