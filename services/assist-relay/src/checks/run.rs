@@ -85,6 +85,8 @@ pub struct Kit {
     server: OnceLock<Arc<InternalApi>>,
     /// The sentences that are tried at the same moment ([`super::try_it`]).
     pub(super) tries: Semaphore,
+    /// Whether check 4 shows its cards here whatever the crate says.
+    days_off: bool,
 }
 
 impl Kit {
@@ -106,7 +108,16 @@ impl Kit {
     fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
         let say = SayModel::on(base, key.clone(), config, costs, look.connections());
-        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
+        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE), days_off: false }
+    }
+
+    /// The same with the cards of check 4, also while no call shows them: for their tests.
+    pub fn with_days_off(self) -> Self {
+        Kit { days_off: true, ..self }
+    }
+
+    fn checks(&self) -> Checks {
+        if self.days_off { Checks::with_days_off() } else { Checks::new() }
     }
 
     /// Looks up a public fact on the web for a call, with its money and its counts.
@@ -341,6 +352,7 @@ impl CallChecks {
     pub fn new(kit: Arc<Kit>, whose: Whose, money: Money, kinds: Kinds) -> Self {
         let door = Door::new(kit.asks.clone(), kit.rooms.clone(), &kit.look.books(), money.clone(), kinds.clone());
         CallChecks {
+            checks: kit.checks(),
             kit,
             whose,
             door,
@@ -356,7 +368,6 @@ impl CallChecks {
             left_ms: 0,
             file_id: None,
             lost: None,
-            checks: Checks::new(),
             looks: None,
             facts: Facts::new(),
             sayings: None,
@@ -433,7 +444,7 @@ impl CallChecks {
     }
 
     fn know_nothing(&mut self) {
-        self.checks = Checks::new();
+        self.checks = self.kit.checks();
         (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk, self.no_day) = (None, None, None, None, None, None);
         self.facts = Facts::new();
         self.asked.clear();
