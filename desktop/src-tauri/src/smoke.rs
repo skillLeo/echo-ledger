@@ -590,7 +590,7 @@ fn recording_outlives_its_pages(app: &tauri::AppHandle, dir: &Path, labels: &[&'
     let wait_for = |before: &[u64], asked: bool, what: &str| -> Result<Duration, String> {
         let (started, mut last_asked) = (Instant::now(), None::<Instant>);
         loop {
-            let missing: Vec<&str> = labels.iter().zip(heard()).zip(before).filter(|((_, now), before)| now <= before).map(|((label, _), _)| *label).collect();
+            let missing: Vec<&str> = labels.iter().zip(heard()).zip(before).filter(|((_, now), before)| *now <= **before).map(|((label, _), _)| *label).collect();
             if missing.is_empty() {
                 return Ok(started.elapsed());
             }
