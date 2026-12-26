@@ -141,7 +141,7 @@ pub struct Deal {
 /// The newest word about a value that is not the deal.
 #[derive(Clone, Deserialize)]
 pub struct Last {
-    /// Missing when it was called off without a number.
+    /// Missing when it was called off without a number, and when nobody has looked at what was read: then the proof is missing too.
     #[serde(default, deserialize_with = "maybe")]
     pub value: Option<Worth>,
     /// As in a deal.

@@ -154,6 +154,41 @@ it('speaks of a promise only with what somebody has looked at', function (Closur
     }, []],
 ]);
 
+it('asks who made it, and takes only the hand of the person for a look', function (array $made, bool $isUsed) {
+    ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
+    packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 770, 'unit' => 'riyal'], ...$made]);
+    $pack = (string) json_encode(CallPack::of($file->fresh()));
+
+    expect([str_contains($pack, '770'), str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
+})->with([
+    'read in a finished call' => [['made_by' => 'after_call'], false],
+    'read in an old call' => [['made_by' => 'import'], false],
+    'heard while they talked' => [['made_by' => 'live'], false],
+    'the person wrote it' => [['made_by' => 'user'], true],
+    'the person said Right' => [['verdict' => 'right', 'confirmed_at' => '2026-12-20 10:00'], true],
+    'not important to them' => [['verdict' => 'not_important'], false],
+]);
+
+it('uses what the person says to it, in whatever order the taps come', function (Closure $taps, ?int $value) {
+    ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
+    $id = packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 770, 'unit' => 'riyal']])->id;
+    $door = ProjectFacts::of($file->id, (int) $file->workspace_id, (int) $file->user_id);
+    $taps($door, $id, fn (): ?string => $door->fix($id, '660 riyals', ['kind' => 'amount', 'value' => 660, 'unit' => 'riyal'], 'en'));
+    $pack = CallPack::of($file->fresh());
+
+    expect(array_column($pack['topics'], null, 'id')['discount']['last']['value']['value'] ?? null)->toBe($value)
+        ->and(str_contains((string) json_encode($pack), '770'))->toBe($value === 770);
+})->with([
+    'nothing yet' => [fn (ProjectFacts $door, string $id, Closure $fix) => null, null],
+    'Right, two times' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $door->confirm($id)], 770],
+    'Fix' => [fn (ProjectFacts $door, string $id, Closure $fix) => $fix(), 660],
+    'Fix, and a late Right to the old one' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$fix(), $door->confirm($id)], 660],
+    'Right, then Fix' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $fix()], 660],
+    'Not important' => [fn (ProjectFacts $door, string $id, Closure $fix) => $door->notImportant($id), null],
+    'Right, then Not important' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->confirm($id), $door->notImportant($id)], null],
+    'Not important, then Right' => [fn (ProjectFacts $door, string $id, Closure $fix) => [$door->notImportant($id), $door->confirm($id)], 770],
+]);
+
 it('lets no reading close a deal', function (array $deal) {
     ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
     $row = ['topic_id' => $topics['app']->id, 'kind' => 'price', 'said_by' => 'them', 'source_type' => 'call', 'capture_session_id' => $calls['third']->id, 'transcript_id' => $calls['third']->finalTranscript->id,

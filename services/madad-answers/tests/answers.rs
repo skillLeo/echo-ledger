@@ -346,6 +346,39 @@ fn how_an_old_word_stood_is_never_hidden() {
     }
 }
 
+/// What the server read in a finished call or a paper, and nobody has looked at yet: the pack has only how it stood and when, no value and
+/// no line. Nobody is told a number for it, and an older deal is not told as sure once our side has said something newer.
+#[test]
+fn what_nobody_has_looked_at_is_not_told() {
+    let w = world();
+    let none = Call::default();
+    let logo = w.pack["topics"].as_array().unwrap().iter().position(|t| !t["last"].is_null()).unwrap();
+    let questions = ["What did we say about the logo?", "What did we agree for the logo?", "How much is the logo?", "What did I say about the logo?", "How much did you say for the logo?"];
+    let deal = json!({"value": {"kind": "amount", "value": 900, "unit": "SAR"}, "at": "2026-12-01T15:12:00+03:00", "proof": w.pack["topics"][logo]["last"]["proof"]});
+    for status in ["said", "offered", "accepted", "cancelled"] {
+        for by in [json!("me"), json!("them"), J::Null] {
+            for deal in [J::Null, deal.clone()] {
+                let mut p = w.pack.clone();
+                let topic = &mut p["topics"][logo];
+                topic["last"] = json!({"status": status, "at": "2026-12-15T10:00:00+03:00"});
+                if !by.is_null() {
+                    topic["last"]["by"] = by.clone();
+                }
+                topic["deal"] = deal.clone();
+                let pack = Pack::read(p).expect("a pack without that value is still a pack");
+                // Only the other side named something since: the deal of both sides still stands, as with a value.
+                let stands = !deal.is_null() && by == "them" && ["said", "offered"].contains(&status);
+                for (text, asker) in questions.iter().flat_map(|q| [(*q, By::Them), (*q, By::Me)]) {
+                    let a = ask(Some(&pack), &none, &w.today, "en", asker, text, &asks());
+                    let told = matches!(a, Answer::Found(..));
+                    assert!(!told || stands, "{status} by {by}, deal {}: {text} -> {a:?}", !deal.is_null());
+                    assert!(stands || all_texts(&a).iter().all(|t| !t.contains(|c: char| c.is_ascii_digit())), "{status} by {by}: {text} -> {a:?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn what_this_call_agreed_wins_over_the_file_and_a_word_of_one_side_does_not() {
     let w = world();

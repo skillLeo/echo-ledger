@@ -92,9 +92,6 @@ class ClientFact extends Model
 
     public const MADE_BY = ['live', 'after_call', 'import', 'user'];
 
-    /** Read by code in a finished call, a voice note or a paper: nobody has looked at it yet. */
-    private const READ_LATER = ['after_call', 'import'];
-
     /**
      * Only `ok` is used. `waiting`: its words were edited or read again and the gates have not run on them yet. `changed`: another
      * price than the one its thing has, and no word that says so; it waits for the person ("Which one is right?"). `gone`: such a
@@ -165,12 +162,12 @@ class ClientFact extends Model
 
     /**
      * The person said "Right" or fixed it, or it is their own entry, or both sides said yes to a read back while they talked.
-     * What code read afterwards in a finished call or in a paper is not checked before that, however sure its words look: it
-     * is shown with these words, and no deal, no comparison, no answer and no sentence is made of it.
+     * Whatever code read, in a finished call, a voice note or a paper, is not checked before that, however sure its words look:
+     * it is shown with these words, and no deal, no comparison, no answer and no sentence is made of it.
      */
     public function isChecked(): bool
     {
-        return in_array($this->verdict, ['right', 'fixed'], true) || $this->closed_by !== null || ! in_array($this->made_by, self::READ_LATER, true);
+        return in_array($this->verdict, ['right', 'fixed'], true) || $this->closed_by !== null || $this->made_by === 'user';
     }
 
     /** @return array<string, string> */
