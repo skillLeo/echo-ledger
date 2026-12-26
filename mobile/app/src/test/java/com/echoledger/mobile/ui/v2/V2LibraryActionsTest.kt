@@ -192,6 +192,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithContentDescription("More").performClick()
         click("Keep forever")
         bulk("keep")
+        awaitSelectionClosed()
         // Now kept on the server: the menu offers Delete with plan, and no longer Keep forever.
         server.on(
             "GET",
