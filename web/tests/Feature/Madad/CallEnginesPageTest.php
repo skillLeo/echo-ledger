@@ -213,6 +213,24 @@ it('switches a complete row on and off, and says who did it and when', function 
         ->toBe(['Engines for calls: pretend-ear-1 off, 3 s', 'Engines for calls: pretend-ear-1 on, 8 s']);
 });
 
+it('writes a line of its own into the log for each row and each company, also when all change at once', function () {
+    openEngines();
+    $this->signInAsAdmin();
+    $engines = app(Engines::class);
+    $log = fn (): array => AuditEvent::query()->where('event', 'settings_changed')->orderBy('id')->pluck('summary')->all();
+
+    $page = ($this->openPage)();
+    $rows = array_map(fn (array $row): array => ['on' => false, 'seconds' => $row['seconds'] === 8 ? 7 : $row['seconds'] + 1], $page->get('shown')['rows']);
+    $since = array_map(fn (): string => '2026-12-01', $page->get('shown')['since']);
+    $page->fillForm(['rows' => array_combine(array_map(fn (string $id): string => str_replace('.', '__', $id), array_keys($rows)), $rows), 'since' => $since])
+        ->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
+
+    $said = array_map(fn (string $id, array $row): string => "Engines for calls: {$engines->row($id)['model']} off, {$row['seconds']} s", array_keys($rows), $rows);
+    expect(count($rows))->toBeGreaterThan(3)->and(count($since))->toBeGreaterThan(0)
+        ->and(array_slice($log(), count($since)))->toBe($said)
+        ->and(array_slice($log(), 0, count($since)))->each->toMatch('/^Engines for calls: [^·]+: training off since 2026-12-01$/');
+});
+
 it('changes nothing and says so when nothing was changed', function () {
     openEngines();
     $this->signInAsAdmin();

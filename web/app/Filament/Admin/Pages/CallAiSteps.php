@@ -152,8 +152,11 @@ class CallAiSteps extends Page
             // Only what was changed here, over the row as it is saved now: somebody else may have changed the rest since.
             $saved = self::saved($id, $steps);
             $row = array_replace($saved, array_diff_assoc($now, $before));
-            if ($row !== $saved) {
-                [$rows[$id], $were[$id]] = [$row, $saved];
+            // Saved as on with a number out of its range, it stands here as off. What stands here is saved, or a wider range
+            // later would switch it on by itself.
+            $isOffOnlyHere = ! $now['on'] && self::outOfRange($id, $steps) !== [];
+            if ($row !== $saved || $isOffOnlyHere) {
+                [$rows[$id], $were[$id]] = [$row, $isOffOnlyHere ? ['on' => true] + $saved : $saved];
             }
         }
         // One that is on already asks nothing while its model is off, and must not keep the others from being switched off.
