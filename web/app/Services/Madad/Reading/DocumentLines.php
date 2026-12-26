@@ -49,6 +49,11 @@ final class DocumentLines
     /** The longest place a fact can keep (its column `line_ref`). */
     private const MAX_REF = 64;
 
+    /** A year in the head of a column; and how long such a head is in a text without tabs, or a word beside a number in a row. */
+    private const YEAR = '(?:19|20)\p{Nd}{2}';
+
+    private const HEAD_LENGTH = 40;
+
     /** A line this long, and nearly as long as the longest one of its page, was broken by the edge of the paper. */
     private const WRAPPED = 45;
 
@@ -240,7 +245,8 @@ final class DocumentLines
                 $isHead = $isFirst && $heads !== [];
                 $first = array_key_first($cells);
                 foreach ($cells as $column => $cell) {
-                    $with = $isHead || $column === $first ? [] : [[$heads[$first] ?? null, $cells[$first]]];
+                    $with = $isHead || $column === $first ? [] : [[$heads[$first] ?? null, $cells[$first]], ...array_map(
+                        static fn (string $at): array => [$heads[$at] ?? null, $cells[$at]], self::beside($cells, $first, $column, $heads !== []))];
                     $parts = [...$with, [$isHead ? null : $heads[$column] ?? null, $cell]];
                     self::sayAgain($again, array_map(static fn (?SheetCell $said): string => $said->text ?? '', [...array_merge(...$with), end($parts)[0]]));
                     // What a cell shows is sure, unless the sheet can show something else there.
@@ -256,6 +262,21 @@ final class DocumentLines
     }
 
     /**
+     * The columns whose words say more about a number in the same row: "per copy", "without tax". Another number is another fact,
+     * and a cell with words alone needs none.
+     *
+     * @param  array<string, SheetCell>  $cells
+     * @return list<string>
+     */
+    private static function beside(array $cells, string $first, string $column, bool $isTable): array
+    {
+        $isNumber = static fn (SheetCell $cell): bool => preg_match('/\p{Nd}/u', $cell->text) === 1;
+
+        return ! $isTable || ! $isNumber($cells[$column]) ? [] : array_values(array_filter(array_keys($cells), static fn (string $at): bool => $at !== $first && $at !== $column
+            && ! $isNumber($cells[$at]) && mb_strlen($cells[$at]->text) <= self::HEAD_LENGTH));
+    }
+
+    /**
      * The lines of a text with words in them, by their number. A sentence the paper's edge broke is one line again, with the
      * number of its first; a row of a table gets the heads of its columns.
      *
@@ -267,9 +288,10 @@ final class DocumentLines
     {
         $lines = explode("\n", self::plain($text));
         $longest = max([0, ...array_map(static fn (string $line): int => str_contains($line, "\t") ? 0 : mb_strlen(trim($line)), $lines)]);
+        $lines = $wraps ? $lines : self::columns($lines);
         $rows = [];
         $heads = $headAt = null;
-        $goesOn = false;
+        $goesOn = $isBroken = false;
         foreach ($lines as $i => $raw) {
             $turns = preg_match(self::TURNS, $raw) === 1;
             $chat = $wraps ? null : self::chat($raw);
@@ -280,9 +302,12 @@ final class DocumentLines
 
                 continue;
             }
-            $cells = self::split($line);
+            // Only a tab at its edge says that its first or its last cell is empty.
+            $cells = self::split($chat === null ? trim($raw, " \n\r\0\x0B") : $line);
             if (count($cells) > 1) {
-                $isFirst = $heads === null;
+                // A line without cells stood between: a cell that went on, a title, or the end of the table. Its heads stay for rows that are as wide.
+                $isFirst = $heads === null || ($isBroken && (count($heads) !== count($cells) || self::isHead($cells)));
+                $isBroken = false;
                 [$heads, $headAt] = $isFirst ? [self::heads($cells, $lines, $i), $i] : [$heads, $headAt];
                 $named = ! $isFirst && count($heads) === count($cells);
                 self::sayAgain($again, $named ? $heads : []);
@@ -293,7 +318,7 @@ final class DocumentLines
 
                 continue;
             }
-            $heads = null;
+            $isBroken = true;
             $before = array_key_last($rows);
             if ($goesOn && $before !== null && self::isNumberCut(trim($lines[$i - 1]), $line, self::isFull($lines[$i - 1], $longest))) {
                 // "5," and "000" on the next line: neither says a number anybody may use.
@@ -386,7 +411,7 @@ final class DocumentLines
         $said = [];
         foreach ($cells as [$head, $cell]) {
             if (trim($cell) !== '') {
-                $said[] = ($head === null || trim($head) === '' ? '' : rtrim(trim($head), ':').': ').trim($cell);
+                $said[] = ($head === null || trim($head) === '' ? '' : rtrim(self::withYear(trim($head)), ':').': ').trim($cell);
             }
         }
 
@@ -433,11 +458,71 @@ final class DocumentLines
         // The next row, over empty ones and the line under the heads of a text file's table.
         for ($i = $at + 1; $i < count($lines) && preg_match('/^[\s|:-]*$/u', $lines[$i]) === 1; $i++);
 
-        return count(self::split(trim($lines[$i] ?? ''))) === count($cells) ? $cells : [];
+        return count(self::split(trim($lines[$i] ?? '', " \n\r\0\x0B"))) === count($cells) ? $cells : [];
+    }
+
+    /** "Price 2027" as "Price (2027)": the year is no number of the cell under it. */
+    private static function withYear(string $head): string
+    {
+        return (string) preg_replace('/(?<![\p{Nd}(\/.-])'.self::YEAR.'(?![\p{Nd})\/.-])/u', '($0)', $head);
     }
 
     /**
-     * Two words or more, and no number.
+     * The lines of a text whose columns are made with spaces, semicolons or commas, with tabs in their place; every other line as it
+     * is. A table is only what begins with a row of heads and has as many cells in the next one, and no sentence.
+     *
+     * @param  list<string>  $lines
+     * @return list<string>
+     */
+    private static function columns(array $lines): array
+    {
+        $cut = [
+            [2, static fn (string $line): array => preg_split('/ {2,}/', trim($line)) ?: []],
+            [2, static fn (string $line): array => str_getcsv(trim($line), ';', '"', '')],
+            [3, static fn (string $line): array => str_getcsv(trim($line), ',', '"', '')],
+        ];
+        for ($at = 0; $at < count($lines); $at++) {
+            foreach (preg_match('/[\t|]/', $lines[$at]) === 1 ? [] : $cut as [$least, $split]) {
+                $heads = $split($lines[$at]);
+                if (count($heads) < $least || ! self::isHead($heads) || array_any($heads, static fn (?string $head): bool => mb_strlen((string) $head) > self::HEAD_LENGTH || preg_match('/[.!?؟۔]\s*$/u', (string) $head) === 1)) {
+                    continue;
+                }
+                $table = [];
+                for ($next = $at + 1; $next < count($lines) && self::isRow($cells = $split($lines[$next]), count($heads)); $next++) {
+                    $table[] = $cells;
+                }
+                if (array_any($table, static fn (array $cells): bool => preg_grep('/\p{Nd}/u', $cells) !== [])) {
+                    foreach ([$heads, ...$table] as $n => $cells) {
+                        $lines[$at + $n] = implode("\t", array_map(static fn (?string $cell): string => trim(str_replace("\t", ' ', (string) $cell)), $cells));
+                    }
+                    $at = $next - 1;
+
+                    break;
+                }
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * As many cells as the heads, and none that is a piece of a number: "Door,5,000" has two cells, and nobody can see that.
+     *
+     * @param  array<array-key, string|null>  $cells
+     */
+    private static function isRow(array $cells, int $many): bool
+    {
+        foreach ($cells as $n => $cell) {
+            if (preg_match('/^\s*\p{Nd}{3}(?!\p{Nd})/u', (string) $cell) === 1 && preg_match('/(?<!\p{Nd})\p{Nd}{1,3}\s*$/u', (string) ($cells[$n - 1] ?? '')) === 1) {
+                return false;
+            }
+        }
+
+        return count($cells) === $many;
+    }
+
+    /**
+     * Two words or more, and no number but a year.
      *
      * @param  array<array-key, string>  $cells
      * @param  array<array-key, SheetCell>  $kinds
@@ -445,7 +530,8 @@ final class DocumentLines
     private static function isHead(array $cells, array $kinds = []): bool
     {
         return count(array_filter($cells, static fn (string $cell): bool => trim($cell) !== '')) > 1
-            && preg_grep('/\p{Nd}/u', $cells) === []
+            && array_filter($cells, static fn (string $cell): bool => preg_match('/\p{Nd}/u', (string) preg_replace('/(?<!\p{Nd})'.self::YEAR.'(?!\p{Nd})/u', '', $cell)) === 1) === []
+            && array_filter($cells, static fn (string $cell): bool => trim($cell) !== '' && preg_match('/\p{L}/u', $cell) !== 1) === []
             && array_filter($kinds, static fn (SheetCell $cell): bool => $cell->kind !== SheetCell::TEXT) === [];
     }
 

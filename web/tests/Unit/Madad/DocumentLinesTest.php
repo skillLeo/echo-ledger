@@ -245,6 +245,39 @@ it('says the column of each value in a row of a table', function () {
         ->and(paperFact($lines, 'P1:L7', '14,000 SAR'))->toBe('offered amount 14000 SAR');
 });
 
+/** @return list<string> the lines of a text file or a pasted text */
+function rowsOfText(string $text): array
+{
+    return array_values(lineTexts(DocumentLines::ofText($text)));
+}
+
+it('keeps the heads of a table over what breaks it', function (string $text, array $rows) {
+    expect(rowsOfText($text))->toBe($rows);
+})->with([
+    'a cell that goes on in the next line' => ["Item\tQty\tPrice\nOak door with\t1\t500\nwhite frame\nWindow\t2\t700",
+        ['Item | Qty | Price', 'Item: Oak door with | Qty: 1 | Price: 500', 'white frame', 'Item: Window | Qty: 2 | Price: 700']],
+    'a title between the rows' => ["Item\tPrice\nDoor\t500\nKitchen\nTable\t900", ['Item | Price', 'Item: Door | Price: 500', 'Kitchen', 'Item: Table | Price: 900']],
+    'a second table with heads of its own' => ["Item\tPrice\nDoor\t500\nThe old list\nItem\tOld price\nDoor\t400", ['Item | Price', 'Item: Door | Price: 500', 'The old list', 'Item | Old price', 'Item: Door | Old price: 400']],
+    'a second table with more columns' => ["Item\tPrice\nDoor\t500\nPlan\nDoor\t4\t900", ['Item | Price', 'Item: Door | Price: 500', 'Plan', 'Door | 4 | 900']],
+    'an empty last cell' => ["Item\tPrice\tNote\nDoor\t500\t\nWindow\t700\twhite", ['Item | Price | Note', 'Item: Door | Price: 500', 'Item: Window | Price: 700 | Note: white']],
+    'an empty first cell' => ["Item\tQty\tPrice\nDoor\t1\t500\n\t2\t900", ['Item | Qty | Price', 'Item: Door | Qty: 1 | Price: 500', 'Qty: 2 | Price: 900']],
+    'a cell too few: nobody knows which one is missing' => ["Item\tQty\tPrice\nDoor\t1\t500\nWindow\t900", ['Item | Qty | Price', 'Item: Door | Qty: 1 | Price: 500', 'Window | 900']],
+    'a year in the head' => ["Item\tPrice 2026\tPrice 2027\nDoor\t500\t550", ['Item | Price 2026 | Price 2027', 'Item: Door | Price (2026): 500 | Price (2027): 550']],
+    'a number in the head that is no year' => ["Item\tFor 10\tFor 50\nCup\t8\t6", ['Item | For 10 | For 50', 'Cup | 8 | 6']],
+]);
+
+it('sees the columns of a text that has no tabs', function (string $text, array $rows) {
+    expect(rowsOfText($text))->toBe($rows);
+})->with([
+    'spaces' => ["Item        Price SAR\nOak door    5,000\nWindow      700", ['Item | Price SAR', 'Item: Oak door | Price SAR: 5,000', 'Item: Window | Price SAR: 700']],
+    'semicolons' => ["Item;Price\nDoor;500,50\nWindow;700", ['Item | Price', 'Item: Door | Price: 500,50', 'Item: Window | Price: 700']],
+    'commas' => ["Item,Unit,Price\nDoor,piece,500\n\"Window, white\",piece,\"1,700\"", ['Item | Unit | Price', 'Item: Door | Unit: piece | Price: 500', 'Item: Window, white | Unit: piece | Price: 1,700']],
+    'a comma inside a number is no new cell' => ["Item,Qty,Price\nDoor,5,000\nWindow,7,000", ['Item,Qty,Price', 'Door,5,000', 'Window,7,000']],
+    'sentences are no table' => ["We start on Monday, with the door, then the window\nWe end on Friday, with the floor, then the wall", ['We start on Monday, with the door, then the window', 'We end on Friday, with the floor, then the wall']],
+    'two spaces after a full stop' => ["We start on Monday.  The door is first.\nWe end on Friday.  The wall is last.", ['We start on Monday.  The door is first.', 'We end on Friday.  The wall is last.']],
+    'one row alone' => ["Item        Price\n\nThank you", ['Item        Price', 'Thank you']],
+]);
+
 it('has no heads for a table that shows none, and hides a row whose head nobody can see', function () {
     expect(lineTexts(paperLines(paperPage("Website\t5,000 SAR\nCare\t750 SAR"))))->toBe(['P1:L1' => 'Website | 5,000 SAR', 'P1:L2' => 'Care | 750 SAR']);
 
@@ -312,6 +345,24 @@ it('gives each cell of a sheet its place, its column and its row', function () {
     ])->and(paperFact($lines, "'Price list'!B7", '15 January 2027', 'date'))->toStartWith('offered date')->not->toContain('waits')
         ->and(paperFact($lines, "'Price list'!B4", '750 SAR'))->toBe('offered amount 750 SAR')
         ->and(paperFact($lines, "'Price list'!B5", '5,000 SAR'))->toBe('offered amount 5000 SAR (waits)');
+});
+
+it('says with a number of a sheet what else its row says in words', function () {
+    $cell = static fn (string $at, string $text, bool $hidden = false): SheetCell => new SheetCell('Rates', $at, SheetCell::TEXT, $text, hidden: $hidden);
+
+    $lines = DocumentLines::ofSheet(new SheetFile(PopplerTool::OK, [
+        $cell('A1', 'Work'), $cell('B1', 'Amount'), $cell('C1', 'Rate SAR'), $cell('D1', 'Note'), $cell('E1', 'Ours'),
+        $cell('A2', 'Catalogue'), $cell('B2', 'per copy'), $cell('C2', '340'), $cell('D2', 'art paper'), $cell('E2', 'too cheap', hidden: true),
+        $cell('A3', 'Cards'), $cell('B3', '1,000'), $cell('C3', '4,500'), $cell('D3', str_repeat('a long story ', 9)),
+    ]));
+
+    expect(lineTexts($lines))->toMatchArray([
+        'Rates!B2' => 'Work: Catalogue | Amount: per copy',
+        'Rates!C2' => 'Work: Catalogue | Amount: per copy | Note: art paper | Rate SAR: 340',
+        'Rates!D2' => 'Work: Catalogue | Note: art paper',
+        // Another number of the row is another fact, and a long note is a line of its own.
+        'Rates!C3' => 'Work: Cards | Rate SAR: 4,500',
+    ])->and(paperFact($lines, 'Rates!C2', 'Rate SAR: 340'))->toBe('offered amount 340 SAR per piece');
 });
 
 it('takes nothing from a sheet whose name gives an order, and keeps every place short enough', function () {
