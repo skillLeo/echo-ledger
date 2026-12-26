@@ -163,13 +163,14 @@ async fn every_name_goes_in_each_of_its_alphabets_and_one_that_is_broken_stops_n
     files.has("p_1", names);
     let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
     app.pass(SOON).await;
-    for (text, lang, told) in [("Where was he yesterday", "en", ["Yusuf", "Zentrix"]), ("وين كان أمس", "ar", ["يوسف", "Zentrix"]), ("وہ کل کہاں تھے", "ur", ["یوسف", "Zentrix"])] {
-        assert!(told(&mut app).iter().all(|told| *told == of("p_1", "Yusuf, يوسف, یوسف, Zentrix")));
+    assert_eq!(told(&mut app), [of("p_1", "Yusuf, يوسف, یوسف, Zentrix")]);
+    for (text, lang, names) in [("Where was he yesterday", "en", ["Yusuf", "Zentrix"]), ("وين كان أمس", "ar", ["يوسف", "Zentrix"]), ("وہ کل کہاں تھے", "ur", ["یوسف", "Zentrix"])] {
         relay.stage.does("mai-2.5", says(300, "5000"));
         app.line(text, lang, "").await;
         app.pass(A_MOMENT).await;
-        assert_eq!(relay.stage.asked().last().expect("an engine").names, told, "{lang}");
+        assert_eq!(relay.stage.asked().last().expect("an engine").names, names, "{lang}");
     }
+    assert_eq!(told(&mut app), []);
 }
 
 #[tokio::test]
