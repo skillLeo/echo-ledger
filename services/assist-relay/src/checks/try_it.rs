@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use madad_checks::Pack;
 use madad_core::key_facts::guess_lang;
-use madad_core::names::{NameIn, NameList};
+use madad_core::names::NameList;
 use madad_record::facts::{HeardLine, finished};
 use madad_record::keeper::rank_of_card;
 use madad_record::record::{Card, Heard, Line, Side, SideOf, State};
@@ -23,7 +23,7 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout_at};
 
-use super::pack::{Brought, Whose};
+use super::pack::{Brought, Whose, names};
 use super::run::{CallChecks, Kit, Say};
 use super::used::Kinds;
 use crate::hearing::money::Money;
@@ -102,7 +102,8 @@ pub(crate) async fn sentence(kit: &Arc<Kit>, asked: &[u8]) -> Result<Tried, NoTr
         return Err(NoTry::Unreadable);
     }
     // The names are a list of their own here. In a call the recording app has them.
-    let names = names(asked.pack, &asked.me.lang).ok_or(NoTry::Unreadable)?;
+    let names = names(asked.pack.get(), &asked.me.lang).ok_or(NoTry::Unreadable)?;
+    let names = NameList::new(&names);
     let line = line(text, &names);
     let _place = kit.tries.try_acquire().map_err(|_| NoTry::Busy)?;
     let mut micro_usd = 0;
@@ -160,27 +161,6 @@ async fn once(kit: &Arc<Kit>, asked: &Asked<'_>, line: &Line, pack: Pack) -> Onc
 
 fn message(kind: &str, data: &Value) -> Vec<u8> {
     json!({"type": kind, "data": data}).to_string().into_bytes()
-}
-
-/// The names of the pack, each first in our user's own letters. `None`: the pack cannot be read.
-fn names(pack: &RawValue, mine: &str) -> Option<NameList> {
-    #[derive(Deserialize)]
-    struct Named {
-        #[serde(default)]
-        names: Vec<Value>,
-    }
-    let read = |name: &Value| {
-        let word = |field: &str| name.get(field).and_then(Value::as_str).filter(|word| !word.is_empty()).map(str::to_owned);
-        let mut forms: Vec<String> = Vec::new();
-        for form in [mine, "en", "ar", "ur"].into_iter().filter_map(word) {
-            if !forms.contains(&form) {
-                forms.push(form);
-            }
-        }
-        Some(NameIn { id: word("id")?, kind: word("kind"), forms }).filter(|name| !name.forms.is_empty())
-    };
-    let named: Named = serde_json::from_str(pack.get()).ok()?;
-    Some(NameList::new(&named.names.iter().filter_map(read).collect::<Vec<_>>()))
 }
 
 /// What a call makes of these words when both ears have heard them.
@@ -249,8 +229,8 @@ mod tests {
 
     #[test]
     fn the_names_of_the_pack_are_known_and_a_pack_without_any_can_be_read() {
-        assert!(names(&pack(r#"{"names": [{"id": "n-1", "kind": "person", "en": "James"}, {"id": "n-2"}, 7]}"#), "ar").is_some());
-        assert!(names(&pack("{}"), "en").is_some());
-        assert!(names(&pack("7"), "en").is_none());
+        assert!(names(pack(r#"{"names": [{"id": "n-1", "kind": "person", "en": "James"}, {"id": "n-2"}, 7]}"#).get(), "ar").is_some());
+        assert!(names(pack("{}").get(), "en").is_some());
+        assert!(names(pack("7").get(), "en").is_none());
     }
 }
