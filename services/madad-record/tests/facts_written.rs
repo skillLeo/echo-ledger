@@ -436,6 +436,8 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         ("en", "The rent is four thousand, and five hundred the deposit.", "The rent is four thousand, and five hundred the deposit.", ["four thousand, and five hundred", "4,500"]),
         ("en", "We need 4 thousand and 5 hundred days.", "We need 4 thousand and 5 hundred days.", ["4 thousand and 5 hundred days", "4,500 days"]),
         ("en", "The rent is 4 thousand monthly and 5 hundred riyals.", "The rent is 4 thousand monthly and 5 hundred riyals.", ["4 thousand monthly and 5 hundred riyals", "4,500 riyals"]),
+        ("en", "The price is SAR 4000 and 5 hundred riyals.", "The price is SAR 4000 and 5 hundred riyals.", ["SAR 4000 and 5 hundred riyals", "SAR 4500 riyals"]),
+        ("en", "The rent is four thousand riyals and five hundred riyals.", "The rent is 4,500 riyals.", ["four thousand riyals and five hundred riyals", "4,500 riyals"]),
         ("ur", "قیمت 4 ہزار اور 5 سو روپے ہے۔", "قیمت 4 ہزار اور 5 سو روپے ہے۔", ["4 ہزار اور 5 سو روپے", "4,500 روپے"]),
         ("ur-Latn", "qeemat 4 hazar aur 5 sau rupay hai", "qeemat 4 hazar aur 5 sau rupay hai", ["4 hazar aur 5 sau rupay", "4,500 rupay"]),
     ] {
@@ -458,6 +460,13 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
             let states: Vec<&str> = line["facts"].as_array().expect("facts").iter().filter_map(|fact| fact["state"].as_str()).collect();
             assert_eq!(states, ["ask"], "{one} / {two}, at {heard_at}: {line}");
         }
+    }
+    // the screen writes "riyals" for "reels", and so do both buttons
+    let reels = "The price is 4000 reels and 5 hundred reels.";
+    for how in [with_ear2, with_late_ear2] {
+        let settled = of_two("en", reels, reels, how);
+        let said: Vec<&str> = settled.facts[0].readings.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!((state(&settled.facts[0]), said), ("checking", vec!["4000 riyals and 5 hundred", "4,500 riyals"]));
     }
     let settled = of_two("en", "The price is 4000 and 5 hundred riyals.", "The price is 4,500 riyals.", with_ear2);
     assert_eq!(settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.clone())).collect::<Vec<_>>(), [("clear", "4,500 riyals".to_string())]);

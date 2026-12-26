@@ -67,8 +67,7 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
             // "4 to 5 thousand riyals": the unit is said once, at the other end
             let partner = piece.range.and_then(|(other, _)| pieces.get(other));
             let unit = unit_words(text, piece.at).or_else(|| unit_words(text, partner?.at));
-            let unit = unit.map(|around| coin_inside(piece, v).unwrap_or(around));
-            match unit {
+            match coin_inside(text, piece, v).or(unit) {
                 Some((before, after)) if piece.kind == "amount" => format!("{before}{}{after}", money(v)),
                 Some((before, after)) => format!("{before}{}{after}", digits(v, false)),
                 None => heard(),
@@ -77,10 +76,18 @@ pub(super) fn button(text: &Text, pieces: &[Piece], k: usize) -> String {
     }
 }
 
-/// "4000 riyals and 5 hundred" as one number: its coin stands in the middle, and behind "4,500 riyals".
-fn coin_inside(piece: &Piece, v: f64) -> Option<(String, String)> {
+/// "4000 riyals and 5 hundred" as one number: its coin stands in the middle, and behind "4,500 riyals". As the screen writes it: "riyals" for
+/// "reels". Of "4000 riyals and SAR 5 hundred" one coin is enough.
+fn coin_inside(text: &Text, piece: &Piece, v: f64) -> Option<(String, String)> {
     let pieces = piece.core.as_ref()?.pieces.as_ref().filter(|p| p.or.is_never_clear() && p.value == v)?;
-    around_digits(v, pieces.written.as_ref()?).filter(|(before, after)| !(before.is_empty() && after.is_empty()))
+    let (before, after) = around_digits(v, pieces.written.as_ref()?).filter(|(before, after)| !(before.is_empty() && after.is_empty()))?;
+    let after = if before.is_empty() { after } else { String::new() };
+    let is_here = |place: &Span, coin: &str| piece.at.0 <= place.0 && place.1 <= piece.at.1 && text.slice(*place) == coin;
+    let usual = |words: String| match text.usual.iter().find(|(place, _)| is_here(place, words.trim())) {
+        Some((_, word)) => words.replace(words.trim(), word),
+        None => words,
+    };
+    Some((usual(before), usual(after)))
 }
 
 /// The words of a unit before and behind the number, with the space between them. `None`: no unit stands there by itself

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::Value as J;
 
 pub use crate::compare::{Doubt, compare, same, sound_alike, sounds_like_another};
+use crate::compare::same_coin;
 use crate::data::{number_words, strings};
 use crate::difflib::SequenceMatcher;
 use crate::text::{Token, digit_value, fold, is_alpha, is_decimal, is_mark, is_space, slice, strip, tokens, tokens_of};
@@ -647,6 +648,11 @@ struct OwnHundreds {
     link: HashSet<String>,
     /// کے in "کے درمیان".
     between_of: HashSet<String>,
+}
+
+/// The coin of a price, or of a number with a word behind it that may be its coin: "500 reels".
+fn coin_of(f: &Fact) -> Option<&String> {
+    f.coin.as_ref().map(|c| &c.unit).filter(|_| f.kind != "amount").or(f.unit.as_ref())
 }
 
 impl OwnHundreds {
@@ -2301,16 +2307,18 @@ impl<'a> Reader<'a> {
         let next = |n: usize, most: usize| self.number(n).map_or(most, |r| r.next.min(most));
         let (one_end, two_end) = (next(one, last + 1), next(two, end + 1));
         let behind = if let Some(late) = b.coin.as_ref().filter(|c| c.end > b.end) { self.token_at(late.end - 1)? + 1 } else { end + 1 };
+        // "4000 riyals and 5 hundred dirhams" are two, "SAR 4000 and 5 hundred riyals" may be one: many people say the coin two times
+        let is_same_coin = has_coin(a) && has_coin(b) && same_coin(coin_of(a), coin_of(b));
         let own = self.between_two(begin, behind).unwrap_or_else(|| {
             first > last + 1 && self.is_or_to(first - 1)
-                || has_coin(a) && has_coin(b)
+                || has_coin(a) && has_coin(b) && !is_same_coin
                 || self.counts_its_own(a, b, end)
                 || self.is_a_price_of_its_own(begin, behind)
                 || self.is_named(last + 1, first)
         });
         // "43 thousand the goods and 200 riyals": the other ear lost a word when it wrote 43,200
         let is_joined = (last + 1..first).all(|n| coin(n) > n || self.look(n).is_some_and(|k| k.kind == K::And));
-        let or = if own { Or::Own } else if is_joined && !self.may_name_a_second(has_coin(a), begin, behind) { Or::Hundreds } else { Or::HundredsAnd };
+        let or = if own { Or::Own } else if is_joined && !is_same_coin && !self.may_name_a_second(has_coin(a), begin, behind) { Or::Hundreds } else { Or::HundredsAnd };
         let words = |from: usize, to: usize| if from < to { slice(&self.chars, self.toks[from].start, self.toks[to - 1].end) } else { String::new() };
         let written = self.in_these_digits([one, two], x + y).map(|all| {
             let (before, after) = (words(first, two), words(one_end, last + 1));

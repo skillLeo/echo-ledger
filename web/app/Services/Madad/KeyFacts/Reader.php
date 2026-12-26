@@ -514,31 +514,37 @@ final class Reader
         $prices = ['number', 'amount'];
         [$one, $two] = [$this->lateCoin($a, $last), $this->lateCoin($b, $end)];
         // "4 thousand and 5 hundred days" may be 4,500 of them, "4000 riyals and 5 hundred days" are not
-        $isPair = in_array($a->kind, $prices, true) && (in_array($b->kind, $prices, true) || ($b->kind === 'duration' && ! $one));
+        $isPair = in_array($a->kind, $prices, true) && (in_array($b->kind, $prices, true) || ($b->kind === 'duration' && $one === null));
         if ($size === null || $y < 100 || $y >= $size || $first <= $last || $first - $last > 4 || ! $isPair) {
             return false;
         }
-        $behind = $end + ($two && $b->kind === 'number' ? 2 : 1);
+        $behind = $end + ($two !== null && $b->kind === 'number' ? 2 : 1);
         $between = $this->betweenTwo($begin, $behind);
 
         return $between !== null ? ! $between : ! ($first > $last + 1 && $this->isOrTo($first - 1))
-            && ! ($one && $two)
+            // "4000 riyals and 5 hundred dirhams" are two, "SAR 4000 and 5 hundred riyals" may be one: many people say the coin two times
+            && ! ($one !== null && $two !== null && ! Lists::all()->sameMoney($one, $two))
             && ! $this->countsItsOwn($a, $b, $end)
             && ! $this->isAPriceOfItsOwn($begin, $behind)
             && ! $this->isNamed($last + 1, $first);
     }
 
-    /** A price, or a number with a word behind it that may be its coin: "500 reels". */
-    private function lateCoin(Fact $f, int $last): bool
+    /** The coin of a price, or of a number with a word behind it that may be its coin: "500 reels". */
+    private function lateCoin(Fact $f, int $last): ?string
     {
         $late = $this->b->lateMoney;
         $v = Text::number($f->value) ?? 0;
         $word = $this->word($last + 1);
         $then = $late['only_before'][$word] ?? null;
 
-        return $f->kind === 'amount' || (($v >= $late['from'] || ($v >= $late['round'][0] && Text::mod($v, $late['round'][1]) == 0))
+        if ($f->kind === 'amount') {
+            return $f->unit ?? '';
+        }
+        $isCoin = ($v >= $late['from'] || ($v >= $late['round'][0] && Text::mod($v, $late['round'][1]) == 0))
             && isset($late['words'][$word]) && $this->joined($last + 1)
-            && ($then === null || $last + 2 >= $this->n || ! $this->joined($last + 2) || isset($then[$this->word($last + 2)])));
+            && ($then === null || $last + 2 >= $this->n || ! $this->joined($last + 2) || isset($then[$this->word($last + 2)]));
+
+        return $isCoin ? (string) $late['words'][$word] : null;
     }
 
     /** The tens behind such hundreds, "5 hundred and 50 riyals": they belong to the same number, or nobody knows. */

@@ -77,8 +77,13 @@ fn units_fit(a: &Fact, b: &Fact) -> bool {
 }
 
 fn same_money(a: &Fact, b: &Fact) -> bool {
-    let pair: HashSet<String> = [a.unit.clone().unwrap_or_default(), b.unit.clone().unwrap_or_default()].into_iter().collect();
-    a.unit == b.unit || lists().same_money.contains(&pair)
+    same_coin(a.unit.as_ref(), b.unit.as_ref())
+}
+
+/// "$" and "dollars" are one coin.
+pub(crate) fn same_coin(a: Option<&String>, b: Option<&String>) -> bool {
+    let pair: HashSet<String> = [a.cloned().unwrap_or_default(), b.cloned().unwrap_or_default()].into_iter().collect();
+    a == b || lists().same_money.contains(&pair)
 }
 
 /// Whether two facts of two readings say the same.
