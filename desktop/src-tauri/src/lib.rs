@@ -837,9 +837,20 @@ pub fn run() {
             let recovering = handle.clone();
             std::thread::spawn(move || {
                 let state = recovering.state::<AppState>();
+                let left = recovery::written_lately(&state.data_dir, chrono::Utc::now());
                 let recovery = recovery::recover(&state.data_dir, chrono::Utc::now(), &state.queue_lock);
                 if !recovery.recovered.is_empty() {
                     actions::after_recovery(&recovering, &recovery.cut_short);
+                }
+                // An update installed during a call starts the app seconds after that recording's last sound: such a one
+                // comes back a minute later, not only at the next start.
+                if left.is_empty() {
+                    return;
+                }
+                std::thread::sleep(recovery::LOOK_AGAIN_AFTER);
+                let again = recovery::recover_left(&state.data_dir, &left, chrono::Utc::now(), &state.queue_lock);
+                if !again.recovered.is_empty() {
+                    actions::after_recovery(&recovering, &again.cut_short);
                 }
             });
             commands::spawn_idle_lock(handle.clone());
