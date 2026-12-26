@@ -24197,6 +24197,114 @@
    "lang": "ur",
    "text": "بالکل نیا ہے",
    "answer": null
+  },
+  {
+   "id": "A102",
+   "lang": "en",
+   "text": "No objection.",
+   "answer": null
+  },
+  {
+   "id": "A103",
+   "lang": "en",
+   "text": "Yes, no objection.",
+   "answer": "yes"
+  },
+  {
+   "id": "A104",
+   "lang": "en",
+   "text": "Yes, no objection?",
+   "answer": null
+  },
+  {
+   "id": "A105",
+   "lang": "en",
+   "text": "Okay, no worries.",
+   "answer": "no"
+  },
+  {
+   "id": "A106",
+   "lang": "en",
+   "text": "No, no objection.",
+   "answer": "no"
+  },
+  {
+   "id": "A107",
+   "lang": "en",
+   "text": "No objection, but we need it Monday.",
+   "answer": null
+  },
+  {
+   "id": "A108",
+   "lang": "en",
+   "text": "There is no objection to the contract.",
+   "answer": null
+  },
+  {
+   "id": "A109",
+   "lang": "ar",
+   "text": "لا مانع",
+   "answer": null
+  },
+  {
+   "id": "A110",
+   "lang": "ar",
+   "text": "نعم، لا مانع",
+   "answer": "yes"
+  },
+  {
+   "id": "A111",
+   "lang": "ar",
+   "text": "نعم، لا مانع؟",
+   "answer": null
+  },
+  {
+   "id": "A112",
+   "lang": "ar",
+   "text": "لا، لا مانع",
+   "answer": "no"
+  },
+  {
+   "id": "A113",
+   "lang": "ar",
+   "text": "أكيد، ما في مانع.",
+   "answer": "yes"
+  },
+  {
+   "id": "A114",
+   "lang": "ar",
+   "text": "نعم، لا مانع، بس السعر عالي",
+   "answer": "not yet"
+  },
+  {
+   "id": "A115",
+   "lang": "ur",
+   "text": "کوئی اعتراض نہیں",
+   "answer": null
+  },
+  {
+   "id": "A116",
+   "lang": "ur",
+   "text": "ٹھیک ہے، کوئی بات نہیں۔",
+   "answer": "no"
+  },
+  {
+   "id": "A117",
+   "lang": "ur",
+   "text": "جی ہاں، کوئی اعتراض نہیں",
+   "answer": "yes"
+  },
+  {
+   "id": "A118",
+   "lang": "ur-Latn",
+   "text": "koi aitraz nahi",
+   "answer": null
+  },
+  {
+   "id": "A119",
+   "lang": "ur-Latn",
+   "text": "Haan, koi aitraz nahi",
+   "answer": "yes"
   }
  ],
  "which_day": [

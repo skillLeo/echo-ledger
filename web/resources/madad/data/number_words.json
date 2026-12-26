@@ -6885,6 +6885,14 @@
     "not confirmed",
     "not a deal"
    ],
+   "not a no": [
+    "no objection",
+    "ما في مانع",
+    "ما فيه مانع",
+    "لا مانع",
+    "کوئی اعتراض نہیں",
+    "koi aitraz nahi"
+   ],
    "not yet": [
     "inshallah",
     "insha allah",
@@ -6944,6 +6952,18 @@
     "dekhenge",
     "dekhain ge",
     "sochte hain"
+   ]
+  },
+  "answer_never_mind": {
+   "about": "'no worries', کوئی بات نہیں: said to a yes and also when nothing comes of it ('okay, never mind'), so no yes grows from it and it is no vote for a no when a line is heard again. What is a yes in any case stands in `answer`, and what is only no 'no' ('no objection') in its `not a no`",
+   "words": [
+    "no worries",
+    "no trouble",
+    "no big deal",
+    "لا بأس",
+    "کوئی بات نہیں",
+    "کوئی حرج نہیں",
+    "koi harj nahi"
    ]
   },
   "answer_short": {

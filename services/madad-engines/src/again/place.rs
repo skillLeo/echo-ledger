@@ -502,33 +502,26 @@ fn cut(line: &[Token], all: &[Token], text: &str, lang: &str) -> Range<usize> {
 /// The most words of an answer such as "no problem", which is a yes with a "no" in it.
 const ANSWER_WORDS: usize = 4;
 
-/// Answers with a "no" in them that are no "no", and that the list of `madad_core` does not know as a yes. They are no vote.
-const NOT_A_NO: &[&str] = &[
-    "no worries",
-    "no objection",
-    "no trouble",
-    "no big deal",
-    "ما في مانع",
-    "ما فيه مانع",
-    "لا مانع",
-    "لا بأس",
-    "کوئی بات نہیں",
-    "کوئی حرج نہیں",
-    "کوئی اعتراض نہیں",
-    "koi harj nahi",
-    "koi aitraz nahi",
-];
+/// Answers with a "no" in them that are no "no", and no yes for sure either: "no worries", لا مانع. They are no vote. They stand in the
+/// list that every reader has.
+fn not_a_no(lang: &str) -> Vec<Vec<String>> {
+    let meaning = &number_words()["meaning"];
+    let known = [&meaning["answer"]["not a no"], &meaning["answer_never_mind"]["words"]].map(strings).concat();
+    known.iter().map(|known| tokens(known, lang).into_iter().map(|word| word.word).collect()).collect()
+}
+
 const UNCLEAR: &str = "unclear";
 
 /// Every "yes", "no" and [`UNCLEAR`] one among these words, and which words say it. A "no" is read last, when no longer
 /// answer begins there: "no problem" is a yes. "No, problem is the price" has a comma in it and is a no.
 fn answers(words: &[Token], lang: &str) -> Vec<(&'static str, Range<usize>)> {
+    let not_a_no = not_a_no(lang);
     let mut said = Vec::new();
     let mut at = 0;
     while at < words.len() {
         let run = |many: usize| words.get(at..at + many).filter(|run| run.iter().skip(1).all(|word| word.gap.trim().is_empty()));
         let of = |many: usize| answer(&run(many)?.iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" "), Some(lang));
-        let is_unclear = |many: usize| run(many).is_some_and(|run| NOT_A_NO.iter().any(|known| tokens(known, lang).iter().map(|word| &word.word).eq(run.iter().map(|word| &word.word))));
+        let is_unclear = |many: usize| run(many).is_some_and(|run| not_a_no.iter().any(|known| known.iter().eq(run.iter().map(|word| &word.word))));
         let longer = || (2..=ANSWER_WORDS).rev();
         let (one, many) = if let Some(many) = longer().find(|many| of(*many) == Some("yes")) {
             (Some("yes"), many)

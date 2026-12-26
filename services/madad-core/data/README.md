@@ -41,6 +41,8 @@ In `number_words.json`:
 | `units.three_decimals` | money with three digits after the point (Kuwait, Bahrain, Oman): 12.500 KWD is 12.5. "12.500 riyals" stays 12,500 |
 | `units.three_decimals_maybe` | a dinar with no country: 750.000 is 750,000 or 750, both readings stay, and two ears that wrote it are a question |
 | `meaning.limits` | "at most", "not more than", "at least", "not less than": which side the limit is on, and which words turn round with a "not" |
+| `meaning.answer` | what a line answers. `not a no`: a "no" in it and none ("no objection", لا مانع), so "yes, no objection" is a yes; alone it is no answer |
+| `meaning.answer_never_mind` | "no worries", کوئی بات نہیں: said to a yes and also when nothing comes of it, so never a yes; no vote when a line is heard again |
 | `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
 | `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
 | `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
