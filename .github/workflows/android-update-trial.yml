@@ -156,7 +156,7 @@ jobs:
             from.pipe(on);
           }).listen(443, "0.0.0.0");
           JS
-          # Some of GitHub's machines come with a web server of their own running: this machine is ours alone, it goes.
+          # Port 443 was taken one time (by what is not known, this prints it) and free the next: the machine is ours alone, so it is freed.
           sudo ss -ltnp 'sport = :443' | tee port-443.txt
           sudo systemctl stop apache2 nginx 2> /dev/null || true
           if [ -n "$(sudo ss -Hltn 'sport = :443')" ]; then sudo fuser -k 443/tcp || true; sleep 2; fi
@@ -184,14 +184,22 @@ jobs:
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=call
           pactl set-default-sink call
-          pactl set-default-source call.monitor
+          pactl load-module module-remap-source master=call.monitor source_name=microphone
+          pactl set-default-source microphone
           node desktop/scripts/soak-audio.mjs "$RUNNER_TEMP/call.wav"
           nohup sh -c 'while :; do paplay --device=call "$1" || sleep 1; done' sh "$RUNNER_TEMP/call.wav" > /dev/null 2>&1 &
-          nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+          # The app drops a recording without any sound, as it should: so the sound is proved here, before the phone starts.
+          sleep 3
+          timeout 6 parec --device=microphone --format=s16le --rate=16000 --channels=1 > "$RUNNER_TEMP/heard.raw" || true
+          python3 -c 'import array, sys; heard = array.array("h", open(sys.argv[1], "rb").read()[:160000]); peak = max(map(abs, heard), default=0); print("The microphone hears a peak of", peak); sys.exit(peak < 500)' "$RUNNER_TEMP/heard.raw" \
+            || { echo "::error::The made-up conversation is not heard."; exit 1; }
+          PULSE_SOURCE=microphone nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
             -allow-host-audio -dns-server 127.0.0.1 -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 300 adb wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; echo "::error::The virtual phone did not start in 5 minutes."; exit 1; }
           timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+          # The phone's microphone is the machine's from now on (the emulator starts with it off).
+          adb emu avd hostmicon || echo "::warning::The emulator does not know hostmicon."
           adb root
           sleep 3
           adb wait-for-device

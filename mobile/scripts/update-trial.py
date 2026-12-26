@@ -270,12 +270,17 @@ def voice_note(name, seconds, stop=True):
     begun = time.time()
     time.sleep(max(1, seconds / 2))
     look(f"{name}-recording")
+    # Who listens to the machine's microphone while the phone records: without the emulator in it the phone hears nothing.
+    with open(os.path.join(args.out, f"microphone-{name}.txt"), "w", encoding="utf-8") as file:
+        file.write(subprocess.run(["pactl", "list", "source-outputs"], capture_output=True, text=True, timeout=30).stdout)
     time.sleep(max(0, seconds - (time.time() - begun)))
     if stop:
         press("Stop", "Stop recording")
         took = time.time() - begun
         time.sleep(5)
         look(f"{name}-stopped")
+        if find(nodes(), "No sound was captured, so the recording was not kept."):
+            raise RuntimeError(f"Voice note {name}: the virtual phone heard nothing, so the app kept nothing. A fault of the trial's machine.")
         return took
     return time.time() - begun
 
@@ -294,6 +299,13 @@ def library(name):
     shell(f"am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PACKAGE}/.MainActivity")
     time.sleep(3)
     no_sheet()
+    for _ in range(3):
+        # A page over the tabs (the voice note's) is left first.
+        if find(nodes(), "Library"):
+            break
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(2)
+        not_ours(nodes())
     press("Library")
     time.sleep(6)
     look(name)
