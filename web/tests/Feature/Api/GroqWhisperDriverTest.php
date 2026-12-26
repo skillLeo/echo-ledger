@@ -76,6 +76,42 @@ function fakePrep(): void
     });
 }
 
+/** Audio prep that "finds" 215 s per side: ten pieces of 17 to 20 s, 4 s of quiet between them. */
+function shortTurnsPrep(): void
+{
+    app()->instance(AudioPrep::class, new class(app(SettingsRepository::class)) extends AudioPrep
+    {
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function extractChannel(string $input, ?int $channel, string $out): string
+        {
+            file_put_contents($out, 'wav-'.$channel);
+
+            return $out;
+        }
+
+        public function durationSeconds(string $wav): float
+        {
+            return 215.0;
+        }
+
+        public function silences(string $wav): array
+        {
+            return array_map(fn (int $n): array => [22.0 * $n - 4.0, 22.0 * $n], range(1, 9));
+        }
+
+        public function cut(string $wav, float $startS, float $endS, string $out): string
+        {
+            file_put_contents($out, "chunk {$startS}-{$endS}");
+
+            return $out;
+        }
+    });
+}
+
 /** @param  list<array<string, mixed>>  $segments */
 function groqAnswer(string $language, array $segments, array $words = []): array
 {
@@ -227,6 +263,34 @@ it('on Auto gives each side one language: Urdu anywhere runs that side\'s other 
         ->and($transcript->meta['channel_languages'])->toBe([1 => 'ur', 2 => 'en'])
         ->and($transcript->meta['rerun_chunks'])->toBe(1)
         ->and($transcript->language)->toBe('ur');
+});
+
+it('writes both halves of a side that goes on in another language in the middle, each in its own', function () {
+    shortTurnsPrep();
+    $bodies = [];
+    $turn = fn (string $language, string ...$lines): Closure => fn (int $n): array => groqAnswer($language, array_map(fn (int $i, string $line): array => seg(6.0 * $i, 6.0 * $i + 5.0, sprintf($line, $n)), array_keys($lines), $lines));
+    $urdu = $turn('urdu', 'جی میں آپ کو کل %d بجے تک پوری رپورٹ بھیج دوں گا', 'اس میں ساری قیمتیں لکھی ہوں گی اور تاریخ بھی', 'آپ دیکھ لیں اور پھر مجھے فون کر کے بتا دیں');
+    $arabic = $turn('arabic', 'سأرسل لك التقرير الكامل غدا الساعة %d إن شاء الله', 'فيه كل الأسعار مع تاريخ التسليم لكل قسم', 'راجعه من فضلك ثم اتصل بي وأخبرني برأيك');
+    $other = $turn('urdu', 'ٹھیک ہے، میں %d بجے دفتر میں آپ کا انتظار کروں گی', 'مجھے صرف دو چیزیں دیکھنی ہیں، باقی سب ٹھیک لگ رہا ہے', 'پیسے ہم اگلے ہفتے بینک سے بھیجیں گے');
+    $english = $turn('english', 'I will send you the whole report tomorrow at %d in the morning', 'It has all the prices and the day of delivery in it', 'Please read it first and then call me and tell me');
+    // One side: five turns of Arabic, then five of Urdu. The other: Urdu with one short English turn, which is run again.
+    $answers = [...array_map($arabic, range(1, 5)), ...array_map($urdu, range(6, 10)), ...array_map($other, range(1, 6)), $english(7), ...array_map($other, range(8, 10)), $other(7)];
+    Http::fake(['api.groq.com/*' => function (HttpRequest $r) use (&$bodies, &$answers) {
+        $bodies[] = $r->body();
+
+        return Http::response(array_shift($answers), 200);
+    }]);
+
+    $transcript = runGroq($this, null);
+
+    // The language of each turn, by its first line.
+    $languages = fn (int $channel): array => collect($transcript->segments)->where('channel', $channel)->sortBy('start_ms')->groupBy(fn (array $s): int => intdiv($s['start_ms'] + 250, 22_000))
+        ->map(fn ($turn): string => $turn->pluck('language')->unique()->implode('+'))->values()->all();
+    expect($languages(1))->toBe([...array_fill(0, 5, 'ar'), ...array_fill(0, 5, 'ur')])->and($languages(2))->toBe(array_fill(0, 10, 'ur'))
+        ->and($bodies)->toHaveCount(21)->and($transcript->meta['rerun_chunks'])->toBe(1)
+        ->and($bodies[20])->toMatch('/name="language"\s+ur\s/')
+        ->and(collect($bodies)->filter(fn (string $b): bool => preg_match('/name="language"\s+(ar|en)\s/', $b) === 1))->toBeEmpty()
+        ->and($transcript->language)->toBe('ur')->and($transcript->status)->toBe(TranscriptStatus::Completed);
 });
 
 it('keeps on each line the language its chunk was heard in (since 2.0.0-o)', function () {

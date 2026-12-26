@@ -191,34 +191,86 @@ final class CallNumbers
     }
 
     /**
-     * One week for the page: each language on its own, in the config's order, with what people saw and a line for each engine
-     * and job. There is no line for all languages together, and none may be added: an average hides the language that is
-     * heard badly.
+     * One week for the page, with the week before beside it: each language on its own, in the config's order, with what
+     * people saw and a line for each engine and job. There is no line for all languages together, and none may be added: an
+     * average hides the language that is heard badly.
      *
-     * @return list<array{language: string, name: string, screen: array<string, mixed>|null, lines: list<array<string, mixed>>}>
+     * `before` is the same row a week earlier, null when there was none; a language has it when anything of it was counted
+     * then. `change` says of a rate 'better' or 'worse', and null when the difference can be chance.
+     *
+     * @return list<array{language: string, name: string, before: bool, screen: array<string, mixed>|null, lines: list<array<string, mixed>>}>
      */
     public static function report(string $week): array
+    {
+        $before = self::inWeek(Carbon::parse($week, 'UTC')->subWeek()->toDateString());
+        $report = [];
+        foreach (self::inWeek($week) as $language => $now) {
+            $was = $before[$language] ?? null;
+            $lines = [];
+            foreach ($now['lines'] as $key => $line) {
+                $lines[] = [...$line, 'before' => $old = $was['lines'][$key] ?? null, 'change' => $old === null ? [] : [
+                    'right' => self::change([$line['right'], $line['right'] + $line['wrong']], [$old['right'], $old['right'] + $old['wrong']]),
+                    'quick' => self::change([$line['within'][2500], $line['tries']], [$old['within'][2500], $old['tries']]),
+                    'answered' => self::change([$line['tries'] - array_sum($line['silent']), $line['tries']], [$old['tries'] - array_sum($old['silent']), $old['tries']]),
+                    'final' => self::change([$line['final_same'], $line['final_checked']], [$old['final_same'], $old['final_checked']]),
+                ]];
+            }
+            [$screen, $old] = [$now['screen'], $was['screen'] ?? null];
+            $report[] = [...$now, 'before' => $was !== null, 'lines' => $lines, 'screen' => $screen === null ? null : [...$screen, 'before' => $old, 'change' => $old === null ? [] : [
+                'unmarked' => self::change([$screen['checked'] - $screen['wrong'], $screen['checked']], [$old['checked'] - $old['wrong'], $old['checked']]),
+                'red_gone' => self::change([$screen['red_gone'], $screen['red_lines']], [$old['red_gone'], $old['red_lines']]),
+            ]]];
+        }
+
+        return $report;
+    }
+
+    /**
+     * Whether a rate got better or worse: only when the two ranges in which the true ones lie do not touch. With few facts a
+     * large difference is chance.
+     *
+     * @param  array{int, int}  $now  so many good ones, of so many
+     * @param  array{int, int}  $before
+     */
+    private static function change(array $now, array $before): ?string
+    {
+        [$now, $before] = [ExactShare::range(...$now), ExactShare::range(...$before)];
+
+        return match (true) {
+            $now === null || $before === null => null,
+            $now[0] > $before[1] => 'better',
+            $now[1] < $before[0] => 'worse',
+            default => null,
+        };
+    }
+
+    /**
+     * One week by language, and in it the lines by job and engine, all in the config's order.
+     *
+     * @return array<string, array{language: string, name: string, screen: array<string, mixed>|null, lines: array<string, array<string, mixed>>}>
+     */
+    private static function inWeek(string $week): array
     {
         $lines = MadadNumber::query()->whereDate('week', $week)->get()->groupBy('language');
         $screens = MadadScreenNumber::query()->whereDate('week', $week)->get()->keyBy('language');
         $jobs = (array) config('madad.MA-13a.jobs');
         $engines = (array) config('madad.MA-13a.engines');
-        $report = [];
+        $all = [];
         foreach ((array) config('madad.MA-13a.languages') as $language => $name) {
             if (! isset($lines[$language]) && ! isset($screens[$language])) {
                 continue;
             }
-            $report[] = [
+            $all[(string) $language] = [
                 'language' => (string) $language,
                 'name' => (string) $name,
                 'screen' => isset($screens[$language]) ? self::seen($screens[$language]) : null,
                 'lines' => ($lines[$language] ?? collect())
                     ->sortBy(fn (MadadNumber $n): string => sprintf('%03d|%03d', array_search($n->job, array_keys($jobs), true), array_search($n->engine, array_keys($engines), true)))
-                    ->map(fn (MadadNumber $n): array => self::line($n, $jobs, $engines))->values()->all(),
+                    ->mapWithKeys(fn (MadadNumber $n): array => ["{$n->job}|{$n->engine}" => self::line($n, $jobs, $engines)])->all(),
             ];
         }
 
-        return $report;
+        return $all;
     }
 
     /** @return array<string, mixed> */

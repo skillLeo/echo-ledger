@@ -940,6 +940,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   Prints how many it counted; with **Count a live session that never sends its usage** off it only closes them.
 - `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
   while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
+- `php artisan calls:alarm` every hour at :25: emails the super admins when more than 2 of 100 lines of a language that
+  were sent to be translated got no translation, or when a clear fact was wrong and had no mark. It looks at this week and
+  the one before, says the same thing again after a day at the earliest, and switches nothing off. The numbers are under
+  **Usage → Calls: how well we hear**.
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
   server needs and that recordings can still be encrypted. When it fails, the admin panel's Overview shows a red
   banner naming what is missing (for the web PHP and for the PHP of the scheduled tasks), the log gets one critical

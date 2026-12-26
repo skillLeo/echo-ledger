@@ -169,6 +169,33 @@ it('never cuts a number of a long text in two for Ask', function () {
     expect(count($blocks))->toBeGreaterThan(5)->and(array_count_values($numbers[0]))->toBe(['5,000' => 200, '12,500' => 200]);
 });
 
+it('leaves nothing of a file out of Ask because of a very long gap in it, and cuts no number there', function (string $gap) {
+    $text = 'The website is 5,000 riyals.'.str_repeat($gap, 1_200_000).str_repeat('The app is 12,500 riyals, ', 60);
+    ClientFile::query()->create(['workspace_id' => $this->client->workspace_id, 'user_id' => $this->device->user_id, 'client_id' => $this->client->id, 'name' => 'Offer.txt', 'mime' => 'text/plain',
+        'size_bytes' => strlen($text), 'status' => 'ready', 'text' => $text]);
+
+    $passages = (new PassageSearch(app(SettingsRepository::class)))->top($this->client, 'riyals', 100);
+
+    $blocks = array_merge(...array_column($passages, 'blocks'));
+    preg_match_all('/\d[\d,]*\d|\d/', implode(' | ', $blocks), $numbers);
+    expect(array_count_values($numbers[0]))->toBe(['5,000' => 1, '12,500' => 60])
+        ->and(max(array_map(mb_strlen(...), $blocks)))->toBeLessThanOrEqual(1200)->and(array_filter($blocks, static fn (string $block): bool => trim($block) === ''))->toBe([]);
+})->with(['spaces' => [' '], 'spaces that never break' => ["\u{00A0}"], 'a tab' => ["\t"]]);
+
+it('still has a text for Ask that the search for its lines gives up on', function () {
+    $text = 'riyals-'.str_repeat('میم', 1000);
+    app(ClientWorkspace::class)->addInstructions($this->client, $text, 'One word', $this->device->user_id);
+    $was = [ini_set('pcre.jit', '0'), ini_set('pcre.backtrack_limit', '1000')];
+    try {
+        $passages = (new PassageSearch(app(SettingsRepository::class)))->top($this->client, 'riyals', 100);
+    } finally {
+        ini_set('pcre.jit', (string) $was[0]);
+        ini_set('pcre.backtrack_limit', (string) $was[1]);
+    }
+
+    expect(implode('', array_merge(...array_column($passages, 'blocks'))))->toBe($text);
+});
+
 it('reads the words of a photo once, upright and small, pays for it like for a PDF, and forgets where it was taken', function () {
     $id = ($this->add)('Offer.JPEG', phonePhoto())->assertCreated()->assertJsonPath('data.status', 'extracting')->assertJsonPath('data.mime', 'image/jpeg')->json('data.id');
 

@@ -13,10 +13,12 @@ namespace App\Stt;
  *   as "kya", "nahi", "theek") makes the side Urdu: Urdu always includes English words. Arabic works the same way.
  * - English is kept only where it is confidently pure: a side with no Urdu or Arabic at all, or one chunk of at least
  *   [MIN_ENGLISH_SECONDS] heard as English with no Urdu or Arabic in it. Nothing is ever forced to English.
+ * - A side that goes on in another language keeps both: chunks in a row heard in one other language, as long together, stay
+ *   as they were heard. In a talk most chunks are short, so one alone would never be long enough.
  */
 final class ChannelLanguage
 {
-    /** A chunk heard as English is kept as English on an Urdu side only from this long (a long pure English stretch). */
+    /** A chunk heard as English is kept as English on an Urdu side only from this long, and so is a stretch in another language. */
     public const MIN_ENGLISH_SECONDS = 60.0;
 
     /** Fewer words than this in a chunk heard as Urdu or Arabic is not enough to call the side so (Whisper guesses). */
@@ -61,6 +63,61 @@ final class ChannelLanguage
         arsort($heard);
 
         return array_key_first($heard);
+    }
+
+    /**
+     * The chunks of a side on Auto that must be run again, each with the language for it: on an Urdu or Arabic side every
+     * one heard otherwise, except a long, pure English one and those of a stretch in another language.
+     *
+     * @param  array<int, array{language: ?string, text: string, seconds: float}>  $chunks  by their number on the side; one
+     *                                                                                      that is missing was not on Auto
+     * @return array<int, string>
+     */
+    public static function reruns(?string $side, array $chunks): array
+    {
+        $stays = self::stretches($side, $chunks);
+
+        return array_filter(array_map(fn (array $chunk): ?string => self::rerunAs($side, $chunk), array_diff_key($chunks, $stays)));
+    }
+
+    /**
+     * The chunks in a stretch of a language that is not the side's: at least two in a row, [MIN_ENGLISH_SECONDS] together.
+     * Two, because Whisper names Urdu Arabic at times, and each chunk is heard anew. One of a word or two (an "Okay", an
+     * empty one) does not end a stretch and does not count for it: between two others of it, it stays with them.
+     *
+     * @param  array<int, array{language: ?string, text: string, seconds: float}>  $chunks
+     * @return array<int, true>
+     */
+    private static function stretches(?string $side, array $chunks): array
+    {
+        $stays = $stretch = $between = [];
+        [$in, $long, $seconds, $last] = [null, 0, 0.0, null];
+        foreach ($chunks as $i => $chunk) {
+            if ($last !== null && $i !== $last + 1) {
+                $in = null; // The person marked what lies between: a stretch does not go over it.
+            }
+            $last = $i;
+            $shown = self::evidence($chunk);
+            if ($shown === null && self::words($chunk['text']) < self::MIN_WORDS) {
+                $between[] = $i;
+
+                continue;
+            }
+            // Heard in one language and written in another is no stretch of either.
+            $own = in_array($chunk['language'], ['en', 'ur', 'ar'], true) && ($shown ?? 'en') === $chunk['language'] ? $chunk['language'] : null;
+            if ($own === null || $own !== $in) {
+                [$in, $stretch, $between, $long, $seconds] = [$own, [], [], 0, 0.0];
+            }
+            array_push($stretch, ...$between, ...[$i]);
+            $between = [];
+            $long++;
+            $seconds += $chunk['seconds'];
+            if ($own !== null && $own !== $side && $long >= 2 && $seconds >= self::MIN_ENGLISH_SECONDS) {
+                $stays += array_fill_keys($stretch, true);
+            }
+        }
+
+        return $stays;
     }
 
     /**

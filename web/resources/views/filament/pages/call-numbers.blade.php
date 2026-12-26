@@ -1,5 +1,7 @@
-{{-- How well calls are heard, one week (App\Filament\Admin\Pages\CallNumbersPage). Counts only; never a line for all languages. --}}
+{{-- How well calls are heard, one week with the week before beside it (App\Filament\Admin\Pages\CallNumbersPage). Counts only; never a line for all languages. --}}
 @php
+    use Illuminate\Support\HtmlString;
+
     $head = 'padding:.5rem .625rem;text-align:right;vertical-align:bottom';
     $cell = 'padding:.5rem .625rem;border-top:1px solid color-mix(in oklab, currentColor 11%, transparent);vertical-align:top;';
     $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;';
@@ -17,6 +19,11 @@
     $unknown = 'Not known yet: no clear fact was checked later';
     $rate = fn (array $l): float => ($l['screen']['checked'] ?? 0) > 0 ? $l['screen']['wrong'] / $l['screen']['checked'] : -1.0;
     $worstFirst = collect($languages)->sort(fn (array $a, array $b): int => [$rate($b), $b['screen']['share']['most_wrong'] ?? 0] <=> [$rate($a), $a['screen']['share']['most_wrong'] ?? 0]);
+    $in = fn (array $line): string => implode(' ', array_map(fn (int $answers): string => $of($answers, $line['tries']), $line['within']));
+    // The week before, under a number of this one, and a word only where the difference is no chance (CallNumbers::report).
+    $word = fn (?string $change): string => $change === null ? '' : ', <span style="font-weight:500;color:var(--'.($change === 'better' ? 'success' : 'danger').')">'.$change.'</span>';
+    $was = fn (?string $value, ?string $change = null): HtmlString => new HtmlString($value === null ? '' : '<span style="'.$muted.'">before '.e($value).$word($change).'</span>');
+    $of10 = fn (?array $s): string => $s === null || $s['checked'] === 0 ? 'not known' : $n($s['wrong']).' of '.$n($s['checked']);
     $reasons = ['timeout' => 'too late', 'rate_limited' => 'too busy', 'auth' => 'key refused', 'refused' => 'refused', 'network' => 'not reached', 'bad_answer' => 'not readable', 'cannot_tell' => 'could not tell', 'other' => 'other'];
 @endphp
 <div style="display:flex;flex-direction:column;gap:1.5rem" data-call-numbers>
@@ -24,6 +31,9 @@
         <x-filament::section>
             <p style="margin:0">Nothing was counted in this week.</p>
         </x-filament::section>
+    @endif
+    @if ($isRunning && $languages !== [])
+        <p style="margin:0;font-size:.875rem;color:var(--text-muted)">This week is still running and the week before is whole: compare the percentages, not the counts.</p>
     @endif
     @if (count($languages) > 1)
         <x-filament::section heading="Wrong without a mark" description="Of the clear facts that were checked after the call. The worst first; a press goes to the language." data-overview>
@@ -37,7 +47,8 @@
                                 <span style="flex:0 1 25rem;font-size:.8125rem;color:var(--text-muted)">{{ $unknown }}</span>
                             @else
                                 <span style="flex:0 0 7rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $m[0] }}</span>
-                                <span style="flex:0 1 17rem;font-size:.8125rem;color:var({{ $m[2] ? '--success' : '--text-muted' }})">{{ $m[1] }}</span>
+                                <span style="flex:0 1 17rem;font-size:.8125rem;color:var({{ $m[2] ? '--success' : '--text-muted' }})">{{ $m[1] }}
+                                    @if ($l['screen']['before'] !== null){{ $was($of10($l['screen']['before']), $l['screen']['change']['unmarked']) }}@endif</span>
                             @endif
                         </a>
                     </li>
@@ -56,21 +67,25 @@
                     <div style="font-size:32px;line-height:40px;font-weight:600;font-variant-numeric:tabular-nums">{{ $m[0] }}</div>
                     <div style="font-size:.875rem;color:var({{ $m[2] ? '--success' : '--text-muted' }})">{{ $m[1] }}</div>
                 @endif
+                @if (($l['screen']['before'] ?? null) !== null)
+                    <div style="font-size:.875rem;color:var(--text-muted)">Week before: {{ $of10($l['screen']['before']) }}{!! $word($l['screen']['change']['unmarked']) !!}</div>
+                @endif
             </div>
             @if ($l['screen'] !== null)
-                @php($s = $l['screen'])
+                @php([$s, $b] = [$l['screen'], $l['screen']['before']])
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:1rem;margin-bottom:1.25rem" data-screen>
                     @foreach ([
-                        ['Shown clear', $n($s['clear']), 'key facts'],
-                        ['With a red line or a question', $n($s['marked'] + $s['question']), $n($s['marked']).' red, '.$n($s['question']).' asked'],
-                        ['Not checked', $n($s['unchecked']), 'key facts'],
-                        ['Red lines gone in 6 s', $of($s['red_gone'], $s['red_lines']), $n($s['red_gone']).' of '.$n($s['red_lines'])],
-                        ['Speech', $n((int) round($s['minutes'])).' min', 'heard in this language'],
-                    ] as [$label, $value, $hint])
+                        ['Shown clear', $n($s['clear']), 'key facts', $b === null ? null : $n($b['clear']), null],
+                        ['With a red line or a question', $n($s['marked'] + $s['question']), $n($s['marked']).' red, '.$n($s['question']).' asked', $b === null ? null : $n($b['marked'] + $b['question']), null],
+                        ['Not checked', $n($s['unchecked']), 'key facts', $b === null ? null : $n($b['unchecked']), null],
+                        ['Red lines gone in 6 s', $of($s['red_gone'], $s['red_lines']), $n($s['red_gone']).' of '.$n($s['red_lines']), $b === null ? null : $of($b['red_gone'], $b['red_lines']), $s['change']['red_gone'] ?? null],
+                        ['Speech', $n((int) round($s['minutes'])).' min', 'heard in this language', $b === null ? null : $n((int) round($b['minutes'])).' min', null],
+                    ] as [$label, $value, $hint, $old, $change])
                         <div>
                             <div style="font-size:.8125rem;color:var(--text-muted)">{{ $label }}</div>
                             <div style="font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
                             <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
+                            {{ $was($old, $change) }}
                         </div>
                     @endforeach
                 </div>
@@ -84,11 +99,12 @@
                     </tr></thead>
                     <tbody>
                     @foreach ($l['lines'] as $line)
+                        @php([$b, $change] = [$line['before'], $line['change']])
                         <tr>
                             <th scope="row" style="{{ $cell }}text-align:left;font-weight:500;white-space:nowrap;{{ $stays }}">{{ $line['engine'] }} <span style="{{ $muted }};font-weight:400">{{ $line['job'] }}</span></th>
                             {{-- A job that is asked about no facts (What to say) has none right and none wrong: no 0 there. --}}
                             @foreach (['right', 'wrong', 'unknown'] as $told)
-                                <td style="{{ $num }}">{{ $line['asked'] > 0 ? $n($line[$told]) : '—' }}</td>
+                                <td style="{{ $num }}">{{ $line['asked'] > 0 ? $n($line[$told]) : '—' }} {{ $was(($b['asked'] ?? 0) > 0 ? $n($b[$told]) : null) }}</td>
                             @endforeach
                             <td style="{{ $num }}">
                                 @if ($line['share']['percent'] === null)
@@ -98,23 +114,28 @@
                                     <span style="{{ $muted }}">of {{ $n($line['share']['of']) }}: {{ number_format($line['share']['range'][0], 1) }} to {{ number_format($line['share']['range'][1], 1) }}%</span>
                                     @unless ($line['share']['proven'])<span style="{{ $muted }}">not proven yet</span>@endunless
                                 @endif
+                                {{ $was(($b['share']['percent'] ?? null) === null ? null : number_format($b['share']['percent'], 1).'%', $change['right'] ?? null) }}
                             </td>
-                            <td style="{{ $num }}">{{ $n($line['tries']) }}</td>
-                            <td style="{{ $num }}">{{ implode(' ', array_map(fn (int $answers): string => $of($answers, $line['tries']), $line['within'])) }}</td>
+                            <td style="{{ $num }}">{{ $n($line['tries']) }} {{ $was($b === null ? null : $n($b['tries'])) }}</td>
+                            <td style="{{ $num }}">{{ $in($line) }} {{ $was($b === null ? null : $in($b), $change['quick'] ?? null) }}</td>
                             <td style="{{ $num }}">{{ $n(array_sum($line['silent'])) }}
                                 @foreach ($line['silent'] as $reason => $count)
                                     <span style="{{ $muted }}">{{ $n($count) }} {{ $reasons[$reason] }}</span>
                                 @endforeach
+                                {{ $was($b === null ? null : $n(array_sum($b['silent'])), $change['answered'] ?? null) }}
                             </td>
-                            <td style="{{ $num }}">{{ $of($line['final_same'], $line['final_checked']) }} @if ($line['final_checked'] > 0)<span style="{{ $muted }}">of {{ $n($line['final_checked']) }}</span>@endif</td>
-                            <td style="{{ $num }}">{{ $time($line['seconds']) }}</td>
-                            <td style="{{ $num }}">{{ $usd($line['cost_usd']) }}</td>
+                            <td style="{{ $num }}">{{ $of($line['final_same'], $line['final_checked']) }} @if ($line['final_checked'] > 0)<span style="{{ $muted }}">of {{ $n($line['final_checked']) }}</span>@endif {{ $was(($b['final_checked'] ?? 0) > 0 ? $of($b['final_same'], $b['final_checked']) : null, $change['final'] ?? null) }}</td>
+                            <td style="{{ $num }}">{{ $time($line['seconds']) }} {{ $was($b === null ? null : $time($b['seconds'])) }}</td>
+                            <td style="{{ $num }}">{{ $usd($line['cost_usd']) }} {{ $was($b === null ? null : $usd($b['cost_usd'])) }}</td>
                         </tr>
                     @endforeach
                     </tbody>
                 </table></div>
             @endif
+            @unless ($l['before'])
+                <p style="margin:.75rem 0 0;font-size:.8125rem;color:var(--text-muted)">Nothing was counted in the week before.</p>
+            @endunless
         </x-filament::section>
     @endforeach
-    <p style="margin:0;font-size:.8125rem;color:var(--text-muted)">"Not proven yet": the count does not show with 95% certainty that at most 1 in 100 is wrong. That takes 299 facts without a mistake, 473 with one, 628 with two. The range under a percentage is where the true one lies, 95 times in 100.</p>
+    <p style="margin:0;font-size:.8125rem;color:var(--text-muted)">"Not proven yet": the count does not show with 95% certainty that at most 1 in 100 is wrong. That takes 299 facts without a mistake, 473 with one, 628 with two. The range under a percentage is where the true one lies, 95 times in 100. "Better" and "worse" stand only where the difference to the week before is too large to be chance.</p>
 </div>

@@ -224,7 +224,13 @@ final class PassageSearch
         // than a piece) anywhere. In one go over the text, which can be a million letters long.
         $most = self::PARAGRAPH_CHARS - mb_strlen($heads) - 2;
         $upTo = "\\S(?:.{0,{$most}}\\S)?";
-        preg_match_all("/{$upTo}(?=\\s*?(?:\\R|\\z))|{$upTo}(?=\\s)|{$upTo}/us", $text, $m);
+        $search = "/{$upTo}(?=\\s*?(?:\\R|\\z))|{$upTo}(?=\\s)|{$upTo}/us";
+        if (preg_match_all($search, $text, $m) === false) {
+            // It gives up on a gap of some hundred thousand spaces: such a gap says no more than the end of a line does. On
+            // whatever else it gives up, a text that is cut anywhere is better than none.
+            $text = preg_replace('/(?<!\s)\s{1000,}+/u', "\n", $text) ?? $text;
+            $m = preg_match_all($search, $text, $m) === false ? [mb_str_split($text, $most)] : $m;
+        }
         $pieces = $m[0];
         for ($n = 1; $n < count($pieces); $n++) {
             $pieces[$n] = $heads.$pieces[$n];
