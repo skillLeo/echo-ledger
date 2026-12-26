@@ -15,6 +15,9 @@ on:
       commit:
         description: The full commit whose Android release build is tried
         required: true
+      ref:
+        description: Only builds of this branch or tag (empty is any)
+        default: ''
   push:
     branches: ['fix/LA-03']
     paths:
@@ -50,15 +53,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ inputs.commit || '1c38ea3e757acc3894c822ff6560bc5b02b03508' }}
+          # A push tries the file of the release's tag, the one that people get.
+          REF: ${{ github.event_name == 'push' && 'v2.3.0' || inputs.ref }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
           esac
           run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/android-release.yml/runs" -f head_sha="$COMMIT" -f status=success -f per_page=50 \
-            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | select(env.REF == "" or .head_branch == env.REF)][0].id // empty')
           [ -n "$run" ] || { echo "::error::No successful Android release build of $COMMIT"; exit 1; }
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "The APK of Android release build run $run, commit $COMMIT." >> "$GITHUB_STEP_SUMMARY"
+          echo "The APK of Android release build run $run, commit $COMMIT${REF:+ of $REF}." >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
