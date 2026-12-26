@@ -104,11 +104,7 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
-            ("refused", match refused(known, at, pointed.fact) {
-                Refused::Surely => true,
-                Refused::Perhaps => has_a_better_one(known, at, pointed.fact),
-                Refused::No => false,
-            }),
+            ("refused", refused(known, at, pointed.fact) != Refused::No),
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
             ("day_in_the_past", fact.kind == "date" && seen.holds(List::Past)),
         ];
@@ -146,15 +142,15 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
     No,
-    /// "4,500 is a lot but I will pay it", "4,500 is too much but I like your work": no code can tell the two apart. An older price goes
-    /// for it, because it may be the newer one, and it has no card of its own.
+    /// "4,500 is a lot but I will pay it", "4,500 is too much but I like your work": no code can tell the two apart. It says nothing and
+    /// answers nothing, and all it does is take an older price off the screen, because it may be the newer one.
     Perhaps,
     /// The whole line only refuses this number: "4,500 riyals is too much for me". What they want is what it was before.
     Surely,
 }
 
-/// "Too much" that belongs to the number says so whatever the first look makes of the line, and before anybody has read it. When it
-/// calls the line a refusal, "impossible", "we can't pay you 4,500" and a plain no to a number of ours do it too.
+/// "Too much", "impossible" and "we can't pay you" that belong to the number say so whatever the first look makes of the line, and before
+/// anybody has read it. A plain no to a number of ours does it only when the first look calls the line a refusal.
 pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Refused {
     let seen = &known.lines[at];
     let act = seen.answer().map(|answer| answer.act);
@@ -176,17 +172,26 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Refused {
     // Not "4,500 I can't pay more", and not "that is wrong, it is 4,500".
     let is_the_last_word = |word: &Range<usize>| is_tied(word) && word.end == clause.end;
     let is_before = |word: &Range<usize>| word.end == place.start;
-    let is_a_no_to_it = || places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(is_before) || is_our_number(known, at, fact, topic);
-    if !places(&[List::Rejected]).iter().any(is_too_much) && !(is_a_no && is_a_no_to_it()) {
+    let nos = places(&[List::No]);
+    // "4,500 زیادہ نہیں": in Urdu the "not" of the word stands behind it.
+    let is_turned_at = |word: &Range<usize>| nos.iter().any(|no| no.start == word.end && !seen.begins_a_part(no.start));
+    let is_too_much_for_them = places(&[List::Rejected]).iter().any(is_too_much) || judges.iter().any(|judge| is_tied(judge) && is_turned_at(judge));
+    let is_a_word_for_no = places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(is_before);
+    if !is_too_much_for_them && !is_a_word_for_no && !(is_a_no && is_our_number(known, at, fact, topic)) {
         return Refused::No;
     }
-    // One word more, and it may be anything: "but", "I'll pay it", "if", "that much we can't pay, 4,500".
-    let mut all = ties;
-    all.push(place.clone());
-    all.extend(places(&[List::Rejected, List::RefusedBehind, List::RefusedBefore, List::BesideARefusal, List::No, List::Filler]));
-    let is_all = words::are_all_in(0..seen.words.len(), &all);
-    let is_cut = places(&[List::RefusedBefore]).iter().any(is_before) && seen.begins_a_part(place.start);
-    if is_all && !is_cut { Refused::Surely } else { Refused::Perhaps }
+    // One word more, and it may be anything: "but", "I'll pay it", "if", "that much we can't pay, 4,500". In front of the number only a
+    // "no" is sure: with "so now it's" or the name of the thing it is a price first of all.
+    let befores = places(&[List::RefusedBefore]);
+    let is_right_behind_it = befores.iter().any(is_before) && !seen.begins_a_part(place.start);
+    let mut front = places(if is_right_behind_it { &[List::No, List::BesideARefusal] } else { &[List::No] });
+    front.extend(befores.into_iter().filter(|_| is_right_behind_it));
+    let mut behind = ties;
+    behind.extend(places(&[List::Rejected, List::RefusedBehind, List::BesideARefusal, List::No, List::Filler]));
+    // "Is it a lot? No.", "زیادہ نہیں": the word itself is taken back.
+    let is_turned = seen.holds_a_question() || places(&[List::Rejected, List::Judges]).iter().any(is_turned_at);
+    let is_all = words::are_all_in(0..place.start, &front) && words::are_all_in(place.end..seen.words.len(), &behind);
+    if is_all && !is_turned { Refused::Surely } else { Refused::Perhaps }
 }
 
 /// It is our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.
@@ -203,13 +208,6 @@ fn is_our_number(known: &Known, at: usize, fact: usize, topic: Option<&String>) 
         before.numbers().any(|(at, ours)| is_it(at, ours)).then_some(true)
     };
     known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours) == Some(true)
-}
-
-/// "4,500 is too much but 4,200 is fine": the other price of the line is the one they want.
-fn has_a_better_one(known: &Known, at: usize, fact: usize) -> bool {
-    let seen = &known.lines[at];
-    let number = &seen.line.facts[fact];
-    seen.numbers().any(|(other, that)| that.kind == number.kind && that.value != number.value && refused(known, at, other) == Refused::No)
 }
 
 /// Whether a percent can be the value of this topic: a payment, something both sides gave a percent to, or what its own name calls a

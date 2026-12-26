@@ -138,7 +138,6 @@ const ON_ITS_WAY_MS: u64 = 3_000;
 
 /// The rule that keeps a card back while its value is only asked for.
 const ONLY_ASKED: &str = "only_asked";
-const PERHAPS_REFUSED: &str = "perhaps_refused";
 
 /// The two rules for a card that only came with a late answer: something newer was said about its topic, or our user has closed
 /// the card about this number.
@@ -606,14 +605,6 @@ impl Checks {
             let is_asked = quiet_when(ONLY_ASKED, quiet::is_only_asked(&self.known, at, finding));
             kept_quiet.extend(is_asked.then_some(ONLY_ASKED));
             !is_asked
-        });
-        // Perhaps they take it, perhaps not. It may answer a card and take an old price away, but it says nothing by itself.
-        findings.retain(|finding| {
-            let seen = &self.known.lines[at];
-            let fact = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref());
-            let is_open_to_doubt = quiet_when(PERHAPS_REFUSED, fact.is_some_and(|fact| said::refused(&self.known, at, fact) == said::Refused::Perhaps));
-            kept_quiet.extend((is_open_to_doubt && !finding.is_private()).then_some(PERHAPS_REFUSED));
-            !is_open_to_doubt
         });
         let mut waits = false;
         let is_late = self.known.lines[at].is_late;
