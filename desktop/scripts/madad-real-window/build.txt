@@ -1,2 +1,4 @@
 ci/madad-39
-only: typing,clock,killed,narrow,busy,shared
+only: none
+calls: long
+minutes: 10
