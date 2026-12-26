@@ -205,7 +205,7 @@ impl<'a> Round<'a> {
         let shown = ballot.value_of(&place.ear1.fact);
         let ear2 = place.ear2.as_ref().unwrap_or(&place.ear1);
         let options = Options {
-            sounds_alike: place.sounds_alike,
+            sounds_alike: place.sounds_alike == Some(true),
             not_sure: place.ear2.is_some() && (place.quiet || place.round > 1),
             ordinary: place.is_ordinary(),
             show_words: again.show_words,
@@ -215,6 +215,7 @@ impl<'a> Round<'a> {
         let mut doubt = Doubt::new(&place.line_id, &place.language, (&place.ear1.family, shown), (&ear2.family, there), born, options);
         // A quiet place with one ear only: nobody sees its first listens either ([`Round::run`]).
         doubt.silent |= place.quiet;
+        doubt.need_lead = ballot.need_lead(|one, two| is_alike(place, one, two));
         let mut round = Round {
             again,
             place,
@@ -521,6 +522,7 @@ impl<'a> Round<'a> {
                     self.only_no.push(voter.to_owned());
                 }
                 self.doubt.votes = self.ballot.values();
+                self.doubt.need_lead = self.ballot.need_lead(|one, two| is_alike(self.place, one, two));
                 self.doubt.shown = self.ballot.value_of(&self.place.ear1.fact);
                 match self.doubt.votes.iter().find(|(name, _)| name == voter) {
                     Some((_, own)) => value = Some(own.clone()),
@@ -629,6 +631,11 @@ impl<'a> Round<'a> {
         let micro_usd = listens.iter().fold(0u64, |sum, listen| sum.saturating_add(listen.micro_usd));
         Done { counts: Counts { state: news.state, why: news.why, tries: news.tries, ms, micro_usd, listens }, news }
     }
+}
+
+/// Whether these two readings of the place sound like each other.
+fn is_alike(place: &Place, one: Option<&Fact>, two: Option<&Fact>) -> bool {
+    place.sounds_alike.unwrap_or_else(|| place::sound_alike(one, two, &place.language))
 }
 
 fn is_unreadable(fact: &Fact) -> bool {

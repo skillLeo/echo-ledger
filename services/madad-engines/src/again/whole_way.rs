@@ -61,7 +61,7 @@ fn place() -> Place {
         english_inside: false,
         ear1: ear("soniox", one),
         ear2: Some(ear("assemblyai", two)),
-        sounds_alike: true,
+        sounds_alike: Some(true),
         quiet: false,
         round: 1,
     }

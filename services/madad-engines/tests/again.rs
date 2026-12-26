@@ -397,12 +397,12 @@ fn place(lang: &str, one: &str, two: &str) -> Place {
         english_inside: false,
         ear1: ear("soniox", one),
         ear2: Some(ear("microsoft", two)),
-        sounds_alike: false,
+        sounds_alike: Some(false),
         quiet: false,
         round: 1,
     };
     // Each test says itself whether the two sound alike.
-    Place { sounds_alike: false, ..line.at(&doubt) }
+    Place { sounds_alike: Some(false), ..line.at(&doubt) }
 }
 
 /// `words` of a line as a fact of this kind: names and ordinary words are no fact for the readers.
@@ -466,7 +466,7 @@ fn case_of(case: &J, mut after: impl FnMut(&str, i64) -> i64) -> (Bench, Place) 
     let lang = case["lang"].as_str().unwrap();
     let ear = |name: &str| sentence(lang, &case[name][1]);
     let mut place = place(lang, &ear("ear1"), &ear("ear2"));
-    place.sounds_alike = case["sounds_alike"].as_bool().unwrap();
+    place.sounds_alike = case["sounds_alike"].as_bool();
     place.quiet = case["not_sure"].as_bool().unwrap();
     let mut bench = Bench { show_words: case["show_words"].as_bool().unwrap(), ..Bench::new() };
     // The judge last, and so whoever takes its place: the bench asks its engines in the order they are put in, and an object
@@ -744,7 +744,7 @@ fn random_runs(seed: u64, runs: usize) {
             }
             _ => place(kind.lang, &kind.write(ear1), &kind.write(ear2)),
         };
-        place.sounds_alike = dice.percent(60);
+        place.sounds_alike = Some(dice.percent(60));
         place.quiet = dice.percent(if agree { 80 } else { 10 });
         place.round = if dice.percent(15) { 2 } else { 1 };
         let second = dice.below(10);
@@ -880,7 +880,7 @@ fn random_runs(seed: u64, runs: usize) {
         let engines = |reading: usize| heard.values().filter(|other| kind.same(**other, reading)).count();
         let votes = |reading: usize| engines(reading) + usize::from(judge.is_some_and(|other| kind.same(other, reading)));
         let rival = |reading: usize| (0..3).filter(|n| !kind.same(*n, reading)).map(votes).max().unwrap();
-        let lead = if place.sounds_alike { 2 } else { 1 };
+        let lead = if place.sounds_alike == Some(true) { 2 } else { 1 };
         // Both ears agree, but ear 1 was not sure or the user asks again: a third one has to say the same.
         let quiet = agree && place.ear2.is_some() && (place.quiet || place.round > 1);
         let need = if quiet { 3 } else { 2 };
@@ -940,7 +940,7 @@ fn the_clips_and_the_judge_get_what_they_need_and_nothing_else() {
         .judge("gemini-3.8-flash", [(900, words("9,000"))]);
     // The names of the call, and one that a price has found its way into.
     bench.names = (0..130).map(|n| format!("Falcon Trading 8,250 {n}")).collect();
-    let (done, _) = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) });
+    let (done, _) = bench.listen(&Place { sounds_alike: Some(true), ..place("en", SEVEN, NINE) });
     assert_eq!(answers(&done), [("mai-2.5", "vote"), ("gpt-transcribe", "vote"), ("gemini-3.8-flash", "vote")], "munsit hears no English");
     // 1.5 s more on both sides for the engine of ear 2 and for the judge.
     assert_eq!(*bench.sound.asked.lock().unwrap(), [(Side::Them, 18_200, 23_800), (Side::Them, 19_700, 22_300), (Side::Them, 18_200, 23_800)]);
@@ -1048,9 +1048,9 @@ fn a_name_is_the_same_name_in_two_spellings_but_two_names_stay_two() {
     assert_eq!(run("Samir", "Samira", "Samira"), (State::Clear, Some("Samira".into())), "one letter is the whole difference");
 }
 
-/// A place with the answer about sounding alike that a real call gives it.
+/// A place as a real call gives it: whether two readings sound alike is asked at each vote.
 fn as_in_a_call(place: Place) -> Place {
-    Place { sounds_alike: sound_alike(place.ear1.fact.as_ref(), place.ear2.as_ref().and_then(|ear| ear.fact.as_ref()), &place.language), ..place }
+    Place { sounds_alike: None, ..place }
 }
 
 /// Every engine loses a short word more often than it invents one. So two engines without it do not beat the one that heard it.
@@ -1074,7 +1074,7 @@ fn two_against_one_never_take_a_not_away() {
 /// What one engine that wrote `text` votes for: the words of the reading that it makes the stronger one, "" for "nothing was
 /// said there", or no vote.
 fn vote(place: &Place, text: &str) -> Option<String> {
-    let done = Bench::new().engine("gpt-transcribe", [(300, words(text))]).listen(&Place { sounds_alike: true, ..place.clone() }).0;
+    let done = Bench::new().engine("gpt-transcribe", [(300, words(text))]).listen(&Place { sounds_alike: Some(true), ..place.clone() }).0;
     let before: Vec<Option<f64>> = [Some(&place.ear1), place.ear2.as_ref()].into_iter().flatten().map(|ear| ear.fact.as_ref().and_then(|fact| fact.value.num())).collect();
     (answers(&done)[0].1 == "vote").then(|| {
         let readings = &done.news.readings;
@@ -1107,7 +1107,13 @@ fn an_answer_with_both_readings_in_the_line_is_no_vote() {
         // Something stands there, and nobody can read it. That is not "nobody said it".
         ("en", rent, "the rent is 7,000 riyals a month", "the rent is ninetausend riyals a month", None),
         ("en", rent, "the rent is 7,000 riyals a month", "the rent is a month", Some("")),
-        ("ur", "کرایہ نو ہزار روپے مہینہ ہو گا", "کرایہ سات ہزار روپے مہینہ ہو گا", "کرایہ نوہزاار روپے مہینہ ہو گا", None),
+        ("ur", "کرایہ نو ہزار روپے مہینہ ہو گا", "کرایہ سات ہزار روپے مہینہ ہو گا", "کرایہ ننہزرار روپے مہینہ ہو گا", None),
+        // Nine thousand in one word is a number word of the lists.
+        ("ur", "کرایہ نو ہزار روپے مہینہ ہو گا", "کرایہ سات ہزار روپے مہینہ ہو گا", "کرایہ نوہزاار روپے مہینہ ہو گا", Some("نو ہزار روپے")),
+        // A number in a spelling that no list has is good beside the other ear, and here it is no voice of its own: neither for 74,000 nor
+        // for the "thousand" that is left of it.
+        ("ur", "قیمت 74,000 روپے مہینہ ہے", "قیمت 72,000 روپے مہینہ ہے", "قیمت چوتر ہزار روپے مہینہ ہے", None),
+        ("ur", "قیمت 5,000 روپے مہینہ ہے", "قیمت 8,000 روپے مہینہ ہے", "قیمت چوتر ہزار روپے مہینہ ہے", None),
     ] {
         let got = vote(&place(lang, one, two), heard);
         if got.as_deref() != want {
@@ -1145,7 +1151,7 @@ fn a_yes_and_a_no_in_one_answer_are_no_vote() {
     };
     let (short, long) = (place("en", "yes", "yes", "no", "no"), place("en", "yes we can", "yes", "no we can't", "no"));
     let (arabic, urdu) = (place("ar", "نعم", "نعم", "لا", "لا"), place("ur", "ہاں", "ہاں", "نہیں", "نہیں"));
-    assert!(as_in_a_call(short.clone()).sounds_alike);
+    assert!(sound_alike(short.ear1.fact.as_ref(), short.ear2.as_ref().and_then(|ear| ear.fact.as_ref()), "en"));
     let mut wrong = Vec::new();
     for (place, heard, want) in [
         (&short, "yes", Some("yes")),
@@ -1233,7 +1239,7 @@ fn a_number_that_nobody_can_read_is_never_clear() {
 #[test]
 fn other_is_counted_and_never_a_vote() {
     let bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).judge("gemini-3.8-flash", [(900, words("8,000"))]);
-    let (done, _) = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) });
+    let (done, _) = bench.listen(&Place { sounds_alike: Some(true), ..place("en", SEVEN, NINE) });
     assert_eq!((done.news.state, answers(&done)[1]), (State::Ask, ("gemini-3.8-flash", "other")));
     assert_eq!(done.news.readings.len(), 2, "8,000 is not among the readings");
 }
@@ -1256,7 +1262,7 @@ fn the_judge_comes_from_a_family_that_has_not_listened() {
         .engine("gpt-transcribe", [(400, words(NINE))])
         .judge("gpt-6.3-astra", [(500, words("9,000"))])
         .judge("gemini-3.8-flash", [(500, words("9,000"))]);
-    let (done, _) = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) });
+    let (done, _) = bench.listen(&Place { sounds_alike: Some(true), ..place("en", SEVEN, NINE) });
     assert_eq!(answers(&done), [("gpt-transcribe", "vote"), ("gemini-3.8-flash", "vote")]);
     assert_eq!((done.news.state, done.news.ears), (State::Clear, 3));
     let right: Vec<Option<bool>> = done.counts.listens.iter().map(|listen| listen.right).collect();
@@ -1265,7 +1271,7 @@ fn the_judge_comes_from_a_family_that_has_not_listened() {
     // The only judge is of a family that has a vote: it would be the same voice twice. Nobody asks it.
     let run = |says: Says| {
         let bench = Bench::new().engine("gpt-transcribe", [(400, says)]).judge("gpt-6.3-astra", [(500, words("9,000"))]);
-        let done = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) }).0;
+        let done = bench.listen(&Place { sounds_alike: Some(true), ..place("en", SEVEN, NINE) }).0;
         (done.news.state, bench.asked("gpt-6.3-astra").len(), done.news.readings[1].ears)
     };
     assert_eq!(run(words(NINE)), (State::Ask, 0, 2));
@@ -1287,7 +1293,7 @@ fn a_thousand_places_and_three_calls_never_cost_more_than_the_limits() {
     let (whole, own) = (130_000, 50_000);
     let everything = Limit::new(Highest { loops: 60, micro_usd: whole });
     let calls = [(); 3].map(|()| everything.inside(Highest { loops: 25, micro_usd: own }));
-    let place = Place { sounds_alike: true, ..place("en", SEVEN, NINE) };
+    let place = Place { sounds_alike: Some(true), ..place("en", SEVEN, NINE) };
     let sound = Sound::default();
     let (mut too_many, mut no_money, mut asked) = (0, 0, 0);
     for _ in 0..12 {
@@ -1316,7 +1322,7 @@ fn a_thousand_places_and_three_calls_never_cost_more_than_the_limits() {
 #[test]
 fn what_is_off_is_no_try_and_the_next_one_takes_its_place() {
     let off = || [(0, Says::Fails(EngineError::Off))];
-    let place = Place { sounds_alike: true, ..place("en", SEVEN, NINE) };
+    let place = Place { sounds_alike: Some(true), ..place("en", SEVEN, NINE) };
     // The engine of ear 2 is off, and the first judge too: still three listens, and the clip keeps its length.
     let bench = Bench::new()
         .engine("mai-2.5", off())
@@ -1354,7 +1360,7 @@ fn an_engine_without_a_price_is_never_asked() {
 fn when_the_money_is_enough_for_the_engines_only_the_judge_is_not_asked() {
     let mut bench = Bench::new().engine("mai-2.5", [(400, words(NINE))]).judge("gemini-3.8-flash", [(500, words("9,000"))]);
     bench.limit = Limit::new(Highest { loops: 1, micro_usd: 1_000 });
-    let done = bench.listen(&Place { sounds_alike: true, ..place("en", SEVEN, NINE) }).0;
+    let done = bench.listen(&Place { sounds_alike: Some(true), ..place("en", SEVEN, NINE) }).0;
     assert_eq!(answers(&done), [("mai-2.5", "vote"), ("gemini-3.8-flash", "no_money")]);
     assert_eq!(done.news.state, State::Ask, "both readings are there, so the question is honest");
     assert!(bench.asked("gemini-3.8-flash").is_empty() && bench.limit.micro_usd() == done.counts.micro_usd);
@@ -1464,7 +1470,7 @@ fn half_of_the_places_are_decided_within_two_and_a_half_seconds() {
                     .engine("mai-2.5", [(time(&mut dice, "mai-2.5"), words(&kind.write(one)))])
                     .engine(second, [(time(&mut dice, second), words(&kind.write(two)))])
                     .judge("gemini-3.8-flash", [(time(&mut dice, "gemini-3.8-flash"), words(kind.readings[three]))]);
-                let done = bench.listen(&Place { sounds_alike, ..place(lang, &kind.write(0), &kind.write(1)) }).0;
+                let done = bench.listen(&Place { sounds_alike: Some(sounds_alike), ..place(lang, &kind.write(0), &kind.write(1)) }).0;
                 ms.push(done.counts.ms);
                 clear += usize::from(done.news.state == State::Clear);
                 ask += usize::from(done.news.state == State::Ask);
@@ -1556,7 +1562,7 @@ fn no_log_no_count_and_no_debug_text_holds_a_word() {
                     .engine("gpt-transcribe", [(300, words(second))])
                     .judge("gemini-3.8-flash", [(500, words(judge))]);
                 bench.names = vec![name.into()];
-                let place = Place { sounds_alike: true, ..place(lang, seven, nine) };
+                let place = Place { sounds_alike: Some(true), ..place(lang, seven, nine) };
                 let (done, told) = bench.listen(&place);
                 seen += &format!("{place:?} {:?} {done:?} {told:?} {:?}", bench.call(), bench.again());
                 seen += &serde_json::to_string(&done.counts).unwrap();
@@ -1650,6 +1656,73 @@ async fn a_judge_that_answers_one_question_and_refuses_the_other_counts_at_its_f
             }
         }
     }
+}
+
+/// What the loop makes of these answers: the state, the number and how many listened again. A price on the line of each ear, one engine for
+/// each answer behind them, and a judge that cannot tell. `Place::at` is what a real call does.
+fn after(lang: &str, ears: [&str; 2], heard: &[&str]) -> (State, Option<f64>, usize) {
+    let line = |number: &str| match lang {
+        "ar" => format!("السعر هو {number} لكل الطلب"),
+        "ur" => format!("قیمت {number} ہے پورے آرڈر کی"),
+        _ => format!("The price is {number} for the whole order"),
+    };
+    let ids = if lang == "ar" { ["sada", "munsit", "scribe-v3"] } else { ["gpt-transcribe", "scribe-v3", "groq-whisper"] };
+    let bench = heard.iter().zip(ids).enumerate().fold(Bench::new(), |bench, (n, (number, id))| bench.engine(id, [(300 + 100 * n as i64, words(&line(number)))]));
+    let place = place(lang, &line(ears[0]), &line(ears[1]));
+    let (done, _) = bench.listen(&as_in_a_call(place));
+    (done.news.state, number(&done), done.counts.listens.len())
+}
+
+/// The lead of two belongs to two readings that sound like each other. An eight sounds like eighty and not like four: 8,000 against 4,000
+/// is clear with one more voice, and 8 against 80 is not.
+#[test]
+fn the_lead_of_two_is_for_two_readings_that_sound_like_each_other() {
+    let mut wrong = Vec::new();
+    for (lang, ears, third, want) in [
+        ("en", ["8,000 riyals", "4,000 riyals"], "8,000 riyals", Some(8_000.0)),
+        ("en", ["4,000 riyals", "8,000 riyals"], "8,000 riyals", Some(8_000.0)),
+        ("en", ["80 riyals", "12 riyals"], "80 riyals", Some(80.0)),
+        ("en", ["8 riyals", "3 riyals"], "8 riyals", Some(8.0)),
+        ("en", ["15 riyals", "12 riyals"], "15 riyals", Some(15.0)),
+        ("ar", ["8,000 ريال", "4,000 ريال"], "8,000 ريال", Some(8_000.0)),
+        ("ur", ["4,000 روپے", "8,000 روپے"], "8,000 روپے", Some(8_000.0)),
+        // These sound alike, so two against one stay a question.
+        ("en", ["8 riyals", "80 riyals"], "80 riyals", None),
+        ("en", ["8,000 riyals", "80,000 riyals"], "8,000 riyals", None),
+        ("en", ["15 riyals", "50 riyals"], "50 riyals", None),
+        ("en", ["5,000 riyals", "9,000 riyals"], "9,000 riyals", None),
+        ("ar", ["7,000 ريال", "9,000 ريال"], "9,000 ريال", None),
+    ] {
+        let (state, number, _) = after(lang, ears, &[third]);
+        let is_right = (state, number) == want.map_or((State::Ask, None), |number| (State::Clear, Some(number)));
+        if !is_right {
+            wrong.push(format!("{lang} {ears:?} and {third}: {state:?} {number:?}, not {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Who stands against the winner may change while the loop listens: 15 and 12 do not sound alike, and then somebody hears 50.
+#[test]
+fn the_lead_goes_with_the_rival_of_this_moment() {
+    // The one that hears 50 is the first of the two, and then the last.
+    for heard in [["50 riyals", "15 riyals"], ["15 riyals", "50 riyals"]] {
+        let (state, number, _) = after("en", ["15 riyals", "12 riyals"], &heard);
+        // 15 has two votes and 50 has one. In the second row it was clear before the 50 came, and a settled word never moves.
+        let want = if heard[0].starts_with("50") { (State::Ask, None) } else { (State::Clear, Some(15.0)) };
+        assert_eq!((state, number), want, "{heard:?}");
+    }
+}
+
+/// One engine that answers two times is one voice, also where a lead of one is enough.
+#[test]
+fn the_same_engine_two_times_gives_no_lead() {
+    let line = |number: &str| format!("The price is {number} for the whole order");
+    let place = as_in_a_call(place("en", &line("4,000 riyals"), &line("8,000 riyals")));
+    let mai = "mai-2.5";
+    let bench = Bench::new().engine(mai, [(300, words(&line("8,000 riyals"))), (400, words(&line("8,000 riyals")))]);
+    let (done, _) = bench.listen(&place);
+    assert_eq!((done.news.state, number(&done)), (State::Ask, None), "ear 2's own engine again");
 }
 
 #[test]
