@@ -7,7 +7,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use madad_core::compare::{self, Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears};
+use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears};
 use madad_core::data::{number_words, strings};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
@@ -75,9 +75,8 @@ pub struct Place {
     pub ear1: Ear,
     /// `None`: no second ear has answered yet.
     pub ear2: Option<Ear>,
-    /// Whether the two readings are easily taken for each other (7 and 9, 15 and 50). `None`, as in a call: [`sound_alike`] says it at each
-    /// vote, for the reading that leads and those against it. Somebody may hear a third one.
-    pub sounds_alike: Option<bool>,
+    /// The two readings are easily taken for each other (7 and 9, 15 and 50). [`sound_alike`] gives the careful answer.
+    pub sounds_alike: bool,
     /// Nobody sees the check unless an engine hears something else: both ears agree, but ear 1 was not sure.
     pub quiet: bool,
     /// 1, and one more each time the user asks to listen again.
@@ -99,21 +98,13 @@ impl fmt::Debug for Place {
     }
 }
 
-/// Whether the two readings sound like each other: 7,000 and 9,000 do, 8,000 and 4,000 do not, though an eight sounds like eighty. Then
-/// one of them needs a lead of two votes.
+/// Whether one of the two readings sounds like some other value. More than is needed: 7,000 and 12,000 do not sound
+/// alike, but 7,000 sounds like 9,000. A place that is taken for such a pair needs one more vote, never one less.
 ///
 /// Always for a name, a "not", a yes and a no: every engine loses a short "not" more often than it invents one, and takes
-/// Samir for Samira. Where one side heard nothing there is no second number to hold against the first, and a price with its coin inside, "8000
-/// riyals and 900", may be two. There the careful answer stays: yes when a number sounds like any other.
+/// Samir for Samira.
 pub fn sound_alike(first: Option<&Fact>, second: Option<&Fact>, lang: &str) -> bool {
-    let is_short = |fact: &&Fact| matches!(fact.kind.as_str(), "name" | "not" | "yesno");
-    if first.iter().chain(&second).any(is_short) {
-        return true;
-    }
-    match (first, second) {
-        (Some(first), Some(second)) if !first.coin_inside && !second.coin_inside => compare::sound_alike(first, second, lang),
-        _ => first.into_iter().chain(second).any(|one| sounds_like_another(one, lang)),
-    }
+    first.into_iter().chain(second).any(|fact| matches!(fact.kind.as_str(), "name" | "not" | "yesno") || sounds_like_another(fact, lang))
 }
 
 /// The sound around a line that ear 2 heard; the longer clip has [`MORE_MS`] more on both sides.
@@ -126,7 +117,7 @@ const LONGEST_MS: i64 = 30_000;
 impl Place {
     /// The same line at the place of `doubt`: what each ear heard there.
     pub fn at(mut self, doubt: &Doubt) -> Self {
-        self.sounds_alike = None;
+        self.sounds_alike = sound_alike(doubt.first.as_ref(), doubt.second.as_ref(), &self.language);
         self.ear1.fact = doubt.first.clone();
         if let Some(ear2) = &mut self.ear2 {
             ear2.fact = doubt.second.clone();
@@ -641,8 +632,6 @@ fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fac
     let here = |f: &Fact| f.kind == fact.kind && (f.start, f.end) == (fact.start, fact.end);
     if let Some(doubt) = lined.doubts.iter().find(|doubt| doubt.first.as_ref().is_some_and(here)) {
         return match &doubt.second {
-            // "چوتر ہزار" is some number of thousands, and nobody can read which one.
-            Some(other) if other.guessed => Err(NoVote::Elsewhere),
             Some(other) => Ok(Some(other.clone())),
             // Not there: only when the words before and after it are, and nothing between them that nobody can read
             // ("ninetausend"). In the place of a "not" stands a word that is none.
@@ -652,13 +641,8 @@ fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fac
     if let Some(own) = lined.first.iter().find(|f| here(f))
         && let Some((_, partner)) = lined.pairs.iter().find(|(uid, _)| *uid == own.uid)
     {
-        let partner = lined.second.iter().find(|f| f.uid == *partner);
-        // The same words are 74,000 only because the ear wrote that.
-        if partner.is_some_and(|f| f.guessed) {
-            return Err(NoVote::Elsewhere);
-        }
         // Beside itself: the other one heard the same words.
-        return Ok(Some(partner.unwrap_or(fact).clone()));
+        return Ok(Some(lined.second.iter().find(|f| f.uid == *partner).unwrap_or(fact).clone()));
     }
     // The words make no fact there (a code with letters, "unavailable"): they must be the same ones.
     match words_at(ear, fact, heard, lang)? {

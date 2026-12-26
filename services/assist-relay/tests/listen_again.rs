@@ -167,41 +167,32 @@ async fn two_readings_that_sound_alike_need_a_lead_of_two() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn only_two_numbers_that_sound_like_each_other_need_a_lead_of_two() {
-    // An eight sounds like eighty and not like four. Two against one are enough for 8,000 against 4,000, and nobody has to judge.
+async fn a_number_that_sounds_like_some_other_one_needs_a_lead_of_two_too() {
+    // Eight thousand does not sound like four thousand, but an eight sounds like eighty: two against one are a question.
     let eight = "We can deliver 8000 pieces in March.";
-    let eighty = "We can deliver 80000 pieces in March.";
-    let few = "We can deliver 8,000 pieces in March.";
-    for (first, other, judge, wanted, judged, text) in [
-        (FOUR, eight, Says::CannotTell, "clear", 0, few),
+    for (judge, wanted, text) in [
         (
-            few,
-            eighty,
             Says::CannotTell,
             "ask",
-            1,
-            "We can deliver 8,000 or 80,000? pieces in March.",
+            "We can deliver 4,000 or 8,000? pieces in March.",
         ),
         (
-            few,
-            eighty,
-            Says::Reading("80000"),
+            Says::Reading("8000"),
             "clear",
-            1,
-            "We can deliver 80,000 pieces in March.",
+            "We can deliver 8,000 pieces in March.",
         ),
     ] {
         let relay = relay();
         relay
             .stage
-            .does_first("mai-2.5", &[says(600, other), says(700, other)]);
-        relay.stage.does("groq-whisper", says(900, other));
+            .does_first("mai-2.5", &[says(600, eight), says(700, eight)]);
+        relay.stage.does("groq-whisper", says(900, eight));
         relay.stage.judge_says(500, judge);
         let mut app = App::new(&relay, AGAIN).await;
-        app.line(first, "en", "").await;
+        app.line(FOUR, "en", "").await;
         app.pass(10_000).await;
-        assert_eq!(names(&app), ["held", "checking", wanted], "{text}");
-        assert_eq!(relay.stage.judged().len(), judged, "{text}");
+        assert_eq!(names(&app), ["held", "checking", wanted]);
+        assert_eq!(relay.stage.judged().len(), 1);
         assert_eq!(shown(&app), text);
     }
 }

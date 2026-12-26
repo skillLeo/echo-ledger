@@ -116,21 +116,6 @@ impl<'a> Ballot<'a> {
         out
     }
 
-    /// How many votes more than its strongest rival the leading reading needs, so that it has a lead of two over each one that sounds like
-    /// it (`is_alike`), and of one over the others. It is asked anew at each vote: 15 against 12, and then somebody hears 50.
-    pub(super) fn need_lead(&self, is_alike: impl Fn(Option<&Fact>, Option<&Fact>) -> bool) -> usize {
-        let groups = self.groups();
-        let votes: Vec<(usize, Option<&Fact>)> = groups.iter().map(|group| (group.voters.len(), group.facts.first().copied())).collect();
-        // As the rules do it: of two that are as strong, the first one.
-        let most = votes.iter().map(|(votes, _)| *votes).max();
-        let Some(best) = votes.iter().position(|(votes, _)| Some(*votes) == most) else { return 1 };
-        let Some((_, leads)) = votes.get(best).copied() else { return 1 };
-        let rivals = || votes.iter().enumerate().filter(|(at, _)| *at != best).map(|(_, rival)| *rival);
-        let strongest = rivals().map(|(votes, _)| votes).max().unwrap_or(0);
-        let need = |(votes, rival): (usize, Option<&Fact>)| votes + if is_alike(leads, rival) { 2 } else { 1 };
-        rivals().map(need).max().map_or(1, |need| need - strongest)
-    }
-
     /// Every vote as a value for the rules, in the order of the voters.
     pub(super) fn values(&self) -> Vec<(String, Option<Value>)> {
         let groups = self.groups();

@@ -662,7 +662,7 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
         english_inside: super::compare::has_english_inside(of.heard),
         ear1: ear(family(of.known.ear1.as_deref()), of.heard),
         ear2: second,
-        sounds_alike: None,
+        sounds_alike: false,
         quiet: of_both && !open.is_seen(),
         round: open.round,
     };
