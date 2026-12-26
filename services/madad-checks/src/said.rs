@@ -140,32 +140,39 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
 
 /// "4,500 riyals is too much for me", and a plain no to a number of ours: they name it only because they do not take it. With "too much"
 /// behind it that holds whatever the first look makes of the line, and before anybody has read it.
+///
+/// Only when the line leaves no doubt. In doubt the number counts: then the card with the older one goes, and no old price stays.
 pub(crate) fn is_refused(known: &Known, at: usize, fact: usize) -> bool {
     let seen = &known.lines[at];
     let act = seen.answer().map(|answer| answer.act);
     if seen.line.side != Side::Them || !matches!(act, None | Some(Act::Refuse | Act::Statement)) || rules::is_a_limit(seen, fact) {
         return false;
     }
-    let (place, is_a_no) = (&seen.places[fact], act == Some(Act::Refuse));
-    let clause = seen.clause(place);
-    let judges: Vec<Range<usize>> = words::places(&[List::Judges], &seen.words, seen.lang).collect();
-    let judges_it = |word: &Range<usize>| judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
-    // "135 riyals because wood is expensive", "4,000 because 5,000 is too much": the word belongs to something else.
-    let mut ties: Vec<Range<usize>> = words::places(&[List::Plain, List::Links, List::Fee], &seen.words, seen.lang).collect();
-    ties.extend(known.named(seen).into_iter().map(|named| named.words));
-    // "5,000 is a lot but okay" takes it all the same.
-    let places = |lists: &[List]| -> Vec<usize> { words::places(lists, &seen.words, seen.lang).map(|at| at.start).collect() };
-    let (buts, yeses) = (places(&[List::But]), places(&[List::YesWeak, List::YesStrong]));
-    let ends = seen.sentence_of(place.start).map_or(place.end, |sentence| sentence.words.end);
-    let is_a_yes = |word: &Range<usize>| buts.iter().any(|but| word.end <= *but && yeses.iter().any(|yes| but < yes && *yes < ends && yes - but <= 3));
-    let is_behind = |word: &Range<usize>| {
-        word.start >= place.end && (is_a_no || judges_it(word)) && words::are_all_in(place.end..word.start, &ties) && !is_a_yes(word)
-    };
-    // "We can't pay you 4,500"
-    let is_before = |word: &Range<usize>| is_a_no && word.end <= place.start && place.start - word.end <= 3 && !judges_it(word);
-    // Our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.
-    let number = &seen.line.facts[fact];
+    let (place, number, is_a_no) = (&seen.places[fact], &seen.line.facts[fact], act == Some(Act::Refuse));
     let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
+    let clause = seen.clause(place);
+    let places = |lists: &[List]| -> Vec<Range<usize>> { words::places(lists, &seen.words, seen.lang).collect() };
+    let judges = places(&[List::Judges]);
+    let is_too_much = |word: &Range<usize>| judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
+    // "135 riyals because wood is expensive", "4,500 the app is too expensive": the word belongs to something else.
+    let mut ties = places(&[List::Plain, List::Links, List::Fee]);
+    let named = known.named(seen);
+    let is_its_own = |name: &Named| topic.map_or_else(|| named.iter().all(|other| other.topic.id == name.topic.id), |topic| name.topic.id == *topic);
+    ties.extend(named.iter().filter(|name| is_its_own(name)).map(|name| name.words.clone()));
+    let is_tied = |word: &Range<usize>| word.start >= place.end && clause.contains(&word.start) && words::are_all_in(place.end..word.start, &ties);
+    // "5,000 is a lot but I will pay it". Not "4,500 is too much but 4,200 is fine".
+    let yeses = places(&[List::AllTheSame, List::YesWeak, List::YesStrong]);
+    let has_another = |from: usize| seen.numbers().any(|(other, that)| seen.places[other].start >= from && that.value != number.value);
+    let may_take_it = |word: &Range<usize>| yeses.iter().any(|yes| word.end <= yes.start) && !has_another(word.end);
+    if places(&[List::Rejected]).iter().any(|word| is_too_much(word) && is_tied(word) && !may_take_it(word)) {
+        return true;
+    }
+    // "4,500 is impossible", "we can't pay you 4,500". Not "4,500, I can't pay more" and not "that is wrong, it is 4,500".
+    let is_the_last_word = |word: &Range<usize>| is_tied(word) && word.end == clause.end;
+    if is_a_no && (places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(|word| word.end == place.start)) {
+        return true;
+    }
+    // Our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.
     let is_ours = || {
         let ours = |before: &Seen| {
             if before.answer().is_some() {
@@ -179,7 +186,7 @@ pub(crate) fn is_refused(known: &Known, at: usize, fact: usize) -> bool {
         };
         known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours) == Some(true)
     };
-    words::places(&[List::Rejected], &seen.words, seen.lang).any(|word| clause.contains(&word.start) && (is_behind(&word) || is_before(&word))) || (is_a_no && is_ours())
+    is_a_no && is_ours()
 }
 
 /// Whether a percent can be the value of this topic: a payment, something both sides gave a percent to, or what its own name calls a

@@ -238,6 +238,24 @@
    "ur": ["کوئی", "کسی"],
    "ur-Latn": ["koi", "kisi"]
   },
+  "refused_before": {
+   "en": ["forget", "forget the", "forget about", "forget about the", "forget your", "can't pay", "cannot pay", "can't pay you", "cannot pay you", "can't do", "cannot do", "can't give you", "cannot give you", "can't afford", "cannot afford", "can't accept", "cannot accept", "won't pay", "will not pay", "nobody pays", "no one pays"],
+   "ar": ["انسى", "ما أقدر أدفع", "ما اقدر ادفع", "ما نقدر ندفع", "ما راح أدفع", "ما راح ندفع", "محد يدفع", "ما أحد يدفع"],
+   "ur": ["بھول جائیں", "بھول جاؤ"],
+   "ur-Latn": ["bhool jaein", "bhool jao"]
+  },
+  "refused_behind": {
+   "en": ["impossible", "not possible", "out of the question", "unacceptable", "not acceptable", "ridiculous", "insane", "crazy", "wrong", "off the table", "out of budget", "out of our budget", "out of my budget", "over my budget", "over our budget", "above our budget", "above my budget", "out of my range", "out of our range", "out of reach"],
+   "ar": ["مستحيل", "مرفوض", "مبالغ فيه", "فوق طاقتي", "فوق طاقتنا", "فوق ميزانيتي", "فوق ميزانيتنا", "مو معقول", "غلط", "خطأ"],
+   "ur": ["ناممکن", "نا ممکن", "ناقابل قبول", "ناممکن ہے", "غلط", "غلط ہے", "پہنچ سے باہر", "پہنچ سے باہر ہے", "بجٹ سے باہر", "بجٹ سے باہر ہے", "بھول جائیں", "بھول جاؤ"],
+   "ur-Latn": ["namumkin", "namumkin hai", "na mumkin", "ghalat", "ghalat hai", "galat", "galat hai", "pohanch se bahar", "pohanch se bahar hai", "budget se bahar", "budget se bahar hai", "bhool jaein", "bhool jao"]
+  },
+  "all_the_same": {
+   "en": ["but", "however", "still", "anyway", "i will pay", "i'll pay", "we will pay", "we'll pay", "i can pay", "we can pay", "i accept", "we accept", "i agree", "we agree", "let's"],
+   "ar": ["بس", "لكن", "ومع ذلك", "بدفع", "راح أدفع", "راح ندفع"],
+   "ur": ["لیکن", "مگر", "پھر بھی", "دے دوں گا", "دے دیں گے"],
+   "ur-Latn": ["lekin", "magar", "phir bhi", "de doon ga", "de denge"]
+  },
   "links": {
    "en": ["be", "is", "are", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that"],
    "ar": ["يكون", "تكون", "راح", "راح يكون", "هو", "هي", "هذا", "هذي", "فيه", "فيها", "عليه", "عليها"],
