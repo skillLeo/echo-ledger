@@ -1011,7 +1011,8 @@ fn the_words_of_the_neighbours_never_change_the_place() {
         let done = Bench::new().engine("mai-2.5", [(400, words(text))]).listen(&place).0;
         (answers(&done)[0].1, done.news.state)
     };
-    assert_eq!(run("Okay. We need 30 days. I can give you fifteen percent. And 40 boxes."), ("vote", State::Clear));
+    assert_eq!(run("Okay. We need 30 days. I can give you fifteen percent. And we start on Monday."), ("vote", State::Clear));
+    assert_eq!(run("Okay. We need 30 days. I can give you fifteen percent. And 40 boxes."), ("elsewhere", State::Ask), "no ear wrote the 40");
     assert_eq!(run("Fifty percent? No, no. I can give you fifteen percent"), ("elsewhere", State::Ask), "both readings are in the clip");
     assert_eq!(run("I can give you"), ("elsewhere", State::Ask), "a cut answer does not say that nobody said it");
     assert_eq!(run("I can give you fifteen hundred"), ("vote", State::Ask), "a third reading, never half a number");
@@ -1122,7 +1123,8 @@ fn a_line_that_is_only_a_number_can_be_corrected_by_a_number_alone() {
         ("en", "Nine thousand.", "Five thousand.", Some("Five thousand")),
         ("ar", "تسعة آلاف", "خمسة آلاف", Some("خمسة آلاف")),
         ("ur", "نو ہزار", "پانچ ہزار", Some("پانچ ہزار")),
-        ("en", "Nine thousand.", "Five thousand people were there.", None),
+        // Nobody knows whether that is a price for the people, so it is asked too.
+        ("en", "Nine thousand.", "Five thousand people were there.", Some("Five thousand")),
         ("en", "Nine thousand.", "Five thousand. Six thousand.", None),
         ("en", "Nine thousand.", "On Friday.", None),
         // Another number of the same sort is always asked (decided on 26 December), also when nothing else of the line is there.
@@ -1969,10 +1971,8 @@ fn a_number_of_another_sort_takes_no_yes_away() {
     let mut wrong = Vec::new();
     for (lang, line, more) in [
         ("en", "The price is 5000 riyals", " for 12 months"),
-        ("en", "The price is 5000 riyals", " and as I told you on the phone we need 12 workers"),
         ("en", "The price is 5000 riyals", " and we meet on Monday at 5 pm"),
         ("en", "The price is 5000 riyals", " with 15 percent tax"),
-        ("en", "I need 15 workers", " for 5000 riyals"),
         ("en", "We meet on Monday", " at 5 pm"),
         ("en", "It takes 2 years", " and it costs 5000 riyals"),
         ("ar", "السعر 5000 ريال", " لمدة 12 شهر"),
@@ -1984,6 +1984,23 @@ fn a_number_of_another_sort_takes_no_yes_away() {
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A thing behind the second number excuses nothing: "7000 shop rent" is a price. Ear 1 must have written it, like every other number.
+#[test]
+fn a_counted_thing_needs_ear_1_too() {
+    for (line, more) in [
+        ("The price is 5000 riyals", "and as I told you on the phone we need 12 workers"),
+        ("I need 15 workers", "for 5000 riyals"),
+        ("The rent is 5000 riyals", "no, 7000 shop rent"),
+        ("The price is 5000 riyals", "and 3 shops"),
+    ] {
+        let (alone, third) = (format!("{line}."), format!("{line}, {more}."));
+        for (ear1, next, want) in [(&alone, "", false), (&alone, more, true), (&third, "", true)] {
+            let (state, texts) = ends_before(&quiet("en", ear1), &third, next);
+            assert_eq!(state == State::Clear, want, "{ear1} / {third} / {next}: {texts:?}");
+        }
+    }
 }
 
 /// The number stands inside of the line, where ear 1 did not hear it. The next line is another place, so it says nothing about that.
@@ -2063,30 +2080,69 @@ fn a_plain_yes_of_the_next_engine_needs_no_next_line() {
     assert_eq!((done.news.state, done.counts.ms, told.len()), (State::Clear, 1_400, 0));
 }
 
-/// The same digits in ear 1's next line are not the other number when they count something else, and they are when it is the same thing.
+/// The same digits in ear 1's next line are the other number only when the same word or coin stands behind both. When nothing stands behind one of
+/// them, all words before it in that line are the engine's words too: "Extension 7000." is no price.
 #[test]
 fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
-    let price = ("The price is 5000 riyals.", "The price is 5000 riyals, I mean 7000 riyals.");
-    let workers = ("We need 15 workers.", "We need 15 workers, I mean 50 people.");
-    for ((line, third), next, is_clear) in [
-        (price, "We have 7000 people here.", false),
-        (price, "We have 7000 laptops here.", false),
-        (price, "It takes 7000 days.", false),
-        (price, "I mean 7000.", true),
-        (("The price is 5000 riyals.", "The price is 5000 riyals, I mean 7000 riyals for you."), "I mean 7000 for you.", true),
-        (price, "I mean 7000 dirhams.", false),
-        (workers, "It costs 50 percent more.", false),
-        (workers, "It costs 50 riyals.", false),
-        // A count is a count, whatever each engine calls the thing.
-        (workers, "I mean 50 peoples.", true),
-        (workers, "I mean 50 people.", true),
-        (workers, "I mean 50.", true),
+    let mut wrong = Vec::new();
+    let price = "The price is 5000 riyals";
+    let workers = "We need 15 workers";
+    for (line, more, next, is_clear) in [
+        (price, "I mean 7000 riyals", "I mean 7000 riyals.", true),
+        (price, "I mean 7000 riyals", "The other one is 7000 riyals.", true),
+        (price, "I mean 7000 riyals", "I mean 7000.", true),
+        (price, "I mean 7000 riyals", "7000.", true),
+        (price, "I mean 7000", "I mean 7000 riyals.", true),
+        (price, "no, 7000 works", "No, 7000 works.", true),
+        (price, "I mean 7000 works", "I mean 7000.", true),
+        (price, "I mean 7000 riyals", "I mean 7000 dirhams.", false),
+        (price, "I mean 7000 riyals", "We have 7000 people here.", false),
+        (price, "I mean 7000 riyals", "We have 7000 laptops here.", false),
+        (price, "I mean 7000 riyals", "It takes 7000 days.", false),
+        (price, "no, 7000 riyals", "Extension 7000.", false),
+        (price, "no, it is 7000 riyals", "My extension is 7000.", false),
+        (price, "no, 7000 works", "We have 7000 people here.", false),
+        (price, "no, 7000 works", "We sold 7000 laptops.", false),
+        (price, "I mean 7000", "I mean 7000 people.", false),
+        // One of them may have left out the coin, and nobody knows it.
+        (price, "I mean 7000 riyals for you", "I mean 7000 for you.", false),
+        (price, "I mean 7000 and 500 riyals", "I mean 7500 people.", false),
+        (workers, "I mean 50 people", "I mean 50 people.", true),
+        (workers, "I mean 50 people", "I mean 50.", true),
+        (workers, "I mean 50 people", "I mean 50 boxes.", false),
+        (workers, "I mean 50 people", "It costs 50 percent more.", false),
+        (workers, "I mean 50 people", "It costs 50 riyals.", false),
     ] {
+        let third: &'static str = String::leak(format!("{line}, {more}."));
         let mut bench = Bench::new().engine("groq-whisper", [(700, words(third))]).engine("gpt-transcribe", [(700, words(third))]);
         bench.sound.next = Some((0, next.to_owned()));
-        let (done, _) = bench.listen(&quiet("en", line));
-        assert_eq!(done.news.state == State::Clear, is_clear, "{third} / {next}: {:?}", done.news);
+        let (done, _) = bench.listen(&quiet("en", &format!("{line}.")));
+        if (done.news.state == State::Clear) != is_clear {
+            wrong.push(format!("{third} / {next}: {:?}", done.news.state));
+        }
     }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// In its own line ear 1 and the engine wrote the same sound, so each may have its own word for the thing. It is the same one when it is written
+/// nearly alike, or when a word beside it is the same.
+#[test]
+fn another_word_for_the_thing_in_the_same_line_is_no_other_number() {
+    let mut wrong = Vec::new();
+    for (lang, ear1, third, is_clear) in [
+        ("en", "The price is 5000 riyals and we need 79 boxes today.", "The price is 5000 riyals and we need 79 crates today.", true),
+        ("en", "The price is 5000 riyals and we need 79 boxes today.", "The price is 5000 riyals and he needs 79 boxis now.", true),
+        ("ar", "السعر 5000 ريال ودعوت 87 شخصًا للحفلة.", "السعر 5000 ريال ودعوة 87 شخص الحفلة.", true),
+        ("ur", "قیمت 5000 روپے ہے اور ہمیں 87 کرسیاں چاہییں۔", "قیمت 5000 روپے ہے اور ہم 87 کرسیوں چاہیے۔", true),
+        ("en", "The price is 5000 riyals and 7000 people came.", "The price is 5000 riyals, no, 7000 works.", false),
+        ("en", "The price is 5000 riyals and 7000 people came.", "The price is 5000 riyals, no, 7000 riyals.", false),
+    ] {
+        let (state, texts) = ends_before(&quiet(lang, ear1), third, "");
+        if (state == State::Clear) != is_clear {
+            wrong.push(format!("{ear1} / {third}: {state:?} {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// An engine that writes much more than anybody can say in one clip has made it up. It is not read, so it holds nobody up and says no yes.
