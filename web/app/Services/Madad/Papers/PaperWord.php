@@ -94,7 +94,8 @@ final class PaperWord
             $isApart = str_starts_with($part, "\u{2068}");
             $plain = (string) preg_replace('/[\x{2066}-\x{2069}]/u', '', $part);
             $isTurned = $isRight && ! ($isApart && preg_match('/\p{Arabic}/u', $plain) !== 1);
-            $props = ($isBold ? '<w:b/><w:bCs/>' : '').($colour === '' ? '' : '<w:color w:val="'.$colour.'"/>').'<w:sz w:val="'.$size.'"/><w:szCs w:val="'.($size + ($isRight ? 2 : 0)).'"/>'
+            // The face stands in each run: the previews of Apple do not read the one of the whole file, and take a hand that is hard to read.
+            $props = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>'.($isBold ? '<w:b/><w:bCs/>' : '').($colour === '' ? '' : '<w:color w:val="'.$colour.'"/>').'<w:sz w:val="'.$size.'"/><w:szCs w:val="'.($size + ($isRight ? 2 : 0)).'"/>'
                 .($isTurned ? '<w:rtl/>' : '').($isRight ? '<w:lang w:bidi="'.self::LANGUAGES[$lang].'"/>' : '');
             $runs .= '<w:r><w:rPr>'.$props.'</w:rPr><w:t xml:space="preserve">'.htmlspecialchars($plain, ENT_XML1 | ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</w:t></w:r>';
         }

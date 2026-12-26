@@ -210,6 +210,41 @@ it('fits every page of the shared table on one sheet, with its proof', function 
     expect(sheetsOf($pdf))->toBe(1);
 })->with([['website', Kind::Confirm], ['two', Kind::Confirm], ['goods', Kind::Confirm], ['odd', Kind::Confirm], ['terms', Kind::Agreement]]);
 
+/** @return list<string> every size of letters that a PDF uses */
+function sizesOf(string $pdf): array
+{
+    preg_match_all('~stream\r?\n(.*?)\r?\nendstream~s', $pdf, $streams);
+    $sizes = [];
+    foreach ($streams[1] as $stream) {
+        preg_match_all('~/F\d+ ([\d.]+) Tf~', (string) @gzuncompress($stream), $found);
+        array_push($sizes, ...$found[1]);
+    }
+    sort($sizes);
+
+    return array_values(array_unique($sizes));
+}
+
+it('breaks a word that is too long for its column, and no letter gets smaller or leaves the sheet', function () {
+    requirePoppler();
+    $link = 'https://files.example.com/sites/Website/Shared%20Documents/'.str_repeat('Pictures%2FFish%2D', 9).'end';
+    $body = pageBody();
+    $body['points'][] = ['id' => 'link', 'group' => 'tasks', 'who' => 'james', 'text' => ['en' => "Puts the pictures into {$link}", 'ar' => "يضع الصور في {$link}"]];
+    $body['title'] = ['en' => 'Site '.str_repeat('Harbor', 14), 'ar' => 'موقع '.str_repeat('Harbor', 14)];
+    $page = Page::draft($body, 'khalid', ['james']);
+    $page->send($page->fingerprint(), time());
+    $page->yes('james', $page->fingerprint(), str_repeat('Carter', 18), 'p', time() + 60);
+
+    $pdf = PaperPdf::make(PaperText::of($page, 'UTC'));
+    $words = Process::input($pdf)->run(['pdftotext', '-bbox', '-', '-'])->output();
+    preg_match_all('/<word xMin="([\d.]+)" yMin="[\d.]+" xMax="([\d.]+)"/', $words, $at);
+
+    expect(sizesOf($pdf))->toBe(sizesOf(PaperPdf::make(PaperText::of(agreedPage(pageBody()), 'UTC'))))
+        ->and(substr_count(str_replace(' ', '', pdfReads($pdf)), $link))->toBeGreaterThan(0)
+        ->and(str_replace(' ', '', pdfReads($pdf)))->toContain(str_repeat('Carter', 18))
+        ->and(min(array_map(floatval(...), $at[1])))->toBeGreaterThan(44.0)
+        ->and(max(array_map(floatval(...), $at[2])))->toBeLessThan(551.0); // A sheet is 595 wide, with 45 free on each side.
+});
+
 it('puts the proof of a long page on its last sheet, and counts the sheets', function () {
     $body = pageBody();
     foreach (range(1, 28) as $n) {
@@ -315,6 +350,7 @@ it('writes Word as open text in the order of the page, from right to left where 
     expect($answer->headers->get('Content-Disposition'))->toStartWith('attachment; filename="agreed-page-v1-')->toEndWith('.docx"')
         ->and($word[0])->toBe('This is a text to work with. A yes is only possible on the page, not in this file.')
         ->and(implode(' ', $word))->not->toContain('/check')->toContain('Khalid Al Amri: Sent version 1')
+        ->and(substr_count($xml, 'w:cs="Arial"'))->toBe(substr_count($xml, '<w:r>'))
         ->and($xml)->toContain('<w:bidi/>')->toContain('<w:rtl/>')->toContain('w:bidi="ar-SA"')->not->toMatch('/[\x{2066}-\x{2069}]/u');
     $at = 0;
     foreach ($paper->groups as $group) {

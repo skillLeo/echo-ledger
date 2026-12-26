@@ -1,6 +1,7 @@
 {{-- The sizes and colours of pictures 60 and 67. A sheet is 794 of these px wide. mPDF reads it: only what it knows. --}}
 body { font-family: inter; font-size: 15px; line-height: 23px; color: #1A1A1C; }
-table { width: 100%; border-collapse: collapse; }
+{{-- wrap: a word that is longer than its column is broken. Without it mPDF makes all letters of the table smaller. --}}
+table { width: 100%; border-collapse: collapse; overflow: wrap; }
 td { padding: 0; vertical-align: top; text-align: left; }
 .ar, .ur { font-family: plexarabic; text-align: right; }
 .kind { font-size: 14px; line-height: 22px; font-weight: bold; vertical-align: middle; }
