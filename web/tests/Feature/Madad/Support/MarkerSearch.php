@@ -307,8 +307,11 @@ final class MarkerSearch
         $read = implode("\n", self::texts($value, $rawOnly));
         $small = mb_strtolower($read);
         $codes = strtr($read, '-_', '+/');
+        // A number is looked for beside whole fingerprints, not in them: a random code of 64 signs holds any four digits by chance.
+        // Only one of its full length with a letter in it counts as such, so a long number of digits alone is still read.
+        $numbers = (string) preg_replace('/(?<![0-9a-z])(?=[0-9]*[a-f])(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})(?![0-9a-z])/', 'a hash', $small);
 
-        return array_values(array_filter($markers, static fn (string $marker): bool => str_contains($small, mb_strtolower($marker)) || self::inBase64($codes, $marker)));
+        return array_values(array_filter($markers, static fn (string $marker): bool => str_contains(preg_match('/^[\d.,]+$/', $marker) === 1 ? $numbers : $small, mb_strtolower($marker)) || self::inBase64($codes, $marker)));
     }
 
     /**
