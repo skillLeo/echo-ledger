@@ -19921,6 +19921,129 @@
     ]
    ],
    "note": "موب, \"not\", in English letters"
+  },
+  {
+   "id": "R1536",
+   "lang": "ar",
+   "text": "ولا محل يعطيك هالسعر؟",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "\"no shop gives you this price\": an ear may write a question mark behind it"
+  },
+  {
+   "id": "R1537",
+   "lang": "ar",
+   "text": "نأجلها، ولا نخليها بكرة؟",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "note": "\"or do we leave it\": before its verb in a question it is an \"or\""
+  },
+  {
+   "id": "R1538",
+   "lang": "ar",
+   "text": "العب فورت نايت 4 ساعات",
+   "facts": [
+    [
+     "duration",
+     4,
+     "hour"
+    ]
+   ],
+   "note": "Fortnite, no fourth of a month"
+  },
+  {
+   "id": "R1539",
+   "lang": "ar",
+   "text": "بدنا move available staff to Dubai",
+   "facts": [],
+   "note": "an English \"move\" in the middle of its words is no موب"
+  },
+  {
+   "id": "R1540",
+   "lang": "ur",
+   "text": "ڈیلے 500 روپے",
+   "facts": [
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "note": "right before a price it is \"daily\" or \"delay\", so it is never clear"
+  },
+  {
+   "id": "R1541",
+   "lang": "ur",
+   "text": "ڈیلے ہو گیا",
+   "facts": [],
+   "note": "\"it was delayed\""
+  },
+  {
+   "id": "R1542",
+   "lang": "en",
+   "text": "It costs 5,0600 riyals.",
+   "facts": [
+    [
+     "amount",
+     "5,0600",
+     "riyal"
+    ]
+   ],
+   "note": "no number has its comma there: nobody can say which one it is, so it is no 5,600 and never clear"
+  },
+  {
+   "id": "R1543",
+   "lang": "ar",
+   "text": "السعر 5,0600",
+   "facts": [
+    [
+     "number",
+     "5,0600",
+     null
+    ]
+   ],
+   "note": "the same without its currency"
+  },
+  {
+   "id": "R1544",
+   "lang": "ur",
+   "text": "قیمت 5,0600 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     "5,0600",
+     "rupee"
+    ]
+   ],
+   "note": "the same in Urdu"
+  },
+  {
+   "id": "R1545",
+   "lang": "en",
+   "text": "It is 5,600,00 dirhams.",
+   "facts": [
+    [
+     "amount",
+     "5,600,00",
+     "dirham"
+    ]
+   ],
+   "note": "a group of two digits at the end"
   }
  ],
  "compare": [
