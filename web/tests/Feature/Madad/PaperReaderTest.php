@@ -232,6 +232,38 @@ describe('a PDF', function (): void {
             ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1]);
     });
 
+    it('lets everything wait that its two readings do not have the same, also what has no number', function (?array $again, array $states) {
+        $says = "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides about the website.\nNo work on the website without a deposit.";
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $this->model->says = static fn (): array => [new Claim('P1:L3', 'Mr. Aldous decides about the website', 'person', 'said'), new Claim('P1:L4', 'No work on the website without a deposit', 'condition', 'said')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $says)], ...($again === null ? [401] : [$again])]));
+
+        $found = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('id')->pluck('proof_state', 'kind')->all();
+        expect($found)->toBe($states)->and(paperState($paper)['state'])->toBe('read');
+    })->with([
+        'the same' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
+            ['person' => 'ok', 'condition' => 'ok']],
+        'another name' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldons decides about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
+            ['person' => 'waiting', 'condition' => 'ok']],
+        'nobody read it again' => [null, ['person' => 'waiting', 'condition' => 'waiting']],
+    ]);
+
+    it('is not read a second time when the first one took long, so that the paper is still read, and all of it waits', function () {
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $slow = function (): array {
+            $this->travel(61)->seconds();
+
+            return [wordsOfPage(1, "Offer\nNo work on the website without a deposit.")];
+        };
+        $this->model->says = static fn (): array => [new Claim('P1:L2', 'No work on the website without a deposit', 'condition', 'said')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [$slow]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting'])
+            ->and(paperState($paper)['state'])->toBe('read')->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1]);
+    });
+
     it('is read five pages at a time, with the lines before them, and nothing is found twice', function () {
         $paper = paperOf($this->w, pagePdf(array_map(static fn (int $n): string => paperSheet("The website is {$n},000 riyals."), range(1, 12))));
         $numbers = array_map(static fn (array $pages): array => array_map(static fn (int $n): array => seenPage($n, ["{$n},000"]), $pages), array_chunk(range(1, 12), 5));

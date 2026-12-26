@@ -6,6 +6,7 @@ namespace App\Services\Madad\Reading;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
+use App\Services\Documents\DocumentText;
 use App\Services\Documents\PopplerTool;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\PaidCall;
@@ -59,11 +60,12 @@ abstract class PageQuestion
 
     /**
      * @param  list<int>  $pages
+     * @param  int  $edge  the longer side of each in pixels
      * @return array<int, string> PNG by page, without those that have none
      */
-    protected function pictures(string $pdf, array $pages): array
+    protected function pictures(string $pdf, array $pages, int $edge = DocumentText::PHOTO_EDGE_PX): array
     {
-        return array_filter(array_combine($pages, array_map(fn (int $page): ?string => $this->poppler->picture($pdf, $page), $pages)),
+        return array_filter(array_combine($pages, array_map(fn (int $page): ?string => $this->poppler->picture($pdf, $page, $edge), $pages)),
             static fn (?string $picture): bool => $picture !== null && strlen($picture) <= self::PICTURE_BYTES);
     }
 

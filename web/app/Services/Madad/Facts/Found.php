@@ -10,6 +10,7 @@ final readonly class Found
     /**
      * @param  string  $status  said | offered | accepted
      * @param  list<int|float|string>|null  $changes  the old price that the line of a price names as gone (Change::of)
+     * @param  bool  $look  its line was read with doubt, so the person looks at it, whatever kind of fact it is
      */
     public function __construct(
         public string $source,
@@ -21,7 +22,20 @@ final readonly class Found
         public ?Span $yes = null,
         public string $reader = '',
         public ?array $changes = null,
+        public bool $look = false,
     ) {}
+
+    /** The same fact from a line that was read with doubt. */
+    public function toLookAt(): self
+    {
+        return new self($this->source, $this->kind, $this->status, $this->topic, $this->quote, $this->value, $this->yes, $this->reader, $this->changes, look: true);
+    }
+
+    /** Whether nobody has to look at it: its line was read without doubt, and so was its value. */
+    public function isSure(): bool
+    {
+        return ! $this->look && ! $this->value?->check;
+    }
 
     /**
      * The columns of a fact that these gates know. The file, the topic's id, when it was said and who saves it come from
@@ -51,7 +65,7 @@ final readonly class Found
             'quote' => $this->quote->text(),
             'answer' => $this->yes === null ? null : self::answer($this->yes),
             'language' => $line->language ?? $line->lang(),
-            'proof_state' => $this->value?->check ? 'waiting' : 'ok',
+            'proof_state' => $this->isSure() ? 'ok' : 'waiting',
             'second' => $this->value?->check && $line->seenOnly !== [] ? $line->seenOnly : null,
             'reader' => $this->reader,
         ];

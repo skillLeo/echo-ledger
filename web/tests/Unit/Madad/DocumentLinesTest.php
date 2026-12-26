@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Documents\PageText;
 use App\Services\Documents\PdfPage;
 use App\Services\Documents\PdfText;
 use App\Services\Documents\PopplerTool;
@@ -159,6 +160,69 @@ it('gives nothing from words nobody can see on the page', function () {
 
     expect(paperFact($lines, 'P1:L2', '90 riyals'))->not->toContain('offered')
         ->and(paperFact($lines, 'P1:L1', '5,000 riyals'))->toBe('offered amount 5000 riyal');
+});
+
+/**
+ * The places of the lines that somebody has to look at: a page whose words the model wrote down, and what it wrote the second time, a text for each half.
+ *
+ * @param  list<string|null>|null  $again
+ * @return list<string>
+ */
+function linesInDoubt(string $text, ?array $again): array
+{
+    return DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $text)]), [1 => $again]);
+}
+
+it('finds a line that the two readings of a page do not have the same', function (string $first, string $second, bool $isSame) {
+    expect(linesInDoubt("Offer\n{$first}\nThank you", ["Offer\n{$second}\nThank you"]))->toBe($isSame ? [] : ['P1:L2']);
+})->with([
+    'the same' => ['Oak wood, without colour', 'Oak wood, without colour', true],
+    'another sign, another space' => ['• Oak wood , without colour', '- Oak wood, without  colour.', true],
+    'digits of another script' => ['السعر ٢٥٬٠٠٠ درهم', 'السعر 25,000 درهم', true],
+    'a word that was misread' => ['خشب بلوح طبيعي، بدون هيفة', 'خشب بلوط طبيعي، بدون صبغ', false],
+    'a "not" that one of them left out' => ['Installation is included', 'Installation is not included', false],
+    'the same words behind a "not"' => ['included: the marble', 'not included: the marble', false],
+    'a digit more in front' => ['5,000 riyals for the door', '15,000 riyals for the door', false],
+    'a digit more behind' => ['The door is 500', 'The door is 5000', false],
+    'a point' => ['4.70 metres', '470 metres', false],
+    'two numbers or one' => ['Rooms 10 20', 'Rooms 1020', false],
+    'a percent sign' => ['Discount 10%', 'Discount 10', false],
+    'a coin' => ['Door $500', 'Door 500', false],
+    'a day' => ['Delivery on 15 January', 'Delivery on 16 January', false],
+    'a name' => ['Ask Mr. Aldous', 'Ask Mr. Aldons', false],
+    'a word nobody could read' => ['The door is [?] and white', 'The door is [?] and white', false],
+]);
+
+it('takes a line as the same when only one of the readings broke it, and not when a part of it is alone', function () {
+    $whole = 'The marble is not in the price if it is not ready before the kitchen comes to the house';
+
+    expect(linesInDoubt("Offer\n{$whole}", ["Offer\nThe marble is not in the price if it is not ready\nbefore the kitchen comes to the house"]))->toBe([])
+        ->and(linesInDoubt("Offer\nThe marble is not in the price\nif it is not ready", ["Offer\nThe marble is not in the price if it is not ready"]))->toBe(['P1:L2', 'P1:L3']);
+});
+
+it('compares a row by its cells, and a head that is in doubt puts its rows in doubt', function () {
+    $first = "Item\tPrice\nDoor\t500 SAR\nWindow\t700 SAR\nThe end";
+
+    expect(linesInDoubt($first, ["Price\tItem\n500 SAR\tDoor\n700 SAR\tWindow\nThe end"]))->toBe([])
+        ->and(linesInDoubt($first, ["Item\tPrice\nDoor\t700 SAR\nWindow\t500 SAR\nThe end"]))->toBe(['P1:L2', 'P1:L3'])
+        ->and(linesInDoubt($first, ["Item\tOld price\nDoor\t500 SAR\nWindow\t700 SAR\nThe end"]))->toBe(['P1:L1', 'P1:L2', 'P1:L3']);
+});
+
+it('lets every line wait that nobody read a second time', function () {
+    $text = "Offer\nThe door is white\nIt is made of oak";
+
+    expect(linesInDoubt($text, null))->toBe(['P1:L1', 'P1:L2', 'P1:L3'])
+        ->and(linesInDoubt($text, ["Offer\nThe door is white", null]))->toBe(['P1:L3'])
+        ->and(linesInDoubt($text, ["Offer\nThe door is", "The door is white\nIt is made of oak"]))->toBe([])
+        ->and(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [paperPage($text)]), []))->toBe([]);
+});
+
+it('leaves the lines of a page apart that its reader left apart, and still takes no number that goes on in the next one', function () {
+    $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, "The kitchen comes on Monday 15 June if the marble is ready\nFive years of guarantee on the wood and on all the drawers\nMore work is 120 an hour")]));
+    expect(array_keys(lineTexts($lines)))->toBe(['P1:L1', 'P1:L2', 'P1:L3']);
+
+    $cut = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, "The whole price of the kitchen and the old one is 25,\n000 riyals for everything in this offer")]));
+    expect(array_map(static fn (Line $line): bool => $line->clear, $cut))->toBe([false, false]);
 });
 
 it('leaves out pages nobody could read', function () {

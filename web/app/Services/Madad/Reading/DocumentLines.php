@@ -81,7 +81,7 @@ final class DocumentLines
             if ($page->state !== PdfPage::GOOD) {
                 continue;
             }
-            $rows = self::rows($page->text, true, $again);
+            $rows = self::rows($page->text, true, $again, joins: $page->by !== PdfPage::MODEL);
             $isSure = self::isSureOnPage($page, array_column($rows, 'text'), $seen[$page->number] ?? null);
             $other = array_slice(array_values(array_filter($page->compared ? $page->differences()['other'] : [],
                 static fn (int|float|string $number): bool => strlen((string) $number) <= self::OTHER_LENGTH)), 0, self::OTHERS);
@@ -93,6 +93,32 @@ final class DocumentLines
         }
 
         return $lines;
+    }
+
+    /**
+     * The places of the lines whose words somebody has to look at, on the pages that the model read: those its two readings do
+     * not have the same (TwoReadings), and the rows of a table whose head is one of them.
+     *
+     * @param  array<int, list<string|null>|null>  $again  by page: what was read the second time, a text for each part of it
+     * @return list<string>
+     */
+    public static function inDoubt(PdfText $pdf, array $again): array
+    {
+        $places = [];
+        $letters = 0;
+        foreach ($pdf->pages as $page) {
+            if ($page->state !== PdfPage::GOOD || $page->by !== PdfPage::MODEL) {
+                continue;
+            }
+            $readings = new TwoReadings(self::plain($page->text), $again[$page->number] ?? null);
+            foreach (self::rows($page->text, true, $letters, joins: false) as $row) {
+                if ($readings->differ($row['at']) || ($row['head'] !== null && $readings->differ($row['head']))) {
+                    $places[] = "P{$page->number}:L{$row['at']}";
+                }
+            }
+        }
+
+        return $places;
     }
 
     /**
@@ -233,10 +259,11 @@ final class DocumentLines
      * The lines of a text with words in them, by their number. A sentence the paper's edge broke is one line again, with the
      * number of its first; a row of a table gets the heads of its columns.
      *
+     * @param  bool  $joins  false for a page the model read: it has seen where a sentence ends (PageWords), and lines of one length are no broken one
      * @return list<array{at: int, text: string, raw: string, cut: bool, head: int|null, turns: bool}> `cut`: a number may go on in
      *                                                                                                 the next line; `head`: the line with the heads of its columns; `turns`: signs in it turn letters round
      */
-    private static function rows(string $text, bool $wraps, int &$again): array
+    private static function rows(string $text, bool $wraps, int &$again, bool $joins = true): array
     {
         $lines = explode("\n", self::plain($text));
         $longest = max([0, ...array_map(static fn (string $line): int => str_contains($line, "\t") ? 0 : mb_strlen(trim($line)), $lines)]);
@@ -272,7 +299,7 @@ final class DocumentLines
                 // "5," and "000" on the next line: neither says a number anybody may use.
                 $rows[$before]['cut'] = true;
                 $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => true, 'head' => null, 'turns' => $turns];
-            } elseif ($goesOn && $before !== null && strlen($rows[$before]['raw']) < self::JOINED && self::isWrapped($lines[$i - 1], $line, $longest)) {
+            } elseif ($joins && $goesOn && $before !== null && strlen($rows[$before]['raw']) < self::JOINED && self::isWrapped($lines[$i - 1], $line, $longest)) {
                 $rows[$before] = [...$rows[$before], 'text' => $rows[$before]['text'].' '.$line, 'raw' => $rows[$before]['raw'].' '.$line, 'turns' => $rows[$before]['turns'] || $turns];
             } else {
                 $rows[] = ['at' => $i + 1, 'text' => $line, 'raw' => $line, 'cut' => false, 'head' => null, 'turns' => $turns];

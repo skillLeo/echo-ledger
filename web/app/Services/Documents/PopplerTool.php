@@ -176,11 +176,13 @@ class PopplerTool
     /**
      * One page (1-based) as a person sees it, a PNG; null when it can't be made. For "Check this" and for the model that
      * reads a page: made when it is asked for, never stored.
+     *
+     * @param  int  $edge  its longer side in pixels
      */
-    public function picture(string $pdf, int $page): ?string
+    public function picture(string $pdf, int $page, int $edge = self::PICTURE_EDGE): ?string
     {
-        return $this->withFile($pdf, function (string $path) use ($page): ?string {
-            $run = $this->run('pdftoppm', ['-q', '-png', '-cropbox', '-singlefile', '-scale-to', (string) self::PICTURE_EDGE,
+        return $this->withFile($pdf, function (string $path) use ($page, $edge): ?string {
+            $run = $this->run('pdftoppm', ['-q', '-png', '-cropbox', '-singlefile', '-scale-to', (string) $edge,
                 '-f', (string) $page, '-l', (string) $page, $path], self::TIMEOUT);
 
             return $run['state'] === self::OK && str_starts_with($run['answer'], "\x89PNG") ? $run['answer'] : null;
