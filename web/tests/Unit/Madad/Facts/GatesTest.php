@@ -434,6 +434,8 @@ it('has every word of its lists in four writings, and finds each of them in a li
         'is_now ar', 'is_now ur', 'is_now ur-Latn', 'we_say en', 'we_say ar', 'to_it en', 'to_it ar',
         'then_word en', 'then_word ar', 'for_one ar', 'for_it en', 'for_it ar', 'units en', 'units ar',
         'i_said en', 'i_said ar', 'order_tail ar', 'says_which ur', 'says_which ur-Latn',
+        // "A lamp", "a lot": only English counts with an "a". Arabic says "extra" behind the hour. "The night" and "the day" are Arabic.
+        'no_piece ar', 'no_piece ur', 'no_piece ur-Latn', 'one_more ar', 'how_much en', 'how_much ur', 'how_much ur-Latn', 'nights en', 'nights ur', 'nights ur-Latn',
     ];
     expect($missed)->toBe([])->and($empty)->toBe($notNeeded);
 });

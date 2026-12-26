@@ -14,6 +14,7 @@ declare(strict_types=1);
 |   --only=ID,ID     only these calls
 |   --again=ID,ID    ask these once more although no whole answer came to their question
 |   --say=facts      no Claude at all: a reader who points at exactly the facts of the sheet
+|   --beside=ID,ID   calls in which the second person (them2) sits beside our user: their voice comes with the microphone
 |   --server=URL     a pretend company on this computer (http://127.0.0.1:…), for the tests
 | It prints how far it came. What stands in the file of each call is written to <runs folder>/read-<commit>.json, for end.mjs and table.mjs.
 */
@@ -52,7 +53,7 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 $key = stream_isatty(STDIN) ? '' : trim((string) stream_get_contents(STDIN));
-$options = ['most' => '0', 'room' => '', 'rules' => '', 'only' => '', 'again' => '', 'say' => '', 'server' => ''];
+$options = ['most' => '0', 'room' => '', 'rules' => '', 'only' => '', 'again' => '', 'say' => '', 'server' => '', 'beside' => ''];
 $places = [];
 foreach (array_slice($argv, 1) as $word) {
     if (preg_match('/^--(\w+)=(.*)$/', $word, $found) !== 1) {
@@ -148,7 +149,8 @@ function fileOf(array $sheet): array
     $isOne = $sheet['recording'] === 'one_channel';
     $me = $isOne ? $sheet['speaker_me'] : 'Me';
     $other = $isOne ? ($me === 'Speaker A' ? 'Speaker B' : 'Speaker A') : 'Client';
-    $segments = array_map(static fn (array $line, int $n): array => ['channel' => $isOne || $line['who'] === 'me' ? 1 : 2, 'speaker' => $line['who'] === 'me' ? $me : $other, 'start_ms' => $line['at_ms'] ?? $n * 8000,
+    $isMine = static fn (string $who): bool => $who === 'me' || ($who !== 'them' && in_array($sheet['id'], explode(',', $GLOBALS['options']['beside']), true));
+    $segments = array_map(static fn (array $line, int $n): array => ['channel' => $isOne || $isMine($line['who']) ? 1 : 2, 'speaker' => $isMine($line['who']) ? $me : $other, 'start_ms' => $line['at_ms'] ?? $n * 8000,
         'end_ms' => $line['end_ms'] ?? $n * 8000 + 5000, 'text' => $line['text'], 'language' => preg_replace('/-(?!Latn).*$/', '', $sheet['language']), 'words' => []], $sheet['lines'], array_keys($sheet['lines']));
     $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'en', 'text' => 'x', 'segments' => $segments]);
     if ($isOne) {
