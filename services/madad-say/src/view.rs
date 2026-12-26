@@ -252,10 +252,11 @@ fn lines_of(text: &str, words: &[Word], lang: Lang) -> Vec<Line> {
 
 // ---------------------------------------------------------------- names
 
-/// An Urdu word without its ending: مرحل for مرحلہ and مرحلے, میز for میزیں and میزوں, کرس for کرسی, کرسیاں and کرسیوں.
-fn stem(word: &str) -> &str {
-    const ENDS: [&str; 7] = ["يان", "يون", "ين", "ون", "ه", "ي", "ا"];
-    ENDS.iter().find_map(|end| word.strip_suffix(end).filter(|s| s.chars().count() >= 3)).unwrap_or(word)
+/// What an Urdu word has in common with its other forms: مرحل in مرحلہ and مرحلے, and میز in میزیں and میزوں. Both are looked at: قانون
+/// ends like a plural and is none, and قانونی is the same word.
+fn stems(word: &str) -> [&str; 2] {
+    let without = |ends: &[&str]| ends.iter().find_map(|end| word.strip_suffix(end).filter(|s| s.chars().count() >= 3)).unwrap_or(word);
+    [without(&["ه", "ي", "ا"]), without(&["يان", "يون", "ين", "ون", "ه", "ي", "ا"])]
 }
 
 /// The same word, also as "logos" for "logo", مرحلے for مرحلہ, ہونے for ہونا, میزوں for میزیں and دفتر کے for دفتر کا.
@@ -265,18 +266,17 @@ fn same_word(word: &Word, name: &str, lang: Lang) -> bool {
         f == name
             || (lang == Lang::Ur && of(f) && of(name))
             || (word.latin && (f.strip_suffix('s') == Some(name) || name.strip_suffix('s') == Some(f)))
-            || (lang == Lang::Ur && !word.latin && stem(f) == stem(name))
+            || (lang == Lang::Ur && !word.latin && stems(f).iter().any(|one| stems(name).contains(one)))
     })
 }
 
-/// What the same word has in common in two texts: "logo" in "logos", تطبيق in والتطبيق, مرحل in مرحلہ and مرحلے.
+/// What the same word has in common in two texts: "logo" in "logos", تطبيق in والتطبيق, and [`stems`] in Urdu.
 fn roots(w: &Word, lang: Lang) -> impl Iterator<Item = &str> {
-    let root = move |f| match lang {
-        _ if w.latin => str::strip_suffix(f, 's').filter(|s| s.chars().count() >= 3).unwrap_or(f),
-        Lang::Ur => stem(f),
-        _ => f,
-    };
-    w.forms.iter().map(|f| bare(f)).map(root)
+    w.forms.iter().map(|f| bare(f)).flat_map(move |f| match lang {
+        _ if w.latin => [f.strip_suffix('s').filter(|s| s.chars().count() >= 3).unwrap_or(f); 2],
+        Lang::Ur => stems(f),
+        _ => [f; 2],
+    })
 }
 
 /// Where every word of a sentence stands, to look for the words of many rules in it.

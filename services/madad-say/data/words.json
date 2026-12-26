@@ -316,10 +316,10 @@
   "calm_ask_apart": {
     "en": [
       "shall|can|could|should we|i look at it|that|this separately", "shall|can|could|should we|i talk about it|that|this separately", "shall|can|could|should we|i discuss|add it|that|this separately",
-      "shall|can|could|should we|i look at adding it|that|this separately", "shall|can|could|should we|i look at the? @ separately", "shall|can|could|should we|i talk about the? @ separately"
+      "shall|can|could|should we|i look at adding it|that|this separately"
     ],
-    "ar": ["هل نتكلم|نتحدث عنه|عنها|عن @? بشكل منفصل", "نناقشه|نناقشها بشكل منفصل"],
-    "ur": ["کیا ہم اسے|اس|@ کو|پر? الگ سے دیکھ|دیکھیں|بات لیں|کریں?"]
+    "ar": ["هل نتكلم|نتحدث عنه|عنها بشكل منفصل", "نناقشه|نناقشها بشكل منفصل"],
+    "ur": ["کیا ہم اسے|اس کو|پر? الگ سے دیکھ|دیکھیں|بات لیں|کریں?"]
   },
   "calm_not": {
     "en": [

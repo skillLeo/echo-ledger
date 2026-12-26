@@ -83,6 +83,8 @@ pub struct Allowed {
     /// The topics of the deal, and those that are not part of it.
     pub(crate) agreed: Vec<usize>,
     pub(crate) apart: Vec<usize>,
+    /// The card is about a thing that is not part of the price.
+    pub(crate) about_apart: bool,
     /// What both said is included in the price.
     pub(crate) included: Vec<usize>,
     /// The points of a read back whose value is said in free words.
@@ -110,7 +112,7 @@ impl Allowed {
     /// `today` is the day of the call where our user is, `2026-12-25`, taken at the start of the call. When a call runs over midnight
     /// it stays that day: "tomorrow" is then refused rather than wrong.
     pub fn new(today: &str) -> Allowed {
-        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), included: Vec::new(), free: Vec::new(), open: false, waits: false, deal: false, off: false, expected: false, gap: None }
+        Allowed { today: Day::read(today), values: Vec::new(), names: Vec::new(), topics: Vec::new(), agreed: Vec::new(), apart: Vec::new(), about_apart: false, included: Vec::new(), free: Vec::new(), open: false, waits: false, deal: false, off: false, expected: false, gap: None }
     }
 
     /// The values, days and names of the card, each with its part. A private card gives nothing.
@@ -150,6 +152,7 @@ impl Allowed {
             3 => {
                 let part: Vec<usize> = c.part().map(|t| self.topic(&t)).into_iter().collect();
                 self.apart.extend(&part);
+                self.about_apart = !part.is_empty();
                 self.worth(Part::Ours, c.worth("own_price"), &part);
             }
             4 => {

@@ -845,7 +845,7 @@ async fn a_slow_answer_is_counted_like_a_quick_one() {
     let table = table("en");
     let known = table.clone();
     // Longer than the relay ever waits, or in between, by the length of the line.
-    let company = Company::slow(|body| Duration::from_millis(if block(body, 1, "call")["line"].to_string().len() % 2 == 0 { 3_800 } else { 1_700 }), move |_, body| says(&known.right(&block(body, 1, "call")).unwrap_or_else(nothing).to_string())).await;
+    let company = Company::slow(|body| Duration::from_millis(if block(body, 1, "call")["line"].to_string().len().is_multiple_of(2) { 3_800 } else { 1_700 }), move |_, body| says(&known.right(&block(body, 1, "call")).unwrap_or_else(nothing).to_string())).await;
     let rows = some(&table.rows.rows, 10);
     let how = Run { looks: vec![HAIKU], waits_ms: vec![1_200, 2_500], sentences: vec![], is_judged: false, lanes: 5 };
     let gate = company.gate(&folder, 50_000_000);

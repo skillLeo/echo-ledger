@@ -828,9 +828,9 @@ fn unexplained(c: &Ctx) -> Option<Reason> {
     let known: Vec<Known> = c.v.words.iter().enumerate().map(what).collect();
     let open = |l: &Line| {
         let asks = if l.question { 2 } else { 1 };
-        // "Shall we look at it separately?" is what a card about a thing with a price of its own is there for. On any other card it
-        // could be about the price.
-        let asks_apart = if l.question && !c.allowed.apart.is_empty() { 3 } else { asks };
+        // "Shall we look at it separately?" is what a card about a thing with a price of its own is there for. Beside a value, or while
+        // another card waits, "it" could be the price.
+        let asks_apart = if l.question && c.allowed.about_apart && !c.allowed.waits && c.v.values.is_empty() { 3 } else { asks };
         let (plain, strict) = (&[&t.calm, &t.calm_ask, &t.calm_ask_apart][..asks_apart], &[&t.strict, &t.strict_ask][..asks]);
         c.has(&t.calm_not, l.at) || !cover(plain, strict, &t.risky, c.v.lang, &c.v.words, (l.at.from, l.at.to), &known)
     };
