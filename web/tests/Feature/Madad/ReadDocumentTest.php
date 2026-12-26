@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Anthropic\Client as Company;
 use App\Exceptions\ApiError;
 use App\Models\Client;
 use App\Models\ClientFact;
@@ -140,6 +141,30 @@ describe('the words of a page that code cannot read', function (): void {
 
         expect($reader->ofPhoto(phonePhoto(), payInto($booked)))->toBe('The offer')->and($reader->sent)->toHaveCount(2);
     })->with(['it lies again' => [[[...wordsOfPage(1, 'nothing'), 'top' => 'down']]], 'refused' => [400], 'no answer about it' => [[]]]);
+
+    it('are waited for by a transport that stops in time, because the library of the company does not keep to a time limit', function (): void {
+        $this->freezeTime();
+        $reader = new class(app(PopplerTool::class), app(CredentialVault::class)) extends PageWords
+        {
+            /** @var list<mixed> how long each answer may take */
+            public array $limits = [];
+
+            protected function client(string $key): Company
+            {
+                $real = parent::client($key);
+                $this->limits[] = (fn () => $this->options->transporter->getConfig('timeout'))->call($real);
+
+                throw new RuntimeException('nothing is sent in this test');
+            }
+        };
+        $booked = [];
+        foreach ([null, now()->addMinutes(10), now()->addSeconds(50), now()->addSeconds(44)] as $until) {
+            rescue(fn () => $reader->again('%PDF-1.7', [1], payInto($booked), $until), report: false);
+        }
+
+        // With less than 45 seconds left nothing is asked: it would be paid for nothing.
+        expect($reader->limits)->toBe([120.0, 120.0, 50.0]);
+    });
 
     it('wait for a key when there is none', function (): void {
         $reader = wordReader([]);

@@ -214,7 +214,7 @@ it('lets every line wait that nobody read a second time', function () {
 
     expect(linesInDoubt($text, null))->toBe(['P1:L1', 'P1:L2', 'P1:L3'])
         ->and(linesInDoubt($text, ["Offer\nThe door is white", null]))->toBe(['P1:L3'])
-        ->and(linesInDoubt($text, ["Offer\nThe door is", "The door is white\nIt is made of oak"]))->toBe([])
+        ->and(linesInDoubt($text, ["Offer\nThe door is", "The door is white\nIt is made of oak"]))->toBe(['P1:L2'])
         ->and(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [paperPage($text)]), []))->toBe([]);
 });
 
@@ -381,6 +381,67 @@ it('is sure of a price whose currency stands in the head of its column only when
     'the number can' => [true, false, true, 'offered amount 340 SAR (waits)'],
     'only the name of the thing can' => [true, true, false, 'offered amount 340 SAR'],
 ]);
+
+it('takes no row with a price for the heads of a table, whatever year its number looks like', function () {
+    $lines = DocumentLines::ofText("Logo\t1950 SAR\nWebsite\t3500 SAR\nBy year\nWork\tPrice 2026\tPrice 2027\nDoor\t500 SAR\t700 SAR\nPrinted\n\nFlyers\t1950 pieces\nCards\t3500 pieces");
+
+    expect(lineTexts($lines))->toBe(['L1' => 'Logo | 1950 SAR', 'L2' => 'Website | 3500 SAR', 'L3' => 'By year', 'L4' => 'Work | Price 2026 | Price 2027',
+        'L5' => 'Work: Door | Price (2026): 500 SAR | Price (2027): 700 SAR', 'L6' => 'Printed', 'L8' => 'Flyers | 1950 pieces', 'L9' => 'Cards | 3500 pieces'])
+        ->and(paperFact($lines, 'L1', '1950 SAR'))->toBe('offered amount 1950 SAR')->and(paperFact($lines, 'L2', '3500 SAR'))->toBe('offered amount 3500 SAR');
+});
+
+it('is not sure of a number whose heads stand over a line that may be the title of another table', function (string $between, string $gives) {
+    $text = "Item\tPrice SAR\nWebsite\t500\n{$between}\nLogo\t14\nCare\t15";
+    $last = 'L'.(substr_count($text, "\n") + 1);
+    $page = new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $text)]);
+
+    expect(paperFact(DocumentLines::ofText($text), 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')
+        ->and(paperFact(DocumentLines::ofText($text), $last, str_contains($gives, 'SAR') ? 'Price SAR: 15' : '15'))->toBe($gives)
+        // Read two times with the same words, the row still waits.
+        ->and(array_diff(DocumentLines::inDoubt($page, [1 => [$text]]), ['P1:L4', 'P1:L5']))->toBe([])
+        ->and(DocumentLines::inDoubt($page, [1 => [$text]]))->toHaveCount(str_contains($gives, 'SAR') ? 2 : 0);
+})->with([
+    'a cell that goes on, or a title' => ['Delivery time in working days', 'offered amount 15 SAR (waits)'],
+    'a title behind an empty line' => ["\nDelivery time in working days", 'bare'],
+    'a title before one' => ["Delivery time in working days\n", 'bare'],
+]);
+
+it('lets a row wait whose cells stand in other columns the second time', function (string $first, string $second, array $waits) {
+    expect(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $first)]), [1 => [$second]]))->toBe($waits);
+})->with([
+    'two numbers changed places' => ["Item\tOld price\tNew price\nDoor\t800\t750\nWindow\t60\t50", "Item\tOld price\tNew price\nDoor\t750\t800\nWindow\t60\t50", ['P1:L2']],
+    'the days and the price' => ["Item\tDays\tPrice SAR\nWebsite\t14\t750", "Item\tDays\tPrice SAR\nWebsite\t750\t14", ['P1:L2']],
+    'the heads changed places' => ["Item\tOld price\tNew price\nDoor\t800\t750", "Item\tNew price\tOld price\nDoor\t800\t750", ['P1:L1', 'P1:L2']],
+    'an empty cell on the other side' => ["Item\tDays\tPrice SAR\nWebsite\t\t14", "Item\tDays\tPrice SAR\nWebsite\t14\t", ['P1:L2']],
+    'two numbers without heads' => ["800\t750\nThe end", "750\t800\nThe end", ['P1:L1']],
+    'only the heads were read from the other side' => ["Item\tOld price\tNew price\nDoor\t800\t750", "New price\tOld price\tItem\nDoor\t800\t750", ['P1:L2']],
+    'the whole table was' => ["Item\tOld price\tNew price\nDoor\t800\t750", "New price\tOld price\tItem\n750\t800\tDoor", []],
+]);
+
+it('lets a line wait that one of the two halves has in another way, though the other one agrees', function (string $upper, string $lower, array $waits) {
+    $page = "Offer\nFor the shop\nMr. Aldous\nPrice 500 SAR\nThe end";
+
+    expect(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $page)]), [1 => [$upper, $lower]]))->toBe($waits);
+})->with([
+    'the lower half' => ["Offer\nFor the shop\nMr. Aldous", "Mr. Aldons\nPrice 500 SAR\nThe end", ['P1:L3']],
+    'the upper half' => ["Offer\nFor the shop\nMr. Aldons", "Mr. Aldous\nPrice 500 SAR\nThe end", ['P1:L3']],
+    'between two lines that agree' => ["Offer\nFor the shop\nMr. Aldons\nPrice 500 SAR", "Mr. Aldous\nPrice 500 SAR\nThe end", ['P1:L3']],
+    'both agree' => ["Offer\nFor the shop\nMr. Aldous", "Mr. Aldous\nPrice 500 SAR\nThe end", []],
+]);
+
+it('sees a minus that only one reading has, and no minus in the point of a list', function () {
+    $doubt = static fn (string $first, string $second): array => DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $first)]), [1 => [$second]]);
+
+    expect($doubt("Rebate\n-500 SAR", "Rebate\n500 SAR"))->toBe(['P1:L2'])->and($doubt("Rebate\n-500 SAR", "Rebate\n−500 SAR"))->toBe([])
+        ->and($doubt("Work\n- 500 SAR for the door", "Work\n• 500 SAR for the door"))->toBe([])->and($doubt("Work\n10-20 days", "Work\n10 – 20 days"))->toBe([]);
+});
+
+it('compares two readings of a page full of one line in a moment', function () {
+    $page = implode("\n", array_fill(0, 9000, 'a'));
+    $start = microtime(true);
+
+    expect(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $page)]), [1 => [$page, $page]]))->toBe([])->and(microtime(true) - $start)->toBeLessThan(3.0);
+});
 
 it('takes nothing from a sheet whose name gives an order, and keeps every place short enough', function () {
     $cell = static fn (string $sheet, string $at): SheetCell => new SheetCell($sheet, $at, SheetCell::NUMBER, '750 SAR', 750);

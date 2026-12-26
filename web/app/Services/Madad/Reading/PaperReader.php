@@ -66,8 +66,8 @@ final class PaperReader
     /** Seconds the pages may take before the long question is asked: it needs the rest of the job's time. */
     private const FOR_PAGES = 110;
 
-    /** Seconds after which the words of its pages are not read a second time any more: then all of them are for the person to look at. */
-    private const FOR_AGAIN = 60;
+    /** Seconds after which nobody waits for a second reading of its pages any more: then their words are for the person to look at, and the paper is read all the same. */
+    private const FOR_AGAIN = 100;
 
     /** Counted with what the gates drop: a part of the paper with a page or a line that could not be read. */
     private const NOT_SEEN = 'not_seen';
@@ -178,7 +178,7 @@ final class PaperReader
             ['lines' => $lines, 'from' => $from, 'to' => $to, 'last' => $isLast] = $read;
             $own = array_slice($lines, $from, $to - $from);
             $hasWords = array_any(self::readable($own), static fn (Line $line): bool => $line->clear);
-            $count ??= PaperPrice::pagesFor($lines);
+            $count ??= PaperPrice::pagesFor($lines, self::questions($lines));
             $why = $part === 0 && $pages === [] ? $this->tooMuch($file, $count, $taken['pages']) : null;
             if ($why !== null) {
                 return $over('waiting', $why, asked: false);
@@ -381,16 +381,42 @@ final class PaperReader
         }
         $from = 0;
         for ($n = 0; ; $n++) {
-            $to = $from;
-            $letters = 0;
-            while ($to < count($lines) && $to - $from < self::LINES && ($to === $from || $letters + mb_strlen($lines[$to]->text) <= self::LETTERS)) {
-                $letters += mb_strlen($lines[$to++]->text);
-            }
+            $to = self::end($lines, $from);
             if ($n === $part || $to === count($lines)) {
                 return ['why' => null, 'lines' => $lines, 'doubt' => [], 'sure' => $all, 'from' => $n === $part ? $from : $to, 'to' => $to, 'last' => $to === count($lines), 'missed' => false];
             }
             $from = $to;
         }
+    }
+
+    /**
+     * Up to which line one question goes that begins with line [$from].
+     *
+     * @param  list<Line>  $lines
+     */
+    private static function end(array $lines, int $from): int
+    {
+        $to = $from;
+        $letters = 0;
+        while ($to < count($lines) && $to - $from < self::LINES && ($to === $from || $letters + mb_strlen($lines[$to]->text) <= self::LETTERS)) {
+            $letters += mb_strlen($lines[$to++]->text);
+        }
+
+        return $to;
+    }
+
+    /**
+     * How many questions the lines of a file without pages are.
+     *
+     * @param  list<Line>  $lines
+     */
+    public static function questions(array $lines): int
+    {
+        for ($n = $from = 0; $from < count($lines); $n++) {
+            $from = self::end($lines, $from);
+        }
+
+        return $n;
     }
 
     /**

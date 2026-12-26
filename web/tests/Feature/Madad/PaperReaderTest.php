@@ -16,6 +16,7 @@ use App\Services\Madad\AiSteps;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Reading\DocumentLines;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\PageNumbers;
@@ -177,10 +178,18 @@ describe('what it may cost', function (): void {
         'and money for them' => [37, ['state' => 'read', 'reason' => null]],
     ]);
 
+    it('counts many short lines as the pages that cost as much as their questions', function (int $lines, int $questions, int $pages) {
+        $of = DocumentLines::ofText(implode("\n", array_fill(0, $lines, 'Door 5 SAR.')));
+        $letters = (int) ceil($lines * 11 / 3000);
+
+        expect(PaperReader::questions($of))->toBe($questions)->and(PaperPrice::pagesFor($of, $questions))->toBe($pages)
+            ->and(PaperPrice::usd($pages))->toBeGreaterThanOrEqual(round($questions * 0.15 + $letters * 0.05, 2));
+    })->with([[100, 1, 1], [200, 1, 1], [201, 2, 4], [1000, 5, 11], [2000, 10, 23]]);
+
     it('rounds the price up to a cent', function () {
-        expect(array_map(PaperPrice::usd(...), [0, 1, 2, 5, 6, 10, 11]))->toBe([0.0, 0.09, 0.12, 0.21, 0.3, 0.42, 0.51])
+        expect(array_map(PaperPrice::usd(...), [0, 1, 2, 5, 6, 10, 11]))->toBe([0.0, 0.2, 0.25, 0.4, 0.6, 0.8, 1.0])
             // Three short papers ask three questions, one with as many pages asks one.
-            ->and([PaperPrice::usd(1, 1, 1), PaperPrice::usd(3), PaperPrice::usd()])->toBe([0.27, 0.15, 0.0]);
+            ->and([PaperPrice::usd(1, 1, 1), PaperPrice::usd(3), PaperPrice::usd()])->toBe([0.6, 0.3, 0.0]);
     });
 });
 
@@ -275,6 +284,31 @@ describe('a PDF', function (): void {
 
         expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting'])
             ->and(paperState($paper)['state'])->toBe('read')->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1]);
+    });
+
+    it('is read all the same when the second reading never came back: it was not waited for longer than there is time', function () {
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', 'No work on the website without a deposit', 'condition', 'said')];
+        $words = new class(app(PopplerTool::class), app(CredentialVault::class)) extends PageWords
+        {
+            /** @var list<float> how long each answer may take */
+            public array $seconds = [];
+
+            protected function ask(array $pictures, float $seconds = self::SECONDS): array
+            {
+                $this->seconds[] = $seconds;
+                // The first answer needs 50 seconds, the second one all that it is given.
+                test()->travel(count($this->seconds) === 1 ? 50 : (int) $seconds)->seconds();
+
+                return count($this->seconds) > 1 ? throw new RuntimeException('nobody there')
+                    : ['pages' => [1 => wordsOfPage(1, "Offer\nNo work on the website without a deposit.")], 'input_tokens' => 1, 'output_tokens' => 1, 'model' => self::MODEL];
+            }
+        };
+
+        readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => pageReader([]), 'words' => $words]));
+
+        expect($words->seconds)->toBe([120.0, 50.0])->and(paperState($paper)['state'])->toBe('read')
+            ->and(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting']);
     });
 
     it('lets a rule wait whose number only one of the two readers saw', function (string $line, string $seen, string $state) {

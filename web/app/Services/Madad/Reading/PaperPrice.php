@@ -28,12 +28,13 @@ final class PaperPrice
     private const FULL_PAGE = 6000;
 
     /**
-     * USD for each question about up to five pages, and for each page. Of the first papers that were paid, one page cost up to 0.081 and
-     * two pages 0.087, most of it for the thinking and not for the pages. The person says yes to this number, so it is never the lower one.
+     * USD for each question about up to five pages, and for each page. Of the first 13 papers that were paid, one page cost up to 0.177, two up
+     * to 0.190 and three 0.163: it goes with the number of facts on them, which nobody knows before. The person says yes to this number, so
+     * it is never the lower one.
      */
-    private const USD_A_QUESTION = 0.06;
+    private const USD_A_QUESTION = 0.15;
 
-    private const USD_A_PAGE = 0.03;
+    private const USD_A_PAGE = 0.05;
 
     /** Word, Excel and a text have no pages: so many letters count as one. */
     private const LETTERS = 3000;
@@ -76,13 +77,20 @@ final class PaperPrice
 
     /**
      * How many pages the lines of a file without pages make, as they are asked about: in a sheet the head of the column and the
-     * first cell of the row go with each cell.
+     * first cell of the row go with each cell. Many short lines are more questions than their letters say, so they count as the
+     * number of pages that costs as much.
      *
      * @param  list<Line>  $lines
      */
-    public static function pagesFor(array $lines): int
+    public static function pagesFor(array $lines, int $questions): int
     {
-        return max(1, (int) ceil(array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) / self::LETTERS));
+        $pages = max(1, (int) ceil(array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) / self::LETTERS));
+        $usd = round($questions * self::USD_A_QUESTION + $pages * self::USD_A_PAGE, 6);
+        while (self::usd($pages) < $usd) {
+            $pages++;
+        }
+
+        return $pages;
     }
 
     /**

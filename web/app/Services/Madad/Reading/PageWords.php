@@ -30,6 +30,9 @@ class PageWords extends PageQuestion
 
     private const HALF = 0.56;
 
+    /** Seconds an answer about pages needs at least. */
+    private const LEAST = 45.0;
+
     /** What turns a page upright whose top is there, in degrees against the clock. */
     private const TURNS = ['right' => 90, 'down' => 180, 'left' => 270];
 
@@ -57,7 +60,7 @@ class PageWords extends PageQuestion
      *
      * @param  list<int>  $pages  at most PAGES
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @param  Carbon|null  $until  a page that lies on its side is not read again after it
+     * @param  Carbon|null  $until  by then the second answer about a page that lies on its side is there, or it is not waited for
      * @return array<int, string|null>
      *
      * @throws NotRead|ApiError when nobody can be asked now
@@ -72,7 +75,7 @@ class PageWords extends PageQuestion
      *
      * @param  string  $picture  a JPEG as DocumentText::scaledPhoto() makes it: upright, and small enough for one picture
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @param  Carbon|null  $until  a page that lies on its side is not read again after it
+     * @param  Carbon|null  $until  by then the second answer about a page that lies on its side is there, or it is not waited for
      *
      * @throws NotRead|ApiError when nobody can be asked now
      */
@@ -88,7 +91,7 @@ class PageWords extends PageQuestion
      *
      * @param  list<int>  $pages
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @param  Carbon|null  $until  no question is asked after it: the paper's own question needs the rest of the time
+     * @param  Carbon|null  $until  by then every answer is there, or it is not waited for: the paper's own question needs the rest of the time
      * @return array<int, list<string|null>|null>
      */
     public function again(string $pdf, array $pages, Closure $pay, ?Carbon $until = null): array
@@ -101,7 +104,7 @@ class PageWords extends PageQuestion
      *
      * @param  string  $picture  a JPEG as DocumentText::scaledPhoto() makes it with the edge LARGE
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @param  Carbon|null  $until  no question is asked after it: the paper's own question needs the rest of the time
+     * @param  Carbon|null  $until  by then every answer is there, or it is not waited for: the paper's own question needs the rest of the time
      * @return list<string|null>|null
      */
     public function photoAgain(string $picture, Closure $pay, ?Carbon $until = null): ?array
@@ -113,7 +116,7 @@ class PageWords extends PageQuestion
      * @param  array<int, list<string|null>|null>  $read  null for each page that is asked for
      * @param  array<int, string>  $pictures
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @param  Carbon|null  $until  no question is asked after it: the paper's own question needs the rest of the time
+     * @param  Carbon|null  $until  by then every answer is there, or it is not waited for: the paper's own question needs the rest of the time
      * @return array<int, list<string|null>|null>
      */
     private function halves(array $read, array $pictures, Closure $pay, ?Carbon $until): array
@@ -125,13 +128,15 @@ class PageWords extends PageQuestion
             }
         }
         foreach (array_chunk($halves, self::PAGES) as $some) {
-            if ($until?->isPast()) {
+            // Asked with too little time left it would be paid for nothing.
+            $seconds = self::left($until);
+            if ($seconds < self::LEAST) {
                 break;
             }
             // The reader knows them as pages 1, 2, 3 …: a half of page 7 is no page 7.
             $asked = array_combine(range(1, count($some)), $some);
             try {
-                $answer = $pay(self::worst(count($asked)), fn (): array => $this->ask(array_map(static fn (array $half): string => $half[2], $asked)))['pages'];
+                $answer = $pay(self::worst(count($asked)), fn (): array => $this->ask(array_map(static fn (array $half): string => $half[2], $asked), $seconds))['pages'];
             } catch (UnusableAnswer) {
                 continue; // Paid, and no use: not asked again.
             } catch (Throwable $e) {
@@ -203,7 +208,7 @@ class PageWords extends PageQuestion
      * @param  array<int, string|null>  $words  null for each page that was asked for
      * @param  array<int, string>  $pictures
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
-     * @param  Carbon|null  $until  a page that lies on its side is not read again after it
+     * @param  Carbon|null  $until  by then the second answer about a page that lies on its side is there, or it is not waited for
      * @return array<int, string|null>
      */
     private function read(array $words, array $pictures, Closure $pay, ?Carbon $until): array
@@ -217,12 +222,13 @@ class PageWords extends PageQuestion
             $picture = self::turn($pictures[$page], $of);
             $turned += $picture === null ? [] : [$page => $picture];
         }
-        if ($turned === [] || $until?->isPast()) {
+        $seconds = self::left($until);
+        if ($turned === [] || $seconds < self::LEAST) {
             return $words;
         }
         // It lies on its side: read once more, upright. When that does not work, what was read of the page as it lies stands.
         try {
-            [$again, $tops, $orders] = $this->askFor(array_fill_keys(array_keys($turned), null), $turned, $pay);
+            [$again, $tops, $orders] = $this->askFor(array_fill_keys(array_keys($turned), null), $turned, $pay, $seconds);
         } catch (Throwable $e) {
             Log::warning('A page that lies on its side was not read again', ['error' => $e::class]);
 
@@ -238,6 +244,12 @@ class PageWords extends PageQuestion
         }
 
         return $words;
+    }
+
+    /** Seconds an answer may take that has to be there at [$until]. */
+    private static function left(?Carbon $until): float
+    {
+        return $until === null ? self::SECONDS : min(self::SECONDS, (float) now()->diffInSeconds($until));
     }
 
     /** The picture turned against the clock; null when it cannot be opened. */
@@ -262,13 +274,13 @@ class PageWords extends PageQuestion
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(): array<string, mixed>): array<string, mixed>  $pay
      * @return array{0: array<int, string|null>, 1: array<int, string>, 2: array<int, true>} the words, where the top of each page is, and the pages that give orders
      */
-    private function askFor(array $words, array $pictures, Closure $pay): array
+    private function askFor(array $words, array $pictures, Closure $pay, float $seconds = self::SECONDS): array
     {
         if ($pictures === []) {
             return [$words, [], []];
         }
         try {
-            $answer = $pay(self::worst(count($pictures)), fn (): array => $this->ask($pictures))['pages'];
+            $answer = $pay(self::worst(count($pictures)), fn (): array => $this->ask($pictures, $seconds))['pages'];
         } catch (ApiError $e) {
             throw $e;
         } catch (UnusableAnswer) {

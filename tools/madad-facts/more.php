@@ -329,9 +329,9 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $at) {
         }
         $isLate = $kept->isOnlyLate($why);
     }
-    $state = paperState($paper);
-    $kind = KINDS[pathinfo($sheet['file'], PATHINFO_EXTENSION)];
-    $out['pages'][$sheet['id']] = $kind === KINDS['pdf'] ? app(PaperPrice::class)->ofPdf($bytes)['count'] : (str_starts_with($kind, 'image/') ? 1 : max(1, (int) ceil(array_sum(array_map(static fn (array $line): int => mb_strlen($line['text']), $sheet['lines'])) / 3000)));
+    $state = paperState($paper, 'pages');
+    // As the product counts them before anything of the paper is asked. A paper of which it could not even count them has none.
+    $out['pages'][$sheet['id']] = $state['pages'] ?? 0;
     $out['says'][$sheet['id']] = PaperPrice::usd($out['pages'][$sheet['id']]);
     if ($why !== null || $state['state'] !== 'read') {
         $out['notRead'][$sheet['id']] = $kept->why ?? $why ?? "{$state['state']} {$state['reason']}";

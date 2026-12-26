@@ -12,6 +12,7 @@ use App\Services\Madad\CompanyRoom;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
+use GuzzleHttp\Client as Http;
 use RuntimeException;
 
 /**
@@ -21,6 +22,9 @@ use RuntimeException;
 abstract class PageQuestion
 {
     public const MODEL = 'claude-haiku-5-5';
+
+    /** How long an answer may take. */
+    protected const SECONDS = 120.0;
 
     /** Pictures in one question. */
     public const PAGES = 5;
@@ -33,6 +37,9 @@ abstract class PageQuestion
 
     /** The largest picture that is sent; as base64 it stays under the provider's 10 MB. */
     private const PICTURE_BYTES = 7_000_000;
+
+    /** How long the answer of this question may take. The company's library knows a `timeout` too, and does not keep to it: only the transport does. */
+    private float $seconds = self::SECONDS;
 
     /** What is asked, and the most output tokens the answer about one page may take. */
     protected const SYSTEM = '';
@@ -74,9 +81,10 @@ abstract class PageQuestion
      * not in what comes back.
      *
      * @param  non-empty-array<int, string>  $pictures
+     * @param  float  $seconds  how long the answer may take
      * @return array{pages: array<int, array<array-key, mixed>>, input_tokens: int, output_tokens: int, model: string}
      */
-    protected function ask(array $pictures): array
+    protected function ask(array $pictures, float $seconds = self::SECONDS): array
     {
         $key = $this->vault->get('anthropic', 'api_key');
         if ($key === null || $key === '') {
@@ -87,6 +95,7 @@ abstract class PageQuestion
             $content[] = ['type' => 'text', 'text' => "Page {$page}:"];
             $content[] = ['type' => 'image', 'source' => ['type' => 'base64', 'mediaType' => str_starts_with($picture, "\xFF\xD8") ? 'image/jpeg' : 'image/png', 'data' => base64_encode($picture)]];
         }
+        $this->seconds = $seconds;
         $worst = static::worst(count($pictures));
         $message = PaidCall::send(fn () => $this->client($key)->beta->messages->create(
             model: self::MODEL,
@@ -94,7 +103,7 @@ abstract class PageQuestion
             system: [['type' => 'text', 'text' => static::SYSTEM]],
             messages: [['role' => 'user', 'content' => $content]],
             outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
-            requestOptions: ['timeout' => 120.0, 'maxRetries' => 0],
+            requestOptions: ['maxRetries' => 0],
         ), 'client_page', 'claude', self::MODEL, self::PRICE, $worst['input_tokens'], $worst['output_tokens']);
         $usage = UnusableAnswer::usageOf($message);
         if ($message->stopReason !== 'end_turn') {
@@ -110,7 +119,7 @@ abstract class PageQuestion
 
     protected function client(string $key): Client
     {
-        return new Client(apiKey: $key, requestOptions: ['middleware' => [CompanyRoom::listener()]]);
+        return new Client(apiKey: $key, requestOptions: ['transporter' => new Http(['timeout' => $this->seconds, 'connect_timeout' => 10]), 'middleware' => [CompanyRoom::listener()]]);
     }
 
     /**
