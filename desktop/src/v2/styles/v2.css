@@ -4017,8 +4017,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   padding: var(--el-space-16) var(--el-space-8) var(--el-space-4);
   margin: calc(-1 * var(--el-space-16)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
 }
-/* That room lies over the row above, whose lowest third opened the next row. A row's name takes no presses: its button does. */
-:lang(ur) :is(.el-rec__title, .el-pv2-row__name, .el-pv2-rec__title, .el-nav-item--row .el-nav-item__label) { pointer-events: none; }
+/* That room lies over the row above, whose lowest third opened the next row (a label's chose that label). A row's name takes no presses: its button does. */
+:lang(ur) :is(.el-rec__title, .el-rec__label-name, .el-pv2-row__name, .el-pv2-rec__title, .el-pv2-tile__name, .el-nav-item--row .el-nav-item__label) { pointer-events: none; }
 .el-pv2-row__more, .el-pv2-row__fold {
   all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
   inline-size: var(--el-space-24); block-size: var(--el-space-24); border-radius: var(--el-radius-sm); cursor: pointer; color: var(--el-role-text-secondary);

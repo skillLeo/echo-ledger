@@ -227,7 +227,7 @@ describe("the CSS (v2.css)", () => {
   });
   it("in Urdu a row's name takes no presses: the room for its ink lies over the row above", () => {
     const quiet = [...css.matchAll(/^:lang\(ur\) :is\((.*)\) \{ pointer-events: none; \}/gm)].flatMap(([, names]) => names.split(",").map((name) => name.trim()));
-    expect(quiet).toEqual([".el-rec__title", ".el-pv2-row__name", ".el-pv2-rec__title", ".el-nav-item--row .el-nav-item__label"]);
+    expect(quiet).toEqual([".el-rec__title", ".el-rec__label-name", ".el-pv2-row__name", ".el-pv2-rec__title", ".el-pv2-tile__name", ".el-nav-item--row .el-nav-item__label"]);
   });
   it("in Urdu the headings take the app's own Urdu face, not the computer's", () => {
     const app = readFileSync(join(here, "..", "styles.css"), "utf8");
