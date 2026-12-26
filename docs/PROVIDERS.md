@@ -46,7 +46,7 @@ dashboard configuration is needed. `APP_URL` must be the public HTTPS address of
 | | |
 |---|---|
 | Live captions | Universal streaming v3 over WebSocket, one session per channel. Default model `universal-3-6-pro` (keyterms included); budget option `universal-streaming-english` (`assemblyai.streaming_model`). |
-| Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["assemblyai-stt-3-7", "universal-2"]` (`assemblyai.async_models`; a saved name that AssemblyAI closed is read as the one that answers for it, `App\Stt\EngineNames`), `disfluencies: false`, `keyterms_prompt`. |
+| Final transcript | Async `multichannel: true`, `language_detection: true`, `speech_models: ["assemblyai-stt-3-7", "universal-2"]` (`assemblyai.async_models`; a saved name that AssemblyAI closed is read as the one that answers for it, `App\Stt\EngineNames`), `disfluencies: false`, `keyterms_prompt`. On Auto, a recording that is expected to be in Urdu goes to `universal-2` alone, because `assemblyai-stt-3-7` writes Urdu it was not told about in Hindi letters and the recording would be run, and paid for, twice. Its live captions decide, without them most of the last five recordings of its project, else of its person (`App\Stt\UrduExpected`); the language stays Auto. |
 | Completion | Webhook with a per-transcript HMAC token header; `stt:reconcile` polls if a webhook is missed. |
 | Keyterms | Final: up to 100 terms (≤ 50 characters, ≤ 6 words each). Live: up to 100 terms (≤ 50 characters), sent right after the session starts. |
 | Region | `assemblyai.region`: `us` or `eu`. The EU endpoint is excluded from model training by AssemblyAI's policy. |

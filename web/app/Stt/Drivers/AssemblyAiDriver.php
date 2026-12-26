@@ -30,6 +30,7 @@ use App\Stt\LanguageChoice;
 use App\Stt\SttRefusals;
 use App\Stt\Support\EngineAnswer;
 use App\Stt\TranscriptNormalizer;
+use App\Stt\UrduExpected;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -307,7 +308,8 @@ final class AssemblyAiDriver implements SttProvider
         }
         // Urdu and Arabic come with English words: Universal-2 code switching (two codes, one English; AssemblyAI-STT-3.7
         // lists both too, but has not been compared on our calls). Another language: its code. Auto: detection limited to
-        // the languages Auto may pick (`expected_languages` is a hint, so the result is checked again when it arrives).
+        // the languages Auto may pick (`expected_languages` is a hint, so the result is checked again when it arrives),
+        // and Universal-2 alone when Urdu is to be expected, which AssemblyAI-STT-3.7 writes in Hindi letters.
         // These three options are mutually exclusive (docs/research/stt-assemblyai.md).
         $codes = LanguageChoice::codes($request->language);
         if (count($codes) === 2) {
@@ -318,6 +320,10 @@ final class AssemblyAiDriver implements SttProvider
         } else {
             $body['language_detection'] = true;
             $body['language_detection_options'] = ['expected_languages' => LanguageChoice::autoLanguages($this->settings), 'fallback_language' => 'auto'];
+            // Asked only now, after the upload: the apps send a recording's captions right after its last piece.
+            if (UrduExpected::in($request->session)) {
+                $body['speech_models'] = ['universal-2'];
+            }
         }
         $keyterms = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), false);
         if ($keyterms !== []) {
