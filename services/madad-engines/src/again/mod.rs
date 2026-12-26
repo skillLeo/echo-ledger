@@ -46,7 +46,7 @@ pub use self::clock::{Clock, Steady};
 pub use self::limit::{Highest, Limit};
 pub use self::news::{Checking, Counts, Done, Listen, News, Question, Reading, State, Why};
 use self::place::Sameness;
-pub use self::place::{Clips, Ear, Place, Side, in_one, is_in_pieces, sound_alike};
+pub use self::place::{Clips, Ear, Place, Side, sound_alike};
 use crate::clip::Clip;
 use crate::engine::{Ask, ClipEngine, Pending, Told};
 use crate::error::EngineError;

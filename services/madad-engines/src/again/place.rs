@@ -7,7 +7,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use madad_core::compare::{Compared, Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears};
+use madad_core::compare::{Doubt, TOO_DIFFERENT, nearly, same, sounds_like_another, two_ears};
 use madad_core::difflib::SequenceMatcher;
 use madad_core::key_facts::{Fact, answer, language, read, wrong_script};
 use madad_core::names::sounds;
@@ -201,6 +201,9 @@ pub(super) enum NoVote {
     WrongLetters,
     /// It heard other words, or both readings, or not what stands around the place.
     Elsewhere,
+    /// It wrote a number that an ear heard, and wrote it in two pieces: "200 and 50 thousand" for 250,000. That is no yes and no other
+    /// number.
+    InPieces,
 }
 
 impl NoVote {
@@ -209,6 +212,7 @@ impl NoVote {
             NoVote::Empty => "empty",
             NoVote::WrongLetters => "wrong_letters",
             NoVote::Elsewhere => "elsewhere",
+            NoVote::InPieces => "in_pieces",
         }
     }
 }
@@ -224,11 +228,8 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
         return Err(NoVote::WrongLetters);
     }
     let chars: Vec<char> = text.chars().collect();
-    // A number that an ear wrote in two pieces: the answer may have two as well, or one.
-    let mut ears: Vec<(Ear, Fact)> = place.facts().map(|(ear, fact)| (ear.clone(), fact.clone())).collect();
-    ears.extend(place.facts().filter_map(|(ear, fact)| in_one_number(ear, fact)));
     let mut best: Option<(f64, &Ear, &Fact, Range<usize>)> = None;
-    for (ear, fact) in &ears {
+    for (ear, fact) in place.facts() {
         let piece = cut(&tokens(&ear.text, lang), &all, text, lang);
         let near = alike(&ear.text, &slice(&chars, piece.start, piece.end), lang);
         if best.as_ref().is_none_or(|(so_far, ..)| near > *so_far) {
@@ -257,10 +258,16 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
             return yes_or_no_in(place, &all, &said, &at, is_other).map(Some).ok_or(NoVote::Elsewhere);
         }
     }
+    if is_counted(fact) && in_pieces(text, lang).iter().any(|(whole, _)| place.facts().any(|(_, reading)| same(whole, reading))) {
+        return Err(NoVote::InPieces);
+    }
     if near < TOO_DIFFERENT {
         return only_a_number(place, text, &all, lang).map(Some).ok_or(NoVote::Elsewhere);
     }
     let vote = if is_words(fact) { words_at(ear, fact, &own, lang)? } else { fact_at(ear, fact, &own, lang)? };
+    if let Some(number) = vote.as_ref().filter(|vote| is_counted(vote)) {
+        stands_once(number, (ear, fact), &own, lang)?;
+    }
     if vote.is_none() {
         // At the edge of the line: only an engine that went on past it knows that nothing was there. A cut answer does not.
         let line = tokens(&ear.text, lang);
@@ -305,9 +312,7 @@ fn cut(line: &[Token], all: &[Token], text: &str, lang: &str) -> Range<usize> {
     };
     let mut piece = first.start..last.end.max(first.start);
     for fact in read(text, Some(lang)) {
-        // "5000 and 900" may be one number.
-        let first = fact.pieces.as_ref().map_or(fact.start, |pieces| pieces.at.0);
-        let (Ok(start), Ok(stop)) = (usize::try_from(first), usize::try_from(fact.end)) else { continue };
+        let (Ok(start), Ok(stop)) = (usize::try_from(fact.start), usize::try_from(fact.end)) else { continue };
         if start < piece.end && stop > piece.start {
             piece = piece.start.min(start)..piece.end.max(stop);
         }
@@ -387,71 +392,12 @@ fn is_counted(fact: &Fact) -> bool {
     matches!(fact.kind.as_str(), "amount" | "number" | "percent" | "duration" | "time" | "date" | "day" | "weekday" | "month" | "prayer" | "code")
 }
 
-/// The number that `last` is the second piece of, "5000 and 600 dirhams", as one fact on the words of both. `text`: where it stands.
-pub fn in_one(last: &Fact, text: &str) -> Option<Fact> {
-    let pieces = last.pieces.as_ref().filter(|pieces| pieces.at.0 != last.start)?;
-    let (start, end) = (usize::try_from(pieces.at.0).ok()?, usize::try_from(last.end).ok()?);
-    let words = slice(&text.chars().collect::<Vec<_>>(), start, end);
-    Some(Fact { value: pieces.value.into(), start: pieces.at.0, text: words, with_one: None, also: Vec::new(), ..last.clone() })
-}
-
-/// Whether this is a number that [`in_one`] put together.
-pub fn is_in_pieces(fact: &Fact) -> bool {
-    fact.pieces.as_ref().is_some_and(|pieces| pieces.at.0 == fact.start && fact.value.num() == Some(pieces.value))
-}
-
-/// The words of a number in two pieces with the number in one: "5600 dirhams". `text`: where it stands.
-fn one_number(fact: &Fact, text: &str) -> Option<String> {
-    let pieces = fact.pieces.as_ref().filter(|_| is_in_pieces(fact))?;
-    let behind = slice(&text.chars().collect::<Vec<_>>(), usize::try_from(pieces.at.1).ok()?, usize::try_from(fact.end).ok()?);
-    Some(format!("{}{behind}", pieces.value))
-}
-
-/// The ear with "5600 dirhams" where it wrote "5000 and 600 dirhams". Beside a "5,900 dirhams" the two pieces would be other words.
-fn in_one_number(ear: &Ear, fact: &Fact) -> Option<(Ear, Fact)> {
-    let (start, behind) = (usize::try_from(fact.start).ok()?, usize::try_from(fact.end).ok()?);
-    let text = one_number(fact, &ear.text)?;
-    let chars: Vec<char> = ear.text.chars().collect();
-    let line = format!("{}{text}{}", slice(&chars, 0, start), slice(&chars, behind, chars.len()));
-    let end = fact.start + text.chars().count() as i64;
-    Some((Ear { text: line, ..ear.clone() }, Fact { text, end, pieces: None, ..fact.clone() }))
-}
-
-/// The number that `heard` has in two pieces where `fact` stands in the ear's text. The shared rules make one of them only when the other
-/// ear says the same, and here it may say another number. `None`: there is no such number, or its words belong to something else too.
-fn in_pieces(lined: &Compared, fact: &Fact, heard: &str) -> Option<Fact> {
-    let is_within = |f: &Fact, all: &Fact| all.start <= f.start && f.end <= all.end;
-    let at = lined.places.in_second((usize::try_from(fact.start).ok()?, usize::try_from(fact.end).ok()?))?;
-    let is_there = |one: &Fact| one.start < at.1 as i64 && (at.0 as i64) < one.end;
-    let mut found = lined.second.iter().filter_map(|last| in_one(last, heard)).filter(is_there);
-    let (one, None) = (found.next()?, found.next()) else { return None };
-    // What stands beside `own` in the answer.
-    let partner = |own: &Fact| {
-        let of_pair = || lined.pairs.iter().find(|(uid, _)| *uid == own.uid).and_then(|(_, uid)| lined.second.iter().find(|f| f.uid == *uid));
-        let of_doubt = || lined.doubts.iter().find(|doubt| doubt.first.as_ref().is_some_and(|first| first.uid == own.uid))?.second.as_ref();
-        of_pair().or_else(of_doubt)
-    };
-    let of_others: Vec<&Fact> = lined.first.iter().filter(|own| !is_within(own, fact)).filter_map(partner).collect();
-    let is_of_another = of_others.iter().any(|there| is_within(there, &one));
-    // "5000 and 900 dirhams, 7,000 dirhams": one number more than the ear has.
-    let is_new = |there: &Fact| is_counted(there) && !is_within(there, &one) && !of_others.iter().any(|other| other.uid == there.uid);
-    if is_of_another || lined.second.iter().any(is_new) {
-        return None;
-    }
-    // Whoever reads "5000 and 900 dirhams" alone takes it for two numbers.
-    Some(Fact { text: one_number(&one, heard)?, ..one })
-}
-
 /// The fact that stands in `heard` where `fact` stands in the ear's text.
 fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fact>, NoVote> {
     let lined = two_ears(&ear.text, heard, lang);
-    if matches!(fact.kind.as_str(), "amount" | "number")
-        && let Some(one) = in_pieces(&lined, fact, heard)
-    {
-        return Ok(Some(one));
-    }
     // "5,000, sorry, 8,000": one number more than the ear has. Nobody knows which of them stands at the place.
-    if is_counted(fact) && lined.doubts.iter().any(|doubt| doubt.first.is_none() && doubt.second.as_ref().is_some_and(is_counted)) {
+    let is_new = |doubt: &Doubt| doubt.first.is_none() && doubt.second.as_ref().is_some_and(|new| is_counted(new) && !is_far_smaller(ear, fact, new, heard, lang));
+    if is_counted(fact) && lined.doubts.iter().any(is_new) {
         return Err(NoVote::Elsewhere);
     }
     let here = |f: &Fact| f.kind == fact.kind && (f.start, f.end) == (fact.start, fact.end);
@@ -474,6 +420,36 @@ fn fact_at(ear: &Ear, fact: &Fact, heard: &str, lang: &str) -> Result<Option<Fac
         Some(words) if folded(&words, lang) == folded(fact, lang) => Ok(Some(fact.clone())),
         _ => Err(NoVote::Elsewhere),
     }
+}
+
+/// "4,000 riyals and the 2 shops": the 2 behind other words of the line is no other price. "4,000, no, 5" may be one.
+fn is_far_smaller(ear: &Ear, fact: &Fact, new: &Fact, heard: &str, lang: &str) -> bool {
+    let is_small = new.kind == "number" && new.value.num().zip(fact.value.num()).is_some_and(|(new, own)| new.abs() * 100.0 < own.abs());
+    let is_beside = || between(ear, fact, heard, lang).is_none_or(|(_, there)| there.iter().any(|word| (word.start as i64) < new.end && new.start < word.end as i64));
+    is_small && !is_beside()
+}
+
+/// The numbers of `text` that may be one number in two pieces: that number, and the pieces as they stand there.
+fn in_pieces(text: &str, lang: &str) -> Vec<(Fact, Vec<Fact>)> {
+    let all = read(text, Some(lang));
+    let of_two = |last: &Fact| {
+        let two = last.pieces.as_ref()?;
+        let whole = Fact { value: two.value.into(), also: Vec::new(), ..last.clone() };
+        let is_piece = |one: &&Fact| one.start < last.end && two.at.0 < one.end;
+        Some((whole, all.iter().filter(is_piece).cloned().collect()))
+    };
+    all.iter().filter_map(of_two).collect()
+}
+
+/// Only a number that stands in the answer in one piece and at one place says something about the place: "200 and 50 thousand" may be one
+/// number or two, and of "20 for 20 riyals" nobody knows which one is meant. `own`: the words of the answer that belong to the line.
+fn stands_once(vote: &Fact, (ear, fact): (&Ear, &Fact), own: &str, lang: &str) -> Result<(), NoVote> {
+    if in_pieces(own, lang).iter().any(|(whole, pieces)| pieces.iter().chain([whole]).any(|one| same(one, vote))) {
+        return Err(NoVote::Elsewhere);
+    }
+    // Somebody who says a price two times ("4,000, 4,000 riyals") says it two times in the ear's line too.
+    let times = |text: &str, one: &Fact| read(text, Some(lang)).iter().filter(|other| same(other, one)).count();
+    if times(own, vote) > times(&ear.text, fact).max(1) { Err(NoVote::Elsewhere) } else { Ok(()) }
 }
 
 /// The words that stand in `heard` where `fact` stands in the ear's text.

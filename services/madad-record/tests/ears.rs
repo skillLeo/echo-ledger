@@ -712,6 +712,45 @@ fn what_both_ears_heard_in_bad_sound_waits_for_a_quiet_check() {
     }
 }
 
+/// The relay says that somebody hears the fact once more. From then on two ears are not enough: when nobody confirms it, because the answer
+/// never comes, comes too late or says nothing, it is not checked. Who heard the same makes it clear, as always.
+#[test]
+fn a_quiet_check_that_has_begun_has_to_confirm() {
+    for (line, kind) in KEY_FACTS {
+        for (says, end) in [(None, ("not_checked", 7_950)), (Some("clear"), ("clear", 3_500)), (Some("not_checked"), ("not_checked", 3_500))] {
+            let mut call = sounded(line, Some("quiet"));
+            call.heard(2_900, line);
+            let fact_id = id(&call, kind);
+            let before = call.sent.len();
+            let begins = |call: &mut Call, at: u64| {
+                let now = fact(call, kind).clone();
+                assert_eq!(now["state"], "held", "{line}");
+                call.put(at, "fact", json!({"line_id": "them-1", "made_from": shown(call), "round": 1, "by": "listen_again", "fact": now}));
+            };
+            // Two times, as after a break of the connection.
+            begins(&mut call, 3_000);
+            begins(&mut call, 3_100);
+            assert_eq!(call.sent.len(), before, "{line}: nobody sees that it began");
+            match says {
+                Some("clear") => heard_the_same(&mut call, 3_500, kind),
+                Some(state) => {
+                    let mut now = fact(&call, kind).clone();
+                    now["state"] = json!(state);
+                    call.put(3_500, "fact", json!({"line_id": "them-1", "made_from": shown(&call), "round": 1, "by": "listen_again", "fact": now}));
+                }
+                None => {}
+            }
+            call.until(9_000);
+            if end.0 == "not_checked" {
+                // Too late: nothing changes any more.
+                heard_the_same(&mut call, 9_100, kind);
+            }
+            call.until(20_000);
+            assert_eq!(story(&call, &fact_id), [("held".into(), 2_100), (end.0.into(), end.1)], "{line}, {says:?}");
+        }
+    }
+}
+
 /// The messages of a whole call without the word for the sound.
 fn without_sound(call: &Call) -> Vec<Value> {
     let mut sent = call.sent.clone();

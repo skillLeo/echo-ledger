@@ -95,7 +95,7 @@ impl Entry {
 
     /// The open things of the line, also of one in which everything was closed.
     pub(super) fn work_from(&mut self, ended_at: u64) -> &mut Work {
-        self.work.get_or_insert_with(|| Box::new(Work { ended_at, held_since: Vec::new(), ear2: false, words: Vec::new(), agreed: Vec::new(), doubts: Vec::new(), translating: Default::default() }))
+        self.work.get_or_insert_with(|| Box::new(Work { ended_at, held_since: Vec::new(), ear2: false, words: Vec::new(), agreed: Vec::new(), asked: Vec::new(), doubts: Vec::new(), translating: Default::default() }))
     }
 }
 
@@ -611,6 +611,12 @@ impl Keeper {
                 self.give_up(i, &old.id);
             }
             (State::Held, State::NotChecked) => self.end_held(i, &old.id),
+            // The quiet check has begun. Only what it hears can make the fact clear now, also when its answer never comes.
+            (State::Held, State::Held) if news.by == By::ListenAgain => {
+                if let Some(work) = self.lines[i].work.as_mut().filter(|work| !work.asked.contains(&old.id)) {
+                    work.asked.push(old.id);
+                }
+            }
             _ => self.counts.late += 1,
         }
     }
@@ -1095,7 +1101,8 @@ impl Keeper {
         let agreed = entry.work.as_ref().and_then(|work| work.agreed.iter().find(|one| one.fact.id == *id)).cloned();
         let heard_by = agreed.as_ref().and_then(|one| one.heard_by.clone());
         let best = Fact { in_shown: fact.in_shown, ..agreed.map_or(fact, |one| one.fact) };
-        let is_clear = waits.is_some() || (!entry.was_cut && best.ears.unwrap_or(1) >= 2 && may_stay_clear(&best) && best.readings.len() == 1);
+        let is_asked = entry.work.as_ref().is_some_and(|work| work.asked.iter().any(|one| one == id));
+        let is_clear = waits.is_some() || (!is_asked && !entry.was_cut && best.ears.unwrap_or(1) >= 2 && may_stay_clear(&best) && best.readings.len() == 1);
         let by_two = || (is_clear && !self.is_odd(i, id)).then(|| Change { heard_by, ..Change::new(best, State::Clear, By::Ear2) });
         if let Some(change) = waits.and_then(|one| one.change).or_else(by_two) {
             self.put(i, &change, None);

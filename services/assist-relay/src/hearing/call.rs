@@ -1355,7 +1355,7 @@ impl Call {
         sound: &mut LineSound,
         now: Instant,
     ) -> Result<(), Box<Open>> {
-        if !self.checks_on() || !self.claims.allows(Right::Again) || !self.again.has_room() {
+        if !self.checks_on() || !self.claims.allows(Right::Again) {
             return Err(open);
         }
         let names = self.names.clone();
@@ -1375,11 +1375,17 @@ impl Call {
             heard: &line.heard,
             known,
         };
-        let Some(place) = again::place(&open, &of, names.list()) else {
-            // An ear has written its words, and nobody can say which of them are this value.
-            let is_lost = !of.known.ear2.is_empty();
-            return Err(Box::new(again::Open { is_lost, ..*open }));
+        let place = match again::place(&open, &of, names.list()) {
+            Ok(place) => place,
+            // An ear has written its words, and nobody who hears them again can confirm this value.
+            Err(as_written) if !of.known.ear2.is_empty() => {
+                return Err(Box::new(open.lost(as_written)));
+            }
+            Err(_) => return Err(open),
         };
+        if !self.again.has_room() {
+            return Err(open);
+        }
         let ears = &self.place.calls.ears;
         let Some(listeners) = ears.listeners(&place.language, place.english_inside) else {
             return Err(open);
@@ -1396,8 +1402,11 @@ impl Call {
         let LineSound::Cut(cut) = sound else {
             return Err(open);
         };
+        let begins = open.begins();
+        let line_id = open.line_id.clone();
         self.again
             .start(*open, place, Arc::clone(cut), names, listeners);
+        self.say_fact(&line_id, begins).await;
         Ok(())
     }
 
