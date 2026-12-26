@@ -240,6 +240,16 @@ export async function stop({ folder }) {
   return { was, left, rows };
 }
 
+/** What the models were asked since the start, by the server's own count: how fast they were, and why some gave no answer. */
+export function modelsIn({ madad_numbers }) {
+  const of = Object.groupBy(madad_numbers.filter(({ engine }) => engine.startsWith('claude-')), ({ engine, job }) => `${engine} ${job}`);
+  return Object.values(of).map((rows) => {
+    const sum = (field) => rows.reduce((all, row) => all + Number(row[field] ?? 0), 0);
+    const why = Object.keys(rows[0]).filter((field) => field.startsWith('no_') && sum(field)).map((field) => `${sum(field)} ${field.slice(3)}`);
+    return [rows[0].engine, rows[0].job, `${sum('tries')} asked`, `${sum('within_1200')} within 1.2 s, ${sum('within_2500')} within 2.5 s`, why.length ? `no answer: ${why.join(', ')}` : '', `$${(sum('cost_micro_usd') / 1_000_000).toFixed(4)}`];
+  });
+}
+
 /**
  * Plays one call into what stands here, through the app's core and without a window, and says what of it must be seen.
  * Nothing starts anew, so the second one finds the server and the relay as the first one left them.
@@ -256,8 +266,9 @@ export async function play({ folder, call }) {
   const rows = seenOf({ call, bytes });
   const heard = [...new Set(timesOf(call, bytes).rows.flatMap(({ line }) => [line?.shown?.text, line?.translation?.text]).filter((text) => text?.includes(' ')))];
   const { checks } = everywhere({ call, bytes, report, server, folder: now.place, own: [place], secrets: { relay: now.relay_secret, token: now.paired.token }, heard });
-  writeFileSync(join(place, 'seen.json'), JSON.stringify({ call: call.name, companies: now.companies ?? [], rows, checks: checks.map(({ name, state }) => ({ name, state })) }, null, 1));
-  const text = `${seenTable(rows)}\n\n${table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])])}`;
+  writeFileSync(join(place, 'seen.json'), JSON.stringify({ call: call.name, companies: now.companies ?? [], rows, models, checks: checks.map(({ name, state }) => ({ name, state })) }, null, 1));
+  const models = modelsIn(server);
+  const text = `${seenTable(rows)}\n\n${models.length ? `The models since the start:\n${table(models)}\n\n` : ''}${table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])])}`;
   return { place, rows, checks, text, ok: rows.every(({ came }) => came !== false) && checks.every(({ state }) => state !== 'wrong') };
 }
 

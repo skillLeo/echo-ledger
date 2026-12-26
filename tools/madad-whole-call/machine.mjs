@@ -257,7 +257,7 @@ export class Machine {
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
     };
     const names = call.names.map(({ forms }) => forms[0]);
-    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? [this.#ear2()] : call.ears, file: call.file ?? null, password: this.stands?.password ?? null });
+    this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? [this.#ear2()] : call.ears, file: call.file ?? null, model: Boolean(this.real?.keys.anthropic), password: this.stands?.password ?? null });
     this.secrets.token = this.paired.token;
     // One request after another: two at once that read and then write are refused by SQLite, however long they may wait.
     // The real database lets them wait, which web/tests on MariaDB prove.
