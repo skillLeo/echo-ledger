@@ -1586,7 +1586,7 @@ final class Reader
         }
         $k = $n >= 0 ? $this->look($n) : null;
 
-        return $k !== null && in_array($k[0], ['value', 'hundreds'], true) && ! ($k[3] ?? false) ? $k[1] : null;
+        return $k !== null && in_array($k[0], ['value', 'hundreds'], true) && ! $k[3] ? $k[1] : null;
     }
 
     /** "8-10 أكتوبر", "8، 10": ثمانية عشر, eighteen, is said as an eight and a ten. Not in a row of numbers. */
