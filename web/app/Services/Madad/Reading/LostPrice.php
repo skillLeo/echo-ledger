@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Reading;
+
+use App\Services\Madad\Facts\Claim;
+use App\Services\Madad\Facts\Found;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Passed;
+use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\Span;
+use App\Services\Madad\Facts\ValueGate;
+use App\Services\Madad\KeyFacts\Fact;
+
+/**
+ * "The garden is 28,000." – "And the palms?" – "1,200 each." – "That is a lot." – "I can do it for 26,000." The last number names
+ * nothing, and the talk before it was about the palms, so nothing proves that it is for the garden ([Claims::where]). Without its thing
+ * it is in no pack and no question, and the 28,000 stands there alone and sure. So it goes back to the thing the model gave it to, but
+ * only as another price for it: the person is asked which one is right, and it never takes the place of anything by itself.
+ *
+ * It goes back only where nothing speaks for another thing: its own sentence names none and neither does the line before, the thing
+ * has a price earlier in this talk, and the two are as near to each other as an offer and the next one.
+ */
+final readonly class LostPrice
+{
+    /** An offer and the next one lie within so many times each other, as in ShortPrice. */
+    private const int NEAR = 3;
+
+    /** @param  array<string, true>  $back  "line topic" of every price that went back */
+    private function __construct(public Claims $claims, private array $back) {}
+
+    /**
+     * @param  Claims  $said  what the model said
+     * @param  Claims  $placed  the same claims in the same order, each with a thing only when our lines do not say otherwise; more can follow
+     * @param  list<Line>  $lines
+     */
+    public static function find(Claims $said, Claims $placed, array $lines): self
+    {
+        $names = new Names($placed->topics);
+        $at = array_flip(array_map(static fn (Line $line): string => $line->ref, $lines));
+        [$claims, $back] = [$placed->claims, []];
+        foreach ($said->claims as $n => $claim) {
+            $topic = $placed->topics[$claim->topic ?? ''] ?? null;
+            $line = $lines[$at[$claim->ref] ?? -1] ?? null;
+            if ($topic === null || $line === null || $claim->kind !== 'price' || $claim->use !== 'now' || $placed->claims[$n]->topic !== null) {
+                continue;
+            }
+            $value = self::value($line, $claim);
+            if ($value === null || self::isOfAnother($value[0], $names, $topic, $lines[$at[$claim->ref] - 1] ?? null)) {
+                continue;
+            }
+            $before = array_filter($placed->claims, static fn (Claim $one): bool => $one->topic === $claim->topic && $one->kind === 'price' && $one->use === 'now' && ($at[$one->ref] ?? PHP_INT_MAX) < $at[$claim->ref]);
+            $prices = array_filter(array_map(static fn (Claim $one): int|float|null => self::value($lines[$at[$one->ref]], $one)[1] ?? null, $before));
+            if (! array_any($prices, static fn (int|float $price): bool => $value[1] * self::NEAR >= $price && $value[1] <= $price * self::NEAR)) {
+                continue;
+            }
+            $claims[$n] = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, $claim->use, $claim->topic, $topic->all(), $claim->yesRef, $claim->yesQuote);
+            $back["{$claim->ref} {$claim->topic}"] = true;
+        }
+
+        return new self(new Claims($claims, $placed->topics), $back);
+    }
+
+    /**
+     * What went back is beside another price or it is about no thing: when the older one did not pass the gates, nothing says any more
+     * that this one is for the same. And it never says that an older price is gone.
+     */
+    public function asked(Passed $passed): Passed
+    {
+        $facts = [];
+        foreach ($passed->facts as $found) {
+            $facts[] = $found->kind === 'price' && isset($this->back["{$found->quote->line->ref} {$found->topic}"])
+                ? new Found($found->source, $found->kind, $found->status, $this->isBeside($found, $passed->facts) ? $found->topic : null, $found->quote, $found->value, $found->yes, $found->reader) : $found;
+        }
+
+        return new Passed($facts, $passed->dropped);
+    }
+
+    /** @param  list<Found>  $facts */
+    private function isBeside(Found $found, array $facts): bool
+    {
+        return array_any($facts, fn (Found $one): bool => $one->kind === 'price' && $one->topic === $found->topic && $one->value !== null && (int) $one->quote->line->index < (int) $found->quote->line->index
+            && ! isset($this->back["{$one->quote->line->ref} {$one->topic}"]));
+    }
+
+    /** @return array{0: Span, 1: int|float}|null where the one sum of a claim stands, and how much it is */
+    private static function value(Line $line, Claim $claim): ?array
+    {
+        $quote = QuoteGate::find($line, $claim->quote);
+        $places = $quote instanceof Span ? ValueGate::places($quote, 'price')[0] : [];
+        $fact = count($places) === 1 ? array_find($line->facts(), static fn (Fact $one): bool => [$one->start, $one->end] === $places[0]) : null;
+
+        return $fact !== null && in_array($fact->kind, ['amount', 'number'], true) && (is_int($fact->value) || is_float($fact->value)) && $fact->value > 0 ? [new Span($line, $fact->start, $fact->end), $fact->value] : null;
+    }
+
+    /** Its own sentence is about something, with a topic or without one, or the line before it names something else. */
+    private static function isOfAnother(Span $value, Names $names, NamedTopic $topic, ?Line $before): bool
+    {
+        $sentence = $value->sentence(PHP_INT_MAX);
+        $here = $names->in($value->line);
+
+        return array_any($here, static fn (Named $one): bool => $sentence->holds($one->from, $one->to)) || OtherThing::has($value, $here, $topic)
+            || ($before !== null && array_any($names->in($before), static fn (Named $one): bool => ! $one->is($topic)));
+    }
+}

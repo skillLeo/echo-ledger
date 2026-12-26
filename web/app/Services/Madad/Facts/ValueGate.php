@@ -411,7 +411,7 @@ final class ValueGate
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
             if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where, $free[$list] ?? []) && ! ($list === 'past' && self::isCounted($here))
                 && ! ($list === 'condition' && ($agreed || ($kind === 'payment' && self::isDue($here)))) && ! ($begins && in_array($list, ['day_before', 'day_after'], true))
-                && ! ($list === 'rejected' && in_array($fact->kind, self::DAYS, true) && self::isLatest($here))) {
+                && ! ($list === 'rejected' && (in_array($fact->kind, self::DAYS, true) || ($kind === 'date' && $fact->kind === 'duration')) && self::isLatest($here))) {
                 return $why;
             }
         }

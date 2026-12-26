@@ -93,10 +93,11 @@ final class CallReader
             $from = $part * (self::PART - self::COMMON);
             $isLast = $from + self::PART >= count($lines);
             $claims = PaidCall::forProject($file, $session->id, fn (): Claims => $this->model->read($source['source_type'], array_slice($lines, $from, self::PART), $door->topics(), $this->paying->of($file, 'call_facts', $session->id)));
-            $claims = $claims->where($lines);
+            $prices = LostPrice::find($claims, $claims->where($lines), $lines);
+            $claims = $prices->claims;
             // The gates see all it said about these lines, also about those of the part before or after: a price that is put
             // right behind the cut falls as in the middle of a call.
-            $passed = self::ofPart(Gates::run($source['source_type'], $lines, $claims->claims, $this->day($session, $person)), array_slice($lines, $from, self::PART), $part === 0, $isLast);
+            $passed = self::ofPart($prices->asked(Gates::run($source['source_type'], $lines, $claims->claims, $this->day($session, $person))), array_slice($lines, $from, self::PART), $part === 0, $isLast);
             $then = static function () use ($door, $file, $taken, $source, $isLast, $transcript): void {
                 // In the same transaction, when nobody can change the words any more. A line that was corrected since the call
                 // was taken is looked at by code, for nothing: this answer is paid, and it is not asked for again.

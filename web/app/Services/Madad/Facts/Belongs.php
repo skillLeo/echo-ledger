@@ -18,6 +18,9 @@ final class Belongs
     /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
     private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
 
+    /** The same with "the", as the number reader writes them. */
+    private const WITH_THE = ['الساعه' => 'hour', 'الاسبوع' => 'week', 'الشهر' => 'month', 'السنه' => 'year'];
+
     /** The lists of these words. */
     public const HOW_OFTEN = ['per_month', 'per_year', 'per_week', 'per_day', 'per_hour'];
 
@@ -47,10 +50,26 @@ final class Belongs
         }
         $all = [...$mine, ...$open];
         if ($all === [] || in_array(null, $all, true)) {
-            return $all === [] ? self::perInFront($clause) : Refusal::Doubt;
+            return $all === [] ? self::perBehind($here, $fact) ?? self::perInFront($clause) : Refusal::Doubt;
         }
 
+        // "200 a month each", "200 a month for each van": there is room for one word, and the month is the one nobody can guess. The
+        // sentence beside it says that it is for each one.
+        $often = array_values(array_unique(array_diff($all, ['piece'])));
+        $all = count($often) === 1 && ! in_array('piece', $mine, true) ? $often : $all;
+
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
+    }
+
+    /**
+     * «بتسعين ريال الساعة»: right behind the money and at the end of its part this is for each hour. With more behind it, it is when:
+     * «بتسعين ريال الساعة خمسة». «اليوم» and «الليلة» are today and tonight as well, so they say nothing.
+     */
+    private static function perBehind(Span $here, Fact $fact): ?string
+    {
+        $behind = Text::tokens(mb_substr($here->line->text, $here->to, max(0, $here->sentence(PHP_INT_MAX)->to - $here->to), 'UTF-8'), $here->line->lang());
+
+        return $here->line->lang() === 'ar' && $fact->kind === 'amount' && count($behind) === 1 ? self::WITH_THE[$behind[0]->word] ?? null : null;
     }
 
     /**
