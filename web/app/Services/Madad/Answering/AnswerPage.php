@@ -256,10 +256,25 @@ final class AnswerPage
     {
         $sentences = [];
         foreach ($this->asked($lang) as $one) {
-            $sentences[$one['id']] = FairAnswer::sentences($one, $lang);
+            $sentences[$one['id']] = FairAnswer::sentences([...$one, 'name' => $this->nameOf($one, $lang)], $lang);
         }
 
         return $sentences;
+    }
+
+    /**
+     * What a line is called in a sentence that does not say its value: "First payment", "James Carter · Sends the first payment".
+     *
+     * @param  Asked  $one
+     */
+    private function nameOf(array $one, string $lang): string
+    {
+        $change = $this->change($one['person'], $one['id']);
+        $line = $this->lineOf($change) ?? (is_array($change['line']) ? $change['line'] : []);
+        $words = $line['label'] ?? $line['text'] ?? [];
+        $name = $words[$lang] ?? $words['en'] ?? array_first($words) ?? '';
+
+        return implode(' · ', array_filter([$one['about'], str_contains($one['about'], $name) ? '' : $name]));
     }
 
     /** @return Collection<int, ClientAgreementFile> the files [$person] sent with their changes */
@@ -307,7 +322,7 @@ final class AnswerPage
                 }
             }
         }
-        $note = $this->following($note, $answers);
+        $note = $this->following($note, $answers, $typed);
         // First on a copy: what the page would be, and whether it is possible at all.
         $try = clone $this->page;
         $this->trying(static fn (): State => $try->reply($answers, $seen, now()->getTimestamp(), $note), $answers);
@@ -566,64 +581,42 @@ final class AnswerPage
     }
 
     /**
-     * [$note] as it is saved. The sentences this app wrote follow what was chosen last, also when the box did not: a text that is
-     * made of nothing else is written again. What the owner took out of it stays out.
-     *
-     * In a text with words of their own nothing is changed behind their back but the value of an offer. When a sentence of the app in
-     * it still says the other choice, it is not sent, and they read why.
+     * [$note] as it is saved: no sentence of the app in it says something else than what was chosen last (FairAnswer::follow).
      *
      * @param  array<string, 'accept'|'keep'|array{offer: Value}>  $answers
+     * @param  array<string, Typed>  $typed
      *
      * @throws CannotAnswer
      */
-    private function following(string $note, array $answers): string
+    private function following(string $note, array $answers, array $typed): string
     {
         $askers = $this->whoSaid('changes');
         if ($note === '' || count($askers) !== 1) {
             return $note; // then the app wrote nothing into it
         }
         $lang = $this->languageOf($askers[0]);
-        $ours = [];
+        $sentences = $this->sentences($lang);
         $now = [];
-        foreach ($this->sentences($lang) as $id => $says) {
-            $value = is_array($answers[$id]) ? $answers[$id]['offer'] : [];
-            $new = implode(', ', array_map(fn (string $part): string => $this->written($value, $part, $lang), array_filter(['money', 'percent', 'date', 'time'], static fn (string $part): bool => isset($value[$part]))));
-            $how = $value === [] ? $answers[$id] : 'offer';
-            $now[$id] = [$how, str_replace(':new', "\u{2068}".$new."\u{2069}", $says[$how])];
-            foreach ($says as $which => $sentence) {
-                $parts = $which === 'offer' ? explode(':new', $sentence) : [$sentence];
-                $ours[] = ['id' => $id, 'how' => $which, 'like' => '/'.implode('\x{2068}[^\x{2069}]*\x{2069}', array_map(static fn (string $part): string => preg_quote($part, '/'), $parts)).'/u'];
+        foreach ($this->asked($lang) as $one) {
+            $id = $one['id'];
+            $value = is_array($answers[$id]) ? $answers[$id]['offer'] : null;
+            $how = is_array($answers[$id]) ? 'offer' : $answers[$id];
+            $with = static fn (array $parts): string => $value === null ? $sentences[$id][$how] : substr_replace($sentences[$id]['offer'], "\u{2068}".implode(', ', $parts)."\u{2069}", (int) strrpos($sentences[$id]['offer'], ':new'), 4);
+            $as = [];
+            foreach ($one['fields'] as $part) {
+                $text = trim($typed[$id][$part] ?? '');
+                $as[] = $text === '' ? '' : match ($part) {
+                    'money' => $text.' '.$one['unit'],
+                    'percent' => $text.'%',
+                    'date' => PageDay::isDay($text) ? PageDay::write($text, $lang) : $text,
+                    default => $text,
+                };
             }
-        }
-        // The longest first: "I can offer" of one change stands inside that of another one with a name.
-        usort($ours, static fn (array $one, array $other): int => strlen($other['like']) <=> strlen($one['like']));
-        $rest = $note;
-        $found = [];
-        $isOther = false;
-        foreach ($ours as ['id' => $id, 'how' => $how, 'like' => $like]) {
-            $rest = (string) preg_replace($like, '', $rest, -1, $count);
-            if ($count > 0) {
-                $found[$id] = $like;
-                $isOther = $isOther || $how !== $now[$id][0];
-            }
-        }
-        if (trim($rest) !== '') {
-            $isOther && throw new CannotAnswer('text_other', 'note');
-            foreach ($found as $id => $like) {
-                $note = $now[$id][0] === 'offer' ? (string) preg_replace_callback($like, static fn (): string => $now[$id][1], $note) : $note;
-            }
-
-            return $note;
-        }
-        $text = '';
-        foreach (['keep', 'offer', 'accept'] as $how) {
-            foreach (array_intersect_key($now, $found) as [$is, $sentence]) {
-                $next = trim($text.' '.$sentence);
-                $text = $is === $how && mb_strlen($next) <= self::LETTERS ? $next : $text;
-            }
+            $says = array_map(fn (string $part): string => $this->written($value ?? [], $part, $lang), array_filter(['money', 'percent', 'date', 'time'], static fn (string $part): bool => isset($value[$part])));
+            $now[$id] = ['how' => $how, 'says' => $with($says), 'typed' => $with(array_filter($as, static fn (string $text): bool => $text !== ''))];
         }
 
-        return $text;
+        return FairAnswer::follow($note, $sentences, $now, self::LETTERS) ?? throw new CannotAnswer('text_other', 'note');
     }
 
     /**

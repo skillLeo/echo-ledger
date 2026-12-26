@@ -14,13 +14,21 @@
             var one = form.querySelector('input[name="a[' + id + ']"]:checked');
             return one ? one.value : '';
         }
+        // As the page writes a day, so the server knows the sentence again: "Thursday 14 January 2027".
+        function day(typed, language) {
+            var at = new Date(typed + 'T00:00:00Z'), words = fair.days[language];
+            return isNaN(at) ? typed : words.weekdays[(at.getUTCDay() + 6) % 7] + ' ' + at.getUTCDate() + ' ' + words.months[at.getUTCMonth()] + ' ' + at.getUTCFullYear();
+        }
+        function sentence(says, how, id, language) {
+            var at = how === 'offer' ? says.lastIndexOf(':new') : -1;
+            return at < 0 ? says : says.slice(0, at) + offered(id, language) + says.slice(at + 4);
+        }
         function offered(id, language) {
             var parts = [];
             form.querySelectorAll('input[name^="o[' + id + ']"]').forEach(function (field) {
-                if (field.value === '') { return; }
-                var part = field.getAttribute('data-part');
-                parts.push(part === 'money' ? field.value + ' ' + field.getAttribute('data-unit') : part === 'percent' ? field.value + '%' : part === 'date'
-                    ? new Intl.DateTimeFormat(language + '-u-nu-latn-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(field.value + 'T00:00:00Z')) : field.value);
+                var typed = field.value.trim(), part = field.getAttribute('data-part');
+                if (typed === '') { return; }
+                parts.push(part === 'money' ? typed + ' ' + field.getAttribute('data-unit') : part === 'percent' ? typed + '%' : part === 'date' ? day(typed, language) : typed);
             });
             return '\u2068' + parts.join(', ') + '\u2069';
         }
@@ -29,7 +37,7 @@
             ['keep', 'offer', 'accept'].forEach(function (how) {
                 Object.keys(all).forEach(function (id) {
                     if (chosen(id) !== how) { return; }
-                    var next = (says + ' ' + all[id][how].replace(':new', offered(id, language))).trim();
+                    var next = (says + ' ' + sentence(all[id][how], how, id, language)).trim();
                     if (next.length <= note.maxLength) { says = next; }
                 });
             });
@@ -62,8 +70,9 @@
         write.addEventListener('click', function () { own = false; fill(); });
         form.addEventListener('submit', function () { setTimeout(function () { form.querySelectorAll('.bar button').forEach(function (button) { button.disabled = true; }); }, 0); });
         addEventListener('pageshow', function () { form.querySelectorAll('.bar button').forEach(function (button) { button.disabled = false; }); });
-        // A press that was refused brings the text back. While nobody changed a word of it, it goes on following the choice.
-        if (ready && note.value === text(fair.to, fair.language)) { own = false; }
+        // A press that was refused brings the text back. While nobody changed a word of it, it goes on following the choice; a box they
+        // emptied stays empty.
+        if (ready && fair.back) { own = note.value !== text(fair.to, fair.language); }
         fill();
     })();
 </script>

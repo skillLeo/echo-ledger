@@ -3,13 +3,17 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Models\ClientAgreementLink;
 use App\Models\User;
 use App\Services\ActivityFeed;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageDay;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Answering\FairAnswer;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\ProjectFacts;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -433,13 +437,99 @@ it('writes its own text again from the last choice, when a press was refused and
     expect(pageText(pageGet($token)->assertOk()))->toContain('I would like to keep this')->toContain('Not as you asked')->not->toContain('4,000 SAR is fine');
 });
 
-it('writes the offer that was typed last into its own text', function () {
+it('writes the offer that was typed last into its own text, and changes no text with words of the owner', function () {
     [$w] = answerOneChange();
     $page = answerGet($w)->assertOk();
     [$id] = answerIds($page);
     $says = static fn (string $money): string => str_replace(':new', "\u{2068}{$money}\u{2069}", answerReady($page)[$id]['offer']);
-    answerPress($w, $page, 'reply', ["a[{$id}]" => 'offer', "o[{$id}][money]" => '4800', 'note' => $says('4700 SAR').' We can start on Monday.'])->assertOk();
-    expect(answerNote($w))->toBe(PageText::typed($says('4,800 SAR').' We can start on Monday.'));
+    $offer = ["a[{$id}]" => 'offer', "o[{$id}][money]" => '4800'];
+    // Another number than the one that was typed, in a text with their own words: it is not sent, and nothing is put right behind their back.
+    answerPress($w, $page, 'reply', [...$offer, 'note' => $says('4700 SAR').' Thank you!'])->assertStatus(422)->assertSee('something else than what you chose');
+    expect($w['door']->page($w['page'])->version())->toBe(1);
+    answerPress($w, $page, 'reply', [...$offer, 'note' => $says('4700 SAR')])->assertOk();
+    expect(answerNote($w))->toBe(PageText::typed($says('4,800 SAR')));
+});
+
+/** What the box holds for these answers, as script.blade.php writes it: first what stays, then the offers, then what is fine. */
+function answerBox(TestResponse $page, array $how): string
+{
+    $box = [];
+    foreach (['keep', 'offer', 'accept'] as $kind) {
+        foreach ($how as $id => [$is, $new]) {
+            if ($is === $kind) {
+                $box[] = str_replace(':new', "\u{2068}{$new}\u{2069}", answerReady($page)[$id][$kind]);
+            }
+        }
+    }
+
+    return implode(' ', $box);
+}
+
+/** James asks for all of these: what he types, by the number of the line. */
+function answerAsksFor(array $w, string $token, array $all): TestResponse
+{
+    $list = pageTap($token, pageGet($token)->assertOk(), 'step', 'change')->assertOk();
+    foreach ($all as $line => $typed) {
+        $list = pageTap($token, pageTap($token, $list, 'do', "line:{$line}")->assertOk(), 'do', "put:{$line}", ['f[why]' => 'want', ...$typed])->assertOk();
+    }
+    pageTap($token, $list, 'answer', 'changes', ['name' => 'James Carter'])->assertOk();
+
+    return answerGet($w, '?lang=en')->assertOk();
+}
+
+it('sends the text to the letter when it says what was chosen, with more than one offer in it', function (string $own) {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $page = answerAsksFor($w, $token, [0 => ['f[money]' => '4,000'], 1 => ['f[percent]' => '40', 'f[money]' => ''], 5 => ['f[date]' => '2027-01-20']]);
+    [$price, $first, $task] = answerIds($page);
+    $box = answerBox($page, [$price => ['offer', '4,800 SAR'], $first => ['offer', '45%'], $task => ['offer', 'Tuesday 12 January 2027']]);
+    answerPress($w, $page, 'reply', ["a[{$price}]" => 'offer', "o[{$price}][money]" => '4,800', "a[{$first}]" => 'offer', "o[{$first}][percent]" => '45', "o[{$first}][money]" => '',
+        "a[{$task}]" => 'offer', "o[{$task}][date]" => '2027-01-12', 'note' => $box.$own])->assertOk();
+    expect(answerNote($w))->toBe(PageText::typed($box.$own))->toContain('Website, 8 pages: I can offer 4,800 SAR.')->toContain('First payment: I can offer 45%.')->toContain('I can offer Tuesday 12 January 2027.')
+        // Each offer says what it is about.
+        ->not->toContain('. I can offer');
+})->with(['nothing of their own' => '', 'a word of their own' => ' Thank you!']);
+
+it('does the same in Arabic, for who reads the page in Arabic', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $page = answerAsksFor($w, $token, [0 => ['f[money]' => '4,000'], 5 => ['f[date]' => '2027-01-20']]);
+    ClientAgreementLink::acrossPeople()->where('agreement_id', $w['page'])->update(['language' => 'ar']);
+    $page = answerGet($w, '?lang=ur')->assertOk();
+    [$price, $task] = answerIds($page);
+    $fair = json_decode((string) pageDocument($page)->querySelector('#fair')?->textContent, true);
+    $day = $fair['days']['ar']['weekdays'][1].' 12 '.$fair['days']['ar']['months'][0].' 2027';
+    expect($fair['language'])->toBe('ar')->and($day)->toBe(PageDay::write('2027-01-12', 'ar'))->and(array_keys($fair['days']))->toBe(['ar', 'ur']);
+    $box = answerBox($page, [$price => ['offer', '4800 SAR'], $task => ['offer', $day]]);
+    $sent = ["a[{$price}]" => 'offer', "o[{$price}][money]" => '4800', "a[{$task}]" => 'offer', "o[{$task}][date]" => '2027-01-12'];
+    answerPress($w, $page, 'reply', [...$sent, 'note' => $fair['to'][$price]['accept'].' شكرًا'])->assertStatus(422);
+    answerPress($w, $page, 'reply', [...$sent, 'note' => $box.' شكرًا'])->assertOk();
+    expect(answerNote($w))->toBe(PageText::typed($box.' شكرًا'));
+});
+
+it('keeps two payments apart, each with its own percent', function (string $how, string $own) {
+    $w = factsWorld();
+    $w['door'] = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $body = pageBody();
+    $last = [...$body['points'][1], 'id' => 'last', 'topic' => 'last payment', 'label' => ['en' => 'Last payment', 'ar' => 'الدفعة الأخيرة']];
+    array_splice($body['points'], 2, 0, [[...$last, 'value' => [...$last['value'], 'date' => '2027-01-28']]]);
+    $w['page'] = $w['door']->addPage($body, 'khalid', ['james'], recordingId: $w['session']->id);
+    $w['door']->press($w['page'], fn (Page $page, int $at): State => $page->send($page->fingerprint(), $at));
+    $token = pageLink($w);
+    $page = answerAsksFor($w, $token, [1 => ['f[percent]' => '30', 'f[money]' => ''], 2 => ['f[percent]' => '40', 'f[money]' => '']]);
+    [$first, $second] = answerIds($page);
+    $box = answerBox($page, [$first => [$how, '35%'], $second => ['offer', '45%']]);
+    answerPress($w, $page, 'reply', ["a[{$first}]" => $how, "o[{$first}][percent]" => '35', "o[{$first}][money]" => '', "a[{$second}]" => 'offer', "o[{$second}][percent]" => '45', "o[{$second}][money]" => '', 'note' => $box.$own])->assertOk();
+    expect(answerNote($w))->toBe(PageText::typed($box.$own))->toContain('Last payment: I can offer 45%.');
+})->with(['offer', 'keep'])->with(['', ' Thank you!']);
+
+it('tells the script when a page came back, so that an empty box stays empty', function () {
+    [$w] = answerOneChange();
+    factsRule($w, ['value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'], 'text' => 'Never below 4,500 riyals']);
+    $back = static fn (TestResponse $page): mixed => json_decode((string) pageDocument($page)->querySelector('#fair')?->textContent, true)['back'];
+    $page = answerGet($w)->assertOk();
+    $asked = answerPress($w, $page, 'reply', ['a['.answerIds($page)[0].']' => 'accept', 'note' => ''])->assertStatus(422);
+    expect($back($page))->toBeFalse()->and($back($asked))->toBeTrue();
 });
 
 it('leaves out what the owner took out of the text, and lets the rest follow the choice', function () {

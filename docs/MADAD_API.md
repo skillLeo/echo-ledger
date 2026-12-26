@@ -1774,8 +1774,10 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
 - **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
   It never says that something was said in the call. With more than one who asked there is none: one text goes to all of them.
   When somebody asked or took back while the owner was reading, the box is emptied: its text was about other wishes.
-  It follows what the owner chooses, until they change a word of it. The server writes it again from the last choice before it is saved, and what they
-  took out stays out. A text with words of their own in which one of these sentences still says the other choice is not sent (`text_other`).
+  It follows what the owner chooses, until they change a word of it. `FairAnswer::follow` looks once more before it is saved: a text that
+  fits what was chosen is never touched; one that is made of these sentences alone is written again from the last choice, and what they took out stays
+  out; a text with words of their own is never changed, and when one of these sentences in it does not fit, it is not sent (`text_other`). Each offer says
+  the name of its line, and the script writes a day with the words of `page_words.json`, so both sides know a sentence again.
 - **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
   saved as plain text and read on lock screens. The email stays general.
 - **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had
