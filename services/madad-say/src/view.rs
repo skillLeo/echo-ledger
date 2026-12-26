@@ -318,17 +318,21 @@ fn names_in(words: &mut [Word], names: &[Name], lang: Lang) -> Vec<Mention> {
     let alone = |topic: usize, h: &str| {
         heads.iter().all(|(t, other)| *t == topic || *other != h) && names.iter().filter(|n| n.topic.is_some_and(|t| t != topic)).all(|n| n.words.iter().all(|w| w.len() > 1 || w[0] != h))
     };
+    // کارٹون is the name of a thing, and also کارٹ with an ending: when it is written like the name of another thing, it is that one.
+    let is = |word: &Word, name: &str| word.forms.iter().any(|f| bare(f) == name);
+    let of_another = |word: &Word, topic: Option<usize>| names.iter().any(|n| n.topic.is_some() && n.topic != topic && n.words.iter().any(|w| w.len() == 1 && is(word, &w[0])));
     let mut found: Vec<(Span, Role, Option<usize>)> = Vec::new();
     for i in 0..words.len() {
         for n in names {
             for list in &n.words {
-                if words.len() - i >= list.len() && list.iter().enumerate().all(|(k, w)| same_word(&words[i + k], w, lang)) {
+                let is_its_own = |list: &[String]| list.len() > 1 || is(&words[i], &list[0]) || !of_another(&words[i], n.topic);
+                if words.len() - i >= list.len() && list.iter().enumerate().all(|(k, w)| same_word(&words[i + k], w, lang)) && is_its_own(list) {
                     found.push((Span { from: i, to: i + list.len() }, n.role, n.topic));
                 }
             }
         }
         for (topic, h) in &heads {
-            if alone(*topic, h) && same_word(&words[i], h, lang) {
+            if alone(*topic, h) && same_word(&words[i], h, lang) && (is(&words[i], h) || !of_another(&words[i], Some(*topic))) {
                 found.push((Span { from: i, to: i + 1 }, Role::Name, Some(*topic)));
             }
         }

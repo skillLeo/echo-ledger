@@ -212,7 +212,7 @@
   "calm_ask": {
     "en": [
       "can|could|shall|should|may|do|will|would we|i|you both? still|just? keep|stay|stick|remain|hold|continue with|to|on|at|by|it|this|that|the|our? the|our|this|that? price|agreement|same|deal|number? as|like? that|this|it|we|agreed|is|was? was|agreed|is?",
-      "can|could|shall|should|may|would we|i still|just? keep|leave it that|this way", "which one should|shall|may i|we note|write|put down?",
+      "which one should|shall|may i|we note|write|put down?",
       "is|are everyone|everybody|you|they all? safe|okay|well|alright|unhurt",
       "can|could|shall|should|may|would|will we|i|you please? look|go|check|read|come back|over|through|at|it|that? at|over|to|through|on? it|this|that|the|our|your|my? agreement|notes|note|message|side|end|file|list? again|once|together? more|time? together|please?",
       "let us keep|stay|stick with|to? it|this|that|the?",
@@ -316,6 +316,11 @@
       "کیا لکھوں", "سب سے اہم بات? کیا? ہے?", "آپ? ذرا|تھوڑا? آہستہ|زور|اونچا سے? بول|بولیں|بات? سکتے|سکتی|کریں|دیں? ہیں?", "دوپہر بجے", "کیسے ہیں",
       "ہو جائے گی|گا"
     ]
+  },
+  "calm_ask_agreed": {
+    "en": ["can|could|shall|should|may|would we|i still|just? keep|leave it that|this way"],
+    "ar": [],
+    "ur": []
   },
   "calm_ask_apart": {
     "en": [

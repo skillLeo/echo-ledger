@@ -55,7 +55,7 @@ use crate::provider::http;
 use crate::provider::{ProviderError, Usage};
 use crate::text::upper_tokens;
 
-/// In 121 made-up calls it found 52 of 56 cards and named no wrong one; Haiku 5.5 found 37 (tests/real_answers.rs, 26 December 2026).
+/// In 121 made-up calls it found 55 of 56 cards and named no wrong one; Haiku 5.5 found 39 (tests/real_answers.rs, 26 December 2026).
 pub const MODEL: &str = "claude-sonnet-5-6";
 /// So long a line waits. Then it goes on without the answer, which may still come.
 pub const WAITS: Duration = Duration::from_millis(1_200);

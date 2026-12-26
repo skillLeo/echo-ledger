@@ -36,6 +36,8 @@ pub(crate) struct Seen {
     pub closed: Vec<String>,
     /// A card of it waits: behind it stands a number that could be the newer one, and the first look at that line is not over.
     pub waits: bool,
+    /// The open cards have made way for its numbers, as far as they have to, and nothing about it has changed since.
+    pub is_compared: bool,
     /// Its turn was there, and nothing it stands on has changed since.
     pub is_checked: bool,
     /// What was given out for it.
@@ -144,6 +146,7 @@ impl Seen {
             is_late: false,
             closed: Vec::new(),
             waits: false,
+            is_compared: false,
             is_checked: false,
             said: Vec::new(),
             no_day: None,
