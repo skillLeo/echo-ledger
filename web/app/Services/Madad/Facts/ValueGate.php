@@ -394,7 +394,8 @@ final class ValueGate
         if (Nearby::isDenied($here, isCount: $kind === 'quantity')) {
             return Refusal::Not;
         }
-        if (OtherValues::isGone($line, $fact) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords))) {
+        // No price is lost because of a number beside it: the other one only makes a question (Reading\Claims).
+        if ($kind === 'price' ? Change::isGoneLater($line, $fact, $topicWords) : OtherValues::isGone($line, $fact)) {
             return Refusal::Use;
         }
         $why = FromAfar::find($here, $fact, $kind, $before);
@@ -415,7 +416,7 @@ final class ValueGate
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords, isTurnedDown: true))) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact))) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {

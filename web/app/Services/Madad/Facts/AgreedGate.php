@@ -364,7 +364,10 @@ final class AgreedGate
         return array_any(Nearby::free($list, $offer->quote->line), static fn (array $span): bool => $sentence->holds($span[0], $span[1]));
     }
 
-    /** "5,000, or 4,000 without the app": a yes to that does not say to which one. A price that is given up is no choice. */
+    /**
+     * "5,000, or 4,000 without the app": a yes to that does not say to which one. A price that is given up is no choice, but the yes
+     * behind "5,000, sorry, 4,000" is none to the 5,000 either.
+     */
     private static function isChoice(Offer $offer): bool
     {
         if ($offer->value === null) {
@@ -372,6 +375,9 @@ final class AgreedGate
         }
         [$sentence, $line] = [$offer->quote->sentence(PHP_INT_MAX), $offer->quote->line];
         if ($offer->isMoney() && self::isOneOfTwo($offer, $sentence)) {
+            return true;
+        }
+        if ($offer->kind === 'price' && array_any($line->facts(), static fn (Fact $fact): bool => $offer->isIt($fact) && $offer->quote->holds($fact->start, $fact->end) && OtherValues::isGone($line, $fact))) {
             return true;
         }
         $isQuestion = $offer->quote->isAsked() || Nearby::asks($offer->quote);

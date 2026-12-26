@@ -95,23 +95,50 @@ it('takes a line without a name for the price before it only when nothing else w
     'too long ago' => [['>Good.', 'Yes.', '>Good.', 'Yes.'], null],
 ]);
 
-it('takes no price back for the price of something else in the same line', function (string $language, string $text, bool $isBeside, bool $isBesideTurnedDown) {
+it('knows which other number of a line only makes a question, and which "no" turns the first one down', function (string $language, string $text, ?int $second, bool $isBeside) {
     $line = new Line(ref: 'L1', text: $text, side: 'me', language: $language);
-    [$first, $second] = array_values(array_filter($line->facts(), fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true)));
-    $line->prices = [new Span($line, $first->start, $first->end), new Span($line, $second->start, $second->end)];
+    $first = array_find($line->facts(), fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true));
 
-    expect(Change::isBeside($line, $first, CHANGE_NAMES))->toBe($isBeside)->and(Change::isBeside($line, $first, CHANGE_NAMES, isTurnedDown: true))->toBe($isBesideTurnedDown);
-    // Only one of the two was claimed: nobody says that both are prices.
-    $line->prices = [$line->prices[0]];
-    expect(Change::isBeside($line, $first, CHANGE_NAMES))->toBeFalse();
+    expect(Change::second(new Span($line, $first->start, $first->end), CHANGE_NAMES)?->value)->toEqual($second)->and(Change::isBeside($line, $first))->toBe($isBeside)
+        ->and(Change::isGone($line, $first))->toBeFalse();
 })->with([
-    'another thing' => ['en', 'The printer is 1,200 riyals, sorry, the cable for the printer is 340 riyals.', true, true],
-    'another thing in the next sentence' => ['en', 'The printer is 1,200 riyals. No, the table for the printer is 340 riyals.', true, true],
-    'the same thing' => ['en', 'The printer is 1,200 riyals, sorry, the printer is 1,000 riyals.', false, false],
-    'nothing named' => ['en', 'The printer is 1,200 riyals, no, 1,000 riyals.', false, false],
-    'turned down first' => ['en', 'The printer is 1,200 riyals, no, that is too much, I pay 900 riyals.', true, false],
-    'Arabic' => ['ar', 'الطابعة 1200 ريال، آسف، الكيبل للطابعة 340 ريال.', true, true],
-    'Arabic, the same thing' => ['ar', 'الطابعة 1200 ريال، آسف، 1000 ريال.', false, false],
-    'Urdu' => ['ur', 'پرنٹر 1200 ریال کا ہے۔ نہیں، پرنٹر کی کیبل 340 ریال کی ہے۔', true, true],
-    'Urdu, the same thing' => ['ur', 'پرنٹر 1200 ریال کا ہے، نہیں، 1000 ریال۔', false, false],
+    'the same thing' => ['en', 'The printer is 1,200 riyals, sorry, the printer is 1,000 riyals.', 1000, true],
+    'nothing named' => ['en', 'The printer is 1,200 riyals, no, 1,000 riyals.', 1000, true],
+    'nothing at all between them' => ['en', 'The printer is 1,200 riyals, it is 1,000 riyals.', 1000, true],
+    'a better offer' => ['en', 'The printer is 1,200 riyals okay for you I make it 1,000 riyals.', 1000, true],
+    // Whose price that is, is asked of the words around it (Reading\Claims).
+    'another thing behind a sorry' => ['en', 'The printer is 1,200 riyals, sorry, the cable for the printer is 340 riyals.', 340, true],
+    'another thing' => ['en', 'The printer is 1,200 riyals and the cable is 340 riyals.', null, true],
+    'something that is pointed at' => ['en', 'The printer is 1,200 riyals, that one is 340 riyals.', null, true],
+    'no other number' => ['en', 'The printer is 1,200 riyals, sorry.', null, false],
+    'turned down first' => ['en', 'The printer is 1,200 riyals, no, that is too much, I pay 900 riyals.', 900, false],
+    'Arabic' => ['ar', 'الطابعة 1200 ريال، آسف، 1000 ريال.', 1000, true],
+    'Urdu' => ['ur', 'پرنٹر 1200 ریال کا ہے، نہیں، 1000 ریال۔', 1000, true],
+    'Urdu, another thing' => ['ur', 'پرنٹر 1200 ریال کا ہے، سیاہی 340 ریال کی ہے۔', null, true],
+]);
+
+it('sees that a line names a price as gone, whatever else it says', function (string $language, string $text, bool $isGone) {
+    $line = new Line(ref: 'L1', text: $text, side: 'them', language: $language);
+    $price = (new Line(ref: 'L0', text: CHANGE_PRINTER[$language][0], side: 'me', language: $language))->facts()[0];
+
+    expect(Change::isGone($line, $price))->toBe($isGone);
+})->with([
+    ['en', 'Not 1,200 but 1,000 riyals.', true], ['en', '1,000 riyals instead of 1,200.', true], ['en', 'No, 1,000 riyals.', false], ['en', 'Sorry, the ink is 340 riyals.', false], ['en', 'Not 900 but 340 riyals.', false],
+    ['ar', 'مو 1200، 1000 ريال.', true], ['ar', 'لا، 1000 ريال.', false], ['ur', '1200 نہیں، 1000 ریال۔', true], ['ur', 'نہیں، 1000 ریال۔', false], ['ur-Latn', '1200 ki bajaye 1000 riyal.', true], ['ur-Latn', 'nahi, 1000 riyal.', false],
+]);
+
+it('finds the price among the numbers of the words that were claimed', function () {
+    $line = new Line(ref: 'L1', text: '200 flyers for 1,000 riyals, scratch that, 1,200 riyals with folding.', side: 'me', language: 'en');
+
+    expect(Change::second(new Span($line, 0, 27), ['flyers'])?->value)->toEqual(1200);
+});
+
+it('sees that a line names its own first price as gone further on', function (string $text, bool $isGone) {
+    $line = new Line(ref: 'L1', text: $text, side: 'me', language: 'en');
+
+    expect(Change::isGoneLater($line, $line->facts()[0], CHANGE_NAMES))->toBe($isGone);
+})->with([
+    ['The printer is 1,200 riyals. Sorry, not 1,200 but 1,000 riyals.', true], ['The printer is 1,200 riyals, no, 1,000 riyals instead of 1,200.', true],
+    ['The printer is 1,200 riyals. Sorry, 1,000 riyals.', false], ['The printer is 1,200 riyals. The table is not 1,200 but 340 riyals.', false],
+    ['The printer is 1,200 riyals. That one is not 1,200 but 340 riyals.', false], ['The printer is 1,200 riyals. Without the printer not 1,200 but 340 riyals.', false],
 ]);

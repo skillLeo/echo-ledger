@@ -48,6 +48,9 @@ final class AfterYes
                 $isFirm = $isFirm || self::isYesBack($line, $offer);
                 $canTurn = $canTurn || $isFirm;
             } elseif ($line->side !== null) {
+                if ($offer->kind === 'price' && $offer->value?->fact !== null && Change::isGone($line, $offer->value->fact)) {
+                    return false;
+                }
                 // "And the spare parts are not included, only if a belt breaks": the next thing.
                 $turn = $isFirm && Words::startsWithAnd($line->text, $line->lang()) ? max($turn, 1) : $turn;
                 // A bare "okay" is a weaker word than "agreed", so it is taken back more easily.
@@ -122,7 +125,7 @@ final class AfterYes
     private static function startsBack(Line $line, Line $before, Offer $offer): bool
     {
         $rest = self::withoutNo($line, $before, $offer);
-        if ($rest !== $line) {
+        if ($rest !== $line || self::namesAnother($line, $offer)) {
             return self::isTakenBack($rest, $offer);
         }
         $start = Nearby::start($line);
@@ -303,10 +306,15 @@ final class AfterYes
      */
     private static function isTakenBack(Line $line, Offer $offer): bool
     {
+        $isAnother = self::namesAnother($line, $offer);
+        $line = $isAnother ? self::withoutStart($line) : $line;
         foreach (['rejected', 'condition', 'hesitates'] as $list) {
             if (Nearby::free($list, $line) !== []) {
                 return true;
             }
+        }
+        if ($isAnother) {
+            return Words::has('not_wanted', $line->text, $line->lang()) && Answers::isDenied($line->text, $line->lang(), $offer);
         }
         $start = Nearby::start($line);
 
@@ -315,6 +323,29 @@ final class AfterYes
 
         return $but !== [] || Nearby::startsAt('take_back', $line, $start)
             || Answers::isDenied($line->text, $line->lang(), $offer) || self::isOtherPrice($line, $offer);
+    }
+
+    /**
+     * "Sorry, the ink is 340", "no, 1,000": who said yes to a price names another number. The yes stays, and the other number waits
+     * for the person; only words that do not want the thing, or that name the old price as gone, take the yes back.
+     */
+    private static function namesAnother(Line $line, Offer $offer): bool
+    {
+        return $offer->kind === 'price' && $offer->value?->fact !== null && self::isOtherValue($line, $offer, null);
+    }
+
+    /** The line without the "no", "wait", "sorry" or "but" that it begins with. */
+    private static function withoutStart(Line $line): Line
+    {
+        [$text, $lang] = [$line->text, $line->lang()];
+        $small = [...Answers::no($text, $lang), ...array_merge(...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['take_back', 'but', 'filler', 'slip']))];
+        $whole = new Span($line, 0, mb_strlen($text, 'UTF-8'));
+        $next = Nearby::wordAfter($whole, 0);
+        while ($next !== null && Nearby::isInside($next[0], $next[1], $small, touching: true)) {
+            $next = Nearby::wordAfter($whole, $next[1]);
+        }
+
+        return $next === null ? $line : new Line(ref: $line->ref, text: mb_substr($text, $next[0], null, 'UTF-8'), side: $line->side, speaker: $line->speaker, language: $lang);
     }
 
     /** "Can we make it 4,500?"; "I pay 1,000 now" is a part of it. */

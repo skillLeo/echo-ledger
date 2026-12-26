@@ -731,8 +731,12 @@ A **second price for a thing that has one** is asked about too, also when both w
 place of the first one: a price of a table for the printer can be taken for that of the printer, and no list of words finds every
 such sentence. Until the person answers, the first price stays as it was, and the new one is in no pack, no comparison and no
 sentence before a call. Only a line that names the old price itself changes it without a question: "not 1,200 but 1,000", "1,000
-instead of 1,200". "Sorry, 1,000" and "I can do 1,000 instead" wait and are asked about. The same goes for the yes: a price that the
-other side said yes to stays `accepted` when our user names another number behind it.
+instead of 1,200". "Sorry, 1,000" and "I can do 1,000 instead" wait and are asked about. The same goes for the yes: a price that was
+said yes to stays `accepted` when either side names another number later. Words that say no to it ("too much", "I do not want it", "no,
+wait") or that name the old price still take the yes back.
+
+Two numbers in one line are treated the same: "1,200, sorry, 1,000" keeps the 1,200, and the 1,000 waits and is asked about, also when
+the model gave only the first one. When the second number is for something else ("sorry, the ink is 340"), nothing is asked.
 
 An answer to one of the two never makes the other one disappear. "Not important" on one: the other one is the price of the thing now,
 or it is asked about beside the next one. "Right" after "Not important": the other one waits again. "Fix" on one: what was typed is
