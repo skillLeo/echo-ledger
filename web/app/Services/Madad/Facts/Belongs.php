@@ -106,6 +106,9 @@ final class Belongs
         }
         $behind = Text::tokens(mb_substr($here->line->text, $here->to, max(0, $here->sentence(PHP_INT_MAX)->to - $here->to), 'UTF-8'), $here->line->lang());
 
+        if (count($behind) === 2 && $behind[0]->word === 'ال' && $behind[1]->latin && $fact->kind === 'amount') {
+            return self::ofNoun($behind[1]->word);
+        }
         if (count($behind) !== 1) {
             return null;
         }
@@ -174,7 +177,7 @@ final class Belongs
                 $found[] = [$from, $to, Nearby::isInside($from, $to, $times) && ! self::isHowOften($line, $from) ? '' : $per];
             }
         }
-        array_push($found, ...self::ofOne($area));
+        array_push($found, ...self::ofOne($area), ...self::byName($line));
         foreach (['piece' => true, 'piece_of' => false] as $list => $isWhole) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
                 $found[] = [$from, $to, $isWhole && ! Nearby::isOnly(['piece_of'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
@@ -236,6 +239,61 @@ final class Belongs
         $word = Nearby::wordBefore(new Span($line, 0, $from), $from);
 
         return $word !== null && array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'number' && $fact->end <= $word[0] && Nearby::words($line, $fact->end, $word[0]) === 0);
+    }
+
+    /**
+     * "two hundred درهم للـ piece", «الشهر بثمانمية درهم», «ایک page کے دو سو روپے»: the name of a month or a piece beside the price says
+     * "each" too, also when the name is English. Only names that can be nothing else: «الـ design بألف» is the price of this design.
+     *
+     * @return list<array{int, int, string}>
+     */
+    private static function byName(Line $line): array
+    {
+        $lang = $line->lang();
+        if (! in_array($lang, ['ar', 'ur'], true)) {
+            return [];
+        }
+        $sums = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'amount');
+        $starts = array_column(Sentences::parts($line->text), 0);
+        $tokens = Text::tokens($line->text, $lang);
+        $isTouching = static fn (int $from, int $to): bool => $from <= $to && preg_match('/^[\s\x{640}]*$/u', mb_substr($line->text, $from, $to - $from, 'UTF-8')) === 1;
+        $found = [];
+        foreach ($tokens as $n => $token) {
+            $front = $tokens[$n - 1] ?? null;
+            $next = $tokens[$n + 1] ?? null;
+            $isJoined = $lang === 'ar' && $token->latin && $front !== null && $isTouching($front->end, $token->start);
+            $per = $token->latin ? self::ofNoun($token->word) : null;
+            $isMonth = $token->word === 'الشهر' || ($isJoined && $front->word === 'ال' && ! in_array($per, [null, 'piece'], true));
+            if ($isJoined && $front->word === 'لل' && $per !== null) {
+                $found[] = [$front->start, $token->end, $per];
+            } elseif ($lang === 'ar' && $isMonth) {
+                // It begins what is said: «أول الشهر بثمانمية» is a day to pay.
+                $from = $token->latin ? $front->start : $token->start;
+                $isFirst = array_any($starts, static fn (int $start): bool => $isTouching($start, $from));
+                $sum = array_find($sums, static fn (Fact $sum): bool => (mb_substr($sum->text, 0, 1, 'UTF-8') === 'ب' && $isTouching($token->end, $sum->start))
+                    || ($next?->word === 'ب' && $isTouching($token->end, $next->start) && $isTouching($next->end, $sum->start)));
+                if ($isFirst && $sum !== null) {
+                    $found[] = [$from, $token->end, $per ?? 'month'];
+                }
+            } elseif ($lang === 'ur' && $per !== null && $front !== null && Words::spans('for_one', $front->text, $lang) !== [] && in_array($next?->text, ['کا', 'کی', 'کے'], true)
+                && array_any($sums, static fn (Fact $sum): bool => $isTouching($next->end, $sum->start))) {
+                $found[] = [$front->start, $token->end, $per];
+            }
+        }
+
+        return $found;
+    }
+
+    /** The English name of a time or a piece, by what the lists say with "per" in front; null when they do not know the whole of it. */
+    private static function ofNoun(string $noun): ?string
+    {
+        foreach ([...self::OFTEN, 'piece' => 'piece'] as $list => $per) {
+            if (Words::spans($list, "per {$noun}", 'en') === [[0, mb_strlen("per {$noun}", 'UTF-8')]]) {
+                return $per;
+            }
+        }
+
+        return null;
     }
 
     /**
