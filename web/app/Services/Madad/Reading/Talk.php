@@ -11,6 +11,7 @@ use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Sentences;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\ValueGate;
+use App\Services\Madad\Facts\Words;
 
 /**
  * What the lines of a source are about at each place: whether a claim is about the topic the model gives it. In a talk about a
@@ -66,6 +67,25 @@ final class Talk
         return $isIt;
     }
 
+    /** Some line speaks about work on [$topic], as "the translation of the contract", and none gives a price to the thing itself. */
+    public function isOnlyWork(NamedTopic $topic): bool
+    {
+        $isWork = false;
+        foreach ($this->lines as $n => $line) {
+            $names = $this->names($n, 'price', $topic);
+            if (! array_any($names, static fn (Named $one): bool => $one->is($topic))) {
+                continue;
+            }
+            $isWork = $isWork || Words::has('work_on', $line->text, $line->lang());
+            $values = ValueGate::places(new Span($line, 0, mb_strlen($line->text, 'UTF-8')), 'price')[0];
+            if (array_any($values, static fn (array $value): bool => WhatFor::tells(new Span($line, ...$value), 'price', $names, array_values(array_filter($values, static fn (array $one): bool => $one !== $value)), $topic) === true)) {
+                return false;
+            }
+        }
+
+        return $isWork;
+    }
+
     private function isSaidFor(Span $quote, string $kind, NamedTopic $topic, int $at): bool
     {
         [$values, $others] = ValueGate::places($quote, $kind);
@@ -95,8 +115,8 @@ final class Talk
         $in = array_filter($roles, static fn (array $one): bool => $quote->holds($one[0]->from, $one[0]->to));
 
         return match (true) {
-            array_any($in, static fn (array $one): bool => $one[0]->is($topic) && ($one[1] === Role::Head || ($here === $quote && $one[1] !== Role::When))) => true,
-            array_any($in, static fn (array $one): bool => $one[1] === Role::Head) => false,
+            array_any($in, static fn (array $one): bool => $one[0]->is($topic) && ($one[1] === Role::Head || ($here === $quote && ! in_array($one[1], [Role::When, Role::Which], true)))) => true,
+            array_any($in, static fn (array $one): bool => $one[1] === Role::Head || ($one[1] === Role::Which && $one[0]->is($topic))) => false,
             default => null,
         };
     }

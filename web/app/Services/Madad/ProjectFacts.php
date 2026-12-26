@@ -1250,7 +1250,7 @@ final class ProjectFacts
             ->whereNull('capture_sessions.deleted_at')->where(fn (Builder $q) => $q
             ->whereNull('capture_sessions.client_id')->orWhereColumn('capture_sessions.client_id', '!=', 'client_fact_sources.client_id')
             ->orWhere('transcripts.kind', '!=', TranscriptKind::Final->value)
-            ->orWhere(fn (Builder $later) => $later->where('client_fact_sources.state', 'read')->whereColumn('transcripts.updated_at', '>=', 'client_fact_sources.updated_at')))
+            ->orWhere(fn (Builder $later) => $later->whereIn('client_fact_sources.state', ['read', 'failed'])->whereColumn('transcripts.updated_at', '>=', 'client_fact_sources.updated_at')))
             ->orderByDesc('client_fact_sources.updated_at')->limit($most)->toBase()->get(['client_fact_sources.capture_session_id as recording', 'client_fact_sources.client_id as file'])
             ->map(static fn (object $row): array => ['recording' => (string) $row->recording, 'client' => (string) $row->file])->all());
     }
@@ -1331,6 +1331,9 @@ final class ProjectFacts
      * (lookedAgain), so no deal stands on the old words meanwhile. A reading that runs now, or that is not through all the
      * parts of a long call, goes on: what is paid is not paid again, and at its end the same look follows.
      *
+     * A call that could not be read to its end keeps what the person said yes to in the parts before. That is looked at as
+     * well, and the call is one that failed again after it.
+     *
      * Words that nobody was sure of, so that nothing was asked about them, are read as those of a new call.
      *
      * @param  string|null  $hash  of the words as they are now: the very ones that were read are not looked at again, unless a
@@ -1343,8 +1346,8 @@ final class ProjectFacts
 
         return $this->saving(function () use ($links, $hash): bool {
             $row = $this->rows(ClientFactSource::class)->where($links)->lockForUpdate()->first();
-            $areThese = $row !== null && $row->text_hash === $hash && in_array($row->state, ['read', 'reading'], true);
-            $isHidden = $areThese && $row->state === 'read' && $this->readFrom($links)->where('proof_state', 'waiting')->exists();
+            $areThese = $row !== null && $row->text_hash === $hash && in_array($row->state, ['read', 'reading', 'failed'], true);
+            $isHidden = $areThese && $row->state !== 'reading' && $this->readFrom($links)->where('proof_state', 'waiting')->exists();
             if ($row === null || ($areThese && ! $isHidden)) {
                 $row?->touch(); // changed() asks about it because of its time.
 
@@ -1356,8 +1359,13 @@ final class ProjectFacts
                 return false;
             }
             $this->readFrom($links)->where('proof_state', 'ok')->update(['proof_state' => 'waiting']);
+            if ($row->state === 'failed' && ! $this->readFrom($links)->exists()) {
+                $row->touch();
 
-            return $row->state === 'read' && $row->fill(['tries' => 0, 'state' => 'waiting', 'reason' => 'edited'])->touch();
+                return false;
+            }
+
+            return in_array($row->state, ['read', 'failed'], true) && $row->fill(['tries' => 0, 'state' => 'waiting', 'reason' => 'edited'])->touch();
         }, $links);
     }
 
@@ -1422,7 +1430,10 @@ final class ProjectFacts
                 }
             }
 
-            return $row->fill([...$with, 'state' => 'read', 'kept' => $this->readFrom($links)->where('proof_state', 'ok')->count()])->touch();
+            // One that was never read to its end is still that: the person can ask for it, now with its new words.
+            $state = $row->read_at === null ? ['state' => 'failed', 'reason' => 'changed'] : ['state' => 'read'];
+
+            return $row->fill([...$with, ...$state, 'kept' => $this->readFrom($links)->where('proof_state', 'ok')->count()])->touch();
         }, $links);
     }
 

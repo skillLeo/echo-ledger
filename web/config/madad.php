@@ -216,7 +216,9 @@ return [
             'answer' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 6000, 'most_asks' => 10, 'most_cents' => 45],
             'before_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 20000, 'most_asks' => 3, 'most_cents' => 30],
             'missed' => ['models' => ['claude-haiku-5-5'], 'timeout_ms' => 1500, 'most_asks' => 20, 'most_cents' => 5],
-            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 180000, 'most_asks' => 3, 'most_cents' => 65],
+            // Its limits hold a loop, not a reading: a call that reaches one goes on the night after. The most one question can
+            // cost is about 50 cents.
+            'after_call' => ['models' => ['claude-opus-5-5'], 'timeout_ms' => 290000, 'most_asks' => 40, 'most_cents' => 400],
             // One small question for each model whose cache is kept.
             'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 30],
         ],
