@@ -60,7 +60,8 @@ final class Answer
      */
     public function isForAnother(array $said): bool
     {
-        $places = $this->isNamed() ? [] : $this->places();
+        $isNamed = array_any($this->places(), fn (array $yes): bool => $this->isNamedAt($yes[0], $yes[1], isByThings: $this->offer->value?->fact === null));
+        $places = $isNamed ? [] : $this->places();
 
         return $places !== [] && array_all($places, function (array $yes) use ($said): bool {
             [$from, $to] = Sentences::around($this->text, $yes[0], $yes[1], clauses: false);
@@ -70,10 +71,8 @@ final class Answer
             if (Words::has('too', $own, $this->lang) || Words::places($this->offer->topicWords, $own, $this->lang) !== []) {
                 return false;
             }
-            // "I give", "I do" stand in every other line: they say no thing again.
-            $known = Words::known($own, $this->lang);
             $touched = $this->offer->touched($own, $this->lang);
-            if (array_any($touched, static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $known))) {
+            if (array_any($touched, fn (array $span): bool => $this->isThing($from + $span[0], $from + $span[1]))) {
                 return false;
             }
             $quote = $this->offer->quote;
@@ -154,6 +153,9 @@ final class Answer
         }
         if ($this->isAsked($start, $end, $to, $isNamed, $isFirm) || $this->isTakenBack($later, $isFirm || ! $this->offer->isMoney())
             || Answers::isSpoiled($this->cut($to, $end), $this->lang, $this->offer, self::SPOILS, $isFirm) || Answers::isSpoiled($this->cut($start, $from), $this->lang, $this->offer, self::SPOILS_BEFORE, $isFirm)) {
+            return false;
+        }
+        if ($this->offer->kind === 'price' && $this->isOnlyAPart($this->cut($to, $end))) {
             return false;
         }
         // "I can pay seven thousand. Agreed.": the yes is for their own price then.
@@ -256,6 +258,15 @@ final class Answer
             && ! array_any(self::SPOILS, static fn (string $list): bool => Nearby::free($list, $line) !== []);
     }
 
+    /** "Four thousand, okay, I will pay half": half of it is another price. "Half now, the rest later" only says when it is paid. */
+    private function isOnlyAPart(string $behind): bool
+    {
+        $in = fn (string ...$lists): array => array_merge(...array_map(fn (string $list): array => Words::spans($list, $behind, $this->lang), array_values($lists)));
+        $pays = $in('pays', 'pay_words', 'he_pays');
+
+        return $in('fraction', 'halves') !== [] && ! array_any($in('share', 'part'), static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $pays));
+    }
+
     /**
      * What is said behind the sentence of the yes takes it back. Behind a firm one only until they go on to something else:
      * "agreed. First the small shop. The big one later".
@@ -352,7 +363,7 @@ final class Answer
         return [];
     }
 
-    private function isNamedAt(int $from, int $to): bool
+    private function isNamedAt(int $from, int $to, bool $isByThings = false): bool
     {
         $at = $this->sentenceOf($from);
         // The yes itself names nothing, whatever words it holds. "The door is open" behind a yes says nothing about the door.
@@ -360,7 +371,15 @@ final class Answer
         for ($last = $at - 1; $last > max(0, $at - 1 - self::LOOKS) && $this->isLook($last); $last--);
         $sentences = $this->offer->value?->fact === null ? [$at, $last] : [$at, $last, $at + 1];
 
-        return array_any($sentences, fn (int $n): bool => array_any($this->namesIn($n), $isBeside));
+        return array_any($sentences, fn (int $n): bool => array_any($this->namesIn($n), fn (array $span): bool => $isBeside($span) && (! $isByThings || $this->isThing($span[0], $span[1]))));
+    }
+
+    /** "I give", "I do" stand in every other line: they say no thing again. The wall does, and "from one to five". */
+    private function isThing(int $from, int $to): bool
+    {
+        $numbers = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $this->offer->read($this->text, $this->lang)->facts());
+
+        return ! Nearby::isInside($from, $to, Words::known($this->text, $this->lang)) || Nearby::isInside($from, $to, $numbers);
     }
 
     /** The [$n]th sentence only says that they look: "the tenth. Let me check. Yes, that is free." */
