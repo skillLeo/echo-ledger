@@ -4,6 +4,7 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use common::{MockServer, Recorded, Reply, Router};
 use desktop_lib::hearing::app::{Choice, ticket};
@@ -70,11 +71,17 @@ async fn a_person_the_server_does_not_have_costs_the_call_only_the_file() {
     }
 }
 
-/// The server with one call: a pick counts when it names no number, or the one of the choice that counts (CallTicket.php).
+/// The server with one call: a pick counts when it names no number, or when it was made after the choice that counts. When
+/// nobody knows that, it counts with the number of that choice (CallTicket.php).
 #[derive(Default)]
 struct Files {
     file: Option<String>,
     number: u64,
+    /// `None`: nobody chose yet, or the server does not know when.
+    chosen: Option<Instant>,
+    knows_time: bool,
+    /// Whom it does not have any more.
+    gone: Vec<&'static str>,
     /// What becomes of the next questions. After them every one is answered.
     next: Vec<Fate>,
     /// An older server says nothing of the file beside the ticket.
@@ -83,16 +90,17 @@ struct Files {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Fate {
+    Answered,
     /// It never got there.
     NotAsked,
     /// It counts, and the app never hears of it.
     NotAnswered,
 }
-use Fate::{NotAnswered, NotAsked};
+use Fate::{Answered, NotAnswered, NotAsked};
 
 impl Files {
     fn moves(&mut self, file: Option<&str>) {
-        (self.file, self.number) = (file.map(str::to_string), self.number + 1);
+        (self.file, self.number, self.chosen) = (file.map(str::to_string), self.number + 1, self.knows_time.then(Instant::now));
     }
 
     fn answers(&mut self, body: &Value) -> Reply {
@@ -100,11 +108,13 @@ impl Files {
         if fate == Some(NotAsked) {
             return no(503, "relay_unavailable");
         }
-        if body["file_id"] == "p_gone" {
+        let file = body["file_id"].as_str();
+        if file.is_some_and(|file| file == "p_gone" || self.gone.contains(&file)) {
             return no(404, "file_not_found");
         }
-        let file = body["file_id"].as_str();
-        if body.get("file_id").is_some() && self.file.as_deref() != file && body.get("file_v").is_none_or(|number| *number == self.number) {
+        let picked = body["file_ms"].as_u64().and_then(|ago_ms| Instant::now().checked_sub(Duration::from_millis(ago_ms)));
+        let is_newest = body.get("file_v").is_none_or(|number| self.chosen.zip(picked).map_or(*number == self.number, |(chosen, picked)| picked > chosen));
+        if body.get("file_id").is_some() && self.file.as_deref() != file && is_newest {
             self.moves(file);
         }
         if fate == Some(NotAnswered) {
@@ -124,16 +134,31 @@ struct Call {
     api: ApiClient,
     files: Arc<Mutex<Files>>,
     choice: Mutex<Choice>,
+    began: Instant,
+}
+
+/// Longer than a question to the server on this computer takes, so that it is clear what came first.
+async fn later() {
+    tokio::time::sleep(Duration::from_millis(250)).await;
 }
 
 impl Call {
     fn new(is_old: bool) -> Self {
+        Self::with(Files { is_old, ..Files::default() })
+    }
+
+    /// A server that keeps when the file of the call was chosen last.
+    fn timed() -> Self {
+        Self::with(Files { knows_time: true, ..Files::default() })
+    }
+
+    fn with(files: Files) -> Self {
         common::init_tls();
-        let files = Arc::new(Mutex::new(Files { is_old, ..Files::default() }));
+        let files = Arc::new(Mutex::new(files));
         let has = files.clone();
         let server = MockServer::start(Router::new().route("POST", PATH, move |request: &Recorded, _| has.lock().unwrap().answers(&request.json()).into()));
         let api = ApiClient::new(&server.base_url(), &[], Some("7|eld_TOKEN_PLACEHOLDER".into())).unwrap();
-        Self { server, api, files, choice: Mutex::default() }
+        Self { server, api, files, choice: Mutex::default(), began: Instant::now() }
     }
 
     fn next(&self, next: &[Fate]) {
@@ -144,11 +169,37 @@ impl Call {
         self.files.lock().unwrap().moves(file);
     }
 
-    /// Asks for a ticket; gives the bodies that went out for it, and whose file the call has then.
+    /// Asks for a ticket; gives the bodies that went out for it, and whose file the call has then. How long ago the pick was
+    /// made stands in a body exactly when the number does, and it is no longer than this call; it is taken out here.
     async fn asks(&self, person: Person) -> (Vec<Value>, Option<String>) {
         let before = self.server.requests_to("POST", PATH).len();
         let _ = ticket(&self.api, "s-1", &person, &self.choice, vec![]).await;
-        (self.server.requests_to("POST", PATH)[before..].iter().map(Recorded::json).collect(), self.files.lock().unwrap().file.clone())
+        let mut bodies: Vec<Value> = self.server.requests_to("POST", PATH)[before..].iter().map(Recorded::json).collect();
+        for body in &mut bodies {
+            let ago_ms = body.as_object_mut().unwrap().remove("file_ms");
+            assert_eq!(ago_ms.is_some(), body.get("file_v").is_some(), "{body}");
+            assert!(ago_ms.is_none_or(|ms| ms.as_u64().is_some_and(|ms| u128::from(ms) <= self.began.elapsed().as_millis())), "{body}");
+        }
+        (bodies, self.files.lock().unwrap().file.clone())
+    }
+
+    /// Our user picks this person here, and the question about it has this fate.
+    async fn picks(&self, person: &Person, fate: Option<Fate>) {
+        self.next(fate.as_slice());
+        self.asks(person.clone()).await;
+        later().await;
+    }
+
+    async fn moves_later(&self, file: Option<&str>) {
+        self.moves(file);
+        later().await;
+    }
+
+    /// The pick is told again: how many questions that took, and whose file the call has then.
+    async fn tells_again(&self, person: &Person) -> (usize, Option<String>) {
+        let (bodies, file) = self.asks(person.clone()).await;
+        later().await;
+        (bodies.len(), file)
     }
 }
 
@@ -212,7 +263,8 @@ async fn a_newer_pick_counts_after_one_whose_answer_was_lost() {
         call.asks(newer.clone()).await;
         let (bodies, file) = call.asks(newer.clone()).await;
         assert_eq!((bodies.len(), file), (2, match newer { Person::Is(id) => Some(id), _ => None }), "{older:?}");
-        assert!(bodies[1].get("file_v").is_none());
+        // With the number the server has just named: a move between the two questions is not undone either.
+        assert_eq!(bodies[1]["file_v"], json!(older.len()));
     }
 }
 
@@ -239,4 +291,84 @@ async fn a_person_the_server_lost_and_an_older_server_change_nothing() {
     call.next(&[NotAsked]);
     call.asks(is("p_james")).await;
     assert_eq!(call.asks(is("p_james")).await, (vec![json!({"file_id": "p_james"})], Some("p_james".into())));
+}
+
+/// The call is moved on the website, then our user picks here, and the first question never arrives. Or the other way round.
+#[tokio::test]
+async fn the_newest_choice_counts_also_when_the_pick_never_came_the_first_time() {
+    for (moved, picked, now) in [(Some("p_sara"), is("p_omar"), Some("p_omar")), (None, is("p_omar"), Some("p_omar")), (Some("p_sara"), Person::Nobody, None)] {
+        let call = Call::timed();
+        call.picks(&is("p_james"), None).await;
+        call.moves_later(moved).await;
+        call.picks(&picked, Some(NotAsked)).await;
+        assert_eq!(call.tells_again(&picked).await, (1, now.map(str::to_string)), "moved to {moved:?}, then picked");
+
+        let call = Call::timed();
+        call.picks(&is("p_james"), None).await;
+        call.picks(&picked, Some(NotAsked)).await;
+        call.moves_later(moved).await;
+        assert_eq!(call.tells_again(&picked).await, (1, moved.map(str::to_string)), "picked, then moved to {moved:?}");
+        // It was told, so it is a new pick when our user makes it again.
+        assert_eq!(call.asks(picked).await.1.as_deref(), now);
+    }
+}
+
+/// The server has the pick, the app does not know. The call is moved on the website, and the person who was picked is deleted.
+#[tokio::test]
+async fn a_call_that_was_moved_stays_there_when_the_person_who_was_picked_is_deleted() {
+    let nobody = |number: u64| json!({"file_id": null, "file_v": number});
+    for call in [Call::timed(), Call::new(false)] {
+        call.picks(&is("p_james"), Some(NotAnswered)).await;
+        call.moves_later(Some("p_sara")).await;
+        call.files.lock().unwrap().gone.push("p_james");
+        let (bodies, file) = call.asks(is("p_james")).await;
+        assert_eq!((bodies, file.as_deref()), (vec![json!({"file_id": "p_james", "file_v": 0}), nobody(0)], Some("p_sara")));
+        assert_eq!(call.asks(Person::AsBefore).await.1.as_deref(), Some("p_sara"));
+    }
+
+    // They were gone at once, and the answer to nobody in their place was lost: a move after it stays as well.
+    let call = Call::timed();
+    call.next(&[Answered, NotAnswered]);
+    assert_eq!(call.asks(is("p_gone")).await, (vec![json!({"file_id": "p_gone"}), json!({"file_id": null})], None));
+    later().await;
+    call.moves_later(Some("p_sara")).await;
+    assert_eq!(call.tells_again(&is("p_gone")).await, (2, Some("p_sara".into())));
+
+    // Nobody moved it. A person who is gone leaves no file in the call, also when they counted before.
+    for call in [Call::timed(), Call::new(false)] {
+        call.picks(&is("p_james"), Some(NotAnswered)).await;
+        call.files.lock().unwrap().gone.push("p_james");
+        assert_eq!(call.tells_again(&is("p_james")).await.1, None);
+    }
+}
+
+/// Two picks after one another are lost: the older one arrived, the newer one did not. With a move after them, and without.
+#[tokio::test]
+async fn of_two_lost_picks_the_newer_one_counts_and_a_move_after_them_stays() {
+    for (moved, now) in [(None, Some("p_omar")), (Some("p_sara"), Some("p_sara"))] {
+        let call = Call::timed();
+        call.picks(&is("p_james"), Some(NotAnswered)).await;
+        call.picks(&is("p_omar"), Some(NotAsked)).await;
+        if moved.is_some() {
+            call.moves_later(moved).await;
+        }
+        assert_eq!(call.tells_again(&is("p_omar")).await, (1, now.map(str::to_string)));
+    }
+}
+
+/// Two picks never arrive, and then the call is moved on the website to the very person of the older one: that is no pick of
+/// ours that came after all.
+#[tokio::test]
+async fn a_move_to_the_person_of_an_older_lost_pick_stays() {
+    for (older, moved) in [(is("p_james"), Some("p_james")), (Person::Nobody, None)] {
+        let call = Call::timed();
+        call.picks(&is("p_sara"), None).await;
+        call.picks(&older, Some(NotAsked)).await;
+        call.picks(&is("p_omar"), Some(NotAsked)).await;
+        call.moves_later(moved).await;
+        assert_eq!(call.tells_again(&is("p_omar")).await.1.as_deref(), moved);
+        assert_eq!(call.asks(Person::AsBefore).await, (vec![json!({})], moved.map(str::to_string)), "and it is told no more");
+        // Picked after that, it is the newest again.
+        assert_eq!(call.asks(is("p_omar")).await, (vec![json!({"file_id": "p_omar"})], Some("p_omar".into())));
+    }
 }

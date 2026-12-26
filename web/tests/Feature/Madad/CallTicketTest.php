@@ -324,6 +324,88 @@ describe('what a ticket says', function (): void {
             ->and($says(['file_id' => $first->id]))->toBe(['file_id' => $first->id, 'file_v' => 4]);
     });
 
+    it('lets the newer one count when a pick is told again: the pick, or the move on the website', function (array $story, ?string $counts): void {
+        $call = runningCall($this->device);
+        $files = array_map(fn (string $name): string => Fx::client($this->device->user, $name)->id, ['A' => 'First', 'B' => 'Second', 'C' => 'Third']);
+        $says = fn (array $asked): array => askTicket($this->device, $call, $asked)->assertOk()->json();
+        $knew = $says(['file_id' => $files['A']])['file_v'];
+        $call->fresh()->update(['client_id' => $files['A']]);
+
+        [$picked, $picked_at] = [null, null];
+        foreach ($story as [$does, $to]) {
+            $this->travel(20)->seconds();
+            $file = $to === null ? null : $files[$to];
+            if ($does === 'website') {
+                app(LibraryOrganiser::class)->update($call->fresh(), ['client_id' => $file]);
+
+                continue;
+            }
+            if ($does === 'is heard' || $does === 'asks') {
+                $knew = $says($does === 'asks' ? [] : ['file_id' => $file])['file_v'];
+
+                continue;
+            }
+            [$picked, $picked_at] = [$file, now()];
+            if ($does === 'arrives') {
+                $says(['file_id' => $file]); // The app never hears the answer.
+            }
+        }
+        $this->travel(20)->seconds();
+        $told = ['file_id' => $picked, 'file_v' => $knew, 'file_ms' => (int) $picked_at->diffInMilliseconds(now())];
+        $answer = $says($told);
+
+        $expected = $counts === null ? null : $files[$counts];
+        $row = MadadCall::acrossPeople()->sole();
+        expect($answer['file_id'])->toBe($expected)->and($row->client_id)->toBe($expected)->and($answer['file_v'])->toBe($row->file_version);
+        // Told once more it changes nothing.
+        expect(array_intersect_key($says($told), ['file_id' => 1, 'file_v' => 1]))->toBe(array_intersect_key($answer, ['file_id' => 1, 'file_v' => 1]));
+    })->with([
+        'moved, then picked, and the pick never came' => [[['website', 'B'], ['is lost', 'C']], 'C'],
+        'picked, and the answer was lost, then moved' => [[['arrives', 'C'], ['website', 'B']], 'B'],
+        'picked, and the pick never came, then moved' => [[['is lost', 'C'], ['website', 'B']], 'B'],
+        'taken out of its project, then picked' => [[['website', null], ['is lost', 'C']], 'C'],
+        'picked, then taken out of its project' => [[['is lost', 'C'], ['website', null]], null],
+        'moved, then "no file" was picked' => [[['website', 'B'], ['is lost', null]], null],
+        'two picks, and only the older one came' => [[['arrives', 'B'], ['is lost', 'C']], 'C'],
+        'moved between two picks' => [[['arrives', 'C'], ['website', 'B'], ['is lost', 'C']], 'C'],
+        'moved two times, picked in between' => [[['website', 'B'], ['is lost', 'C'], ['website', 'A']], 'A'],
+        // The call has no file then, and a move on the website gives it none: it is newer than the pick all the same.
+        'taken out, picked, then moved' => [[['website', null], ['is lost', 'C'], ['website', 'B']], null],
+        'the same, and the app knew that it was taken out' => [[['website', null], ['asks', null], ['is lost', 'C'], ['website', 'B']], null],
+        'taken out, picked, then moved to the very same one' => [[['website', null], ['is lost', 'B'], ['website', 'B']], 'B'],
+        'the call has no file, picked, then taken out of its project' => [[['is heard', null], ['is lost', 'C'], ['website', null]], null],
+        'picked, then moved to the one that counts already' => [[['is heard', 'C'], ['is lost', 'B'], ['website', 'C']], 'C'],
+        // The app asks once more when it finds a file it had told itself, with the number of the choice that counts.
+        'picked, then moved, and the app knows the number of the move' => [[['is lost', 'C'], ['website', 'B'], ['asks', null]], 'B'],
+        'moved, then picked, with the number of the move' => [[['website', 'B'], ['asks', null], ['is lost', 'C']], 'C'],
+    ]);
+
+    it('leaves the choice alone when nobody knows which one is newer', function (): void {
+        $call = runningCall($this->device);
+        [$first, $second, $third] = array_map(fn (string $name) => Fx::client($this->device->user, $name), ['First', 'Second', 'Third']);
+        $says = fn (array $asked): array => array_intersect_key(askTicket($this->device, $call, $asked)->assertOk()->json(), ['file_id' => 1, 'file_v' => 1]);
+        $says(['file_id' => $first->id]);
+        $call->fresh()->update(['client_id' => $first->id]);
+        app(LibraryOrganiser::class)->update($call->fresh(), ['client_id' => $second->id]);
+        $chosen = MadadCall::acrossPeople()->sole()->file_chosen_ms;
+        expect($chosen)->toBe((int) now()->getTimestampMs());
+        $moved = ['file_id' => $second->id, 'file_v' => 2];
+
+        $this->travel(30)->seconds();
+        // An app that does not say when it was picked, and the very same moment.
+        foreach ([[], ['file_ms' => 30_000]] as $when) {
+            expect($says(['file_id' => $third->id, 'file_v' => 1, ...$when]))->toBe($moved);
+        }
+        // A ticket is no choice, and the time of the choice stays.
+        expect(MadadCall::acrossPeople()->sole()->file_chosen_ms)->toBe($chosen);
+        // A choice from before the server kept the time.
+        MadadCall::acrossPeople()->toBase()->update(['file_chosen_ms' => null]);
+        expect($says(['file_id' => $third->id, 'file_v' => 1, 'file_ms' => 5]))->toBe($moved);
+        foreach ([-1, '2', 1.5] as $wrong) {
+            askTicket($this->device, $call, ['file_id' => $third->id, 'file_v' => 1, 'file_ms' => $wrong])->assertUnprocessable();
+        }
+    });
+
     it('does not find a file of somebody else, and gives no ticket and changes no choice', function (): void {
         $call = runningCall($this->device);
         $own = Fx::client($this->device->user, 'Own');

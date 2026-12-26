@@ -33,6 +33,7 @@ final class CallTicketController extends Controller
         $asked = $request->validate([
             'file_id' => ['sometimes', 'nullable', 'string', 'max:64'],
             'file_v' => ['sometimes', 'integer:strict', 'min:0'],
+            'file_ms' => ['sometimes', 'integer:strict', 'min:0'],
             'langs' => ['sometimes', 'array:me,them'],
             'langs.me' => ['sometimes', 'nullable', 'string', self::LANGUAGE],
             'langs.them' => ['sometimes', 'nullable', 'string', self::LANGUAGE],

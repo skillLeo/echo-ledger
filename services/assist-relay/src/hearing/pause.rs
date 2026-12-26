@@ -29,9 +29,10 @@ const ROOM_GROWS: f32 = 1.004;
 /// An early clip and a line may differ by this much and still be the same words: engines and ears put the edges of a word
 /// differently.
 pub(super) const EDGE_MS: u64 = 150;
-/// A line is finished about a second after its last word. After this much quiet none will come for what was said: the live
-/// engine was away.
-const LOST_MS: u64 = 6_000;
+/// No line has this much quiet in it: the live engines end one 1 to 2.6 s after its last word (web: `FirstEar`,
+/// `AssemblyAiDriver`). What is said next is another line, also when nobody has said that the one before ended: the live
+/// engine is away, or its line comes late.
+const ANOTHER_LINE_MS: u64 = 3_000;
 
 /// What happened on this side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +123,7 @@ impl Pauses {
         self.running_ms = 0;
         let (from_ms, to_ms) = self.voice?;
         let quiet = at + FRAME_MS - to_ms;
-        if quiet >= LOST_MS {
+        if quiet >= ANOTHER_LINE_MS {
             (self.voice, self.voiced_ms) = (None, 0);
             (self.paused, self.early) = (false, 0);
             return None;
@@ -366,6 +367,41 @@ mod tests {
             to_ms: 9_000,
         };
         assert_eq!(room.quiet(500), [(9_300, next)]);
+    }
+
+    /// The live engine ends a line a second after its last word, so no line has so long a quiet in it. Nobody has said that
+    /// the first one ended: the live engine is away, or the app could not tell it here.
+    #[test]
+    fn two_lines_with_a_long_quiet_between_them_are_never_one_question() {
+        for quiet_ms in [3_000, 5_200] {
+            let mut room = Room::new(0.002);
+            room.quiet(500);
+            room.voice(2_500);
+            assert_eq!(room.quiet(quiet_ms).len(), 1);
+            let from_ms = room.at;
+            // What was asked for the first line stays: its line may still come.
+            assert_eq!(room.voice(1_800), [], "{quiet_ms} ms");
+            let next = Turn::Paused {
+                from_ms,
+                to_ms: from_ms + 1_800,
+            };
+            assert_eq!(room.quiet(500), [(from_ms + 2_100, next)], "{quiet_ms} ms");
+        }
+        // Somebody who stops to think for as long as a live engine waits is still in the same line.
+        for quiet_ms in [1_000, 2_500] {
+            let mut room = Room::new(0.002);
+            room.quiet(500);
+            room.voice(1_000);
+            assert_eq!(room.quiet(quiet_ms).len(), 1);
+            let goes_on = (room.at + 100, Turn::GoesOn);
+            assert_eq!(room.voice(1_000), [goes_on], "{quiet_ms} ms");
+            let to_ms = room.at;
+            let whole = Turn::Paused {
+                from_ms: 500,
+                to_ms,
+            };
+            assert_eq!(room.quiet(500), [(to_ms + 300, whole)], "{quiet_ms} ms");
+        }
     }
 
     #[test]

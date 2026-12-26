@@ -128,10 +128,10 @@ function cardsOf({ call, times: { messages, said }, file }) {
 }
 
 /** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
-export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, heard = [], own = [] }) {
+export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, asleep, heard = [], own = [] }) {
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
-  const { errors, messages } = checkCall(bytes);
+  const { errors, messages } = checkCall(bytes, { asleep });
   add('the messages follow the contract', errors.slice(0, 5).map(({ line, rule, text }) => `row ${line}: ${rule}: ${text}`), `${messages} messages`);
   add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
 
@@ -223,12 +223,32 @@ function endOf({ line: { n, ends }, row }) {
   ].filter(Boolean);
 }
 
+/**
+ * What is wrong when the second ear says how long to wait, so that only the lines `asked` may go out: `{ clips, numbers }`. The
+ * others are counted as tries that the limit held back (`held`), so that Admin shows them, with no sound and no price.
+ * `clips` are the ones that went out, each with its line.
+ */
+export function waitOf({ asked, clips, lines, tries, held, sound_ms }) {
+  const out_ms = clips.reduce((sum, { ms }) => sum + ms, 0);
+  return {
+    clips: [
+      ...asked.filter((n) => !clips.some(({ line }) => line?.n === n)).map((n) => `nobody asked about line ${n}`),
+      ...clips.filter(({ line }) => line && !asked.includes(line.n)).map(({ line }) => `line ${line.n} went out while the second ear says to wait`),
+    ],
+    numbers: [
+      tries !== clips.length + held && `${tries} tries for ${clips.length} clips and ${held} lines that were held back`,
+      tries !== lines && `${tries} tries for ${lines} lines`,
+      Math.abs(sound_ms - out_ms) > clips.length * 20 && `${sound_ms} ms of sound were counted, and ${out_ms} ms went out`,
+    ].filter(Boolean),
+  };
+}
+
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], stays = [], happens = [], starts = 1 } = fault;
+  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], stays = [], happens = [], starts = 1, asked, asleep } = fault;
   const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
   const times = timesOf(call, bytes);
-  const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, starts });
+  const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, starts, asleep });
   const { said, rows } = times;
 
   const faultsOfLines = said.flatMap(({ line, row }) => {
@@ -249,9 +269,11 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     !(row.words_at - line.start_ms <= FIRST_WORDS_WITHIN_MS) && `line ${line.n}: its first word came after ${seconds(row.words_at - line.start_ms)} s`,
     !(row.settled_at - row.final_at <= SETTLED_WITHIN_MS) && `line ${line.n}: settled ${seconds(row.settled_at - row.final_at)} s after its end`,
   ].filter(Boolean));
-  add('every line comes in time', late, `first words within ${seconds(Math.max(...said.map(({ line, row }) => row?.words_at - line.start_ms)))} s, settled within ${seconds(Math.max(...said.map(({ row }) => row?.settled_at - row?.final_at)))} s`);
+  const there = said.filter(({ row }) => row);
+  add('every line comes in time', late, `first words within ${seconds(Math.max(...there.map(({ line, row }) => row.words_at - line.start_ms)))} s, settled within ${seconds(Math.max(...there.map(({ row }) => row.settled_at - row.final_at)))} s`);
 
-  const theirs = said.filter(({ line }) => line.translated && !line.red && !line.ends && !ends_as[line.n]);
+  // The words of a line whose number may change are another check. One that is in no caption stands in a row of its own, above.
+  const theirs = said.filter(({ line, row }) => line.translated && !line.red && !line.ends && !(ends_as[line.n] && line.needs_two) && (row || !lost.includes(line.n)));
   add('their lines are translated', theirs.filter(({ line, row }) => row?.line?.translation?.text !== line.translated || row.line.translation.state !== 'settled')
     .map(({ line, row }) => `line ${line.n}: ${JSON.stringify(row?.line?.translation)}`), `${theirs.length} lines`);
 
@@ -318,7 +340,13 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const least = (line) => may_be_late.includes(line.n) ? 0 : line.ms;
   const most = (line) => line.ms + (line.again || line.ends ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
   const strange = clips.filter(({ line, ms }) => !line || ms < least(line) || ms > most(line)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
-  const unheard = ['me', 'them'].filter((side) => !clips.some(({ line }) => line?.side === side)).map((side) => `no clip of ${side} was heard again`);
+  const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-'));
+  const tries = sumOf(server.madad_numbers, 'tries') - sumOf(byModel, 'tries');
+  const busy = requests.filter(({ engine, status }) => call.ears.includes(engine) && status === 429).length;
+  const held = asked ? sumOf(server.madad_numbers, 'no_rate_limited') - busy : 0;
+  const wait = asked && waitOf({ asked, clips, lines: said.length, tries, held, sound_ms: sumOf(server.madad_numbers, 'sound_ms') });
+  const unheard = wait ? wait.clips
+    : ['me', 'them'].filter((side) => !clips.some(({ line }) => line?.side === side)).map((side) => `no clip of ${side} was heard again`);
   const muted = clips.filter(({ line }) => line?.side === 'me' && mutes.some(({ from_ms, until_ms }) => from_ms < line.end_ms && line.start_ms < until_ms)).map(({ line }) => `line ${line.n} was heard again while our user was muted`);
   const way = wayOf(readFileSync(join(folder, 'logs/app.txt'), 'utf8'));
   const mute_ms = { me: mutes.reduce((sum, { from_ms, until_ms }) => sum + until_ms - from_ms, 0), them: 0 };
@@ -333,7 +361,6 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
   const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;
   const counted = sumOf(server.madad_numbers, 'cost_micro_usd');
-  const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-'));
   const price = clips.reduce((sum, { ms }) => sum + priceOf(ms), sumOf(byModel, 'cost_micro_usd'));
   add('the money of the checks', [
     !ledger('call_checks').length && 'no row',
@@ -342,13 +369,12 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     !happens.length && Math.abs(booked - price) > clips.length && `${Math.round(booked)} millionths of a dollar for ${clips.length} clips that cost ${Math.round(price)}`,
     call.file && !sumOf(byModel, 'cost_micro_usd') && 'the checking model cost nothing',
   ].filter(Boolean), `$${(booked / 1_000_000).toFixed(6)} for ${clips.length} clips${call.file ? ` and ${sumOf(byModel, 'tries')} questions` : ''}`);
-  const tries = sumOf(server.madad_numbers, 'tries') - sumOf(byModel, 'tries');
   const questions = requests.filter(({ engine, body }) => engine === MODEL && JSON.parse(body.toString('utf8')).max_tokens > 0).length;
   add('the numbers of the engines', [
     !server.madad_numbers.length && 'none',
-    tries !== clips.length && `${tries} tries for ${clips.length} clips`,
+    ...(wait ? wait.numbers : [tries !== clips.length && `${tries} tries for ${clips.length} clips`]),
     sumOf(byModel, 'tries') !== questions && `${sumOf(byModel, 'tries')} tries for ${questions} questions`,
-  ].filter(Boolean), `${server.madad_numbers.length} rows, ${tries} clips${questions ? ` and ${questions} questions` : ''}`);
+  ].filter(Boolean), `${server.madad_numbers.length} rows, ${clips.length} clips${held ? ` and ${held} lines that were held back` : ''}${questions ? ` and ${questions} questions` : ''}`);
 
   return { checks, times };
 }

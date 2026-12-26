@@ -88,9 +88,12 @@ const OPEN = new Set(
     'fact_id command_id contract captions checks checks_why sentences sentences_why looks part last older version madad_call duration_ms invented echo cut tries sound in_heard in_shown in_translation wall agreed_at since_ms').split(' '),
 );
 
-/** Checks the bytes of a saved call: { name, messages, errors, notes }. */
-export function checkCall(bytes, { strict = false } = {}) {
-  const check = new Check(strict);
+/**
+ * Checks the bytes of a saved call: { name, messages, errors, notes }. `asleep`: the computer slept `ms` at the place `at_ms` of
+ * the recording, which stood still then. The time of day did not, and the call has to say the right one afterwards.
+ */
+export function checkCall(bytes, { strict = false, asleep } = {}) {
+  const check = new Check(strict, asleep);
   const text = Buffer.from(bytes).toString();
   const rows = text.replace(/^\ufeff/, '').split(/\r?\n/);
   if (rows.at(-1) === '') rows.pop();
@@ -130,8 +133,9 @@ class Check {
   since = new Map();
   said = new Map();
 
-  constructor(strict) {
+  constructor(strict, asleep) {
     this.strict = strict;
+    this.asleep = asleep;
     this.cards = new Cards(this.lines, (rule, text) => this.refuse(rule, text));
   }
 
@@ -257,7 +261,9 @@ class Check {
     if (!old?.state && data.state === 'ended') this.refuse('call-state', 'the call ends with its first message');
     if (old?.state && !NEXT[old.state].includes(data.state)) this.refuse('call-state', `the call goes from ${old.state} to ${data.state}`);
     if (this.wall !== undefined) {
-      const off = Date.parse(data.wall) - this.wall - (this.now - this.wallAt);
+      let off = Date.parse(data.wall) - this.wall - (this.now - this.wallAt);
+      // The first time after the sleep, and only once. A program is not stopped at the very millisecond.
+      if (this.asleep && this.at_ms >= this.asleep.at_ms - LIMIT.wall && Math.abs(off - this.asleep.ms) <= LIMIT.wall) [off, this.asleep] = [0, undefined];
       if (Math.abs(off) > LIMIT.wall) this.refuse('wall', `wall is ${Math.abs(off)} ms too ${off > 0 ? 'late' : 'early'} for this at_ms`);
     }
     [this.wall, this.wallAt] = [Date.parse(data.wall), this.now];
@@ -431,6 +437,7 @@ class Check {
   end() {
     if (this.row < 2) this.refuse('call-state', 'there is no message');
     else if (this.state?.state !== 'ended' && this.unread !== this.seq) this.refuse('call-state', `the last state of the call is ${this.state?.state ?? 'not there'}, not ended`);
+    if (this.asleep) this.refuse('wall', `the computer slept for ${this.asleep.ms} ms, and no call.state says the time of day after it`);
     const { settled, translation, checking, card, sentence, green } = this.took;
     const over = (list, ms) => list.filter((time) => time > ms).length;
     this.row = 0;

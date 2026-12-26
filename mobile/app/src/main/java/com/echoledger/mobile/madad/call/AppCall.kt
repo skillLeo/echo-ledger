@@ -220,9 +220,9 @@ internal class AppCall(
         private val sound = CallSound(tap)
         private val picked = Picked()
         private val relay = CallRelay(
-            ServerTickets({ !left }, host::session, host::relayPins, picked, choice) { session, person, fileV ->
+            ServerTickets({ !left }, host::session, host::relayPins, picked, choice) { session, person, again ->
                 val now = host.now()
-                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person, fileV)
+                (host.api() ?: throw IOException("signed out")).callTicket(session, me = null, them = single(now.speaks), person, again)
             },
             talk,
             sound,
