@@ -50,13 +50,11 @@ final class SettingsRepository
         // StreamingStarts::ACCOUNT_DEFAULT): starts past it stream from Soniox for apps that speak it, else wait their
         // turn on this server, instead of being refused by the provider (App\Services\Usage\StreamingStarts).
         'assemblyai.streaming_starts_per_minute' => 5,
-        'assemblyai.async_models' => ['universal-3-5-pro', 'universal-2'],
+        'assemblyai.async_models' => ['assemblyai-stt-3-7', 'universal-2'],   // docs, 2026-12-25
         'elevenlabs.base_url' => 'https://api.elevenlabs.io',
         'elevenlabs.model_id' => 'scribe_v2',
         'elevenlabs.realtime_model_id' => 'scribe_v2_realtime',
-        'soniox.async_model' => 'stt-async-v5',          // docs: soniox.com/docs/stt/models (2026-10)
-        // Live Translate (plan B): the phone streams to Soniox with a temporary key; nothing passes through here.
-        'live_translate.model' => 'stt-rt-v5',
+        'soniox.async_model' => 'stt-async-v6',          // docs: soniox.com/docs/stt/models (2026-12-25)
         // Since v1.9 (L1): the Live Assist relay's host; the apps get wss://<host>/v1/assist. Null: it cannot start.
         'relay.url' => null,
         // Since 1.9.0-q: how Live Assist's live messages travel (App\Services\Assist\AssistTransport): automatic,

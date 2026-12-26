@@ -9,7 +9,7 @@ it('maps multichannel utterances to Me (left) and Client (right), sorted by time
     $fixture = [
         'audio_channels' => 2,
         'language_code' => 'en',
-        'speech_model_used' => 'universal-3-5-pro',
+        'speech_model_used' => 'assemblyai-stt-3-7',
         'utterances' => [
             ['channel' => '2', 'start' => 1500, 'end' => 3200, 'text' => 'Thanks for calling Acme.', 'words' => [
                 ['text' => 'Thanks', 'start' => 1500, 'end' => 1800, 'confidence' => 0.98],

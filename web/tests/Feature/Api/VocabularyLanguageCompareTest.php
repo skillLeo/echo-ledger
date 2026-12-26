@@ -217,7 +217,7 @@ describe('re-transcribe and compare', function () {
         $session->transcripts()->create([
             'kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Completed,
             'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1000, 'text' => 'The price is fine']],
-            'meta' => ['speech_model_used' => 'universal-3-5-pro'],
+            'meta' => ['speech_model_used' => 'assemblyai-stt-3-7'],
         ]);
 
         return $session;
@@ -282,6 +282,6 @@ describe('re-transcribe and compare', function () {
 
     it('shows the model the engine used', function () {
         $session = finishedSession($this);
-        $this->getJson('/api/transcripts/'.$session->finalTranscript->id)->assertOk()->assertJsonPath('model', 'universal-3-5-pro');
+        $this->getJson('/api/transcripts/'.$session->finalTranscript->id)->assertOk()->assertJsonPath('model', 'assemblyai-stt-3-7');
     });
 });
