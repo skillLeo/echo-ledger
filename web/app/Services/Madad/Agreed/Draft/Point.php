@@ -20,6 +20,7 @@ final readonly class Point
      * @param  Value  $value
      * @param  non-empty-list<array{0: string, 1: string}>  $proof  a line of the call and its words: what says it first, then a yes to it
      * @param  array{0: string, 1: string}  $beside  the sentence it stands in, and its language
+     * @param  array{0: int, 1: int}  $place  its line in the call, and where in it
      * @param  bool  $needsYes  a price or a day holds for both; a promise is the promise of one
      * @param  array<string, string>  $note  what code says beside the value: "each month"
      * @param  list<Problem>  $asks  what the owner must be asked before it may stand on the page
@@ -36,6 +37,7 @@ final readonly class Point
         public array $proof,
         public array $beside,
         public int $startMs,
+        public array $place,
         public bool $needsYes,
         public array $note = [],
         public array $asks = [],
@@ -51,7 +53,7 @@ final readonly class Point
      */
     public function with(?array $value = null, ?array $asks = null, ?array $options = null): self
     {
-        return new self($this->id, $this->group, $this->kind, $this->who, $this->topic, $this->topicId, $value ?? $this->value, $this->proof, $this->beside, $this->startMs, $this->needsYes,
+        return new self($this->id, $this->group, $this->kind, $this->who, $this->topic, $this->topicId, $value ?? $this->value, $this->proof, $this->beside, $this->startMs, $this->place, $this->needsYes,
             $this->note, $asks === null ? $this->asks : array_values(array_unique([...$this->asks, ...$asks], SORT_REGULAR)), $options ?? $this->options, $this->factId, $this->says);
     }
 

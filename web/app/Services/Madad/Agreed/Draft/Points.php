@@ -9,6 +9,7 @@ use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 
 /**
@@ -55,25 +56,24 @@ final class Points
     {
         $this->lines = array_combine(array_map(static fn (Line $line): string => $line->ref, $lines), $lines);
         $this->call = self::call($lines, $about);
-        usort($facts, static fn (array $a, array $b): int => [$a['line'] ?? -1, $a['start_ms'] ?? 0, $a['id']] <=> [$b['line'] ?? -1, $b['start_ms'] ?? 0, $b['id']]);
         $made = [];
-        foreach ($facts as $fact) {
+        foreach ($facts as $n => $fact) {
             if ($fact['verdict'] === 'not_important') {
                 continue; // the owner said so
             }
-            $point = $this->point($fact, 'p'.(count($made) + 1));
-            if ($point instanceof Point) {
-                $made[] = $point;
-            } elseif ($point instanceof Problem) {
+            $point = $this->point($fact, 'p'.($n + 1));
+            if ($point instanceof Problem) {
                 $this->leave($fact, $point);
+
+                continue;
             }
-        }
-        $made = $this->partsOfPrices($this->oneAnswer($made));
-        foreach ($made as $point) {
-            $problems = array_values(array_unique([...$point->asks, ...$this->problems($point)], SORT_REGULAR));
+            $problems = $this->problems($point);
             $stop = array_find($problems, static fn (Problem $problem): bool => $problem->stops());
-            $stop ??= count($this->points) >= self::MOST ? Problem::TooMany : null;
-            $stop === null ? $this->points[] = $point->with(asks: $problems) : $this->leaves($point, $stop);
+            $stop === null ? $made[] = $point->with(asks: $problems) : $this->leaves($point, $stop);
+        }
+        usort($made, static fn (Point $a, Point $b): int => $a->place <=> $b->place);
+        foreach ($this->partsOfPrices($this->oneAnswer($this->stillWanted($made))) as $point) {
+            count($this->points) < self::MOST ? $this->points[] = $point : $this->leaves($point, Problem::TooMany);
         }
     }
 
@@ -135,7 +135,7 @@ final class Points
         $code = DraftWords::said();
 
         return new Point($id, $group, $fact['kind'], $group === 'tasks' ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
-            [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
+            [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
             note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $value['asks'], options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null);
     }
 
@@ -214,10 +214,39 @@ final class Points
     }
 
     /**
-     * Of two different prices or days for one thing the last one that both said yes to holds. Without a yes nobody knows, and the
-     * owner is asked about the last one. A value that somebody named after the yes is an open wish: it changes nothing by itself.
+     * Where the value stands in the line: of two prices in one sentence the first one was said first.
      *
-     * @param  list<Point>  $points
+     * @param  Read  $fact
+     */
+    private function at(array $fact, Span $quote): int
+    {
+        $value = $fact['value']['value'] ?? null;
+
+        return array_find($quote->line->facts(), static fn (Fact $said): bool => $said->value === $value && $quote->touches($said->start, $said->end))->start ?? $quote->from;
+    }
+
+    /**
+     * "Cancel the kitchen": what was said about the kitchen before that is for nobody any more.
+     *
+     * @param  list<Point>  $points  in the order of the call
+     * @return list<Point>
+     */
+    private function stillWanted(array $points): array
+    {
+        $out = [];
+        foreach ($points as $n => $point) {
+            $isGone = $point->topicId !== null && array_any(array_slice($points, $n + 1), static fn (Point $later): bool => $later->says === 'cancelled' && $later->topicId === $point->topicId);
+            $isGone ? $this->leaves($point, Problem::Replaced) : $out[] = $point;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Of two different prices or days for one thing the last one that both said yes to holds. Where that is not sure the owner is
+     * asked, with both to choose from: nobody said yes, both got a yes, or another one was named after the yes.
+     *
+     * @param  list<Point>  $points  in the order of the call
      * @return list<Point>
      */
     private function oneAnswer(array $points): array
@@ -225,26 +254,31 @@ final class Points
         $same = [];
         foreach ($points as $n => $point) {
             if ($point->topicId !== null && in_array($point->kind, self::ONE_FOR_A_THING, true)) {
-                $same[json_encode([$point->topicId, $point->kind, $point->note])][] = $n;
+                $same[json_encode([$point->topicId, $point->kind, $point->note], JSON_THROW_ON_ERROR)][] = $n;
             }
         }
         $gone = [];
         foreach ($same as $places) {
             $isYes = static fn (int $n): bool => count($points[$n]->proof) > 1;
             $stays = array_find(array_reverse($places), $isYes) ?? $places[count($places) - 1];
-            foreach ($places as $n) {
-                if ($n === $stays) {
-                    continue;
+            $open = [];
+            foreach (array_diff($places, [$stays]) as $n) {
+                $gone[$n] = true;
+                if ($points[$n]->value === $points[$stays]->value && $points[$n]->options === $points[$stays]->options) {
+                    continue; // said again
                 }
-                $isSame = $points[$n]->value === $points[$stays]->value && $points[$n]->options === $points[$stays]->options;
-                $gone[$n] = $isSame ? null : ($n > $stays ? Problem::OneSide : Problem::Replaced);
-                if (! $isSame && ($n > $stays || ! $isYes($stays) || $isYes($n))) {
-                    $points[$stays] = $points[$stays]->with(asks: [Problem::TwoAnswers]);
+                if ($n > $stays || $isYes($n) || ! $isYes($stays)) {
+                    $open[] = $n;
+                } else {
+                    $this->leaves($points[$n], Problem::Replaced);
                 }
             }
-        }
-        foreach ($gone as $n => $why) {
-            $why === null ? null : $this->leaves($points[$n], $why);
+            if ($open !== []) {
+                $all = [...$open, $stays];
+                sort($all);
+                $values = array_merge(...array_map(static fn (int $n): array => $points[$n]->options ?: ($points[$n]->value === [] ? [] : [$points[$n]->value]), $all));
+                $points[$stays] = $points[$stays]->with(asks: [Problem::TwoAnswers], options: array_values(array_unique($values, SORT_REGULAR)));
+            }
         }
 
         return array_values(array_diff_key($points, $gone));
