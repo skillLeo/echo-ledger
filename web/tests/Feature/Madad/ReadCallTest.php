@@ -102,10 +102,15 @@ it('leaves the price of a thing alone when the model gives it that of a part for
     expect(readCallFile($w))->toBe(['- 340 offered', 'printer-price 1200 offered']);
 })->with([
     'spare' => ['A spare drum for the printer is 340 riyals.', '340 riyals'],
+    'no currency' => ['A spare drum for the printer is 340.', '340'],
+    'a page' => ['A page for the printer is 340 riyals.', '340 riyals'],
+    'a course' => ['A course for the printer is 340 riyals.', '340 riyals'],
+    'words between' => ['A really nice small table for the printer is 340 riyals.', '340 riyals'],
     'one' => ['One drum for the printer is 340 riyals.', '340 riyals'],
     'a table' => ['A small table for the printer is 340 riyals.', '340 riyals'],
     'the price first' => ['It is 340 riyals for a spare drum for the printer.', '340 riyals'],
     'Urdu in our letters' => ['printer ke liye ek cable 340 riyal ki hai', '340 riyal'],
+    'the same with the thing in front' => ['ek cable printer ke liye 340 riyal ki hai', '340 riyal'],
 ]);
 
 it('puts what a call says into its file, each fact with the words that prove it', function () {

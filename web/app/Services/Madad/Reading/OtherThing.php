@@ -42,6 +42,12 @@ final readonly class OtherThing
     /** What these lists count or number is a thing where a thing has to stand: "a table for the printer", «پرنٹر کا کور». */
     private const COUNTED = [...self::SPELLED, 'piece', 'no_count_before', 'id_before', 'no_own_thing', 'included'];
 
+    /** With "a" before them these are something new too: "a page", "a course for the printer", but "the course for the printer" is how it is given. */
+    private const ANOTHER = [...self::COUNTED, 'given_as', 'thing_words', 'paper_day', 'units', 'happens', 'do_first'];
+
+    /** Behind one of these no name goes on: "the best *I can* manage". */
+    private const STOPS = ['says_which', 'just_and', 'is_words', 'persons', 'may_do', 'he_pays'];
+
     /**
      * @param  list<array{0: int, 1: int, 2: string, 3: string}>  $words  of one sentence: where each stands, how it is read, as it is written
      * @param  list<int>  $parts  with which of the words a new part of the sentence begins
@@ -274,8 +280,10 @@ final readonly class OtherThing
         }
         $isFirst = $this->begins($i);
         if ($this->kind($i) === 'name') {
-            // «ٹریننگ ایپ کے لیے آٹھ سو».
-            return $isFor && ! $isFirst && $this->kind($i - 1) === 'thing' ? $i - 1 : $i;
+            // «ٹریننگ ایپ کے لیے آٹھ سو», but «عمر ایپ کے لیے آٹھ سو دے گا» gives the money.
+            $isFor = ($isFor || $this->isIn($i + 1, 'for_thing_behind')) && ! $isFirst && $this->kind($i - 1) === 'thing' && ($this->begins($i - 1) || $this->tellsMore($i - 2) || $this->isIn($i - 2, 'more_of'));
+
+            return $isFor && ! array_any(range($i, count($this->words) - 1), fn (int $n): bool => $this->isIn($n, 'he_pays')) ? $i - 1 : $i;
         }
 
         return $isFirst || $this->isName($i - 1) || $this->kind($i - 1) === 'number' || $this->isIn($i - 1, 'of_it', 'before_thing', ...self::BEGINS) || (! $isFor && ! $this->isIn($i + 1, 'for_thing_behind') && $this->isCalled($i)) ? $i : null; // «ایک کاؤنٹر کے لیے»: the price of one.
@@ -320,29 +328,97 @@ final readonly class OtherThing
         if (! $withForOne && ! $this->isUrdu() && $this->isIn($i - 1, 'for_one')) {
             return false;
         }
-        for ($n = $i; $i - $n < self::LONGEST && ! $this->begins($n) && $this->tellsMore($n - 1); $n--);
+        if (! $this->begins($i) && $this->tellsMore($i - 1)) {
+            return true;
+        }
+        for ($n = $i; $i - $n < self::LONGEST && ! $this->begins($n) && in_array($this->kind($n - 1), ['small', 'same', 'which', 'thing'], true); $n--) {
+            if ($this->isIn($n - 1, 'before_thing', 'roughly') && ! $this->isIn($n - 1, 'just_and', 'says_which')) {
+                return true;
+            }
+            if ($this->isIn($n - 1, ...self::STOPS)) {
+                return false;
+            }
+        }
 
-        return $n < $i || (! $this->begins($n) && $this->kind($n - 1) === 'small' && $this->isIn($n - 1, 'before_thing', 'roughly') && ! $this->isIn($n - 1, 'just_and', 'says_which'));
+        return false;
     }
 
-    /** A word that a list only counts or numbers stands where a thing has to: "a *table* for the printer", "the printer *table*", «پرنٹر کا *کور*». */
-    private function isCounted(int $i): bool
+    /**
+     * What stands before the noun at [$i]: "a", "one" or "another" (true), "the" or "our" (false). Null: nothing, or words that tell
+     * when: "this week", "the first phase", "in a week".
+     */
+    private function isNew(int $i): ?bool
+    {
+        for ($n = $i - 1, $isRank = false; $n >= 0 && $i - $n <= self::LONGEST && ! $this->begins($n + 1); $n--) {
+            $isA = $this->isIn($n, 'one', 'for_one', 'roughly') || ($this->isIn($n, 'more_of') && $this->isIn($n, 'other_one')) || ($this->isIn($n, 'before_thing') && $this->isIn($n, 'links') && ! $this->isIn($n, 'after_name'));
+            if ($isA || ($this->isIn($n, 'before_thing') && ! $this->isIn($n, 'just_and', 'says_which', 'this_one', 'each'))) {
+                $isWhen = ! $this->begins($n) && $this->isIn($n - 1, 'says_which') && ! $this->isIn($n - 1, 'for_thing');
+
+                return $isWhen || ($isRank && ! $isA) ? null : $isA;
+            }
+            if ($this->isIn($n, 'this_one', 'each', ...self::STOPS)) {
+                return null;
+            }
+            $isRank = $isRank || ($this->isIn($n, 'which_one') && ! $this->isIn($n, 'more_of'));
+        }
+
+        return null;
+    }
+
+    /**
+     * A word that a list only counts or numbers stands where a thing has to: "a *table* for the printer", "the printer *table*",
+     * «پرنٹر کا *کور*», «*غرفة* الطابعة».
+     *
+     * @return 'thing'|'given'|null 'given': it can also be how the topic is given, "a *course* for the exam"
+     */
+    private function counted(int $i): ?string
+    {
+        if (mb_strlen($this->words[$i][2], 'UTF-8') <= 2) {
+            return null;
+        }
+        $next = $this->isJoined($i) ? $i + 1 : null;
+        if ($this->isUrdu()) {
+            $isNew = ! $this->begins($i) && ($this->tellsMore($i - 1) || $this->isIn($i - 1, 'more_of')) ? true : ($this->begins($i) || ! $this->isIn($i - 1, 'of_it', 'for_thing_behind', 'one', 'for_one') ? null : $this->isIn($i - 1, 'one', 'for_one'));
+        } elseif ($this->lang === 'ar' && $this->isArabicVerb($i)) {
+            $isNew = null;
+        } elseif ($this->lang === 'ar') {
+            // «صفحة للموقع», «دورة على التطبيق», and «غرفة الطابعة» as one name.
+            $next = $next !== null && $this->isIn($next, 'more_of') && $this->isJoined($next) ? $next + 1 : $next; // «صفحة إضافية للموقع».
+            $isFor = $next !== null && (($this->isFor($next) && $this->isNamed($next)) || ($this->isIn($next, 'says_which') && $this->isJoined($next) && $this->isNamed($next + 1)));
+            $isNew = PlainWords::hasArticle($this->bare($i)) || $this->isFor($i) || $next === null || ! ($isFor || $this->isNamed($next)) ? null : $isFor;
+        } elseif (! $this->begins($i) && $this->isNamed($i - 1)) {
+            $isNew = $this->isIn($i, 'no_own_thing') ? null : false; // "The website part is 5,000" is the website.
+        } else {
+            $isNew = $next !== null && $this->isIn($next, 'says_which') ? $this->isNew($i) : null;
+            $isNew = $isNew === true && $this->isIn($next, 'before_thing') ? null : $isNew; // "A box of flyers".
+        }
+
+        return match (true) {
+            $isNew === null => null,
+            ! $this->isKnown($i, self::COUNTED) => 'thing',
+            $isNew && ! $this->isKnown($i, self::ANOTHER) => 'given',
+            default => null,
+        };
+    }
+
+    /** «وصلنا», «عندهم»: something that is done, or a word with "our" or "their" on it. */
+    private function isArabicVerb(int $i): bool
     {
         [$from, $to, $word] = $this->words[$i];
-        if ($this->lang === 'ar' || $this->begins($i) || mb_strlen($word, 'UTF-8') <= 2 || Nearby::isInside($from, $to, Words::known($this->line->text, $this->lang, self::COUNTED))) {
-            return false;
-        }
-        if ($this->isUrdu()) {
-            return $this->isIn($i - 1, 'of_it', 'for_thing_behind', 'one', 'for_one');
-        }
-        if ($this->isNamed($i - 1)) {
-            return ! $this->isIn($i, 'no_own_thing'); // "The website part is 5,000" is the website.
-        }
-        for ($n = $i - 1; $n > 0 && ! $this->begins($n) && $this->isIn($n, 'in_front', 'more_of', 'which_one') && ! $this->isIn($n, 'before_thing', 'one', 'no_thing', 'persons'); $n--);
 
-        // "In this round for the printer" tells when.
-        return $this->isJoined($i) && $this->isIn($i + 1, 'says_which') && $this->isIn($n, 'before_thing', 'one', 'roughly') && ! $this->isIn($n, 'just_and', 'says_which')
-            && ($this->begins($n) || ! $this->isIn($n - 1, 'says_which') || $this->isIn($n - 1, 'for_thing'));
+        return ! PlainWords::hasArticle($this->bare($i)) && (preg_match('/(?:نا|كم|هم|ها)$/u', $word) === 1 || Verbs::isAhead(new Span($this->line, $from, $to), false));
+    }
+
+    /** "One *piece* is 900": of the topic. */
+    private function isPiece(int $i): bool
+    {
+        return $i > 0 && $this->isIn($i - 1, 'one') && array_any(Words::phrasesOf('piece'), fn (string $phrase): bool => str_ends_with($phrase, ' '.$this->words[$i][2]));
+    }
+
+    /** @param  list<string>  $besides  lists that do not count */
+    private function isKnown(int $i, array $besides): bool
+    {
+        return Nearby::isInside($this->words[$i][0], $this->words[$i][1], Words::known($this->line->text, $this->lang, $besides));
     }
 
     /** The word stands in the name of a topic. */
@@ -386,15 +462,15 @@ final readonly class OtherThing
             $this->isIn($i, 'fee') => $isNumber ? 'number' : 'same',
             $this->isNamed($i), in_array($word, $this->own, true), in_array($this->bare($i), $this->own, true) => 'name',
             $isNumber => 'number',
-            $this->isCounted($i) => 'thing',
+            ($counted = $this->counted($i)) !== null => $counted === 'given' && $this->isWork ? 'same' : 'thing',
             $this->isIn($i, 'work_on') => $this->isWork ? 'same' : 'thing',
             $this->isIn($i, ...self::OWN) => 'thing',
-            $this->isIn($i, ...self::SAME) => 'same',
+            $this->isIn($i, ...self::SAME), $this->isPiece($i) => 'same',
             $this->isIn($i, 'more_of', 'which_one'), $this->lang === 'ar' && $this->isIn($i, 'one') => 'which',
-            mb_strlen($word, 'UTF-8') <= 2, Nearby::isInside($from, $to, Words::known($this->line->text, $this->lang, self::SPELLED)) => 'small',
+            mb_strlen($word, 'UTF-8') <= 2, $this->isKnown($i, self::SPELLED) => 'small',
             // "For Ahmed", "honestly".
             $isLatin && ($this->lang === 'en' || $this->lang === 'ar') && (str_ends_with($word, 'ly') || ($i > 0 && preg_match('/^\p{Lu}/u', $text) === 1)) => 'small',
-            $this->lang === 'ar' && ! $isLatin && ! PlainWords::hasArticle($this->bare($i)) && (preg_match('/(?:نا|كم|هم|ها)$/u', $word) === 1 || Verbs::isAhead(new Span($this->line, $from, $to), false)) => 'small',
+            $this->lang === 'ar' && ! $isLatin && $this->isArabicVerb($i) => 'small',
             $this->isUrdu() && Verbs::carries($word, isset($this->words[$i + 1]) ? [$this->words[$i + 1][0], $this->words[$i + 1][1]] : null, $this->line) => 'small',
             default => 'thing',
         };
