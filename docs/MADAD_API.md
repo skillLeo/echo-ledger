@@ -1777,7 +1777,8 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
   It follows what the owner chooses, until they change a word of it. `FairAnswer::follow` looks once more before it is saved: a text that
   fits what was chosen is never touched; one that is made of these sentences alone is written again from the last choice, and what they took out stays
   out; a text with words of their own is never changed, and when one of these sentences in it does not fit, it is not sent (`text_other`). Each offer says
-  the name of its line, and the script writes a day with the words of `page_words.json`, so both sides know a sentence again.
+  the name of its line and only what is another one than on the page (never the old percent beside a new amount), and the script writes a day with
+  the words of `page_words.json`, so both sides know a sentence again.
 - **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
   saved as plain text and read on lock screens. The email stays general.
 - **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had

@@ -490,6 +490,34 @@ it('sends the text to the letter when it says what was chosen, with more than on
         ->not->toContain('. I can offer');
 })->with(['nothing of their own' => '', 'a word of their own' => ' Thank you!']);
 
+it('says in an offer only what is another one than on the page, and never the old percent beside a new amount', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $page = answerAsksFor($w, $token, [1 => ['f[date]' => '2027-01-20']]);
+    [$id] = answerIds($page);
+    // What the page has now stands beside each field, so the script knows what is new.
+    $field = static fn (string $part): ?string => pageDocument($page)->querySelector("[name=\"o[{$id}][{$part}]\"]")?->getAttribute('data-now');
+    expect([$field('percent'), $field('date')])->toBe(['50', '2027-01-05']);
+    $sent = ["a[{$id}]" => 'offer', "o[{$id}][money]" => '٢٠٠٠', "o[{$id}][percent]" => '50', "o[{$id}][date]" => '2027-01-20'];
+    $says = static fn (string $new): string => str_replace(':new', "\u{2068}{$new}\u{2069}", answerReady($page)[$id]['offer']);
+    expect(PageText::typed($says('X')))->toBe('James Carter · First payment: I can offer X.');
+
+    $wrong = $says('2000 SAR, 50%, Wednesday 20 January 2027');
+    answerPress($w, $page, 'reply', [...$sent, 'note' => $wrong.' Thank you!'])->assertStatus(422)->assertSee('something else than what you chose');
+    $right = $says('2000 SAR, Wednesday 20 January 2027').' Thank you!';
+    answerPress($w, $page, 'reply', [...$sent, 'note' => $right])->assertOk();
+    expect(answerNote($w))->toBe(PageText::typed($right));
+});
+
+it('writes a percent once, also when its sign was typed', function () {
+    $w = pageWorld();
+    $page = answerAsksFor($w, pageLink($w), [1 => ['f[percent]' => '40', 'f[money]' => '']]);
+    [$id] = answerIds($page);
+    $right = str_replace(':new', "\u{2068}45%\u{2069}", answerReady($page)[$id]['offer']).' Thank you!';
+    answerPress($w, $page, 'reply', ["a[{$id}]" => 'offer', "o[{$id}][percent]" => '45 %', "o[{$id}][money]" => '', 'note' => $right])->assertOk();
+    expect(answerNote($w))->toBe(PageText::typed($right));
+});
+
 it('does the same in Arabic, for who reads the page in Arabic', function () {
     $w = pageWorld();
     $token = pageLink($w);

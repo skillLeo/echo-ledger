@@ -22,6 +22,7 @@ use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\PageMarks;
 use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
@@ -46,7 +47,7 @@ use Illuminate\Support\Collection;
  * @phpstan-import-type Says from OwnRules
  *
  * @phpstan-type Said array{part: string, quote: string, start_ms: int, sure: bool, lang: string|null, says: string}
- * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
+ * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, now: array<string, string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
  */
 final class AnswerPage
 {
@@ -126,7 +127,7 @@ final class AnswerPage
                 }
                 $line = $this->lineOf($change);
                 $fields = $this->fieldsOf($change, $line, $lang);
-                $all[] = [...$mark, 'person' => $person, 'does' => $this->does($change, $line, $lang), 'fields' => $fields,
+                $all[] = [...$mark, 'person' => $person, 'does' => $this->does($change, $line, $lang), 'fields' => $fields, 'now' => $line === null ? [] : PageFields::of($line, $lang),
                     'unit' => (string) ($change['value']['unit'] ?? $change['line']['value']['unit'] ?? $line['value']['unit'] ?? ''),
                     'typed' => PageFields::typed($sent, $mark['which'], $lang), 'also' => self::alsoSays($change, $lang), 'isWords' => isset($change['text']) || (is_array($change['line']) && ! isset($change['line']['value']))];
             }
@@ -263,7 +264,8 @@ final class AnswerPage
     }
 
     /**
-     * What a line is called in a sentence that does not say its value: "First payment", "James Carter · Sends the first payment".
+     * What a line is called in a sentence about a new value: "First payment", "James Carter · Sends the first payment". Never with
+     * its value: "First payment, 50%: I can offer 45%" would say two of them.
      *
      * @param  Asked  $one
      */
@@ -272,9 +274,8 @@ final class AnswerPage
         $change = $this->change($one['person'], $one['id']);
         $line = $this->lineOf($change) ?? (is_array($change['line']) ? $change['line'] : []);
         $words = $line['label'] ?? $line['text'] ?? [];
-        $name = $words[$lang] ?? $words['en'] ?? array_first($words) ?? '';
 
-        return implode(' · ', array_filter([$one['about'], str_contains($one['about'], $name) ? '' : $name]));
+        return implode(' · ', array_filter([$this->name($line['who'] ?? '', $lang), $words[$lang] ?? $words['en'] ?? array_first($words) ?? '']));
     }
 
     /** @return Collection<int, ClientAgreementFile> the files [$person] sent with their changes */
@@ -603,17 +604,18 @@ final class AnswerPage
             $how = is_array($answers[$id]) ? 'offer' : $answers[$id];
             $with = static fn (array $parts): string => $value === null ? $sentences[$id][$how] : substr_replace($sentences[$id]['offer'], "\u{2068}".implode(', ', $parts)."\u{2069}", (int) strrpos($sentences[$id]['offer'], ':new'), 4);
             $as = [];
-            foreach ($one['fields'] as $part) {
-                $text = trim($typed[$id][$part] ?? '');
-                $as[] = $text === '' ? '' : match ($part) {
+            // Only what is another one than on the page, as the script does it: beside "2,000 SAR" the old "50%" would be wrong.
+            foreach (array_filter($one['fields'], static fn (string $part): bool => isset($value[$part])) as $part) {
+                $text = PageText::plainDigits($typed[$id][$part] ?? '');
+                $as[] = match ($part) {
                     'money' => $text.' '.$one['unit'],
-                    'percent' => $text.'%',
-                    'date' => PageDay::isDay($text) ? PageDay::write($text, $lang) : $text,
+                    'percent' => $value[$part].'%',
+                    'date' => PageDay::write((string) $value[$part], $lang),
                     default => $text,
                 };
             }
             $says = array_map(fn (string $part): string => $this->written($value ?? [], $part, $lang), array_filter(['money', 'percent', 'date', 'time'], static fn (string $part): bool => isset($value[$part])));
-            $now[$id] = ['how' => $how, 'says' => $with($says), 'typed' => $with(array_filter($as, static fn (string $text): bool => $text !== ''))];
+            $now[$id] = ['how' => $how, 'says' => $with($says), 'typed' => $with($as)];
         }
 
         return FairAnswer::follow($note, $sentences, $now, self::LETTERS) ?? throw new CannotAnswer('text_other', 'note');

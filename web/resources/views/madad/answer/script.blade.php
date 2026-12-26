@@ -23,12 +23,24 @@
             var at = how === 'offer' ? says.lastIndexOf(':new') : -1;
             return at < 0 ? says : says.slice(0, at) + offered(id, language) + says.slice(at + 4);
         }
+        // The digits of any keyboard as 0 to 9, as the server reads them.
+        function latin(typed) {
+            return typed.replace(/[\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0660-\u0669]/g, function (one) { return one.charCodeAt(0) - 0x660; })
+                .replace(/[\u06f0-\u06f9]/g, function (one) { return one.charCodeAt(0) - 0x6f0; }).trim();
+        }
+        function number(typed) { return Number(latin(typed).replace(/[\s,\u066c%\u066a]/g, '').replace('\u066b', '.')); }
+        // Only what is another one than on the page: beside "2,000 SAR" the old "50%" would be wrong.
+        function isNew(field) {
+            var part = field.getAttribute('data-part'), now = field.getAttribute('data-now');
+            if (field.value.trim() === '') { return false; }
+            return part === 'money' || part === 'percent' ? now === '' || number(field.value) !== number(now) : field.value !== now;
+        }
         function offered(id, language) {
             var parts = [];
             form.querySelectorAll('input[name^="o[' + id + ']"]').forEach(function (field) {
-                var typed = field.value.trim(), part = field.getAttribute('data-part');
-                if (typed === '') { return; }
-                parts.push(part === 'money' ? typed + ' ' + field.getAttribute('data-unit') : part === 'percent' ? typed + '%' : part === 'date' ? day(typed, language) : typed);
+                if (!isNew(field)) { return; }
+                var typed = latin(field.value), part = field.getAttribute('data-part');
+                parts.push(part === 'money' ? typed + ' ' + field.getAttribute('data-unit') : part === 'percent' ? number(typed) + '%' : part === 'date' ? day(typed, language) : typed);
             });
             return '\u2068' + parts.join(', ') + '\u2069';
         }
