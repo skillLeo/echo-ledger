@@ -31,12 +31,13 @@ describe('release version', () => {
     try {
       for (const file of FILES) cpSync(join(root, file), join(copy, file), { recursive: true });
       const before = Object.fromEntries(FILES.map((f) => [f, readFileSync(join(copy, f), 'utf8')]));
-      setVersions(copy, '2.3.0', 44);
+      // Never the repository's own version, or nothing would change on a release branch.
+      setVersions(copy, '99.8.7', 9987);
       const { versions, code } = readVersions(copy);
-      assert.deepEqual([...new Set(versions.map((v) => v.version))], ['2.3.0']);
-      assert.equal(code, 44);
+      assert.deepEqual([...new Set(versions.map((v) => v.version))], ['99.8.7']);
+      assert.equal(code, 9987);
       const rust = readFileSync(join(copy, 'desktop/src-tauri/tests/app_config.rs'), 'utf8');
-      assert.match(rust, /fn this_release_is_version_2_3_0\(\)/);
+      assert.match(rust, /fn this_release_is_version_99_8_7\(\)/);
       for (const file of FILES) {
         const [a, b] = [before[file].split('\n'), readFileSync(join(copy, file), 'utf8').split('\n')];
         assert.equal(b.length, a.length, file);
