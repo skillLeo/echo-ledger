@@ -7,6 +7,9 @@
 // A wrong price is sure when nobody is asked about it: it is the one the next call and every sentence is made of. That is also so when an old price of
 // this call stands alone, because the new one is not in the file. A price that waits, or beside which another one waits, is asked about.
 //
+// "The simple menu is 95, the one with the lamb 130": the sheet calls both "menu" and the 95 the old price, the file has two menus, each with its own price. Then
+// nothing stands alone, and it is counted by itself (two things). Look at each: one thing with two names would be a mistake.
+//
 // A price that belongs to no thing is in no pack and no sentence. It only stands in the file with its line: that is loose.
 //
 // "Half in advance" stands in the file at the contract, and the sheet calls its thing "payment": the line, the kind and the value are right, only the name of the
@@ -21,8 +24,8 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { compare, readAnswers, samePlace } from './count.mjs';
 
-export const COLUMNS = ['facts', 'right', 'asked', 'missing', 'wrongSure', 'wrongAsked', 'wrongLoose', 'otherName', 'wrongOther', 'pushed', 'yesGone', 'yesWrong', 'yes', 'yesMissing'];
-const HEADS = ['facts', 'right', 'asked', 'missing', 'wrong+sure', 'wrong+asked', 'wrong loose', 'other name', 'wrong other', 'replaced', 'yes gone', 'yes wrong', 'yes', 'yes missing'];
+export const COLUMNS = ['facts', 'right', 'asked', 'missing', 'wrongSure', 'wrongAsked', 'wrongLoose', 'twoThings', 'otherName', 'wrongOther', 'pushed', 'yesGone', 'yesWrong', 'yes', 'yesMissing'];
+const HEADS = ['facts', 'right', 'asked', 'missing', 'wrong+sure', 'wrong+asked', 'wrong loose', 'two things', 'other name', 'wrong other', 'replaced', 'yes gone', 'yes wrong', 'yes', 'yes missing'];
 const LANGUAGES = ['en', 'ar', 'ur', 'ur-Latn'];
 
 const empty = () => Object.fromEntries(COLUMNS.map((name) => [name, 0]));
@@ -85,7 +88,11 @@ export function endOf(source, rows, said) {
     }
     if (!isPrice || row.is === 'wrong') continue;
     const now = others(fact).filter((one) => one.state !== 'behind');
-    if (answer?.replaced_by && fact.thing !== null && fact.state === 'sure' && !now.some((one) => one.segment_index >= fact.segment_index)) say('wrongSure', 'the old price stands alone', fact);
+    if (answer?.replaced_by && fact.thing !== null && fact.state === 'sure' && !now.some((one) => one.segment_index >= fact.segment_index)) {
+      const next = came.find((one) => one.is === 'right' && answerOf(one.fact)?.id === answer.replaced_by)?.fact;
+      const isApart = next && next.state !== 'behind' && next.thing !== null && next.thing !== fact.thing;
+      say(isApart ? 'twoThings' : 'wrongSure', isApart ? `the new price stands at ${next.thing}, this one at ${fact.thing}` : 'the old price stands alone', fact);
+    }
     if (answer && !answer.replaced_by && fact.state === 'behind' && now.length > 0) say('pushed', `behind ${now.map((one) => one.value?.value).join(', ')}`, fact);
   }
 

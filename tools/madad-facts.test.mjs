@@ -313,6 +313,17 @@ describe('what stands in the file at the end', () => {
     assert.deepEqual(sum([row(1200, 1, { state: 'behind' }), row(1000, 4)], changed), { right: 2 });
     assert.deepEqual(sum([row(1200, 1)], changed), { right: 1, missing: 1, wrongSure: 1 });
   });
+  test('the old price at a thing of its own and the new one at another: two things, not a price that stands alone', () => {
+    const two = { ...changed, topics: { ...talk.topics, printer: { names: ['printer', 'small printer', 'big printer'] } } };
+    const small = (more = {}) => row(1200, 1, { topic: 'small printer', topics: ['small printer'], thing: 'small-printer-price', ...more });
+    const big = (more = {}) => row(1000, 4, { topic: 'big printer', topics: ['big printer'], thing: 'big-printer-price', ...more });
+    assert.deepEqual(sum([small(), big()], two), { right: 2, twoThings: 1 });
+    // Missing, without a thing, behind another price: then nobody hears of the new one.
+    assert.deepEqual(sum([small()], two), { right: 1, missing: 1, wrongSure: 1 });
+    assert.equal(sum([small(), big({ thing: null })], two).wrongSure, 1);
+    assert.equal(sum([small(), big({ state: 'behind' })], two).wrongSure, 1);
+    assert.equal(sum([small(), big({ value: riyals(900) })], two).twoThings, undefined);
+  });
   test('a yes that was taken back, and a yes nobody gave: the price stays right', () => {
     const yes = { status: 'accepted', answer: { segment_index: 1, quote: 'Okay, agreed.' } };
     const gone = { ...talk, facts: [{ ...talk.facts[0], yes_gone: true }, talk.facts[1]] };
