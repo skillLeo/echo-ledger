@@ -95,9 +95,11 @@ fun ScriptMenu(available: List<String>, selected: ShowAs, views: TranscriptViews
             Text(
                 when (views?.status) {
                     "ready" -> stringResource(R.string.v2_rec_view_ready, name)
+
                     "failed" -> stringResource(
                         if (views?.error == Problems.VIEWS_PAUSED) R.string.v2_vm_views_paused else R.string.v2_rec_view_failed
                     )
+
                     else -> stringResource(R.string.v2_rec_view_making, name)
                 },
                 style = EchoV2.type.meta,
