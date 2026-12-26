@@ -872,8 +872,8 @@
   "slip": {
    "en": ["sorry", "i mean", "i meant", "correction", "make that", "scratch that", "my mistake", "wrong", "misspoke", "not what i meant"],
    "ar": ["آسف", "قصدي", "أقصد", "أعني", "عفوا", "تصحيح", "غلطت", "غلطة", "غلط"],
-   "ur": ["معاف", "معذرت", "سوری", "میرا مطلب", "مطلب", "غلطی", "غلط"],
-   "ur-Latn": ["sorry", "maaf", "maazrat", "mera matlab", "matlab", "ghalti", "galti", "ghalat", "galat"]
+   "ur": ["معاف", "معاف کیجیے", "معاف کیجئے", "معاف کیجیے گا", "معاف کریں", "معاف کرنا", "معذرت", "سوری", "میرا مطلب", "مطلب", "غلطی", "غلط"],
+   "ur-Latn": ["sorry", "maaf", "maaf kijiye", "maaf kijiye ga", "maaf karein", "maaf karna", "maazrat", "mera matlab", "matlab", "ghalti", "galti", "ghalat", "galat"]
   },
   "span_after": {
    "en": ["after", "from the", "from when", "from your", "from our", "later", "before the"],

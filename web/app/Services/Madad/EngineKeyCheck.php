@@ -74,7 +74,7 @@ final class EngineKeyCheck
         }
         $address = $this->ownAddress($provider, $company);
         if ($address === null) {
-            return self::no($provider === 'azure' ? 'Set the region of Azure Speech in Settings first.' : 'Set the address of ElevenLabs in Settings first.');
+            return self::no($provider === 'azure' ? 'Set the region for this key in Settings first.' : 'Set the address for this key in Settings first.');
         }
 
         return $this->test($company, $key, $address, 'own-key-check:'.$provider,
