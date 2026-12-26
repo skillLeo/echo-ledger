@@ -327,6 +327,35 @@ mod free {
         assert_eq!((&asked["model"], &asked["thinking"], &asked["tools"][0]["max_uses"]), (&json!(HAIKU.model), &json!({"type": "disabled"}), &json!(1)));
     }
 
+    /// The money of a question is noted before it leaves. Who is killed while it is away has paid it, and the next run knows.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_run_that_is_killed_while_a_question_is_away_leaves_its_highest_cost() {
+        let (folder, killed) = (Folder::new("web-away"), Folder::new("web-killed"));
+        let company = Company::slow(|_| Duration::from_millis(1_500), |_, body| says(body)).await;
+        let gate = company.gate(&folder, 5_000_000);
+        let (running, table) = (gate.clone(), some(&["vat SA"]));
+        let run = tokio::spawn(async move { all(&running, &table, LOOKS_UP, 1).await });
+        while company.times() == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // What stands on the disk at this moment is what a killed run leaves.
+        for name in ["answers.jsonl", "answers.away"] {
+            std::fs::copy(folder.answers().with_file_name(name), killed.answers().with_file_name(name)).expect("a copy");
+        }
+        assert_eq!(killed.text(), "", "no answer is there yet");
+        for _ in 0..2 {
+            let next = Gate::open(&company.base, "", &killed.answers(), 0, A_FIFTH).expect("without a key");
+            // At least the 25,000 tokens of pages at 5 dollars a million for writing them, and the search. It is counted once.
+            assert!((135_000..300_000).contains(&next.purse.paid()), "{}", next.purse.paid());
+            next.close();
+        }
+
+        assert!(run.await.expect("the run")[0].is_some());
+        gate.close();
+        let next = Gate::open(&company.base, "", &folder.answers(), 0, A_FIFTH).expect("without a key");
+        assert_eq!(next.purse.paid(), 24_000 + 2_000 + 10_000, "what came back costs what it cost");
+    }
+
     /// What a search can cost is set aside before it leaves: 25,000 tokens of pages, the answer and the search.
     #[tokio::test]
     async fn a_search_that_could_cost_too_much_never_leaves() {

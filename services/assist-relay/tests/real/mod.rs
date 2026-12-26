@@ -340,6 +340,8 @@ pub struct Gate {
     pace: Pace,
     known: Mutex<HashMap<String, Cell>>,
     file: Mutex<File>,
+    /// Notes of what is on its way.
+    away: Mutex<std::fs::File>,
     /// Why nothing is asked any more.
     over: Mutex<Option<String>>,
     /// Questions that left.
@@ -357,6 +359,22 @@ const TRIES: u32 = 6;
 /// Nobody waits longer for one answer.
 const AT_MOST: Duration = Duration::from_secs(90);
 
+/// The file beside the answers with the questions that left, and the rows of those that never came back.
+fn on_their_way(file: &Path) -> std::io::Result<(std::fs::File, Vec<Value>)> {
+    let mut away = OpenOptions::new().read(true).append(true).create(true).open(file.with_extension("away"))?;
+    let mut notes = String::new();
+    away.read_to_string(&mut notes)?;
+    let mut lost: Vec<(Value, Value)> = Vec::new();
+    for note in notes.lines().filter_map(|note| serde_json::from_str::<Value>(note).ok()) {
+        if note["back"].is_null() {
+            lost.push((note["number"].clone(), note["row"].clone()));
+        } else {
+            lost.retain(|(number, _)| *number != note["back"]);
+        }
+    }
+    Ok((away, lost.into_iter().map(|(_, row)| row).collect()))
+}
+
 impl Gate {
     /// `file`: the answers so far. Only one program at a time may write in it. `most`: what everything in it may have cost. Without a
     /// key only what is in the file is given.
@@ -372,7 +390,14 @@ impl Gate {
             // The last run ended in the middle of a row. That one is asked again.
             answers.write_all(b"\n").map_err(|error| error.to_string())?;
         }
-        let rows: Vec<Value> = rows.lines().filter_map(|row| serde_json::from_str(row).ok()).collect();
+        let mut rows: Vec<Value> = rows.lines().filter_map(|row| serde_json::from_str(row).ok()).collect();
+        let (away, lost) = on_their_way(file).map_err(|error| format!("the file of the questions on their way: {error}"))?;
+        for row in lost {
+            // The last run was killed while this one was away: nobody knows what it cost, so it counts as much as it can have been.
+            answers.write_all(format!("{row}\n").as_bytes()).map_err(|error| error.to_string())?;
+            rows.push(row);
+        }
+        away.set_len(0).map_err(|error| error.to_string())?;
         let paid = rows.iter().filter_map(|row| row["micro_usd"].as_u64()).sum();
         let known = rows.iter().filter_map(Saved::read).map(|saved| (saved.asked.clone(), Arc::new(OnceCell::new_with(Some(Arc::new(saved)))))).collect();
         Ok(Arc::new(Gate {
@@ -383,6 +408,7 @@ impl Gate {
             pace: Pace::new(limits),
             known: Mutex::new(known),
             file: Mutex::new(answers),
+            away: Mutex::new(away),
             over: Mutex::new(key_is_empty.then(|| "there is no key: only what is in the file".to_owned())),
             sent: AtomicUsize::new(0),
         }))
@@ -437,7 +463,12 @@ impl Gate {
                 self.stop("the highest cost is reached");
                 return Err(());
             }
-            self.sent.fetch_add(1, Ordering::SeqCst);
+            let number = self.sent.fetch_add(1, Ordering::SeqCst);
+            let broken = json!({"call": call, "step": step.name(), "model": by.model, "ms": 0, "asked": asked, "micro_usd": most, "answer": {"error": "broken"}});
+            if !self.note(&json!({"number": number, "row": broken})) {
+                self.purse.pays(most, 0);
+                return Err(());
+            }
             let fault = match timeout(AT_MOST, self.send(words, &body)).await {
                 Ok(Ok((answer, is_stream, ms, first_ms, used))) => {
                     let micro_usd = cost_micros(&spec, &used) + searches(&answer) * A_SEARCH;
@@ -445,6 +476,7 @@ impl Gate {
                     self.pace.had(turn, u64::from(used.prompt_tokens()), u64::from(used.output_tokens));
                     let saved = Saved { asked, step, by: by.name.into(), ms, first_ms, answer, is_stream, used, micro_usd };
                     self.write(&saved.row(call));
+                    self.note(&json!({"back": number}));
                     return Ok(Arc::new(saved));
                 }
                 Ok(Err(fault)) => fault,
@@ -455,8 +487,9 @@ impl Gate {
                 self.pace.had(turn, 0, 0);
             } else {
                 // Nobody knows what it cost: it counts as much as it can have been, also in the next run.
-                self.write(&json!({"call": call, "step": step.name(), "model": by.model, "ms": 0, "asked": asked, "micro_usd": most, "answer": {"error": "broken"}}));
+                self.write(&broken);
             }
+            self.note(&json!({"back": number}));
             if fault.is_final {
                 self.stop(&fault.why);
                 return Err(());
@@ -467,6 +500,15 @@ impl Gate {
             }
         }
         Err(())
+    }
+
+    /// Before a question leaves and after its answer is kept: a run that is killed in between is seen by the next one.
+    fn note(&self, what: &Value) -> bool {
+        let is_noted = self.away.lock().unwrap().write_all(format!("{what}\n").as_bytes()).is_ok();
+        if !is_noted {
+            self.stop("the file of the questions on their way cannot be written");
+        }
+        is_noted
     }
 
     fn write(&self, row: &Value) {

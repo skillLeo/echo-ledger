@@ -125,8 +125,9 @@ final class KeptAnswers
             throw new NoMoreQuestions($this->stopped ?? 'There is no key.');
         }
         $body = (string) json_encode([...$question, 'max_tokens' => $room], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        // Rather too many tokens: a third of the letters, and what the company adds to a question with a fixed form. A picture is no letters.
-        $most = (int) (strlen(preg_replace('/"data":"[^"]++"/', '', $body, count: $pictures) ?? $body) / 3) + $pictures * self::PICTURE + 500;
+        // Rather too many tokens: half of the bytes (a third was too few for 4 of 11 papers), and what the company adds to a question with a
+        // fixed form. A picture is no letters.
+        $most = (int) (strlen(preg_replace('/"data":"[^"]++"/', '', $body, count: $pictures) ?? $body) / 2) + $pictures * self::PICTURE + 500;
         [$in, $out] = ClaudeClientAi::price($question['model'], $most);
         $worst = ($most * $in + $room * $out) / 1e6;
         $before = $kept['usd'] ?? 0.0;
