@@ -63,8 +63,10 @@ export const FAULTS = {
     one_ear: [5, 6, 7],
   },
   'server-stops': {
-    says: 'the office switches Madad in calls off when this one begins, so its checks end within 20 s',
-    happens: [[FROM_THE_START, (machine) => machine.switchOff()]],
+    says: 'the office switches Madad in calls off 9 s after this one began, so its checks end within 20 s',
+    // The relay asks every 15 s who must stop, whenever the call began. By 9 s a line of each side was heard again, and before
+    // line 7 the checks have ended.
+    happens: [[9_000, (machine) => machine.switchOff()]],
     ends_as: { 5: ['not_checked', 'ask', 'clear'], 7: ['not_checked'] },
     one_ear: EVERY_LINE,
   },
