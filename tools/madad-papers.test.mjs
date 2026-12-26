@@ -61,6 +61,15 @@ test('of sealed papers only numbers are printed', () => {
   assert.doesNotMatch(text, /700 SAR|hall|L4/);
 });
 
+test('an answer that stands in one fact with another one is still missed, and counted beside it', () => {
+  const both = { ...sheet, facts: [{ id: 'a', n: 4, kind: 'condition', topic: 'hall', value: null, quote: 'Two years of guarantee' }, { id: 'b', n: 4, kind: 'condition', topic: 'hall', value: null, quote: 'not on the glass' }],
+    lines: [...sheet.lines.slice(0, 3), { ...sheet.lines[3], text: 'Two years of guarantee, but not on the glass.' }] };
+  const whole = fact(4, 'condition', 'the hall', null, 'Two years of guarantee, but not on the glass');
+  assert.match(report([both], read(whole)), /strict, facts right: 1 of 2/);
+  assert.match(report([both], read(whole)), /stand whole in a right fact that came: 1$/m);
+  assert.match(report([both], read({ ...whole, quote: 'Two years of guarantee' })), /stand whole in a right fact that came: 0$/m);
+});
+
 test('beside "wrong and sure" it always says how many are true for a person, and how many are really wrong', () => {
   const more = [fact(4, 'price', 'the hall', price(700), '700 SAR'), fact(1, 'quantity', 'the hall', null, 'The hall'), fact(3, 'condition', 'chairs', null, 'Chairs are')];
   const [isTrue, isWrong] = [new Set([keyOf('p1', more[1])]), new Set([keyOf('p1', more[0])])];

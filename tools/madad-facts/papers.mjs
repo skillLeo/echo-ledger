@@ -13,7 +13,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compare, count, fold, print } from './count.mjs';
+import { compare, count, fold, print, samePlace } from './count.mjs';
 
 const ofAll = (part, all) => `${part} of ${all} (${((100 * part) / Math.max(1, all)).toFixed(1)} of 100)`;
 export const keyOf = (id, fact) => `${id} ${fact.line_ref} ${fact.kind} ${fact.quote}`;
@@ -57,6 +57,19 @@ export function judged(sheet, facts) {
 /** The same sheet, in which a fact may also stand under the main thing of its paper. */
 const underMain = (sheet) => (sheet.main ? { ...sheet, facts: sheet.facts.map((answer) => ({ ...answer, topic_ok: [...(answer.topic_ok ?? []), sheet.main] })) } : sheet);
 
+/**
+ * "Two years of guarantee, but not on the glass" is one fact of the product and two answers of the sheet. The strict count gives a fact to one answer, so the
+ * other one is missed there, though the person reads it. So many of them there are; no other number changes by it.
+ */
+export function together(sheets, facts) {
+  return sheets.reduce((sum, sheet) => {
+    const done = compare(sheet, judged(sheet, facts[sheet.id] ?? []));
+
+    return sum + done.answers.filter(({ answer, is }) => is === 'missed' && done.came.some(({ fact, is: how }) => ['right', 'again'].includes(how)
+      && samePlace(sheet, answer, fact) && fold(answer.quote ?? '') !== '' && fold(fact.quote).includes(fold(answer.quote)))).length;
+  }, 0);
+}
+
 /** @returns {{strict: number, person: number, halves: number, answers: number, came: number, notJudged: number, waits: number, wrong: number, strictSure: number, sure: {id: string, fact: object, why: string}[]}} */
 export function forPerson(sheets, facts, isTrue = new Set()) {
   const sum = { strict: 0, person: 0, halves: 0, answers: 0, came: 0, notJudged: 0, waits: 0, wrong: 0, strictSure: 0, sure: [] };
@@ -94,6 +107,7 @@ export function report(sheets, read, { counts = false, isTrue = new Set(), isWro
   const lines = [print(done), '',
     `strict, facts right: ${ofAll(all.right, all.answers)}, the goal is 90 (95 for all of Madad)`,
     `true for a person: ${ofAll(person.person, person.answers)}`,
+    `missed in both, though their words stand whole in a right fact that came: ${together(came, read.facts)}`,
     `wrong and sure: ${person.strictSure} in the strict count; of them ${person.strictSure - person.sure.length} are true for a person, ${sayWrong} are really wrong (goal 0), ${person.sure.length - sayWrong} nobody has judged yet`,
     `wrong and "look at it": ${person.wrong - person.sure.length} · facts that came: ${person.came}, of them "look at it": ${person.waits}`,
     `hours in the wrong half of the day, sure of it: ${person.halves} (goal 0)`,
