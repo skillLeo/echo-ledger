@@ -18309,11 +18309,11 @@
    "facts": [
     [
      "amount",
-     12.5,
+     12500,
      "dinar"
     ]
    ],
-   "note": "in the Gulf a dinar is from Kuwait or Bahrain"
+   "note": "a dinar with no country may be from Iraq: as before"
   },
   {
    "id": "R1456",
@@ -18722,6 +18722,314 @@
      null
     ]
    ]
+  },
+  {
+   "id": "R1484",
+   "lang": "ar",
+   "text": "نبدأ شهر 7 و20 ألف درهم مقدم",
+   "facts": [
+    [
+     "month",
+     "7",
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "note": "the 7 is the month"
+  },
+  {
+   "id": "R1485",
+   "lang": "ar",
+   "text": "سنة 2005 و30 ألف درهم",
+   "facts": [
+    [
+     "number",
+     2005,
+     null
+    ],
+    [
+     "amount",
+     30000,
+     "dirham"
+    ]
+   ],
+   "note": "the 5 belongs to the year"
+  },
+  {
+   "id": "R1486",
+   "lang": "ar",
+   "text": "يوم الخميس 7 و20 ألف درهم",
+   "facts": [
+    [
+     "weekday",
+     "thursday",
+     null
+    ],
+    [
+     "number",
+     7,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "note": "Thursday the 7th"
+  },
+  {
+   "id": "R1487",
+   "lang": "ar",
+   "text": "يناير 5 و20 ألف درهم",
+   "facts": [
+    [
+     "month",
+     "1",
+     null
+    ],
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1488",
+   "lang": "ar",
+   "text": "قطعة 8 و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "a numbered thing and a price"
+  },
+  {
+   "id": "R1489",
+   "lang": "ar",
+   "text": "الوحدة 8 و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "a numbered thing and a price"
+  },
+  {
+   "id": "R1490",
+   "lang": "ar",
+   "text": "الدفعة 2 و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "a numbered thing and a price"
+  },
+  {
+   "id": "R1491",
+   "lang": "ar",
+   "text": "القسط 3 و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "a numbered thing and a price"
+  },
+  {
+   "id": "R1492",
+   "lang": "ar",
+   "text": "بكرة 4 و20 ألف درهم",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ],
+    [
+     "number",
+     4,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "note": "four in the afternoon"
+  },
+  {
+   "id": "R1493",
+   "lang": "ar",
+   "text": "العصر 5 و20 ألف درهم",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1494",
+   "lang": "ar",
+   "text": "الاجتماع 4 و20 ألف درهم",
+   "facts": [
+    [
+     "number",
+     4,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "note": "only behind a price word or as the first word it is surely one number"
+  },
+  {
+   "id": "R1495",
+   "lang": "ar",
+   "text": "8 و60 ألف درهم",
+   "facts": [
+    [
+     "amount",
+     68000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1496",
+   "lang": "ar",
+   "text": "الإيجار حوالي 8 و60 ألف درهم",
+   "facts": [
+    [
+     "amount",
+     68000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1497",
+   "lang": "ar",
+   "text": "ندفع لك 8 و60 ألف درهم",
+   "facts": [
+    [
+     "amount",
+     68000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1498",
+   "lang": "ar",
+   "text": "نحن غيّر متأكدين",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a double letter that nobody said"
+  },
+  {
+   "id": "R1499",
+   "lang": "ar",
+   "text": "الباقات غيّر مشمولين",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1500",
+   "lang": "ar",
+   "text": "العرض غيّر معتمد",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1501",
+   "lang": "ar",
+   "text": "السعر 300 ريال غيّر الضريبة",
+   "facts": [
+    [
+     "amount",
+     300,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1502",
+   "lang": "ar",
+   "text": "المدير غيّر السعر",
+   "facts": [],
+   "note": "the manager changed the price"
   }
  ],
  "compare": [
@@ -22750,6 +23058,42 @@
   },
   {
    "id": "C367",
+   "lang": "ar",
+   "first": "المدير غيّر السعر",
+   "second": "المدير غير السعر",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     null,
+     "not"
+    ]
+   ]
+  },
+  {
+   "id": "C368",
+   "lang": "ar",
+   "first": "المدير غير السعر",
+   "second": "المدير غيّر السعر",
+   "second_lang": null,
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "C369",
+   "lang": "ar",
+   "first": "غيّر السعر الحين",
+   "second": "غير السعر الحين",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C370",
    "lang": "ar",
    "first": "التطبيق غيّر مشمول في السعر",
    "second": "The app is included in the price",

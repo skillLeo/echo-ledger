@@ -27,7 +27,7 @@ final class Reader
     private const MARK = '/[,،.!?؟;؛:۔]/u';
 
     /** The same, a line break and an open end too: a new part of the line begins behind it. */
-    private const PART = '/[,،.!?؟;؛:۔…\n]/u';
+    public const PART = '/[,،.!?؟;؛:۔…\n]/u';
 
     public readonly string $lang;
 
@@ -1117,9 +1117,9 @@ final class Reader
 
     /**
      * "8 و60 ألف" is 68,000, واحد و90,000 is 91,000 and "5 و70 درهم" is 75: Arabic says the ones, an "and" and the tens, and an
-     * engine writes digits for them. [$at]: the tens behind the و. Not after a comma, not the ones of a time or a date, and
-     * not behind a word that has a number of its own (غرفة 5 و70 كرسي). Alone "5 و30" may be half past five, so it stays two
-     * numbers.
+     * engine writes digits for them. [$at]: the tens behind the و. Only as the first words of a line or behind a price word:
+     * "month 7 and 20,000" is no 27,000. Not after a comma, and not the ones of a time or a date. Alone "5 و30" may be half
+     * past five, so it stays two numbers.
      */
     private function onesAndTens(int $i, int $at, int|float|null $cur, int|float|null $lastScale): int|float|null
     {
@@ -1133,7 +1133,8 @@ final class Reader
         $size = array_find([1000000000, 1000000, 1000], static fn (int $s): bool => $d >= $s) ?? 1;
         $tens = floor($d / $size);
         if ($tens < 20 || $tens > 90 || Text::mod($tens, 10) != 0 || ($size > 1 && $lastScale !== null)
-            || Text::strip($this->toks[$at - 1]->gap) !== '' || Text::strip($this->toks[$at]->gap) !== '' || $this->hasOwnNumber($i)) {
+            || Text::strip($this->toks[$at - 1]->gap) !== '' || Text::strip($this->toks[$at]->gap) !== ''
+            || ($i > 0 && ($this->hasOwnNumber($i) || ! $this->priceInFront($i)))) {
             return null;
         }
         $next = $at + 1;
@@ -1158,7 +1159,33 @@ final class Reader
         $named = $this->b->words->ownNumber;
 
         return isset($named[$word]) || array_any(Text::arabicPrefixes($word), static fn (array $form): bool => isset($named[$form[1]]))
-            || $this->at('clock_before', $i - 1) !== null || isset(Lists::all()->between[$word]);
+            || $this->at('clock_before', $i - 1) !== null || isset(Lists::all()->between[$word]) || $this->isBehindADay($i);
+    }
+
+    /** A day, a month, a prayer or a part of the day ends right in front of word [$i]: "January 5", "tomorrow 4". */
+    private function isBehindADay(int $i): bool
+    {
+        for ($k = 1; $k <= min($i, 3); $k++) {
+            foreach (['weekday', 'month', 'day', 'prayer', 'am', 'pm', 'night'] as $list) {
+                if (($this->at($list, $i - $k)[1] ?? 0) === $k) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** "The price is", "we pay you about": the first word in front of a number that tells something is about a price. */
+    private function priceInFront(int $first): bool
+    {
+        for ($n = $first - 1; $n >= max(0, $first - 4) && ! $this->beginsPart($n + 1); $n--) {
+            if (! $this->b->has('price_between', $this->word($n))) {
+                return $this->b->has('price_before', $this->word($n));
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1677,9 +1704,8 @@ final class Reader
             return false;
         }
         if (str_contains($this->toks[$i]->text, "\u{0651}")) {
-            $next = $this->word($i + 1);
-
-            return ! $this->b->has('stays_not', $next) && ! (str_starts_with($next, 'ال') && $this->b->has('stays_not', mb_substr($next, 2)));
+            // An engine may write one that nobody said: غيّر متأكد is "not sure".
+            return ! $this->endsPart($i + 1) && ($this->b->has('change_what', $this->word($i + 1)) || $this->b->has('change_for', $this->word($i + 1)));
         }
         $please = function (int $n): ?int {
             $hit = $this->at('change_please', $n);

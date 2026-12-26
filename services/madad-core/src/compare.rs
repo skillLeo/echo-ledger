@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, language, line, lists, which_day};
+use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, which_day};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -733,7 +733,7 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
     };
     for (i, f) in fa.iter().enumerate() {
         if with_a[i].is_none() {
-            if !idle(f, &ra[i], &la.toks, &ra, &with_a, &|n| beside.of_a[n]) {
+            if is_changed_by_a_letter(&lb.toks, beside.in_b(ra[i].start).start) || !idle(f, &ra[i], &la.toks, &ra, &with_a, &|n| beside.of_a[n]) {
                 out.doubts.push(Doubt::new("not", Some((*f).clone()), None));
             } else if f.reply {
                 let there = ra[i].clone().all(|n| beside.blocks[beside.of_a[n]].same);
@@ -747,7 +747,7 @@ fn nots_of_two(a: &mut Side, b: &mut Side, beside: &Beside, lang: &str, out: &mu
     }
     for (j, f) in fb.iter().enumerate() {
         if with_b[j].is_none() {
-            if !idle(f, &rb[j], &lb.toks, &rb, &with_b, &|n| beside.of_b[n]) {
+            if is_changed_by_a_letter(&la.toks, beside.in_a(rb[j].start).start) || !idle(f, &rb[j], &lb.toks, &rb, &with_b, &|n| beside.of_b[n]) {
                 out.doubts.push(Doubt::new("not", None, Some((*f).clone())));
             } else if f.reply {
                 let there = rb[j].clone().all(|n| beside.blocks[beside.of_b[n]].same);

@@ -269,7 +269,7 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
 /// The two pieces of a number as an ear wrote them, "9 to 7,000 rupees": never only its last piece. In another language both numbers.
 fn as_written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
     let (v, own) = (reading.value.as_ref()?.as_f64().filter(|_| counts(kind))?, latin_digits(reading.text.trim()));
-    let found = numbers_of(&own);
+    let found = numbers_of(reading);
     let [first, .., last] = found.as_slice() else { return None };
     if fits(&own, lang) {
         return Some(Said::only(own));
@@ -285,12 +285,18 @@ fn as_written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Opt
 
 /// See [`super::in_pieces`].
 pub(super) fn in_pieces(kind: &str, reading: &Reading) -> bool {
-    counts(kind) && numbers_of(&latin_digits(&reading.text)).len() > 1
+    counts(kind) && numbers_of(reading).len() > 1
 }
 
-fn numbers_of(words: &str) -> Vec<Core> {
-    let all = madad_core::key_facts::read(words, Some(madad_core::key_facts::guess_lang(words)));
-    all.into_iter().filter(|f| counts(&f.kind) && f.value.num().is_some()).collect()
+/// The numbers in the words of a reading. "4 و20 ألف" is 24,000 as a line of its own, and behind "the meeting" it can be 4 and 20,000: the
+/// value of the reading tells which of the two it is.
+fn numbers_of(reading: &Reading) -> Vec<Core> {
+    let words = latin_digits(&reading.text);
+    let lang = madad_core::key_facts::guess_lang(&words);
+    let numbers = |all: Vec<Core>| -> Vec<Core> { all.into_iter().filter(|f| counts(&f.kind) && f.value.num().is_some()).collect() };
+    let found = numbers(madad_core::key_facts::read(&words, Some(lang)));
+    let is_other = |f: &Core| f.value.num() != reading.value.as_ref().and_then(|v| v.as_f64());
+    if found.len() == 1 && is_other(&found[0]) { numbers(madad_core::key_facts::read_piece(&words, lang)) } else { found }
 }
 
 fn number(kind: &str, v: f64, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {

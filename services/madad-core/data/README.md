@@ -32,7 +32,7 @@ In `number_words.json`:
 | `numbers.<language>.before_scale` | read as a number only in front of a hundred or a thousand: خمست آلاف, ڈیر لاکھ |
 | `numbers.<language>.scale_after` | a thousand only behind a number: أحد عشر ألفا. ألفا alone is a company |
 | `numbers.<language>.scale_plural` | آلاف, ہزاروں, "thousands": with no number in front nobody said how many |
-| `numbers.ar.own_number` | room, package, floor, day: a number behind such a word belongs to it, so غرفة 5 و70 كرسي is no 75 |
+| `numbers.ar.own_number` | room, package, floor, day, month, instalment: a number behind such a word belongs to it, so غرفة 5 و70 كرسي is no 75 |
 | `as_heard` | English words as an engine writes them in Urdu or Arabic letters (ٹھرسڈے, ديرهمس), read as the usual word. `(a|b|)` stands for one of these letters or none. No spelling may be a word of its own |
 | `units.late_money` | words that are money only behind a number ("750 reals"); `only_before` holds what must follow a word that also counts things ("8,200 real a year", not "8,200 real people") |
 | `units.coin_on_screen` | how the coin stands on the screen when the engine wrote it in its own way |
@@ -43,7 +43,7 @@ In `number_words.json`:
 | `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
 | `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
 | `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
-| `meaning.change_it` | غيّر is "change it" and no "not"; without its double letter only in front of a word of `what`, with a `please` or a word of `to`. In front of a word of `stays_not` it is always a "not": غير مشمول |
+| `meaning.change_it` | غيّر is "change it" and no "not"; without its double letter only in front of a word of `what`, with a `please` or a word of `to`. With it only in front of a word of `what` or `for`: غيّر متأكد is "not sure" |
 | `meaning.name_before_not` | علي ما بيجي is "Ali is not coming", على ما يبدو "as it seems": told by the letters of the name |
 | `meaning.turned` | "before" and "after", "no later than": the same without a number |
 
