@@ -1305,9 +1305,9 @@ about their line before it.
 contract (section 6.3, services/madad-agreed); a call without a file can collect points, and only one with a file is read back.
 The relay believes its own ears and not the app:
 
-- Of an app's `agreed.changed` only the id, the topic and the `version` of each item are read, never a value, a state or a
-  yes: a relay that begins in the middle of a call counts on from there. The app sends its last one right behind the
-  `call.state` on each new connection. What stands in a `line.*` or `fact.*` counts as far as the relay heard it
+- Of an app's `agreed.changed` only the id, the topic and the `version` of each item are read, and by its name the yes that its
+  deal stands on, never a value or a state: a relay that begins in the middle of a call counts on from there. The app sends its
+  last one right behind the `call.state` on each new connection. What stands in a `line.*` or `fact.*` counts as far as the relay heard it
   itself: a fact it did not hear is not clear, and a line with words that the relay did not give out is taken as it was heard.
   So a price that our user typed or corrected is not in a deal until somebody says it.
 - Their yes is a line with a yes that two ears heard, after the reading, and the words of each ear must be a yes. What they say
@@ -1316,12 +1316,14 @@ The relay believes its own ears and not the app:
   `agreed.they_said_yes` closes the deal. When an ear is back, such a deal stays for as long as its lines say the same.
 - The deal goes to the server (`POST /api/internal/madad/calls/agreement`, docs/MADAD_API.md) ten seconds after the yes, or
   at once when the call ends; the same message again until it is answered, up to ten minutes after the call. When it does not
-  stand any more, that is told at once, with `items: []`. `keeps` (left out when empty) names the topics, each with its `id`
-  and `names`, that were agreed in this call before this relay was there: the server leaves them as it has them, and takes away
-  what stands in neither. When our user picks another person for the call, or nobody, a saved deal is taken back too, with
-  neither of the two: it was never agreed with the one before, also when another relay saved it. A file that the server takes
+  stand any more, that is told at once, with `items: []`. `keeps` (left out when empty) names the topics, each with its `id`,
+  `names`, `version` and `yes`, that were agreed in this call before this relay was there: the server leaves them as it has them
+  when it has the same version on the same yes, and takes away what it has in another way and what stands in neither. A relay
+  that begins in the middle of a call says them after 40 seconds, with the next yes or at the end, also when nothing new is agreed
+  or when the app has no deal any more. Each message that says something else has an `agreed_at` of its own, and `yes_at` when the yes was before it. When our user picks
+  another person for the call, or nobody, a saved deal is taken back too, with neither of the two: it was never agreed with the one before, also when another relay saved it. A file that the server takes
   away, and a last `call.state` without a file, change nothing of what is saved. A deal with more than 12 points, or with a
-  value that has no words, is
+  value that has no words (an older value of the same point is then taken back), is
   shown and not saved. What is lost: a deal that is not saved yet when the process dies, and one that was agreed less than ten
   seconds before our user picks another person for the call: the card with the deal was shown, and it is not saved, because
   what was agreed with one person is never saved at another.

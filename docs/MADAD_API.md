@@ -1015,7 +1015,7 @@ the same body until it is answered. The next one goes only after the answer to t
 
 ```json
 {"call": "01J…", "file_v": 1, "langs": ["en", "ar"], "agreed_at": "2027-01-05T11:19:50+03:00",
- "items": [{"topic": {"id": "website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+ "items": [{"version": 1, "topic": {"id": "website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
             "words": {"en": "4,500 SAR", "ar": "4,500 ريال", "ur": "4,500 ریال"},
             "deal": {"value": {"kind": "amount", "value": 4500, "unit": "SAR"},
                      "proof": [{"kind": "this_call", "line_id": "me-140", "start_ms": 552000, "end_ms": 563700, "said_by": "me",
@@ -1034,11 +1034,17 @@ the same body until it is answered. The next one goes only after the answer to t
   put into it.
 - `langs`: the languages of the card, in its order: one to three of `en`, `ar`, `ur`.
 - `items`: at most 12 points, **only those agreed in this call**, all of them each time. What was agreed in an earlier call the
-  server adds from its own rows. An item may be the one of `agreed.changed`; its `id` and `version` are not read. One with an
-  `offer` is not agreed and is refused. An empty list takes back ("Taking back").
-- `keeps`, may be missing: at most 64 topics (`id`, `names`), and never a value. A relay that was started again in the call
-  names here what was agreed in this call before it was there. Such a point stays as the server saved it; a topic without a
-  saved point of this call is nothing. A point of this call that is in neither list goes.
+  server adds from its own rows. An item may be the one of `agreed.changed`; its `id` is not read. Its `version` (1 or more) is saved
+  with the point; without one the point is saved too, and `keeps` cannot name it later. One with an `offer` is not agreed and is refused. An empty list takes back ("Taking back").
+- `keeps`, may be missing: at most 64 topics (`id`, `names`, `version`, `yes`), and never a value. A relay that was started again
+  in the call names here what was agreed in this call before it was there, as the app has it: the `version` of the item, and
+  `yes`, their yes in its proof (the `line_id`, or the `at` of one by hand). Such a point stays as the server saved it, but only
+  when both are the ones it was saved with. Our user can confirm a yes by hand while no relay is there, and then the server has an
+  older value: that one goes, because a missing point is asked again and a wrong number is not. A `version` or a `yes` that is
+  missing or cannot be right keeps nothing, and the rest of the message counts: it may take a deal back. The relay says it 40
+  seconds after it was started again (the one before tries every 30), with the next yes, or when the call ends, also when nothing
+  new is agreed. A topic without a saved point of this call is nothing. A point of this call that is in neither list goes; one
+  that an earlier call agreed stays, because a yes that is not saved does not end a saved one.
 - `words`: the value as the card has it, written by code (tokens/words/values.json), in all three languages, digits 0-9. The
   server refuses words that say another number than `value`, or other money in English. The names and `words` are at most 80 letters.
 - `value`: a kind of the contract (4.3) but `per`, `not`, `yesno` and `word`; or `{"kind": "text", "names": {…}}`.
@@ -1052,8 +1058,9 @@ is a new version of the call's agreement, or, in a later call, of the file's new
 earlier version stays as it was. When the points stand in two agreements of the file, each of them gets its next version, in one
 step or not at all, so no old value stands beside the new one; a point that none of them has goes into the one that would go on
 alone, and the answer names the one with the higher number. When this call leaves only one of them, what stood there before it
-counts again. A new yes writes nothing when every point is the same: its topic, its name in each language and
-its value with unit and `per`. When a version was taken back, the newest one before it that still stands counts again, and a
+counts again. A new yes writes nothing when every point is the same: its topic, its name in each language,
+its value with unit and `per`, and for a point of this call its `version` and their yes. The same value agreed once more in the
+call (another price was named in between) is the next version, or `keeps` could not name it later. When a version was taken back, the newest one before it that still stands counts again, and a
 new yes about one of its points goes on with it, one number above all versions there were. With none left it begins a new one.
 
 **Taking back.** `"items": []` without `keeps` says that nothing of this call is agreed any more (with `keeps`: only those points
@@ -1072,7 +1079,9 @@ happens in the same moment, as its facts leave there. The move is also a new cho
 new project under the next `file_v`, and what still comes for the old one is refused. Where the call is filed now nothing is agreed
 by that. A contact or a rule that files a call out of the Inbox changes nothing.
 
-**Once.** The `agreed_at` of an agreement counts once for each call, in the same minute and at any time later.
+**Once.** The `agreed_at` of an agreement counts once for each call, in the same minute and at any time later. So every message
+that says something else has its own. When both had said yes before that moment (a point went after the yes, or an older price
+counts again), `yes_at` says when, with its offset. The saved version has that time, and without `yes_at` the one that it had before.
 
 | Answer | When |
 |---|---|
@@ -1098,7 +1107,7 @@ the id for its link. Right `library:read`, flag `md_agreed`.
 
 - It is the newest one that **this** call made. A later call may have made the next version; that one is the later call's.
 - `langs` are the languages of the card, in its order. No name, word or number of the agreement is in the answer.
-- `agreed_at` is the `agreed_at` that the relay sent, in UTC. An app whose own deal has a later one waits: this version is not
+- `agreed_at` is when both had said yes, as the relay sent it (`yes_at`, else `agreed_at`), in UTC. An app whose own deal has a later one waits: this version is not
   the one its person sees, unless nothing but the moment changed (then no new version is written).
 - `taken_back`: nothing of the call is agreed any more. A new yes in the call makes a new agreement, and then that is told.
 - `404` while nothing is saved (the relay saves ten seconds after the yes, or at the end of the call: ask again), for every
