@@ -242,6 +242,12 @@ final class ReadForFacts
         return $this->spending->readable((int) $file->user_id, $this->door($file)->unreadCalls());
     }
 
+    /** Whether a call that was read can be read once more, to its end. If not, its first reading stays as it is. */
+    public function canReadAgain(CaptureSession $session, Transcript $transcript): bool
+    {
+        return $this->spending->readable((int) $session->user_id, [['capture_session_id' => (string) $session->id, 'transcript_id' => (string) $transcript->id, 'ms' => ProjectFacts::length($session)]], again: true) !== [];
+    }
+
     /**
      * @param  list<int>  $ms  how long each call is
      * @return array{calls: int, minutes: int, usd: float}

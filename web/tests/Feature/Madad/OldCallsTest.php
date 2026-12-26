@@ -456,3 +456,38 @@ it('offers no call that is too long for what one call may cost, and says how man
     readJobRun();
     expect($this->model->asked)->toBe(2)->and(oldCallsAsk($w)->json('data'))->toMatchArray(['done' => 2, 'too_long' => 3]);
 });
+
+it('asks for no answer that would be paid and not reach the end: what was read stays', function (int $minutes, int $cost, bool $asks) {
+    $w = oldCallsFile(0);
+    // Only a promise is kept without knowing who made it.
+    $w['calls'][] = oldCall($w, 2, [...oldCallsTwoVoices(), ['A', 'I will send the contract.']], minutes: $minutes);
+    $kept = fn (): array => ClientFact::query()->orderBy('kind')->pluck('kind')->all();
+    oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 1.0])->assertSuccessful();
+    readJobRun();
+    $call = $w['calls'][0];
+    expect($kept())->toBe(['promise'])->and($this->model->asked)->toBe(1);
+    spendBooked($w, 'client_call_facts', $cost, $call['session']);
+
+    $answer = ['recording_id' => $call['session']->id, 'voice' => 'A', 'usd' => 1.0];
+    expect(oldCallsAsk($w)->json('data.questions'))->toHaveCount($asks ? 1 : 0);
+    // A page that still shows the question from before.
+    $asks ? oldCallsAsk($w, '/voice', $answer)->assertSuccessful() : oldCallsAsk($w, '/voice', $answer)->assertConflict()->assertJson(['code' => 'too_long']);
+    readJobRun();
+    expect($this->model->asked)->toBe($asks ? 2 : 1)->and(count($kept()))->toBe($asks ? 3 : 1);
+})->with(['75 minutes, read for 49 cents' => [75, 49, true], '90 minutes, read for 58 cents' => [90, 58, false], 'a short one that was dear' => [10, 75, false]]);
+
+it('counts the lines of a call too: one of 150 minutes in which much was said cannot be read to its end', function (int $lines, int $tooLong) {
+    $w = oldCallsFile(0);
+    oldCall($w, 2, [...READ_CALL_JOB, ...array_fill(0, $lines - count(READ_CALL_JOB), ['Client', 'I see.'])], minutes: 150);
+
+    expect(oldCallsAsk($w)->json('data'))->toMatchArray(['too_long' => $tooLong])->toHaveKey('price.calls', 1 - $tooLong);
+})->with([[1800, 0], [2700, 1]]);
+
+it('says of a call that stopped at the limit only that it is too long, also when a word of it was corrected', function () {
+    $w = oldCallsFile(1);
+    $call = $w['calls'][0];
+    spendBooked($w, 'client_call_facts', 149, $call['session']);
+    ClientFactSource::query()->create(['client_id' => $w['client']->id, 'source_type' => 'call', 'capture_session_id' => $call['session']->id, 'transcript_id' => $call['transcript']->id, 'state' => 'failed', 'reason' => 'changed']);
+
+    expect(oldCallsAsk($w)->json('data'))->toMatchArray(['failed' => [], 'too_long' => 1, 'offer' => null]);
+});

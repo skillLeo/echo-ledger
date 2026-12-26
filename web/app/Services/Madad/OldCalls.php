@@ -58,21 +58,23 @@ final readonly class OldCalls
         $done = $waiting = 0;
         $failed = [];
         $waitsFor = null;
-        foreach ($this->door->howFar() as ['state' => $state, 'reason' => $reason, 'calls' => $calls]) {
-            // Corrected words are looked at again by code: the call was read. Without a day it was never asked for. One that has cost
-            // what a call may cost is one of `too_long`.
+        $unread = $this->reading->unread($this->file);
+        $tooLong = array_values(array_diff(array_column($this->door->unreadCalls(), 'capture_session_id'), array_column($unread, 'capture_session_id')));
+        $unread = array_column($unread, 'ms');
+        foreach ($this->door->howFar($tooLong) as ['state' => $state, 'reason' => $reason, 'calls' => $calls]) {
+            // Corrected words are looked at again by code: the call was read. Without a day it was never asked for. One of
+            // `too_long` is only that, whatever stopped it.
             if (in_array($state, ['waiting', 'reading'], true) && $reason !== 'edited') {
                 $waiting += $calls;
                 $waitsFor = ['money' => 'credits', 'key' => 'ai'][$reason] ?? $waitsFor;
-            } elseif ($state === 'failed' && ! in_array($reason, ['stopped', 'limit'], true)) {
+            } elseif ($state === 'failed' && $reason !== 'stopped') {
                 $why = self::WHY[$reason] ?? 'try_again';
                 $failed[$why] = ($failed[$why] ?? 0) + $calls;
             } elseif ($state !== 'failed' && $reason !== 'date') {
                 $done += $calls;
             }
         }
-        $refusal = $this->refusal();
-        $unread = array_column($this->reading->unread($this->file), 'ms');
+        $refusal = $this->refusal($unread);
         $left = $this->left();
         $asked = $this->asksAlready();
 
@@ -81,7 +83,7 @@ final readonly class OldCalls
             'offer' => $refusal !== null || $asked ? null : self::offer($unread, $this->pays()),
             'credits_left_usd' => $left,
             'left_out' => $this->leftOut(),
-            'too_long' => count($this->door->unreadCalls()) - count($unread),
+            'too_long' => count($tooLong),
             'done' => $done,
             'waiting' => $waiting,
             'asked' => $asked,
@@ -171,6 +173,9 @@ final readonly class OldCalls
             if ($refusal !== null) {
                 throw $refusal;
             }
+            if (! $this->reading->canReadAgain($recording, $words)) {
+                throw new ApiError(409, 'too_long', 'This call is too long to be read once more. What was read stays.');
+            }
             if (self::again($recording) > $usd) {
                 throw $this->priceChanged(null);
             }
@@ -181,11 +186,15 @@ final readonly class OldCalls
         throw new ApiError(409, 'being_read', 'This call is being read right now. Answer again when it is done.');
     }
 
-    /** Why no call of this file can be read now, or null. The words are for the person. */
-    private function refusal(): ?ApiError
+    /**
+     * Why no call of this file can be read now, or null. The words are for the person.
+     *
+     * @param  list<int>|null  $unread  how long each unread call is, when that was looked up already
+     */
+    private function refusal(?array $unread = null): ?ApiError
     {
         $why = $this->credits->whyNot($this->file, 'AI notes are off for this project. Turn them on to read its calls.');
-        $newest = array_slice(array_column($this->reading->unread($this->file), 'ms'), 0, 1);
+        $newest = array_slice($unread ?? array_column($this->reading->unread($this->file), 'ms'), 0, 1);
         // The credits pay the newest call, and Madad's own month does not: nobody is told that credits are missing.
         $isMonth = $why === null && $newest !== [] && self::offer($newest, $this->left()) !== null && self::offer($newest, $this->pays()) === null;
 
@@ -272,7 +281,8 @@ final readonly class OldCalls
         $recording = CaptureSession::acrossPeople()->whereKey($recordingId)
             ->where(['client_id' => $this->file->id, 'workspace_id' => $this->file->workspace_id, 'user_id' => $this->file->user_id])->first();
         $words = $recording?->finalTranscript()->first();
-        if ($recording === null || $words === null || ! self::hasTwo($words)) {
+        // An answer that would be paid and not reach the end is not asked for: what was read stays.
+        if ($recording === null || $words === null || ! self::hasTwo($words) || ($wasRead && ! $this->reading->canReadAgain($recording, $words))) {
             return null;
         }
         $lines = array_filter(Lines::ofCall($words->segments ?? []), static fn (Line $line): bool => $line->clear);

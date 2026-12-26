@@ -9,18 +9,21 @@ use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\MadadCall;
+use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\Assist\AssistPlans;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\Sentences;
+use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\SettingsRepository;
 use App\Services\Usage\UsagePeriod;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * What Madad's AI may cost us, in US cents (config/madad.php, MA-04d): one call all together, its checks while it runs and its
@@ -87,17 +90,21 @@ final readonly class Spending
 
     /**
      * Those of [$calls] that can be read to their end for what one call may cost: with what each of them cost already, and with
-     * its last question at its highest price.
+     * its last question at its highest price. The longer of its minutes and its lines counts. One that was read already and is
+     * read [$again] costs as much as it did, if that was more: its first reading goes with the first part of the second.
      *
-     * @template T of array{capture_session_id: string, ms: int}
+     * @template T of array{capture_session_id: string, transcript_id: string, ms: int}
      *
      * @param  list<T>  $calls
      * @return list<T>
      */
-    public function readable(int $userId, array $calls): array
+    public function readable(int $userId, array $calls, bool $again = false): array
     {
-        $cost = $given = [];
-        foreach (array_chunk(array_column($calls, 'capture_session_id'), 1000) as $ids) {
+        $cost = $given = $lines = [];
+        $count = DB::connection()->getDriverName() === 'sqlite' ? 'json_array_length' : 'json_length';
+        foreach (array_chunk($calls, 1000) as $some) {
+            $ids = array_column($some, 'capture_session_id');
+            $lines += Transcript::query()->whereKey(array_column($some, 'transcript_id'))->selectRaw("id, {$count}(segments) as spoken")->toBase()->pluck('spoken', 'id')->all();
             $cost += $this->booked($userId, [CallTicket::USE_CASE, self::READING])->whereIn('capture_session_id', $ids)
                 ->groupBy('capture_session_id', 'use_case')->selectRaw('capture_session_id, use_case, sum(cost_usd) as usd')->toBase()->get()
                 ->groupBy('capture_session_id')->map(static fn ($rows): array => $rows->pluck('usd', 'use_case')->all())->all();
@@ -105,12 +112,14 @@ final readonly class Spending
         }
         ['most' => $most, 'usual' => $usual] = config('madad.MA-04d.after_call_question');
 
-        return array_values(array_filter($calls, function (array $call) use ($cost, $given, $most, $usual): bool {
+        return array_values(array_filter($calls, function (array $call) use ($cost, $given, $lines, $again, $most, $usual): bool {
             $of = $cost[$call['capture_session_id']] ?? [];
-            $checks = self::cents((float) ($of[CallTicket::USE_CASE] ?? 0));
-            $left = (int) config('madad.MA-04d.ticket_cents') - self::cents((float) ($of[self::READING] ?? 0)) - $this->mostOfChecks($given[$call['capture_session_id']] ?? null, $checks);
+            $read = self::cents((float) ($of[self::READING] ?? 0));
+            $left = (int) config('madad.MA-04d.ticket_cents') - $read - $this->mostOfChecks($given[$call['capture_session_id']] ?? null, self::cents((float) ($of[CallTicket::USE_CASE] ?? 0)));
+            $parts = 1 + max(0, (int) ceil(((int) ($lines[$call['transcript_id']] ?? 0) - CallReader::PART) / (CallReader::PART - CallReader::COMMON)));
+            $whole = max(100 * ReadForFacts::priceFor([$call['ms']])['usd'], $parts * $usual, $again ? $read : 0);
 
-            return max(0, 100 * ReadForFacts::priceFor([$call['ms']])['usd'] - $usual) + $most <= $left;
+            return max(0, $whole - $usual) + $most <= $left;
         }));
     }
 

@@ -1847,12 +1847,13 @@ final class ProjectFacts
     /**
      * How many calls and voice notes of this file are how far, by their state and the fixed word beside it.
      *
+     * @param  list<string>  $without  recordings that are not counted here
      * @return list<array{state: string, reason: string|null, calls: int}>
      */
-    public function howFar(): array
+    public function howFar(array $without = []): array
     {
         return array_values($this->rows(ClientFactSource::class)->whereIn('capture_session_id', $this->rows(CaptureSession::class)->select('id'))
-            ->toBase()->groupBy('state', 'reason')->orderBy('state')->orderBy('reason')->selectRaw('state, reason, count(*) as calls')->get()
+            ->whereNotIn('capture_session_id', $without)->toBase()->groupBy('state', 'reason')->orderBy('state')->orderBy('reason')->selectRaw('state, reason, count(*) as calls')->get()
             ->map(static fn (object $row): array => ['state' => (string) $row->state, 'reason' => $row->reason === null ? null : (string) $row->reason, 'calls' => (int) $row->calls])->all());
     }
 
