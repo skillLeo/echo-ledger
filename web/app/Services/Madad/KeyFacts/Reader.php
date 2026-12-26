@@ -1089,8 +1089,8 @@ final class Reader
     }
 
     /**
-     * Digits behind an "and" that belong to the number before it: "38 thousand and 880", "2 million and 500 thousand", ألف
-     * و50 ريال. Only a part smaller than the last thousand, and from a hundred on, right behind its و, or before money. What
+     * Digits behind an "and" that belong to the number before it: "38 thousand and 880", "2 million and 500 thousand", "4 thousand
+     * and 5 hundred", ألف و50 ريال. Only a part smaller than the last thousand, and from a hundred on, right behind its و, or before money. What
      * has a percent, a length of time, an hour or a month behind it is a number of its own: 50 ألف و3 شهور.
      */
     private function digitsGoOn(int $at, int|float|null $lastScale): bool
@@ -1100,9 +1100,13 @@ final class Reader
             return false;
         }
         $own = $this->look($at + 1);
-        $scaled = $own !== null && $own[0] === 'scale';
-        $value = $scaled ? $read[0] * $own[1] : $read[0];
-        $next = $scaled ? $at + 2 : $at + 1;
+        $size = match ($own[0] ?? '') {
+            'scale' => $own[1],
+            'hundred' => 100,
+            default => null,
+        };
+        $value = $read[0] * ($size ?? 1);
+        $next = $size === null ? $at + 1 : $at + 2;
 
         return $value < $lastScale && ! $this->isAny(['percent', 'duration', 'clock_after', 'month'], $next) && $this->partOfDay($next) === null
             && ($value >= 100 || $this->toks[$at]->gap === '' || $this->at('currency', $next) !== null);

@@ -52,6 +52,8 @@ pub enum Or {
     Said,
     /// "200 and 50 dirhams" is 250, or two prices.
     Two,
+    /// "4000 and 5 hundred riyals" is 4,500, as it is in words. Two prices only when somebody says so, whatever the other ear wrote.
+    Hundreds,
 }
 
 /// "500 reels": films, or riyals.
@@ -1979,14 +1981,18 @@ impl<'a> Reader<'a> {
         !arabic || !single || self.look(j + 1).is_some_and(|k| matches!(k.kind, K::Hundred | K::Scale))
     }
 
-    /// Digits behind an "and" that belong to the number before it: "38 thousand and 880", "2 million and 500 thousand", ألف
-    /// و50 ريال. Only a part smaller than the last thousand, and from a hundred on, right behind its و, or before money. What
+    /// Digits behind an "and" that belong to the number before it: "38 thousand and 880", "2 million and 500 thousand", "4 thousand
+    /// and 5 hundred", ألف و50 ريال. Only a part smaller than the last thousand, and from a hundred on, right behind its و, or before money. What
     /// has a percent, a length of time, an hour or a month behind it is a number of its own: 50 ألف و3 شهور.
     fn digits_go_on(&self, at: usize, last_scale: Option<f64>) -> bool {
         let (Some(scale), Some((digits, _))) = (last_scale, read_digits(self.word(at))) else { return false };
         let b = self.b;
-        let own = self.look(at + 1).filter(|k| k.kind == K::Scale);
-        let (value, next) = own.map_or((digits, at + 1), |k| (digits * k.v, at + 2));
+        let own = self.look(at + 1).and_then(|k| match k.kind {
+            K::Scale => Some(k.v),
+            K::Hundred => Some(100.0),
+            _ => None,
+        });
+        let (value, next) = own.map_or((digits, at + 1), |size| (digits * size, at + 2));
         let has = |p: &Phrases| p.at(&self.toks, next, false).is_some();
         let other = [&b.percent, &b.duration, &b.clock_after, &b.month].into_iter().any(has) || self.part_of_day(next).is_some();
         value < scale && !other && (value >= 100.0 || self.toks[at].gap.is_empty() || has(&b.currency))
@@ -2322,41 +2328,53 @@ impl<'a> Reader<'a> {
             || [&b.weekday, &b.month, &b.day, &b.prayer, &b.am, &b.pm, &b.night].iter().any(|list| when(list))
     }
 
-    /// "200 and 50 dirhams", "7,000, 200 rupees". Not between two ends.
+    /// "200 and 50 dirhams", "7,000, 200 rupees", "4000 and 5 hundred riyals". Not between two ends.
     fn two_or_one(&self, a: &Fact, b: &Fact, (last, first, end): (usize, usize, usize)) -> Option<Pieces> {
         let digits = |n: usize| self.toks.get(n).filter(|t| first_is_digit(&t.word) && !t.word.starts_with('0')).and_then(|t| Some(read_digits(&t.word)?.0)).filter(|v| is_int(*v));
         // ميتين و50,000: Arabic has a word for two hundred
         let word = || self.look(last).filter(|k| self.lang == "ar" && matches!(k.kind, K::Hundred | K::Hundreds)).map(|k| k.v);
-        let x = digits(last).or_else(word).filter(|x| a.kind == "number" && a.value.num() == Some(*x) && a.start == self.toks[last].start as i64)?;
-        let y = digits(first)?;
-        let times = b.value.num()? / y; // 200 and 50 thousand
+        let x = digits(last).or_else(word).filter(|x| a.value.num() == Some(*x))?;
+        // "5 hundred", "five hundred and fifty" and خمسمئة: the hundreds as they are said, and "four thousand and five hundred" is one number
+        let said = b.value.num()?;
+        let hundreds_said = self.number(first).filter(|n| n.value == said && (100.0..1000.0).contains(&said) && digits(first) != Some(said) && py_mod(x, 1000.0) == 0.0 && matches!(b.kind.as_str(), "amount" | "number"));
+        // "SAR 4000 and 5 hundred", which the other ear may write "SAR 4,000 and 500"
+        let begins = a.start == self.toks[last].start as i64;
+        let coin_in_front = a.kind == "amount" && !begins && py_mod(x, 1000.0) == 0.0 && (100.0..1000.0).contains(&said) && (b.kind == "number" || b.kind == "amount" && crate::compare::same_money(a, b));
+        if !(a.kind == "number" && begins || coin_in_front) {
+            return None;
+        }
+        let start = self.token_at(a.start).map_or(last, |n| n.min(last));
+        let y = if hundreds_said.is_some() { said } else { digits(first)? };
+        let times = said / y; // 200 and 50 thousand
         let hundreds = py_mod(x, 100.0) == 0.0;
         // Everybody says "and" inside "two hundred and fifty", only Arabic also inside "two thousand and five hundred".
         let (whole, usual) = if py_mod(x, 1000.0) == 0.0 && y < 1000.0 && times == 1.0 || hundreds && y < 100.0 && (times == 1.0 || x < 1000.0 && times >= 1000.0) {
-            (x + y, y < 100.0 || self.lang == "ar")
+            (x + y, y < 100.0 || self.lang == "ar" || hundreds_said.is_some())
         } else if hundreds && x < 1000.0 && py_mod(y, 1000.0) == 0.0 && y < 100_000.0 && times == 1.0 {
             (x * 1000.0 + y, y >= 10_000.0) // "500 and 2,000 dirhams" are two prices more often than 502,000
         } else {
             return None;
         };
         let gap = |n: usize| self.toks.get(n).map_or("", |t| strip(&t.gap));
-        let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And);
+        let and = first == last + 2 && self.look(last + 1).is_some_and(|k| k.kind == K::And) || hundreds_said.is_some() && first == last + 1 && self.look(first).is_some_and(|k| k.and);
         let behind = end + if b.coin.is_some() { 2 } else { 1 };
         let between = |n: usize| lists().between.contains(self.word(n));
-        if !(and || first == last + 1) || last > 0 && between(last - 1) || between(behind) || between(behind + 1) {
+        if !(and || first == last + 1) || start > 0 && between(start - 1) || between(behind) || between(behind + 1) {
             return None;
         }
-        // Urdu has no "and" inside a number.
-        let close = and && usual && gap(last + 1).is_empty() && gap(first).is_empty() && (self.lang != "ur" || self.toks[last + 1].latin);
+        // Urdu has no "and" inside a number, but for the hundreds behind a thousand.
+        let close = and && usual && gap(last + 1).is_empty() && gap(first).is_empty() && (self.lang != "ur" || self.toks[last + 1].latin || hundreds_said.is_some());
         let ends = || self.ends_part(behind) || gap(first) != "." && (self.b.per.at(&self.toks, behind, false).is_some() || self.b.whole_price.contains(self.word(behind)) || self.b.limits.clause.contains(self.word(behind)));
         let listed = last > 0 && digits(last - 1).is_some() && !gap(last).is_empty();
-        let apart = || first == last + 1 && (gap(first).is_empty() || x >= 1000.0 && matches!(gap(first), "," | "،" | ".")) && !listed && ends();
+        let apart = || first == last + 1 && (gap(first).is_empty() || x >= 1000.0 && matches!(gap(first), "," | "،" | ".")) && !listed && (hundreds_said.is_some() && gap(first).is_empty() || ends());
+        // "I can give you 4000 and 5 hundred tomorrow", and not "4000 and 5 hundred chairs"
+        let no_count = || hundreds_said.is_some() && !self.thing_after(end);
         Some(Pieces {
-            at: (a.start, self.toks[first].end as i64),
+            at: (self.toks[last].start as i64, self.toks[hundreds_said.as_ref().map_or(first, |n| n.next - 1)].end as i64),
             value: whole * times,
             written: self.in_one_piece([last, first], whole),
-            alone: (b.kind == "amount" || b.coin.is_some()) && (close || apart()),
-            or: Or::Two,
+            alone: (b.kind == "amount" || b.coin.is_some() || no_count()) && (close || apart()),
+            or: if hundreds_said.is_some() { Or::Hundreds } else { Or::Two },
         })
     }
 
@@ -3998,6 +4016,13 @@ pub(crate) fn is_changed_by_a_letter(toks: &[Token], i: usize) -> bool {
 /// Money that has three digits after its point in one country and none in another one: a dinar with no country.
 pub fn has_maybe_three_decimals(unit: &str) -> bool {
     lists().three_decimals_maybe.contains(unit)
+}
+
+/// The word for this coin that is an ordinary one too, as an ear wrote it: the "reels" of "1,200 reels" for a riyal.
+pub fn maybe_coin(words: &str, unit: &str) -> Option<String> {
+    let lang = guess_lang(words);
+    let coins = &book(lang).late_money.1;
+    tokens(words, lang).into_iter().rfind(|t| coins.get(&t.word).is_some_and(|coin| coin == unit)).map(|t| t.text)
 }
 
 /// A dinar with no country and three digits after the point, "750.000 دينار": 750,000 in Iraq and 750 in Kuwait. The smaller one.
