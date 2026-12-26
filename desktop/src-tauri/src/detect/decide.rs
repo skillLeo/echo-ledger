@@ -206,6 +206,8 @@ pub struct CallTracker {
     candidate_pid: Option<u32>,
     recorded: Option<(u32, SourceApp)>,
     adopted: Option<u32>,
+    /// Since when the adopted tree has let go of the microphone.
+    adopted_free: Option<u64>,
     /// The calls stopped by hand that go on, the newest last: never started again by themselves until they are over
     /// ([`NEW_CALL_AFTER_MS`]). They keep no other call from being recorded.
     left: Vec<Left>,
@@ -221,7 +223,7 @@ impl Default for CallTracker {
 
 impl CallTracker {
     pub fn new() -> Self {
-        Self { machine: MicUseStateMachine::new(START_AFTER_MS, STOP_AFTER_MS), candidate_pid: None, recorded: None, adopted: None, left: Vec::new(), running: false }
+        Self { machine: MicUseStateMachine::new(START_AFTER_MS, STOP_AFTER_MS), candidate_pid: None, recorded: None, adopted: None, adopted_free: None, left: Vec::new(), running: false }
     }
 
     pub fn state(&self) -> MicUseState {
@@ -240,6 +242,7 @@ impl CallTracker {
     /// when that tree releases the microphone.
     pub fn adopt(&mut self, root_pid: u32) {
         self.adopted = Some(root_pid);
+        self.adopted_free = None;
     }
 
     /// The person's Record started a recording for the tree: its call decides from now on when that ends, never one that was
@@ -251,7 +254,7 @@ impl CallTracker {
             self.machine.record(SourceApp::Other);
             self.candidate_pid = Some(root_pid);
             self.recorded = Some((root_pid, SourceApp::Other));
-            self.adopted = Some(root_pid);
+            self.adopt(root_pid);
         }
         self.running = true;
     }
@@ -306,6 +309,7 @@ impl CallTracker {
         self.candidate_pid = None;
         self.recorded = None;
         self.adopted = None;
+        self.adopted_free = None;
         self.left.clear();
         self.running = false;
     }
@@ -324,8 +328,15 @@ impl CallTracker {
     }
 
     pub fn tick(&mut self, now_ms: u64, trees: &[TreeAudio], verdicts: &[Verdict]) -> Option<MicUseEvent> {
-        if self.adopted.is_some_and(|pid| !holds_mic(trees, pid)) {
-            self.adopted = None;
+        if let Some(pid) = self.adopted {
+            let free_ms = self.adopted_free.map_or(0, |since| now_ms.saturating_sub(since));
+            self.adopted_free = if holds_mic(trees, pid) { None } else { self.adopted_free.or(Some(now_ms)) };
+            // While another call is recorded, a moment without the microphone is still the same call.
+            let waits = self.recorded().is_some_and(|(recorded, _)| recorded != pid) && free_ms < NEW_CALL_AFTER_MS;
+            if self.adopted_free.is_some() && !waits {
+                self.adopted = None;
+                self.adopted_free = None;
+            }
         }
         self.left.retain_mut(|l| {
             let free_ms = l.free_since.map_or(0, |since| now_ms.saturating_sub(since));
