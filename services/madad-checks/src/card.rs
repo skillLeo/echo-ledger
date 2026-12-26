@@ -147,6 +147,15 @@ impl What {
         }
     }
 
+    /// The value of before, that both sides know.
+    pub fn before(&self) -> Option<&Worth> {
+        match self {
+            What::Deal { agreed, .. } => Some(agreed),
+            What::SameCall { before, .. } => Some(before),
+            _ => None,
+        }
+    }
+
     /// Another value than before for the same thing: in the file, or earlier in this call.
     pub fn is_a_value_before(&self) -> bool {
         matches!(self, What::Deal { .. } | What::SameCall { .. })

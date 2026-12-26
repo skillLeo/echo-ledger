@@ -321,12 +321,12 @@ fn is_our_slip(known: &Known, open: &Open) -> bool {
 }
 
 /// A line with numbers that no first look has read. Nobody knows what they were about.
-pub(super) fn is_unread(seen: &Seen) -> bool {
+fn is_unread(seen: &Seen) -> bool {
     seen.is_spoken() && seen.answer().is_none() && seen.numbers().next().is_some()
 }
 
 /// The numbers of the line as values that can be compared with `like`: a bare one may be anything.
-pub(super) fn read_like(known: &Known, seen: &Seen, like: &Worth) -> Vec<Worth> {
+fn read_like(known: &Known, seen: &Seen, like: &Worth) -> Vec<Worth> {
     let read = seen.numbers().map(|(_, fact)| match fact.kind.as_str() {
         "number" => Worth { value: fact.value.clone(), ..like.clone() },
         _ => in_code(known, fact),

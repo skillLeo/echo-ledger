@@ -898,6 +898,14 @@ fn an_urdu_name_is_known_with_its_other_endings() {
     // Each price stays with its own thing, and a thing that is not there stays one.
     assert_eq!(refused("ہم نے کرسیوں کے لیے 800 ریال طے کیے تھے۔"), Some(Reason::Place));
     assert_eq!(refused("ہم نے الماریوں کے لیے 800 ریال طے کیے تھے۔"), Some(Reason::Place));
+    // Two things whose names differ only by what could be an ending: the price of one never passes for the other.
+    let (cards, cartons) = (topic("t-cards", "Cards", "البطاقات", "کارٹ"), topic("t-cartons", "Cartons", "الكراتين", "کارٹون"));
+    let allowed = Allowed::new(&world().today).value_for(Part::Agreed, &riyals(800), &[cards]).value_for(Part::Agreed, &riyals(300), &[cartons]);
+    let refused = |text: &str| check(&Sentence::new(Lang::Ur, text), &allowed, &[]).err();
+    assert_eq!(refused("ہم نے کارٹ کے لیے 800 ریال طے کیے تھے۔"), None);
+    assert_eq!(refused("ہم نے کارٹون کے لیے 300 ریال طے کیے تھے۔"), None);
+    assert_eq!(refused("ہم نے کارٹون کے لیے 800 ریال طے کیے تھے۔"), Some(Reason::Place));
+    assert_eq!(refused("ہم نے کارٹ کے لیے 300 ریال طے کیے تھے۔"), Some(Reason::Place));
 }
 
 /// A table with a wrong name would be empty, and an empty table finds nothing.
