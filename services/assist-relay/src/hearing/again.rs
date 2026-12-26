@@ -657,6 +657,7 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
         },
         start_ms: i64::try_from(of.start_ms).map_err(|_| None)?,
         end_ms: i64::try_from(of.end_ms).map_err(|_| None)?,
+        said_ms: said_ms(fact, of),
         language: lang.to_owned(),
         english_inside: super::compare::has_english_inside(of.heard),
         ear1: ear(family(of.known.ear1.as_deref()), of.heard),
@@ -666,6 +667,13 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
         round: open.round,
     };
     Ok(place_of.at(&Doubt::new(&fact.kind, ear1, place)))
+}
+
+/// When ear 1 heard this fact. The whole line stands there when nobody knows it, and that says nothing.
+fn said_ms(fact: &Fact, of: &Of<'_>) -> Option<(i64, i64)> {
+    let [from, to] = fact.sound.filter(|sound| *sound != [of.start_ms, of.end_ms])?;
+    let is_in_line = of.start_ms <= from && from < to && to <= of.end_ms;
+    is_in_line.then_some((i64::try_from(from).ok()?, i64::try_from(to).ok()?))
 }
 
 fn is_said(reading: &Reading) -> bool {
@@ -1211,6 +1219,10 @@ impl Clips for Cut {
     ) -> Pending<'_, Option<madad_engines::Clip>> {
         Box::pin(std::future::ready(self.part(from_ms, to_ms)))
     }
+
+    fn begins_ms(&self, _: engines_again::Side, from_ms: i64) -> i64 {
+        from_ms.max(self.from_ms)
+    }
 }
 
 // ---- the loops of one call ----
@@ -1576,6 +1588,25 @@ mod tests {
             "nobody is remembered for longer than a day"
         );
         assert_eq!(same_day.micro_usd(), 0);
+    }
+
+    /// The app writes the whole line where it does not know when a fact was said, and a place outside of the line is none.
+    #[test]
+    fn the_moment_of_a_fact_is_known_only_inside_of_its_line() {
+        let known = Known::default();
+        let of = Of { side: Side::Them, start_ms: 2_000, end_ms: 4_000, lang: Some("en"), heard: "It is 5000 now.", known: &known };
+        let fact = |sound: Option<[u64; 2]>| Fact { sound, ..serde_json::from_value(json!({"id": "them-1/f1", "kind": "number", "value": 5000, "state": "held", "in_shown": [6, 9]})).unwrap() };
+        for (sound, want) in [
+            (Some([2_500, 3_000]), Some((2_500, 3_000))),
+            (Some([2_000, 3_000]), Some((2_000, 3_000))),
+            (Some([2_000, 4_000]), None),
+            (Some([500, 1_000]), None),
+            (Some([3_500, 4_001]), None),
+            (Some([3_000, 3_000]), None),
+            (None, None),
+        ] {
+            assert_eq!(said_ms(&fact(sound), &of), want, "{sound:?}");
+        }
     }
 
     #[test]

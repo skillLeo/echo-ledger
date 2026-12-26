@@ -137,7 +137,7 @@ struct Reply {
 }
 
 enum Said {
-    Words(String),
+    Words(place::Written),
     Chose(Choice),
     /// No vote, in one word.
     Nothing(&'static str),
@@ -420,7 +420,7 @@ impl<'a> Round<'a> {
         let [one, two] = readings;
         let mut is_only_a_no = false;
         let vote = match reply.said {
-            Said::Words(text) => match place::heard_at(self.place, &text) {
+            Said::Words(written) => match place::heard_at(self.place, &written) {
                 Ok(heard) => {
                     is_only_a_no = heard.is_only_a_no;
                     Ok(heard.vote)
@@ -587,7 +587,8 @@ fn ask_engine<'a>(engine: Arc<dyn ClipEngine>, place: &'a Place, call: InCall<'a
         let asked = async {
             let Told { sent, answer } = engine.hear_and_tell(&clip, &ask).await;
             let heard = answer.map_err(|error| (error, if sent { Bill::AtLeast(0) } else { Bill::Nothing }))?;
-            Ok((Said::Words(heard.text), heard.cost_micro_usd))
+            let begins_ms = call.clips.begins_ms(place.side, place.sound(longer).0);
+            Ok((Said::Words(place::Written::new(heard.text, &heard.words, begins_ms, clip.ms())), heard.cost_micro_usd))
         };
         paid(call.limit, highest, &price, asked).await
     })

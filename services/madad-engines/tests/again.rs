@@ -18,7 +18,7 @@ use madad_core::value::Value;
 use madad_engines::again::{
     Again, Checking, Clips, Clock, Done, Ear, Highest, InCall, Limit, Place, Side, State, Why, sound_alike,
 };
-use madad_engines::engine::Pending;
+use madad_engines::engine::{Pending, Word};
 use madad_engines::info::Info;
 use madad_engines::judge::{Bill, MAX_OUTPUT_TOKENS, NoVerdict};
 use madad_engines::price::{Price, Rate};
@@ -123,6 +123,25 @@ fn words(text: &str) -> Says {
     Says::Words(text.to_owned())
 }
 
+/// "|300 The price |900 is": the words of an answer with their times in the clip. A mark says when the next word begins, and each word lasts 200
+/// ms. Without a mark at its beginning the engine gives no times.
+fn with_times(marked: &str) -> (String, Vec<Word>) {
+    let mut at = None;
+    let (mut said, mut words) = (Vec::new(), Vec::new());
+    for word in marked.split_whitespace() {
+        if let Some(ms) = word.strip_prefix('|') {
+            at = Some(ms.parse::<u64>().unwrap());
+            continue;
+        }
+        said.push(word);
+        if let Some(start_ms) = at {
+            at = Some(start_ms + 200);
+            words.push(Word { text: word.to_owned(), start_ms, end_ms: start_ms + 200, confidence: None });
+        }
+    }
+    if words.is_empty() { (marked.to_owned(), words) } else { (said.join(" "), words) }
+}
+
 /// What an engine or a judge was asked.
 #[derive(Clone, Debug)]
 struct Asked {
@@ -178,17 +197,20 @@ impl ClipEngine for Pretend {
         Box::pin(async move {
             let asked = Asked { at: self.clock.now_ms(), clip_ms: clip.ms(), texts: Vec::new(), names: ask.terms.len() };
             match self.next(asked).await {
-                Says::Words(text) => Ok(Heard {
-                    engine: self.info.id,
-                    model: "pretend",
-                    text,
-                    words: Vec::new(),
-                    confidence: None,
-                    ms: 0,
-                    billed_ms: clip.ms(),
-                    cost_micro_usd: self.info.price.sound_cost(clip.ms(), 0),
-                    terms_dropped: 0,
-                }),
+                Says::Words(text) => {
+                    let (text, words) = with_times(&text);
+                    Ok(Heard {
+                        engine: self.info.id,
+                        model: "pretend",
+                        text,
+                        words,
+                        confidence: None,
+                        ms: 0,
+                        billed_ms: clip.ms(),
+                        cost_micro_usd: self.info.price.sound_cost(clip.ms(), 0),
+                        terms_dropped: 0,
+                    })
+                }
                 Says::Fails(error) => Err(error),
                 Says::Never => unreachable!("nobody waits so long"),
             }
@@ -259,6 +281,8 @@ impl Judge for Pretend {
 #[derive(Default)]
 struct Sound {
     gone: bool,
+    /// The call has no older sound than this.
+    oldest_ms: i64,
     asked: Mutex<Vec<(Side, i64, i64)>>,
 }
 
@@ -270,6 +294,10 @@ impl Clips for Sound {
         let tenths = usize::try_from((to_ms - from_ms) / 100).unwrap();
         let clip = Some(SILENCE.get(tenths).cloned().unwrap_or_else(|| Clip::new(vec![0; tenths * 1_600])));
         Box::pin(std::future::ready(clip.filter(|_| !self.gone)))
+    }
+
+    fn begins_ms(&self, _: Side, from_ms: i64) -> i64 {
+        from_ms.max(self.oldest_ms)
     }
 }
 
@@ -351,6 +379,7 @@ fn place(lang: &str, one: &str, two: &str) -> Place {
         side: Side::Them,
         start_ms: 20_000,
         end_ms: 22_000,
+        said_ms: None,
         language: lang.into(),
         english_inside: false,
         ear1: ear("soniox", one),
@@ -1083,7 +1112,8 @@ fn a_line_that_is_only_a_number_can_be_corrected_by_a_number_alone() {
         ("en", "Nine thousand.", "Five thousand people were there.", None),
         ("en", "Nine thousand.", "Five thousand. Six thousand.", None),
         ("en", "Nine thousand.", "On Friday.", None),
-        ("en", "The price is nine thousand.", "Five thousand.", None),
+        // Another number of the same sort is always asked (decided on 26 December), also when nothing else of the line is there.
+        ("en", "The price is nine thousand.", "Five thousand.", Some("Five thousand")),
     ] {
         let place = Place { quiet: true, ..place(lang, one, one) };
         let done = Bench::new().engine("gpt-transcribe", [(300, words(heard))]).listen(&place).0;
@@ -1640,4 +1670,113 @@ fn a_quiet_check_asks_another_family_when_the_third_engine_is_down() {
     assert_eq!((done.news.state, done.news.why, done.news.tries, told.len()), (State::NotChecked, Some(Why::NoOtherEar), 1, 0));
     assert!(bench.asked("gemini-3.8-flash").is_empty());
     assert_eq!(done.news.readings[0].ears, 2, "what both ears heard is still told");
+}
+
+// ---------------------------------------------------------------- the times of the words
+
+/// A line that both ears wrote like this, with a check that nobody sees. The number was said at these milliseconds of the call; a normal clip of
+/// the line begins at 19,700.
+fn said_at(lang: &str, line: &str, said_ms: Option<(i64, i64)>) -> Place {
+    Place { quiet: true, said_ms, end_ms: 24_000, ..place(lang, line, line) }
+}
+
+/// How it ends when one engine writes this, and the readings of the question. `oldest_ms`: the call has no older sound.
+fn ends(place: &Place, third: &str, oldest_ms: i64) -> (State, Vec<String>) {
+    let mut bench = Bench::new().engine("groq-whisper", [(300, words(third))]);
+    bench.sound.oldest_ms = oldest_ms;
+    let done = bench.listen(place).0;
+    let texts = done.news.readings.iter().filter_map(|reading| Some(reading.fact.as_ref()?.text.trim_end_matches(['.', '۔']).to_owned())).collect();
+    (done.news.state, texts)
+}
+
+fn without_times(marked: &str) -> String {
+    marked.split_whitespace().filter(|word| !word.starts_with('|')).collect::<Vec<_>>().join(" ")
+}
+
+/// "And for the rest 900" a second later is a number of its own: the yes stays. Right behind it nobody knows. And no pause makes "and 900" or a
+/// correction something else.
+#[test]
+fn a_number_a_second_later_is_another_one() {
+    let (clear, open) = (true, false);
+    let mut wrong = Vec::new();
+    for (lang, line, third, want, want_without) in [
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and for the rest |3400 900.", clear, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals and for the rest 900.", open, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and |3000 900.", open, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals, |2600 let me check, |3400 7000 riyals.", open, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals, |2600 no, sorry, |3400 7000.", open, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 or let us say |3400 4500.", open, open),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 وبعد ذلك للمحل |3400 900.", clear, open),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |3000 و900.", open, open),
+        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور اس کے علاوہ |3600 900۔", clear, open),
+    ] {
+        let place = said_at(lang, line, Some((20_600, 21_000)));
+        let plain = without_times(third);
+        for (text, want) in [(third, want), (plain.as_str(), want_without)] {
+            let (state, texts) = ends(&place, text, 0);
+            if (state == State::Clear) != want {
+                wrong.push(format!("{text}: {state:?} {texts:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The ears' number is in the answer, but it was said a second or more before the place. What stands at the place counts: another number is
+/// asked, and other words are no yes.
+#[test]
+fn a_number_at_another_moment_is_no_yes() {
+    let mut wrong = Vec::new();
+    // The place is at 1,900 to 2,300 of the clip.
+    let said = Some((21_600, 22_000));
+    for (lang, line, third, want) in [
+        ("en", "Now the price is 5000 riyals.", "|0 Price 5000 riyals |1900 6000 riyals.", State::Ask),
+        ("en", "Now the new price is 5000 riyals.", "|0 5000 riyals was the old |1500 and now |1900 6000 riyals.", State::Ask),
+        ("ar", "الآن السعر 5000 ريال.", "|0 5000 ريال كان القديم |1500 والآن |1900 6000 ريال.", State::Ask),
+        ("ur", "اب قیمت 5000 روپے ہے۔", "|0 5000 روپے پہلے تھی |1500 اور اب |1900 6000 روپے ہے۔", State::Ask),
+        ("en", "Now the price is 5000 riyals.", "|0 The price 5000 riyals |1900 for all of it.", State::NotChecked),
+    ] {
+        let (state, texts) = ends(&said_at(lang, line, said), third, 0);
+        let is_right = state == want && (want != State::Ask || texts.len() == 2 && texts[1].contains("6000"));
+        if !is_right {
+            wrong.push(format!("{third}: {state:?} {texts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A time never takes a "no" away: another number is asked wherever the engine says that it stood.
+#[test]
+fn another_number_is_asked_whatever_its_time_is() {
+    for third in ["|0 The price is |3000 6000 riyals.", "|0 It costs |3000 6000.", "|2000 6000 riyals."] {
+        let (state, texts) = ends(&said_at("en", "The price is 5000 riyals.", Some((20_300, 20_700))), third, 0);
+        assert_eq!((state, texts.len()), (State::Ask, 2), "{third}");
+    }
+}
+
+/// Where the call has no older sound the clip begins later than it was asked for, and so do the times of its words.
+#[test]
+fn the_times_count_from_where_the_clip_really_begins() {
+    let place = said_at("en", "The price is 5000 riyals.", Some((21_600, 22_000)));
+    let third = "|0 price |300 5000 riyals |1900 for all of it.";
+    assert_eq!(ends(&place, third, 21_300).0, State::Clear, "300 of a clip that begins at 21,300 is the place");
+    assert_ne!(ends(&place, third, 0).0, State::Clear, "300 of a clip that begins at 19,700 is more than a second before it");
+}
+
+/// Times that go back, and a place whose moment nobody knows: the words alone decide, as for an engine without times.
+#[test]
+fn without_times_to_trust_the_words_decide() {
+    let line = "The price is 5000 riyals.";
+    for third in [
+        "|300 The price is |3000 5000 riyals |900 and for the rest |2000 900.",
+        "|300 The price is |3000 5000 riyals |900 for all of it.",
+        "|300 The price is |3000 5000 riyals |900 in January.",
+        // Behind the end of the clip.
+        "|300 The price is |900 5000 riyals |4000 and for the rest |5000 900.",
+    ] {
+        let place = said_at("en", line, Some((20_600, 21_000)));
+        assert_eq!(ends(&place, third, 0), ends(&place, &without_times(third), 0), "{third}");
+    }
+    let third = "|0 The price is 5000 riyals |2300 for all of it.";
+    assert_eq!(ends(&said_at("en", line, None), third, 0).0, State::Clear, "nobody knows when it was said");
 }

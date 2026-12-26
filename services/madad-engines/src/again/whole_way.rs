@@ -33,6 +33,10 @@ impl Clips for Tape {
         let samples = usize::try_from((to_ms - from_ms) * 16).unwrap();
         now_ready(Some(Clip::new((0..samples).map(|i| if i % 40 < 20 { self.0 } else { -self.0 }).collect::<Vec<i16>>())))
     }
+
+    fn begins_ms(&self, _: Side, from_ms: i64) -> i64 {
+        from_ms
+    }
 }
 
 fn now_ready<'a, T: Send + 'a>(value: T) -> Pending<'a, T> {
@@ -48,6 +52,7 @@ fn place() -> Place {
         side: Side::Them,
         start_ms: 10_000,
         end_ms: 12_000,
+        said_ms: None,
         language: "en".into(),
         english_inside: false,
         ear1: ear("soniox", one),

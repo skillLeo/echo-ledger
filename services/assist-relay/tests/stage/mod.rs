@@ -21,7 +21,7 @@ use assist_relay::hearing::ticket::{CALL_AUDIENCE, CallClaims, CallSigner};
 use assist_relay::hearing::{Calls, Wire};
 use assist_relay::time::unix_now;
 use futures_util::{SinkExt, StreamExt};
-use madad_engines::engine::Pending;
+use madad_engines::engine::{Pending, Word};
 use madad_engines::{
     Ask, Choice, Clip, ClipEngine, EngineError, Heard, Info, Judge, JudgeAsk, Verdict, registry,
 };
@@ -56,6 +56,33 @@ pub fn fails(after_ms: u64, error: EngineError) -> Does {
         after_ms,
         says: Err(error),
     }
+}
+
+/// "|300 The price |900 is": the words of an answer with their times in the clip. A mark says when the next word begins, and each word lasts 200
+/// ms. Without a mark the engine gives no times.
+fn with_times(marked: &str) -> (String, Vec<Word>) {
+    let mut at = None;
+    let (mut said, mut words) = (Vec::new(), Vec::new());
+    for word in marked.split_whitespace() {
+        if let Some(ms) = word.strip_prefix('|') {
+            at = Some(ms.parse::<u64>().unwrap());
+            continue;
+        }
+        said.push(word);
+        if let Some(start_ms) = at {
+            at = Some(start_ms + 200);
+            words.push(Word {
+                text: word.to_owned(),
+                start_ms,
+                end_ms: start_ms + 200,
+                confidence: None,
+            });
+        }
+    }
+    if words.is_empty() {
+        return (marked.to_owned(), words);
+    }
+    (said.join(" "), words)
 }
 
 /// What a judge does with a question.
@@ -164,11 +191,12 @@ impl ClipEngine for Pretends {
             .unwrap_or(fails(0, EngineError::Network));
         Box::pin(async move {
             sleep(Duration::from_millis(does.after_ms)).await;
+            let (text, words) = with_times(does.says?);
             Ok(Heard {
                 engine: self.info.id,
                 model: self.info.models[0],
-                text: does.says?.to_owned(),
-                words: Vec::new(),
+                text,
+                words,
                 confidence: None,
                 ms: does.after_ms,
                 billed_ms: clip.ms(),
@@ -367,6 +395,8 @@ pub struct App {
     pub voice: Vec<Vec<u8>>,
     /// What the live engine's side says about the sound of a line, `gaps` for one.
     pub sound: Option<&'static str>,
+    /// When ear 1 heard each word of a line, from its start on. Empty: it does not say.
+    pub said: Vec<[u64; 2]>,
 }
 
 /// What the first ticket of a call says, with all the money a call can have.
@@ -474,6 +504,7 @@ impl App {
             wants_sound,
             voice: voice().to_vec(),
             sound: None,
+            said: Vec::new(),
         };
         app.give(out).await;
         app
@@ -674,10 +705,14 @@ impl App {
         }
         let start_ms = from + before * 100;
         let end_ms = start_ms + 2_000;
-        let words: Vec<Value> = text
+        let mut words: Vec<Value> = text
             .split_whitespace()
             .map(|word| json!({"text": word, "conf": if word == unsure { 0.4 } else { 0.97 }}))
             .collect();
+        for (word, [from, to]) in words.iter_mut().zip(&self.said) {
+            word["start_ms"] = json!(start_ms + from);
+            word["end_ms"] = json!(start_ms + to);
+        }
         self.line_ended = Instant::now();
         let side = if side == Side::Me { "me" } else { "them" };
         let mut end = json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": text, "words": words, "conf": 0.9, "lang": lang});
