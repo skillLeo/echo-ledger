@@ -5,6 +5,7 @@ mod cards;
 mod doubts;
 mod late;
 mod line;
+mod names;
 mod pace;
 mod places;
 mod row;
@@ -20,7 +21,7 @@ pub use cards::rank as rank_of_card;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use madad_core::names::{NameIn, NameList};
+use madad_core::names::NameList;
 use serde::Serialize;
 
 use crate::facts;
@@ -70,7 +71,10 @@ pub struct Keeper {
     call: String,
     call_json: String,
     settings: Settings,
+    /// What is looked for in every line and in its translation.
     names: NameList,
+    /// The same as the app and the relay say it.
+    listed: names::Listed,
 
     now: Now,
     /// Where the recording stood still, and for how long.
@@ -229,6 +233,7 @@ impl Keeper {
             call_json: json::write(call),
             settings,
             names: NameList::new(&[]),
+            listed: names::Listed::default(),
             now,
             pauses: Vec::new(),
             ahead: now.steady_ms.saturating_sub(now.rec_ms),
@@ -281,11 +286,7 @@ impl Keeper {
         }
         match input {
             Input::Call(change) => self.change_call(change),
-            Input::Names(names) => {
-                let names: Vec<NameIn> = names.into_iter().map(|name| NameIn { id: name.id, kind: name.kind, forms: name.forms }).collect();
-                self.names = NameList::new(&names);
-                self.compared.take();
-            }
+            Input::Names(names) => self.own_names(names),
             Input::Relay(relay) => self.change_relay(relay),
             Input::Words(words) => self.words(words),
             Input::End(end) => self.end(end),
@@ -304,6 +305,7 @@ impl Keeper {
             Input::Sentences(said) => self.sentences(said),
             Input::Looks(said) => self.looks(said),
             Input::Pack(has) => self.has_pack(&has),
+            Input::FileNames(said) => self.names_of_the_file(said),
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -330,6 +332,7 @@ impl Keeper {
                 | Input::Sentences(_)
                 | Input::Looks(_)
                 | Input::Pack(_)
+                | Input::FileNames(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {
