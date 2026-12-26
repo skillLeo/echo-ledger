@@ -21,7 +21,8 @@ export function seenOf({ call, bytes }) {
   const cards = all_cards.filter(WARNS);
   const gone = (id) => messages.find(({ type, data }) => type === 'check.gone' && data.card_id === id);
   /** All that was written while this line was said: the live ear may cut a sentence into two lines. */
-  const partsOf = (line) => standing.filter(({ line: one }) => one?.side === line.side && one.start_ms < line.end_ms && (one.end_ms ?? Infinity) > line.start_ms);
+  const inTimeOf = (some, line) => some.filter(({ line: one }) => one?.side === line.side && one.start_ms < line.end_ms && (one.end_ms ?? Infinity) > line.start_ms);
+  const partsOf = (line) => inTimeOf(standing, line);
   const said = script.map(({ line }) => ({ line, row: partsOf(line)[0] }));
   const rowOf = (n) => said.find(({ line }) => line.n === n)?.row;
   const wasRed = ({ reds }, at_ms) => Boolean(reds.findLast(({ at }) => at <= at_ms)?.on);
@@ -57,15 +58,17 @@ export function seenOf({ call, bytes }) {
     }
     if (sure) {
       // The dangerous one: the wrong number, white, after the line was settled.
-      const mine = messages.filter(({ data }) => data.line?.id === row?.id && row).map(({ at_ms, data }) => ({ at_ms, facts: data.line.facts ?? [] }));
-      const silent = mine.find(({ facts }) => facts.some(({ state, value }) => state === 'clear' && value === sure.not));
+      const factsIn = (some) => messages.filter(({ data }) => some.some((one) => one && one.id === data.line?.id)).map(({ at_ms, data }) => ({ at_ms, facts: data.line.facts ?? [] }));
+      // Our user has seen it, also when its line was taken back later: here every line of that time counts.
+      const [mine, ever] = [factsIn([row]), factsIn(inTimeOf(lines, line))];
+      const silent = ever.find(({ facts }) => facts.some(({ state, value }) => state === 'clear' && value === sure.not));
       const last = mine.at(-1)?.facts.find(({ kind }) => kind === 'percent') ?? mine.at(-1)?.facts[0];
       const [red] = row?.reds.filter(({ on }) => on) ?? [];
       const white = row?.reds.filter(({ on }) => !on).at(-1);
       // Where only one ear heard the line nobody could have known better: that the number is right, or has a mark, is luck then.
       const ears = row?.line?.ears ?? 0;
       const heard_by = ears > 1 ? `${ears} ears heard the line` : ears ? 'only one ear heard the line' : 'nobody heard the line';
-      const wrong = mine.flatMap(({ facts }) => facts).filter(({ value, readings = [] }) => value === sure.not || readings.some((reading) => reading.value === sure.not));
+      const wrong = ever.flatMap(({ facts }) => facts).filter(({ value, readings = [] }) => value === sure.not || readings.some((reading) => reading.value === sure.not));
       const stood = wrong.findLast(({ value }) => value === sure.not);
       const heard_wrong = stood ? `${sure.not} stood there as ${stood.state}` : wrong.length ? `one of them heard ${sure.not}` : `nobody heard ${sure.not}`;
       add(line, `never ${sure.not} without a mark`, row && !silent && ears > 1, silent ? `it stood there at ${seconds(silent.at_ms)}, ${heard_by}` : ears < 2 ? heard_by : red ? `red at ${seconds(red.at)}, ${heard_by}` : `${heard_by}, and ${heard_wrong}`);

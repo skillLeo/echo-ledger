@@ -112,8 +112,10 @@ async function hearOne(at, { name, text, samples }, turn, asked) {
   const [soniox, assemblyai] = [first, second].map((one) => (one.error ? one : heardOf(one)));
   const facts = [text, soniox.text ?? '', assemblyai.text ?? ''].map(factsOf);
   const [said, one, two] = facts.map((some) => some.join());
-  // A repeat answers a red line only when both heard a value there (services/madad-record/src/facts.rs, `answers`).
-  const differ = facts[1].length === facts[2].length ? 'they disagree' : 'only one heard it';
+  // A repeat answers a red line only when both heard a value there (services/madad-record/src/facts.rs, `answers`). A day is no
+  // value for a number, and a day that only one of them heard stays red, whatever is said of the numbers.
+  const [days_one, days_two] = [facts[1], facts[2]].map((some) => some.filter((fact) => fact.endsWith('day')).length);
+  const differ = facts[1].length === facts[2].length && days_one === days_two ? 'they disagree' : 'only one heard it';
   const says = soniox.error || assemblyai.error ? 'no answer' : one !== two ? differ : one === said ? 'both right' : 'BOTH WRONG';
   return { name, turn, said: text, soniox, assemblyai, says };
 }

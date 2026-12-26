@@ -103,6 +103,12 @@ test('a number that only one of them heard is no red line that a repeat can answ
   const rows = await hearLines({ port: await open(), lines: lines('a'), tries: 1 });
   assert.equal(rows[0].says, 'only one heard it');
   assert.deepEqual(everyTime(rows), []);
+  // A day against a number is no pair either, and a day that only one heard stays red whatever the numbers do.
+  for (const [one, two] of [['I can pay Thursday first.', 'I can pay 50% first.'], ['I can pay 15% first.', 'I can pay 50% Thursday.']]) {
+    far.answers([{ engine: 'soniox-live', text: one }, { engine: 'assemblyai-sync', text: two }]);
+    const [{ says }] = await hearLines({ port: way.port, lines: lines('a'), tries: 1 });
+    assert.equal(says, 'only one heard it', `${one} / ${two}`);
+  }
 });
 
 test('when the money is used up nothing more goes out, and it is said', async () => {

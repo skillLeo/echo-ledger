@@ -562,6 +562,18 @@ test('a line that was taken back is not there any more: its words do not count, 
   assert.deepEqual(missing(plus(red, gone('l-16x', end_ms + 2_000))), []);
 });
 
+test('a wrong number that stood there white is said, also when its line was taken back and came again right', () => {
+  const { start_ms, end_ms } = lineOf(11);
+  const sure_15 = { ...lineOf(11), id: 'l-11x', ears: 2, shown: { text: 'I can pay 15% first.' }, facts: [{ id: 'l-11x/f1', kind: 'percent', state: 'clear', value: 15 }] };
+  const plus = (...more) => (rows) => [...rows, ...more].sort((a, b) => a.at_ms - b.at_ms);
+  const stood = plus({ at_ms: start_ms + 700, type: 'line.settled', data: { line: sure_15 } }, { at_ms: end_ms + 800, type: 'line.gone', data: { line_id: 'l-11x', reason: 'no_speech' } });
+  assert.deepEqual(missing(stood), ['never 15 without a mark']);
+  assert.match(seenOf({ call, bytes: messagesOf(stood) }).find(({ what }) => what === 'never 15 without a mark').says, /it stood there at/);
+  // With a mark it is no silent mistake.
+  const marked = { ...sure_15, facts: [{ ...sure_15.facts[0], state: 'checking' }] };
+  assert.deepEqual(missing((rows) => stood(rows).map((row) => (row.data.line?.id === 'l-11x' ? { ...row, data: { line: marked } } : row))), []);
+});
+
 test('the card of a red line is expected where a line is red, and a line that stays red is said', () => {
   const at = lineOf(13).end_ms + 1_005;
   const fact = (state) => [{ id: 'l-13/f1', kind: 'number', state, value: 50 }];
