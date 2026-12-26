@@ -303,8 +303,8 @@ it('writes "each month" only when it was said right at the price', function (str
 
     expect($points->points)->toHaveCount(1)->and($points->points[0]->note['en'] ?? null)->toBe($note)->and($points->points[0]->asks)->not->toContain(Problem::Time);
 })->with([
-    ['The care is 700 riyals a month', 'en'], ['The care is 700 riyals each month.', 'en'], ['The care is 700 riyals per month, the lamps are free', 'en'], ['The care is 700 riyals monthly for all lamps', 'en'], ['The care is 700 riyals a year', 'en', 'each year'],
-    ['الصيانة بـ 700 ريال شهريا', 'ar'], ['الصيانة بـ 700 ريال بالشهر', 'ar'], ['الصيانة بـ 700 ريال كل شهر', 'ar'], ['مرمت 700 ریال ماہانہ ہے', 'ur'], ['ہر مہینے 700 ریال', 'ur'], ['maramat 700 riyal har mahine', 'ur-Latn'],
+    ['The care is 700 riyals a month', 'en'], ['The care is 700 riyals each month.', 'en'], ['The care is 700 riyals per month, the lamps are free', 'en'], ['The care is 700 riyals monthly, for all lamps', 'en'], ['The care is 700 riyals a year', 'en', 'each year'],
+    ['الصيانة بـ 700 ريال شهريا', 'ar'], ['الصيانة بـ 700 ريال بالشهر', 'ar'], ['الصيانة بـ 700 ريال كل شهر', 'ar'], ['مرمت 700 ریال ماہانہ', 'ur'], ['maramat 700 riyal har mahine', 'ur-Latn'],
 ]);
 
 it('asks when a price is for one period, or when nobody can be sure that it comes again', function (string $said, string $lang) {
@@ -314,6 +314,9 @@ it('asks when a price is for one period, or when nobody can be sure that it come
 })->with([
     ['The lamps are 3,000 riyals for one month', 'en'], ['The lamps are 3,000 riyals for a month', 'en'], ['The room is 500 riyals for one year', 'en'], ['The room is 500 riyals until the end of the year', 'en'], ['The room is 500 riyals until Eid', 'en'],
     ['اللمبات بـ 3000 ريال لمدة شهر', 'ar'], ['اللمبات بـ 3000 ريال لشهر واحد', 'ar'], ['اللمبات بـ 3000 ريال للشهر', 'ar'], ['الغرفة بـ 500 ريال لنهاية السنة', 'ar'], ['الغرفة بـ 500 ريال كل شهر ونص', 'ar'],
+    // A comma or another word between them, or the period in front: it can belong to another thing.
+    ['The photos are 700 riyals, monthly', 'en'], ['The photos are 700 riyals, every month', 'en'], ['The photos are 700 riyals, per year', 'en'], ['You get a free report every month, 700 riyals', 'en'], ['I come every day, 700 riyals', 'en'], ['I come every day 700 riyals', 'en'], ['It is 700 riyals monthly reports are free', 'en'], ['The care is 700 riyals monthly for all lamps', 'en'],
+    ['الصور بـ 700 ريال، شهريا', 'ar'], ['الصور بـ 700 ريال، كل شهر', 'ar'], ['أجي كل يوم 700 ريال', 'ar'], ['تصویریں 700 ریال، ماہانہ', 'ur'], ['ہر مہینے 700 ریال', 'ur'], ['مرمت 700 ریال ماہانہ ہے', 'ur'],
     ['لیمپ ایک مہینے کے لیے 3000 ریال کے ہیں', 'ur'], ['یہ کمرہ 500 ریال ہے سال کے آخر تک', 'ur'], ['کمرہ 500 ریال مہینے کے آخر تک', 'ur'], ['lamp ek mahine ke liye 3000 riyal ke hain', 'ur-Latn'],
 ]);
 

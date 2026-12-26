@@ -117,7 +117,7 @@ final class PageMaker
         }
         $world = $this->world($session, $file, $owner, $transcript);
         if ($draft->body !== null && PageDrafts::isOtherVoice($draft, $world['voice'])) {
-            $draft->fill(['state' => 'waiting', 'reason' => null, 'tries' => 0, 'busy_at' => null, 'text_hash' => null, 'body' => null])->save(); // "me" was "them"
+            $draft->fill(['state' => 'waiting', 'reason' => null, 'tries' => 0, 'rounds' => 0, 'busy_at' => null, 'text_hash' => null, 'body' => null, 'wanted_at' => now()])->save(); // "me" was "them"
         }
         if ($draft->state === 'ready') {
             $this->compare($draft, $world);

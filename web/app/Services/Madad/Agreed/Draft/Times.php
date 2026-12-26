@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Madad\Agreed\Draft;
 
 use App\Services\Madad\Facts\Span;
-use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
@@ -15,22 +14,24 @@ use App\Services\Madad\KeyFacts\Text;
  * What a sentence says about time beside the thing that a line is about.
  *
  * "3,000 riyals a month" is a price for each month, and "3,000 riyals for one month", "until the end of the year" and "after a
- * month" are none. So the page writes "each month" only when the number reader heard a "per" and it stands right at the price.
- * Every other time in the sentence is a question to the owner: nothing is guessed from it, and nothing of it gets lost.
+ * month" are none. So the page writes "each month" only when the number reader heard a "per", it stands directly behind the price, and the
+ * part of the sentence ends there. Every other time in the sentence is a question to the owner: nothing is guessed from it, and
+ * nothing of it gets lost.
  */
 final class Times
 {
-    /** All that may stand between a price and its "a month": 3,000/month. */
-    private const BESIDE = '#^(?:'.Text::SPACE.'|[,،/])*$#u';
+    /** All that may stand between a price and its "a month": 3,000/month. Behind a comma it can belong to another thing. */
+    private const BESIDE = '#^(?:'.Text::SPACE.'|/)*$#u';
 
-    /** The part of the sentence is over: "in the month" goes on with "that comes", and "each month" with "and a half". */
+    /** The part of the sentence is over: "in the month" goes on with "that comes", "each month" with "and a half", "monthly" with "reports". */
     private const OVER = '/^'.Text::SPACE.'*(?:$|[.,;:!?)،؛۔؟\n])/u';
 
     /** The kinds of a line that say when something is done. */
     private const DONE = ['date', 'promise', 'payment'];
 
     /**
-     * Every "each month" that stands right at an amount.
+     * Every "each month" that stands directly behind an amount. In front of it, it can belong to what was said before: "I come every
+     * day, 700 riyals".
      *
      * @return list<array{price: Fact, per: Fact}>
      */
@@ -38,20 +39,14 @@ final class Times
     {
         $line = $sentence->line;
         $facts = array_filter($line->facts(), static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end));
-        $prices = array_filter($facts, static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true));
         $out = [];
         foreach (array_filter($facts, static fn (Fact $fact): bool => $fact->kind === 'per') as $per) {
-            $said = mb_substr($line->text, $per->start, $per->end - $per->start, 'UTF-8');
-            $isEach = Words::has('each', $said, $line->lang()) || Words::has('every_month', $said, $line->lang());
-            foreach ($prices as $price) {
-                $isBehind = $per->start >= $price->end;
-                $between = $isBehind ? mb_substr($line->text, $price->end, $per->start - $price->end, 'UTF-8') : mb_substr($line->text, $per->end, max(0, $price->start - $per->end), 'UTF-8');
-                if (preg_match(self::BESIDE, $between) !== 1) {
-                    continue;
-                }
-                $isOneWord = $isEach && count(Text::tokens($said, $line->lang())) === 1; // "monthly", شهريا, ماہانہ: whatever comes behind it
-                $isOver = preg_match(self::OVER, mb_substr($line->text, $per->end, null, 'UTF-8')) === 1 && ! str_starts_with($said, 'لل'); // للشهر is "for the month" as well
-                if ($isBehind ? $isOneWord || $isOver : $isEach) {
+            $isForThe = str_starts_with(mb_substr($line->text, $per->start, $per->end - $per->start, 'UTF-8'), 'لل'); // للشهر is "for the month" as well
+            if ($isForThe || preg_match(self::OVER, mb_substr($line->text, $per->end, null, 'UTF-8')) !== 1) {
+                continue;
+            }
+            foreach ($facts as $price) {
+                if (in_array($price->kind, ['amount', 'number'], true) && $per->start >= $price->end && preg_match(self::BESIDE, mb_substr($line->text, $price->end, $per->start - $price->end, 'UTF-8')) === 1) {
                     $out[] = ['price' => $price, 'per' => $per];
                 }
             }
@@ -64,7 +59,7 @@ final class Times
      * What the owner is asked about the time in this sentence: which day, or from when and for how long.
      *
      * @param  string  $kind  of the fact
-     * @param  list<array{price: Fact, per: Fact}>  $each  they are no question
+     * @param  list<array{price: Fact, per: Fact}>  $each  those that the line prints: they are no question
      * @return Problem|null null: it says no other time
      */
     public static function ask(Span $sentence, string $kind, bool $isPriced, array $each): ?Problem

@@ -217,9 +217,9 @@ final class Points
     {
         $sentence = $quote->sentence();
         $isPriced = isset($value['value']['money']) || isset($value['value']['percent']);
-        $each = Times::each($sentence);
         $per = $fact['value']['per'] ?? null;
-        $isEach = $per === null || $per === 'piece' || array_any($each, static fn (array $one): bool => $one['per']->value === $per && $quote->touches($one['price']->start, $one['price']->end) && $one['price']->value == ($fact['value']['value'] ?? null));
+        $each = array_values(array_filter(Times::each($sentence), static fn (array $one): bool => $one['per']->value === $per && $quote->touches($one['price']->start, $one['price']->end) && $one['price']->value == ($fact['value']['value'] ?? null)));
+        $isEach = $per === null || $per === 'piece' || $each !== [];
         $ask = Times::ask($sentence, $fact['kind'], $isPriced, $each);
         $asks = $value['asks'];
         if ($ask === Problem::TwoDays && ! in_array(Problem::TwoDays, $asks, true)) {

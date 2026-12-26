@@ -474,3 +474,20 @@ it('gives the other pages of a file when one of them cannot be opened, and names
     $kept = array_column(PageDrafts::kept($w['client']), null, 'recording_id');
     expect($kept[$w['session']->id]['lines'])->not->toBe([])->and($kept[$closed['session']->id])->toBe(['recording_id' => $closed['session']->id, 'lines' => [], 'left_out' => [], 'could_not_be_opened' => true]);
 });
+
+it('makes the page again when the voice is corrected hours later and the job looks before the owner does', function () {
+    $w = draftCall([['Speaker A', 'The website is five thousand riyals.'], ['Speaker B', 'Okay, agreed.'], ['Speaker A', 'I will send the photos.'], ['Speaker B', 'Thank you.']]);
+    draftWanted($w);
+    draftRun();
+    app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker A');
+    draftWanted($w);
+    draftRun();
+    $this->travel(3)->hours();
+    app(ReadForFacts::class)->iAm($w['session']->refresh(), 'Speaker B');
+
+    for ($wait = app(PageMaker::class)->step(draftRow($w)->id), $steps = 0; $wait !== null && $steps < 5; $steps++) {
+        $wait = app(PageMaker::class)->step(draftRow($w)->id);
+    }
+
+    expect(draftSeen($w))->toMatchArray(['state' => 'ready', 'reason' => null])->and($this->writer->asked)->toBe(2);
+});
