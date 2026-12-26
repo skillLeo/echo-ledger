@@ -305,6 +305,57 @@
    "gaye"
   ]
  },
+ "loose_time": {
+  "about": "A time that is no day of the calendar and that our number reader does not know. Only makes a question more, never a day.",
+  "en": [
+   "weekend",
+   "this week",
+   "end of the week",
+   "this month",
+   "end of the month",
+   "end of month",
+   "in a few days",
+   "in some days",
+   "soon"
+  ],
+  "ar": [
+   "نهاية الأسبوع",
+   "آخر الأسبوع",
+   "هذا الأسبوع",
+   "هالأسبوع",
+   "الويكند",
+   "نهاية الشهر",
+   "آخر الشهر",
+   "هذا الشهر",
+   "هالشهر",
+   "خلال أيام",
+   "كم يوم",
+   "قريبا"
+  ],
+  "ur": [
+   "اس ہفتے",
+   "ہفتے کے آخر",
+   "ویک اینڈ",
+   "اس مہینے",
+   "مہینے کے آخر",
+   "چند دن",
+   "کچھ دن",
+   "جلد"
+  ],
+  "ur-Latn": [
+   "is haftay",
+   "is hafte",
+   "haftay ke akhir",
+   "hafte ke akhir",
+   "weekend",
+   "is mahine",
+   "is mahinay",
+   "mahine ke akhir",
+   "chand din",
+   "kuch din",
+   "jald"
+  ]
+ },
  "i_do": {
   "about": "What somebody does for the other one. Only behind \"I\", \"we\", \"I will\" a task belongs to the speaker; a verb that is missing makes one question more. Arabic: the middle of the verb, as it stands behind أ, ن and ب (WhoDoes). An Urdu verb says \"I\" by its end.",
   "en": [

@@ -10,6 +10,7 @@ use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Lists;
 
 /**
@@ -134,6 +135,7 @@ final class Points
         if ($value instanceof Problem) {
             return $value;
         }
+        $value = $this->withTime($value, $fact, $quote);
         $proof = [[$line->ref, $quote->text()]];
         $yes = $this->lines['L'.((int) ($fact['answer']['segment_index'] ?? -1) + 1)] ?? null;
         if ($yes !== null && is_string($fact['answer']['quote'] ?? null)) {
@@ -199,6 +201,31 @@ final class Points
         }
 
         return ['value' => [], 'asks' => $asks, 'options' => []];
+    }
+
+    /**
+     * "The photos are 500 riyals until Thursday", "in two days", "this weekend": the sentence says a time that the line does not print.
+     * It never gets lost without a word, and who reads "in two days" later counts from another day. So the owner is asked. A time that
+     * is a part of the deal and no day ("hosting for 12 months", "8 posts a month") is no question.
+     *
+     * @param  array{value: Value, asks: list<Problem>, options: list<Value>}  $value
+     * @param  Read  $fact
+     * @return array{value: Value, asks: list<Problem>, options: list<Value>}
+     */
+    private function withTime(array $value, array $fact, Span $quote): array
+    {
+        $sentence = $quote->sentence()->text();
+        $lang = Said::language($sentence, $quote->line->lang());
+        $isTime = static fn (Fact $said): bool => in_array($said->kind, ['weekday', 'date', 'day', 'month'], true)
+            || ($said->kind === 'duration' && (in_array($said->unit, ['day', 'week'], true) || ($said->unit === 'month' && $said->value !== 1 && in_array($fact['kind'], ['date', 'promise', 'payment'], true))));
+        // "Main is haftay frame le aunga" looks like English too, so Latin letters are read as both.
+        $says = static fn (string $as): bool => array_any(KeyFacts::read($sentence, $as), $isTime) || DraftWords::has('loose_time', $sentence, $as);
+        if (in_array(Problem::TwoDays, $value['asks'], true) || ! array_any(in_array($lang, ['en', 'ur-Latn'], true) ? ['en', 'ur-Latn'] : [$lang], $says)) {
+            return $value;
+        }
+        $days = isset($value['value']['money']) && $value['options'] === [] ? DayOnPage::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::near($this->call['lines'], $quote->line->ref)) : [];
+
+        return ['value' => $value['value'], 'asks' => [...$value['asks'], Problem::TwoDays], 'options' => $days === [] ? $value['options'] : array_map(static fn (array $day): array => [...$value['value'], ...$day], self::dates($days))];
     }
 
     /**
