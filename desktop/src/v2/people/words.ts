@@ -263,6 +263,7 @@ const LINES = {
   "why.ai_unavailable": ["Calls cannot be read right now.", "لا يمكن قراءة المكالمات الآن.", "کالز ابھی پڑھی نہیں جا سکتیں۔"],
   "why.ai_budget_reached": ["Your AI credits for this month are used up.", "نفد رصيد الذكاء الاصطناعي لهذا الشهر.", "اس مہینے کے AI کریڈٹس ختم ہو گئے۔"],
   "why.rule_changed": ["This rule was changed somewhere else. Look at it again.", "تغيّرت هذه التعليمة في مكان آخر. راجعها مرة أخرى.", "یہ ہدایت کہیں اور بدل دی گئی ہے۔ دوبارہ دیکھیں۔"],
+  "why.rule_gone": ["This rule was deleted somewhere else.", "حُذفت هذه التعليمة في مكان آخر.", "یہ ہدایت کہیں اور حذف کر دی گئی ہے۔"],
 
   // Today's pages, one press away.
   requestFiles: ["Request files", "اطلب ملفات", "فائلیں منگوائیں"],
