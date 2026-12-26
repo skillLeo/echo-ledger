@@ -20,6 +20,7 @@ use App\Services\Madad\Reading\DocumentLines;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\PageNumbers;
+use App\Services\Madad\Reading\PageWords;
 use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
 use App\Services\Madad\Reading\Paying;
@@ -79,7 +80,7 @@ describe('what it may cost', function (): void {
         expect(readPaper($this->w, $paper, $reader, allowed: 11))->toBeNull()->and(paperState($paper)['state'])->toBe('read')->and(paperFacts($paper))->not->toBe([]);
     })->with([
         'a PDF of eleven pages' => [fn (): string => pagePdf(array_fill(0, 11, paperSheet('The website is 5,000 riyals.'))), 'application/pdf'],
-        'as many words in a text' => [fn (): string => str_repeat("Nothing of money here.\n", 1400).'The website is 5,000 riyals.', null],
+        'as many words in a text' => [fn (): string => str_repeat(str_repeat('Nothing of money here. ', 5)."\n", 280).'The website is 5,000 riyals.', null],
         'as many in Word' => [fn (): string => wordFile(implode('', array_fill(0, 11, wordParagraph(wordRun(str_repeat('Nothing of money. ', 160))))).wordParagraph(wordRun('The website is 5,000 riyals.'))), PAPER_WORD],
     ]);
 
@@ -156,26 +157,26 @@ describe('what it may cost', function (): void {
         $budget = app(ClientWorkspace::class)->budget((int) $this->w['client']->workspace_id)['budget_usd'];
         UsageLedgerEntry::query()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id, 'report_id' => 'x', 'source' => UsageLedgerEntry::SOURCE_SERVER, 'use_case' => 'client_ask',
             'provider' => 'claude', 'model' => 'x', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => $budget - $left, 'billable' => true, 'occurred_at' => now()]);
-        $paper = paperOf($this->w, str_repeat("Nothing of money here.\n", 1000).'The website is 5,000 riyals.', null);
+        $paper = paperOf($this->w, str_repeat(str_repeat('Nothing of money here. ', 5)."\n", 200).'The website is 5,000 riyals.', null);
 
         readPaper($this->w, $paper, paperReader($this->model));
 
         expect(paperState($paper))->toBe($state);
     })->with([
-        'eight pages, and money for seven' => [0.35, ['state' => 'waiting', 'reason' => 'money']],
-        'and money for them' => [0.37, ['state' => 'read', 'reason' => null]],
+        'eight pages, and money for seven' => [0.68, ['state' => 'waiting', 'reason' => 'money']],
+        'and money for them' => [0.71, ['state' => 'read', 'reason' => null]],
     ]);
 
     it('waits for the next month when Madad\'s own does not hold all of it, before anything of it is paid', function (int $left, array $state) {
         spendPlan($this->w['user'], (int) $this->w['client']->workspace_id, 'pro');
         spendBooked($this->w, 'client_call_facts', 1000 - $left);
-        $paper = paperOf($this->w, str_repeat("Nothing of money here.\n", 1000).'The website is 5,000 riyals.', null);
+        $paper = paperOf($this->w, str_repeat(str_repeat('Nothing of money here. ', 5)."\n", 200).'The website is 5,000 riyals.', null);
         readPaper($this->w, $paper, paperReader($this->model));
 
         expect(paperState($paper))->toBe($state)->and($this->model->asked === [])->toBe($state['state'] === 'waiting');
     })->with([
-        'eight pages, and money for seven' => [35, ['state' => 'waiting', 'reason' => 'money']],
-        'and money for them' => [37, ['state' => 'read', 'reason' => null]],
+        'eight pages, and money for seven' => [68, ['state' => 'waiting', 'reason' => 'money']],
+        'and money for them' => [71, ['state' => 'read', 'reason' => null]],
     ]);
 
     it('counts many short lines as the pages that cost as much as their questions', function (int $lines, int $questions, int $pages) {

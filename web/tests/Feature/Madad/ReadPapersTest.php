@@ -88,10 +88,10 @@ function papersPaste(array $w, string $text = PAPER_SAYS): ClientFile
     return app(ClientWorkspace::class)->addInstructions($w['client']->refresh(), $text, 'Offer', $w['user']->id);
 }
 
-/** Words that count as this many pages, with one price at the end. */
+/** Words that count as this many pages, in lines as long as those of a letter, with one price at the end. */
 function papersOfPages(int $pages, string $end = PAPER_SAYS): string
 {
-    return str_repeat("Nothing of money.\n", intdiv(($pages - 1) * 3000, 17) + 1).$end;
+    return str_repeat(str_repeat('Nothing of money. ', 5)."\n", intdiv(($pages - 1) * 3000, 89) + 1).$end;
 }
 
 /** One that came [$days] days ago, before anybody could read it. */
