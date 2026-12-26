@@ -118,15 +118,17 @@ fn cases() {
     assert!(changed >= 25, "only {changed} cases write something in another way");
 }
 
-/// What each ear heard is told as it was compared: two pieces of one number are one fact when the other ear wrote the number, or when both
-/// wrote the pieces and it may be one. Everything else is what the reader reads.
+/// What each ear heard is told as it was compared: two pieces of one number are one fact when the other ear wrote the number. When both wrote
+/// the pieces, one says the number and the other one what stands there. Everything else is what the reader reads.
 #[test]
 fn what_each_ear_heard() {
     let said = |facts: &[Fact]| facts.iter().map(|f| format!("{} {}{} «{}»{}", f.kind, value(Some(f)), f.unit.as_deref().unwrap_or(""), f.text, if f.late { " late" } else { "" })).collect::<Vec<_>>().join(" · ");
     let rows = [
         ("en", "It is 200 and 50 dirhams.", "It is 250 dirhams.", "amount 250dirham «200 and 50 dirhams»", "amount 250dirham «250 dirhams»"),
         ("en", "It is 250 dirhams.", "It is 200 and 50 dirhams.", "amount 250dirham «250 dirhams»", "amount 250dirham «200 and 50 dirhams»"),
-        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "amount 150dirham «100 and 50 dirhams» late", "amount 150dirham «100 and 50 dirhams» late"),
+        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "amount 50dirham «100 and 50 dirhams»", "amount 150dirham «100 and 50 dirhams»"),
+        ("en", "The rent is 9 to 7,000 rupees.", "The rent is 9-7 thousand rupees.", "amount 97000rupee «9 to 7,000 rupees»", "amount 7000rupee «9-7 thousand rupees»"),
+        ("en", "The rent is 6 to 7,000 rupees.", "The rent is 67,000 rupees.", "amount 7000rupee «6 to 7,000 rupees»", "amount 67000rupee «67,000 rupees»"),
         ("en", "Take 200 and 50 dirhams.", "Take 200 and 15 dirhams.", "number 200 «200» · amount 50dirham «50 dirhams»", "number 200 «200» · amount 15dirham «15 dirhams»"),
         ("en", "We made 1,200 reels.", "We made 1,200 riyals.", "amount 1200riyal «1,200 reels» late", "amount 1200riyal «1,200 riyals»"),
         ("ar", "السعر 2000، و800 درهم والتسليم موكراتشي.", "السعر 2,800 درهم والتسليم مو كراتشي.", "amount 2800dirham «2000، و800 درهم» · not \"not\" «مو»", "amount 2800dirham «2,800 درهم» · not \"not\" «مو»"),
@@ -154,4 +156,31 @@ fn our_own_side_asks_ear_2_only_when_something_can_be_wrong() {
     let unsure = |word: &str| wants_ear2("we will look at the plan together", "en", &[(word.to_string(), 0.5)], None);
     assert!(unsure("plan") && !unsure("the"), "a word ear 1 was not sure of counts, a small one does not");
     assert!(asks("हम कल आएंगे", "ur"), "the wrong letters");
+}
+
+/// "We pay on 7 and 20 thousand" is no 27,000: the 7 may be a day or a count, whatever word stands in front of it. In both ears it stays
+/// two numbers, and when one ear has one whole number it is a question.
+#[test]
+fn ones_in_front_of_the_thousands_are_never_added_in_silence() {
+    let words: J = serde_json::from_str(include_str!("../data/number_words.json")).unwrap();
+    let list = |key: &str| -> Vec<String> { words["units"]["late_money"][key].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect() };
+    let (before, between) = (list("price_before"), list("price_between"));
+    assert!(before.len() > 60 && between.len() > 60);
+    let more = ["في", "على", "من", "عند", "بعد", "قبل", "يوم", "كل", "حوالي", "لك", "on", "in", "from", "کو", "میں", "سے"].map(String::from);
+    let fronts = between.iter().chain(&more).map(|word| format!("ندفع {word}")).chain(before).chain(["الاجتماع ب", "التسليم بـ"].map(String::from));
+    for front in fronts {
+        let [pieces, comma, whole] = ["7 و20", "7، و20", "27"].map(|number| format!("{front} {number} ألف درهم مقدم"));
+        for (one, two) in [(&pieces, &pieces), (&pieces, &whole), (&whole, &pieces), (&pieces, &comma), (&comma, &pieces)] {
+            let s = settle(one, Some(two), "ar", &[], None, None);
+            assert!(!s.clear.iter().any(|f| f.value == Value::Num(27_000.0)), "{one} / {two}: {:?}", s.facts);
+            if s.note == "ear 2 wrote in the wrong letters" {
+                assert!(front.chars().any(|c| "ہےںھیکگپچٹڈڑ".contains(c)), "{one} / {two}: only an Urdu word leaves ear 2 out: {:?}", s.facts);
+            } else if [one, two].contains(&&whole) {
+                assert!(!s.clear.iter().any(|f| f.kind == "amount"), "{one} / {two}: a price in silence: {:?}", s.facts);
+            } else {
+                let said = |v: &str| s.facts.iter().any(|f| f.ear1.as_ref().is_some_and(|f| f.value.to_string() == v));
+                assert!(said("7") && said("20000"), "{one} / {two}: both numbers stay: {:?}", s.facts);
+            }
+        }
+    }
 }

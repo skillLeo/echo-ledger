@@ -239,14 +239,15 @@ fn a_question_says_every_word_of_its_place() {
 }
 
 /// "Two hundred and fifty dirhams" as an engine writes it, "200 and 50 dirhams", is one price as soon as ear 2 wrote 250: on the screen, and
-/// as one fact with the words of both pieces. When both ears wrote the pieces they may be two prices: the words stay, and nothing is clear.
+/// as one fact with the words of both pieces. When both ears wrote the pieces somebody has to say it, see `both_ears_wrote_pieces`.
 #[test]
 fn a_number_in_two_pieces_is_one() {
     for (from, one, two, screen, wanted) in [
         ("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", "It is 250 dirhams today.", "clear 250 «250 dirhams» of «200 and 50 dirhams»"),
         ("en", "That is 7,000, 200 rupees.", "That is 7,200 rupees.", "That is 7,200 rupees.", "clear 7200 «7,200 rupees» of «7,000, 200 rupees»"),
         ("ar", "خليها لك 2000، و400 درهم للحبة.", "خليها لك 2,400 درهم للحبة.", "خليها لك 2400 درهم للحبة.", "clear 2400 «2400 درهم» of «2000، و400 درهم»"),
-        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "not_checked 150 «100 and 50 dirhams» of «100 and 50 dirhams»"),
+        ("en", "The rent is 9 to 7,000 rupees.", "The rent is 97,000 rupees.", "The rent is 97,000 rupees.", "clear 97000 «97,000 rupees» of «9 to 7,000 rupees»"),
+        ("ar", "السعر 8 40,000 ريال.", "السعر 48 ألف ريال.", "السعر 48,000 ريال.", "clear 48000 «48,000 ريال» of «8 40,000 ريال»"),
         ("en", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "We made 1,200 reels in total.", "not_checked 1200 «1,200 reels» of «1,200 reels»"),
     ] {
         let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
@@ -264,7 +265,7 @@ fn a_number_in_two_pieces_is_one() {
 }
 
 /// The same when ear 2 answers after the line has settled: the words stay as they are, and they are one price. Until then nobody uses one
-/// of the pieces, however surely ear 1 heard it. When ear 2 heard two pieces as well, both stay unused.
+/// of the pieces, however surely ear 1 heard it.
 #[test]
 fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
     for (from, one, two, wanted) in [
@@ -272,7 +273,8 @@ fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
         ("ar", "خليها لك 2000، و400 درهم للحبة.", "خليها لك 2,400 درهم للحبة.", "clear 2400 «2000، و400 درهم»"),
         ("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", "clear 250 «200 and 50 dirhams»"),
         ("en", "That is 7,000, 200 rupees.", "That is 7,200 rupees.", "clear 7200 «7,000, 200 rupees»"),
-        ("en", "It is 200 and 50 dirhams today.", "It is 200 and 50 dirhams today.", "not_checked 200 «200», not_checked 50 «50 dirhams»"),
+        ("en", "The rent is 9 to 7,000 rupees.", "The rent is 97,000 rupees.", "clear 97000 «9 to 7,000 rupees»"),
+        ("ar", "السعر 8، و20,000 ريال.", "السعر 28 ألف ريال.", "clear 28000 «8، و20,000 ريال»"),
     ] {
         let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
         call.end_sure(one, from);
@@ -289,6 +291,80 @@ fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
         assert_eq!((line["shown"]["text"].as_str(), said(line).as_str()), (Some(one), wanted), "{line}");
         assert!(!wanted.starts_with("clear") || said(&settled) == wanted, "at once: {settled}");
         assert!(prices(line).iter().all(|fact| fact["readings"].as_array().map(Vec::len) == Some(1)), "the pieces are no readings of it: {line}");
+    }
+}
+
+/// "9 to 7,000 rupees" in both ears is 97,000, or nobody knows what: a question with the words that were heard, never a clear 7,000. In time
+/// the number that people say stands on the screen. The words of a settled line never change, so there what stands is the first reading.
+#[test]
+fn both_ears_wrote_pieces() {
+    for (from, one, two, in_time, late) in [
+        ("en", "The rent is 9 to 7,000 rupees.", "The rent is 9-7 thousand rupees.", "97,000 rupees or 9-7 thousand rupees?", "9 to 7,000 rupees or 97,000 rupees?"),
+        ("en", "The rent is 9-7 thousand rupees.", "The rent is 9 to 7,000 rupees.", "97,000 rupees or 9 to 7,000 rupees?", "9-7 thousand rupees or 97,000 rupees?"),
+        ("en", "It is 6 to 7,000 dollars.", "It is 6-7 thousand dollars.", "6 to 7,000 dollars or 67,000 dollars?", "6 to 7,000 dollars or 67,000 dollars?"),
+        ("en", "It is 6 to 7,000 dollars.", "It is 67,000 dollars.", "6 to 7,000 dollars or 67,000 dollars?", "6 to 7,000 dollars or 67,000 dollars?"),
+        ("en", "It is 67,000 dollars.", "It is 6 to 7,000 dollars.", "67,000 dollars or 6 to 7,000 dollars?", "67,000 dollars or 6 to 7,000 dollars?"),
+        ("en", "Fitting is 100 and 50 dirhams.", "Fitting is 100 and 50 dirhams.", "100 and 50 dirhams or 150 dirhams?", "100 and 50 dirhams or 150 dirhams?"),
+        ("ar", "السعر 8، و60,000 درهم.", "السعر ثمانية، وستين ألف درهم.", "68,000 درهم أو ثمانية، وستين ألف درهم؟", "8، و60,000 درهم أو 68,000 درهم؟"),
+        ("ar", "السعر ميتين و50,000 درهم.", "السعر ميتين و50 ألف درهم.", "ميتين و50,000 درهم أو 250,000 درهم؟", "ميتين و50,000 درهم أو 250,000 درهم؟"),
+        ("en", "It is 60 7,000 dollars.", "It is 6 to 7,000 dollars.", "60 7,000 dollars or 67,000 dollars?", "60 7,000 dollars or 67,000 dollars?"),
+        ("en", "It is 6 to 7,000 dollars.", "It is 60 7,000 dollars.", "6 to 7,000 dollars or 67,000 dollars?", "6 to 7,000 dollars or 67,000 dollars?"),
+        ("ar", "الإيجار 750.000 دينار.", "الإيجار 750.000 دينار.", "750,000 أو 750 دينار؟", "750,000 أو 750 دينار؟"),
+    ] {
+        for (heard_at, is_sure, sound, asked) in [
+            (2_900, true, None, in_time),
+            (2_900, false, None, in_time),
+            (2_900, true, Some("quiet"), in_time),
+            (3_700, true, None, late),
+            (3_700, false, None, late),
+            (3_700, true, Some("quiet"), late),
+        ] {
+            let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+            let words: Vec<Value> = one.split(' ').map(|word| json!({"text": word, "conf": if is_sure { 0.99 } else { 0.6 }})).collect();
+            let mut end = json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": one, "words": words, "lang": from});
+            if let Some(sound) = sound {
+                end["sound"] = json!(sound);
+            }
+            call.put(2_100, "end", end);
+            call.until(heard_at - 100);
+            let job = call.ear2.clone();
+            call.heard(heard_at, two);
+            // The same answer once more changes nothing.
+            call.ear2 = job;
+            call.heard(heard_at + 200, two);
+            let case = format!("{one} / {two}, at {heard_at}, sure: {is_sure}, sound: {sound:?}");
+            let is_price = |fact: &&Value| ["number", "amount"].contains(&fact["kind"].as_str().unwrap_or(""));
+            let red = call.now().clone();
+            assert!(red["facts"].as_array().expect("facts").iter().filter(is_price).all(|fact| ["checking", "ask"].contains(&fact["state"].as_str().unwrap_or(""))), "{case}: red at once: {red}");
+            call.until(30_000);
+            let line = call.now();
+            let prices: Vec<&Value> = line["facts"].as_array().expect("facts").iter().filter(is_price).collect();
+            let [price] = prices.as_slice() else { panic!("{case}: one price: {line}") };
+            assert_eq!((price["state"].as_str(), price["question"]["text"].as_str()), (Some("ask"), Some(asked)), "{case}: {line}");
+            assert!(line["shown"]["text"].as_str().is_some_and(|text| text.contains(asked)), "{case}: both stand in the line: {line}");
+        }
+    }
+}
+
+/// "We pay on 7 and 20 thousand", "plot 8 and 60 thousand": the first number may be a day or a plot, so nobody ever gets a clear sum of
+/// the two. When the other ear has one whole number, no price of the line is clear without our user or one more ear.
+#[test]
+fn ones_in_front_of_the_thousands_are_never_added() {
+    for (front, ones, tens, sum) in [("ندفع في", 7, 20, 27), ("قطعة", 8, 60, 68), ("الاجتماع", 4, 20, 24), ("سعر الوحدة", 8, 60, 68), ("التسليم بـ", 7, 20, 27)] {
+        let [pieces, whole] = [format!("{front} {ones} و{tens} ألف درهم."), format!("{front} {sum} ألف درهم.")];
+        for (one, two) in [(&pieces, &pieces), (&pieces, &whole), (&whole, &pieces)] {
+            for heard_at in [2_900, 3_700] {
+                let mut call = Call::new("ar", "en", &[]);
+                call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": one, "words": [], "lang": "ar"}));
+                call.until(heard_at - 100);
+                call.heard(heard_at, two);
+                call.until(30_000);
+                let line = call.now();
+                let clear: Vec<u64> = line["facts"].as_array().expect("facts").iter().filter(|fact| fact["state"] == "clear" && fact["kind"] == "amount").filter_map(|fact| fact["value"].as_u64()).collect();
+                let wanted: &[u64] = if one == two { &[tens * 1_000] } else { &[] };
+                assert_eq!(clear, wanted, "{one} / {two}, at {heard_at}: {line}");
+            }
+        }
     }
 }
 

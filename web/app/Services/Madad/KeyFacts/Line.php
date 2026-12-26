@@ -66,6 +66,14 @@ final class Line
         return array_any($this->every, static fn (Fact $f): bool => $f->kind === 'duration' && Text::same($f->value, 1) && $f->unit === $per->value);
     }
 
+    /** غيّر with its double letter: "the manager changed the price". The same words without that letter are "not the price". */
+    public function isChangedByALetter(int $i): bool
+    {
+        $t = $this->toks[$i] ?? null;
+
+        return $t !== null && str_contains($t->text, "\u{0651}") && str_ends_with($t->word, 'غير');
+    }
+
     /**
      * The words a fact covers: from and to.
      *
