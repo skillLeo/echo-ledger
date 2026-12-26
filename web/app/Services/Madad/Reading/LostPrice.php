@@ -7,10 +7,12 @@ namespace App\Services\Madad\Reading;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Found;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Nearby;
 use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\ValueGate;
+use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
 
 /**
@@ -27,10 +29,13 @@ final readonly class LostPrice
     /** An offer and the next one lie within so many times each other, as in ShortPrice. */
     private const int NEAR = 3;
 
+    /** "Call it eight" after 900 or after 9,000: the hundreds or the thousands alone. */
+    private const array SHORT = [100, 1000];
+
     /**
      * @param  array<string, true>  $back  "line topic" of every price that went back
      * @param  array<string, true>  $earlier  the topics that have a price in a part of this call that was read before
-     * @param  list<array{topic: string, line: Line, price: int|float}>  $unread  every price of a thing that was claimed for now, with its one number
+     * @param  list<array{topic: string, line: Line, price: int|float|null}>  $unread  every price of a thing that was claimed for now, with its one number; null when it only says how much comes off or on
      */
     private function __construct(public Claims $claims, private array $back, private array $earlier, private array $unread = []) {}
 
@@ -69,8 +74,14 @@ final readonly class LostPrice
         $unread = [];
         foreach ($claims as $claim) {
             $line = $lines[$at[$claim->ref] ?? -1] ?? null;
-            $price = $claim->kind === 'price' && $claim->use === 'now' && $claim->topic !== null && $line !== null ? self::value($line, $claim)[1] ?? null : null;
-            $price === null ? null : $unread[] = ['topic' => $claim->topic, 'line' => $line, 'price' => $price];
+            if ($claim->kind !== 'price' || $claim->use !== 'now' || $claim->topic === null || $line === null) {
+                continue;
+            }
+            $isChange = self::isChange($line, $claim);
+            [$here, $price] = $isChange ? [null, null] : self::value($line, $claim) ?? [null, null];
+            // "I have eight lamps here" counts them.
+            $isCount = $here !== null && $price < 100 && array_any($names->in($line), static fn (Named $one): bool => $one->from >= $here->to && Nearby::words($line, $here->to, $one->from) === 0);
+            ($price === null && ! $isChange) || $isCount ? null : $unread[] = ['topic' => $claim->topic, 'line' => $line, 'price' => $price];
         }
 
         return new self(new Claims($claims, $placed->topics), $back, $earlier, $unread);
@@ -107,8 +118,36 @@ final readonly class LostPrice
         $last = max(array_map(static fn (Found $one): int => (int) $one->quote->line->index, $prices));
 
         return array_any($this->unread, static fn (array $one): bool => $one['topic'] === $found->topic && (int) $one['line']->index > $last
-            && ! array_any($prices, static fn (Found $price): bool => $price->value?->value === $one['price'])
-            && array_any($prices, static fn (Found $price): bool => $price->quote->line->side === $one['line']->side && $one['price'] <= $price->value?->value * self::NEAR && $price->value?->value <= $one['price'] * self::NEAR));
+            && ! array_any($prices, static fn (Found $price): bool => self::isSame($price->value?->value, $one['price']))
+            && array_any($prices, static fn (Found $price): bool => $price->quote->line->side === $one['line']->side && self::isNext($price->value?->value, $one['price'])));
+    }
+
+    /** "Nine" after 900 says it again. */
+    private static function isSame(int|float $price, int|float|null $later): bool
+    {
+        return $later !== null && ($later === $price || ($later < 100 && array_any(self::SHORT, static fn (int $times): bool => $later * $times === $price)));
+    }
+
+    /** As near to it as an offer and the next one, by itself or as so many hundreds or thousands; or it says how much comes off. */
+    private static function isNext(int|float $price, int|float|null $later): bool
+    {
+        $isNear = static fn (int|float $one): bool => $one <= $price * self::NEAR && $price <= $one * self::NEAR;
+
+        return $later === null || $isNear($later) || ($later < 100 && array_any(self::SHORT, static fn (int $times): bool => $price >= $times && $isNear($later * $times)));
+    }
+
+    /** "A hundred less", "ten percent off": the price is another one now, and nobody said which. With an "if" or a "not" it is the old one. */
+    private static function isChange(Line $line, Claim $claim): bool
+    {
+        $quote = QuoteGate::find($line, $claim->quote);
+        $places = $quote instanceof Span ? ValueGate::places($quote, 'price')[0] : [];
+        if (count($places) !== 1) {
+            return false;
+        }
+        $here = new Span($line, ...$places[0]);
+        $lang = $line->lang();
+
+        return Words::has('change', $here->clause()->text(), $lang) && ! Words::has('condition', $here->sentence(PHP_INT_MAX)->text(), $lang) && ! Nearby::isDenied($here) && ! $here->isAsked();
     }
 
     private static function without(Found $found): Found
