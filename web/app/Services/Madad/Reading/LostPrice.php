@@ -12,7 +12,6 @@ use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\ValueGate;
 use App\Services\Madad\KeyFacts\Fact;
-use App\Services\Madad\ProjectFacts;
 
 /**
  * "The garden is 28,000." – "And the palms?" – "1,200 each." – "That is a lot." – "I can do it for 26,000." The last number names
@@ -22,8 +21,6 @@ use App\Services\Madad\ProjectFacts;
  *
  * It goes back only where nothing speaks for another thing: its own sentence names none and neither does the line before, the thing
  * has a price earlier in this talk, and the two are as near to each other as an offer and the next one.
- *
- * @phpstan-import-type FactRow from ProjectFacts
  */
 final readonly class LostPrice
 {
@@ -60,7 +57,7 @@ final readonly class LostPrice
             $before = array_filter($placed->claims, static fn (Claim $one): bool => $one->topic === $claim->topic && $one->kind === 'price' && $one->use === 'now' && ($at[$one->ref] ?? PHP_INT_MAX) < $at[$claim->ref]);
             $prices = array_filter(array_map(static fn (Claim $one): int|float|null => self::value($lines[$at[$one->ref]], $one)[1] ?? null, $before));
             $there = array_column(array_filter($read, static fn (array $one): bool => $one['line'] < $at[$claim->ref] && ($topic->id === null ? $one['topic']->isCalled($topic) : $one['topic']->id === $topic->id)), 'price');
-            if (! array_any([...$prices, ...$there], static fn (int|float $price): bool => $value[1] * self::NEAR >= $price && $value[1] <= $price * self::NEAR)) {
+            if (! array_any([...$prices, ...$there], static fn (int|float $price): bool => $price <= $value[1] * self::NEAR && $value[1] <= $price * self::NEAR)) {
                 continue;
             }
             $claims[$n] = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, $claim->use, $claim->topic, $topic->all(), $claim->yesRef, $claim->yesQuote);
@@ -98,7 +95,7 @@ final readonly class LostPrice
      * garden, and alone it would be the price of the garden, sure, and nobody was asked. So it stands without a thing, until the
      * words of the old price are back. What the person answered keeps its thing: they said so themselves.
      *
-     * @param  list<FactRow>  $facts  as they were before
+     * @param  list<array{id: string, topic_id: ?string, kind: string, source: array{line: ?int, ...}, closed_by: ?string, outcome: ?string, verdict: ?string, confirmed_at: mixed, replaced_at: mixed, agreement_id: ?string, ...}>  $facts  as they were before
      * @param  array<string, array<string, mixed>|null>  $now  by the fact's id: what it says in the corrected words, or null
      * @param  array<string, NamedTopic>  $topics  by their id
      * @param  list<Line>  $lines
