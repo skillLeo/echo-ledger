@@ -1,5 +1,5 @@
 {{--
-    The head and the look of a page after a call. The title and the preview say the same for each. One file with nothing to fetch:
+    The head and the look of a page after a call. The title says the same for each, the card in a chat names the owner. One file with nothing to fetch:
     only the Urdu face comes from us, and the words can be read before it is there. Letters are 16 px or more and grow with the
     browser's own size. No newer CSS than a phone of 2019 knows without a second way beside it.
 --}}
@@ -12,8 +12,7 @@
     <meta name="color-scheme" content="light dark">
     <title>{{ $say('title') }}</title>
     <meta name="description" content="{{ $say('preview') }}">
-    <meta property="og:title" content="{{ $say('title') }}">
-    <meta property="og:description" content="{{ $say('preview') }}">
+    @include('madad.send.preview')
     <link rel="icon" href="data:,">
     <style>
         @if ($language === 'ur')

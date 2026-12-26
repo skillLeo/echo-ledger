@@ -73,10 +73,13 @@ final class ActivityFeed
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
         self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
-        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL, self::REQUEST_RECEIVED, self::AGREEMENT_ANSWERED];
+        'storage_addon_ending', 'storage_addon_ended', AssistBudgetAlerts::KIND, self::PLAN_TRIAL, self::REQUEST_RECEIVED, self::AGREEMENT_ANSWERED, self::PAGE_WAITS];
 
     /** Someone with the link answered an agreement of the person's (App\Services\Madad\AgreementNotices). */
     public const AGREEMENT_ANSWERED = 'agreement_answered';
+
+    /** A page after a call waits for the person who sent it: did they press Send in WhatsApp, or a reminder (Sending\WaitingPages). */
+    public const PAGE_WAITS = 'page_waits';
 
     /** Since 2.0.0-cc: a message sent with a request link of the person's (RequestSubmissionNotices). */
     public const REQUEST_RECEIVED = 'request_received';
@@ -889,8 +892,8 @@ final class ActivityFeed
             ...($kind === 'missed_recording' ? ['reason' => $string('reason'), 'missed_recording_id' => $string('missed_recording_id')] : []),
             // Since STO-B: which storage level the item is about (notice, warning, urgent, full, refused).
             ...($kind === self::STORAGE_ALERT ? ['level' => $string('level')] : []),
-            // Which agreement was answered, and its project (docs/MADAD_API.md, MM-13b).
-            ...($kind === self::AGREEMENT_ANSWERED ? ['agreement_id' => $string('agreement_id'), 'client_id' => $string('client_id')] : []),
+            // Which agreement was answered or waits, and its project (docs/MADAD_API.md, MM-13b).
+            ...($kind === self::AGREEMENT_ANSWERED || $kind === self::PAGE_WAITS ? ['agreement_id' => $string('agreement_id'), 'client_id' => $string('client_id')] : []),
         ];
     }
 

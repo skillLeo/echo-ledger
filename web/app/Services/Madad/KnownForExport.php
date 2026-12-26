@@ -174,6 +174,10 @@ final class KnownForExport
             'language' => $link->language,
             'email' => $link->email,
             'phone_ends_in' => $link->last4,
+            'asks_for_digits' => $link->locks,
+            'sent_by' => $link->sent_by?->value,
+            'said_sent_at' => $link->said_sent_at?->toAtomString(),
+            'reminders' => $link->reminders,
             'answers' => $this->open('agreements.json', $link->answers, fn (ClientAgreementAnswer $answer): array => [
                 'version_id' => $answer->agreement_id,
                 'version' => $answer->version,

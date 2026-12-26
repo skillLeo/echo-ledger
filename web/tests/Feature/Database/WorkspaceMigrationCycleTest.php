@@ -2635,6 +2635,35 @@ it('adds the PDFs of agreed pages, one for each version, and takes only that awa
     expect($db->table('client_agreement_papers')->count())->toBe(0);
 });
 
+/** How the link of one person to a page after a call was sent (Madad). */
+const CYCLE_LINK_SENT = '2027_03_19_000001_a_link_knows_how_it_was_sent';
+
+it('adds how a link was sent, leaves the links that are there as they were, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    $columns = fn (): array => $schema->getColumnListing('client_agreement_links');
+    $new = ['locks', 'phone_mark', 'sent_by', 'said_sent_at', 'mail_failed_at', 'press_asked_at', 'reminder_asked_at', 'reminders'];
+    cycleArtisan('migrate:fresh');
+    $everything = $columns();
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_SENT)]);
+    expect($columns())->toEqualCanonicalizing(array_values(array_diff($everything, $new)));
+
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $agreement = (string) Str::ulid();
+    $db->table('client_agreements')->insert(['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, 'created_at' => now(), 'updated_at' => now()]);
+    $db->table('client_agreement_links')->insert(['id' => (string) Str::ulid(), 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), 'last_sent_at' => now(), 'ends_at' => now()->addDays(90), ...$owner, 'created_at' => now(), 'updated_at' => now()]);
+    $row = (array) $db->table('client_agreement_links')->first();
+
+    // An old link keeps its lock, and nothing says how it was sent.
+    cycleArtisan('migrate');
+    $link = (array) $db->table('client_agreement_links')->first();
+    expect($columns())->toEqualCanonicalizing($everything)->and(array_diff_key($link, array_flip($new)))->toBe($row)
+        ->and([(int) $link['locks'], $link['phone_mark'], $link['sent_by'], $link['said_sent_at'], $link['mail_failed_at'], $link['press_asked_at'], $link['reminder_asked_at'], (int) $link['reminders']])->toBe([1, null, null, null, null, null, null, 0]);
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_LINK_SENT)]);
+    expect((array) $db->table('client_agreement_links')->first())->toBe($row);
+    cycleArtisan('migrate');
+});
+
 /**
  * A person, their project and a paper in it, put in without the models.
  *

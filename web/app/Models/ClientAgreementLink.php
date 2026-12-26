@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\OwnedByMaker;
 use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\Sending\How;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -36,6 +37,14 @@ use Illuminate\Support\Carbon;
  * @property string|null $secret
  * @property int $wrong
  * @property int $pause_until in seconds, as time() counts them
+ * @property bool $locks whether it asks for the last four digits after a day
+ * @property string|null $phone_mark tells the number WhatsApp opened with from another one; it is not the number
+ * @property How|null $sent_by how its owner sent it; null: not from Send (App\Services\Madad\Sending)
+ * @property Carbon|null $said_sent_at when the owner said that they pressed Send in WhatsApp
+ * @property Carbon|null $mail_failed_at when the mail server refused the last email with it
+ * @property Carbon|null $press_asked_at when the bell asked whether Send was pressed in WhatsApp
+ * @property Carbon|null $reminder_asked_at
+ * @property int $reminders how many went out through this link
  * @property Carbon $created_at
  */
 class ClientAgreementLink extends Model
@@ -43,18 +52,20 @@ class ClientAgreementLink extends Model
     use BelongsToWorkspace, HasUlids, OwnedByMaker;
 
     protected $fillable = ['workspace_id', 'user_id', 'client_id', 'agreement_id', 'token_hash', 'last_sent_at', 'last_answer_at', 'ends_at', 'withdrawn_at',
-        'person', 'must_answer', 'language', 'email', 'last4', 'secret', 'wrong', 'pause_until'];
+        'person', 'must_answer', 'language', 'email', 'last4', 'secret', 'wrong', 'pause_until',
+        'locks', 'phone_mark', 'sent_by', 'said_sent_at', 'mail_failed_at', 'press_asked_at', 'reminder_asked_at', 'reminders'];
 
-    protected $hidden = ['token_hash', 'email', 'last4', 'secret'];
+    protected $hidden = ['token_hash', 'email', 'last4', 'secret', 'phone_mark'];
 
     /** @var array<string, mixed> */
-    protected $attributes = ['must_answer' => true, 'wrong' => 0, 'pause_until' => 0];
+    protected $attributes = ['must_answer' => true, 'wrong' => 0, 'pause_until' => 0, 'locks' => true, 'reminders' => 0];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
         return ['last_sent_at' => 'datetime', 'last_answer_at' => 'datetime', 'ends_at' => 'datetime', 'withdrawn_at' => 'datetime',
-            'must_answer' => 'boolean', 'email' => 'encrypted', 'last4' => 'encrypted', 'secret' => 'encrypted', 'wrong' => 'integer', 'pause_until' => 'integer'];
+            'must_answer' => 'boolean', 'email' => 'encrypted', 'last4' => 'encrypted', 'secret' => 'encrypted', 'wrong' => 'integer', 'pause_until' => 'integer',
+            'locks' => 'boolean', 'sent_by' => How::class, 'said_sent_at' => 'datetime', 'mail_failed_at' => 'datetime', 'press_asked_at' => 'datetime', 'reminder_asked_at' => 'datetime', 'reminders' => 'integer'];
     }
 
     public function isOpen(): bool

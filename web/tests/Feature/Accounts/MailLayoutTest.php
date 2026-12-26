@@ -15,6 +15,7 @@ use App\Mail\ExportReadyMail;
 use App\Mail\InvitationMail;
 use App\Mail\LoginAlertMail;
 use App\Mail\MailServerChangedMail;
+use App\Mail\PageAfterCallMail;
 use App\Mail\PlanChangeCancelledMail;
 use App\Mail\PlanChangeMovedMail;
 use App\Mail\PlanChangeRefundMail;
@@ -75,6 +76,7 @@ function mailLayoutEvery(string $language): array
         PlanChangeCancelledMail::class => new PlanChangeCancelledMail('Pro', 'Business', 'Your plan was extended instead.', true, "$u/app"),
         PlanChangeMovedMail::class => new PlanChangeMovedMail('Pro', 'Business', 'Feb 1, 2027', 'Mar 1, 2027', "$u/app"),
         PlanChangeRefundMail::class => new PlanChangeRefundMail('Nida', 'nida@example.test', 'Pro', 'EL-76CQYG', 'Rs 2,999', "$u/admin/customers/1"),
+        PageAfterCallMail::class => new PageAfterCallMail($language, 'Khalid', 'khalid@example.test', 'Hello, this is Khalid.', "$u/m/a/1", '1', 0),
         AgreementAnsweredMail::class => new AgreementAnsweredMail("$u/app/clients/1"),
         RequestReceivedMail::class => new RequestReceivedMail('Ahmed', 3, true, true, 'Acme', 'Here are the papers.', "$u/app/clients/1"),
         ResetPasswordMail::class => new ResetPasswordMail("$u/reset"),

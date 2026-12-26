@@ -31,10 +31,14 @@ final class PageRows
     /** How many presses were there when it was read. */
     private int $saved;
 
+    /** @var list<string> who had to answer then */
+    private readonly array $others;
+
     /** @param  non-empty-list<ClientAgreement>  $versions */
     private function __construct(private array $versions, public readonly Page $page)
     {
         $this->saved = count($page->events());
+        $this->others = $page->others;
     }
 
     /**
@@ -133,6 +137,10 @@ final class PageRows
             return;
         }
         $first = $this->versions[0];
+        // Chosen with the press that sends it, so nobody has read the row before.
+        if ($this->page->others !== $this->others) {
+            $first->fill(['text' => self::columns($this->page, 1)['text']]);
+        }
         for ($number = count($this->versions) + 1; $number <= $this->page->version(); $number++) {
             $this->versions[] = ClientAgreement::query()->create([...self::columns($this->page, $number), 'root_id' => $first->id, 'previous_id' => $this->newest()->id, ...$keys]);
         }

@@ -26,6 +26,7 @@ use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\AgreementOnPage;
 use App\Services\Madad\PageFiles;
 use App\Services\Madad\PageLinks;
+use App\Services\Madad\Sending\Preview;
 use App\Services\SettingsRepository;
 use App\Support\ServerNames;
 use Carbon\CarbonInterface;
@@ -693,6 +694,7 @@ final class AgreementPageController extends Controller
             'language' => $language,
             'languages' => self::languages($page->shown),
             'dir' => self::direction($language),
+            'preview' => Preview::of($page->page, $link->language),
             'say' => fn (string $key): string => str_replace(':name', "\u{2068}".$shown['from']."\u{2069}", $words[$key]),
         ];
     }
