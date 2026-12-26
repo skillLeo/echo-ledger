@@ -75,6 +75,32 @@ fn a_line_takes_less_than_a_millisecond() {
     assert!(times[LINES - 1] < Duration::from_millis(1), "the slowest line took {:?}", times[LINES - 1]);
 }
 
+/// Three hours in which we deny a number in every line, in some of them fifty times, and nobody reads it. Then they refuse that number in a
+/// line that is full of it: for each one all our lines are looked at. The first look has 1,000 tokens for its answer, and that is room for
+/// about 33 numbers.
+#[test]
+#[ignore = "a measurement: run it in a release build"]
+fn a_refusal_behind_three_hours_does_not_hold_up_the_relay() {
+    let mut checks = talk::open_call();
+    talk::say(&mut checks, &line("them-1", 0, "The website is 4,000 riyals."), answer("offer", &[("f1", "t-website")]));
+    checks.shown("card-them-1-1");
+    for n in 2..2_000 {
+        let ours = "It is not 4500 riyals, ".repeat(if n % 50 == 0 { 50 } else { 1 });
+        if let (Step::Look(id), _) = checks.line(&line(&format!("me-{n}"), 5_000 * n, &ours)) {
+            checks.no_look(&id);
+        }
+    }
+    let theirs = line("them-2000", 5_000 * 2_000, &"No, 4500 riyals, ".repeat(33));
+    let prices: Vec<String> = theirs.facts.iter().enumerate().filter(|(_, fact)| fact.kind == "amount").map(|(at, _)| format!("f{}", at + 1)).collect();
+    let read = answer("refuse", &prices.iter().map(|price| (price.as_str(), "t-website")).collect::<Vec<_>>());
+    let from = Instant::now();
+    let (Step::Look(id), _) = checks.line(&theirs) else { panic!("it is asked") };
+    checks.look(&id, Look::new(read));
+    let took = from.elapsed();
+    println!("{} prices behind 1,998 lines of ours: {took:?}", prices.len());
+    assert!(prices.len() == 33 && took < Duration::from_millis(100), "{took:?}");
+}
+
 /// Nobody speaks such lines, but a line comes from outside: words that a check compares with each other, and no end of them.
 /// Three times as long may take three times as long and a little more, never nine or twenty-seven times.
 #[test]

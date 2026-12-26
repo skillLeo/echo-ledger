@@ -14,7 +14,7 @@ use crate::value;
 use crate::words::{self, List};
 
 /// Nobody says more numbers than this in one line and means one price.
-const MANY_NUMBERS: usize = 20;
+pub(crate) const MANY_NUMBERS: usize = 20;
 
 /// Which card asks.
 #[derive(Clone, Copy, PartialEq, Eq)]

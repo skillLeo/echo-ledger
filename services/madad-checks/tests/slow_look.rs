@@ -1334,6 +1334,13 @@ fn our_older_price_in_a_refusal_is_theirs_again() {
             assert_eq!(screen(&out), stands, "{text} {way}: {out:?}");
         }
     }
+    // We take 4,500 away without a "not": only the first look knows it, and then it is no price of ours.
+    let ours = "Forget the 4,500 riyals, the website is 5,000 riyals.";
+    let mut read_ours = about_its_prices(ours, "statement");
+    read_ours["facts"][0]["use"] = json!("not_this");
+    let mut checks = on_the_screen(false);
+    say(&mut checks, &line("me-1", 2_500, ours), read_ours);
+    assert_eq!(screen(&say(&mut checks, &line("them-2", 6_000, text), read())), Some(4_500));
     // An hour of other things in between changes nothing.
     let mut checks = on_the_screen(false);
     say(&mut checks, &line("me-1", 2_500, "Would 4,500 riyals work for you?"), website("question"));
@@ -1530,13 +1537,16 @@ fn a_refusal_behind_the_parts_agrees_to_nothing() {
         "5,000 ریال، آدھے ابھی اور باقی بعد میں، منظور نہیں۔",
         "5,000 riyals, 50 percent now, I don't want that.",
         "5,000 riyals, 400 riyals now and the rest later, I don't agree.",
+        "Okay, 5,000 riyals, 400 riyals now and the rest later.",
         "No, 5,000 riyals now and the rest on Thursday.",
     ];
     for text in lines {
         for ours in [&[][..], &[("We agreed on 5,000 riyals.", Some("statement"))], &[("We agreed on 5,000 riyals.", None)]] {
             for way in ["in time", "late"] {
                 for rule in [false, true] {
-                    let out = then(rule, ours, text, about_its_price(text, "refuse"), way);
+                    let mut read = about_its_prices(text, "refuse");
+                    read["facts"].as_array_mut().expect("facts").iter_mut().skip(1).for_each(|share| share["is"] = json!("part"));
+                    let out = then(rule, ours, text, read, way);
                     assert_eq!(screen(&out), Some(4_000), "{text} {ours:?} {way} rule {rule}: {out:?}");
                     assert!(!out.iter().any(|one| one.get("said").is_some() || one["gone"]["reason"] == "answered"), "{text} {ours:?} {way} rule {rule}: {out:?}");
                 }

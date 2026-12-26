@@ -12,6 +12,7 @@ use serde_json::json;
 use crate::known::{Known, Named};
 use crate::line::Seen;
 use crate::look::{Act, Answer, Is, Pointed, Use};
+use crate::newer::MANY_NUMBERS;
 use crate::pack::{Topic, TopicKind};
 use crate::quiet::quiet_when;
 use crate::rules;
@@ -177,8 +178,11 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     // "5,000 is too much, what is your best price?", and not "…, can you do the app for less?"
     let better_price = seen.asks_for_a_better_price(place).filter(|from| named.iter().all(|name| name.words.start < *from || is_its_own(name)));
     let can_refuse = matches!(act, None | Some(Act::Refuse | Act::Statement)) || (act == Some(Act::Question) && better_price.is_some());
+    if seen.line.side != Side::Them || !can_refuse {
+        return None;
+    }
     let is_repeated = act == Some(Act::Refuse) && only_repeated(known, at, fact);
-    if seen.line.side != Side::Them || !can_refuse || (!is_repeated && rules::is_a_limit(seen, fact)) {
+    if !is_repeated && rules::is_a_limit(seen, fact) {
         return None;
     }
     let clause = seen.clause(place);
@@ -245,13 +249,16 @@ fn only_repeated(known: &Known, at: usize, fact: usize) -> bool {
     let names_it = |ours: &Seen| {
         let is_it = |pointed: &Pointed| pointed.when != Use::NotThis && topics(pointed).iter().any(|topic| about.contains(topic));
         let is_for_it = |fact: usize| ours.answer().is_none_or(|answer| answer.facts.iter().any(|pointed| pointed.fact == fact && is_it(pointed)));
-        ours.numbers().any(|(at, own)| own.value == number.value && is_for_it(at) && !ours.denied().contains(&at))
+        // Looked up once for a line, and only when the number stands in it. In a line without end nobody looks for a "not", so the number is
+        // ours there: in doubt no card.
+        let (denied, is_endless) = (LazyCell::new(|| ours.denied()), LazyCell::new(|| ours.numbers().nth(MANY_NUMBERS).is_some()));
+        ours.numbers().any(|(at, own)| own.value == number.value && is_for_it(at) && (*is_endless || !denied.contains(&at)))
     };
     // Behind another price of ours for the same thing the older one is over. One that we only ask for replaces none.
     let is_over = |ours: &Seen| about.iter().all(|topic| ours.said.iter().any(|said| said.topic.id == *topic && !said.asked));
     let mut ours = known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me);
     let is_ours = ours.find_map(|before| if names_it(before) { Some(true) } else { is_over(before).then_some(false) });
-    is_ours == Some(true) || (is_agreed() && seen.speaks_of_a_part(fact))
+    is_ours == Some(true) || (is_agreed() && seen.shares_of(fact).contains(&true))
 }
 
 /// The number is the agreed price of this topic.
