@@ -49,7 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          COMMIT: ${{ inputs.commit || '9b0f9ad531f0a004f559d4ae62fb4698edbfa6fa' }}
+          COMMIT: ${{ inputs.commit || 'b6ffbb7b68fd2cdebb1264f50de740d889cbf0d9' }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
