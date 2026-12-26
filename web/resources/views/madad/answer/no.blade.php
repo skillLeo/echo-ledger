@@ -25,7 +25,7 @@
             <div><b>{{ $say('way_close') }}</b><p class="t2">{{ $say('way_close_text') }}</p></div>
             <button class="btn" name="do" value="close">{{ $say('way_close') }}</button></form>
     </main>
-    <aside class="aside">
+    <aside class="aside"><div class="stay">
         @php($to = $answer->languageOf($sayNo[0]))
         @php($reason = (int) array_search($page->answerOf($sayNo[0])['data']['reason'], App\Services\Madad\Agreed\Page::REASONS, true))
         <h2>{{ $say('fair') }}</h2>
@@ -34,5 +34,5 @@
         <button class="btn small" type="button" id="copy" hidden data-done="{{ $say('copied') }}">{{ $say('copy') }}</button>
         <h2 class="gap">{{ $say('happened') }}</h2>
         @include('madad.answer.happened')
-    </aside>
+    </div></aside>
 </div>

@@ -21,7 +21,7 @@
                 <h3>{{ $group['title'] }}</h3>
                 @foreach ($group['lines'] as $row)
                     @php($says = implode(' · ', array_filter([$row['about'], $row['new'] !== '' ? $row['new'] : $row['old']])))
-                    <button @class(['row', 'on' => $row['kind'] !== 'same']) name="do" value="line:{{ $row['which'] }}" aria-label="{{ $say('edit', ['what' => $says]) }}"><span>{{ $says }}</span>@include('madad.answer.icon', ['icon' => 'pen'])</button>
+                    <button @class(['row', 'on' => $row['kind'] !== 'same']) name="do" value="line:{{ $row['which'] }}" aria-label="{{ $say('edit', ['what' => $says]) }}"><bdi>{{ $says }}</bdi>@include('madad.answer.icon', ['icon' => 'pen'])</button>
                 @endforeach
             @endforeach
         </div>

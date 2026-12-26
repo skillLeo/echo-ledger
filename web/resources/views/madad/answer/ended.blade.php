@@ -5,5 +5,5 @@
         <p class="t2">{{ $say('ended_text') }}</p>
         <a class="btn main gap" href="{{ $back }}">{{ $say('way_call_do') }}</a>
     </main>
-    <aside class="aside"><h2>{{ $say('happened') }}</h2>@include('madad.answer.happened')</aside>
+    <aside class="aside"><div class="stay"><h2>{{ $say('happened') }}</h2>@include('madad.answer.happened')</div></aside>
 </div>

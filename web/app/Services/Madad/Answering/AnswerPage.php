@@ -44,7 +44,7 @@ use Illuminate\Support\Collection;
  * @phpstan-import-type Place from CallWords
  * @phpstan-import-type Says from OwnRules
  *
- * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, unit: string, typed: array<string, mixed>, isWords: bool}
+ * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
  */
 final class AnswerPage
 {
@@ -55,7 +55,7 @@ final class AnswerPage
 
     private ?OwnRules $rules = null;
 
-    private function __construct(private readonly ProjectFacts $door, public readonly string $pageId, public readonly Page $page, private readonly User $owner, private readonly int $workspaceId) {}
+    private function __construct(private readonly ProjectFacts $door, public readonly string $pageId, public readonly Page $page, private readonly User $owner, private readonly int $workspaceId, private readonly ?string $recordingId = null) {}
 
     /**
      * The page [$pageId] of [$owner] in this workspace; null when they have none with this id, when it was never sent, and for an
@@ -126,7 +126,7 @@ final class AnswerPage
                 $fields = $this->fieldsOf($change, $line, $lang);
                 $all[] = [...$mark, 'person' => $person, 'does' => $this->does($change, $line, $lang), 'fields' => $fields,
                     'unit' => (string) ($change['value']['unit'] ?? $change['line']['value']['unit'] ?? $line['value']['unit'] ?? ''),
-                    'typed' => PageFields::typed($sent, $mark['which'], $lang), 'isWords' => isset($change['text']) || (is_array($change['line']) && ! isset($change['line']['value']))];
+                    'typed' => PageFields::typed($sent, $mark['which'], $lang), 'also' => self::alsoSays($change, $lang), 'isWords' => isset($change['text']) || (is_array($change['line']) && ! isset($change['line']['value']))];
             }
         }
 
@@ -199,7 +199,16 @@ final class AnswerPage
     /** @return list<Says> what the owner's private rules say about a change, when they would accept it */
     public function rulesOf(string $person, string $id): array
     {
-        return $this->rulesFor($this->change($person, $id), null);
+        $change = $this->change($person, $id);
+        try {
+            $says = $this->rulesOn(PageChanges::of($this->page, [array_diff_key($change, ['only_if' => 0])], [])->body);
+        } catch (Refused) {
+            // It is possible only with the others: then its own value is all there is.
+            $new = $change['value'] ?? $change['line']['value'] ?? null;
+            $says = [$new === null ? [] : $this->rules()->about($this->lineOf($change)['value'] ?? null, $new)];
+        }
+
+        return array_values(array_unique(array_merge(...array_values($says)), SORT_REGULAR));
     }
 
     /**
@@ -248,7 +257,7 @@ final class AnswerPage
     {
         $this->mustStand($seen);
         $answers = [];
-        $broken = [];
+        $moves = [];
         foreach ($this->whoSaid('changes') as $person) {
             foreach (PageChanges::sent($this->page, $person)->changes as $change) {
                 $id = $change['id'];
@@ -258,8 +267,8 @@ final class AnswerPage
                     'offer' => ['offer' => $this->offer($person, $change, $typed[$id] ?? [], $lang)],
                     default => throw new CannotAnswer('answer_every', $id),
                 };
-                if ($how !== 'keep' && array_any($this->rulesFor($change, $answers[$id]['offer'] ?? null), static fn (array $says): bool => $says['breaks'])) {
-                    $broken[] = $id;
+                if ($how !== 'keep') {
+                    $moves[is_string($change['line']) ? $change['line'] : $change['line']['id']] = $id;
                 }
             }
         }
@@ -269,14 +278,20 @@ final class AnswerPage
         if ($this->rules()->isToldIn($note, $try->body())) {
             throw new CannotAnswer('tells_rule', 'note');
         }
+        // Every line of the page as it would be, also those that are only counted again: half of a lower price is lower too.
+        $broken = array_filter($this->rulesOn($try->body()), static fn (array $rules): bool => array_any($rules, static fn (array $says): bool => $says['breaks']));
         if ($broken !== [] && ! $isSure) {
-            throw new CannotAnswer('breaks_rule', $broken[0]);
+            throw new CannotAnswer('breaks_rule', $moves[array_key_first($broken)] ?? array_first($moves) ?? '');
         }
 
         return $this->press(static fn (Page $page, int $at): State => $page->reply($answers, $seen, $at, $note), $answers);
     }
 
-    /** Sends the page as the owner changed it themselves: every answer to the one before ends with it. */
+    /**
+     * Sends the page as the owner changed it themselves: every answer to the one before ends with it.
+     *
+     * @throws CannotAnswer
+     */
     public function sendNew(PageChanges $list, string $seen): Page
     {
         $this->mustStand($seen);
@@ -284,7 +299,11 @@ final class AnswerPage
         return $this->press(static fn (Page $page, int $at): State => $page->sendNewVersion($list->body, $seen, $at));
     }
 
-    /** Nothing is agreed, and nobody can answer any more. [$isBack]: before anybody asked for something. */
+    /**
+     * Nothing is agreed, and nobody can answer any more. [$isBack]: before anybody asked for something.
+     *
+     * @throws CannotAnswer
+     */
     public function end(string $seen, bool $isBack): Page
     {
         $this->mustStand($seen);
@@ -466,16 +485,42 @@ final class AnswerPage
     }
 
     /**
-     * @param  Change  $change
-     * @param  Value|null  $offer  in the place of what was asked for
-     * @return list<Says>
+     * What the owner's rules say about every line that would have another value on [$body] than on the page now.
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<string, list<Says>> by the id of the line
      */
-    private function rulesFor(array $change, ?array $offer): array
+    private function rulesOn(array $body): array
     {
-        $old = $this->lineOf($change)['value'] ?? null;
-        $new = $offer ?? $change['value'] ?? $change['line']['value'] ?? null;
+        $was = array_column($this->page->body()['points'], 'value', 'id');
+        $says = [];
+        foreach ($body['points'] as $line) {
+            if (isset($line['value']) && ! Body::same($was[$line['id']] ?? null, $line['value'])) {
+                $says[$line['id']] = $this->rules()->about($was[$line['id']] ?? null, $line['value']);
+            }
+        }
 
-        return $new === null ? [] : $this->rules()->about($old, $new);
+        return array_filter($says);
+    }
+
+    /**
+     * The words of a change in the languages it is not shown in. The page's own fields write one language; whoever sends more past
+     * them could say one thing to the owner and another one on the page, so the owner reads all of it before a yes.
+     *
+     * @param  Change  $change
+     * @return array<string, string> by language
+     */
+    private static function alsoSays(array $change, string $lang): array
+    {
+        $also = [];
+        foreach ([$change['text'] ?? [], ...(is_array($change['line']) ? [$change['line']['label'] ?? [], $change['line']['text'] ?? []] : [])] as $words) {
+            $shown = isset($words[$lang]) ? $lang : (isset($words['en']) ? 'en' : array_key_first($words));
+            foreach (array_diff_key($words, [$shown => 0]) as $other => $text) {
+                $also[$other] = implode(': ', array_filter([$also[$other] ?? '', $text]));
+            }
+        }
+
+        return $also;
     }
 
     /**
@@ -577,10 +622,10 @@ final class AnswerPage
         return $this->call = new CallWords($words->segments, $words->language, $this->day(), $this->country());
     }
 
-    /** The recording of the call the page is about, for the owner's own link to a minute. The door of the project does not tell it yet. */
+    /** The recording of the call the page is about, for the owner's own link to a minute; null when it is not known. */
     public function recordingId(): ?string
     {
-        return null;
+        return $this->recordingId;
     }
 
     private function rules(): OwnRules

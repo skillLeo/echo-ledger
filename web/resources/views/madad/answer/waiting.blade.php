@@ -14,7 +14,7 @@
         @endunless
         @include('madad.answer.paper', ['since' => $answer->sinceFirst()])
     </main>
-    <aside class="aside">
+    <aside class="aside"><div class="stay">
         @if ($send !== null && $page->version() > 1)
             <p>{{ $say('tell_text') }}</p>
             <a class="btn main" href="{{ $send }}">@include('madad.answer.icon', ['icon' => 'send'])<span>{{ $say('tell') }}</span></a>
@@ -26,5 +26,5 @@
             <form method="post" action="{{ $here() }}">@csrf<input type="hidden" name="seen" value="{{ $seen }}"><p>{{ $say('take_back_text') }}</p>
                 <button class="btn" name="do" value="take_back">{{ $say('take_back_do') }}</button></form>
         </details>
-    </aside>
+    </div></aside>
 </div>

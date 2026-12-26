@@ -54,15 +54,15 @@ function answerForm(TestResponse $page, string $do, array $typed = []): array
 /** Presses `do`=[$do] on [$page], and goes where it leads. */
 function answerPress(array $w, TestResponse $page, string $do, array $typed = []): TestResponse
 {
-    $after = answerSend($w, answerForm($page, $do, $typed));
+    $after = answerSend($w, answerForm($page, $do, $typed), (string) pageButton($page, 'do', $do)->closest('form')->getAttribute('action'));
 
     return $after->isRedirect() ? test()->actingAs($w['user'])->get((string) $after->headers->get('Location')) : $after;
 }
 
 /** @param  array<string, mixed>  $fields */
-function answerSend(array $w, array $fields): TestResponse
+function answerSend(array $w, array $fields, string $address = ''): TestResponse
 {
-    return test()->actingAs($w['user'])->post("/madad/pages/{$w['page']}/answer", $fields);
+    return test()->actingAs($w['user'])->post($address === '' ? "/madad/pages/{$w['page']}/answer" : $address, $fields);
 }
 
 /** @return list<string> the ids of the changes that wait on [$page], in their order */

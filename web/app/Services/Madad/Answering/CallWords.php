@@ -70,7 +70,25 @@ final class CallWords
         if ($part === null) {
             return null;
         }
-        foreach (array_reverse($this->lines) as ['line' => $line, 'facts' => $facts, 'second' => $second]) {
+        if ($part === 'money') {
+            // A number without a coin may be pages or a year. It counts only when no line says the price itself, and is never sure.
+            $priced = static fn (?array $facts): ?array => $facts === null ? null : array_values(array_filter($facts, static fn (Fact $fact): bool => $fact->kind === 'amount'));
+            $place = $this->last($part, $value, array_map(static fn (array $one): array => [...$one, 'facts' => $priced($one['facts']), 'second' => $priced($one['second'])], $this->lines));
+
+            return $place ?? (($bare = $this->last($part, $value, $this->lines)) === null ? null : [...$bare, 'sure' => false]);
+        }
+
+        return $this->last($part, $value, $this->lines);
+    }
+
+    /**
+     * @param  Value  $value
+     * @param  list<array{line: Line, facts: list<Fact>, second: list<Fact>|null}>  $lines
+     * @return Place|null
+     */
+    private function last(string $part, array $value, array $lines): ?array
+    {
+        foreach (array_reverse($lines) as ['line' => $line, 'facts' => $facts, 'second' => $second]) {
             $first = $this->has($facts, $part, $value, $line->text, $line->language);
             $other = $second === null ? null : $this->has($second, $part, $value, (string) $line->second, $line->language);
             if ($first || $other === true) {
@@ -110,7 +128,7 @@ final class CallWords
             $is = static fn (mixed $number): bool => is_numeric($number) && abs((float) $number * $coins - $value['money']) < 0.5;
 
             // "Four thousand five hundred" without a coin is a price too, "4,500 dollars" is none in riyals.
-            return ($fact->kind === 'amount' && Lists::all()->sameMoney($fact->unit, (string) $value['unit']) || $fact->kind === 'number') && ($is($fact->value) || array_any($fact->also, static fn (array $also): bool => $is($also[1] ?? null)));
+            return ($fact->kind === 'amount' && Lists::all()->sameMoney($fact->unit, (string) $value['unit']) || $fact->kind === 'number') && ($is($fact->value) || array_any($fact->also, static fn (array $also): bool => $is($also[1])));
         }
         if ($part === 'percent') {
             return $fact->kind === 'percent' && (float) $fact->value === (float) $value['percent'];

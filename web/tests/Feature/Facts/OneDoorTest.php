@@ -47,7 +47,12 @@ const ONE_DOOR_CALLERS = [
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
     // Their own page after a call, and what they typed in place of a value.
-    'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
+    'app/Services/Madad/AfterCall.php',
+    // The bell of a page's owner: who answered it, and with what. No price and no word of theirs.
+    'app/Services/Madad/AgreementNotices.php',
+    // The owner's own answer to a page that they sent: that page, the presses on it, and the rules only they may see.
+    'app/Services/Madad/Answering/AnswerPage.php', 'app/Services/Madad/Answering/OwnRules.php',
+    'app/Services/Madad/Correction.php',
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
     'app/Services/Madad/OldCalls.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.
@@ -83,8 +88,8 @@ const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php'];
 /** Who may name the rows of these pages: the door, and the check of each night, which takes ids and no row. */
 const ONE_DOOR_PAGE_ROWS = ['app/Providers/MadadServiceProvider.php', 'app/Services/Madad/ProjectFacts.php'];
 
-/** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, and the check that throws a sentence away before anybody sees it. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
+/** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, the check that throws a sentence away before anybody sees it, and their own answer to a page. */
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Answering/AnswerPage.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array

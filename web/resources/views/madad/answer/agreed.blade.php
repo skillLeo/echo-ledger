@@ -7,7 +7,7 @@
         @include('madad.answer.paper', ['since' => $page->version() > 1 ? $answer->sinceFirst() : []])
         <p class="t2">@include('madad.answer.icon', ['icon' => 'lock']) {{ $say('locked') }}</p>
     </main>
-    <aside class="aside">
+    <aside class="aside"><div class="stay">
         @if (($steps = $look->steps()) !== [])
             <h2>{{ $say('you_do') }}</h2>
             <ul class="todo">@foreach ($steps as $step)<li><b>{{ $step['says'] }}</b>@if ($step['day'] !== '')<small>{{ $step['day'] }}</small>@endif</li>@endforeach</ul>
@@ -22,5 +22,5 @@
             @endforeach
             <a class="btn main" href="{{ $back }}">{{ $say('done') }}</a>
         </div>
-    </aside>
+    </div></aside>
 </div>

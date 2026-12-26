@@ -12,9 +12,6 @@ namespace App\Services\Madad\Answering;
  */
 final class FairAnswer
 {
-    /** What needs a reason stands first, and what is accepted goes first when there is no room for all of it. */
-    private const ORDER = ['keep', 'offer', 'accept'];
-
     /**
      * The sentence for each answer to [$mark]. In the one for an offer stands ":new", which is known only when it was typed.
      *
@@ -33,27 +30,5 @@ final class FairAnswer
             'keep' => $say('fair_keep_'.$kind.($kind === 'change' && $wasSaid ? '_said' : ''), ['what' => $what($kind === 'add' ? $mark['new'] : $mark['old'])]),
             'offer' => implode('', [$mark['about'] === '' ? '' : "\u{2068}".$mark['about']."\u{2069}: ", $say('fair_offer')]),
         ];
-    }
-
-    /**
-     * The whole answer: the sentences that fit into what an answer may have.
-     *
-     * @param  array<string, array{accept: string, keep: string, offer: string}>  $sentences  by the id of the change
-     * @param  array<string, string>  $chosen  'accept', 'keep' or 'offer', by the id of the change
-     * @param  array<string, string>  $offers  what is offered, as it is written, by the id of the change
-     */
-    public static function text(array $sentences, array $chosen, array $offers, int $letters): string
-    {
-        $text = '';
-        foreach (self::ORDER as $how) {
-            foreach (array_keys($chosen, $how, true) as $id) {
-                $one = str_replace(':new', "\u{2068}".($offers[$id] ?? '')."\u{2069}", $sentences[$id][$how] ?? '');
-                if ($one !== '' && mb_strlen($text.' '.$one) <= $letters) {
-                    $text = ltrim($text.' '.$one);
-                }
-            }
-        }
-
-        return $text;
     }
 }

@@ -88,7 +88,7 @@ final readonly class OwnRules
             $kinds = $isPercent ? ['percent'] : ['amount', 'number'];
 
             return array_any($facts, static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && ($fact->kind !== 'number' || $number >= self::TELLING)
-                && ((float) $fact->value === $number || array_any($fact->also, static fn (array $also): bool => (float) ($also[1] ?? -1) === $number)))
+                && ((float) $fact->value === $number || array_any($fact->also, static fn (array $also): bool => (float) $also[1] === $number)))
                 || (! $isPercent && $number >= self::TELLING && array_intersect($digits, array_map(static fn (int $more): string => (string) (int) round($number * $more), [1, 100, 1000])) !== []);
         });
     }

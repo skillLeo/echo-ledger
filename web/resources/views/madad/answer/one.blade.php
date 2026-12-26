@@ -18,18 +18,26 @@
 <fieldset @class(['one', 'bad' => $isBad]) id="change-{{ $loop->index }}-{{ $loop->depth }}">
     <legend>{{ $one['kind'] === 'add' ? $say('new_line') : ($one['about'] !== '' ? $one['about'] : $say('says_now')) }}@if ($one['kind'] === 'add' && $one['about'] !== '') · {{ $one['about'] }}@endif</legend>
     <p class="t2">{{ $say('why_'.$one['why'], ['person' => $people[$one['person']]]) }}</p>
-    <div class="both">
-        <div class="old"><small>{{ $say('before') }}</small>@if ($one['old'] !== '')<del><i aria-hidden="true">&minus;</i> {{ $one['old'] }}</del>@else<span class="t2">{{ $say('not_there') }}</span>@endif</div>
+    <div @class(['both', 'alone' => $one['old'] === ''])>
+        @if ($one['old'] !== '')<div class="old"><small>{{ $say('before') }}</small><del><i aria-hidden="true">&minus;</i> {{ $one['old'] }}</del></div>@endif
         <div class="new"><small>{{ $say('after') }}</small>@if ($one['new'] !== '')<ins><i aria-hidden="true">+</i> {{ $one['new'] }}</ins>@else<span>{{ $say('goes') }}</span>@endif</div>
     </div>
+    @if ($one['also'] !== [])
+        <div class="note"><p>{{ $say('also_says') }}</p>
+            @foreach ($one['also'] as $other => $text)<p lang="{{ $other }}" dir="auto">{{ $text }}</p>@endforeach
+        </div>
+    @endif
     @if ($one['does'] !== [])<p class="does">{{ implode(' · ', $one['does']) }}</p>@endif
     @foreach ($one['needs'] as $need)<p class="t2">{{ $say('only_if', ['what' => $need]) }}</p>@endforeach
     @if ($one['isWords'] && $one['kind'] !== 'remove')<p class="t2">{{ $say('exact_words') }}</p>@endif
 
+    @if ($recording !== null || $rules !== [])
     <div class="secret">
         <p class="hush">@include('madad.answer.icon', ['icon' => 'lock'])<b>{{ $say('only') }}</b></p>
-        @if ($said === null)
-            <p>{{ $say('call_words') }}@if ($recording !== null) <a href="{{ $recording }}" target="_blank" rel="noopener">{{ $say('listen') }}</a>@endif</p>
+        @if ($recording === null)
+            {{-- Which call it was is not known here: then nothing is said about it. --}}
+        @elseif ($said === null)
+            <p>{{ $say('call_words') }} <a href="{{ $recording }}" target="_blank" rel="noopener">{{ $say('listen') }}</a></p>
         @elseif (! $said['hasCall'])
             <p>{{ $say('call_none') }}</p>
         @else
@@ -48,6 +56,7 @@
             <p @class(['rule', 'care' => $rule['breaks']])>@include('madad.answer.icon', ['icon' => $rule['breaks'] ? 'warn' : 'lock'])<span><b>{{ $say($rule['breaks'] ? 'rule_breaks' : 'rule_limit') }}</b> <bdi>“{{ $rule['text'] }}”</bdi> {{ $say('rule_hidden') }}</span></p>
         @endforeach
     </div>
+    @endif
 
     @if ($isBad)<p class="note" role="alert">{{ $say($no->word, $no->with) }}</p>@endif
     <div class="ways">

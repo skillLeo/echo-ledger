@@ -70,7 +70,7 @@ final class AgreementNotices
                 if ($link === null || $person === null) {
                     return;
                 }
-                $says = $press === null ? null : self::sayings($link, $press);
+                $says = $press === null ? null : self::sayings($link, $press, $person->preferredLocale());
                 $url = $says === null ? ClientResource::getUrl('view', ['record' => $link->client_id], panel: 'app') : route('madad.pages.answer', ['page' => $link->agreement_id]);
                 $rang = $this->feed->once($person, ActivityFeed::AGREEMENT_ANSWERED, ActivityFeed::AGREEMENT_ANSWERED.':'.$key,
                     $says ?? ActivityFeed::line('An answer came to your agreement'),
@@ -92,11 +92,13 @@ final class AgreementNotices
      *
      * @return array{key: string, params: array<string, mixed>, count?: int}|null
      */
-    private static function sayings(ClientAgreementLink $link, string $press): ?array
+    private static function sayings(ClientAgreementLink $link, string $press, string $language): ?array
     {
         $page = Route::has('madad.pages.answer') ? ProjectFacts::ofAgreement($link->agreement_id, $link->workspace_id, $link->user_id)?->page($link->agreement_id) : null;
         $event = $page === null ? null : array_find($page->events(), static fn (array $one): bool => $one['hash'] === $press);
-        $name = $page === null ? null : array_column($page->body()['people'], 'name', 'id')[$event['who'] ?? ''] ?? null;
+        // A name stands on the page in one language or in more.
+        $names = $page === null ? [] : (array) (array_column($page->body()['people'], 'name', 'id')[$event['who'] ?? ''] ?? []);
+        $name = $names[$language] ?? $names['en'] ?? array_first($names);
         if ($event === null || ! is_string($name)) {
             return null;
         }

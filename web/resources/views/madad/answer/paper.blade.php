@@ -9,12 +9,12 @@
                 <li>
                     <span class="in">
                         @if ($group['group'] === 'price_dates')
-                            @if ($row['who'].$row['about'] !== '')<small>{{ implode(' · ', array_filter([$row['who'], $row['about']])) }}</small>@endif
-                            <b>{{ $row['says'] }}</b>
+                            @if ($row['who'].$row['about'] !== '')<small><bdi>{{ implode(' · ', array_filter([$row['who'], $row['about']])) }}</bdi></small>@endif
+                            <b><bdi>{{ $row['says'] }}</bdi></b>
                         @else
-                            @if ($row['who'] !== '')<b>{{ $row['who'] }}</b> · @endif{{ $row['says'] }}
+                            @if ($row['who'] !== '')<b><bdi>{{ $row['who'] }}</bdi></b> · @endif<bdi>{{ $row['says'] }}</bdi>
                         @endif
-                        @foreach (array_filter([$row['more'], $row['note'], $row['added'] ? $say('was_new') : '']) as $small)<small>{{ $small }}</small>@endforeach
+                        @foreach (array_filter([$row['more'], $row['note'], $row['added'] ? $say('was_new') : '']) as $small)<small><bdi>{{ $small }}</bdi></small>@endforeach
                     </span>
                     @if (isset($since[$row['id']]))<span class="tag">{{ $say('was_'.$since[$row['id']]) }}</span>@endif
                 </li>

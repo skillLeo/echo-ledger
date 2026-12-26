@@ -23,7 +23,7 @@
             <section class="part">
                 <h2>{{ $say('picked') }}</h2>
                 @foreach ($picked as $pick)
-                    <p class="pick-says">{{ $isAlone ? '' : $people[$pick['person']].' · ' }}{{ $pick['about'] }}: <b>{{ $pick['new'] }}</b></p>
+                    <p class="pick-says">{{ $isAlone ? '' : $people[$pick['person']].' · ' }}<bdi>{{ $pick['about'] }}</bdi> <b><bdi>{{ $pick['new'] }}</bdi></b></p>
                 @endforeach
             </section>
         @endif
@@ -40,7 +40,7 @@
             @endif
         @endforeach
     </main>
-    <aside class="aside" aria-label="{{ $say('your_answer') }}">
+    <aside class="aside" aria-label="{{ $say('your_answer') }}"><div class="stay">
         <h2>{{ $say('fair') }}</h2>
         <p class="t2">{{ $say('fair_text') }}</p>
         <textarea class="field" id="note" name="note" rows="6" dir="auto" lang="{{ $fair['language'] }}" maxlength="{{ App\Services\Madad\Answering\AnswerPage::LETTERS }}" aria-label="{{ $say('fair') }}" @if ($no?->change === 'note') aria-invalid="true" aria-describedby="problem" @endif>{{ $note }}</textarea>
@@ -49,7 +49,7 @@
         <p class="t2">{{ $say('fair_leaves') }}</p>
         <h2 class="gap">{{ $say('happened') }}</h2>
         @include('madad.answer.happened')
-    </aside>
+    </div></aside>
     <div class="bar">
         <p class="says">{{ $answer->canAgreeAtOnce() ? $say('at_once') : $say('sees_new') }}</p>
         @if ($no?->word === 'breaks_rule')

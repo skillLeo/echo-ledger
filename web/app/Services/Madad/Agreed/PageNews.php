@@ -12,7 +12,7 @@ namespace App\Services\Madad\Agreed;
  * Lines are compared as they are read and not only as they are saved: "50% of the price" is the same line under a new price, and
  * another amount.
  *
- * @phpstan-type News array{id: string, about: string, old: string, new: string}
+ * @phpstan-type News array{id: string, about: string, old: string, new: string, isPick: bool}
  */
 final readonly class PageNews
 {
@@ -35,25 +35,34 @@ final readonly class PageNews
         }
         $was = self::read(Page::draft($page->versions()[$seen - 1], $page->owner, $page->others, $page->kind), $person, $lang);
         $lines = [];
-        foreach ($now = self::read($page, $person, $lang) as $id => [$about, $says]) {
-            if (! isset($was[$id]) || $was[$id] !== [$about, $says]) {
-                $lines[] = ['id' => (string) $id, 'about' => $about, 'old' => $was[$id][1] ?? '', 'new' => $says];
+        foreach ($now = self::read($page, $person, $lang) as $id => $line) {
+            if (! isset($was[$id]) || $was[$id] !== $line) {
+                // A question with answers to pick from has its answer now: nothing of it was taken away.
+                $isPick = ($was[$id]['offered'] ?? '') !== '' && $line['offered'] === '';
+                $lines[] = ['id' => (string) $id, 'about' => $line['about'], 'old' => $isPick ? '' : self::says($was[$id] ?? null), 'new' => $isPick ? $line['value'] : self::says($line), 'isPick' => $isPick];
             }
         }
-        foreach (array_diff_key($was, $now) as $id => [$about, $says]) {
-            $lines[] = ['id' => (string) $id, 'about' => $about, 'old' => $says, 'new' => ''];
+        foreach (array_diff_key($was, $now) as $id => $line) {
+            $lines[] = ['id' => (string) $id, 'about' => $line['about'], 'old' => self::says($line), 'new' => '', 'isPick' => false];
         }
 
         return new self($lines, $isAnswer);
     }
 
-    /** @return array<string, array{string, string}> what each line is about and what it says, by its id, in the order of the page */
+    /** @param  array{about: string, value: string, says: string, offered: string}|null  $line */
+    private static function says(?array $line): string
+    {
+        return $line === null ? '' : implode(' · ', array_filter([$line['says'], $line['offered']]));
+    }
+
+    /** @return array<string, array{about: string, value: string, says: string, offered: string}> each line as it is read, by its id, in the order of the page */
     private static function read(Page $page, string $person, string $lang): array
     {
         $lines = [];
         foreach ((new PageLook($page, $person, $lang))->groups() as $group) {
             foreach ($group['lines'] as $line) {
-                $lines[$line['id']] = [implode(' · ', array_filter([$line['who'], $line['about']])), implode(' · ', array_filter([$line['says'], $line['more'], $line['note'], ...$line['offered']]))];
+                $lines[$line['id']] = ['about' => implode(' · ', array_filter([$line['who'], $line['about']])),
+                    'value' => $line['says'], 'says' => implode(' · ', array_filter([$line['says'], $line['more'], $line['note']])), 'offered' => implode(' · ', $line['offered'])];
             }
         }
 

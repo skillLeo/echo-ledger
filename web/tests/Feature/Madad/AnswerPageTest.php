@@ -2,10 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\Madad\Agreed\PageFields;
+use App\Services\Madad\Answering\AnswerWords;
+use App\Services\Madad\Answering\FairAnswer;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Workspaces\Workspaces;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -158,13 +163,13 @@ it('changes nothing by looking, and sends nothing until every change has its ans
     }
     $page = answerGet($w);
     $ids = answerIds($page);
-    expect($ids)->toHaveCount(3)->and((string) $page->getContent())->not->toContain('checked');
+    expect($ids)->toHaveCount(3)->and(pageDocument($page)->querySelectorAll('[checked]')->length)->toBe(0);
     answerPress($w, $page, 'reply')->assertStatus(422)->assertSee('Please answer every change first.');
     answerPress($w, $page, 'reply', ["a[{$ids[0]}]" => 'accept'])->assertStatus(422);
     expect($w['door']->page($w['page'])->events())->toEqual($before);
 });
 
-it('sends an answer once, also when it is pressed twice, and refuses one that was given to other words', function () {
+it('sends an answer once, also when it is pressed twice', function () {
     [$w, $token] = answerThreeChanges();
     $page = answerGet($w);
     $keep = array_fill_keys(array_map(static fn (string $id): string => "a[{$id}]", answerIds($page)), 'keep');
@@ -173,8 +178,9 @@ it('sends an answer once, also when it is pressed twice, and refuses one that wa
     $count = count(pagePresses($w));
     answerSend($w, $sent)->assertRedirect();
     expect(pagePresses($w))->toHaveCount($count)->and($w['door']->page($w['page'])->version())->toBe(2);
+});
 
-    // James takes his changes back while the owner reads them: the owner's answer was to something that is gone.
+it('sends nothing when James took his changes back while the owner was reading them', function () {
     [$w, $token] = answerThreeChanges();
     $sent = answerForm(answerGet($w), 'reply', array_fill_keys(array_map(static fn (string $id): string => "a[{$id}]", answerIds(answerGet($w))), 'accept'));
     pagePress($token, ['answer' => 'back'])->assertOk();
@@ -184,8 +190,10 @@ it('sends an answer once, also when it is pressed twice, and refuses one that wa
 
 it('lets nothing of the owner leave the account: no private rule, no minute, no quote, and no price of a rule in their own text', function () {
     [$w, $token] = answerThreeChanges();
+    // One rule that no change touches, and one whose limit is exactly the new price.
     factsRule($w);
-    $page = answerGet($w)->assertOk()->assertSee('4,321');
+    factsRule($w, ['value' => ['kind' => 'amount', 'value' => 4500, 'unit' => 'SAR'], 'text' => 'MARKRULE never below 4,500 riyals']);
+    $page = answerGet($w)->assertOk()->assertSee('MARKRULE')->assertSee('This is exactly your limit')->assertDontSee('4,321');
     $keep = array_fill_keys(array_map(static fn (string $id): string => "a[{$id}]", answerIds($page)), 'keep');
     foreach (['I can not go under 4,321 SAR.', 'My limit is 4321', 'حدي ٤٬٣٢١ ريال'] as $text) {
         answerPress($w, $page, 'reply', [...$keep, 'note' => $text])->assertStatus(422)->assertSee('from your private rules');
@@ -215,7 +223,8 @@ it('shows the other person only what is new since the version they saw, and a ye
     $now = $w['door']->page($w['page']);
     expect([$now->version(), $now->state()->isAgreed()])->toBe([2, false]);
 
-    $second = pageGet($token)->assertOk()->assertSee('Khalid Al Amri answered')->assertSee('Only the marked lines are new.')->assertSee('Show the whole page');
+    $second = pageGet($token)->assertOk();
+    expect(pageText($second))->toContain('Khalid Al Amri answered')->toContain('Only the marked lines are new.')->toContain('Show the whole page')->toContain('Your answer · Logo');
     expect(pageDocument($second)->querySelectorAll('.marks li')->length)->toBeGreaterThan(0)->toBeLessThan(count($now->body()['points']));
     $sheet = pageTap($token, $second, 'step', 'yes')->assertOk();
     expect(pageDocument($sheet)->querySelector('#name')?->getAttribute('value'))->toBe('James Carter');
@@ -224,7 +233,7 @@ it('shows the other person only what is new since the version they saw, and a ye
 });
 
 it('compares with the last version the other person really saw, and shows the whole page to whoever saw none', function () {
-    $w = pageWorld('website', ['james', 'helen']);
+    $w = pageWorld('two', ['james', 'helen']);
     [$james, $helen] = [pageLink($w, 'james'), pageLink($w, 'helen')];
     pagePost($james, ['answer' => 'opened', 'code' => pageForm(pageGet($james))['code']])->assertStatus(204);
     $change = function (string $line, array $typed) use ($w): void {
@@ -249,5 +258,72 @@ it('rings with the name and the answer, never with a price, and leads to the ans
     expect($all)->toContain("/madad/pages/{$w['page']}/answer")->not->toContain('SAR')->not->toContain('January');
     pagePress($token, ['answer' => 'no', 'reason' => 'talk first', 'words' => 'MARKWORDS'])->assertOk();
     expect($w['user']->notifications()->get()->map(fn ($n): string => ActivityFeed::localized($n)['title'])->all())->toContain('James Carter said no');
-    answerGet($w)->assertOk()->assertSee('James Carter wants to talk first')->assertSee('MARKWORDS')->assertDontSee('rejected');
+    expect(pageText(answerGet($w)->assertOk()))->toContain('James Carter wants to talk first')->toContain('MARKWORDS')->not->toContain('rejected');
+});
+
+it('looks at the whole page a yes would make, and not only at the change, before it leaves one of the owner\'s rules', function () {
+    [$w] = answerThreeChanges();
+    // James asks for 4,500. Then the first half is 2,250, and that is what the rule is about.
+    factsRule($w, ['value' => ['kind' => 'amount', 'value' => 2400, 'unit' => 'SAR'], 'text' => 'MARKRULE never less than 2,400 first']);
+    $page = answerGet($w)->assertOk()->assertSee('MARKRULE')->assertSee('This breaks your own rule');
+    $all = array_fill_keys(array_map(static fn (string $id): string => "a[{$id}]", answerIds($page)), 'accept');
+    $again = answerPress($w, $page, 'reply', $all)->assertStatus(422)->assertSee('Look again, or send it anyway.');
+    expect($w['door']->page($w['page'])->version())->toBe(1);
+    // What they chose is still there, and one more press sends it.
+    answerPress($w, $again, 'reply', ['sure' => '1'])->assertOk();
+    expect($w['door']->page($w['page'])->state()->isAgreed())->toBeTrue();
+});
+
+it('shows the owner every language of a line that somebody wrote past the page\'s own fields', function () {
+    $w = pageWorld();
+    pagePress(pageLink($w), ['answer' => 'changes', 'name' => 'James Carter', 'picks' => '', 'changes' => json_encode([['id' => 'c1', 'kind' => 'add', 'why' => 'want',
+        'line' => ['group' => 'tasks', 'text' => ['en' => 'HARMLESSWORDS', 'ar' => 'كلمات أخرى تمامًا'], 'who' => 'khalid']]])]);
+    $page = answerGet($w, '?lang=en')->assertOk();
+    expect($w['door']->page($w['page'])->state()->value)->toBe('changes')->and(answerIds($page))->toHaveCount(1);
+    $page->assertSee('HARMLESSWORDS')->assertSee('كلمات أخرى تمامًا')->assertSee('In another language the page would say this.');
+});
+
+it('writes a fair answer from fixed sentences with the values of the page only, in each language', function (string $lang) {
+    $words = (require resource_path('views/madad/answer/words.php'))[$lang];
+    foreach (['change', 'add', 'remove'] as $kind) {
+        foreach ([true, false] as $wasSaid) {
+            $mark = ['id' => 'c', 'kind' => $kind, 'about' => 'ABOUT', 'old' => $kind === 'add' ? '' : 'OLDVALUE', 'new' => $kind === 'remove' ? '' : 'NEWVALUE'];
+            $says = FairAnswer::sentences($mark, $wasSaid, $lang);
+            expect($says['accept'])->toContain($kind === 'remove' ? 'OLDVALUE' : 'NEWVALUE')->and($says['keep'])->toContain($kind === 'add' ? 'NEWVALUE' : 'OLDVALUE')->and($says['offer'])->toContain(':new');
+            foreach ($says as $sentence) {
+                // Not a number of its own, and "as we said in the call" only where the call has it.
+                expect(preg_match('/\d/u', $sentence))->toBe(0);
+            }
+            expect($says['keep'] === AnswerWords::say($lang, 'fair_keep_change_said', ['what' => "\u{2068}ABOUT: OLDVALUE\u{2069}"]))->toBe($kind === 'change' && $wasSaid);
+        }
+    }
+    expect(array_keys($words))->toBe(array_keys((require resource_path('views/madad/answer/words.php'))['en']));
+})->with(['en', 'ar', 'ur']);
+
+it('takes only what a line has out of a press, and a press made by hand breaks nothing', function (array $sent) {
+    [$w] = answerThreeChanges();
+    $page = $w['door']->page($w['page']);
+    $count = count($page->events());
+    $answer = answerSend($w, ['seen' => $page->standing(), 'version' => '1', 'list' => '', ...$sent]);
+    expect($answer->getStatusCode())->toBeIn([200, 404, 422])->and($w['door']->page($w['page'])->events())->toHaveCount($count);
+})->with([
+    'words for a list' => [['do' => 'put:0', 'f' => ['only_if' => 'c1', 'money' => '4,800']]],
+    'a list for words' => [['do' => 'put:0', 'f' => ['money' => ['4,800']]]],
+    'no line with this number' => [['do' => 'line:99']], 'no number at all' => [['do' => 'put:abc', 'f' => ['money' => '1']]], 'minus one' => [['do' => 'out:-1']],
+    'answers that are no answers' => [['do' => 'reply', 'a' => 'accept', 'o' => 'x', 'note' => ['x']]],
+    'an answer nobody knows' => [['do' => 'reply', 'a' => ['c1' => 'agreed']]],
+    'a press nobody knows' => [['do' => 'agree']], 'no press' => [[]],
+    'a list that is none' => [['do' => 'send_new', 'list' => '{"changes":[{"id":']],
+    'a list with a line that is not there' => [['do' => 'send_new', 'list' => '[{"id":"c1","kind":"change","line":"nowhere","value":{"money":1,"unit":"SAR"},"why":"want"}]']],
+]);
+
+it('takes no press from somebody who may only look at things in this workspace', function () {
+    [$w] = answerThreeChanges();
+    $page = answerGet($w)->assertOk();
+    DB::table('workspace_user')->where(['workspace_id' => $w['client']->workspace_id, 'user_id' => $w['user']->id])->update(['role' => WorkspaceRole::Viewer->value]);
+    foreach (['close', 'reply', 'change', 'send_new'] as $do) {
+        app()->forgetInstance(Workspaces::class);
+        answerSend($w, ['do' => $do, 'seen' => $w['door']->page($w['page'])->standing(), 'version' => '1'])->assertForbidden();
+    }
+    expect(pagePresses($w))->toBe(['sent', 'changes']);
 });

@@ -21,7 +21,11 @@ final class AnswerWords
         return $with === [] ? $words : strtr($words, array_combine(array_map(static fn (string $name): string => ':'.$name, array_keys($with)), array_values($with)));
     }
 
-    /** The same with a number in it. Each language has its own forms: one, two, 3 to 10, and more. */
+    /**
+     * The same with a number in it. Each language has its own forms: one, two, 3 to 10, and more.
+     *
+     * @param  array<string, string>  $with
+     */
     public static function count(string $language, string $key, int $count, array $with = []): string
     {
         $form = match (true) {

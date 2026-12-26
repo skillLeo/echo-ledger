@@ -19,9 +19,9 @@ use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Answering\AnswerPage;
 use App\Services\Madad\Answering\AnswerWords;
 use App\Services\Madad\Answering\CannotAnswer;
-use App\Services\Madad\Answering\FairAnswer;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
 use Closure;
 use DateTimeZone;
@@ -37,6 +37,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * The answer to a page after a call (docs/MADAD_API.md, AG-09), for the person whose page it is and for nobody else: what the other
  * side wants to change, one by one, or why they said no, and what is true once both said yes. Opening it changes nothing; each POST
  * is one press, and a step of the owner's own changes comes back as a page of its own. Whole without a script.
+ *
+ * @phpstan-import-type Typed from PageFields
  */
 final class AnswerPageController extends Controller
 {
@@ -47,7 +49,7 @@ final class AnswerPageController extends Controller
 
     public function __construct(private readonly Workspaces $workspaces, private readonly SettingsRepository $settings) {}
 
-    public function show(Request $request, string $page): Response|RedirectResponse
+    public function show(Request $request, string $page): Response
     {
         return $this->view($request, $this->answerPage($request, $page));
     }
@@ -55,6 +57,8 @@ final class AnswerPageController extends Controller
     public function press(Request $request, string $page): Response|RedirectResponse
     {
         $answer = $this->answerPage($request, $page);
+        // After that, so nobody else learns from a 403 that this page is there.
+        abort_unless(ConsoleAccess::full(), 403);
         [$what, $which] = [...explode(':', self::text($request, 'do'), 2), ''];
         if (in_array($what, self::STEPS, true)) {
             return $this->step($request, $answer, $what, $which);
@@ -64,17 +68,17 @@ final class AnswerPageController extends Controller
             return $this->back($request, $answer, 'already');
         }
         $seen = self::text($request, 'seen');
+        $list = null;
         try {
             $list = $what === 'send_new' ? self::listOf($request, $answer) : null;
-            $after = match ($what) {
-                'reply' => $answer->reply(self::strings($request->post('a')), array_map(self::strings(...), array_filter((array) $request->post('o', []), is_array(...))), $seen, self::text($request, 'note'), $request->boolean('sure'), $this->language($request)),
-                'send_new' => $answer->sendNew($list ?? PageChanges::none($answer->page), $seen),
+            $after = $list !== null ? $answer->sendNew($list, $seen) : match ($what) {
+                'reply' => $answer->reply(self::strings($request->post('a')), self::offers($request), $seen, self::text($request, 'note'), $request->boolean('sure'), $this->language($request)),
                 'take_back', 'close' => $answer->end($seen, $what === 'take_back'),
                 default => throw new NotFoundHttpException,
             };
         } catch (CannotAnswer $no) {
             // Somebody was quicker: what they typed was for another page, so the new one is read first.
-            return in_array($no->word, ['changed', 'over'], true) ? $this->view($request, $this->answerPage($request, $page), $no, status: 409) : $this->view($request, $answer, $no, $what === 'send_new' ? 'change' : '', $list ?? null, status: 422);
+            return in_array($no->word, ['changed', 'over'], true) ? $this->view($request, $this->answerPage($request, $page), $no, status: 409) : $this->view($request, $answer, $no, $list !== null ? 'change' : '', $list, status: 422);
         } catch (Refused) {
             return $this->view($request, $this->answerPage($request, $page), new CannotAnswer('not_sent'), status: 422);
         }
@@ -102,14 +106,14 @@ final class AnswerPageController extends Controller
     // ---- The owner's own changes --------------------------------------------------------------------------------------
 
     /** A step of the list the owner collects before they send the page again. It travels in the page, as the other side's does. */
-    private function step(Request $request, AnswerPage $answer, string $what, string $which): Response|RedirectResponse
+    private function step(Request $request, AnswerPage $answer, string $what, string $which): Response
     {
         if (self::text($request, 'seen') !== $answer->page->standing()) {
             return $this->view($request, $answer, new CannotAnswer('changed'), status: 409);
         }
         $language = $this->language($request);
         // Theirs is always "I want": a line they add is marked as added after the call, because nobody looked whether it was said.
-        $typed = [...self::strings($request->post('f')), 'why' => 'want'];
+        $typed = [...self::fields($request->post('f')), 'why' => 'want'];
         $list = PageChanges::none($answer->page);
         try {
             $list = self::listOf($request, $answer);
@@ -180,7 +184,7 @@ final class AnswerPageController extends Controller
      *
      * @param  array<string, mixed>|null  $typed
      */
-    private function view(Request $request, AnswerPage $answer, ?CannotAnswer $no = null, string $step = '', ?PageChanges $list = null, string $which = '', ?array $typed = null, int $status = 200): Response|RedirectResponse
+    private function view(Request $request, AnswerPage $answer, ?CannotAnswer $no = null, string $step = '', ?PageChanges $list = null, string $which = '', ?array $typed = null, int $status = 200): Response
     {
         $page = $answer->page;
         $state = $page->state();
@@ -218,7 +222,7 @@ final class AnswerPageController extends Controller
             'asked' => $asked,
             'frames' => $answer->together($asked),
             'chosen' => $no === null ? [] : self::strings($request->post('a')),
-            'offers' => $no === null ? [] : array_map(self::strings(...), array_filter((array) $request->post('o', []), is_array(...))),
+            'offers' => $no === null ? [] : self::offers($request),
             'note' => $no === null ? '' : mb_substr(mb_scrub(self::text($request, 'note')), 0, AnswerPage::LETTERS * 2),
             'fair' => $screen === 'changes' ? $this->fair($answer, $asked, $language) : [],
             'look' => new PageLook($page, $page->owner, $language),
@@ -270,6 +274,22 @@ final class AnswerPageController extends Controller
         $text = $request->post($name);
 
         return is_string($text) ? $text : '';
+    }
+
+    /**
+     * What was typed into the fields of a line, by the names a line has.
+     *
+     * @return Typed
+     */
+    private static function fields(mixed $typed): array
+    {
+        return array_intersect_key(self::strings($typed), array_flip(PageFields::NAMES));
+    }
+
+    /** @return array<string, Typed> what was typed for an offer, by the id of the change */
+    private static function offers(Request $request): array
+    {
+        return array_map(self::fields(...), array_filter((array) $request->post('o', []), is_array(...)));
     }
 
     /** @return array<string, string> */
