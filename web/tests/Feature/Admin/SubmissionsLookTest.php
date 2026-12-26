@@ -79,7 +79,20 @@ it('stands the dot of an Urdu line in an English list beside the others', functi
     $list = '<ul><li dir="auto"><p dir="auto">Price</p></li><li dir="auto"><p dir="auto">قیمت 5,000 ریال</p></li></ul>';
     expect((new RequestMessage)->clean($list))->toBe($list)
         ->and((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
-        ->toContain(".el-message li:not([dir='rtl']), .el-message li > p { direction: inherit; unicode-bidi: plaintext; }");
+        ->toContain(".el-message li:not([dir='rtl']), .el-message li:not([dir='rtl']) > p, .el-message li > p:not([dir='rtl']) { direction: inherit; unicode-bidi: plaintext; }");
+});
+
+it('runs a line of an Urdu list from the right also when its first word is Latin', function () {
+    // The cleaner says so on the line itself. An Urdu console goes by the first letter of every line (the rule named in the
+    // table's test below: three classes and one element), so this one has to outweigh it.
+    expect((new RequestMessage)->clean('<ul><li dir="auto"><p dir="auto">ڈیلیوری جمعرات کو</p></li><li dir="auto"><p dir="auto">WhatsApp پر جواب دیں</p></li></ul>'))
+        ->toContain('<p dir="rtl">WhatsApp پر جواب دیں</p>')
+        ->and((string) file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain(".el-message :is(ul, ol, table, blockquote)[dir='rtl'] :is(p, h2, h3)[dir='rtl'] { unicode-bidi: isolate; }");
+});
+
+it('gives each block of a message its own side in Safari too, where a card in a list hands on "left"', function () {
+    expect((string) file_get_contents(resource_path('css/filament/admin/theme.css')))->toMatch('/^\.el-message \{[^}]*text-align: start;[^}]*\}/m');
 });
 
 it('reads each English block of a message from the left on an Urdu page, and leaves the Urdu ones', function () {
