@@ -1158,13 +1158,15 @@ fn a_no_to_a_price_we_only_asked_about_is_no_price_of_theirs() {
     }
 }
 
-/// What a price stands beside on the screen in the end, when the card with 4,000 stood there before.
-fn screen(out: &[Value]) -> Option<u64> {
-    out.iter().fold(Some(4_000), |stands, one| match (one.get("card"), one.get("gone")) {
-        (Some(card), _) => card["item"]["vars"]["now"]["value"].as_u64(),
-        (_, Some(_)) => None,
-        _ => stands,
-    })
+/// The price that a card on the screen says, or no card.
+type Screen = Option<u64>;
+/// Lines of ours with what the first look calls them. `None`: nobody reads it.
+type Ours<'a> = &'a [(&'a str, Option<&'a str>)];
+
+/// The price on the screen in the end, when the card with 4,000 stood there before.
+fn screen(out: &[Value]) -> Screen {
+    let last = out.iter().rev().find(|one| one.get("card").is_some() || one.get("gone").is_some());
+    last.map_or(Some(4_000), |one| one["card"]["item"]["vars"]["now"]["value"].as_u64())
 }
 
 /// Every price that a card says in between, also one that goes again.
@@ -1175,15 +1177,16 @@ fn prices(out: &[Value]) -> Vec<u64> {
 /// The first look at this line: every price in it is one for the website.
 fn about_its_prices(text: &str, act: &str) -> Value {
     let facts = line("them-2", 0, text).facts;
-    let prices: Vec<String> = facts.iter().enumerate().filter(|(_, fact)| fact.kind == "amount").map(|(at, _)| format!("f{}", at + 1)).collect();
+    let is_a_price = |fact: &madad_record::record::Fact| fact.kind == "amount" || (fact.kind == "number" && fact.value.as_ref().and_then(Value::as_f64).is_some_and(|number| number > 999.0));
+    let prices: Vec<String> = facts.iter().enumerate().filter(|(_, fact)| is_a_price(fact)).map(|(at, _)| format!("f{}", at + 1)).collect();
     answer(act, &prices.iter().map(|price| (price.as_str(), "t-website")).collect::<Vec<_>>())
 }
 
 /// When a line is read.
 const WAYS: [&str; 3] = ["in time", "late", "never"];
 
-/// Their next line behind these of ours, with the card about 4,000 on the screen. `None`: nobody reads ours.
-fn then(rule: bool, ours: &[(&str, Option<&str>)], text: &str, read: Value, way: &str) -> Vec<Value> {
+/// Their next line behind these of ours, with the card about 4,000 on the screen.
+fn then(rule: bool, ours: Ours, text: &str, read: Value, way: &str) -> Vec<Value> {
     let mut checks = on_the_screen(rule);
     for (n, (text, act)) in ours.iter().enumerate() {
         let (id, at) = (format!("me-{}", n + 1), 2_100 + 400 * n as u64);
@@ -1296,12 +1299,15 @@ fn we_name_it_and_they_refuse(way: &str) {
 fn our_older_price_in_a_refusal_is_theirs_again() {
     let text = "No, 4,500 riyals.";
     let read = || about_its_price(text, "refuse");
-    let rows: [(&[(&str, Option<&str>)], Option<u64>); 7] = [
+    let rows: [(Ours, Screen); 9] = [
         // Said twice, in both orders, and with lines in between that name no price of ours for it.
         (&[("I can do 4,500 riyals.", Some("offer")), ("Would 4,500 riyals work for you?", Some("question"))], Some(4_000)),
         (&[("I can do 4,500 riyals.", Some("offer")), ("Can you pay more than 4,500 riyals?", Some("question"))], Some(4_000)),
         (&[("Would 4,500 riyals work for you?", None), ("It has 10 pages.", None)], Some(4_000)),
         (&[("What about 4,500 riyals?", Some("question")), ("You pay half of it now.", None)], Some(4_000)),
+        // A question of ours replaces no price of ours.
+        (&[("I can do 4,500 riyals.", Some("offer")), ("Is it 4,000 riyals for the website now?", Some("question"))], Some(4_000)),
+        (&[("I can do 4,500 riyals.", Some("offer")), ("Would 4,200 riyals work for you?", Some("question"))], Some(4_000)),
         // They come back to what we have offered before: no card is needed, and the 4,000 is old.
         (&[("I can do 4,500 riyals.", Some("offer")), ("Sorry, the website is 5,000 riyals.", Some("offer"))], None),
         (&[("Is it 4,500 riyals for the website now?", Some("question")), ("The website is 5,000 riyals.", Some("statement"))], Some(4_500)),
@@ -1312,6 +1318,29 @@ fn our_older_price_in_a_refusal_is_theirs_again() {
         let out = then(false, ours, text, read(), "in time");
         assert_eq!(screen(&out), stands, "{ours:?}: {out:?}");
     }
+    // Our line is understood only after their no: it was about the website, or about the app.
+    for (topic, stands) in [("t-website", 4_000), ("t-app", 4_500)] {
+        let mut checks = on_the_screen(false);
+        let (one, _) = slow(&mut checks, "me-1", 2_500, "Would 4,500 riyals work for you?");
+        let mut out = say(&mut checks, &line("them-2", 3_000, text), read());
+        assert_eq!(screen(&out), Some(4_000), "{topic}: nobody has read ours yet");
+        out.extend(comes(&mut checks, &one, answer("question", &[("f1", topic)])));
+        assert_eq!(screen(&out), Some(stands), "{topic}: {out:?}");
+    }
+    // They insist on their own 4,000, which we have named too, or they take it back.
+    for (text, stands) in [("4,000 riyals is a lot but I will pay it.", Some(4_000)), ("No, 4,000 riyals.", Some(4_000)), ("Forget the 4,000 riyals.", None), ("4,000 riyals is too much for me.", None)] {
+        for way in ["in time", "late"] {
+            let out = then(false, &[("You want 4,000 riyals now.", Some("statement"))], text, about_its_price(text, "refuse"), way);
+            assert_eq!(screen(&out), stands, "{text} {way}: {out:?}");
+        }
+    }
+    // An hour of other things in between changes nothing.
+    let mut checks = on_the_screen(false);
+    say(&mut checks, &line("me-1", 2_500, "Would 4,500 riyals work for you?"), website("question"));
+    for n in 2..400 {
+        checks.line(&line(&format!("{}-{n}", if n % 2 == 0 { "me" } else { "them" }), 9_000 * n, "Let me think about that."));
+    }
+    assert_eq!(cards(&say(&mut checks, &line("them-401", 3_700_000, text), read())), [""; 0]);
     // The same number for another thing is not ours for this one.
     let mut checks = on_the_screen(false);
     say(&mut checks, &line("me-1", 2_500, "The mobile app is 4,500 riyals."), answer("offer", &[("f1", "t-app")]));
@@ -1363,6 +1392,127 @@ fn a_price_beside_more_has_no_card_and_leaves_no_older_one() {
     }
 }
 
+const STAYS: Screen = Some(4_000);
+const GOES: Screen = None;
+const FULL: Screen = Some(4_500);
+
+/// Every line that a review has found wrong once, with what stands on the screen behind it: while nobody reads it, and then when the first
+/// look says refuse and when it says statement, first without a word of ours before it and then behind "would 4,500 riyals work for you?".
+/// In time or late is the same. No card ever says a number that they did not name, or ours in a refusal.
+#[test]
+fn every_line_that_was_wrong_once() {
+    let lines: [(&str, Screen, [Screen; 2], [Screen; 2]); 80] = [
+        ("No, 4,500 riyals.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No, 4,500.", STAYS, [FULL, FULL], [STAYS, FULL]),
+        ("4,500 riyals? No.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("4,500 riyals, no.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("4,500 ريال لا.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("4,500 ریال نہیں۔", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("No, not 4,500 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("No, not 4,500 riyals, 4,000 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("No, 4,500 riyals is still too much for me.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("No, 4,500 riyals won't work for me.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("4,500 riyals is too much for me.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("No, 4,500 is still too much, 4,300", STAYS, [Some(4_300), Some(4_300)], [Some(4_300), Some(4_300)]),
+        ("No, 4,500 riyals is still too much, 4,300 riyals.", GOES, [Some(4_300), Some(4_300)], [Some(4_300), Some(4_300)]),
+        ("We can't pay you 4,500 riyals but 4,200 riyals is okay.", GOES, [Some(4_200), Some(4_200)], [Some(4_200), Some(4_200)]),
+        ("4,500 riyals is a lot but I will pay it.", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("4,500 riyals is a lot but I will pay it, when can you start?", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("4,500 ريال غالي بس بدفع، متى تبدأ؟", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("4,500 riyals is too much but I like your work.", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("You can't accept 4,500 riyals for the website.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No you can't do 4,500 riyals.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("You forget the 4,500 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("You just forget the 4,500 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("آپ بھول جائیں 4,500 ریال۔", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("aap bhool jaein 4,500 riyal.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("تم بھول جاؤ 4,500 ریال۔", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("انت انسى 4,500 ريال.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("Is 4,500 riyals too much for you?", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("5,000 riyals is too much, can you do better?", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("5,000 is too much, what is your best price?", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("Forget the 4,000 riyals.", GOES, [GOES, GOES], [GOES, GOES]),
+        ("4,000 riyals is wrong, my mistake.", GOES, [GOES, GOES], [GOES, GOES]),
+        ("انسى 4,000 ريال.", GOES, [GOES, GOES], [GOES, GOES]),
+        ("4,000 ریال غلط ہے۔", GOES, [GOES, GOES], [GOES, GOES]),
+        ("Don't forget the 4,000 riyals for the website.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("No, 4,000 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("4,000 riyals was wrong.", GOES, [GOES, GOES], [GOES, GOES]),
+        ("I said 4,000 riyals by mistake.", GOES, [GOES, GOES], [GOES, GOES]),
+        ("Okay forget the 4,000 riyals.", GOES, [GOES, GOES], [GOES, GOES]),
+        ("Okay, 4,500 riyals, when can you start?", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("The website is 4,500 riyals, can you start on Monday?", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("أنس 4,500 ريال للموقع.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("يا أنس 4,500 ريال للموقع.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("The website is 4,500 riyals, that is my final price, when can you start?", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("4,500 riyals, I can't pay more, when can you start?", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("theek hai, 4,500 riyal, kam kab shuru hoga?", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("Brother can you do 4,500 riyals, because we start on Monday?", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("Would 4,500 riyals be okay, for the website?", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("تسويه بـ 4,500 ريال، لأن المشروع صغير؟", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("I won't forget the 4,000 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("Let's not forget the 4,000 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("ما راح أنسى 4,000 ريال.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("You just can't do 4,000 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("If you can't do 4,500 riyals we go to somebody else.", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("Can you do 4,500 riyals, so I can sign today?", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("Okay, 5,000 riyals, 50 percent now and the rest on Thursday.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 riyals, half now and half later.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 riyals, half now and half later is too much.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 riyals, half now and half later, no way.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 riyals, 50 percent now and the rest on Thursday is impossible.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 riyals, half now and half later, I don't want that.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 riyals, half now and half later, I don't agree.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 riyals, half now and half later is not good for me.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 ریال، آدھے ابھی اور باقی بعد میں، منظور نہیں۔", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("5,000 ريال، نص الحين والباقي بعدين، كثير علي.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("Okay, 5,000 riyals, half now and half later, I can't pay all at once.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("You are right, my mistake, 5,000 riyals, half now and half later.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("No, 5,000 riyals, half now and half later.", GOES, [STAYS, GOES], [STAYS, GOES]),
+        ("No, 4,500 riyals, half now and half later.", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("No, 3,500 riyals.", GOES, [Some(3_500), Some(3_500)], [Some(3_500), Some(3_500)]),
+        ("Okay, 4,500 riyals then.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No, at most 4,500 riyals.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No, more than 4,500 riyals I can't.", GOES, [GOES, GOES], [STAYS, GOES]),
+        ("No, 4,500 riyals for 3 months.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No, 4,500 riyals maximum.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No, 4,500 riyals is all I have.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("لا والله، 4,500 ريال.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("Sorry, no, 4,500 riyals.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No, the website is 4,500 riyals.", GOES, [FULL, FULL], [STAYS, FULL]),
+        ("No, I said 4,000 riyals, not 4,500 riyals.", STAYS, [STAYS, STAYS], [STAYS, STAYS]),
+        ("No, 4,500 riyals and 10 pages.", GOES, [FULL, FULL], [STAYS, FULL]),
+    ];
+    let ours = [("Would 4,500 riyals work for you?", Some("question"))];
+    for (text, unread, alone, behind_ours) in lines {
+        for (before, read) in [(&[][..], alone), (&ours[..], behind_ours)] {
+            assert_eq!(screen(&then(false, before, text, about_its_prices(text, "refuse"), "never")), unread, "{text} {before:?} never read");
+            for (act, stands) in ["refuse", "statement"].into_iter().zip(read) {
+                for way in ["in time", "late"] {
+                    let out = then(false, before, text, about_its_prices(text, act), way);
+                    assert_eq!(screen(&out), stands, "{text} {before:?} {act} {way}: {out:?}");
+                    let named: Vec<u64> = line("them-2", 0, text).facts.iter().filter_map(|fact| fact.value.as_ref()?.as_u64()).collect();
+                    assert!(prices(&out).iter().all(|price| *price == 4_000 || named.contains(price)), "{text} {before:?} {act} {way}: {out:?}");
+                    assert!(act != "refuse" || before.is_empty() || !prices(&out).contains(&4_500), "{text} {act} {way}: {out:?}");
+                }
+            }
+        }
+    }
+    // What stands behind these is noted on its own and no matter of a refusal. But no card says our price as theirs.
+    let noted = ["When can you start if I pay 4,500 riyals?", "What if I pay 4,500 riyals, can you start Monday?", "Can we start Monday for 5,000 riyals?", "Oh, was it 5,000 riyals? Okay then.", "4,500 riyals, no more, okay?", "Fine, 5,000 riyals. When can you start?", "Forget the 5,000 riyals, I can't pay that.", "Okay, 5,000 riyals, 50 percent now.", "Okay, 5,000 riyals, 400 riyals now and the rest later.", "Okay, 5,000 riyals, deposit now and the rest later.", "5,000 riyals with 20 percent discount, half now.", "I pay 4,500 riyals upfront for everything.", "2,000 riyals upfront and the rest later."];
+    for text in noted {
+        for (act, way) in [("refuse", "in time"), ("refuse", "late"), ("refuse", "never"), ("statement", "in time"), ("statement", "late")] {
+            let out = then(false, &ours, text, about_its_prices(text, act), way);
+            assert!(prices(&out).iter().all(|price| *price == 4_000), "{text} {act} {way}: {out:?}");
+        }
+    }
+    // Their first line, and no card is there yet.
+    for (text, act, comes_a_card) in [("Don't forget the 4,000 riyals for the website.", "statement", true), ("أنس، 4,000 ريال للموقع.", "statement", true), ("You just forget the 4,000 riyals.", "statement", false), ("You just forget the 4,000 riyals.", "refuse", false)] {
+        let out = say(&mut open_call(), &line("them-1", 1_000, text), about_its_prices(text, act));
+        assert_eq!(cards(&out).len(), usize::from(comes_a_card), "{text} {act}: {out:?}");
+    }
+}
+
 /// The agreed price with the way they pay it, in a refusal: they agree to nothing, wherever the refusal stands and whatever its words are.
 /// Nothing is said, and what they want is still the 4,000.
 #[test]
@@ -1378,6 +1528,9 @@ fn a_refusal_behind_the_parts_agrees_to_nothing() {
         "5,000 ريال، نص الحين والباقي بعدين، كثير علي.",
         "5,000 ريال، نص الحين والباقي بعدين، ما أبغى.",
         "5,000 ریال، آدھے ابھی اور باقی بعد میں، منظور نہیں۔",
+        "5,000 riyals, 50 percent now, I don't want that.",
+        "5,000 riyals, 400 riyals now and the rest later, I don't agree.",
+        "No, 5,000 riyals now and the rest on Thursday.",
     ];
     for text in lines {
         for ours in [&[][..], &[("We agreed on 5,000 riyals.", Some("statement"))], &[("We agreed on 5,000 riyals.", None)]] {

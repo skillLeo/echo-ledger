@@ -422,6 +422,11 @@ impl Seen {
         }
     }
 
+    /// A share of this number stands in the line, or a word about a part of a price: "50 percent now", "half of it", "the rest later".
+    pub fn speaks_of_a_part(&self, number: usize) -> bool {
+        words::places(&[List::Part, List::Sends], &self.words, self.lang).next().is_some() || self.shares_of(number).contains(&true)
+    }
+
     /// Behind a comma or the end of a sentence they ask for a better price: "5,000 is too much, *can you do better?*", "…, *can you do
     /// 4,000 riyals?*". Not when anything else stands between: "…, but I will pay it, can you do the next one for less?"
     pub fn asks_for_a_better_price(&self, number: &Range<usize>) -> Option<usize> {

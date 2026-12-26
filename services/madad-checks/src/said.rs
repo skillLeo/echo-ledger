@@ -243,17 +243,15 @@ fn only_repeated(known: &Known, at: usize, fact: usize) -> bool {
     let is_agreed = || about.iter().filter_map(|topic| known.topic(topic)).any(|topic| is_the_deal(known, at, fact, topic));
     // In a line of ours that nobody has read, every number may be for this.
     let names_it = |ours: &Seen| {
-        let denied = ours.denied();
-        let is_for_it = |fact: usize| {
-            ours.answer().is_none_or(|answer| answer.facts.iter().any(|pointed| pointed.fact == fact && pointed.when != Use::NotThis && topics(pointed).iter().any(|topic| about.contains(topic))))
-        };
-        ours.numbers().any(|(at, own)| own.value == number.value && !denied.contains(&at) && is_for_it(at))
+        let is_it = |pointed: &Pointed| pointed.when != Use::NotThis && topics(pointed).iter().any(|topic| about.contains(topic));
+        let is_for_it = |fact: usize| ours.answer().is_none_or(|answer| answer.facts.iter().any(|pointed| pointed.fact == fact && is_it(pointed)));
+        ours.numbers().any(|(at, own)| own.value == number.value && is_for_it(at) && !ours.denied().contains(&at))
     };
-    // Behind another price of ours for the same thing the older one is over.
-    let is_over = |ours: &Seen| about.iter().all(|topic| ours.said.iter().any(|said| said.topic.id == *topic));
+    // Behind another price of ours for the same thing the older one is over. One that we only ask for replaces none.
+    let is_over = |ours: &Seen| about.iter().all(|topic| ours.said.iter().any(|said| said.topic.id == *topic && !said.asked));
     let mut ours = known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me);
     let is_ours = ours.find_map(|before| if names_it(before) { Some(true) } else { is_over(before).then_some(false) });
-    is_ours == Some(true) || (seen.is_paid_in_parts(fact) && is_agreed())
+    is_ours == Some(true) || (is_agreed() && seen.speaks_of_a_part(fact))
 }
 
 /// The number is the agreed price of this topic.
