@@ -264,6 +264,9 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     look: () => at,
     fit: () => fit,
     ids: () => room.ids,
+    /** The lines in the page that the browser lays out and draws, and what the others say their height is. */
+    laidOut: () => room.ids.filter((id) => here.get(id)!.el.style.contentVisibility !== "auto"),
+    leftOut: () => room.ids.flatMap((id) => { const { style } = here.get(id)!.el; return style.contentVisibility === "auto" ? [[id, style.containIntrinsicBlockSize]] : []; }),
     /** Where each row that is seen begins, from the top of the box: `l9` for the first one of a line, `l9 row 2`, `l9 note`. */
     seen() {
       const out = new Map<string, number>();
@@ -876,6 +879,73 @@ describe("only the reader's hand leaves the newest words", () => {
     await it.moved(-200);
     expect([it.look().big, it.end() > 600]).toEqual(leaves ? ["l9", true] : [undefined, false]);
     it.leave();
+  });
+});
+
+describe("a long call costs a new word no more than a short one", () => {
+  const READY = 10;
+  async function after(lines: number, more: Setup = {}) {
+    const it = column(more);
+    // What was said long ago stands there at once, the last thirty come one after the other.
+    if (lines > 30) await it.say(Object.fromEntries(Array.from({ length: lines - 30 }, (_, i) => [`l${i + 1}`, 80])));
+    for (let i = Math.max(0, lines - 30) + 1; i <= lines; i++) await it.say({ [`l${i}`]: 80 });
+    it.frames(REST);
+    // The next word, when the line that went out at the top is gone.
+    await it.say({ [`l${lines}`]: 80 });
+    return it;
+  }
+  const seenLines = (it: Column) => [...it.seen().keys()].filter((id) => !id.includes(" "));
+
+  it("the browser lays out the lines that are seen and ten above them, after 30 lines and after 3,000", async () => {
+    const [short, long] = [await after(30), await after(3000)];
+    expect(long.ids().length).toBe(60);
+    expect(long.laidOut().length).toBe(short.laidOut().length);
+    for (const it of [short, long]) expect(it.laidOut()).toEqual(it.ids().slice(-READY - seenLines(it).length));
+    // One more word, and one more line: still as many.
+    await long.say({ l3000: 100 });
+    await long.say({ l3001: 80 });
+    long.frames(REST);
+    await long.say({ l3001: 80 });
+    expect(long.laidOut().length).toBe(short.laidOut().length);
+  });
+
+  it("a line that is left out keeps the height it has, so nothing above or below it moves", async () => {
+    const it = await after(40);
+    expect(it.leftOut().length).toBeGreaterThan(20);
+    for (const [id, height] of it.leftOut()) expect(parseFloat(height), id).toBeCloseTo(it.height(id), 3);
+  });
+
+  it("a line far above that gets other words is laid out again, and then has its new height", async () => {
+    const it = await after(40);
+    await it.say({ l3: [80, 60] });
+    it.frames(REST);
+    expect(new Map(it.leftOut() as [string, string][]).get("l3")).toBe(`${it.height("l3")}px`);
+    expect(it.end()).toBe(500);
+  });
+
+  it("whoever scrolls up has every line as it is, and back at the end the far ones are left out again", async () => {
+    const it = await after(200);
+    const before = it.seen();
+    await it.scroll(it.box.scrollTop - 100);
+    expect(it.leftOut()).toEqual([]);
+    for (const [id, top] of it.seen()) if (before.has(id)) expect(top - before.get(id)!, id).toBeCloseTo(100, 0);
+    await it.scroll(1e9);
+    expect([it.look(), it.laidOut().length < 25]).toEqual([{}, true]);
+  });
+
+  it("other letters or another width: every line is measured anew", async () => {
+    const it = await after(40);
+    await it.letters(1.5);
+    for (const [id, height] of it.leftOut()) expect(parseFloat(height), id).toBeCloseTo(it.height(id), 3);
+    expect(it.leftOut().length).toBeGreaterThan(10);
+    await it.wide(300);
+    expect([it.end(), it.leftOut().length > 10]).toEqual([500, true]);
+  });
+
+  it("a view that shows one line leaves nothing out", async () => {
+    const it = column({ fits: true });
+    for (let i = 1; i <= 3; i++) await it.say({ [`l${i}`]: 80 });
+    expect(it.leftOut()).toEqual([]);
   });
 });
 
