@@ -6,6 +6,7 @@ namespace App\Services\Madad\Reading;
 
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\RequestUpload;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\ProjectFacts;
@@ -143,7 +144,8 @@ final class ReadPapers
             return;
         }
         // One that came through a request link is a stranger's: it costs nothing before the person said yes, however short it is.
-        $goesByItself = $paper->request_submission_id === null && $paper->created_at->isAfter(now()->subDays(self::NEW_DAYS));
+        $isSent = $paper->request_submission_id !== null || RequestUpload::query()->where('client_file_id', $paper->id)->exists();
+        $goesByItself = ! $isSent && $paper->created_at->isAfter(now()->subDays(self::NEW_DAYS));
         if ($this->door($file)->waits([...PaperReader::source($paper), 'pages' => $goesByItself ? null : 0], again: true)) {
             ReadForFacts::start($file);
         }

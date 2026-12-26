@@ -50,6 +50,16 @@ function samplePaper(string $name): string
 describe('the words of a page that code cannot read', function (): void {
     beforeEach(fn () => everyPageHasAPicture());
 
+    it('are asked for with the kind that the picture is: a page is a PNG, a photo a JPEG', function (): void {
+        $reader = wordReader([[wordsOfPage(1, 'x')], [wordsOfPage(1, 'x')]]);
+        $booked = [];
+        $reader->of('%PDF-1.7', [1], payInto($booked));
+        $reader->ofPhoto(phonePhoto(), payInto($booked));
+
+        expect(array_map(static fn (array $sent): array => array_diff_key($sent['messages'][0]['content'][1]['source'], ['data' => 1]), $reader->sent))
+            ->toBe([['type' => 'base64', 'media_type' => 'image/png'], ['type' => 'base64', 'media_type' => 'image/jpeg']]);
+    });
+
     it('are copied from its picture, and never from the file', function (): void {
         $reader = wordReader([[wordsOfPage(2, "عرض السعر\nالموقع ٥٠٠٠ ريال"), wordsOfPage(4, '')]]);
         $booked = [];

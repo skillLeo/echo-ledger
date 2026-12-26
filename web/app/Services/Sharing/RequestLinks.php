@@ -694,8 +694,11 @@ final class RequestLinks
             if ($project === null) {
                 $this->refuse($upload, self::NEEDS_PROJECT);
             }
-            $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $mime, $upload->size_bytes, $upload->link->user_id);
-            $upload->update(['client_file_id' => $file->id]);
+            // Both together: whoever looks at the new file, as Madad does before it reads one, sees that somebody else sent it.
+            DB::transaction(function () use ($project, $plain, $upload, $mime): void {
+                $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $mime, $upload->size_bytes, $upload->link->user_id);
+                $upload->update(['client_file_id' => $file->id]);
+            });
         } finally {
             @unlink($plain);
         }

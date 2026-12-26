@@ -290,6 +290,33 @@ describe('a new paper', function (): void {
         }],
     ]);
 
+    it('waits for a yes when a stranger sent it through the link of a project, whatever kind of file it is', function (Closure $bytes, string $name) {
+        app()->instance(PageWords::class, wordReader([[wordsOfPage(1, PAPER_SAYS)]]));
+        Storage::fake('recordings');
+        $links = app(RequestLinks::class);
+        $link = $links->create((int) $this->w['client']->workspace_id, $this->w['user']->id, $this->w['client']->refresh(), 'Send me the offer', null, 20, 100)['link'];
+        $bytes = $bytes();
+        $upload = $links->start($link, ['name' => $name, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), 'type' => '']);
+        $stream = fopen('php://temp', 'r+b');
+        fwrite($stream, $bytes);
+        rewind($stream);
+        $links->complete($links->chunk($upload, 0, hash('sha256', $bytes), $stream)->refresh());
+        // Its words are taken out in the queue: at once, or later than all that is asked here.
+        foreach (Queue::pushedJobs() as $class => $jobs) {
+            foreach ($class === ReadForFactsJob::class ? [] : $jobs as $job) {
+                app()->call([$job['job'], 'handle']);
+            }
+        }
+        papersRun();
+        $paper = ClientFile::query()->withoutGlobalScopes()->findOrFail($upload->refresh()->client_file_id);
+
+        expect($this->model->asked)->toBe([])->and(paperPaid())->toBe([])->and($paper->path)->not->toBeNull()
+            ->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toMatchArray(['papers' => 1, 'pages' => 1, 'counting' => 0]);
+    })->with([
+        'a photo' => [fn (): string => phonePhoto(), 'offer.jpg'],
+        'a text' => [fn (): string => PAPER_SAYS, 'offer.txt'],
+    ]);
+
     it('stops nothing behind it when it costs more than is left', function () {
         $budget = app(ClientWorkspace::class)->budget((int) $this->w['client']->workspace_id)['budget_usd'];
         UsageLedgerEntry::query()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id, 'report_id' => 'x', 'source' => 'server', 'use_case' => 'client_ask',
