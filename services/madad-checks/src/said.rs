@@ -148,15 +148,23 @@ pub(crate) fn is_refused(known: &Known, at: usize, fact: usize) -> bool {
     }
     let (place, is_a_no) = (&seen.places[fact], act == Some(Act::Refuse));
     let clause = seen.clause(place);
-    // "4,000, because 5,000 is too much": the word belongs to the number next to it.
-    let is_beside = |word: &Range<usize>| {
-        let between = |other: usize| (word.end <= seen.places[other].start && seen.places[other].start < place.start) || (place.start < seen.places[other].start && seen.places[other].start < word.start);
-        clause.contains(&word.start) && !seen.numbers().any(|(other, _)| other != fact && between(other))
-    };
     let judges: Vec<Range<usize>> = words::places(&[List::Judges], &seen.words, seen.lang).collect();
-    let is_too_much = |word: &Range<usize>| word.start >= place.end && judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
-    let is_ours = || known.lines[..at].iter().filter(|before| before.line.side == Side::Me).flat_map(|before| &before.line.facts).any(|ours| ours.value == seen.line.facts[fact].value);
-    words::places(&[List::Rejected], &seen.words, seen.lang).any(|word| is_beside(&word) && (is_a_no || is_too_much(&word))) || (is_a_no && is_ours())
+    let judges_it = |word: &Range<usize>| judges.iter().any(|judge| judge.start < word.end && word.start < judge.end);
+    // "135 riyals because wood is expensive", "4,000 because 5,000 is too much": the word belongs to something else.
+    let mut ties: Vec<Range<usize>> = words::places(&[List::Plain, List::Links, List::Fee], &seen.words, seen.lang).collect();
+    ties.extend(known.named(seen).into_iter().map(|named| named.words));
+    let is_behind = |word: &Range<usize>| word.start >= place.end && (is_a_no || judges_it(word)) && words::are_all_in(place.end..word.start, &ties);
+    // "We can't pay you 4,500"
+    let is_before = |word: &Range<usize>| is_a_no && word.end <= place.start && place.start - word.end <= 3 && !judges_it(word);
+    // Our number for the same thing. In a line of ours that nobody has read it may be for this one.
+    let number = &seen.line.facts[fact];
+    let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
+    let says_it = |before: &Seen| {
+        let is_it = |said: &Said| topic == Some(&said.topic.id) && said.value.value == number.value;
+        before.said.iter().any(is_it) || (before.answer().is_none() && before.numbers().any(|(_, ours)| ours.kind == number.kind && ours.value == number.value))
+    };
+    let is_ours = || known.lines[..at].iter().any(|before| before.line.side == Side::Me && says_it(before));
+    words::places(&[List::Rejected], &seen.words, seen.lang).any(|word| clause.contains(&word.start) && (is_behind(&word) || is_before(&word))) || (is_a_no && is_ours())
 }
 
 /// Whether a percent can be the value of this topic: a payment, something both sides gave a percent to, or what its own name calls a

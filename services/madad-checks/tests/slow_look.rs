@@ -582,6 +582,11 @@ fn a_number_they_refuse_is_no_newer_price() {
             }
         }
     }
+    // The same number for another thing is not ours: it is their price for that.
+    let mut checks = open_call();
+    say(&mut checks, &line("me-1", 1_000, "The mobile app is 4,500 riyals."), answer("offer", &[("f1", "t-app")]));
+    let then = "No, the website is 4,500 riyals.";
+    assert_eq!(cards(&say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"))), ["card card-them-2-1"]);
     // Our own number, with a plain no. Another number behind a no is what they want now.
     for (then, is_new) in [("No, 4,500 riyals.", false), ("No, 3,500 riyals.", true)] {
         let mut checks = on_the_screen(false);

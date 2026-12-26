@@ -87,6 +87,8 @@ pub(crate) enum List {
     Plain,
     /// "price", "costs", سعر, قیمت: the number beside it is money.
     Fee,
+    /// "is", "really", ہے: they tie a number to what is said about it.
+    Links,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
     /// "hmm", "well", يعني, اچھا
@@ -94,7 +96,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 38] = [
+    pub const ALL: [List; 39] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -131,6 +133,7 @@ impl List {
         List::Times,
         List::Plain,
         List::Fee,
+        List::Links,
         List::TakesBack,
         List::Filler,
     ];
@@ -173,6 +176,7 @@ impl List {
             List::Times => "times",
             List::Plain => "plain",
             List::Fee => "fee",
+            List::Links => "links",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
         }
