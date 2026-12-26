@@ -13,7 +13,7 @@ import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { answersOf, looksOf, readCall, TEST_CALL } from './call.mjs';
 import { wayOf } from './checks.mjs';
-import { seenOf } from './seen.mjs';
+import { seenOf, seenTable } from './seen.mjs';
 import { keysIn, read, start, stop } from './stand.mjs';
 import { companiesOf } from './way-out.mjs';
 
@@ -41,7 +41,7 @@ async function freePorts() {
 }
 
 /** Programs that do what `php` and the relay do as far as `start` looks: they answer on their port, and end when they are told. */
-function pretendPrograms({ broken = false } = {}) {
+function pretendPrograms({ broken = false, silent = false } = {}) {
   const bin = newFolder();
   const paired = JSON.stringify({ email: 'omar@example.com', before: null, token: 'token-of-a-test', project: 'project-of-a-test' });
   const php = join(bin, 'php');
@@ -55,21 +55,23 @@ else createServer((_, answer) => answer.end('up')).listen(Number(process.argv[3]
   writeFileSync(relay, `#!${process.execPath}
 const { createServer } = require('node:http');
 if (${broken}) { console.log('this relay does not start'); process.exit(3); }
-console.log(JSON.stringify({ event: 'ears_changed', companies: 1, engines: 1 }));
-createServer((_, answer) => answer.setHeader('content-type', 'application/json').end('{"features":["call"]}')).listen(Number(process.env.RELAY_BIND.split(':')[1]), '127.0.0.1');
+if (${silent}) { setInterval(() => {}, 1000); }
+else console.log(JSON.stringify({ event: 'ears_changed', companies: 1, engines: 1 }));
+if (!${silent}) createServer((_, answer) => answer.setHeader('content-type', 'application/json').end('{"features":["call"]}')).listen(Number(process.env.RELAY_BIND.split(':')[1]), '127.0.0.1');
 `);
   for (const file of [php, relay]) chmodSync(file, 0o755);
   return { PATH: `${bin}:${process.env.PATH}`, CARGO_TARGET_DIR: bin };
 }
 
-/** `start` as its own command, so that the settings of the test go to nobody else. */
-function command(args, env, input) {
+/** `start` as its own command, so that the settings of the test go to nobody else. `begun` gets the program, and its input stays open. */
+function command(args, env, input, begun) {
   return new Promise((done) => {
     const program = spawn(process.execPath, [new URL('stand.test.command.mjs', import.meta.url).pathname, JSON.stringify(args)], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     const out = [];
     for (const from of [program.stdout, program.stderr]) from.on('data', (part) => out.push(part));
     program.once('close', (code) => done({ code, says: Buffer.concat(out).toString('utf8') }));
-    program.stdin.on('error', () => {}).end(input ?? '');
+    program.stdin.on('error', () => {});
+    if (begun) begun(program); else program.stdin.end(input ?? '');
   });
 }
 const lives = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -127,6 +129,35 @@ test('a start that breaks half way leaves nothing, and says why', async () => {
   assert.ok(Date.now() - began < 25_000, 'it does not wait for a relay that is gone');
   assert.equal(read(folder), undefined);
   for (const port of Object.values(ports)) await new Promise((closed, failed) => listen(port).then((server) => server.close(closed), failed));
+});
+
+test('a start that is broken off takes the keeper with it, and says that nothing is left', async () => {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const [folder, ports] = [newFolder(), await freePorts()];
+    let seen;
+    const { code, says } = await command({ folder, ports }, pretendPrograms({ silent: true }), undefined, async (program) => {
+      // The server stands, and the relay has not answered yet.
+      for (let i = 0; i < 100 && read(folder)?.programs?.length !== 2; i++) await sleep(100);
+      seen = read(folder);
+      program.kill(signal);
+    });
+    assert.deepEqual([code, seen.state, seen.programs.length], [130, 'starts', 2], `${signal}: ${says}`);
+    assert.match(says, /it was stopped before it stood, and nothing is left of it/);
+    assert.equal(read(folder), undefined);
+    for (const { pid } of [seen.keeper, ...seen.programs]) assert.ok(await gone(pid), `${signal}: ${pid} still runs`);
+  }
+});
+
+test('a start that still waits for its keys can be broken off too', async () => {
+  const [folder, ports, env] = [newFolder(), await freePorts(), pretendPrograms()];
+  const began = Date.now();
+  const { code, says } = await command({ folder, ports, companies: COMPANIES, most_usd: 1 }, env, undefined, async (program) => {
+    for (let i = 0; i < 100 && !read(folder)?.keeper; i++) await sleep(100);
+    await sleep(300);
+    program.kill('SIGINT');
+  });
+  assert.deepEqual([code, read(folder)], [130, undefined], says);
+  assert.ok(Date.now() - began < 10_000);
 });
 
 test('the keeper was killed: stop still finds the server and the relay', async () => {
@@ -254,6 +285,7 @@ function messagesOf(change = (rows) => rows) {
       add(end_ms + 1_010, 'check.card', { card: { id: 'card-1', check: 1, level: 'amber', title_key: 'check.price_changed', topic: { id: 'website' }, vars: { agreed: { value: 5000 }, now: { value: 4000 } }, proof: [{ kind: 'call', quote: call.file.agreed.quote, at: '2026-12-01T10:14:32+03:00' }], why: { line_id: 'l-8' } } });
       add(end_ms + 1_020, 'say.text', { id: 'say-1', purpose: 'reply', text: 'We agreed 5,000 riyals.', card_id: 'card-1' });
     }
+    if (n === 18) add(end_ms + 1_010, 'agreed.changed', { state: 'draft', items: [{ topic: { id: 'mobile-app' }, deal: { value: { value: 2000, unit: 'SAR' } } }, { topic: { id: 'website' }, deal: { value: { value: 5000, unit: 'SAR' } } }] });
     if (n === 10) add(end_ms + 1_010, 'check.gone', { card_id: 'card-1', reason: 'answered' });
     if (n === 11) add(end_ms + 1_010, 'check.card', { card: { id: 'ask-1', check: 7, level: 'red', title_key: 'check.not_sure', why: { line_id: 'l-11' } } });
     if (n === 13) {
@@ -264,17 +296,27 @@ function messagesOf(change = (rows) => rows) {
   add(call.duration_ms, 'call.state', { state: 'ended' });
   return Buffer.from(['{"madad_call":"1.10.0"}', ...change(rows).map((row) => JSON.stringify(row))].join('\n'));
 }
-const missing = (change) => seenOf({ call, bytes: messagesOf(change) }).filter(({ came }) => !came).map(({ what }) => what);
+const missing = (change) => seenOf({ call, bytes: messagesOf(change) }).filter(({ came }) => came === false).map(({ what }) => what);
 const only = (test_of, more) => (rows) => rows.map((row) => (test_of(row) ? { ...row, data: more(row.data) } : row));
 const without = (test_of) => (rows) => rows.filter((row) => !test_of(row));
 
-test('all that must be seen came', () => assert.deepEqual(missing(), []));
+test('all that must be seen came, and what nobody looks at is said', () => {
+  const rows = seenOf({ call, bytes: messagesOf() });
+  assert.deepEqual(rows.filter(({ came }) => !came).map(({ what, came }) => [what, came]), [['fifty percent first, and the contract on Sunday, each with its line', undefined]]);
+  assert.match(seenTable(rows), /each with its line +not looked at/);
+});
 
 test('each thing that does not come, or comes wrong, is said', () => {
   const card = ({ type, data }) => type === 'check.card' && data.card.id === 'card-1';
   const of = (n) => ({ type, data }) => type.startsWith('line') && data.line.id === `l-${n}`;
   const strange = (n) => (rows) => [...rows, { at_ms: 99_000, type: 'check.card', data: { card: { id: 'card-9', check: 1, level: 'amber', title_key: 'check.price_changed', why: { line_id: `l-${n}` } } } }];
+  const green = (title_key, at_ms) => (rows) => [...rows, { at_ms, type: 'check.card', data: { card: { id: 'card-8', check: 9, level: 'green', title_key, why: { line_id: 'l-16' } } } }];
+  const agreed = (change_of) => only(({ type }) => type === 'agreed.changed', (data) => ({ ...data, items: data.items.map((item) => (item.topic.id === 'website' ? change_of(item) : item)) }));
+  // Both said yes at the end of the call, and that is no mistake.
+  assert.deepEqual(missing(green('check.both_yes', lineOf(19).end_ms + 1_000)), []);
   const cases = [
+    [green('check.signed', lineOf(16).end_ms + 1_000), /nobody asked for/], [green('check.signed', lineOf(19).end_ms + 1_000), /nobody asked for/], [green('check.both_yes', lineOf(18).end_ms + 1_000), /nobody asked for/],
+    [without(({ type }) => type === 'agreed.changed'), /the deal/], [agreed((item) => ({ ...item, deal: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: 4000, unit: 'SAR' } } })), /the deal/],
     [without(card), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, vars: { agreed: { value: 4000 }, now: { value: 5000 } } } })), /amber card/],
     [only(card, ({ card: one }) => ({ card: { ...one, level: 'red' } })), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, proof: [] } })), /its proof/],
     [without(({ type }) => type === 'say.text'), /sentence to say/],
@@ -299,8 +341,8 @@ test('what the app says at the end of its way to the relay is read number by num
 test('nothing of it hangs on the exact words', () => {
   const other = { ...call, lines: call.lines.map(({ other_words, ...line }) => ({ ...line, text: other_words ?? line.text })) };
   assert.equal(call.lines.filter(({ other_words }) => other_words).length, 3);
-  assert.deepEqual(seenOf({ call: other, bytes: messagesOf() }).filter(({ came }) => !came), []);
-  assert.deepEqual(seenOf({ call, bytes: messagesOf((rows) => rows.map((row) => (row.data.line?.id === 'l-8' ? { ...row, data: { line: { ...row.data.line, shown: { text: lineOf(8).other_words } } } } : row))) }).filter(({ came }) => !came), []);
+  assert.deepEqual(seenOf({ call: other, bytes: messagesOf() }).filter(({ came }) => came === false), []);
+  assert.deepEqual(seenOf({ call, bytes: messagesOf((rows) => rows.map((row) => (row.data.line?.id === 'l-8' ? { ...row, data: { line: { ...row.data.line, shown: { text: lineOf(8).other_words } } } } : row))) }).filter(({ came }) => came === false), []);
 });
 
 test('the pretend model translates what the live engine left open, and only then', () => {

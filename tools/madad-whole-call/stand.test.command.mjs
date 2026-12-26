@@ -7,5 +7,5 @@ try {
   console.log(`it stands at ${ports.server}`);
 } catch (error) {
   console.error(error.message);
-  process.exitCode = 1;
+  process.exitCode = error.exit_code ?? 1;
 }
