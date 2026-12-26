@@ -422,7 +422,7 @@ impl Keeper {
         let sounds = sounds_of(&text, &words, line.start_ms, end_ms);
         let translating = self.translate_final(&mut line, speaking.live.text(), end.translation.as_deref());
         let ended_at = self.passed(end_ms);
-        let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
+        let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), asked: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
         entry.phase = Phase::Final;
         entry.was_cut = line.cut;

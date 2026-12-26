@@ -171,6 +171,8 @@ struct Work {
     words: Vec<crate::input::HeardWord>,
     /// Facts that both ears heard in the same way, but only after the line was settled, and that wait for a quiet check.
     agreed: Vec<doubts::Change>,
+    /// Facts that somebody hears once more just now, and nobody sees it. Two ears that agree are not enough for them any more.
+    asked: Vec<String>,
     doubts: Vec<doubts::Open>,
     translating: translate::Translating,
 }
