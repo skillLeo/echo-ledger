@@ -398,13 +398,13 @@ final class ProjectFacts
 
     /**
      * Saves one fact that a model pointed at. Code does not decide alone which of two prices a thing has: the price that is
-     * there stays, and another one for the same thing waits for the person, unless its own line says that it changes it.
+     * there stays, and another one for the same thing waits for the person, unless its own line names the old one as gone.
      *
      * @param  array<string, mixed>  $fact  the columns of client_facts
-     * @param  true|list<int|float|string>|null  $changes  what the line says that it takes the place of (Facts\Change)
+     * @param  list<int|float|string>|null  $changes  the old price that the line names as gone (Facts\Change)
      * @return string|null as `addFact`
      */
-    public function addRead(array $fact, true|array|null $changes = null): ?string
+    public function addRead(array $fact, ?array $changes = null): ?string
     {
         return $this->add($fact, fn (ClientFact $new): bool => $this->isInDoubt($new, $changes));
     }
@@ -439,11 +439,12 @@ final class ProjectFacts
      * price the thing has, and neither is one that cannot be shown: nobody could choose between the two.
      *
      * Of two prices in one source, one whose sentence names the thing and nothing else is surely meant for it. When that one comes
-     * second, the first one waits: "This table for the printer is 340." – "The printer is 1,200."
+     * second, the first one waits: "This table for the printer is 340." – "The printer is 1,200." One that was said yes to only gives
+     * way like that to another yes.
      *
-     * @param  true|list<int|float|string>|null  $changes
+     * @param  list<int|float|string>|null  $changes
      */
-    private function isInDoubt(ClientFact $new, true|array|null $changes): bool
+    private function isInDoubt(ClientFact $new, ?array $changes): bool
     {
         if ($new->topic_id === null || ! self::isPrice($new) || $new->proof_state !== 'ok' || $this->isAnswered($new)) {
             return false;
@@ -454,10 +455,10 @@ final class ProjectFacts
         $source = $new->only(['capture_session_id', 'client_file_id']);
         $there = $this->prices($new->topic_id)->where(fn (Builder $q) => $q->withOpenProof()->orWhere(fn (Builder $edited) => $this->isLookedAt($edited, except: $new->capture_session_id)))
             ->newestFirst()->lockForUpdate()->get()->filter(fn (ClientFact $fact): bool => self::isPrice($fact) && FactProof::isWhole($fact));
-        $first = $isPlain($new) ? $there->filter(fn (ClientFact $fact): bool => $fact->only(array_keys($source)) === $source && ! $this->isAnswered($fact) && ! TwoValues::isSame($fact->value, $new->value) && ! $isPlain($fact)) : new Collection;
+        $first = $isPlain($new) ? $there->filter(fn (ClientFact $fact): bool => $fact->only(array_keys($source)) === $source && ! $this->isAnswered($fact) && (! $this->saidYes($fact) || $this->saidYes($new)) && ! TwoValues::isSame($fact->value, $new->value) && ! $isPlain($fact)) : new Collection;
         $rest = $there->diff($first);
         $stands = array_filter([$rest->firstWhere('status', 'agreed'), $rest->first()]);
-        $takesPlaceOf = static fn (ClientFact $fact): bool => ($changes === true || in_array($fact->value['value'], $changes ?? [], false)) && ($new->value['per'] ?? null) === ($fact->value['per'] ?? null)
+        $takesPlaceOf = static fn (ClientFact $fact): bool => in_array($fact->value['value'], $changes ?? [], false) && ($new->value['per'] ?? null) === ($fact->value['per'] ?? null)
             && $new->said_by !== null && $new->said_by === $fact->said_by && self::saidLater($new, $fact);
         if ($stands !== [] && ! array_any($stands, static fn (ClientFact $fact): bool => TwoValues::isSame($fact->value, $new->value)) && ! array_all($stands, $takesPlaceOf)) {
             return true;
@@ -493,19 +494,20 @@ final class ProjectFacts
     }
 
     /**
-     * After a reading, or when a call or a paper went: a price that waited beside another one, when nothing is left that it could
-     * be compared with, is the price its thing has. A right price would be lost for ever, for the person is only asked about two.
+     * After a reading, when a call or a paper went, or when the person answered: a price that waited beside another one, when nothing
+     * is left that it could be compared with, is the price its thing has. A right price would be lost for ever, for the person is only
+     * asked about two.
      */
     public function letStand(): void
     {
         $this->saving(function (): void {
             $doubts = $this->rows(ClientFact::class)->withOpenProof(['changed'])->whereNull('verdict')->whereNull('replaced_at')->orderBy('happened_at')->orderBy('id')->lockForUpdate()->get()->groupBy('topic_id');
             foreach ($doubts as $topicId => $alone) {
-                // One in Trash counts: it can come back.
-                $others = $this->rows(ClientFact::class)->where(['topic_id' => $topicId, 'kind' => 'price'])->whereNull('replaced_at')
+                // One in Trash counts: it can come back. One that is not important to the person does not.
+                $others = $this->prices($topicId)
                     ->where(fn (Builder $q) => $q->where('proof_state', 'ok')->orWhere(fn (Builder $edited) => $this->isLookedAt($edited)))->lockForUpdate()->get()->all();
                 if (! array_any($others, self::isPrice(...))) {
-                    $alone->first()?->update(['proof_state' => 'ok']);
+                    ($alone->first($this->saidYes(...)) ?? $alone->first())?->update(['proof_state' => 'ok']);
                 }
             }
         });
@@ -558,6 +560,9 @@ final class ProjectFacts
      * an offer. The old one stays readable with the value it had. It goes with the call or the paper the old one is from:
      * a call that was in the wrong file leaves nothing behind.
      *
+     * One of two prices that is fixed says nothing about the other one, so the person is still asked which of the two is right. What
+     * they typed stands meanwhile, unless the other one is a deal or what they said is right.
+     *
      * @param  string  $text  what the person typed
      * @param  array<string, mixed>|null  $value  what the number reader found in it
      * @return string|null the id of the new fact; null when it is too late, and nothing changed: another correction was
@@ -578,9 +583,14 @@ final class ProjectFacts
                 throw new LogicException('A correction says what is right, and gives a value where there was one.');
             }
             $this->answered($old);
-            $new = $this->ownEntry($old, $this->saidYes($old) ? 'agreed' : $old->status, ['quote' => $text, 'value' => $value, 'language' => $language, 'reader' => $reader]);
-            $old->update(['verdict' => 'fixed', 'confirmed_at' => now(), 'replaced_at' => $old->replaced_at ?? now(), 'replaced_by' => $new->id]);
+            $other = $old->proof_state === 'changed' ? $this->besides($old, $value) : null;
+            $waits = $other !== null && ($other->status === 'agreed' || $this->isAnswered($other));
+            // Nobody said yes to the number they typed, so beside a deal it is only what was offered.
+            $new = $this->ownEntry($old, $this->saidYes($old) ? ($waits ? 'offered' : 'agreed') : $old->status, ['quote' => $text, 'value' => $value, 'language' => $language, 'reader' => $reader, 'proof_state' => $waits ? 'changed' : 'ok']);
+            $old->update(['verdict' => 'fixed', 'confirmed_at' => now(), 'replaced_at' => $old->replaced_at ?? now(), 'replaced_by' => $new->id, 'proof_state' => 'ok']);
+            $waits ?: $other?->update(['proof_state' => 'changed']);
             $this->settle($new);
+            $this->letStand();
 
             return $new->id;
         }, $this->sourceOf($factId));
@@ -588,7 +598,7 @@ final class ProjectFacts
 
     /**
      * The person taps "Not important": it is in no list, no count, no call pack and no question any more. What it had
-     * replaced does not come back.
+     * replaced does not come back. A price that waited beside it stands now, or is asked about beside the next one.
      *
      * @return bool false when it is too late, and nothing changed: they fixed it before, or its proof does not open now
      */
@@ -600,8 +610,10 @@ final class ProjectFacts
                 return false;
             }
             $this->answered($fact);
+            $fact->update(['verdict' => 'not_important', 'confirmed_at' => null]);
+            $this->letStand();
 
-            return $fact->update(['verdict' => 'not_important', 'confirmed_at' => null]);
+            return true;
         });
     }
 
@@ -662,6 +674,19 @@ final class ProjectFacts
                 $other->update(['replaced_at' => now(), 'replaced_by' => $stands->id]);
             }
         }
+    }
+
+    /**
+     * The price that a thing has while [$fact] waits beside it: the deal, or else the last one. None when it is the same as [$value].
+     *
+     * @param  array<string, mixed>|null  $value  what the person typed in place of [$fact]
+     */
+    private function besides(ClientFact $fact, ?array $value): ?ClientFact
+    {
+        $there = $this->prices((string) $fact->topic_id)->withOpenProof()->newestFirst()->lockForUpdate()->get()->filter(self::isPrice(...));
+        $stands = $there->firstWhere('status', 'agreed') ?? $there->first();
+
+        return $stands === null || TwoValues::isSame($stands->value, $value ?? []) ? null : $stands;
     }
 
     /** The person answers "Later" when they are asked which of two values is right: `asked_at` says when. */

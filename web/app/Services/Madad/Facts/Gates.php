@@ -6,6 +6,7 @@ namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use Illuminate\Support\Carbon;
 
 /**
@@ -115,8 +116,8 @@ final class Gates
 
     /**
      * The same side said another value for the same thing right after it, or took it back. A value the other side said yes
-     * to was answered in between and stays. So does a price, unless the line says itself that it changes it: the second one can be
-     * the price of something else that a model gave to the same thing.
+     * to was answered in between and stays. So does a price, unless the line names it as gone (Change): the second one can be the
+     * price of something else that a model gave to the same thing.
      *
      * @param  array<string, Found>  $facts
      * @param  list<Line>  $lines
@@ -145,6 +146,7 @@ final class Gates
         $between = [];
         $own = 0;
         $isPrice = $fact->kind === 'price' && ! $isWords;
+        $isGone = static fn (?array $old): bool => in_array($fact->value->fact->value, $old ?? [], false);
         foreach (array_slice($lines, $at + 1, self::CORRECTS_WITHIN) as $n => $other) {
             if (! $isSame($other)) {
                 $between[] = $other;
@@ -153,14 +155,13 @@ final class Gates
             }
             $later = array_filter($facts, static fn (Found $later): bool => $later->quote->line === $other && $later->topic !== null
                 && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]
-                && (! $isPrice || $later->value->value == $fact->value->value || self::takesPlaceOf($later->changes, $fact)));
+                && (! $isPrice || KeyFacts::same($later->value->fact, $fact->value->fact) || $isGone($later->changes)));
             // "The design is 15,000." – "Put it into the price." – "No, but make it 10,000.": a new offer, no slip of the tongue. The
             // old one was made, and the new one is there to follow it.
             if ($later !== [] && self::isHaggled($fact, $between, $other)) {
                 return false;
             }
-            if ($later !== [] || (! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== [])
-                && (! $isPrice || array_any($other->facts(), static fn (Fact $new): bool => in_array($new->kind, ['amount', 'number'], true) && self::takesPlaceOf(Change::of($lines, $at + 1 + $n, $new, $names), $fact))))) {
+            if ($later !== [] || ($isPrice ? Change::isOf($lines, $at + 1 + $n, $fact->value->fact, $names) : ! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== []))) {
                 return true;
             }
             if (++$own === self::CORRECTS) {
@@ -169,12 +170,6 @@ final class Gates
         }
 
         return false;
-    }
-
-    /** @param  true|list<int|float|string>|null  $changes  what a line says of itself (Change::of) */
-    private static function takesPlaceOf(true|array|null $changes, Found $fact): bool
-    {
-        return $changes === true || array_any($changes ?? [], static fn (int|float|string $old): bool => $old == $fact->value?->value || $old == $fact->value?->fact?->value);
     }
 
     /**

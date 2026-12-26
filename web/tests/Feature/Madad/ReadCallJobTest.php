@@ -805,16 +805,18 @@ it('lets the last of two prices stand also when the cut between two parts is rig
     foreach ([20, CallReader::PART - CallReader::COMMON / 2 - 2] as $at) {
         $said = array_fill(0, CallReader::PART + 100, ['Client', 'Good.']);
         $said[$at] = ['Me', 'The website is five thousand riyals.'];
-        $said[$at + 2] = ['Me', 'Sorry, the website is four thousand riyals.'];
+        $said[$at + 2] = ['Me', 'Sorry, the website is not five thousand but four thousand riyals.'];
         $w = readJobCall(readJobFile(), $said);
         readJobRun();
         expect(readJobFacts($w))->toBe(['website-price 4000 offered'], "line $at")->and(readJobDoor($w)->doubts())->toBe([]);
 
-        // Without a word that it changes the first one, the second one waits.
-        $said[$at + 2] = ['Me', 'The website is four thousand riyals.'];
-        $w = readJobCall(readJobFile(), $said);
-        readJobRun();
-        expect(readJobFacts($w))->toBe(['website-price 5000 offered'], "line $at")->and(array_column(readJobDoor($w)->doubts(), 'quote'))->toBe(['The website is four thousand riyals.']);
+        // When it does not name the first one, the second one waits.
+        foreach (['The website is four thousand riyals.', 'Sorry, the website is four thousand riyals.'] as $second) {
+            $said[$at + 2] = ['Me', $second];
+            $w = readJobCall(readJobFile(), $said);
+            readJobRun();
+            expect(readJobFacts($w))->toBe(['website-price 5000 offered'], "line $at")->and(array_column(readJobDoor($w)->doubts(), 'quote'))->toBe([$second]);
+        }
     }
 });
 

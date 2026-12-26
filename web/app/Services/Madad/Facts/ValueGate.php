@@ -415,7 +415,7 @@ final class ValueGate
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords, isRightBehind: true))) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords, isTurnedDown: true))) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {
@@ -492,7 +492,7 @@ final class ValueGate
             'no_price' => [...array_values(array_filter(Words::spans('sold_too', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))), ...($fact->kind === 'duration' ? Words::spans('on_credit', $text, $lang) : [])],
             'has_done' => [...($isTold ? Words::spans('i_did', $text, $lang) : []), ...$heSays],
             'usual' => $heSays,
-            'elsewhere' => $heSays,
+            'elsewhere' => [...$heSays, ...Others::behind($here)],
         ];
     }
 

@@ -9,85 +9,90 @@ use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
 
 /**
- * Whether a line says itself that a price takes the place of another one for the same thing: "sorry, six thousand", "I can do 1,000
- * instead", "not 1,200 but 1,000". Nothing less changes a price that is there: a model can give the price of a table for the
- * printer to the printer, and no list of words finds every such sentence. So a sentence with one word more than the small ones and
- * the name of the thing changes nothing, and the two prices wait for the person.
+ * Whether a line says itself that a price takes the place of another one. It does only when it names the old price as gone, and the
+ * new one: "not 1,200 but 1,000", "1,000 instead of 1,200", in digits or in words. "Sorry, 1,000", "I can do 1,000" and "without the
+ * printer it is 340" change nothing: a model can give the price of something else to a thing, and no list of words finds every such
+ * sentence. So the price that is there stays, and the other one waits for the person.
  */
 final class Change
 {
-    /**
-     * Words that name no thing. Not among them: words for money ("the invoice for the printer"), people ("for my dad", "he said")
-     * and times ("today"), because with them it can be another price.
-     */
-    private const SMALL = ['filler', 'links', 'is_words', 'will_words', 'is_now', 'of_it', 'for_thing', 'for_thing_behind', 'comes_to', 'becomes', 'after_name', 'ends_offer', 'yes_weak', 'yes_strong',
-        'thanks', 'but', 'gives_way', 'gives_for', 'make_it', 'haggles', 'instead_before', 'instead_after'];
+    /** Words that say nothing about any thing. No "for", "with", "without" or "on" is among them: with these it can be another price. */
+    private const SMALL = ['filler', 'links', 'is_words', 'rate_words', 'take_back', 'slip', 'but', 'thanks', 'instead_before', 'instead_after'];
+
+    /** Between a price and one that follows it in the same line there may also stand a better offer: "but for you". */
+    private const OFFERS = ['gives_way', 'comes_to'];
 
     /** What can be said between a price and its change without a word about anything else. */
     private const TALK = ['filler', 'yes_weak', 'yes_strong', 'yes_named', 'thanks', 'friends', 'links', 'rejected', 'asks_less', 'not_words', 'haggles', 'looks', 'take_back'];
 
+    /** They point at the price itself. "That one" can be another thing. */
+    private const IT = ['it', "it's"];
+
+    /** «اس کی قیمت» is "its price", and nobody knows whose. */
+    private const ITS = '/(?<!\p{L})(?:[اُ]?س|is|us) (?:ک[ایے]|k[aei])(?!\p{L})/ui';
+
+    /** Small words that join another thing to the name, and stand in no list as such. */
+    private const JOINS = '/(?<!\p{L})(?:پر|par|[وف]?(?:لل|بال|عال)\p{L}+)(?!\p{L})/ui';
+
     private const SUMS = ['amount', 'number'];
 
-    /** "Instead of" stands in the list. At the end of a sentence the same word stands alone. */
-    private const OF = ' of';
-
-    /** So many lines before it the price can stand that a line means without naming it. */
+    /** So many lines before it the price can stand that a line means without naming its thing. */
     private const WITHIN = 4;
 
     /**
-     * What the price [$value] in line [$at] takes the place of, as the line says it.
+     * The value that line [$at] says is no more, for the price [$value] in it.
      *
      * @param  list<Line>  $lines
      * @param  list<string>  $names  what the thing is called
-     * @return true|list<int|float|string>|null true: of the price of the thing, whatever it was; a list: only of this value; null: the line says no such thing
+     * @return list<int|float|string>|null null: the line says no such thing
      */
-    public static function of(array $lines, int $at, Fact $value, array $names): true|array|null
+    public static function of(array $lines, int $at, Fact $value, array $names): ?array
     {
-        [$line, $lang] = [$lines[$at], $lines[$at]->lang()];
+        $line = $lines[$at];
         $sentence = (new Span($line, $value->start, $value->end))->sentence(PHP_INT_MAX);
-        $before = trim(mb_substr($line->text, 0, $sentence->from, 'UTF-8'), " \t\n\r.,;:!?،۔؟");
-        $isSorry = $before !== '' && Nearby::isOnly(['take_back', 'slip', 'filler'], $before, $lang) && (Words::has('take_back', $before, $lang) || Words::has('slip', $before, $lang));
         $old = self::old($line, $sentence, $value);
-        $start = Nearby::firstWord($sentence);
-        $says = $isSorry || $old !== null || array_any(self::sorries($line), static fn (array $span): bool => $span[0] === $start) || self::endsInstead($line, $sentence) !== null
-            || OtherValues::givesWay(mb_substr($line->text, $sentence->from, $value->start - $sentence->from, 'UTF-8'), $lang);
-        if (! $says || Sentences::isAsked($line->text, $value->end) || ! self::isSmall($line, $sentence, $names, array_filter([$value, $old]))) {
+        if ($old === null || Sentences::isAsked($line->text, $value->end) || ! self::isSmall($line, $sentence, self::SMALL, $names, [$value, $old])) {
             return null;
         }
-        $places = self::places($names, $sentence);
-        if (self::isForAnother($line, $sentence, $places) || array_any($places, static fn (array $place): bool => self::isForIt($line, $sentence, $place))) {
-            return null;
-        }
+        // "The table? Not 1,200 but 340." – "And the table?" – "Not 1,200 but 340.": without its name it is the price right before it, or none.
+        $isIt = self::places($names, $sentence) !== [] || (! self::points(new Span($line, 0, mb_strlen($line->text, 'UTF-8'))) && self::isOnlySaid($line, $sentence) && self::isRightBefore($lines, $at, $old));
 
-        return match (true) {
-            $old !== null => [$old->value],
-            $places !== [] => true,
-            $before === '' || $isSorry || Nearby::isOnly(self::TALK, $before, $lang) => self::rightBefore($lines, $at),
-            default => null,
-        };
+        return $isIt ? [$old->value] : null;
     }
 
     /**
-     * "The printer is 1,200, sorry, the cable for it is 340": behind the "sorry" stands another price that was claimed too, with
-     * words that can be about something else. So the first one is not taken back.
+     * One of the sums in line [$at] takes the place of [$price].
+     *
+     * @param  list<Line>  $lines
+     * @param  list<string>  $names
+     */
+    public static function isOf(array $lines, int $at, Fact $price, array $names): bool
+    {
+        return array_any($lines[$at]->facts(), static fn (Fact $new): bool => in_array($new->kind, self::SUMS, true) && in_array($price->value, self::of($lines, $at, $new, $names) ?? [], false));
+    }
+
+    /**
+     * "The printer is 1,200, sorry, the cable for it is 340", "1,200. No, without the printer 340": behind the "sorry" stands another
+     * price that was claimed too, in a sentence of its own or with words that can be about something else. So the first one is not
+     * taken back. "1,200, sorry, 1,000" in one breath takes it back.
      *
      * @param  list<string>  $names
-     * @param  bool  $isRightBehind  nothing but the "sorry" or "no" stands between the two: "1,200. No, the cable is 340", not "1,200, no, that is too much, I pay 900"
+     * @param  bool  $isTurnedDown  a "no" stands behind the first one: "1,200. No, the cable is 340" is none to it, "1,200, no, that is too much, I pay 900" is
      */
-    public static function isBeside(Line $line, Fact $fact, array $names, bool $isRightBehind = false): bool
+    public static function isBeside(Line $line, Fact $fact, array $names, bool $isTurnedDown = false): bool
     {
         $next = array_find($line->facts(), static fn (Fact $next): bool => $next->start >= $fact->end && in_array($next->kind, self::SUMS, true));
         if ($next === null || ! array_any($line->prices, static fn (Span $price): bool => $price->from >= $fact->end && $price->holds($next->start, $next->end))) {
             return false;
         }
-        $clause = (new Span($line, $next->start, $next->end))->clause();
-        if ($isRightBehind && ! Nearby::isOnly(['take_back', 'slip', 'not_words', 'filler', 'links', 'is_words'], mb_substr($line->text, $fact->end, max(0, $clause->from - $fact->end), 'UTF-8'), $line->lang())) {
+        $between = mb_substr($line->text, $fact->end, $next->start - $fact->end, 'UTF-8');
+        if ($isTurnedDown && (Words::has('rejected', $between, $line->lang()) || Words::has('thanks', $between, $line->lang()))) {
             return false;
         }
-        $rest = new Span($line, $fact->end, $clause->to);
-        $places = self::places($names, $rest);
+        $rest = new Span($line, $fact->end, (new Span($line, $next->start, $next->end))->clause()->to);
 
-        return ! self::isSmall($line, $rest, $names, [$next]) || self::isForAnother($line, $rest, $places) || array_any($places, static fn (array $place): bool => self::isForIt($line, $rest, $place));
+        return ! (new Span($line, $fact->start, $fact->end))->sentence(PHP_INT_MAX)->holds($next->start, $next->end) || self::points($rest)
+            || ! self::isSmall($line, $rest, [...self::SMALL, ...self::OFFERS], $names, [$next]);
     }
 
     /**
@@ -100,50 +105,9 @@ final class Change
     {
         $line = new Line(ref: '', text: $sentence, language: $language);
         $all = new Span($line, 0, mb_strlen($sentence, 'UTF-8'));
-        $places = self::places($names, $all);
         $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::SUMS, true) && $fact->value == $value));
 
-        return $facts !== [] && $places !== [] && ! array_any($places, static fn (array $place): bool => self::isForIt($line, $all, $place)) && self::isSmall($line, $all, $names, $facts);
-    }
-
-    /**
-     * A line that names neither the thing nor the old price can only mean the last price of its own side, with nothing in between
-     * that is about anything else: "5,000 a year?" and "Is that the last price?" ask about that price.
-     *
-     * @param  list<Line>  $lines
-     * @return list<int|float|string>|null
-     */
-    private static function rightBefore(array $lines, int $at): ?array
-    {
-        $line = $lines[$at];
-        $between = [];
-        for ($n = $at - 1; $n >= max(0, $at - self::WITHIN); $n--) {
-            $said = $lines[$n];
-            $sums = array_values(array_filter($said->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::SUMS, true)));
-            $isOwn = $said->side === $line->side && $said->speaker === $line->speaker;
-            if ($isOwn && $sums !== []) {
-                $last = $sums[count($sums) - 1];
-
-                return preg_match('/[?؟]/u', mb_substr($said->text, $last->end, null, 'UTF-8')) !== 1 && array_all($between, static fn (Line $talk): bool => self::isAbout($talk, $last)) ? [$last->value] : null;
-            }
-            $between[] = $said;
-        }
-
-        return null;
-    }
-
-    /** The line says nothing about anything but the price [$value]. */
-    private static function isAbout(Line $line, Fact $value): bool
-    {
-        [$text, $lang] = [$line->text, $line->lang()];
-        $isTime = static fn (Fact $fact): bool => $fact->kind === 'per' || ($fact->kind === 'duration' && Words::has('each', $text, $lang));
-        $isIt = static fn (Fact $fact): bool => in_array($fact->kind, self::SUMS, true) && $fact->value == $value->value;
-        $known = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'not' || $isTime($fact) || $isIt($fact));
-        if (Nearby::asksAnything($text, $lang) && ! array_any($known, static fn (Fact $fact): bool => $fact->kind !== 'not') && ! Words::has('asks_less', $text, $lang)) {
-            return false;
-        }
-
-        return Nearby::isOnly([...self::TALK, 'each'], $text, $lang, array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $known)));
+        return $facts !== [] && self::places($names, $all) !== [] && self::isSmall($line, $all, ['links', 'is_words', 'rate_words'], $names, $facts);
     }
 
     /** The value that the sentence says is no more: "not 1,200 but 1,000", "1,000 instead of 1,200". */
@@ -162,149 +126,89 @@ final class Change
         });
     }
 
-    /**
-     * "I can do 1,000 instead."
-     *
-     * @return array{0: int, 1: int}|null where the word stands
-     */
-    private static function endsInstead(Line $line, Span $sentence): ?array
+    /** What the line says besides this sentence is only talk. */
+    private static function isOnlySaid(Line $line, Span $sentence): bool
     {
-        $end = $sentence->from + mb_strlen(rtrim($sentence->text(), " \t.!،,۔"), 'UTF-8');
-        $span = array_find(Words::spans('instead_before', mb_substr($line->text, 0, $end, 'UTF-8').self::OF, $line->lang()), static fn (array $span): bool => $span[0] < $end && $span[1] > $end);
-
-        return $span === null ? null : [$span[0], $end];
+        return Nearby::isOnly(self::TALK, mb_substr($line->text, 0, $sentence->from, 'UTF-8'), $line->lang()) && Nearby::isOnly(self::TALK, mb_substr($line->text, $sentence->to, null, 'UTF-8'), $line->lang());
     }
 
     /**
-     * Every word of the sentence is a small one, the name of the thing or one of [$values].
+     * [$old] is the last price of the same side, and nothing in between is about anything else: "5,000 a year?" and "Is that the last
+     * price?" ask about that price.
      *
+     * @param  list<Line>  $lines
+     */
+    private static function isRightBefore(array $lines, int $at, Fact $old): bool
+    {
+        $line = $lines[$at];
+        $between = [];
+        for ($n = $at - 1; $n >= max(0, $at - self::WITHIN); $n--) {
+            $said = $lines[$n];
+            $sums = array_values(array_filter($said->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::SUMS, true)));
+            if ($said->side === $line->side && $said->speaker === $line->speaker && $sums !== []) {
+                $last = $sums[count($sums) - 1];
+
+                return $last->value == $old->value && preg_match('/[?؟]/u', mb_substr($said->text, $last->end, null, 'UTF-8')) !== 1 && array_all($between, static fn (Line $talk): bool => self::isAbout($talk, $last));
+            }
+            $between[] = $said;
+        }
+
+        return false;
+    }
+
+    /** The line says nothing about anything but the price [$value]. */
+    private static function isAbout(Line $line, Fact $value): bool
+    {
+        [$text, $lang] = [$line->text, $line->lang()];
+        $isTime = static fn (Fact $fact): bool => $fact->kind === 'per' || ($fact->kind === 'duration' && Words::has('each', $text, $lang));
+        $isIt = static fn (Fact $fact): bool => in_array($fact->kind, self::SUMS, true) && $fact->value == $value->value;
+        $known = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'not' || $isTime($fact) || $isIt($fact));
+        if (Nearby::asksAnything($text, $lang) && ! array_any($known, static fn (Fact $fact): bool => $fact->kind !== 'not') && ! Words::has('asks_less', $text, $lang)) {
+            return false;
+        }
+
+        return Nearby::isOnly([...self::TALK, 'each'], $text, $lang, array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], $known)));
+    }
+
+    /** "That one is not 1,200 but 340": something is pointed at, and nobody knows what. */
+    private static function points(Span $area): bool
+    {
+        $text = $area->line->text;
+
+        return preg_match(self::ITS, $area->text()) === 1 || array_any(Words::spans('this_one', $text, $area->line->lang()), static fn (array $span): bool => $area->holds($span[0], $span[1]) && ! in_array(mb_strtolower(mb_substr($text, $span[0], $span[1] - $span[0], 'UTF-8'), 'UTF-8'), self::IT, true));
+    }
+
+    /**
+     * Every word there is one of [$lists], the name of the thing or one of [$values]. Another number is another thing or another
+     * count of it.
+     *
+     * @param  list<string>  $lists
      * @param  list<string>  $names
      * @param  list<Fact>  $values
      */
-    private static function isSmall(Line $line, Span $sentence, array $names, array $values): bool
+    private static function isSmall(Line $line, Span $area, array $lists, array $names, array $values): bool
     {
         [$text, $lang] = [$line->text, $line->lang()];
-        $isValue = static fn (Fact $fact): bool => array_any($values, static fn (Fact $value): bool => $fact->start < $value->end && $fact->end > $value->start);
-        // Another number is another thing or another count of it. "A month" is a part of the price, and "not" is a small word.
-        if (array_any($line->facts(), static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end) && ! in_array($fact->kind, ['not', 'per'], true) && ! $isValue($fact))) {
+        $isKnown = static fn (Fact $fact): bool => in_array($fact->kind, ['not', 'per'], true) || array_any($values, static fn (Fact $value): bool => $fact->start < $value->end && $fact->end > $value->start);
+        $facts = array_filter($line->facts(), static fn (Fact $fact): bool => $area->holds($fact->start, $fact->end));
+        // "Without" is a "not" to the reader, «پر» is "but" and "on", and «للطابعة» is "for the printer" in one word.
+        if (! array_all($facts, $isKnown) || preg_match(self::JOINS, $area->text()) === 1 || array_any(Words::spans('without', $text, $lang), static fn (array $span): bool => $area->holds($span[0], $span[1]))) {
             return false;
         }
-        $free = [...self::places($names, $sentence), ...array_filter([self::endsInstead($line, $sentence)]), ...self::sorries($line), ...self::sorry($line, $sentence), ...self::taxes($line, $sentence, $values),
-            ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['not', 'per'], true) || $isValue($fact)))];
-        foreach (self::SMALL as $list) {
+        $free = [...self::places($names, $area), ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values($facts))];
+        foreach ($lists as $list) {
             array_push($free, ...Words::spans($list, $text, $lang));
         }
 
-        return array_all(Text::tokens($sentence->text(), $lang), static fn (object $token): bool => array_any($free, static fn (array $span): bool => $sentence->from + $token->start < $span[1] && $sentence->from + $token->end > $span[0]));
-    }
-
-    /**
-     * Where the line takes something back: "sorry", "no", «بل». In Urdu the last one is the bill, and that can be another price.
-     *
-     * @return list<array{0: int, 1: int}>
-     */
-    private static function sorries(Line $line): array
-    {
-        $lang = $line->lang();
-        $bills = $lang === 'ar' ? [] : Words::spans('fee', $line->text, $lang);
-
-        return array_values(array_filter([...Nearby::free('take_back', $line), ...Nearby::free('slip', $line)], static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $bills)));
-    }
-
-    /**
-     * «معاف کیجیے، پانچ ہزار», «معاف کیجیے گا پانچ ہزار»: Urdu says "sorry" with a verb behind it. It is one when it stands with the
-     * "sorry" in a part of the sentence of its own, or when "will" follows it.
-     *
-     * @return list<array{0: int, 1: int}>
-     */
-    private static function sorry(Line $line, Span $sentence): array
-    {
-        $lang = $line->lang();
-        if (! in_array($lang, ['ur', 'ur-Latn'], true)) {
-            return [];
-        }
-        $words = Text::tokens($sentence->text(), $lang);
-        $isLast = static fn (int $from, int $to): bool => array_any(Sentences::parts($line->text), static fn (array $part): bool => $part[0] <= $from && $part[1] >= $to && Nearby::words($line, $part[0], $from) === 0 && Nearby::words($line, $to, $part[1]) === 0);
-        $free = [];
-        foreach ($words as $n => $word) {
-            $verb = Words::has('slip', $word->text, $lang) ? $words[$n + 1] ?? null : null;
-            if ($verb === null || array_any($line->facts(), static fn (Fact $fact): bool => $fact->start < $sentence->from + $verb->end && $fact->end > $sentence->from + $verb->start)) {
-                continue;
-            }
-            $place = [$sentence->from + $word->start, $sentence->from + $verb->end];
-            if ($isLast(...$place) || (isset($words[$n + 2]) && Words::has('will_words', $words[$n + 2]->text, $lang))) {
-                $free[] = $place;
-            }
-        }
-
-        return $free;
-    }
-
-    /**
-     * "6,000 plus tax", "ٹیکس سمیت 6000": the tax belongs to the price. "The tax for the printer is 340" is a price of its own.
-     *
-     * @param  list<Fact>  $values
-     * @return list<array{0: int, 1: int}>
-     */
-    private static function taxes(Line $line, Span $sentence, array $values): array
-    {
-        [$text, $lang] = [$line->text, $line->lang()];
-        $with = [...Words::spans('tax_with', $text, $lang), ...Words::spans('tax_without', $text, $lang)];
-        $isBeside = static fn (int $from, int $to): bool => array_any($values, static fn (Fact $value): bool => $from >= $value->end ? Nearby::words($line, $value->end, $from) === 0 : ($to <= $value->start && Nearby::words($line, $to, $value->start) === 0));
-        $free = [];
-        foreach (Words::spans('tax', $text, $lang) as $tax) {
-            foreach ($with as $word) {
-                [$from, $to] = [min($tax[0], $word[0]), max($tax[1], $word[1])];
-                // "Plus tax" stands in the list as one phrase.
-                $isOne = ($tax[0] >= $word[0] && $tax[1] <= $word[1]) || Nearby::words($line, min($tax[1], $word[1]), max($tax[0], $word[0])) === 0;
-                if ($isOne && $sentence->holds($from, $to) && $isBeside($from, $to)) {
-                    $free[] = [$from, $to];
-                }
-            }
-        }
-
-        return $free;
-    }
-
-    /**
-     * "That for the printer", «هذي للطابعة», «یہ پرنٹر کے لیے»: something else is meant that was named before.
-     *
-     * @param  array{0: int, 1: int}  $place  where the thing is named
-     */
-    private static function isForIt(Line $line, Span $sentence, array $place): bool
-    {
-        $lang = $line->lang();
-        $isFor = preg_match('/^[وف]?لل/u', mb_substr($line->text, $place[0], $place[1] - $place[0], 'UTF-8')) === 1
-            || array_any(Words::spans('for_thing_behind', $line->text, $lang), static fn (array $span): bool => $span[0] >= $place[1] && Nearby::words($line, $place[1], $span[0]) === 0);
-
-        return array_any(Words::spans('this_one', $line->text, $lang), static fn (array $this_): bool => $sentence->holds($this_[0], $this_[1]) && $this_[1] <= $place[0]
-            && ($isFor || Nearby::words($line, $this_[1], $place[0]) > 0));
-    }
-
-    /**
-     * "340 for that", «340 لهذي», «اس کے لیے 340»: the price is for something that somebody points at.
-     *
-     * @param  list<array{0: int, 1: int}>  $places  where the thing itself is named
-     */
-    private static function isForAnother(Line $line, Span $sentence, array $places): bool
-    {
-        [$text, $lang] = [$line->text, $line->lang()];
-        $isBeside = static fn (array $first, array $second): bool => $first[1] <= $second[0] && Nearby::words($line, $first[1], $second[0]) === 0;
-        $for = Words::spans('for_thing', $text, $lang);
-        $forYou = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), ['gives_way', 'after_name', 'ends_offer']));
-
-        return array_any(Words::spans('this_one', $text, $lang), static fn (array $this_): bool => $sentence->holds($this_[0], $this_[1])
-                && (preg_match('/^[وف]?ل/u', mb_substr($text, $this_[0], $this_[1] - $this_[0], 'UTF-8')) === 1 || array_any($for, static fn (array $span): bool => $isBeside($span, $this_))))
-            || array_any(Words::spans('for_thing_behind', $text, $lang), static fn (array $span): bool => $sentence->holds($span[0], $span[1]) && ! Nearby::isInside($span[0], $span[1], $forYou)
-                && ! array_any($places, static fn (array $place): bool => $isBeside($place, $span)));
+        return array_all(Text::tokens($area->text(), $lang), static fn (object $token): bool => array_any($free, static fn (array $span): bool => $area->from + $token->start < $span[1] && $area->from + $token->end > $span[0]));
     }
 
     /**
      * @param  list<string>  $names
-     * @return list<array{0: int, 1: int}> where the sentence names the thing
+     * @return list<array{0: int, 1: int}> where the thing is named there
      */
-    private static function places(array $names, Span $sentence): array
+    private static function places(array $names, Span $area): array
     {
-        return $names === [] ? [] : array_values(array_filter(Words::places($names, $sentence->line->text, $sentence->line->lang()), static fn (array $place): bool => $sentence->holds($place[0], $place[1])));
+        return $names === [] ? [] : array_values(array_filter(Words::places($names, $area->line->text, $area->line->lang()), static fn (array $place): bool => $area->holds($place[0], $place[1])));
     }
 }

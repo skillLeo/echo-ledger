@@ -43,7 +43,7 @@ final class TwoValues
             if ($topic === null || self::isPutOff($known, $topicId)) {
                 continue;
             }
-            $two = self::inDoubt($prices[$topicId], $doubts[$topicId] ?? []) ?? ($facts === [] ? null : self::two($facts));
+            $two = self::inDoubt($prices[$topicId], $doubts[$topicId] ?? [], $known->replaced) ?? ($facts === [] ? null : self::two($facts));
             if ($two !== null) {
                 return ['topic_id' => (string) $topicId, 'topic' => AfterCall::topic($topic), 'facts' => array_map(fn (array $fact): array => AfterCall::entry($fact, $known->topics, $known->zone), $two)];
             }
@@ -60,20 +60,27 @@ final class TwoValues
 
     /**
      * The price that stands, which is the deal or else the last one, and the newest other one that waits beside it. What was said
-     * before the deal, or before the person said that this price is right, is behind it.
+     * before the deal, or before the person said that this price is right, is behind it. What they typed in place of a price that was
+     * no deal ("Fix") says nothing about the other one.
      *
      * @param  list<FactRow>  $prices  newest said first
      * @param  list<FactRow>  $doubts  newest said first
+     * @param  list<FactRow>  $replaced
      * @return array{0: FactRow, 1: FactRow}|null the newer one first
      */
-    private static function inDoubt(array $prices, array $doubts): ?array
+    private static function inDoubt(array $prices, array $doubts, array $replaced): ?array
     {
         $stands = array_find($prices, static fn (array $fact): bool => $fact['status'] === 'agreed') ?? $prices[0] ?? null;
         if ($stands === null) {
             return null;
         }
-        $since = $stands['status'] === 'agreed' ? max($stands['happened_at'], $stands['confirmed_at']) : $stands['confirmed_at'];
-        $other = array_find($doubts, static fn (array $fact): bool => ($since === null || $fact['happened_at'] > $since) && ! self::isSame($fact['value'] ?? [], $stands['value'] ?? []));
+        $fixed = $stands['verdict'] === null ? array_find($replaced, static fn (array $fact): bool => $fact['verdict'] === 'fixed' && $fact['replaced_by'] === $stands['id']) : null;
+        $since = match (true) {
+            $fixed !== null => $fixed['status'] === 'agreed' ? $stands['happened_at'] : null,
+            $stands['status'] === 'agreed' => max($stands['happened_at'], $stands['confirmed_at']),
+            default => $stands['confirmed_at'],
+        };
+        $other = array_find($doubts, static fn (array $fact): bool => ($since === null || max($fact['happened_at'], $fact['confirmed_at']) > $since) && ! self::isSame($fact['value'] ?? [], $stands['value'] ?? []));
 
         return match (true) {
             $other === null => null,

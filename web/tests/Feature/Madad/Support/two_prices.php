@@ -38,6 +38,9 @@ const PRICED = [
 
 const PRICED_1200 = ['en' => '1,200 riyals', 'ar' => '1200 ريال', 'ur' => '1200 ریال', 'ur-Latn' => '1200 riyal'];
 
+/** The price of something else, that the model gives to the thing. */
+const OTHER_340 = ['en' => '340 riyals', 'ar' => '340 ريال', 'ur' => '340 ریال', 'ur-Latn' => '340 riyal'];
+
 const PRICED_WELL = ['en' => 'Good.', 'ar' => 'طيب.', 'ur' => 'اچھا۔', 'ur-Latn' => 'acha.'];
 
 const PRICED_YES = ['en' => 'Okay, agreed.', 'ar' => 'تمام، اتفقنا.', 'ur' => 'ٹھیک ہے، منظور ہے۔', 'ur-Latn' => 'theek hai, manzoor hai.'];

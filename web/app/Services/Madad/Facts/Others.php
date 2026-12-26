@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Fact;
+
 /**
  * Somebody who is not in this call: "the other agency", "المكتب القديم", "دوسری کمپنی", "my friend got his site for". What they
  * paid or asked is no fact of this deal.
@@ -14,6 +16,24 @@ final class Others
     public static function spans(Line $line): array
     {
         return [...self::pairs('other_one', 'makers', $line), ...self::pairs('theirs', 'fee', $line), ...self::friends($line)];
+    }
+
+    /**
+     * "پرنٹر 1200 ریال کا ہے، اس کی قیمت 340 ریال ہے۔": "their price" in a later part of the sentence, with a sum of its own, is about that
+     * sum. The price [$here] before it stays.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function behind(Span $here): array
+    {
+        $line = $here->line;
+        $sums = array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $fact->start >= $here->to);
+
+        return array_values(array_filter(self::pairs('theirs', 'fee', $line), static function (array $span) use ($line, $here, $sums): bool {
+            $clause = (new Span($line, $span[0], $span[1]))->clause();
+
+            return $clause->from >= $here->to && array_any($sums, static fn (Fact $sum): bool => $sum->start >= $clause->from);
+        }));
     }
 
     /**

@@ -29,8 +29,8 @@ const CHANGE_OTHERS = ['en' => ['a table for the printer is V', 'the table for t
     'ur' => ['پرنٹر کی کیبل V کی ہے', 'کیبل پرنٹر کے لیے V کی ہے', 'یہ پرنٹر کے لیے V', 'وہ پرنٹر کے لیے V کا ہے', 'اس کے لیے V', 'V اس کے لیے', 'دوسرا پرنٹر V کا ہے', 'پرانا پرنٹر V کا ہے', 'پرنٹر کا ٹیکس V ہے', 'پرنٹر کا بل V ہے', 'پرنٹر کی ڈیلیوری V ہے', 'کیبل V کی ہے', 'V کیبل کے', 'پرنٹر کی پہلی قسط V ہے', 'پرنٹر کی مرمت V', 'پرنٹر اور میز V', 'پرنٹر کے ساتھ میز V', 'احمد پرنٹر کے لیے V مانگ رہا ہے', 'پرنٹر پر V کی چھوٹ', 'پرنٹر V کا تھا', 'ایک صفحہ V', 'پرنٹر کا کاغذ V', 'میز V', 'پرنٹر کی فیس V', 'پرنٹر کا خرچہ V', 'ابو کے لیے پرنٹر V', 'میرے بھائی کے لیے V', 'پرنٹر کا ڈبہ V', 'دو پرنٹر V', 'پرنٹر والا کور V', 'والی میز V'],
     'ur-Latn' => ['printer ki cable V ki hai', 'cable printer ke liye V ki hai', 'ye printer ke liye V', 'wo printer ke liye V', 'is ke liye V', 'doosra printer V ka hai', 'purana printer V ka hai', 'printer ka tax V hai', 'printer ka bill V hai', 'printer ki delivery V hai', 'cable V ki hai', 'V cable ke', 'printer ki pehli qist V', 'printer ki marammat V', 'printer aur mez V', 'printer ke saath mez V', 'Ahmed printer ke liye V maang raha hai', 'Ahmed printer V ka deta hai', 'printer pe V ki chhoot', 'printer V ka tha', 'ek page V', 'printer ka kaghaz V', 'mez V', 'printer ki fee V', 'printer ka kharcha V', 'abu ke liye printer V', 'mere bhai ke liye V', 'do printer V', 'printer wala cover V', 'wali mez V', 'printer ka paisa V']];
 
-/** @return true|list<int|float|string>|null what the second line takes the place of */
-function changeOf(string $language, string $first, string $second, int $value): true|array|null
+/** @return list<int|float|string>|null the price that the second line names as gone */
+function changeOf(string $language, string $first, string $second, int $value): ?array
 {
     $lines = [new Line(ref: 'L1', text: $first, side: 'me', language: $language), new Line(ref: 'L2', text: $second, side: 'me', language: $language)];
     $new = array_find($lines[1]->facts(), fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $fact->value == $value);
@@ -53,20 +53,35 @@ it('never takes the price of something else for a change of this one, whatever t
     expect($wrong)->toBe([])->and(Change::isPlain($first, $language, CHANGE_NAMES, 1200))->toBeTrue();
 })->with(array_keys(CHANGE_OTHERS));
 
-it('says what the new price takes the place of', function (string $line, true|array|null $of) {
-    expect(changeOf('en', 'The printer is 1,200 riyals.', $line, 1000))->toBe($of);
+it('changes a price only when the line names the old one', function (string $language, string $line, ?array $of) {
+    expect(changeOf($language, CHANGE_PRINTER[$language][0], $line, 1000))->toBe($of);
 })->with([
-    'the thing is named' => ['Sorry, the printer is 1,000 riyals.', true],
-    'the old price is named' => ['Not 1,300 but 1,000 riyals.', [1300]],
-    'nothing is named: the price right before it' => ['Sorry, 1,000 riyals.', [1200]],
-    'a question changes nothing' => ['Can you do 1,000 riyals instead?', null],
-    'nor does a price without a word' => ['The printer is 1,000 riyals.', null],
-    'nor one behind another thing' => ['The table is nice. Sorry, 1,000 riyals.', null],
+    'not the old one but this one' => ['en', 'Not 1,200 but 1,000 riyals.', [1200]],
+    'this one instead of the old one' => ['en', 'The printer is 1,000 riyals instead of 1,200.', [1200]],
+    'the old one in words' => ['en', 'Sorry, not twelve hundred, 1,000 riyals.', [1200]],
+    'another old one behind the name' => ['en', 'The printer is not 1,300 but 1,000 riyals.', [1300]],
+    'another old one, and no name' => ['en', 'Not 1,300 but 1,000 riyals.', null],
+    'only the thing is named' => ['en', 'Sorry, the printer is 1,000 riyals.', null],
+    'nothing is named' => ['en', 'Sorry, 1,000 riyals.', null],
+    'instead, and nobody says of what' => ['en', 'I can do 1,000 riyals instead.', null],
+    'a question' => ['en', 'Can you do 1,000 riyals instead of 1,200?', null],
+    'no word at all' => ['en', 'The printer is 1,000 riyals.', null],
+    'another thing' => ['en', 'The table for the printer is 1,000 riyals, not 1,200.', null],
+    'something that is pointed at' => ['en', 'This one is not 1,200 but 1,000 riyals.', null],
+    'another thing was named before it' => ['en', 'The table is nice. Not 1,200 but 1,000 riyals.', null],
+    'Arabic, not the old one' => ['ar', 'الطابعة مو 1200، 1000 ريال.', [1200]],
+    'Arabic, instead of the old one' => ['ar', '1000 ريال بدل 1200.', [1200]],
+    'Arabic, only sorry' => ['ar', 'آسف، الطابعة 1000 ريال.', null],
+    'Arabic, for the printer' => ['ar', 'للطابعة 1000 ريال بدل 1200.', null],
+    'Urdu, not the old one' => ['ur', 'پرنٹر 1200 نہیں، 1000 ریال کا ہے۔', [1200]],
+    'Urdu, only no' => ['ur', 'نہیں، پرنٹر 1000 ریال کا ہے۔', null],
+    'Urdu in Latin letters, not the old one' => ['ur-Latn', 'printer 1200 nahi, 1000 riyal ka hai.', [1200]],
+    'Urdu in Latin letters, only sorry' => ['ur-Latn', 'sorry, 1000 riyal.', null],
 ]);
 
 it('takes a line without a name for the price before it only when nothing else was talked about', function (array $between, ?array $of) {
     $lines = array_map(fn (string $said, int $n): Line => new Line(ref: "L{$n}", text: ltrim($said, '>'), side: str_starts_with($said, '>') ? 'them' : 'me', language: 'en'),
-        $all = ['The printer is 1,200 riyals.', ...$between, 'Sorry, 1,000 riyals.'], array_keys($all));
+        $all = ['The printer is 1,200 riyals.', ...$between, 'Sorry, not 1,200 but 1,000 riyals.'], array_keys($all));
 
     expect(Change::of($lines, count($lines) - 1, array_find(end($lines)->facts(), fn (Fact $fact): bool => $fact->kind === 'amount'), CHANGE_NAMES))->toBe($of);
 })->with([
@@ -80,12 +95,12 @@ it('takes a line without a name for the price before it only when nothing else w
     'too long ago' => [['>Good.', 'Yes.', '>Good.', 'Yes.'], null],
 ]);
 
-it('takes no price back for the price of something else in the same line', function (string $language, string $text, bool $isBeside, bool $isRightBehind) {
+it('takes no price back for the price of something else in the same line', function (string $language, string $text, bool $isBeside, bool $isBesideTurnedDown) {
     $line = new Line(ref: 'L1', text: $text, side: 'me', language: $language);
     [$first, $second] = array_values(array_filter($line->facts(), fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true)));
     $line->prices = [new Span($line, $first->start, $first->end), new Span($line, $second->start, $second->end)];
 
-    expect(Change::isBeside($line, $first, CHANGE_NAMES))->toBe($isBeside)->and(Change::isBeside($line, $first, CHANGE_NAMES, isRightBehind: true))->toBe($isRightBehind);
+    expect(Change::isBeside($line, $first, CHANGE_NAMES))->toBe($isBeside)->and(Change::isBeside($line, $first, CHANGE_NAMES, isTurnedDown: true))->toBe($isBesideTurnedDown);
     // Only one of the two was claimed: nobody says that both are prices.
     $line->prices = [$line->prices[0]];
     expect(Change::isBeside($line, $first, CHANGE_NAMES))->toBeFalse();

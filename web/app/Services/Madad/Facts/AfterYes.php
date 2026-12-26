@@ -39,7 +39,7 @@ final class AfterYes
         for ($i = $from; $i <= $yesAt + self::LINES && isset($lines[$i]); $i++) {
             $line = $lines[$i];
             if ($line->side === $said->side) {
-                if ($turn === 0 && (self::isOfferChanged($line, $offer, $isFirm) || ($isOpen && ! self::isNothing($line)))) {
+                if ($turn === 0 && (self::isOfferChanged($line, $offer, $isFirm, $offer->kind === 'price' && $offer->value?->fact !== null ? Change::isOf($lines, $i, $offer->value->fact, $offer->topicWords) : null) || ($isOpen && ! self::isNothing($line)))) {
                     return false;
                 }
                 $turn = max($turn, self::turn($line->text, $line->lang(), $offer));
@@ -225,8 +225,10 @@ final class AfterYes
     /**
      * "Per month.", "Plus VAT.", "Sorry, I mean 5,000 riyals.", "Sorry, it is not included.", "Only if you pay today." But "and if
      * something breaks, we come the same day" says one thing more, and so does any "if" behind words that have no value.
+     *
+     * @param  bool|null  $isGone  for a price: the line names it as gone. No other number takes the yes away: "sorry, the ink is 340"
      */
-    private static function isOfferChanged(Line $line, Offer $offer, bool $isFirm): bool
+    private static function isOfferChanged(Line $line, Offer $offer, bool $isFirm, ?bool $isGone): bool
     {
         if (Belongs::isAdded($line->text, $line->lang())) {
             return true;
@@ -237,7 +239,7 @@ final class AfterYes
         $start = Nearby::start($line);
         $isMore = $isFirm && ($offer->value?->fact === null || Words::startsWithAnd(mb_substr($line->text, $start, null, 'UTF-8'), $line->lang()));
 
-        return (! $isMore && Nearby::startsAt('condition', $line, $start)) || self::isOnlyIf($line) || self::isReplaced($line, $offer);
+        return (! $isMore && Nearby::startsAt('condition', $line, $start)) || self::isOnlyIf($line) || ($isGone ?? self::isReplaced($line, $offer));
     }
 
     /**

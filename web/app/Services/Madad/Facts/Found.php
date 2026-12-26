@@ -9,7 +9,7 @@ final readonly class Found
 {
     /**
      * @param  string  $status  said | offered | accepted
-     * @param  true|list<int|float|string>|null  $changes  a price whose line says that it takes the place of another one, and of which (Change::of)
+     * @param  list<int|float|string>|null  $changes  the old price that the line of a price names as gone (Change::of)
      */
     public function __construct(
         public string $source,
@@ -20,7 +20,7 @@ final readonly class Found
         public ?Value $value,
         public ?Span $yes = null,
         public string $reader = '',
-        public true|array|null $changes = null,
+        public ?array $changes = null,
     ) {}
 
     /**
