@@ -575,7 +575,10 @@ waits for the person's look (`check`).
   name, a condition or a day. Without a second reading all lines of the page wait. A line in which a stamp or a stain hides
   something gives nothing, and the reading ends with the reason `pages`.
 - **Tables:** each number is looked at with the head of its column. A row says "Item: Care | Price SAR: 750", a column of days
-  says of what ("Date (Painting): 15/01/2027"). Where nobody can tell which head belongs to a cell, there is none.
+  says of what ("Date (Painting): 15/01/2027"). Where nobody can tell which head belongs to a cell, there is none. After a line or a
+  row of words alone, which can be the title or the heads of another table, every number under the old heads waits.
+- **Two kinds always wait** for the person's look: `quantity` ("4 visits": the "a month" can stand somewhere else) and `scope` ("not included"
+  can stand over a list). That their words were read right does not say what they belong to.
 - **A share of a price** ("30 percent more") is a `condition` with its words, never a `price`.
 
 No address starts it; the server does, for the person who made the project:
@@ -584,8 +587,9 @@ No address starts it; the server does, for the person who made the project:
 - **After a yes to its price:** a longer one and every older one. Its pages are counted for nothing (those with a word or a
   picture on them; 3,000 letters of a file without pages count as one). Until the yes its `state` in the list of sources
   (MM-15) is `null`. The addresses for the price and the yes come with their page.
-- **Its price:** 6 US cents for each question of up to five pages and 3 for each page, several papers added up one by one: more than was paid for
-  the first ones, never less.
+- **Its price:** 15 US cents for each question of up to five pages and 5 for each page, several papers added up one by one: more than was paid for
+  the first 13, never less. Many short lines without pages count as the pages that cost as much as their questions.
+- **In time:** a second reading that is not there after 100 seconds is not waited for. The paper is read all the same, and its lines wait.
 - **Once:** the very same paper twice in one project is read once.
 - **A switch of its own:** `MADAD_PAPERS=false` (then `php artisan config:cache` and `php artisan queue:restart`) stops papers and
   nothing else: none is read, counted or paid for, one that waits or is in the middle keeps its place with the reason `off`, and calls are

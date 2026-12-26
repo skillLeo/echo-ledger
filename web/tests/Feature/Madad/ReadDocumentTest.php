@@ -144,6 +144,7 @@ describe('the words of a page that code cannot read', function (): void {
 
     it('are waited for by a transport that stops in time, because the library of the company does not keep to a time limit', function (): void {
         $this->freezeTime();
+        app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
         $reader = new class(app(PopplerTool::class), app(CredentialVault::class)) extends PageWords
         {
             /** @var list<mixed> how long each answer may take */
@@ -159,7 +160,7 @@ describe('the words of a page that code cannot read', function (): void {
         };
         $booked = [];
         foreach ([null, now()->addMinutes(10), now()->addSeconds(50), now()->addSeconds(44)] as $until) {
-            rescue(fn () => $reader->again('%PDF-1.7', [1], payInto($booked), $until), report: false);
+            rescue(fn () => $reader->photoAgain(phonePhoto(), payInto($booked), $until), report: false);
         }
 
         // With less than 45 seconds left nothing is asked: it would be paid for nothing.

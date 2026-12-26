@@ -399,8 +399,8 @@ it('is not sure of a number whose heads stand over a line that may be the title 
 
     expect(paperFact(DocumentLines::ofText($text), 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')
         ->and(paperFact(DocumentLines::ofText($text), $care, 'Price SAR: 15'))->toBe('offered amount 15 SAR (waits)')
-        // Read two times with the same words, the rows still wait, up to the next heads.
-        ->and(DocumentLines::inDoubt($page, [1 => [$text]]))->toHaveCount(2);
+        // Read two times with the same words, the rows still wait, with those under heads that nothing parts from them.
+        ->and(DocumentLines::inDoubt($page, [1 => [$text]]))->toHaveCount(4);
 })->with([
     'a cell that goes on, or a title' => ['Delivery time in working days'],
     'a title behind an empty line' => ["\nDelivery time in working days"],
