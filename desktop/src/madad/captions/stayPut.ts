@@ -193,6 +193,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     rooms.set(el, height);
     dress(el);
   }
+  /** A row keeps the height it was drawn with. That is written into the page only once its words need less: writing it for every new
+   *  row would make the browser lay out the page once more for each of them. Says whether it was written. */
+  function keepRow(row: HTMLElement, height: number): boolean {
+    if (height >= (rooms.get(row) ?? 0)) return void rooms.set(row, height), false;
+    dress(row);
+    return true;
+  }
   const release = (el: HTMLElement) => void (rooms.delete(el) && dress(el));
   const free = (line: HTMLElement) => [line, ...Array.from(rowsOf(line))].forEach(release);
   function dig(el: HTMLElement, px: number) {
@@ -399,15 +406,14 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     }
     if (otherSizes || !gap) gap = parseFloat(getComputedStyle(page).rowGap) || 0;
     // First everything is read, then written: the page is laid out once.
-    const rows: [HTMLElement, number][] = [];
-    for (const id of fresh) {
-      const line = lines.get(id)?.el;
-      if (!line) continue;
-      rowsOf(line).forEach((row) => rows.push([row, heightOf(row)]));
-      list.setHeight(id, heightOf(line) + gap);
-    }
+    const drawn = Array.from(fresh).flatMap((id) => {
+      const el = lines.get(id)?.el;
+      return el ? [{ id, el, high: heightOf(el), rows: Array.from(rowsOf(el), (row) => [row, heightOf(row)] as const) }] : [];
+    });
     fresh.clear();
-    for (const [row, height] of rows) keep(row, height);
+    const kept = drawn.filter(({ rows }) => rows.filter(([row, height]) => keepRow(row, height)).length > 0);
+    for (const { id, high } of drawn) list.setHeight(id, high + gap);
+    for (const { id, el } of kept) list.setHeight(id, heightOf(el) + gap);
     if (way) {
       // Their way counts, not the talk's: every line goes as far as they have scrolled, and not one more.
       const shifted = ({ top, end }: Spot): Spot => ({ top: top - way, end: end - way });
@@ -418,7 +424,8 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     else {
       if (!goOn()) return;
       scrollTop = box.scrollTop;
-      if (!fitting) restAbove();
+      // While they go up the browser has enough to do: then with the next word.
+      if (!fitting && !moving.size) restAbove();
     }
     otherSizes = sudden = false;
     // The older lines fade out at the top: it begins below that.
@@ -432,7 +439,7 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
       went(up);
     }
     // A long call was opened, and its first page was drawn before any height was known: the lines above it get their room.
-    if (!at && shown.start && !shown.above && rows.some(([, height]) => height > 0)) look({});
+    if (!at && shown.start && !shown.above && drawn.some(({ high }) => high > 0)) look({});
   }
 
   /** Once for everything that was drawn in this moment. */
