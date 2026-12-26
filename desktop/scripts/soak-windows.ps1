@@ -167,7 +167,10 @@ function Requests { @(Get-Content $requests -ErrorAction SilentlyContinue | ForE
 # What has reached the stand-in: one object for each recording's file.
 function Sent { @(Get-Content $uploadsLog -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.role -eq 'primary' }) }
 # Starts a recording as a person starts one: its folder, once its sound is being written, or nothing.
+# How often the app said that a recording waits for everybody's yes: the call window came with its question (only where it is on).
+function WaitsForYes { @(Get-Content $appErr -ErrorAction SilentlyContinue | Where-Object { $_ -like '*asks first whether everybody said yes*' }).Count }
 function StartOne {
+  $asked = WaitsForYes; $answered = $false
   $before = @(Get-ChildItem $recordings -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName)
   foreach ($try in 1, 2) {
     [ElSoak]::Keys([byte[]](0x11, 0x12, 0x10, 0x52)) # Ctrl+Alt+Shift+R
@@ -175,6 +178,10 @@ function StartOne {
     while ((Get-Date) -lt $deadline) {
       $new = Get-ChildItem $recordings -Directory -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.FullName -and (Test-Path (Join-Path $_.FullName 'mic.wav')) } | Select-Object -First 1
       if ($new) { return $new.FullName }
+      if (-not $answered -and (WaitsForYes) -gt $asked) {
+        $answered = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'madad-real-window/computer-windows.ps1') -SayYes $app.Id) -contains 'pressed'
+        if ($answered) { Say 'The call window asked whether everybody said yes: pressed.' }
+      }
       Start-Sleep -Milliseconds 250
     }
     Note "Ctrl+Alt+Shift+R (try $try) started no recording within 20 s."

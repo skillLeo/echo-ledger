@@ -524,6 +524,28 @@ jobs:
             ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE -Limit 300 -More "--call-window --stands 60 --words $lines"
           }
 
+      # What a machine can do of the window tests, in less than six minutes: its page's process ended, another person and a second
+      # call in the middle of the call, letters at 200% on a narrow screen in both languages, the clock an hour on. The
+      # others, and a real recording with the server away, are in madad-real-window.yml. One of them, a processor four times slower
+      # (busy), is red on Windows since the first run of 27 December 2026: a page whose process ended while the machine is very busy
+      # comes back too late, or only the small bar stays. It belongs here as soon as that is repaired; the Mac has it in its build.
+      # Also when a word was too slow above: that is another question.
+      - name: The window tests of a call, on this machine
+        if: ${{ !cancelled() && env.INSTALLED_EXE != '' && startsWith(github.ref, 'refs/heads/ci/madad-') }}
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          node desktop/scripts/madad-real-window/run.mjs --app $env:INSTALLED_EXE --out "$env:RUNNER_TEMP/real-window" --only killed,changes,narrow,clock
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && env.INSTALLED_EXE != '' && startsWith(github.ref, 'refs/heads/ci/madad-') }}
+        with:
+          name: window-tests-${{ matrix.runner }}-${{ matrix.artifact }}
+          path: ${{ runner.temp }}/real-window
+          if-no-files-found: warn
+          retention-days: 14
+
       # Only this check may fail on the Windows 11 Arm runner without failing the run: on that image another process's
       # window (Windows.UI.Core.CoreWindow, the runner image's own; see the check's diagnostic output) covers the test
       # window, so the check there measures that window, not EchoLedger's. Server 2022 and 2025 must pass it, and the

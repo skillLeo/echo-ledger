@@ -9,6 +9,10 @@
 //! (the single-instance hand-over is not installed, so the test is its own process). `run()` in lib.rs returns from
 //! its setup before anything that records, uploads or polls starts; `tests/app_config.rs` holds it to that.
 
+pub mod changes;
+pub mod freezes;
+#[cfg(target_os = "macos")]
+pub mod keyboard;
 pub mod stands;
 pub mod words;
 
@@ -830,6 +834,7 @@ pub fn drive_call_window(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let done = match asked.stands {
             Some(stands) => call_window_stands(&app, &dir, stands, asked),
+            None if asked.changes => call_window_stands(&app, &dir, Duration::ZERO, asked),
             None => call_window_holds(&app, &dir, asked.slow),
         };
         let code = match done {
@@ -865,7 +870,8 @@ fn tell_recording(app: &tauri::AppHandle, active: bool) {
 }
 
 /// `--stands`: the window stays open with a call of made-up lines ([`stands`]). What is done to the computer meanwhile, and
-/// whether the window bore it, is judged from outside; the recording is judged here, as always.
+/// whether the window bore it, is judged from outside; the recording is judged here, as always. `--changes` has steps of its own
+/// ([`changes`]) and ends with them.
 fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked: stands::Asked) -> Result<(), String> {
     use crate::overlay::call::{self, state::Shows};
     let tone = Tone::start(dir)?;
@@ -881,6 +887,7 @@ fn call_window_stands(app: &tauri::AppHandle, dir: &Path, long: Duration, asked:
     say(&format!("call window: open {} ms after the recording started, it stands for {} s", from.elapsed().as_millis(), long.as_secs()));
     stands::dress(app, asked)?;
     match asked.words {
+        _ if asked.changes => changes::measure(app, asked.slow, &|active| tell_recording(app, active))?,
         Some(lines) => words::measure(app, lines, long, asked.slow, &|active| tell_recording(app, active))?,
         None => stands::keep_standing(app, long, &|active| tell_recording(app, active)),
     }
@@ -923,6 +930,8 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
     // What is typed goes on to the app in front: no window of the two may take the keyboard by opening.
     let quiet = |when: &str| if call::has_keyboard(app) { Err(format!("the call window took the keyboard {when}")) } else { Ok(()) };
     quiet("as it opened for the first time")?;
+    #[cfg(target_os = "macos")]
+    let _keyboard = keyboard::Watch::begin(app);
     // Windows is asked itself: what was noted here says that the window shows and has drawn, also while it is hidden. Both
     // stand on the screen there, and the one that is closed draws nothing.
     let stands = |wanted: bool, when: &str| {
@@ -970,6 +979,7 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
             }
             Ok(())
         };
+        let pressed = keyboard::clock();
         call::press_in_page(app);
         within("the keyboard by a press in the window", &|| call::has_keyboard(app))?;
         if front_app() != front {
@@ -978,6 +988,8 @@ fn call_window_holds(app: &tauri::AppHandle, dir: &Path, slow: u32) -> Result<()
         call::press(false);
         wait("closing after a press", back_within, &bar)?;
         within("the keyboard given back by closing", &|| !call::has_keyboard(app))?;
+        // Somebody who types meanwhile in another program types here (scripts/madad-real-window, typing).
+        say(&format!("  a press in the window had the keyboard from {pressed} to {}", keyboard::clock()));
         call::press(true);
         wait("opening after a press", back_within, &window)?;
         std::thread::sleep(Duration::from_millis(150));
