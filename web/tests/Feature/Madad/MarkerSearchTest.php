@@ -212,6 +212,15 @@ it('reads Arabic and Urdu words, which JSON keeps as codes', function (string $w
     expect($this->search->find([$words]))->toContain("table assist_sessions.facts: {$words}", "table capture_sessions.title: {$words}", "log: {$words}", "mail: {$words}");
 })->with(['خمسةآلاف', 'پانچہزار']);
 
+it('takes no number out of a key that is a hash, and still reads what stands beside it', function (): void {
+    Cache::put('3a7321a979ef2ed3b2da1626fc47bbad:timer', 'nothing');
+    expect($this->search->find(['7321']))->toBe([]);
+
+    Cache::put('3a7321a979ef2ed3b2da1626fc47bbad', 'the price is 7321');
+    Cache::put('price-7321', 'nothing');
+    expect($this->search->cache(['7321']))->toEqualCanonicalizing(['cache 3a7321a979ef2ed3b2da1626fc47bbad: 7321', 'cache price-7321: 7321']);
+});
+
 it('leaves encrypted values shut when it looks at the raw database only', function (): void {
     markerAssist(['summary' => PLANTED]);
 

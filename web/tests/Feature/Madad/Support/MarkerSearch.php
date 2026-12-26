@@ -215,7 +215,9 @@ final class MarkerSearch
                 default => throw new LogicException("cache {$name}: this search cannot look into a ".$store::class),
             };
             foreach ($entries as $key => $entry) {
-                $found = [...$found, ...self::at("cache {$key}", [$key, $entry], $markers, $rawOnly, $except)];
+                // A key that is a hash (the limits count under one) tells nobody a word, but holds any four digits by chance.
+                $says = preg_replace('/^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})(?=:|$)/', 'a hash', (string) $key);
+                $found = [...$found, ...self::at("cache {$key}", [$says, $entry], $markers, $rawOnly, $except)];
             }
         }
 
