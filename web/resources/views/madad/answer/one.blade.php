@@ -7,7 +7,7 @@
     $chose = $chosen[$id] ?? '';
     $offered = $offers[$id] ?? [];
     $isBad = $no !== null && $no->change === $id;
-    $said = $answer->saidOf($one['person'], $id);
+    $said = $answer->saidOf($one['person'], $id, $language);
     $rules = $answer->rulesOf($one['person'], $id);
     $keeps = match ($one['kind']) {
         'add' => $say('keep_out'),
@@ -41,9 +41,9 @@
         @elseif (! $said['hasCall'])
             <p>{{ $say('call_none') }}</p>
         @else
-            @foreach (['new' => $said['new'], 'old' => $said['old']] as $which => $place)
+            @foreach ([$said['new'], $said['old']] as $place)
                 @if ($place !== null)
-                    <p>{{ $say('call_'.$which, ['minute' => App\Services\Madad\Shown\Clock::at($place['start_ms']), ...($which === 'old' ? ['old' => $one['old']] : [])]) }}
+                    <p>{{ $say('call_said', ['what' => $place['says'], 'minute' => App\Services\Madad\Shown\Clock::at($place['start_ms'])]) }}
                         <a href="{{ $minute($place['start_ms']) }}" target="_blank" rel="noopener">{{ $say('listen') }}</a></p>
                     <blockquote dir="auto" @if ($place['lang'] !== null) lang="{{ $place['lang'] }}" @endif>“{{ $place['quote'] }}”</blockquote>
                     @unless ($place['sure'])<p class="care">{{ $say('call_unsure') }}</p>@endunless

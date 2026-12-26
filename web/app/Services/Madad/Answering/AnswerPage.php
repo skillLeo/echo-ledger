@@ -17,7 +17,9 @@ use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\NotClear;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageChanges;
+use App\Services\Madad\Agreed\PageDay;
 use App\Services\Madad\Agreed\PageFields;
+use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\PageMarks;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\Reason;
@@ -41,9 +43,9 @@ use Illuminate\Support\Collection;
  * @phpstan-import-type Value from Body
  * @phpstan-import-type Change from Body
  * @phpstan-import-type Typed from PageFields
- * @phpstan-import-type Place from CallWords
  * @phpstan-import-type Says from OwnRules
  *
+ * @phpstan-type Said array{part: string, quote: string, start_ms: int, sure: bool, lang: string|null, says: string}
  * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
  */
 final class AnswerPage
@@ -177,23 +179,49 @@ final class AnswerPage
     }
 
     /**
-     * What the call says about a change. Null: there is no value in it that code could look for.
+     * What the call says about a change: each place with `says`, the part of the line that was looked for and nothing beside it.
+     * Null: there is no value in it that code could look for.
      *
-     * @return array{new: Place|null, old: Place|null, until: int|null, hasCall: bool}|null
+     * @return array{new: Said|null, old: Said|null, until: int|null, hasCall: bool}|null
      */
-    public function saidOf(string $person, string $id): ?array
+    public function saidOf(string $person, string $id, string $lang): ?array
     {
         $change = $this->change($person, $id);
         $new = $change['value'] ?? $change['line']['value'] ?? null;
         $old = $this->lineOf($change)['value'] ?? null;
+        if ($new !== null && $old !== null) {
+            // A part that stays as it is says nothing about the change.
+            $isOther = static fn (string $part): bool => ($new[$part] ?? null) !== ($old[$part] ?? null);
+            $moves = array_filter($new, static fn (string $part): bool => in_array($part, ['money', 'unit'], true) ? $isOther('money') || $isOther('unit') : $isOther($part), ARRAY_FILTER_USE_KEY);
+            $new = $moves === [] ? $new : $moves;
+        }
         if ($new === null && $old === null) {
             return null;
         }
         $call = $this->call();
 
         // Of the old line only the part that would change: beside a new day its old price says nothing.
-        return ['new' => $new === null ? null : $call?->find($new), 'old' => $old === null ? null : $call?->find($new === null ? $old : array_intersect_key($old, [...$new, 'unit' => ''])),
+        return ['new' => $new === null ? null : $this->placeOf($new, $lang), 'old' => $old === null ? null : $this->placeOf($new === null ? $old : array_intersect_key($old, [...$new, 'unit' => '']), $lang),
             'until' => $call?->until, 'hasCall' => $call !== null];
+    }
+
+    /**
+     * @param  Value  $value
+     * @return Said|null
+     */
+    private function placeOf(array $value, string $lang): ?array
+    {
+        $place = $this->call()?->find($value);
+        if ($place === null) {
+            return null;
+        }
+
+        return [...$place, 'says' => match ($place['part']) {
+            'money' => PageMoney::write((int) $value['money'], (string) $value['unit'], $lang),
+            'percent' => $value['percent'].'%',
+            'date' => PageDay::write((string) $value['date'], $lang),
+            default => (new PageLook($this->page, $this->page->owner, $lang))->time((string) ($value['date'] ?? ''), (string) $value['time']),
+        }];
     }
 
     /** @return list<Says> what the owner's private rules say about a change, when they would accept it */
@@ -226,8 +254,7 @@ final class AnswerPage
     {
         $sentences = [];
         foreach ($this->asked($lang) as $one) {
-            $said = $this->saidOf($one['person'], $one['id']);
-            $sentences[$one['id']] = FairAnswer::sentences($one, ($said['old']['sure'] ?? false) && $said['new'] === null && $said['until'] === null, $lang);
+            $sentences[$one['id']] = FairAnswer::sentences($one, $lang);
         }
 
         return $sentences;

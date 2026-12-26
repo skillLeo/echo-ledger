@@ -41,9 +41,9 @@
         @endforeach
     </main>
     <aside class="aside" aria-label="{{ $say('your_answer') }}"><div class="stay">
-        <h2>{{ $say('fair') }}</h2>
-        <p class="t2">{{ $say('fair_text') }}</p>
-        <textarea class="field" id="note" name="note" rows="6" dir="auto" lang="{{ $fair['language'] }}" maxlength="{{ App\Services\Madad\Answering\AnswerPage::LETTERS }}" aria-label="{{ $say('fair') }}" @if ($no?->change === 'note') aria-invalid="true" aria-describedby="problem" @endif>{{ $note }}</textarea>
+        <h2>{{ $say($fair['to'] === [] ? 'yours' : 'fair') }}</h2>
+        <p class="t2">{{ $say($fair['to'] === [] ? 'yours_text' : 'fair_text') }}</p>
+        <textarea class="field" id="note" name="note" rows="6" dir="auto" lang="{{ $fair['language'] }}" maxlength="{{ App\Services\Madad\Answering\AnswerPage::LETTERS }}" aria-label="{{ $say($fair['to'] === [] ? 'yours' : 'fair') }}" @if ($no?->change === 'note') aria-invalid="true" aria-describedby="problem" @endif>{{ $note }}</textarea>
         @if ($fair['own'] !== null)<p class="t2 means" id="means" hidden data-says="{{ $say('fair_means') }}"></p>@endif
         <button class="btn small" type="button" id="write" hidden>{{ $say('fair_write') }}</button>
         <p class="t2">{{ $say('fair_leaves', ['person' => implode(', ', array_map(static fn (string $person): string => $people[$person], $answer->whoSaid('changes')))]) }}</p>

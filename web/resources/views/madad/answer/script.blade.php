@@ -9,7 +9,7 @@
             });
         }
         if (!form || !data) { return; }
-        var fair = JSON.parse(data.textContent), note = document.getElementById('note'), means = document.getElementById('means'), write = document.getElementById('write'), own = note.value !== '';
+        var fair = JSON.parse(data.textContent), note = document.getElementById('note'), means = document.getElementById('means'), write = document.getElementById('write'), own = note.value !== '', ready = Object.keys(fair.to).length > 0;
         function chosen(id) {
             var one = form.querySelector('input[name="a[' + id + ']"]:checked');
             return one ? one.value : '';
@@ -36,8 +36,8 @@
             return says;
         }
         function fill() {
-            write.hidden = !own;
-            if (own) { return; }
+            write.hidden = !own || !ready;
+            if (own || !ready) { return; }
             note.value = text(fair.to, fair.language);
             if (means) {
                 means.textContent = means.getAttribute('data-says') + ' ' + text(fair.own, document.documentElement.lang);
@@ -46,7 +46,7 @@
         }
         form.addEventListener('change', function (event) { if (event.target !== note) { fill(); } });
         form.addEventListener('input', function (event) {
-            if (event.target === note) { own = note.value !== ''; if (means) { means.hidden = true; } write.hidden = false; } else { fill(); }
+            if (event.target === note) { own = note.value !== ''; if (means) { means.hidden = true; } write.hidden = !ready; } else { fill(); }
         });
         write.addEventListener('click', function () { own = false; fill(); });
         form.addEventListener('submit', function () { setTimeout(function () { form.querySelectorAll('.bar button').forEach(function (button) { button.disabled = true; }); }, 0); });

@@ -8,7 +8,6 @@ use App\Services\ActivityFeed;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\State;
-use App\Services\Madad\Answering\AnswerWords;
 use App\Services\Madad\Answering\FairAnswer;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Workspaces\Workspaces;
@@ -298,19 +297,59 @@ it('shows the owner every language of a line that somebody wrote past the page\'
 it('writes a fair answer from fixed sentences with the values of the page only, in each language', function (string $lang) {
     $words = (require resource_path('views/madad/answer/words.php'))[$lang];
     foreach (['change', 'add', 'remove'] as $kind) {
-        foreach ([true, false] as $wasSaid) {
-            $mark = ['id' => 'c', 'kind' => $kind, 'about' => 'ABOUT', 'old' => $kind === 'add' ? '' : 'OLDVALUE', 'new' => $kind === 'remove' ? '' : 'NEWVALUE'];
-            $says = FairAnswer::sentences($mark, $wasSaid, $lang);
-            expect($says['accept'])->toContain($kind === 'remove' ? 'OLDVALUE' : 'NEWVALUE')->and($says['keep'])->toContain($kind === 'add' ? 'NEWVALUE' : 'OLDVALUE')->and($says['offer'])->toContain(':new');
-            foreach ($says as $sentence) {
-                // Not a number of its own, and "as we said in the call" only where the call has it.
-                expect(preg_match('/\d/u', $sentence))->toBe(0);
-            }
-            expect($says['keep'] === AnswerWords::say($lang, 'fair_keep_change_said', ['what' => "\u{2068}ABOUT: OLDVALUE\u{2069}"]))->toBe($kind === 'change' && $wasSaid);
+        $mark = ['id' => 'c', 'kind' => $kind, 'about' => 'ABOUT', 'old' => $kind === 'add' ? '' : 'OLDVALUE', 'new' => $kind === 'remove' ? '' : 'NEWVALUE'];
+        $says = FairAnswer::sentences($mark, $lang);
+        expect($says['accept'])->toContain($kind === 'remove' ? 'OLDVALUE' : 'NEWVALUE')->and($says['keep'])->toContain($kind === 'add' ? 'NEWVALUE' : 'OLDVALUE')->and($says['offer'])->toContain(':new');
+        foreach ($says as $sentence) {
+            // Not a number of its own, and never a word about the call: code does not know what a number in it was about.
+            expect(preg_match('/\d|\bcall\b|المكالمة|کال/u', $sentence))->toBe(0);
         }
     }
     expect(array_keys($words))->toBe(array_keys((require resource_path('views/madad/answer/words.php'))['en']));
 })->with(['en', 'ar', 'ur']);
+
+/** @param  list<string>  $lines  what was said in the call instead */
+function answerCall(array $w, array $lines): void
+{
+    $w['transcript']->update(['segments' => array_map(static fn (int $n, string $text): array => ['speaker' => 'Me', 'start_ms' => $n * 10_000, 'end_ms' => $n * 10_000 + 4_000, 'language' => 'en', 'text' => $text], array_keys($lines), $lines)]);
+}
+
+it('never writes for the other person that something was said in the call, whatever was said there', function (string $line) {
+    [$w] = answerThreeChanges();
+    answerCall($w, [$line]);
+    $page = answerGet($w, '?lang=en')->assertOk();
+    $ready = json_decode((string) pageDocument($page)->querySelector('#fair')?->textContent, true)['to'];
+    expect($ready)->toHaveCount(3)->and(json_encode($ready, JSON_UNESCAPED_UNICODE))->toContain('I would like to keep this')->not->toContain('the call');
+    // The owner reads the words as they were said, and judges for themselves.
+    expect(pageText($page))->toContain($line);
+})->with(['The website is not five thousand riyals', 'No, I never said 5,000 riyals', 'The hosting is 5,000 riyals a year', 'The website is five thousand riyals']);
+
+it('names only the part of a line that it looked for in the call', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $line = array_find($w['door']->page($w['page'])->body()['points'], static fn (array $line): bool => isset($line['value']['percent'], $line['value']['date']));
+    pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'picks' => '', 'changes' => json_encode([['id' => 'c1', 'kind' => 'change', 'why' => 'want', 'line' => $line['id'], 'value' => ['percent' => 40]]])])->assertOk();
+    answerCall($w, ['You pay 50 percent on 12 January']);
+    $secret = trim((string) preg_replace('/\s+/u', ' ', (string) pageDocument(answerGet($w, '?lang=en')->assertOk())->querySelector('.secret')?->textContent));
+    expect(preg_replace('/[\x{2066}-\x{2069}]/u', '', $secret))->toContain('50% was said at 0:00')->toContain('You pay 50 percent on 12 January')->not->toContain('5 January 2027');
+});
+
+it('writes no text for two people who asked, because each of them would read what the other one wanted', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    foreach (['james' => '4,800', 'helen' => '4,700'] as $person => $money) {
+        $token = pageLink($w, $person);
+        $sheet = pageTap($token, pageTap($token, pageGet($token)->assertOk(), 'step', 'change')->assertOk(), 'do', 'line:0')->assertOk();
+        pageTap($token, pageTap($token, $sheet, 'do', 'put:0', ['f[why]' => 'want', 'f[money]' => $money])->assertOk(), 'answer', 'changes', ['name' => $person === 'james' ? 'James Carter' : 'Helen Ward'])->assertOk();
+    }
+    $page = answerGet($w, '?lang=en')->assertOk();
+    expect(json_decode((string) pageDocument($page)->querySelector('#fair')?->textContent, true)['to'])->toBe([])
+        ->and(pageText($page))->toContain('More than one person asked')->toContain('Helen Ward')->not->toContain('A fair answer you can send');
+
+    // The owner's own words still go to both, and what one of them wanted is read by nobody else.
+    $ids = answerIds($page);
+    answerPress($w, $page, 'reply', [...array_fill_keys(array_map(static fn (string $id): string => "a[{$id}]", $ids), 'keep'), 'note' => 'MARKNOTE'])->assertOk();
+    expect(pageText(pageGet(pageLink($w, 'james'))->assertOk()))->not->toContain('4,700');
+});
 
 it('takes only what a line has out of a press, and a press made by hand breaks nothing', function (array $sent) {
     [$w] = answerThreeChanges();

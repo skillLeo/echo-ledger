@@ -22,7 +22,8 @@ use App\Services\Madad\SaidDay;
  *
  * @phpstan-import-type Value from Body
  *
- * @phpstan-type Place array{quote: string, start_ms: int, sure: bool, lang: string|null}
+ * @phpstan-type Place array{part: string, quote: string, start_ms: int, sure: bool, lang: string|null}
+ * @phpstan-type Heard array{facts: list<Fact>, days: list<string>}
  */
 final class CallWords
 {
@@ -31,7 +32,7 @@ final class CallWords
 
     private const DAYS = ['date', 'weekday', 'day', 'month', 'event'];
 
-    /** @var list<array{line: Line, facts: list<Fact>, second: list<Fact>|null}> the lines that have a value in them */
+    /** @var list<array{line: Line, first: Heard, second: Heard|null}> the lines that have a value in them */
     private array $lines = [];
 
     /** Up to which moment of the call it looked; null: to the end. */
@@ -49,17 +50,17 @@ final class CallWords
                 $this->until = $line->startMs;
                 break;
             }
-            $facts = $this->read($line->text, $line->language);
+            $first = $this->read($line->text, $line->language);
             $second = $line->second === null ? null : $this->read($line->second, $line->language);
-            if ($facts !== [] || ($second ?? []) !== []) {
-                $this->lines[] = ['line' => $line, 'facts' => $facts, 'second' => $second];
+            if ($first['facts'] !== [] || ($second['facts'] ?? []) !== []) {
+                $this->lines[] = ['line' => $line, 'first' => $first, 'second' => $second];
             }
         }
     }
 
     /**
-     * The last place where all of [$value] was said; null when it was not found. A price and its day may stand in two lines: then
-     * the price counts, because a day alone is said for many things.
+     * The last place where the first part of [$value] was said; null when it was not found. A price and its day may stand in two
+     * lines, and the day of another line is no day of this one: so only one part is looked for, and `part` says which.
      *
      * @param  Value  $value
      * @return Place|null
@@ -72,8 +73,8 @@ final class CallWords
         }
         if ($part === 'money') {
             // A number without a coin may be pages or a year. It counts only when no line says the price itself, and is never sure.
-            $priced = static fn (?array $facts): ?array => $facts === null ? null : array_values(array_filter($facts, static fn (Fact $fact): bool => $fact->kind === 'amount'));
-            $place = $this->last($part, $value, array_map(static fn (array $one): array => [...$one, 'facts' => $priced($one['facts']), 'second' => $priced($one['second'])], $this->lines));
+            $priced = static fn (?array $heard): ?array => $heard === null ? null : [...$heard, 'facts' => array_values(array_filter($heard['facts'], static fn (Fact $fact): bool => $fact->kind === 'amount'))];
+            $place = $this->last($part, $value, array_map(static fn (array $one): array => [...$one, 'first' => $priced($one['first']), 'second' => $priced($one['second'])], $this->lines));
 
             return $place ?? (($bare = $this->last($part, $value, $this->lines)) === null ? null : [...$bare, 'sure' => false]);
         }
@@ -83,41 +84,39 @@ final class CallWords
 
     /**
      * @param  Value  $value
-     * @param  list<array{line: Line, facts: list<Fact>, second: list<Fact>|null}>  $lines
+     * @param  list<array{line: Line, first: Heard, second: Heard|null}>  $lines
      * @return Place|null
      */
     private function last(string $part, array $value, array $lines): ?array
     {
-        foreach (array_reverse($lines) as ['line' => $line, 'facts' => $facts, 'second' => $second]) {
-            $first = $this->has($facts, $part, $value, $line->text, $line->language);
-            $other = $second === null ? null : $this->has($second, $part, $value, (string) $line->second, $line->language);
+        foreach (array_reverse($lines) as ['line' => $line, 'first' => $heard, 'second' => $second]) {
+            $first = self::has($heard, $part, $value);
+            $other = $second === null ? null : self::has($second, $part, $value);
             if ($first || $other === true) {
                 // One of two readings has it: nobody knows yet, so both the word and the minute say "not sure".
-                return ['quote' => mb_strimwidth(trim($first ? $line->text : (string) $line->second), 0, 240, '…'), 'start_ms' => $line->startMs,
-                    'sure' => $line->clear && $first && $other !== false && ! $this->isUnsure($line, $facts, $part, $value), 'lang' => $line->language ?? $this->language];
+                return ['part' => $part, 'quote' => mb_strimwidth(trim($first ? $line->text : (string) $line->second), 0, 240, '…'), 'start_ms' => $line->startMs,
+                    'sure' => $line->clear && $first && $other !== false && ! $this->isUnsure($line, $heard['facts'], $part, $value), 'lang' => $line->language ?? $this->language];
             }
         }
 
         return null;
     }
 
-    /** @return list<Fact> */
+    /** @return Heard */
     private function read(string $text, ?string $language): array
     {
-        return trim($text) === '' ? [] : KeyFacts::read($text, $language ?? $this->language);
+        $facts = trim($text) === '' ? [] : KeyFacts::read($text, $language ?? $this->language);
+
+        return ['facts' => $facts, 'days' => $this->days($facts, $text, $language)];
     }
 
     /**
-     * @param  list<Fact>  $facts
+     * @param  Heard  $heard
      * @param  Value  $value
      */
-    private function has(array $facts, string $part, array $value, string $text, ?string $language): bool
+    private static function has(array $heard, string $part, array $value): bool
     {
-        if ($part === 'date') {
-            return $this->hasDay($facts, (string) $value['date'], $text, $language);
-        }
-
-        return array_any($facts, fn (Fact $fact): bool => self::is($fact, $part, $value));
+        return $part === 'date' ? in_array((string) $value['date'], $heard['days'], true) : array_any($heard['facts'], static fn (Fact $fact): bool => self::is($fact, $part, $value));
     }
 
     /** @param  Value  $value */
@@ -140,18 +139,27 @@ final class CallWords
         return $fact->kind === 'time' && ($said % 720) === (($hour * 60 + $minute) % 720) && ! ($fact->unit === 'am' && $hour >= 12) && ! ($fact->unit === 'pm' && $hour < 12);
     }
 
-    /** @param  list<Fact>  $facts */
-    private function hasDay(array $facts, string $day, string $text, ?string $language): bool
+    /**
+     * The days that a line names and that can be only one day. It is slow, so each line is asked once and the time for it counts.
+     *
+     * @param  list<Fact>  $facts
+     * @return list<string>
+     */
+    private function days(array $facts, string $text, ?string $language): array
     {
         $named = array_filter($facts, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true));
         if ($named === []) {
-            return false;
+            return [];
         }
-        $isIt = static fn (array $days): bool => count($days) === 1 && $days[0] === [$day, $day];
-
         // "Thursday next week" is one day only when it is read together; two days in one line are read alone.
-        return $isIt(SaidDay::when($text, $language ?? $this->language ?? KeyFacts::guessLang($text), $this->day, $this->country)->days())
-            || array_any($named, fn (Fact $fact): bool => $fact->kind === 'date' && $fact->twoMeanings === [] && $isIt(SaidDay::fact(['kind' => $fact->kind, 'value' => $fact->value, 'unit' => $fact->unit], $this->day, $this->country)->days()));
+        $said = [SaidDay::when($text, $language ?? $this->language ?? KeyFacts::guessLang($text), $this->day, $this->country)->days()];
+        foreach ($named as $fact) {
+            if ($fact->kind === 'date' && $fact->twoMeanings === []) {
+                $said[] = SaidDay::fact(['kind' => $fact->kind, 'value' => $fact->value, 'unit' => $fact->unit], $this->day, $this->country)->days();
+            }
+        }
+
+        return array_values(array_unique(array_map(static fn (array $days): string => $days[0][0], array_filter($said, static fn (array $days): bool => count($days) === 1 && $days[0][0] === $days[0][1]))));
     }
 
     /**

@@ -1761,7 +1761,8 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
   one that came too late: the second one is told that an answer was sent before it, and that only that one counts.
 - **"Both said yes" comes only from the state of the page**, never from a press or an address. All changes accepted exactly as asked, within
   7 days, is agreed at once; anything else is the next version, and everybody says yes to that one.
-- **Only for the owner**: what the call says (`Answering\CallWords`: found by code, with the minute, never sure where two readings differ), and
+- **Only for the owner**: what the call says (`Answering\CallWords`: found by code, with the minute, never sure where two readings differ; it
+  names only the part of a line that it looked for, "50% was said at 9:31", and does not know what a number was about), and
   their private rules (`Answering\OwnRules`), checked on the whole page an answer or a change of their own would make. What breaks a rule needs one more
   press (`sure`). A note with the number of a private rule in it is never sent, unless that number stands on the page or in a sentence of
   the fair answer as it is.
@@ -1769,6 +1770,7 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
   gone or in another project now: then nothing is said about a call.
 - **The `note`** goes only to those whose changes it answers. Their page shows it above the lines; nobody else's does.
 - **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
+  It never says that something was said in the call. With more than one who asked there is none: one text goes to all of them.
   It follows what the owner chooses, until they change a word of it.
 - **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
   saved as plain text and read on lock screens. The email stays general.

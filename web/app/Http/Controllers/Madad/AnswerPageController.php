@@ -246,7 +246,7 @@ final class AnswerPageController extends Controller
 
     /**
      * The fair answer in the language of who asked, with the same in the owner's own when that is another one. With more than one
-     * who asked it is in the first one's: one text goes to all of them.
+     * who asked there is none: one text goes to all of them, and each would read what somebody else wanted.
      *
      * @param  list<array<string, mixed>>  $asked
      * @return array{language: string, to: array<string, array<string, string>>, own: array<string, array<string, string>>|null}|array{}
@@ -257,6 +257,9 @@ final class AnswerPageController extends Controller
             return [];
         }
         $theirs = $answer->languageOf((string) $asked[0]['person']);
+        if (count($answer->whoSaid('changes')) > 1) {
+            return ['language' => $theirs, 'to' => [], 'own' => null];
+        }
 
         return ['language' => $theirs, 'to' => $answer->sentences($theirs), 'own' => $theirs === $language ? null : $answer->sentences($language)];
     }

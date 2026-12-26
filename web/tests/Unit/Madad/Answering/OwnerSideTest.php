@@ -48,6 +48,21 @@ it('is never sure where the two readings differ, where the hearing was not clear
     'pages or money?' => [['text' => 'I need 5,000 of them']],
 ]);
 
+it('says which part of a value it looked for, because the call may have the percent and another day', function () {
+    $call = heardCall(['You pay 50 percent on 12 January']);
+    expect($call->find(['percent' => 50, 'date' => '2027-01-05']))->toMatchArray(['part' => 'percent'])->and($call->find(['date' => '2027-01-05']))->toBeNull()
+        ->and($call->find(['date' => '2027-01-12']))->toMatchArray(['part' => 'date']);
+});
+
+it('reads each day once, however many changes are looked for in a call full of days', function () {
+    $begun = microtime(true);
+    $call = heardCall(array_fill(0, 3000, 'We meet on Thursday next week, not on 18 January and not after Eid'), 0.4);
+    foreach (range(1, 28) as $day) {
+        $call->find(['date' => sprintf('2027-02-%02d', $day)]);
+    }
+    expect($call->until)->toBeGreaterThan(0)->and(microtime(true) - $begun)->toBeLessThan(2.5);
+});
+
 it('takes the price itself before a later number that only looks like it', function () {
     expect(heardCall(['The website is 5,000 riyals', 'We print 5,000 flyers'])->find(['money' => 500000, 'unit' => 'SAR']))->toMatchArray(['start_ms' => 0, 'sure' => true]);
 });
