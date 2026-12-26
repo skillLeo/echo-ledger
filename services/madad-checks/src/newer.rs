@@ -1,11 +1,14 @@
 //! The newest number wins: while the same side has said a later one that may be about the same thing, no card about the older one
 //! comes, is sent again or stays. No card is better than one with an old price.
 
+use std::ops::Range;
+
 use madad_record::record::{Fact, State, Worth};
 
 use crate::card::Finding;
 use crate::known::Known;
 use crate::look::{Act, Is, Looked, Use};
+use crate::pack::TopicKind;
 use crate::said;
 use crate::value;
 use crate::words::{self, List};
@@ -89,13 +92,26 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
 }
 
 /// Nobody has read it, and it has a coin or a word for a price beside it. A year, a count and an extension have none, and "1,000 less
-/// than before" is no price.
+/// than before" is no price. "With the discount it is 3,500" and "4,500, not more" are prices: only a word right beside the number
+/// makes a difference or a part of it.
 fn is_a_price(known: &Known, at: usize, finding: &Finding, fact: usize) -> bool {
     let (seen, said) = (&known.lines[at], &known.lines[at].line.facts[fact]);
     let clause = seen.clause(&seen.places[fact]);
     let has_a_word = || words::places(&[List::Fee], &seen.words, seen.lang).any(|word| clause.contains(&word.start));
     let topic = finding.topic.iter().find_map(|topic| known.topic(&topic.id));
-    let is_none = || topic.is_some_and(|topic| said::no_price(known, at, &known.named(seen), fact, topic, None).iter().any(|(_, holds)| *holds));
+    let is_none = || {
+        let Some(topic) = topic else { return false };
+        let named = known.named(seen);
+        let [year, phone, _] = said::no_price(known, at, &named, fact, topic, None);
+        let place = &seen.places[fact];
+        let is_its_name = |word: &Range<usize>| named.iter().any(|named| named.words.start < word.end && word.start < named.words.end);
+        let is_beside = |word: &Range<usize>| clause.contains(&word.start) && (word.end == place.start || word.start == place.end);
+        // "I can transfer 3,500 for the website": how they pay it does not make it a part.
+        let sends: Vec<usize> = words::places(&[List::Sends], &seen.words, seen.lang).map(|word| word.start).collect();
+        let is_one = |word: &Range<usize>| is_beside(word) && !is_its_name(word) && !sends.contains(&word.start);
+        let is_a_part = || topic.kind == TopicKind::Price && words::places(&[List::Change, List::Part], &seen.words, seen.lang).any(|word| is_one(&word));
+        year.1 || phone.1 || is_a_part()
+    };
     (matches!(said.kind.as_str(), "amount" | "percent") || has_a_word()) && !is_none()
 }
 

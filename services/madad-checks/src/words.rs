@@ -89,6 +89,8 @@ pub(crate) enum List {
     Fee,
     /// "is", "really", ہے: they tie a number to what is said about it.
     Links,
+    /// "but", "only", لیکن: what stands before it is not the last word.
+    But,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
     /// "hmm", "well", يعني, اچھا
@@ -96,7 +98,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 39] = [
+    pub const ALL: [List; 40] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -134,6 +136,7 @@ impl List {
         List::Plain,
         List::Fee,
         List::Links,
+        List::But,
         List::TakesBack,
         List::Filler,
     ];
@@ -177,6 +180,7 @@ impl List {
             List::Plain => "plain",
             List::Fee => "fee",
             List::Links => "links",
+            List::But => "but",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
         }

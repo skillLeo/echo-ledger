@@ -153,17 +153,32 @@ pub(crate) fn is_refused(known: &Known, at: usize, fact: usize) -> bool {
     // "135 riyals because wood is expensive", "4,000 because 5,000 is too much": the word belongs to something else.
     let mut ties: Vec<Range<usize>> = words::places(&[List::Plain, List::Links, List::Fee], &seen.words, seen.lang).collect();
     ties.extend(known.named(seen).into_iter().map(|named| named.words));
-    let is_behind = |word: &Range<usize>| word.start >= place.end && (is_a_no || judges_it(word)) && words::are_all_in(place.end..word.start, &ties);
+    // "5,000 is a lot but okay" takes it all the same.
+    let places = |lists: &[List]| -> Vec<usize> { words::places(lists, &seen.words, seen.lang).map(|at| at.start).collect() };
+    let (buts, yeses) = (places(&[List::But]), places(&[List::YesWeak, List::YesStrong]));
+    let ends = seen.sentence_of(place.start).map_or(place.end, |sentence| sentence.words.end);
+    let is_a_yes = |word: &Range<usize>| buts.iter().any(|but| word.end <= *but && yeses.iter().any(|yes| but < yes && *yes < ends && yes - but <= 3));
+    let is_behind = |word: &Range<usize>| {
+        word.start >= place.end && (is_a_no || judges_it(word)) && words::are_all_in(place.end..word.start, &ties) && !is_a_yes(word)
+    };
     // "We can't pay you 4,500"
     let is_before = |word: &Range<usize>| is_a_no && word.end <= place.start && place.start - word.end <= 3 && !judges_it(word);
-    // Our number for the same thing. In a line of ours that nobody has read it may be for this one.
+    // Our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny or ask is none.
     let number = &seen.line.facts[fact];
     let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
-    let says_it = |before: &Seen| {
-        let is_it = |said: &Said| topic == Some(&said.topic.id) && said.value.value == number.value;
-        before.said.iter().any(is_it) || (before.answer().is_none() && before.numbers().any(|(_, ours)| ours.kind == number.kind && ours.value == number.value))
+    let is_ours = || {
+        let ours = |before: &Seen| {
+            if before.answer().is_some() {
+                let mut same = before.said.iter().filter(|said| topic == Some(&said.topic.id)).peekable();
+                same.peek()?;
+                return Some(same.any(|said| said.value.value == number.value));
+            }
+            let denied = before.denied();
+            let mut same = before.numbers().filter(|(at, ours)| ours.kind == number.kind && ours.value == number.value && !denied.contains(at) && !before.is_asked(&before.places[*at], false));
+            same.next().map(|_| true)
+        };
+        known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours) == Some(true)
     };
-    let is_ours = || known.lines[..at].iter().any(|before| before.line.side == Side::Me && says_it(before));
     words::places(&[List::Rejected], &seen.words, seen.lang).any(|word| clause.contains(&word.start) && (is_behind(&word) || is_before(&word))) || (is_a_no && is_ours())
 }
 
