@@ -176,7 +176,7 @@ final class Gates
     {
         $says = array_filter($between, static fn (Line $line): bool => ! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'links', 'thanks', 'friends'], $line->text, $line->lang()));
 
-        return $fact->kind === 'price' && $says !== [] && ! self::isSlip($next, $fact->value);
+        return $says !== [] && ! self::isSlip($next, $fact->value);
     }
 
     /** "It is included. No wait, it is not.", "I will send it." – "Actually, forget that.": said next by the same side. */

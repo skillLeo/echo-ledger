@@ -16,6 +16,9 @@ use App\Services\Madad\KeyFacts\Text;
 final class Belongs
 {
     /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
+    /** Right behind a week or a month: the first, the fifth, the last one. */
+    private const RANK = '/^\s+ال(?:[أا]ول[ىي]?|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|[أا]خير)ة?(?!\p{L})/u';
+
     private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
 
     /** The same with "the", as the number reader writes them. */
@@ -191,6 +194,10 @@ final class Belongs
         $denied = array_filter($found, static fn (array $per): bool => self::isDenied($line, $per[0], $per[1]));
         foreach ($found as $per) {
             if (in_array([$per[0], $per[1]], $single, true) && array_any($found, static fn (array $other): bool => $other[1] <= $per[0] && Nearby::words($line, $other[1], $per[0]) === 0)) {
+                continue;
+            }
+            // «في الأسبوع الخامس» is one week, not each week.
+            if ($lang === 'ar' && preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1) {
                 continue;
             }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
