@@ -1,0 +1,98 @@
+# The phone's tests and pictures on a CircleCI machine, beside GitHub's (madad-phone.yml, job "Tests and pictures"). Only in throw-away commits
+# on cc/phone-…, made by cc-phone.sh. The file .circleci/classes names the tests. No secrets, nothing is deployed.
+version: 2.1
+
+jobs:
+  phone:
+    machine:
+      image: android:default
+    resource_class: large
+    environment:
+      OUT: /tmp/kept
+    steps:
+      - checkout
+      - run:
+          name: What the library is made of
+          command: bash services/madad-phone/build.sh --inputs > /tmp/inputs
+      - restore_cache:
+          keys:
+            - phone-gradle-1-{{ checksum "mobile/gradle/libs.versions.toml" }}
+            - phone-gradle-1-
+      - restore_cache:
+          keys:
+            - phone-library-1-{{ checksum "/tmp/inputs" }}
+      - run:
+          name: Java 17, the SDK and the mirror
+          command: |
+            [ -d /usr/lib/jvm/java-17-openjdk-amd64 ] || { sudo apt-get update -qq; sudo apt-get install -y -qq openjdk-17-jdk-headless > /dev/null; }
+            /usr/lib/jvm/java-17-openjdk-amd64/bin/java -version
+            sdk=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+            yes | "$sdk" --licenses > /dev/null || true
+            "$sdk" 'platforms;android-37.0' 'build-tools;37.0.0' > /dev/null
+            cat > /tmp/mirror.gradle \<<'EOF'
+            def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            def central = ['repo.maven.apache.org', 'repo1.maven.org']
+            settingsEvaluated { settings ->
+                def handlers = [settings.pluginManagement, settings.dependencyResolutionManagement]*.repositories
+                handlers.each { repos ->
+                    def found = repos.withType(MavenArtifactRepository).findAll { it.url.host in central }
+                    found.each { it.url = mirror }
+                    if (found) repos.maven { url = 'https://repo.maven.apache.org/maven2/' }
+                }
+            }
+            allprojects {
+                tasks.withType(Test).configureEach { systemProperty 'robolectric.dependency.repo.url', mirror }
+            }
+            EOF
+      - run:
+          name: The call's library
+          command: |
+            [ ! -d services/madad-phone/out/here ] || exit 0
+            if ! command -v rustup > /dev/null; then
+              curl -sSf -o /tmp/rustup-init https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init
+              echo 'dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13  /tmp/rustup-init' | sha256sum -c -
+              chmod +x /tmp/rustup-init; /tmp/rustup-init -y --profile minimal --default-toolchain none > /dev/null
+            fi
+            [ ! -f ~/.cargo/env ] || . ~/.cargo/env
+            bash services/madad-phone/build.sh --here
+      - save_cache:
+          key: phone-library-1-{{ checksum "/tmp/inputs" }}
+          paths:
+            - services/madad-phone/out/here
+      # It never stops here: the results and the pictures are taken along first.
+      - run:
+          name: Compile the app, run the tests and draw their pictures
+          no_output_timeout: 25m
+          command: |
+            cd mobile; set -f; tests=(); status=0
+            for name in $(cat ../.circleci/classes); do
+              case "$name" in com.*) tests+=(--tests "$name") ;; *) tests+=(--tests "*.$name") ;; esac
+            done
+            export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+            ./gradlew --no-daemon --init-script /tmp/mirror.gradle -Proborazzi.test.record=true :app:testFullDebugUnitTest "${tests[@]}" 2>&1 | tee /tmp/gradle.log || status=$?
+            mkdir -p "$OUT/pictures" "$OUT/results"; echo "$status" > "$OUT/status"
+            (cd ../docs/design/screens && find . -name '*.png' -newer /tmp/mirror.gradle -exec cp --parents {} "$OUT/pictures/" \;) || true
+            set +f; cp app/build/test-results/testFullDebugUnitTest/*.xml "$OUT/results/" 2> /dev/null || true
+            grep -E '^e: |FAILED|BUILD|tests completed' /tmp/gradle.log | head -200 > "$OUT/short.txt" || true
+            tar -C "$OUT" -czf /tmp/phone.tgz .
+      - save_cache:
+          key: phone-gradle-1-{{ checksum "mobile/gradle/libs.versions.toml" }}
+          paths:
+            - ~/.gradle/caches/modules-2
+            - ~/.gradle/wrapper/dists
+            - ~/.m2/repository/org/robolectric
+      - store_artifacts:
+          path: /tmp/phone.tgz
+          destination: phone.tgz
+      - store_artifacts:
+          path: /tmp/kept/short.txt
+          destination: short.txt
+      - run:
+          name: Result
+          command: |
+            cat "$OUT/short.txt"; exit "$(cat "$OUT/status")"
+
+workflows:
+  phone:
+    jobs:
+      - phone
