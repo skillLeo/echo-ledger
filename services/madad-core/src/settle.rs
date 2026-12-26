@@ -96,7 +96,7 @@ pub struct Settled {
     /// in another word. `from` counts in that ear's words, `to` in `shown`. A space that was put in has an empty `from`.
     pub changes: Vec<Change>,
     /// The words of the ear that is not shown, in their usual form too: they stand on a button of a question. Names stay as that
-    /// ear wrote them. Empty with one ear.
+    /// ear wrote them, and so do "1,200 reels": a button names no coin that nobody heard. Empty with one ear.
     pub other: Written,
     pub came_from: &'static str,
     pub doubts: Vec<Doubt>,
@@ -514,7 +514,8 @@ fn settle_parted(
     };
     let (own, others) = if source == "ear2" { (ear2, ear1) } else { (ear1, ear2) };
     let shown = usual_words(shown, own, lang, shown_facts, other_facts);
-    let other_words = usual_words(Written { text: others.to_string(), changes: Vec::new() }, others, lang, other_facts, shown_facts);
+    // without the facts of the shown ear: its "5,000 riyals" do not make riyals of the "1,200 reels" on this button
+    let other_words = usual_words(Written { text: others.to_string(), changes: Vec::new() }, others, lang, other_facts, &[]);
     let mut table = Table { shown, from_ear2: source == "ear2", places: Some(&lined.places), scores: &scores, rows: Vec::new() };
     for f in &fine {
         let state = if waits(f) { State::Held } else { State::Clear };

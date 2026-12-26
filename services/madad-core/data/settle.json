@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "What happens at the moment a line settles. The numbers are how many facts go to the red-line loop (doubts), to the quiet check, or are clear at once. came_from: the ear whose words are shown, ear 1 unless show_from says ear2.",
+ "about": "What happens at the moment a line settles. The numbers are how many facts go to the red-line loop (doubts), to the quiet check, or are clear at once. came_from: the ear whose words are shown, ear 1 unless show_from says ear2. other: the words of the other ear, as a button of a question writes them.",
  "names": [
   {
    "id": "p1",
@@ -7995,6 +7995,96 @@
    "clear": 0,
    "word": null,
    "shown": "غيّر السعر الحين"
+  },
+  {
+   "id": "W509",
+   "name": "a button has the coin its own ear heard: 1,200 reels beside 5,000 riyals are reels",
+   "lang": "en",
+   "ear1": "We need 12 reels and paid 5,000 riyals",
+   "ear2": "We need 1,200 reels and paid 5,000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "We need 12 reels and paid 5,000 riyals",
+   "other": "We need 1,200 reels and paid 5,000 riyals"
+  },
+  {
+   "id": "W510",
+   "name": "a button has the coin its own ear heard: \"8,200 real\" beside 5,000 riyals stays as it was heard",
+   "lang": "en",
+   "ear1": "We need 82 real and paid 5,000 riyals",
+   "ear2": "We need 8,200 real and paid 5,000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "We need 82 real and paid 5,000 riyals",
+   "other": "We need 8,200 real and paid 5,000 riyals"
+  },
+  {
+   "id": "W511",
+   "name": "a button has the coin its own ear heard: \"2,400 درام\" beside 5,000 dirhams stays as it was heard",
+   "lang": "ar",
+   "ear1": "نحتاج 24 درام ودفعنا 5,000 درهم",
+   "ear2": "نحتاج 2,400 درام ودفعنا 5,000 درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "نحتاج 24 درام ودفعنا 5,000 درهم",
+   "other": "نحتاج 2,400 درام ودفعنا 5,000 درهم"
+  },
+  {
+   "id": "W512",
+   "name": "a button has the coin its own ear heard: the other ear heard the coin there, so 500 reels are riyals",
+   "lang": "en",
+   "ear1": "We need 500 riyals and paid 5,000 riyals",
+   "ear2": "We need 500 reels and paid 6,000 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "We need 500 riyals and paid 5,000 riyals",
+   "other": "We need 500 riyals and paid 6,000 riyals"
+  },
+  {
+   "id": "W513",
+   "name": "a button has the coin its own ear heard: a coin in another spelling is written as everybody writes it",
+   "lang": "en",
+   "ear1": "We paid 700 riyals",
+   "ear2": "We paid 900 reals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We paid 700 riyals",
+   "other": "We paid 900 riyals"
+  },
+  {
+   "id": "W514",
+   "name": "no second ear: there are no words for its button",
+   "lang": "en",
+   "ear1": "We need 1,200 reels and paid 5,000 riyals",
+   "ear2": null,
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "We need 1,200 reels and paid 5,000 riyals",
+   "other": ""
   }
  ]
 }

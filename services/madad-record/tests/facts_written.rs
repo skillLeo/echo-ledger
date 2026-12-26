@@ -238,6 +238,32 @@ fn a_question_says_every_word_of_its_place() {
     }
 }
 
+/// The button of the other ear has the coin that this ear heard with its number: "1,200 reels" stay reels, also when both ears heard
+/// "5,000 riyals" in the same line. A coin in another spelling is written as everybody writes it.
+#[test]
+fn a_button_has_no_coin_that_nobody_heard() {
+    for (from, one, two, both, screen) in [
+        ("en", "We need 12 reels and paid 5,000 riyals.", "We need 1,200 reels and paid 5,000 riyals.", ["12", "1,200 reels"], "We need 12 or 1,200 reels? reels and paid 5,000 riyals."),
+        ("en", "We need 82 real and paid 5,000 riyals.", "We need 8,200 real and paid 5,000 riyals.", ["82", "8,200 real"], "We need 82 or 8,200 real? real and paid 5,000 riyals."),
+        ("ar", "نحتاج 24 درام ودفعنا 5,000 درهم.", "نحتاج 2,400 درام ودفعنا 5,000 درهم.", ["24", "2,400 درام"], "نحتاج 24 أو 2,400 درام؟ درام ودفعنا 5,000 درهم."),
+        ("en", "We paid 7,000 riyals.", "We paid 9,000 reals.", ["7,000 riyals", "9,000 riyals"], "We paid 7,000 or 9,000 riyals?."),
+    ] {
+        for how in [with_ear2, with_late_ear2] {
+            let settled = of_two(from, one, two, how);
+            let asked = settled.facts.iter().find(|fact| state(fact) == "checking").unwrap_or_else(|| panic!("no doubt: {one} / {two}"));
+            let said: Vec<&str> = asked.readings.iter().map(|r| r.text.as_str()).collect();
+            assert_eq!(said, both, "{one} / {two}");
+        }
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end(one, from);
+        call.heard(2_900, two);
+        call.until(30_000);
+        let line = call.now();
+        assert!(line["facts"].as_array().expect("facts").iter().any(|fact| fact["state"] == "ask"), "it is asked: {line}");
+        assert_eq!(line["shown"]["text"].as_str(), Some(screen), "{one} / {two}");
+    }
+}
+
 /// "Two hundred and fifty dirhams" as an engine writes it, "200 and 50 dirhams", is one price as soon as ear 2 wrote 250: on the screen, and
 /// as one fact with the words of both pieces. When both ears wrote the pieces somebody has to say it, see `both_ears_wrote_pieces`.
 #[test]

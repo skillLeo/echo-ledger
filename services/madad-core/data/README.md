@@ -10,7 +10,7 @@ This folder is the one copy of the word lists and test tables. The tables are th
 | `key_facts.json` | cases for reading facts, comparing two readings, readings that sound alike, yes/no answers, "kal", wrong script |
 | `translation_cases.json` | a line and its translation, and the key facts that are not the same in both |
 | `names.json` | a names list and cases for finding, writing and comparing names |
-| `settle.json` | cases for the moment a line settles (ear 1 and ear 2), some with every fact and its place in the shown line |
+| `settle.json` | cases for the moment a line settles (ear 1 and ear 2), some with every fact and its place in the shown line, or with the words of the other ear for its button (`other`) |
 | `listen_again.json` | cases for the listen-again loop |
 | `caption_lines.json` | cases for a calm caption line |
 | `hint_terms.json` | what of a word hint may go to a speech engine (read by `madad-engines` and by web) |

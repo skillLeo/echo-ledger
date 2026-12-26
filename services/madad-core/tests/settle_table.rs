@@ -1,5 +1,6 @@
 //! Runs `data/settle.json`, case for case as the Python reference test does. A case with `facts` says what stands in the
 //! line: `[state, kind, ear 1's value, ear 2's value, the words in the shown line]`, null for an ear that did not hear it.
+//! A case with `other` says how a button writes the words of the ear that is not shown.
 
 use madad_core::key_facts::Fact;
 use madad_core::names::{NameIn, NameList};
@@ -95,6 +96,9 @@ fn cases() {
         changed += usize::from(!s.changes.is_empty());
         if rewritten(&s, own) != s.shown {
             bad.push(format!("{} {}: {:?} do not make {:?} of {own:?}", c["id"], c["name"], s.changes, s.shown));
+        }
+        if c["other"].as_str().is_some_and(|other| other != s.other.text) {
+            bad.push(format!("{} {}: the other ear says {:?}, want {}", c["id"], c["name"], s.other.text, c["other"]));
         }
         let facts: Vec<J> = s.facts.iter().map(|f| stood(f, &s.shown)).collect();
         if c["facts"].is_array() && c["facts"] != J::from(facts.clone()) {
