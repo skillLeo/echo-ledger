@@ -24,7 +24,11 @@ final class ClaudeSecondReader implements SecondReader
     public const INSTRUCTION = <<<'TEXT'
         You check the work of another writer. A page will be sent to two people who talked: "me" and "them". You get its LINES, each with the quotes behind it, the CALL, and FORGOTTEN: things that people often forget to say, for each kind of work.
 
-        1. "lines": for each line answer same true only if a careful person would say that the line, in each of its languages, and its quotes mean the same thing: the same thing it is about, the same action, the same person who does it, the same condition, the same strength (must, will, maybe), and a value that is for this very thing. Else false. Not sure: false. "value" was printed by a program.
+        1. "lines": for each line answer one word in "is":
+           "same": a careful person would say that the line, in each of its languages, and its quotes mean the same thing: the same thing it is about, the same action, the same person who does it, the same condition, the same strength (must, will, maybe), and a value that is for this very thing.
+           "wrong": the line says something that was not said here: another thing, person or amount, a "not" or a condition that is gone or new. Or its quotes were a joke, an example, somebody else's deal or long ago, or the CALL takes it back later.
+           "unsure": everything between the two, and whenever you cannot decide.
+           "value" was printed by a program. "open" are questions that me still answers before the line is sent, and "choices" the answers me can tap. What is asked there is not missing in the line and makes it neither wrong nor unsure: a line "Start" whose day is still asked is "same" when they spoke of the day of the start. A line is short on purpose: a detail of the quotes that it leaves out makes it "unsure" only when somebody who reads the line alone would agree to something else.
         2. "missing": read the CALL once and find prices, payments, days, promises and things that are not included that these two put forward for this deal and that no line holds, also when they were only maybe. For each give the id of its line in the CALL and the shortest words of that line that say it, copied letter by letter. Not: what was taken back or replaced later, other people's deals, small talk, health, religion, politics, family, passwords, codes and card numbers. Write no new line.
         3. "work": the kind of work of FORGOTTEN that this call is about, or null when none fits. "talked": the ids of that kind that the two talked about, also when nothing was decided.
 
@@ -38,22 +42,25 @@ final class ClaudeSecondReader implements SecondReader
         $text = ['type' => 'string'];
         $row = static fn (array $fields): array => ['type' => 'object', 'properties' => $fields, 'required' => array_keys($fields), 'additionalProperties' => false];
         $list = static fn (array $of): array => ['type' => 'array', 'items' => $of];
-        $schema = $row(['lines' => $list($row(['id' => $text, 'same' => ['type' => 'boolean']])), 'missing' => $list($row(['line' => $text, 'quote' => $text])), 'work' => ['type' => ['string', 'null']], 'talked' => $list($text)]);
+        $schema = $row(['lines' => $list($row(['id' => $text, 'is' => ['type' => 'string', 'enum' => ['same', 'unsure', 'wrong']]])), 'missing' => $list($row(['line' => $text, 'quote' => $text])), 'work' => ['type' => ['string', 'null']], 'talked' => $list($text)]);
         $data = implode("\n", ['LINES', ...array_map(self::json(...), $shown), 'FORGOTTEN', ...array_map(static fn (string $work, array $things): string => self::json([$work, $things]), array_keys($forgotten), array_values($forgotten)),
             'CALL: [id, who, words]', ...array_map(static fn (Line $line): string => self::json([$line->ref, $line->side ?? '?', $line->text]), $call)]);
         $answer = $this->question->ask('client_'.self::PURPOSE, self::MODEL, 'high', self::INSTRUCTION, $data, $schema, self::ROOM, self::SECONDS, $pay);
         $rows = static fn (string $name): array => array_values(array_filter(is_array($answer[$name] ?? null) ? $answer[$name] : [], is_array(...)));
         $same = [];
+        $wrong = [];
         foreach ($rows('lines') as $one) {
             if (is_string($one['id'] ?? null)) {
-                // Named twice, once each way: it is not sure.
-                $same[$one['id']] = ($one['same'] ?? null) === true && ($same[$one['id']] ?? true);
+                // Named twice, once each way: it is not sure. Called wrong once, it is wrong.
+                $same[$one['id']] = ($one['is'] ?? null) === 'same' && ($same[$one['id']] ?? true);
+                ($one['is'] ?? null) === 'wrong' ? $wrong[] = $one['id'] : null;
             }
         }
         $missing = array_values(array_filter($rows('missing'), static fn (array $one): bool => is_string($one['line'] ?? null) && is_string($one['quote'] ?? null)));
 
         return [
             'same' => $same,
+            'wrong' => array_values(array_unique($wrong)),
             'missing' => array_map(static fn (array $one): array => ['line' => $one['line'], 'quote' => $one['quote']], array_slice($missing, 0, self::MISSING)),
             'work' => is_string($answer['work'] ?? null) ? $answer['work'] : null,
             'talked' => array_values(array_filter(is_array($answer['talked'] ?? null) ? $answer['talked'] : [], is_string(...))),

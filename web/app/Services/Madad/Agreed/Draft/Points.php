@@ -35,6 +35,9 @@ final class Points
     /** Of these a thing has one, so two different ones are two answers. */
     private const ONE_FOR_A_THING = ['price', 'date'];
 
+    /** What holds for longer than one day: a weekday in it is no day of the calendar. */
+    private const RULES = ['condition', 'scope', 'quantity', 'place'];
+
     /** @var array<string, Line> */
     private array $lines;
 
@@ -188,6 +191,15 @@ final class Points
         if ($kind === 'percent' && $fact['kind'] === 'payment') {
             return is_numeric($number) && floor((float) $number) === (float) $number && $number > 0 && $number <= 100 ? ['value' => ['percent' => (int) $number], 'asks' => $asks, 'options' => []] : Problem::Unsure;
         }
+        $amounts = array_values(array_filter($quote->line->facts(), static fn (Fact $said): bool => $said->kind === 'amount' && $quote->touches($said->start, $said->end)));
+        if (in_array($fact['kind'], ['condition', 'promise'], true) && count($amounts) === 1 && $amounts[0]->also === []) {
+            // "If a day is lost, 200 riyals go off": no page has an amount in its words, so it is the value of the line. What it is
+            // for stands in the words, and the owner looks at both together.
+            $paid = $this->value(['kind' => 'price', 'value' => ['kind' => 'amount', 'value' => $amounts[0]->value, 'unit' => $amounts[0]->unit, 'soft' => $amounts[0]->soft]] + $fact, $quote);
+            if (is_array($paid)) {
+                return ['asks' => [...$paid['asks'], Problem::Fits]] + $paid;
+            }
+        }
         // A line with a day has no "if" beside it: "on Sunday, if you pay" stays as it was said, in words.
         if (! Said::isIf($quote->sentence()->text(), $quote->line->lang())) {
             $days = DayOnPage::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::near($this->call['lines'], $quote->line->ref));
@@ -222,7 +234,10 @@ final class Points
         $isEach = $per === null || $per === 'piece' || $each !== [];
         $ask = Times::ask($sentence, $fact['kind'], $isPriced, $each);
         $asks = $value['asks'];
-        if ($ask === Problem::TwoDays && ! in_array(Problem::TwoDays, $asks, true)) {
+        if ($ask === Problem::TwoDays && $value['options'] === [] && ! $isPriced && in_array($fact['kind'], self::RULES, true)) {
+            // "Not on Fridays", "from Sunday to Thursday": the day belongs to the rule, and none of the calendar can be tapped for it.
+            $asks[] = Problem::Fits;
+        } elseif ($ask === Problem::TwoDays && ! in_array(Problem::TwoDays, $asks, true)) {
             $asks[] = Problem::TwoDays;
             $days = isset($value['value']['money']) && $value['options'] === [] ? DayOnPage::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::near($this->call['lines'], $quote->line->ref)) : [];
             $value['options'] = $days === [] ? $value['options'] : array_map(static fn (array $day): array => [...$value['value'], ...$day], self::dates($days));

@@ -12,9 +12,12 @@ use App\Services\Madad\Facts\Orders;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Sentences;
 use App\Services\Madad\Facts\Span;
+use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Lists;
+use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 
 /**
  * May this point stand on the page? The words and the value of a point, in one language, are held against the very words of
@@ -70,10 +73,15 @@ final class PointGate
         }
         $facts = array_merge(...array_column($said, 'facts'));
         $value = $point['value'] ?? [];
-        // A yes has no "not" and no "if" of the point in it: "no problem" is one. What it holds is asked for below.
-        $itself = array_values(array_filter($said, static fn (array $one): bool => $one['answer'] !== 'yes')) ?: $said;
+        // A yes has no "not" and no "if" of the point in it: "no problem" is one. Where both have to say yes, words behind the point
+        // that are no clear yes are asked about as such (OneSide), and their "not" is none of the point either.
+        $isItself = static fn (array $one, int $n): bool => $one['answer'] !== 'yes' && ($n === 0 || ! ($point['both_yes'] ?? false));
+        $itself = array_values(array_filter($said, $isItself, ARRAY_FILTER_USE_BOTH)) ?: [$said[0]];
         $beside = array_merge([], ...array_map(static fn (array $one): array => KeyFacts::read($one[0], Said::language($one[0], $one[1])), $point['beside'] ?? []));
         $out = [...self::ofValue($value, $said, $facts, $call), ...$text === null ? [] : self::ofWords($text, $point['lang'], [...$facts, ...$beside], $itself)];
+        if (isset($value['money'], $value['unit']) && in_array(Problem::LostNot, $out, true) && self::isNotElsewhere($itself[0], $value)) {
+            $out[array_search(Problem::LostNot, $out, true)] = Problem::MoreSaid;
+        }
         $isMaybe = static fn (array $one): bool => array_any([...$one['sentence'], ...$one['answer'] === 'yes' ? [$one['line']] : []], static fn (string $part): bool => Said::isMaybe($part, $one['lang']));
         if (array_any($said, $isMaybe) && ($text === null || ! Said::isMaybe($text, $point['lang']))) {
             $out[] = Problem::Maybe;
@@ -207,20 +215,22 @@ final class PointGate
     {
         $out = [];
         $here = KeyFacts::read($text, $lang);
-        $isNew = static fn (array $kinds): bool => array_any($here, static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && ! array_any($facts, static fn (Fact $other): bool => KeyFacts::same($fact, $other)));
-        if ($isNew(self::NUMBERS)) {
-            $out[] = Problem::NoNumber;
+        $new = static fn (array $kinds): array => array_filter($here, static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && ! array_any($facts, static fn (Fact $other): bool => KeyFacts::same($fact, $other)));
+        foreach ($new(self::NUMBERS) as $fact) {
+            $how = self::saidOtherwise($fact, $facts, $itself);
+            $how === true ? null : $out[] = $how ?? Problem::NoNumber;
         }
-        if ($isNew(self::DAYS)) {
+        if ($new(self::DAYS) !== []) {
             $out[] = Problem::NoDay;
         }
         if (PageWords::forbidden($text) !== []) {
             $out[] = Problem::Forbidden;
         }
-        foreach ([['around', self::isNot(...), Problem::LostNot, Problem::NewNot], ['sentence', Said::isIf(...), Problem::LostIf, Problem::NewIf]] as [$part, $says, $lost, $new]) {
+        // A written line never answers anybody: "do not park here" is no "no" to something.
+        foreach ([['around', self::isNot(...), Said::isNot(...), Problem::LostNot, Problem::NewNot], ['sentence', Said::isIf(...), Said::isIf(...), Problem::LostIf, Problem::NewIf]] as [$part, $says, $isWritten, $lost, $new]) {
             $places = array_map(static fn (array $one): array => array_unique(array_map(static fn (string $around): bool => $says($around, $one['lang']), $one[$part])), $itself);
             $isSaid = array_any($places, static fn (array $one): bool => in_array(true, $one, true));
-            if ($isSaid !== $says($text, $lang)) {
+            if ($isSaid !== $isWritten($text, $lang)) {
                 $out[] = $isSaid ? $lost : $new;
             } elseif (array_any($places, static fn (array $one): bool => count($one) > 1)) {
                 $out[] = $lost; // said with it and without it in one line
@@ -228,6 +238,64 @@ final class PointGate
         }
 
         return $out;
+    }
+
+    /**
+     * A number of the line that our reader did not find as such in the quote. Beside "one room" stands "1 room", and beside "from ten
+     * to one" stands "from 10 to 1": the same (true). An hour or "a month" of which only the bare number or nothing was read is a
+     * question: somebody may have made ten in the evening out of ten. Everything else nobody said (null).
+     *
+     * @param  list<Fact>  $facts  of the quotes
+     * @param  non-empty-list<Quoted>  $itself
+     */
+    private static function saidOtherwise(Fact $fact, array $facts, array $itself): true|Problem|null
+    {
+        $is = is_int($fact->value) || is_float($fact->value) ? $fact->value : null;
+        if ($fact->kind === 'duration') {
+            return $is == 1 && $fact->soft ? Problem::Fits : null; // "8 a month", "in the month"
+        }
+        if ($is === null || $fact->unit !== null && $fact->kind !== 'time') {
+            return null;
+        }
+        $hour = $fact->kind === 'time' && $is % 60 === 0 ? intdiv((int) $is, 60) : null;
+        $isHour = static fn (int|float $value, int $minutes): bool => $value == intdiv($minutes, 60) % 12 || ($value == 12 && $minutes % 720 === 0);
+        if ($fact->kind === 'number') {
+            if (array_any($facts, static fn (Fact $said): bool => $said->kind === 'time' && is_int($said->value) && $said->value % 60 === 0 && $isHour($is, $said->value))) {
+                return true;
+            }
+            // A bare number word that the reader passes over, because it is an ordinary word too: only "one" is no risk.
+            return self::hasNumberWord($is, $itself) ? ($is == 1 ? true : Problem::Fits) : null;
+        }
+        if ($hour === null) {
+            return null;
+        }
+        $isSaid = array_any($facts, static fn (Fact $said): bool => $said->kind === 'number' && is_int($said->value) && $isHour($said->value, (int) $is));
+
+        return $isSaid || self::hasNumberWord($hour % 12 === 0 ? 12 : $hour % 12, $itself) ? Problem::Fits : null;
+    }
+
+    /**
+     * Whether a word of the quotes is this number when it stands alone.
+     *
+     * @param  non-empty-list<Quoted>  $itself
+     */
+    private static function hasNumberWord(int|float $value, array $itself): bool
+    {
+        return array_any($itself, static fn (array $one): bool => array_any(Text::tokens($one['quote'], $one['lang']), static fn (Token $token): bool => (Book::for($one['lang'])->words->value[$token->word] ?? null) == $value));
+    }
+
+    /**
+     * "Ten thousand now, and the rest not before it stands": the "not" is none of the ten thousand. It says something more, and the
+     * owner is asked what goes with it.
+     *
+     * @param  Quoted  $one
+     * @param  Value  $value
+     */
+    private static function isNotElsewhere(array $one, array $value): bool
+    {
+        $at = array_filter($one['facts'], static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'] ?? 0, $value['unit'] ?? ''));
+
+        return $at !== [] && count($one['around']) === 1 && ! array_any($at, static fn (Fact $fact): bool => self::isNot(Said::around($one['line'], $fact->start, $fact->end), $one['lang']));
     }
 
     /**

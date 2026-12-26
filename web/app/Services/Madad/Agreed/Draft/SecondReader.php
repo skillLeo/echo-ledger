@@ -12,8 +12,11 @@ use Closure;
  * Looks at the lines of a page beside the call, with other eyes than those that read the call and wrote the lines. It takes a
  * line away or points at words of the call that no line holds. It never writes one.
  *
- * @phpstan-type Shown array{id: string, group: string, who: string|null, words: array<string, string>, value: string|null, quotes: list<string>}
- * @phpstan-type Verdict array{same: array<string, bool>, missing: list<array{line: string, quote: string}>, work: string|null, talked: list<string>}
+ * `open` are the questions that the owner still gets about the line, and `choices` the values to tap. `wrong` are lines that say
+ * something else than the call; a line that is neither the same nor wrong is asked about.
+ *
+ * @phpstan-type Shown array{id: string, group: string, who: string|null, words: array<string, string>, value: string|null, quotes: list<string>, open: list<string>, choices: list<string>}
+ * @phpstan-type Verdict array{same: array<string, bool>, wrong?: list<string>, missing: list<array{line: string, quote: string}>, work: string|null, talked: list<string>}
  */
 interface SecondReader
 {
