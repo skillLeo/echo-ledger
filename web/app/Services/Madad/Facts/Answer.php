@@ -311,6 +311,11 @@ final class Answer
             return ! Words::has('condition', $sentence, $this->lang) && array_any($line->facts(), fn (Fact $fact): bool => $isPrice($fact) && ! $this->offer->isRival($line, $fact));
         }
 
+        // "What if a glass is broken?" is the next thing. "If we do it next month instead?" is this one.
+        if (Words::has('condition', $sentence, $this->lang) && ! Words::has('goes_wrong', $sentence, $this->lang)) {
+            return false;
+        }
+
         return $isAsked && ! array_any(['but', 'hesitates', 'take_back'], fn (string $list): bool => Words::has($list, $sentence, $this->lang))
             && ! array_any($line->facts(), fn (Fact $fact): bool => $this->offer->isRival($line, $fact));
     }

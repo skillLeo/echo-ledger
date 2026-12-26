@@ -65,6 +65,12 @@ final class Belongs
         [$from, $end] = [$here->clause()->to, $here->sentence(PHP_INT_MAX)->to];
         $part = array_find(Sentences::parts($line->text), static fn (array $one): bool => $one[0] >= $from && $one[1] <= $end);
 
+        // "900 riyals, monthly, seventy": it says how often the next number is paid.
+        $next = $part === null ? null : Nearby::wordAfter(new Span($line, 0, $end), $part[1]);
+        if ($next !== null && array_any($line->facts(), static fn (Fact $one): bool => $one->start === $next[0] && in_array($one->kind, ['amount', 'number'], true))) {
+            return [];
+        }
+
         return $part !== null && self::isAdded(mb_substr($line->text, $part[0], $part[1] - $part[0], 'UTF-8'), $line->lang()) ? array_column(self::pers(new Span($line, $part[0], $part[1])), 2) : [];
     }
 
@@ -116,10 +122,17 @@ final class Belongs
             $last = end($before);
             $asked = $last !== false && $last->side !== $here->line->side && Words::has('how_much', $last->text, 'ar') ? array_column(Text::tokens($last->text, 'ar'), 'word') : [];
 
-            return in_array($behind[0]->word, $asked, true) || Words::has('nights', mb_substr($here->line->text, 0, $here->from, 'UTF-8'), 'ar') ? 'day' : null;
+            // «بكم الليلة؟» asks for the night. «بكم الطماطم اليوم؟» asks what they cost today.
+            return ($behind[0]->word === self::NIGHT[0] && self::isHowMuch($asked, $behind[0]->word)) || Words::has('nights', mb_substr($here->line->text, 0, $here->from, 'UTF-8'), 'ar') ? 'day' : null;
         }
 
         return $fact->kind === 'amount' ? self::WITH_THE[$behind[0]->word] ?? null : null;
+    }
+
+    /** @param  list<string>  $asked  the words of the question */
+    private static function isHowMuch(array $asked, string $thing): bool
+    {
+        return array_any($asked, static fn (string $word, int $n): bool => $word === $thing && Words::has('how_much', $asked[$n - 1] ?? '', 'ar'));
     }
 
     /**
@@ -321,7 +334,16 @@ final class Belongs
             if (in_array($fact->kind, ['amount', 'number'], true) && $area->holds($fact->start, $fact->end) && preg_match('/^\s+an?\s+(?=\p{L})/ui', $rest, $article) === 1) {
                 $noun = $fact->end + mb_strlen($article[0], 'UTF-8');
                 $end = Nearby::wordAfter($area, $noun)[1] ?? $noun;
-                if (! Words::startsWith('no_piece', mb_substr($line->text, $noun, null, 'UTF-8'), $lang)) {
+                $next = Nearby::wordAfter($area, $end);
+                $timeAt = static fn (?int $at): ?string => $at === null ? null : Book::for($lang)->at('duration', Text::tokens(mb_substr($line->text, $at, max(0, $area->to - $at), 'UTF-8'), $lang), 0)[0] ?? null;
+                $known = Words::known($line->text, $lang);
+                // "A full day" is a day. Of "a very good price" nobody knows what it counts.
+                $time = $timeAt($noun) === null && $next !== null && Nearby::words($line, $end, $next[0]) === 0 ? $timeAt($next[0]) : null;
+                $isNumber = array_any($line->facts(), static fn (Fact $one): bool => $one->kind === 'number' && $one->start <= $noun && $one->end > $noun);
+                $isWhole = $timeAt($noun) !== null || $isNumber || (! Nearby::isInside($noun, $end, $known) && ($next === null || Nearby::isInside($next[0], $next[1], $known)));
+                if ($time !== null) {
+                    $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $next[1], $time];
+                } elseif ($isWhole && ! Words::startsWith('no_piece', mb_substr($line->text, $noun, null, 'UTF-8'), $lang)) {
                     $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $end, self::each($area, $noun)];
                 }
             }
@@ -405,7 +427,8 @@ final class Belongs
         foreach (KeyFacts::read($text, $lang) as $fact) {
             if (in_array($fact->kind, ['duration', 'not', 'per'], true)) {
                 $free[] = [$fact->start, $fact->end];
-            } elseif ($fact->kind === 'amount') {
+            } elseif ($fact->kind === 'amount' || (in_array($fact->kind, ['number', 'percent'], true) && ! Nearby::isInside($fact->start, $fact->end, $free, touching: true))) {
+                // "Monthly seventy" is the next price.
                 return false;
             }
         }

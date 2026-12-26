@@ -295,9 +295,9 @@ final class AfterYes
         $start = Nearby::start($line);
         $isMore = $isFirm && ($offer->value?->fact === null || Words::startsWithAnd(mb_substr($line->text, $start, null, 'UTF-8'), $line->lang()));
 
-        // "Okay. What if a glass is broken?" asks, and a question changes no offer.
+        // "Okay. What if a glass is broken?" asks, and a question changes no offer. "If you take three of them, okay?" does.
         $end = Sentences::around($line->text, $start, $start, clauses: false)[1];
-        $isAsked = preg_match('/[?؟]\s*$/u', mb_substr($line->text, $start, $end - $start, 'UTF-8')) === 1;
+        $isAsked = preg_match('/[?؟]\s*$/u', mb_substr($line->text, $start, $end - $start, 'UTF-8')) === 1 && Words::has('goes_wrong', mb_substr($line->text, $start, $end - $start, 'UTF-8'), $line->lang());
 
         return (! $isMore && ! $isAsked && Nearby::startsAt('condition', $line, $start)) || self::isOnlyIf($line) || ($isGone ?? self::isReplaced($line, $offer));
     }

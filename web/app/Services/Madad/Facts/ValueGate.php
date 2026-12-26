@@ -148,7 +148,9 @@ final class ValueGate
         $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && (Days::begins($here, $before) || ($agreed && Days::isFrom($here)));
         $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed, isPrice: $short !== null && ShortPrice::isHaggled($short));
         $isUsed = match (true) {
-            $value instanceof Refusal, $agreed => true,
+            $value instanceof Refusal => true,
+            // "The warranty is two years." – "Two years, okay.": so long something else lasts.
+            $agreed => $fact->kind !== 'duration' || Days::lasts($here) || Days::isWithin($here) || Days::isAlone($quote->line),
             $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)) || Days::answers($here, $before)
                 || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords))
                 || ($fact->kind === 'time' && self::isHourOfAnswer($here, $before)),

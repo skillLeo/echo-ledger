@@ -42,6 +42,9 @@ final class Conditions
             && ! array_any(['and', 'pays', 'maybe'], static fn (string $list): bool => Words::has($list, mb_substr($part->text(), 1, null, 'UTF-8'), $lang));
     }
 
+    /** What was paid comes back. */
+    private const BACK = '/(?<!\p{L})(?:back|refund|refunded|واپس|wapas|wapis|[يتنأا]رجع(?:ه|ها|لك|هم)?)(?!\p{L})/ui';
+
     /**
      * "The sample is 1,200, and if you order, you get it back": the "if" begins a statement of its own, which says itself what comes of
      * it. "… and if you sign today" says nothing more, so it can only be about the price. Urdu says "then" there: «آرڈر دیا تو پیسے واپس».
@@ -67,7 +70,11 @@ final class Conditions
             $isOwn = in_array($lang, ['ur', 'ur-Latn'], true)
                 ? $then !== null && $count($then, $to) >= self::SAYS
                 : $next !== null && Words::startsWithAnd(mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) && $count($next[0], $next[1]) >= self::SAYS && ! Words::has('condition', mb_substr($line->text, $next[0], $next[1] - $next[0], 'UTF-8'), $lang);
-            if ($isOwn) {
+            // "And if you take ten, I give you that price" is about this one. A value of its own, or that the money comes back, is something else.
+            $result = in_array($lang, ['ur', 'ur-Latn'], true) ? [$then ?? $to, $to] : ($next ?? [$to, $to]);
+            $isElse = array_any($line->facts(), static fn (Fact $fact): bool => $fact->start >= $result[0] && $fact->end <= $result[1] && in_array($fact->kind, ['amount', 'number', 'percent', 'duration'], true))
+                && ! array_any(Words::spans('fee', $line->text, $lang), static fn (array $fee): bool => $fee[0] >= $result[0] && $fee[1] <= $result[1]);
+            if ($isOwn && ($isElse || preg_match(self::BACK, mb_substr($line->text, $result[0], $result[1] - $result[0], 'UTF-8')) === 1)) {
                 $free[] = $span;
             }
         }

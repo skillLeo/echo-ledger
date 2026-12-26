@@ -83,7 +83,7 @@ final class ShortPrice
             return null;
         }
         $isIts = array_any(Words::places($topicWords, $line->text, 'ar'), static fn (array $name): bool => $clause->holds($name[0], $name[1]) && $name[1] <= $facts[0]->start && Nearby::words($line, $name[1], $facts[0]->start) === 0);
-        $isLast = Nearby::wordAfter($clause, $facts[0]->end) === null;
+        $isLast = Nearby::wordAfter($clause, $facts[0]->end) === null && ! Words::has('happens', $clause->text(), 'ar');
 
         return $isIts && $isLast && mb_substr($line->text, $facts[0]->start, 1, 'UTF-8') === 'ب' ? $facts[0] : null;
     }
@@ -133,7 +133,10 @@ final class ShortPrice
         $sizes = array_values(array_filter($all, static fn (int|float $size): bool => $size < min(self::LEFT_OUT) && $isNear($size)));
         // "Can we say thirty then?" asks about the price, "how many do you need?" about something else.
         $isAboutIt = static fn (Line $one): bool => array_any($one->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $isNear($fact->value));
-        if (count($sizes) !== 1 || ! array_all($between, $isAboutIt) || ! self::isAlone($here, $isSaidAgain)) {
+        // "Tell me the number of guests." – "Eighty.": what somebody was just told to say is no price, also when both sides say it.
+        $led = self::ledBy($line, $lines);
+        $isLed = $led === null || $led === $said || $isAboutIt($led) || Words::has('asks_less', $led->text, $led->lang());
+        if (count($sizes) !== 1 || ! $isLed || ! array_all($between, $isAboutIt) || ! self::isAlone($here, $isSaidAgain)) {
             return null;
         }
         $isTheirs = $line->side === null || $line->side !== $said->side || $line->speaker !== $said->speaker;
@@ -142,6 +145,31 @@ final class ShortPrice
         }
 
         return new Fact('number', $sizes[0], null, $here->text(), $here->from, $here->to);
+    }
+
+    /**
+     * The line of the other side that this one follows, past "Hmm." and "One moment."; null when it was answered with a yes or a no: "And is the hammer in
+     * it?" – "No." – "Hmm." – "Forty five."
+     *
+     * @param  list<Line>  $lines
+     */
+    private static function ledBy(Line $line, array $lines): ?Line
+    {
+        $answers = [];
+        for ($n = (int) array_search($line, $lines, true) - 1; $n >= 0; $n--) {
+            $one = $lines[$n];
+            if ($one->side === $line->side && Answers::no($one->text, $one->lang()) === [] && ! Words::has('yes_weak', $one->text, $one->lang()) && ! Words::has('yes_strong', $one->text, $one->lang())) {
+                continue;
+            }
+            if (! Nearby::isOnly(['filler', 'hesitates', 'with_yes', 'yes_weak', 'yes_strong', 'thanks', 'links'], $one->text, $one->lang(), Answers::no($one->text, $one->lang()))) {
+                return in_array(true, array_map(static fn (Line $said): bool => $said->side !== $one->side, $answers), true) ? null : $one;
+            }
+            if (Answers::no($one->text, $one->lang()) !== [] || Words::has('yes_weak', $one->text, $one->lang()) || Words::has('yes_strong', $one->text, $one->lang())) {
+                $answers[] = $one;
+            }
+        }
+
+        return null;
     }
 
     /**
