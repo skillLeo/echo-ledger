@@ -219,6 +219,9 @@ Live Translate) off the screen until it ends; the shown windows stay.
     is left out of the check only where Windows cannot keep the flag (before build 19041, session 0 with no interactive
     desktop, or a desktop DWM does not compose: `DwmIsCompositionEnabled`), and the run says so; anywhere else a flag
     that did not hold fails.
+  - both: a made-up tone is recorded while the pages' processes are ended as in a crash (on Windows the browser's process
+    too); the recording keeps every second and every page comes back, else it fails with exit 14. The flags above are read
+    after that, so a window that was built again is checked as well.
 - **Outside the privacy service** only `privacy::apply_policy(app, label)` sets a flag (screen moments' shield of the
   main window); it derives the affinity from the table itself.
 

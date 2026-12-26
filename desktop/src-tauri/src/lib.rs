@@ -40,6 +40,7 @@ pub mod net;
 pub mod notifications;
 pub mod overlay;
 pub mod owner;
+pub mod page_life;
 pub mod panics;
 pub mod pending;
 pub mod playback_cache;

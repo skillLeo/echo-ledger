@@ -83,6 +83,8 @@ pub struct Ready {
     pub latency: Option<Duration>,
     /// Nothing needs the window any more: check this hide generation after the grace.
     pub expire: Option<u64>,
+    /// The first page of this window, not one loaded again in it.
+    pub first: bool,
 }
 
 #[derive(Debug, Default)]
@@ -94,6 +96,8 @@ struct Slot {
     hidden: u64,
     pending: Vec<(String, Value)>,
     asked_at: Option<Instant>,
+    /// How often a page of this window said that it listens.
+    heard: u64,
 }
 
 /// The lifecycle of every on-demand window: plain state, no Tauri calls (unit-tested below).
@@ -165,12 +169,14 @@ impl Slots {
         if !matches!(slot.phase, Phase::Creating | Phase::Ready) {
             return Ready::default();
         }
+        let first = slot.phase == Phase::Creating;
         slot.phase = Phase::Ready;
+        slot.heard += 1;
         let expire = slot.uses.is_empty().then(|| {
             slot.hidden += 1;
             slot.hidden
         });
-        Ready { events: std::mem::take(&mut slot.pending), latency: slot.asked_at.take().map(|t| now.saturating_duration_since(t)), expire }
+        Ready { events: std::mem::take(&mut slot.pending), latency: slot.asked_at.take().map(|t| now.saturating_duration_since(t)), expire, first }
     }
 
     /// The grace after hide `generation` is over: true when the window must be destroyed now (it is then closing).
@@ -191,6 +197,21 @@ impl Slots {
         slot.phase = Phase::Closing;
         slot.uses.clear();
         slot.pending.clear();
+    }
+
+    /// The window can show nothing any more (`page_life`): true when it must be destroyed now. It is built again once it
+    /// is gone if `again` and something still asks for it. One that is closing or gone already changes nothing.
+    pub fn lost(&mut self, label: &str, again: bool) -> bool {
+        let slot = self.slot(label);
+        if !matches!(slot.phase, Phase::Creating | Phase::Ready) {
+            return false;
+        }
+        slot.phase = Phase::Closing;
+        slot.pending.clear();
+        if !again {
+            slot.uses.clear();
+        }
+        true
     }
 
     /// The window is gone (destroyed after the grace, closed by the user, or it failed to build). True when it was
@@ -339,7 +360,12 @@ pub fn ready(app: &AppHandle, label: &str) {
         overlay::drawn(app, label);
     }
     if label == MAIN && phase == Phase::Ready {
-        reveal_main(app, quiet_open(app));
+        // Not for a page that was loaded again in a window that is there: a window put away or behind a call stays there.
+        if ready.first {
+            reveal_main(app, quiet_open(app));
+        } else if let Some(window) = app.get_webview_window(MAIN) {
+            let _ = window.emit("main:visibility", window.is_visible().unwrap_or(true));
+        }
         // FIX-12: a window built while recording shows the taskbar's red dot too (Windows), and its thumbnail buttons.
         crate::taskbar::overlay(app, app.state::<crate::AppState>().capture.is_recording());
         crate::thumbs::window_ready(app);
@@ -484,6 +510,25 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
     if slots(app).destroyed(label, Instant::now()) {
         spawn_build(app, label);
     }
+}
+
+/// Nothing can be shown in this window any more ([`crate::page_life`]): it goes, and is built again while something asks
+/// for it. The main window only when the person had it on the screen: put away or minimised it is as closed, and the
+/// next open builds it where they were. Waits for the main thread, so never called on it.
+pub fn lost<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let (Some(label), Some(state)) = (known(window.label()), window.app_handle().try_state::<WindowLifecycle>()) else { return };
+    let again = label != MAIN || (window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false));
+    // Built again by itself, not opened by the person: what keeps the main window off the screen still does.
+    state.main_quiet.fetch_or(label == MAIN, std::sync::atomic::Ordering::SeqCst);
+    let destroy = state.inner().slots.lock().unwrap_or_else(|p| p.into_inner()).lost(label, again);
+    if destroy {
+        let _ = window.destroy(); // `WindowEvent::Destroyed` follows (on_destroyed)
+    }
+}
+
+/// How often a page of `label` said that it listens, the ones loaded again and built again too.
+pub fn times_heard(app: &AppHandle, label: &str) -> u64 {
+    slots(app).0.get(label).map_or(0, |slot| slot.heard)
 }
 
 fn schedule_expiry(app: &AppHandle, label: &'static str, generation: u64) {
@@ -852,6 +897,45 @@ mod tests {
         assert!(s.destroyed(PILL, now), "gone: build the new one now");
         assert_eq!(s.phase(PILL), Phase::Creating);
         assert_eq!(s.ready(PILL, now).events, vec![("pill:visibility".to_string(), json!(true))]);
+    }
+
+    #[test]
+    fn a_window_that_can_show_nothing_is_built_again_only_while_it_is_asked_for() {
+        let now = Instant::now();
+        let mut slots = Slots::default();
+        slots.show("pill", "recording", now);
+        slots.ready("pill", now);
+        assert!(slots.lost("pill", true));
+        assert!(!slots.lost("pill", true), "said twice: destroyed once");
+        assert!(slots.destroyed("pill", now), "the recording still asks for it");
+        assert_eq!(slots.phase("pill"), Phase::Creating);
+        // Nobody asks for it now, or the main window was put away: it stays gone.
+        slots.ready("pill", now);
+        slots.hide("pill", "recording");
+        assert!(slots.lost("pill", true) && !slots.destroyed("pill", now));
+        slots.show(MAIN, "open", now);
+        assert!(slots.lost(MAIN, false) && !slots.destroyed(MAIN, now));
+        // Closed by the person first: nothing brings it back.
+        slots.show(MAIN, "open", now);
+        slots.closing(MAIN);
+        assert!(!slots.lost(MAIN, true) && !slots.destroyed(MAIN, now));
+        assert!(!slots.lost("captions", true), "never built");
+    }
+
+    #[test]
+    fn a_page_loaded_again_does_not_bring_the_main_window_in_front() {
+        let now = Instant::now();
+        let mut slots = Slots::default();
+        slots.show(MAIN, "open", now);
+        assert!(slots.ready(MAIN, now).first);
+        assert!(!slots.ready(MAIN, now).first, "loaded again in the same window");
+        slots.closing(MAIN);
+        slots.destroyed(MAIN, now);
+        slots.show(MAIN, "open", now);
+        assert!(slots.ready(MAIN, now).first, "a new window");
+        let code = include_str!("lifecycle.rs");
+        let ready = &code[code.find("pub fn ready(app: &AppHandle").unwrap()..];
+        assert!(ready[..ready.find("\n}\n").unwrap()].contains("if ready.first {\n            reveal_main("));
     }
 
     #[test]

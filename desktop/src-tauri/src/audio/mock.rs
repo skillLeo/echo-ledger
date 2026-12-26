@@ -2,7 +2,14 @@
 //! (like endpoint loopback sending no packets), slight clock drift and timestamp jitter.
 //! Drives the acceptance test "mocked 2-channel capture → aligned mic.wav + system.wav of equal length".
 
-use super::types::{AudioChunk, Channel, TARGET_RATE};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use super::platform::CaptureBackend;
+use super::types::{AudioChunk, BackendKind, Channel, TARGET_RATE};
 
 pub struct MockSource {
     /// Packet length in frames (10 ms).
@@ -41,6 +48,48 @@ impl MockSource {
             out.push(AudioChunk { channel: Channel::System, samples: tone(start_frame, self.packet, 440.0), ts_ns: Some(sys_ns), discontinuity: false });
         }
         out
+    }
+}
+
+/// A tone on both channels as it would come from devices, in real time until it is stopped: what the smoke test records
+/// (`smoke`). No device is opened.
+pub struct LiveTone {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LiveTone {
+    pub fn start(tx: Sender<AudioChunk>) -> std::io::Result<Self> {
+        const PACKET: usize = (TARGET_RATE / 100) as usize;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let thread = std::thread::Builder::new().name("el-tone".into()).spawn(move || {
+            let (started, mut packets) = (Instant::now(), 0u64);
+            while !stopped.load(Ordering::SeqCst) {
+                while Duration::from_millis(packets * 10) <= started.elapsed() {
+                    let from = packets * PACKET as u64;
+                    for (channel, pitch) in [(Channel::Mic, 330.0), (Channel::System, 440.0)] {
+                        let _ = tx.send(AudioChunk { channel, samples: tone(from, PACKET, pitch), ts_ns: Some(5_000_000_000 + packets * 10_000_000), discontinuity: false });
+                    }
+                    packets += 1;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })?;
+        Ok(Self { stop, thread: Some(thread) })
+    }
+}
+
+impl CaptureBackend for LiveTone {
+    fn kind(&self) -> BackendKind {
+        BackendKind::Mock
+    }
+
+    fn stop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 
