@@ -210,9 +210,16 @@ def ready():
 
 
 def kept_files():
-    """The sound files the app keeps on the phone, with their checksums."""
-    found = shell(f"find /data/data/{PACKAGE} /sdcard/Android/data/{PACKAGE} -type f \\( -name '*.ogg' -o -name '*.wav' -o -name '*.m4a' -o -name '*.opus' -o -name '*.flac' -o -name '*.enc' -o -name '*.pcm' -o -name '*.part' \\) -exec sha256sum {{}} + 2>/dev/null")
-    return dict(reversed(line.split(None, 1)) for line in found.splitlines() if re.match(r"^[0-9a-f]{64} ", line))
+    """The recordings on the phone with their checksums: saved ones (.elr) and the sound of one still running (.ogg)."""
+    home_of = f"/data/data/{PACKAGE}"
+    found = shell(f"find {home_of}/no_backup/recordings {home_of}/no_backup/recording-now {home_of}/cache -type f "
+                  "\\( -name '*.elr' -o -name '*.ogg' \\) -exec sha256sum {} + 2>/dev/null")
+    files = {}
+    for line in found.splitlines():
+        if re.match(r"^[0-9a-f]{64} ", line):
+            checksum, path = line.split(None, 1)
+            files[path.strip()] = checksum
+    return files
 
 
 def voice_note(name, seconds, stop=True):
@@ -272,16 +279,18 @@ try:
 
     # 2. A recording that waits.
     internet(False)
+    before = kept_files()
     voice_note("B", 20)
     time.sleep(10)
-    waiting = kept_files()
+    # Only what B added: a copy of A may still be on the phone and proves nothing.
+    waiting = {path: checksum for path, checksum in kept_files().items() if path not in before}
     check(len(ready()) == 1 and waiting, f"without internet voice note B waits on the phone ({len(waiting)} file(s))", f"Voice note B does not wait: {server()}, files {len(waiting)}")
 
     # 3. The new version over the old one is refused, and nothing is lost by the try.
     said = adb("install", "-r", "-g", args.new, timeout=300)
     refused = "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in said
     check(refused, "Android refuses the new app over the old one (another signature)", f"The new app over the old one: {said[-300:]}")
-    check(version() == old and kept_files() == waiting, f"after the try {old} and its waiting recording are untouched", "The try to install changed the old app or its files.")
+    check(version() == old and waiting and waiting.items() <= kept_files().items(), f"after the try {old} and its waiting recording are untouched", "The try to install changed the old app or its files.")
 
     # 4. Internet again: the old app sends what waited.
     launch()
@@ -305,15 +314,17 @@ try:
     library("new-library-with-C")
 
     # 7. Ended in the middle of a recording.
+    before = kept_files()
     voice_note("D", 25, stop=False)
     shell(f"kill -9 $(pidof {PACKAGE})")
     time.sleep(5)
-    kept = kept_files()
+    kept = set(kept_files()) - set(before)
     launch()
     time.sleep(10)
     look("after-a-crash")
     fourth = until(180, lambda: len(server()) >= 4)
-    check(kept and (fourth or kept_files()), f"a recording is kept when the app is ended in the middle of it ({'sent to the server' if fourth else 'on the phone'})", "The recording was lost when the app was ended in the middle of it.")
+    saved = [path for path in kept_files() if path.endswith(".elr") and path not in before]
+    check(kept and (fourth or saved), f"a recording is kept when the app is ended in the middle of it ({'sent to the server' if fourth else 'on the phone'})", "The recording was lost when the app was ended in the middle of it.")
 
     # 8. The next update, over this one.
     said = adb("install", "-r", "-g", args.new, timeout=300)
