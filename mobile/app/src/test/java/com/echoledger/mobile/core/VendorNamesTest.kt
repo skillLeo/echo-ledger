@@ -30,8 +30,11 @@ class VendorNamesTest {
         "Transcripts use your own free Groq key.",
         "Your Groq key",
         // A template's value reads as "{}".
-        "Your Groq key ending in {} is saved. New recordings are transcribed with it.",
         "On a plan without included transcription, transcripts use your own free Groq key. It takes two minutes:",
+        // The Free plan with minutes: the key takes over once they are used up (2.0.0-cw).
+        "Your Groq key ending in {} is saved. ",
+        "free Groq key. It takes two minutes:",
+        "Your own Groq key is used until {}.",
         "1. Open console.groq.com and sign in (free).",
         "Open console.groq.com",
         "https://console.groq.com/keys",
@@ -47,8 +50,8 @@ class VendorNamesTest {
         "groq api key free own key transcribe",
         // Settings search's Help answer about the same key (the computer's "When do transcripts use my own Groq key?").
         "When do transcripts use my own Groq key?",
-        "On a plan without included transcription, transcripts use your own free Groq key. Create one at console.groq.com " +
-            "and paste it in Settings › Transcription key.",
+        "On Free once this month's minutes are used up, and always on a plan without included transcription. Create a free key " +
+            "at console.groq.com and paste it in Settings › Transcription key.",
         "when do transcripts use my own groq key transcription free plan"
     )
 
@@ -195,6 +198,8 @@ class VendorNamesTest {
         "v2_vm_key_refused",
         // Settings v2's Transcription key page (the same step).
         "v2_tr_key_saved",
+        "v2_tr_key_saved_after",
+        "v2_tr_key_intro_after",
         "v2_tr_key_intro",
         "v2_tr_key_step1",
         "v2_tr_key_open",
@@ -207,6 +212,7 @@ class VendorNamesTest {
         // Settings v2's Plan & usage: the Free plan's line and its key row (classic's "Your Groq key", above).
         "v2_pl_free_key",
         "v2_pl_your_key",
+        "v2_pl_own_key_until",
         // Settings search's Help answer about the key (its question and answer).
         "v2_set_help_q_key",
         "v2_set_help_a_key"

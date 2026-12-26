@@ -36,6 +36,8 @@ data class PlanState(
     val trialDaysLeft: Int? = null,
     /** Since v1.6 (`plan.trial_minutes_left`): minutes of the server's transcription left to try on a plan without it; 0 when none. */
     val trialMinutesLeft: Long = 0,
+    /** Since 2.0.0-cw (`plan.own_key_after_minutes`): the person's own key is used once the month's minutes are used up. */
+    val ownKeyAfterMinutes: Boolean = false,
     /** Since 2.0.0-bt (`plan.trial_offer`): the free trial this account may still start, else null. */
     val trialOffer: TrialOffer? = null,
     /** Since 1.9.0-v (V23-15): Call Assistant's tiers and features on this plan; null before the server said. */
@@ -77,6 +79,18 @@ data class PlanState(
      * a month, free."); null when the plan has no transcription of its own (then the person's own key is its line).
      */
     val freeMinutes: Long? get() = monthlyMinutes?.takeIf { features["platform_transcription"]?.enabled == true && it > 0 }
+
+    /**
+     * The minutes a month after which the person's own key is used ("120 minutes a month, then your own Groq key"); null on
+     * a plan that never uses it by itself, or always ([needsOwnKey]).
+     */
+    val keyAfterMinutes: Long? get() = freeMinutes?.takeIf { ownKeyAfterMinutes }
+
+    /** Whether recordings go on with that key once the minutes are used up: such a plan, and a key saved. */
+    val goesOnWithOwnKey: Boolean get() = keyAfterMinutes != null && transcriptionKey?.set == true
+
+    /** Settings has the Transcription key page: the plan uses the person's key, always or after the minutes, or one is saved. */
+    val hasKeyPage: Boolean get() = needsOwnKey || keyAfterMinutes != null || transcriptionKey?.set == true
 
     data class Lock(
         val feature: String,
@@ -156,7 +170,8 @@ data class PlanState(
             monthlyMinutes = plan?.limits?.monthlyMinutes,
             usedMinutes = plan?.used?.minutes,
             trialDaysLeft = keep?.trialDaysLeft,
-            trialMinutesLeft = keep?.trialMinutesLeft ?: 0
+            trialMinutesLeft = keep?.trialMinutesLeft ?: 0,
+            ownKeyAfterMinutes = keep?.ownKeyAfterMinutes ?: false
         )
 
         /**
@@ -204,6 +219,7 @@ data class PlanState(
                 expiresAt = e.plan.expiresAt,
                 trialDaysLeft = e.plan.trial?.daysLeft?.coerceAtLeast(0),
                 trialMinutesLeft = e.plan.trialMinutesLeft.coerceAtLeast(0),
+                ownKeyAfterMinutes = e.plan.ownKeyAfterMinutes,
                 trialOffer = trialOfferOf(e),
                 liveTranslate = on("live_translate", base.liveTranslate),
                 aiNotes = on("ai_notes", base.aiNotes),

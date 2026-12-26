@@ -394,6 +394,7 @@ private fun ThisMonth(plan: PlanState, onOpenKey: () -> Unit) {
                 PlanFormat.limit("monthly_minutes", minutes.used, minutes.limit),
                 f,
                 when {
+                    f != null && f >= 1f && plan.goesOnWithOwnKey -> "Your own Groq key is used until $reset."
                     f != null && f >= 1f -> "Transcription is paused until $reset."
                     f != null && f >= 0.8f -> "You've used $pct% of your minutes. They reset on $reset."
                     else -> "Resets $reset"
@@ -618,7 +619,11 @@ internal fun CancelRequestDialog(onKeep: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
-/** Asked before Remove key: on the Free plan nothing new is transcribed without it. */
+/** Asked before Remove key where the key takes over after the month's minutes ([PlanState.keyAfterMinutes]). */
+internal const val REMOVE_KEY_AFTER_QUESTION =
+    "Remove your key? Once this month's minutes are used up, new recordings wait for the next month."
+
+/** Asked before Remove key: on a plan without included transcription nothing new is transcribed without it. */
 internal const val REMOVE_KEY_QUESTION = "Remove your key? New recordings won't be transcribed until you add a key again."
 
 /**
@@ -634,24 +639,34 @@ fun TranscriptionKeySection(vm: MainViewModel, plan: PlanState) {
     // Since v1.8.1 (bug P-009): without the key nothing is transcribed, so removing it asks first.
     var removing by remember { mutableStateOf(false) }
     if (removing) {
-        ConfirmDialog(REMOVE_KEY_QUESTION, "Remove", onConfirm = {
+        ConfirmDialog(if (plan.keyAfterMinutes != null) REMOVE_KEY_AFTER_QUESTION else REMOVE_KEY_QUESTION, "Remove", onConfirm = {
             removing = false
             scope.launch { vm.removeTranscriptionKey() }
         }, onDismiss = { removing = false })
     }
     SectionCard {
         Text("Transcription key", fontWeight = FontWeight.SemiBold, color = Brand.Text)
-        if (!plan.needsOwnKey && plan.transcriptionKey?.set != true) {
+        if (!plan.hasKeyPage) {
             Text("Your plan transcribes on EchoLedger's engines: you don't need a key.", color = Brand.Muted)
             return@SectionCard
         }
         val saved = plan.transcriptionKey?.takeIf { it.set }
+        val after = plan.keyAfterMinutes?.let { "%,d".format(java.util.Locale.ENGLISH, it) }
         if (saved != null) {
-            Text("Your Groq key ending in ${saved.last4 ?: "····"} is saved. New recordings are transcribed with it.", color = Brand.Text)
+            Text(
+                "Your Groq key ending in ${saved.last4 ?: "····"} is saved. " +
+                    if (after != null) "Used once this month's $after minutes are used up." else "New recordings are transcribed with it.",
+                color = Brand.Text
+            )
             EchoButton("Remove key", { removing = true }, kind = ButtonKind.Text)
         } else {
             Text(
-                "On a plan without included transcription, transcripts use your own free Groq key. It takes two minutes:",
+                if (after != null) {
+                    "Free includes $after transcription minutes a month. After that, your recordings are transcribed with your own " +
+                        "free Groq key. It takes two minutes:"
+                } else {
+                    "On a plan without included transcription, transcripts use your own free Groq key. It takes two minutes:"
+                },
                 color = Brand.Text
             )
             Text("1. Open console.groq.com and sign in (free).", color = Brand.Text)
