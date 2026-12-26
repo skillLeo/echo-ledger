@@ -68,9 +68,9 @@ final class PaperReader
 
     /**
      * Kinds that are always for the person to look at. "4 visits" in one cell and "a month" in the next one, or in the head of the page: that a number
-     * was read right does not say of what it is.
+     * was read right does not say of what it is. Nor does "not included" say of what: it stands over a list, or behind the last of three things.
      */
-    private const TO_LOOK_AT = ['quantity'];
+    private const TO_LOOK_AT = ['quantity', 'scope'];
 
     /** Seconds after which nobody waits for a second reading of its pages any more: then their words are for the person to look at, and the paper is read all the same. */
     private const FOR_AGAIN = 100;
