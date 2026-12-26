@@ -93,8 +93,8 @@ pub(crate) enum List {
     RefusedBefore,
     /// "impossible", "out of our budget": the last word about a number that they do not take.
     RefusedBehind,
-    /// "but", "I'll pay", لیکن: behind "it is a lot" they may take it all the same.
-    AllTheSame,
+    /// "for me", "honestly": beside a refusal they change nothing about it.
+    BesideARefusal,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
     /// "hmm", "well", يعني, اچھا
@@ -142,7 +142,7 @@ impl List {
         List::Links,
         List::RefusedBefore,
         List::RefusedBehind,
-        List::AllTheSame,
+        List::BesideARefusal,
         List::TakesBack,
         List::Filler,
     ];
@@ -188,7 +188,7 @@ impl List {
             List::Links => "links",
             List::RefusedBefore => "refused_before",
             List::RefusedBehind => "refused_behind",
-            List::AllTheSame => "all_the_same",
+            List::BesideARefusal => "beside_a_refusal",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
         }

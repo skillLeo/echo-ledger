@@ -9,7 +9,7 @@ use crate::card::Finding;
 use crate::known::Known;
 use crate::look::{Act, Is, Looked, Use};
 use crate::pack::TopicKind;
-use crate::said;
+use crate::said::{self, Refused};
 use crate::value;
 use crate::words::{self, List};
 
@@ -67,7 +67,7 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
             Card::Late => false,
         };
         // "Not 4,000" takes back the 4,000 of the card and says nothing about any other number of it.
-        !is_out && could_be(known, said, now) && !said::is_refused(known, at, fact) && if takes_back { value::same(now, &value) } else { is_open || !value::same(now, &value) }
+        !is_out && could_be(known, said, now) && said::refused(known, at, fact) != Refused::Surely && if takes_back { value::same(now, &value) } else { is_open || !value::same(now, &value) }
     };
     if let Some(answer) = later.answer() {
         return answer.facts.iter().any(|pointed| {
@@ -85,34 +85,29 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
     names.dedup();
     let others = names.iter().filter(|name| !finding.is_about(name)).count();
     // Both ends of "4,500 to 4,600" are one number.
-    let mut numbers: Vec<&str> = later.numbers().filter(|(fact, _)| (!is_on_the_screen || is_a_price(known, at, finding, *fact)) && is_another(*fact, denied.contains(fact))).map(|(_, fact)| fact.range.as_ref().map_or(fact.id.as_str(), |range| range.with.as_str().min(&fact.id))).collect();
+    let mut numbers: Vec<&str> = later.numbers().filter(|(fact, _)| (!is_on_the_screen || is_a_price(known, at, finding, now, *fact)) && is_another(*fact, denied.contains(fact))).map(|(_, fact)| fact.range.as_ref().map_or(fact.id.as_str(), |range| range.with.as_str().min(&fact.id))).collect();
     numbers.dedup();
     let numbers = numbers.len();
     numbers > others || (numbers > 0 && others < names.len())
 }
 
-/// Nobody has read it, and it has a coin or a word for a price beside it. A year, a count and an extension have none, and "1,000 less
-/// than before" is no price. "With the discount it is 3,500" and "4,500, not more" are prices: only a word right beside the number
-/// makes a difference or a part of it.
-fn is_a_price(known: &Known, at: usize, finding: &Finding, fact: usize) -> bool {
+/// Nobody has read it, and it has a coin or a word for a price beside it, or it is the agreed price. A year, a count and an extension
+/// have none, and "1,000 less than before" is no price: the word stands right beside the number. In doubt it is one.
+fn is_a_price(known: &Known, at: usize, finding: &Finding, now: &Worth, fact: usize) -> bool {
     let (seen, said) = (&known.lines[at], &known.lines[at].line.facts[fact]);
-    let clause = seen.clause(&seen.places[fact]);
+    let (place, named) = (&seen.places[fact], known.named(seen));
+    let clause = seen.clause(place);
     let has_a_word = || words::places(&[List::Fee], &seen.words, seen.lang).any(|word| clause.contains(&word.start));
-    let topic = finding.topic.iter().find_map(|topic| known.topic(&topic.id));
-    let is_none = || {
-        let Some(topic) = topic else { return false };
-        let named = known.named(seen);
-        let [year, phone, _] = said::no_price(known, at, &named, fact, topic, None);
-        let place = &seen.places[fact];
-        let is_its_name = |word: &Range<usize>| named.iter().any(|named| named.words.start < word.end && word.start < named.words.end);
-        let is_beside = |word: &Range<usize>| clause.contains(&word.start) && (word.end == place.start || word.start == place.end);
-        // "I can transfer 3,500 for the website": how they pay it does not make it a part.
-        let sends: Vec<usize> = words::places(&[List::Sends], &seen.words, seen.lang).map(|word| word.start).collect();
-        let is_one = |word: &Range<usize>| is_beside(word) && !is_its_name(word) && !sends.contains(&word.start);
-        let is_a_part = || topic.kind == TopicKind::Price && words::places(&[List::Change, List::Part], &seen.words, seen.lang).any(|word| is_one(&word));
-        year.1 || phone.1 || is_a_part()
-    };
-    (matches!(said.kind.as_str(), "amount" | "percent") || has_a_word()) && !is_none()
+    let Some(topic) = finding.topic.iter().find_map(|topic| known.topic(&topic.id)) else { return said.kind != "number" || has_a_word() };
+    // "Yes, you are right, five thousand."
+    let is_the_deal = || known.deal(topic, at).is_some_and(|deal| value::same(&known.in_code(&deal.value), &as_like(known, said, now)));
+    let [year, phone, _] = said::no_price(known, at, &named, fact, topic, None);
+    let is_its_name = |word: &Range<usize>| named.iter().any(|named| named.words.start < word.end && word.start < named.words.end);
+    let is_beside = |word: &Range<usize>| clause.contains(&word.start) && (word.end == place.start || word.start == place.end);
+    let is_one = |word: &Range<usize>| is_beside(word) && !is_its_name(word);
+    // "4,500 more or less" is about 4,500.
+    let is_a_difference = || !said.soft && topic.kind == TopicKind::Price && words::places(&[List::Change], &seen.words, seen.lang).any(|word| is_one(&word));
+    (matches!(said.kind.as_str(), "amount" | "percent") || has_a_word() || is_the_deal()) && !year.1 && !phone.1 && !is_a_difference()
 }
 
 /// Of one kind, and not so far away that it is hardly about the same thing. Another money or another time is still a price.
