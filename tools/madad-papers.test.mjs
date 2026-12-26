@@ -1,7 +1,7 @@
 // The count of the facts of papers: strict, true for a person, and wrong and sure. Everything here is invented.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keyOf, report, forPerson, withHours } from './madad-facts/papers.mjs';
+import { keyOf, report, forPerson, judged, withHours } from './madad-facts/papers.mjs';
 
 const price = (value) => ({ kind: 'amount', value, unit: 'SAR' });
 const sheet = {
@@ -40,6 +40,18 @@ test('an hour that the sheet writes as a clock shows it is found, and seven in t
   assert.deepEqual([at('pm', 'pm').strict, at('pm', 'pm').halves], [2, 0]);
   assert.equal(at('am', 'pm').halves, 1);
   assert.equal(at('am', 'am').halves, 2);
+});
+
+test('in a long paper only the places that its sheet names are judged, and the others are counted', () => {
+  const long = { ...sheet, id: 'p-long-1' };
+  const there = fact(3, 'price', 'the deposit', price(5), '5 SAR');
+  const elsewhere = [fact(9, 'price', 'the gate', price(80), 'The gate is 80 SAR'), { ...there, page: 7 }];
+  assert.deepEqual(judged(long, [...right, there, ...elsewhere]), [...right, there]);
+  assert.deepEqual(judged(sheet, elsewhere), elsewhere);
+  const sum = forPerson([long], { 'p-long-1': [right[0], right[1], there, ...elsewhere] });
+  assert.deepEqual([sum.strict, sum.wrong, sum.notJudged], [2, 1, 2]);
+  const all = { facts: { 'p-long-1': [...right, ...elsewhere] }, notRead: {}, pages: { 'p-long-1': 40 }, notes: {}, cost: { usd: 1, questions: 8, seconds: 3 } };
+  assert.match(report([long], all), /not judged.*: 2/);
 });
 
 test('of sealed papers only numbers are printed', () => {

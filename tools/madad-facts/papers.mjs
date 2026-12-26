@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compare, count, print } from './count.mjs';
+import { compare, count, fold, print } from './count.mjs';
 
 const ofAll = (part, all) => `${part} of ${all} (${((100 * part) / Math.max(1, all)).toFixed(1)} of 100)`;
 export const keyOf = (id, fact) => `${id} ${fact.line_ref} ${fact.kind} ${fact.quote}`;
@@ -42,14 +42,26 @@ const isOtherHalf = (answer, fact) => {
   return answer.clock !== undefined && ['am', 'pm'].includes(half) && (half === 'pm') !== (answer.clock % 1440 >= 720);
 };
 
+/**
+ * The sheet of a long paper (`-long-` in its name) has only the lines that matter. What was found at another place of it is neither right nor wrong:
+ * nobody wrote down what stands there. The numbers of its lines are counted in another way than ours, so the page and the words say which line it is.
+ */
+export function judged(sheet, facts) {
+  if (!sheet.id.includes('-long-')) return facts;
+
+  return facts.filter((fact) => sheet.lines.some((line) => line.page === fact.page
+    && [[line.text, fact.quote], [fact.quote, line.text]].some(([all, part]) => fold(part) !== '' && fold(all).includes(fold(part)))));
+}
+
 /** The same sheet, in which a fact may also stand under the main thing of its paper. */
 const underMain = (sheet) => (sheet.main ? { ...sheet, facts: sheet.facts.map((answer) => ({ ...answer, topic_ok: [...(answer.topic_ok ?? []), sheet.main] })) } : sheet);
 
-/** @returns {{strict: number, person: number, halves: number, answers: number, came: number, waits: number, wrong: number, sure: {id: string, fact: object, why: string}[]}} */
+/** @returns {{strict: number, person: number, halves: number, answers: number, came: number, notJudged: number, waits: number, wrong: number, sure: {id: string, fact: object, why: string}[]}} */
 export function forPerson(sheets, facts, isTrue = new Set()) {
-  const sum = { strict: 0, person: 0, halves: 0, answers: 0, came: 0, waits: 0, wrong: 0, sure: [] };
+  const sum = { strict: 0, person: 0, halves: 0, answers: 0, came: 0, notJudged: 0, waits: 0, wrong: 0, sure: [] };
   for (const sheet of sheets) {
-    const mine = facts[sheet.id] ?? [];
+    const mine = judged(sheet, facts[sheet.id] ?? []);
+    sum.notJudged += (facts[sheet.id] ?? []).length - mine.length;
     const strict = compare(sheet, mine);
     const wide = compare(underMain(sheet), mine);
     sum.strict += strict.answers.filter(({ is }) => is === 'right').length;
@@ -71,7 +83,7 @@ export function forPerson(sheets, facts, isTrue = new Set()) {
 
 export function report(sheets, read, { counts = false, isTrue = new Set() } = {}) {
   const came = sheets.filter((sheet) => read.facts[sheet.id]);
-  const done = count(came, read.facts);
+  const done = count(came, Object.fromEntries(came.map((sheet) => [sheet.id, judged(sheet, read.facts[sheet.id])])));
   const all = done.groups.get('all') ?? { right: 0, answers: 0 };
   const person = forPerson(came, read.facts, isTrue);
   const pages = came.reduce((sum, { id }) => sum + read.pages[id], 0);
@@ -84,6 +96,7 @@ export function report(sheets, read, { counts = false, isTrue = new Set() } = {}
     `prices at a wrong thing, sure of it: ${person.sure.filter(({ fact, why }) => fact.kind === 'price' && why === 'another thing').length} (goal 0)`,
     `papers read: ${came.length} of ${sheets.length}, ${pages} pages as the price counts them${Object.entries(read.notRead).map(([id, why]) => `; ${id} not read: ${why}`).join('')}`,
     `paid: US$${read.cost.usd.toFixed(4)} for ${read.cost.questions} questions${pages && !Object.keys(read.notRead).length ? `, US$${(read.cost.usd / pages).toFixed(4)} a page; the product says US$${says.toFixed(2)} for these papers before the yes${says < read.cost.usd ? ', TOO LOW' : ''}` : ''}; seconds together ${read.cost.seconds.toFixed(0)}`,
+    ...(person.notJudged ? [`not judged, because the sheet of a long paper does not say what stands there: ${person.notJudged}`] : []),
     ...(read.cost.stopped ? [`STOPPED: ${read.cost.stopped}`] : [])];
   if (counts) return lines.join('\n');
   lines.push(...Object.entries(read.notes).map(([id, note]) => `${id}: the product says "${note}" of it`));
