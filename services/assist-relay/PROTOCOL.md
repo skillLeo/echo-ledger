@@ -1215,13 +1215,16 @@ ours: then our user sees both. Any price is of the same sort as any price, howev
 whatever is counted, any day as any day ("tomorrow", "Tuesday", "March 16"), any hour as any hour, a percent as a percent; a number that
 does not say what it counts may be any of them. It does not matter how far away it stands, which words are between and what the price is
 for: "5000, no wait, 7000", "5000 deposit, I mean 7000" and "5000 riyals and the deposit is 900 riyals" are alike here. What surely counts
-something else takes no yes away ("5000 riyals for 12 months", "5000 riyals and 12 shops"). When the next line is not there yet, the
+something else takes no yes away ("5000 riyals for 12 months", "5000 riyals and 12 shops"); with a word that nobody is sure of it may be a
+price ("no, 70 works", "no, 70 pesos"). A small word that is a number too ("one", "half", "سو") is one here, whatever it means there. In
+ear 1's words a price is no count: "7000 people" is not the 7,000 of "I mean 7000 riyals". An answer of more than 4,000 characters is not
+read. When the next line is not there yet, the
 fact waits for it within the same six seconds, while the others are asked as always; when nobody is left to ask it is `checking`, so
 red, until the line comes. A next line without the number, or none in time, ends it as `not_checked`, still red. A line that was taken
 back is no next line, nor is one that began more than 1.8 seconds after this one: nobody has heard it in the clip. For a line that is half
 a minute old nobody waits. Another number of the same sort is a "no" in any case, also
 with more numbers in the line ("The price for 2 shops is 6000 riyals"), without a coin or with no word of the line ("It costs 6000." to
-"The price is 5000 riyals."), and both stand in the question; not one that counts a thing ("5000 people"). With another number beside
+"The price is 5000 riyals."), and both stand in the question; not one that surely counts a thing ("5000 people", but "So 7000 works" is asked). With another number beside
 it, or without the words of the line, it is no yes for its own value: two engines that write "8000 riyals and 900" do not make 8,000
 clear. When nobody can say which of its numbers is meant ("5000, sorry, 7000", "6000 and 900 riyals", "It costs 6000 or 7000." where
 the ears wrote 5,000), none of them stands in the question, and the ears' value is not clear any more. An engine that gives the times

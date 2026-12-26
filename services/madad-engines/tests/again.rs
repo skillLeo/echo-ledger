@@ -2063,6 +2063,46 @@ fn a_plain_yes_of_the_next_engine_needs_no_next_line() {
     assert_eq!((done.news.state, done.counts.ms, told.len()), (State::Clear, 1_400, 0));
 }
 
+/// The same digits in ear 1's next line are not the other number when they count something else, and they are when it is the same thing.
+#[test]
+fn the_same_digits_of_something_else_in_the_next_line_do_not_count() {
+    let price = ("The price is 5000 riyals.", "The price is 5000 riyals, I mean 7000 riyals.");
+    let workers = ("We need 15 workers.", "We need 15 workers, I mean 50 people.");
+    for ((line, third), next, is_clear) in [
+        (price, "We have 7000 people here.", false),
+        (price, "We have 7000 laptops here.", false),
+        (price, "It takes 7000 days.", false),
+        (price, "I mean 7000.", true),
+        (("The price is 5000 riyals.", "The price is 5000 riyals, I mean 7000 riyals for you."), "I mean 7000 for you.", true),
+        (price, "I mean 7000 dirhams.", false),
+        (workers, "It costs 50 percent more.", false),
+        (workers, "It costs 50 riyals.", false),
+        // A count is a count, whatever each engine calls the thing.
+        (workers, "I mean 50 peoples.", true),
+        (workers, "I mean 50 people.", true),
+        (workers, "I mean 50.", true),
+    ] {
+        let mut bench = Bench::new().engine("groq-whisper", [(700, words(third))]).engine("gpt-transcribe", [(700, words(third))]);
+        bench.sound.next = Some((0, next.to_owned()));
+        let (done, _) = bench.listen(&quiet("en", line));
+        assert_eq!(done.news.state == State::Clear, is_clear, "{third} / {next}: {:?}", done.news);
+    }
+}
+
+/// An engine that writes much more than anybody can say in one clip has made it up. It is not read, so it holds nobody up and says no yes.
+#[test]
+fn an_endless_answer_is_no_yes_and_takes_no_time() {
+    let line = "The price is 5000 riyals.";
+    for (more, is_clear) in [(1, true), (100_000, false)] {
+        let third: &'static str = String::leak(format!("{line} {}", "okay ".repeat(more)));
+        let bench = Bench::new().engine("groq-whisper", [(700, words(third))]).engine("gpt-transcribe", [(700, words(third))]);
+        let began = std::time::Instant::now();
+        let (done, _) = bench.listen(&quiet("en", line));
+        assert_eq!(done.news.state == State::Clear, is_clear, "{more}");
+        assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+    }
+}
+
 /// While the line is awaited nothing more is paid, and what was paid is booked at its real price.
 #[test]
 fn waiting_for_the_next_line_costs_nothing() {

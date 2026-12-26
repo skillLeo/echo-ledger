@@ -314,9 +314,16 @@ fn far(one: (i64, i64), two: (i64, i64)) -> i64 {
     two.0.saturating_sub(one.1).max(one.0.saturating_sub(two.1)).max(0)
 }
 
+/// The longest answer that is read, in characters: twice the longest line of a call. Nobody says more in one clip, so an engine that writes more
+/// has made it up, and reading it would hold up everybody else.
+const LONGEST_ANSWER: usize = 4_000;
+
 /// What an engine heard at the place. `next`: what ear 1 wrote in the next line of this person, `None` as long as nobody knows it.
 pub(super) fn heard_at(place: &Place, written: &Written, next: Option<&str>) -> Result<Heard, NoVote> {
     let text = written.text.as_str();
+    if text.chars().nth(LONGEST_ANSWER).is_some() {
+        return Err(NoVote::Elsewhere);
+    }
     let plain = |vote: Option<Fact>| Heard { vote, is_only_a_no: false };
     let lang = language(&place.language);
     let all = tokens(text, lang);
@@ -656,22 +663,9 @@ fn in_pieces(text: &str, lang: &str) -> Vec<Fact> {
     read(text, Some(lang)).into_iter().filter_map(of_two).collect()
 }
 
-/// Whether right behind the number stands a word that is surely a thing. Another word ("4000 and 5 monthly") says nothing.
+/// Whether right behind the number stands a word that is surely a thing. Another word says nothing: "7000 works" and "7000 laptops" look alike.
 fn counts_a_thing(number: &Fact, text: &str, lang: &str) -> bool {
-    tokens(text, lang).iter().find(|word| word.start as i64 >= number.end).is_some_and(|word| word.gap.trim().is_empty() && is_thing(word, lang))
-}
-
-/// One of the shared list, or a word that ends as many things do.
-fn is_thing(word: &Token, lang: &str) -> bool {
-    const NO_THINGS: &[&str] = &["this", "thanks", "plus", "minus", "less", "unless", "always", "perhaps", "sometimes", "does", "yours", "guys", "ہیں", "میں", "نہیں", "ہوں", "کریں", "دیں", "ملیں"];
-    let ends: &[&str] = match lang {
-        "en" => &["s"],
-        "ar" => &["ات"],
-        "ur" => &["یں", "وں", "یاں"],
-        _ => &[],
-    };
-    let is_many = || word.word.chars().count() > 3 && ends.iter().any(|end| word.word.ends_with(&fold(end, lang)));
-    is_known_thing(word, lang) || is_many() && !is_one_of(NO_THINGS, word, lang)
+    tokens(text, lang).iter().find(|word| word.start as i64 >= number.end).is_some_and(|word| word.gap.trim().is_empty() && is_known_thing(word, lang))
 }
 
 fn is_known_thing(word: &Token, lang: &str) -> bool {
@@ -703,10 +697,7 @@ fn is_alone_there(place: &Place, vote: &Fact, (text, all, line_end): (&str, &[To
     let of_ear = |text: &str| {
         let own = place.ear1.fact.as_ref()?;
         let line = tokens(text, lang);
-        let mut sides = numbers_beside((text, &line), &span(&line, own)?, own, lang).map(|side| side.into_iter().map(|one| one.number).collect::<Vec<_>>());
-        let others = read(text, Some(lang)).into_iter().filter(|other| other.end <= own.start || other.start >= own.end);
-        others.for_each(|other| sides[usize::from(other.start >= own.end)].push(other));
-        Some(sides)
+        Some(numbers_beside((text, &line), &span(&line, own)?, own, lang))
     };
     let line = of_ear(&place.ear1.text).unwrap_or_default();
     let with_next = next.map(|next| of_ear(&format!("{}. {next}", place.ear1.text)).unwrap_or_default());
@@ -721,31 +712,30 @@ fn is_alone_there(place: &Place, vote: &Fact, (text, all, line_end): (&str, &[To
         let whole = wholes.iter().find(|whole| covers(whole, &one.at));
         // "5000 and" in this line and "900 dirhams" in the next one: nobody has said 5,000.
         let is_one = whole.is_some_and(|whole| covers(whole, at));
-        // A "9" somewhere is no "9 days".
-        let is_that = |own: &Fact| sort(own) == sort(&one.number) && (same(own, &one.number) || whole.is_some_and(|whole| !is_one && same(own, whole)));
-        let has_too = |sides: &[Vec<Fact>; 2]| sides[side].iter().any(is_that);
+        // A "9" somewhere is no "9 days", and "7000 people" are not the 7,000 of "I mean 7000 riyals".
+        let is_it = |own: &Beside| same(&own.number, &one.number) && own.may_be(one) || whole.is_some_and(|whole| !is_one && same(&own.number, whole));
+        let is_that = |own: &Beside| sort(&own.number) == sort(&one.number) && is_it(own);
+        let has_too = |sides: &[Vec<Beside>; 2]| sides[side].iter().any(is_that);
         has_too(&line) || one.at.start >= line_end && !is_one && with_next.as_ref().is_none_or(has_too)
     };
     // Said once more it is no other number, unless it has another coin than an ear's.
     let is_ours = |number: &Fact| same(number, vote) && place.facts().all(|(_, reading)| !same(vote, reading) || same(number, reading));
-    let there = numbers_beside((text, all), at, vote, lang);
-    there.iter().enumerate().all(|(side, there)| there.iter().all(|one| is_ours(&one.number) || is_there(side, one)))
+    let this = Beside::new(vote.clone(), at.clone(), all, lang);
+    let [before, behind] = numbers_beside((text, all), at, vote, lang);
+    before.iter().all(|one| !are_alike(one, &this, all, lang) || is_ours(&one.number) || is_there(0, one))
+        && behind.iter().all(|one| !are_alike(&this, one, all, lang) || is_ours(&one.number) || is_there(1, one))
 }
 
-/// A number that may stand in the place of another one, and its words in the answer.
+/// A number of an answer or a line.
 struct Beside {
     number: Fact,
+    /// Its words.
     at: Range<usize>,
+    /// The next word.
+    next: Option<String>,
+    /// That word stands right behind a number without a coin and a unit: it is what is counted, or a verb, or a coin that nobody knows.
+    is_count: bool,
 }
-
-/// Words that part no number from a word that may be a number and may be none ("سو" is a hundred, or "so"): "5000 and then a hundred".
-const JOINS: &[&str] = &[
-    "a", "an", "the", "and", "but", "as", "then", "also", "plus", "with", "another", "more", "extra", "additional", "about", "around", "roughly", "approximately", "nearly", "almost", "maybe", "perhaps", "probably", "only",
-    "just", "exactly", "like", "say", "so", "well", "i", "think", "mean", "guess", "yes", "yeah", "okay", "ok", "uh", "um", "uhm", "er", "erm", "eh", "ah", "hmm", "or", "on", "top", "of", "that", "it", "you", "know", "besides", "addition", "little", "bit", "over", "later",
-    "ثم", "بعدين", "بعدها", "كمان", "أيضا", "برضو", "زائد", "زيادة", "حوالي", "تقريبا", "يمكن", "ربما", "فقط", "بس", "يعني", "حدود", "أكثر", "أو", "آه", "نعم", "طيب", "فوق", "فوقها", "فوقه", "هذا", "هذي", "ذلك", "إلى", "إضافة", "بالإضافة", "علاوة", "الحين",
-    "اور", "پھر", "بھی", "مزید", "جمع", "تقریباً", "تقریبا", "قریب", "قریباً", "شاید", "صرف", "بس", "یعنی", "کوئی", "تو", "یا", "ہاں", "جی", "زیادہ", "اوپر", "سے",
-    "aur", "phir", "bhi", "mazeed", "jama", "taqreeban", "taqriban", "qareeb", "shayad", "sirf", "bas", "yani", "koi", "to", "ya", "haan", "ji", "zyada", "ziada", "upar", "se",
-];
 
 /// Words that part a price from what it is for, also when no coin stands there: "5000 for 12 months", "5000 in 3 parts".
 const PARTS: &[&str] = &["for", "in", "every", "each", "per", "within", "during", "after", "before", "until", "لمدة", "كل", "لكل", "في", "خلال", "بعد", "قبل", "على", "ہر", "فی", "har", "fi"];
@@ -754,24 +744,7 @@ fn is_one_of(list: &[&str], word: &Token, lang: &str) -> bool {
     list.iter().any(|known| fold(known, lang) == word.word)
 }
 
-/// A word that does not part two pieces of a number: one of [`JOINS`], also with an Arabic "and" on it, or a coin.
-fn joins(word: &Token, lang: &str) -> bool {
-    let and = strings(&number_words()["numbers"][lang]["and"]);
-    let rest = and.iter().find_map(|and| word.word.strip_prefix(&fold(and, lang)));
-    let is_coin = || read(&format!("5000 {}", word.text), Some(lang)).iter().any(|fact| fact.kind == "amount");
-    is_one_of(JOINS, word, lang) || rest.is_some_and(|rest| rest.is_empty() || JOINS.iter().any(|known| fold(known, lang) == rest)) || is_coin()
-}
-
-/// "And", also on the word itself in Arabic.
-fn is_and(word: &Token, lang: &str) -> bool {
-    let and = strings(&number_words()["numbers"][lang]["and"]);
-    let begins = |and: &String| lang == "ar" && word.word.strip_prefix(&fold(and, lang)).is_some_and(|rest| rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_digit()) || rest.chars().count() > 2);
-    and.iter().any(|and| fold(and, lang) == word.word || begins(and)) || is_one_of(&["and", "plus", "then", "besides", "زائد", "ثم", "إضافة", "بالإضافة", "پھر", "مزید", "علاوہ", "phir", "with", "together", "مع", "ساتھ", "saath", "sath"], word, lang) || is_one_of(&["or", "أو", "ya"], word, lang)
-        // "يا" calls somebody in Arabic.
-        || lang == "ur" && is_one_of(&["یا"], word, lang)
-}
-
-/// What a number counts.
+/// What a number counts, as far as it is sure.
 #[derive(Debug, PartialEq)]
 enum Of {
     /// Nobody can say it.
@@ -784,15 +757,21 @@ enum Of {
     Thing,
 }
 
-/// A number and its words in the answer.
-struct Counted<'a> {
-    number: &'a Fact,
-    at: Range<usize>,
-}
+impl Beside {
+    fn new(number: Fact, at: Range<usize>, words: &[Token], lang: &str) -> Self {
+        let next = words.get(at.end);
+        let is_count = number.kind == "number" && next.is_some_and(|word| word.gap.trim().is_empty() && !is_like_a_unit(&word.word, lang));
+        Beside { next: next.map(|word| word.word.clone()), number, at, is_count }
+    }
 
-impl Counted<'_> {
-    /// `behind`: the words behind it, up to the next number. `is_parted`: a word of [`PARTS`] stands before it.
-    fn of(&self, behind: &[Token], is_parted: bool, lang: &str) -> Of {
+    /// Whether ear 1 means the same as another engine with these digits. A price is no count, unless both go on with the same word: then one of them
+    /// has left out the coin ("7000 for you", "7000 riyals for you"). A number with nothing behind it is all that ear 1 has understood of either.
+    fn may_be(&self, other: &Beside) -> bool {
+        let is_bare = !self.is_count && self.number.kind == "number";
+        self.is_count == other.is_count || is_bare || self.next.is_some() && self.next == other.next
+    }
+
+    fn of(&self, words: &[Token], lang: &str) -> Of {
         match self.number.kind.as_str() {
             "amount" => Of::Money,
             // "Six years and a half for the money" is no 50 percent.
@@ -801,35 +780,17 @@ impl Counted<'_> {
             "duration" => Of::Duration,
             "time" | "prayer" => Of::Clock,
             "date" | "day" | "weekday" | "month" => Of::Day,
-            "number" if self.number.coin.is_none() => {
-                let Some(word) = behind.first().filter(|word| word.gap.trim().is_empty()) else { return Of::Unknown };
-                // "900 somethings" may be a coin that nobody knows: a big number is a count only when it is a known thing or stands apart.
-                let is_sure = is_parted || self.number.value.num().is_some_and(|value| value < 100.0);
-                // "نو لگیں گے": a verb ends like many things.
-                let is_verb = behind.get(1).is_some_and(|next| is_one_of(&["گے", "گی", "گا"], next, lang));
-                let is_it = is_known_thing(word, lang) || self.is_one_of_something(behind, lang) || is_sure && is_thing(word, lang) && !is_verb && !is_like_a_unit(&word.word, lang);
-                if is_it { Of::Thing } else { Of::Unknown }
-            }
+            "number" if self.number.coin.is_none() && self.is_count && words.get(self.at.end).is_some_and(|word| is_known_thing(word, lang)) => Of::Thing,
             _ => Of::Unknown,
         }
     }
 }
 
-impl Counted<'_> {
-    /// "One moment please", "one more thing": a word and no digit, and nothing behind it that could make a number with it.
-    fn is_one_of_something(&self, behind: &[Token], lang: &str) -> bool {
-        const PARTS_OF_ONE: &[&str] = &["quarter", "third", "ربع", "ثلث", "چوتھائی", "پاؤ", "تہائی"];
-        let is_number = |word: &Token| weak_number(word, self.number, lang).is_some() || read(&word.text, Some(lang)).iter().any(is_counted);
-        let may_be_one = |word: &Token| is_number(word) || is_one_of(PARTS_OF_ONE, word, lang) || is_like_a_unit(&word.word, lang);
-        let next: Vec<&Token> = behind.iter().take(2).take_while(|word| word.gap.trim().is_empty() && !is_and(word, lang)).collect();
-        let is_word = self.number.value.num() == Some(1.0) && !self.number.text.chars().any(char::is_numeric);
-        is_word && next.iter().any(|word| !joins(word, lang)) && !next.into_iter().any(may_be_one)
-    }
-}
-
-/// Things that people rent and buy, and that do not end like many things.
+/// Things that people rent and buy. One that is missing costs a red line for nothing, and only when ear 1 has not written that number.
 const THINGS: &[&str] = &[
-    "shop", "box", "piece", "room", "chair", "worker", "people", "محل", "دكان", "صندوق", "غرفة", "قطعة", "كرسي", "عامل", "عمال", "دکان", "دکانوں", "ڈبہ", "ڈبے", "کمرہ", "کمرے", "مزدور", "لوگ", "آدمی", "پیزز", "پیسز", "dukan", "dukanon", "dukanen", "kamre", "mazdoor", "log",
+    "shop", "box", "piece", "room", "chair", "worker", "people", "part", "payment", "installment", "instalment", "item", "unit", "carton", "bag", "table", "car", "truck", "floor", "apartment", "employee", "guest", "seat", "ticket",
+    "محل", "محلات", "دكان", "دكاكين", "صندوق", "صناديق", "غرفة", "غرف", "قطعة", "قطع", "كرسي", "كراسي", "عامل", "عمال", "دفعات", "سيارات", "شقق",
+    "دکان", "دکانیں", "دکانوں", "ڈبہ", "ڈبے", "کمرہ", "کمرے", "کمروں", "مزدور", "مزدوروں", "لوگ", "آدمی", "کرسیاں", "کرسیوں", "گاڑیاں", "گاڑیوں", "قسطیں", "قسطوں", "پیزز", "پیسز", "dukan", "dukanon", "dukanen", "kamre", "mazdoor", "log",
 ];
 
 /// A coin, a small one ("fils"), hundreds or minutes, or a word that an engine may have written for one ("durhams", "rupies", "minuts").
@@ -850,11 +811,9 @@ fn is_like_a_unit(word: &str, lang: &str) -> bool {
 
 /// Whether one of two numbers may stand in the place of the other one, or be a piece of it: any price for any price, any count for any count, any
 /// day for any day, however much bigger one of them is. A number that says nothing about what it counts may be any of them.
-fn are_alike(first: &Counted<'_>, second: &Counted<'_>, words: &[Token], lang: &str) -> bool {
-    let between = words.get(first.at.end..second.at.start).unwrap_or_default();
-    let is_parted = between.last().is_some_and(|word| is_one_of(PARTS, word, lang));
-    let behind = words.get(second.at.end..).unwrap_or_default();
-    match (first.of(between, false, lang), second.of(behind, is_parted, lang)) {
+fn are_alike(first: &Beside, second: &Beside, words: &[Token], lang: &str) -> bool {
+    let is_parted = second.at.start.checked_sub(1).filter(|before| *before >= first.at.end).is_some_and(|before| is_one_of(PARTS, &words[before], lang));
+    match (first.of(words, lang), second.of(words, lang)) {
         (_, Of::Unknown) | (Of::Unknown, Of::Money) => true,
         // "5000 for 12 months", "4000 and 3 shops": nobody says 4,003 shops like this.
         (Of::Unknown, _) => !(is_parted || first.number.value.num().is_some_and(|one| one >= 1_000.0) && second.number.value.num().is_some_and(|two| two < 10.0)),
@@ -864,35 +823,25 @@ fn are_alike(first: &Counted<'_>, second: &Counted<'_>, words: &[Token], lang: &
     }
 }
 
-/// The numbers before `at` and behind it that are like it ([`are_alike`]).
-fn numbers_beside(answer: (&str, &[Token]), at: &Range<usize>, own: &Fact, lang: &str) -> [Vec<Beside>; 2] {
-    [false, true].map(|is_behind| numbers_on_side(answer, at, own, is_behind, lang))
-}
-
-fn numbers_on_side((text, words): (&str, &[Token]), at: &Range<usize>, own: &Fact, is_behind: bool, lang: &str) -> Vec<Beside> {
-    let part = if is_behind { at.end..words.len() } else { 0..at.start };
-    let (Some(first), Some(last)) = (words.get(part.start), part.end.checked_sub(1).and_then(|k| words.get(k))) else { return Vec::new() };
-    // Without the number beside them: with it the reader says nothing about "1 year and a half".
-    let facts = read(&slice(&text.chars().collect::<Vec<_>>(), first.start, last.end), Some(lang));
-    let covers = |fact: &Fact, word: &Token| fact.start < (word.end - first.start) as i64 && ((word.start - first.start) as i64) < fact.end;
-    let is_known = |k: usize| facts.iter().any(|fact| is_counted(fact) && covers(fact, &words[k]));
-    let its_words = |fact: &Fact| {
-        let mut own = part.clone().filter(|k| covers(fact, &words[*k]));
-        own.next().map(|from| from..own.next_back().unwrap_or(from) + 1)
-    };
-    // A word that may be a number and may be none is one only when nothing but joining words stands between, or an "and" right beside it.
-    let is_joined = |k: usize| {
-        let next = if is_behind { k.checked_sub(1).filter(|next| *next >= at.end) } else { Some(k + 1).filter(|next| *next < at.start) };
-        let mut between = if is_behind { at.end..k } else { k + 1..at.start };
-        next.is_some_and(|next| is_and(&words[next], lang)) || between.all(|k| !is_known(k) && joins(&words[k], lang))
-    };
-    let known = facts.iter().filter(|fact| is_counted(fact)).filter_map(|fact| Some((fact.clone(), its_words(fact)?))).filter(|(fact, its)| !fact.bare || its.len() > 1 || is_joined(its.start));
-    let weak = part.clone().filter(|k| !is_known(*k) && is_joined(*k)).filter_map(|k| Some((weak_number(&words[k], own, lang)?, k..k + 1)));
-    let is_like_it = |number: &Fact, its: &Range<usize>| {
-        let (it, this) = (Counted { number, at: its.clone() }, Counted { number: own, at: at.clone() });
-        if is_behind { are_alike(&this, &it, words, lang) } else { are_alike(&it, &this, words, lang) }
-    };
-    known.chain(weak).filter(|(number, its)| is_like_it(number, its)).map(|(number, at)| Beside { number, at }).collect()
+/// All numbers before `at` and behind it, also a word that may be one and may be none: "one", a half, "سو" (a hundred, or "so"). Ear 1 has written
+/// the same word when it is none.
+fn numbers_beside((text, words): (&str, &[Token]), at: &Range<usize>, own: &Fact, lang: &str) -> [Vec<Beside>; 2] {
+    let letters: Vec<char> = text.chars().collect();
+    [0..at.start, at.end..words.len()].map(|part| {
+        let (Some(first), Some(last)) = (words.get(part.start), part.end.checked_sub(1).and_then(|k| words.get(k))) else { return Vec::new() };
+        // Without the number beside them: with it the reader says nothing about "1 year and a half".
+        let facts = read(&slice(&letters, first.start, last.end), Some(lang));
+        let covers = |fact: &Fact, word: &Token| fact.start < (word.end - first.start) as i64 && ((word.start - first.start) as i64) < fact.end;
+        let sure: Vec<(Fact, Range<usize>)> = facts.into_iter().filter(is_counted).filter_map(|fact| {
+            let mut its = part.clone().filter(|k| covers(&fact, &words[*k]));
+            let from = its.next()?;
+            let to = its.next_back().unwrap_or(from) + 1;
+            Some((fact, from..to))
+        }).collect();
+        let is_known = |k: usize| sure.iter().any(|(_, its)| its.contains(&k));
+        let weak: Vec<_> = part.clone().filter(|k| !is_known(*k)).filter_map(|k| Some((weak_number(&words[k], own, lang)?, k..k + 1))).collect();
+        sure.into_iter().chain(weak).map(|(number, at)| Beside::new(number, at, words, lang)).collect()
+    })
 }
 
 fn is_half(word: &Token, lang: &str) -> bool {
