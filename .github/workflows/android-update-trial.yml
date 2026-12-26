@@ -81,7 +81,7 @@ jobs:
 
       - name: Tools (a sound device, names, the emulator's libraries)
         timeout-minutes: 10
-        run: bash .github/scripts/apt-install.sh dnsmasq-base pulseaudio pulseaudio-utils ffmpeg libpulse0
+        run: bash .github/scripts/apt-install.sh dnsmasq-base pulseaudio pulseaudio-utils ffmpeg libpulse0 psmisc
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
@@ -156,10 +156,15 @@ jobs:
             from.pipe(on);
           }).listen(443, "0.0.0.0");
           JS
+          # Some of GitHub's machines come with a web server of their own running: this machine is ours alone, it goes.
+          sudo ss -ltnp 'sport = :443' | tee port-443.txt
+          sudo systemctl stop apache2 nginx 2> /dev/null || true
+          if [ -n "$(sudo ss -Hltn 'sport = :443')" ]; then sudo fuser -k 443/tcp || true; sleep 2; fi
           sudo nohup "$(command -v node)" proxy.mjs > proxy.log 2>&1 &
           # Every name in the world is this runner, seen from the phone.
           sudo dnsmasq --no-resolv --no-hosts --listen-address=127.0.0.1 --bind-interfaces --address=/#/10.0.2.2
           sleep 2
+          sudo ss -ltnp 'sport = :443'
           curl -fsS --cacert ca.pem --resolve "$host:443:127.0.0.1" -o /dev/null "https://$host/up"
 
       - name: The virtual phone, which hears a made-up conversation
