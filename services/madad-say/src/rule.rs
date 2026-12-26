@@ -86,7 +86,7 @@ fn is_hour(what: &What) -> bool {
 }
 
 /// It says something about the day: also "after Eid" and "in two weeks".
-fn names_day(what: &What) -> bool {
+pub(crate) fn names_day(what: &What) -> bool {
     match what {
         What::Near { what, .. } => !is_prayer(what),
         What::Count { .. } => in_days(what).is_some(),

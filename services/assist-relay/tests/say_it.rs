@@ -1867,6 +1867,62 @@ async fn a_wish_that_tells_a_rule_is_asked_nobody() {
     assert_eq!((call.next().await.json(), claude.times()), (None, 2));
 }
 
+/// The pack says only that there is a rule which it does not hold: "never on Friday or Saturday". Then nothing that was typed leaves,
+/// whatever it says. Everything else goes on: the ready sentences, and what a model writes for a card.
+#[tokio::test]
+async fn while_the_pack_has_a_silent_rule_no_wish_is_asked() {
+    let private = Some(WhyNot::NotShown(Refused::Private));
+    let with = |flag: Value| {
+        let mut pack = pack_with(&json!([]));
+        pack["silent_rule"] = flag;
+        pack
+    };
+    let claude = Claude::says(SAY_AGAIN).await;
+    for flag in [json!(true), json!("yes"), json!(1)] {
+        let mut call = Call::empty(&claude, CENTS);
+        call.open("p_james", "ar", "en");
+        call.pack(&with(flag.clone()));
+        call.line("them-1", "How are you?");
+        for wish in ["how do I tell them friday does not work", "How do I politely say no?", "كيف أشكرهم"] {
+            call.ask_wish(wish);
+            let answer = at_once(call.sayings.next()).await.expect(wish);
+            assert_eq!((answer.json(), answer.why_not(), claude.times()), (None, private, 0), "{flag}: {wish}");
+        }
+    }
+    // An old pack does not have it.
+    for (n, pack) in [pack_with(&json!([])), with(json!(false)), with(json!(null))].iter().enumerate() {
+        let mut call = Call::empty(&claude, CENTS);
+        call.open("p_james", "ar", "en");
+        call.pack(pack);
+        call.line("them-1", "How are you?");
+        call.ask_wish("How do I politely say no?");
+        assert_eq!((text(&call.next().await), claude.times()), (first_line(SAY_AGAIN), n + 1));
+    }
+
+    // The rule is written during the call: "Another" asks nobody any more, and a newer pack without it frees the words again.
+    let claude = Claude::says(SAY_AGAIN).await;
+    let mut call = Call::with(&claude, &json!([]));
+    call.line("them-1", "How are you?");
+    let id = call.ask_wish("How do I politely say no?");
+    assert_eq!((text(&call.next().await), claude.times()), (first_line(SAY_AGAIN), 1));
+    call.pack(&with(json!(true)));
+    call.ask_another(&id);
+    assert_eq!((call.next().await.why_not(), claude.times()), (private, 1));
+    call.pack(&with(json!(false)));
+    call.ask_wish("How do I politely say no?");
+    // The model is asked again. That it says the same once more is another matter.
+    assert_eq!((call.next().await.why_not(), claude.times()), (Some(WhyNot::Same), 2));
+
+    // A card has nothing in it that somebody typed.
+    let claude = Claude::says(KEEP).await;
+    let mut call = Call::with(&claude, &json!([]));
+    call.pack(&with(json!(true)));
+    call.price(4_000);
+    call.ask_card("card-1");
+    assert_eq!((text(&call.next().await), claude.times()), (first_line(KEEP), 1));
+    assert!(!claude.last_call().to_string().contains("silent"), "{}", claude.last_call());
+}
+
 // ---- a kind yes without a day
 
 /// The card that says what a word means, for somebody who may not know it.
