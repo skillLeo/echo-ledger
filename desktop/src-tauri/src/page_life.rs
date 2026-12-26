@@ -52,16 +52,18 @@ fn ends() -> std::sync::MutexGuard<'static, HashMap<String, Ends>> {
 /// What comes next, [`BACK_AFTER`] after a page was loaded again (pure).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
-    /// It is back, or it ended once more and that end is seen to by itself, or this window's page never says it listens.
+    /// It is back, or it ended once more and that end is seen to by itself, or this window's page never says it listens,
+    /// or the window was closed, and what is under its label now is another one.
     Nothing,
     LoadAgain,
     BuildAgain,
 }
 
-/// `tries` is how often it was loaded since it ended, `heard` how often its page had said that it listens then and now.
-pub fn next(tries: u32, heard: Option<(u64, u64)>, ended_again: bool) -> Next {
-    match heard {
-        Some((then, now)) if now <= then && !ended_again => {
+/// `tries` is how often it was loaded since it ended, `standing` which window it was and how often its page had said that
+/// it listens (`lifecycle::standing`), as it ended and now.
+pub fn next(tries: u32, standing: Option<((u64, u64), (u64, u64))>, ended_again: bool) -> Next {
+    match standing {
+        Some((then, now)) if now.0 == then.0 && now.1 <= then.1 && !ended_again => {
             if tries < 2 {
                 Next::LoadAgain
             } else {
@@ -75,7 +77,7 @@ pub fn next(tries: u32, heard: Option<(u64, u64)>, ended_again: bool) -> Next {
 /// The process of `window`'s page ended. Returns at once: the page is never loaded from inside the system's own event.
 pub fn ended<R: Runtime>(window: WebviewWindow<R>) {
     let (end, wait) = ends().entry(window.label().to_string()).or_default().another(Instant::now());
-    let then = crate::lifecycle::heard_from(&window);
+    let then = crate::lifecycle::standing(&window);
     eprintln!("[echoledger] the page of the {} window ended; it is loaded again in {} s", window.label(), wait.as_secs());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(wait).await;
@@ -87,12 +89,12 @@ pub fn ended<R: Runtime>(window: WebviewWindow<R>) {
             tries += 1;
             tokio::time::sleep(BACK_AFTER).await;
             let ended_again = ends().get(window.label()).is_some_and(|ends| ends.count != end);
-            match next(tries, then.zip(crate::lifecycle::heard_from(&window)), ended_again) {
+            match next(tries, then.zip(crate::lifecycle::standing(&window)), ended_again) {
                 Next::Nothing => return,
                 Next::LoadAgain => eprintln!("[echoledger] the page of the {} window is not back after {} s: once more", window.label(), BACK_AFTER.as_secs()),
                 Next::BuildAgain => {
                     eprintln!("[echoledger] the page of the {} window does not come back: the window is built again", window.label());
-                    tauri::async_runtime::spawn_blocking(move || crate::lifecycle::lost(&window));
+                    tauri::async_runtime::spawn_blocking(move || crate::lifecycle::lost(&window, then.map_or(0, |(number, _)| number)));
                     return;
                 }
             }
@@ -105,6 +107,7 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
     #[cfg(windows)]
     {
         let watched = window.clone();
+        let number = crate::lifecycle::standing(window).map_or(0, |(number, _)| number);
         let _ = window.with_webview(move |webview| {
             use webview2_com::Microsoft::Web::WebView2::Win32::{
                 COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
@@ -120,7 +123,7 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
                     ended(window);
                 } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
                     eprintln!("[echoledger] the browser under the {} window ended", window.label());
-                    tauri::async_runtime::spawn_blocking(move || crate::lifecycle::lost(&window));
+                    tauri::async_runtime::spawn_blocking(move || crate::lifecycle::lost(&window, number));
                 }
                 Ok(())
             }));
@@ -132,6 +135,43 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
                 }
             }
         });
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// The window library believes that the main window is off the screen, because [`show_behind`] put it there without it.
+#[cfg(windows)]
+static UNKNOWN_TO_THE_LIBRARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Puts a window on the screen behind all others, without the keyboard. Not by the library, whose show brings it in front.
+pub fn show_behind<R: Runtime>(window: &WebviewWindow<R>) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        #[cfg(target_os = "macos")]
+        if let Ok(pointer) = target.ns_window() {
+            // SAFETY: the window's own NSWindow, on the main thread.
+            let ns_window: &objc2_app_kit::NSWindow = unsafe { &*(pointer as *const objc2_app_kit::NSWindow) };
+            ns_window.orderBack(None);
+        }
+        #[cfg(windows)]
+        if let Ok(own) = target.hwnd() {
+            use windows::Win32::UI::WindowsAndMessaging::{HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos};
+            UNKNOWN_TO_THE_LIBRARY.store(true, std::sync::atomic::Ordering::SeqCst);
+            // SAFETY: EchoLedger's own window, on the thread that owns it.
+            let _ = unsafe { SetWindowPos(own, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let _ = target.show();
+    });
+}
+
+/// The main window came in front. After [`show_behind`] the library hears now that it is on the screen: else it would
+/// take it off with the next change of a style (Maximize), as it did with the captions (`overlay::styles`).
+pub fn main_in_front(window: &tauri::Window) {
+    #[cfg(windows)]
+    if UNKNOWN_TO_THE_LIBRARY.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let _ = window.show();
     }
     #[cfg(not(windows))]
     let _ = window;
@@ -269,13 +309,16 @@ mod tests {
 
     #[test]
     fn a_page_that_does_not_come_back_is_loaded_once_more_and_then_its_window_is_built_again() {
-        assert_eq!(next(1, Some((1, 2)), false), Next::Nothing, "it said that it listens");
-        assert_eq!(next(1, Some((1, 1)), false), Next::LoadAgain);
-        assert_eq!(next(2, Some((1, 1)), false), Next::BuildAgain);
-        assert_eq!(next(2, Some((1, 2)), false), Next::Nothing);
+        let (silent, back) = (Some(((1, 1), (1, 1))), Some(((1, 1), (1, 2))));
+        assert_eq!(next(1, back, false), Next::Nothing, "it said that it listens");
+        assert_eq!(next(1, silent, false), Next::LoadAgain);
+        assert_eq!(next(2, silent, false), Next::BuildAgain);
+        assert_eq!(next(2, back, false), Next::Nothing);
+        // Closed and opened again meanwhile: the new window is not judged by the old one's page.
+        assert_eq!(next(1, Some(((1, 1), (2, 1))), false), Next::Nothing);
         // Two ends at once: only the later one goes on, so no window is built twice.
-        assert_eq!(next(1, Some((1, 1)), true), Next::Nothing);
-        assert_eq!(next(2, Some((1, 1)), true), Next::Nothing);
+        assert_eq!(next(1, silent, true), Next::Nothing);
+        assert_eq!(next(2, silent, true), Next::Nothing);
         assert_eq!(next(1, None, false), Next::Nothing, "a window whose page never says it, or one that is gone");
         // Both steps fit into what the smoke test waits.
         assert!(BACK_AFTER * 2 < crate::smoke::BACK_WITHIN);
@@ -288,7 +331,7 @@ mod tests {
         assert!(window[..window.find("\n}\n").unwrap()].contains("crate::page_life::watch(&window);"), "the one place where windows are built");
         let own = include_str!("page_life.rs");
         let watch = &own[own.find("pub fn watch<").unwrap()..own.find("pub enum Under").unwrap()];
-        for step in ["add_ProcessFailed(", "ended(window)", "crate::lifecycle::lost(&window)"] {
+        for step in ["add_ProcessFailed(", "ended(window)", "crate::lifecycle::lost(&window, number)"] {
             assert!(watch.contains(step), "{step}");
         }
         let lib = include_str!("lib.rs");

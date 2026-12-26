@@ -466,6 +466,8 @@ pub fn drive(app: tauri::AppHandle) {
         // The pages die while a recording runs: it goes on, and they come back. What is wrong is said now and ends the test
         // after the checks below, so one run says everything.
         let outlived = recording_outlives_its_pages(&app, &dir, &labels);
+        // As the person opens it: for the checks below it is in front again.
+        lifecycle::show_main(&app);
         match &outlived {
             Ok(told) => say(&format!("ok: {told}")),
             Err(problem) => say(&format!("failed: {problem}")),
@@ -626,10 +628,15 @@ fn recording_outlives_its_pages(app: &tauri::AppHandle, dir: &Path, labels: &[&'
         let back = wait_for(&before, false, "the pages' processes ended")?;
         told.push(format!("{ended} and then {again} page processes ended, every page back after {} ms", back.as_millis()));
         if cfg!(windows) {
-            let before = heard();
+            let main_in_front = || app.get_webview_window(MAIN).is_some_and(|main| main.is_focused().unwrap_or(false));
+            let (before, was_in_front) = (heard(), main_in_front());
             kill(Under::Browser)?;
             let back = wait_for(&before, false, "the browser's process ended")?;
-            told.push(format!("the browser's process ended, every window built again after {} ms", back.as_millis()));
+            std::thread::sleep(ON_SCREEN_AFTER);
+            if !was_in_front && main_in_front() {
+                return Err("the main window was behind another one, and came back in front of it".into());
+            }
+            told.push(format!("the browser's process ended, every window built again after {} ms, the main one {}", back.as_millis(), if was_in_front { "was in front" } else { "behind the others as before" }));
         }
         wait_for(&heard(), true, "the pages came back and were asked once more")?;
         Ok(told)

@@ -1413,7 +1413,12 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         // A recording's window in front, or not: while one is, the menu bar's commands on the main window's chosen
         // recordings wait (native_menu::picked).
-        WindowEvent::Focused(on) => recording_window::focused(window.label(), *on),
+        WindowEvent::Focused(on) => {
+            recording_window::focused(window.label(), *on);
+            if *on && window.label() == lifecycle::MAIN {
+                page_life::main_in_front(window);
+            }
+        }
         WindowEvent::Destroyed => {
             recording_window::focused(window.label(), false);
             privacy::destroyed(window.app_handle(), window.label());
