@@ -700,19 +700,24 @@ async fn the_file_is_read_before_the_first_line() {
 #[tokio::test]
 async fn a_file_that_comes_after_the_ticket_is_over_stays_here() {
     let world = World::simple().await;
-    world.switch(|rows| rows["asks"]["keep_warm"] = json!({"models": [assist_relay::checks::look::MODEL], "timeout_ms": 2_000, "most_asks": 60, "most_cents": 30}));
+    world.switch(|rows| {
+        rows["asks"]["keep_warm"] = json!({"models": [assist_relay::checks::look::MODEL], "timeout_ms": 2_000, "most_asks": 60, "most_cents": 30});
+        rows["asks"]["sentence"] = json!({"models": [assist_relay::checks::say::MODEL], "timeout_ms": 1_500, "most_asks": 1_000, "most_cents": 100});
+    });
     world.files.takes_ms.store(3_500, Ordering::SeqCst);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock").as_secs() as i64;
     // Half a minute more is always allowed.
-    let mut app = world.relay.open(&CallClaims { iat: now - 600, exp: now - 28, ..james() }).await.expect("a place");
+    let mut app = world.relay.open(&CallClaims { iat: now - 600, exp: now - 28, rights: Some(["checks", "sentences"].map(String::from).to_vec()), ..james() }).await.expect("a place");
     app.say("call.state", state(Some("p_james"))).await;
-    say_price(&mut app, 1, 12_000).await;
+    // The rules alone make a card of it when the file is here, and a card wants a sentence.
+    say_price(&mut app, 1, 7_100).await;
     app.stay(A_MOMENT).await;
     assert_eq!((world.files.times(), world.model.times()), (1, 1), "the line was asked about while there was a ticket");
     let came = app.stay(Duration::from_secs(3)).await;
     assert_eq!(came.last().map(|last| last["reason"].clone()), Some(json!("ticket_refused")), "{came:?}");
     sleep(Duration::from_millis(2_000)).await;
-    assert_eq!(world.model.times(), 1, "and nothing after it");
+    assert_eq!(world.files.times(), 1);
+    assert_eq!((world.model.times(), world.model.wrote_for()), (1, vec![]), "and nothing after it");
 }
 
 // ---- what our user answers

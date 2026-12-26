@@ -813,7 +813,7 @@ impl CallChecks {
 
     /// Asks for a sentence, when the ticket allows one and the checks are on.
     fn ask_for(&mut self, reason: say::Reason) -> Option<SayId> {
-        if !self.may_write || !self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::On) {
+        if self.no_ticket || !self.may_write || !self.state.as_ref().is_some_and(|(state, _)| state.checks == record::Checks::On) {
             return None;
         }
         let at_once = matches!(reason, say::Reason::NoDay { .. });
@@ -889,7 +889,7 @@ impl CallChecks {
 
     /// "What did I miss?", pressed at `at_ms` of the recording.
     fn ask_missed(&mut self, command_id: String, at_ms: u64) {
-        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.may_write && state.checks == record::Checks::On) else { return };
+        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.may_write && !self.no_ticket && state.checks == record::Checks::On) else { return };
         let began = self.began.unwrap_or_else(Instant::now);
         let asker = Asker::new(self.door.clone(), self.kit.look.books(), &self.whose.call, began);
         self.minute.ask(Some(&asker), &self.kit.look, at_ms, &state.sides.me.lang);
