@@ -10,8 +10,8 @@
 //   asked     the only lines that the second ear may be asked about, as it says how long to wait. The others are counted as lines
 //             that the limit held back: nothing of them was sent, and they cost nothing
 //   asleep    where the computer sleeps, and how long: the recording stands still, the time of day does not
-//   lost      lines that were said while the live engine was away
-//   late      lines whose first words were said then
+//   late      lines that were said, or whose first words were said, while the live engine was away: the app keeps that sound, and the
+//             next stream hears it, so they come later
 //   open      lines that the live engine had not finished when it went away: they end there, up to a second later
 //   starts    so often the live streams start
 //   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
@@ -65,8 +65,7 @@ export const FAULTS = {
   'soniox-away': {
     says: 'the live engine is away for 5 s, while line 3 is said',
     happens: [[8_300, ({ toSoniox }) => toSoniox.pull()], [13_200, ({ toSoniox }) => toSoniox.mend()]],
-    lost: [3],
-    late: [4],
+    late: [3, 4],
     open: [2],
     starts: 2,
   },
@@ -94,8 +93,7 @@ export const FAULTS = {
     says: 'the computer sleeps for 60 s between lines 3 and 4',
     happens: [[ASLEEP.at_ms, (machine) => machine.sleep(ASLEEP.ms)]],
     asleep: ASLEEP,
-    lost: [4],
-    late: [5],
+    late: [4, 5],
     // It ends when the computer is awake again, a minute after it was said. By our own rule no ear opens a doubt so late
     // (services/madad-record/src/keeper.rs, `passed`): the line stands at once, and its number says that nobody checked it.
     open: [3],
@@ -113,11 +111,12 @@ export const FAULTS = {
     says: 'the next live stream does not open before the grant of the old one is over',
     happens: [[30_000, ({ toSoniox }) => toSoniox.slow(40_000)], [61_000, ({ toSoniox }) => toSoniox.slow(0)]],
     late: said(57_000, 72_000),
+    starts: 4, // also the one that never opened
   },
   'change-refused': {
     ...TWO_CHANGES,
     says: 'the live engine refuses the next stream, once',
-    happens: [[30_000, ({ companies }) => companies.fail(LIVE_ENGINE, 'busy', { times: 2 })]],
+    happens: [[30_000, ({ companies }) => companies.fail(LIVE_ENGINE, 'busy', { times: 1 })]],
     late: said(57_000, 72_000),
   },
   'change-old-dies': {
@@ -125,6 +124,7 @@ export const FAULTS = {
     says: 'the old live stream breaks while the next one still opens',
     happens: [[30_000, ({ toSoniox }) => toSoniox.slow(8_000)], [43_000, ({ toSoniox }) => { toSoniox.slow(0); toSoniox.cut(); }]],
     late: said(41_000, 56_000),
+    starts: 4, // also the one that never opened
   },
   'change-busy': {
     ...TWO_CHANGES,

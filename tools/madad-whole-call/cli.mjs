@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CALLS, readCall, TEST_CALL } from './call.mjs';
-import { checksOf, MISSING, table, timeTable } from './checks.mjs';
+import { checksOf, table, timeTable } from './checks.mjs';
 import { earsAway, FAULTS } from './faults.mjs';
 import { build, Machine, timesIn } from './machine.mjs';
 import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
@@ -46,7 +46,7 @@ const MOST_USD = '0.50';
 
 const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai,groq]
   build      builds the two Rust programs, and plays nothing
-  run        plays the calls and says what came of them; exit code 0 when only what is known to be missing is missing
+  run        plays the calls and says what came of them; exit code 0 when all of it is right
   start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
              --real soniox,groq,anthropic the keys come on standard input, a line for each company: soniox=<key>. Without
              "anthropic" the checking model pretends. AssemblyAI (soniox,assemblyai,groq,anthropic) hears a line again only with
@@ -153,7 +153,6 @@ async function play(call, fault, place) {
     console.log([
       `\n=== ${call.name}, ${fault}: ${says}`, `${call.title}: ${call.lines.length} lines, ${(call.duration_ms / 1000).toFixed(0)} s, in ${place}`,
       timeTable(times), '', table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])]), '',
-      ...checks.filter(({ state }) => state === 'missing').map(({ name }) => `missing: ${name}: ${MISSING[name]}`),
     ].join('\n'));
     return checks.some(({ state }) => state === 'wrong');
   } finally {

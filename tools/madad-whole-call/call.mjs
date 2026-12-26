@@ -10,6 +10,8 @@ export const RATE = 16_000;
 /** One wave of the tone is 32 samples, and every one of them has a sample at its very top. */
 const WAVE = 32;
 const LOUDER_BY = 1000;
+/** A voice comes and goes; one that stops at its loudest is a hole in the sound for the app (services/madad-sound/src/measured.rs). */
+const FADES_MS = 20;
 /** Opus makes a tone a little louder or quieter: up to 1.4% was seen. The lines are further apart than twice this. */
 const AFTER_OPUS = 0.03;
 const MOST_LINES = 16;
@@ -61,7 +63,8 @@ export function tapeOf(call, side) {
   const tape = new Int16Array((call.duration_ms * RATE) / 1000);
   for (const line of call.lines.filter((one) => one.side === side)) {
     const from = (line.start_ms * RATE) / 1000;
-    for (let i = 0; i < (line.ms * RATE) / 1000; i++) tape[from + i] = Math.round(line.loudness * Math.sin((2 * Math.PI * i) / WAVE));
+    const [samples, fades] = [(line.ms * RATE) / 1000, (FADES_MS * RATE) / 1000];
+    for (let i = 0; i < samples; i++) tape[from + i] = Math.round(line.loudness * Math.min(1, i / fades, (samples - i) / fades) * Math.sin((2 * Math.PI * i) / WAVE));
   }
   return Buffer.from(tape.buffer);
 }

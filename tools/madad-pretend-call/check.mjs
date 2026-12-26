@@ -363,8 +363,10 @@ class Check {
     if (type === 'line.words') return;
     this.limits.delete(`${id} ends`);
     if (type === 'line.final') {
-      this.must(`${id} settled`, LIMIT.settled, 'limit', `${id} is not settled 1.5 s after its end`, end);
-      if (translation?.state === 'moving') this.must(`${id} translation`, LIMIT.untranslated, 'limit', `${id}: 6.0 s after its end nobody says whether it has a translation`, end);
+      // Words that a break held up come later than that: then the line is settled in the moment in which it ends.
+      const since = (limit) => Math.max(end, this.now - limit);
+      this.must(`${id} settled`, LIMIT.settled, 'limit', `${id} is not settled 1.5 s after its end`, since(LIMIT.settled));
+      if (translation?.state === 'moving') this.must(`${id} translation`, LIMIT.untranslated, 'limit', `${id}: 6.0 s after its end nobody says whether it has a translation`, since(LIMIT.untranslated));
     }
     if (type === 'line.settled') {
       this.limits.delete(`${id} settled`);

@@ -19600,6 +19600,327 @@
      "dirham"
     ]
    ]
+  },
+  {
+   "id": "R1514",
+   "lang": "ur",
+   "text": "بروچیوٹ ٹو ہنڈرڈ اینڈ ففٹی تھاؤزن ریلز پر پڑے گا",
+   "facts": [
+    [
+     "amount",
+     250000,
+     "riyal"
+    ]
+   ],
+   "note": "one number, with the English \"and\""
+  },
+  {
+   "id": "R1515",
+   "lang": "ur",
+   "text": "اینڈ میں بتائیں گے",
+   "facts": [],
+   "note": "\"in the end\""
+  },
+  {
+   "id": "R1516",
+   "lang": "ur",
+   "text": "پروجیکٹ 8 ہفتے سے ڈیلے ہے",
+   "facts": [
+    [
+     "duration",
+     8,
+     "week"
+    ]
+   ],
+   "note": "\"delay\", not \"daily\""
+  },
+  {
+   "id": "R1517",
+   "lang": "ur",
+   "text": "پروجیکٹ کے 500 روپے ڈیلے ہیں",
+   "facts": [
+    [
+     "amount",
+     500,
+     "rupee"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ]
+   ],
+   "note": "right behind a price it is \"daily\""
+  },
+  {
+   "id": "R1518",
+   "lang": "ur",
+   "text": "پرافٹ میں 16% میرا ہے، فیصد پارٹنر کا، باقی ری انویسٹ۔",
+   "facts": [
+    [
+     "percent",
+     16,
+     null
+    ],
+    [
+     "number",
+     "فیصد",
+     null
+    ]
+   ],
+   "note": "its number is lost"
+  },
+  {
+   "id": "R1519",
+   "lang": "ar",
+   "text": "المستأجر ما دفع إيجار شهر 7، وكل ما كلمته يقول بعدين.",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "month",
+     "7",
+     null
+    ]
+   ],
+   "note": "\"whenever I called\" has no \"not\""
+  },
+  {
+   "id": "R1520",
+   "lang": "ar",
+   "text": "غير لي الحجز من 7 يونيو إلى 17 مارس",
+   "facts": [
+    [
+     "date",
+     "7-6",
+     null
+    ],
+    [
+     "date",
+     "17-3",
+     null
+    ]
+   ],
+   "note": "\"change the booking for me\""
+  },
+  {
+   "id": "R1521",
+   "lang": "ar",
+   "text": "كود الباب 03791، ولا تعطيه أحد.",
+   "facts": [
+    [
+     "code",
+     "03791",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "\"and do not give it to anyone\""
+  },
+  {
+   "id": "R1522",
+   "lang": "ar",
+   "text": "ولا محل يعطيك هالسعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "\"no shop gives you this price\""
+  },
+  {
+   "id": "R1523",
+   "lang": "ar",
+   "text": "تبي تاخذه ولا تخليه؟",
+   "facts": [],
+   "note": "\"or\""
+  },
+  {
+   "id": "R1524",
+   "lang": "ar",
+   "text": "ماشي خصم عندنا. السعر 300,000 ريال",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     300000,
+     "riyal"
+    ]
+   ],
+   "note": "\"there is no discount with us\""
+  },
+  {
+   "id": "R1525",
+   "lang": "ar",
+   "text": "ماشي، الخصم عندنا. السعر 300,000 ريال",
+   "facts": [
+    [
+     "amount",
+     300000,
+     "riyal"
+    ]
+   ],
+   "note": "\"okay\""
+  },
+  {
+   "id": "R1526",
+   "lang": "ar",
+   "text": "يأخذ 6 أسابيع، أقل ممكن.",
+   "facts": [
+    [
+     "duration",
+     6,
+     "week"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "less is not possible, with its \"not\" in the م"
+  },
+  {
+   "id": "R1527",
+   "lang": "ar",
+   "text": "عطني أقل سعر ممكن",
+   "facts": []
+  },
+  {
+   "id": "R1528",
+   "lang": "ur",
+   "text": "یہ نہ 550 ریال کا ہے نہ 73,000 روپے کا۔",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     550,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "amount",
+     73000,
+     "rupee"
+    ]
+   ],
+   "note": "\"neither nor\""
+  },
+  {
+   "id": "R1529",
+   "lang": "ur",
+   "text": "یہ 550 ریال کا ہے نہ؟",
+   "facts": [
+    [
+     "amount",
+     550,
+     "riyal"
+    ]
+   ],
+   "note": "\"isn't it\""
+  },
+  {
+   "id": "R1530",
+   "lang": "ur",
+   "text": "ٹیوشن والے گھنٹے کے 26,000 ریال لیں گے",
+   "facts": [
+    [
+     "per",
+     "hour",
+     null
+    ],
+    [
+     "amount",
+     26000,
+     "riyal"
+    ]
+   ],
+   "note": "\"the tutors\", each hour"
+  },
+  {
+   "id": "R1531",
+   "lang": "ur",
+   "text": "آنے والے گھنٹے کے 26,000 ریال لیں گے",
+   "facts": [
+    [
+     "amount",
+     26000,
+     "riyal"
+    ]
+   ],
+   "note": "\"of the coming hour\""
+  },
+  {
+   "id": "R1532",
+   "lang": "ar",
+   "text": "الفلايت توصل ماي فورت",
+   "facts": [
+    [
+     "date",
+     "4-5",
+     null
+    ]
+   ],
+   "note": "\"May fourth\" in Arabic letters"
+  },
+  {
+   "id": "R1533",
+   "lang": "ur",
+   "text": "ولید کو بھی بلا لیں",
+   "facts": [],
+   "note": "\"invite\", and not \"without\""
+  },
+  {
+   "id": "R1534",
+   "lang": "ar",
+   "text": "البرومو كود 03607 مشغال",
+   "facts": [
+    [
+     "code",
+     "03607",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "مو شغال, written as one word"
+  },
+  {
+   "id": "R1535",
+   "lang": "ar",
+   "text": "الـitem move available",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "موب, \"not\", in English letters"
   }
  ],
  "compare": [

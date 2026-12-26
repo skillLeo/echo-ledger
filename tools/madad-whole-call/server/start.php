@@ -10,6 +10,7 @@ declare(strict_types=1);
 */
 
 use App\Services\Assist\RelayHealth;
+use App\Services\Usage\SttGrants;
 use App\Stt\SonioxFallback;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\LoadConfiguration;
@@ -38,6 +39,12 @@ return (static function (): Application {
         // As if all that is still to do at these companies were done, with a paid plan at each: what is done today stands in
         // config/madad.php, and with it no engine is open or only a few lines a minute are heard again.
         config(['madad.MA-14a.to_do' => []]);
+        // One person may start so many streams in the time of one grant. The app of a call with short grants starts them more often by
+        // as much as its grants are shorter, and the server knows nothing of that: it gives its usual time.
+        $grant = (int) getenv('MADAD_GRANT_S');
+        if ($grant > 0) {
+            config(['madad.MA-06a.streams_per_person' => intdiv(config('madad.MA-06a.streams_per_person') * SttGrants::MAX_SESSION_SECONDS, $grant)]);
+        }
         $real = array_filter(explode(',', (string) getenv('MADAD_REAL')));
         if (! in_array('groq', $real, true)) {
             config(['madad.MA-14a.limits.groq' => ['a_minute' => 400, 'a_day' => 20_000]]);

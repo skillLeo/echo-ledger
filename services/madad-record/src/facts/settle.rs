@@ -332,6 +332,15 @@ fn same_piece(a: (&Text, &Piece), b: (&Text, &Piece)) -> bool {
     }
 }
 
+/// The other ear wrote the same word between the same two words, and only a comma makes a "not" of it: "03791، ولا تعطيه" and
+/// "03791 ولا تعطيه". Both have heard it.
+fn stands_in(piece: &Piece, own: &Text, other: &Text) -> bool {
+    let (first, end) = own.words_at(piece.at);
+    let word = |text: &Text, n: Option<usize>| n.and_then(|n| text.words.get(n)).map(|token| token.word.clone());
+    let row = |text: &Text, n: usize| [n.checked_sub(1), Some(n), Some(n + 1)].map(|n| word(text, n));
+    end == first + 1 && (0..other.words.len()).any(|n| row(other, n) == row(own, first))
+}
+
 impl Pair<'_> {
     fn compare(&self, heard: &Heard) -> Outcome {
         let mut both = self.the_same(heard);
@@ -345,18 +354,18 @@ impl Pair<'_> {
         self.values(heard, &mut left, &mut right, &mut open);
         // A "no" that is said twice needs its partner once. A "not" that the other ear has nowhere is a doubt, also where the shared rules
         // see none because that ear wrote a word there that may hold one: nobody has heard it a second time.
-        let nowhere = |piece: &Piece| piece.kind == "not" && !both.iter().any(|(i, _)| self.ones[*i].kind == "not");
+        let nowhere = |piece: &Piece, own: &Text, other: &Text| piece.kind == "not" && !both.iter().any(|(i, _)| self.ones[*i].kind == "not") && !stands_in(piece, own, other);
         let mut alone = Vec::new();
         for i in (0..self.ones.len()).filter(|i| left[*i]) {
             let differs = heard.differs.iter().filter_map(|d| d.first.as_ref());
-            if self.settled(&self.ones[i], differs) && !nowhere(&self.ones[i]) {
+            if self.settled(&self.ones[i], differs) && !nowhere(&self.ones[i], &self.one, &self.two) {
                 alone.push(i);
             } else {
                 open.push((Side::Fact(i), Side::Nothing));
             }
         }
         let second = |j: &usize| self.settled(&self.twos[*j], heard.differs.iter().filter_map(|d| d.second.as_ref()));
-        open.extend((0..self.twos.len()).filter(|j| right[*j] && (!second(j) || nowhere(&self.twos[*j]))).map(|j| (Side::Nothing, Side::Fact(j))));
+        open.extend((0..self.twos.len()).filter(|j| right[*j] && (!second(j) || nowhere(&self.twos[*j], &self.two, &self.one))).map(|j| (Side::Nothing, Side::Fact(j))));
         Outcome { both, open, alone }
     }
 

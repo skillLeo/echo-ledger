@@ -262,7 +262,7 @@ fact:  held ─► clear
 | `checking` | the ears do not agree, listen again runs | red word, red wavy line, "Listening again" |
 | `ask` | still open after the last try, any kind except `word` | both readings, red wavy line, the question |
 | `unsure` | a `word` that stayed open. No question | red word, red wavy line; "Not heard clearly" only when pointed at |
-| `not_checked` | one ear is not enough for this fact, and no second one answered, or its line was cut off. Never used | grey, "Not checked"; white while `checks` is `paused` or `off`, but never in a line with `cut` |
+| `not_checked` | one ear is not enough for this fact, and no second one answered; or its quiet check had begun and did not say yes; or its line was cut off. Never used | grey, "Not checked"; white while `checks` is `paused` or `off`, but never in a line with `cut` |
 
 - **Only facts are painted by their state.** The words around them are grey after `stable` while the person speaks and white from `line.final` on, so no
   line goes white, grey and white again. The state of the line is there for the parts that use it.
@@ -294,7 +294,11 @@ fact:  held ─► clear
   fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, never red, and never clear by itself. Only our user's Listen again opens it.
 - **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
   `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it or
-  one ear is enough for it, otherwise `not_checked`, also when no answer came in time.
+  one ear is enough for it, otherwise `not_checked`, also when no answer came in time. But once its quiet check has begun, only a yes of that check
+  makes it `clear`: two ears that agree on a word that was hard to hear may both be wrong. Without that yes it is `not_checked`, also with `ears: 2`.
+- **Two `held` facts may be one number.** Ear 1 wrote "5000 and 600", and ear 2 heard 5,600. Then all but one of the pieces go from `facts`: at
+  `line.settled`, or in the message about the one that stays. That one keeps its id, and its `in_heard` covers the words of all of them. Only a `number`
+  or an `amount`, and only while every piece is `held`, so nobody has used one. Every other fact of a finished line stays in it.
 - **A value that the rules cannot read for sure is never `clear` by hearing the same again.** "8-1000 riyals", written so by both ears, ends as
   `not_checked`, like a number without a value, unless a later listening hears one that can be read.
 - From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
@@ -305,7 +309,7 @@ fact:  held ─► clear
 | From | To | Limit |
 |---|---|---|
 | a word is spoken | it is in a `line.words` | 0.8 s for 95 of 100 |
-| the line ends | `line.settled` | 1.2 s for 95 of 100, 1.5 s at most |
+| the line ends | `line.settled` | 1.2 s for 95 of 100, 1.5 s at most. Words that a break held up come later: then in the moment of `line.final` |
 | the line ends | the translation is `settled` | 2.0 s, or 3.0 s when a word changed; 6.0 s at most while it is empty |
 | `held` | another state | 6.0 s at most, then it ends as said above |
 | `checking` | `clear`, `ask` or `unsure` | 2.5 s for half of them, 6.0 s at most |

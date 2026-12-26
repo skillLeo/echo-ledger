@@ -1,5 +1,4 @@
-// What must be true of a call that went the whole way. Each check is one row of the table: `ok`, `wrong`, or `missing` when
-// the part that does it is not built or not joined yet; then the row says which one.
+// What must be true of a call that went the whole way. Each check is one row of the table: `ok` or `wrong`.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,13 +24,11 @@ const BOTH_SAID_YES = 9;
 /** What Groq takes for a clip, in millionths of a dollar: 0.111 USD an hour, and at least 10 s (console.groq.com/docs/model/whisper-large-v3). */
 const priceOf = (ms) => (Math.max(ms, 10_000) * 111_000) / 3_600_000;
 
-/** What is known to be missing today, and where it belongs. Anything else that is not true is wrong. */
-export const MISSING = {
-  'a line said while the live engine is away': 'the app opens its streams again 5 s after they broke, and nobody hears what was said in between (desktop/src-tauri/src/stt)',
-};
-
 const sumOf = (rows, name) => rows.reduce((sum, row) => sum + Number(row[name]), 0);
 const seconds = (ms) => (ms === undefined ? '-' : (ms / 1000).toFixed(2));
+
+/** The words of a line that is there again come behind the message that takes the first one away. */
+const AT_ONCE_MS = 50;
 
 /** What happened to each line, by the call's own clock. */
 export function timesOf(call, bytes) {
@@ -45,6 +42,7 @@ export function timesOf(call, bytes) {
     row.count[type] = (row.count[type] ?? 0) + 1;
     if (data.line) row.line = data.line;
     if (type === 'line.words') row.words_at ??= at_ms;
+    if (type === 'line.gone') row.gone_at = at_ms;
     if (type === 'line.final') Object.assign(row, { final_at: at_ms, final: data.line });
     if (type === 'line.settled' && row.settled_at === undefined) Object.assign(row, { settled_at: at_ms, changed: data.changed });
     // The translation stands since the last time it stopped moving.
@@ -55,7 +53,11 @@ export function timesOf(call, bytes) {
       row.red = red;
     }
   }
-  const inOrder = [...rows.values()].sort((a, b) => (a.line?.start_ms ?? 0) - (b.line?.start_ms ?? 0));
+  const all = [...rows.values()].sort((a, b) => (a.line?.start_ms ?? 0) - (b.line?.start_ms ?? 0));
+  // A line that a stream left behind when it broke goes in the moment in which the next stream, which hears the same sound, has it whole.
+  const isHeardAgain = (row) => row.line?.cut && all.some((other) => other !== row && !other.gone_at && other.line?.side === row.line.side
+    && other.line.start_ms === row.line.start_ms && Math.abs(other.words_at - row.gone_at) <= AT_ONCE_MS);
+  const inOrder = all.filter((row) => !(row.gone_at && isHeardAgain(row)));
   const rowOf = (line) => inOrder.find(({ line: row }) => row?.side === line.side && row.start_ms < line.end_ms && (row.end_ms ?? Infinity) > line.start_ms);
   return { messages, rows: inOrder, said: call.lines.map((line) => ({ line, row: rowOf(line) })) };
 }
@@ -130,7 +132,7 @@ function cardsOf({ call, times: { messages, said }, file }) {
 /** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
 export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, asleep, heard = [], own = [] }) {
   const checks = [];
-  const add = (name, faults, good) => checks.push({ name, state: faults.length ? (MISSING[name] ? 'missing' : 'wrong') : 'ok', says: faults.length ? faults.join('; ') : good });
+  const add = (name, faults, good) => checks.push({ name, state: faults.length ? 'wrong' : 'ok', says: faults.length ? faults.join('; ') : good });
   const { errors, messages } = checkCall(bytes, { asleep });
   add('the messages follow the contract', errors.slice(0, 5).map(({ line, rule, text }) => `row ${line}: ${rule}: ${text}`), `${messages} messages`);
   add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
@@ -247,15 +249,18 @@ export function waitOf({ asked, clips, lines, tries, held, sound_ms }) {
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
   const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep } = fault;
   const linesOf = (which = []) => (typeof which === 'function' ? which(call) : which);
-  const [by_one, may_be_late, lost, were_open] = [fault.one_ear, fault.late, fault.lost, fault.open].map(linesOf);
-  const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
+  const [by_one, may_be_late, were_open] = [fault.one_ear, fault.late, fault.open].map(linesOf);
   const times = timesOf(call, bytes);
   const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, starts, asleep });
   const { said, rows } = times;
+  // Where the sound moves to the next stream, the app and not ear 1 ends the line. Such a line is never clear (docs/MADAD_CONTRACT.md, `cut`), so
+  // nobody has to hear it again, and what is heard of it may be a part.
+  const cut = said.filter(({ row }) => row?.line?.cut).map(({ line }) => line.n);
+  const one_ear = [...by_one, ...cut, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
 
   const faultsOfLines = said.flatMap(({ line, row }) => {
     if (stays.includes(line.n)) return row ? [`line ${line.n} was heard while our user was muted`] : [];
-    if (!row) return lost.includes(line.n) ? [] : [`line ${line.n} is not there`];
+    if (!row) return [`line ${line.n} is not there`];
     const heard = row.final?.heard?.text;
     return [
       row.final?.side !== line.side && `line ${line.n} is on the side of ${row.final?.side}`,
@@ -265,7 +270,12 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
     ].filter(Boolean);
   });
   add('every line is there once', [...faultsOfLines, ...(rows.length === said.filter(({ row }) => row).length ? [] : [`${rows.length} lines for ${said.length} that were said`])], `${rows.length} lines, on their sides, in their order`);
-  if (lost.length) add('a line said while the live engine is away', said.filter(({ line, row }) => !row && lost.includes(line.n)).map(({ line }) => `line ${line.n} is in no caption`), 'it came later');
+
+  const sides = ['me', 'them'].map((side) => said.filter(({ line }) => line.side === side && cut.includes(line.n)).length);
+  add('a change of the streams cuts one line at most', [
+    ...sides.filter((count) => count > starts - 1).map((count) => `${count} lines of one side for ${starts - 1} changes`),
+    ...said.filter(({ row }) => row?.line?.cut && row.line.state === 'clear').map(({ line }) => `line ${line.n} was cut and is clear`),
+  ], cut.length ? `lines ${cut.join()}, none of them clear` : 'none in this call');
 
   const late = said.filter(({ line, row }) => row && !may_be_late.includes(line.n)).flatMap(({ line, row }) => [
     !(row.words_at - line.start_ms <= FIRST_WORDS_WITHIN_MS) && `line ${line.n}: its first word came after ${seconds(row.words_at - line.start_ms)} s`,
@@ -274,8 +284,8 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const there = said.filter(({ row }) => row);
   add('every line comes in time', late, `first words within ${seconds(Math.max(...there.map(({ line, row }) => row.words_at - line.start_ms)))} s, settled within ${seconds(Math.max(...there.map(({ row }) => row.settled_at - row.final_at)))} s`);
 
-  // The words of a line whose number may change are another check. One that is in no caption stands in a row of its own, above.
-  const theirs = said.filter(({ line, row }) => line.translated && !line.red && !line.ends && !(ends_as[line.n] && line.needs_two) && (row || !lost.includes(line.n)));
+  // The words of a line whose number may change are another check.
+  const theirs = said.filter(({ line, row }) => line.translated && !line.red && !line.ends && !(ends_as[line.n] && line.needs_two));
   add('their lines are translated', theirs.filter(({ line, row }) => row?.line?.translation?.text !== line.translated || row.line.translation.state !== 'settled')
     .map(({ line, row }) => `line ${line.n}: ${JSON.stringify(row?.line?.translation)}`), `${theirs.length} lines`);
 
@@ -339,7 +349,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
 
   const clips = requests.filter(({ engine }) => call.ears.includes(engine)).map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
   // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
-  const least = (line) => may_be_late.includes(line.n) ? 0 : line.ms;
+  const least = (line) => may_be_late.includes(line.n) || cut.includes(line.n) ? 0 : line.ms;
   const most = (line) => line.ms + (line.again || line.ends ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
   const strange = clips.filter(({ line, ms }) => !line || ms < least(line) || ms > most(line)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
   const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-'));

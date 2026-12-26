@@ -1006,9 +1006,16 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
             }
         }
     }
-    // Said twice by one ear and once by the other: nothing is lost.
-    let twice = settle("ar", "لا ما نقدر اليوم.", "ما نقدر اليوم.", "");
-    assert!(twice.facts.iter().all(|f| state(f) != "checking"), "{:#?}", short(&twice));
+    // Said twice by one ear and once by the other: nothing is lost. And one word in both ears, where only a comma tells what it means.
+    for (lang, one, two) in [
+        ("ar", "لا ما نقدر اليوم.", "ما نقدر اليوم."),
+        ("ar", "كود الباب 03791، ولا تعطيه أحد.", "كود الباب 03791 ولا تعطيه أحد"),
+        ("ar", "آخر كلام 9000 ريال، ولا فلس أقل.", "آخر كلام 9000 ريال ولا فلس أقل"),
+        ("en", "The reference is 04872, no, wait, 03450.", "The reference is 04872, no wait, 03450."),
+    ] {
+        let twice = settle(lang, one, two, "");
+        assert!(twice.facts.iter().all(|f| state(f) != "checking"), "{one}: {:#?}", short(&twice));
+    }
 }
 
 #[test]
