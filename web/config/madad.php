@@ -186,6 +186,7 @@ return [
             'two_meanings' => 'two meanings', 'year' => 'a year', 'beside_a_phone_number' => 'beside a phone number',
             'part_or_change' => 'a part or a change of a price', 'several_values' => 'several values in one line',
             'day_not_meant' => 'a day named in passing', 'day_off_only_for_banks' => 'a day off for banks only',
+            'day_off_is_switched_off' => 'warnings about a day off are switched off',
             'day_off_said_by_themselves' => 'they said the day off themselves', 'day_off_is_on_a_card' => 'the day off is on a card already',
             'word_told_before' => 'a word explained before',
         ],
