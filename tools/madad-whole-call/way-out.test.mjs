@@ -92,6 +92,102 @@ test('a clip goes to Groq with the real key, and counts for ten seconds at least
   assert.equal(way.asked[0].audio_ms, 10_000);
 });
 
+// ---- Groq beside AssemblyAI: it hears few clips a day, for our whole account
+
+const THREE = { soniox: KEYS.soniox, assemblyai: KEYS.assemblyai, groq: 'test-groq-behind-the-way-out' };
+const wav = () => {
+  const form = new FormData();
+  form.append('model', 'whisper-large-v3');
+  form.append('file', new Blob([Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data', 'latin1'), Buffer.from(new Uint32Array([32_000]).buffer), sound(1_000)])], { type: 'audio/wav' }), 'clip.wav');
+  return send('POST', '/openai/v1/audio/transcriptions', { body: form });
+};
+/** Groq, as its page describes it: every answer says what is left of the day. */
+const groqWith = (left, status = 200) => company((response) => response.writeHead(status, { 'content-type': 'application/json', 'x-ratelimit-limit-requests': '100', 'x-ratelimit-remaining-requests': String(left = Math.max(0, left - 1)) }).end('{"text":" heard"}'));
+const plays = async (more = {}) => { const answer = await fetch(`http://127.0.0.1:${way.port}/way-out/plays`, { method: 'POST', body: JSON.stringify({ lines: 15, ...more }) }); return { status: answer.status, json: await answer.json() }; };
+
+test('beside AssemblyAI Groq gets at most six clips of a play, also when they leave in the same moment, and the next play has six of its own', async () => {
+  await open({ keys: THREE });
+  for (const round of [1, 2]) {
+    assert.equal((await plays()).status, 200);
+    const said = await Promise.all(Array.from({ length: 9 }, wav));
+    assert.deepEqual(said.map(({ status }) => status).sort(), [...Array(6).fill(200), ...Array(3).fill(429)], `play ${round}`);
+    // The second ear goes on.
+    assert.equal((await send('POST', '/v1/transcribe', clip())).status, 200);
+    assert.deepEqual([way.groq().asked, way.groq().held_back], [6 * round, 3 * round]);
+  }
+  assert.equal(asked.filter(({ host }) => host === 'api.groq.com').length, 12);
+});
+
+test('a clip that is held back names a wait, so that the relay takes Groq for busy and not for broken', async () => {
+  await open({ keys: THREE });
+  await plays();
+  await Promise.all(Array.from({ length: 6 }, wav));
+  const form = new FormData();
+  const { status, headers } = await fetch(`http://127.0.0.1:${way.port}/openai/v1/audio/transcriptions`, { method: 'POST', body: form });
+  assert.deepEqual([status, headers.get('retry-after')], [429, '5']);
+});
+
+test('what Groq says of its day is kept, and a play that would pass it is not played', async () => {
+  const told = [];
+  await open({ keys: THREE, ask: await groqWith(8), told: (day) => told.push(day.left) });
+  assert.deepEqual([(await plays()).status, way.groq().left], [200, undefined]);
+  await wav();
+  await wav();
+  assert.deepEqual([way.groq().left, way.groq().of, told], [6, 100, [7, 6]]);
+  assert.equal((await plays()).status, 200);
+  await wav();
+  const { status, json } = await plays();
+  assert.equal(status, 409);
+  assert.match(json.error, /Groq has 5 of 100 left today.*a play may use 6/);
+  // Somebody has asked Groq since then, and knows more.
+  assert.equal((await plays({ left: 20 })).status, 200);
+});
+
+test('the day before counts from the first moment, and a word older than a day no more', async () => {
+  const said = (hours, left) => ({ left, of: 100, said_at: new Date(Date.now() - hours * 3_600_000).toISOString() });
+  await open({ keys: THREE, day: said(2, 5) });
+  assert.equal((await plays()).status, 409);
+  await way.close();
+  await open({ keys: THREE, day: said(25, 0) });
+  assert.deepEqual([(await plays()).status, way.groq().left], [200, undefined]);
+});
+
+test('a clip without a word about the day counts as one less, and a no of Groq is a word too', async () => {
+  const day = { left: 9, of: 100, said_at: new Date().toISOString() };
+  await open({ keys: THREE, day }); // the pretend one says nothing of its day
+  await wav();
+  assert.equal(way.groq().left, 8);
+  await way.close();
+  await open({ keys: THREE, day, ask: await groqWith(0, 429) });
+  assert.equal((await wav()).status, 429);
+  assert.equal(way.groq().left, 0);
+  await way.close();
+  await open({ keys: THREE, day, ask: at(1) }); // nobody is there
+  assert.equal((await wav()).status, 502);
+  assert.equal(way.groq().left, 8);
+});
+
+test('when the word about the day cannot be kept, the clip is still heard', async () => {
+  await open({ keys: THREE, ask: await groqWith(8), told: () => { throw new Error('the disk is full'); } });
+  assert.deepEqual([(await wav()).status, way.groq().left], [200, 7]);
+  assert.equal((await plays()).status, 200);
+});
+
+test('where Groq is the only one that hears a line again, a play needs one clip for each of its lines, and nothing is held back', async () => {
+  await open({ keys: { soniox: KEYS.soniox, groq: THREE.groq }, day: { left: 12, of: 100, said_at: new Date().toISOString() } });
+  assert.match((await plays()).json.error, /Groq has 12 of 100 left today.*may use 15/);
+  assert.equal((await plays({ lines: 10 })).status, 200);
+  assert.deepEqual((await Promise.all(Array.from({ length: 8 }, wav))).map(({ status }) => status), Array(8).fill(200));
+});
+
+test('without Groq nobody counts, and a web page cannot say that a play begins', async () => {
+  await open();
+  assert.deepEqual([(await plays()).json, way.groq()], [{}, undefined]);
+  await way.close();
+  await open({ keys: THREE });
+  assert.equal((await fetch(`http://127.0.0.1:${way.port}/way-out/plays`, { method: 'POST', body: '{"lines":15}', headers: { origin: 'https://example.com' } })).status, 403);
+});
+
 // ---- the checking model
 
 const MODEL_KEYS = { ...KEYS, anthropic: 'test-anthropic-behind-the-way-out' };

@@ -68,10 +68,12 @@ if (in_array('assemblyai-sync', $asked['ears'], true)) {
     $companies->saveKey('assemblyai', 'pretend-assemblyai-key-for-calls', null);
     $engines->setTrainingOff('assemblyai', today()->toDateString(), $user->id);
 } else {
-    $companies->saveKey('groq', 'pretend-groq-key-for-calls', null);
     $companies->saveKey('azure_mai', 'pretend-azure-key-for-calls', null);
     $companies->savePlace('azure_mai', 'westeurope', null);
     $companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
+}
+if (! in_array('assemblyai-sync', $asked['ears'], true) || in_array('groq-whisper', $asked['ears'], true)) {
+    $companies->saveKey('groq', 'pretend-groq-key-for-calls', null);
 }
 foreach ($asked['ears'] as $engine) {
     $engines->set($engine, true, 4_000, $user->id);
