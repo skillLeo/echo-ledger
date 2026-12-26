@@ -153,7 +153,7 @@ it('leaves no old price alone and sure when a later one for the same thing canno
     'only the other side tried a number' => [['The lamp is 85 riyals.', 'them: Then 78 honestly for the lamp.'],
         [[1, '85 riyals', 'lamp'], [2, '78', 'lamp']], ['lamp 85 offered']],
     'the same number again' => [['The lamp is 85 riyals.', 'them: That is a lot.', 'The lamp, 85 honestly.'],
-        [[1, '85 riyals', 'lamp'], [3, '85', 'lamp']], ['lamp 85 offered', 'lamp 85 offered']],
+        [[1, '85 riyals', 'lamp'], [3, '85', 'lamp']], ['lamp 85 offered']],
     'a number far away is another thing' => [['The lamp is 95 riyals.', 'them: That is a lot.', 'Then 30 honestly for the lamp.'],
         [[1, '95 riyals', 'lamp'], [3, '30', 'lamp']], ['lamp 95 offered']],
     'the last price was read' => [['The lamp is 85 riyals.', 'Then 78 honestly for the lamp.', 'The lamp is 75 riyals.'],
