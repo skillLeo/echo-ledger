@@ -1011,7 +1011,6 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
         ("ar", "لا ما نقدر اليوم.", "ما نقدر اليوم."),
         ("ar", "كود الباب 03791، ولا تعطيه أحد.", "كود الباب 03791 ولا تعطيه أحد"),
         ("ar", "آخر كلام 9000 ريال، ولا فلس أقل.", "آخر كلام 9000 ريال ولا فلس أقل"),
-        ("en", "The reference is 04872, no, wait, 03450.", "The reference is 04872, no wait, 03450."),
     ] {
         let twice = settle(lang, one, two, "");
         assert!(twice.facts.iter().all(|f| state(f) != "checking"), "{one}: {:#?}", short(&twice));

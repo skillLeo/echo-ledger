@@ -760,7 +760,10 @@ mod tests {
             call.stands = stands;
             call.put(at, "settled", settled());
             assert_eq!(call.newest("line.settled")["line"]["id"], "them-1");
-            assert!(!call.kinds(0).contains(&"fact.checking"), "{first} first: no ear opens a doubt {SLEEP} ms after the end of a line");
+            assert_eq!(call.keeper.passed(2_000), START + 2_000, "{first} first: it ended before the sleep");
+            // Its words came only after the sleep: then two ears hear them like any others, and the one that heard 50% is not passed over.
+            let is_late = first != "settled";
+            assert_eq!(call.kinds(0).contains(&"fact.checking"), is_late, "{first} first: a doubt {SLEEP} ms after the end of a line whose words were there before");
         }
     }
 
