@@ -68,7 +68,7 @@ export function grants(address, sides) {
       audio: { encoding: "pcm_s16le", sample_rate: 16_000, channels: 1, frame_ms: 50 },
       api_key: `snx_temp_pretend-${randomUUID()}`,
       init_messages: [{
-        model: "stt-rt-v5",
+        model: "stt-rt-v6",
         audio_format: "pcm_s16le",
         sample_rate: 16_000,
         num_channels: 1,
