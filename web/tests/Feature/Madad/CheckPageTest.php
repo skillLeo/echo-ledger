@@ -344,6 +344,17 @@ it('takes no tap for an answer that says something else by now', function () {
     checkNext($w)->assertStatus(422);
 });
 
+it('takes no second answer to a question from a page that was opened before', function () {
+    [$five, $six] = [['money' => 500000, 'unit' => 'SAR', 'date' => '2027-01-07'], ['money' => 600000, 'unit' => 'SAR']];
+    $ask = 'ask two answers in the call';
+    $w = checkWorld([checkLine('l1', ['value' => $six, 'asks' => [$ask], 'options' => [$five, $six]])]);
+    preg_match_all('/name="is" value="([0-9a-f]+)"/', (string) checkOpen($w)->getContent(), $is);
+    checkPress($w, 'pick', 'l1', ['ask' => $ask, 'n' => '0', 'is' => $is[1][0]])->assertStatus(303);
+    checkPress($w, 'pick', 'l1', ['ask' => $ask, 'n' => '1', 'is' => $is[1][1]])->assertStatus(422)->assertSee('Please look once more');
+    checkNext($w)->assertStatus(303);
+    expect(checkMade($w)['points'][0]['value'])->toEqual($five);
+});
+
 it('asks for the currency where nobody is sure of it, and takes no guess for a typed amount', function () {
     $w = checkWorld([checkLine('l1', ['asks' => ['ask which money was meant'], 'options' => [['money' => 500000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'USD']]])]);
     $typed = ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '6,000', 'date' => '', 'time' => ''];

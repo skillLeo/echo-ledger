@@ -70,7 +70,8 @@ final class Press
     private static function answered(CheckPage $check, array $work, string $do, array $line, array $typed): array
     {
         $ask = is_string($typed['ask'] ?? null) ? $typed['ask'] : '';
-        if (! in_array($ask, $line['asked'], true)) {
+        // Only a question that still waits: a page that was opened before does not answer it a second time.
+        if (! in_array($ask, $line['open'], true)) {
             throw new CannotCheck('changed');
         }
         $isDay = $ask === Problem::TwoDays->value;
