@@ -29,7 +29,7 @@ speech changes how apps connect to it. Version 2.3.0 connects the new way. Recor
 - **Follow** keeps the line that is playing in view.
 - **Save audio** from a recording's Share sheet, and **Empty Trash** in one step.
 - **App lock** can wait 15 minutes or 1 hour.
-- **Error reports** help us repair faults. They are on; you can turn them off in Settings › Privacy.
+- **Settings › Privacy** has a switch for error reports: turn it off and the app sends us none.
 
 ### Computer
 
@@ -42,7 +42,8 @@ speech changes how apps connect to it. Version 2.3.0 connects the new way. Recor
 ## Installing
 
 **Mac:** quit EchoLedger, open the .dmg and drag EchoLedger to Applications (Replace). macOS may say it can't check the
-app: open System Settings › Privacy & Security, scroll down and click **Open Anyway**.
+app: open System Settings › Privacy & Security, scroll down and click **Open Anyway**. The first start can ask for your
+Mac password once, to keep you signed in: type it and click **Always Allow**.
 
 **Windows:** run the setup file. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
 

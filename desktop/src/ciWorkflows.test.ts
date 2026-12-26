@@ -616,3 +616,20 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(alert).toMatch(/if \[ "\$newest" = "\$RUN_ID" \] && \[ "\$other" = cancelled \] && gh run rerun "\$RUN_ID"/);
   });
 });
+
+describe("the phone's release file knows its server, as the desktop's does (ANDROID-SERVER)", () => {
+  const release = read("workflows/android-release.yml");
+  const build = steps(release).find((step) => step.text.includes(":app:assembleFullRelease"))!;
+
+  it("the build gets the server and the share links' host from the repository variable", () => {
+    expect(build.text).toContain("ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}");
+    expect(build.text).toMatch(/-Pecholedger\.appLinkHost="\$host"/);
+  });
+
+  it("a file without the server is refused before it is kept: a person would be asked for a server address", () => {
+    const all = steps(release).map((step) => step.name);
+    const check = all.indexOf("The app knows its server and opens its share links");
+    expect(check).toBeGreaterThan(all.indexOf(build.name));
+    expect(check).toBeLessThan(all.indexOf("Keep the checked unsigned APK"));
+  });
+});
