@@ -344,6 +344,12 @@ impl DetectState {
     }
 }
 
+/// Whether the window titles of the call followed say who a recording is with (pure): never those of another app than the
+/// recording's own. One that names no app ("other": the shortcut, or a page nobody knows) takes the call's.
+fn names_its_caller(recording_source: &str, followed: SourceApp) -> bool {
+    recording_source == followed.as_str() || recording_source == SourceApp::Other.as_str()
+}
+
 /// The meeting app of this moment: the tree auto mode records, else the call app or site that holds the microphone
 /// and plays audio (also with auto mode off, for a recording started by hand).
 pub fn meeting_tree(trees: &[TreeAudio], rules: &[SiteRule], recorded: Option<(u32, SourceApp)>) -> Option<crate::screens::platform::MeetingTree> {
@@ -663,6 +669,7 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     // Caller names (since v1.2): who the recorded call is with, from its app's window titles.
     if recording
         && let Some((pid, source)) = recorded
+        && state.capture.info().is_some_and(|i| names_its_caller(&i.source_app, source))
         && let Some(t) = trees.iter().find(|t| t.root_pid == pid)
     {
         let titles: Vec<String> = t.titles.iter().map(|s| strip_browser_suffix(s).to_string()).collect();
@@ -673,14 +680,20 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
 
     match event {
         Some(MicUseEvent::Start(source)) => {
+            let tree = recorded.and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid));
+            // Record was pressed for this call while another one was recorded, or its start was refused then.
+            let pressed = tree.filter(|t| lock(&detect.call).adopted() == Some(t.root_pid)).map(|t| (t.root_pid, t.name.clone()));
             // Which app set it off and why, before it starts (start_log).
-            if let Some(t) = recorded.and_then(|(pid, _)| trees.iter().find(|t| t.root_pid == pid)) {
+            if let Some(t) = tree.filter(|_| pressed.is_none()) {
                 crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Auto, t, source, rules, AUTO_WHY));
             }
             let app = app.clone();
             let test_page = recorded.is_some_and(|(pid, _)| lock(&detect.test_pages).contains(&pid));
             tauri::async_runtime::spawn(crate::start_log::by(crate::start_log::StartedBy::Auto, async move {
-                let started = crate::actions::start_call_recording(&app, source.as_str(), true).await;
+                let started = match &pressed {
+                    Some((pid, name)) => crate::start_log::by(crate::start_log::StartedBy::Chip, record_tree(&app, Some((*pid, name)))).await,
+                    None => crate::actions::start_call_recording(&app, source.as_str(), true).await,
+                };
                 if started.is_ok() && test_page {
                     held_off(&app);
                 }
@@ -933,7 +946,8 @@ fn held_off(app: &AppHandle) {
 }
 
 /// Whether the Assistant stays off for the recording `client_ref` (V23-13): started on a test or exam page, or the
-/// tree it follows (or the call stopped before that goes on) shows one now. "Help on every call" asks this before it starts anything.
+/// tree it follows (or the call stopped before that goes on) shows one now. "Help on every call" asks this before it
+/// starts anything.
 pub fn assistant_held_off<R: tauri::Runtime>(app: &tauri::AppHandle<R>, client_ref: &str) -> bool {
     let Some(state) = app.try_state::<crate::AppState>() else { return false };
     if lock(&state.detect.no_assistant).contains(client_ref) {
@@ -1651,6 +1665,30 @@ mod tests {
         assert_eq!(detect.take_over(&[4_200, 9_999]), ["ask-1"]);
         assert_eq!(lock(&detect.asks).keys().cloned().collect::<Vec<_>>(), ["ask-2"]);
         assert_eq!(detect.take_over(&[4_200]), Vec::<String>::new(), "once");
+    }
+
+    #[test]
+    fn a_recording_takes_no_name_from_a_call_of_another_app() {
+        // WhatsApp recorded by hand while a stopped Meet's page is still open: Meet's title names nobody there.
+        assert!(!names_its_caller("whatsapp", SourceApp::GoogleMeet));
+        assert!(names_its_caller("google_meet", SourceApp::GoogleMeet));
+        // Started with the shortcut, or for a page nobody knows: a recording that names no app itself.
+        assert!(names_its_caller("other", SourceApp::GoogleMeet) && names_its_caller("other", SourceApp::Other));
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let named = &tick[tick.find("// Caller names (since v1.2)").unwrap()..tick.find("crate::actions::set_recording_caller(app, name);").unwrap()];
+        assert!(named.contains("state.capture.info().is_some_and(|i| names_its_caller(&i.source_app, source))"), "{named}");
+    }
+
+    #[test]
+    fn a_record_that_had_to_wait_starts_as_record_pressed() {
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let start = &tick[tick.find("Some(MicUseEvent::Start(source)) => {").unwrap()..tick.find("Some(MicUseEvent::Stop(_)) => {").unwrap()];
+        // Logged, kept and followed as the press it was (record_tree); every other start is auto mode's own.
+        assert!(start.contains("filter(|t| lock(&detect.call).adopted() == Some(t.root_pid))"), "{start}");
+        assert!(start.contains("crate::start_log::by(crate::start_log::StartedBy::Chip, record_tree(&app, Some((*pid, name)))).await"), "{start}");
+        assert!(start.contains("None => crate::actions::start_call_recording(&app, source.as_str(), true).await,"), "{start}");
     }
 
     #[test]

@@ -525,6 +525,24 @@ fn record_pressed_while_another_call_is_recorded_already_is_kept_for_when_that_o
 }
 
 #[test]
+fn a_record_kept_for_later_survives_a_moment_without_the_microphone_and_no_longer() {
+    // Record pressed on Chrome's question while Meet is recorded; Chrome lets go of the microphone for 1, 2 and 5 s.
+    for (gap, kept) in [(1, true), (2, true), (5, false)] {
+        let mut mac = Computer::new();
+        mac.see(5, &[page(CHROME, true)]);
+        let both = [page(CHROME, true), meet()];
+        mac.see(5, &both);
+        mac.call.adopt(CHROME);
+        mac.see(20, &both);
+        mac.see(gap, &[meet()]);
+        mac.see(20, &both);
+        mac.see(12, &[page(CHROME, true)]);
+        assert_eq!(mac.events[1..].iter().any(|(_, e)| *e == MicUseEvent::Start(SourceApp::Other)), kept, "{gap} s: {:?}", mac.events);
+        assert_eq!(mac.recording(), kept);
+    }
+}
+
+#[test]
 fn a_start_that_takes_its_time_or_takes_a_voice_note_over_is_never_taken_for_a_stop() {
     for note in [false, true] {
         let mut mac = Computer::new();
