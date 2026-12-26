@@ -20,6 +20,7 @@ const SURELY_TURN: [&str; 4] = ["until", "order", "yes", "agreed"];
 
 /// What is told without a model: a "no", a "not", and what somebody takes back ("we cancel the order").
 const NEWS: [&str; 2] = ["not", "cancelled"];
+const YES: [&str; 2] = ["yes", "agreed"];
 
 /// Why code tells a line, the better reason first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -110,9 +111,25 @@ impl Row {
         value.or_else(|| self.offers.iter().position(|offer| self.says_no(offer)).map(|at| (Clear::No, at)))
     }
 
+    /// The first of `offers` that refuses or takes something back: "cancelled", or a "not" with a word of agreeing. "It has no end
+    /// yet" and "not bad" are no such thing.
+    pub fn refusal(&self) -> Option<usize> {
+        let refuses = |offer: &Offer| self.says(offer, &["not"]) && may_say(&offer.text, &self.lang).is_some_and(|may| may.contains(&"agreed"));
+        self.offers.iter().position(|offer| self.says(offer, &["cancelled"]) || refuses(offer))
+    }
+
+    /// Whether something clear stands in this one: a value, a no, or a yes.
+    pub fn is_clear(&self, offer: usize) -> bool {
+        self.offers.get(offer).is_some_and(|offer| offer.has_value || self.says(offer, &NEWS) || self.says(offer, &YES))
+    }
+
     /// A line whose "not" is in doubt is no row at all, so this one is clear.
     fn says_no(&self, offer: &Offer) -> bool {
-        says(&offer.text, &self.lang).is_some_and(|said| said.iter().any(|group| NEWS.contains(group)))
+        self.says(offer, &NEWS)
+    }
+
+    fn says(&self, offer: &Offer, groups: &[&str]) -> bool {
+        says(&offer.text, &self.lang).is_some_and(|said| said.iter().any(|group| groups.contains(group)))
     }
 }
 
