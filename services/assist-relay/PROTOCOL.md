@@ -1400,6 +1400,7 @@ it passes on.
     Once the relay knows the names (the pack is there, or the file is gone) it sends the list on every connection, also an empty one: names
     that went meanwhile do not stay. When a new ticket takes the right `checks` away in the call, the names of the file go at once, and the
     message says so. A new record begins without a list.
+  - The app's own names alone are not sent back: before a pack was read the app has them already.
   - No such message means that this relay knows of none (yet): a call without a file, a pack that is on its way or cannot be had, a ticket
     without the right `checks`, or a relay before this.
   - `file_id` is the file whose names are among them; missing: no file is open here or its names may not be used, and they are only the app's own. When our user has picked

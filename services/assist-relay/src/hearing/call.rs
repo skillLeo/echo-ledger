@@ -293,7 +293,8 @@ pub(super) struct Call {
     named_by: Named,
     /// The list the app has from this connection. `None`: none yet, and it may still have one of an earlier connection.
     names_told: Option<Arc<Names>>,
-    /// The pack was read, or no file is open any more: an empty list is an answer then, and not a pack that is on its way.
+    /// The pack was read, or no file is open any more: a list is an answer then, also an empty one. Before that the app has its own
+    /// names and those of an earlier connection, and hears nothing. Never true in a call that never had the right to the checks.
     names_known: bool,
     /// The person's file, and what is asked for it.
     file: CallFile<Brought>,
@@ -759,7 +760,7 @@ impl Call {
     async fn say_names(&mut self) {
         let is_told = match &self.names_told {
             Some(told) => Arc::ptr_eq(told, &self.names) || told.rows() == self.names.rows(),
-            None => self.names.rows().is_empty() && !self.names_known,
+            None => !self.names_known,
         };
         if is_told || self.wire.is_none() || self.named == 0 {
             return;
@@ -778,7 +779,7 @@ impl Call {
     fn file_changed(&mut self) {
         self.close_names();
         for file_id in self.file.steps() {
-            self.names_known = file_id.is_none();
+            self.names_known = file_id.is_none() && self.claims.allows(Right::Checks);
             self.checks.file(file_id);
             self.answers.file(file_id);
             self.agreed
