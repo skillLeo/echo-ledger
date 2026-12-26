@@ -140,7 +140,7 @@ pub(crate) fn is_asked_for(seen: &Seen, finding: &Finding) -> bool {
 /// 4,000?" does not: "you said" belongs to the number before. "Is it 4,000?" asks how it stands, unless something in it wants the
 /// value: "is it possible for 4,000?". A "not" asks for a yes, so "isn't 4,000 what you told me?" says it too, but "isn't 4,000
 /// enough?" only asks for an opinion.
-pub(crate) fn is_about_what_was_said(seen: &Seen, fact: usize) -> bool {
+fn is_about_what_was_said(seen: &Seen, fact: usize) -> bool {
     let number = &seen.places[fact];
     let Some(sentence) = seen.sentence_of(number.start) else { return false };
     let places = |list: List| words::find(list, &seen.words, seen.lang).into_iter().map(|(at, _)| at).filter(|at| sentence.words.contains(&at.start));
