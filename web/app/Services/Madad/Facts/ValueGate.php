@@ -144,13 +144,14 @@ final class ValueGate
             return $fact;
         }
         $here = self::withWeekday($quote->line, $fact);
-        $agreed = $agreed && $kind === 'date' && in_array($fact->kind, self::DAYS, true) && ! Days::isNone($here);
+        $agreed = $agreed && $kind === 'date' && in_array($fact->kind, [...self::DAYS, 'duration'], true) && ! Days::isNone($here);
         $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && (Days::begins($here, $before) || ($agreed && Days::isFrom($here)));
         $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed, isPrice: $short !== null && ShortPrice::isHaggled($short));
         $isUsed = match (true) {
             $value instanceof Refusal, $agreed => true,
             $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)) || Days::answers($here, $before)
-                || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords)),
+                || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords))
+                || ($fact->kind === 'time' && self::isHourOfAnswer($here, $before)),
             $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
             // "It takes half an hour to pay": so long the paying takes, it is no time to pay in.
             $kind === 'payment' && $value->kind === 'duration' && $value->fact?->unit !== 'installment' => ! Days::lasts($here),
@@ -331,6 +332,19 @@ final class ValueGate
         return $isParts ? new Fact('duration', $fact->value, 'installment', $fact->text, $fact->start, $fact->end) : $fact;
     }
 
+    /**
+     * "Wednesday?" – "Wednesday the seventh, at eight, before the crowd": the hour belongs to the day that answers.
+     *
+     * @param  list<Line>  $before
+     */
+    private static function isHourOfAnswer(Span $time, array $before): bool
+    {
+        $sentence = $time->sentence(PHP_INT_MAX);
+
+        return array_any($time->line->facts(), static fn (Fact $day): bool => $day->end <= $time->from && in_array($day->kind, ['date', 'day', 'weekday'], true)
+            && $sentence->holds($day->start, $day->end) && Days::answers(self::withWeekday($time->line, $day), $before));
+    }
+
     /** The fact itself when its words have one meaning only, or when code can tell which one is meant. */
     private static function sure(Fact $fact, Line $line): Fact|Refusal
     {
@@ -359,6 +373,10 @@ final class ValueGate
         }
         if ($fact->also === []) {
             return $fact;
+        }
+        // "At six forty five" for a day: the number 645 is no time.
+        if ($fact->kind === 'time' && array_all($fact->also, static fn (array $other): bool => $other[0] === 'number')) {
+            return new Fact($fact->kind, $fact->value, $fact->unit, $fact->text, $fact->start, $fact->end, soft: $fact->soft);
         }
         if (count($fact->also) === 1 && in_array($fact->unit, self::THREE_PLACES, true) && preg_match('/(?<!\p{Nd})\p{Nd}{1,3}[.٫]\p{Nd}{3}(?!\p{Nd})/u', $fact->text) === 1) {
             return new Fact($fact->kind, $fact->also[0][1], $fact->unit, $fact->text, $fact->start, $fact->end, soft: $fact->soft);
@@ -484,7 +502,7 @@ final class ValueGate
         $more = array_values(array_filter(Words::spans('than_this', $text, $lang), static fn (array $span): bool => $span[1] <= $here->from));
         // "الصفحة الزيادة" is the name of the thing.
         $change = [...$more, ...array_values(array_filter(Words::spans('change', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics)))];
-        $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : [];
+        $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : Conditions::ofNextThing($here);
         $heSays = self::heSays($here->line);
         $isTold = Words::has('told', $clause, $lang) || (Words::has('rate_words', $clause, $lang) && Words::has('gave_rate', $clause, $lang));
 

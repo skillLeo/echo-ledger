@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\Text;
 
 /**
  * An "if" leaves a price or a promise open: it is thrown away. Two of them do not: the "if" of a guarantee ("if it breaks I
@@ -13,6 +14,12 @@ use App\Services\Madad\KeyFacts\Fact;
  */
 final class Conditions
 {
+    /** The "then" behind an "if". */
+    private const THEN = '/^.*?(?<!\p{L})(?:تو|to|toh)(?!\p{L})/u';
+
+    /** So many words at least say what comes of an "if". */
+    private const SAYS = 2;
+
     /** Small words that may stand in the "if" part of an option. */
     private const SMALL = ['condition', 'if_want', 'filler', 'links', 'with_yes', 'too'];
 
@@ -33,6 +40,39 @@ final class Conditions
 
         return Words::has('goes_wrong', $part->text(), $lang) && Nearby::nots($part) === []
             && ! array_any(['and', 'pays', 'maybe'], static fn (string $list): bool => Words::has($list, mb_substr($part->text(), 1, null, 'UTF-8'), $lang));
+    }
+
+    /**
+     * "The sample is 1,200, and if you order, you get it back": the "if" begins a statement of its own, which says itself what comes of
+     * it. "… and if you sign today" says nothing more, so it can only be about the price. Urdu says "then" there: «آرڈر دیا تو پیسے واپس».
+     *
+     * @return list<array{int, int}> the conditions of the line that say nothing about this value
+     */
+    public static function ofNextThing(Span $here): array
+    {
+        [$line, $lang, $sentence] = [$here->line, $here->line->lang(), $here->sentence(PHP_INT_MAX)];
+        if (Words::has('only_if', $sentence->text(), $lang)) {
+            return [];
+        }
+        $parts = array_values(array_filter(Sentences::parts($line->text), static fn (array $part): bool => $part[0] >= $here->to && $sentence->holds($part[0], $part[1])));
+        $count = static fn (int $from, int $to): int => count(Text::tokens(mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang));
+        $free = [];
+        foreach (Nearby::free('condition', $line) as $span) {
+            $at = array_find_key($parts, static fn (array $part): bool => $part[0] <= $span[0] && $span[1] <= $part[1]);
+            if ($at === null) {
+                continue;
+            }
+            [[$from, $to], $next] = [$parts[$at], $parts[$at + 1] ?? null];
+            $then = preg_match(self::THEN, mb_substr($line->text, $span[0], $to - $span[0], 'UTF-8'), $found) === 1 ? $span[0] + mb_strlen($found[0], 'UTF-8') : null;
+            $isOwn = in_array($lang, ['ur', 'ur-Latn'], true)
+                ? $then !== null && $count($then, $to) >= self::SAYS
+                : $next !== null && Words::startsWithAnd(mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) && $count($next[0], $next[1]) >= self::SAYS && ! Words::has('condition', mb_substr($line->text, $next[0], $next[1] - $next[0], 'UTF-8'), $lang);
+            if ($isOwn) {
+                $free[] = $span;
+            }
+        }
+
+        return $free;
     }
 
     /**

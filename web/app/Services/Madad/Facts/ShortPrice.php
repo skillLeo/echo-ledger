@@ -126,7 +126,7 @@ final class ShortPrice
         $sizes = array_values(array_filter($all, static fn (int|float $size): bool => $size < min(self::LEFT_OUT) && $isNear($size)));
         // "Can we say thirty then?" asks about the price, "how many do you need?" about something else.
         $isAboutIt = static fn (Line $one): bool => array_any($one->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $isNear($fact->value));
-        if (count($sizes) !== 1 || ! array_all($between, $isAboutIt) || ! self::isAlone($here)) {
+        if (count($sizes) !== 1 || ! array_all($between, $isAboutIt) || ! self::isAlone($here, $isSaidAgain)) {
             return null;
         }
         $isTheirs = $line->side === null || $line->side !== $said->side || $line->speaker !== $said->speaker;
@@ -166,14 +166,15 @@ final class ShortPrice
     }
 
     /** Nothing is counted behind the number, and in front of it stands nothing but the words of haggling. */
-    private static function isAlone(Span $here): bool
+    private static function isAlone(Span $here, bool $isSaidAgain = false): bool
     {
         [$line, $lang, $clause] = [$here->line, $here->line->lang(), $here->clause()];
         $before = mb_substr($line->text, $clause->from, $here->from - $clause->from, 'UTF-8');
         $behind = mb_substr($line->text, $here->to, $clause->to - $here->to, 'UTF-8');
 
         return (Nearby::isOnly([...self::SMALL, 'make_it'], $before, $lang) || self::isMade($here))
-            && (Nearby::isOnly([...self::SMALL, 'make_it', 'thanks'], $behind, $lang) || Words::startsWithAnd($behind, $lang));
+            && (Nearby::isOnly([...self::SMALL, 'make_it', 'thanks'], $behind, $lang) || Words::startsWithAnd($behind, $lang)
+                || ($isSaidAgain && Words::startsWith('with_thing', $behind, $lang)));
     }
 
     /** Between the word that makes a price of the number and the number stand only small words. */

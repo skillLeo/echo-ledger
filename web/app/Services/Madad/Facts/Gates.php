@@ -321,7 +321,7 @@ final class Gates
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
                 default => AgreedGate::find($lines, $offer, $claim->yesRef, $claim->yesQuote),
             };
-            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mustBeNamed: in_array($needsYes, [Refusal::Condition, Refusal::Bare], true) && ! $isQuestion))) {
+            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mustBeNamed: (in_array($needsYes, [Refusal::Condition, Refusal::Bare], true) && ! $isQuestion) || $value?->kind === 'duration'))) {
                 return $needsYes;
             }
         }

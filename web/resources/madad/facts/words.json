@@ -2,7 +2,7 @@
  "version": 1,
  "about": "Words the gates and the checks look for around a value. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. A word is never written into the code.",
  "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
- "not_in": {"ar": ["کم", "کل", "کاش", "میں", "لیں", "فی", "سنیں", "ہم", "ان"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة", "لين", "يا", "في", "فكر", "حوالي", "زيادة", "إلا"], "ur-Latn": ["is", "are", "do", "to"], "en": ["are", "main"]},
+ "not_in": {"ar": ["کم", "کل", "کاش", "میں", "لیں", "فی", "سنیں", "ہم", "ان"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة", "لين", "يا", "في", "فكر", "حوالي", "زيادة", "إلا", "لو"], "ur-Latn": ["is", "are", "do", "to"], "en": ["are", "main"]},
  "weekdays": {"before": ["يوم", "نهار", "ليوم", "بيوم", "ويوم"], "names": {"الاثنين": "monday", "الاتنين": "monday", "ثنين": "monday", "اتنين": "monday", "تنين": "monday", "الثلاث": "tuesday", "التلات": "tuesday", "الأربع": "wednesday", "الربوع": "wednesday", "الحد": "sunday"}},
  "lists": {
   "included": {
