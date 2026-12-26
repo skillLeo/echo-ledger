@@ -99,8 +99,10 @@ pub(crate) enum List {
     OnlyAPart,
     /// "and the rest later": the other number of the line is a part.
     TheRest,
-    /// "you", "don't": before "can't pay" or "forget" they make it another no than theirs.
+    /// "you can't pay", "don't forget": right before a number they are no refusal of theirs.
     NotTheirNo,
+    /// "do better", "best price": a question with it is about the number before it.
+    AboutThePrice,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
     /// "hmm", "well", يعني, اچھا
@@ -108,7 +110,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 45] = [
+    pub const ALL: [List; 46] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -152,6 +154,7 @@ impl List {
         List::OnlyAPart,
         List::TheRest,
         List::NotTheirNo,
+        List::AboutThePrice,
         List::TakesBack,
         List::Filler,
     ];
@@ -201,6 +204,7 @@ impl List {
             List::OnlyAPart => "only_a_part",
             List::TheRest => "the_rest",
             List::NotTheirNo => "not_their_no",
+            List::AboutThePrice => "about_the_price",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
         }

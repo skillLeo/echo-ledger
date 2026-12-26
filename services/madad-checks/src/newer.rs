@@ -9,9 +9,12 @@ use crate::card::Finding;
 use crate::known::Known;
 use crate::look::{Act, Is, Looked, Use};
 use crate::pack::TopicKind;
-use crate::said::{self, Refused};
+use crate::said::{self, By};
 use crate::value;
 use crate::words::{self, List};
+
+/// Nobody says more numbers than this in one line and means one price.
+const MANY_NUMBERS: usize = 20;
 
 /// Which card asks.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,14 +61,14 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
     let denied = later.denied();
     let is_question = later.answer().is_some_and(|answer| answer.act == Act::Question);
     let is_another = |fact: usize, is_not_this: bool| {
-        let refused = said::refused(known, at, fact);
-        let is_in_doubt = refused == Refused::Perhaps;
+        let refusal = said::refused(known, at, fact);
+        let is_in_doubt = refusal.is_some_and(|refusal| !refusal.is_sure);
         let (said, value) = (&later.line.facts[fact], as_like(known, &later.line.facts[fact], now));
         let is_open = said.range.is_some() || !said.also.is_empty() || !said.two_meanings.is_empty();
         let is_for_the_checks = || finding.what.before().is_some_and(|before| value::same(&known.in_code(before), &value)) && said.range.is_none();
         // "Is it a lot? No." says something behind its question.
         let is_the_end = || later.sentence_of(later.places[fact].start).is_some_and(|sentence| sentence.words.end == later.words.len());
-        let is_asked = || later.is_asked(&later.places[fact], is_question) && (!is_in_doubt || is_the_end());
+        let is_asked = || later.is_asked(&later.places[fact], is_question) && !later.asks_behind(&later.places[fact]) && (!is_in_doubt || is_the_end());
         let is_out = match card {
             Card::Open => said.state != State::Clear || is_asked() || (!is_in_doubt && is_for_the_checks()),
             Card::Away | Card::New => is_asked(),
@@ -73,13 +76,14 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
         };
         // "Not 4,000" and "forget the 4,000" take back the 4,000 of the card and say nothing about any other number of it.
         let (is_the_same, is_denied) = (value::same(now, &value), denied.contains(&fact));
-        let is_newer = match refused {
+        let is_newer = match refusal {
             _ if is_not_this => is_the_same,
-            Refused::Surely => is_the_same,
+            None if is_denied => is_the_same,
+            None => is_open || !is_the_same,
             // "4,500 is a lot but I will pay it": it may be the newer price, whatever else it is.
-            Refused::Perhaps => !is_the_same || is_denied,
-            Refused::No if is_denied => is_the_same,
-            Refused::No => is_open || !is_the_same,
+            Some(refusal) if !is_the_same => !refusal.is_sure,
+            // "No, 4,000" to our "I can't do 4,000" insists on it, and "4,000 is a lot but I will pay it" takes nothing back.
+            Some(refusal) => is_denied || refusal.by == By::TakenBack || (refusal.is_sure && refusal.by == By::TooMuch),
         };
         !is_out && could_be(known, said, now) && is_newer
     };
@@ -92,6 +96,10 @@ fn says_another(known: &Known, at: usize, finding: &Finding, now: &Worth, card: 
             let is_of_its_kind = is_not_this || denied.contains(&pointed.fact) || is_the_whole() || (pointed.is == Is::Other && !is_on_the_screen);
             matches!(pointed.when, Use::Now | Use::NotThis) && !matches!(pointed.is, Is::Part | Is::Tax) && is_of_its_kind && is_another(pointed.fact, is_not_this)
         });
+    }
+    // So many numbers that nobody can tell which one is about this, and to look at each would hold up the call.
+    if later.numbers().nth(MANY_NUMBERS).is_some() {
+        return true;
     }
     // Nobody has read it: a number beside the name of another thing belongs to that thing, every other one may be about this.
     let mut names: Vec<&str> = known.named(later).iter().map(|named| named.topic.id.as_str()).collect();
@@ -123,7 +131,7 @@ fn is_a_price(known: &Known, at: usize, finding: &Finding, now: &Worth, fact: us
     // upfront and the rest later" are not.
     let parts: &[List] = if seen.holds(List::TheRest) { &[List::Change, List::OnlyAPart, List::Part] } else { &[List::Change, List::OnlyAPart] };
     // And "4,500 زیادہ نہیں" is no "4,500 more".
-    let is_no_whole = || !said.soft && said::refused(known, at, fact) == Refused::No && topic.kind == TopicKind::Price && words::places(parts, &seen.words, seen.lang).any(|word| is_one(&word));
+    let is_no_whole = || !said.soft && said::refused(known, at, fact).is_none() && topic.kind == TopicKind::Price && words::places(parts, &seen.words, seen.lang).any(|word| is_one(&word));
     (matches!(said.kind.as_str(), "amount" | "percent") || has_a_word() || is_the_deal()) && !year.1 && !phone.1 && !is_no_whole()
 }
 
