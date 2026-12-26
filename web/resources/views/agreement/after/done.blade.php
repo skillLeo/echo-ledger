@@ -17,6 +17,7 @@
     @endforeach
     @if ($count > 0)
         @include('agreement.after.marks', ['canEdit' => false])
+        @include('agreement.after.files', ['canEdit' => false])
     @endif
     @if (($steps = $look->steps()) !== [])
         <section class="group next">

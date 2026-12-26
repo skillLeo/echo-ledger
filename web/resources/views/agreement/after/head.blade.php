@@ -144,6 +144,20 @@
         [dir="rtl"] .can .pen { right: auto; left: 6px; }
         .can .small { display: block; }
         .small { min-height: 44px; margin: 0; padding: 6px 0; border: 0; background: none; color: var(--acc); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; -webkit-appearance: none; appearance: none; }
+        [hidden] { display: none !important; }
+        .files { margin-top: 14px; text-align: start; }
+        .files ul { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+        .files li { display: flex; align-items: center; min-height: 48px; padding: 6px 14px; }
+        .files li + li { border-top: 1px solid var(--line); }
+        .files li > svg { margin-inline-end: 10px; color: var(--acc); }
+        .files .in { flex: 1; min-width: 0; }
+        .files .in .s { display: inline-block; }
+        .files li .small { flex: none; margin-inline-start: 12px; }
+        .files .btn { position: relative; border-style: dashed; color: var(--acc); }
+        .files .btn input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; font-size: 1rem; cursor: pointer; }
+        .files .btn:focus-within { outline: 3px solid var(--acc); outline-offset: 2px; }
+        .files .t2, .files .note { margin: 8px 0 0; }
+        .files progress { display: block; width: 100%; height: 8px; margin-top: 8px; accent-color: var(--acc); }
         .changes > .asks > .btn, .changes form > .btn { margin-top: 10px; }
         .send { margin: 14px -16px 0; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--card); }
         .send .t2 { margin-top: 8px; }

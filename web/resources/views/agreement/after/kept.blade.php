@@ -3,3 +3,5 @@
 <input type="hidden" name="code" value="{{ $code }}">
 <input type="hidden" name="changes" value="{{ $list->json() }}">
 <input type="hidden" name="picks" value="{{ $picks }}">
+<input type="hidden" name="files" value="{{ $files->implode('id', ',') }}">
+<input type="hidden" name="name" value="{{ $named }}">

@@ -278,7 +278,7 @@ it('keeps every change when a sent list is opened again and one line of it is ch
     $list = changesPage($token);
     expect(pageText($list))->toContain('Khalid Al Amri has these changes.')->toContain('Take my changes back')->and(pageHas($list, 'answer', 'changes'))->toBeFalse();
     $list = changeLine($token, $list, '0', ['why' => 'want', 'money' => '4,600', 'only_if' => [changeId($list, 0)]]);
-    expect(pageText($list))->toContain('Not sent yet.')->toContain('Send 2 changes')->and(pageDocument($list)->querySelector('input[name="name"]')->getAttribute('value'))->toBe('James Carter');
+    expect(pageText($list))->toContain('Not sent yet.')->toContain('Send 2 changes')->and(pageDocument($list)->querySelector('#name')->getAttribute('value'))->toBe('James Carter');
     pageTap($token, $list, 'answer', 'changes')->assertOk();
 
     [$live, $price] = changesAsked($w)['changes'];
@@ -372,7 +372,7 @@ it('keeps the list when the page was open for more than a day, and takes it with
     $list = changeLine($token, changesPage($token), '0', ['why' => 'want', 'money' => '4,500']);
     $this->travel(25)->hours();
     $list = pageTap($token, $list, 'answer', 'changes', ['name' => 'James Carter'], $phone)->assertStatus(422);
-    expect(pageText($list))->toContain('4,500 SAR')->toContain('was not saved')->and(pageDocument($list)->querySelector('input[name="name"]')->getAttribute('value'))->toBe('James Carter')->and(pagePresses($w))->toBe(['sent']);
+    expect(pageText($list))->toContain('4,500 SAR')->toContain('was not saved')->and(pageDocument($list)->querySelector('#name')->getAttribute('value'))->toBe('James Carter')->and(pagePresses($w))->toBe(['sent']);
     pageTap($token, $list, 'answer', 'changes', [], $phone)->assertOk();
 
     expect(pagePresses($w))->toBe(['sent', 'changes'])->and(changesAsked($w)['changes'][0]['value']['money'])->toBe(450000);

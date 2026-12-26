@@ -67,4 +67,10 @@ class ClientAgreementLink extends Model
     {
         return $this->hasMany(ClientAgreementAnswer::class, 'link_id');
     }
+
+    /** @return HasMany<ClientAgreementFile, $this> */
+    public function files(): HasMany
+    {
+        return $this->hasMany(ClientAgreementFile::class, 'link_id');
+    }
 }

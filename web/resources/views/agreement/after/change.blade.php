@@ -24,11 +24,14 @@
                 <p class="t2">{{ $say($isSent ? 'are_sent' : 'not_sent') }}</p>
             @endif
             @include('agreement.after.marks', ['canEdit' => true])
+            @if ($has)
+                @include('agreement.after.files', ['canEdit' => true])
+            @endif
             @if ($has && ! $isSent)
                 <form id="page" class="send" method="post" action="{{ $here(['lang' => $language]) }}">
                     @include('agreement.after.kept')
                     <label class="ask" for="name">{{ $say('name') }}</label>
-                    <input class="field" id="name" name="name" type="text" dir="auto" maxlength="120" autocomplete="name" enterkeyhint="send" required value="{{ $wrote['name'] ?? $signed }}" @if (in_array($note, ['no_name', 'long_name'], true)) aria-invalid="true" aria-describedby="note" @endif>
+                    <input class="field" id="name" name="name" type="text" dir="auto" maxlength="120" autocomplete="name" enterkeyhint="send" required value="{{ $named === '' ? $wrote['name'] ?? $signed : $named }}" @if (in_array($note, ['no_name', 'long_name'], true)) aria-invalid="true" aria-describedby="note" @endif>
                     <button class="btn main" name="answer" value="changes">@include('agreement.after.icon', ['icon' => 'send'])<span>{{ $counted('send') }}</span></button>
                     <p class="t2">{{ $toSign ? $say('if_all_sign') : ($isForTwo ? $counted('if_all') : $say('if_all_more')) }}</p>
                 </form>

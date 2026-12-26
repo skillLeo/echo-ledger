@@ -9,6 +9,7 @@ use App\Models\Client;
 use App\Models\ClientAgreement;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementEvent;
+use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientFact;
 use App\Models\ClientRule;
@@ -160,7 +161,7 @@ final class KnownForExport
     private function links(): array
     {
         $rows = ClientAgreementLink::acrossPeople()->where('client_id', $this->project->id)->where('user_id', $this->project->user_id)
-            ->with(['answers' => fn ($answers) => $answers->orderBy('created_at')->orderBy('id')])->orderBy('created_at')->orderBy('id')->get();
+            ->with(['answers' => fn ($answers) => $answers->orderBy('created_at')->orderBy('id'), 'files' => fn ($files) => $files->withoutGlobalScopes()->whereNotNull('press')->orderBy('id')])->orderBy('created_at')->orderBy('id')->get();
 
         return $this->open('agreements.json', $rows, fn (ClientAgreementLink $link): array => [
             'first_version_id' => $link->agreement_id,
@@ -180,6 +181,13 @@ final class KnownForExport
                 'line' => $answer->line,
                 'words' => $answer->words,
                 'created_at' => $answer->created_at->toAtomString(),
+            ]),
+            // What they added to their changes on a page after a call; the files themselves lie in the folder "files".
+            'files' => $this->open('agreements.json', $link->files, fn (ClientAgreementFile $file): array => [
+                'name' => $file->name,
+                'type' => $file->mime,
+                'size_bytes' => $file->size_bytes,
+                'sent_at' => $file->sent_at?->toAtomString(),
             ]),
         ]);
     }

@@ -46,5 +46,6 @@
     </div>
 @endif
 @includeWhen($step !== 'done', 'agreement.after.script')
+@includeWhen($step === 'change' && $list->changes !== [], 'agreement.after.file-script')
 </body>
 </html>
