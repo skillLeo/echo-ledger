@@ -2,16 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Jobs\EngineFallbackJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\ChunkedUploadService;
+use App\Services\CredentialVault;
 use App\Services\TranscriptStore;
 use App\Stt\Drivers\AssemblyAiDriver;
+use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
@@ -195,3 +199,35 @@ it('runs Hindi letters from AssemblyAI-STT-3.7 once more as Urdu, on Universal-2
         // Both runs were billed by the engine: this is what Urdu that is expected spares.
         ->and(UsageLedgerEntry::query()->where('transcript_id', $transcript->id)->count())->toBe(2);
 });
+
+it('keeps what the backup engine heard and never goes back to the engine that failed', function (string $language, string $said, array $models) {
+    Queue::fake();
+    ($this->fakeStarts)();
+    app(CredentialVault::class)->put('groq', 'api_key', 'gsk_test');
+    $session = $this->makeReadySession($this->device, $this->audio);
+    ($this->captions)($session, $said);
+    // Groq, the first engine for Auto, stayed unavailable for the whole wait: AssemblyAI takes over.
+    $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Failed,
+        'error' => 'Service Unavailable', 'error_code' => TranscriptErrorCode::ProviderUnreachable->value]);
+    (new EngineFallbackJob($transcript->id))->handle(app(LanguageRouter::class));
+    expect($transcript->refresh()->provider)->toBe('assemblyai');
+    (new TranscribeFinalJob($transcript->id))->handle(app(SttManager::class), app(ChunkedUploadService::class), app(TranscriptStore::class));
+
+    app(TranscriptStore::class)->complete($transcript->refresh(), app(AssemblyAiDriver::class)->normalize(['id' => 'job_1', 'status' => 'completed',
+        'audio_channels' => 2, 'language_code' => $language, 'speech_model_used' => $models[0], 'audio_duration' => 60,
+        'utterances' => [['channel' => '1', 'start' => 0, 'end' => 9000, 'text' => $said, 'words' => []]]]));
+
+    $transcript->refresh();
+    expect($this->sent)->toHaveCount(1)
+        ->and($this->sent[0]['speech_models'])->toBe($models)
+        ->and($transcript->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->provider)->toBe('assemblyai')
+        ->and($transcript->language)->toBe($language)
+        ->and($transcript->text)->toContain($said)
+        ->and($transcript->meta)->not->toHaveKey('rerouted_from')
+        ->and(UsageLedgerEntry::query()->where('transcript_id', $transcript->id)->count())->toBe(1);
+    Queue::assertPushed(TranscribeFinalJob::class, 1); // the one that AssemblyAI answered
+})->with([
+    'Urdu' => ['ur', URDU_SAID, ['universal-2']],
+    'English' => ['en', ENGLISH_SAID, AUTO_MODELS],
+]);
