@@ -175,6 +175,73 @@ fn sound_goes_only_while_the_call_is_recorded_and_the_relay_takes_it() {
     assert_eq!(way.sound(), Sound::Unwanted);
 }
 
+/// A state of the call with its captions, as an app has it at a pause.
+fn state_with(moment: &str, captions: &str, checks: &str) -> Out {
+    said("call.state", json!({"v": 1, "seq": 1, "type": "call.state", "call": "c_1", "at_ms": 500, "data": {"state": moment, "captions": captions, "checks": checks}}))
+}
+
+/// The sound stopped and goes on, and the relay has heard of neither. What was said meanwhile may be thrown away: sound from after
+/// it would say that the call was only quiet there.
+#[test]
+fn no_sound_from_after_a_stop_goes_before_the_relay_has_heard_of_it() {
+    let on = ("live", "on", "on");
+    for off in [("live", "off", "on"), ("paused", "off", "on"), ("paused", "on", "on"), ("after", "on", "on"), ("live", "on", "off"), ("live", "on", "paused")] {
+        for times in 1..=2 {
+            let mut way = rig();
+            way.ready(READY);
+            way.give(0, &state("c_1", "live", "on"));
+            way.taken();
+            assert_eq!(way.sound(), Sound::Goes);
+            for (moment, captions, checks) in [off, on].repeat(times) {
+                way.give(10, &state_with(moment, captions, checks));
+            }
+            for left in (1..=2 * times).rev() {
+                assert_eq!(way.sound(), Sound::Waits, "{off:?}: {left} not told");
+                assert_ne!(way.next(), Next::Nothing);
+                way.way.take().expect("a text");
+            }
+            assert_eq!((way.sound(), way.next()), (Sound::Goes, Next::Nothing), "{off:?}: all is told");
+        }
+    }
+}
+
+/// Sound that waits for the news goes as soon as the relay has it, and a stop alone holds up nothing that was recorded before it.
+#[test]
+fn sound_from_before_a_stop_still_goes_before_it() {
+    let mut way = rig();
+    way.ready(READY);
+    way.give(0, &state("c_1", "live", "on"));
+    way.taken();
+    // Another state of a call that goes on is no stop.
+    way.give(10, &state("c_1", "live", "on"));
+    way.give(10, &state("c_1", "paused", "on"));
+    assert_eq!((way.next(), way.sound()), (Next::Text, Sound::Goes));
+    way.way.take();
+    assert_eq!((way.next(), way.sound()), (Next::AfterSound, Sound::Goes));
+    // It goes on and stands still again before the relay has heard of the first pause.
+    way.give(20, &state("c_1", "live", "on"));
+    way.give(30, &state("c_1", "paused", "on"));
+    for next in [Next::AfterSound, Next::Text] {
+        assert_eq!((way.next(), way.sound()), (next, Sound::Waits));
+        way.way.take();
+    }
+    assert_eq!((way.next(), way.sound()), (Next::AfterSound, Sound::Goes), "from between the two pauses");
+    // Captions that come back in a pause: what was said before them was thrown away.
+    way.taken();
+    way.give(40, &state("c_1", "live", "on"));
+    way.taken();
+    way.give(50, &state_with("live", "off", "on"));
+    way.give(60, &state_with("paused", "on", "on"));
+    assert_eq!((way.next(), way.sound()), (Next::Text, Sound::Waits));
+    // The news goes with the connection, and the next one begins with the call as it is then.
+    way.lost();
+    way.ready(READY);
+    way.give(70, &state("c_1", "live", "on"));
+    assert_eq!((way.next(), way.sound()), (Next::Text, Sound::Waits));
+    way.way.take();
+    assert_eq!((way.next(), way.sound()), (Next::Nothing, Sound::Goes));
+}
+
 /// Checks that are off, or no captions: the relay hears that, and nothing else of the call.
 #[test]
 fn while_nobody_wants_it_checked_only_the_state_of_the_call_goes() {

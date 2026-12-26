@@ -26,6 +26,9 @@ const DRIFT: i64 = 5_000;
 /// While a side is quiet for a second a second goes by. When the sound behind a hole comes so much sooner than that, it waited
 /// somewhere together with the sound before it, and more may have waited there and got lost.
 const SOONER_MS: u64 = 500;
+/// Sound that is faster than the news that it goes on began at most so long before the place of that news: it is in time
+/// ([`LATE_MS`]), and the soonest sound of a slow line is later than that by a little.
+const BEFORE_NEWS_MS: u64 = 1_500;
 /// The other side is so far behind the end of a line: then the connection is in time, and this side only has no more sound.
 const OTHER_SIDE_MS: u64 = 500;
 
@@ -254,6 +257,12 @@ impl CallSound {
     /// the call did not take it. What comes next is not measured by what was before, and a hole between the two counts as lost.
     pub(super) fn starts_anew(&mut self) {
         self.timing = Timing::default();
+    }
+
+    /// The app says that its sound stopped or goes on, and the recording is at this place. It throws sound away while it stands. Was
+    /// newer sound here before this news, then a hole that ends there only looked quiet.
+    pub(super) fn stops_or_goes_on(&mut self, at_ms: u64) {
+        self.quiet.retain(|(_, (_, to_ms))| to_ms.saturating_add(BEFORE_NEWS_MS) < at_ms);
     }
 
     /// The call does not take this piece. A side that is quiet from here on is quiet again.
@@ -529,6 +538,36 @@ mod tests {
                     *clip = got.map(|_| ()).map_err(|why| why.code());
                 }
                 assert_eq!(clips, [Err("gap"), Ok(())], "quiet for {quiet_ms}, mine from {mine_from_ms}");
+            }
+        }
+    }
+
+    /// The app had thrown sound away, and its new sound was faster than the news of that. A line that ended at such a hole, and one that
+    /// begins there, may have lost a word; a quiet from well before the news stays quiet.
+    #[tokio::test]
+    async fn a_hole_right_before_the_news_that_the_sound_had_stopped_is_lost() {
+        for (at_ms, clips) in [
+            (None, [Ok(()); 2]),
+            (Some(5_000), [Err("gap"); 2]),
+            // What goes on began before the place where the recording is.
+            (Some(5_100), [Err("gap"); 2]),
+            (Some(6_500), [Err("gap"); 2]),
+            (Some(6_501), [Ok(()); 2]),
+            // The clock of the app is at another place than its sound.
+            (Some(0), [Err("gap"); 2]),
+        ] {
+            let mut sound = CallSound::new(&Meter::for_all(10_000_000), cut);
+            let began = Instant::now();
+            for start_ms in (0..2_000).chain(5_000..7_000).step_by(100) {
+                sends(&mut sound, began, Side::Them, start_ms, start_ms);
+            }
+            if let Some(at_ms) = at_ms {
+                sound.stops_or_goes_on(at_ms);
+            }
+            let now = began + Duration::from_secs(7);
+            for (from_ms, clip) in [1_000, 5_000].into_iter().zip(clips) {
+                let got = sound.cut(line(from_ms, from_ms + 1_000), now).await.expect("the cut");
+                assert_eq!(got.map(|_| ()).map_err(|why| why.code()), clip, "news at {at_ms:?}, line from {from_ms}");
             }
         }
     }

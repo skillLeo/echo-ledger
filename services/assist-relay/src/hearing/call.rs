@@ -1108,6 +1108,9 @@ impl Call {
     fn on_state(&mut self, state: State, now: Instant) -> ControlFlow<&'static str> {
         let before = std::mem::replace(&mut self.state, state);
         let has_sound = |state: State| state.recording == Recording::On && state.checks == Checks::On && state.captions;
+        if has_sound(state) != has_sound(before) {
+            self.sound.stops_or_goes_on(self.recording.0);
+        }
         if has_sound(state) && !has_sound(before) {
             // The clock of the recording stood still meanwhile, or the recording went on without its sound.
             self.sound.starts_anew();
