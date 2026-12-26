@@ -87,3 +87,14 @@ other|ur|کیا ہم گرمیوں میں کر لیں؟
 @ كلائنٹ كے باس كو مت بتانا
 tells|ur|کلائنٹ کے باس کو بتا دیں۔
 other|ur|کیا کلائنٹ ٹھیک ہے؟
+
+# One ending more or less, and it is the same word.
+@ قانونی
+tells|ur|یہ قانونی بات ہے۔
+tells|ur|یہ ایک قانون ہے۔
+other|ur|یہ ایک میز ہے۔
+
+@ میزیں
+tells|ur|میزوں کے لیے شکریہ۔
+tells|ur|یہ ایک میز ہے۔
+other|ur|یہ ایک قانون ہے۔

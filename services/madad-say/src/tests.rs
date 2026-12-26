@@ -996,6 +996,19 @@ fn nothing_that_our_user_types_leaves_beside_a_rule_that_no_code_can_compare() {
     }
 }
 
+/// "Shall we look at it separately?" is free where "it" can only be the thing with a price of its own.
+#[test]
+fn separately_is_said_only_about_what_is_separate() {
+    let ask = |text: &str, allowed: &Allowed| check(&Sentence::new(Lang::En, text), allowed, &[]).err();
+    let it = "The app has its own price. Shall we look at it separately?";
+    assert_eq!(ask(it, &allowed("extra")), None);
+    assert_eq!(ask(it, &allowed("extra").waits()), Some(Reason::Limit), "another card waits");
+    assert_eq!(ask(it, &allowed("price").apart(&app())), Some(Reason::Limit), "a card about a price, in a file where the app is separate");
+    let with_price = allowed("extra").value_for(Part::Agreed, &riyals(5000), &[website()]);
+    assert_eq!(ask("The website is 5,000 riyals. Shall we look at it separately?", &with_price), Some(Reason::Limit), "it is the price");
+    assert_eq!(ask("Shall we look at the website separately?", &with_price), Some(Reason::Place), "the website is part of the price");
+}
+
 /// "Help me" on their next line, or something else that our user wants to say: the price that they asked for is still open.
 #[test]
 fn no_yes_while_a_card_waits_that_the_sentence_is_not_about() {
