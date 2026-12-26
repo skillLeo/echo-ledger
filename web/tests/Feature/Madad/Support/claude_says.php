@@ -101,15 +101,15 @@ function claudeRefuses(int $status, string $type): ResponseInterface
 }
 
 /**
- * The answer in its fixed form: new things by id with their English name, and facts as [line, quote, kind, thing, yes line, yes quote].
+ * The answer in its fixed form: new things by id with their English name (or all three, by language), and facts as [line, quote, kind, thing, yes line, yes quote].
  *
  * @param  list<list<string|null>>  $facts
- * @param  array<string, string>  $things
+ * @param  array<string, string|array{en: string, ar: string, ur: string}>  $things
  */
 function claudeFacts(array $facts, array $things = ['N1' => 'website', 'N2' => 'app']): string
 {
     return (string) json_encode([
-        'topics' => array_map(static fn (string $id, string $name): array => ['id' => $id, 'is' => 'thing', 'en' => $name, 'ar' => $name, 'ur' => $name, 'said' => [$name]], array_keys($things), $things),
+        'topics' => array_map(static fn (string $id, string|array $name): array => ['id' => $id, 'is' => 'thing', ...(is_array($name) ? $name : ['en' => $name, 'ar' => $name, 'ur' => $name]), 'said' => array_values(array_unique((array) $name))], array_keys($things), $things),
         'facts' => array_map(static fn (array $fact): array => ['line' => $fact[0], 'quote' => $fact[1], 'kind' => $fact[2], 'topic' => $fact[3], 'use' => 'now', 'status' => 'offered', 'yes_line' => $fact[4] ?? null, 'yes_quote' => $fact[5] ?? null], $facts),
     ], JSON_UNESCAPED_UNICODE);
 }
