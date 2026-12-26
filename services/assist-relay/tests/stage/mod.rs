@@ -29,7 +29,7 @@ use madad_record::{Input, Job, Keeper, Now, Out, Settings};
 use madad_sound::frame::write;
 use madad_sound::{Encoder, Format, Packet, Side};
 use serde_json::{Value, json};
-use tokio::io::DuplexStream;
+use tokio::io::{AsyncRead, AsyncWrite, DuplexStream};
 use tokio::time::{Instant, sleep, timeout_at};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -342,12 +342,15 @@ pub const RECORD: &str = "c_1";
 /// The person whose file our user chose for that call.
 pub const FILE: &str = "p_1";
 
-pub struct App {
+/// Over a pipe in this process, or over any other connection ([`App::over`]).
+pub struct App<S = DuplexStream> {
     /// The record of this call, as the app names it.
     pub record: String,
     pub keeper: Keeper,
-    pub socket: WebSocketStream<DuplexStream>,
+    pub socket: WebSocketStream<S>,
     pub started: Instant,
+    /// Where the recording was at that moment.
+    pub began_at_ms: u64,
     /// Every message the windows get, with the time since the end of the last line.
     pub seen: Vec<(u64, Value)>,
     /// What came from the relay for a line that nobody can hear.
@@ -442,11 +445,24 @@ impl App {
     /// The app with this ticket.
     pub async fn with(relay: &Relay, call: &'static str, claims: CallClaims) -> App {
         let (socket, wants_sound) = App::connect(relay, &claims).await;
+        App::over(socket, wants_sound, call, 0).await
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
+    /// The app on a connection that is open already, `began_at_ms` after the start of its recording. `wants_sound`: what the
+    /// relay said first of all.
+    pub async fn over(
+        socket: WebSocketStream<S>,
+        wants_sound: bool,
+        call: &str,
+        began_at_ms: u64,
+    ) -> App<S> {
         let state = json!({"contract": "1.1.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}, "file_id": FILE});
         let first = Now {
             steady_ms: 1_000_000,
-            rec_ms: 0,
+            rec_ms: began_at_ms,
         };
         let state = serde_json::from_value(state).unwrap();
         let record = call.replacen("c-", "c_", 1);
@@ -464,6 +480,7 @@ impl App {
             keeper,
             socket,
             started,
+            began_at_ms,
             seen: Vec::new(),
             no_clip: Vec::new(),
             facts: Vec::new(),
@@ -479,13 +496,14 @@ impl App {
         app
     }
 
+    /// Where the recording is now.
     pub fn at_ms(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        self.began_at_ms + self.started.elapsed().as_millis() as u64
     }
 
     pub fn now(&self) -> Now {
         Now {
-            steady_ms: 1_000_000 + self.at_ms(),
+            steady_ms: 1_000_000 + self.at_ms() - self.began_at_ms,
             rec_ms: self.at_ms(),
         }
     }
