@@ -49,12 +49,10 @@
         found() {
             const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
             if (words.length === 0) return [];
-            // An Urdu name whose first word is Latin starts with the right-to-left mark (U+200F), which nobody types.
-            const begins = (p) => p.label.replace(/^\u200F/, '').toLowerCase().startsWith(words[0]);
             return this.pages.filter((p) => {
                 const hay = (p.label + ' ' + p.group + ' ' + p.words).toLowerCase();
                 return words.every((w) => hay.includes(w));
-            }).sort((a, b) => Number(! begins(a)) - Number(! begins(b))).slice(0, 8);
+            }).sort((a, b) => Number(! a.label.toLowerCase().startsWith(words[0])) - Number(! b.label.toLowerCase().startsWith(words[0]))).slice(0, 8);
         },
         findKey(e) {
             const list = this.found();
