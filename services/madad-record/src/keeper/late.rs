@@ -85,7 +85,7 @@ impl Keeper {
         let mut parts: Vec<(Part, Vec<(usize, String)>)> = Vec::new();
         let mut room = 0;
         for place in first.into_iter().chain(others) {
-            let line = json::write(line_at(place));
+            let line = json::write(&self.lines[newest[place]].sent());
             if parts.is_empty() || line.len() + 1 > room {
                 let part = head(parts.len() + 1);
                 room = LARGEST.saturating_sub(self.in_message(&part).len());

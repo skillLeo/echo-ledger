@@ -5,7 +5,7 @@ mod common;
 
 use desktop_lib::error::{AppError, Connection, NetworkFailure};
 use desktop_lib::net::api::ApiClient;
-use desktop_lib::people::{fact_body, path, place_body, project_path, refusal, rule_body};
+use desktop_lib::people::{fact_body, page_path, path, place_body, project_path, refusal, rule_body};
 use reqwest::Method;
 use serde_json::json;
 
@@ -41,6 +41,29 @@ async fn each_address_is_asked_as_the_server_has_it() {
     let asked = server.requests();
     assert_eq!(asked.iter().map(|r| r.method.as_str()).collect::<Vec<_>>(), ["GET", "PATCH", "PUT", "DELETE"]);
     assert_eq!(asked[1].json(), json!({"kind": "client"}));
+}
+
+#[tokio::test]
+async fn a_page_of_a_paper_comes_as_its_picture_and_nothing_else_does() {
+    const PAPER: &str = "01JBPAPER00000000000000000";
+    let png = b"\x89PNG\r\n\x1a\nthe page".to_vec();
+    let address = |page: u32| format!("/api/madad/projects/{JAMES}/files/{PAPER}/pages/{page}");
+    let picture = Reply { status: 200, headers: vec![("Content-Type".into(), "image/png".into())], body: png.clone() };
+    let server = MockServer::start(
+        Router::new()
+            .fixed("GET", &address(2), picture)
+            .fixed("GET", &address(3), Reply::html(200, "<p>Sign in to this network</p>"))
+            .fixed("GET", &address(9), Reply::json(404, json!({"message": "Page not found.", "code": "page_not_found"}))),
+    );
+    let api = client(&server);
+    let of = |page| page_path(JAMES, PAPER, page).unwrap();
+
+    assert_eq!(api.people_picture(&of(2)).await.unwrap(), png);
+    assert!(api.people_picture(&of(3)).await.is_err(), "a page of the network's own is no page of the paper");
+    assert_eq!(refusal(api.people_picture(&of(9)).await.unwrap_err()).code(), Some("page_not_found"));
+    for (id, file, page) in [("..", PAPER, 1), (JAMES, "a/b", 1), (JAMES, PAPER, 0)] {
+        assert_eq!(page_path(id, file, page).unwrap_err().code(), Some("not_found"));
+    }
 }
 
 #[tokio::test]
@@ -82,17 +105,19 @@ fn a_body_holds_only_what_the_address_knows() {
     assert_eq!(rule_body(fields.as_object().unwrap()), json!({"text": "Not below 4,500 SAR", "op": "at_least", "kind": "price"}));
 }
 
-/// The lock is asked once, before the server, on the one way that every command goes.
+/// The lock is asked before the server on both ways that a command can go: for an answer, and for a picture.
 #[test]
 fn nothing_is_read_or_changed_while_the_app_is_locked() {
     let source = include_str!("../src/people.rs");
     let end = |from: &str| from[..from.find("\n}\n").expect("the end of a function")].to_owned();
-    let ask = end(&source[source.find("async fn ask(").expect("ask")..]);
-    let lock = ask.find("ensure_unlocked(state)?").expect("ask looks at the lock");
-    assert!(lock < ask.find("state.api()").expect("ask asks the server"), "first the lock, then the server");
+    for way in ["async fn ask(", "async fn ask_picture("] {
+        let ask = end(&source[source.find(way).expect(way)..]);
+        let lock = ask.find("ensure_unlocked(state)?").expect("it looks at the lock");
+        assert!(lock < ask.find("state.api()").expect("it asks the server"), "first the lock, then the server: {way}");
+    }
     let commands: Vec<String> = source.split("#[tauri::command]\n").skip(1).map(end).collect();
-    assert_eq!(commands.len(), 18);
+    assert_eq!(commands.len(), 19);
     for command in commands {
-        assert!(command.contains("ask(&state, ") && !command.contains(".api()"), "goes past the lock: {command}");
+        assert!((command.contains("ask(&state, ") || command.contains("ask_picture(&state, ")) && !command.contains(".api()"), "goes past the lock: {command}");
     }
 }

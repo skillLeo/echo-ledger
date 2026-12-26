@@ -117,8 +117,10 @@ pub struct Keeper {
 
 /// One line and what is not said in its record.
 struct Entry {
-    /// Exactly as the readers have it.
+    /// Exactly as the readers have it, but for [`Sent::side_lang`].
     line: Line,
+    /// The language its side spoke when it began. It stays, whatever the side speaks later.
+    side_lang: String,
     /// Ear 1's own number of it.
     ear_line: u64,
     phase: Phase,
@@ -437,8 +439,12 @@ impl Keeper {
     }
 
     fn send<T: Serialize>(&mut self, kind: &'static str, data: &T) {
+        self.send_written(kind, &json::write(data));
+    }
+
+    fn send_written(&mut self, kind: &'static str, data: &str) {
         self.seq += 1;
-        let json = format!(r#"{{"v":1,"seq":{},"type":"{kind}","call":{},"at_ms":{},"data":{}}}"#, self.seq, self.call_json, self.at_ms, json::write(data));
+        let json = format!(r#"{{"v":1,"seq":{},"type":"{kind}","call":{},"at_ms":{},"data":{data}}}"#, self.seq, self.call_json, self.at_ms);
         let message = Message { seq: self.seq, kind, json: json.into() };
         self.keep(message.clone());
         self.out.push(Out::Send(message));
@@ -461,15 +467,18 @@ impl Keeper {
         }
         let entry = &mut self.lines[i];
         entry.highest = line.facts.iter().filter_map(|fact| number_of(&fact.id)).max().unwrap_or(0).max(entry.highest);
-        entry.line = line.clone();
-        self.send(kind, &AboutLine { line, about });
+        entry.line = line;
+        let sent = json::write(&AboutLine { line: self.lines[i].sent(), about });
+        self.send_written(kind, &sent);
     }
 
+    /// The language of a line. When no engine named one, it is the one its side spoke when it began.
     fn lang_of(&self, line: &Line) -> String {
-        line.lang.clone().unwrap_or_else(|| self.side_lang(line.side).to_string())
+        let began_in = || self.by_id.get(&line.id).map_or_else(|| self.side_lang(line.side), |i| &self.lines[*i].side_lang);
+        line.lang.clone().unwrap_or_else(|| began_in().to_string())
     }
 
-    /// The language a side speaks. One microphone for everybody hears the other side as well.
+    /// The language a side speaks now. One microphone for everybody hears the other side as well.
     fn side_lang(&self, side: Side) -> &str {
         match side {
             Side::Me => &self.state.sides.me.lang,
@@ -505,9 +514,25 @@ struct About {
     command_id: Option<String>,
 }
 
+/// A line as the readers get it.
 #[derive(Serialize)]
-struct AboutLine {
-    line: Line,
+struct Sent<'a> {
+    #[serde(flatten)]
+    line: &'a Line,
+    /// Only when no engine named the language. It is no `lang`: whoever has to know the language for sure reads the words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    side_lang: Option<&'a str>,
+}
+
+impl Entry {
+    fn sent(&self) -> Sent<'_> {
+        Sent { line: &self.line, side_lang: self.line.lang.is_none().then_some(self.side_lang.as_str()) }
+    }
+}
+
+#[derive(Serialize)]
+struct AboutLine<'a> {
+    line: Sent<'a>,
     #[serde(flatten)]
     about: About,
 }
@@ -542,6 +567,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::testing::{Call, START};
+    use crate::output::Job;
 
     /// How long after the end of the first line it was settled. `ended`: the steady clock at its end.
     fn settled_after(call: &Call, times: &[u64], ended: u64) -> u64 {
@@ -582,6 +608,104 @@ mod tests {
                 assert!(after <= 1_500, "{state}, first words at {first}: settled {after} ms after its end");
             }
         }
+    }
+
+    /// The words of a line whose engine names no language (captions without a translation).
+    fn unnamed(side: &str, ear_line: u64, text: &str) -> Value {
+        json!({"side": side, "ear_line": ear_line, "start_ms": ear_line * 1_000, "fixed": text.split(' ').collect::<Vec<_>>()})
+    }
+
+    fn ended(side: &str, ear_line: u64, text: &str) -> Value {
+        json!({"side": side, "ear_line": ear_line, "start_ms": ear_line * 1_000, "end_ms": ear_line * 1_000 + 900, "text": text})
+    }
+
+    fn speaks(me: &str, them: &str) -> Value {
+        json!({"sides": {"me": {"lang": me}, "them": {"lang": them}}})
+    }
+
+    /// Each line of the newest snapshot, by its id: the language the engine named, and the one of its side when it began.
+    fn langs(call: &Call) -> Vec<(String, Value, Value)> {
+        let parts = call.keeper.catch_up(None, None);
+        let lines = parts.iter().flat_map(|part| serde_json::from_str::<Value>(&part.json).expect("a message")["data"]["lines"].as_array().expect("lines").clone());
+        let mut langs: Vec<_> = lines.map(|line| (line["id"].as_str().expect("an id").to_string(), line["lang"].clone(), line["side_lang"].clone())).collect();
+        langs.sort_by(|a, b| a.0.cmp(&b.0));
+        langs
+    }
+
+    #[test]
+    fn an_older_line_stays_in_the_language_it_was_spoken_in() {
+        let mut call = Call::new();
+        call.put(1_300, "words", unnamed("them", 1, "We start on"));
+        assert_eq!(call.newest("line.words")["line"]["side_lang"], "en", "from its first words on");
+        call.put(2_000, "end", ended("them", 1, "We start on Monday"));
+        call.put(3_000, "end", ended("me", 2, "تمام شكرا لك"));
+        call.put(4_000, "end", ended("both", 3, "See you there then"));
+        call.put(5_000, "end", json!({"side": "them", "ear_line": 4, "start_ms": 4_100, "end_ms": 4_900, "text": "The engine said it", "lang": "en"}));
+        call.until(5_950);
+        let before = call.sent.len();
+        call.put(6_000, "call", speaks("en", "ur"));
+        assert_eq!(call.kinds(before), ["call.state"], "a long call has thousands of lines, and none of them is sent again");
+        call.put(8_000, "end", ended("them", 7, "ہم پیر کو شروع کریں گے"));
+        call.put(9_000, "end", ended("me", 8, "Monday is fine for us"));
+        // Once more, and back again: each line keeps its own.
+        call.put(10_000, "call", speaks("ar", "en"));
+        call.put(12_000, "end", ended("them", 11, "Very good then"));
+        let none = Value::Null;
+        let is = |id: &str, lang: Value, side: Value| (id.to_string(), lang, side);
+        assert_eq!(
+            langs(&call),
+            [
+                is("both-1", none.clone(), json!("en")),
+                is("me-1", none.clone(), json!("ar")),
+                is("me-2", none.clone(), json!("en")),
+                is("them-1", none.clone(), json!("en")),
+                is("them-2", json!("en"), none.clone()),
+                is("them-3", none.clone(), json!("ur")),
+                is("them-4", none.clone(), json!("en")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_that_is_spoken_while_the_language_changes_is_in_the_old_one() {
+        // Its words came before the change and nobody had seen them, or it was on the screen already.
+        for seen in [false, true] {
+            let mut call = Call::new();
+            call.put(1_100, "words", unnamed("them", 1, "We start on"));
+            if seen {
+                call.until(1_900);
+            }
+            // The first words of a line are shown at once, so what nobody has seen yet is the change itself.
+            call.put(if seen { 1_900 } else { 1_100 }, "call", speaks("ar", "ur"));
+            call.put(2_100, "end", ended("them", 1, "We start on Monday"));
+            assert_eq!(call.newest("line.final")["line"]["side_lang"], "en", "seen before: {seen}");
+        }
+        // The engine names the language only with the last words: that counts more.
+        let mut call = Call::new();
+        call.put(1_100, "words", unnamed("them", 1, "ہم پیر"));
+        call.put(2_100, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 1_900, "text": "ہم پیر کو", "lang": "ur"}));
+        let line = &call.newest("line.final")["line"];
+        assert_eq!((&line["lang"], &line["side_lang"]), (&json!("ur"), &Value::Null));
+    }
+
+    #[test]
+    fn a_line_is_read_in_its_own_language_after_the_change() {
+        let mut call = Call::new();
+        call.put(2_000, "end", ended("them", 1, "We start on Monday"));
+        call.put(3_000, "call", speaks("ar", "ur"));
+        call.put(5_000, "end", ended("them", 4, "ہم پیر کو شروع کریں گے"));
+        let read: Vec<_> = call.keeper.lines.iter().map(|entry| call.keeper.lang_of(&entry.line)).collect();
+        assert_eq!(read, ["en", "ur"]);
+    }
+
+    #[test]
+    fn nobody_who_hears_a_line_is_told_a_language_that_no_engine_named() {
+        let mut call = Call::new();
+        call.put(2_000, "end", ended("them", 1, "We start on Monday the fifth"));
+        call.put(2_100, "relay", json!("on"));
+        call.put(4_000, "end", ended("them", 3, "The price is five thousand riyals"));
+        let told: Vec<_> = call.jobs.iter().filter_map(|job| if let Job::SecondEar(job) = job { Some(job.lang.clone()) } else { None }).collect();
+        assert!(!told.is_empty() && told.iter().all(Option::is_none), "{told:?}");
     }
 
     #[test]

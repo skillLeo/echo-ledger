@@ -5,7 +5,7 @@ import * as example from "./contractExamples";
 import type { CallEvent, Fact, FactState, FinishedLine, MovingLine, TextRange, Translation } from "./events";
 import { LineStoreProvider, useCall, useLine, useLineIds } from "./hooks";
 import { createLineStore, type Moment, type StoredLine } from "./lineStore";
-import { paintLine } from "./paintLine";
+import { bigWords, paintLine } from "./paintLine";
 import { callState, fastCall } from "./testCall";
 
 type Percent = Extract<Fact, { kind: "percent" }>;
@@ -114,6 +114,14 @@ describe("the two rows", () => {
     const call = { ...callState, sides: { me: { lang: "ar" }, them: { lang: "ur" } } };
     const langOf = (side: "me" | "both") => paintLine(theirs({ side, lang: undefined, translation: undefined }), { ...ar, call }).big.lang;
     expect([langOf("me"), langOf("both")]).toEqual(["ar", "ur"]);
+  });
+
+  it("a line from before a change of language stays in the one its side spoke then", () => {
+    const call = { ...callState, sides: { me: { lang: "ar" }, them: { lang: "ur" } } };
+    const line = theirs({ lang: undefined, side_lang: "en", translation: undefined });
+    expect(paintLine(line, { ...ar, call }).big.lang).toBe("en");
+    expect(bigWords(line.record, { call }).lang).toBe("en");
+    expect(paintLine(theirs({ lang: "ar", side_lang: undefined, translation: undefined }), { ...ar, call }).big.lang).toBe("ar");
   });
 
   it("counts places in UTF-16: a sign outside the first plane before an Arabic word is two units", () => {

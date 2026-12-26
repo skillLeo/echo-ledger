@@ -37,9 +37,10 @@ beforeEach(function () {
     $this->client = Client::factory()->create(['user_id' => $this->device->user_id, 'name' => 'Acme']);
     $this->ai = fakeClientAi();
     $this->add = function (string $name, string $bytes, ?string $mime = null) {
-        $file = UploadedFile::fake()->createWithContent($name, $bytes);
+        // It holds the file: without it the file is gone before the server reads it.
+        $made = UploadedFile::fake()->createWithContent($name, $bytes);
         // The type the sender's own device names; the stand-in knows only the one of the name.
-        $file = $mime === null ? $file : new UploadedFile($file->getPathname(), $name, $mime, null, true);
+        $file = $mime === null ? $made : new UploadedFile($made->getPathname(), $name, $mime, null, true);
 
         return $this->post("/api/clients/{$this->client->id}/files", ['file' => $file], ['Accept' => 'application/json']);
     };
@@ -104,6 +105,12 @@ function pictureThatSays(int $width, int $height): string
     $png = (string) ob_get_clean();
 
     return substr($png, 0, 16).pack('NN', $width, $height).substr($png, 24);
+}
+
+/** How a photo of an iPhone begins: a box that names its kind, and the kinds it can be read as. No picture is in it. */
+function heicPhoto(string $kind = 'heic'): string
+{
+    return "\0\0\0\x18ftyp{$kind}\0\0\0\0mif1heic".str_repeat("\0", 64);
 }
 
 /** A photo as a phone keeps it: lying on its side, with a note to turn it and the place where it was taken. Its top is red. */
@@ -222,6 +229,12 @@ it('refuses what it cannot read with a sentence that says what to do, and keeps 
     'words that call themselves Excel' => ['Prices.xlsx', fn (): string => 'Website,5000', null, ClientWorkspace::NOT_WHAT_IT_SAYS],
     'a program that calls itself a photo' => ['Offer.png', fn (): string => "MZ\0\0", null, ClientWorkspace::NOT_WHAT_IT_SAYS],
     'a picture that opens into gigabytes' => ['Offer.png', fn (): string => pictureThatSays(5_001, 5_000), null, DocumentText::PHOTO_TOO_LARGE],
+    'a photo of an iPhone' => ['IMG_0412.HEIC', fn (): string => heicPhoto(), 'image/heic', ClientWorkspace::A_HEIC_PHOTO],
+    'one that says nothing about its kind' => ['IMG_0412.heif', fn (): string => heicPhoto(), 'application/octet-stream', ClientWorkspace::A_HEIC_PHOTO],
+    'one without a name for it' => ['photo', fn (): string => heicPhoto(), 'application/octet-stream', ClientWorkspace::A_HEIC_PHOTO],
+    'one that calls itself a JPEG' => ['IMG_0412.jpg', fn (): string => heicPhoto(), 'image/jpeg', ClientWorkspace::A_HEIC_PHOTO],
+    'one that begins as other programs write it' => ['IMG_0412.jpg', fn (): string => heicPhoto('mif1'), 'image/jpeg', ClientWorkspace::A_HEIC_PHOTO],
+    'a film that calls itself a JPEG' => ['Film.jpg', fn (): string => "\0\0\0\x18ftypisom\0\0\0\0isomavc1".str_repeat("\0", 64), 'image/jpeg', ClientWorkspace::NOT_WHAT_IT_SAYS],
     'a voice note' => ['PTT-20261225-WA0001.opus', fn (): string => 'OggS', null, ClientWorkspace::A_RECORDING],
     'a sound without a name for it' => ['note', fn (): string => 'OggS', 'audio/ogg', ClientWorkspace::A_RECORDING],
     'a program' => ['setup.exe', fn (): string => 'MZ', null, 'Add a PDF, Word (.docx), Excel (.xlsx), text or Markdown file, or a photo.'],

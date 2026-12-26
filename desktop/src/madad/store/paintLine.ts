@@ -70,7 +70,8 @@ function cut(text: string, given: Place[], stable: number): Segment[] {
 const together = (text: string, places: Place[]): string =>
   places.reduce((all, { at: [from, to] }) => all.slice(0, from) + all.slice(from, to).replace(/(\p{Nd}) /gu, "$1\u00A0").replace(/ (?=\p{Nd})/gu, "\u00A0") + all.slice(to), text);
 
-const langOf = (record: LineRecord, call?: CallState) => record.lang ?? call?.sides[columnOf(record)]?.lang ?? "";
+/** An older record does not say what the side spoke when the line began: then it is what the side speaks now. */
+const langOf = (record: LineRecord, call?: CallState) => record.lang ?? record.side_lang ?? call?.sides[columnOf(record)]?.lang ?? "";
 /** Empty and settled: the line is in the reader's own language. */
 const isOwnLang = ({ translation }: LineRecord) => translation?.state === "settled" && translation.text === "";
 /** Theirs is read in the translation, yours in your own words. */

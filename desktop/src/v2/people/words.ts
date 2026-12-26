@@ -182,11 +182,17 @@ const LINES = {
   // The word and its number stay on one line.
   minute: ["minute\u00a0{time}", "الدقيقة\u00a0{time}", "منٹ\u00a0{time}"],
   page: ["page\u00a0{n}", "صفحة\u00a0{n}", "صفحہ\u00a0{n}"],
+  allFiles: ["See all files", "عرض كل الملفات", "تمام فائلیں دیکھیں"],
   addedOn: ["added {day}", "أضيف في {day}", "{day} کو شامل ہوا"],
   drop: ["Drop a file here, or choose one", "ضع ملفًا هنا أو اختر ملفًا", "فائل یہاں چھوڑیں یا چنیں"],
   dropKinds: ["PDF, Word, Excel, pictures, text and voice notes", "PDF وWord وExcel والصور والنصوص والرسائل الصوتية", "PDF، Word، Excel، تصویریں، متن اور وائس نوٹس"],
 
   dropKindsApp: ["PDF, Word, Excel, pictures and text", "PDF وWord وExcel والصور والنصوص", "PDF، Word، Excel، تصویریں اور متن"],
+  heicPhoto: [
+    "This photo is in Apple's HEIC format. Save it as JPEG or PNG and add it again.",
+    "هذه الصورة بصيغة HEIC من آبل. احفظها بصيغة JPEG أو PNG ثم أضفها مرة أخرى.",
+    "یہ تصویر ایپل کے HEIC فارمیٹ میں ہے۔ اسے JPEG یا PNG میں محفوظ کریں اور دوبارہ شامل کریں۔",
+  ],
   adding: ["Adding", "تتم الإضافة", "شامل ہو رہا ہے"],
 
   // Your rules.

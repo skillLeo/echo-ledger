@@ -6,7 +6,7 @@ import { FrameIcon } from "../frame/icons";
 import { Act } from "../pages/Act";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Notice } from "./Notice";
-import type { YesQuestion, YesStepState } from "./said";
+import { reasonIn, type YesQuestion, type YesStepState } from "./said";
 
 export interface YesStepProps {
   lang: WindowLang;
@@ -45,8 +45,7 @@ export function YesStep({ lang, step, theirLanguage, onYes, onNo, onNotYet, onAs
         <div className="mdy-parts">
           <Notice lang={lang} kind={kind} theirLanguage={theirLanguage} />
           <div className="mdy-ask">
-            {/* The reason is the core's own sentence: in the app's language where it has one, else in English. */}
-            {why && <div className="mdy-why" role="alert"><strong>{w("yes.failed")}</strong><p dir="auto">{why}</p></div>}
+            {why && <div className="mdy-why" role="alert"><strong>{w("yes.failed")}</strong><p dir="auto">{reasonIn(why, lang)}</p></div>}
             {answers.map(({ question, yes }) => {
               const asked = w(`yes.question.${question}`);
               const one = answers.length === 1;

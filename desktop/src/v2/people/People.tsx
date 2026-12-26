@@ -11,6 +11,7 @@ import { AddPerson, FileCalls, RenamePerson, WherePerson, WriteRule, WriteWords,
 import { FirstTime } from "./FirstTime";
 import { Failed, Waiting } from "./parts";
 import { LooseCalls, PeopleList } from "./PeopleList";
+import { PaperPage } from "./PaperPage";
 import { PersonPage, type FileActions, type PersonTab } from "./PersonPage";
 import { TeachMadad } from "./TeachMadad";
 import type { PeopleLang } from "./words";
@@ -68,7 +69,8 @@ function useAnswer<T>(ask: (() => Promise<T>) | null, key: string): [Loaded<T>, 
 
 type Open =
   | { what: "add" } | { what: "rename" } | { what: "where" } | { what: "file" }
-  | { what: "rule"; rule: Rule } | { what: "ask-rule"; text: string; meaning: RuleMeaning } | { what: "fix"; topic: Topic } | null;
+  | { what: "rule"; rule: Rule } | { what: "ask-rule"; text: string; meaning: RuleMeaning } | { what: "fix"; topic: Topic }
+  | { what: "paper"; who: string; file: string; name: string; page: number } | null;
 type Message = { id: number; text: string; undo?: () => Promise<void>; error?: boolean } | null;
 
 const pageOf = (id: string | null): PeopleView => (id === null ? { page: "list" } : { page: "person", id });
@@ -162,8 +164,9 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
     }
     say(w("filed", { name }), false, undo);
   };
-  const openProof = ({ recordingId, fileId, ms, page }: Proof): (() => void) | undefined => {
+  const openProof = ({ recordingId, fileId, name, ms, page }: Proof): (() => void) | undefined => {
     if (recordingId) return onOpenRecording && (() => onOpenRecording(recordingId, ms ?? 0));
+    if (fileId && page && id && source.pagePicture) return () => setOpen({ what: "paper", who: id, file: fileId, name: name ?? "", page });
     if (fileId) return onOpenFile && (() => onOpenFile(fileId, page));
     return undefined;
   };
@@ -273,6 +276,10 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
       {open?.what === "fix" && row && (
         <WriteWords title={open.topic.name} label={w("fixValue")} save={w("save")} start={open.topic.exact ?? open.topic.value} rows={2} onClose={close}
           onSave={async (value) => { const fixed: Verdict = { say: "fixed", value }; await act(() => source.verdict(row.id, open.topic.id, fixed)); close(); }} />
+      )}
+      {open?.what === "paper" && (
+        <PaperPage name={open.name} page={open.page} load={() => source.pagePicture!(open.who, open.file, open.page)} onClose={close}
+          onFiles={onOpenFile && (() => { close(); onOpenFile(open.file, open.page); })} />
       )}
       <ToastRegion label={w("saved")}>
         {message && (

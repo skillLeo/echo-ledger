@@ -2,7 +2,7 @@
 // who really agreed. The window draws this and reports presses; whether a call may start is decided in the core alone.
 import { RECORDING_NOTICE, type NoticeLanguage } from "../../v2/madad/noticeText";
 import { timeText } from "../cards/valueText";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 
 /** What is about to begin: a recording with captions, or "Read only", which keeps nothing. */
 export type YesKind = "recording" | "read_only";
@@ -20,6 +20,26 @@ export interface YesStepState {
   starting?: boolean;
   /** Why the start after the yes did not begin. The answer stays, one more press tries again. */
   why?: string | null;
+}
+
+/** How the core's sentence about a start that failed begins, and what the window says for it (a test reads them from the core's source). */
+const REASONS: readonly [string, WordKey][] = [
+  ["Audio error:", "readOnly.why.no_sound"],
+  ["I/O error:", "yes.why.notKept"],
+  ["The microphone and system audio are both off", "yes.why.notAllowed"],
+  ["Not recorded: your storage is full", "yes.why.storageFull"],
+  ["EchoLedger is installing an update", "yes.why.updating"],
+  ["This computer is not signed in", "yes.why.signedOut"],
+  ["You are a viewer in", "yes.why.viewer"],
+];
+
+/** Why the start did not begin, in the window's language. The core says it in the app's words, and an error of the system in English: that
+ *  stands as it is only in an English window. */
+export function reasonIn(why: string, lang: WindowLang): string {
+  if (lang === "en") return why;
+  const known = REASONS.find(([begins]) => why.startsWith(begins));
+  if (known) return word(known[1], lang);
+  return lang === "ur" && /\p{Script=Arabic}/u.test(why) ? why : word("yes.why.other", lang);
 }
 
 /** The sentence for the others, in their language. "Read only" has its own: it must not say that something is recorded. */

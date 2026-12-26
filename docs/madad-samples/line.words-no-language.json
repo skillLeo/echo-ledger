@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "seq": 1183,
+  "type": "line.words",
+  "call": "c_7f3k",
+  "at_ms": 262300,
+  "data": {
+    "line": {
+      "id": "them-143",
+      "side": "them",
+      "n": 143,
+      "rev": 1,
+      "state": "moving",
+      "start_ms": 261400,
+      "side_lang": "ar",
+      "ears": 1,
+      "shown": {"text": "نبدأ يوم الاثنين", "from": "ear1", "stable": 4},
+      "facts": []
+    }
+  }
+}

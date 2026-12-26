@@ -3287,6 +3287,54 @@
       "ar": "تم التغيير",
       "ur": "بدل گئی",
       "note": "New text, not in the design: Languages"
+    },
+    "yes.why.notAllowed": {
+      "en": "This computer does not let the app hear the microphone or the sound of the call. Allow both in the system settings.",
+      "ar": "لا يسمح هذا الجهاز للتطبيق بسماع الميكروفون ولا صوت المكالمة. اسمح بهما في إعدادات النظام.",
+      "ur": "یہ کمپیوٹر ایپ کو مائیک اور کال کی آواز سننے نہیں دیتا۔ سسٹم کی سیٹنگز میں دونوں کی اجازت دیں۔",
+      "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
+    },
+    "yes.why.storageFull": {
+      "en": "Your storage is full. Make room, then try again.",
+      "ar": "مساحة التخزين ممتلئة. أفرغ مساحة ثم حاول مرة أخرى.",
+      "ur": "آپ کی اسٹوریج بھر گئی ہے۔ جگہ خالی کریں، پھر دوبارہ کوشش کریں۔",
+      "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
+    },
+    "yes.why.updating": {
+      "en": "The app is installing an update and starts again in a moment.",
+      "ar": "يثبّت التطبيق تحديثًا وسيُعاد تشغيله بعد لحظة.",
+      "ur": "ایپ اپ ڈیٹ انسٹال کر رہی ہے اور ایک لمحے میں دوبارہ شروع ہو گی۔",
+      "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
+    },
+    "yes.why.signedOut": {
+      "en": "You are not signed in on this computer. Sign in first.",
+      "ar": "لم تسجّل الدخول على هذا الجهاز. سجّل الدخول أولًا.",
+      "ur": "آپ اس کمپیوٹر پر سائن اِن نہیں ہیں۔ پہلے سائن اِن کریں۔",
+      "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
+    },
+    "yes.why.viewer": {
+      "en": "In this workspace you can read, but not record.",
+      "ar": "في مساحة العمل هذه يمكنك القراءة، لا التسجيل.",
+      "ur": "اس ورک اسپیس میں آپ پڑھ سکتے ہیں، ریکارڈ نہیں کر سکتے۔",
+      "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
+    },
+    "yes.why.notKept": {
+      "en": "The recording could not be written on this computer. See whether its disk has room.",
+      "ar": "تعذّرت كتابة التسجيل على هذا الجهاز. تحقق من وجود مساحة على القرص.",
+      "ur": "ریکارڈنگ اس کمپیوٹر پر لکھی نہیں جا سکی۔ دیکھیں کہ ڈسک میں جگہ ہے۔",
+      "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
+    },
+    "yes.why.other": {
+      "en": "The reason is not known. If it happens again, restart the app.",
+      "ar": "السبب غير معروف. إذا تكرر ذلك فأعد تشغيل التطبيق.",
+      "ur": "وجہ معلوم نہیں۔ اگر پھر ایسا ہو تو ایپ دوبارہ شروع کریں۔",
+      "note": "Draft for Hassam and the lawyer; why the call did not start, under yes.failed"
+    },
+    "look.answerPrivate": {
+      "en": "The answer is shown only in a private window. This window is not private now, and the look still counts.",
+      "ar": "تظهر الإجابة فقط في نافذة خاصة. هذه النافذة ليست خاصة الآن، وستُحتسب المرة رغم ذلك.",
+      "ur": "جواب صرف نجی ونڈو میں نظر آتا ہے۔ یہ ونڈو ابھی نجی نہیں، اور یہ باری پھر بھی گنی جائے گی۔",
+      "note": "New text, not in the design: Look at screen: over the button that sends the picture, while the answer could not be shown here"
     }
   }
 }

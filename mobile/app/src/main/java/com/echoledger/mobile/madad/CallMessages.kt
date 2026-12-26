@@ -44,6 +44,8 @@ data class CallLine(
     @SerialName("start_ms") val startMs: Long,
     @SerialName("end_ms") val endMs: Long? = null,
     val lang: String? = null,
+    /** Only without [lang]: what its side spoke when the line began. */
+    @SerialName("side_lang") val sideLang: String? = null,
     val speaker: String? = null,
     /** Only a part of what was said: nothing in it is sure without a tap. */
     val cut: Boolean = false,

@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.10.0
+# Madad contract · one line, one record · version 1.11.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.10.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.11.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -135,7 +135,8 @@ The same line while the person still speaks:
 | `rev` | 1 in the first message about this line, and 1 more in each one after it |
 | `state` | section 5 |
 | `start_ms`, `end_ms?` | the line's sound. `start_ms` is fixed from the first message; readers order both sides by it, and lines that start at the same moment by `side` (`me` before `them`), then by `n`. `end_ms` comes with `line.final` |
-| `lang?` | the language with the most words: `ar`, `ur`, `en`, `ur-Latn` (Urdu in Latin letters) or another BCP 47 tag |
+| `lang?` | the language with the most words: `ar`, `ur`, `en`, `ur-Latn` (Urdu in Latin letters) or another BCP 47 tag. Missing: the engine named none |
+| `side_lang?` | only without `lang`: the language the line's side spoke when the line began (`sides` in `call.state` at that moment). It never changes, so a line said before a change of language is painted and read as it was. It is no `lang`: a part that must know the language for sure goes on reading the words |
 | `dialect?` | only when the engine says it: `gulf`, `saudi`, `egypt`, `levant`, … |
 | `speaker?` | a label when one side has several voices: `s1`, `s2`. Never a name |
 | `echo?` | `true`: fewer than 3 words while the other side was loud at the same moment, so this may be a loudspeaker. Decided from the sound at `line.final`. Never a yes, never an answer |
@@ -626,6 +627,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.11.0 | 2026-12-26 | `side_lang` in a line: after a change of language in a call without a translation every older line was painted and read as the new language |
 | 1.10.0 | 2026-12-26 | `cut` in a line: a sentence that a break cut off looked like a whole one, and its first half could be taken for a yes or a price. A question whether something was said at all is closed only by a tap |
 | 1.10.0 | 2026-12-25 | Said exactly, no new field: what else `shown.names` allows, and where a "not" stands that the ear wrote into another word. "750 reals" and «موكراتشي» stood on the screen as the engine wrote them, without a red line, and the translation was made from them |
 | 1.10.0 | 2026-12-25 | Said exactly, no new field: what `sound` says, and that every fact of a line with bad sound gets the quiet check. Two ears can write the same wrong price when nobody could hear it well |

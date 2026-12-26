@@ -135,6 +135,40 @@ describe("one person", () => {
     expect(onOpenFile).toHaveBeenCalledWith("Quotation-v2.pdf", 2);
   });
 
+  it("opens a paper at its page, and keeps nothing of it once it is closed", async () => {
+    const onOpenFile = vi.fn();
+    const source = sampleSource("en");
+    source.pagePicture = vi.fn(async () => "data:image/png;base64,iVBORw0KGgo=");
+    open({ start: james, source, onOpenFile });
+    await screen.findByRole("list", { name: "What Madad knows" });
+    press("Open: Mobile app");
+    const paper = within(await screen.findByRole("dialog"));
+    expect(plain(paper.getByRole("heading").textContent)).toBe("Quotation-v2.pdf · page 2");
+    expect(plain((await paper.findByRole("img")).getAttribute("alt"))).toBe("Quotation-v2.pdf · page 2");
+    expect(paper.getByRole("img")).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+    expect(source.pagePicture).toHaveBeenCalledExactlyOnceWith("james", "Quotation-v2.pdf", 2);
+    expect(onOpenFile).not.toHaveBeenCalled();
+    fireEvent.click(paper.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("img", { name: /page/ })).toBeNull();
+  });
+
+  it("leads to the files when the page cannot be shown, and asks again when told to", async () => {
+    const onOpenFile = vi.fn();
+    const source = sampleSource("en");
+    source.pagePicture = vi.fn().mockRejectedValueOnce(new PeopleError("offline")).mockRejectedValue(new PeopleError("failed"));
+    open({ start: james, source, onOpenFile });
+    await screen.findByRole("list", { name: "What Madad knows" });
+    press("Open: Mobile app");
+    const paper = within(await screen.findByRole("dialog"));
+    expect(await paper.findByText("You are offline")).toBeInTheDocument();
+    fireEvent.click(paper.getByRole("button", { name: "Try again" }));
+    expect(await paper.findByText("This could not be opened")).toBeInTheDocument();
+    expect(source.pagePicture).toHaveBeenCalledTimes(2);
+    fireEvent.click(paper.getByRole("button", { name: "See all files" }));
+    expect(onOpenFile).toHaveBeenCalledWith("Quotation-v2.pdf", 2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("never shows a fact whose proof is gone, and counts only the shown ones", async () => {
     const source = sampleSource("en");
     const real = source.person;
