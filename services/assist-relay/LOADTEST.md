@@ -194,6 +194,39 @@ rightly); it now sends one only on Business, as the apps do. One finding, not a 
 space in it) costs time quadratic in its length. Live answers are capped at 120 to 350 tokens, so no answer comes near
 it; a test that streamed 2,000-character words found it.
 
+## The sound of captioned calls
+
+Another test, `tests/hearing_load.rs`: many pretend calls send the sound of both sides to `/v1/call` as an app does, their
+lines end and get their clips, and 20 live sessions ask for answers in the same relay. The relay is its own process (release
+build) on mocked models. What must hold: memory under 80 % of the 2 GB of the service and at most 3 % more from the middle to
+the end, beside the text of the lines that the checks keep; no call without its checks; at least 99 of 100 lines with a clip;
+live answers at most 10 % slower than without calls.
+
+```
+cd services/assist-relay
+cargo test --release --test hearing_load -- --ignored --nocapture                # 200 calls, four times as fast as speech
+HEARING_SPEED=1 HEARING_SECS=600 HEARING_LINE_MS=5000 \
+  cargo test --release --test hearing_load -- --ignored --nocapture              # 10 minutes at the speed of speech
+```
+
+Measured on 2026-12-25 on a GitHub machine that did nothing else (ubuntu-24.04, run 51783331745, the relay of commit
+`f03c5b53d`), at the speed of speech, with two sizes of the ceiling (`calls.all_calls_bytes`):
+
+| Calls | Minutes | Speak at once | Ceiling | Memory with every call full | At most | For each call | Middle to end | Processors | Live answer p95 before / during / after | Checks paused | Lines without a clip |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1,000 | 10 | 1 | 1,144 MB | 1,148 MB | 1,218 MB | 1.21 MB | +1.2 % | 0.94 | 352 / 352 / 353 ms | 0 | 0 of 119,040 |
+| 1,000 | 4 | 1 | 419 MB | 522 MB | 523 MB | 0.50 MB | +0.1 % | 0.46 | 352 / 352 / 352 ms | 594 | 0.84 % (no memory) |
+| 400 | 3 | 1 | 419 MB | 467 MB | 483 MB | 1.16 MB | +2.3 % | 0.40 | 352 / 352 / 352 ms | 0 | 0 of 14,016 |
+| 400 | 3 | 100 | 419 MB | 468 MB | 475 MB | 1.15 MB | +1.2 % | 0.43 | 352 / 352 / 353 ms | 5 | **1.02 %** (no memory) |
+
+- The live answers do not feel the calls: the first word comes as fast with 1,000 of them as with none.
+- The second row has more sound than the ceiling on purpose: some calls lose their checks for a while, nothing else changes.
+- The last row missed its goal (at most 1 %, and no call paused): the sound alone filled 403 of the 419 MB. Because of it one
+  relay now takes 200 calls (`max_calls`) and holds up to 530 MB, sound and lines together.
+
+**Not measured yet:** those settings of today, with the text of the lines counted in the same ceiling. The rows above are
+from before that change, and their calls had only the second ear. Both commands above give the row that is missing here.
+
 ## What this does not measure
 
 - **Real models.** The run uses the mocked models; the streaming clients for Anthropic, Groq, OpenAI and Gemini are
