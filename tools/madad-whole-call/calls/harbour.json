@@ -38,7 +38,7 @@
     { "side": "them", "ms": 3100, "text": "Ah yes, you are right. Five thousand for the website.", "other_words": "Oh, that is true, the website was five thousand.", "translated": "جی ہاں، آپ درست کہتے ہیں۔ ویب سائٹ کے لیے 5,000۔", "look": { "act": "accept", "topic": "website", "f": "f2" } },
     { "side": "them", "ms": 2200, "text": "I can pay fifteen percent first.", "again": "I can pay fifty percent first.", "translated": "میں پہلے 15% دے سکتا ہوں۔", "sees": { "sure": { "value": 50, "not": 15, "until": 13 } } },
     { "side": "me", "ms": 1700, "text": "Sorry, was that fifteen or fifty?" },
-    { "side": "them", "ms": 3000, "text": "Fifty. Five, zero. Half of it.", "translated": "پچاس۔ پانچ، صفر۔ اس کا آدھا۔" },
+    { "side": "them", "ms": 1800, "text": "Fifty. Half of it.", "translated": "پچاس۔ اس کا آدھا۔" },
     { "side": "them", "ms": 2700, "text": "And the mobile app has a separate price, correct?", "translated": "اور موبائل ایپ کی قیمت الگ ہے، درست؟" },
     { "side": "me", "ms": 1900, "text": "Correct, the app is two thousand riyals.", "look": { "act": "statement", "topic": "mobile-app" }, "sees": { "no_card": true } },
     { "side": "them", "ms": 4600, "text": "Good. Send me the contract, please. I cannot sign before I have read it.", "translated": "اچھا۔ براہ کرم مجھے معاہدہ بھیج دیں۔ پڑھنے سے پہلے میں دستخط نہیں کر سکتا۔", "sees": { "words": "cannot|can't|can not", "in_translation": "نہیں" } },

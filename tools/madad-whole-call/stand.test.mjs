@@ -450,7 +450,7 @@ test('each thing that does not come, or comes wrong, is said', () => {
     [without(of(1)), /the words of James/], [only(of(1), ({ line }) => ({ line: { ...line, translation: undefined } })), /translation under them/],
     [only(of(16), ({ line }) => ({ line: { ...line, shown: { text: 'I can sign before I have read it.' } } })), /"cannot" is not lost/],
     [only(of(16), ({ line }) => ({ line: { ...line, translation: { state: 'settled', text: 'میں دستخط کر سکتا ہوں۔' } } })), /translation with/],
-    [without(({ type }) => type === 'fact.clear'), /it ends as 50/], [without(({ type }) => type === 'fact.clear'), /red mark goes/],
+    [without(({ type }) => type === 'fact.clear'), /it ends as 50/], [without(({ type }) => type === 'fact.clear'), /the red mark comes, and goes/], [without(({ type }) => type === 'fact.clear'), /no line is red at the end/],
     [without(({ type }) => type === 'call.state'), /call is over/],
   ];
   for (const [change, what] of cases) assert.ok(missing(change).some((one) => what.test(one)), `${what}: ${missing(change).join('; ')}`);
@@ -502,10 +502,52 @@ test('a call without a file has answers of the pretend model too, for a practice
 test('15 without a mark is the silent mistake, also when 50 stands there in the end', () => {
   const white = only(({ type, data }) => type === 'line.settled' && data.line.id === 'l-11', ({ line }) => ({ line: { ...line, facts: line.facts.map((fact) => ({ ...fact, state: 'clear' })) } }));
   assert.ok(missing(white).includes('never 15 without a mark'));
-  // Both ears heard 50 at once: there is no red mark, and nothing is missing.
+  // Both ears heard 50 at once: nothing is wrong, but our user has not seen what the call is played for.
   const right = (rows) => only(({ type, data }) => type === 'line.settled' && data.line.id === 'l-11', ({ line }) => ({ line: { ...line, facts: line.facts.map((fact) => ({ ...fact, state: 'clear', value: 50 })) } }))(rows).filter(({ data }) => data.card?.id !== 'ask-1' && data.card_id !== 'ask-1');
-  assert.deepEqual(missing(right), []);
+  assert.deepEqual(missing(right), ['the red mark comes, and goes with line 13']);
   assert.match(seenOf({ call, bytes: messagesOf(right) }).find(({ what }) => what === 'never 15 without a mark').says, /^2 ears heard the line, and nobody heard 15/);
+});
+
+test('"nobody heard 15" is said only when nobody did', () => {
+  const stood = (state, more = {}) => (rows) => without(({ type, data }) => type === 'fact.clear' || data.card?.id === 'ask-1' || data.card_id === 'ask-1')(only(({ type, data }) => type === 'line.settled' && data.line.id === 'l-11', ({ line }) => ({ line: { ...line, facts: line.facts.map((fact) => ({ ...fact, state, ...more })) } }))(rows));
+  const says = (change) => seenOf({ call, bytes: messagesOf(change) }).find(({ what }) => what === 'never 15 without a mark').says;
+  for (const state of ['not_checked', 'held']) assert.equal(says(stood(state)), `2 ears heard the line, and 15 stood there as ${state}`);
+  assert.match(says(stood('clear', { value: 50, readings: [{ value: 50, ears: 1 }, { value: 15, ears: 1 }] })), /and one of them heard 15$/);
+  assert.match(says(stood('clear', { value: 50 })), /and nobody heard 15$/);
+});
+
+test('a sentence that the live ear cuts into two lines is looked for in both', () => {
+  const { start_ms, end_ms } = lineOf(16);
+  const half = start_ms + 1_500;
+  const cut = (second) => (rows) => rows.flatMap((row) => {
+    if (row.data.line?.id !== 'l-16') return [row];
+    const of = (more) => ({ ...row, data: { ...row.data, line: { ...row.data.line, ...more } } });
+    return [of({ end_ms: half, shown: { text: 'Good. Send me the contract, please.' }, translation: { state: 'settled', text: 'اچھا۔ براہ کرم مجھے معاہدہ بھیج دیں۔' } }), of({ id: 'l-16b', start_ms: half + 200, end_ms, ...second })];
+  });
+  const right = { shown: { text: 'I cannot sign before I have read it.' }, translation: { state: 'settled', text: 'میں اسے پڑھنے سے پہلے دستخط نہیں کر سکتا۔' } };
+  assert.deepEqual(missing(cut(right)), []);
+  assert.deepEqual(missing(cut({ ...right, shown: { text: 'I can sign before I have read it.' } })), ['"cannot" is not lost']);
+  assert.deepEqual(missing(cut({ ...right, translation: { state: 'settled', text: 'میں دستخط کر سکتا ہوں۔' } })), ['the translation with "نہیں"']);
+  // The "not" of another line, before or after it, does not count.
+  const elsewhere = only(({ data }) => data.line?.id === 'l-14', ({ line }) => ({ line: { ...line, ...right } }));
+  assert.equal(missing((rows) => elsewhere(cut({ ...right, shown: { text: 'I can sign.' }, translation: { state: 'settled', text: 'میں' } })(rows))).length, 2);
+});
+
+test('the card of a red line is expected where a line is red, and a line that stays red is said', () => {
+  const at = lineOf(13).end_ms + 1_005;
+  const fact = (state) => [{ id: 'l-13/f1', kind: 'number', state, value: 50 }];
+  const line = { ...lineOf(13), id: 'l-13', ears: 2, shown: { text: 'Fifty.' }, translation: { state: 'settled', text: 'پچاس۔' } };
+  const card = { at_ms: at + 1, type: 'check.card', data: { card: { id: 'ask-2', check: 7, level: 'red', title_key: 'check.not_sure', why: { line_id: 'l-13' } } } };
+  const red = { at_ms: at, type: 'fact.ask', data: { line: { ...line, facts: fact('ask') } } };
+  const white = { at_ms: at + 2_000, type: 'fact.clear', data: { line: { ...line, facts: fact('clear') } } };
+  const plus = (...more) => (rows) => [...rows, ...more].sort((a, b) => a.at_ms - b.at_ms);
+  assert.deepEqual(missing(plus(red, card, white)), []);
+  assert.deepEqual(missing(plus(red, card)), ['no line is red at the end']);
+  assert.equal(seenOf({ call, bytes: messagesOf(plus(red, card)) }).find(({ what }) => what === 'no line is red at the end').says, 'line 13');
+  // On a line that is not red, or no more, it is a card that nobody asked for; so is any other red card.
+  assert.deepEqual(missing(plus(card)), ['no card that nobody asked for']);
+  assert.deepEqual(missing(plus(red, white, { ...card, at_ms: at + 2_001 })), ['no card that nobody asked for']);
+  assert.deepEqual(missing(plus(red, { ...card, data: { card: { ...card.data.card, title_key: 'check.price_changed' } } }, white)), ['no card that nobody asked for']);
 });
 
 test('one ear alone is no success, whatever it heard, and the table says so', () => {

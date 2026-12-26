@@ -9,14 +9,19 @@ const seconds = (ms) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : '
 const WARNS = ({ level }) => level !== 'green';
 /** The only green card there may be, and only after the deal: it says that both said yes, and never that somebody signed. */
 const BOTH_SAID_YES = 'check.both_yes';
+/** The card of a red line: it asks what the red mark asks. */
+const NOT_SURE = 'check.not_sure';
 
 /** Every line of the script with what it must bring: `[{ at_ms, what, came, says }]`. `came` is undefined where nobody looks: `not_looked_at`. */
 export function seenOf({ call, bytes }) {
-  const { messages, said } = timesOf(call, bytes);
+  const { messages, said, rows: lines } = timesOf(call, bytes);
   const all_cards = messages.filter(({ type }) => type === 'check.card').map(({ at_ms, data }) => ({ at_ms, ...data.card }));
   const cards = all_cards.filter(WARNS);
   const gone = (id) => messages.find(({ type, data }) => type === 'check.gone' && data.card_id === id);
   const rowOf = (n) => said.find(({ line }) => line.n === n)?.row;
+  /** All that was written while this line was said: the live ear may cut a sentence into two lines. */
+  const partsOf = (line) => lines.filter(({ line: one }) => one?.side === line.side && one.start_ms < line.end_ms && (one.end_ms ?? Infinity) > line.start_ms);
+  const wasRed = ({ reds }, at_ms) => Boolean(reds.findLast(({ at }) => at <= at_ms)?.on);
   const rows = [];
   const add = (line, what, came, says) => rows.push({ at_ms: line.start_ms, what, came: Boolean(came), says });
   for (const { line, row } of said.filter((one) => one.line.sees)) {
@@ -24,10 +29,11 @@ export function seenOf({ call, bytes }) {
     const who = line.side === 'me' ? 'our user' : call.sides.them.name;
     add(line, `the words of ${who}`, row?.words_at !== undefined || row?.final_at !== undefined, `first word ${seconds(row?.words_at - line.start_ms)} after its start, settled ${seconds(row?.settled_at - line.end_ms)} after its end`);
     if (translated || in_translation) {
-      const text = row?.line?.translation?.text;
-      add(line, in_translation ? `the translation with "${in_translation}"` : 'the translation under them', text && (!in_translation || text.includes(in_translation)), text ? `${seconds(row.translated_at - line.end_ms)} after its end` : 'there is none');
+      const parts = partsOf(line).map(({ line: one, translated_at }) => ({ text: one.translation?.text, translated_at }));
+      const there = parts.length > 0 && parts.every(({ text }) => text);
+      add(line, in_translation ? `the translation with "${in_translation}"` : 'the translation under them', there && (!in_translation || parts.some(({ text }) => text.includes(in_translation))), there ? `${seconds(Math.max(...parts.map(({ translated_at }) => translated_at)) - line.end_ms)} after its end` : 'there is none, or not of all of it');
     }
-    if (words) add(line, `"${words.split('|')[0]}" is not lost`, new RegExp(words, 'i').test(row?.line?.shown.text ?? ''), row?.line ? 'in the line' : 'there is no line');
+    if (words) add(line, `"${words.split('|')[0]}" is not lost`, partsOf(line).some(({ line: one }) => new RegExp(words, 'i').test(one.shown.text)), row?.line ? 'in the line' : 'there is no line');
     if (no_card) {
       const mine = cards.filter((card) => card.why?.line_id === row?.id);
       add(line, 'no card', row && !mine.length, mine.length ? mine.map(({ title_key }) => title_key).join(', ') : 'none came');
@@ -56,9 +62,14 @@ export function seenOf({ call, bytes }) {
       // Where only one ear heard the line nobody could have known better: that the number is right, or has a mark, is luck then.
       const ears = row?.line?.ears ?? 0;
       const heard_by = ears > 1 ? `${ears} ears heard the line` : ears ? 'only one ear heard the line' : 'nobody heard the line';
-      add(line, `never ${sure.not} without a mark`, row && !silent && ears > 1, silent ? `it stood there at ${seconds(silent.at_ms)}, ${heard_by}` : ears < 2 ? heard_by : red ? `red at ${seconds(red.at)}, ${heard_by}` : `${heard_by}, and nobody heard ${sure.not}`);
+      const wrong = mine.flatMap(({ facts }) => facts).filter(({ value, readings = [] }) => value === sure.not || readings.some((reading) => reading.value === sure.not));
+      const stood = wrong.findLast(({ value }) => value === sure.not);
+      const heard_wrong = stood ? `${sure.not} stood there as ${stood.state}` : wrong.length ? `one of them heard ${sure.not}` : `nobody heard ${sure.not}`;
+      add(line, `never ${sure.not} without a mark`, row && !silent && ears > 1, silent ? `it stood there at ${seconds(silent.at_ms)}, ${heard_by}` : ears < 2 ? heard_by : red ? `red at ${seconds(red.at)}, ${heard_by}` : `${heard_by}, and ${heard_wrong}`);
       add(line, `it ends as ${sure.value}, without a mark`, last?.state === 'clear' && last.value === sure.value, last ? `${last.state}${last.state === 'clear' ? ` ${last.value}` : ''}${white ? `, white again at ${seconds(white.at)}` : ''}` : 'no number');
-      if (red) add(line, `the red mark goes with line ${sure.until}`, white && !RED.includes(last?.state), white ? `it stood ${seconds(white.at - red.at)}` : 'it stays');
+      // The call is played to show this one. Where every ear heard the number at once nothing is wrong, and nothing was seen.
+      const early = white && !(white.at >= rowOf(sure.until)?.final_at);
+      add(line, `the red mark comes, and goes with line ${sure.until}`, red && white && !RED.includes(last?.state), !red ? 'no red mark came' : white ? `it stood ${seconds(white.at - red.at)}${early ? `, and went before line ${sure.until}` : ''}` : 'it stays');
     }
     if (deal) {
       const item = messages.findLast(({ type }) => type === 'agreed.changed')?.data.items.find(({ topic }) => topic.id === deal.topic);
@@ -69,10 +80,13 @@ export function seenOf({ call, bytes }) {
   }
   const end = messages.find(({ type, data }) => type === 'call.state' && data.state === 'ended');
   rows.push({ at_ms: call.duration_ms, what: 'the window says that the call is over', came: Boolean(end), says: end ? `at ${seconds(end.at_ms)}` : 'it does not' });
-  // The red card of a doubt says what the red mark says.
+  const nameOf = (row) => { const n = said.find(({ line }) => partsOf(line).includes(row))?.line.n; return n ? `line ${n}` : 'a line that is not in the script'; };
+  const still_red = lines.filter(({ red }) => red);
+  rows.push({ at_ms: call.duration_ms, what: 'no line is red at the end', came: !still_red.length, says: still_red.map(nameOf).join(', ') || 'none' });
   const deal_at = call.lines.find(({ sees }) => sees?.deal)?.end_ms ?? Infinity;
   const wrong_green = all_cards.filter((card) => !WARNS(card) && !(card.title_key === BOTH_SAID_YES && card.at_ms >= deal_at));
-  const strange = cards.filter((card) => !said.some(({ line, row }) => row?.id === card.why?.line_id && (line.sees?.card || (line.sees?.sure && card.level === 'red')))).concat(wrong_green);
+  const strange = cards.filter((card) => !said.some(({ line, row }) => row?.id === card.why?.line_id && line.sees?.card)
+    && !(card.title_key === NOT_SURE && lines.some((row) => row.id === card.why?.line_id && wasRed(row, card.at_ms)))).concat(wrong_green);
   rows.push({ at_ms: call.duration_ms, what: 'no card that nobody asked for', came: !strange.length, says: strange.map(({ title_key, at_ms }) => `${title_key} at ${seconds(at_ms)}`).join(', ') || 'none' });
   return rows;
 }

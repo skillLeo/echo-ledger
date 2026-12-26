@@ -70,8 +70,8 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
              MADAD_STARTER the folder that the bench counts with. It reads the facts with the rules of this commit, which are built
              the first time (MADAD_RULES: another program that is there). The keys come from the Keychain, and from nowhere else:
              el-secret --env ${KEY_IN.soniox}=<name> -- el-secret --env ${KEY_IN.assemblyai}=<name> -- node … run --real soniox,assemblyai
-  --groq-day the file that keeps what Groq said last of its day (groq-today.json in --folder when left out). Behind AssemblyAI a
-             play may ask it ${MOST_OF_A_PLAY} times. One that would pass what is left today is not played: exit code 3
+  --groq-day the file that keeps what Groq said last of its day. When left out, "start" takes groq-today.json in --folder, and
+             "run" keeps and knows nothing of the day. Behind AssemblyAI a play may ask it ${MOST_OF_A_PLAY} times. One that would pass what is left today is not played: exit code 3
   --groq-left with "play" and "run": so many are left at Groq now, when somebody has just seen it
   --most-usd so much may one call cost (${MOST_USD} when left out); then nothing more goes out
   --practice the same way without money: made-up keys, and pretend companies at its end. --call is one of ${CALLS.join()}`;
@@ -276,6 +276,7 @@ async function stand(command, { folder, call: name, real, practice, voices: said
       now.sign_in ? `sign in with ${now.sign_in.email} and the password ${now.sign_in.password} (a made-up person, on this machine alone)` : 'nobody can sign in: only the voices of a computer speak there, through "play"',
       ...(companies?.includes('assemblyai') ? ['AssemblyAI hears every line again, and Groq only in a doubt or when AssemblyAI does not answer'] : []),
       ...(now.cost?.groq ? [`Groq: ${groqSays(now.cost.groq)}`] : []),
+      ...(may_hear_me ? [`nobody counts how often a call of the app asks Groq: the ${MOST_OF_A_PLAY} are for "play" alone. When its day is used up, a doubt has two ears`] : []),
       now.companies?.length ? `out to ${now.companies.join(' and ')}, for at most $${most_usd} until it is stopped` : 'every company is a pretend one, and nothing costs money',
       `its files: ${now.place}`, `stop it: node tools/madad-whole-call/cli.mjs stop --folder ${folder}`,
     ].join('\n'));
