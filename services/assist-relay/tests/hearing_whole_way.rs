@@ -176,6 +176,8 @@ struct Call {
     slow_from_ms: (u64, u64),
     /// The app's connection has died, and here it is back with a new one. What it says of a line meanwhile goes over that one.
     back_at_ms: Option<u64>,
+    /// What our user said while the connection was dead waited in the app, and goes over the new one.
+    is_mine_kept: bool,
     /// The recording is paused at this place, for so long.
     pause_ms: Option<(u64, u64)>,
     /// The computer of the other side's sound sends nothing while nobody speaks there.
@@ -212,6 +214,7 @@ impl Call {
             lost_mine_ms: Vec::new(),
             slow_from_ms: (u64::MAX, 0),
             back_at_ms: None,
+            is_mine_kept: false,
             pause_ms: None,
             is_quiet_unsent: false,
             no_clip: "gap",
@@ -592,7 +595,9 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
         for (n, piece) in packets.chunks(5).enumerate() {
             let from_ms = n as u64 * 100;
             if call.has(*side, from_ms) {
-                goes.push((call.goes_at(from_ms + 100), Goes::Piece(*side, from_ms, piece)));
+                let is_kept = call.is_mine_kept && *side == Side::Me && call.lost_ms.first().is_some_and(|lost_ms| from_ms >= *lost_ms);
+                let back_at_ms = call.back_at_ms.filter(|_| is_kept).unwrap_or(0);
+                goes.push((call.goes_at(from_ms + 100).max(back_at_ms + 1), Goes::Piece(*side, from_ms, piece)));
             }
         }
     }
@@ -759,6 +764,23 @@ async fn a_line_that_lost_its_end_with_a_dead_connection_reaches_no_engine() {
     assert_eq!(run_and_check(&calls).await, 9 * 4);
 }
 
+/// The same when only the last piece of the line was on its way. What our user said waited in the app and goes on from the same
+/// place over the new connection, and the other side is quiet for a while: no sound of our user is missing there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_lost_only_its_last_piece_with_a_dead_connection_reaches_no_engine() {
+    let mut calls = Vec::new();
+    for (mut call, last_ms) in without_its_last_sound() {
+        // The last ones are quiet for longer than a line waits for its sound.
+        let (quiet, no_clip) = [(10, "gap"), (11, "gap"), (30, "not_yet")][call.number / 3];
+        call.lost_ms = (0..=quiet).map(|n| last_ms + n * 100).collect();
+        call.no_clip = no_clip;
+        call.is_mine_kept = true;
+        call.back_at_ms = Some(last_ms + 400);
+        calls.push(call);
+    }
+    assert_eq!(run_and_check(&calls).await, 9 * 4);
+}
+
 /// The last piece of the line is lost and its side sends nothing more. The sound of our user has a hole there too and comes late:
 /// that says nothing about the end of the line.
 #[tokio::test(flavor = "multi_thread")]
@@ -786,6 +808,23 @@ async fn after_a_pause_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines
         call.pause_ms = Some((at_ms, [1_500, 3_000, 7_000][call.number / 3]));
     }
     assert_eq!(run_and_check(&calls).await, 9 * 5);
+}
+
+/// There is no microphone, and the other side sends only what is said there. No sound at all says that a line is over, so the
+/// relay waits a little longer for it, and every line has its second ear.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_any_sound_of_our_user_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines() {
+    let mut calls = calls_made(9, Made::FarApart);
+    for call in &mut calls {
+        call.is_quiet_unsent = true;
+        call.lost_mine_ms = (0..400).map(|n| n * 100).collect();
+        call.lines.remove(3);
+        // The first sound of the call is the first word of its first line. Whether there was one before it, nobody knows.
+        call.lost_ms = vec![call.lines[0].from_ms / 100 * 100 - 100];
+        assert_eq!(call.lines.iter().filter(|line| call.is_lost(line)).count(), 1);
+    }
+    let whole = run_and_check(&calls).await;
+    assert_eq!(whole, 9 * 3);
 }
 
 /// The clips that hold no line of any call.
