@@ -730,8 +730,14 @@ came later. A document from before the yes is behind it. What was only said or o
 A **second price for a thing that has one** is asked about too, also when both were only offered. Reading never puts it in the
 place of the first one: a price of a table for the printer can be taken for that of the printer, and no list of words finds every
 such sentence. Until the person answers, the first price stays as it was, and the new one is in no pack, no comparison and no
-sentence before a call. Only a line that says itself that it changes the price ("not 1,200 but 1,000", "sorry, 1,000", "I can do
-1,000 instead") does so without a question.
+sentence before a call. Only a line that names the old price itself changes it without a question: "not 1,200 but 1,000", "1,000
+instead of 1,200". "Sorry, 1,000" and "I can do 1,000 instead" wait and are asked about. The same goes for the yes: a price that the
+other side said yes to stays `accepted` when our user names another number behind it.
+
+An answer to one of the two never makes the other one disappear. "Not important" on one: the other one is the price of the thing now,
+or it is asked about beside the next one. "Right" after "Not important": the other one waits again. "Fix" on one: what was typed is
+asked about beside the other one, and stands meanwhile, unless the other one is a deal or was answered with "Right"; then that one
+stands, and what was typed is an `offered` price that waits.
 
 ## MM-04b
 

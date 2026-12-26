@@ -121,7 +121,7 @@ it('keeps it when both prices are in one line of the call', function (string $la
         [[0, PRICED_1200[$lang]], [0, OTHER_340[$lang]]]), '1200 offered', isOneLine: $between === ', '))->toBe([]);
 })->with(array_keys(OTHER_PRICES))->with(['two sentences' => '. ', 'one sentence' => ', ']);
 
-it('keeps the price of a thing where nobody sees that the next one is for something else', function (bool $isFirst) {
+it('keeps the price of a thing where nobody sees that the next one is for something else', function (bool $isFirst, bool $hasYes) {
     $cases = json_decode((string) file_get_contents(__DIR__.'/Support/other_things.json'), true, flags: JSON_THROW_ON_ERROR)['cases'];
     $user = User::factory()->create();
     $wrong = [];
@@ -130,14 +130,16 @@ it('keeps the price of a thing where nobody sees that the next one is for someth
         preg_match('/\\d,\\d{3} \\S+/u', $costs, $price);
         $price = trim($price[0], '.۔');
         $value = (int) str_replace(',', '', $price);
-        pricedCall($file, $thing, $language, $isFirst ? [$other, "them: {$well}", $costs] : [$costs, "them: {$well}", $other], [[$isFirst ? 2 : 0, $price], [$isFirst ? 0 : 2, $words]]);
+        $answer = 'them: '.($hasYes ? PRICED_YES[$language] : $well);
+        $own = $isFirst ? 2 : 0;
+        pricedCall($file, $thing, $language, $isFirst ? [$other, "them: {$well}", $costs, $answer] : [$costs, $answer, $other], [$hasYes ? [$own, $price, $own + 1] : [$own, $price], [$isFirst ? 0 : 2, $words]]);
         $rows = pricedRows($file);
-        $is = in_array("{$thing} {$value} offered", $rows, true) && array_intersect($rows, ['- 340 offered', "{$thing} 340 offered waits"]) !== [] && count($rows) === 2 && pricedPack($file, $thing)['last'] === $value;
+        $is = in_array("{$thing} {$value} ".($hasYes ? 'accepted' : 'offered'), $rows, true) && array_intersect($rows, ['- 340 offered', "{$thing} 340 offered waits"]) !== [] && count($rows) === 2 && pricedPack($file, $thing)['last'] === $value;
         $is ?: $wrong[] = $other.' → '.implode(', ', $rows);
     }
 
     expect($wrong)->toBe([])->and(count($cases))->toBe(37);
-})->with(['it comes later' => false, 'it comes first' => true]);
+})->with(['it comes later' => false, 'it comes first' => true])->with(['no yes' => false, 'a yes' => true]);
 
 /** Lines that name the old price as gone: it is replaced and nobody is asked. */
 const CHANGES_IT = [
@@ -382,6 +384,15 @@ it('gives the thing the price that waited when the other one is not important, w
             ->and(pricedPack($file, 'printer')['last'])->toBe(1200)->and(pricedAsked($file))->toBeNull();
     }
 })->with(['a yes to both' => true, 'no yes' => false])->with(['at once' => false, 'after "Right"' => true]);
+
+it('takes "Not important" back with "Right", and the other price waits again', function (bool $hasYes) {
+    [$file] = pricedTwoYeses(hasYes: $hasYes);
+    pricedDoor($file)->notImportant(pricedOf($file, 340)->id);
+    test()->travel(1)->seconds();
+    expect(pricedDoor($file)->confirm(pricedOf($file, 340)->id))->toBeTrue()
+        ->and(pricedOf($file, 1200)->only(['proof_state', 'replaced_at', 'verdict']))->toBe(['proof_state' => 'changed', 'replaced_at' => null, 'verdict' => null])
+        ->and(array_values(array_filter(pricedPack($file, 'printer'))))->toBe([340])->and(pricedAsked($file))->toBeNull();
+})->with(['a yes to both' => true, 'no yes' => false]);
 
 it('keeps the price that stands when the one that waits is not important', function () {
     [$file] = pricedTwoYeses(hasYes: false);

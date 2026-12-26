@@ -530,7 +530,8 @@ final class ProjectFacts
 
     /**
      * The person taps "Right": what was accepted in the call is a deal from now on, and what is a deal already is sure
-     * again. What was only said or offered is heard right, and stays what it is.
+     * again. What was only said or offered is heard right, and stays what it is. A price that was not important before counts again,
+     * and one that stood in its place meanwhile waits beside it as it did.
      *
      * @return bool false when it is too late, and nothing changed: another value took its place, they fixed it before, or
      *              its proof does not open now
@@ -544,6 +545,8 @@ final class ProjectFacts
             }
             $this->answered($fact);
             $wasInDoubt = $fact->proof_state === 'changed';
+            $other = $fact->verdict === 'not_important' && self::isPrice($fact) ? $this->besides($fact, $fact->value) : null;
+            $other === null || $other->status === 'agreed' || $this->isAnswered($other) ?: $other->update(['proof_state' => 'changed']);
             $fact->update(['verdict' => 'right', 'confirmed_at' => now(), 'proof_state' => 'ok', ...($fact->status === 'accepted' ? ['status' => 'agreed', 'closed_by' => 'user'] : [])]);
             $this->settle($fact);
             if ($wasInDoubt && $fact->replaced_at === null) {
@@ -679,7 +682,7 @@ final class ProjectFacts
     /**
      * The price that a thing has while [$fact] waits beside it: the deal, or else the last one. None when it is the same as [$value].
      *
-     * @param  array<string, mixed>|null  $value  what the person typed in place of [$fact]
+     * @param  array<string, mixed>|null  $value  what the person typed in place of [$fact], or its own
      */
     private function besides(ClientFact $fact, ?array $value): ?ClientFact
     {
