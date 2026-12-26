@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use madad_record::Now;
-use madad_record::input::{Break, Gone, GoneReason, Input, NotTranslated, OwnTranslation, Relay as Link, WhyNot};
+use madad_record::input::{Break, FileNames, Gone, GoneReason, Input, Name, NotTranslated, OwnTranslation, Relay as Link, WhyNot};
 use madad_record::output::{Job, Message, Out};
 use madad_record::record::{Line, Moment, Proof, Side};
 use serde::Deserialize;
@@ -105,6 +105,7 @@ const WEATHER: &[(&str, Weather)] = &[
     ("other days", Storm::other_days),
     ("missed", Storm::missed),
     ("nobody", Storm::nobody),
+    ("names of the file", Storm::names_of_the_file),
 ];
 
 fn from_relay(what: &What) -> bool {
@@ -513,6 +514,20 @@ impl Storm {
         self.put(at, What::In(Input::Relay(Link::Away)));
         if returns {
             self.put(back, What::In(Input::Relay(if new { Link::New } else { Link::On })));
+        }
+    }
+
+    /// The names that the relay has from the file: early, late, more than once, fewer than before, or of a person who is not picked
+    /// any more.
+    fn names_of_the_file(&mut self) {
+        let all = [["Khalid", "خالد"], ["Walid", "وليد"], ["Sara", "سارة"], ["Omar", "عمر"]];
+        for _ in 0..self.random.from(1, 4) {
+            let Some(at) = self.moment() else { return };
+            let from = usize::try_from(self.random.from(0, 4)).expect("small");
+            let file_id = self.random.one_of(&[Some("p_1"), Some("p_1"), Some("p_2"), None]).map(String::from);
+            let name = |(k, forms): (usize, &[&str; 2])| Name { id: format!("p{k}"), kind: Some("person".into()), forms: forms.map(String::from).to_vec() };
+            let names = all.iter().enumerate().skip(from).map(name).collect();
+            self.put(at, What::In(Input::FileNames(FileNames { file_id, names })));
         }
     }
 

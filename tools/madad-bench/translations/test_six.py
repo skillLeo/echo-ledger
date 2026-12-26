@@ -1,0 +1,100 @@
+"""The count of six.py against the sixty lines themselves: every right translation counts as right, no planted mistake does, and a mark is seen where it stands.
+The same facts as in the call folders of six_call.mjs. Needs the shared reader, like the other tests of the bench (MADAD_STARTER, MADAD_RULES)."""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import six  # noqa: E402
+
+TEXT = six.LINES.read_text(encoding="utf-8")
+PLACE = re.compile(r"\{(\d):([^|]*)\|([^}]*)\}")
+
+
+def rows() -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for row in TEXT.splitlines():
+        if m := re.fullmatch(r"\[(\d+)\] (.*)", row):
+            last = out[m[1]] = {"facts": m[2].split("; ")}
+        elif m := re.fullmatch(r"(en|ar|ur) = (.*)", row):
+            last[m[1]] = m[2]
+    return out
+
+
+def said(raw: str, wrong: str | None = None) -> str:
+    return PLACE.sub(lambda m: m[3] if m[1] == wrong else m[2], raw).replace("  ", " ")
+
+
+def sheets() -> dict[str, dict[str, list]]:
+    """The facts of each line in each language, as the call folders have them."""
+    program = """import { scriptOf } from './six_call.mjs';
+const out = {}; for (const name of ['en-ar', 'en-ur', 'ar-ur']) { const call = scriptOf(name);
+for (const { id, side, facts } of call.lines) (out[id] ??= {})[call.sides[side].speaks] = facts; } console.log(JSON.stringify(out));"""
+    return json.loads(subprocess.run(["node", "--input-type=module", "-e", program], cwd=Path(__file__).parent, capture_output=True, check=True, text=True).stdout)
+
+
+#: The shared reader hears "كل يوم خميس" as "every day". Whoever reads look.txt puts it right.
+MISREAD = {"en-ar 57 weekday thursday: missing", "en-ar 57 +per day", "ur-ar 57 weekday thursday: missing", "ur-ar 57 +per day"}
+
+
+class TheCount(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.lines, cls.facts, cls.table = rows(), sheets(), six.lines_of(TEXT)
+
+    def of(self, id: str, way: str, wrong: str | None = None, marks=()):
+        lang, to = way.split("-")
+        kinds = tuple(kind for kind in self.table[id]["kinds"] if kind in ("if", "only", "onlyif"))
+        text = said(self.lines[id][to], wrong)
+        return six.look((said(self.lines[id][lang]), lang), self.facts[id][lang], text, [(0, len(text))] if marks == "all" else list(marks), to, kinds)
+
+    def test_a_right_translation_counts_as_right(self):
+        bad = []
+        for way in six.WAYS:
+            for id in self.lines:
+                result, more = self.of(id, way)
+                self.assertEqual(len(result), sum(2 if f.split()[0] == "onlyif" else 1 for f in self.lines[id]["facts"]), f"{way} {id}")
+                bad += [f"{way} {id} {what}: {how}" for what, how in result if how != "right"] + [f"{way} {id} +{what}" for what, _ in more]
+        self.assertEqual(set(bad), MISREAD)
+
+    def test_no_planted_mistake_counts_as_right(self):
+        found, silent = Counter(), []
+        for way in six.WAYS:
+            for id, row in self.lines.items():
+                for n, fact in enumerate(row["facts"], 1):
+                    if f"{{{n}:" not in row[way[3:]]:
+                        continue
+                    result, _ = self.of(id, way, str(n))
+                    found[way] += 1
+                    if all(how == "right" for _, how in result):
+                        silent.append(f"{way} {id} {fact}")
+                    result, more = self.of(id, way, str(n), "all")
+                    self.assertFalse([one for one in result if one[1] in ("SILENT", "missing", "right")] + [one for one in more if not one[1]], f"{way} {id}: the mark over the whole line")
+        self.assertEqual(silent, [])
+        self.assertTrue(all(found[way] >= 100 for way in six.WAYS), found)
+
+    def test_a_mark_counts_only_where_it_stands(self):
+        line = ("We pay 500 riyals on Monday.", "en")
+        facts = [["amount", 500, "riyal", ""], ["weekday", "monday", None, ""]]
+        text = "ندفع 300 ريال يوم الاثنين."
+        self.assertEqual(six.look(line, facts, text, [], "ar")[0], [("amount 500 riyal", "SILENT"), ("weekday monday", "right")])
+        self.assertEqual(six.look(line, facts, text, [(5, 13)], "ar")[0], [("amount 500 riyal", "marked"), ("weekday monday", "right")])
+        self.assertEqual(six.look(line, facts, text, [(14, 25)], "ar")[0], [("amount 500 riyal", "SILENT"), ("weekday monday", "red")])
+        self.assertEqual(six.look(line, facts, "ندفع يوم الاثنين.", [], "ar")[0][0], ("amount 500 riyal", "missing"))
+        self.assertEqual(six.look(line, facts, "ندفع 500 ريال يوم الاثنين و200 ريال بعدين.", [], "ar")[1], [("amount 200 riyal", False)])
+
+    def test_two_numbers_that_change_places_are_no_right_ones(self):
+        facts = [["amount", 500, "riyal", ""], ["amount", 300, "riyal", ""]]
+        result, _ = six.look(("500 riyals now and 300 riyals later.", "en"), facts, "300 ريال الآن و500 ريال لاحقا.", [], "ar")
+        self.assertEqual([how for _, how in result], ["SILENT", "SILENT"])
+
+
+if __name__ == "__main__":
+    unittest.main()
