@@ -19,6 +19,7 @@ enum Reason: string
     case EmptyObject = 'empty object';
     case EmptyPage = 'empty page';
     case TooMuch = 'too much';
+    case TooBig = 'too big';
     case UnknownLine = 'unknown line';
     case UnknownChange = 'unknown change';
     case UnknownAnswer = 'unknown answer';

@@ -1564,7 +1564,7 @@ address answers `404`.
 | `opened` | `code` | The page was on a screen for a moment. Always `204`, counts once, never as an answer |
 | `yes` | `fingerprint`, `code`, `name` | Yes to this version |
 | `no` | `fingerprint`, `code`, `reason` (`not what we said`, `more time`, `talk first`, `do not want`), `words` (at most 500 letters) | No |
-| `changes` | `fingerprint`, `code`, `name`, `changes`: a JSON list as `Agreed\Page` takes it, at most 64 KB | Asks for changes. The server gives every change and every new line an id of its own |
+| `changes` | `fingerprint`, `code`, `name`, `changes`: a JSON list as `Agreed\Page` takes it, at most 20 changes with at most 20 `only_if` each | Asks for changes. The server gives every change and every new line an id of its own |
 | `back` | `fingerprint`, `code`, `last` (all three from the page) | Takes back the changes or the no that the page showed, and no other |
 
 `fingerprint` and `code` stand in the page that was opened. The code is the name of the press: the same press sent twice is
@@ -1576,8 +1576,8 @@ back: sent twice it takes nothing more away, and when they answered again since,
 | `200` | Saved, or right digits |
 | `404` | Guessed, ended, taken back, replaced by a newer link, not sent yet, not whole, or the switch is off. Always the same page |
 | `409` | The page or their own answer is another one now (it is shown), or everybody said yes already |
-| `422` | Not saved: something is missing or wrong, a code older than 24 hours, another website, the lock is closed, the owner's own press, 30 days are over, nobody waits for this person |
-| `429` | 20 answers came through this link within 24 hours, or 200 to this page in all, through every link and in every version. The page says to write to the owner. A new link starts at 0 for the day; after 200 the owner can still change the page, but needs a new one for an answer |
+| `422` | Not saved: something is missing or wrong, a code older than 24 hours, another website, the lock is closed, the owner's own press, 30 days are over, nobody waits for this person, or the answer has more than 8 KB as it would be kept |
+| `429` | 20 answers came through this link within 24 hours or 60 in all, or 200 to this page through every link together, in every version. The first 5 of each link always pass, so nobody uses up the answers of another person. The page says to write to the owner, who can still change it; a new link starts at 0 |
 
 - **The lock.** A link opens by itself for 24 hours after it was sent. Then it asks for the last four digits of the person's
   phone. Five wrong ones pause it for an hour, fifteen close it for good: the owner makes a new link. Something that is not
@@ -1588,8 +1588,9 @@ back: sent twice it takes nothing more away, and when they answered again since,
 - **One press is one transaction**: the project is locked, then the page is read whole, counted by `Agreed\Page`, and the
   press is added. Two in the same second go one after the other, and the second one sees what the first one did.
 - **Presses are only added** (`client_agreement_events`), each with the hash of the one before. Every night at 04:10
-  (`madad-pages-are-whole`) every page is read whole. One that somebody changed in the database is shown to nobody, and the
-  admins are told once. Its lines and names are not in that message.
+  (`madad-pages-are-whole`) every page is read whole, and the admins are told once of one that somebody changed in the
+  database. It is shown to nobody when the change still counts; with a changed old answer it stays open (below), and the
+  message says so. Its lines and names are not in that message.
 - **A look opens only what counts.** Each press has a small head (who, what, when, its hash), and a page is read from the heads:
   the words and changes in a press are opened when it is the one that counts now. In `Page::events()` a press that was not opened has
   `shut` and no `data`. An old press that somebody changed in the database is therefore found by the night check, not by a look;

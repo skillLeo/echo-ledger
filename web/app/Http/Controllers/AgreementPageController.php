@@ -59,7 +59,7 @@ final class AgreementPageController extends Controller
     /** The sentence for what the rules of a page refuse, and the answer's status. Whatever is not here: "not saved, press again". */
     private const REFUSED = [
         'old version' => ['changed', 409], 'too old' => ['late', 422], 'already agreed' => ['all_yes', 409], 'not on this page' => ['reader', 422], 'no name' => ['no_name', 422],
-        'too much' => ['long', 422], 'nothing changed' => ['same', 422], 'words and value differ' => ['differ', 422], 'unknown reason' => ['no_reason', 422],
+        'too much' => ['long', 422], 'too big' => ['too_big', 422], 'nothing changed' => ['same', 422], 'words and value differ' => ['differ', 422], 'unknown reason' => ['no_reason', 422],
     ];
 
     private const RIGHT_TO_LEFT = ['ar', 'fa', 'he', 'ur'];

@@ -38,8 +38,17 @@ final class PageLinks
     /** Answers one link takes in 24 hours. */
     public const ANSWERS_A_DAY = 20;
 
-    /** Answers a page takes in all, through every link and in every version: each one is kept for good. */
+    /** Answers one link takes in all, in every version: each one is kept for good. */
+    public const ANSWERS_OF_A_LINK = 60;
+
+    /** Answers a page takes in all, through every link together. */
     public const ANSWERS_IN_ALL = 200;
+
+    /** The first answers of each link always count, however many the others gave: nobody uses up the answers of another person. */
+    public const ANSWERS_ALWAYS = 5;
+
+    /** Bytes one answer may have as its exact text: the export of its owner holds all of them at once. */
+    public const ANSWER_BYTES = 8 * 1024;
 
     /** How long a phone stays open that opened the link once. */
     public const KNOWN_DAYS = 30;
@@ -184,13 +193,19 @@ final class PageLinks
             $person = (string) $now->person;
             $before = $page->events();
             $press($page, $person, $id, $at);
-            $isNew = count($page->events()) > count($before);
+            $events = $page->events();
+            $isNew = count($events) > count($before);
             if (! $isNew) {
                 return;
             }
-            $theirs = array_filter($before, static fn (array $event): bool => $event['who'] !== $page->owner && $event['what'] !== 'opened');
-            $since = max($at - 86_400, $now->created_at->getTimestamp() - 1);
-            if (count($theirs) >= self::ANSWERS_IN_ALL || count(array_filter($theirs, static fn (array $event): bool => $event['who'] === $person && $event['at'] > $since)) >= self::ANSWERS_A_DAY) {
+            if (strlen(PageText::of($events[count($events) - 1])) > self::ANSWER_BYTES) {
+                throw new Refused(Reason::TooBig);
+            }
+            $answers = array_filter($before, static fn (array $event): bool => $event['who'] !== $page->owner && $event['what'] !== 'opened');
+            $ofLink = array_filter($answers, static fn (array $event): bool => $event['who'] === $person && $event['at'] >= $now->created_at->getTimestamp());
+            $today = array_filter($ofLink, static fn (array $event): bool => $event['at'] > $at - 86_400);
+            $isEnough = count($today) >= self::ANSWERS_A_DAY || count($ofLink) >= self::ANSWERS_OF_A_LINK || count($answers) >= self::ANSWERS_IN_ALL;
+            if ($isEnough && count($ofLink) >= self::ANSWERS_ALWAYS) {
                 throw new ThrottleRequestsException;
             }
             $this->links->keptOpen($now, 'last_answer_at');
