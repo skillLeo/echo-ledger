@@ -1,11 +1,12 @@
 """A live engine as an ear of the bench (the lines are those at the top of ears.py). A clip goes out at the speed of speech, as in a call, and the
 words that the engine calls final come back.
 
-    SONIOX_API_KEY=... python3 live_ear.py [--model stt-rt-v6] [--into en] [--usd-an-hour 0.12] [--url ws://127.0.0.1:8795/transcribe-websocket]
+    SONIOX_API_KEY=... python3 live_ear.py [--model stt-rt-v6] [--into en] [--names] [--usd-an-hour 0.12] [--url ws://127.0.0.1:8795/transcribe-websocket]
 
     {"id": "7", "text": "...", "words": [{"text": "...", "conf": 0.9}], "ms": 640, "first_ms": 420, "cost_usd": 0.0001}
 ms: from the last sound of the voice until the line is settled. first_ms: from its first sound until the first word can be read. Both are measured here.
 --into: the engine translates while it hears, as in a call. Then "translation" is there too, and translated_ms: from the last sound until its last word is settled.
+--names: the engine is told the names of the call before it hears a word, as the app tells them. They stand in the file $MADAD_NAMES of the round.
 What was said in the listener's language already is not translated, but it belongs to the line: "Shipment today" + "will arrive, not before."
 
 The start message is the one of the app: the language and English, the end of a line is found by the engine. After the clip comes silence, as in a
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import queue
@@ -25,6 +27,7 @@ import threading
 import time
 import wave
 from array import array
+from pathlib import Path
 from urllib.parse import urlsplit
 
 VENDOR = "wss://stt-rt.soniox.com/transcribe-websocket"
@@ -142,7 +145,15 @@ def in_one_language(pieces: list[dict]) -> str:
     return " ".join(text for k, (kind, text) in enumerate(texts) if text and (kind == "translation" or not key(text) <= set().union(*translated[k:])))
 
 
-def hear(url: str, key: str, model: str, sound: array, lang: str, into: str = "") -> dict:
+def told(names: list[dict], lang: str, into: str = "") -> dict:
+    """Each name in the letters of the language that is spoken, and how the listener writes it. The forms of a name: English, Arabic, Urdu where it differs."""
+    form = lambda n, x: n["forms"][{"en": 0, "ar": min(1, len(n["forms"]) - 1), "ur": -1}[x]]
+    pairs = [(form(n, lang), form(n, into)) if into else (form(n, lang), "") for n in names]
+    more = {"translation_terms": [{"source": s, "target": t} for s, t in pairs]} if into else {}
+    return {"context": {"terms": [s for s, _ in pairs], **more}} if pairs else {}
+
+
+def hear(url: str, key: str, model: str, sound: array, lang: str, into: str = "", names: list[dict] | None = None) -> dict:
     started = time.monotonic()
     line = Socket(url, {"Authorization": f"Bearer {key}"})
     came, final, other = queue.SimpleQueue(), [], []
@@ -177,7 +188,7 @@ def hear(url: str, key: str, model: str, sound: array, lang: str, into: str = ""
 
     try:
         line.send(json.dumps({"model": model, "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1, "language_hints": [lang] if lang == "en" else [lang, "en"], "language_hints_strict": True,
-                              "enable_language_identification": True, "enable_endpoint_detection": True, "max_endpoint_delay_ms": 1000, **({"translation": {"type": "one_way", "target_language": into}} if into else {})}))
+                              "enable_language_identification": True, "enable_endpoint_detection": True, "max_endpoint_delay_ms": 1000, **told(names or [], lang, into), **({"translation": {"type": "one_way", "target_language": into}} if into else {})}))
         begin, step = time.monotonic(), STEP_MS * RATE
         while sent < len(sound) or at["end"] is None and sent < len(sound) + SILENCE_MS * RATE:
             piece = sound[sent: sent + step]
@@ -209,6 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default="stt-rt-v6")
     ap.add_argument("--into", default="", choices=["", "en", "ar", "ur"], help="the language of the listener: the engine translates too")
+    ap.add_argument("--names", action="store_true", help="tell the engine the names of the call: the file $MADAD_NAMES")
     ap.add_argument("--url", default=VENDOR, help="a pretend engine on this computer in place of the vendor")
     ap.add_argument("--usd-an-hour", type=float, default=0.12, help="the vendor's price for an hour of a stream")
     a = ap.parse_args(argv)
@@ -220,7 +232,13 @@ def main(argv: list[str] | None = None) -> int:
     if not key:
         say({"ready": False, "error": "no_key"})
         return 3
-    say({"ready": True, "engine": "soniox-live", "family": "soniox", "langs": ["ar", "ur", "en"], "settings": {"model": a.model, **({"into": a.into, "said in it already": "kept"} if a.into else {}), "language_hints": "the language and en", "language_hints_strict": True, "max_endpoint_delay_ms": 1000,
+    try:
+        names = json.loads(Path(os.environ["MADAD_NAMES"]).read_text(encoding="utf-8"))["names"] if a.names else []
+    except (KeyError, OSError, ValueError):
+        say({"ready": False, "error": "no_names"})
+        return 3
+    which = {"names": f"{len(names)}, {hashlib.sha256(json.dumps(names, sort_keys=True).encode()).hexdigest()[:12]}"} if a.names else {}
+    say({"ready": True, "engine": "soniox-live", "family": "soniox", "langs": ["ar", "ur", "en"], "settings": {"model": a.model, **which, **({"into": a.into, "said in it already": "kept"} if a.into else {}), "language_hints": "the language and en", "language_hints_strict": True, "max_endpoint_delay_ms": 1000,
                                                                                                            "speed": "as spoken"}})
     for text in sys.stdin:
         if not text.strip():
@@ -235,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, EOFError, wave.Error):
                 raise Failed("bad_sound") from None
             lang = x["lang"].split("-")[0]
-            got = hear(a.url, key, a.model, sound, lang, a.into if a.into != lang else "")
+            got = hear(a.url, key, a.model, sound, lang, a.into if a.into != lang else "", names)
             say({"id": x["id"], **got, "cost_usd": round(got["sound_ms"] * a.usd_an_hour / 3_600_000, 6)})
         except Failed as e:
             say({"id": x["id"], "error": str(e), "ms": round((time.monotonic() - begin) * 1000)})

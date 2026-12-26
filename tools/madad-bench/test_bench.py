@@ -222,7 +222,7 @@ class Programs(unittest.TestCase):
                     ears.known()
         with mock.patch.dict(os.environ):
             os.environ.pop("MADAD_CLIP", None)
-            self.assertEqual([n for n in ears.of_vendors()], ["soniox-live", "soniox-live-v5", *(f"soniox-live-into-{x}" for x in ("en", "ar", "ur"))])                  # the others need the drivers' command
+            self.assertEqual([n for n in ears.of_vendors()], ["soniox-live", "soniox-live-names", "soniox-live-v5", *(f"soniox-live-{n}into-{x}" for x in ("en", "ar", "ur") for n in ("", "names-"))])                  # the others need the drivers' command
             self.assertEqual(ears.made_up_only(), {"soniox-live-v5", "mai-2.5", "sada", "munsit", "munsit-en-ar", "sada, live", "munsit, live"})
             with tempfile.TemporaryDirectory() as d, mock.patch.object(ears, "WORK", Path(d)):
                 for name in ("sada", "mai-2", "deepgram"):                                                      # and a name of the list stays taken without it
@@ -247,6 +247,18 @@ class Programs(unittest.TestCase):
         with mock.patch("ears.known", lambda: no_key), mock.patch("sys.stderr", io.StringIO()) as said:
             rounds.can_they_start(["live"], again=True)                                      # heard before: its answers are kept
         self.assertIn("no_key", said.getvalue())
+
+    def test_an_engine_that_has_heard_the_round_already_needs_no_key_to_be_counted(self):
+        import round as rounds
+        from ears import HELLO, Ear, from_outside
+        spec = {"cmd": [sys.executable, "-c", "print('{\"ready\": false, \"error\": \"no_key\"}')"]}
+        with tempfile.TemporaryDirectory() as work, mock.patch("ears.known", lambda: {"live": spec}), mock.patch("ears.WORK", Path(work)), mock.patch("sys.stderr", io.StringIO()) as said:
+            Ear.write(Path(work) / "answers/live" / HELLO, {"hello": {"ready": True, "engine": "live", "settings": {}}, "from outside": from_outside(spec["cmd"])})
+            rounds.can_they_start(["live"])
+            self.assertIn("no_key", said.getvalue())
+            Ear.write(Path(work) / "answers/live" / HELLO, {"hello": {"ready": True, "engine": "live", "settings": {}}, "from outside": "another program"})
+            with self.assertRaisesRegex(RuntimeError, "no_key"):                              # what it said then is not about this one
+                rounds.can_they_start(["live"])
 
     def test_the_check_without_sound_names_what_was_lost(self):
         from read_check import misread, on_it, same_fact

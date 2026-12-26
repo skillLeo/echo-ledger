@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -25,9 +26,13 @@ from common import BENCH, CLEAN_ONLY, LANGS, SOUND, STARTER, WORK, facts_of, key
 from common import RULES as SHIPPED
 from degrade import CONDITIONS, load
 from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
-from path_full import Path as Way
 from record import read_call, score_rows
 from tape import SOUNDS, tape, voices
+
+if PRODUCT := os.environ.get("MADAD_WAY"):           # the product's own code (real_way.py) in place of the bench's model of it
+    from real_way import RealWay as Way
+else:
+    from path_full import Path as Way
 
 RULES = ("key_facts.py", "names.py", "settle.py", "listen_again.py", "score.py")
 
@@ -222,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     manifest = {"started": started, "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"), "command": sys.argv[1:] if argv is None else argv,
                 "ears": {("ear 1" if i == 0 else "ear 2" if i == 1 else f"next {i - 1}") if a.path else e.engine: {"name": e.engine, **e.about()} for i, e in enumerate(ears)},
                 "money_usd": round(purse.spent, 4), "machine": f"{platform.machine()} {platform.mac_ver()[0]}", "bench": git("rev-parse", "HEAD") + ("+" if git("status", "--porcelain", ".") else ""),
-                "rules": SHIPPED or "the Python reference", "rules_sha": sha([Path(SHIPPED)] if SHIPPED else [STARTER / n for n in RULES] + list((STARTER / "data").glob("*.json"))),
+                "way": f"the product's own code, {Path(PRODUCT).parent.name}" if PRODUCT else "the bench's model", "rules": SHIPPED or "the Python reference", "rules_sha": sha([Path(SHIPPED)] if SHIPPED else [STARTER / n for n in RULES] + list((STARTER / "data").glob("*.json"))),
                 "set": a.set, "sentences_sha": sha([SOUND / "sentences.jsonl" if a.set == "layer1" else WORK / f"rounds/{a.set.removeprefix('round-')}.jsonl"]),
                 "truth the reader misreads": misread, **{k: v for k, v in result.items() if k not in ("rows", "tables")}, "note": "computer voices: for finding bugs, never a claim"}
     for name, text in (("rows.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in result["rows"])), ("table.json", json.dumps(result["tables"], ensure_ascii=False, indent=1)),
