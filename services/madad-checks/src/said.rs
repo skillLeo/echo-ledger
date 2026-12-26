@@ -138,6 +138,9 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
     pointed.is == Is::Total || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
 }
 
+/// So many words may stand between a "not" and its "forget": "don't you ever forget".
+const NOT_BEFORE_IT: usize = 2;
+
 /// They name a number only because they do not take it, or perhaps they do.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Refusal {
@@ -164,11 +167,18 @@ pub(crate) enum By {
 pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> {
     let seen = &known.lines[at];
     let act = seen.answer().map(|answer| answer.act);
-    if seen.line.side != Side::Them || !matches!(act, None | Some(Act::Refuse | Act::Statement)) || rules::is_a_limit(seen, fact) {
+    let place = &seen.places[fact];
+    let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
+    let named = known.named(seen);
+    let is_one_topic = named.windows(2).all(|two| two[0].topic.id == two[1].topic.id);
+    let is_its_own = |name: &Named| topic.map_or(is_one_topic, |topic| name.topic.id == *topic);
+    // "5,000 is too much, what is your best price?", and not "…, can you do the app for less?"
+    let better_price = seen.asks_for_a_better_price(place).filter(|from| named.iter().all(|name| name.words.start < *from || is_its_own(name)));
+    let can_refuse = matches!(act, None | Some(Act::Refuse | Act::Statement)) || (act == Some(Act::Question) && better_price.is_some());
+    if seen.line.side != Side::Them || !can_refuse || rules::is_a_limit(seen, fact) {
         return None;
     }
-    let (place, is_a_no) = (&seen.places[fact], act == Some(Act::Refuse));
-    let topic = seen.answer().and_then(|answer| answer.facts.iter().find(|pointed| pointed.fact == fact)?.topic.as_ref());
+    let is_a_no = act == Some(Act::Refuse);
     let clause = seen.clause(place);
     // A line may be of any length: every list is read once, and no word of it is compared with all others.
     let count = seen.words.len();
@@ -176,9 +186,6 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     let marks = |lists: &[List]| words::marks(count, places(lists));
     // "135 riyals because wood is expensive", "4,500 the app is too expensive": the word belongs to something else.
     let mut ties = marks(&[List::Plain, List::Links, List::Fee]);
-    let named = known.named(seen);
-    let is_one_topic = named.windows(2).all(|two| two[0].topic.id == two[1].topic.id);
-    let is_its_own = |name: &Named| topic.map_or(is_one_topic, |topic| name.topic.id == *topic);
     named.iter().filter(|name| is_its_own(name)).for_each(|name| ties[name.words.clone()].fill(true));
     let reach = (place.end..clause.end).find(|word| !ties[*word]).unwrap_or(clause.end);
     let is_tied = |word: &Range<usize>| (place.end..=reach).contains(&word.start) && word.start < clause.end;
@@ -190,9 +197,13 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     let is_too_much = rejected.iter().any(|word| is_tied(word) && judged[word.clone()].contains(&true)) || judges.iter().any(|judge| is_tied(judge) && is_turned_at(judge));
     // Not "4,500 I can't pay more", and not "that is wrong, it is 4,500".
     let is_the_last_word = |word: &Range<usize>| is_tied(word) && word.end == clause.end;
-    let befores: Vec<Range<usize>> = places(&[List::RefusedBefore]).into_iter().filter(|word| is_before(word)).collect();
-    let is_theirs = || !befores.is_empty() && !places(&[List::NotTheirNo]).iter().any(is_before);
-    let by = if places(&[List::RefusedBehind]).iter().any(is_the_last_word) || is_theirs() {
+    // "You can't pay 4,500" is no "we can't", and "I won't forget the 4,500", "let's not forget it" no "forget".
+    let not_theirs = places(&[List::NotTheirNo]);
+    let is_kept = |word: &Range<usize>| seen.every_not().any(|not| clause.contains(&not.start) && not.end <= word.start && word.start - not.end <= NOT_BEFORE_IT && !nos[not.start]);
+    let mut befores = places(&[List::RefusedBefore]);
+    befores.retain(|word| is_before(word) && !not_theirs.iter().any(|you| you.end == word.start));
+    befores.extend(places(&[List::Forget]).into_iter().filter(|word| is_before(word) && !is_kept(word)));
+    let by = if places(&[List::RefusedBehind]).iter().any(is_the_last_word) || !befores.is_empty() {
         By::TakenBack
     } else if is_too_much {
         By::TooMuch
@@ -209,8 +220,8 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     let mut behind = marks(&[List::Rejected, List::RefusedBehind, List::BesideARefusal, List::No, List::Filler]);
     behind.iter_mut().zip(&ties).for_each(|(is, tie)| *is |= *tie);
     // "Is it a lot? No.", "زیادہ نہیں": the word itself is taken back.
-    let is_turned = seen.holds_a_question() || rejected.iter().chain(&judges).any(is_turned_at);
-    let is_all = front[..place.start].iter().chain(&behind[place.end..]).all(|is| *is);
+    let is_turned = (better_price.is_none() && seen.holds_a_question()) || rejected.iter().chain(&judges).any(is_turned_at);
+    let is_all = front[..place.start].iter().chain(&behind[place.end..better_price.unwrap_or(count)]).all(|is| *is);
     Some(Refusal { is_sure: is_all && !is_turned, by })
 }
 

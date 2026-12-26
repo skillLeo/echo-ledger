@@ -239,8 +239,14 @@
    "ur-Latn": ["koi", "kisi"]
   },
   "refused_before": {
-   "en": ["forget", "forget the", "forget about", "forget about the", "forget your", "can't pay", "cannot pay", "can't pay you", "cannot pay you", "can't do", "cannot do", "can't give you", "cannot give you", "can't afford", "cannot afford", "can't accept", "cannot accept", "won't pay", "will not pay", "nobody pays", "no one pays", "you forget", "you forget the", "you forget about", "you forget about the", "you forget your", "you just forget", "you just forget the", "you just forget about", "you just forget about the", "you just forget your", "just forget", "just forget the", "just forget about", "just forget about the", "just forget your", "please forget", "please forget the", "please forget about", "please forget about the", "please forget your"],
-   "ar": ["انسى", "ما أقدر أدفع", "ما اقدر ادفع", "ما نقدر ندفع", "ما راح أدفع", "ما راح ندفع", "محد يدفع", "ما أحد يدفع", "انت انسى", "أنت انسى", "انس"],
+   "en": ["can't pay", "cannot pay", "can't pay you", "cannot pay you", "can't do", "cannot do", "can't give you", "cannot give you", "can't afford", "cannot afford", "can't accept", "cannot accept", "won't pay", "will not pay", "nobody pays", "no one pays"],
+   "ar": ["ما أقدر أدفع", "ما اقدر ادفع", "ما نقدر ندفع", "ما راح أدفع", "ما راح ندفع", "محد يدفع", "ما أحد يدفع"],
+   "ur": ["کوئی نہیں دیتا", "کوئی نہیں دے گا"],
+   "ur-Latn": ["koi nahi deta", "koi nahi dega"]
+  },
+  "forget": {
+   "en": ["forget", "forget the", "forget about", "forget about the", "forget your", "you forget", "you forget the", "you forget about", "you forget about the", "you forget your", "you just forget", "you just forget the", "you just forget about", "you just forget about the", "you just forget your", "just forget", "just forget the", "just forget about", "just forget about the", "just forget your", "please forget", "please forget the", "please forget about", "please forget about the", "please forget your", "please just forget", "please just forget the", "please just forget about", "please just forget about the", "please just forget your"],
+   "ar": ["انسى", "انت انسى", "أنت انسى"],
    "ur": ["بھول جائیں", "بھول جاؤ", "آپ بھول جائیں", "تم بھول جاؤ"],
    "ur-Latn": ["bhool jaein", "bhool jao", "aap bhool jaein", "tum bhool jao"]
   },
@@ -275,10 +281,22 @@
    "ur-Latn": ["behtar", "kam", "riayat", "discount", "akhri qeemat", "last price", "final price", "munasib", "budget"]
   },
   "not_their_no": {
-   "en": ["you can't pay", "you can't do", "you can't give us", "you can't give me", "you can't afford", "you can't accept", "you cannot pay", "you cannot do", "you cannot give us", "you cannot give me", "you cannot afford", "you cannot accept", "you won't pay", "you won't do", "you won't give us", "you won't give me", "you won't afford", "you won't accept", "you will not pay", "you will not do", "you will not give us", "you will not give me", "you will not afford", "you will not accept", "don't forget", "don't forget the", "don't forget about", "don't forget about the", "don't forget your", "do not forget", "do not forget the", "do not forget about", "do not forget about the", "do not forget your", "never forget", "never forget the", "never forget about", "never forget about the", "never forget your"],
-   "ar": ["لا تنسى", "لا تنس"],
+   "en": ["you", "you just", "you really", "you still", "you also", "you simply", "you guys", "you people"],
+   "ar": ["أنت", "انت", "أنتم", "انتو"],
+   "ur": ["آپ", "تم"],
+   "ur-Latn": ["aap", "tum"]
+  },
+  "do_not_forget": {
+   "en": ["don't forget", "do not forget", "never forget", "won't forget", "not forget"],
+   "ar": ["لا تنسى", "لا تنس", "ما أنسى", "ما راح أنسى"],
    "ur": ["مت بھولیں", "مت بھول جائیں", "مت بھول جاؤ"],
    "ur-Latn": ["mat bhoolein", "mat bhool jaein", "mat bhool jao"]
+  },
+  "when": {
+   "en": ["when", "how soon", "how long", "where"],
+   "ar": ["متى", "وين", "كم يوم"],
+   "ur": ["کب", "کہاں", "کتنے دن"],
+   "ur-Latn": ["kab", "kahan", "kitne din"]
   },
   "links": {
    "en": ["be", "is", "are", "was", "were", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that"],
@@ -353,8 +371,8 @@
    "ur-Latn": ["mumkin", "mumkin hai", "liye", "khatir"]
   },
   "asks_first": {
-   "en": ["can you", "can we", "can i", "can it", "can this", "can that", "could it", "could this", "could that", "could you", "could we", "could i", "shall we", "shall i", "should we", "should i", "do you", "do we", "do i", "did you", "did we", "did they", "does", "is", "are", "was it", "will you", "will it", "will we", "would you", "would it", "what", "when", "where", "which", "who", "whose", "why", "how", "have you", "has it", "may i"],
-   "ar": ["تقدر", "تقدرون", "يصير", "ينفع", "يمديك", "فيه مجال"],
+   "en": ["can you", "would", "could", "can the", "can we", "can i", "can it", "can this", "can that", "could it", "could this", "could that", "could you", "could we", "could i", "shall we", "shall i", "should we", "should i", "do you", "do we", "do i", "did you", "did we", "did they", "does", "is", "are", "was it", "will you", "will it", "will we", "would you", "would it", "what", "when", "where", "which", "who", "whose", "why", "how", "have you", "has it", "may i"],
+   "ar": ["تقدر", "تسويه", "تسويها", "تقدرون", "يصير", "ينفع", "يمديك", "فيه مجال"],
    "ur": ["آیا", "بتائیں"],
    "ur-Latn": ["aaya", "batayein"]
   },
