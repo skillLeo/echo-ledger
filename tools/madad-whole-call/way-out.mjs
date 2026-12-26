@@ -105,6 +105,11 @@ export class WayOut {
     return [...this.#seen];
   }
 
+  /** A web page in a browser on this computer could reach the port too, and spend money. No program of a run sends these. */
+  #isFromHere({ headers }) {
+    return [`127.0.0.1:${this.port}`, `localhost:${this.port}`].includes(headers.host) && headers.origin === undefined;
+  }
+
   /** Where a request goes; undefined when it goes to the pretend companies. */
   #placeOf({ method, url }) {
     const route = `${method} ${url.split('?')[0]}`;
@@ -130,6 +135,7 @@ export class WayOut {
   }
 
   async #ask(request, answer) {
+    if (!this.#isFromHere(request)) return this.#refuse(answer, 403, 'only programs on this computer');
     const place = this.#placeOf(request);
     const body = await bodyOf(request);
     if (!place) return this.#pretend(request, body, answer);
@@ -176,6 +182,7 @@ export class WayOut {
     socket.on('error', () => {});
     const place = this.#placeOf(request);
     const no = (status, why) => socket.end(`HTTP/1.1 ${status}\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\nthe way out: ${why}`);
+    if (!this.#isFromHere(request)) return no('403 Forbidden', 'only programs on this computer');
     if (!place) return this.#pretendStream(request, socket, head);
     if (!place.stream) return no('400 Bad Request', 'this address is no stream');
     if (this.usd() >= this.most_usd) return no('402 Payment Required', `the ${this.most_usd} dollars of this run are used up`);
