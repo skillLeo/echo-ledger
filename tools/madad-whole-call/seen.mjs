@@ -14,13 +14,16 @@ const NOT_SURE = 'check.not_sure';
 
 /** Every line of the script with what it must bring: `[{ at_ms, what, came, says }]`. `came` is undefined where nobody looks: `not_looked_at`. */
 export function seenOf({ call, bytes }) {
-  const { messages, said, rows: lines } = timesOf(call, bytes);
+  const { messages, said: script, rows: lines } = timesOf(call, bytes);
+  /** What still stands in the window: a line that was taken back is seen by nobody. */
+  const standing = lines.filter(({ count }) => !count['line.gone']);
   const all_cards = messages.filter(({ type }) => type === 'check.card').map(({ at_ms, data }) => ({ at_ms, ...data.card }));
   const cards = all_cards.filter(WARNS);
   const gone = (id) => messages.find(({ type, data }) => type === 'check.gone' && data.card_id === id);
-  const rowOf = (n) => said.find(({ line }) => line.n === n)?.row;
   /** All that was written while this line was said: the live ear may cut a sentence into two lines. */
-  const partsOf = (line) => lines.filter(({ line: one }) => one?.side === line.side && one.start_ms < line.end_ms && (one.end_ms ?? Infinity) > line.start_ms);
+  const partsOf = (line) => standing.filter(({ line: one }) => one?.side === line.side && one.start_ms < line.end_ms && (one.end_ms ?? Infinity) > line.start_ms);
+  const said = script.map(({ line }) => ({ line, row: partsOf(line)[0] }));
+  const rowOf = (n) => said.find(({ line }) => line.n === n)?.row;
   const wasRed = ({ reds }, at_ms) => Boolean(reds.findLast(({ at }) => at <= at_ms)?.on);
   const rows = [];
   const add = (line, what, came, says) => rows.push({ at_ms: line.start_ms, what, came: Boolean(came), says });
@@ -81,7 +84,7 @@ export function seenOf({ call, bytes }) {
   const end = messages.find(({ type, data }) => type === 'call.state' && data.state === 'ended');
   rows.push({ at_ms: call.duration_ms, what: 'the window says that the call is over', came: Boolean(end), says: end ? `at ${seconds(end.at_ms)}` : 'it does not' });
   const nameOf = (row) => { const n = said.find(({ line }) => partsOf(line).includes(row))?.line.n; return n ? `line ${n}` : 'a line that is not in the script'; };
-  const still_red = lines.filter(({ red }) => red);
+  const still_red = standing.filter(({ red }) => red);
   rows.push({ at_ms: call.duration_ms, what: 'no line is red at the end', came: !still_red.length, says: still_red.map(nameOf).join(', ') || 'none' });
   const deal_at = call.lines.find(({ sees }) => sees?.deal)?.end_ms ?? Infinity;
   const wrong_green = all_cards.filter((card) => !WARNS(card) && !(card.title_key === BOTH_SAID_YES && card.at_ms >= deal_at));

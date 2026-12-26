@@ -547,6 +547,21 @@ test('a sentence that the live ear cuts into two lines is looked for in both', (
   assert.equal(missing((rows) => elsewhere(cut({ ...right, shown: { text: 'I can sign.' }, translation: { state: 'settled', text: 'میں' } })(rows))).length, 2);
 });
 
+test('a line that was taken back is not there any more: its words do not count, and its red mark neither', () => {
+  const { end_ms } = lineOf(16);
+  const plus = (...more) => (rows) => [...rows, ...more].sort((a, b) => a.at_ms - b.at_ms);
+  const gone = (line_id, at_ms) => ({ at_ms, type: 'line.gone', data: { line_id, reason: 'no_speech' } });
+  const lost = missing(plus(gone('l-16', end_ms + 2_000)));
+  for (const what of ['the words of James', '"cannot" is not lost', 'the translation with "نہیں"']) assert.ok(lost.includes(what), `${what}: ${lost}`);
+  // Another line came in its place, and that one is read.
+  const again = (rows) => rows.filter(({ data }) => data.line?.id === 'l-16').map((row) => ({ ...row, at_ms: row.at_ms + 3_000, data: { ...row.data, line: { ...row.data.line, id: 'l-16b' } } }));
+  assert.deepEqual(missing((rows) => plus(gone('l-16', end_ms + 2_000), ...again(rows))(rows)), []);
+  // A red line that was taken back is not red at the end.
+  const red = { at_ms: end_ms + 1_500, type: 'fact.ask', data: { line: { ...lineOf(16), id: 'l-16x', ears: 2, shown: { text: 'Fifty.' }, translation: { state: 'settled', text: 'پچاس۔' }, facts: [{ id: 'l-16x/f1', kind: 'number', state: 'ask', value: 50 }] } } };
+  assert.deepEqual(missing(plus(red)), ['no line is red at the end']);
+  assert.deepEqual(missing(plus(red, gone('l-16x', end_ms + 2_000))), []);
+});
+
 test('the card of a red line is expected where a line is red, and a line that stays red is said', () => {
   const at = lineOf(13).end_ms + 1_005;
   const fact = (state) => [{ id: 'l-13/f1', kind: 'number', state, value: 50 }];

@@ -37,8 +37,8 @@ export function readLines(folder, only) {
 
 const bytesOf = (samples) => Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
 
-async function bySoniox(at, samples, terms) {
-  const lent = await fetch(`http://${at}/v1/auth/temporary-api-key`, { method: 'POST', headers: { authorization: 'Bearer pretend', 'content-type': 'application/json' }, body: JSON.stringify({ usage_type: 'transcribe_websocket', expires_in_seconds: 60, single_use: true }) });
+async function bySoniox(at, samples, { terms, longest_ms }) {
+  const lent = await fetch(`http://${at}/v1/auth/temporary-api-key`, { method: 'POST', headers: { authorization: 'Bearer pretend', 'content-type': 'application/json' }, body: JSON.stringify({ usage_type: 'transcribe_websocket', expires_in_seconds: 60, single_use: true }), signal: AbortSignal.timeout(longest_ms) });
   if (!lent.ok) throw new Error(String(lent.status));
   const socket = new WebSocket(`ws://${at}/transcribe-websocket`, { headers: { authorization: `Bearer ${(await lent.json()).api_key}` } });
   const tokens = [];
@@ -50,7 +50,7 @@ async function bySoniox(at, samples, terms) {
     tokens.push(...(said.tokens ?? []).filter(({ is_final, text }) => is_final && !/^<.*>$/.test(text)));
   };
   const closed = new Promise((done) => { socket.onclose = done; });
-  const late = setTimeout(() => { wrong ??= 'too late'; socket.close(); }, LONGEST_WAIT_MS + (samples.length * 1000) / RATE);
+  const late = setTimeout(() => { wrong ??= 'too late'; socket.close(); }, longest_ms + (samples.length * 1000) / RATE);
   try {
     if (!await new Promise((done) => { [socket.onopen, socket.onerror] = [() => done(true), () => done(false)]; })) throw new Error('no connection');
     socket.send(JSON.stringify({ ...STREAM, ...(terms.length && { context: { terms } }) }));
@@ -70,11 +70,11 @@ async function bySoniox(at, samples, terms) {
   return { text: tokens.map(({ text }) => text).join('').trim(), tokens };
 }
 
-async function byAssemblyAi(at, samples, terms) {
+async function byAssemblyAi(at, samples, { terms, longest_ms }) {
   const form = new FormData();
   form.append('config', new Blob([JSON.stringify({ language_codes: ['en'], timestamps: true, sample_rate: RATE, channels: 1, ...(terms.length && { keyterms_prompt: terms }) })], { type: 'application/json' }));
   form.append('audio', new Blob([bytesOf(samples)], { type: 'audio/pcm' }), 'clip.pcm');
-  const answer = await fetch(`http://${at}/v1/transcribe`, { method: 'POST', headers: { authorization: 'pretend', 'x-aai-model': 'universal-3-6-pro' }, body: form, signal: AbortSignal.timeout(LONGEST_WAIT_MS) });
+  const answer = await fetch(`http://${at}/v1/transcribe`, { method: 'POST', headers: { authorization: 'pretend', 'x-aai-model': 'universal-3-6-pro' }, body: form, signal: AbortSignal.timeout(longest_ms) });
   if (!answer.ok) throw new Error(String(answer.status));
   const { text, words } = await answer.json();
   if (typeof text !== 'string') throw new Error('an answer without words');
@@ -89,17 +89,17 @@ function heardOf({ text, tokens }) {
   return { text, ...(Number.isFinite(lowest) && { sure: Number(lowest.toFixed(2)) }) };
 }
 
-async function hearOne(at, { name, text, samples }, turn, terms) {
+async function hearOne(at, { name, text, samples }, turn, asked) {
   const whole = new Int16Array(((BEFORE_MS + BEHIND_MS) * RATE) / 1000 + samples.length);
   whole.set(samples, (BEFORE_MS * RATE) / 1000);
   const no = (company) => (error) => ({ error: `${company}: ${error.name === 'TimeoutError' ? 'too late' : error.message}` });
-  const first = await bySoniox(at, whole, terms).catch(no('Soniox'));
+  const first = await bySoniox(at, whole, asked).catch(no('Soniox'));
   // The relay cuts the line where the first ear heard words.
   const times = (first.tokens ?? []).filter(({ start_ms, end_ms }) => Number.isFinite(start_ms) && Number.isFinite(end_ms));
   const from = times.length ? Math.min(...times.map(({ start_ms }) => start_ms)) : BEFORE_MS;
   const to = times.length ? Math.max(...times.map(({ end_ms }) => end_ms)) : BEFORE_MS + (samples.length * 1000) / RATE;
   const place = (ms) => Math.round((Math.max(0, ms) * RATE) / 1000);
-  const second = await byAssemblyAi(at, whole.slice(place(from - AROUND_MS), place(to + AROUND_MS)), terms).catch(no('AssemblyAI'));
+  const second = await byAssemblyAi(at, whole.slice(place(from - AROUND_MS), place(to + AROUND_MS)), asked).catch(no('AssemblyAI'));
   const [soniox, assemblyai] = [first, second].map((one) => (one.error ? one : heardOf(one)));
   const [said, one, two] = [text, soniox.text ?? '', assemblyai.text ?? ''].map((words) => factsOf(words).join());
   const says = soniox.error || assemblyai.error ? 'no answer' : one !== two ? 'they disagree' : one === said ? 'both right' : 'BOTH WRONG';
@@ -107,12 +107,12 @@ async function hearOne(at, { name, text, samples }, turn, terms) {
 }
 
 /** Every line `tries` times, a few at the same moment. A company that does not answer spoils its own row only. */
-export async function hearLines({ port, lines, tries = 2, terms = [], at_once = 4 }) {
+export async function hearLines({ port, lines, tries = 2, terms = [], at_once = 4, longest_ms = LONGEST_WAIT_MS }) {
   const waiting = lines.flatMap((line) => Array.from({ length: tries }, (_, i) => [line, i + 1]));
   const rows = new Array(waiting.length);
   let next = 0;
   await Promise.all(Array.from({ length: at_once }, async () => {
-    for (let n = next++; n < waiting.length; n = next++) rows[n] = await hearOne(`127.0.0.1:${port}`, waiting[n][0], waiting[n][1], terms);
+    for (let n = next++; n < waiting.length; n = next++) rows[n] = await hearOne(`127.0.0.1:${port}`, waiting[n][0], waiting[n][1], { terms, longest_ms });
   }));
   return rows;
 }

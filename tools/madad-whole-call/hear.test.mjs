@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { request as askPlain } from 'node:http';
+import { createServer, request as askPlain } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
@@ -68,6 +68,16 @@ test('a company that does not answer has heard nothing wrong: it is said, and th
   const [without] = await hearLines({ port: way.port, lines: lines('a'), tries: 1 });
   assert.equal(without.says, 'no answer');
   assert.match(without.soniox.error, /^Soniox: /);
+});
+
+test('a company that takes the question and never answers is given up, and it is said', async () => {
+  const silent = createServer(() => {});
+  await new Promise((ready) => silent.listen(0, '127.0.0.1', ready));
+  const ask = (options, came) => askPlain({ ...options, agent: false, host: '127.0.0.1', port: silent.address().port }, came);
+  const [row] = await hearLines({ port: await open({ ask }), lines: lines('a'), tries: 1, longest_ms: 300 });
+  assert.deepEqual([row.says, row.soniox, row.assemblyai], ['no answer', { error: 'Soniox: too late' }, { error: 'AssemblyAI: too late' }]);
+  silent.closeAllConnections();
+  await new Promise((closed) => silent.close(closed));
 });
 
 test('when the money is used up nothing more goes out, and it is said', async () => {
