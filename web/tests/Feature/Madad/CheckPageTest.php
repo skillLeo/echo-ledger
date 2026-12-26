@@ -1,0 +1,403 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\WorkspaceRole;
+use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
+use App\Models\ClientAgreement;
+use App\Models\User;
+use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Draft\PageWriter;
+use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageWords;
+use App\Services\Madad\Checking\CheckWords;
+use App\Services\Madad\PageDrafts;
+use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Reading\FactModel;
+use App\Services\Workspaces\Workspaces;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+
+require_once __DIR__.'/Support/check_world.php';
+
+/*
+| "What now?" and "Check" of a page after a call (AG-05): from the recording to "Send", one question at a time, everything saved with
+| each press, and nothing but the words of the page on the page. The models are stand-ins. Nothing is sent to anybody.
+*/
+
+beforeEach(function () {
+    madadOpen(base_path('routes/madad'));
+    madadFlag([InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_PAGE], true);
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    app()->instance(FactModel::class, new ReadCallJobModel);
+    app()->instance(PageWriter::class, new PretendPageWriter);
+    app()->instance(SecondReader::class, new PretendSecondReader);
+    Queue::fake();
+    $this->travelTo('2027-01-05 10:00:00');
+});
+
+// ---- The way -------------------------------------------------------------------------------------------------------------
+
+it('leads from a recording to Send in three presses', function () {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')]);
+    filament()->setCurrentPanel('app');
+    $this->actingAs($w['user']);
+
+    // 1. "Send a summary" on the recording.
+    Livewire::test(ViewCaptureSession::class, ['record' => $w['session']->id])->callAction('sendSummary')->assertRedirect($w['at']);
+    // 2. "Summary to confirm".
+    $now = $this->get($w['at'])->assertOk()->assertSee('What now?')->assertSee('Best for this call');
+    expect((string) $now->getContent())->toContain('href="'.$w['at'].'/check"');
+    // 3. "Next: send".
+    $sent = checkNext($w);
+    $id = ClientAgreement::query()->withoutGlobalScopes()->sole()->id;
+    $sent->assertStatus(303)->assertRedirect("/madad/pages/{$id}/send");
+});
+
+it('goes with a real call through the pretend models', function () {
+    $w = draftCall(call: ['caller_name' => 'James Miller', 'caller_source' => 'phone']);
+    $w['at'] = '/madad/calls/'.$w['session']->id.'/page';
+    $this->actingAs($w['user'])->post($w['at'].'/want')->assertRedirect($w['at']);
+    $this->get($w['at'])->assertOk()->assertSee('You can leave. The page waits here.');
+    draftRun();
+    $w['draft'] = draftRow($w);
+    [$price, $photos] = draftSeen($w)['page']['lines'];
+
+    checkOpen($w)->assertOk()->assertSee('1 of 2')->assertSee('Which money did you mean?')->assertDontSee('Which day did you mean?');
+    checkPress($w, 'pick', $price['id'], ['ask' => 'ask which money was meant', 'n' => '0'])->assertStatus(303);
+    checkOpen($w)->assertSee('2 of 2')->assertSee('Which day did you mean?')->assertSee('Thursday 7 January 2027')->assertSee('Another day')->assertSee('No day');
+    checkPress($w, 'pick', $photos['id'], ['ask' => 'ask two days are possible', 'n' => '0'])->assertStatus(303);
+    checkOpen($w)->assertDontSee('Which day did you mean?');
+    checkNext($w)->assertStatus(303);
+
+    expect(array_column(checkMade($w)['points'], 'value'))->toBe([['money' => 500000, 'unit' => 'SAR'], ['date' => '2027-01-07']]);
+});
+
+it('says what is grey and why, and marks only what was recommended', function (array $now, bool $isMarked) {
+    $w = checkWorld([checkLine('l1')], ['now' => $now]);
+    $page = $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('Agreement to sign')->assertSee('Not ready yet');
+
+    expect(substr_count((string) $page->getContent(), 'Best for this call'))->toBe($isMarked ? 1 : 0);
+})->with([
+    'a price' => [['confirm', 'price or date'], true],
+    'keep it' => [['keep', 'private subject'], true],
+    'to sign, which is not there' => [['agreement', 'you talked about signing'], false],
+    'look at each line' => [['look', 'only one side was recorded'], false],
+    'nothing to confirm' => [['none', 'no price, date or task'], false],
+]);
+
+it('shows what was heard while the page is made, and asks which voice is theirs', function () {
+    $w = checkWorld([], row: ['state' => 'waiting', 'body' => null]);
+    factsFact($w, ['quote' => 'The website is five thousand riyals', 'status' => 'offered', 'kind' => 'price', 'capture_session_id' => $w['session']->id, 'transcript_id' => $w['transcript']->id, 'start_ms' => 61_000]);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('The website is five thousand riyals')->assertSee('1:01')->assertSee('data-again', false);
+    checkOpen($w)->assertRedirect($w['at']);
+});
+
+it('says why it could not be made, and tries again when asked', function () {
+    $w = checkWorld([], row: ['state' => 'failed', 'reason' => 'busy', 'body' => null]);
+    $this->actingAs($w['user'])->get($w['at'])->assertOk()->assertSee('Try again');
+    $this->post($w['at'].'/want')->assertRedirect($w['at']);
+    expect(draftRow($w)->state)->toBe('waiting');
+});
+
+// ---- One question at a time -------------------------------------------------------------------------------------------------
+
+it('asks one question at a time and takes a tap for each kind', function (array $line, string $asks, array $press, array $value, ?string $who) {
+    $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App'], 'value' => ['money' => 300000, 'unit' => 'SAR']]), $line]);
+    checkOpen($w)->assertOk()->assertSee($asks);
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l0']); // with its question open it stays here
+    [$do, $with] = $press;
+    checkPress($w, $do, 'l1', ['ask' => $line['asks'][0], ...$with])->assertStatus(303)->assertSessionHasNoErrors();
+    checkOpen($w)->assertDontSee($asks);
+    checkNext($w)->assertStatus(303);
+    $made = array_column(checkMade($w)['points'], null, 'id')['l1'];
+
+    expect($made['value'] ?? [])->toEqual($value)->and($made['who'] ?? null)->toBe($who)->and($made)->not->toHaveKey('tag');
+})->with([
+    'two readings' => [checkLine('l1', ['asks' => ['ask two readings of the amount'], 'options' => [['money' => 1250000, 'unit' => 'KWD'], ['money' => 12500, 'unit' => 'KWD']]]), 'This amount can be read in two ways', ['pick', ['n' => '1']], ['money' => 12500, 'unit' => 'KWD'], null],
+    'which money' => [checkLine('l1', ['asks' => ['ask which money was meant'], 'options' => [['money' => 500000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'USD']]]), 'Which money did you mean?', ['pick', ['n' => '1']], ['money' => 500000, 'unit' => 'USD'], null],
+    'a day' => [checkTask('l1', ['asks' => ['ask two days are possible'], 'options' => [['date' => '2027-01-07'], ['date' => '2027-01-14']]]), 'Which day did you mean?', ['pick', ['n' => '1']], ['date' => '2027-01-14'], 'me'],
+    'another day' => [checkTask('l1', ['asks' => ['ask two days are possible'], 'options' => [['date' => '2027-01-07']]]), 'Which day did you mean?', ['day', ['date' => '2027-01-20']], ['date' => '2027-01-20'], 'me'],
+    'no day' => [checkTask('l1', ['asks' => ['ask two days are possible'], 'options' => [['date' => '2027-01-07']]]), 'Which day did you mean?', ['no_day', []], [], 'me'],
+    'who' => [checkTask('l1', ['who' => null, 'asks' => ['ask who does it']]), 'Who does this?', ['who', ['who' => 'them']], [], 'them'],
+    'maybe' => [checkLine('l1', ['asks' => ['ask they said maybe']]), 'Somebody said “maybe”', ['yes', []], ['money' => 500000, 'unit' => 'SAR'], null],
+    'only one side' => [checkLine('l1', ['asks' => ['ask only one side said it']]), 'Only one of you said this', ['yes', []], ['money' => 500000, 'unit' => 'SAR'], null],
+    'a part of which price' => [checkLine('l1', ['label' => ['en' => 'First part'], 'value' => ['percent' => 50], 'asks' => ['ask a part of which price'], 'options' => [['percent' => 50, 'of' => 'l0']]]), 'A part of which price?', ['pick', ['n' => '0']], ['percent' => 50, 'of' => 'l0', 'money' => 150000, 'unit' => 'SAR'], null],
+]);
+
+it('has one open question, and the next one opens by itself', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe', 'ask only one side said it']]), checkTask('l2', ['who' => null, 'asks' => ['ask who does it']])]);
+    $open = fn (): array => [preg_match_all('/<section[^>]* data-question/', (string) checkOpen($w)->getContent()), Str::match('/(\d of \d)/', (string) checkOpen($w)->getContent())];
+
+    expect($open())->toBe([1, '1 of 3']);
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
+    expect($open())->toBe([1, '2 of 3']);
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask only one side said it']);
+    expect($open())->toBe([1, '3 of 3']);
+    checkPress($w, 'who', 'l2', ['ask' => 'ask who does it', 'who' => 'me']);
+    expect($open())->toBe([0, '']);
+});
+
+it('asks for each line where nobody can be sure of any', function () {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')], ['now' => ['look', 'only one side was recorded']]);
+    checkNext($w)->assertStatus(422);
+    expect(checkPages())->toBe(0);
+    checkPress($w, 'yes', 'l2', ['ask' => 'look']);
+    checkNext($w)->assertStatus(303);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l2']);
+});
+
+it('asks again about a line whose words in the call were changed since', function () {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')], ['changed' => ['l1']]);
+    checkOpen($w)->assertSee('The words of the call were changed here');
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l2']);
+});
+
+it('asks who the other person is when the call does not say it', function () {
+    $w = checkWorld([checkLine('l1')], call: []);
+    $w['client']->contacts()->createMany([['name' => 'James Miller'], ['name' => 'Helen Ward']]);
+    checkOpen($w)->assertSee('Who did you talk to?')->assertSee('Helen Ward');
+    checkNext($w)->assertStatus(422);
+    checkPress($w, 'person', '', ['name' => 'Helen Ward'])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    expect(array_column(checkMade($w)['people'], 'name', 'id')['them'])->toBe(['en' => 'Helen Ward']);
+});
+
+// ---- Its lines ---------------------------------------------------------------------------------------------------------------
+
+it('keeps a percent and its price together: both go or none', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe']]), checkLine('l2', ['label' => ['en' => 'First part'], 'value' => ['percent' => 50, 'of' => 'l1']]), checkTask('l3')]);
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l3']);
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2', 'l3']);
+    checkPress($w, 'out', 'l1');
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l3']);
+    checkPress($w, 'back', 'l1');
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2', 'l3']);
+});
+
+it('changes a line, and says beside it when nobody said that in the call', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $typed = ['label' => ['en' => 'Website'], 'money' => '6,000', 'unit' => 'SAR'];
+    checkPress($w, 'edit', 'l1', $typed)->assertStatus(422)->assertSee('6,000'); // what was typed stays
+    checkPress($w, 'edit', 'l1', [...$typed, 'why' => 'want'])->assertStatus(303);
+    checkNext($w);
+    expect(checkMade($w)['points'][0])->toMatchArray(['value' => ['money' => 600000, 'unit' => 'SAR'], 'tag' => 'added after the call']);
+    checkPress($w, 'edit', 'l1', ['label' => ['en' => 'Website'], 'money' => '5,500', 'unit' => 'SAR', 'why' => 'said'])->assertStatus(303);
+    checkNext($w);
+    expect(checkMade($w)['points'][0])->toMatchArray(['value' => ['money' => 550000, 'unit' => 'SAR']])->not->toHaveKey('tag');
+});
+
+it('refuses what no page may say, and changes nothing then', function (array $typed) {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')]);
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '5,000', 'unit' => 'SAR', ...$typed])->assertStatus(422);
+    expect(checkDid($w)['lines'] ?? [])->toBe([]);
+})->with([
+    'an amount that is none' => [['money' => '5,0']],
+    'a day that is none' => [['date' => '2027-02-30']],
+    'another amount in the words' => [['label' => ['en' => 'Website for 7,000 SAR']]],
+    'that it binds' => [['label' => ['en' => 'Legally binding contract']]],
+    'a word without an end' => [['label' => ['en' => str_repeat('a', 600)]]],
+]);
+
+it('keeps only the language that was written when a line gets other words', function () {
+    $w = checkWorld([checkTask('l1', ['text' => ['en' => 'Sends the photos', 'ar' => 'إرسال الصور']])], row: ['languages' => 'en,ar']);
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends the logo', 'ar' => 'إرسال الصور']])->assertStatus(303);
+    checkNext($w);
+    expect(checkMade($w)['points'][0]['text'])->toBe(['en' => 'Sends the logo']);
+});
+
+it('puts "Added after the call" on everything that the owner adds', function () {
+    $w = checkWorld([checkLine('l1')], ['not_said' => [['id' => 'hosting', 'en' => 'Who pays for the hosting?', 'ar' => 'من يدفع الاستضافة؟', 'ur' => 'ہوسٹنگ کا خرچ کون دے گا؟']],
+        'left_out' => [['ref' => 's9', 'words' => 'SECRETLEFTOUT the first design on Sunday', 'side' => 'me', 'start_ms' => 422_000, 'why' => 'stop it was not clear enough', 'fact' => null],
+            ['ref' => 's8', 'words' => 'SECRETPRIVATE not below four thousand', 'side' => 'me', 'start_ms' => 1000, 'why' => 'stop this price is private', 'fact' => null]]]);
+    $page = checkOpen($w)->assertSee('Who pays for the hosting?')->assertSee('SECRETLEFTOUT')->assertSee('7:02')->assertDontSee('SECRETPRIVATE');
+    $row = Str::match('/add=(r[0-9a-f]{16})/', (string) $page->getContent());
+    checkOpen($w, '?add='.$row)->assertSee('SECRETLEFTOUT');
+
+    checkPress($w, 'ask', 'not_said:hosting')->assertStatus(303);
+    checkPress($w, 'add', $row, ['group' => 'tasks', 'who' => 'me', 'words' => ['en' => 'Shows the first design'], 'date' => '2027-01-10'])->assertStatus(303);
+    checkOpen($w)->assertDontSee('SECRETLEFTOUT')->assertSee('Added by you');
+    checkNext($w);
+    $added = array_values(array_filter(checkMade($w)['points'], static fn (array $line): bool => $line['id'] !== 'l1'));
+
+    expect(array_column($added, 'tag'))->toBe(['added after the call', 'added after the call'])
+        ->and($added[0])->toMatchArray(['group' => 'open', 'asks' => 'them', 'text' => ['en' => 'Who pays for the hosting?']])
+        ->and($added[1])->toMatchArray(['group' => 'tasks', 'who' => 'me', 'text' => ['en' => 'Shows the first design'], 'value' => ['date' => '2027-01-10']]);
+});
+
+// ---- What leaves, and what stays ----------------------------------------------------------------------------------------------
+
+it('gives the page no quote, no minute, no private number and no question of ours', function () {
+    $w = checkWorld([
+        checkLine('l1', ['asks' => ['ask they said maybe', 'ask only one side said it'], 'options' => [['money' => 987600, 'unit' => 'SAR']], 'fact' => 'SECRETQUOTE', 'score' => 'SECRETQUOTE', 'value' => ['money' => 500000, 'unit' => 'SAR', 'heard' => 'SECRETQUOTE']]),
+        checkTask('l2', ['asks' => ['ask two days are possible'], 'options' => [['date' => '2027-01-07'], ['date' => '2027-01-14']]]),
+        checkTask('l3', ['asks' => ['ask the words are not sure'], 'text' => ['en' => 'SECRETLEFTOUT open line']]),
+    ], ['left_out' => [['ref' => 's8', 'words' => 'SECRETPRIVATE not below four thousand', 'side' => 'me', 'start_ms' => 1000, 'why' => 'stop this price is private', 'fact' => 'SECRETPRIVATE']], 'now' => ['confirm', 'price or date']]);
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask only one side said it']);
+    checkPress($w, 'pick', 'l2', ['ask' => 'ask two days are possible', 'n' => '0']);
+    checkPress($w, 'typed', 'l3', ['what' => 'l3', 'text' => ['en' => 'SECRETQUOTE half typed']]);
+    checkNext($w)->assertStatus(303);
+
+    $door = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $page = $door->page(checkDid($w)['page']['id']);
+    $row = ClientAgreement::query()->withoutGlobalScopes()->sole();
+    $all = json_encode([$page->body(), $page->versions(), $row->toArray()], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    foreach ([...CHECK_SECRETS, '2027-01-14', '987600'] as $secret) {
+        expect($all)->not->toContain($secret);
+    }
+    // Every field that leaves is one we know.
+    $fields = array_unique(array_merge(...array_map(array_keys(...), $page->body()['points'])));
+    expect(array_diff($fields, ['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'asks', 'tag']))->toBe([])
+        ->and(array_keys($page->body()))->toEqualCanonicalizing(['call', 'people', 'points']);
+});
+
+it('changes nothing when it is only opened', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe']])], ['not_said' => [['id' => 'hosting', 'en' => 'Who pays?', 'ar' => 'من يدفع؟', 'ur' => 'کون دے گا؟']]]);
+    checkOpen($w); // the session's own rows are there now
+    $jobs = count(Queue::pushedJobs());
+    $writes = [];
+    DB::listen(function (QueryExecuted $query) use (&$writes): void {
+        preg_match('/^\s*(insert|update|delete|replace)\b.*\b(client_|capture_|transcripts)/i', $query->sql) === 1 ? $writes[] = $query->sql : null;
+    });
+    $this->get($w['at'])->assertOk();
+    checkOpen($w)->assertOk();
+    checkOpen($w, '?edit=l1')->assertOk();
+    checkOpen($w, '?add=new')->assertOk();
+
+    expect($writes)->toBe([])->and(checkPages())->toBe(0)->and(count(Queue::pushedJobs()))->toBe($jobs);
+});
+
+it('loses nothing when the tab is closed: taps, added lines and half a sentence', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe']]), checkTask('l2')]);
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
+    checkPress($w, 'typed', 'l2', ['what' => 'l2', 'text' => ['en' => 'Sends the ph']])->assertNoContent();
+
+    $this->app['auth']->forgetGuards();
+    $this->flushSession();
+    checkOpen($w)->assertOk()->assertDontSee('Somebody said')->assertSee('Sends the ph"', false);
+    // The words from the call are made again meanwhile: the answers stay, and so does what was typed.
+    app(PageDrafts::class)->want($w['session']->refresh(), $w['user'], ['en', 'ar']);
+    expect(checkDid($w))->toHaveKeys(['lines', 'open'])->and($w['draft']->refresh()->body)->toBeNull();
+    checkPress($w, 'close');
+    expect(checkDid($w)['open'] ?? null)->toBeNull();
+});
+
+it('does not take an old tap for a line that says something else by now', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe']])]);
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
+    $w['draft']->refresh()->update(['body' => [...$w['draft']->body, 'lines' => [checkLine('l1', ['asks' => ['ask they said maybe'], 'value' => ['money' => 900000, 'unit' => 'SAR']])]]]);
+
+    checkOpen($w)->assertSee('Somebody said');
+    checkNext($w)->assertStatus(422);
+});
+
+it('makes one page however often Next is pressed, and none of what was not shown', function () {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')]);
+    $seen = Str::match('/name="seen" value="([0-9a-f]{64})"/', (string) checkOpen($w)->getContent());
+    $first = checkNext($w, $seen)->headers->get('Location');
+    expect(checkNext($w, $seen)->headers->get('Location'))->toBe($first)->and(checkPages())->toBe(1);
+
+    checkPress($w, 'out', 'l2'); // in another tab
+    checkNext($w, $seen)->assertStatus(422)->assertSee('The page is not the same any more');
+    expect(checkPages())->toBe(1);
+});
+
+it('is only to read after it was sent', function () {
+    $w = checkWorld([checkLine('l1'), checkTask('l2')]);
+    checkNext($w);
+    $id = checkDid($w)['page']['id'];
+    ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id)->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+
+    checkOpen($w)->assertOk()->assertSee('/madad/pages/'.$id.'/send', false)->assertDontSee('name="seen"', false);
+    checkPress($w, 'out', 'l2')->assertStatus(422);
+    checkNext($w, str_repeat('0', 64))->assertStatus(422);
+});
+
+// ---- For whom ------------------------------------------------------------------------------------------------------------------
+
+it('is there for nobody else, and for nobody while the pages are off', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $ways = [['get', ''], ['get', '/check'], ['post', '/want'], ['post', '/change'], ['post', '/next']];
+    $this->actingAs(User::factory()->create());
+    foreach ($ways as [$method, $end]) {
+        $this->{$method}($w['at'].$end)->assertNotFound();
+    }
+    madadFlag(InterfaceFlags::MD_PAGE, false);
+    $this->actingAs($w['user']);
+    foreach ($ways as [$method, $end]) {
+        $this->{$method}($w['at'].$end)->assertNotFound();
+    }
+    expect($w['draft']->refresh()->updated_at->equalTo($w['draft']->created_at))->toBeTrue();
+});
+
+it('has every word in three languages, and says nowhere that a page binds', function () {
+    $words = require resource_path('views/madad/check/words.php');
+    foreach (CheckWords::LANGUAGES as $language) {
+        expect(array_keys($words[$language]))->toBe(array_keys($words['en']));
+        foreach ($words[$language] as $key => $text) {
+            preg_match_all('/:[a-z]+/', $text, $has);
+            preg_match_all('/:[a-z]+/', $words['en'][$key], $needs);
+            expect(array_unique($has[0]))->toEqualCanonicalizing(array_unique($needs[0]), "{$language}.{$key}")
+                ->and(PageWords::forbidden($text))->toBe([], "{$language}.{$key}");
+        }
+    }
+});
+
+it('reads in Arabic and Urdu from right to left, with the page in the other person\'s language', function (string $language, string $title) {
+    $w = checkWorld([checkTask('l1', ['text' => ['en' => 'Sends the photos', 'ar' => 'إرسال الصور', 'ur' => 'تصاویر بھیجنا']])], row: ['languages' => $language.',en']);
+    checkOpen($w, '?lang='.$language)->assertOk()->assertSee('dir="rtl"', false)->assertSee($title)->assertSee('Sends the photos')->assertSee('/page/next?lang='.$language, false);
+    checkOpen($w, '?lang='.$language.'&see='.$language)->assertOk()->assertDontSee('Sends the photos');
+})->with([['ar', 'راجعه مرة واحدة'], ['ur', 'ایک بار دیکھ لیں']]);
+
+it('reads in the language of the account', function () {
+    $w = checkWorld([checkTask('l1')]);
+    $w['user']->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    checkOpen($w)->assertOk()->assertSee('dir="rtl"', false)->assertSee('ایک بار دیکھ لیں');
+});
+
+it('asks about one old promise of the other person, and only when nothing else is asked', function () {
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe']])]);
+    $old = readJobCall($w, call: ['started_at' => now()->subDays(20), 'ended_at' => now()->subDays(20)->addMinutes(5)]);
+    $topic = factsTopic($w, 'logo-payment', 'payment', 'Logo');
+    factsFact($old, ['kind' => 'promise', 'status' => 'said', 'said_by' => 'them', 'speaker' => 'Client', 'topic_id' => $topic->id, 'value' => null, 'answer' => null, 'segment_index' => 1, 'start_ms' => 10_000, 'end_ms' => 14_000,
+        'quote' => 'Okay, agreed.', 'quote_start' => 0, 'quote_end' => 13, 'happened_at' => now()->subDays(20)]);
+    checkOpen($w)->assertDontSee('is still open');
+    checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
+    $page = checkOpen($w)->assertSee('is still open')->assertSee('Logo');
+    $id = Str::match('/value="(promise:[0-9a-z]+)"/', (string) $page->getContent());
+    checkPress($w, 'ask', $id)->assertStatus(303);
+    checkOpen($w)->assertDontSee('is still open');
+    checkNext($w);
+    expect(checkMade($w)['points'][1])->toMatchArray(['group' => 'open', 'asks' => 'them', 'label' => ['en' => 'Logo'], 'text' => ['en' => 'On which day?'], 'tag' => 'added after the call'])
+        ->and(json_encode(checkMade($w)))->not->toContain('Okay, agreed');
+});
+
+it('lets whoever may only look at the workspace press nothing', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $owner = User::factory()->create();
+    $workspace = app(Workspaces::class)->current($owner);
+    app(Workspaces::class)->addMember($workspace, $w['user'], WorkspaceRole::Viewer);
+    $w['user']->forceFill(['current_workspace_id' => $workspace->id])->save();
+    foreach (['session' => 'capture_sessions', 'draft' => 'client_page_drafts', 'client' => 'clients'] as $of => $table) {
+        DB::table($table)->where('id', $w[$of]->id)->update(['workspace_id' => $workspace->id]);
+    }
+    $this->actingAs($w['user']->refresh());
+    $this->get($w['at'].'/check')->assertOk()->assertDontSee('Next: send');
+    foreach (['/want', '/change', '/next'] as $end) {
+        $this->post($w['at'].$end)->assertForbidden();
+    }
+    expect(checkDid($w))->toBe([]);
+});

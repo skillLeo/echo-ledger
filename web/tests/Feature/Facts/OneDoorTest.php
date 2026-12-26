@@ -46,8 +46,12 @@ const ONE_DOOR_CALLERS = [
     'app/Models/CaptureSession.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
-    // Their own page after a call, and what they typed in place of a value.
-    'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
+    // Their own page after a call.
+    'app/Services/Madad/AfterCall.php',
+    // "Check": its owner makes the page of what they looked at, and sees what was heard in their own call while it is prepared.
+    'app/Services/Madad/Checking/CheckPage.php', 'app/Services/Madad/Checking/HeardSoFar.php',
+    // What they typed in place of a value.
+    'app/Services/Madad/Correction.php',
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
     'app/Services/Madad/OldCalls.php',
     // What the relay gets for a call that runs, and what a file knows, for it and for the person's own pages.

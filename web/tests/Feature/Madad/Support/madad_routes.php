@@ -14,6 +14,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
@@ -313,6 +314,8 @@ function madadPersonFaults(TestCase $test, Closure $api, bool $isApp, string $na
 {
     ['owner' => $owner, 'elsewhere' => $elsewhere, 'mate' => $mate, 'stranger' => $stranger] = $people;
     $home = $owner->workspace_id;
+    // Whoever the case before this one signed in is gone: a door of the facts opens for the person of this case.
+    Auth::forgetGuards();
     $thing = $case['make']($owner);
     $faults = [];
     $as = static function (Device $who, ?array $other = null) use ($test, $api, $isApp, $case, $thing): TestResponse {
@@ -395,6 +398,8 @@ function madadPersonFaults(TestCase $test, Closure $api, bool $isApp, string $na
 function madadRelayFaults(TestCase $test, Closure $api, array $case, array $people): array
 {
     ['owner' => $owner, 'stranger' => $stranger] = $people;
+    // Whoever the case before this one signed in is gone: a door of the facts opens for the person of this case.
+    Auth::forgetGuards();
     $thing = $case['make']($owner);
     $faults = [];
     $signed = static function (array $call) use ($test, $api, $case): TestResponse {
@@ -491,6 +496,8 @@ function madadLinkFaults(TestCase $test, Closure $api, string $name, array $case
     Event::listen(static function (MessageLogged $line) use (&$logged): void {
         $logged[] = $line->message.' '.implode(' ', array_map(static fn (mixed $part): string => $part instanceof Throwable ? (string) $part : (string) json_encode($part), $line->context));
     });
+    // Whoever the case before this one signed in is gone, as above.
+    Auth::forgetGuards();
     $links = $case['links']($owner);
     $missing = array_diff(['right', 'ended', 'taken back'], array_keys($links));
     if ($missing !== []) {

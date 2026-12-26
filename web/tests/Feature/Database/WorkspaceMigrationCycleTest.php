@@ -2949,6 +2949,33 @@ it('adds the pages in preparation, none for every call, and takes them away agai
     expect($schema->hasTable('client_page_drafts'))->toBeFalse()->and($db->table('capture_sessions')->pluck('title')->all())->toBe(['two']);
 });
 
+/** What its owner did with a page in preparation. */
+const CYCLE_PAGE_WORK = '2027_03_20_000001_a_draft_keeps_what_its_owner_did';
+
+it('adds what the owner did with a page in preparation, empty for each one there is, and takes it away again keeping the page', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_WORK)]);
+    expect($schema->hasColumn('client_page_drafts', 'work'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $new = fn (string $table, array $row): string => tap((string) Str::ulid(), fn (string $id) => $db->table($table)->insert(['id' => $id, ...$row, 'workspace_id' => $workspace, 'user_id' => $user, ...$made]));
+    $project = $new('clients', ['name' => 'Ahmed']);
+    $call = $new('capture_sessions', ['title' => 'one', 'client_ref' => (string) Str::uuid(), 'client_id' => $project, 'started_at' => now(), 'source_device' => 'phone', 'source_app' => 'whatsapp', 'status' => 'completed']);
+    $draft = $new('client_page_drafts', ['client_id' => $project, 'capture_session_id' => $call, 'state' => 'ready', 'languages' => 'en', 'body' => 'x', 'wanted_at' => now()]);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_page_drafts')->value('work'))->toBeNull();
+    $db->table('client_page_drafts')->where('id', $draft)->update(['work' => str_repeat('x', 100_000)]);
+    expect(strlen((string) $db->table('client_page_drafts')->value('work')))->toBe(100_000);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_WORK)]);
+    expect($schema->hasColumn('client_page_drafts', 'work'))->toBeFalse()->and($db->table('client_page_drafts')->value('body'))->toBe('x');
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 

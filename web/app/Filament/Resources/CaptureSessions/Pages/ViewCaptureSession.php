@@ -52,6 +52,10 @@ use App\Services\EngineWait;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\ReadyNotices;
 use App\Services\LibraryOrganiser;
+use App\Services\Madad\Checking\CheckPage;
+use App\Services\Madad\Checking\CheckWords;
+use App\Services\Madad\PageDrafts;
+use App\Services\Madad\PageSwitch;
 use App\Services\Madad\RememberedNames;
 use App\Services\RetentionPolicy;
 use App\Services\Retranscriber;
@@ -715,6 +719,39 @@ class ViewCaptureSession extends ViewRecord
         abort_if(ConsoleAccess::readOnly(), 403);
     }
 
+    /**
+     * "Send a summary" (AG-05): Madad prepares a page of the call and its owner goes to "What now?". Nothing is sent from here. A page
+     * belongs to a person's file, so a recording without one is asked for it first.
+     */
+    public function sendSummaryAction(): Action
+    {
+        return Action::make('sendSummary')
+            ->label(CheckWords::say(CheckWords::language(app()->getLocale()), 'button'))
+            ->color('primary')
+            ->visible(fn (): bool => config('madad.open') === true && (int) $this->session()->user_id === (int) auth()->id() && $this->session()->status === SessionStatus::Completed
+                && app(PageSwitch::class)->isOn(auth()->user(), (int) $this->session()->workspace_id))
+            ->modalHeading(__('File under a project'))
+            ->modalWidth('md')
+            ->modalHidden(fn (): bool => $this->session()->client_id !== null)
+            ->schema(fn (): array => $this->session()->client_id !== null ? [] : [
+                Select::make('client_id')->label(__('Project'))->required()->options(fn (): array => ProjectArchive::fileUnderOptions((int) $this->session()->workspace_id, $this->session()->user_id, null)),
+            ])
+            ->action(function (array $data): void {
+                $session = $this->session();
+                if ($session->client_id === null) {
+                    $session = app(LibraryOrganiser::class)->update($session, ['client_id' => $data['client_id']])->refresh();
+                }
+                $check = CheckPage::of($session->id, auth()->user(), (int) $session->workspace_id);
+                $languages = $check === null ? [] : $check->draft['languages'] ?? CheckPage::languagesFor($session, $check->file, app()->getLocale());
+                if ($check === null || app(PageDrafts::class)->want($session, auth()->user(), $languages) === null) {
+                    Notification::make()->title(CheckWords::say(CheckWords::language(app()->getLocale()), 'cannot_make'))->warning()->send();
+
+                    return;
+                }
+                $this->redirect(route('madad.calls.page', ['session' => $session->id], false));
+            });
+    }
+
     protected function getHeaderActions(): array
     {
         if (ConsoleAccess::readOnly()) {
@@ -723,6 +760,7 @@ class ViewCaptureSession extends ViewRecord
         // Since v2.0 (ui_v2.library): Share, Move and Delete, as the apps; everything else in More.
         if (ConsoleV2::library()) {
             return [
+                $this->sendSummaryAction(),
                 $this->shareAction()->label(__('Share'))->icon(null)->labeledFrom(null)->outlined(),
                 // Since the parity plan (4): Copy ▾ beside Share.
                 $this->copyMenu(),
@@ -766,6 +804,7 @@ class ViewCaptureSession extends ViewRecord
         }
 
         return [
+            $this->sendSummaryAction(),
             ActionGroup::make([
                 $this->speakersAction(),
                 $this->replaceAction(),
