@@ -178,7 +178,7 @@ pub async fn listen(app: axum::Router) -> String {
 /// What the server says of the switches: the first look is on, with room and money.
 pub fn switches() -> Value {
     json!({"engines": {}, "companies": {"anthropic": {"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0}},
-           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 1_200, "most_asks": 1_000, "most_cents": 15}}})
+           "asks": {"first_look": {"models": [MODEL], "timeout_ms": 3_500, "most_asks": 1_000, "most_cents": 15}}})
 }
 
 impl World {

@@ -120,6 +120,11 @@ impl Known {
         }
     }
 
+    /// Line `at` is only understood now, and those behind it have had their turn without it: all of them have it again.
+    pub fn check_all_after(&mut self, at: usize) {
+        self.lines[at + 1..].iter_mut().for_each(|seen| seen.is_checked = false);
+    }
+
     pub fn add(&mut self, seen: Seen) -> usize {
         let order = |seen: &Seen| (seen.line.start_ms, seen.line.n);
         let at = self.lines.iter().rposition(|before| order(before) <= order(&seen)).map_or(0, |before| before + 1);

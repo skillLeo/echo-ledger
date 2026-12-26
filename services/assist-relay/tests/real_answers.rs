@@ -796,3 +796,19 @@ async fn the_whole_run_counts_what_is_there() {
     assert_eq!(first.looks, second.looks);
     assert_eq!(first.sentences, second.sentences);
 }
+
+/// The real company needs longer than the relay waits (seen on 26 December 2026: all first looks of Haiku). Then a call is played
+/// again with the answer out of the file, and what is counted is the same as with a quick one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_answer_is_counted_like_a_quick_one() {
+    let folder = Folder::new("slow");
+    let table = table("en");
+    let known = table.clone();
+    let company = Company::new(Duration::from_millis(1_500), move |_, body| says(&known.right(&block(body, 1, "call")).unwrap_or_else(nothing).to_string())).await;
+    let rows = some(&table.rows.rows, 10);
+    let how = Run { looks: vec![HAIKU], sentences: vec![], is_judged: false, lanes: 5 };
+    let gate = company.gate(&folder, 50_000_000);
+    let result = run(&gate, &table, &rows, &how).await;
+    let must: usize = rows.iter().map(|row| expected(row).len()).sum();
+    assert_eq!((result.looks[0].1.right, result.looks[0].1.whole), (must, rows.len()), "{}", result.report);
+}

@@ -105,7 +105,7 @@ impl Kit {
 
     fn with(base: &str, key: Arc<Shared<Option<Secret>>>, web: Web, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
-        let say = SayModel::new(base, key.clone(), config, costs);
+        let say = SayModel::on(base, key.clone(), config, costs, look.connections());
         Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), web, server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
     }
 
@@ -705,6 +705,14 @@ impl CallChecks {
         false
     }
 
+    /// After [`CallChecks::brought`]: the model reads the open file before the first line needs it.
+    pub fn warm(&mut self) {
+        let Some((state, _)) = self.state.as_ref().filter(|(state, _)| self.allowed && state.checks == record::Checks::On) else { return };
+        let began = self.began.unwrap_or_else(Instant::now);
+        let looks = self.looks.get_or_insert_with(|| Looks::new(self.kit.look.clone(), self.door.clone(), &self.whose.call, began));
+        looks.warm(&self.checks, &state.sides.them.lang);
+    }
+
     /// What the checks have of the file that our user picked: only with `ready` does a line without a card mean that it fits.
     /// `none` also when the server cannot give it now, and while no file is open here.
     fn file_state(&self) -> FileState {
@@ -825,7 +833,7 @@ impl CallChecks {
     /// A short reply to their newest line: when no card is open and our user waits for nothing, and not before the first look
     /// is done with the line. It could still bring a card.
     fn reply(&mut self) {
-        if self.is_asking() {
+        if self.is_waited_for(self.reply_to.as_deref()) {
             return;
         }
         if let Some(answer) = self.small_talk.take()
@@ -848,7 +856,7 @@ impl CallChecks {
         self.wished.take_if(|wished| wished.id.as_ref() == Some(answer.id()));
         // It was written before its line had settled. With that a card can come, and then there is no small talk.
         if !is_tapped && say.card_id.is_none() {
-            if self.is_asking() && !at_once {
+            if self.is_waited_for(Some(&say.why.line_id)) && !at_once {
                 self.small_talk = Some(answer);
                 return;
             }
@@ -925,6 +933,12 @@ impl CallChecks {
     /// Whether a question about a line has no answer yet.
     pub fn is_asking(&self) -> bool {
         self.looks.as_ref().is_some_and(|looks| looks.open() > 0)
+    }
+
+    /// Whether the first look may still bring a card for this line, or another line still waits for it. A slow answer about an older
+    /// line holds nobody up.
+    fn is_waited_for(&self, line_id: Option<&str>) -> bool {
+        self.looks.as_ref().is_some_and(|looks| looks.is_waited_for(line_id))
     }
 
     /// Whether every line that needed the model had an answer that fits it. If not, the rules have decided alone, or the line

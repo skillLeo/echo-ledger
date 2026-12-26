@@ -4,21 +4,23 @@
 mod common;
 
 use std::collections::{BTreeMap, HashSet};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use assist_relay::budget::cost_micros;
 use assist_relay::checks::look::{
-    AT_ONCE, CostLine, Costs, FAULTS_IN_A_ROW, FirstLook, IN_TIME, KEEP_AFTER, KEEP_MOST, LogCosts, LookCounts, Looks, MODEL, PAUSE, WhyNot, form,
+    AT_ONCE, CostLine, Costs, FAULTS_IN_A_ROW, FirstLook, IN_TIME, KEEP_AFTER, KEEP_MOST, LogCosts, LookCounts, Looks, MODEL, PAUSE, WAITS, WhyNot, form,
 };
 use assist_relay::checks::used::{Asks, Books, COMPANY, Door, Kind, Kinds};
 use assist_relay::config::{MockLatency, RelayConfig, Secret, Shared};
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::room::{Rooms, Share};
 use assist_relay::provider::Usage;
+use assist_relay::provider::http::STAYS;
 use axum::body::Bytes;
-use axum::extract::State as Of;
+use axum::extract::{ConnectInfo, State as Of};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use common::{claims, final_turn, harness};
@@ -61,6 +63,8 @@ struct Inside {
     asked: Mutex<Vec<(HeaderMap, String)>>,
     /// The beginnings it has in its cache.
     kept: Mutex<HashSet<String>>,
+    /// The connections that were opened to it.
+    connections: Mutex<HashSet<SocketAddr>>,
     running: AtomicUsize,
     most_at_once: AtomicUsize,
 }
@@ -108,7 +112,8 @@ fn is_wrong(headers: &HeaderMap, body: &Value) -> bool {
         || is_empty(&body["messages"][0]["content"])
 }
 
-async fn reply(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: Bytes) -> Response {
+async fn reply(Of(inside): Of<Arc<Inside>>, ConnectInfo(from): ConnectInfo<SocketAddr>, headers: HeaderMap, raw: Bytes) -> Response {
+    inside.connections.lock().unwrap().insert(from);
     let _running = Running(inside.clone());
     inside.most_at_once.fetch_max(inside.running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
     let raw = String::from_utf8(raw.to_vec()).expect("a text");
@@ -157,10 +162,11 @@ impl Claude {
             knows: Box::new(knows),
             asked: Mutex::default(),
             kept: Mutex::default(),
+            connections: Mutex::default(),
             running: AtomicUsize::new(0),
             most_at_once: AtomicUsize::new(0),
         });
-        let app = axum::Router::new().route("/v1/messages", axum::routing::post(reply)).with_state(inside.clone());
+        let app = axum::Router::new().route("/v1/messages", axum::routing::post(reply)).with_state(inside.clone()).into_make_service_with_connect_info::<SocketAddr>();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -299,7 +305,7 @@ fn look_of(claude: &Claude, key: Arc<Shared<Option<Secret>>>, costs: Arc<dyn Cos
 /// Both kinds of question are on, and there is money for more than a test asks. What happens without that stands in the last
 /// part of this file.
 fn wide_open() -> Door {
-    door(Money::of(1_000), json!({"timeout_ms": 1_200, "most_asks": 5_000, "most_cents": 1_000}))
+    door(Money::of(1_000), json!({"timeout_ms": 3_500, "most_asks": 5_000, "most_cents": 1_000}))
 }
 
 fn door(money: Money, limits: Value) -> Door {
@@ -361,10 +367,23 @@ impl Call {
         self.checks.question(id).is_some()
     }
 
-    /// The next answer, why there is none, and what the checks say to it.
+    /// The next answer, why there is none, and what the checks say to it. A line that goes on without its answer says nothing here.
     async fn next(&mut self) -> (Option<WhyNot>, Vec<Value>) {
-        let answered = timeout(Duration::from_secs(3), self.looks.next()).await.expect("no question waits for ever");
-        (answered.why_not(), json_of(answered.tell(&mut self.checks)))
+        loop {
+            let answered = timeout(Duration::from_secs(5), self.looks.next()).await.expect("no question waits for ever");
+            if !answered.is_not_yet() {
+                return (answered.why_not(), json_of(answered.tell(&mut self.checks)));
+            }
+            assert_eq!(json_of(answered.tell(&mut self.checks)), Vec::<Value>::new());
+        }
+    }
+
+    /// A line goes on without its answer, at this moment after `begin`.
+    async fn goes_on(&mut self, begin: Instant) {
+        let answered = timeout(Duration::from_secs(5), self.looks.next()).await.expect("no line waits for ever");
+        assert!(answered.is_not_yet() && answered.why_not().is_none(), "{answered:?}");
+        assert!((WAITS..WAITS + Duration::from_millis(300)).contains(&begin.elapsed()), "{:?}", begin.elapsed());
+        assert_eq!(json_of(answered.tell(&mut self.checks)), Vec::<Value>::new());
     }
 
     async fn ask(&mut self, line: &Line) -> (Option<WhyNot>, Vec<Value>) {
@@ -629,10 +648,11 @@ impl Story {
                 out.extend(call.looks.ask(&mut call.checks, &id));
             }
             call.looks.keep_needed(&call.checks);
-            let begin = Instant::now();
+            let (begin, mut waits) = (Instant::now(), true);
             while gap.is_none() && call.looks.open() > 0 {
-                let answered = timeout(Duration::from_secs(3), call.looks.next()).await.expect("no question waits for ever");
-                longest = longest.max(begin.elapsed());
+                let answered = timeout(Duration::from_secs(5), call.looks.next()).await.expect("no question waits for ever");
+                // Whatever comes first: the answer, why there is none, or that the line goes on.
+                longest = longest.max(if std::mem::take(&mut waits) { begin.elapsed() } else { Duration::ZERO });
                 out.extend(answered.tell(&mut call.checks));
             }
             if let Some(gap) = gap {
@@ -683,7 +703,7 @@ async fn the_three_stories_are_the_same_as_with_answers_put_in_by_hand() {
         let claude = Claude::start(story.answers()).await;
         let played = story.play_with(&claude, None).await;
         assert_eq!((&played.out, &played.checks), (&by_hand, &counts), "{lang}");
-        assert!(played.longest < IN_TIME, "{lang}: {:?}", played.longest);
+        assert!(played.longest < WAITS, "{lang}: {:?}", played.longest);
         let all = LookCounts { sent: counts.looks, answered: counts.looks, ..LookCounts::default() };
         assert_eq!((played.looks, claude.times(), played.costs.len()), (all, counts.looks as usize, counts.looks as usize), "{lang}");
         assert!(played.costs.iter().all(|line| line.how == "measured" && line.micro_usd > 0 && line.kind == "first_look"));
@@ -730,7 +750,7 @@ async fn every_fault_leaves_the_call_as_it_is_without_a_model() {
             claude.mood(mood);
             let played = story.play_with(&claude, None).await;
             assert_eq!((&played.out, &played.checks), (by_code, without), "{mood:?}");
-            assert!(played.longest < IN_TIME + Duration::from_millis(300), "{mood:?}: {:?}", played.longest);
+            assert!(played.longest < WAITS + Duration::from_millis(300), "{mood:?}: {:?}", played.longest);
             // After one "too many" every call leaves the company alone, and what did not leave says busy as well.
             let (sent, ended_so) = if mood == Mood::Busy { (1, without.looks) } else { (FAULTS_IN_A_ROW, FAULTS_IN_A_ROW) };
             assert_eq!((count(&played.looks), claude.times()), (ended_so, sent as usize), "{mood:?}: {:?}", played.looks);
@@ -850,7 +870,7 @@ async fn four_at_once_and_the_wait_for_a_place_counts() {
     }
     assert_eq!((claude.inside.most_at_once.load(Ordering::SeqCst), AT_ONCE), (4, 4));
 
-    claude.takes(800);
+    claude.takes(2_000);
     let begin = Instant::now();
     for n in 7..=11 {
         call.say(&price(n, 4_000 + n));
@@ -858,10 +878,81 @@ async fn four_at_once_and_the_wait_for_a_place_counts() {
     for _ in 7..=10 {
         assert_eq!(call.next().await.0, None);
     }
-    assert_eq!(call.next().await.0, Some(WhyNot::Late), "two times 800 ms is not");
+    assert_eq!(call.next().await.0, Some(WhyNot::Late), "two times 2 seconds is not");
     assert!((IN_TIME..IN_TIME + Duration::from_millis(300)).contains(&begin.elapsed()), "{:?}", begin.elapsed());
     claude.is_left_alone().await;
-    assert_eq!(call.purse.lines().last().map(|line| (line.how, line.first_ms, line.total_ms < 1_000)), Some(("estimated", None, true)), "it was sent after 800 ms");
+    assert_eq!(call.purse.lines().last().map(|line| (line.how, line.first_ms, line.total_ms < 1_000)), Some(("estimated", None, false)), "it was sent after 2 seconds");
+}
+
+/// Real answers take 1.1 to 2.9 seconds. The line goes on after 1.2, and what comes until 3.5 still counts.
+#[tokio::test]
+async fn a_slow_answer_still_counts() {
+    let runs = [1_300, 2_400].map(|ms| async move {
+        let claude = Claude::start(|_| total_of("t-website")).await;
+        let mut call = Call::new(&claude);
+        claude.takes(ms);
+        let begin = Instant::now();
+        let id = call.say(&price(1, 4_000));
+        call.goes_on(begin).await;
+        assert!(call.waits(&id) && call.looks.open() == 1, "its answer may still come");
+        let (why_not, out) = call.next().await;
+        assert_eq!((why_not, out.len(), out[0]["said"]["line_id"].as_str()), (None, 1, Some("them-1")), "{ms}");
+        assert!(begin.elapsed() >= Duration::from_millis(ms));
+        assert_eq!(call.looks.counts(), LookCounts { sent: 1, answered: 1, ..LookCounts::default() });
+        assert_eq!(call.purse.lines().iter().map(|line| line.how).collect::<Vec<_>>(), ["measured"]);
+    });
+    join_all(runs).await;
+}
+
+/// The clock jumps here, so a busy computer changes nothing: the answer is there, and the call looks at it at this moment.
+#[tokio::test]
+async fn the_last_moment_is_three_and_a_half_seconds() {
+    for (ms, why_not) in [(3_400, None), (3_600, Some(WhyNot::Late))] {
+        let claude = Claude::start(|_| total_of("t-website")).await;
+        let mut call = Call::new(&claude);
+        claude.takes(300);
+        let begin = Instant::now();
+        call.say(&price(1, 4_000));
+        call.until_it_works_on(&claude, 1).await;
+        claude.is_left_alone().await;
+        sleep(Duration::from_millis(50)).await;
+        later(Duration::from_millis(ms) - begin.elapsed()).await;
+        let (why, out) = call.next().await;
+        assert_eq!((why, out.len(), call.checks.counts().answers), (why_not, usize::from(why_not.is_none()), u32::from(why_not.is_none())), "{ms}");
+    }
+}
+
+/// The server may allow less. Then there is one clock, as before.
+#[tokio::test]
+async fn a_shorter_limit_of_the_server_ends_the_question() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let purse = Arc::new(Purse::default());
+    let look = look_of(&claude, Arc::new(Shared::new(Some(Secret::new(KEY)))), purse.clone());
+    let mut call = Call::behind(door(Money::of(1_000), json!({"timeout_ms": 1_200, "most_asks": 5_000, "most_cents": 1_000})), look, purse);
+    claude.takes(1_300);
+    let begin = Instant::now();
+    call.say(&price(1, 4_000));
+    let answered = call.looks.next().await;
+    assert_eq!((answered.is_not_yet(), answered.why_not()), (false, Some(WhyNot::Late)));
+    assert!((WAITS..WAITS + Duration::from_millis(300)).contains(&begin.elapsed()), "{:?}", begin.elapsed());
+}
+
+/// The first line is slow, the second one is not: each answer goes to its own line.
+#[tokio::test]
+async fn a_newer_line_does_not_wait_for_a_slow_one() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let mut call = Call::new(&claude);
+    claude.takes(2_000);
+    let begin = Instant::now();
+    call.say(&price(1, 4_000));
+    call.until_it_works_on(&claude, 1).await;
+    call.goes_on(begin).await;
+    claude.takes(20);
+    let said = |out: &[Value]| out.iter().map(|one| one["said"]["line_id"].as_str().expect("a line").to_owned()).collect::<Vec<_>>();
+    let (_, out) = call.ask(&price(2, 4_500)).await;
+    assert_eq!(said(&out), ["them-2"]);
+    let (why_not, out) = call.next().await;
+    assert_eq!((why_not, said(&out)), (None, vec!["them-1".to_owned()]));
 }
 
 /// The call was busy, and the answer lay there until its time was over.
@@ -1081,6 +1172,48 @@ async fn no_log_and_no_debug_text_has_a_word_of_the_call_or_the_key() {
 }
 
 // ---- the cache in a quiet call
+
+/// The file opens: the model reads it at once. The first line finds it in the cache, on a connection that stands.
+#[tokio::test]
+async fn the_file_is_warm_before_the_first_line() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let mut call = Call::new(&claude);
+    call.looks.warm(&call.checks, "en");
+    call.until_paid("keep_warm", 1).await;
+    // The same file again is no news.
+    call.looks.warm(&call.checks, "en");
+    call.until_paid("keep_warm", 1).await;
+    call.ask(&price(1, 4_000)).await;
+    let asked = claude.asked();
+    assert_eq!(before_the_mark(&asked[0]), before_the_mark(&asked[1]), "word for word");
+    let lines = call.purse.lines();
+    assert_eq!(lines.iter().map(|line| (line.kind, line.cached, line.written)).collect::<Vec<_>>(), [("keep_warm", 0, 2_400), ("first_look", 2_400, 0)]);
+    assert_eq!(claude.inside.connections.lock().unwrap().len(), 1, "no new connection for the question");
+    assert!(KEEP_AFTER + Duration::from_secs(30) < STAYS, "the tiny question comes before the connection is closed");
+    // And it is kept warm from then on.
+    later(KEEP_AFTER).await;
+    call.until_paid("keep_warm", 2).await;
+    assert_eq!((call.looks.counts().sent, call.checks.counts().looks), (1, 1), "they are no questions about a line");
+}
+
+/// Nobody has a file, or a question about a line carries it already.
+#[tokio::test]
+async fn nothing_is_warmed_without_need() {
+    let claude = Claude::start(|_| total_of("t-website")).await;
+    let mut call = Call::new(&claude);
+    call.looks.warm(&Checks::new(), "en");
+    call.until_paid("keep_warm", 0).await;
+    claude.takes(200);
+    call.say(&price(1, 4_000));
+    call.looks.warm(&call.checks, "en");
+    assert_eq!(call.next().await.0, None);
+    call.until_paid("keep_warm", 0).await;
+    // Another file: it is read at once, and the old one is kept no more.
+    open(&mut call.checks, "p_other", 5_000);
+    call.looks.warm(&call.checks, "en");
+    later(KEEP_AFTER).await;
+    call.until_paid("keep_warm", 0).await;
+}
 
 #[tokio::test]
 async fn a_quiet_call_keeps_its_file_warm_for_a_while() {

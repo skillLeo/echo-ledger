@@ -7,8 +7,10 @@
 //! 3. After everything the checks were told: [`Looks::keep_needed`] stops the questions nobody needs any more.
 //! 4. The checks were switched off, or are not wanted now: [`Looks::stop`]. The call is over: drop it.
 //!
-//! **The time.** 1.2 seconds from [`Looks::ask`], all together: the wait for one of the four places of the call, the
-//! connection, the answer. Then the request is dropped and the way without the model goes on. There is no second try.
+//! **The time.** From [`Looks::ask`], all together: the wait for one of the four places of the call, the connection, the answer.
+//! After 1.2 seconds the line waits no longer and goes the way without the model ([`Answered::is_not_yet`]), but the question goes
+//! on: real answers take 1.1 to 2.9 seconds from here. What comes within 3.5 seconds is still checked, and the checks know what
+//! of it is no news any more. Then the request is dropped. There is no second try.
 //!
 //! **The money.** Before a question leaves, [`super::used`] says whether it may: the switch of the server, the room at the
 //! company, and the money of the call. It also writes the line about what the question cost.
@@ -22,6 +24,9 @@
 //! price of the words to write instead of 1.25 times, in every call, also in one without a pause. So it is the 5 minutes, and
 //! after 4 quiet ones a tiny question keeps them alive: of the three ways that is the cheapest. It has to be a real question, because `max_tokens: 0`
 //! is refused together with a fixed form of the answer. After 48 minutes it has cost what writing costs, and stops.
+//!
+//! The same tiny question is asked when the file opens ([`Looks::warm`]): the first line then finds the file in the cache, and a
+//! connection that stands. The connection is kept longer than those 4 minutes, so no question of a call waits for a new one.
 //!
 //! No word of the call, no name and no key is in a log line, an error or a `Debug` text.
 
@@ -51,8 +56,10 @@ use crate::provider::{ProviderError, Usage};
 use crate::text::upper_tokens;
 
 pub const MODEL: &str = "claude-haiku-5-5";
-/// All the time there is for one line.
-pub const IN_TIME: Duration = Duration::from_millis(1_200);
+/// So long a line waits. Then it goes on without the answer, which may still come.
+pub const WAITS: Duration = Duration::from_millis(1_200);
+/// All the time there is for one line, when the server does not allow less.
+pub const IN_TIME: Duration = Duration::from_millis(3_500);
 /// Questions of one call that are on their way at the same moment.
 pub const AT_ONCE: usize = 4;
 /// So many faults in a row, and the call asks nothing for a while.
@@ -349,7 +356,7 @@ pub struct FirstLook {
     url: String,
     key: Arc<Shared<Option<Secret>>>,
     books: Arc<Books>,
-    /// Connections of its own, so that it never takes one from the live answers.
+    /// Connections of its own, so that it never takes one from the live answers. The sentences of a call go on the same ones.
     http: reqwest::Client,
 }
 
@@ -367,12 +374,16 @@ struct Spoken {
 impl FirstLook {
     pub fn new(base: &str, key: Arc<Shared<Option<Secret>>>, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Arc<Self> {
         let url = format!("{}/v1/messages", base.trim_end_matches('/'));
-        Arc::new(FirstLook { url, key, books: Books::new(config, costs), http: http::client() })
+        Arc::new(FirstLook { url, key, books: Books::new(config, costs), http: http::client_that_stays() })
     }
 
     /// The same prices and the same place for the lines, for the other questions of a call.
     pub fn books(&self) -> Arc<Books> {
         self.books.clone()
+    }
+
+    pub(super) fn connections(&self) -> reqwest::Client {
+        self.http.clone()
     }
 
     pub(super) fn key(&self) -> Option<HeaderValue> {
@@ -477,6 +488,8 @@ impl fmt::Debug for Looks {
 
 struct Waiting {
     id: LookId,
+    /// Until its line goes on without it. `None`: it has.
+    waits: Option<Pin<Box<Sleep>>>,
     over: Pin<Box<Sleep>>,
     state: State,
 }
@@ -505,29 +518,48 @@ impl Kept {
     fn new(file: Arc<str>, language: &'static str, since: Instant, times: u32) -> Self {
         Kept { file, language, since, times, timer: Box::pin(sleep_until(since + KEEP_AFTER)), asking: None }
     }
+
+    /// Nothing is in the cache yet: the tiny question leaves now.
+    fn soon(file: Arc<str>, language: &'static str) -> Self {
+        let now = Instant::now();
+        Kept { timer: Box::pin(sleep_until(now)), ..Kept::new(file, language, now, 0) }
+    }
 }
 
-/// How a question ended.
+/// How a question ended, or that its line goes on without it.
 pub struct Answered {
     id: LookId,
-    answer: Result<Look, WhyNot>,
+    came: Came,
+}
+
+enum Came {
+    Answer(Look),
+    /// The question is still open.
+    NotYet,
+    Nothing(WhyNot),
 }
 
 impl fmt::Debug for Answered {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Answered").field("id", &self.id).field("why_not", &self.why_not()).finish_non_exhaustive()
+        f.debug_struct("Answered").field("id", &self.id).field("is_not_yet", &self.is_not_yet()).field("why_not", &self.why_not()).finish_non_exhaustive()
     }
 }
 
 impl Answered {
     pub fn why_not(&self) -> Option<WhyNot> {
-        self.answer.as_ref().err().copied()
+        if let Came::Nothing(why) = self.came { Some(why) } else { None }
+    }
+
+    /// The line goes on, and the answer may still come.
+    pub fn is_not_yet(&self) -> bool {
+        matches!(self.came, Came::NotYet)
     }
 
     pub fn tell(self, checks: &mut Checks) -> Vec<Out> {
-        match self.answer {
-            Ok(look) => checks.look(&self.id, look),
-            Err(_) => checks.no_look(&self.id),
+        match self.came {
+            Came::Answer(look) => checks.look(&self.id, look),
+            Came::NotYet => checks.not_yet(&self.id),
+            Came::Nothing(_) => checks.no_look(&self.id),
         }
     }
 }
@@ -553,6 +585,11 @@ impl Looks {
         self.questions.len()
     }
 
+    /// Whether a line still waits, or the answer about this one may still come.
+    pub fn is_waited_for(&self, line_id: Option<&str>) -> bool {
+        self.questions.iter().any(|question| question.waits.is_some() || Some(question.id.line_id.as_str()) == line_id)
+    }
+
     /// Asks about a line. What comes back is for the app: something is there only when nobody can be asked.
     pub fn ask(&mut self, checks: &mut Checks, id: &LookId) -> Vec<Out> {
         // With other words in the same line its old question goes here.
@@ -567,13 +604,24 @@ impl Looks {
         } else if self.is_closed() {
             self.counts.paused += 1;
         } else if let Some(time) = time {
-            let over = Box::pin(sleep_until(Instant::now() + IN_TIME.min(time)));
-            self.questions.push(Waiting { id: id.clone(), over, state: State::Waits(question) });
+            let (now, time) = (Instant::now(), IN_TIME.min(time));
+            let waits = (time > WAITS).then(|| Box::pin(sleep_until(now + WAITS)));
+            self.questions.push(Waiting { id: id.clone(), waits, over: Box::pin(sleep_until(now + time)), state: State::Waits(question) });
             return Vec::new();
         } else {
             self.counts.off += 1;
         }
         checks.no_look(id)
+    }
+
+    /// The file is open: the model reads it before the first line needs it. `lang`: the language of the other side. Once for the same
+    /// file, and not when a question about a line does it already.
+    pub fn warm(&mut self, checks: &Checks, lang: &str) {
+        self.keep_needed(checks);
+        let Some(file) = checks.file_part().filter(|_| self.questions.is_empty() && !self.is_closed()) else { return };
+        if self.kept.as_ref().is_none_or(|kept| *kept.file != *file) {
+            self.kept = Some(Kept::soon(file.into(), row_of(lang, false)));
+        }
     }
 
     /// Stops what the checks do not wait for any more: the line changed or is gone, or another file is open.
@@ -607,7 +655,7 @@ impl Looks {
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Answered> {
         loop {
             for at in 0..self.questions.len() {
-                let Waiting { over, state, .. } = &mut self.questions[at];
+                let Waiting { id, waits, over, state } = &mut self.questions[at];
                 // The clock first: an answer that lay here while the call was busy is late as well.
                 if over.as_mut().poll(cx).is_ready() {
                     return Poll::Ready(self.end(at, Err(WhyNot::Late)));
@@ -616,6 +664,10 @@ impl Looks {
                     && let Poll::Ready(answer) = answer.as_mut().poll(cx)
                 {
                     return Poll::Ready(self.end(at, answer));
+                }
+                if waits.as_mut().is_some_and(|waits| waits.as_mut().poll(cx).is_ready()) {
+                    *waits = None;
+                    return Poll::Ready(Answered { id: id.clone(), came: Came::NotYet });
                 }
             }
             let Some(at) = self.questions.iter().position(|question| matches!(question.state, State::Waits(_))) else { break };
@@ -681,7 +733,7 @@ impl Looks {
             Err(WhyNot::Off) => &mut self.counts.off,
             Err(WhyNot::NoMoney) => &mut self.counts.no_money,
         } += 1;
-        Answered { id, answer }
+        Answered { id, came: answer.map_or_else(Came::Nothing, Came::Answer) }
     }
 
     fn is_closed(&self) -> bool {

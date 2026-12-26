@@ -36,7 +36,7 @@ pub(super) fn check(case: &Case) -> Found {
                 extra_work(case, answer, &mut found);
             }
         }
-        None if matches!(case.seen.look, Looked::Late) => without_the_model(case, &mut found),
+        None if matches!(case.seen.look, Looked::Slow | Looked::Late) => without_the_model(case, &mut found),
         None => {}
     }
     found
