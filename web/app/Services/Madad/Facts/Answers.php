@@ -185,9 +185,12 @@ final class Answers
         if ($offer->kind === 'promise' && Words::has('i_send', $offer->quote->text(), $offer->quote->line->lang())) {
             array_push($free, ...Words::spans('send_me', $text, $lang));
         }
+        // "Keep more of the blue ones." – "Okay, more blue.": a word of the offer itself changes nothing.
+        $own = array_map(static fn (Token $token): string => $token->word, Text::tokens($offer->quote->text(), $offer->quote->line->lang()));
+        $again = array_map(static fn (Token $token): array => [$token->start, $token->end], array_filter(Text::tokens($text, $lang), static fn (Token $token): bool => in_array($token->word, $own, true)));
         $starts = $isFirm ? array_map(static fn (array $part): int => Nearby::firstWord(new Span($line, $part[0], $part[1])), Sentences::parts($text)) : [];
         foreach ($lists as $list) {
-            if (array_any(Nearby::free($list, $line), static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $free) && (! $isFirm || $list !== 'take_back' || in_array($span[0], $starts, true)))) {
+            if (array_any(Nearby::free($list, $line), static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $free) && ! ($list === 'change' && ! $offer->isMoney() && Nearby::isInside($span[0], $span[1], $again)) && (! $isFirm || $list !== 'take_back' || in_array($span[0], $starts, true)))) {
                 return true;
             }
         }

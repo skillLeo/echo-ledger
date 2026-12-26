@@ -141,6 +141,25 @@ it('gives a number to no thing that the talk does not lead back to', function (a
         [[1, '1,200 riyals', 'palms'], [5, '26,000 riyals', 'garden'], [6, '28,000 riyals', 'garden']], ['palms 1200 offered', 'nothing 26000 offered', 'garden 28000 offered']],
 ]);
 
+it('leaves no old price alone and sure when a later one for the same thing cannot be read', function (array $said, array $says, array $right) {
+    expect(lostPriceRows(lostPriceCall($said, $says)))->toBe($right);
+})->with([
+    'the same side named another one' => [['The lamp is 85 riyals.', 'them: That is a lot.', 'Then 78 honestly for the lamp.'],
+        [[1, '85 riyals', 'lamp'], [3, '78', 'lamp']], ['nothing 85 offered']],
+    'a count is no price' => [['The lamp is 85 riyals.', 'them: That is a lot.', 'Then 78 trees for the lamp.'],
+        [[1, '85 riyals', 'lamp'], [3, '78', 'lamp']], ['lamp 85 offered']],
+    'and the other side named one in between' => [['The lamp is 85 riyals.', 'them: I pay 80 riyals for the lamp.', 'Then 82 honestly for the lamp.'],
+        [[1, '85 riyals', 'lamp'], [2, '80 riyals', 'lamp'], [3, '82', 'lamp']], ['nothing 85 offered', 'nothing 80 offered']],
+    'only the other side tried a number' => [['The lamp is 85 riyals.', 'them: Then 78 honestly for the lamp.'],
+        [[1, '85 riyals', 'lamp'], [2, '78', 'lamp']], ['lamp 85 offered']],
+    'the same number again' => [['The lamp is 85 riyals.', 'them: That is a lot.', 'The lamp, 85 honestly.'],
+        [[1, '85 riyals', 'lamp'], [3, '85', 'lamp']], ['lamp 85 offered']],
+    'a number far away is another thing' => [['The lamp is 95 riyals.', 'them: That is a lot.', 'Then 30 honestly for the lamp.'],
+        [[1, '95 riyals', 'lamp'], [3, '30', 'lamp']], ['lamp 95 offered']],
+    'the last price was read' => [['The lamp is 85 riyals.', 'Then 78 honestly for the lamp.', 'The lamp is 75 riyals.'],
+        [[1, '85 riyals', 'lamp'], [2, '78', 'lamp'], [3, '75 riyals', 'lamp']], ['lamp 85 offered', 'lamp 75 offered waits']],
+]);
+
 it('never lets the lost price take the place of the old one, also when its line says both numbers', function () {
     expect(lostPriceRows(lostPriceCall(['The garden is 28,000 riyals.', 'The palms are 1,200 riyals.', 'them: That is a lot.', 'Not 28,000, I can do it for 26,000 riyals.'],
         [[1, '28,000 riyals', 'garden'], [2, '1,200 riyals', 'palms'], [4, '26,000 riyals', 'garden']])))->toBe(['garden 28000 offered', 'palms 1200 offered', 'garden 26000 offered waits']);

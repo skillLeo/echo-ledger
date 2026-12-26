@@ -627,6 +627,8 @@ final class ValueGate
 
         // "I told them 145,000": Urdu says it behind the sum.
         return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word)) && ! Words::startsWith('told', $after, $lang)
+            // "I came down to 135,000": the "to" stands behind the sum as well, and counts nothing.
+            && ! ($lang === 'ur' && Words::startsWith('spent_on', $after, $lang))
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
     }
 

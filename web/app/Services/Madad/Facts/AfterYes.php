@@ -48,6 +48,9 @@ final class AfterYes
                 $isFirm = $isFirm || self::isYesBack($line, $offer);
                 $canTurn = $canTurn || $isFirm;
             } elseif ($line->side !== null) {
+                if (self::asksIntoIt($line, $offer)) {
+                    continue;
+                }
                 if ($offer->kind === 'price' && $offer->value?->fact !== null && Change::isGone($line, $offer->value->fact)) {
                     return false;
                 }
@@ -67,6 +70,17 @@ final class AfterYes
         }
 
         return true;
+    }
+
+    /** "Can't that be inside the ninety?" asks for another thing to go into the price they agreed to: the ninety stays. */
+    private static function asksIntoIt(Line $line, Offer $offer): bool
+    {
+        [$text, $lang] = [$line->text, $line->lang()];
+        if (preg_match('/^[^.!?؟۔]*[?؟]\s*$/u', $text) !== 1 || Words::has('change', $text, $lang) || Words::has('rejected', $text, $lang) || Words::has('condition', $text, $lang)) {
+            return false;
+        }
+
+        return array_any($offer->said($text, $lang), static fn (array $span): bool => preg_match('/\b(?:in|inside|within|part of) the $/ui', mb_substr($text, 0, $span[0], 'UTF-8')) === 1);
     }
 
     /** The side that offers says yes in its turn, in the first thing it says. */
@@ -281,7 +295,11 @@ final class AfterYes
         $start = Nearby::start($line);
         $isMore = $isFirm && ($offer->value?->fact === null || Words::startsWithAnd(mb_substr($line->text, $start, null, 'UTF-8'), $line->lang()));
 
-        return (! $isMore && Nearby::startsAt('condition', $line, $start)) || self::isOnlyIf($line) || ($isGone ?? self::isReplaced($line, $offer));
+        // "Okay. What if a glass is broken?" asks, and a question changes no offer.
+        $end = Sentences::around($line->text, $start, $start, clauses: false)[1];
+        $isAsked = preg_match('/[?؟]\s*$/u', mb_substr($line->text, $start, $end - $start, 'UTF-8')) === 1;
+
+        return (! $isMore && ! $isAsked && Nearby::startsAt('condition', $line, $start)) || self::isOnlyIf($line) || ($isGone ?? self::isReplaced($line, $offer));
     }
 
     /**

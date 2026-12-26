@@ -30,8 +30,9 @@ final readonly class LostPrice
     /**
      * @param  array<string, true>  $back  "line topic" of every price that went back
      * @param  array<string, true>  $earlier  the topics that have a price in a part of this call that was read before
+     * @param  list<array{topic: string, line: Line, price: int|float}>  $unread  every price of a thing that was claimed for now, with its one number
      */
-    private function __construct(public Claims $claims, private array $back, private array $earlier) {}
+    private function __construct(public Claims $claims, private array $back, private array $earlier, private array $unread = []) {}
 
     /**
      * @param  Claims  $said  what the model said
@@ -65,7 +66,14 @@ final readonly class LostPrice
             $earlier += $there === [] ? [] : [(string) $claim->topic => true];
         }
 
-        return new self(new Claims($claims, $placed->topics), $back, $earlier);
+        $unread = [];
+        foreach ($claims as $claim) {
+            $line = $lines[$at[$claim->ref] ?? -1] ?? null;
+            $price = $claim->kind === 'price' && $claim->use === 'now' && $claim->topic !== null && $line !== null ? self::value($line, $claim)[1] ?? null : null;
+            $price === null ? null : $unread[] = ['topic' => $claim->topic, 'line' => $line, 'price' => $price];
+        }
+
+        return new self(new Claims($claims, $placed->topics), $back, $earlier, $unread);
     }
 
     /**
@@ -80,7 +88,32 @@ final readonly class LostPrice
                 ? new Found($found->source, $found->kind, $found->status, $this->isBeside($found, $passed->facts) ? $found->topic : null, $found->quote, $found->value, $found->yes, $found->reader) : $found;
         }
 
-        return new Passed($facts, $passed->dropped);
+        return new Passed(array_map(fn (Found $found): Found => $found->topic !== null && $this->isOvertaken($found, $facts) ? self::without($found) : $found, $facts), $passed->dropped);
+    }
+
+    /**
+     * "The shirt is 85." – "80." – "Well then, 82 it was, for the others as well.": a side that named a price for this thing named another
+     * one later, and no rule can tell what that is. Then nobody knows that the 85 still holds, nor the 80 of the other side. None of
+     * them may stand at the thing alone and sure, so they stand in the file with their lines only, as the later one would.
+     *
+     * @param  list<Found>  $facts
+     */
+    private function isOvertaken(Found $found, array $facts): bool
+    {
+        $prices = array_filter($facts, static fn (Found $one): bool => $one->kind === 'price' && $one->topic === $found->topic && (is_int($one->value?->value) || is_float($one->value?->value)));
+        if (! in_array($found, $prices, true)) {
+            return false;
+        }
+        $last = max(array_map(static fn (Found $one): int => (int) $one->quote->line->index, $prices));
+
+        return array_any($this->unread, static fn (array $one): bool => $one['topic'] === $found->topic && (int) $one['line']->index > $last
+            && ! array_any($prices, static fn (Found $price): bool => $price->value?->value === $one['price'])
+            && array_any($prices, static fn (Found $price): bool => $price->quote->line->side === $one['line']->side && $one['price'] <= $price->value?->value * self::NEAR && $price->value?->value <= $one['price'] * self::NEAR));
+    }
+
+    private static function without(Found $found): Found
+    {
+        return new Found($found->source, $found->kind, $found->status, null, $found->quote, $found->value, $found->yes, $found->reader);
     }
 
     /** @param  list<Found>  $facts */

@@ -31,6 +31,12 @@ final class Answer
 
     private const DAYS = ['day', 'date', 'weekday'];
 
+    /** What a yes can say again. */
+    private const VALUES = ['amount', 'number', 'percent', 'duration', 'time', 'day', 'date', 'weekday'];
+
+    /** A higher number is no day of a month. */
+    private const LAST_DAY = 31;
+
     /** A question with one of these is about the deal: "okay, with tax?". */
     private const ASKS_ABOUT_IT = ['tax', 'fee', 'included', 'not_included', 'tags', 'yes_strong', 'yes_weak'];
 
@@ -44,6 +50,50 @@ final class Answer
     public function isNamed(): bool
     {
         return array_any($this->places(), fn (array $yes): bool => $this->isNamedAt($yes[0], $yes[1]));
+    }
+
+    /**
+     * "Done, ninety" is for the ninety riyals and says nothing about "and I carry it up myself": each yes says another value that the side
+     * of the offer named, or another word of the line of the offer, and none of this one.
+     *
+     * @param  list<Line>  $said  what that side said until the yes, the line of the offer first
+     */
+    public function isForAnother(array $said): bool
+    {
+        $places = $this->isNamed() ? [] : $this->places();
+
+        return $places !== [] && array_all($places, function (array $yes) use ($said): bool {
+            [$from, $to] = Sentences::around($this->text, $yes[0], $yes[1], clauses: false);
+            // "Okay then, and the licence too, ninety": an "and" goes on to one more thing.
+            $and = array_find(Sentences::parts($this->text), fn (array $part): bool => $part[0] >= $yes[1] && $part[1] <= $to && Words::startsWithAnd($this->cut($part[0], $part[1]), $this->lang));
+            $own = $this->cut($from, $and[0] ?? $to);
+            if (Words::has('too', $own, $this->lang) || Words::places($this->offer->topicWords, $own, $this->lang) !== []) {
+                return false;
+            }
+            // "I give", "I do" stand in every other line: they say no thing again.
+            $known = Words::known($own, $this->lang);
+            $touched = $this->offer->touched($own, $this->lang);
+            if (array_any($touched, static fn (array $span): bool => ! Nearby::isInside($span[0], $span[1], $known))) {
+                return false;
+            }
+            $quote = $this->offer->quote;
+            $isOutside = static fn (Line $line, int $start, int $end): bool => $line->ref !== $quote->line->ref || ! $quote->touches($start, $end);
+            $values = array_filter($this->offer->read($own, $this->lang)->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::VALUES, true));
+            if (array_any($values, static fn (Fact $value): bool => array_any($said, static fn (Line $line): bool => array_any($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::VALUES, true) && $isOutside($line, $fact->start, $fact->end) && KeyFacts::same($fact, $value))))) {
+                return true;
+            }
+            if ($touched !== []) {
+                return false;
+            }
+            $lang = $quote->line->lang();
+            $isIn = fn (array $tokens, string $word): bool => array_any($tokens, fn (Token $token): bool => Words::isAlike($token->word, $word, $this->lang));
+            $words = array_filter(Offer::names($own, $this->lang), static fn (Token $token): bool => $from + $token->end <= $yes[0] || $from + $token->start >= $yes[1]);
+            $there = Offer::names($quote->line->text, $lang);
+            $outside = array_filter($there, static fn (Token $token): bool => $isOutside($quote->line, $token->start, $token->end));
+            $inside = array_filter($there, static fn (Token $token): bool => ! $isOutside($quote->line, $token->start, $token->end));
+
+            return array_any($words, static fn (Token $word): bool => $isIn($outside, $word->word)) && ! array_any($words, static fn (Token $word): bool => $isIn($inside, $word->word));
+        });
     }
 
     /** It closes a deal by itself. */
@@ -216,7 +266,14 @@ final class Answer
             return Answers::isSpoiled($later, $this->lang, $this->offer, self::SPOILS);
         }
         $isOver = false;
-        foreach ($this->sentencesOf($later) as $sentence) {
+        $said = new self($later, $this->lang, $this->offer);
+        foreach ($said->sentences() as [$from, $to]) {
+            $sentence = $said->cut($from, $to);
+            if ($said->isElsewhere($sentence, isAsked: preg_match('/[?؟]\s*$/u', $sentence) === 1)) {
+                $isOver = true;
+
+                continue;
+            }
             // "Agreed. Cancel it.", "Agreed. I don't want the printer."
             if (AfterYes::isCalledOff($sentence, $this->lang, $this->offer) || (! $isOver && $this->offer->isMoney() && AfterYes::saysNo($sentence, $this->lang, $this->offer)) || (! $isOver && Answers::isSpoiled($sentence, $this->lang, $this->offer, self::SPOILS, isFirm: true))) {
                 return true;
@@ -225,6 +282,26 @@ final class Answer
         }
 
         return false;
+    }
+
+    /**
+     * Behind the yes to a day or a condition they turn to the next thing: "okay. What if a glass is broken?", or "but ninety, I have to
+     * think about that", which is about the price. Whatever holds a word of the offer is about the offer.
+     */
+    private function isElsewhere(string $sentence, bool $isAsked): bool
+    {
+        if ($this->offer->isMoney() || $this->offer->again($sentence, $this->lang) !== [] || $this->offer->touched($sentence, $this->lang) !== [] || Words::has('rejected', $sentence, $this->lang)) {
+            return false;
+        }
+        $line = $this->offer->read($sentence, $this->lang);
+        if (Words::startsWith('but', $sentence, $this->lang)) {
+            $isPrice = static fn (Fact $fact): bool => $fact->kind === 'amount' || ($fact->kind === 'number' && $fact->value > self::LAST_DAY && ! Offer::isCount($line, $fact->end));
+
+            return ! Words::has('condition', $sentence, $this->lang) && array_any($line->facts(), fn (Fact $fact): bool => $isPrice($fact) && ! $this->offer->isRival($line, $fact));
+        }
+
+        return $isAsked && ! array_any(['but', 'hesitates', 'take_back'], fn (string $list): bool => Words::has($list, $sentence, $this->lang))
+            && ! array_any($line->facts(), fn (Fact $fact): bool => $this->offer->isRival($line, $fact));
     }
 
     /**
@@ -376,7 +453,9 @@ final class Answer
             if (in_array(Nearby::firstWord(new Span($line, $from, $to)), $seals, true)) {
                 continue;
             }
-            $isNext = Nearby::stands('asks_next', new Span($line, $from, $to), 'clause');
+            // "Ten weeks, okay. And the fee?": the price is another thing than a day or a condition.
+            $isNext = Nearby::stands('asks_next', new Span($line, $from, $to), 'clause')
+                || (! $this->offer->isMoney() && $from >= $end && Words::has('fee', $part, $this->lang) && ! Words::has('included', $part, $this->lang) && ! Words::has('not_included', $part, $this->lang));
             $isAboutIt = $this->offer->again($part, $this->lang) !== [] || array_any(self::ASKS_ABOUT_IT, fn (string $list): bool => Words::has($list, $part, $this->lang));
             // Who says the value again may ask for another thing in the same breath. "Agreed, on how much?" is no yes.
             $mayAsk = $isNamed || ($isFirm && $from >= $end) || ! $this->offer->isMoney();
