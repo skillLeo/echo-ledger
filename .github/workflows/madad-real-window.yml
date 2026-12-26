@@ -58,8 +58,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          # What the checks below read too: the server's answers for the stand-in, and what the app asks its page.
           sparse-checkout: |
             desktop/scripts
+            desktop/src-tauri/src/smoke
+            docs/api-samples
             tools/madad-pretend-engines
           persist-credentials: false
       - name: The rules that decide a run
