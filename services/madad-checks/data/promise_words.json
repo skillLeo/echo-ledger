@@ -46,7 +46,7 @@
  },
  "lacks": {
   "about": "The one who waits says that it is not there. In English it stands before the name.",
-  "en": ["waiting for", "waiting on", "still waiting", "still need", "still missing", "missing", "is missing", "are missing", "was due", "were due", "is due", "are due", "is overdue", "are overdue", "still no", "no sign of", "chasing", "reminder about", "remind you about", "remind you of", "still open", "is still open", "are still open", "unpaid", "is unpaid", "still unpaid", "is still unpaid", "outstanding", "is outstanding", "still outstanding", "is still outstanding"],
+  "en": ["waiting for", "waiting on", "still waiting", "still need", "still missing", "missing", "is missing", "are missing", "was due", "were due", "is due", "are due", "is overdue", "are overdue", "still no", "no sign of", "chasing", "reminder about", "remind you about", "remind you of", "still open", "is still open", "are still open", "unpaid", "is unpaid", "still unpaid", "is still unpaid", "still outstanding", "is still outstanding"],
   "ar": ["أنتظر", "ننتظر", "انتظر", "منتظر", "منتظرين", "ناطر", "ناطرين", "مستني", "مستنيين", "بانتظار", "في انتظار", "ناقصنا", "ناقصني", "باقي لنا", "أذكرك ب", "تذكير ب", "لسا مفتوحة", "لسه مفتوحة", "للحين مفتوحة", "ما زالت مفتوحة", "لا زالت مفتوحة", "ناقصتنا", "ناقصتني"],
   "ur": ["انتظار", "کا انتظار", "کے انتظار", "انتظار ہے", "انتظار کر رہے", "انتظار کر رہا", "انتظار کر رہی", "ابھی تک کھلی ہے", "ابھی بھی کھلی ہے", "باقی ہے", "ابھی باقی ہے", "بقایا ہے"],
   "ur-Latn": ["intezar", "intezaar", "ka intezar", "ka intezaar", "ke intezar", "intezar hai", "intezar kar rahe", "intezar kar raha", "intezar kar rahi", "abhi tak khuli hai", "abhi bhi khuli hai", "baqi hai", "baaki hai", "abhi baqi hai", "baqaya hai"]
@@ -76,8 +76,22 @@
   "about": "The one who waits asks the other side to do it now, so it was not done. \"Did you send it?\" and \"is it paid?\" are no requests.",
   "en": ["can you", "could you", "will you", "would you", "can we get", "can we have", "could we get", "could we have", "can i get", "can i have", "could i get", "could i have", "please", "send me", "send us"],
   "ar": ["تقدر", "تقدرون", "تقدرين", "ممكن", "لو سمحت", "من فضلك", "أرسل لي", "أرسل لنا", "أرسلي لي", "أرسلوا لنا", "ارسلوا لي", "ابعت لي", "ابعث لي", "عطني", "عطنا", "أعطني", "أعطنا", "لو ترسل لي", "لو ترسل لنا", "بترسل لنا", "بترسل لي", "بترسلون لنا", "بترسلون لي", "بتدفع", "بتدفعون", "بتحول", "بتحولون", "راح ترسل", "راح تدفع"],
-  "ur": ["بھیج دیں گے", "بھیجیں گے", "بھیجو گے", "بھیج دو گے", "بھیج سکتے ہیں", "بھیج دیں", "بھیج دو", "بھیج دیجیے", "بھیجیں", "دے دیں", "دے دیں گے", "دیں گے", "کر دیں گے", "کریں گے", "کر سکتے ہیں", "براہ مہربانی", "براہ کرم", "پلیز", "مل سکتی ہے", "مل سکتا ہے", "مل سکتی ہیں", "مل سکتے ہیں"],
-  "ur-Latn": ["bhej denge", "bhej dein ge", "bhejenge", "bhejein ge", "bhejoge", "bhej doge", "bhej sakte hain", "bhej dein", "bhej den", "bhej do", "bhejein", "bhejen", "de dein", "de denge", "denge", "kar denge", "karenge", "karoge", "kar sakte hain", "please", "plz", "baraye meherbani", "mil sakti hai", "mil sakta hai", "mil sakti hain", "mil sakte hain"]
+  "ur": ["بھیج سکتے ہیں", "بھیج دیں", "بھیج دو", "بھیج دیجیے", "بھیجیں", "دے دیں", "کر سکتے ہیں", "براہ مہربانی", "براہ کرم", "پلیز", "مل سکتی ہے", "مل سکتا ہے", "مل سکتی ہیں", "مل سکتے ہیں"],
+  "ur-Latn": ["bhej sakte hain", "bhej dein", "bhej den", "bhej do", "bhejein", "bhejen", "de dein", "kar sakte hain", "please", "plz", "baraye meherbani", "mil sakti hai", "mil sakta hai", "mil sakti hain", "mil sakte hain"]
+ },
+ "will_you": {
+  "about": "In Urdu \"you will send\" and \"we will send\" are one word: a request only when it is asked.",
+  "en": [],
+  "ar": [],
+  "ur": ["بھیج دیں گے", "بھیجیں گے", "بھیجو گے", "بھیج دو گے", "دے دیں گے", "دیں گے", "کر دیں گے", "کریں گے"],
+  "ur-Latn": ["bhej denge", "bhej dein ge", "bhejenge", "bhejein ge", "bhejoge", "bhej doge", "de denge", "denge", "kar denge", "karenge", "karoge"]
+ },
+ "ourselves": {
+  "about": "Who says \"we\" speaks of what they will do themselves: \"hum photos bhejenge\".",
+  "en": [],
+  "ar": [],
+  "ur": ["ہم"],
+  "ur-Latn": ["hum", "ham"]
  },
  "again": {
   "about": "Beside a request: it was there once, so nobody says that it is missing.",

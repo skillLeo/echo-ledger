@@ -237,7 +237,12 @@
   {"about": "you said that it comes, not how it is", "lang": "en", "speaks": [["them", "You said we'd have the photos by now.", "statement photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "You said the photos are too dark.", "statement photos"]]},
   {"about": "you said that it comes, not how it is", "lang": "ar", "speaks": [["them", "قلت لنا الصور تكون عندنا.", "statement photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "قلت لنا الصور غامقة.", "statement photos"]]},
   {"about": "a new one is another one", "lang": "en", "speaks": [["them", "We need the website draft.", "statement website"]], "card": ["k_draft", null, null], "quiet": [["them", "We need a new website draft for January.", "statement website"]]},
-  {"about": "can we get it, and can we get it once more", "lang": "ur", "speaks": [["them", "کیا ہمیں تصویریں جلد مل سکتی ہیں؟", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "کیا ہمیں تصویریں دوبارہ مل سکتی ہیں؟", "question photos"]]}
+  {"about": "can we get it, and can we get it once more", "lang": "ur", "speaks": [["them", "کیا ہمیں تصویریں جلد مل سکتی ہیں؟", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "کیا ہمیں تصویریں دوبارہ مل سکتی ہیں؟", "question photos"]]},
+  {"about": "still outstanding, or outstanding work", "lang": "en", "speaks": [["them", "The photos are still outstanding.", "statement photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "The photos are outstanding.", "statement photos"]]},
+  {"about": "a not before what is missing", "lang": "en", "speaks": [["me", "The logo payment is unpaid.", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "The logo payment is not unpaid.", "statement logo-payment"]]},
+  {"about": "a not before what is missing", "lang": "ur", "speaks": [["me", "لوگو کی ادائیگی باقی ہے۔", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "لوگو کی ادائیگی باقی نہیں ہے۔", "statement logo-payment"]]},
+  {"about": "you will send them, and we will", "lang": "ur", "speaks": [["them", "آپ ہمیں تصویریں بھیج دیں گے؟", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "ہم آپ کو تصویریں دیں گے۔", "statement photos"]]},
+  {"about": "you will send them, and we will", "lang": "ur-Latn", "speaks": [["them", "aap humein photos bhejenge?", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "hum photos bhejenge.", "statement photos"]]}
  ],
  "everyday": {
   "about": "The day after every promise of the file is over. Everyday lines with the plain word of a promise in them, from the one who gave it and from the one who waits. None says that it was not kept, so none has a card of check 5.",

@@ -634,6 +634,25 @@
   {"id": "Q247 asked twice, one yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, you can have it for that price."]], "cards": ["3: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"},
   {"id": "Q248 two yeses, one card", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, you can have it for that price."], ["me", "Yes, let's do it that way."]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"},
   {"id": "Q249 a yes of small words that was never said", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Yes, let's do it that way."], ["gone", 2]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR", "2: fact_changed"], "rule": "only_asked"},
-  {"id": "Q250 a yes of small words, and nobody read their question", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "late"], ["me", "Yes, let's do it that way."]], "rule": "late_asked"}
+  {"id": "Q250 a yes of small words, and nobody read their question", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "late"], ["me", "Yes, let's do it that way."]], "rule": "late_asked"},
+  {"id": "Q251 a no of small words", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, we have a problem."]], "rule": "only_asked"},
+  {"id": "Q252 a no of small words", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, my price is fixed."]], "rule": "only_asked"},
+  {"id": "Q253 a no of small words", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, let's keep the price."]], "rule": "only_asked"},
+  {"id": "Q254 a no of small words", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, leave it."]], "rule": "only_asked"},
+  {"id": "Q255 a no of small words", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, that is the price."]], "rule": "only_asked"},
+  {"id": "Q256 a no of small words", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, I get that."]], "rule": "only_asked"},
+  {"id": "Q257 a no of small words", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "طيب، عندنا مشكلة."]], "rule": "only_asked"},
+  {"id": "Q258 a no of small words", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "تمام، عندي مانع."]], "rule": "only_asked"},
+  {"id": "Q259 a no of small words", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "طيب، خلها."]], "rule": "only_asked"},
+  {"id": "Q260 a no of small words", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "طيب، السعر هذا."]], "rule": "only_asked"},
+  {"id": "Q261 a no of small words", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "جی، قیمت یہی ہے۔"]], "rule": "only_asked"},
+  {"id": "Q262 a no of small words", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "جی، قیمت فائنل ہے۔"]], "rule": "only_asked"},
+  {"id": "Q263 a no of small words", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "اچھا، ایسا ہے۔"]], "rule": "only_asked"},
+  {"id": "Q264 a no of small words", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Haan, yehi qeemat hai."]], "rule": "only_asked"},
+  {"id": "Q265 a no of small words", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Acha, aisa karte hain."]], "rule": "only_asked"},
+  {"id": "Q266 with the number it is a yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, let's keep it at 4,000 riyals.", "offer website"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"},
+  {"id": "Q267 with the number it is a yes", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "طيب، خلها 4,000 ريال.", "offer website"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"},
+  {"id": "Q268 it tells what they wish", "file": "client", "lines": [["them", "I wrote down 4,000 riyals as my wish for the website.", "question website"]], "rule": "only_asked"},
+  {"id": "Q269 it tells what they wish", "file": "client", "lines": [["them", "My notes say ask for 4,000 riyals for the website.", "question website"]], "rule": "only_asked"}
  ]
 }

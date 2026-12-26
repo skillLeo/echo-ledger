@@ -52,8 +52,10 @@ pub(crate) enum List {
     AsksWhatWasSaid,
     /// "you win", أقبل, "koi masla nahi": our user says yes to what they want. No other rule takes it for a yes.
     OurYes,
-    /// "give", "keep", "that way", نسويه, دیتا: small words beside our own yes.
+    /// "give you that", "for that price", نسويه, دیتا: small words beside our own yes.
     BesideOurYes,
+    /// "keep", "leave it at", خلها, یہی: beside our own yes only with the number itself. "Okay, let's keep the price" is a no.
+    BesideOurNumber,
     /// "says", "gave me", مكتوب, یاد: a sentence that tells what was said or written.
     Tells,
     /// "can", "what if", ممكن, سکتی: a question for something that is not agreed.
@@ -124,7 +126,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 53] = [
+    pub const ALL: [List; 54] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -144,6 +146,7 @@ impl List {
         List::AsksWhatWasSaid,
         List::OurYes,
         List::BesideOurYes,
+        List::BesideOurNumber,
         List::Tells,
         List::AsksFor,
         List::Judges,
@@ -201,6 +204,7 @@ impl List {
             List::AsksWhatWasSaid => "asks_what_was_said",
             List::OurYes => "our_yes",
             List::BesideOurYes => "beside_our_yes",
+            List::BesideOurNumber => "beside_our_number",
             List::Tells => "tells",
             List::AsksFor => "asks_for",
             List::Judges => "judges",

@@ -253,7 +253,11 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     // "Got it" alone is no yes, "you've got it" is one.
     let is_part_of_a_yes = |never: &Range<usize>| yeses.iter().any(|yes| yes.len() > never.len() && yes.start <= never.start && never.end <= yes.end);
     let is_never = words::places(&[List::NeverYes], &seen.words, seen.lang).any(|never| !is_part_of_a_yes(&never));
-    if !seen.counts() || is_asking || !names_no_other(seen, finding) || is_never {
+    // "Okay, that is the price", "جی، قیمت یہی ہے": which price, theirs or ours? "For that price" and "4,000 is a good price" say it.
+    let phrases: Vec<Range<usize>> = words::places(&BESIDE, &seen.words, seen.lang).filter(|at| at.len() > 1).collect();
+    let is_open_price = |at: Range<usize>| !phrases.iter().any(|phrase| phrase.start <= at.start && at.end <= phrase.end);
+    let is_a_price = seen.numbers().next().is_none() && words::places(&[List::Fee], &seen.words, seen.lang).any(is_open_price);
+    if !seen.counts() || is_asking || !names_no_other(seen, finding) || is_never || is_a_price {
         return false;
     }
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
@@ -261,6 +265,9 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let mut places: Vec<Range<usize>> = yeses.into_iter().chain(facts).collect();
     let has_a_yes = !places.is_empty();
     places.extend(words::places(&BESIDE, &seen.words, seen.lang));
+    if seen.numbers().next().is_some() {
+        places.extend(words::places(&[List::BesideOurNumber], &seen.words, seen.lang));
+    }
     places.extend(seen.numbers().map(|(fact, _)| seen.places[fact].clone()));
     places.extend(known.named(seen).into_iter().filter(|named| finding.is_about(&named.topic.id)).map(|named| named.words));
     places.extend(with_its_object(seen, &[&YES[..], &BESIDE[..]].concat()));

@@ -123,7 +123,7 @@ impl Rule {
                 let its = |id: &str| self.topic.as_deref() == Some(id);
                 let priced = numbers.filter(|number| its(&number.topic.id) || number.covers.iter().any(|topic| its(&topic.id))).map(of_number);
                 let answer = case.seen.answer().filter(|answer| answer.when == Use::Now && is_offered(case, None));
-                let is_wanted = || case.seen.line.side == Side::Them && known.named(case.seen).iter().any(|named| its(&named.topic.id) && promises::is_asked_for(case.seen, &named.words));
+                let is_wanted = || case.seen.line.side == Side::Them && known.named(case.seen).iter().any(|named| its(&named.topic.id) && promises::is_asked_for(case.seen, &named.words, case.seen.answer().is_some_and(|answer| answer.act == Act::Question)));
                 let inside = answer.filter(|answer| answer.includes.iter().any(|id| its(id)) || is_wanted()).map(|_| Offer { topic: self.label(known), fact: None, value: value::included() });
                 priced.chain(inside).map(|offer| (offer, true)).collect()
             }

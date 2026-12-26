@@ -276,6 +276,8 @@ enum Word {
     Told,
     Wants,
     Requests,
+    WillYou,
+    Ourselves,
     Again,
     Late,
     Gets,
@@ -288,7 +290,7 @@ enum Word {
 }
 
 impl Word {
-    const ALL: [(&'static str, Word); 20] = [
+    const ALL: [(&'static str, Word); 22] = [
         ("kept", Word::Kept),
         ("perhaps_kept", Word::PerhapsKept),
         ("ahead", Word::Ahead),
@@ -300,6 +302,8 @@ impl Word {
         ("told", Word::Told),
         ("wants", Word::Wants),
         ("requests", Word::Requests),
+        ("will_you", Word::WillYou),
+        ("ourselves", Word::Ourselves),
         ("again", Word::Again),
         ("late", Word::Late),
         ("gets", Word::Gets),
@@ -349,14 +353,16 @@ fn phrases_of(lang: &str) -> &'static Phrases<Word> {
     &phrases()[WRITINGS.iter().position(|known| *known == lang).unwrap_or(0)]
 }
 
-/// Every word of the table in the line, also those with a "not" among them: "ادا نہیں ہوئی" is "ادا ہوئی" with its "not".
+/// Every word of the table in the line. What is done or came is also found with a "not" in its middle: "ادا نہیں ہوئی" is "ادا ہوئی"
+/// with its "not".
 fn all_words(seen: &Seen) -> Vec<(Range<usize>, Word)> {
     let phrases = phrases_of(seen.lang);
     let mut found = phrases.find(&seen.words);
     let (words, places) = seen.without_its_nots();
     if words.len() < seen.words.len() {
         let is_split = |at: &Range<usize>| places[at.end - 1] + 1 - places[at.start] > at.len();
-        found.extend(phrases.find(&words).into_iter().filter(|(at, _)| is_split(at)).map(|(at, word)| (places[at.start]..places[at.end - 1] + 1, word)));
+        let is_done = |word: Word| matches!(word, Word::Does | Word::Gets | Word::Comes | Word::Kept | Word::PerhapsKept);
+        found.extend(phrases.find(&words).into_iter().filter(|(at, word)| is_done(*word) && is_split(at)).map(|(at, word)| (places[at.start]..places[at.end - 1] + 1, word)));
     }
     found
 }
@@ -547,7 +553,7 @@ impl<'a> Beside<'a> {
     }
 
     fn says_it_is_open(&self, word: usize) -> bool {
-        let is_so = |is: Word| matches!(is, Word::News | Word::Lacks | Word::Promised | Word::Told | Word::Wants | Word::Requests | Word::Late | Word::PerhapsKept | Word::Kept);
+        let is_so = |is: Word| matches!(is, Word::News | Word::Lacks | Word::Promised | Word::Told | Word::Wants | Word::Requests | Word::WillYou | Word::Late | Word::PerhapsKept | Word::Kept);
         self.marks.found.iter().any(|(at, is)| is_so(*is) && at.contains(&word)) || self.marks.seen.every_not().any(|not| not.contains(&word))
     }
 
@@ -583,7 +589,7 @@ impl<'a> Beside<'a> {
             let done = [Word::Does, Word::Gets, Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.of(word));
             let when = self.marks.of(Word::Asks).any(|at| self.is_beside(at) && !self.asks_from_where(at)) && (is_english || self.marks.are_known(self.name.end..self.clause.end, true) || self.says_it_comes());
             let whether = done.into_iter().any(from_the_start).then_some(Open::Whether);
-            return (when || any(Word::News) || self.is_requested(from_the_start)).then_some(Open::Asked).or(whether);
+            return (when || any(Word::News) || self.is_requested(true, from_the_start)).then_some(Open::Asked).or(whether);
         }
         // "The invoice doesn't have our address" is no "we don't have the invoice".
         let has_not = self.marks.with_a_not(Word::Gets).any(|at| if is_english { self.is_before(&at) } else { self.is_beside(&at) });
@@ -594,8 +600,10 @@ impl<'a> Beside<'a> {
         // "I want the photos in a bigger size": he has them.
         let is_all = self.marks.are_known(self.name.end..self.clause.end, true);
         let wants = self.is_whole && is_all && self.marks.of(Word::Wants).any(|at| if is_english { self.is_before(at) } else { self.is_beside(at) });
-        let asks_for_it = self.is_whole && is_all && self.is_requested(|at| self.is_beside(at));
-        any(Word::Lacks).then_some(Open::Waited).or_else(|| asks_for_it.then_some(Open::Asked)).or_else(|| (wants || any(Word::Late)).then_some(Open::Said))
+        let asks_for_it = self.is_whole && is_all && self.is_requested(false, |at| self.is_beside(at));
+        // "The payment is not unpaid."
+        let lacks = self.marks.of(Word::Lacks).any(|at| self.is_beside(at) && !self.is_denied(at));
+        lacks.then_some(Open::Waited).or_else(|| asks_for_it.then_some(Open::Asked)).or_else(|| (wants || any(Word::Late)).then_some(Open::Said))
     }
 
     /// "App ka test version": its own words and nothing between them.
@@ -606,16 +614,27 @@ impl<'a> Beside<'a> {
 
     /// "Could you send the list?", "can we get the list?", "list bhej dein": who asks for it has not got it. "Did you send it?" may
     /// have it, "can you see it?" has it, and "send it again" had it. `is_its`: the word for what is done belongs to the name.
-    fn is_requested(&self, is_its: impl Fn(&Range<usize>) -> bool) -> bool {
+    /// With a "not" it is no request, and neither is what they will do themselves: "hum photos bhejenge", "photos denge".
+    fn is_requested(&self, is_asked: bool, is_its: impl Fn(&Range<usize>) -> bool) -> bool {
         let (seen, is_urdu) = (self.marks.seen, self.marks.seen.lang.starts_with("ur"));
         let is_here = |at: &&Range<usize>| self.clause.start <= at.start && at.end <= self.clause.end;
+        if self.marks.of(Word::Ourselves).any(|at| is_here(&at)) || seen.every_not().any(|not| self.clause.start <= not.start && not.end <= self.clause.end) {
+            return false;
+        }
         // "Send us the list" is an order, "did you send us the list?" is none. In Urdu the order stands at the end.
         let is_no_order = |at: &&Range<usize>| !is_urdu && !seen.begins_a_part(at.start) && self.marks.of(Word::Wants).any(|order| order.start == at.start);
         let is_done = self.marks.of(Word::Does).chain(self.marks.of(Word::Wants)).any(&is_its);
         // In Urdu one word can ask and say what for: "bhejein". "Please" alone says nothing.
         let says_it = |request: &Range<usize>| is_urdu && is_its(request) && !self.marks.of(Word::Between).any(|at| at == request);
         let gets_it = |request: &Range<usize>| self.marks.of(Word::Gets).any(|at| request.start < at.start && at.end <= request.end && is_its(at));
-        self.marks.of(Word::Requests).filter(is_here).filter(|at| !is_no_order(at)).any(|request| is_done || says_it(request) || gets_it(request)) && !self.marks.of(Word::Again).any(|at| is_here(&at))
+        let will_you = self.marks.of(Word::WillYou).filter(|_| is_asked);
+        self.marks.of(Word::Requests).chain(will_you).filter(is_here).filter(|at| !is_no_order(at)).any(|request| is_done || says_it(request) || gets_it(request)) && !self.marks.of(Word::Again).any(|at| is_here(&at))
+    }
+
+    /// A "not" close to these words, and none of their own: "isn't unpaid", but not "ما زالت مفتوحة".
+    fn is_denied(&self, at: &Range<usize>) -> bool {
+        let is_near = |not: &Range<usize>| if not.end <= at.start { at.start - not.end <= WORDS_BETWEEN } else { not.start >= at.end && not.start - at.end <= WORDS_BETWEEN };
+        self.marks.seen.every_not().any(|not| self.clause.start <= not.start && not.end <= self.clause.end && is_near(not))
     }
 
     /// Behind the name nothing but that it comes: "photos kab bhejenge aap?"
@@ -638,10 +657,10 @@ impl<'a> Beside<'a> {
 }
 
 /// "Can you send us the source code?": they ask to get what stands at `name`, and nothing else is spoken of with it.
-pub(crate) fn is_asked_for(seen: &Seen, name: &Range<usize>) -> bool {
+pub(crate) fn is_asked_for(seen: &Seen, name: &Range<usize>, is_question: bool) -> bool {
     let beside = Beside { marks: Marks::around(name, seen), name: name.clone(), clause: seen.clause(name), is_whole: true };
     let is_all = (name.end..beside.clause.end).all(|word| beside.is_open(word));
-    is_all && beside.is_itself() && beside.is_requested(|at| beside.is_beside(at))
+    is_all && beside.is_itself() && beside.is_requested(seen.is_asked(name, is_question), |at| beside.is_beside(at))
 }
 
 // ---- the check
