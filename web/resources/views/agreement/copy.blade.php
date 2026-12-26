@@ -28,7 +28,6 @@
         @if ($answered !== null)
             <p>{{ $answered }}</p>
         @endif
-        <p>{{ $t['record'] }}</p>
     </section>
 @endforeach
 <p class="small" dir="ltr">{{ $page->version }} · {{ $page->fingerprint }}</p>

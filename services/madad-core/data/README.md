@@ -14,6 +14,11 @@ This folder is the one copy of the word lists and test tables. The tables are th
 | `listen_again.json` | cases for the listen-again loop |
 | `caption_lines.json` | cases for a calm caption line |
 | `hint_terms.json` | what of a word hint may go to a speech engine (read by `madad-engines` and by web) |
+| `agreed_page.json` | cases for the page after a call: money, days, fingerprints, the lock of its link, and whole lives of a page from the first press to the last |
+| `page_words.json` | words for that page: money, weekdays and months in each language, and what no page may say (`never_on_a_page`) |
+
+The two tables of the page have their reference in PHP (`web/app/Services/Madad/Agreed`), and a page is the same in every
+language only when its fingerprint is: `page_fingerprints` holds the known ones.
 
 Rules: never change a word list by hand in another place. A word belongs in `number_words.json`, not in the code of one
 reader. Every new mistake becomes a new case here first, then every reader is fixed until all cases pass: the Rust crate

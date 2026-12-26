@@ -102,8 +102,8 @@ it('runs every row of every shared table, or says why it does not', function () 
         }
     }
     // What happens during a call is not PHP's: names, their hints for an engine, the pause at the end of a line, listening again,
-    // caption lines.
-    $other = ['caption_lines', 'hint_terms', 'listen_again', 'names', 'number_words', 'settle'];
+    // caption lines. The page after a call reads its own two tables (Agreed/SharedPageCasesTest).
+    $other = ['agreed_page', 'caption_lines', 'hint_terms', 'listen_again', 'names', 'number_words', 'page_words', 'settle'];
     $tables = array_map(fn (string $path): string => basename($path, '.json'), glob(dirname(__DIR__, 3).'/resources/madad/data/*.json') ?: []);
     expect($tables)->toEqualCanonicalizing([...$other, 'key_facts', 'note_cases', 'translation_cases']);
 });
