@@ -84,7 +84,7 @@ final class Body
                     throw new Refused(Reason::BadValue);
                 }
             }
-            if (($line['tag'] ?? null) === self::STANDARD && isset($before[$line['id']]) && ! self::saysTheSame($line, $before[$line['id']], ['tag' => 0])) {
+            if (($line['tag'] ?? null) === self::STANDARD && $before !== [] && ! self::saysTheSame($line, $before[$line['id']] ?? [], ['tag' => 0])) {
                 unset($line['tag']);
             }
             $points[$line['id']] = $line;
