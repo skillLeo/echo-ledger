@@ -988,6 +988,7 @@ impl Call {
             seq,
             kind,
             heard,
+            early,
         } = match read(message.as_ref()) {
             Ok(sent) => sent,
             Err(why) => {
@@ -1080,6 +1081,10 @@ impl Call {
             Heard::NotHere(job) => self.not_here(&job).await,
             Heard::Ticket(ticket) => self.on_ticket(&ticket, now).await,
             Heard::Other => {}
+        }
+        if let Some(line) = early {
+            let open = self.lines.settled_early(line);
+            self.listen_again(open, now).await;
         }
         ControlFlow::Continue(())
     }
@@ -1725,6 +1730,9 @@ impl Call {
         if let Some(wrote) = &wrote {
             self.lines.wrote(line_id, wrote.clone());
         }
+        let both = answer.as_ref().map_or_else(Vec::new, |answer| {
+            self.lines.both_heard(line_id, &answer.data)
+        });
         // The line was taken back meanwhile.
         let Some(line) = self.lines.heard(line_id) else {
             return;
@@ -1749,6 +1757,8 @@ impl Call {
             self.counts.results += 1;
             self.send(result).await;
         }
+        // The app has it now, and what both ears heard alike waits there for one more check.
+        self.listen_again(both, Instant::now()).await;
     }
 
     /// At most one a second: an app that sends nonsense is not answered for each piece of it. Whether it was said.
