@@ -174,7 +174,8 @@ final class Points
         if ($kind === 'percent' && $fact['kind'] === 'payment') {
             return is_numeric($number) && floor((float) $number) === (float) $number && $number > 0 && $number <= 100 ? ['value' => ['percent' => (int) $number], 'asks' => $asks, 'options' => []] : Problem::Unsure;
         }
-        if (in_array($fact['kind'], ['date', 'promise', 'payment'], true)) {
+        // A line with a day has no "if" beside it: "on Sunday, if you pay" stays as it was said, in words.
+        if (in_array($fact['kind'], ['date', 'promise', 'payment'], true) && ! Said::isIf($quote->sentence()->text(), $quote->line->lang())) {
             $days = PossibleDays::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day']);
             $over = array_filter($days, fn (string $day): bool => $day < $this->about['day']);
             if ($over !== []) {

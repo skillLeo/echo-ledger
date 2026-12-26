@@ -1,0 +1,49 @@
+{
+ "version": 1,
+ "about": "Things that people often forget to say in a call, for each kind of work. The AI only says which of them were talked about. The page shows at most 2 of the others under 'Not said in the call'. Nobody fills them in by himself. A native reader must check Arabic and Urdu.",
+ "kinds": {
+  "website, app or software": [
+   {"id": "content", "en": "Who sends the texts and photos?", "ar": "من يرسل النصوص والصور؟", "ur": "متن اور تصویریں کون بھیجے گا؟"},
+   {"id": "changes", "en": "How many changes are in the price?", "ar": "كم تعديلًا يشمل السعر؟", "ur": "قیمت میں کتنی تبدیلیاں شامل ہیں؟"},
+   {"id": "hosting", "en": "Who pays for the hosting and the domain?", "ar": "من يدفع الاستضافة والنطاق؟", "ur": "ہوسٹنگ اور ڈومین کے پیسے کون دے گا؟"},
+   {"id": "rest", "en": "When is the rest of the money paid?", "ar": "متى يُدفع باقي المبلغ؟", "ur": "باقی رقم کب دی جائے گی؟"}
+  ],
+  "design, video or marketing": [
+   {"id": "changes", "en": "How many rounds of changes are in the price?", "ar": "كم جولة تعديل يشمل السعر؟", "ur": "قیمت میں تبدیلیوں کے کتنے دور شامل ہیں؟"},
+   {"id": "files", "en": "Does the client get the open files?", "ar": "هل يستلم العميل الملفات المفتوحة؟", "ur": "کیا کلائنٹ کو اصل فائلیں ملیں گی؟"},
+   {"id": "ads", "en": "Is the money for the ads in the price?", "ar": "هل تكلفة الإعلانات ضمن السعر؟", "ur": "کیا اشتہار کا خرچ قیمت میں شامل ہے؟"}
+  ],
+  "goods": [
+   {"id": "delivery", "en": "Who pays for the delivery?", "ar": "من يدفع التوصيل؟", "ur": "ڈیلیوری کا خرچ کون دے گا؟"},
+   {"id": "broken", "en": "What happens if something is broken or missing?", "ar": "ماذا لو كان شيء مكسورًا أو ناقصًا؟", "ur": "اگر کچھ ٹوٹا ہوا یا کم ہو تو کیا ہوگا؟"},
+   {"id": "payment", "en": "How is it paid, and when?", "ar": "كيف يكون الدفع ومتى؟", "ur": "ادائیگی کیسے اور کب ہوگی؟"}
+  ],
+  "repair, cleaning or a visit": [
+   {"id": "parts", "en": "Are the parts in the price?", "ar": "هل قطع الغيار ضمن السعر؟", "ur": "کیا پرزے قیمت میں شامل ہیں؟"},
+   {"id": "address", "en": "What is the exact address?", "ar": "ما العنوان بالضبط؟", "ur": "درست پتہ کیا ہے؟"},
+   {"id": "again", "en": "What if the problem comes back?", "ar": "ماذا لو عادت المشكلة؟", "ur": "اگر مسئلہ دوبارہ آئے تو کیا ہوگا؟"}
+  ],
+  "events, catering or photos": [
+   {"id": "people", "en": "How many people come?", "ar": "كم عدد الحضور؟", "ur": "کتنے لوگ آئیں گے؟"},
+   {"id": "cancel", "en": "What if the day is cancelled or moved?", "ar": "ماذا لو أُلغي اليوم أو تأجل؟", "ur": "اگر دن منسوخ ہو یا بدلے تو کیا ہوگا؟"},
+   {"id": "deposit", "en": "How much is paid before the day?", "ar": "كم يُدفع قبل الموعد؟", "ur": "اس دن سے پہلے کتنی رقم دینی ہے؟"}
+  ],
+  "property visit or rent": [
+   {"id": "fee", "en": "How much is the agent fee, and who pays it?", "ar": "كم عمولة الوسيط ومن يدفعها؟", "ur": "ایجنٹ کی فیس کتنی ہے اور کون دے گا؟"},
+   {"id": "bills", "en": "Are water and electricity in the price?", "ar": "هل الماء والكهرباء ضمن السعر؟", "ur": "کیا پانی اور بجلی قیمت میں شامل ہیں؟"},
+   {"id": "papers", "en": "Which papers must be brought?", "ar": "ما الأوراق المطلوبة؟", "ur": "کون سے کاغذات لانے ہیں؟"}
+  ],
+  "lessons or training": [
+   {"id": "missed", "en": "What happens with a missed lesson?", "ar": "ماذا عن الحصة الفائتة؟", "ur": "چھوٹی ہوئی کلاس کا کیا ہوگا؟"},
+   {"id": "place", "en": "Online or at a place?", "ar": "عن بُعد أم حضوريًا؟", "ur": "آن لائن یا کسی جگہ پر؟"}
+  ],
+  "transport or moving": [
+   {"id": "loading", "en": "Who loads and unloads?", "ar": "من يحمّل وينزّل؟", "ur": "سامان کون چڑھائے اور اتارے گا؟"},
+   {"id": "damage", "en": "Who pays if something breaks?", "ar": "من يدفع إذا انكسر شيء؟", "ur": "اگر کچھ ٹوٹ جائے تو پیسے کون دے گا؟"}
+  ],
+  "team inside one company": [
+   {"id": "check", "en": "Who checks the result?", "ar": "من يراجع النتيجة؟", "ur": "نتیجہ کون دیکھے گا؟"},
+   {"id": "help", "en": "What do you need from the others?", "ar": "ماذا تحتاج من الآخرين؟", "ur": "آپ کو دوسروں سے کیا چاہیے؟"}
+  ]
+ }
+}

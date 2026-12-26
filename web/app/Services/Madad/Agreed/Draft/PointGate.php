@@ -10,6 +10,7 @@ use App\Services\Madad\Facts\Change;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Orders;
 use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\Sentences;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
@@ -245,14 +246,22 @@ final class PointGate
         return $not->kind === 'not' && $to >= $from && trim(mb_substr($text, $from, $to - $from, 'UTF-8')) === '';
     }
 
-    /** The words turn something round. The "not" of "not 1,200 but 1,000" only takes the old price away: it says nothing about the thing. */
+    /**
+     * The words turn something round. The "not" of "not 1,200 but 1,000" only takes the old price away, and "I do not agree" in
+     * front of "1,000 riyals" only answers: they say nothing about the thing.
+     */
     private static function isNot(string $text, string $lang): bool
     {
+        $answers = array_filter(Sentences::parts($text), static fn (array $part): bool => KeyFacts::answer(mb_substr($text, $part[0], $part[1] - $part[0], 'UTF-8'), $lang) === 'no');
         $line = new Line(ref: '', text: $text, language: $lang);
         $facts = KeyFacts::read($text, $lang);
         $old = array_filter($facts, static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && Change::isGone($line, $fact));
 
-        return array_any($facts, static fn (Fact $fact): bool => Said::turns($fact, $text) && ! array_any($old, static fn (Fact $number): bool => self::takesAway($fact, $number, $text, $lang)));
+        // What only answers has something behind it; "that is not in it" alone says it.
+        $length = mb_strlen(rtrim($text, ' .!۔'), 'UTF-8');
+        $isOnlyAnswer = static fn (Fact $fact): bool => array_any($answers, static fn (array $part): bool => $fact->start >= $part[0] && $fact->end <= $part[1] && $part[1] < $length);
+
+        return array_any($facts, static fn (Fact $fact): bool => Said::turns($fact, $text) && ! $isOnlyAnswer($fact) && ! array_any($old, static fn (Fact $number): bool => self::takesAway($fact, $number, $text, $lang)));
     }
 
     /**
