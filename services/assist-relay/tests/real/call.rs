@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use madad_core::names::NameList;
 use madad_record::facts::{self, Ear2Words};
-use madad_record::output::SecondEar;
+use madad_record::output::{SecondEar, Translate};
 use madad_record::way::{Next, Says, Way};
 use madad_record::{Input, Job, Keeper, Now, Out, Settings};
 use serde_json::{Value, json};
@@ -48,6 +48,8 @@ pub struct Call {
     pub windows: Vec<Value>,
     is_ready: bool,
     to_hear: Vec<SecondEar>,
+    /// The call says what a line means, and no engine is asked.
+    to_translate: Vec<Translate>,
 }
 
 impl Call {
@@ -58,7 +60,7 @@ impl Call {
         let first = Now { steady_ms: 1_000_000, rec_ms: 0 };
         let (keeper, out) = Keeper::new(&app.call, first, serde_json::from_value(state).expect("a state"), Settings { hear_all_of_me: true });
         let way = Way::new(Arc::from(&*app.call), first.steady_ms);
-        let mut call = Call { socket: app.socket, way, keeper, id: app.call, began: Instant::now(), ahead_ms: 0, windows: Vec::new(), is_ready: false, to_hear: Vec::new() };
+        let mut call = Call { socket: app.socket, way, keeper, id: app.call, began: Instant::now(), ahead_ms: 0, windows: Vec::new(), is_ready: false, to_hear: Vec::new(), to_translate: Vec::new() };
         call.give(out).await;
         call.put("relay", json!("away")).await;
         assert!(call.until(AT_LAST, |call| call.is_ready).await, "the relay has no pack");
@@ -87,6 +89,10 @@ impl Call {
                     self.to_hear.push(job);
                     continue;
                 }
+                Out::Do(Job::Translate(job)) => {
+                    self.to_translate.push(job);
+                    continue;
+                }
                 Out::Send(ref message) => self.windows.push(serde_json::from_str(&message.json).expect("JSON")),
                 Out::Do(_) => {}
             }
@@ -112,13 +118,18 @@ impl Call {
         self.is_at(said.end_ms + 100);
         let words: Vec<Value> = said.text.split_whitespace().map(|word| json!({"text": word, "conf": 0.97})).collect();
         self.put("end", json!({"side": said.side, "ear_line": said.end_ms, "start_ms": said.start_ms, "end_ms": said.end_ms, "text": said.text, "words": words, "conf": 0.95, "lang": said.lang})).await;
-        let id = self.windows.iter().rev().find(|message| message["type"] == "line.final").map(|message| message["data"]["line"]["id"].clone()).expect("the line");
         for job in std::mem::take(&mut self.to_hear) {
             let ear2 = Ear2Words { text: said.ear2.unwrap_or(&job.heard).to_owned(), lang: job.lang.clone(), words: Vec::new(), ms: 800 };
             self.put("settled", json!(facts::with_ear2(&job, &ear2, &NameList::new(&[])))).await;
         }
-        if let Some(means) = said.means {
-            self.put("translation", json!({"line_id": id, "made_from": said.text, "text": means})).await;
+        // The record asks once more when a translation does not look right to it: the second engine says the same.
+        for _ in 0..3 {
+            for job in std::mem::take(&mut self.to_translate) {
+                match said.means {
+                    Some(means) => self.put("translation", json!({"line_id": job.line_id, "made_from": job.text, "text": means, "again": job.again})).await,
+                    None => self.put("not_translated", json!({"line_id": job.line_id})).await,
+                }
+            }
         }
     }
 
