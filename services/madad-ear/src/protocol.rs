@@ -71,6 +71,8 @@ pub struct HeardLine {
     pub translation: Option<HeardTranslation>,
     pub closed: bool,
     pub captioned: bool,
+    /// The engine's next answer says the same: nothing in it is new, but its last word has not gone on.
+    pub again: bool,
 }
 
 // What people say never reaches a log or a panic message by accident: counts only.
@@ -194,7 +196,7 @@ impl TurnWords {
         let fixed = if closed { words.len() } else if words.len() == known { fixed } else { 0 };
         let n = self.closed + 1;
         self.closed += u64::from(closed);
-        Some(SttEvent::Line(Box::new(HeardLine { n, words, fixed, translation: None, closed, captioned: true })))
+        Some(SttEvent::Line(Box::new(HeardLine { n, words, fixed, translation: None, closed, captioned: true, again: false })))
     }
 }
 
@@ -627,6 +629,8 @@ struct LineWords {
     /// The stream was asked for a translation: its words say whether they get one.
     translates: bool,
     told: HeardLine,
+    /// An answer after it said the same, and that was told too.
+    again: bool,
     /// Closed lines whose translation may still come, the oldest first; the newest closed line is always among them.
     owed: VecDeque<Owed>,
 }
@@ -708,6 +712,7 @@ impl LineWords {
             translation: self.translates.then(|| self.ours.so_far(whole)),
             closed,
             captioned: false,
+            again: false,
         }
     }
 
@@ -752,8 +757,12 @@ impl LineWords {
         }
         let line = self.line(false);
         if shows || (speaks && line != self.told) {
-            self.told = line.clone();
+            (self.told, self.again) = (line.clone(), false);
             events.push(SttEvent::Line(Box::new(HeardLine { captioned: shows, ..line })));
+        } else if speaks && !self.again {
+            // The record waits for exactly this before it shows a new last word. Said more often it says nothing more.
+            self.again = true;
+            events.push(SttEvent::Line(Box::new(HeardLine { again: true, ..line })));
         }
     }
 }

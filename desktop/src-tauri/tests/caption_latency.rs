@@ -32,7 +32,12 @@ use tokio::sync::mpsc::unbounded_channel;
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 
+use desktop_lib::audio::sleep::Reading;
 use desktop_lib::audio::types::Channel;
+use desktop_lib::madad::desk::{self, Desk};
+use desktop_lib::madad::door::{Order, Reader};
+use desktop_lib::madad::recorded::{Recorded, Time};
+use desktop_lib::madad::relay::Unreachable;
 use desktop_lib::net::models::{AudioSpec, Grant};
 use desktop_lib::stt::captions::CaptionHub;
 use tauri::ipc::{Channel as IpcChannel, InvokeResponseBody};
@@ -45,7 +50,8 @@ use desktop_lib::stt::resume::ResumeTiming;
 use desktop_lib::stt::seam::{Said, Seams};
 use desktop_lib::stt::stream::{SessionOptions, run_session_with, voiced};
 use madad_record::Input;
-use madad_record::record::Side;
+use madad_record::output::Message as RecordMessage;
+use madad_record::record::{Captions, Side};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const RATE: usize = 16_000;
@@ -581,6 +587,7 @@ const LINE_ENDS_AFTER_MS: u64 = 1_000;
 
 /// A call as the app wires it (`spawn_run`, `on_caption`): the seams, the echo filter, and the ears that write its record.
 struct Call {
+    ears: Arc<Ears>,
     seams: Arc<Seams>,
     captions: Mutex<CaptionBuffer>,
     recording: Recording,
@@ -595,7 +602,7 @@ impl Call {
     fn new() -> Self {
         let ears = Arc::new(Ears::default());
         let told = Mutex::new(ears.listen());
-        Self { seams: Arc::default(), captions: Mutex::default(), recording: ears.start("rec", false), told, words: Default::default(), said: Default::default(), newest: Default::default() }
+        Self { ears: ears.clone(), seams: Arc::default(), captions: Mutex::default(), recording: ears.start("rec", false), told, words: Default::default(), said: Default::default(), newest: Default::default() }
     }
 
     fn hear(&self, channel: Channel, ear: &Ear, started: Instant, event: SttEvent) {
@@ -705,6 +712,137 @@ async fn the_first_grey_word_of_a_call_on_soniox_waits_for_the_engine_and_for_no
     let p95 = percentile(&own, 95.0).unwrap();
     println!("the pipeline's own share, both sides: p50 {:?} ms, p95 {p95} ms", percentile(&own, 50.0));
     assert!(p95 <= PIPELINE_P90_MAX, "the way from the microphone to the engine and back to the window takes {p95} ms (at most {PIPELINE_P90_MAX})");
+}
+
+/// From the answer that makes a new last word whole to the window, for 95 of 100. The phone has the same limit
+/// (`MouthToScreenTest`).
+const WHOLE_WORD_P95_MAX: u64 = 100;
+/// So long after an answer the next one comes, which says the same (50 of 100 of the real engine's).
+const AGAIN_MS: u64 = 95;
+/// Words of the stand-in, one every so often, and so many in each line.
+const NUMBERED: u64 = 60;
+const WORD_EVERY_MS: u64 = 250;
+const WORDS_IN_A_LINE: u64 = 10;
+
+/// What Soniox sends, in its order: the last two words may still change, each word is said twice, and every line is closed.
+/// With each answer: how long after the start it goes, and the word that is whole with it.
+fn said_again() -> Vec<(u64, String, Option<u64>)> {
+    let token = |n: u64, settled: bool| json!({"text": format!(" w{n}"), "start_ms": n * WORD_EVERY_MS, "end_ms": n * WORD_EVERY_MS + 200, "confidence": 0.9, "is_final": settled, "language": "en", "translation_status": "original"});
+    let reply = |tokens: Vec<serde_json::Value>, ms: u64| json!({"tokens": tokens, "final_audio_proc_ms": 0, "total_audio_proc_ms": ms}).to_string();
+    let mut all = Vec::new();
+    for n in 1..=NUMBERED {
+        let (at, place) = (n * WORD_EVERY_MS, (n - 1) % WORDS_IN_A_LINE);
+        let moving: Vec<_> = (n - place.min(1)..=n).map(|word| token(word, false)).collect();
+        let settles = (place >= 2).then(|| token(n - 2, true));
+        all.push((at, reply(settles.into_iter().chain(moving.clone()).collect(), at), None));
+        all.push((at + AGAIN_MS, reply(moving, at + AGAIN_MS), Some(n)));
+        if place + 1 == WORDS_IN_A_LINE {
+            let end = json!({"text": "<end>", "is_final": true});
+            all.push((at + 2 * AGAIN_MS, reply(vec![token(n - 1, true), token(n, true), end], at + 2 * AGAIN_MS), None));
+        }
+    }
+    all
+}
+
+/// Sends them once its first message has come, and notes when each word was whole.
+async fn says_everything_again(listener: TcpListener, whole: Arc<Mutex<BTreeMap<u64, Instant>>>) {
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+    ws.next().await.expect("its configuration").unwrap();
+    let start = tokio::time::Instant::now() + Duration::from_millis(500);
+    let mut answers = said_again().into_iter().peekable();
+    loop {
+        let next = answers.peek().map(|(ms, ..)| start + Duration::from_millis(*ms));
+        tokio::select! {
+            () = tokio::time::sleep_until(next.unwrap_or(start)), if next.is_some() => {
+                let (_, reply, word) = answers.next().unwrap();
+                if let Some(word) = word {
+                    whole.lock().unwrap().insert(word, Instant::now());
+                }
+                ws.send(Message::text(reply)).await.unwrap();
+            }
+            message = ws.next() => match message {
+                Some(Ok(Message::Text(text))) if text.is_empty() => {
+                    let _ = ws.send(Message::text(Wire::Soniox.goodbye())).await;
+                    let _ = ws.close(None).await;
+                    return;
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
+/// A window of the call: when each word stood in a line that is still being spoken, and how often the same line came.
+#[derive(Clone, Default)]
+struct Window {
+    shown: Arc<Mutex<BTreeMap<u64, Instant>>>,
+    last: Arc<Mutex<String>>,
+    twice: Arc<Mutex<u64>>,
+}
+
+impl Reader for Window {
+    fn is_there(&self) -> bool {
+        true
+    }
+
+    fn give(&self, message: &RecordMessage) -> bool {
+        let now = Instant::now();
+        if message.kind == "line.words" {
+            let all: serde_json::Value = serde_json::from_str(&message.json).unwrap();
+            let line = &all["data"]["line"];
+            for word in line["shown"]["text"].as_str().unwrap().split(' ').filter_map(|word| word.strip_prefix('w')?.parse().ok()) {
+                self.shown.lock().unwrap().entry(word).or_insert(now);
+            }
+            let before = std::mem::replace(&mut *self.last.lock().unwrap(), line.to_string());
+            *self.twice.lock().unwrap() += u64::from(before == line.to_string());
+        }
+        true
+    }
+}
+
+/// From Soniox's second answer over the socket, the ear and the call's record on its own thread to the window, as the app
+/// has them (`madad::pass_on`, `madad::desk`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_last_word_that_the_engine_says_again_is_in_the_window_at_once() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://127.0.0.1:{}/transcribe-websocket", listener.local_addr().unwrap().port());
+    let whole = Arc::new(Mutex::new(BTreeMap::new()));
+    let server = tokio::spawn(says_everything_again(listener, whole.clone()));
+
+    let began = Instant::now();
+    let time = move || Time::of(Reading { awake_ns: 5_000_000_000 + began.elapsed().as_nanos() as u64, asleep_ns: 0 });
+    let recorded = move || Recorded { recording: "rec".into(), paused: false, elapsed_ms: began.elapsed().as_millis() as u64, captions: Captions::On, app: None, reads: "en".into(), speaks: None, with: None, keeps_nothing: false };
+    let desk = Desk::new(Arc::new(|_| Box::new(Unreachable)), Box::new(move || Some(Some(recorded()))), || "2026-12-26T11:00:00.000+03:00".into());
+    let door = desk::start(desk, time).unwrap();
+    let window = Window::default();
+    assert!(door.put(Order::Follow { label: "call".into(), from: None, lines: None, reader: Box::new(window.clone()) }));
+    assert!(door.put(Order::Recorded(Some(recorded()), time())));
+    let call = Arc::new(Call::new());
+    let passes = tokio::spawn(desktop_lib::madad::pass_on(call.ears.listen(), door.clone(), |_| {}));
+
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let options = SessionOptions::LIVE.with_words(true).with_resume(Some(ResumeTiming::SONIOX));
+    let (hears, ear, started) = (call.clone(), call.recording.ear(Channel::System, 1), Instant::now());
+    let grant = soniox(url, json!({"model": "stt-rt-v6", "audio_format": "pcm_s16le"}), "a-key-of-the-test".into());
+    let session = tokio::spawn(run_session_with(grant, pcm_rx, stop_rx, move |event| hears.hear(Channel::System, &ear, started, event), options));
+    let length = (NUMBERED * WORD_EVERY_MS + 1_500) as usize * RATE / 1000;
+    hand_over(&pcm, &speech_like().into_iter().cycle().take(length).collect::<Vec<_>>()).await;
+    let _ = stop.send(true);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), session).await.expect("it ends").unwrap(), Ok(()));
+    server.await.unwrap();
+    door.put(Order::Stop);
+    passes.abort();
+
+    let (whole, shown) = (whole.lock().unwrap(), window.shown.lock().unwrap());
+    assert_eq!(whole.len() as u64, NUMBERED);
+    let ways: Vec<u64> = whole.iter().map(|(word, at)| shown.get(word).unwrap_or_else(|| panic!("w{word} never stood there")).saturating_duration_since(*at).as_millis() as u64).collect();
+    let p95 = percentile(&ways, 95.0).unwrap();
+    println!("a word that is said again, from that answer to the window: p50 {:?} ms, p95 {p95} ms, longest {:?} ms", percentile(&ways, 50.0), ways.iter().max());
+    assert!(p95 <= WHOLE_WORD_P95_MAX, "{p95} ms (at most {WHOLE_WORD_P95_MAX}): {ways:?}");
+    assert_eq!(*window.twice.lock().unwrap(), 0, "the window never gets the same line a second time");
 }
 
 /// A key that opens one stream within a minute, minted as the server does.

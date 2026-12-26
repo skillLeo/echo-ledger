@@ -1,5 +1,7 @@
 {"in":"words","data":{"side":"me","ear_line":1,"start_ms":700,"fixed":[],"moving":["نقدر"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["We"]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":[],"moving":["نقدر"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["We"]}}}
+{"in":"words","data":{"side":"me","ear_line":1,"start_ms":700,"fixed":[],"moving":["نقدر"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["We"]}}}
+{"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":[],"moving":["نقدر"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["We"]}}}
 {"in":"words","data":{"side":"me","ear_line":1,"start_ms":700,"fixed":[],"moving":["نقدر","ندفع"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["We","can"]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":[],"moving":["نقدر","ندفع"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["We","can"]}}}
 {"in":"words","data":{"side":"me","ear_line":1,"start_ms":700,"fixed":["نقدر"],"moving":["ندفع"],"lang":"ar","speaker":"s1","translation":{"fixed":["We"],"moving":["can"]}}}
@@ -17,10 +19,14 @@
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":["نقدر","ندفع","خمسة","عشر"],"moving":["بالمئة"],"lang":"ar","speaker":"s1","translation":{"fixed":["We","can","pay","fifteen"],"moving":["per"]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":["نقدر","ندفع","خمسة","عشر"],"moving":["بالمئة","أولاً"],"lang":"ar","speaker":"s1","translation":{"fixed":["We","can","pay","fifteen"],"moving":["percent"]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":["نقدر","ندفع","خمسة","عشر","بالمئة"],"moving":["أولاً."],"lang":"ar","speaker":"s1","translation":{"fixed":["We","can","pay","fifteen"],"moving":["percent","first."]}}}
+{"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":["نقدر","ندفع","خمسة","عشر","بالمئة"],"moving":["أولاً."],"lang":"ar","speaker":"s1","translation":{"fixed":["We","can","pay","fifteen"],"moving":["percent","first."]}}}
+{"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":["نقدر","ندفع","خمسة","عشر","بالمئة"],"moving":["أولاً."],"lang":"ar","speaker":"s1","translation":{"fixed":["We","can","pay","fifteen","percent"],"moving":["first."]}}}
 {"in":"words","data":{"side":"them","ear_line":2,"start_ms":400,"fixed":["نقدر","ندفع","خمسة","عشر","بالمئة"],"moving":["أولاً."],"lang":"ar","speaker":"s1","translation":{"fixed":["We","can","pay","fifteen","percent"],"moving":["first."]}}}
 {"in":"end","data":{"side":"me","ear_line":3,"start_ms":700,"end_ms":3360,"text":"نقدر ندفع خمسة عشر بالمئة أولاً.","words":[{"text":"نقدر","start_ms":700,"end_ms":1080,"conf":0.98},{"text":"ندفع","start_ms":1080,"end_ms":1460,"conf":0.98},{"text":"خمسة","start_ms":1490,"end_ms":1870,"conf":0.98},{"text":"عشر","start_ms":1900,"end_ms":2185,"conf":0.52},{"text":"بالمئة","start_ms":2215,"end_ms":2815,"conf":0.98},{"text":"أولاً.","start_ms":2815,"end_ms":3360,"conf":0.98}],"conf":0.903,"lang":"ar","speaker":"s1","echo":false,"translation":"We can pay fifteen percent first."}}
 {"in":"gone","data":{"side":"me","ear_line":3,"reason":"echo"}}
 {"in":"end","data":{"side":"them","ear_line":2,"start_ms":400,"end_ms":3060,"text":"نقدر ندفع خمسة عشر بالمئة أولاً.","words":[{"text":"نقدر","start_ms":400,"end_ms":780,"conf":0.98},{"text":"ندفع","start_ms":780,"end_ms":1160,"conf":0.98},{"text":"خمسة","start_ms":1190,"end_ms":1570,"conf":0.98},{"text":"عشر","start_ms":1600,"end_ms":1885,"conf":0.52},{"text":"بالمئة","start_ms":1915,"end_ms":2515,"conf":0.98},{"text":"أولاً.","start_ms":2515,"end_ms":3060,"conf":0.98}],"conf":0.903,"lang":"ar","speaker":"s1","echo":false,"translation":"We can pay fifteen percent first."}}
+{"in":"words","data":{"side":"me","ear_line":4,"start_ms":4600,"fixed":[],"moving":["متى"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["When"]}}}
+{"in":"words","data":{"side":"them","ear_line":5,"start_ms":4300,"fixed":[],"moving":["متى"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["When"]}}}
 {"in":"words","data":{"side":"me","ear_line":4,"start_ms":4600,"fixed":[],"moving":["متى"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["When"]}}}
 {"in":"words","data":{"side":"them","ear_line":5,"start_ms":4300,"fixed":[],"moving":["متى"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["When"]}}}
 {"in":"words","data":{"side":"me","ear_line":4,"start_ms":4600,"fixed":[],"moving":["متى","يكون"],"lang":"ar","speaker":"s1","translation":{"fixed":[],"moving":["When","will"]}}}
@@ -37,10 +43,14 @@
 {"in":"words","data":{"side":"them","ear_line":5,"start_ms":4300,"fixed":["متى","يكون"],"moving":["الموقع","جاهز"],"lang":"ar","speaker":"s1","translation":{"fixed":["When","will","the"],"moving":["website","be"]}}}
 {"in":"gone","data":{"side":"me","ear_line":4,"reason":"echo"}}
 {"in":"words","data":{"side":"them","ear_line":5,"start_ms":4300,"fixed":["متى","يكون","الموقع"],"moving":["جاهز؟"],"lang":"ar","speaker":"s1","translation":{"fixed":["When","will","the","website"],"moving":["be","ready?"]}}}
+{"in":"words","data":{"side":"them","ear_line":5,"start_ms":4300,"fixed":["متى","يكون","الموقع"],"moving":["جاهز؟"],"lang":"ar","speaker":"s1","translation":{"fixed":["When","will","the","website"],"moving":["be","ready?"]}}}
+{"in":"words","data":{"side":"them","ear_line":5,"start_ms":4300,"fixed":["متى","يكون","الموقع"],"moving":["جاهز؟"],"lang":"ar","speaker":"s1","translation":{"fixed":["When","will","the","website","be"],"moving":["ready?"]}}}
 {"in":"words","data":{"side":"them","ear_line":5,"start_ms":4300,"fixed":["متى","يكون","الموقع"],"moving":["جاهز؟"],"lang":"ar","speaker":"s1","translation":{"fixed":["When","will","the","website","be"],"moving":["ready?"]}}}
 {"in":"end","data":{"side":"me","ear_line":6,"start_ms":4600,"end_ms":6345,"text":"متى يكون الموقع جاهز؟","words":[{"text":"متى","start_ms":4600,"end_ms":4885,"conf":0.98},{"text":"يكون","start_ms":4885,"end_ms":5265,"conf":0.98},{"text":"الموقع","start_ms":5295,"end_ms":5895,"conf":0.98},{"text":"جاهز؟","start_ms":5895,"end_ms":6345,"conf":0.98}],"conf":0.98,"lang":"ar","speaker":"s1","echo":false,"translation":"When will the website be ready?"}}
 {"in":"gone","data":{"side":"me","ear_line":6,"reason":"echo"}}
 {"in":"end","data":{"side":"them","ear_line":5,"start_ms":4300,"end_ms":6045,"text":"متى يكون الموقع جاهز؟","words":[{"text":"متى","start_ms":4300,"end_ms":4585,"conf":0.98},{"text":"يكون","start_ms":4585,"end_ms":4965,"conf":0.98},{"text":"الموقع","start_ms":4995,"end_ms":5595,"conf":0.98},{"text":"جاهز؟","start_ms":5595,"end_ms":6045,"conf":0.98}],"conf":0.98,"lang":"ar","speaker":"s1","echo":false,"translation":"When will the website be ready?"}}
+{"in":"words","data":{"side":"me","ear_line":7,"start_ms":8300,"fixed":[],"moving":["Okay,"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
+{"in":"words","data":{"side":"them","ear_line":8,"start_ms":8000,"fixed":[],"moving":["Okay,"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"me","ear_line":7,"start_ms":8300,"fixed":[],"moving":["Okay,"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":8,"start_ms":8000,"fixed":[],"moving":["Okay,"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"me","ear_line":7,"start_ms":8300,"fixed":[],"moving":["Okay,","per"],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
@@ -51,10 +61,14 @@
 {"in":"words","data":{"side":"them","ear_line":8,"start_ms":8000,"fixed":["Okay,"],"moving":["perfect."],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"me","ear_line":7,"start_ms":8300,"fixed":["Okay,"],"moving":["perfect."],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"words","data":{"side":"them","ear_line":8,"start_ms":8000,"fixed":["Okay,"],"moving":["perfect."],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
+{"in":"words","data":{"side":"me","ear_line":7,"start_ms":8300,"fixed":["Okay,"],"moving":["perfect."],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
+{"in":"words","data":{"side":"them","ear_line":8,"start_ms":8000,"fixed":["Okay,"],"moving":["perfect."],"lang":"en","speaker":"s1","translation":{"fixed":[],"moving":[]}}}
 {"in":"end","data":{"side":"me","ear_line":7,"start_ms":8300,"end_ms":9455,"text":"Okay, perfect.","words":[{"text":"Okay,","start_ms":8300,"end_ms":8720,"conf":0.98},{"text":"perfect.","start_ms":8720,"end_ms":9455,"conf":0.98}],"conf":0.98,"lang":"en","speaker":"s1","echo":true}}
 {"in":"end","data":{"side":"them","ear_line":8,"start_ms":8000,"end_ms":9155,"text":"Okay, perfect.","words":[{"text":"Okay,","start_ms":8000,"end_ms":8420,"conf":0.98},{"text":"perfect.","start_ms":8420,"end_ms":9155,"conf":0.98}],"conf":0.98,"lang":"en","speaker":"s1","echo":false}}
 {"in":"words","data":{"side":"me","ear_line":9,"start_ms":10900,"fixed":[],"moving":["کل"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":["We"]}}}
 {"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":[],"moving":["کل"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":["We"]}}}
+{"in":"words","data":{"side":"me","ear_line":9,"start_ms":10900,"fixed":[],"moving":["کل","تک"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":["We","will"]}}}
+{"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":[],"moving":["کل","تک"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":["We","will"]}}}
 {"in":"words","data":{"side":"me","ear_line":9,"start_ms":10900,"fixed":[],"moving":["کل","تک"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":["We","will"]}}}
 {"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":[],"moving":["کل","تک"],"lang":"ur","speaker":"s1","translation":{"fixed":[],"moving":["We","will"]}}}
 {"in":"words","data":{"side":"me","ear_line":9,"start_ms":10900,"fixed":["کل"],"moving":["تک","بھیج"],"lang":"ur","speaker":"s1","translation":{"fixed":["We"],"moving":["will","send","it"]}}}
@@ -64,6 +78,7 @@
 {"in":"words","data":{"side":"me","ear_line":9,"start_ms":10900,"fixed":["کل","تک"],"moving":["بھیج","دیں"],"lang":"ur","speaker":"s1","translation":{"fixed":["We","will"],"moving":["send","it","by"]}}}
 {"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":["کل","تک"],"moving":["بھیج","دیں"],"lang":"ur","speaker":"s1","translation":{"fixed":["We","will"],"moving":["send","it","by"]}}}
 {"in":"gone","data":{"side":"me","ear_line":9,"reason":"echo"}}
+{"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":["کل","تک","بھیج"],"moving":["دیں","گے۔"],"lang":"ur","speaker":"s1","translation":{"fixed":["We","will","send","it"],"moving":["by","tomorrow."]}}}
 {"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":["کل","تک","بھیج"],"moving":["دیں","گے۔"],"lang":"ur","speaker":"s1","translation":{"fixed":["We","will","send","it"],"moving":["by","tomorrow."]}}}
 {"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":["کل","تک","بھیج","دیں"],"moving":["گے۔"],"lang":"ur","speaker":"s1","translation":{"fixed":["We","will","send","it","by"],"moving":["tomorrow."]}}}
 {"in":"words","data":{"side":"them","ear_line":10,"start_ms":10600,"fixed":["کل","تک","بھیج","دیں"],"moving":["گے۔"],"lang":"ur","speaker":"s1","translation":{"fixed":["We","will","send","it","by"],"moving":["tomorrow."]}}}

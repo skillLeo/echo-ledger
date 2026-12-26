@@ -40,6 +40,10 @@ struct Call {
     measured: u64,
     /// The finished lines that are marked, with their side: the other side was the loud one.
     marked: Vec<String>,
+    /// What the record sent to every reader, and the work it gave the relay, each with the moment.
+    clock: u64,
+    messages: Vec<(u64, Value)>,
+    jobs: Vec<(u64, Value)>,
 }
 
 impl Call {
@@ -47,7 +51,7 @@ impl Call {
         let state = json!({"contract": "1.3.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-22T11:00:00+03:00", "level": "needed",
             "sides": {"me": {"lang": "ur"}, "them": {"lang": "en"}}});
         let (record, _) = Keeper::new("c_1", at(0), serde_json::from_value(state).unwrap(), Settings { hear_all_of_me: false });
-        Self { ear: FirstEar::new(everybody), record, lines: BTreeMap::new(), numbers: Vec::new(), levels: [0.05, 0.05], measured: 0, marked: Vec::new() }
+        Self { ear: FirstEar::new(everybody), record, lines: BTreeMap::new(), numbers: Vec::new(), levels: [0.05, 0.05], measured: 0, marked: Vec::new(), clock: 0, messages: Vec::new(), jobs: Vec::new() }
     }
 
     fn open(&mut self, channel: Channel, run: u64, base_ms: u64) -> Stream {
@@ -73,6 +77,7 @@ impl Call {
     fn wait(&mut self, ms: u64) {
         while let Some(due) = self.record.next_ms().filter(|due| *due <= START + ms) {
             let outs = self.record.tick(at(due - START));
+            self.clock = due - START;
             self.sent(outs);
         }
     }
@@ -125,14 +130,22 @@ impl Call {
             }
             self.wait(ms);
             let outs = self.record.take(at(ms), input);
+            self.clock = ms;
             self.sent(outs);
         }
     }
 
     fn sent(&mut self, outs: Vec<Out>) {
         for out in outs {
-            let Out::Send(message) = out else { continue };
+            let message = match out {
+                Out::Send(message) => message,
+                Out::Do(job) => {
+                    self.jobs.push((self.clock, serde_json::to_value(job).unwrap()));
+                    continue;
+                }
+            };
             let message: Value = serde_json::from_str(&message.json).unwrap();
+            self.messages.push((self.clock, message.clone()));
             let line = &message["data"]["line"];
             if message["type"] == "line.gone" {
                 self.lines.remove(message["data"]["line_id"].as_str().unwrap());
@@ -357,4 +370,131 @@ fn an_ear_in_place_of_one_that_was_lost_never_uses_a_number_again() {
     call.hear(them, 6_000, &spoken("meet on Sunday?", 5_000), "Itwar ko milen?", true);
     assert_eq!(call.numbers, [1, 2, 3]);
     assert_eq!(call.end(20_000), lines([("them", OFFER, OURS), ("them", "Shall we", ""), ("them", "meet on Sunday?", "Itwar ko milen?")]));
+}
+
+// ---- an engine that says the same again --------------------------------------------------------------------------
+
+/// How long after an answer the engine's next one comes.
+const AGAIN_MS: u64 = 40;
+
+/// The answers of `stream` while `text` is said from `from` on: each word 150 ms after its end, the last two may still change,
+/// and with the last one all of them are settled, `ours` is there and the line is closed (`ends`). `again`: so often each
+/// answer comes once more.
+fn answers(stream: Stream, from: u64, text: &str, ours: &str, ends: bool, again: u64) -> Vec<(u64, Stream, Vec<Value>)> {
+    let words = spoken(text, from);
+    let token = |(word, from, to): &(&str, u64, u64), settled: bool| json!({"text": format!(" {word}"), "start_ms": from - stream.base_ms, "end_ms": to - stream.base_ms, "confidence": 0.97, "is_final": settled, "translation_status": "original"});
+    let mut all = Vec::new();
+    for at in 0..words.len() {
+        let came = words[at].2 + 150;
+        let moving: Vec<Value> = words[at.saturating_sub(1)..=at].iter().map(|word| token(word, false)).collect();
+        if ends && at + 1 == words.len() {
+            let mut last: Vec<Value> = words[at.saturating_sub(2)..].iter().map(|word| token(word, true)).collect();
+            last.push(json!({"text": format!(" {ours}"), "is_final": true, "translation_status": "translation"}));
+            last.push(json!({"text": "<end>", "is_final": true}));
+            all.push((came, stream, last));
+        } else {
+            let settles = at.checked_sub(2).map(|before| token(&words[before], true));
+            all.push((came, stream, settles.into_iter().chain(moving.clone()).collect()));
+            all.extend((1..=again).map(|n| (came + n * AGAIN_MS, stream, moving.clone())));
+        }
+    }
+    all
+}
+
+/// Everything somebody has of a call in the end: its finished lines, the relay's work, the words while they were spoken.
+struct Heard {
+    finished: Vec<Value>,
+    jobs: Vec<(u64, Value)>,
+    spoken: Vec<(u64, Value)>,
+    numbers: Vec<u64>,
+    lines: Vec<(String, String, String)>,
+}
+
+impl Call {
+    fn play(&mut self, mut all: Vec<(u64, Stream, Vec<Value>)>) {
+        all.sort_by_key(|(ms, ..)| *ms);
+        for (ms, stream, tokens) in all {
+            self.until(ms);
+            let told = self.ear.heard(stream.channel, stream.run, stream.base_ms, at(ms), &json!({"tokens": tokens}).to_string());
+            self.give(ms, told);
+        }
+    }
+
+    fn heard(mut self, ms: u64) -> Heard {
+        self.until(ms);
+        let of = |kind: &str| self.messages.iter().filter(|(_, message)| message["type"] == kind).map(|(at, message)| (*at, message["data"]["line"].clone())).collect::<Vec<_>>();
+        Heard { finished: of("line.final").into_iter().map(|(_, line)| line).collect(), spoken: of("line.words"), jobs: std::mem::take(&mut self.jobs), numbers: self.numbers.clone(), lines: self.end(ms) }
+    }
+}
+
+/// Prices of both sides in the same second, a hand-over in the middle of a sentence, a loudspeaker, and a break of the network
+/// right behind an answer.
+fn a_busy_call(again: u64) -> Heard {
+    let mut call = Call::new(false);
+    call.levels = [0.02, 0.09];
+    let (me, them) = (call.open(Channel::Mic, 0, 0), call.open(Channel::System, 0, 0));
+    let offer = answers(them, 1_000, OFFER, OURS, true, again);
+    // The microphone hears them too, a little later.
+    let echo = answers(me, 1_120, "We can give you the whole office for ninety thousand a year", "Pura daftar.", true, again);
+    call.play([offer, echo].concat());
+    let both = [answers(me, 6_000, "I can pay eighty thousand a year.", "Assi hazar de sakta hun.", true, again), answers(them, 6_050, "Then we need 15% first.", "Pehle 15% chahiye.", true, again)];
+    call.play(both.concat());
+    // Their sound goes to the next stream while they speak: the old one says its last words, and then only the same again.
+    let (first, rest) = (answers(them, 10_000, "The price of the second floor", "", false, again), 11_750);
+    call.play(first);
+    let new = call.open(Channel::System, 1, 11_600);
+    let told = call.ear.moved(Channel::System, 0, 1, at(11_800));
+    call.give(11_800, told);
+    let still = answers(them, 10_000, "The price of the second floor", "", false, 1).pop().unwrap().2;
+    call.play((1..=again).map(|n| (11_800 + n * AGAIN_MS, them, still.clone())).collect());
+    call.play([(12_100, them, vec![json!({"text": " second", "is_final": true}), json!({"text": " floor", "is_final": true}), json!({"text": "<end>", "is_final": true})])].to_vec());
+    call.ended(them, 12_150, false);
+    call.play(answers(new, rest, "is forty thousand riyals.", "Dusri manzil ki qeemat.", true, again));
+    // The network goes 60 ms after an answer: with `again` its words had come a second time.
+    call.play(answers(new, 16_000, "We could also lower the", "", false, again));
+    call.ended(new, 17_500, true);
+    call.ended(me, 17_500, true);
+    let told = call.ear.start(at(24_000));
+    call.give(24_000, told);
+    let them = call.open(Channel::System, 2, 17_200);
+    call.play(answers(them, 24_100, "rent to seventy thousand.", "Kiraya sattar hazar.", true, again));
+    call.heard(60_000)
+}
+
+#[test]
+fn an_engine_that_says_everything_again_changes_no_line_no_number_and_no_work_of_the_relay() {
+    let once = a_busy_call(0);
+    assert!(once.finished.len() >= 6 && once.finished.iter().filter(|line| line["facts"].as_array().is_some_and(|facts| !facts.is_empty())).count() >= 5, "{:?}", once.lines);
+    assert!(once.jobs.iter().any(|(_, job)| job["do"] == "second_ear") && once.jobs.iter().any(|(_, job)| job["do"] == "translate"), "the relay has paid work here");
+    for again in [1, 2, 4] {
+        let often = a_busy_call(again);
+        assert_eq!(often.lines, once.lines);
+        assert_eq!(often.finished, once.finished, "again {again} times");
+        assert_eq!(often.numbers, once.numbers);
+        // The same work at the same moment, and none of it a second time.
+        assert_eq!(often.jobs, once.jobs, "again {again} times");
+        // What was said again goes to nobody again: every message about a line says something new.
+        let mut last = BTreeMap::new();
+        for (ms, line) in &often.spoken {
+            let before = last.insert(line["id"].to_string(), line);
+            assert_ne!(before, Some(line), "{ms} ms: the same message a second time");
+        }
+    }
+}
+
+#[test]
+fn a_word_that_is_said_again_is_there_at_once_and_waits_for_nothing() {
+    let text = "we sign the contract on Monday and pay later";
+    let waits = |again: u64| {
+        let mut call = Call::new(false);
+        let them = call.open(Channel::System, 0, 0);
+        call.play(answers(them, 1_000, text, "", false, again));
+        let heard = call.heard(3_900);
+        let answered = spoken(text, 1_000).into_iter().map(|(.., to)| to + 150);
+        let shown = |words: usize| heard.spoken.iter().find(|(_, line)| line["shown"]["text"].as_str().unwrap().split(' ').count() >= words).map(|(ms, _)| *ms).unwrap();
+        answered.zip(1..).map(|(answered, words)| shown(words) - answered).collect::<Vec<_>>()
+    };
+    assert_eq!(waits(0), [200; 9], "nothing more is known of the word: its other half may come");
+    assert_eq!(waits(1), [AGAIN_MS; 9], "the engine has said it again");
+    assert_eq!(waits(4), [AGAIN_MS; 9]);
 }

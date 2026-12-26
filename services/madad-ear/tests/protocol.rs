@@ -584,16 +584,59 @@ fn soniox_s_words_come_right_before_their_caption_with_all_that_was_sent_about_t
     let fifteen = HeardWord { text: "Fifteen,".into(), start_ms: Some(100), end_ms: Some(430), conf: Some(0.61), lang: Some("en".into()), speaker: Some("2".into()) };
     assert_eq!(line.words[0], fifteen, "as sure as its least sure letters; the comma says nothing about it");
     assert_eq!(line.words[1], HeardWord { text: "may".into(), start_ms: Some(500), end_ms: Some(640), conf: Some(0.9), ..HeardWord::default() });
-    // A word that settles without a new caption is told all the same; the same reply again tells nothing.
+    // A last word may still go on, so it is not fixed yet when its letters settle: the answer says the same line again. That
+    // is told once, without a caption, and after that no more.
+    let first = line.clone();
     let mut settled = pieces[3].clone();
     settled["is_final"] = json!(true);
     let events = lines.take(&reply(&[settled]));
-    assert_eq!(events, Vec::<SttEvent>::new(), "a last word may still go on, so it is not fixed yet");
+    assert_eq!(events, [SttEvent::Line(Box::new(HeardLine { captioned: false, again: true, ..*first }))]);
+    assert_eq!(lines.take(&reply(&[])), [], "the third time says nothing new");
     let next = json!({"text": " be", "start_ms": 700, "end_ms": 800, "is_final": true});
     let events = lines.take(&reply(&[next, end()]));
     let [SttEvent::Line(line), caption] = events.as_slice() else { panic!("{events:?}") };
     assert_eq!((caption, line.closed, line.fixed), (&final_line("Fifteen, may be", 100, 800), true, 3));
     assert_eq!(line.words[2].conf, None, "not sent: not known");
+}
+
+/// Which lines of `events` say the same once more, by their words.
+fn again(events: &[SttEvent]) -> Vec<String> {
+    heard(events).into_iter().filter(|line| line.again).map(|line| texts(&line.words).join(" ")).collect()
+}
+
+#[test]
+fn an_answer_that_says_the_same_is_told_once_more_and_never_a_third_time() {
+    let moves = |text: &str| json!({"text": text, "start_ms": 0, "end_ms": 200, "is_final": false});
+    let mut lines = SonioxLines::new(true);
+    let mut captions = 0;
+    let mut say = |tokens: &[Value]| {
+        let events = lines.take(&reply(tokens));
+        captions += events.iter().filter(|event| matches!(event, SttEvent::Partial { .. } | SttEvent::Final { .. })).count();
+        again(&events)
+    };
+    assert!(say(&[moves("it"), moves(" is"), moves(" thou")]).is_empty(), "said for the first time");
+    assert!(say(&[moves("it"), moves(" is"), moves(" thousand")]).is_empty(), "the word went on");
+    assert_eq!(say(&[moves("it"), moves(" is"), moves(" thousand")]), ["it is thousand"]);
+    for _ in 0..10 {
+        assert!(say(&[moves("it"), moves(" is"), moves(" thousand")]).is_empty(), "as often as it comes");
+    }
+    // What changes can be said again once more.
+    assert!(say(&[moves("it"), moves(" is"), moves(" a"), moves(" thousand")]).is_empty());
+    assert_eq!(say(&[moves("it"), moves(" is"), moves(" a"), moves(" thousand")]), ["it is a thousand"]);
+    // Too late: another word came, or the line has ended. Then nothing of the old words is left to say again.
+    assert!(say(&[token("it", 0, 200, "original"), token(" is", 0, 200, "original"), token(" done.", 200, 300, "original"), end()]).is_empty());
+    assert!(say(&[]).is_empty(), "nobody speaks");
+    assert_eq!(captions, 4, "no caption comes a second time");
+}
+
+#[test]
+fn a_late_translation_of_the_line_before_and_the_same_words_again_are_told_each_for_itself() {
+    let mut lines = SonioxLines::new(true);
+    let next = json!({"text": "طيب", "start_ms": 900, "end_ms": 1_000, "is_final": false, "translation_status": "original"});
+    lines.take_at(&reply(&[token("تمام.", 0, 400, "original"), end(), next.clone()]), 1_000);
+    let events = lines.take_at(&reply(&[english("Fine."), next.clone()]), 1_100);
+    assert_eq!((translations(&events), again(&events)), (vec![(1, "Fine.".into(), true)], vec!["طيب".to_string()]));
+    assert_eq!(lines.take_at(&reply(&[next]), 1_200), []);
 }
 
 #[test]

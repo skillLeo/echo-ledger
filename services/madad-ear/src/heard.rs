@@ -656,6 +656,11 @@ impl Ear {
         match event {
             SttEvent::Line(line) if line.captioned => self.line = Some(on_the_recording(*line, base_ms)),
             SttEvent::Line(line) if line.closed => ears.taken_back(self.channel, self.key(line.n), GoneReason::Empty),
+            SttEvent::Line(line) if line.again => {
+                if !moved_on {
+                    ears.said_again(self.channel, self.key(line.n), &on_the_recording(*line, base_ms));
+                }
+            }
             SttEvent::Line(line) if !moved_on => {
                 let key = self.key(line.n);
                 ears.more(self.channel, key, on_the_recording(*line, base_ms), now);
@@ -678,7 +683,7 @@ impl Ear {
         let line = self.line.take().unwrap_or_else(|| {
             let words: Vec<_> = text.split_whitespace().map(|word| HeardWord { text: in_urdu_letters(word), ..HeardWord::default() }).collect();
             let closed = times.is_some();
-            let line = HeardLine { n: self.bare + 1, fixed: if closed { words.len() } else { 0 }, words, translation: None, closed, captioned: true };
+            let line = HeardLine { n: self.bare + 1, fixed: if closed { words.len() } else { 0 }, words, translation: None, closed, captioned: true, again: false };
             self.bare += u64::from(closed);
             line
         });
@@ -882,6 +887,20 @@ impl Ears {
         let part = Part { line, ..part.clone() };
         turn.becomes(turn.closed.clone(), Some(part));
         self.went_on(at, now);
+    }
+
+    /// The engine's next answer says `line` as it was. The record gets the line being spoken once more, and nothing else
+    /// happens: no line ends by it. Words that never went to it (an echo held back, a line that waits at a hand-over) do not
+    /// go now either.
+    fn said_again(&mut self, channel: Channel, key: Key, line: &HeardLine) {
+        let Self { open, ear_lines, .. } = self;
+        let Some(turn) = open.get_mut(&(key.start, channel)) else { return };
+        let went = |part: &Part| part.key == key && part.line.words.iter().map(|word| &word.text).eq(line.words.iter().map(|word| &word.text));
+        if !turn.now.as_ref().is_some_and(went) {
+            return;
+        }
+        let (recording, told) = (turn.recording.clone(), turn.so_far(ear_lines));
+        self.tell(&recording, told);
     }
 
     /// A half a hand-over cut: its turn goes on in the next run.
