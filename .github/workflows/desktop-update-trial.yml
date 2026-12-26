@@ -17,6 +17,9 @@ on:
       commit:
         description: The full commit whose builds are tried
         required: true
+      parts:
+        description: Which files are tried (windows, apple, intel)
+        default: windows apple intel
   push:
     branches: ['fix/LA-03']
     paths:
@@ -29,8 +32,9 @@ permissions:
   # To read the build artifacts of the Desktop runs.
   actions: read
 
+# One start never ends another: each file is tried as soon as it is built.
 concurrency:
-  group: desktop-update-trial-${{ github.ref }}
+  group: desktop-update-trial-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -43,30 +47,54 @@ jobs:
     timeout-minutes: 5
     outputs:
       windows: ${{ steps.find.outputs.windows }}
-      mac: ${{ steps.find.outputs.mac }}
+      macs: ${{ steps.find.outputs.macs }}
     steps:
-      - name: Find the newest successful Desktop (Windows) and Desktop (macOS) runs of the commit
+      - name: Find the newest successful Desktop run of the commit that holds each file
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          # Without an input (a push): the commit of the last build before the version was set, to try the trial itself.
-          COMMIT: ${{ inputs.commit || 'b6ffbb7b68fd2cdebb1264f50de740d889cbf0d9' }}
+          # Without an input (a push): the commit and the files that are tried now.
+          COMMIT: ${{ inputs.commit || '1c38ea3e757acc3894c822ff6560bc5b02b03508' }}
+          PARTS: ${{ inputs.parts || 'windows apple intel' }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
           esac
-          # Only a run of this repository's own branch, pushed or started by hand: never a pull request's.
+          # Only a run of this repository's own branch, pushed or started by hand: never a pull request's. A run by hand can
+          # hold the one Mac file and not the other, so each file is looked for by its name.
           newest() {
-            gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f head_sha="$COMMIT" -f status=success -f per_page=50 \
-              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty'
+            local runs run
+            runs=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f head_sha="$COMMIT" -f status=success -f per_page=50 \
+              --jq '.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch")) | .id')
+            for run in $runs; do
+              if [ "$(gh api -X GET "repos/$GH_REPO/actions/runs/$run/artifacts" -f name="$2" --jq '[.artifacts[] | select(.expired | not)] | length')" -gt 0 ]; then
+                echo "$run"
+                return 0
+              fi
+            done
+            echo "::error::No successful build of $COMMIT holds $2" >&2
+            return 1
           }
-          windows=$(newest desktop-windows.yml)
-          mac=$(newest desktop-mac.yml)
+          windows='' apple='' intel=''
+          for part in $PARTS; do
+            case "$part" in
+              windows) windows=$(newest desktop-windows.yml EchoLedger-windows-x64) ;;
+              apple) apple=$(newest desktop-mac.yml EchoLedger-mac-apple-silicon) ;;
+              intel) intel=$(newest desktop-mac.yml EchoLedger-mac-intel) ;;
+              *) echo "::error::parts are windows, apple and intel"; exit 1 ;;
+            esac
+          done
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
-          echo "mac=$mac" >> "$GITHUB_OUTPUT"
-          echo "Commit $COMMIT: Desktop (Windows) run ${windows:-none}, Desktop (macOS) run ${mac:-none}." | tee -a "$GITHUB_STEP_SUMMARY"
-          [ -n "$windows$mac" ] || { echo "::error::No successful Desktop build of $COMMIT"; exit 1; }
+          # The old file of each Mac, with its SHA-256, and the run that holds the new one.
+          macs=$(jq -cn --arg apple "$apple" --arg intel "$intel" '[
+            {runner: "macos-15", label: "macOS 15 (Apple silicon)", artifact: "EchoLedger-mac-apple-silicon", run: $apple,
+             old: "EchoLedger-Mac-AppleSilicon.dmg", sum: "1de29b084fe9899fb1ee627d9f6d33532d82b87d50e7add94c9d7c9a9563bd48"},
+            {runner: "macos-15-intel", label: "macOS 15 (Intel)", artifact: "EchoLedger-mac-intel", run: $intel,
+             old: "EchoLedger-Mac-Intel.dmg", sum: "dbfe2e31f1cdb6eea2d060998fe20c4a43b8dc7f8878716cea2e7fc4e9bc6590"}
+          ] | map(select(.run != ""))')
+          echo "macs=$macs" >> "$GITHUB_OUTPUT"
+          echo "Commit $COMMIT, runs: Windows ${windows:-not tried}, Mac Apple silicon ${apple:-not tried}, Mac Intel ${intel:-not tried}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   windows:
     name: Update trial, ${{ matrix.label }}
@@ -132,23 +160,13 @@ jobs:
   mac:
     name: Update trial, ${{ matrix.label }}
     needs: builds
-    if: needs.builds.outputs.mac != ''
+    if: needs.builds.outputs.macs != '[]'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            label: macOS 15 (Apple silicon)
-            artifact: EchoLedger-mac-apple-silicon
-            old: EchoLedger-Mac-AppleSilicon.dmg
-            sum: 1de29b084fe9899fb1ee627d9f6d33532d82b87d50e7add94c9d7c9a9563bd48
-          - runner: macos-15-intel
-            label: macOS 15 (Intel)
-            artifact: EchoLedger-mac-intel
-            old: EchoLedger-Mac-Intel.dmg
-            sum: dbfe2e31f1cdb6eea2d060998fe20c4a43b8dc7f8878716cea2e7fc4e9bc6590
+        include: ${{ fromJSON(needs.builds.outputs.macs) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -165,7 +183,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: new
-          run-id: ${{ needs.builds.outputs.mac }}
+          run-id: ${{ matrix.run }}
           github-token: ${{ github.token }}
 
       - name: The public version, checked
