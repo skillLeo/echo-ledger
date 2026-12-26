@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
 use UnitEnum;
 
 /**
- * How well calls are heard, one week at a time, for the super admin (App\Services\Madad\CallNumbers): for each language what
+ * How well calls are heard, one week at a time beside the week before it, for the super admin (App\Services\Madad\CallNumbers): for each language what
  * people saw, and for each engine how often it was right, how fast it was and what it cost. Counts only. It is there while
  * Madad's door is open (config madad.open).
  */
@@ -60,7 +60,7 @@ class CallNumbersPage extends Page
     {
         return $schema->components([
             Select::make('week')->label('Week from Monday (UTC)')->options(self::weeks())->selectablePlaceholder(false)->live()->maxWidth('xs'),
-            View::make('filament.pages.call-numbers')->viewData(fn (): array => ['languages' => CallNumbers::report($this->week())]),
+            View::make('filament.pages.call-numbers')->viewData(fn (): array => ['languages' => CallNumbers::report($this->week()), 'isRunning' => $this->week() === CallNumbers::week(now())]),
         ])->statePath('filters');
     }
 

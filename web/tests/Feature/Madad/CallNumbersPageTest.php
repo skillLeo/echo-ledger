@@ -91,6 +91,53 @@ it('shows the week that is chosen, and this one for a week that is not on the li
         ->and($page->set('filters.week', "x' or 1=1")->html())->toContain('data-language="ur"');
 });
 
+/** The week before the one of this test, for Urdu: worse in almost everything. */
+function theWeekBefore(array $line = [], array $screen = []): void
+{
+    CallNumbers::count([$line + ['language' => 'ur', 'engine' => 'mai-2.5', 'job' => 'ear2', 'asked' => 320, 'right' => 240, 'wrong' => 60, 'final_checked' => 200, 'final_same' => 188,
+        'tries' => 300, 'within_1200' => 60, 'within_2500' => 150, 'within_6000' => 240, 'no_timeout' => 60, 'sound_ms' => 3_600_000, 'cost_micro_usd' => 250_000]],
+        [$screen + ['language' => 'ur', 'clear' => 280, 'marked' => 20, 'question' => 5, 'unchecked' => 9, 'clear_checked' => 200, 'clear_wrong' => 10, 'red_lines' => 20, 'red_gone_6000' => 15, 'speech_ms' => 600_000]], now()->subWeek());
+}
+
+it('puts the week before beside each number, and says better or worse only where it is no chance', function (): void {
+    theWeekBefore();
+    $html = Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->assertOk()->html();
+
+    expect(numbersOf($html, 'ur'))->toContain('Wrong without a mark 1 of 350 95% sure: at most 1.35%, not proven yet Week before: 10 of 200, better')
+        ->toContain('Shown clear 310 key facts before 280')->toContain('6 red, 2 asked before 25')->toContain('Not checked 1 key facts before 9')
+        // 9 of 10 against 15 of 20 can be chance.
+        ->toContain('Red lines gone in 6 s 90% 9 of 10 before 75%')->toContain('Speech 30 min heard in this language before 10 min')
+        ->toContain('297 before 240 3 before 60 20 before 20 99.0% of 300: 97.1 to 99.8% not proven yet before 80.0%, better 310 before 300 50% 90% 97% before 20% 50% 80%, better 10 7 too late 3 key refused before 60, better 95% of 200 before 94% 1.5 h before 1.0 h $0.5400 before $0.2500')
+        ->and(substr_count(numbersOf($html, 'ur'), 'better'))->toBe(4)->and(numbersOf($html, 'ur'))->not->toContain('worse')
+        // One without a week before says so, and its numbers stay as they were.
+        ->and(numbersOf($html, 'ar-AE'))->toContain('299 0 0 100.0% of 299: 98.8 to 100.0% 310')->toContain('Nothing was counted in the week before.')->not->toContain('before 2')
+        ->and(numbersOf($html, 'ur'))->not->toContain('Nothing was counted');
+});
+
+it('says worse when it got worse, also on top', function (): void {
+    CallNumbers::count([['language' => 'ur', 'engine' => 'mai-2.5', 'job' => 'ear2', 'asked' => 400, 'right' => 100, 'wrong' => 300, 'tries' => 600, 'no_network' => 500]],
+        [['language' => 'ur', 'clear' => 300, 'clear_checked' => 300, 'clear_wrong' => 120]], now());
+    theWeekBefore();
+    $html = Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->assertOk()->html();
+
+    expect(numbersOf($html, 'ur'))->toContain('Week before: 10 of 200, worse')->toContain('before 80.0%, worse')->toContain('before 60, worse')
+        ->and(preg_match('/data-overview.*?<\/ul>/s', $html, $m))->toBe(1)
+        ->and(trim((string) preg_replace('/\s+/', ' ', strip_tags($m[0]))))->toContain('121 of 650')->toContain('before 10 of 200, worse');
+});
+
+it('compares nothing with an engine or a fact that was not there the week before', function (): void {
+    theWeekBefore(['engine' => 'scribe-v3'], ['clear_checked' => 0, 'clear_wrong' => 0, 'red_lines' => 0, 'red_gone_6000' => 0]);
+    $text = numbersOf(Livewire::actingAs($this->admin)->test(CallNumbersPage::class)->html(), 'ur');
+
+    expect($text)->toContain('Week before: not known')->toContain('9 of 10 before —')->toContain('MAI-Transcribe-2 Second ear 297 3 20 99.0%')->not->toContain('better')->not->toContain('Scribe')
+        ->not->toContain('Nothing was counted');
+});
+
+it('says that a week which still runs is no whole week', function (): void {
+    $page = Livewire::actingAs($this->admin)->test(CallNumbersPage::class);
+    expect($page->html())->toContain('This week is still running')->and($page->set('filters.week', '2027-03-01')->html())->not->toContain('This week is still running');
+});
+
 it('is for the super admin only, and only while the door is open', function (): void {
     Livewire::actingAs(Fx::user())->test(CallNumbersPage::class)->assertForbidden();
     config(['madad.open' => false]);
