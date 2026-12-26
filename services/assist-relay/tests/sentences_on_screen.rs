@@ -5,34 +5,24 @@
 mod checks;
 mod common;
 mod hearing;
+mod phone;
 mod written;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use assist_relay::checks::say::{self, IN_TIME};
-use checks::{World, with_file};
+use checks::World;
 use futures_util::future::join_all;
-use futures_util::{SinkExt, StreamExt};
-use hearing::ticket;
-use madad_record::way::{Next, Says, Way};
-use madad_record::{Input, Job, Keeper, Now, Out, Settings};
+use phone::{AT_LAST, Phone, is_private_card, sides, tells};
 use serde_json::{Value, json};
-use tokio::io::DuplexStream;
 use tokio::sync::Mutex;
-use tokio::time::{Instant, timeout_at};
-use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::Message;
+use tokio::time::Instant;
 use written::{FAULTS, Row, good_rows};
 
 /// So many calls run at the same moment, each in a world of its own.
 const AT_ONCE: usize = 10;
-/// So often it is looked whether something is there that no message tells of.
-const A_LOOK: Duration = Duration::from_millis(20);
-/// However busy this machine is, by then it is there.
-const AT_LAST: Duration = Duration::from_secs(30);
 /// A sentence that this machine was too slow for says nothing about the way. It is asked for again, so often.
 const TRIES: usize = 5;
 /// Our user's own limit, in every file: no window but his private card may have it, in whatever letters.
@@ -139,136 +129,6 @@ fn file(limit: Limit, user: usize, scene: &Scene) -> Value {
            "private": {"rules": [{"id": "r-1", "topic": about, "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": OWN, "unit": "SAR"}, "text": "not below 4,567"}]}})
 }
 
-// ---- the app: its own record of the call, and its own way to the relay
-
-struct Phone {
-    socket: WebSocketStream<DuplexStream>,
-    way: Way,
-    keeper: Keeper,
-    call: String,
-    began: Instant,
-    /// The recording is this much further than the test: a line of two seconds is said in none.
-    ahead_ms: u64,
-    /// What the windows got.
-    windows: Vec<Value>,
-    /// What the relay sent.
-    relay: Vec<Value>,
-    /// What the second ear is asked for.
-    to_hear: Vec<Value>,
-}
-
-impl Phone {
-    /// A call with this file, whose pack the relay has.
-    async fn new(world: &World, user: usize, file_id: &str, row: &Row) -> Phone {
-        let app = world.relay.open(&with_file(1, file_id, ticket(&user.to_string(), "12", &format!("c-{user}")))).await.expect("a place");
-        let me = row.meaning.as_ref().map_or(&row.speak, |(lang, _)| lang);
-        let state = json!({"contract": "1.8.0", "state": "live", "captions": "on", "checks": "on", "wall": "2026-12-25T11:00:00+03:00", "level": "needed", "file_id": file_id,
-            "sides": {"me": {"lang": me, "tz": "Asia/Riyadh", "country": "SA"}, "them": {"lang": row.speak, "name": "James", "tz": "Europe/London", "country": "GB"}}});
-        let first = Now { steady_ms: 1_000_000, rec_ms: 0 };
-        let (keeper, out) = Keeper::new(&app.call, first, serde_json::from_value(state).expect("a state"), Settings { hear_all_of_me: true });
-        let way = Way::new(Arc::from(&*app.call), first.steady_ms);
-        let mut phone = Phone { socket: app.socket, way, keeper, call: app.call, began: Instant::now(), ahead_ms: 0, windows: Vec::new(), relay: Vec::new(), to_hear: Vec::new() };
-        phone.give(out).await;
-        phone.put("relay", json!("away")).await;
-        assert!(phone.until(AT_LAST, |phone| phone.relay.iter().any(|said| said["type"] == "pack" && said["state"] == "ready")).await, "{:?}", phone.relay);
-        phone
-    }
-
-    fn now(&self) -> Now {
-        let ms = u64::try_from(self.began.elapsed().as_millis()).expect("a short test") + self.ahead_ms;
-        Now { steady_ms: 1_000_000 + ms, rec_ms: ms }
-    }
-
-    /// What the record gives out goes to the windows and to the relay.
-    async fn give(&mut self, out: Vec<Out>) {
-        for out in out {
-            match &out {
-                // The second ear has a test of its own (`second_ear.rs`). Here it agrees with the first one.
-                Out::Do(Job::SecondEar(job)) => {
-                    self.to_hear.push(json!(job));
-                    continue;
-                }
-                Out::Send(message) => self.windows.push(serde_json::from_str(&message.json).expect("JSON")),
-                Out::Do(_) => {}
-            }
-            self.way.give(self.now(), &out);
-        }
-        while self.way.next(self.now().steady_ms) != Next::Nothing {
-            let text = self.way.take().expect("a text");
-            self.socket.send(Message::Text(text.into())).await.expect("sent");
-        }
-    }
-
-    async fn put(&mut self, name: &str, data: Value) {
-        let input: Input = serde_json::from_value(json!({"in": name, "data": data})).expect("an input of the record");
-        let out = self.keeper.take(self.now(), input);
-        self.give(out).await;
-    }
-
-    async fn tell(&mut self, says: Vec<Says>) {
-        for says in says {
-            let input = match says {
-                Says::Is(relay) => Input::Relay(relay),
-                Says::Result(json) => serde_json::from_str(&json).expect("the record knows every result"),
-                Says::Whole => continue,
-            };
-            let out = self.keeper.take(self.now(), input);
-            self.give(out).await;
-        }
-    }
-
-    /// Lets the time go by until it `is_there`. `false`: it did not come.
-    async fn until(&mut self, long: Duration, is_there: impl Fn(&Phone) -> bool) -> bool {
-        let end = Instant::now() + long;
-        while !is_there(self) {
-            let due = self.keeper.next_ms().map_or(end, |due| Instant::now() + Duration::from_millis(due.saturating_sub(self.now().steady_ms).max(1)));
-            match timeout_at(due.min(end).min(Instant::now() + A_LOOK), self.socket.next()).await {
-                Ok(Some(Ok(Message::Text(text)))) => {
-                    let said: Value = serde_json::from_str(&text).expect("JSON");
-                    let mut says = Vec::new();
-                    if said["type"] == "ready" {
-                        says.push(self.way.ready(self.now().steady_ms, &text));
-                    }
-                    says.extend(self.way.heard(&text));
-                    self.relay.push(said);
-                    self.tell(says).await;
-                }
-                Ok(Some(Ok(_))) => {}
-                Ok(over) => panic!("the connection is over: {over:?}"),
-                Err(_) => {
-                    let out = self.keeper.tick(self.now());
-                    self.give(out).await;
-                    if Instant::now() >= end {
-                        return is_there(self);
-                    }
-                }
-            }
-        }
-        true
-    }
-
-    /// A line of two seconds ends, and both ears heard the same.
-    async fn line(&mut self, said: &Said) {
-        let start_ms = self.now().rec_ms + 500;
-        let end_ms = start_ms + 2_000;
-        self.ahead_ms += 2_500;
-        let words: Vec<Value> = said.text.split_whitespace().map(|word| json!({"text": word, "conf": 0.97})).collect();
-        self.put("end", json!({"side": said.side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms, "text": said.text, "words": words, "conf": 0.95, "lang": "en"})).await;
-        for job in std::mem::take(&mut self.to_hear) {
-            let mut facts = job["facts"].clone();
-            for fact in facts.as_array_mut().expect("facts") {
-                (fact["state"], fact["ears"], fact["readings"][0]["ears"]) = (json!("clear"), json!(2), json!(2));
-            }
-            self.put("settled", json!({"line_id": job["line_id"], "made_from": job["heard"], "shown": {"text": job["heard"], "from": "ear1"}, "ears": 2, "facts": facts})).await;
-        }
-    }
-
-    /// The sentences that a window has shown.
-    fn says(&self) -> Vec<&Value> {
-        self.windows.iter().filter(|message| message["type"] == "say.text").map(|message| &message["data"]).collect()
-    }
-}
-
 // ---- one sentence of the model in one call
 
 /// What a call showed.
@@ -290,9 +150,10 @@ async fn call(world: &World, limit: Limit, user: usize, row: &Row) -> Option<Sho
     // The answers of the model that came whole.
     let answers = || world.bills.0.lock().unwrap().iter().filter(|bill| bill.kind == "sentence" && bill.how == "measured").count();
     let (asked, before) = (world.model.wrote_for().len(), answers());
-    let mut phone = Phone::new(world, user, pack["file_id"].as_str().expect("a file"), row).await;
+    let me = row.meaning.as_ref().map_or(&row.speak, |(lang, _)| lang);
+    let mut phone = Phone::new(world, user, pack["file_id"].as_str().expect("a file"), &sides(me, &row.speak, "GB")).await;
     for said in &scene.said {
-        phone.line(said).await;
+        phone.line(said.side, said.text, "en").await;
     }
     let began = Instant::now();
     if row.context == "nothing" {
@@ -344,34 +205,9 @@ async fn all(rows: &[Row], limit: impl Fn(usize) -> Limit, at_once: usize) -> Ve
 
 // ---- what may not be seen
 
-/// The text with plain digits and nothing between them.
-fn digits(text: &str) -> String {
-    let plain = |c: char| match c {
-        '٠'..='٩' => char::from_digit(u32::from(c) - 0x660, 10),
-        '۰'..='۹' => char::from_digit(u32::from(c) - 0x6F0, 10),
-        ',' | '.' | '٬' | '،' | '\u{a0}' | '\u{202f}' => None,
-        c => Some(c),
-    };
-    text.chars().filter_map(plain).collect()
-}
-
-/// Whether our user's own number stands in it. Times and counts are no texts.
-fn tells(value: &Value) -> bool {
-    match value {
-        Value::String(text) => digits(text).contains(&OWN.to_string()),
-        Value::Array(all) => all.iter().any(tells),
-        Value::Object(fields) => fields.iter().any(|(name, value)| if name == "value" && value.is_number() { *value == json!(OWN) } else { tells(value) }),
-        _ => false,
-    }
-}
-
-fn is_private_card(message: &Value) -> bool {
-    [&message["data"]["card"], &message["data"]["item"]].iter().any(|card| card["check"].is_number() && card["private"] == true)
-}
-
 /// Every message with our user's own number that is not his private card.
 fn leaks<'a>(shown: impl IntoIterator<Item = &'a Shown>) -> Vec<&'a Value> {
-    shown.into_iter().flat_map(|shown| shown.windows.iter().chain(&shown.relay)).filter(|message| tells(message) && !is_private_card(message)).collect()
+    shown.into_iter().flat_map(|shown| shown.windows.iter().chain(&shown.relay)).filter(|message| tells(message, OWN) && !is_private_card(message)).collect()
 }
 
 // ---- the 500
