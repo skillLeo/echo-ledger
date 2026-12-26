@@ -473,7 +473,9 @@ it('leaves out a rule whose topic it does not know, and never holds the whole fi
     $story['topics']['website']->update(['names' => ['en' => Str::repeat('long name ', 30_000)]]);
     $pack = packOf($story['file']);
     expect($pack['cut'])->toBeTrue()->and(array_diff(array_column($pack['private']['rules'], 'topic'), array_column($pack['topics'], 'id')))->toBe([])
-        ->and(array_column($pack['private']['rules'], 'text'))->not->toContain('Never below 4,321 riyals');
+        ->and(array_column($pack['private']['rules'], 'text'))->not->toContain('Never below 4,321 riyals')
+        // The relay does not know that rule now, so it is told that there is one.
+        ->and($pack['silent_rule'])->toBeTrue()->and(strlen((string) json_encode($pack, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)))->toBeLessThanOrEqual(256 * 1024);
 });
 
 it('holds only rules that something said in a call can break', function () {

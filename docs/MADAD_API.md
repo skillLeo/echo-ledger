@@ -862,6 +862,7 @@ For the relay, once our user picked a file for a call that runs, and again after
 Body: `{"call": "<recording id>", "file_id": "<project id>"}`, both needed (else 422).
 
 - `200`: the call pack, as [MADAD_PACK.md](MADAD_PACK.md) says it. It holds the private rules, so it never leaves the relay.
+  `silent_rule` is `true` while the person has a rule that is not in it or that no code can compare: then nothing they type goes to a model.
 - `404` with nothing about why: the call is not there, is over or in Trash; the file is not there, or was not made by the
   person of the call in the workspace of the call; the flag is off for that person.
 
