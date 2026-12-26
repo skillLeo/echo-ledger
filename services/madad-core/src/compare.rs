@@ -484,12 +484,12 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     if no_line(&la, &lb) {
         return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
     }
-    let near = share(&la, &lb);
     let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
     let (again_a, again_b) = (one_again(&la, &lb, &|own, other| beside.touch(own, other)), one_again(&lb, &la, &|own, other| beside.touch(other, own)));
     put_in_one(&mut la, again_a);
     put_in_one(&mut lb, again_b);
+    let near = share(&la, &lb);
     let (broken_a, broken_b) = (in_pieces(&la, &lb, &|own, other| beside.touch(own, other)), in_pieces(&lb, &la, &|own, other| beside.touch(other, own)));
     in_one(&mut la, broken_a, |or| or == Or::Nothing && !keep);
     in_one(&mut lb, broken_b, |or| or != Or::Nothing || keep);
@@ -547,13 +547,13 @@ fn one_again(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
     out
 }
 
-/// Makes one number of the two of [`one_again`]. It is never clear.
+/// Makes one number of the two of [`one_again`], as if there were no comma.
 fn put_in_one(own: &mut Line, all: Vec<(usize, usize, f64)>) {
     let Line { every, chars, .. } = own;
     for (first, at, value) in all.into_iter().rev() {
         let first = every.remove(first);
         let f = &mut every[at - 1];
-        (f.start, f.value, f.odd) = (first.start, Value::Num(value), true);
+        (f.start, f.value, f.odd) = (first.start, Value::Num(value), first.odd_itself || f.odd_itself);
         (f.with_one, f.range, f.pieces, f.hundreds) = (None, None, None, None);
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
@@ -615,8 +615,9 @@ fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
         }
         if whole {
             f.value = Value::Num(p.value);
-            // hundreds behind a thousand are odd only because nobody knew whether they are one number
-            (f.odd, f.bare) = (f.odd && p.or == Or::Two && f.hundreds.is_none(), false);
+            // hundreds behind a thousand are odd because nobody knew whether they are one number
+            let is_odd = if f.hundreds.is_some() { first.odd_itself || f.odd_itself } else { f.odd };
+            (f.odd, f.bare) = (is_odd && p.or == Or::Two, false);
         }
         every.iter_mut().filter(|f| f.range.is_some_and(|(uid, _)| uid == first.uid)).for_each(|f| f.range = None);
     }

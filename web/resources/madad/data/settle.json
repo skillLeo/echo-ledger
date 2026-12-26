@@ -16401,8 +16401,7 @@
      "amount",
      4500,
      4050,
-     "four thousand, and five hundred riyals",
-     "odd"
+     "four thousand, and five hundred riyals"
     ]
    ]
   },
@@ -16426,8 +16425,7 @@
      "amount",
      4500,
      4050,
-     "four thousand, and five hundred riyals",
-     "odd"
+     "four thousand, and five hundred riyals"
     ]
    ]
   },
@@ -16450,8 +16448,7 @@
      "amount",
      4050,
      4500,
-     "four thousand, and fifty riyals",
-     "odd"
+     "four thousand, and fifty riyals"
     ]
    ]
   },
@@ -16475,8 +16472,7 @@
      "amount",
      4050,
      4500,
-     "four thousand, and fifty riyals",
-     "odd"
+     "four thousand, and fifty riyals"
     ]
    ]
   },
@@ -16499,8 +16495,7 @@
      "amount",
      4500,
      4050,
-     "أربعة آلاف، وخمسمية ريال",
-     "odd"
+     "أربعة آلاف، وخمسمية ريال"
     ]
    ]
   },
@@ -16524,8 +16519,7 @@
      "amount",
      4500,
      4050,
-     "أربعة آلاف، وخمسمية ريال",
-     "odd"
+     "أربعة آلاف، وخمسمية ريال"
     ]
    ]
   },
@@ -16548,8 +16542,7 @@
      "amount",
      4050,
      4500,
-     "أربعة آلاف، وخمسين ريال",
-     "odd"
+     "أربعة آلاف، وخمسين ريال"
     ]
    ]
   },
@@ -16573,8 +16566,7 @@
      "amount",
      4050,
      4500,
-     "أربعة آلاف، وخمسين ريال",
-     "odd"
+     "أربعة آلاف، وخمسين ريال"
     ]
    ]
   },
@@ -16597,8 +16589,7 @@
      "amount",
      4500,
      4050,
-     "چار ہزار، اور پانچ سو روپے",
-     "odd"
+     "چار ہزار، اور پانچ سو روپے"
     ]
    ]
   },
@@ -16622,8 +16613,7 @@
      "amount",
      4500,
      4050,
-     "چار ہزار، اور پانچ سو روپے",
-     "odd"
+     "چار ہزار، اور پانچ سو روپے"
     ]
    ]
   },
@@ -16646,8 +16636,7 @@
      "amount",
      4050,
      4500,
-     "چار ہزار، اور پچاس روپے",
-     "odd"
+     "چار ہزار، اور پچاس روپے"
     ]
    ]
   },
@@ -16671,8 +16660,7 @@
      "amount",
      4050,
      4500,
-     "چار ہزار، اور پچاس روپے",
-     "odd"
+     "چار ہزار، اور پچاس روپے"
     ]
    ]
   },
@@ -16695,8 +16683,7 @@
      "amount",
      4500,
      4050,
-     "four thousand and five hundred riyals",
-     "odd"
+     "four thousand and five hundred riyals"
     ]
    ]
   },
@@ -16720,8 +16707,7 @@
      "amount",
      4500,
      4050,
-     "four thousand and five hundred riyals",
-     "odd"
+     "four thousand and five hundred riyals"
     ]
    ]
   },
@@ -16744,8 +16730,7 @@
      "amount",
      4050,
      4500,
-     "4,050 riyals",
-     "odd"
+     "4,050 riyals"
     ]
    ]
   },
@@ -16769,8 +16754,7 @@
      "amount",
      4050,
      4500,
-     "4,050 riyals",
-     "odd"
+     "4,050 riyals"
     ]
    ]
   },
@@ -16890,31 +16874,30 @@
   },
   {
    "id": "W769",
-   "name": "a comma inside the words of one number, and the whole number in the other ear: it is held",
+   "name": "a comma inside the words of one number, and the whole number in the other ear: both heard it",
    "lang": "en",
    "ear1": "The rent is four thousand, and five hundred riyals now",
    "ear2": "The rent is 4,500 riyals now",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 0,
-   "quiet": 1,
-   "clear": 0,
+   "quiet": 0,
+   "clear": 1,
    "word": null,
    "shown": "The rent is four thousand, and five hundred riyals now",
    "facts": [
     [
-     "held",
+     "clear",
      "amount",
      4500,
      4500,
-     "four thousand, and five hundred riyals",
-     "odd"
+     "four thousand, and five hundred riyals"
     ]
    ]
   },
   {
    "id": "W770",
-   "name": "a comma inside the words of one number, and the whole number in the other ear: it is held, late",
+   "name": "a comma inside the words of one number, and the whole number in the other ear: both heard it, late",
    "lang": "en",
    "ear1": "The rent is four thousand, and five hundred riyals now",
    "ear2": "The rent is 4,500 riyals now",
@@ -16922,48 +16905,46 @@
    "show_from": "ear1",
    "came_from": "ear1",
    "doubts": 0,
-   "quiet": 1,
-   "clear": 0,
+   "quiet": 0,
+   "clear": 1,
    "word": null,
    "shown": "The rent is four thousand, and five hundred riyals now",
    "facts": [
     [
-     "held",
+     "clear",
      "amount",
      4500,
      4500,
-     "four thousand, and five hundred riyals",
-     "odd"
+     "four thousand, and five hundred riyals"
     ]
    ]
   },
   {
    "id": "W771",
-   "name": "a comma inside the words of one number, and the whole number in the other ear: it is held, the ears turned round",
+   "name": "a comma inside the words of one number, and the whole number in the other ear: both heard it, the ears turned round",
    "lang": "en",
    "ear1": "The rent is 4,500 riyals now",
    "ear2": "The rent is four thousand, and five hundred riyals now",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 0,
-   "quiet": 1,
-   "clear": 0,
+   "quiet": 0,
+   "clear": 1,
    "word": null,
    "shown": "The rent is 4,500 riyals now",
    "facts": [
     [
-     "held",
+     "clear",
      "amount",
      4500,
      4500,
-     "4,500 riyals",
-     "odd"
+     "4,500 riyals"
     ]
    ]
   },
   {
    "id": "W772",
-   "name": "a comma inside the words of one number, and the whole number in the other ear: it is held, the ears turned round, late",
+   "name": "a comma inside the words of one number, and the whole number in the other ear: both heard it, the ears turned round, late",
    "lang": "en",
    "ear1": "The rent is 4,500 riyals now",
    "ear2": "The rent is four thousand, and five hundred riyals now",
@@ -16971,18 +16952,469 @@
    "show_from": "ear1",
    "came_from": "ear1",
    "doubts": 0,
-   "quiet": 1,
-   "clear": 0,
+   "quiet": 0,
+   "clear": 1,
    "word": null,
    "shown": "The rent is 4,500 riyals now",
    "facts": [
     [
-     "held",
+     "clear",
      "amount",
      4500,
      4500,
-     "4,500 riyals",
-     "odd"
+     "4,500 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W773",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "en",
+   "ear1": "The rent is four thousand, and five hundred riyals now",
+   "ear2": "The rent is 4,000 riyals tomorrow and 50 riyals now",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 3,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The rent is four thousand, and five hundred riyals now",
+   "facts": [
+    [
+     "checking",
+     "day",
+     null,
+     "tomorrow",
+     "four thousand"
+    ],
+    [
+     "checking",
+     "amount",
+     4500,
+     4000,
+     "four thousand, and five hundred riyals"
+    ],
+    [
+     "checking",
+     "amount",
+     null,
+     50,
+     "five hundred riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W774",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "en",
+   "ear1": "The rent is 4,000 riyals tomorrow and 50 riyals now",
+   "ear2": "The rent is four thousand, and five hundred riyals now",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 3,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The rent is 4,000 riyals tomorrow and 50 riyals now",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4500,
+     "4,000 riyals"
+    ],
+    [
+     "checking",
+     "day",
+     "tomorrow",
+     null,
+     "tomorrow"
+    ],
+    [
+     "checking",
+     "amount",
+     50,
+     null,
+     "50 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W775",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "en",
+   "ear1": "The rent is four thousand, and five hundred riyals now",
+   "ear2": "We pay 4,500 dollars on Sunday",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The rent is four thousand, and five hundred riyals now",
+   "facts": [
+    [
+     "checking",
+     "weekday",
+     null,
+     "sunday",
+     "The rent is four thousand, and five hundred riyals now"
+    ],
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "four thousand, and five hundred riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W776",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "en",
+   "ear1": "We pay 4,500 dollars on Sunday",
+   "ear2": "The rent is four thousand, and five hundred riyals now",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay 4,500 dollars on Sunday",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "4,500 dollars"
+    ],
+    [
+     "checking",
+     "weekday",
+     "sunday",
+     null,
+     "Sunday"
+    ]
+   ]
+  },
+  {
+   "id": "W777",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "en",
+   "ear1": "We pay four thousand, and five hundred riyals to Walid",
+   "ear2": "We pay 4,500 dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay four thousand, and five hundred riyals to Walid",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "four thousand, and five hundred riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W778",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "en",
+   "ear1": "We pay 4,500 dollars",
+   "ear2": "We pay four thousand, and five hundred riyals to Walid",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay 4,500 dollars",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "4,500 dollars"
+    ]
+   ]
+  },
+  {
+   "id": "W779",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "ar",
+   "ear1": "ندفع أربعة آلاف، وخمسمية ريال الحين",
+   "ear2": "ندفع 4,500 دولار لسارة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع أربعة آلاف، وخمسمية ريال الحين",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "أربعة آلاف، وخمسمية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W780",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "ar",
+   "ear1": "ندفع 4,500 دولار لسارة",
+   "ear2": "ندفع أربعة آلاف، وخمسمية ريال الحين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع 4,500 دولار لسارة",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "4,500 دولار"
+    ]
+   ]
+  },
+  {
+   "id": "W781",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "ar",
+   "ear1": "الإيجار أربعة آلاف، وخمسمية ريال لسارة",
+   "ear2": "الإيجار 4,500 ريال الحين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الإيجار أربعة آلاف، وخمسمية ريال لسارة",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "أربعة آلاف، وخمسمية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W782",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "ar",
+   "ear1": "الإيجار 4,500 ريال الحين",
+   "ear2": "الإيجار أربعة آلاف، وخمسمية ريال لسارة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الإيجار 4,500 ريال الحين",
+   "facts": [
+    [
+     "clear",
+     "amount",
+     4500,
+     4500,
+     "4,500 ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W783",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "ar",
+   "ear1": "الإيجار أربعة آلاف، وخمسمية ريال لسارة",
+   "ear2": "الإيجار 4,000 ريال الحين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار أربعة آلاف، وخمسمية ريال لسارة",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4000,
+     "أربعة آلاف، وخمسمية ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W784",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "ar",
+   "ear1": "الإيجار 4,000 ريال الحين",
+   "ear2": "الإيجار أربعة آلاف، وخمسمية ريال لسارة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار 4,000 ريال الحين",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4500,
+     "4,000 ريال"
+    ]
+   ]
+  },
+  {
+   "id": "W785",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "ur",
+   "ear1": "کرایہ چار ہزار، اور پانچ سو روپے سارہ کو ہے",
+   "ear2": "کرایہ 4,500 ڈالر کل ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "کرایہ چار ہزار، اور پانچ سو روپے سارہ کو ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "چار ہزار، اور پانچ سو روپے"
+    ],
+    [
+     "checking",
+     "day",
+     null,
+     "kal",
+     "چار ہزار، اور پانچ سو روپے سارہ کو"
+    ]
+   ]
+  },
+  {
+   "id": "W786",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "ur",
+   "ear1": "کرایہ 4,500 ڈالر کل ہے",
+   "ear2": "کرایہ چار ہزار، اور پانچ سو روپے سارہ کو ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "کرایہ 4,500 ڈالر کل ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4500,
+     "4,500 ڈالر"
+    ],
+    [
+     "checking",
+     "day",
+     "kal",
+     null,
+     "کل"
+    ]
+   ]
+  },
+  {
+   "id": "W787",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma",
+   "lang": "ur-Latn",
+   "ear1": "kiraya char hazar, aur paanch sau rupay Omar ko hai",
+   "ear2": "kiraya 4,000 rupay kal aur 50 rupay hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 3,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "kiraya char hazar, aur paanch sau rupay Omar ko hai",
+   "facts": [
+    [
+     "checking",
+     "day",
+     null,
+     "kal",
+     "char hazar"
+    ],
+    [
+     "checking",
+     "amount",
+     4500,
+     4000,
+     "char hazar, aur paanch sau rupay"
+    ],
+    [
+     "checking",
+     "amount",
+     null,
+     50,
+     "paanch sau rupay"
+    ]
+   ]
+  },
+  {
+   "id": "W788",
+   "name": "a comma inside the words of one number, and more in the other ear: every doubt is as if there were no comma, the ears turned round",
+   "lang": "ur-Latn",
+   "ear1": "kiraya 4,000 rupay kal aur 50 rupay hai",
+   "ear2": "kiraya char hazar, aur paanch sau rupay Omar ko hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 3,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "kiraya 4,000 rupay kal aur 50 rupay hai",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4500,
+     "4,000 rupay"
+    ],
+    [
+     "checking",
+     "day",
+     "kal",
+     null,
+     "kal"
+    ],
+    [
+     "checking",
+     "amount",
+     50,
+     null,
+     "50 rupay"
     ]
    ]
   }

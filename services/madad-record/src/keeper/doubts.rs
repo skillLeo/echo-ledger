@@ -393,27 +393,28 @@ impl Keeper {
         let is_of_it = |old: &&Fact| old.id == fact.id || (is_piece(old, fact) && !ids.contains(&old.id));
         let pieces: Vec<&Fact> = line.facts.iter().filter(is_of_it).collect();
         let is_free = |old: &Fact| old.state == State::Held && old.range.as_ref().is_none_or(|range| pieces.iter().any(|one| one.id == range.with));
-        let is_question = fact.state == State::Checking && fact.readings.len() == 2;
+        let is_question = fact.state == State::Checking && fact.readings.len() > 1;
         if pieces.len() < 2 || !(is_question || fact.readings.len() == 1) || !pieces.iter().all(|old| is_free(old)) {
             return false;
         }
-        // What stands in the line has the value of its last piece when its reading has the words of both, and else of both together.
-        let stands = pieces.iter().max_by_key(|old| old.in_shown).and_then(|last| last.value.clone());
+        let last = pieces.iter().max_by_key(|old| old.in_shown).and_then(|last| last.value.as_ref()?.as_f64());
         let together: f64 = pieces.iter().filter_map(|old| old.value.as_ref()?.as_f64()).sum();
         let place = fact.in_heard.and_then(|place| in_shown(line, place));
         let whole = place.and_then(|in_shown| mend(Fact { in_shown, ..fact.clone() }, None, line, &line.shown.text, &self.lang_of(line)));
         let by_two = |whole: &Fact| whole.ears.unwrap_or(1) >= 2 && matches!(whole.state, State::Clear | State::Held);
         let Some(mut whole) = whole.filter(|whole| is_question || by_two(whole)) else { return false };
         if is_question {
-            // The words of a settled line stay, so the reading that stands there is the first one.
-            let words = at(&line.shown.text, whole.in_shown);
-            let find = |is_it: &dyn Fn(&Reading) -> bool| whole.readings.iter().position(is_it);
-            let k = find(&|reading| Some(reading.text.as_str()) == words)
-                .or_else(|| find(&|reading| reading.value == stands && facts::in_pieces(&whole.kind, reading)))
-                .or_else(|| find(&|reading| reading.value.as_ref().and_then(serde_json::Value::as_f64) == Some(together)));
-            if let Some((k, words)) = k.zip(words) {
-                words.clone_into(&mut whole.readings[k].text);
-                whole.readings.swap(0, k);
+            // The words of a settled line stay, so the reading that stands there is the first one. "200 and 50 dirhams" has the value of its last
+            // piece there, and "four thousand, and five hundred riyals" is one number by itself.
+            if let Some(words) = at(&line.shown.text, whole.in_shown) {
+                let is_two = facts::in_pieces(&whole.kind, &Reading { text: words.to_string(), ..whole.readings[0].clone() });
+                let stands = if is_two { last } else { Some(together) };
+                let value = |reading: &Reading| reading.value.as_ref().and_then(serde_json::Value::as_f64);
+                let k = whole.readings.iter().position(|reading| reading.text == words).or_else(|| whole.readings.iter().position(|reading| stands.is_some() && value(reading) == stands));
+                if let Some(k) = k {
+                    words.clone_into(&mut whole.readings[k].text);
+                    whole.readings.swap(0, k);
+                }
             }
             whole = with_reading(&whole, 0).unwrap_or(whole);
         }

@@ -262,6 +262,42 @@ fn a_comma_inside_a_number_leaves_no_part_of_it_behind() {
     }
 }
 
+/// The other ear may have another number, another coin, a day and a name there all at once: then the question has three readings, and it is the
+/// same one in time and late. A tap on 4,500 leaves the words that stand there, and no thousand in front of it.
+#[test]
+fn a_comma_inside_a_number_and_more_than_one_thing_in_the_other_ear() {
+    for (lang, one, two, number, name) in [
+        ("en", "The rent is four thousand, and five hundred riyals now", "The rent is 4,000 riyals tomorrow and 50 riyals now", 4_000, None),
+        ("en", "The rent is four thousand, and five hundred riyals now", "We pay 4,500 dollars on Sunday", 4_500, None),
+        ("en", "The rent is four thousand, and five hundred riyals now", "The rent is 4,000 dollars and 500 riyals", 4_000, None),
+        ("ar", "ندفع أربعة آلاف، وخمسمية ريال الحين", "ندفع 4,500 دولار لعمر", 0, Some("عمر")),
+        ("ar", "الإيجار أربعة آلاف، وخمسمية ريال لعمر", "الإيجار 4,000 ريال الحين", 4_000, Some("عمر")),
+        ("ur", "کرایہ چار ہزار، اور پانچ سو روپے عمر کو ہے", "کرایہ 4,000 روپے کل اور 50 روپے ہے", 4_000, Some("عمر")),
+        ("ur-Latn", "kiraya char hazar, aur paanch sau rupay ab hai", "kiraya 4,000 rupay kal aur 50 rupay hai", 4_000, None),
+    ] {
+        let mut asked_before: Option<Vec<String>> = None;
+        for heard_at in HEARD_AT {
+            let mut call = call(lang, one, two, heard_at);
+            let case = format!("{one} / {two}, at {heard_at}");
+            assert!(prices(&call).iter().all(|(_, state)| state != "clear"), "{case}: {}", call.now());
+            let questions: Vec<String> = asked(&call).into_iter().map(str::to_string).collect();
+            assert!(name.is_none_or(|name| questions.iter().any(|question| question.contains(name))), "{case}: {questions:?}");
+            assert_eq!(*asked_before.get_or_insert_with(|| questions.clone()), questions, "{case}");
+            if number == 0 {
+                continue;
+            }
+            let price = facts(&call).into_iter().find(|fact| fact["state"] == "ask" && fact["readings"][0]["value"] == 4_500).cloned();
+            let price = price.unwrap_or_else(|| panic!("{case}: {}", call.now()));
+            assert_eq!(price["readings"][1]["value"], number, "{case}: {price}");
+            pick(&mut call, 31_000, &price["id"], 0);
+            assert!(prices(&call).contains(&(4_500, "clear".to_string())), "{case}: {}", call.now());
+            let shown = call.now()["shown"]["text"].as_str().unwrap_or_default();
+            let words = one.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+            assert!(shown.starts_with(&words) && !shown.contains("4,500"), "{case}: {shown}");
+        }
+    }
+}
+
 /// Two numbers that may be one, with a doubt behind them, as an engine writes them where they are asked: the first one and the last one, the
 /// number of both, and the words.
 type Behind = (&'static str, &'static str, [&'static str; 2], [u64; 3]);

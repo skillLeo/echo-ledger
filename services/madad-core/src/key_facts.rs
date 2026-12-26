@@ -120,6 +120,8 @@ pub struct Fact {
     pub pieces: Option<Pieces>,
     /// The number before it is a thousand, and this one its hundreds, or a number of its own.
     pub hundreds: Option<Hundreds>,
+    /// It is `odd` for another reason than such a number beside it.
+    pub odd_itself: bool,
     /// The word behind this number may be its coin. Two ears decide it.
     pub coin: Option<LateCoin>,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
@@ -165,6 +167,7 @@ impl Fact {
             late: false,
             pieces: None,
             hundreds: None,
+            odd_itself: false,
             coin: None,
             with_one: None,
             except: false,
@@ -2248,13 +2251,14 @@ impl<'a> Reader<'a> {
         for (start, end) in self.broken_words().into_iter().chain(self.perhaps_two()) {
             // "3hirtwo thousand": the thousand too
             let touches = |f: &Fact| (f.start < end as i64 || (f.bare && f.start <= end as i64 + 1)) && f.end > start as i64;
-            out.iter_mut().chain(&mut weak).filter(|f| touches(f)).for_each(|f| f.odd = true);
+            out.iter_mut().chain(&mut weak).filter(|f| touches(f)).for_each(|f| (f.odd, f.odd_itself) = (true, true));
         }
         (out, weak)
     }
 
     /// Which two numbers may be one, for the comparison of two ears. The first one may be a weak word: واحد ثلاثين ألف.
     fn pieces(&self, facts: &mut [Fact], weak: &[Fact]) {
+        facts.iter_mut().for_each(|f| f.odd_itself = f.odd);
         for n in 0..facts.len() {
             let start = facts[n].start;
             let before = facts[..n].last().into_iter().chain(weak.iter().filter(|w| w.start < start)).max_by_key(|f| f.start);
