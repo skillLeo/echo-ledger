@@ -422,13 +422,15 @@ fn without_what(text: &Text, other: &Text) -> Text {
 }
 
 /// `text` without the words "کیا" that are a "did", and no "whether": those stand behind their noun, at the end of what is said or in
-/// front of its verb: "آپ نے آرڈر کیا", "آرڈر کیا ہے".
+/// front of its verb: "آپ نے آرڈر کیا", "آرڈر کیا ہے". Behind a verb it asks: "بتائیں وہ تیار ہے کیا".
 fn without_did(text: &Text) -> Text {
     const BEHIND: [&str; 10] = ["ہے", "ہیں", "تھا", "تھے", "گیا", "جائے", "جاتا", "ہوا", "ہو", "ہوگا"];
+    const VERBS: [&str; 10] = ["ہے", "ہیں", "ہوں", "ہو", "تھا", "تھے", "تھی", "گا", "گے", "گی"];
     let mut toks = text.toks.clone();
     for n in 1..toks.len() {
+        let asks = VERBS.contains(&toks[n - 1].text.as_str());
         let ends = toks.get(n + 1).is_none_or(|next| is_pause(&next.gap, false) || BEHIND.contains(&next.text.as_str()));
-        if text.lang == Lang::Ur && toks[n].text == "کیا" && !is_pause(&toks[n].gap, false) && ends {
+        if text.lang == Lang::Ur && toks[n].text == "کیا" && !is_pause(&toks[n].gap, false) && ends && !asks {
             toks[n].word = "=did".to_string();
         }
     }

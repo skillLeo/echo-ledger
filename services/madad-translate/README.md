@@ -28,7 +28,7 @@ compared here and nowhere else.
 ## What the check looks for
 
 1. Every word for yes, agreed, cancelled, if, only and until that is in the line has a partner in the answer. "بس" is "but" as
-   often as "only", but right in front of a number, with no pause before it, it is "only": "بس ست غرف" is not "six rooms". The Urdu
+   often as "only", but right in front of a number, or behind it at the end, it is "only": "بس ست غرف" is not "six rooms". The Urdu
    "کیا" behind its noun is a "did" and no "whether", so it is no partner of an "if".
 2. A yes, an agreement or a cancelling in the answer has a partner in the line. A question does not count: "Do we agree?"
    never makes "We agree." right. An answer is a question by its question mark, not by its first word.

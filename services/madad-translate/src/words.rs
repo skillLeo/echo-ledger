@@ -126,6 +126,8 @@ pub(crate) struct Words {
     pub suits: [Table; 4],
     /// "بس" is "only" and "but": one of the two must be in the answer.
     pub just: [Table; 4],
+    /// The same and the English "just", beside a number.
+    so_many: [Table; 4],
     pub or_but: [Table; 4],
     /// What is dear when nobody said it: money, a signature. With the parts of words that are enough in the line.
     dear: Vec<(Group, [HashSet<String>; 4])>,
@@ -190,6 +192,18 @@ impl Ma {
         let whose = || ["كم", "ك", "ها", "ه", "هم", "نا", "ي"].iter().filter_map(|end| next.word.strip_suffix(*end)).any(|word| self.asked.contains(word));
         let asks = next.word.starts_with("ال") || self.asked.contains(&next.word) || whose();
         Some(if asks { (len, Level::Other) } else { (len + 1, Level::Sure) })
+    }
+}
+
+/// The "zero" of a number that is said digit by digit is no "no": "five five zero zero", "zero point five".
+fn zeros_of_numbers(toks: &mut [Token]) {
+    const BESIDE: [&str; 12] = ["zero", "oh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "point"];
+    let words: Vec<String> = toks.iter().map(|t| t.text.to_lowercase()).collect();
+    let beside = |k: Option<usize>| k.and_then(|k| words.get(k)).is_some_and(|word| BESIDE.contains(&word.as_str()));
+    for k in (0..words.len()).filter(|k| words[*k] == "zero") {
+        if beside(k.checked_sub(1)) || beside(Some(k + 1)) {
+            toks[k].word = "=zero".to_string();
+        }
     }
 }
 
@@ -370,6 +384,7 @@ impl Words {
             first: LANGS.map(|lang| table(&d["groups"]["yes"], lang, &[("first", Level::Sure), ("first_okay", Level::Maybe)], false, false)),
             suits: LANGS.map(|lang| table(&d["groups"]["agreed"], lang, &[("suits", Level::Sure)], false, false)),
             just: LANGS.map(|lang| table(&d["groups"]["only"], lang, &[("just", Level::Sure)], false, false)),
+            so_many: LANGS.map(|lang| table(&d["groups"]["only"], lang, &[("just", Level::Sure), ("so_many", Level::Sure)], false, false)),
             or_but: LANGS.map(|lang| table(&d["groups"]["only"], lang, &[("or_but", Level::Sure)], false, false)),
             dear: ["money", "contract"]
                 .map(|name| (group(name, &d["dear"][name]), LANGS.map(|lang| one(&d["dear"][name][lang.tag()]["part"], lang))))
@@ -398,6 +413,9 @@ impl Words {
         let (asks, marked) = self.asks(text, lang, &toks);
         if lang == Lang::Ar {
             self.what_is(&mut toks, &marked);
+        }
+        if lang == Lang::En {
+            zeros_of_numbers(&mut toks);
         }
         Text { lang, toks, asks, marked }
     }
@@ -523,13 +541,28 @@ impl Words {
         lists[text.lang as usize].hits(&text.toks, text.lang).iter().any(|hit| !told || !text.asks[hit.at])
     }
 
-    /// "بس ست غرف" is "only six rooms": right in front of a number, and with no pause before it, the word is hardly a "but".
+    /// "بس ست غرف" is "only six rooms", and so is "ست غرف بس": right in front of a number (an "about" may stand between), or behind it at
+    /// the end of what is said, and with no pause before it, the word is hardly a "but". "Just two minutes" is only a way to say "wait".
     pub fn has_just_so_many(&self, text: &Text) -> bool {
-        let is_number = |t: &Token| !is_pause(&t.gap, false) && !said_numbers(&t.text, Some(text.lang.tag())).is_empty();
-        self.just[text.lang as usize]
-            .hits(&text.toks, text.lang)
-            .iter()
-            .any(|hit| hit.at > 0 && !is_pause(&text.toks[hit.at].gap, false) && text.toks.get(hit.at + hit.len).is_some_and(is_number))
+        const ABOUT: [&str; 12] = ["about", "around", "حوالي", "تقريبا", "تقريبًا", "نحو", "تقریباً", "تقریبا", "لگ", "بھگ", "قریب", "taqreeban"];
+        const WAIT: [&str; 20] = [
+            "second", "seconds", "minute", "minutes", "moment", "moments", "ثانية", "ثواني", "ثانيتين", "دقيقة", "دقايق", "دقائق", "دقيقتين", "لحظة",
+            "سیکنڈ", "منٹ", "لمحے", "لمحہ", "lamha", "min",
+        ];
+        /// So many words may stand between the number and the "only" behind it: "خمسة آلاف ريال بس".
+        const BEHIND: usize = 4;
+        let toks = &text.toks;
+        let number = |k: usize| !said_numbers(&toks[k].text, Some(text.lang.tag())).is_empty();
+        let joined = |k: usize| k < toks.len() && !is_pause(&toks[k].gap, false);
+        let waits = |k: usize| (k..toks.len().min(k + 3)).take_while(|n| *n == k || joined(*n)).any(|n| WAIT.contains(&toks[n].text.to_lowercase().as_str()));
+        self.so_many[text.lang as usize].hits(toks, text.lang).iter().filter(|hit| hit.at > 0 && joined(hit.at)).any(|hit| {
+            let (mut next, ends) = (hit.at + hit.len, !joined(hit.at + hit.len));
+            while joined(next) && ABOUT.contains(&toks[next].text.to_lowercase().as_str()) {
+                next += 1;
+            }
+            let before = || (hit.at.saturating_sub(BEHIND)..hit.at).rev().take_while(|k| *k + 1 == hit.at || joined(*k + 1)).find(|k| number(*k));
+            (joined(next) && number(next) && !waits(next)) || (ends && before().is_some_and(|k| !waits(k)))
+        })
     }
 
     /// Whether a text has a yes between two marks, or at one of its ends: "Sure, let me look at it", "God willing, sure".
