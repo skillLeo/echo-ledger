@@ -75,8 +75,9 @@ final class Conditions
         if ($first[0] >= $here->to) {
             return new Span($line, $first[0], $clause->to);
         }
-        // "خراش ہوئی تو وہیں ٹھیک کروں گا": the quote begins with the "if" part, which ends with its "then".
-        $to = $here->from > $last[0] && $here->from < $clause->to ? $here->from : ($here->from <= $first[0] ? $last[1] : $clause->to);
+        // "خراش ہوئی تو وہیں ٹھیک کروں گا": the quote begins with the "if" part, which ends with its "then". "If it breaks, I repair
+        // it", quoted whole, ends it with the comma.
+        $to = $here->from > $last[0] && $here->from < $clause->to ? $here->from : ($here->from <= $first[0] && $here->to <= $clause->to ? $last[1] : $clause->to);
         // "اگر بیٹری لگوانی ہے تو لیتھیم کی ایک بیٹری …": what stands behind the "then" is no part of the "if".
         $then = array_find(Words::spans('then_word', $line->text, $line->lang()), static fn (array $span): bool => $span[0] >= $first[1] && $span[1] <= $to);
         $to = $then === null ? $to : max($then[1], $last[1]);
