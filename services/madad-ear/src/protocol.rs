@@ -19,7 +19,7 @@ pub enum SttEvent {
     Error(String),
     /// The words behind the captions, only from a stream that keeps them ([`SonioxLines::new`], [`TurnWords::new`]): the line
     /// so far or, closed, the whole line. With `captioned` the line's Partial or Final comes right after it; without, only its translation
-    /// or its settled words changed, and no caption follows. No window ever gets it.
+    /// or its settled words changed, or the engine said all of it once more (`again`), and no caption follows. No window ever gets it.
     Line(Box<HeardLine>),
     /// More of the translation of a line that is closed already: all of it so far, never the next line's.
     Translated { line: u64, translation: HeardTranslation },

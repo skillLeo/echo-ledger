@@ -795,8 +795,9 @@ impl Reader for Window {
             for word in line["shown"]["text"].as_str().unwrap().split(' ').filter_map(|word| word.strip_prefix('w')?.parse().ok()) {
                 self.shown.lock().unwrap().entry(word).or_insert(now);
             }
-            let before = std::mem::replace(&mut *self.last.lock().unwrap(), line.to_string());
-            *self.twice.lock().unwrap() += u64::from(before == line.to_string());
+            let line = line.to_string();
+            let before = std::mem::replace(&mut *self.last.lock().unwrap(), line.clone());
+            *self.twice.lock().unwrap() += u64::from(before == line);
         }
         true
     }
