@@ -83,11 +83,8 @@ final class Belongs
             && $isAlone(new Span($line, end($pers)[1], $part->to), [])
             && $isAlone($clause, $values);
 
-        // "Every month upfront, 4,200". When the value stands with a thing of its own, the part in front may only be about the paying.
-        $isValueOnly = $isAlone($clause, $values);
-        $isPaid = array_all($pers, static fn (array $per): bool => ($word = Nearby::wordAfter($part, $per[1])) === null || $per[2] === 'piece' || Nearby::isOnly(['pays', 'pay_ways', 'fee', 'filler', 'links', 'money_day'], mb_substr($line->text, $word[0], $word[1] - $word[0], 'UTF-8'), $lang));
 
-        return $isOfValue || (self::isAdded($part->text(), $lang) && ($isValueOnly || $isPaid)) ? $pers[0][2] : null;
+        return $isOfValue || self::isAdded($part->text(), $lang) ? $pers[0][2] : null;
     }
 
     /**
@@ -128,11 +125,13 @@ final class Belongs
         // "لليوم الواحد" is a day, "لليوم للواحد" a day for each one.
         $single = Words::spans('single', $line->text, $lang);
         $known = [];
+        // Longer ones first come from the reader: in "har mahine nahi" the "har" alone is denied with them.
+        $denied = array_filter($found, static fn (array $per): bool => self::isDenied($line, $per[0], $per[1]));
         foreach ($found as $per) {
             if (in_array([$per[0], $per[1]], $single, true) && array_any($found, static fn (array $other): bool => $other[1] <= $per[0] && Nearby::words($line, $other[1], $per[0]) === 0)) {
                 continue;
             }
-            if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! self::isDenied($line, $per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
+            if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
                 $known[] = $per;
             }
         }
@@ -267,9 +266,9 @@ final class Belongs
                 return false;
             }
         }
-        // "For every piece", "every month upfront"; but «كل شهر نتقابل», "har mahine milte hain" is for the meeting.
-        $meets = Words::spans('we_meet', $text, $lang);
-        $behind = array_filter(array_map(static fn (array $per): ?array => Nearby::wordAfter($line, $per[1]), $pers), static fn (?array $word): bool => $word === null || ! Nearby::isInside($word[0], $word[1], $meets));
+        // "For every piece", "every month upfront"; but «كل شهر نتقابل», "every month support" tells what happens then.
+        $happens = [...Words::spans('each_time', $text, $lang), ...Words::spans('own_thing', $text, $lang)];
+        $behind = array_filter(array_map(static fn (array $per): ?array => Nearby::wordAfter($line, $per[1]), $pers), static fn (?array $word): bool => $word === null || ! Nearby::isInside($word[0], $word[1], $happens));
         array_push($free, ...array_filter($behind));
 
         return Nearby::isOnly([...self::SMALL, ...self::HOW_OFTEN], $text, $lang, $free);

@@ -41,6 +41,34 @@
    "ur": ["کم از کم", "زیادہ سے زیادہ"],
    "ur-Latn": ["kam az kam", "kam se kam", "zyada se zyada", "ziyada se ziyada", "up to"]
   },
+  "range_links": {
+   "en": ["up to", "all the way to", "all the way up to", "right up to", "and up to"],
+   "ar": ["لحد", "وحتى", "ولغاية", "ولحد", "وإلى"],
+   "ur": ["سے لے کر", "سے لیکر", "سے لے کے"],
+   "ur-Latn": ["se le kar", "se lekar", "se le ke", "se leke"]
+  },
+  "it_words": {
+   "en": ["it", "that", "this", "one", "them", "some"],
+   "ar": ["هذا", "هذه", "هذي"],
+   "ur": ["یہ", "وہ", "آپ", "آپ کو"],
+   "ur-Latn": ["ye", "yeh", "wo", "woh", "aap", "aap ko"]
+  },
+  "wants_it": {
+   "en": ["you want it", "you want that", "you want one", "you want them", "you want", "you need it", "you need that", "you need one", "you need them", "you need", "you'd like it", "you would like it", "you'd like that", "you would like that"],
+   "ar": ["تبي", "تبغى", "تبين", "تبغين", "تبون", "تبغون", "تحتاج", "تحتاجين", "تحتاجون", "تريد", "تريدون", "تبيه", "تبيها", "تبينه", "تبينها", "تبونه", "تبونها", "تبغاه", "تبغاها", "تبغونه", "تبغونها", "تحتاجه", "تحتاجها", "تحتاجونه", "تحتاجونها", "تريده", "تريدها", "تريدونه", "تريدونها", "عايزه", "عايزها", "بدك", "بدكم"],
+   "ur": ["چاہیے", "چاہئے", "چاہیے ہو", "چاہیے ہو تو", "آپ کو", "آپ کو چاہیے", "آپ چاہیں"],
+   "ur-Latn": ["chahiye", "chahiyay", "chahiye ho", "aap ko", "aap ko chahiye", "aap chahein"]
+  },
+  "each_time": {
+   "en": ["meet", "we meet", "talk", "we talk", "backup", "backups", "report", "reports", "visit", "check", "cleaning", "service", "maintenance"],
+   "ar": ["نتقابل", "نجتمع", "نلتقي", "نتكلم", "أشوفك", "نشوفكم", "صيانة", "تقرير", "زيارة", "نسخة", "فحص", "تنظيف"],
+   "ur": ["ملتے", "ملیں گے", "ملنا", "بات کرتے", "رپورٹ", "سروس", "بیک اپ", "صفائی", "دورہ", "مرمت"],
+   "ur-Latn": ["milte", "milenge", "milna", "baat karte", "report", "service", "backup", "safai", "visit", "maintenance"]
+  },
+  "all_of_it": {
+   "ur": ["آرڈر", "سب", "سب کچھ", "پورا", "سارا", "ڈیل", "معاہدہ", "بکنگ"],
+   "ur-Latn": ["order", "sab", "sab kuch", "poora", "sara", "deal", "contract", "booking"]
+  },
   "limit_after": {
    "en": ["at least", "at most", "maximum", "max", "minimum", "min", "or more", "or less", "and up", "and above", "upwards", "tops"],
    "ar": ["على الأقل", "عالأقل", "كحد أدنى", "كحد أقصى", "بحد أدنى", "بحد أقصى", "وفوق", "وأكثر", "وطالع", "أو أكثر", "أو أقل"],
@@ -78,8 +106,8 @@
    "ur-Latn": ["ki bajaye", "ke bajaye", "ki bajae", "ki jagah"]
   },
   "rejected": {
-   "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "unacceptable", "ridiculous", "is a lot", "are a lot", "that's a lot", "a lot for", "a lot of money for", "quite a lot", "steep", "hard for", "difficult for", "joking", "are you kidding", "above our budget", "above my budget", "out of budget", "out of my range", "out of our range", "out of reach", "off the table", "who would pay", "big number", "way too", "not worth", "not for us", "not for me", "i pass", "insane", "crazy", "shocking", "i can't", "we can't", "i cannot", "we cannot", "by mistake", "a mistake", "my mistake", "is wrong", "was wrong", "wrong price", "a typo", "an error", "over my budget", "my dream", "a dream", "in my dreams", "a lot of money", "lot of money", "oh come on", "come on man", "come on brother", "come on my friend", "come on now", "come on that", "that's wrong", "not right", "not correct", "not true", "not so", "too many", "too few", "not enough"],
-   "ar": ["كثير", "كثيرة", "غالي", "غالية", "وايد", "واجد", "قليل", "قليلة", "مرتفع", "مستحيل", "انسى", "انس", "ما أحد", "محد", "مرفوض", "مبالغ فيه", "كتير", "صعب", "صعبة", "ثقيل", "ثقيلة", "فوق طاقتي", "فوق طاقتنا", "حرام", "حرام عليك", "من وين أجيب", "من وين", "بلاش", "مافي مجال", "ما في مجال", "مبالغة", "ده كلام", "مو معقول", "ما أقدر", "ما نقدر", "ما اقدر", "يا رجل", "تمزح", "بالغلط", "غلط", "خطأ", "غلطة", "فوق ميزانيتي", "حلم", "مبلغ كبير", "فلوس كثيرة", "مو صحيح", "مو صح"],
+   "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "unacceptable", "ridiculous", "is a lot", "are a lot", "that's a lot", "a lot for", "a lot of money for", "quite a lot", "steep", "hard for", "difficult for", "joking", "are you kidding", "above our budget", "above my budget", "out of budget", "out of my range", "out of our range", "out of reach", "off the table", "who would pay", "big number", "way too", "not worth", "not for us", "not for me", "i pass", "insane", "crazy", "shocking", "i can't", "we can't", "i cannot", "we cannot", "by mistake", "a mistake", "my mistake", "is wrong", "was wrong", "wrong price", "a typo", "an error", "over my budget", "my dream", "a dream", "in my dreams", "a lot of money", "lot of money", "oh come on", "come on man", "come on brother", "come on my friend", "come on now", "come on that", "that's wrong", "not right", "not correct", "not true", "not so", "too many", "too few", "not enough", "i refuse", "we refuse"],
+   "ar": ["كثير", "كثيرة", "غالي", "غالية", "وايد", "واجد", "قليل", "قليلة", "مرتفع", "مستحيل", "انسى", "انس", "ما أحد", "محد", "مرفوض", "مبالغ فيه", "كتير", "صعب", "صعبة", "ثقيل", "ثقيلة", "فوق طاقتي", "فوق طاقتنا", "حرام", "حرام عليك", "من وين أجيب", "من وين", "بلاش", "مافي مجال", "ما في مجال", "مبالغة", "ده كلام", "مو معقول", "ما أقدر", "ما نقدر", "ما اقدر", "يا رجل", "تمزح", "بالغلط", "غلط", "خطأ", "غلطة", "فوق ميزانيتي", "حلم", "مبلغ كبير", "فلوس كثيرة", "مو صحيح", "مو صح", "أرفض", "نرفض"],
    "ur": ["بہت زیادہ", "مہنگا", "مہنگی", "مہنگے", "زیادہ ہے", "زیادہ ہیں", "کم ہے", "کم ہیں", "ناممکن", "نا ممکن", "بھول جائیں", "بھول جاؤ", "کوئی نہیں", "ناقابل قبول", "ہرگز", "بہت ہیں", "بہت ہے", "تو بہت", "مشکل", "کہاں سے لاؤں", "کہاں سے", "خدا کا خوف", "پہنچ سے باہر", "بھاری", "جان نکال", "مذاق", "نہیں ہو سکتا", "بس کی بات نہیں", "گنجائش نہیں", "غلط", "غلطی", "بجٹ سے باہر", "خواب", "بڑی رقم", "بہت پیسے", "یہ درست نہیں"],
    "ur-Latn": ["bahut zyada", "bohat zyada", "mehnga", "mehngi", "mehnge", "zyada hai", "zyada hain", "kam hai", "kam hain", "namumkin", "na mumkin", "impossible", "bhool jaein", "bhool jao", "koi nahi", "koi nahin", "hargiz", "bohat hain", "bohat hai", "bahut hain", "bahut hai", "to bohat", "mushkil", "kahan se laoon", "kahan se", "khuda ka khauf", "pohanch se bahar", "bhari", "jaan nikal", "mazaq", "nahi ho sakta", "bas ki baat nahi", "gunjaish nahi", "ghalat", "galat", "ghalti", "galti", "budget se bahar", "khwab", "bari raqam", "bohat paise", "bahut paise", "ye theek nahi"]
   },
@@ -324,10 +352,10 @@
    "ur-Latn": ["haan", "han", "ji haan", "haan ji", "ji bilkul", "bilkul", "theek hai", "thik hai", "theek", "ok", "okay", "koi masla nahi", "koi baat nahi", "koi baat nahin", "chalega", "pakka", "sahi hai", "munasib hai", "zaroor", "durust hai", "durust", "masla nahi", "koi aitraz nahi", "aitraz nahi", "koi issue nahi", "theek rahega", "theek rahegi", "shuru karein", "shuru kar dein", "kaam shuru karein", "kaam shuru kar dein", "aage barhein", "zabardast", "behtareen", "shandaar", "ji zaroor", "chal jayega", "chal jayegi", "theek lag raha hai", "munasib lag raha hai", "qubool", "no problem", "perfect", "sounds good", "sure", "ji behtar hai", "ji behtar", "behtar hai", "ji ji"]
   },
   "never_yes": {
-   "en": ["yeah right", "go on", "okay do me", "do me a", "do me", "got it", "i got", "got that", "i see", "i know", "i understand", "i hear you", "with you", "have that", "that is it", "that's it", "what is the deal", "what a deal", "no deal", "good deal for", "a better deal", "i'm done", "i am done", "we are done", "we're done", "done with", "done talking", "agreed on what", "agreed to what", "agree with you that", "so you say", "as if", "sure sure", "you said"],
-   "ar": ["معك", "معاك", "أنا معك", "ايه معك", "أيوه معاك", "فهمت", "فاهم", "أدري", "عارف", "كمل", "تفضل كمل", "ايه بس", "وبعدين", "اتفقنا على وش", "اتفقنا على إيش", "ايش اتفقنا", "قلت لي"],
-   "ur": ["ہاں تو", "جی تو", "وہ تو ہے", "ہاں وہ تو", "آپ نے کہا", "آپ نے بتایا", "سمجھ گیا", "سمجھ گئی", "سن رہا", "سن رہی", "پتا ہے", "پتہ ہے", "معلوم ہے", "تو پھر", "مجھے پکا", "مناسب کریں", "مناسب کر", "آگے بولیں", "بولیں"],
-   "ur-Latn": ["haan to", "han to", "ji to", "woh to hai", "wo to hai", "haan woh to", "aap ne kaha", "aap ne bataya", "samajh gaya", "samajh gayi", "sun raha", "sun rahi", "pata hai", "maloom hai", "to phir", "mujhe pakka", "munasib karein", "munasib kar", "aage bolein", "bolein"]
+   "en": ["yeah right", "go on", "okay do me", "do me a", "do me", "got it", "i got", "got that", "i see", "i know", "i understand", "i hear you", "with you", "have that", "that is it", "that's it", "what is the deal", "what a deal", "no deal", "good deal for", "a better deal", "i'm done", "i am done", "we are done", "we're done", "done with", "done talking", "agreed on what", "agreed to what", "agree with you that", "so you say", "as if", "sure sure", "you said", "that's true", "that is true", "very true", "so true", "true enough"],
+   "ar": ["معك", "معاك", "أنا معك", "ايه معك", "أيوه معاك", "فهمت", "فاهم", "أدري", "عارف", "كمل", "تفضل كمل", "ايه بس", "وبعدين", "اتفقنا على وش", "اتفقنا على إيش", "ايش اتفقنا", "قلت لي", "كلامك صح", "صح كلامك", "كلامك صحيح", "صحيح كلامك", "معك حق", "معاك حق"],
+   "ur": ["ہاں تو", "جی تو", "وہ تو ہے", "ہاں وہ تو", "آپ نے کہا", "آپ نے بتایا", "سمجھ گیا", "سمجھ گئی", "سن رہا", "سن رہی", "پتا ہے", "پتہ ہے", "معلوم ہے", "تو پھر", "مجھے پکا", "مناسب کریں", "مناسب کر", "آگے بولیں", "بولیں", "صحیح بات ہے", "صحیح بات", "سچ بات ہے", "سچ ہے"],
+   "ur-Latn": ["haan to", "han to", "ji to", "woh to hai", "wo to hai", "haan woh to", "aap ne kaha", "aap ne bataya", "samajh gaya", "samajh gayi", "sun raha", "sun rahi", "pata hai", "maloom hai", "to phir", "mujhe pakka", "munasib karein", "munasib kar", "aage bolein", "bolein", "sahi baat hai", "sahi baat", "sach baat hai", "sach hai"]
   },
   "but": {
    "en": ["but", "only", "except", "however", "although", "as long as", "just make", "just give"],
@@ -799,7 +827,7 @@
   },
   "calls_off": {
    "en": ["changed my mind", "change my mind", "on second thought", "forget it", "forget about it", "forget the whole thing", "no deal", "call it off", "call off the deal", "cancel it", "cancel the deal", "take it back", "take that back", "did not agree", "didn't agree", "have not agreed", "haven't agreed", "never agreed", "not agreed", "did not say yes", "didn't say yes", "never said yes", "did not say that", "didn't say that", "never said that", "cancel everything", "cancel the work", "cancel the order", "cancel all of it", "cancel the whole thing", "i have to cancel", "we have to cancel", "i want to cancel", "we want to cancel", "i need to cancel", "we need to cancel", "i must cancel", "we must cancel", "found somebody else", "found someone else", "find somebody else", "find someone else", "found another one", "went with somebody else", "went with someone else", "go with somebody else", "go with someone else", "going with somebody else", "going with someone else", "chose somebody else", "chose someone else", "take somebody else", "take someone else", "to somebody else", "to someone else", "somebody else does it", "someone else does it", "find somebody cheaper", "find someone cheaper", "found somebody cheaper", "found someone cheaper", "found it cheaper", "do not need you", "don't need you", "do not need it any more", "don't need it any more", "do not need it anymore", "don't need it anymore", "do not want it any more", "don't want it any more", "do not want it anymore", "don't want it anymore", "can not go ahead", "cannot go ahead", "can't go ahead", "will not go ahead", "won't go ahead", "not going ahead", "the deal is off", "it's all off", "leave it then", "let's leave it then", "can stay home", "stay home", "stays home", "stay at home"],
-   "ar": ["غيرت رأيي", "غيرنا رأينا", "انسى الموضوع", "انسى", "انس الموضوع", "هونت", "هونا", "بطلت", "بطلنا", "ما وافقت", "ما وافقنا", "لسا ما وافقت", "لسه ما وافقت", "ما اتفقنا", "لم أوافق", "ما قلت نعم", "ما قلت موافق", "ما قلت كذا", "ما قلت تم", "سحبت كلامي", "نلغي الموضوع", "نلغي الاتفاق", "كنسل الموضوع", "خلاص بلاش", "بلاش خلاص", "ألغ الموضوع", "ألغي الموضوع", "ألغوا الموضوع", "الموضوع ملغي", "الاتفاق ملغي", "كنسلها", "كنسله", "كنسل كل شي", "كنسلوا", "لقينا غيرك", "لقيت غيرك", "لقينا واحد ثاني", "لقيت واحد ثاني", "لقينا شركة ثانية", "لقيت شركة ثانية", "لقينا أرخص", "لقيت أرخص", "بشوف غيرك", "بنشوف غيرك", "نشوف غيرك", "أشوف غيرك", "أدور غيرك", "بدور غيرك", "ندور غيرك", "ما عاد نحتاج", "ما عاد أحتاج", "ما عاد نبي", "ما عاد أبي", "ما عاد أبغى", "ما عاد نبغى", "ما عاد بدنا", "ما عاد بدي", "صرفنا النظر", "صرفت النظر", "نوقف الموضوع", "ما نحتاجك", "ما أحتاجك", "خليك في البيت", "خليكم في البيت"],
+   "ar": ["غيرت رأيي", "غيرنا رأينا", "انسى الموضوع", "انسى", "انس الموضوع", "هونت", "هونا", "بطلت", "بطلنا", "ما وافقت", "ما وافقنا", "لسا ما وافقت", "لسه ما وافقت", "ما اتفقنا", "لم أوافق", "ما قلت نعم", "ما قلت موافق", "ما قلت كذا", "ما قلت تم", "سحبت كلامي", "نلغي الموضوع", "نلغي الاتفاق", "كنسل الموضوع", "خلاص بلاش", "بلاش خلاص", "ألغ الموضوع", "ألغي الموضوع", "ألغوا الموضوع", "الموضوع ملغي", "الاتفاق ملغي", "كنسلها", "كنسله", "كنسل كل شي", "كنسلوا", "لقينا غيرك", "لقيت غيرك", "لقينا واحد ثاني", "لقيت واحد ثاني", "لقينا شركة ثانية", "لقيت شركة ثانية", "لقينا أرخص", "لقيت أرخص", "بشوف غيرك", "بنشوف غيرك", "نشوف غيرك", "أشوف غيرك", "أدور غيرك", "بدور غيرك", "ندور غيرك", "ما عاد نحتاج", "ما عاد أحتاج", "ما عاد نبي", "ما عاد أبي", "ما عاد أبغى", "ما عاد نبغى", "ما عاد بدنا", "ما عاد بدي", "صرفنا النظر", "صرفت النظر", "نوقف الموضوع", "ما نحتاجك", "ما أحتاجك", "خليك في البيت", "خليكم في البيت", "ألغيها", "ألغيه", "ألغي الطلب", "كنسل الطلب"],
    "ur": ["ارادہ بدل", "ارادہ بدل گیا", "رہنے دیں", "رہنے دو", "سودا کینسل", "سودا ختم", "ڈیل کینسل", "ڈیل ختم", "منظور نہیں", "میں نے ہاں نہیں", "ہاں نہیں کی", "ہاں نہیں کہا", "ایسا نہیں کہا", "یہ نہیں کہا", "طے نہیں ہوا", "بات واپس", "کینسل کر دیں", "کینسل کر دو", "کینسل کرو", "کینسل سمجھیں", "کوئی اور مل گیا", "کوئی اور ڈھونڈ لیا", "کسی اور کو دے دیا", "کسی اور کو دے دیں گے", "کسی اور سے کروا لیں گے", "کسی اور سے کرا لیں گے", "کسی اور سے لے لیا", "کسی اور سے لے لی", "کسی اور سے کروا رہے", "سستا مل گیا", "اب ضرورت نہیں", "اب نہیں چاہیے", "ضرورت نہیں رہی", "بات ختم سمجھیں", "معاملہ ختم", "گھر پر ہی رہیں"],
    "ur-Latn": ["irada badal", "irada badal gaya", "rehne dein", "rehne do", "sauda cancel", "sauda khatam", "deal cancel", "deal khatam", "manzoor nahi", "manzoor nahin", "haan nahi ki", "haan nahi kaha", "aisa nahi kaha", "ye nahi kaha", "yeh nahi kaha", "tay nahi hua", "baat wapas", "cancel kar dein", "cancel kar do", "cancel karo", "cancel samjhein", "koi aur mil gaya", "koi aur dhoond liya", "kisi aur ko de diya", "kisi aur ko de denge", "kisi aur se karwa lenge", "kisi aur se kara lenge", "kisi aur se le liya", "kisi aur se le li", "kisi aur se karwa rahe", "sasta mil gaya", "ab zaroorat nahi", "ab nahi chahiye", "zaroorat nahi rahi", "baat khatam samjhein", "mamla khatam", "ghar par hi rahein"]
   },
@@ -872,8 +900,8 @@
   "slip": {
    "en": ["sorry", "i mean", "i meant", "correction", "make that", "scratch that", "my mistake", "wrong", "misspoke", "not what i meant"],
    "ar": ["آسف", "قصدي", "أقصد", "أعني", "عفوا", "تصحيح", "غلطت", "غلطة", "غلط"],
-   "ur": ["معاف", "معذرت", "سوری", "میرا مطلب", "مطلب", "غلطی", "غلط"],
-   "ur-Latn": ["sorry", "maaf", "maazrat", "mera matlab", "matlab", "ghalti", "galti", "ghalat", "galat"]
+   "ur": ["معاف", "معاف کیجیے", "معاف کیجئے", "معاف کیجیے گا", "معاف کریں", "معاف کرنا", "معذرت", "سوری", "میرا مطلب", "مطلب", "غلطی", "غلط"],
+   "ur-Latn": ["sorry", "maaf", "maaf kijiye", "maaf kijiye ga", "maaf karein", "maaf karna", "maazrat", "mera matlab", "matlab", "ghalti", "galti", "ghalat", "galat"]
   },
   "span_after": {
    "en": ["after", "from the", "from when", "from your", "from our", "later", "before the"],
@@ -919,7 +947,7 @@
   },
   "if_want": {
    "en": ["want", "need", "would like", "like", "want to add", "add", "take", "choose", "go for"],
-   "ar": ["تبي", "تبغى", "تبين", "تبغين", "تبون", "تبغون", "تحتاج", "تحتاجين", "حاب", "حابة", "حبيت", "تريد", "تريدون", "عايز", "عايزة", "بدك", "ودك", "تضيف", "نضيف"],
+   "ar": ["تبي", "تبغى", "تبين", "تبغين", "تبون", "تبغون", "تحتاج", "تحتاجين", "حاب", "حابة", "حبيت", "تريد", "تريدون", "عايز", "عايزة", "بدك", "ودك", "تضيف", "نضيف", "تبيه", "تبيها", "تبينه", "تبينها", "تبونه", "تبونها", "تبغاه", "تبغاها", "تبغونه", "تبغونها", "تحتاجه", "تحتاجها", "تحتاجونه", "تحتاجونها", "تريده", "تريدها", "تريدونه", "تريدونها", "عايزه", "عايزها"],
    "ur": ["چاہیے", "چاہئے", "لگوانی", "لگوانا", "کروانی", "کروانا", "لینی", "لینا", "بنوانی", "بنوانا", "رکھنی", "رکھنا", "ڈلوانی", "ڈلوانا"],
    "ur-Latn": ["chahiye", "chahiyay", "lagwani", "lagwana", "karwani", "karwana", "leni", "lena", "banwani", "banwana", "rakhni", "rakhna", "dalwani", "dalwana"]
   },
@@ -1362,10 +1390,10 @@
    "ur-Latn": ["ke baghair", "baghair", "ke bagair", "bagair", "bina", "ke bina", "se pehle", "jab tak"]
   },
   "not_wanted": {
-   "en": ["need", "needs", "needed", "want", "wants", "wanted", "necessary", "pay", "pays", "paid", "buy", "order", "ordered", "take", "takes", "money", "price", "cost", "worth", "deal", "job", "work"],
-   "ar": ["أبغى", "أبي", "نبي", "نبغى", "أبغاه", "أبغاها", "نبيه", "نبيها", "أريد", "نريد", "عايز", "عايزين", "بدي", "بدنا", "أحتاج", "نحتاج", "نحتاجه", "نحتاجها", "يحتاج", "يلزم", "لازم", "ضروري", "أدفع", "ندفع", "بدفع", "أشتري", "نشتري", "أطلب", "نطلب", "تطلب", "فلوس", "سعر", "السعر", "الاتفاق", "الشغل"],
-   "ur": ["چاہیے", "چاہئے", "چاہییں", "چاہتا", "چاہتی", "چاہتے", "ضرورت", "لینا", "لیں گے", "لوں گا", "لوں گی", "خریدنا", "منگوانا", "منگوائیں", "پیسے", "قیمت", "سودا", "دینا", "دوں گا", "دیں گے", "کام"],
-   "ur-Latn": ["chahiye", "chahiyen", "chahta", "chahti", "chahte", "zaroorat", "lena", "lenge", "lunga", "khareedna", "mangwana", "mangwayein", "paise", "qeemat", "sauda", "dena", "dunga", "denge", "kaam"]
+   "en": ["need", "needs", "needed", "want", "wants", "wanted", "necessary", "pay", "pays", "paid", "buy", "order", "ordered", "take", "takes", "money", "price", "cost", "worth", "deal", "job", "work", "taking", "wanting", "paying", "buying"],
+   "ar": ["أبغى", "أبي", "نبي", "نبغى", "أبغاه", "أبغاها", "نبيه", "نبيها", "أريد", "نريد", "عايز", "عايزين", "بدي", "بدنا", "أحتاج", "نحتاج", "نحتاجه", "نحتاجها", "يحتاج", "يلزم", "لازم", "ضروري", "أدفع", "ندفع", "بدفع", "أشتري", "نشتري", "أطلب", "نطلب", "تطلب", "فلوس", "سعر", "السعر", "الاتفاق", "الشغل", "أبيه", "أبيها", "نبغاه", "نبغاها", "آخذه", "آخذها", "ناخذه", "ناخذها"],
+   "ur": ["چاہیے", "چاہئے", "چاہییں", "چاہتا", "چاہتی", "چاہتے", "ضرورت", "لینا", "لیں گے", "لوں گا", "لوں گی", "خریدنا", "منگوانا", "منگوائیں", "پیسے", "قیمت", "سودا", "دینا", "دوں گا", "دیں گے", "کام", "متفق", "راضی"],
+   "ur-Latn": ["chahiye", "chahiyen", "chahta", "chahti", "chahte", "zaroorat", "lena", "lenge", "lunga", "khareedna", "mangwana", "mangwayein", "paise", "qeemat", "sauda", "dena", "dunga", "denge", "kaam", "razi", "raazi", "mutafiq"]
   },
   "no_number": {
    "en": ["teen"],

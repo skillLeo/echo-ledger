@@ -218,7 +218,7 @@ final class Answer
         $isOver = false;
         foreach ($this->sentencesOf($later) as $sentence) {
             // "Agreed. Cancel it.", "Agreed. I don't want the printer."
-            if (AfterYes::isCalledOff($sentence, $this->lang, $this->offer) || (! $isOver && Answers::isSpoiled($sentence, $this->lang, $this->offer, self::SPOILS, isFirm: true))) {
+            if (AfterYes::isCalledOff($sentence, $this->lang, $this->offer) || (! $isOver && $this->offer->isMoney() && AfterYes::saysNo($sentence, $this->lang, $this->offer)) || (! $isOver && Answers::isSpoiled($sentence, $this->lang, $this->offer, self::SPOILS, isFirm: true))) {
                 return true;
             }
             $isOver = $isOver || AfterYes::turn($sentence, $this->lang, $this->offer) > 0;
