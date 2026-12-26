@@ -47,6 +47,11 @@ export const COMPANIES = {
   },
 };
 const LONG_QUESTION = 100_000;
+/**
+ * At most this part of the money is for the models. A question that is given up counts for as much as it may have become, and
+ * at the end of the money the live words stop: many of those must never bring that about.
+ */
+const FOR_MODELS = 0.5;
 const USD_A_SEARCH = 0.01;
 /** Those that hear a line again. */
 const SECOND_EARS = ['assemblyai', 'groq'];
@@ -128,7 +133,11 @@ export class WayOut {
 
   /** What has gone out so far costs at most this. */
   usd() {
-    return this.asked.reduce((sum, { company, audio_ms, usd }) => sum + (usd ?? (audio_ms / HOUR_MS) * COMPANIES[company].usd_an_hour), 0);
+    return this.#usdOf(this.asked);
+  }
+
+  #usdOf(rows) {
+    return rows.reduce((sum, { company, audio_ms, usd }) => sum + (usd ?? (audio_ms / HOUR_MS) * COMPANIES[company].usd_an_hour), 0);
   }
 
   /** Every real key that this program has held, to look for them in what the run left. */
@@ -203,6 +212,7 @@ export class WayOut {
     const costs = (usage) => times * usdOf(price, usage);
     const most = costs({ cache_creation_input_tokens: Math.ceil(body.length / 2), output_tokens: asks.max_tokens, server_tool_use: { web_search_requests: searches } });
     if (this.usd() + most > this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
+    if (this.#usdOf(this.asked.filter(({ model }) => model)) + most > this.most_usd * FOR_MODELS) return this.#refuse(answer, 402, 'what the models may cost in this run is used up');
 
     const { row, ended } = this.#note(place);
     Object.assign(row, { model: asks.model, usd: most });
@@ -211,7 +221,13 @@ export class WayOut {
     const out = this.ask({ agent: this.#agent, rejectUnauthorized: true, host: place.host, port: 443, method: request.method, path: request.url, headers });
     answer.once('close', () => { if (!answer.writableFinished) out.destroy(); });
     return new Promise((done) => {
-      out.once('error', () => { ended(row.status || 502); this.#refuse(answer, 502, `${place.host} did not answer`); done(); });
+      out.once('error', ({ syscall }) => {
+        // Without a connection nothing left, so nobody can want money for it.
+        if (['getaddrinfo', 'connect'].includes(syscall)) row.usd = 0;
+        ended(row.status || 502);
+        this.#refuse(answer, 502, `${place.host} did not answer`);
+        done();
+      });
       out.once('response', (came) => {
         row.status = came.statusCode;
         if (came.statusCode >= 300) row.usd = 0;
@@ -228,6 +244,8 @@ export class WayOut {
           ended(came.statusCode);
           const { usage, ended: is_whole } = usedIn(Buffer.concat(parts).toString('utf8'));
           if (came.statusCode < 300 && came.complete && is_whole) row.usd = costs(usage);
+          // Given up on its way: what it was asked with is known, and the answer may have become as long as it was allowed.
+          else if (came.statusCode < 300 && usage?.input_tokens !== undefined) row.usd = Math.min(most, costs({ ...usage, output_tokens: asks.max_tokens, server_tool_use: { web_search_requests: searches } }));
           if (came.complete) answer.end(); else answer.destroy();
           done();
         });

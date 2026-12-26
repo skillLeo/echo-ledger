@@ -40,6 +40,8 @@ export function seenOf({ call, bytes }) {
       add(line, 'its proof: the line of the earlier call', proof?.quote === call.file.agreed.quote, proof ? `${proof.kind}, ${proof.at?.slice(0, 10) ?? 'no day'}` : 'no proof');
       const say = messages.find(({ type, data }) => type === 'say.text' && card && data.text && data.card_id === card.id);
       add(line, 'a sentence to say', say, say ? `${seconds(say.at_ms - line.end_ms)} after its end` : 'none');
+      // Where a model has no answer in time, or a wrong one, the relay takes the ready-made sentence, always the same for a price.
+      if (want.ready_made) add(line, 'a model wrote it', say && say.data.text !== want.ready_made, say ? (say.data.text === want.ready_made ? 'it is the ready-made one' : 'it is not the ready-made one') : 'none');
       const [went, closes] = [card && gone(card.id), rowOf(want.gone_after)];
       const again = cards.some((one) => card && one.topic?.id === card.topic?.id && one.at_ms > (went?.at_ms ?? Infinity));
       add(line, `the card goes with line ${want.gone_after}, and stays away`, went && went.at_ms >= closes?.final_at && !again, went ? `at ${seconds(went.at_ms)}, ${went.data.reason}${again ? ', and it came back' : ''}` : 'it stays');

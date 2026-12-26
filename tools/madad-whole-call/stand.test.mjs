@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { answersOf, looksOf, readCall, TEST_CALL } from './call.mjs';
 import { wayOf } from './checks.mjs';
 import { seenOf, seenTable } from './seen.mjs';
-import { keysIn, read, start, stop } from './stand.mjs';
+import { keysIn, modelsIn, read, start, stop } from './stand.mjs';
 import { companiesOf } from './way-out.mjs';
 
 const folders = [];
@@ -251,6 +251,12 @@ test('the script has what the plan of the first call has', () => {
   const said = (n) => looks.find(({ asks }) => asks.endsWith(lineOf(n).text.slice(0, 20)) || lineOf(n).text.startsWith(asks.split('"text":"')[1]));
   assert.deepEqual([8, 9, 10].map((n) => JSON.parse(said(n).writes).facts.map(({ f, topic }) => [f, topic])), [[['f1', 'website']], [['f2', 'website']], [['f2', 'website']]]);
   assert.ok(answersOf(call).length > looks.length);
+  // Its sentence is not the ready-made one, else nobody could tell them apart.
+  const { say, sees } = lineOf(8);
+  assert.equal(looks.find(({ asks }) => '{"about":"changed_since_agreed"}'.includes(asks)).writes, `${say.speak}\n${say.read}`);
+  assert.notEqual(say.speak, sees.card.ready_made);
+  // The relay shows only what its check lets through, and of this one the check's own tests say that it does.
+  assert.ok(readFileSync(new URL('../../services/madad-say/tests/good.txt', import.meta.url), 'utf8').split('\n').includes(`en|${say.speak}|ur|${say.read}`));
 });
 
 test('the model knows a line also as a real engine writes it, and takes no other line for it', () => {
@@ -283,7 +289,7 @@ function messagesOf(change = (rows) => rows) {
     add(end_ms + 1_000, 'line.settled', { line: line(n, { facts }) });
     if (n === 8) {
       add(end_ms + 1_010, 'check.card', { card: { id: 'card-1', check: 1, level: 'amber', title_key: 'check.price_changed', topic: { id: 'website' }, vars: { agreed: { value: 5000 }, now: { value: 4000 } }, proof: [{ kind: 'call', quote: call.file.agreed.quote, at: '2026-12-01T10:14:32+03:00' }], why: { line_id: 'l-8' } } });
-      add(end_ms + 1_020, 'say.text', { id: 'say-1', purpose: 'reply', text: 'We agreed 5,000 riyals.', card_id: 'card-1' });
+      add(end_ms + 1_020, 'say.text', { id: 'say-1', purpose: 'reply', text: lineOf(8).say.speak, card_id: 'card-1' });
     }
     if (n === 18) add(end_ms + 1_010, 'agreed.changed', { state: 'draft', items: [{ topic: { id: 'mobile-app' }, deal: { value: { value: 2000, unit: 'SAR' } } }, { topic: { id: 'website' }, deal: { value: { value: 5000, unit: 'SAR' } } }] });
     if (n === 10) add(end_ms + 1_010, 'check.gone', { card_id: 'card-1', reason: 'answered' });
@@ -319,7 +325,8 @@ test('each thing that does not come, or comes wrong, is said', () => {
     [without(({ type }) => type === 'agreed.changed'), /the deal/], [agreed((item) => ({ ...item, deal: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: 4000, unit: 'SAR' } } })), /the deal/],
     [without(card), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, vars: { agreed: { value: 4000 }, now: { value: 5000 } } } })), /amber card/],
     [only(card, ({ card: one }) => ({ card: { ...one, level: 'red' } })), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, proof: [] } })), /its proof/],
-    [without(({ type }) => type === 'say.text'), /sentence to say/],
+    [without(({ type }) => type === 'say.text'), /sentence to say/], [without(({ type }) => type === 'say.text'), /a model wrote it/],
+    [only(({ type }) => type === 'say.text', (data) => ({ ...data, text: lineOf(8).sees.card.ready_made })), /a model wrote it/],
     [without(({ type, data }) => type === 'check.gone' && data.card_id === 'card-1'), /stays away/],
     [(rows) => [...rows, { ...rows.find(card), at_ms: 90_000 }], /stays away/],
     [strange(6), /no card$/], [strange(15), /no card$/], [strange(14), /nobody asked for/],
@@ -330,6 +337,13 @@ test('each thing that does not come, or comes wrong, is said', () => {
     [without(({ type }) => type === 'call.state'), /call is over/],
   ];
   for (const [change, what] of cases) assert.ok(missing(change).some((one) => what.test(one)), `${what}: ${missing(change).join('; ')}`);
+});
+
+test('what each model was asked stands in one row, with its speed and why it gave no answer', () => {
+  const number = (engine, job, more) => ({ week: '2026-12-21', language: 'en', engine, job, tries: 1, within_1200: 1, within_2500: 1, no_timeout: 0, no_refused: 0, cost_micro_usd: 100, ...more });
+  const rows = modelsIn({ madad_numbers: [number('groq-whisper', 'ear2'), number('claude-haiku-5-5', 'checks', { tries: 9, within_1200: 6, within_2500: 6, no_timeout: 2, no_refused: 1 }), number('claude-haiku-5-5', 'checks', { language: 'ar' }), number('claude-opus-5-5', 'answers', { within_1200: 0 })] });
+  assert.deepEqual(rows, [['claude-haiku-5-5', 'checks', '10 asked', '7 within 1.2 s, 7 within 2.5 s', 'no answer: 2 timeout, 1 refused', '$0.0002'], ['claude-opus-5-5', 'answers', '1 asked', '0 within 1.2 s, 1 within 2.5 s', '', '$0.0001']]);
+  assert.deepEqual(modelsIn({ madad_numbers: [number('groq-whisper', 'ear2')] }), []);
 });
 
 test('what the app says at the end of its way to the relay is read number by number', () => {

@@ -161,6 +161,44 @@ test('the money stops the model before it is asked, and a no of the company cost
   assert.deepEqual([asked.length, way.usd()], [1, 0]);
 });
 
+test('a question that never left costs nothing', async () => {
+  // Nobody listens at this port: the connection is refused.
+  const closed = await new Promise((done) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => done(port)); }); });
+  await open({ keys: MODEL_KEYS, ask: at(closed) });
+  for (const n of [1, 2, 3]) assert.equal((await send('POST', '/v1/messages', question({ model: 'claude-opus-5-5', max_tokens: 1_000 }))).status, 502, `${n}`);
+  assert.deepEqual([asked.length, way.usd()], [3, 0]);
+});
+
+test('a question that is given up after it began costs what it was asked with, and the longest answer', async () => {
+  let gone;
+  const left = new Promise((done) => { gone = done; });
+  await open({ keys: MODEL_KEYS, ask: await company((response) => {
+    response.once('close', gone).writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(event({ type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 1 } } }));
+  }) });
+  const { body, headers } = question({ model: 'claude-opus-5-5', max_tokens: 1_000, stream: true, system: 'x'.repeat(20_000) });
+  const stop = new AbortController();
+  const answer = await fetch(`http://127.0.0.1:${way.port}/v1/messages`, { method: 'POST', body, headers, signal: stop.signal });
+  await answer.body.getReader().read();
+  stop.abort();
+  await left;
+  for (let i = 0; i < 100 && way.usd() > 0.021; i++) await new Promise((soon) => setTimeout(soon, 10));
+  assert.ok(Math.abs(way.usd() - (10 * 4 + 1_000 * 20) / 1e6) < 1e-9, `${way.usd()}`);
+});
+
+test('the models never use up the money of the captions', async () => {
+  await open({ keys: MODEL_KEYS, most_usd: 0.1, ask: await company((response) => response.destroy()) });
+  const big = () => send('POST', '/v1/messages', question({ model: 'claude-opus-5-5', max_tokens: 1_000 }));
+  const said = [];
+  for (let i = 0; i < 6; i++) said.push((await big()).status);
+  assert.deepEqual(said, [502, 502, 402, 402, 402, 402], 'broken off, each counts its two cents, up to the half of it');
+  assert.ok(way.usd() <= 0.05);
+  // The live ear and the second one go on.
+  way.ask = at(far.port);
+  assert.equal((await send('POST', '/v1/transcribe', clip())).status, 200);
+  assert.equal((await speak((await lend()).json.api_key)).text, 'from far away');
+});
+
 test('a model without a known price, or an answer without an end, is not asked for', async () => {
   await open({ keys: MODEL_KEYS });
   for (const more of [{ model: 'claude-of-tomorrow' }, { model: '__proto__' }, { max_tokens: undefined }, { max_tokens: -1 }]) assert.equal((await send('POST', '/v1/messages', question(more))).status, 400, JSON.stringify(more));

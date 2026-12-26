@@ -5,9 +5,9 @@ declare(strict_types=1);
 /*
 | Makes the database of a pretend call: one person on the Pro plan with a paired computer, a project with its names, every
 | switch a translated and checked call needs, and the keys. Reads a JSON object on standard input ({"relay_secret", "project",
-| "names", "ears", "file", "password"}) and prints one: what the app knows after it was paired. With a "file" the checks are open
-| too, and the project knows what an earlier call agreed on. "ears" are the engines that hear a line again. With a "password"
-| the person can sign in from an app. All of it is invented.
+| "names", "ears", "file", "model", "password"}) and prints one: what the app knows after it was paired. With a "file" the
+| project knows what an earlier call agreed on. With a file, or with "model", a model checks, translates and writes sentences.
+| "ears" are the engines that hear a line again. With a "password" the person can sign in from an app. All of it is invented.
 */
 
 use App\Enums\SessionStatus;
@@ -87,11 +87,23 @@ $project = Client::query()->create(['workspace_id' => $workspace->id, 'user_id' 
 $project->keyterms()->createMany(array_map(static fn (string $name): array => ['term' => $name], $asked['names']));
 
 $file = $asked['file'] ?? null;
-if ($file !== null) {
+if ($file !== null || ($asked['model'] ?? false)) {
+    // What a call asks a model for, each with the models and the numbers that its row begins with (config/madad.php).
     $companies->saveKey('anthropic', 'pretend-anthropic-key-for-calls', null);
-    $engines->set('claude-haiku-5-5', true, 1_200, $user->id);
-    app(AiSteps::class)->set('first_look', true, 1_200, 1_000, 15, $user->id);
-
+    $steps = app(AiSteps::class);
+    foreach (['first_look', 'translation', 'sentence'] as $kind) {
+        ['timeout_ms' => $time, 'most_asks' => $asks, 'most_cents' => $cents] = $steps->usual($kind);
+        foreach ($steps->row($kind)['models'] as $model) {
+            $engines->set($model, true, $time, $user->id);
+        }
+        $steps->set($kind, true, $time, $asks, $cents, $user->id);
+    }
+    if ($missing = array_filter(array_map($steps->missing(...), ['first_look', 'translation', 'sentence']))) {
+        fwrite(STDERR, 'a model cannot be asked: '.json_encode($missing));
+        exit(1);
+    }
+}
+if ($file !== null) {
     // A call of three weeks ago, or of the day that is named, in which both sides said yes to each price, and the person said
     // "Right" to it later.
     $then = isset($file['on']) ? now()->setDateTimeFrom($file['on'].' 10:00') : now()->subWeeks(3);
