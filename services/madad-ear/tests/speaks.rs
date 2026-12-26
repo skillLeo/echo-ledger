@@ -15,7 +15,7 @@ fn line(side: Side, what: &str) -> End {
         "ar" => "كان السعر سبعة ريال",
         "ur" => "نمائش لاہور میں ہفتے کو ہے",
         // As good in one language as in the other.
-        "both" => "سامان دکان تحت",
+        "both" => "سامان نماز تحت",
         _ => "one two three",
     };
     let conf = if mark.contains('%') { Value::Null } else { json!(if mark.contains('?') { BADLY - 0.01 } else { BADLY }) };
@@ -90,8 +90,8 @@ const ROWS: [(Option<&str>, bool, &str, &str, &str); 51] = [
     (Some("ur"), true, "ur=ar ur=ar ur=ar", "3 open", "the letters of Arabic, though the engine calls it Urdu"),
     (Some("en"), true, "en=ar en=ur en=both", "3 open", "no letter of English"),
     (Some("ar"), true, "-%=ur -%=ur -%=ur", "3 open", "the letters count also when the engine says nothing else"),
-    (Some("ar"), true, "ar=ar ar=ar ar=both ar=ar", "", "Arabic in its own letters is right"),
-    (Some("ur"), true, "ur=ur ur=both ur=ur ur=ur", "", "Urdu too"),
+    (Some("ar"), true, "ar=both ar=ar ar=both ar=both ar=both", "", "Arabic in its own letters is right, and so are words that both write alike"),
+    (Some("ur"), true, "ur=ur ur=both ur=both ur=both ur=ur", "", "Urdu too"),
     (Some("ar"), true, "ur ur ar=ar ur ur", "", "one line in the picked language starts the count again"),
     (Some("ar"), true, "en en en en en en", "", "English behind the wall is no other language, people mix"),
     (Some("ar"), true, "ur en ur en ur", "5 open", "it neither counts nor starts the count again"),
