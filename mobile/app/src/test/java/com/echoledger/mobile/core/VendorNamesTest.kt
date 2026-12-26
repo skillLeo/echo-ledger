@@ -34,7 +34,6 @@ class VendorNamesTest {
         // The Free plan with minutes: the key takes over once they are used up (2.0.0-cw).
         "Your Groq key ending in {} is saved. ",
         "free Groq key. It takes two minutes:",
-        "Your own Groq key is used until {}.",
         "1. Open console.groq.com and sign in (free).",
         "Open console.groq.com",
         "https://console.groq.com/keys",

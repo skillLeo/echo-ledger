@@ -394,7 +394,7 @@ private fun ThisMonth(plan: PlanState, onOpenKey: () -> Unit) {
                 PlanFormat.limit("monthly_minutes", minutes.used, minutes.limit),
                 f,
                 when {
-                    f != null && f >= 1f && plan.goesOnWithOwnKey -> "Your own Groq key is used until $reset."
+                    f != null && f >= 1f && plan.goesOnWithOwnKey -> "Your own key is used until $reset."
                     f != null && f >= 1f -> "Transcription is paused until $reset."
                     f != null && f >= 0.8f -> "You've used $pct% of your minutes. They reset on $reset."
                     else -> "Resets $reset"
