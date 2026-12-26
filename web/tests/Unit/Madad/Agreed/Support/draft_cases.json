@@ -1291,6 +1291,68 @@
     "problems": [
      "stop the words speak to Madad"
     ]
+   },
+   {
+    "id": "E34",
+    "name": "a no that answers the other one, and then a price of their own",
+    "call": {
+     "day": "2027-01-05",
+     "private": [],
+     "lines": {
+      "a": {
+       "side": "them",
+       "lang": "en",
+       "text": "No, I do not agree, the website is 1,000 riyals."
+      }
+     }
+    },
+    "point": {
+     "lang": "en",
+     "text": "Website",
+     "value": {
+      "money": 100000,
+      "unit": "SAR"
+     },
+     "proof": [
+      [
+       "a",
+       "No, I do not agree, the website is 1,000 riyals"
+      ]
+     ]
+    },
+    "problems": []
+   },
+   {
+    "id": "E35",
+    "name": "a not that belongs to another thing of the same sentence",
+    "call": {
+     "day": "2027-01-05",
+     "private": [],
+     "lines": {
+      "a": {
+       "side": "them",
+       "lang": "en",
+       "text": "I can't include the hosting, the website is 5,000 riyals."
+      }
+     }
+    },
+    "point": {
+     "lang": "en",
+     "text": "Website",
+     "value": {
+      "money": 500000,
+      "unit": "SAR"
+     },
+     "proof": [
+      [
+       "a",
+       "I can't include the hosting, the website is 5,000 riyals"
+      ]
+     ]
+    },
+    "problems": [
+     "stop a 'not' was lost"
+    ]
    }
   ]
  }

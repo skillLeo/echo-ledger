@@ -239,6 +239,35 @@ it('tells only the owner when better words say another price later, and changes 
         ->and([$this->writer->asked, $this->second->asked])->toBe([1, 1]);
 });
 
+it('reads the call somebody waits for before the older ones of the same person', function () {
+    $file = readJobFile();
+    $old = [readJobCall($file, call: ['started_at' => now()->subDays(3)]), readJobCall($file, call: ['started_at' => now()->subDays(2)])];
+    $w = readJobCall($file, DRAFT_CALL);
+    draftWanted($w);
+    draftRun();
+
+    expect(draftSeen($w)['state'])->toBe('ready')->and($this->model->asked)->toBe(1)->and($this->model->lines)->toBe([4])
+        ->and(array_map(fn (array $one): ?string => readJobSource($one)->state, $old))->toBe(['waiting', 'waiting']);
+
+    // Nobody reads it a second time, and the older ones have their turn.
+    readJobRun();
+    expect($this->model->asked)->toBe(3)->and(readJobSource($w)->tries)->toBe(1);
+});
+
+it('does not ask a busy company again and again while older calls wait', function () {
+    $file = readJobFile();
+    readJobCall($file, call: ['started_at' => now()->subDays(3)]);
+    $w = readJobCall($file, DRAFT_CALL);
+    $this->model->during = fn () => throw new NotRead('busy', later: true, asked: false);
+    draftWanted($w);
+    $from = now();
+    draftRun(6);
+    expect($this->model->asked)->toBeLessThanOrEqual(1 + (int) ceil($from->diffInMinutes(now()) / 5));
+    $this->model->during = null;
+    draftRun(60);
+    expect(draftSeen($w)['state'])->toBe('ready');
+});
+
 it('waits for the words of the call, and gives up a day later', function () {
     $w = draftCall();
     $w['transcript']->update(['status' => 'pending']);

@@ -128,6 +128,9 @@ final class PageDrafts
      */
     public static function callChanged(CaptureSession $session): void
     {
+        if (! self::isOpen()) {
+            return; // A page that stays behind is shown to nobody ([of]) and goes with its call.
+        }
         if ($session->wasChanged('client_id')) {
             self::afterwards($session->id, static fn (string $id) => ClientPageDraft::query()->withoutGlobalScopes()->where('capture_session_id', $id)->delete());
         } elseif (array_keys($session->getChanges()) === ['updated_at'] || $session->wasChanged('final_provider')) {
@@ -135,10 +138,18 @@ final class PageDrafts
         }
     }
 
+    /** Somebody has the pages: while nobody has, saving a call costs not one question more (as ReadForFacts::isOpen). */
+    private static function isOpen(): bool
+    {
+        $rule = config('madad.open') === true ? app(InterfaceFlags::class)->rules()[InterfaceFlags::MD_PAGE] ?? null : null;
+
+        return $rule !== null && (InterfaceFlags::availabilityOf($rule) === 'everyone' || $rule->percent > 0 || ($rule->user_ids ?? []) !== [] || ($rule->workspace_ids ?? []) !== []);
+    }
+
     /** One look at the words of a call that has a page. */
     private static function look(string $recordingId): void
     {
-        if (config('madad.open') === true) {
+        if (self::isOpen()) {
             self::afterwards($recordingId, static function (string $id): void {
                 $draft = ClientPageDraft::query()->withoutGlobalScopes()->where('capture_session_id', $id)->whereIn('state', ['waiting', 'written', 'ready'])->value('id');
                 $draft === null ? null : MakePageDraftJob::dispatch($draft);

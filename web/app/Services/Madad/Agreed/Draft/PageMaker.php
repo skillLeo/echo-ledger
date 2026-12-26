@@ -73,6 +73,7 @@ final class PageMaker
     public function __construct(
         private readonly PageDrafts $drafts,
         private readonly ReadForFacts $reading,
+        private readonly CallReader $calls,
         private readonly Paying $paying,
         private readonly PageWriter $writer,
         private readonly SecondReader $second,
@@ -166,7 +167,13 @@ final class PageMaker
             $draft->fill(['reason' => 'asked'])->save();
         }
         if ($is !== 'read') {
-            $this->reading->next($world['file']->id, (int) $world['file']->workspace_id, (int) $world['owner']->id);
+            $next = $world['door']->nextToRead();
+            if ($next !== null && ($next['edited'] || ($next['recording_id'] ?? null) === $world['session']->id)) {
+                $this->reading->next($world['file']->id, (int) $world['file']->workspace_id, (int) $world['owner']->id);
+            } elseif ($next !== null && $state() === 'waiting' && $this->calls->read($world['door'], $world['file'], $world['owner'], $world['session'], $transcript, null) !== null) {
+                // Older calls of this person wait too, and this one is the one somebody looks at. It got no answer: not again at once.
+                return self::LATER;
+            }
 
             // The next step begins with what was just learned: the topics have their names only now.
             return $state() === 'read' ? 0 : self::SOON;

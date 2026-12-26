@@ -19,6 +19,7 @@ use App\Jobs\MakeAssistReportJob;
 use App\Jobs\MakeAutoTitleJob;
 use App\Jobs\MakeCallNotesJob;
 use App\Jobs\MakeNameFormsJob;
+use App\Jobs\MakePageDraftJob;
 use App\Jobs\MakeSuggestedFixesJob;
 use App\Jobs\MakeTranscriptViewsJob;
 use App\Jobs\ProcessFreemiusWebhookJob;
@@ -115,6 +116,7 @@ final class DeployPreflight
         MakeAiExportJob::class => MakeAiExportJob::QUEUE,
         MakeTranscriptViewsJob::class => MakeTranscriptViewsJob::QUEUE,
         ReadForFactsJob::class => ReadForFactsJob::QUEUE,
+        MakePageDraftJob::class => ReadForFactsJob::QUEUE,
     ];
 
     /**
