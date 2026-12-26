@@ -626,6 +626,10 @@ impl Call {
             self.file_changed();
         }
         self.checks.allow(self.claims.allows(Right::Checks));
+        if !self.claims.allows(Right::Checks) && self.close_names() {
+            // The app hears that they are gone.
+            self.names_known = true;
+        }
         self.checks.file_has_changed(self.claims.pack_v);
         self.agreed.allow(self.claims.allows(Right::Agreed));
         let of_call = self.claims.allows(Right::Checks);
@@ -719,12 +723,25 @@ impl Call {
     /// The names of the open file, as our user wrote and corrected them: a second engine, a listen again and a translation
     /// know them from the next line on. The first engine gets the same names from the server.
     fn name_file(&mut self, pack: &str) {
-        if let Some(file_id) = self.file.file_id().map(str::to_owned) {
+        // The right to the file can go while its pack is on its way.
+        let file_id = self.file.file_id().filter(|_| self.claims.allows(Right::Checks));
+        if let Some(file_id) = file_id.map(str::to_owned) {
             let names = pack::names(pack, "en").unwrap_or_default();
             self.named_by.by_file(file_id, names);
             self.join_names();
             self.names_known = true;
         }
+    }
+
+    /// The names of the file go, and those of the app stay. False: there were none.
+    fn close_names(&mut self) -> bool {
+        let were_there = self.named_by.close_file();
+        if were_there {
+            // First they go, whether there is room for a new list or not.
+            self.names = Arc::new(Names::none(&self.held));
+            self.join_names();
+        }
+        were_there
     }
 
     /// Makes one list of the names of the app and of the file. Without room for it the call goes on with the names it has.
@@ -759,11 +776,7 @@ impl Call {
     /// is told every step, before anything else happens; then the pack of the new file is asked for. What a second engine
     /// heard stays: it is what was said. The names of the old file go at once: nobody listens for them in the call of another.
     fn file_changed(&mut self) {
-        if self.named_by.close_file() {
-            // First they go, whether there is room for a new list or not.
-            self.names = Arc::new(Names::none(&self.held));
-            self.join_names();
-        }
+        self.close_names();
         for file_id in self.file.steps() {
             self.names_known = file_id.is_none();
             self.checks.file(file_id);

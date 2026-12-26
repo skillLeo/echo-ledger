@@ -1398,10 +1398,11 @@ it passes on.
     says that there are none. The same list is not sent twice in a row on one connection.
   - On a new connection the app keeps the list it has of the same file until the relay's comes, so that no line in between is without a check.
     Once the relay knows the names (the pack is there, or the file is gone) it sends the list on every connection, also an empty one: names
-    that went meanwhile do not stay. A new record begins without a list.
+    that went meanwhile do not stay. When a new ticket takes the right `checks` away in the call, the names of the file go at once, and the
+    message says so. A new record begins without a list.
   - No such message means that this relay knows of none (yet): a call without a file, a pack that is on its way or cannot be had, a ticket
     without the right `checks`, or a relay before this.
-  - `file_id` is the file whose names are among them; missing: no file is open here, and they are only the app's own. When our user has picked
+  - `file_id` is the file whose names are among them; missing: no file is open here or its names may not be used, and they are only the app's own. When our user has picked
     another file by now, the app drops the message; the names of the old one go in the app at once, also while the relay is away. The list
     is for the app's own checks: it goes to no window, no web page, no snapshot and no log.
 

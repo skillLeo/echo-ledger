@@ -271,6 +271,40 @@ async fn a_ticket_without_the_checks_brings_no_names_and_all_is_as_before() {
     assert_eq!((told(&mut app), marks(&app)), (vec![], vec![]));
 }
 
+/// The right goes in the middle of the call: the names go with everything else that was known of the file, also those of a pack
+/// that is still on its way. With the right they come again.
+#[tokio::test]
+async fn when_the_right_to_the_checks_goes_in_a_call_the_names_of_the_file_go_too() {
+    let without = |n| CallClaims { file_id: Some("p_1".into()), file_v: Some(1), n, ..claims(&["ear2"], CALL, "user-1") };
+    let again = |n| CallClaims { file_v: Some(1), ..with_file(n, "p_1") };
+    let (relay, files) = world().await;
+    files.has("p_1", zentrix());
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
+    app.pass(SOON).await;
+    assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, ["Zentrix"]);
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
+
+    app.renew(&without(2)).await;
+    app.pass(SOON).await;
+    assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, [""; 0]);
+    assert_eq!(told(&mut app), [(None, String::new())]);
+
+    app.renew(&again(3)).await;
+    app.pass(SOON).await;
+    assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, ["Zentrix"]);
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
+
+    let (relay, files) = world().await;
+    files.has("p_1", zentrix());
+    files.takes_ms.store(1_000, Ordering::SeqCst);
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
+    app.pass(100).await;
+    app.renew(&without(2)).await;
+    app.pass(1_100).await;
+    assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, [""; 0]);
+    assert_eq!(told(&mut app), []);
+}
+
 #[tokio::test]
 async fn the_names_of_the_app_and_of_the_file_count_together_each_once() {
     let (relay, files) = world().await;
