@@ -1706,9 +1706,15 @@ fn a_number_a_second_later_is_another_one() {
         ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals, |2600 let me check, |3400 7000 riyals.", open, open),
         ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals, |2600 no, sorry, |3400 7000.", open, open),
         ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 or let us say |3400 4500.", open, open),
-        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 وبعد ذلك للمحل |3400 900.", clear, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and hold on |3400 7000.", open, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and I meant |3400 7000.", open, open),
+        ("en", "The price is 5000 riyals.", "|300 The price is |900 5000 riyals |2600 and let me see |3600 900 riyals.", open, open),
+        ("en", "It takes 1 year.", "|300 It takes |900 1 year. |2600 Let's say and |3400 6 months.", open, open),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 وخلني أشوف |3400 900 ريال.", open, open),
+        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور میرا مطلب |3400 7000۔", open, open),
+        ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |2600 والباقي |3400 900.", clear, open),
         ("ar", "السعر 5000 ريال.", "|300 السعر |900 5000 ريال |3000 و900.", open, open),
-        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور اس کے علاوہ |3600 900۔", clear, open),
+        ("ur", "قیمت 5000 روپے ہے۔", "|300 قیمت |900 5000 روپے ہے |2600 اور باقی |3400 900۔", clear, open),
     ] {
         let place = said_at(lang, line, Some((20_600, 21_000)));
         let plain = without_times(third);
@@ -1779,4 +1785,68 @@ fn without_times_to_trust_the_words_decide() {
     }
     let third = "|0 The price is 5000 riyals |2300 for all of it.";
     assert_eq!(ends(&said_at("en", line, None), third, 0).0, State::Clear, "nobody knows when it was said");
+}
+
+/// Nobody can list what people say when they correct a number. So the words here mean nothing at all: up to three of them, with an "and" or without
+/// one, with times or without, and the first number is never clear when another one of its sort and size stands behind them.
+#[test]
+fn whatever_words_stand_between_a_second_number_takes_the_yes_away() {
+    let mut wrong = Vec::new();
+    let mut tried = 0;
+    let of_all: [(&str, &str, [&str; 3], &[(&str, &str, &str)]); 3] = [
+        ("en", "and", ["blorp", "zint", "wemmy"], &[
+            ("The price is", "5000 riyals", "7000 riyals"),
+            ("The price is", "5000 riyals", "7000"),
+            ("The price is", "5000", "7000"),
+            ("The price is", "5000 riyals", "900 riyals"),
+            ("I can pay", "15 percent", "50 percent"),
+            ("It takes", "2 years", "3 years"),
+            ("We meet at", "5 pm", "6 pm"),
+            ("We meet on", "Monday", "Tuesday"),
+            ("We come on", "March 15", "March 16"),
+        ]),
+        ("ar", "و", ["زلمبو", "الطرخوش", "كنبوط"], &[
+            ("السعر", "5000 ريال", "7000 ريال"),
+            ("السعر", "5000 ريال", "7000"),
+            ("السعر", "5000 ريال", "900 ريال"),
+            ("أدفع", "15 بالمئة", "50 بالمئة"),
+            ("المدة", "2 سنة", "3 سنوات"),
+            ("نلتقي يوم", "الاثنين", "الثلاثاء"),
+        ]),
+        ("ur", "اور", ["زلمبو", "ٹرخوش", "کنبوط"], &[
+            ("قیمت ہے", "5000 روپے", "7000 روپے"),
+            ("قیمت ہے", "5000 روپے", "7000"),
+            ("قیمت ہے", "5000 روپے", "900 روپے"),
+            ("میں دوں گا", "15 فیصد", "50 فیصد"),
+            ("مدت ہے", "2 سال", "3 سال"),
+            ("ہم ملیں گے", "پیر", "منگل"),
+        ]),
+    ];
+    for (lang, and, nonsense, rows) in of_all {
+        for (before, first, second) in rows {
+            let place = said_at(lang, &format!("{before} {first}."), Some((20_600, 21_000)));
+            for many in 0..=3 {
+                for with_and in [false, true] {
+                    let mut between = nonsense[..many].join(" ");
+                    if with_and {
+                        // In Arabic the "and" stands on the next word.
+                        between = if lang == "ar" { format!("و{between}") } else { format!("{and} {between}") };
+                    }
+                    let glue = if lang == "ar" && with_and && many == 0 { "" } else { " " };
+                    for third in [
+                        format!("{before} {first} {between}{glue}{second}."),
+                        format!("{before} {first}, {between}{glue}{second}."),
+                        format!("|100 {before} |900 {first} |2500 {between}{glue}{second}."),
+                    ] {
+                        tried += 1;
+                        let (state, texts) = ends(&place, &third, 0);
+                        if state == State::Clear {
+                            wrong.push(format!("{lang} {third}: {texts:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
 }

@@ -855,6 +855,11 @@ fn is_like_a_unit(word: &str, lang: &str) -> bool {
     small.map(|coin| fold(&coin, lang)).any(|coin| coin == word) || units.into_iter().chain(numbers).any(is_alike)
 }
 
+/// A price with its coin, or a percent: no piece of another number.
+fn is_whole_price(number: &Fact) -> bool {
+    number.kind == "percent" || number.kind == "amount" && number.unit.is_some() && number.value.num().is_some_and(|value| value >= 100.0)
+}
+
 /// Whether two numbers beside each other are two for sure, because each counts something else: "5000 riyals for 12 months", "4000 and 3 shops". Not
 /// "5000 riyals and 900", "1 year and 6 months", "100 and 20 days", "at 5 and 30 minutes".
 fn are_two(first: &Counted<'_>, second: &Counted<'_>, words: &[Token], lang: &str) -> bool {
@@ -862,13 +867,11 @@ fn are_two(first: &Counted<'_>, second: &Counted<'_>, words: &[Token], lang: &st
     let is_parted = between.iter().any(|word| is_one_of(PARTS, word, lang));
     let behind = words.get(second.at.end..).unwrap_or_default();
     let (one, two) = (first.number.value.num(), second.number.value.num());
-    // Two whole prices, each with its coin, and an "and" with something new between them: "5000 riyals and the deposit is 900 riyals". Without an
-    // "and" the second one stands in place of the first ("5000 dirhams, let me check, 7000 dirhams"), unless it names
-    // something new: "900 riyals, the salary 2,000 riyals".
-    let is_price = |of: &Counted<'_>| of.number.kind == "percent" || of.number.kind == "amount" && of.number.unit.is_some() && of.number.value.num().is_some_and(|value| value >= 100.0);
-    let is_new = between.iter().any(|word| is_and(word, lang)) || names_something_new(words, first.at.end..second.at.start, lang);
-    let is_open = between.iter().all(|word| joins(word, lang)) || turned(between, false, lang).is_some() || between.iter().any(|word| is_or(word, lang));
-    if is_price(first) && is_price(second) && is_new && !is_open {
+    // Two whole prices, each with its coin, and the second one is that of something new: "5000 riyals and the deposit is 900 riyals". Everything
+    // else stands in place of the first one ("5000 dirhams, let me check, 7000 dirhams").
+    let is_open = turned(between, false, lang).is_some() || between.iter().any(|word| is_or(word, lang));
+    let is_new = names_something_new(words, first.at.end..second.at.start, lang);
+    if is_whole_price(first.number) && is_whole_price(second.number) && is_new && !is_open {
         return true;
     }
     match (first.of(between, false, lang), second.of(behind, is_parted, lang)) {
@@ -887,19 +890,31 @@ fn ends_before(word: &Token) -> bool {
     word.gap.contains(['.', '?', '!', '؟', '۔'])
 }
 
-/// "The", also on the word itself in Arabic.
-fn is_the(word: &Token, lang: &str) -> bool {
-    word.word == "the" || lang == "ar" && word.word.starts_with("ال") && word.word.chars().count() > 3
+/// What has a price of its own beside the price that is spoken about. Only what stands here parts two numbers of one sort: nobody can list what
+/// people say when they correct a number. A word that is missing costs a red line for nothing, and never makes a wrong number clear. So no word
+/// for the price itself belongs here (price, cost, amount, total).
+const PRICED: &[&str] = &[
+    "deposit", "salary", "salaries", "rent", "fee", "commission", "tax", "vat", "insurance", "installation", "delivery", "shipping", "transport", "maintenance", "repair", "rest", "remaining", "remainder", "discount", "bonus", "penalty", "advance", "license", "visa",
+    "عربون", "راتب", "رواتب", "إيجار", "عمولة", "ضريبة", "تأمين", "تركيب", "توصيل", "شحن", "صيانة", "تصليح", "باقي", "متبقي", "خصم", "رسوم", "قسط", "غرامة", "رخصة", "سالري", "ديبوزت",
+    "ایڈوانس", "تنخواہ", "سیلری", "کرایہ", "کرائے", "فیس", "ٹیکس", "کمیشن", "ڈپازٹ", "ڈپوزٹ", "بیعانہ", "انشورنس", "مرمت", "ڈیلیوری", "باقی", "بقایا", "ڈسکاؤنٹ", "جرمانہ",
+    "tankhwah", "kiraya", "baqi", "bayana",
+];
+
+/// The thing of [`PRICED`] that this word names: also of many, and with an Arabic "and", "the" or "for" on it.
+fn priced(word: &Token, lang: &str) -> Option<&'static str> {
+    let without = |word: &str, before: &[&str]| -> Vec<String> { std::iter::once(word).chain(before.iter().filter_map(|one| word.strip_prefix(&fold(one, lang)))).map(str::to_owned).collect() };
+    let forms: Vec<String> = match lang {
+        "ar" => without(&word.word, &["و"]).iter().flat_map(|word| without(word, &["ال", "لل", "بال", "ل", "ب"])).collect(),
+        "en" => std::iter::once(word.word.as_str()).chain(word.word.strip_suffix('s')).map(str::to_owned).collect(),
+        _ => vec![word.word.clone()],
+    };
+    PRICED.iter().find(|known| forms.contains(&fold(known, lang))).copied()
 }
 
-/// Whether these words have a "the" with something that was not named before them: "5000 riyals, the salary 2000 riyals". Not "the price is 5000
-/// riyals, the price is 7000 riyals". An hour ("الساعة") is nothing new.
+/// Whether these words name something with a price of its own that was not named before them. Not "the rent is 5000 riyals, the rent is 7000".
 fn names_something_new(words: &[Token], between: Range<usize>, lang: &str) -> bool {
-    let is_named = |word: &Token| words[..between.start].iter().any(|before| before.word == word.word) || is_one_of(&["الساعة", "اليوم", "الحين", "الآن"], word, lang);
-    between.clone().any(|k| {
-        let its = if lang == "ar" && words[k].word != "the" { k..k + 1 } else { k + 1..between.end };
-        is_the(&words[k], lang) && !its.is_empty() && !words[its].iter().any(is_named)
-    })
+    let is_named = |thing: &str| words[..between.start].iter().any(|word| priced(word, lang) == Some(thing));
+    words[between.clone()].iter().filter_map(|word| priced(word, lang)).any(|thing| !is_named(thing))
 }
 
 /// The numbers near `at`, before it and behind it.
@@ -947,20 +962,20 @@ fn numbers_on_side((text, words, times): (&str, &[Token], Option<&Times>), at: &
         let is_clear = !between.clone().any(|k| facts.iter().any(|fact| is_number(fact) && !is_pause(fact) && covers(fact, &words[k])));
         let turned = turned(&words[between.clone()], is_over, lang).filter(|_| is_clear);
         let (it, this) = (Counted { number: &number, at: its.clone() }, Counted { number: own, at: at.clone() });
-        // "And for the rest 900" a second later is a number of its own. "And 900" is not, however slowly somebody speaks.
-        let has_words = || between.clone().any(|k| !is_joining(k)) && !between.clone().any(|k| is_or(&words[k], lang));
-        let is_later = times.is_some_and(|times| times.are_apart(at, &its)) && (and.is_some() || is_over) && turned.is_none() && has_words();
-        let is_another = is_later || if is_behind { are_two(&this, &it, words, lang) } else { are_two(&it, &this, words, lang) };
+        // "And for the rest 900" a second later is a number of its own, also without a coin. "And 900" and "hold on, 900" are not, however slowly
+        // somebody speaks.
+        let is_new = names_something_new(words, between.clone(), lang);
+        let is_later = is_new && turned.is_none() && !between.clone().any(|k| is_or(&words[k], lang)) && times.is_some_and(|times| times.are_apart(at, &its));
+        // Before it stands another whole price: "the deposit is 900 riyals and the price is 5000 riyals". Whatever was said first, this one came last.
+        let is_first = || !is_behind && is_whole_price(&number) && is_whole_price(own) && turned.is_none() && between.clone().any(|k| !is_joining(k)) && !between.clone().any(|k| is_or(&words[k], lang));
+        let is_another = is_later || is_first() || if is_behind { are_two(&this, &it, words, lang) } else { are_two(&it, &this, words, lang) };
         let is_alike = sort(&number) == sort(own);
         // "5000 dirhams, let me see, 7000": nobody can list what people say when they correct a number. One with its own coin is often another price.
         // It counts nothing and is no "4" beside 4,200.
         let is_size = || number.value.num().zip(own.value.num()).is_none_or(|(one, two)| one * 20.0 >= two && two * 20.0 >= one);
         let is_bare = || number.kind == "number" && number.unit.is_none() && it.of(words.get(its.end..).unwrap_or_default(), false, lang) == Of::Unknown;
-        // One behind it with its own coin, an hour or a day too, when no "and" begins something new: whatever the words between are, it is a
-        // correction. Before it stands what was corrected, and this one is what counts.
-        let is_whole = || number.unit.is_some() && number.kind != "duration" || number.kind == "percent" || !is_number(&number);
-        let is_until = || between.clone().any(|k| is_one_of(PARTS, &words[k], lang));
-        let is_in_its_place = is_behind && is_alike && !is_another && !is_over && is_clear && is_size() && !between.clone().any(|k| is_and(&words[k], lang)) && is_whole() && !is_until() && !names_something_new(words, between.clone(), lang);
+        // One of the same sort and size behind it, whatever the words between are, is a correction, unless they name something new.
+        let is_in_its_place = is_behind && is_alike && !is_another && !is_new && !is_over && is_clear && is_size();
         let more = if is_in_its_place || is_alike && !is_another && !is_over && is_clear && is_bare() && is_size() { 3 } else { 1 };
         // "5 pm, make it 6 pm", "Monday or Tuesday".
         let has_or = is_clear && between.clone().any(|k| is_or(&words[k], lang));

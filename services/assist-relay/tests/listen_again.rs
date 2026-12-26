@@ -2207,6 +2207,30 @@ async fn a_correction_in_any_words_takes_the_yes_away() {
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے، غلطی ہو گئی، 7000 روپے۔"),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے، رکیں ذرا، 7000 روپے۔"),
         ("ur-Latn", "Qeemat 5000 rupay hai.", "5000", "Qeemat 5000 rupay hai, ruko zara, 7000 rupay."),
+        // With an "and" or a "the" that names nothing new.
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، والله 7000 درهم."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، المفروض 7000 درهم."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، والصحيح 7000 درهم."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، المجموع 7000 درهم."),
+        ("ar", "أدفع 15 بالمئة.", "15", "أدفع 15 بالمئة، والله 50 بالمئة."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and I meant 7000 dirhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and finally 7000 dirhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, the total 7000 dirhams."),
+        ("en", "I can pay 15 percent.", "15", "I can pay 15 percent and I meant 50 percent."),
+        ("en", "We meet on Monday.", "Monday.", "We meet on Monday and I meant Tuesday."),
+        ("ur-Latn", "Qeemat 5000 rupay hai.", "5000", "Qeemat 5000 rupay hai aur sahi 7000 rupay."),
+        // Nothing in the words says that this one is none.
+        ("en", "I can pay 15 percent first.", "15", "I can pay 15 percent first and 85 percent later."),
+        // "In" and "for" part nothing here.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, in fact 7000 dirhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams, for sure 7000 dirhams."),
+        ("en", "I can pay 15 percent.", "15", "I can pay 15 percent, in fact 50 percent."),
+        ("en", "We meet at 5 pm.", "5", "We meet at 5 pm, in fact 6 pm."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، في الحقيقة 7000 درهم."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم، على فكرة 7000 درهم."),
+        ("en", "It takes 2 years.", "2", "It takes 2 years, let me check, 3 years."),
+        ("ar", "المدة 2 سنة.", "2", "المدة 2 سنة، خلني أشوف، 3 سنوات."),
+        ("ur", "مدت 2 سال ہے۔", "2", "مدت 2 سال، ذرا دیکھوں، 3 سال ہے۔"),
     ] {
         for (unsure, sound, late) in ways(unsure) {
             let end = the_end(lang, (line, unsure, sound), line, third, late).await;
@@ -2226,7 +2250,7 @@ async fn a_new_thing_with_its_own_price_behind_an_and_takes_no_yes_away() {
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and the deposit is 900 riyals."),
         ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and the salary is 2000 riyals."),
         ("en", "The price is 5000 riyals.", "5000", "The deposit is 900 riyals and the price is 5000 riyals."),
-        ("en", "I can pay 15 percent first.", "15", "I can pay 15 percent first and 85 percent later."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals, the salary 2000 riyals."),
         ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال والعربون 900 ريال."),
         ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور ایڈوانس 900 روپے۔"),
     ] {

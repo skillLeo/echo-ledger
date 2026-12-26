@@ -669,7 +669,8 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
     Ok(place_of.at(&Doubt::new(&fact.kind, ear1, place)))
 }
 
-/// When ear 1 heard this fact. The whole line stands there when nobody knows it, and that says nothing.
+/// When ear 1 heard this fact. Where it gave no times the record has a guess by the letters of the line, or the whole line, and that one says
+/// nothing. A guess that is wrong takes a yes away or asks; it makes nothing clear.
 fn said_ms(fact: &Fact, of: &Of<'_>) -> Option<(i64, i64)> {
     let [from, to] = fact.sound.filter(|sound| *sound != [of.start_ms, of.end_ms])?;
     let is_in_line = of.start_ms <= from && from < to && to <= of.end_ms;

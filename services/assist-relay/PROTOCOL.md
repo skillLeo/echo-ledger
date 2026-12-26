@@ -1211,16 +1211,17 @@ of each ear one time and in one piece. In two pieces ("5000 and 600" beside 5,60
 each ear, and nobody is paid for it; two times in one line it is red and then `not_checked`. No number is ever put together from
 two pieces here. An answer with another number near it ("5000 and then 900", "5000 and for the rest 900", "2 hours and a half") is no
 yes, unless an ear wrote that number on that side of its line too, or it surely counts something else ("5000 riyals for 12 months",
-"5000 riyals and 12 shops"), or an "and" begins something new with a coin of its own ("5000 riyals and the deposit is 900 riyals"). The
-same goes for somebody who corrects it, in whatever words: "5000, no wait, 7000", and without an "and" also "5000 dirhams, let me check,
-7000 dirhams" and "5 pm, I mean 6 pm" (up to three words between the two). Another number of the same sort is a "no" in any case, also
+"5000 riyals and 12 shops"), or it is the price of something else that is named ("5000 riyals and the deposit is 900 riyals"; the things
+are a list, and one that is missing costs a red line for nothing). Every other number of the same sort and size within three words behind
+it is a correction, whatever the words are, with an "and" or without one: "5000, no wait, 7000", "5000 dirhams, in fact 7000 dirhams",
+"5 pm, I mean 6 pm". Another number of the same sort is a "no" in any case, also
 with more numbers in the line ("The price for 2 shops is 6000 riyals"), without a coin or with no word of the line ("It costs 6000." to
 "The price is 5000 riyals."), and both stand in the question; not one that counts a thing ("5000 people"). With another number beside
 it, or without the words of the line, it is no yes for its own value: two engines that write "8000 riyals and 900" do not make 8,000
 clear. When nobody can say which of its numbers is meant ("5000, sorry, 7000", "6000 and 900 riyals", "It costs 6000 or 7000." where
 the ears wrote 5,000), none of them stands in the question, and the ears' value is not clear any more. An engine that gives the times
-of its words says more: a number that begins a second after the first one, with an "and" and words of its own between them, is another
-one; and when the ears' number was said a second or more away from the place, and another number at that very moment, the other one is
+of its words says more: the number of something else that is named ("and the deposit 900") needs no coin when it begins a second later;
+and when the ears' number was said a second or more away from the place, and another number at that very moment, the other one is
 asked. A time takes a "no" away in no case, and times that are missing, go back or lie behind the end of the clip say nothing. "At 5" and "at 5 pm" are one time. Listening again needs the right `again`. What comes of it is a `result` of `fact`: `checking` with the number of `tries`
 while it runs, then `clear` when enough different engines agree, and otherwise both readings with `ask` (`unsure` for an
 ordinary word). When nobody may or can listen (no right, switched off, no engine, no sound any more, no money), that
