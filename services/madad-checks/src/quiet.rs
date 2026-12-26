@@ -274,12 +274,13 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     has_a_yes && words::are_all_in(0..seen.words.len(), &places)
 }
 
-/// «نعتمدها», «نمشيه»: in Arabic the "it" grows onto the end of the word, and the word stays the same one.
+/// «نعتمدها», «نمشيه»: in Arabic the "it" grows onto the end of the word, and the word stays the same one. Only what I or we
+/// do can carry it: the end of «حلوة» looks the same and is none.
 fn with_its_object(seen: &Seen, lists: &[List]) -> Vec<Range<usize>> {
     if seen.lang != "ar" {
         return Vec::new();
     }
-    let bare = |word: &Token| ["ها", "ه"].iter().find_map(|it| word.word.strip_suffix(it)).filter(|rest| rest.chars().count() > 2).map(str::to_string);
+    let bare = |word: &Token| ["ها", "ه"].iter().find_map(|it| word.word.strip_suffix(it)).filter(|rest| rest.starts_with(['ن', 'ا']) && rest.chars().count() > 2).map(str::to_string);
     let is_known = |word: String, token: &Token| words::places(lists, &[Token { word, ..token.clone() }], seen.lang).next().is_some();
     seen.words.iter().enumerate().filter(|(_, word)| bare(word).is_some_and(|rest| is_known(rest, word))).map(|(at, _)| at..at + 1).collect()
 }

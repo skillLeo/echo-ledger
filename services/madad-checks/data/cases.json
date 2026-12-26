@@ -653,6 +653,20 @@
   {"id": "Q266 with the number it is a yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, let's keep it at 4,000 riyals.", "offer website"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"},
   {"id": "Q267 with the number it is a yes", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "طيب، خلها 4,000 ريال.", "offer website"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"},
   {"id": "Q268 it tells what they wish", "file": "client", "lines": [["them", "I wrote down 4,000 riyals as my wish for the website.", "question website"]], "rule": "only_asked"},
-  {"id": "Q269 it tells what they wish", "file": "client", "lines": [["them", "My notes say ask for 4,000 riyals for the website.", "question website"]], "rule": "only_asked"}
+  {"id": "Q269 it tells what they wish", "file": "client", "lines": [["them", "My notes say ask for 4,000 riyals for the website.", "question website"]], "rule": "only_asked"},
+  {"id": "Q270 it goes on and says no yes", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Theek hai, website ki baat karte hain."]], "rule": "only_asked"},
+  {"id": "Q271 it goes on and says no yes", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Haan, deal ki baat karte hain."]], "rule": "only_asked"},
+  {"id": "Q272 it goes on and says no yes", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Acha, ho sakta hai."]], "rule": "only_asked"},
+  {"id": "Q273 it goes on and says no yes", "file": "client", "lines": [["them", "کیا ویب سائٹ 4,000 ریال میں ہو سکتی ہے؟", "question website"], ["me", "ٹھیک ہے، ویب سائٹ کی بات کرتے ہیں۔"]], "rule": "only_asked"},
+  {"id": "Q274 it goes on and says no yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, you say 4,000 riyals.", "statement website"]], "rule": "only_asked"},
+  {"id": "Q275 it goes on and says no yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Yes, you say 4,000 riyals for the website.", "statement website"]], "rule": "only_asked"},
+  {"id": "Q276 it goes on and says no yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, you can keep the 4,000 riyals.", "statement website"]], "rule": "only_asked"},
+  {"id": "Q277 it goes on and says no yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, let's settle on the website."]], "rule": "only_asked"},
+  {"id": "Q278 it goes on and says no yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, let's do it this way."]], "rule": "only_asked"},
+  {"id": "Q279 it goes on and says no yes", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "تمام، نتفق على الموقع."]], "rule": "only_asked"},
+  {"id": "Q280 it goes on and says no yes", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "طيب، نسوي كذا."]], "rule": "only_asked"},
+  {"id": "Q281 it goes on and says no yes", "file": "client", "lines": [["them", "ممكن الموقع 4,000 ريال؟", "question website"], ["me", "تمام، الموقع حلوة."]], "rule": "only_asked"},
+  {"id": "Q282 the whole phrase is a yes", "file": "client", "lines": [["them", "Kya website 4,000 riyal mein ho sakti hai?", "question website"], ["me", "Haan, aap ki baat maan lete hain."]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"},
+  {"id": "Q283 the whole phrase is a yes", "file": "client", "lines": [["them", "Can the website be 4,000 riyals?", "question website"], ["me", "Okay, let's say 4,000 riyals.", "offer website"]], "cards": ["2: 1 website: 5000 SAR > 4000 SAR"], "rule": "only_asked"}
  ]
 }

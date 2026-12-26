@@ -89,7 +89,7 @@
  "ourselves": {
   "about": "Who says \"we\" speaks of what they will do themselves: \"hum photos bhejenge\".",
   "en": [],
-  "ar": [],
+  "ar": ["أرسل لك", "ارسل لك", "أرسل لكم", "نرسل لك", "نرسل لكم", "أرسلك", "نرسلك", "أعطيك", "نعطيك", "أعطيكم", "نعطيكم", "أدفع لك", "ندفع لك", "أحول لك", "نحول لك"],
   "ur": ["ہم"],
   "ur-Latn": ["hum", "ham"]
  },

@@ -594,7 +594,7 @@ impl<'a> Beside<'a> {
         // "The invoice doesn't have our address" is no "we don't have the invoice".
         let has_not = self.marks.with_a_not(Word::Gets).any(|at| if is_english { self.is_before(&at) } else { self.is_beside(&at) });
         let came_not = [Word::Comes, Word::Kept, Word::PerhapsKept].into_iter().flat_map(|word| self.marks.with_a_not(word)).any(|at| self.is_beside(&at));
-        if has_not || came_not || any(Word::Promised) || any(Word::Told) {
+        if has_not || came_not || any(Word::Promised) || (any(Word::Told) && self.is_still_open()) {
             return Some(Open::Missing);
         }
         // "I want the photos in a bigger size": he has them.
@@ -628,7 +628,20 @@ impl<'a> Beside<'a> {
         let says_it = |request: &Range<usize>| is_urdu && is_its(request) && !self.marks.of(Word::Between).any(|at| at == request);
         let gets_it = |request: &Range<usize>| self.marks.of(Word::Gets).any(|at| request.start < at.start && at.end <= request.end && is_its(at));
         let will_you = self.marks.of(Word::WillYou).filter(|_| is_asked);
-        self.marks.of(Word::Requests).chain(will_you).filter(is_here).filter(|at| !is_no_order(at)).any(|request| is_done || says_it(request) || gets_it(request)) && !self.marks.of(Word::Again).any(|at| is_here(&at))
+        // "بھیج دیں" is an order, "بھیج دیں گے" only a request when it is asked.
+        let is_will = |request: &Range<usize>| self.marks.of(Word::WillYou).any(|will| will.start <= request.start && request.end < will.end);
+        self.marks.of(Word::Requests).filter(|at| !is_will(at)).chain(will_you).filter(is_here).filter(|at| !is_no_order(at)).any(|request| is_done || says_it(request) || gets_it(request)) && !self.marks.of(Word::Again).any(|at| is_here(&at))
+    }
+
+    /// "You said we'd have the photos by now, and we do": what follows says that it came, or nobody knows what. Only the end of the
+    /// line, or a word that it is missing, leaves it open.
+    fn is_still_open(&self) -> bool {
+        let seen = self.marks.seen;
+        let is_behind = |at: &Range<usize>| self.name.end <= at.start;
+        let is_missing = [Word::Asks, Word::Lacks, Word::Late, Word::Wants].into_iter().flat_map(|word| self.marks.of(word)).any(is_behind) || seen.every_not().any(is_behind);
+        // In English the verb stands before the name: another one behind it is what came of it.
+        let came = seen.lang == "en" && [Word::Does, Word::Gets, Word::Comes, Word::Kept].into_iter().flat_map(|word| self.marks.of(word)).any(is_behind);
+        is_missing || (self.clause.end == seen.words.len() && !came)
     }
 
     /// A "not" close to these words, and none of their own: "isn't unpaid", but not "ما زالت مفتوحة".
