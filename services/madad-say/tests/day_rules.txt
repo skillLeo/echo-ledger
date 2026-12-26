@@ -26,6 +26,22 @@ day|بحد أقصى 7000 وليس يوم الجمعة
 day|بحد أقصى 7000 والجمعة لا
 day|بحد أقصى 7000 وليس بعد الخميس
 day|بحد أقصى 7000 ويوم الأحد لا
+# Names that are small words too.
+day|7,000 at most, closed sat and sun
+day|7,000 at most, no sat
+day|7,000 at most, sat off
+day|7,000 at most, not sun
+day|7,000 at most, hafta band
+day|7,000 at most, hafta aur itwar band
+day|7,000 at most, pir band
+day|7,000 at most, jama band
+day|7,000 at most, jama nahi
+day|زیادہ سے زیادہ 7000، ہفتہ بند
+day|زیادہ سے زیادہ 7000، پیر بند
+day|بحد أقصى 7000 ومغلق احد واثنين
+day|بحد أقصى 7000 ومغلق اثنين
+day|بحد أقصى 7000 واحد مغلق
+day|بحد أقصى 7000 ومو اربعا
 # A date and a month.
 day|7,000 at most, not before 20 January
 day|7,000 at most, not before the 20th
@@ -70,6 +86,21 @@ day|زیادہ سے زیادہ 7000، سال کے آخر میں نہیں
 day|بحد أقصى 7000 وليس في نهاية الشهر
 day|بحد أقصى 7000 وليس في آخر السنة
 day|بحد أقصى 7000 وليس في بداية الشهر
+day|7,000 at most, not on every last week of the month
+day|7,000 at most, not in a week from now
+day|7,000 at most, never the first of each month
+day|7,000 at most, not every other day
+day|7,000 at most, har mahine ke aakhir mein nahi
+day|7000 har mahine ke aakhir mein
+day|7,000 at most, is mahine nahi
+day|7,000 a month, at the end of the month
+day|7,000 at most, not on a working day
+day|زیادہ سے زیادہ 7000، ہر مہینے کے شروع میں نہیں
+day|بحد أقصى 7000 وليس في الشهر الاول
+day|بحد أقصى 7000 وليس في الشهر الأخير
+day|بحد أقصى 7000 وليس في يوم معين
+day|بحد أقصى 7000 وليس في كل اخر شهر
+day|بحد أقصى 7000 وليس في السنة الاولى
 # Tomorrow and the other days near to today.
 day|7,000 at most, not tomorrow
 day|7,000 at most, not tmrw
@@ -129,3 +160,330 @@ price|بحد أقصى 7000 لأحد الموظفين
 price|بحد أقصى 7000 لاثنين من المصممين
 price|بحد أقصى 7000 لأربع صور
 price|لا تخبرهم أن المصمم ترك العمل
+price|7,000 a month
+price|7,000 a month at most
+price|7,000 riyals a week
+price|7,000 a day is the most
+price|7,000 per year
+price|7000 har mahine
+price|har mahine 7000 se zyada nahi
+price|ہر مہینے 7000 سے زیادہ نہیں
+price|7000 في الشهر
+price|7000 ريال في اليوم
+price|7000 لكل شهر
+price|لا تخبر أحد عن السعر
+price|7,000, not per page
+price|7,000, no discount and nobody else
+price|7,000 a month is our last price
+price|7,000 a week, this is the first offer
+price|7,000 for each day
+# A second list, written after the reader and without looking at it.
+day|not below 7,000 and we never meet on Mondays
+day|7,000, but the office is shut on Wednesday afternoon
+day|7,000 and no calls after Thursday evening
+day|7,000, nothing before the 5th
+day|7,000, nothing before March
+day|7,000 until the end of May
+day|7,000 if they pay by the 10th
+day|7,000 if they pay this week
+day|7,000 if paid within two weeks
+day|7,000 and delivery in 30 days
+day|7,000 till year end
+day|7,000 till EOY
+day|7,000 till eom
+day|7,000, we travel in summer
+day|7,000 only after new year
+day|7,000 before the holidays
+day|7,000, no work on public holidays
+day|7,000, sundays off
+day|7,000, tues or weds only
+day|7,000, wknds no
+day|7,000, tomorow no
+day|7,000, tommorrow no
+day|7,000, day after tomorrow no
+day|7,000, jumay ke din nahi
+day|7,000, jumme ko nai
+day|7,000, somwar se pehle nahi
+day|7,000, budh ko nahi
+day|7,000, mangal ko band
+day|7,000, sanichar ko nahi
+day|7,000, agle hafte tak
+day|7,000, is hafte nahi
+day|7,000, mahine ki pehli tareekh ko
+day|7,000, paanch tareekh ke baad
+day|7,000, ramzan mein nahi
+day|7,000, eid ke baad
+day|7,000, saal ke end tak
+day|7,000, do din mein
+day|7,000، منگل کو نہیں
+day|7,000، بدھ کو بند
+day|7,000، اتوار چھٹی
+day|7,000، ہفتہ وار چھٹی پر نہیں
+day|7,000، اگلے مہینے سے
+day|7,000، مارچ سے پہلے نہیں
+day|7,000، دس دن میں
+day|7,000، اس ہفتے نہیں
+day|7,000، پہلی تاریخ کو
+day|7,000 وليس يوم الاثنين
+day|7,000 والسبت اجازة
+day|7,000 ومن الأحد إلى الخميس فقط
+day|7,000 قبل نهاية السنة
+day|7,000 خلال أسبوعين
+day|7,000 بعد العيد
+day|7,000 من الشهر القادم
+day|7,000 في مارس
+day|7,000 ليس غدا
+day|7,000 ليس في الإجازات
+day|7,000 يوم ٥
+day|7,000 تاريخ ١٠
+price|not below 7,000 for the logo
+price|7,000 for the logo and the website together
+price|7,000 at the very most
+price|7,000 and not a riyal more
+price|7,000 plus VAT
+price|7,000 with hosting included
+price|7,000 for three designers
+price|7,000 for the second version
+price|7,000 for the first draft
+price|7,000 in two parts
+price|7,000, first half before we start
+price|7,000, the rest when it is done
+price|7,000 for one page
+price|7,000 to 7,500
+price|7,000-7,500
+price|7,000 for 20 products
+price|7,000 monthly
+price|7,000 each month
+price|7,000 every month
+price|7,000/month
+price|7,000 p.m.
+price|7,000 yearly
+price|never tell them who our other clients are
+price|never tell them about the bank
+price|do not say that Mona is leaving
+price|do not say that Sunil is ill
+price|do not mention Ahmad
+price|do not say that we need the money
+price|7000 tak jaa sakte hain
+price|7000 aakhri qeemat hai
+price|7000 mein sab kuch
+price|7000 har page ka
+price|un ko mat batana ke paise kam hain
+price|in ko 7000 se upar nahi dena
+price|7000 mahana
+price|سات ہزار آخری قیمت ہے
+price|سات ہزار ماہانہ
+price|سات ہزار میں سب کچھ
+price|ان کو نہ بتانا کہ پیسے کم ہیں
+price|پہلے 7000 بولو
+price|7000 شهريا
+price|7000 كحد أقصى
+price|7000 مع الاستضافة
+price|7000 لا أكثر
+price|لا تقل لهم إن الميزانية قليلة
+price|لا تذكر أحمد
+price|7000 للصفحة الواحدة
+price|7000 على دفعتين
+# A third list, by somebody who had not seen the other two.
+day|7,000 at most, never the 20th
+day|7,000 at most, not on 20-Jan
+day|7,000 at most, not before the twentieth
+day|7,000 at most, not before the 20
+day|7,000 at most, by 20 at the latest
+day|7,000 at most, closed 18/12
+day|7,000 at most, closed on the 18 and the 25
+day|7,000 at most, only on working days
+day|7,000 at most, mon-thu only
+day|7,000 at most, MWF only
+day|7,000 at most, not before New Year
+day|7,000 at most, not on new year's eve
+day|7,000 at most, not before payday
+day|7,000 at most, not midweek
+day|7,000 at most, a fortnight at least
+day|7,000 at most, needs 48 hrs
+day|7,000 at most, needs 3 wks
+day|7,000 at most, needs a month
+day|7,000 at most, not next week
+day|7,000 at most, not this week
+day|7,000 at most, not this month
+day|7,000 at most, once a week
+day|7,000 at most, not before Q1
+day|7,000 at most, not before spring
+day|7,000 at most, not in summer
+day|7,000 at most, not after EOM
+day|7,000 at most, not before Hajj
+day|7,000 at most, not on Ashura
+day|7,000 at most, not on National Day
+day|7,000 at most, not tonite
+day|7,000 at most, I am on vacation then
+day|7,000 at most, not while I am on leave
+day|7,000 at most, not on jum3a
+day|7,000 at most, not on a firday
+day|7,000 at most, never satruday
+day|7,000 at most, not b4 sunday
+day|7,000 at most, nt on fridy
+day|7,000 at most, not in feb
+day|7,000 at most, not in sept
+day|7,000 at most, not in Febuary
+day|7,000 at most, not in Janury
+day|7,000 at most, not before mid March
+day|7,000 at most, March is bad
+day|7,000 at most, May is bad
+day|7,000 at most, not in may
+day|7,000 at most, not until august
+day|7,000 at most, not the first of the month
+day|7,000 at most, not on the last day
+day|7,000 at most, not on sat
+day|7,000 at most, sat closed
+day|7,000 at most, sun closed
+day|7,000 at most, sat and sun closed
+day|7,000 at most, closed sat
+day|7,000 at most, sat is bad
+day|7,000 at most, not sat
+day|7,000 at most, never sat
+day|7,000 at most, no sun
+day|7,000 at most, not mon
+day|7,000 at most, mondays never
+day|7,000 at most, 20 ko nahi
+day|7,000 at most, mahine ki 20 ko nahi
+day|7,000 at most, bees ko nahi
+day|7,000 at most, agle hafte nahi
+day|7,000 at most, is hafte nahi
+day|7,000 at most, do din chahiye
+day|7,000 at most, teen hafte chahiye
+day|7,000 at most, naye saal se pehle nahi
+day|7,000 at most, garmiyon mein nahi
+day|7,000 at most, muharram mein nahi
+day|7,000 at most, 10 muharram ko nahi
+day|7,000 at most, hafta nahi
+day|7,000 at most, hafta band hai
+day|7,000 at most, hafte ke din nahi
+day|7,000 at most, jumme ko nahi
+day|7,000 at most, jumay ki namaz ke baad
+day|7,000 at most, juma band
+day|7,000 at most, jumah nahi
+day|7,000 at most, jama ko nahi
+day|7,000 at most, jumerat nahi
+day|7,000 at most, peer nahi
+day|7,000 at most, mangal ko nahi
+day|7,000 at most, budh ko nahi
+day|7,000 at most, itvar nahi
+day|7,000 at most, sanichar ko nahi
+day|7,000 at most, farvari mein nahi
+day|7,000 at most, disambar mein nahi
+day|7,000 at most, eid ke baad
+day|7,000 at most, bakra eid se pehle nahi
+day|7,000 at most, sham ko nahi aaj
+day|زیادہ سے زیادہ 7000، بیس تاریخ کو نہیں
+day|زیادہ سے زیادہ 7000، بیسویں کو نہیں
+day|زیادہ سے زیادہ 7000، ۲۰ کو نہیں
+day|زیادہ سے زیادہ 7000، بیس کو نہیں
+day|زیادہ سے زیادہ 7000، اگلے ہفتے نہیں
+day|زیادہ سے زیادہ 7000، نئے سال سے پہلے نہیں
+day|زیادہ سے زیادہ 7000، چھٹیوں کے بعد
+day|زیادہ سے زیادہ 7000، پرسوں نہیں
+day|زیادہ سے زیادہ 7000، محرم میں نہیں
+day|زیادہ سے زیادہ 7000، گرمیوں میں نہیں
+day|زیادہ سے زیادہ 7000، ہفتہ نہیں
+day|زیادہ سے زیادہ 7000، ہفتہ بند ہے
+day|زیادہ سے زیادہ 7000، ہفتہ اور اتوار بند
+day|زیادہ سے زیادہ 7000، ہفتہ کو نہیں
+day|زیادہ سے زیادہ 7000، پیر نہیں
+day|زیادہ سے زیادہ 7000، منگل نہیں
+day|زیادہ سے زیادہ 7000، بدھ نہیں
+day|زیادہ سے زیادہ 7000، جمعہ بند
+day|زیادہ سے زیادہ 7000، دو دن چاہییں
+day|زیادہ سے زیادہ 7000، ایک مہینہ چاہیے
+day|زیادہ سے زیادہ 7000، دسمبر میں نہیں
+day|زیادہ سے زیادہ 7000، ستمبر نہیں
+day|زیادہ سے زیادہ 7000، مارچ سے پہلے نہیں
+day|زیادہ سے زیادہ 7000، سنیچر نہیں
+day|بحد أقصى 7000 وليس قبل العشرين
+day|بحد أقصى 7000 وليس يوم عشرين
+day|بحد أقصى 7000 وليس قبل رأس السنة
+day|بحد أقصى 7000 بعد الإجازة
+day|بحد أقصى 7000 مو الأسبوع الجاي
+day|بحد أقصى 7000 بعد أسبوعين
+day|بحد أقصى 7000 وليس في الصيف
+day|بحد أقصى 7000 بعد الحج
+day|بحد أقصى 7000 وليس في اليوم الوطني
+day|بحد أقصى 7000 وليس في عاشوراء
+day|بحد أقصى 7000 وليس منتصف الشهر
+day|بحد أقصى 7000 مو بعد باچر
+day|بحد أقصى 7000 خميس وجمعة لا
+day|بحد أقصى 7000 والسبت لا
+day|بحد أقصى 7000 الاحد مغلق
+day|بحد أقصى 7000 الأربعاء لا
+day|بحد أقصى 7000 الاربعا لا
+day|بحد أقصى 7000 التلات لا
+day|بحد أقصى 7000 الاتنين لا
+day|بحد أقصى 7000 وليس في فبراير
+day|بحد أقصى 7000 وليس في شباط
+day|بحد أقصى 7000 وليس قبل ايلول
+day|بحد أقصى 7000 وليس في محرم
+day|بحد أقصى 7000 وليس في شعبان
+day|بحد أقصى 7000 وليس في مارس
+day|بحد أقصى 7000 نحتاج يومين
+day|بحد أقصى 7000 نحتاج شهر
+day|بحد أقصى 7000 نحتاج ٤٨ ساعة
+day|بحد أقصى 7000 وليس الليلة
+price|never below 7,000
+price|never below 7,000 for the website and the logo
+price|do not go under 7,000 for the design
+price|7,000 is my floor
+price|max 7,000 for hosting and email
+price|7,000 per month at most
+price|7,000 per day for the photographer
+price|7,000 per week
+price|7,000 a year for hosting
+price|do not pay more than 7,000 to Sara
+price|we can go down to 7,000 if they pay in cash
+price|do not tell them that we have another offer for 7,000
+price|7,000 for three pages and the menu
+price|at least 7,000 for the first phase
+price|the first 10 photos are free, then 7,000
+price|7,000 with the discount of 15%
+price|7,000 at most, half in advance
+price|7,000 for the monitor
+price|7,000 for the turner sander
+price|7,000 for the Sunrise project
+price|7,000 for the money transfer
+price|7,000 for monthly support
+price|7,000 in total
+price|7,000 for the Friendly shop
+price|7,000 for the summary
+price|7,000 for the marketing
+price|7,000 for the wedding photos
+price|7,000 for sanding and painting
+price|7,000 for the marble
+price|7,000 for the Mayfair office
+price|7,000 for 2 phones and 1 laptop
+price|7,000 for room 12
+price|never less than 7,000 net
+price|7000 se kam bilkul nahi
+price|7000 se neeche mat jana
+price|logo ke 7000 se zyada mat dena
+price|Ahmed ko 7000 se zyada nahi dena
+price|7000 mahana se zyada nahi
+price|7000 rozana
+price|jama karwane ke baad 7000
+price|pehle 7000 phir baqi
+price|aakhri qeemat 7000
+price|ماہانہ 7000 سے زیادہ نہیں
+price|کل ملا کر 7000 سے زیادہ نہیں
+price|احمد کو 7000 سے زیادہ نہ دیں
+price|لوگو کے 7000 سے کم نہیں
+price|آخری قیمت 7000
+price|ڈیزائن کے سات ہزار سے کم قبول نہ کریں
+price|7000 شهريا كحد أقصى
+price|لا تدفع أكثر من 7000 في الشهر
+price|7000 للشهر
+price|7000 في السنة
+price|7000 في اليوم للمصور
+price|لا تنزل عن 7000 للتصميم
+price|أقل سعر 7000 للشعار
+price|لا تخبرهم أن عندنا عرضا آخر بـ 7000
+price|الدفعة الأولى 7000
+price|7000 لثلاث صفحات
+price|الإجمالي 7000
+price|الجملة 7000

@@ -1016,6 +1016,11 @@ fn nothing_that_was_typed_leaves_while_a_rule_is_about_a_day() {
     ]
     .map(of)
     .into();
+    // The website saves "never on the 18" as a bare number, and says that it is a date only when the person picked that.
+    rules.push(json!([{"text": "never on the 18", "value": {"kind": "number", "value": 18}}]));
+    rules.push(json!([{"text": "never on the 18", "kind": "date", "value": {"kind": "number", "value": 18}}]));
+    rules.push(json!([{"text": "at least 3 wks", "kind": "other", "value": {"kind": "number", "value": 3}}]));
+    rules.push(json!([{"text": "x", "kind": "date", "value": {"kind": "amount", "value": 7000, "unit": "SAR"}}]));
     // Only words, and no value that a code can compare.
     let words = ["not at the weekend", "not at month end", "not tomorrow", "مو نهاية الأسبوع", "مو نهاية الشهر", "مو بكرة", "ویک اینڈ پر نہیں", "مہینے کے آخر میں نہیں", "کل نہیں", "something that nobody can read"];
     rules.extend(words.map(|text| json!([{ "text": text }])));
@@ -1023,7 +1028,7 @@ fn nothing_that_was_typed_leaves_while_a_rule_is_about_a_day() {
     // One rule about a day among others is enough.
     rules.push(json!([{"text": "x", "value": {"kind": "amount", "value": 7000, "unit": "SAR"}}, {"text": "x", "value": {"kind": "weekday", "value": "friday"}}]));
     let texts = typed_texts();
-    assert!(texts.len() > 2000 && rules.len() > 100, "{} texts, {} rules", texts.len(), rules.len());
+    assert!(texts.len() > 2000 && rules.len() > 150, "{} texts, {} rules", texts.len(), rules.len());
     let mut wrong = Vec::new();
     for rule in rules {
         let stays = typed(rule.clone());
@@ -1043,7 +1048,7 @@ fn without_a_rule_about_a_day_everything_is_as_it_was() {
         ('0', json!([])),
         ('a', of(money.clone())),
         ('p', of(json!({"kind": "percent", "value": 15}))),
-        ('n', of(json!({"kind": "number", "value": 5}))),
+        ('n', json!([{"text": "x", "kind": "quantity", "value": {"kind": "number", "value": 5}}])),
         ('c', of(json!({"kind": "time", "value": {"min": 600, "half": "am"}}))),
         ('w', json!([{"text": "keep the partnership with Zahid secret", "value": money}])),
     ];
