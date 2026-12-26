@@ -131,8 +131,9 @@ impl Pauses {
             return None;
         }
         // Voice right behind a hole began in it, as far as anybody knows: its first word is not there, and an engine that
-        // hears the rest must not count for the line.
+        // hears the rest must not count for the line. What comes after this pause is heard as something new.
         if from_ms < self.whole_since_ms + QUIET_MS {
+            (self.voice, self.voiced_ms) = (None, 0);
             return None;
         }
         self.paused = true;
@@ -441,6 +442,22 @@ mod tests {
             room.pauses.line_ended(room.at - 700);
             assert_eq!([room.voice(1_000), room.quiet(500)].concat().len(), 1);
         }
+    }
+
+    #[test]
+    fn a_line_with_its_start_in_a_hole_is_nobodys_and_blocks_no_later_pause() {
+        let mut room = Room::new(0.002);
+        room.quiet(500);
+        room.at += 100;
+        let hole_ends = room.at;
+        assert_eq!([room.voice(600), room.quiet(300)].concat(), []);
+        // The person goes on, and the live engine has not finished anything: this may be asked, but it is not the line that
+        // began in the hole or up to the edge of an ear behind it.
+        let from_ms = room.at;
+        room.voice(1_000);
+        let pause = Turn::Paused { from_ms, to_ms: room.at };
+        assert_eq!(room.quiet(500), [(room.at - 200, pause)]);
+        assert!(!is_the_line((from_ms, room.at - 500), (hole_ends + EDGE_MS, room.at - 500)));
     }
 
     #[test]
