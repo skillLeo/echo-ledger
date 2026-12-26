@@ -989,6 +989,20 @@ fn no_odd_spelling_of_a_rule_leaves() {
     none_of(rows_of(include_str!("../tests/typed_hidden.txt")).filter(leaves).map(str::to_string).collect(), "texts that leave");
 }
 
+/// Words that are plain by themselves, and tell something as they stand here: a name, a word of the rule in another form, a day in the
+/// plural, a value in two halves, a sign that is a number.
+#[test]
+fn a_plain_word_that_tells_something_here_stays() {
+    let price = typed(json!([a_price_rule()]));
+    let mut delay = a_price_rule();
+    delay["text"] = json!("never tell them about the delay");
+    let delay = typed(json!([delay]));
+    assert!(!price("how do I tell them we are delayed") && delay("how do I tell them we are delayed"));
+    for text in ["how do I tell them that Mark is late", "how do I tell them not on fridays", "how do I tell them we want \u{2463}\u{2464}", "how do I tell them \u{1F51F} is fine", "how do I tell them mid night", "how do I say pain talees"] {
+        assert!(price(text), "{text}");
+    }
+}
+
 /// The price of that: some texts that tell nothing stay here too. More than now would be a loss.
 #[test]
 fn most_everyday_wishes_leave_beside_a_rule() {
@@ -1065,6 +1079,10 @@ fn a_limit_that_our_user_types_stays_here_without_any_rule_too() {
         "كيف أقول لهم ما نقدر ننزل",
         "ان سے کہو کہ اس سے کم نہیں",
         "unko kaise kahun ke is se kam nahi",
+        "tell them 3000 is the least I can do",
+        "tell them 3000 and not a riyal less",
+        "how do I say I would take 3000",
+        "how do I say I would accept 3000",
     ] {
         assert!(without(text), "{text}");
     }
