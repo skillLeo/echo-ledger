@@ -12,6 +12,7 @@ use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\ValueGate;
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\ProjectFacts;
 
 /**
  * "The garden is 28,000." – "And the palms?" – "1,200 each." – "That is a lot." – "I can do it for 26,000." The last number names
@@ -21,25 +22,31 @@ use App\Services\Madad\KeyFacts\Fact;
  *
  * It goes back only where nothing speaks for another thing: its own sentence names none and neither does the line before, the thing
  * has a price earlier in this talk, and the two are as near to each other as an offer and the next one.
+ *
+ * @phpstan-import-type FactRow from ProjectFacts
  */
 final readonly class LostPrice
 {
     /** An offer and the next one lie within so many times each other, as in ShortPrice. */
     private const int NEAR = 3;
 
-    /** @param  array<string, true>  $back  "line topic" of every price that went back */
-    private function __construct(public Claims $claims, private array $back) {}
+    /**
+     * @param  array<string, true>  $back  "line topic" of every price that went back
+     * @param  array<string, true>  $earlier  the topics that have a price in a part of this call that was read before
+     */
+    private function __construct(public Claims $claims, private array $back, private array $earlier) {}
 
     /**
      * @param  Claims  $said  what the model said
      * @param  Claims  $placed  the same claims in the same order, each with a thing only when our lines do not say otherwise; more can follow
      * @param  list<Line>  $lines
+     * @param  list<array{topic: NamedTopic, line: int, price: int|float}>  $read  the prices of this call from the parts that were read before
      */
-    public static function find(Claims $said, Claims $placed, array $lines): self
+    public static function find(Claims $said, Claims $placed, array $lines, array $read = []): self
     {
         $names = new Names($placed->topics);
         $at = array_flip(array_map(static fn (Line $line): string => $line->ref, $lines));
-        [$claims, $back] = [$placed->claims, []];
+        [$claims, $back, $earlier] = [$placed->claims, [], []];
         foreach ($said->claims as $n => $claim) {
             $topic = $placed->topics[$claim->topic ?? ''] ?? null;
             $line = $lines[$at[$claim->ref] ?? -1] ?? null;
@@ -52,14 +59,16 @@ final readonly class LostPrice
             }
             $before = array_filter($placed->claims, static fn (Claim $one): bool => $one->topic === $claim->topic && $one->kind === 'price' && $one->use === 'now' && ($at[$one->ref] ?? PHP_INT_MAX) < $at[$claim->ref]);
             $prices = array_filter(array_map(static fn (Claim $one): int|float|null => self::value($lines[$at[$one->ref]], $one)[1] ?? null, $before));
-            if (! array_any($prices, static fn (int|float $price): bool => $value[1] * self::NEAR >= $price && $value[1] <= $price * self::NEAR)) {
+            $there = array_column(array_filter($read, static fn (array $one): bool => $one['line'] < $at[$claim->ref] && ($topic->id === null ? $one['topic']->isCalled($topic) : $one['topic']->id === $topic->id)), 'price');
+            if (! array_any([...$prices, ...$there], static fn (int|float $price): bool => $value[1] * self::NEAR >= $price && $value[1] <= $price * self::NEAR)) {
                 continue;
             }
             $claims[$n] = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, $claim->use, $claim->topic, $topic->all(), $claim->yesRef, $claim->yesQuote);
             $back["{$claim->ref} {$claim->topic}"] = true;
+            $earlier += $there === [] ? [] : [(string) $claim->topic => true];
         }
 
-        return new self(new Claims($claims, $placed->topics), $back);
+        return new self(new Claims($claims, $placed->topics), $back, $earlier);
     }
 
     /**
@@ -80,8 +89,42 @@ final readonly class LostPrice
     /** @param  list<Found>  $facts */
     private function isBeside(Found $found, array $facts): bool
     {
-        return array_any($facts, fn (Found $one): bool => $one->kind === 'price' && $one->topic === $found->topic && $one->value !== null && (int) $one->quote->line->index < (int) $found->quote->line->index
+        return isset($this->earlier[$found->topic]) || array_any($facts, fn (Found $one): bool => $one->kind === 'price' && $one->topic === $found->topic && $one->value !== null && (int) $one->quote->line->index < (int) $found->quote->line->index
             && ! isset($this->back["{$one->quote->line->ref} {$one->topic}"]));
+    }
+
+    /**
+     * After words of the call were corrected: "The garden is 28,000" was the fence. Then nothing says any more that the 26,000 is for the
+     * garden, and alone it would be the price of the garden, sure, and nobody was asked. So it stands without a thing, until the
+     * words of the old price are back.
+     *
+     * @param  list<FactRow>  $facts  as they were before
+     * @param  array<string, array<string, mixed>|null>  $now  by the fact's id: what it says in the corrected words, or null
+     * @param  array<string, NamedTopic>  $topics  by their id
+     * @param  list<Line>  $lines
+     * @return array<string, array<string, mixed>|null>
+     */
+    public static function again(array $facts, array $now, array $topics, array $lines): array
+    {
+        $prices = array_filter($now, static fn (?array $one): bool => $one !== null && $one['kind'] === 'price' && isset($lines[$one['segment_index']]));
+        $ofTopic = array_filter($prices, static fn (array $one): bool => isset($topics[$one['topic_id'] ?? '']));
+        $had = static fn (array $one): bool => array_any($facts, static fn (array $fact): bool => $fact['kind'] === 'price' && $fact['topic_id'] === $one['topic_id'] && $fact['source']['line'] < $one['segment_index']);
+        if (array_filter($ofTopic, $had) === []) {
+            return $now;
+        }
+        $said = new Claims(array_values(array_map(static fn (array $one): Claim => new Claim($lines[$one['segment_index']]->ref, $one['quote'], 'price', topic: $one['topic_id']), $ofTopic)), $topics);
+        $proven = array_filter(array_combine(array_keys($ofTopic), array_column(array_slice($said->where($lines)->claims, 0, count($ofTopic)), 'topic')) ?: []);
+        foreach ($ofTopic as $id => $one) {
+            $isBeside = array_any(array_intersect_key($ofTopic, $proven), static fn (array $other): bool => $other['topic_id'] === $one['topic_id'] && $other['segment_index'] < $one['segment_index']);
+            $now[$id] = isset($proven[$id]) || $isBeside || ! $had($one) ? $one : [...$one, 'topic_id' => null, 'changes' => null];
+        }
+        // What stood without a thing meanwhile goes when the same words have theirs again.
+        $place = static fn (array $one): array => [$one['segment_index'], $one['quote_start'], $one['value']];
+        foreach (array_filter($prices, static fn (array $one): bool => $one['topic_id'] === null) as $id => $one) {
+            $now[$id] = array_any(array_keys($ofTopic), static fn (string $other): bool => $now[$other]['topic_id'] !== null && $place($now[$other]) == $place($one)) ? null : $one;
+        }
+
+        return $now;
     }
 
     /** @return array{0: Span, 1: int|float}|null where the one sum of a claim stands, and how much it is */

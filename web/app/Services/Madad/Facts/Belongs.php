@@ -34,7 +34,7 @@ final class Belongs
      * It belongs to the number right before it, whatever else is named; else to the only number in the same part of the
      * sentence.
      */
-    public static function per(Span $here, Fact $fact): string|Refusal|null
+    public static function per(Span $here, Fact $fact, string $kind = 'price'): string|Refusal|null
     {
         $line = $here->line;
         $clause = $here->clause();
@@ -50,13 +50,8 @@ final class Belongs
         }
         $all = [...$mine, ...$open];
         if ($all === [] || in_array(null, $all, true)) {
-            return $all === [] ? self::perBehind($here, $fact) ?? self::perInFront($clause) : Refusal::Doubt;
+            return $all === [] ? ($kind === 'price' ? self::perBehind($here, $fact) : null) ?? self::perInFront($clause) : Refusal::Doubt;
         }
-
-        // "200 a month each", "200 a month for each van": there is room for one word, and the month is the one nobody can guess. The
-        // sentence beside it says that it is for each one.
-        $often = array_values(array_unique(array_diff($all, ['piece'])));
-        $all = count($often) === 1 && ! in_array('piece', $mine, true) ? $often : $all;
 
         return count(array_unique($all)) === 1 && ($mine !== [] || count($numbers) === 1) ? $all[0] : Refusal::Doubt;
     }
@@ -64,6 +59,7 @@ final class Belongs
     /**
      * «بتسعين ريال الساعة»: right behind the money and at the end of its part this is for each hour. With more behind it, it is when:
      * «بتسعين ريال الساعة خمسة». «اليوم» and «الليلة» are today and tonight as well, so they say nothing.
+     * Only behind a price: an instalment of a thousand «الشهر» may be the one of this month.
      */
     private static function perBehind(Span $here, Fact $fact): ?string
     {
