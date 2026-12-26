@@ -348,7 +348,7 @@ export const TESTS = [
     number: 13,
     name: "A new word after an hour: no more lines are drawn with all they have than in the first minutes",
     async run({ open, make }) {
-      const { page, call } = await open({ call: make("three-hours") });
+      const { page, call } = await open({ call: make("three-hours"), again: true });
       const problems = [];
       const counted = [];
       for (const minute of [6, 60]) {

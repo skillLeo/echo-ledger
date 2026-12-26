@@ -1,13 +1,14 @@
 // The call window's own parts put together, so that a whole call can be played through them: the frame, the caption box and
 // the strip draw from one line store, and a reader (reader.ts) follows the test's server (callServer.mjs). Nothing here adds a
 // word to the call.
-//   page.html?source=<address>&lang=en|ar|ur&theme=dark|light&platform=macos|windows&layout=split|column|focus&letters=22…44
+//   page.html?source=<address>&lang=en|ar|ur&theme=dark|light&platform=macos|windows&layout=split|column|focus&letters=22…44&again=1
 // The tests (tests.mjs) read it through window.madad.
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/styles.css";
 import { AdjustPanel, DragLine, NORMAL, StripChoices, type CallChoices } from "../../src/madad/adjust";
 import { asChoices, changed } from "../../src/madad/adjust/choices";
+import { AgainProvider } from "../../src/madad/again";
 import { CaptionBox } from "../../src/madad/captions/CaptionBox";
 import { FrameView, SideHead, type Layout, type Moment } from "../../src/madad/frame";
 import type { CallState, Fact } from "../../src/madad/store/events";
@@ -38,6 +39,8 @@ const isBusy = (ms: number) => {
   busy.push(ms);
   if (!tellsLongTasks && ms > 50) freezes.push({ ms, at: madad.when() });
 };
+/** `again=1`: every line can be asked for again, as in the app. */
+const AGAIN = params.get("again") === "1" ? { ask: () => {}, now: () => 0, older: true } : null;
 const follower = reader.open(params.get("source")!, {
   ...browserClock,
   frame: (run) => browserClock.frame((now) => {
@@ -86,7 +89,7 @@ const Head = ({ side, name, speaks }: { side: "me" | "them"; name: string; speak
 
 function Page() {
   useSyncExternalStore(follower.subscribe, follower.now);
-  return <LineStoreProvider value={follower.store()}><CallWindow /></LineStoreProvider>;
+  return <LineStoreProvider value={follower.store()}><AgainProvider value={AGAIN}><CallWindow /></AgainProvider></LineStoreProvider>;
 }
 
 // With everything in them: messages, React, layout.
