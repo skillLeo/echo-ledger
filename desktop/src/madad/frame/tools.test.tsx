@@ -477,7 +477,7 @@ describe("Languages", () => {
     await openWindow();
     const languagesButton = button("Languages");
     expect(languagesButton.getAttribute("aria-disabled")).toBe("true");
-    expect(reasonOf(languagesButton)).toBe(word("after.notYet", "en"));
+    expect(reasonOf(languagesButton)).toBe(word("langs.notNow", "en"));
     fireEvent.click(languagesButton);
     expect([box("Languages"), asked()]).toEqual([null, []]);
   });

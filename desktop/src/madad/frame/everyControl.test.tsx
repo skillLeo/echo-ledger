@@ -14,9 +14,6 @@ import { CallFrame } from "./index";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-/** Being built. A name goes from here with the change that connects its button, and no other name may come in. */
-const NOT_YET: readonly string[] = [word("bar.2", "en"), word("bar.5", "en")];
-
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => JSON.parse(line) as CallEvent);
 const lastState = story.filter((message) => message.type === "call.state").pop()!.data as CallState;
@@ -27,6 +24,12 @@ const hear = (messages: readonly unknown[]) => act(async () => { messages.forEac
 const facts = (side: boolean): CallFacts => ({ side, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true });
 const BOTH_ON = { me: false, them: false };
 const read = (now: Partial<ReadOnlyFacts> = {}): ReadOnlyFacts => ({ moment: "off", run: 1, says: null, asks: false, back: false, untranslated: false, refused: false, yesAt: 1_798_000_000_000, elapsedMs: 0, offered: true, ...now });
+/** The two tools of the bottom bar: as a core gives them that can do both, and as one that can do neither. */
+const TOOLS = {
+  madad_languages: { me: "ar", them: "en", choices: ["ar", "ur", "en"] }, madad_languages_set: undefined, ui_flags: { ui_flags: { ca_screen_help: true }, ui_classic: false },
+  screen_help_state: { session_id: "as-1", on: true, supported: true, window: { kind: "window", title: "Quotation-v2.pdf", app: "Preview" }, system_picker: false, permission: true },
+};
+const NO_TOOLS = { madad_languages: null, ui_flags: { ui_flags: { ca_screen_help: false }, ui_classic: false } };
 const file = { id: "f1", name: "James · Harbor Foods", kind: "client" };
 beforeEach(() => {
   resetTauriMock();
@@ -51,14 +54,14 @@ const DEAD = word("after.notYet", "en");
 const silent = () => controls().filter(isGrey).filter((el) => {
   // One of a few to choose from: the words stand at the choice, and are read on the way into it.
   const why = named((el.closest("[role=radiogroup][aria-describedby]") ?? el).getAttribute("aria-describedby"));
-  return !why || (why.includes(DEAD) && !NOT_YET.includes(nameOf(el)));
+  return !why || why.includes(DEAD);
 }).map((el) => nameOf(el) || el.outerHTML.slice(0, 120));
 
 const onClose = vi.fn();
 const onEnlarge = vi.fn();
-async function open(width: number, voices = BOTH_ON, reads: ReadOnlyFacts | null = null) {
+async function open(width: number, voices = BOTH_ON, reads: ReadOnlyFacts | null = null, tools: Record<string, unknown> = TOOLS) {
   vi.stubGlobal("innerWidth", width);
-  respondAll({ call_facts: facts(width < 500), madad_voice: voices, read_only: reads });
+  respondAll({ ...tools, call_facts: facts(width < 500), madad_voice: voices, read_only: reads });
   cleanup();
   localStorage.clear();
   render(<CallFrame onClose={onClose} onEnlarge={onEnlarge} />);
@@ -70,9 +73,10 @@ const world = () => JSON.stringify([invoke.mock.calls.length, onClose.mock.calls
 
 const inCall = (call: string) => story.filter(({ at_ms }) => at_ms <= 297_000).map((message) => ({ ...message, call }));
 const now = (call: string, change: Partial<CallState>) => [{ ...story[0], call, seq: 1, data: { ...lastState, ...change } }];
-const MOMENTS: [string, (call: string) => readonly unknown[], voices?: typeof BOTH_ON, reads?: ReadOnlyFacts][] = [
+const MOMENTS: [string, (call: string) => readonly unknown[], voices?: typeof BOTH_ON, reads?: ReadOnlyFacts, tools?: Record<string, unknown>][] = [
   ["before a call", () => []],
   ["in a call, with a card and a sentence", inCall],
+  ["in a call where neither the language can be changed nor the screen looked at", inCall, BOTH_ON, undefined, NO_TOOLS],
   ["in a call, with both voices off", inCall, { me: true, them: true }],
   ["in a call, with the captions off", (call) => now(call, { state: "live", captions: "off" })],
   ["while it is paused", (call) => now(call, { state: "paused" })],
@@ -87,12 +91,12 @@ const MOMENTS: [string, (call: string) => readonly unknown[], voices?: typeof BO
 ];
 
 describe.each([1440, 760, 418])("the connected window at %i px", (width) => {
-  it.each(MOMENTS)("%s: every control works, or says why not", async (moment, messages, voices, reads) => {
-    await open(width, voices, reads);
+  it.each(MOMENTS)("%s: every control works, or says why not", async (moment, messages, voices, reads, tools) => {
+    await open(width, voices, reads, tools);
     if (messages("").length) {
       await hear(messages(`c_${width}_${moment.replace(/\W/g, "")}`));
       // Opened again, as before each press: what changes in an open window waits a moment before it says so.
-      await open(width, voices, reads);
+      await open(width, voices, reads, tools);
     }
     expect(controls().length, "something is drawn").toBeGreaterThan(3);
     expect(silent(), "grey, and nobody says why").toEqual([]);
@@ -102,7 +106,7 @@ describe.each([1440, 760, 418])("the connected window at %i px", (width) => {
     expect(names.filter((name) => !name), "every button has a name").toEqual([]);
     const nothing: string[] = [];
     for (let i = 0; i < pressed.length; i++) {
-      await open(width, voices, reads);
+      await open(width, voices, reads, tools);
       const el = controls().filter((one) => one.matches("button, [role=button], [role=radio], [role=switch]") && !isGrey(one))[i];
       expect(nameOf(el), "the window opens as it was").toBe(names[i]);
       // Chosen already: a second press changes nothing.

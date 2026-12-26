@@ -45,7 +45,7 @@ export function useTools({ lang, assistant, them, live, sides, privacy, other }:
 
   const mayLook = look.isOffered === true;
   return useMemo(() => ({
-    whyNot: { languages: languages.now ? null : word(live ? "after.notYet" : "L.needCall", lang), look_at_screen: mayLook ? null : word("look.unavailable", lang) },
+    whyNot: { languages: languages.now ? null : word(live ? "langs.notNow" : "L.needCall", lang), look_at_screen: mayLook ? null : word("look.unavailable", lang) },
     popUps: {
       languages: ({ onClose }) => <LanguagesPopUp lang={lang} them={them} languages={languages} onClose={onClose} />,
       look_at_screen: ({ close, onClose }) => {

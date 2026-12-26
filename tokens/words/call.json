@@ -3270,6 +3270,12 @@
       "ur": "نئی زبان شروع نہیں ہو سکی۔ ترجمہ پہلے والی زبان میں جاری ہے۔",
       "note": "New text, not in the design: Languages"
     },
+    "langs.notNow": {
+      "en": "The language cannot be changed right now",
+      "ar": "لا يمكن تغيير اللغة الآن",
+      "ur": "ابھی زبان بدلی نہیں جا سکتی",
+      "note": "New text, not in the design: why Languages is grey in a call whose language nobody can change now"
+    },
     "langs.heard": {
       "en": "Now hearing {language}",
       "ar": "نسمع الآن {language}",
