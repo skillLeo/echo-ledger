@@ -15,6 +15,9 @@ pub const START_AFTER_MS: u64 = 3_000;
 pub const STOP_AFTER_MS: u64 = 5_000;
 /// The unknown-app chip is offered at most once per tree in this period.
 pub const ASK_AGAIN_AFTER_MS: u64 = 10 * 60 * 1_000;
+/// A tree's microphone free this long ends its call: the next time it holds the microphone is a new call, with a question
+/// of its own. A shorter gap (a page that lets go of it for a moment) is still the same call.
+pub const NEW_CALL_AFTER_MS: u64 = 3_000;
 
 /// One application process tree that holds the microphone.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,6 +151,13 @@ pub fn decide(t: &TreeAudio, user_rules: &[SiteRule], ask_unknown: bool, auto_mo
     }
 }
 
+/// Whether an app or page EchoLedger doesn't know is asked about (pure): any of them with "Ask about unknown apps" on
+/// (`switch_on`); a page in a browser without it too, as most calls nobody told the app about are held there. A computer
+/// nobody is signed in to can't record, so the switch alone decides there.
+pub fn asks_about(t: &TreeAudio, switch_on: bool, signed_in: bool) -> bool {
+    switch_on || (signed_in && is_browser_tree(t))
+}
+
 /// The tree auto mode would record: the first `Record` with native apps before browsers, then ascending root pid.
 pub fn pick_candidate(trees: &[TreeAudio], verdicts: &[Verdict]) -> Option<(u32, SourceApp)> {
     trees
@@ -258,36 +268,127 @@ impl CallTracker {
     }
 }
 
+/// What became of a call's question once it left the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum After {
+    /// It went by itself: nobody answered it.
+    Missed,
+    /// Not now, or a recording that has ended since.
+    Answered,
+}
+
+/// The question of one call: kept until that call is over ([`NEW_CALL_AFTER_MS`]).
+#[derive(Clone, Copy, Debug)]
+struct Asked {
+    at: u64,
+    /// Not asked again during this call, however long it lasts.
+    settled: bool,
+    /// None while the question is on the screen, and after Never for ….
+    after: Option<After>,
+    /// Since when the tree has let go of the microphone.
+    free_since: Option<u64>,
+}
+
+/// A call that goes on with nothing recording it, after its question: the menu and the window still offer to record it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WayBack {
+    pub root_pid: u32,
+    /// Nobody answered its question.
+    pub missed: bool,
+}
+
 /// When to offer the unknown-app chip: a tree whose verdict stayed `Ask` for the whole start window while nothing
 /// records, at most once per tree per 10 minutes, never for a tree the user chose to ignore until it releases
-/// the microphone.
+/// the microphone. A call that is over ([`NEW_CALL_AFTER_MS`]) takes its question with it: the next one is asked about.
 #[derive(Clone, Debug, Default)]
 pub struct AskTracker {
     since: HashMap<u32, u64>,
-    shown: HashMap<u32, u64>,
+    shown: HashMap<u32, Asked>,
     suppressed: HashSet<u32>,
 }
 
 impl AskTracker {
-    /// "Ignore": no chip and no ask for this tree until it releases the microphone.
+    /// "Ignore": no chip and no ask for this tree until it releases the microphone (for its call, once it was asked about).
     pub fn suppress(&mut self, root_pid: u32) {
         self.suppressed.insert(root_pid);
         self.since.remove(&root_pid);
+        if let Some(asked) = self.shown.get_mut(&root_pid) {
+            asked.settled = true;
+        }
     }
 
     /// Undo on "… won't be asked about again": the tree may be asked about again.
     pub fn unsuppress(&mut self, root_pid: u32) {
         self.suppressed.remove(&root_pid);
+        if let Some(asked) = self.shown.get_mut(&root_pid) {
+            asked.settled = false;
+        }
     }
 
     pub fn is_suppressed(&self, root_pid: u32) -> bool {
-        self.suppressed.contains(&root_pid)
+        self.suppressed.contains(&root_pid) || self.shown.get(&root_pid).is_some_and(|a| a.settled)
+    }
+
+    /// The tree's question went by itself: [`WayBack`] says that nobody answered it. False when its call is over already.
+    pub fn missed(&mut self, root_pid: u32) -> bool {
+        let Some(asked) = self.shown.get_mut(&root_pid) else { return false };
+        asked.after.get_or_insert(After::Missed);
+        true
+    }
+
+    /// Not now: the call isn't asked about again, and can still be recorded ([`WayBack`]).
+    pub fn declined(&mut self, root_pid: u32) {
+        self.suppress(root_pid);
+        if let Some(asked) = self.shown.get_mut(&root_pid) {
+            asked.after = Some(After::Answered);
+        }
+    }
+
+    /// The tree's call is being recorded: stopped by hand, it isn't asked about again, and can still be recorded.
+    pub fn recorded(&mut self, now_ms: u64, root_pid: u32) {
+        let asked = self.shown.entry(root_pid).or_insert(Asked { at: now_ms, settled: true, after: None, free_since: None });
+        asked.settled = true;
+        asked.after = Some(After::Answered);
+    }
+
+    /// Follows who holds the microphone, before anything is decided at `now_ms`: the trees whose call is over, their
+    /// questions forgotten.
+    pub fn follow(&mut self, now_ms: u64, trees: &[TreeAudio]) -> Vec<u32> {
+        self.suppressed.retain(|pid| holds_mic(trees, *pid));
+        let mut over = Vec::new();
+        self.shown.retain(|pid, asked| {
+            let free_ms = asked.free_since.map_or(0, |since| now_ms.saturating_sub(since));
+            if holds_mic(trees, *pid) {
+                asked.free_since = None;
+            } else {
+                asked.free_since.get_or_insert(now_ms);
+            }
+            if free_ms >= NEW_CALL_AFTER_MS {
+                over.push(*pid);
+            }
+            free_ms < NEW_CALL_AFTER_MS
+        });
+        over
+    }
+
+    /// The call to offer still, if any: its question is over, it holds the microphone and nothing records. One nobody
+    /// answered for comes first, then the newest. Never one that is not to be recorded (a never-record rule, Don't record).
+    pub fn way_back(&self, trees: &[TreeAudio], verdicts: &[Verdict], recording: bool) -> Option<WayBack> {
+        if recording {
+            return None;
+        }
+        trees
+            .iter()
+            .zip(verdicts)
+            .filter(|(t, v)| t.capture_active && matches!(v, Verdict::Ask | Verdict::Ignore(IgnoreReason::UnknownSite | IgnoreReason::UnknownApp)))
+            .filter_map(|(t, _)| self.shown.get(&t.root_pid).and_then(|a| Some((a.after? == After::Missed, a.at, t.root_pid))))
+            .max_by_key(|(missed, at, pid)| (*missed, *at, std::cmp::Reverse(*pid)))
+            .map(|(missed, _, root_pid)| WayBack { root_pid, missed })
     }
 
     /// The tree to offer a chip for now, if any (lowest root pid first).
     pub fn tick(&mut self, now_ms: u64, trees: &[TreeAudio], verdicts: &[Verdict], recording: bool) -> Option<u32> {
-        self.suppressed.retain(|pid| holds_mic(trees, *pid));
-        self.shown.retain(|_, at| now_ms.saturating_sub(*at) < ASK_AGAIN_AFTER_MS);
+        self.follow(now_ms, trees);
         let asking: Vec<u32> = trees
             .iter()
             .zip(verdicts)
@@ -304,11 +405,86 @@ impl AskTracker {
         let mut ready: Vec<u32> = asking
             .into_iter()
             .filter(|pid| self.since.get(pid).is_some_and(|s| now_ms.saturating_sub(*s) >= START_AFTER_MS))
-            .filter(|pid| !self.shown.contains_key(pid))
+            .filter(|pid| self.shown.get(pid).is_none_or(|a| !a.settled && now_ms.saturating_sub(a.at) >= ASK_AGAIN_AFTER_MS))
             .collect();
         ready.sort_unstable();
         let pid = ready.first().copied()?;
-        self.shown.insert(pid, now_ms);
+        self.shown.insert(pid, Asked { at: now_ms, settled: false, after: None, free_since: None });
         Some(pid)
     }
+}
+
+/// What the person's settings and account say of calls, for one look of the loop.
+#[derive(Clone, Copy, Debug)]
+pub struct Wishes<'a> {
+    pub rules: &'a [SiteRule],
+    /// The call apps' own switches (`autoRecordApps`).
+    pub apps: &'a HashMap<String, bool>,
+    pub policy: &'a crate::call_rules::Policy,
+    /// Calls are recorded by themselves here (never on a viewer's computer).
+    pub auto_mode: bool,
+    /// "Ask about unknown apps".
+    pub ask_unknown: bool,
+    pub signed_in: bool,
+}
+
+impl<'a> Wishes<'a> {
+    /// From this computer's settings and the account's call rules; `can_record` is false for a viewer.
+    pub fn of(settings: &'a crate::settings::Settings, policy: &'a crate::call_rules::Policy, can_record: bool, signed_in: bool) -> Self {
+        Self {
+            rules: &settings.site_rules,
+            apps: &settings.auto_record_apps,
+            policy,
+            auto_mode: policy.auto_mode(settings) && can_record,
+            ask_unknown: settings.ask_unknown_apps && can_record,
+            signed_in,
+        }
+    }
+}
+
+/// What one look decides.
+#[derive(Clone, Debug)]
+pub struct Look {
+    /// One for each tree, in their order.
+    pub verdicts: Vec<Verdict>,
+    pub event: Option<MicUseEvent>,
+    /// The tree auto mode records, and its label.
+    pub recorded: Option<(u32, SourceApp)>,
+    /// The tree to ask about now.
+    pub ask: Option<u32>,
+    /// The trees whose call is over: a question still on the screen for one goes.
+    pub over: Vec<u32>,
+    pub way_back: Option<WayBack>,
+}
+
+/// One look at `trees` at `now_ms` (pure but for the two trackers): what is recorded, asked about and still offered.
+/// `recording` is whether anything records now.
+pub fn look(call: &mut CallTracker, ask: &mut AskTracker, now_ms: u64, trees: &[TreeAudio], wishes: &Wishes, recording: bool) -> Look {
+    let over = ask.follow(now_ms, trees);
+    let mut verdicts: Vec<Verdict> = trees
+        .iter()
+        .map(|t| decide(t, wishes.rules, asks_about(t, wishes.ask_unknown, wishes.signed_in), wishes.auto_mode))
+        .map(|v| apply_call_rules(apply_app_switches(v, wishes.apps), wishes.policy))
+        .collect();
+    // "Ignore" on the chip: the tree counts as unknown until it releases the microphone.
+    for (t, v) in trees.iter().zip(verdicts.iter_mut()) {
+        if *v == Verdict::Ask && ask.is_suppressed(t.root_pid) {
+            *v = Verdict::Ignore(if is_browser_tree(t) { IgnoreReason::UnknownSite } else { IgnoreReason::UnknownApp });
+        }
+    }
+    let event = if wishes.auto_mode {
+        call.tick(now_ms, trees, &verdicts)
+    } else {
+        call.reset();
+        None
+    };
+    let recorded = call.recorded();
+    // A call that is recorded, by itself or as the person chose, also under another tab's title since: not asked about
+    // once it is stopped by hand.
+    if recording && let Some(pid) = recorded.map(|(pid, _)| pid).or(call.adopted()).filter(|pid| holds_mic(trees, *pid)) {
+        ask.recorded(now_ms, pid);
+    }
+    let chip = ask.tick(now_ms, trees, &verdicts, recording);
+    let way_back = ask.way_back(trees, &verdicts, recording);
+    Look { verdicts, event, recorded, ask: chip, over, way_back }
 }

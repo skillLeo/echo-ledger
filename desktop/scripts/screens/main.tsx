@@ -496,6 +496,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     levels: screen === "record-recording" ? [0.42, 0.31] : [0, 0],
     callsReady: !notReady,
     readyProblems: notReady ? 2 : 0,
+    // "&offered=1": a call goes on unrecorded after its "Record?" question (LA-07): "Record this call?".
+    callOffered: params.get("offered") === "1",
     deviceName: "Work laptop",
     pendingDecisions: empty ? 0 : PENDING.length,
     captionsLive: controls,

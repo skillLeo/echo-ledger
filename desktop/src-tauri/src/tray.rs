@@ -72,6 +72,15 @@ pub fn with_readiness(state: TrayState, calls_not_ready: bool) -> TrayState {
     }
 }
 
+/// The tray state while a call goes on that nobody answered the "Record?" question of, and nothing records (pure): the
+/// attention dot; its menu says "Record this call?".
+pub fn with_missed_call(state: TrayState, missed: bool) -> TrayState {
+    match state {
+        TrayState::Idle | TrayState::Uploading if missed => TrayState::Attention,
+        other => other,
+    }
+}
+
 /// The icon's tooltip with the recording's time (pure; Windows, whose notification area icons can't show text beside
 /// them): "EchoLedger — Recording · 12:04" while "Show timer" is on; [`tooltip`]'s plain words when it is off.
 pub fn timed_tooltip(paused: bool, time: &str) -> String {
@@ -279,6 +288,8 @@ struct MenuShape {
     auto_locked: bool,
     /// Ready, or "⚠ Calls won't record" with Fix… (Phase 1C); none before the first Ready check.
     calls_ready: Option<bool>,
+    /// A call goes on with nothing recording it, after its question: "Record this call?" ([`crate::detect::CallOffer`]).
+    call_offered: bool,
     /// A viewer's computer records nothing (v1.5): the sentence the menu shows instead of the recording lines.
     viewer: Option<String>,
     /// The main window in screen shares (v2.0): shown, with "Hide from screen shares" and its durations, or hidden with
@@ -514,6 +525,9 @@ pub fn settings_page_of(id: &str) -> Option<&'static str> {
     (id == STORAGE_ID).then_some("storage")
 }
 
+/// "Record this call?"'s id: the call whose question is over is recorded, with both sides.
+pub const RECORD_OFFERED_ID: &str = "record_offered";
+
 /// The status line's id: its words change every second while recording (`tick`), in place.
 pub const STATUS_ID: &str = "status";
 
@@ -540,6 +554,9 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     }];
     if viewer.is_none() && !shape.recording && shape.calls_ready == Some(false) {
         entries.push(item("ready", tr("Fix…")));
+    }
+    if viewer.is_none() && !shape.recording && shape.call_offered {
+        entries.push(item(RECORD_OFFERED_ID, tr("Record this call?")));
     }
     if shape.translate {
         entries.push(item("translate_stop", tr(TRANSLATE_LISTENING)));
@@ -712,6 +729,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                         Ok(())
                     }
                     "record" => crate::actions::record_now(&app).await,
+                    RECORD_OFFERED_ID => crate::detect::record_offered(&app).await,
                     "ready" => {
                         crate::actions::navigate(&app, "record", None, false);
                         Ok(())
@@ -837,6 +855,8 @@ pub struct Switches {
     pub auto_locked: bool,
     /// The Ready check (Phase 1C): none before the first check or while signed out.
     pub calls_ready: Option<bool>,
+    /// "Record this call?": a call goes on with nothing recording it, after its question.
+    pub call_offered: bool,
     /// The main window in screen shares (v2.0).
     pub main_share: Option<MainShare>,
     /// A card or captions kept off because its flag did not hold.
@@ -872,6 +892,7 @@ pub fn update(app: &AppHandle, generation: u64, state: TrayState, paused: bool, 
         auto: switches.auto,
         auto_locked: switches.auto_locked,
         calls_ready: switches.calls_ready,
+        call_offered: switches.call_offered,
         viewer,
         main_share: switches.main_share,
         held_back: switches.held_back,
@@ -1034,7 +1055,7 @@ pub(crate) mod tests {
         // lines, on both platforms, are known lines (a line added without its translation fails here).
         let known = crate::words::known();
         let shapes = [
-            MenuShape { calls_ready: Some(false), main_share: Some(MainShare::Shown), hidden: Some(Hidden::Share), translate: true, ..MenuShape::default() },
+            MenuShape { calls_ready: Some(false), call_offered: true, main_share: Some(MainShare::Shown), hidden: Some(Hidden::Share), translate: true, ..MenuShape::default() },
             MenuShape { recording: true, paused: true, mic_note: true, main_share: Some(MainShare::Shown), hidden: Some(Hidden::Person), ..MenuShape::default() },
             MenuShape { recording: true, auto: true, hidden: Some(Hidden::ShareBar), ..MenuShape::default() },
             MenuShape { viewer: Some(crate::account::viewer_sentence(None)), held_back: Some(crate::privacy::held_back_line(crate::privacy::ASSIST)), ..MenuShape::default() },
@@ -1184,10 +1205,11 @@ pub(crate) mod tests {
 
     #[test]
     fn recording_says_its_state_and_time_with_stop_pause_and_the_review_queue() {
-        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None, assistant: crate::assist::stop::Assistant::Off, names: false, share_windows: None };
+        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), call_offered: true, viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None, assistant: crate::assist::stop::Assistant::Off, names: false, share_windows: None };
         let labels = labels(&shape);
         assert_eq!(labels[0], "Paused", "its time comes once a second (tick)");
         assert!(!labels.contains(&"Fix…".to_string()), "while recording the first line is the recording's");
+        assert!(!labels.contains(&"Record this call?".to_string()), "it is being recorded");
         for line in ["Stop recording", "Resume recording", "Review recordings (2)", "[ ] Auto-record calls & meetings"] {
             assert!(labels.contains(&line.to_string()), "{line}: {labels:?}");
         }
@@ -1279,6 +1301,30 @@ pub(crate) mod tests {
         let ids: Vec<&str> = menu_entries(&broken).into_iter().filter_map(|e| match e { Entry::Item { id, .. } => Some(id), _ => None }).collect();
         assert_eq!(&ids[..2], [STATUS_ID, "ready"], "Fix… opens the Ready check");
         assert!(include_str!("tray.rs").contains("\"ready\" => {\n                        crate::actions::navigate(&app, \"record\", None, false);"));
+    }
+
+    #[test]
+    fn a_call_whose_question_is_over_is_recorded_from_the_menu_with_one_press() {
+        for macos in [false, true] {
+            let lines = menu_entries_for(&MenuShape { auto: true, call_offered: true, ..MenuShape::default() }, macos);
+            assert!(matches!(&lines[1], Entry::Item { id: RECORD_OFFERED_ID, label, enabled: true, checked: None } if label == "Record this call?"), "{lines:?}");
+            assert_eq!(lines[2], Entry::Separator, "under what EchoLedger is doing");
+        }
+        let offered = |shape: MenuShape| labels(&shape).contains(&"Record this call?".to_string());
+        assert!(!offered(MenuShape { auto: true, ..MenuShape::default() }));
+        assert!(!offered(MenuShape { call_offered: true, viewer: Some("You are a viewer.".into()), ..MenuShape::default() }));
+        // One press, and a start that is refused says why in front, as Record now's.
+        let code = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(code.contains("RECORD_OFFERED_ID => crate::detect::record_offered(&app).await,"));
+        assert_eq!(crate::refusal::asked_by_menu(RECORD_OFFERED_ID, false), crate::refusal::Asked::Start);
+        // The icon's dot only while nobody answered; a recording's own look always wins.
+        assert_eq!(with_missed_call(TrayState::Idle, true), TrayState::Attention);
+        assert_eq!(with_missed_call(TrayState::Uploading, true), TrayState::Attention);
+        assert_eq!(with_missed_call(TrayState::Recording, true), TrayState::Recording);
+        assert_eq!(with_missed_call(TrayState::Idle, false), TrayState::Idle);
+        let status = include_str!("commands.rs");
+        assert!(status.contains("let offer = state.detect.offer().filter(|_| recording.is_none() && state.is_paired());"));
+        assert!(status.contains("crate::tray::with_missed_call(tray_state, offer.is_some_and(|o| o.missed));"));
     }
 
     fn mic_note_entry(shape: &MenuShape) -> Entry {

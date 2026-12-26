@@ -90,8 +90,17 @@ export function ReadyCheckCard({ notify }: { notify?: Notify }) {
   );
 }
 
-/** The sidebar chip (A2): "Calls: Ready" or "Not ready — Fix", which opens the Ready check. */
-export function ReadyChip({ status, onOpen }: { status: Pick<AppStatus, "callsReady" | "readyProblems">; onOpen: () => void }) {
+/** The sidebar chip (A2): "Calls: Ready" or "Not ready — Fix", which opens the Ready check. While a call goes on unrecorded
+ * after its question: "Record this call?", which records it. */
+export function ReadyChip({ status, onOpen, onRecordOffered }: { status: Pick<AppStatus, "callsReady" | "readyProblems" | "callOffered">; onOpen: () => void; onRecordOffered?: () => void }) {
+  if (status.callOffered && status.callsReady !== false && onRecordOffered) {
+    return (
+      <button type="button" className="ready-chip" data-testid="ready-chip" onClick={onRecordOffered}>
+        <span className="status-dot attention" aria-hidden="true" />
+        <span className="ready-chip-text">Record this call?</span>
+      </button>
+    );
+  }
   const text = chipText(status.callsReady);
   if (!text) return null;
   const ready = status.callsReady === true;

@@ -59,6 +59,9 @@ pub struct AppStatus {
     /// The last Ready check (Phase 1C): ready to record calls, and how many problems; none before the first check.
     pub calls_ready: Option<bool>,
     pub ready_problems: usize,
+    /// A call goes on with nothing recording it, after its "Record?" question: "Record this call?" in the window's status
+    /// line, as in the menu bar icon's menu ([`crate::detect::record_offered`]).
+    pub call_offered: bool,
     /// What the server says to every app (v1.6, P2.7): an update this version needs, an announcement, maintenance,
     /// and why uploads are waiting.
     pub server: crate::server_notice::ServerNotices,
@@ -151,11 +154,13 @@ pub fn status(app: &AppHandle) -> AppStatus {
     let auto_mode = crate::call_rules::records_by_themselves(&state, &settings);
     let auto_locked = crate::call_rules::kept(&state).is_some() && state.lock.is_locked();
     let storage = state.storage.lock().unwrap_or_else(|p| p.into_inner()).space.clone().filter(|_| state.is_paired());
+    let offer = state.detect.offer().filter(|_| recording.is_none() && state.is_paired());
     let switches = crate::tray::Switches {
         captions: state.stream.captions_on(),
         auto: auto_mode,
         auto_locked,
         calls_ready: calls_ready.filter(|_| state.is_paired()),
+        call_offered: offer.is_some(),
         main_share,
         held_back,
         hidden,
@@ -167,6 +172,8 @@ pub fn status(app: &AppHandle) -> AppStatus {
     };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
+    // A call nobody answered the question of goes on, and nothing records it.
+    let tray_state = crate::tray::with_missed_call(tray_state, offer.is_some_and(|o| o.missed));
     // The person's storage almost full or full (2.0.0-al): the dot, and its line in the menu.
     let tray_state = crate::tray::with_storage(tray_state, storage.as_ref());
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
@@ -211,6 +218,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         system_audio_note: crate::audio::platform::system_audio_note(),
         calls_ready,
         ready_problems,
+        call_offered: switches.call_offered,
         device_note: state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(std::time::Instant::now()),
         server: state.server_notices(),
         after_call_notice: settings.after_call_notice.then_some(crate::settings::AFTER_CALL_NOTICE),
@@ -1621,6 +1629,13 @@ pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
     crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await?;
+    Ok(status(&app))
+}
+
+/// "Record this call?" in the window's status line: the call whose question is over, with both sides.
+#[tauri::command]
+pub async fn record_offered(app: AppHandle) -> AppResult<AppStatus> {
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::detect::record_offered(&app)).await?;
     Ok(status(&app))
 }
 
