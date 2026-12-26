@@ -37,12 +37,16 @@ final class OwnRules extends Component
         $this->projectId = (string) PeoplePages::file($projectId)->id;
     }
 
-    /** @return array{text: string, lang: string, dir: string} */
+    /**
+     * The words of a rule and the moment they are from: the page shows and changes them only together.
+     *
+     * @return array{text: string, lang: string, dir: string, seen: string}
+     */
     public function words(string $rule): array
     {
         $found = $this->one($rule);
 
-        return PeopleView::said($found['text'], $found['language'] === 'ur-Latn' ? null : $found['language']);
+        return [...PeopleView::said($found['text'], $found['language'] === 'ur-Latn' ? null : $found['language']), 'seen' => $found['updated_at']];
     }
 
     /**

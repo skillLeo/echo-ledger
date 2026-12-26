@@ -8,6 +8,8 @@
 <div class="pp-rules" data-own-rules
     x-data="{
         text: '', asks: null, op: '', kind: '', wrong: '', busy: false, seen: {}, fixes: null, gone: null,
+        // Words are only shown beside the moment they are from: a rule changed in another window is hidden again.
+        known(id, stamp) { return this.seen[id]?.seen === stamp ? this.seen[id] : null; },
         async run(work) {
             if (this.busy) return;
             this.busy = true; this.wrong = '';
@@ -32,11 +34,12 @@
                 this.clear(); this.gone = null;
             });
         },
-        show(id) { return this.run(async () => { if (this.seen[id]) delete this.seen[id]; else this.seen[id] = await this.$wire.words(id); }); },
-        fix(id, stamp) {
+        show(id, stamp) { return this.run(async () => { if (this.known(id, stamp)) delete this.seen[id]; else this.seen[id] = await this.$wire.words(id); }); },
+        fix(id) {
             return this.run(async () => {
-                const words = this.seen[id] ?? await this.$wire.words(id);
-                this.clear(); this.text = words.text; this.fixes = { id, seen: stamp };
+                // Always asked anew, never from what this page remembers.
+                const words = await this.$wire.words(id);
+                this.clear(); this.text = words.text; this.fixes = { id, seen: words.seen };
                 this.$nextTick(() => this.$refs.field.focus());
             });
         },
@@ -63,17 +66,18 @@
         <ol class="pp-rows" aria-label="{{ $words->w('rules') }}">
             @foreach ($rules as $rule)
                 @php($n = $loop->iteration)
+                @php($known = "known('{$rule['id']}', '{$rule['seen']}')")
                 <li class="pp-row" wire:key="rule-{{ $rule['id'] }}-{{ $rule['seen'] }}">
                     <span class="pp-number" aria-hidden="true">{{ $n }}</span>
                     <div class="pp-what">
-                        <b x-show="! seen['{{ $rule['id'] }}']">{{ $words->w('hidden') }}</b>
-                        <b class="pp-said" x-cloak x-show="seen['{{ $rule['id'] }}']" x-text="seen['{{ $rule['id'] }}']?.text" x-bind:lang="seen['{{ $rule['id'] }}']?.lang" x-bind:dir="seen['{{ $rule['id'] }}']?.dir"></b>
+                        <b x-show="! {!! $known !!}">{{ $words->w('hidden') }}</b>
+                        <b class="pp-said" x-cloak x-show="{!! $known !!}" x-text="{!! $known !!}?.text" x-bind:lang="{!! $known !!}?.lang" x-bind:dir="{!! $known !!}?.dir"></b>
                     </div>
                     <div class="pp-end">
-                        <button type="button" class="pp-small pp-plain" x-on:click="show('{{ $rule['id'] }}')" x-bind:aria-expanded="!! seen['{{ $rule['id'] }}']"
-                            x-bind:aria-label="seen['{{ $rule['id'] }}'] ? @js($words->w('hideOf', ['n' => $n])) : @js($words->w('showOf', ['n' => $n]))"
-                            x-text="seen['{{ $rule['id'] }}'] ? @js($words->w('hide')) : @js($words->w('show'))">{{ $words->w('show') }}</button>
-                        <button type="button" class="pp-small" x-on:click="fix('{{ $rule['id'] }}', '{{ $rule['seen'] }}')" aria-label="{{ $words->w('fixRule', ['n' => $n]) }}">{{ $words->w('fix') }}</button>
+                        <button type="button" class="pp-small pp-plain" x-on:click="show('{{ $rule['id'] }}', '{{ $rule['seen'] }}')" x-bind:aria-expanded="!! {!! $known !!}"
+                            x-bind:aria-label="{!! $known !!} ? @js($words->w('hideOf', ['n' => $n])) : @js($words->w('showOf', ['n' => $n]))"
+                            x-text="{!! $known !!} ? @js($words->w('hide')) : @js($words->w('show'))">{{ $words->w('show') }}</button>
+                        <button type="button" class="pp-small" x-on:click="fix('{{ $rule['id'] }}')" aria-label="{{ $words->w('fixRule', ['n' => $n]) }}">{{ $words->w('fix') }}</button>
                         <button type="button" class="pp-small pp-plain pp-bad" x-on:click="remove('{{ $rule['id'] }}')" aria-label="{{ $words->w('remove') }}: {{ $words->n('rules', $n) }}">{{ $words->w('remove') }}</button>
                     </div>
                 </li>

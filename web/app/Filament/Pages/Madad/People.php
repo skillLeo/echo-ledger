@@ -101,11 +101,14 @@ class People extends Page
             });
     }
 
-    /** The calls the server is sure enough about to ask: their number or their name is of one file. */
-    public function putIn(): void
+    /**
+     * Yes to what the page asked: these calls into this file. When the question is another one by now (a call came, somebody
+     * was renamed), nothing moves and the page asks anew.
+     */
+    public function putIn(string $project, string $calls): void
     {
         $asks = self::view()->list((int) CurrentWorkspace::id(), PeoplePages::person()->id)['suggestion'];
-        if ($asks !== null) {
+        if ($asks !== null && $asks['id'] === $project && implode(',', $asks['calls']) === $calls) {
             $this->put($asks['id'], $asks['calls']);
         }
     }

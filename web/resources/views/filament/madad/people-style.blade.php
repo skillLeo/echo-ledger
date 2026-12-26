@@ -10,6 +10,8 @@
     .el-pp :is(h1, h2, p, ul, ol, dl, dd) { margin: 0; padding: 0; }
     .el-pp :is(h1, h2) { font-family: inherit; }
     .el-pp :is(ul, ol) { list-style: none; }
+    /* The console lets a paragraph's own words decide its direction. Lines of values in isolates have none, so theirs is the page's. */
+    .fi-body .el-pp[dir='rtl'] :is(p, dd, dt, li, h1, h2, label):not([dir]) { unicode-bidi: isolate; }
     .el-pp .pp-quiet { color: var(--text-muted); font-size: .8125rem; }
     .el-pp .pp-said { overflow-wrap: anywhere; text-align: start; }
     /* Words of the other direction stand on the page's side. */

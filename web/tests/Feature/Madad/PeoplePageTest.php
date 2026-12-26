@@ -121,13 +121,24 @@ it('puts the calls that name somebody into their file, and takes them out again'
     $page = Livewire::test(People::class);
     expect(peoplePageWords($page->html()))->toContain('1 call is not in a file yet')->toContain('Put in James’s file')->toContain('Choose myself');
 
-    $page->call('putIn');
+    $page->call('putIn', $this->file->id, $named->id);
     expect($named->refresh()->client_id)->toBe($this->file->id)->and(peoplePageWords($page->html()))->toContain('Now in James’s file')->toContain('Undo');
     $page->call('putBack');
     expect($named->refresh()->client_id)->toBeNull();
 
     $page->callAction('choose', ['calls' => [$named->id], 'project' => $this->file->id]);
     expect($named->refresh()->client_id)->toBe($this->file->id);
+});
+
+it('moves only the calls it had asked about, into the file it had named', function (): void {
+    $shown = peoplePageLoose($this->person, ['caller_number' => '+44 20 7946 0000']);
+    $page = Livewire::test(People::class);
+    expect($page->html())->toContain("putIn('{$this->file->id}', '{$shown->id}')");
+    // Before the press another call of the same number came, so the question on the page is an old one.
+    $later = peoplePageLoose($this->person, ['caller_number' => '+44 20 7946 0000', 'started_at' => now()->subMinute()]);
+
+    $page->call('putIn', $this->file->id, $shown->id);
+    expect([$shown->refresh()->client_id, $later->refresh()->client_id])->toBe([null, null])->and(peoplePageWords($page->html()))->toContain('2 calls are not in a file yet');
 });
 
 it('never moves a call of somebody else, one that has a file, or into a file of somebody else', function (): void {

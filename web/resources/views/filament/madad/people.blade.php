@@ -112,7 +112,7 @@
                     @if ($filedIn !== null)
                         <x-filament::button color="gray" wire:click="putBack" wire:loading.attr="disabled">{{ $words->w('undo') }}</x-filament::button>
                     @elseif ($suggestion !== null)
-                        <x-filament::button wire:click="putIn" wire:loading.attr="disabled">{{ $words->w('putInFile', ['name' => $suggestion['name']]) }}</x-filament::button>
+                        <x-filament::button wire:click="putIn('{{ $suggestion['id'] }}', '{{ implode(',', $suggestion['calls']) }}')" wire:loading.attr="disabled">{{ $words->w('putInFile', ['name' => $suggestion['name']]) }}</x-filament::button>
                     @endif
                     @if ($loose['count'] > 0)
                         {{ $this->chooseAction }}

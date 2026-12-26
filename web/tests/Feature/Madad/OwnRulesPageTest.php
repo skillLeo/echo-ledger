@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Filament\Pages\Madad\Person;
 use App\Livewire\Madad\OwnRules;
 use App\Models\Client;
 use App\Models\ClientRule;
 use App\Models\User;
 use App\Services\InterfaceFlags;
+use App\Services\Workspaces\ConsoleAccess;
+use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
@@ -41,7 +44,7 @@ it('counts the rules and keeps their words out of the page and its state until S
     expect($all)->toContain('Private rule')->toContain('Only you see this')->not->toContain('4,321')->not->toContain('4321')->not->toContain('No discount over')
         // The page offers "Not more than" to pick; of which rule it is true, nothing says.
         ->and(json_encode($part->snapshot))->not->toContain('at_most');
-    $part->call('words', $this->rules['website'])->assertReturned(['text' => 'Never below 4,321 riyals', 'lang' => 'en', 'dir' => 'ltr']);
+    $part->call('words', $this->rules['website'])->assertReturned(fn (array $said): bool => array_diff_key($said, ['seen' => true]) === ['text' => 'Never below 4,321 riyals', 'lang' => 'en', 'dir' => 'ltr']);
     expect($part->html().json_encode($part->snapshot))->not->toContain('4,321');
 });
 
@@ -68,6 +71,36 @@ it('writes, changes and deletes a rule, and brings a deleted one back', function
     expect($gone['text'])->toBe('Not below 4,800 SAR for the shop')->and(ClientRule::query()->withoutGlobalScopes()->whereKey($rule->id)->exists())->toBeFalse();
     $part->call('add', $gone['text'], $gone['op'], $gone['kind'], $gone['topic'])->assertReturned(['done' => true]);
     expect(ClientRule::query()->withoutGlobalScopes()->where('client_id', $this->file->id)->count())->toBe(3);
+});
+
+it('never writes over a change made in another window: words and the moment they are from come together', function (): void {
+    $id = $this->rules['website'];
+    [$here, $there] = [ownRules($this), ownRules($this)];
+    $here->call('words', $id);
+    $old = $here->effects['returns'][0];
+    $this->travel(1)->minutes();
+    $there->call('change', $id, $old['seen'], 'Never below 6,000 riyals')->assertReturned(['done' => true]);
+
+    $here->call('change', $id, $old['seen'], 'Never below 4,400 riyals')->assertReturned(['why' => 'This rule was changed somewhere else. Look at it again.']);
+    $here->call('words', $id);
+    $new = $here->effects['returns'][0];
+    expect([$old['text'], $new['text']])->toBe(['Never below 4,321 riyals', 'Never below 6,000 riyals'])->and($new['seen'])->not->toBe($old['seen'])
+        // The page shows words only beside the moment they are from: the new one is on the page now, the old one is not.
+        ->and($here->html())->toContain("known('{$id}', '{$new['seen']}')")->not->toContain("known('{$id}', '{$old['seen']}')");
+});
+
+it('is an unknown address for somebody who may only look in the workspace, also while the page is open', function (): void {
+    $part = ownRules($this);
+    $this->person->workspaces()->updateExistingPivot($this->file->workspace_id, ['role' => WorkspaceRole::Viewer->value]);
+    // A role is looked up once in a request; the next press is a new one.
+    array_map(app()->forgetInstance(...), [Workspaces::class, ConsoleAccess::class]);
+    $this->actingAs($this->person->fresh(), 'web');
+    $before = ClientRule::query()->withoutGlobalScopes()->count();
+
+    $part->call('add', 'Not below 4,500 SAR')->assertStatus(404);
+    $this->get("/app/people/{$this->file->id}")->assertNotFound();
+    $this->get('/app/people')->assertNotFound();
+    expect(ClientRule::query()->withoutGlobalScopes()->count())->toBe($before);
 });
 
 it('keeps the topic of a rule whose words change but not what it is about', function (): void {
