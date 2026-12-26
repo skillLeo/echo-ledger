@@ -305,6 +305,27 @@ describe('the real rows', function (): void {
             ->and(config('madad.MA-14a.limits.groq'))->toMatchArray(['a_minute' => 10, 'a_day' => 100]);
     });
 
+    it('of AssemblyAI are a second ear only once all of it is done: it is off the closed list, its points are done, and training is off', function (): void {
+        $ears = fn (): array => app(CallRights::class)->withEngine(['ear2', 'again']);
+        app(EngineKeys::class)->saveKey('assemblyai', 'pretend-key-of-assemblyai-for-calls', null);
+        switchEngine('assemblyai-sync', true);
+        $this->engines->setTrainingOff('assemblyai', today()->toDateString(), 0);
+        [$closed, $toDo] = [config('madad.MA-04d.engines_not_allowed'), config('madad.MA-14a.to_do')];
+        $isDone = [array_values(array_diff($closed, ['assemblyai'])), array_diff_key($toDo, ['assemblyai' => true])];
+
+        // As it is today, and with only one of the two done in the settings.
+        foreach ([[$closed, $toDo], [$isDone[0], $toDo], [$closed, $isDone[1]]] as [$list, $points]) {
+            config(['madad.MA-04d.engines_not_allowed' => $list, 'madad.MA-14a.to_do' => $points]);
+            expect($this->engines->missing('assemblyai-sync'))->toBe(['allowed'])->and($ears())->toBe([]);
+        }
+
+        config(['madad.MA-04d.engines_not_allowed' => $isDone[0], 'madad.MA-14a.to_do' => $isDone[1]]);
+        expect($this->engines->missing('assemblyai-sync'))->toBe([])->and($ears())->toBe(['ear2', 'again']);
+
+        $this->engines->setTrainingOff('assemblyai', null, 0);
+        expect($this->engines->missing('assemblyai-sync'))->toBe(['opted_out'])->and($ears())->toBe([]);
+    });
+
     it('say for each closed company what is still to do', function (): void {
         foreach (config('madad.MA-04d.engines_not_allowed') as $company) {
             expect(Engines::toDo($company))->not->toBe([], $company);

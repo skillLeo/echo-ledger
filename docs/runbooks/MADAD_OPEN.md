@@ -24,6 +24,11 @@ the door is open (section 4), Admin › Engines for calls shows them under each 
 | Soniox | the translated captions, and it can hear a finished recording | its data processing terms have to be accepted in its console. **The translated captions do not wait for this line:** they run without it as soon as they are switched on (`FirstEar`). So accept the terms before section 4 | `to_do`, `soniox` |
 | AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed` | `engines_not_allowed` |
 
+**AssemblyAI as the second ear** is built in and shut: the relay asks it before Groq, and the two rights name it. It opens for
+everybody at once, so only when all of this is done: the account is paid, training is switched off there, and then, in one
+release, its line in `to_do` and its name in `engines_not_allowed` go. After that release: its key in Keys for calls (a key of
+its own), and in Admin › Engines for calls the day training was switched off and its row on. Taking back that day shuts it at once.
+
 What follows from it, for the person Madad is open for:
 
 - **No second ear is open, so there is no red line.** No number of the call is compared with a second hearing.

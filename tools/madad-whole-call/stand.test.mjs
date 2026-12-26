@@ -291,7 +291,8 @@ test('AssemblyAI hears the voices of a computer first and Groq behind it, and no
   const { ears, has_password, may_hear, row } = madeOf(now);
   assert.deepEqual([ears, has_password, may_hear, now.sign_in], [['assemblyai-sync', 'groq-whisper'], false, '1', undefined]);
   for (const language of ['ar', '"ar+en"', 'ur', 'en', 'other']) assert.ok(row.includes(`\n${language} = ["assemblyai-sync", "groq-whisper"]\n`), row);
-  assert.match(readFileSync(join(now.place, 'relay.toml'), 'utf8'), /\[ears\.engines\."assemblyai-sync"\]\npatience_ms = 900\n/);
+  // Once, with or without the quotes: the relay does not start with the same row twice.
+  assert.deepEqual(readFileSync(join(now.place, 'relay.toml'), 'utf8').match(/^\[ears\.engines\."?assemblyai-sync"?\]\n.*$/gm)?.map((own) => own.split('\n')[1]), ['patience_ms = 900']);
   assert.deepEqual((await stop({ folder })).left, []);
 });
 
