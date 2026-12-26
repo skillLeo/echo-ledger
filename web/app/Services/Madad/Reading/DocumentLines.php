@@ -240,11 +240,13 @@ final class DocumentLines
             ksort($rows);
             $heads = [];
             $last = null;
+            $isLoose = false;
             foreach ($rows as $row => $cells) {
                 // A table begins after an empty row, or under a line of its own.
                 $isFirst = $last === null || $row > $last + 1 || count($rows[$last]) === 1;
                 $last = $row;
                 if ($isFirst) {
+                    $isLoose = false;
                     $heads = self::isHead(array_map(static fn (SheetCell $cell): string => $cell->text, $cells), $cells) && isset($rows[$row + 1]) ? $cells : [];
                 }
                 $isHead = $isFirst && $heads !== [];
@@ -259,8 +261,10 @@ final class DocumentLines
                     $shown = array_filter(array_merge(...$parts), static fn (?SheetCell $part): bool => $part !== null && $part->exact && $part->kind !== SheetCell::OTHER);
                     $ref = mb_strlen($cell->place()) <= self::MAX_REF ? $cell->place() : "S{$number}!{$cell->at}";
                     $lines[] = self::numbered($ref, self::cells(array_map(static fn (array $part): array => [$part[0]?->text, $part[1]->text], $parts)), null, $isPlain,
-                        static fn (Fact $fact, string $words): bool => self::isShown($words, $shown, $isHead ? null : $heads[$column] ?? null, $cell), $asked);
+                        static fn (Fact $fact, string $words): bool => ! $isLoose && self::isShown($words, $shown, $isHead ? null : $heads[$column] ?? null, $cell), $asked);
                 }
+                // A row of words alone can be the heads of another table: whose heads the next numbers have is for the person to look at.
+                $isLoose = $isLoose || ($heads !== [] && ! $isHead && self::isHead(array_map(static fn (SheetCell $cell): string => $cell->text, $cells), $cells));
             }
         }
 
@@ -341,15 +345,14 @@ final class DocumentLines
         $lines = $wraps ? $lines : self::columns($lines);
         $rows = [];
         $heads = $headAt = null;
-        $goesOn = $isBroken = $isLoose = $isRow = false;
+        $goesOn = $isBroken = $isLoose = false;
         foreach ($lines as $i => $raw) {
             $turns = preg_match(self::TURNS, $raw) === 1;
             $chat = $wraps ? null : self::chat($raw);
             $line = $chat === null ? trim($raw) : $chat['text'];
             if (preg_match('/[\p{L}\p{N}]/u', $line) !== 1) {
-                // An empty line, or one drawn under the heads of a table. Beside a line without cells it is the end of the table.
-                $goesOn = $isRow = false;
-                $heads = $isBroken ? null : $heads;
+                // An empty line, or one drawn under the heads of a table.
+                $goesOn = false;
 
                 continue;
             }
@@ -361,20 +364,19 @@ final class DocumentLines
                 $isFirst = $heads === null || ($isBroken && (count($heads) !== count($cells) || self::isHead($cells)));
                 $isLoose = ! $isFirst && ($isLoose || $isBroken);
                 $isBroken = false;
-                $isRow = true;
                 [$heads, $headAt] = $isFirst ? [self::heads($cells, $lines, $i), $i] : [$heads, $headAt];
                 $named = ! $isFirst && count($heads) === count($cells);
                 self::sayAgain($again, $named ? $heads : []);
                 $rows[] = ['at' => $i + 1, 'text' => self::cells(array_map(static fn (int $n): array => [$named ? $heads[$n] : null, $cells[$n]], array_keys($cells))),
                     'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false, 'head' => $named ? $headAt + 1 : null, 'loose' => $named && $isLoose,
                     'turns' => $turns || $named && preg_match(self::TURNS, $lines[$headAt]) === 1];
+                // "Care | on request", or the heads of another table right under this one: the same doubt for the rows after it.
+                $isLoose = $isLoose || (! $isFirst && self::isHead($cells));
                 $goesOn = false;
 
                 continue;
             }
-            $heads = $isRow || $isBroken ? $heads : null;
             $isBroken = true;
-            $isRow = false;
             $before = array_key_last($rows);
             if ($goesOn && $before !== null && self::isNumberCut(trim($lines[$i - 1]), $line, self::isFull($lines[$i - 1], $longest))) {
                 // "5," and "000" on the next line: neither says a number anybody may use.

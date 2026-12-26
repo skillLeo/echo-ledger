@@ -15,6 +15,8 @@ use App\Services\Documents\WordText;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\QuoteGate;
+use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Reading\DocumentLines;
 use App\Services\Madad\Reading\NotRead;
 use Illuminate\Support\Carbon;
@@ -390,20 +392,49 @@ it('takes no row with a price for the heads of a table, whatever year its number
         ->and(paperFact($lines, 'L1', '1950 SAR'))->toBe('offered amount 1950 SAR')->and(paperFact($lines, 'L2', '3500 SAR'))->toBe('offered amount 3500 SAR');
 });
 
-it('is not sure of a number whose heads stand over a line that may be the title of another table', function (string $between, string $gives) {
-    $text = "Item\tPrice SAR\nWebsite\t500\n{$between}\nLogo\t14\nCare\t15";
-    $last = 'L'.(substr_count($text, "\n") + 1);
+it('is not sure of a number whose heads stand over a line that may be the title of another table', function (string $between) {
+    $text = "Item\tPrice SAR\nWebsite\t500\n{$between}\nLogo\t14\nCare\t15\nWork\tDays\nLogo\t3";
+    $care = 'L'.(substr_count($text, "\n") - 1);
     $page = new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $text)]);
 
     expect(paperFact(DocumentLines::ofText($text), 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')
-        ->and(paperFact(DocumentLines::ofText($text), $last, str_contains($gives, 'SAR') ? 'Price SAR: 15' : '15'))->toBe($gives)
-        // Read two times with the same words, the row still waits.
-        ->and(array_diff(DocumentLines::inDoubt($page, [1 => [$text]]), ['P1:L4', 'P1:L5']))->toBe([])
-        ->and(DocumentLines::inDoubt($page, [1 => [$text]]))->toHaveCount(str_contains($gives, 'SAR') ? 2 : 0);
+        ->and(paperFact(DocumentLines::ofText($text), $care, 'Price SAR: 15'))->toBe('offered amount 15 SAR (waits)')
+        // Read two times with the same words, the rows still wait, up to the next heads.
+        ->and(DocumentLines::inDoubt($page, [1 => [$text]]))->toHaveCount(2);
 })->with([
-    'a cell that goes on, or a title' => ['Delivery time in working days', 'offered amount 15 SAR (waits)'],
-    'a title behind an empty line' => ["\nDelivery time in working days", 'bare'],
-    'a title before one' => ["Delivery time in working days\n", 'bare'],
+    'a cell that goes on, or a title' => ['Delivery time in working days'],
+    'a title behind an empty line' => ["\nDelivery time in working days"],
+    'a title before one' => ["Delivery time in working days\n"],
+]);
+
+it('is not sure of the numbers under a row of words, which can be the heads of another table', function () {
+    $lines = DocumentLines::ofText("Item\tPrice SAR\nWebsite\t500\nWork\tDays\nLogo\t3");
+    $sheet = DocumentLines::ofSheet(new SheetFile(PopplerTool::OK, array_map(static fn (string $at, string $text): SheetCell => new SheetCell('Prices', $at, SheetCell::TEXT, $text),
+        ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'A4', 'B4'], ['Item', 'Price SAR', 'Website', '500', 'Work', 'Days', 'Logo', '3'])));
+
+    expect(paperFact($lines, 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')->and(paperFact($lines, 'L4', 'Price SAR: 3'))->toBe('offered amount 3 SAR (waits)')
+        ->and(paperFact($sheet, 'Prices!B2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')->and(paperFact($sheet, 'Prices!B4', 'Price SAR: 3'))->toBe('offered amount 3 SAR (waits)');
+});
+
+it('ends a number and a word at the edge of a cell, and cuts none inside of it', function (string $row, string $quote, ?string $stands) {
+    $span = QuoteGate::find(new Line(ref: 'L1', text: $row, written: true), $quote);
+
+    expect($span instanceof Span ? $span->text() : null)->toBe($stands);
+})->with([
+    'the number behind another one' => ['Website | 14 | 500', '500', '500'],
+    'the number before another one' => ['Website | 14 | 500', '14', '14'],
+    'two numbers, not one of 1500' => ['Website | 1 | 500', '500', '500'],
+    'behind a percentage' => ['Website | 50% | 300', '300', '300'],
+    'a comma' => ['Website | 1,500', '500', null],
+    'a thin space' => ["Website | 1\u{2009}500", '500', null],
+    'a space that does not break' => ["Website | 1\u{00A0}500 | 3", '500', null],
+    'a point' => ['Item: Door | Price: 15.500', '500', null],
+    'no cells' => ['Website 14 500', '500', null],
+    'the same number in two cells' => ['Website | 5 | 5', '5', null],
+    'Arabic numbers' => ['الباب | ١٤ | ٥٠٠ ريال', '٥٠٠ ريال', '٥٠٠ ريال'],
+    'Arabic letters on both sides of the edge' => ['بلاط ال | ألواح 5', 'ألواح 5', 'ألواح 5'],
+    'Arabic letters that a PDF turned around inside of a cell' => ['ال يشمل | 5', 'لا يشمل', 'ال يشمل'],
+    'words over an edge' => ['Website | per month', 'Website | per month', 'Website | per month'],
 ]);
 
 it('lets a row wait whose cells stand in other columns the second time', function (string $first, string $second, array $waits) {
