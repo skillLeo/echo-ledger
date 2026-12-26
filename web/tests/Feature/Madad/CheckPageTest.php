@@ -196,11 +196,31 @@ it('asks who the other person is when the call does not say it', function () {
     expect(array_column(checkMade($w)['people'], 'name', 'id')['them'])->toBe(['en' => 'Helen Ward']);
 });
 
-it('takes the name in the window of a chat, never the file\'s only contact in its place', function () {
-    $w = checkWorld([checkLine('l1')], call: ['caller_name' => 'Helen Ward', 'caller_source' => 'window_title', 'source_app' => 'whatsapp']);
-    $w['client']->contacts()->create(['name' => 'James Miller']);
-    checkOpen($w)->assertOk()->assertSee('Helen Ward')->assertDontSee('James');
-});
+it('takes no name from a window or a calendar by itself, unless it is a contact of the file', function (string $source, string $name, array $contacts, ?string $asks) {
+    $w = checkWorld([checkLine('l1')], call: ['caller_name' => $name, 'caller_source' => $source, 'source_app' => 'whatsapp']);
+    foreach ($contacts as $one) {
+        $w['client']->contacts()->create(['name' => $one]);
+    }
+    if ($asks === null) {
+        checkOpen($w)->assertOk()->assertDontSee('Who did you talk to?')->assertSee($contacts[0]);
+
+        return;
+    }
+    $page = checkOpen($w)->assertOk()->assertSee('Who did you talk to?');
+    foreach ([...$contacts, $asks] as $button) {
+        $page->assertSee('<input type="hidden" name="name" value="'.$button.'">', false);
+    }
+    checkNext($w)->assertStatus(422);
+    expect(checkPages())->toBe(0);
+    checkPress($w, 'person', '', ['name' => $asks])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    expect(array_column(checkMade($w)['people'], 'name', 'id')['them'])->toBe(['en' => $asks]);
+})->with([
+    'the window of a chat with somebody else' => ['window_title', 'Helen Ward', ['James Miller'], 'Helen Ward'],
+    'a calendar with somebody else' => ['calendar', 'Helen Ward', ['James Miller'], 'Helen Ward'],
+    'a window that names nobody we know' => ['window_title', '(3) WhatsApp', [], '(3) WhatsApp'],
+    'the contact itself' => ['window_title', 'james miller', ['James Miller', 'Helen Ward'], null],
+]);
 
 // ---- Its lines ---------------------------------------------------------------------------------------------------------------
 
@@ -289,6 +309,39 @@ it('keeps what the owner settled when one of two answers is tapped after it', fu
         'a day that was tapped before' => [[...$five, 'date' => '2027-01-07'], [$day, $two], [[...$five, 'date' => '2027-01-07'], $six], ['pick', ['ask' => $day, 'n' => '0']], '1', [...$six, 'date' => '2027-01-07']],
         'a typed day where the answers have days' => [[...$five, 'date' => '2027-01-07'], [$two], [[...$five, 'date' => '2027-01-07'], $six], $typed(['date' => '2027-01-14']), '1', [...$six, 'date' => '2027-01-14']],
     ];
+});
+
+it('offers what the owner said as an answer too, and each amount in their currency', function (array $value, array $asks, array $options, array $first, array $shown, string $pick, array $made) {
+    $w = checkWorld([checkLine('l1', ['value' => $value, 'asks' => $asks, 'options' => $options])]);
+    checkPress($w, $first[0], 'l1', $first[1])->assertStatus(303);
+    $check = CheckPage::of($w['session']->id, $w['user'], (int) $w['client']->workspace_id);
+    expect($check->question()['options'])->toEqual($shown);
+    checkPress($w, 'pick', 'l1', ['ask' => 'ask two answers in the call', 'n' => $pick])->assertStatus(303);
+    checkNext($w)->assertStatus(303);
+    expect(checkMade($w)['points'][0]['value'])->toEqual($made);
+})->with(function (): array {
+    [$two, $day, $money] = ['ask two answers in the call', 'ask two days are possible', 'ask which money was meant'];
+    [$five, $six] = [['money' => 500000, 'unit' => 'SAR'], ['money' => 600000, 'unit' => 'SAR']];
+    $dollars = fn (int $coins): array => ['money' => $coins, 'unit' => 'USD'];
+    $typed = fn (array $with): array => ['edit', ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '5,000', 'unit' => 'SAR', 'date' => '', 'time' => '', ...$with]];
+
+    return [
+        'the currency they typed' => [$five, [$money, $two], [$five, $six], $typed(['unit' => 'USD']), [$dollars(500000), $dollars(600000)], '0', $dollars(500000)],
+        'the currency they typed, and the other amount' => [$five, [$money, $two], [$five, $six], $typed(['unit' => 'USD']), [$dollars(500000), $dollars(600000)], '1', $dollars(600000)],
+        'a currency with other coins' => [$five, [$two], [$five, $six], $typed(['unit' => 'KWD']), [['money' => 5000000, 'unit' => 'KWD'], ['money' => 6000000, 'unit' => 'KWD']], '1', ['money' => 6000000, 'unit' => 'KWD']],
+        'a third day' => [['date' => '2027-01-07'], [$day, $two], [['date' => '2027-01-07'], ['date' => '2027-01-08']], ['day', ['ask' => $day, 'date' => '2027-01-20']], [['date' => '2027-01-07'], ['date' => '2027-01-08'], ['date' => '2027-01-20']], '2', ['date' => '2027-01-20']],
+    ];
+});
+
+it('takes no tap for an answer that says something else by now', function () {
+    $options = [['money' => 500000, 'unit' => 'SAR'], ['money' => 600000, 'unit' => 'SAR']];
+    $w = checkWorld([checkLine('l1', ['asks' => ['ask two answers in the call'], 'options' => $options])]);
+    $old = (string) checkOpen($w)->getContent();
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => 'Website'], 'money' => '5,000', 'unit' => 'USD', 'date' => '', 'time' => ''])->assertStatus(303);
+    preg_match_all('/name="is" value="([0-9a-f]+)"/', $old, $is);
+    expect($is[1])->toHaveCount(2);
+    checkPress($w, 'pick', 'l1', ['ask' => 'ask two answers in the call', 'n' => '1', 'is' => $is[1][1]])->assertStatus(422)->assertSee('Please look once more');
+    checkNext($w)->assertStatus(422);
 });
 
 it('asks for the currency where nobody is sure of it, and takes no guess for a typed amount', function () {

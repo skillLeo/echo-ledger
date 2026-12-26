@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Checking;
 
-use App\Enums\SourceApp;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\User;
@@ -14,6 +13,8 @@ use App\Services\Madad\Agreed\Draft\PageLines;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageFields;
+use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
@@ -60,9 +61,6 @@ final class CheckPage
     private const ADDED = 'added after the call';
 
     private const MOST_ADDED = 20;
-
-    /** Apps whose window carries the name of the person, as Pack\PackNames has them. */
-    private const CHATS = [SourceApp::WhatsApp, SourceApp::WhatsAppBusiness, SourceApp::WhatsAppWeb];
 
     /** What a tap on an offered answer says; of the rest of the line nothing is settled by it. */
     private const PICKS = [
@@ -232,22 +230,69 @@ final class CheckPage
         }
         [$ask, $id] = $open[0];
 
-        return ['id' => $id, 'ask' => $ask, 'options' => $id === '' ? [] : self::options($this->line($id), $ask), 'n' => count($all) - count($open) + 1, 'of' => count($all)];
+        return ['id' => $id, 'ask' => $ask, 'options' => $id === '' ? [] : $this->options($this->line($id), $ask), 'n' => count($all) - count($open) + 1, 'of' => count($all)];
     }
 
     /**
-     * The answers to tap: only what this question is about, each once.
+     * The answers to tap: only what this question is about, each once. What the owner said meanwhile counts here too: their currency
+     * for each amount, and between two answers their own as one more.
      *
      * @param  Checked  $line
      * @return list<Value>
      */
-    public static function options(array $line, string $ask): array
+    public function options(array $line, string $ask): array
     {
         $fields = array_flip(self::PICKS[$ask] ?? []);
         $of = static fn (array $values): array => array_values(array_unique(array_filter(array_map(static fn (array $value): array => array_intersect_key($value, $fields), $values)), SORT_REGULAR));
-        $isDay = $ask === Problem::TwoDays->value;
+        [$own, $offers] = [$line['value'], self::inUnit($line['options'], $line['value']['unit'] ?? null)];
+        if ($ask === Problem::TwoAnswers->value && $offers !== []) {
+            $between = array_flip(self::others($offers));
+            $is = array_intersect_key($own, $between);
+            $offers = $is === [] || array_any($offers, static fn (array $offer): bool => array_intersect_key($offer, $between) == $is) ? $offers : [...$offers, $own];
+        }
 
-        return $of($line['options']) ?: ($isDay && ! isset($line['value']['date']) ? [] : $of([$line['value']]));
+        return $of($offers) ?: ($ask === Problem::TwoDays->value && ! isset($own['date']) ? [] : $of([$own]));
+    }
+
+    /**
+     * Amounts that all have one currency, in the one of the line: another one there is what its owner said. Where the answers differ in
+     * it, or an amount cannot be written in it, they stay as they were.
+     *
+     * @param  list<Value>  $offers
+     * @return list<Value>
+     */
+    private static function inUnit(array $offers, ?string $unit): array
+    {
+        $units = array_values(array_unique(array_column($offers, 'unit')));
+        if ($unit === null || count($units) !== 1 || $units[0] === $unit) {
+            return $offers;
+        }
+        try {
+            return array_map(static fn (array $offer): array => isset($offer['money'], $offer['unit']) ? [...$offer, 'money' => PageMoney::toCoins(PageFields::amount($offer['money'], $offer['unit']), $unit), 'unit' => $unit] : $offer, $offers);
+        } catch (Refused) {
+            return $offers;
+        }
+    }
+
+    /**
+     * The fields in which some values are not the same. An amount is what is written: 5,000 is the same number in each currency.
+     *
+     * @param  list<Value>  $values
+     * @return list<string>
+     */
+    public static function others(array $values): array
+    {
+        $is = static fn (array $value, string $field): string => $field === 'money' && isset($value['money'], $value['unit']) ? PageFields::amount($value['money'], $value['unit']) : (string) ($value[$field] ?? '');
+
+        return array_values(array_filter(['money', 'unit', 'percent', 'of', 'date', 'time'], static fn (string $field): bool => count(array_unique(array_map(static fn (array $value): string => $is($value, $field), $values))) > 1));
+    }
+
+    /** @param  Value  $value */
+    public static function sign(array $value): string
+    {
+        ksort($value);
+
+        return substr(hash('sha256', (string) json_encode($value)), 0, 12);
     }
 
     public static function isYes(string $ask): bool
@@ -313,22 +358,21 @@ final class CheckPage
     /** @return list<string> who the other person can be */
     public function people(): array
     {
-        $caller = array_filter([self::caller($this->call)]);
+        $name = self::named($this->call);
+        if ($name !== null && ! in_array($this->call->caller_source, ['window_title', 'calendar'], true)) {
+            return [$name];
+        }
+        // What stands in a window or a calendar can be a person, a meeting or an app: it counts when it is a contact of the file, else it is asked.
         $contacts = $this->contacts();
+        $same = $name === null ? null : array_find($contacts, static fn (string $contact): bool => mb_strtolower($contact) === mb_strtolower($name));
 
-        return array_values(array_unique(match (true) {
-            $caller !== [] => $caller,
-            $contacts !== [] => $contacts,
-            default => [trim($this->file->name)],
-        }));
+        return $same !== null ? [$same] : array_values(array_unique([...($contacts ?: [trim($this->file->name)]), ...array_filter([$name])]));
     }
 
-    /** The name that a call itself has for the other person. A window and a calendar name a meeting, but the window of a chat names the person. */
-    private static function caller(CaptureSession $call): ?string
+    /** The name that a call itself carries, wherever it is from; null: none, or what apps write when they know none. */
+    private static function named(CaptureSession $call): ?string
     {
-        $isTitle = $call->caller_source === 'calendar' || ($call->caller_source === 'window_title' && ! in_array($call->source_app, self::CHATS, true));
-
-        return $isTitle || GenericTitles::namesNobody((string) $call->caller_name) ? null : trim((string) $call->caller_name);
+        return GenericTitles::namesNobody((string) $call->caller_name) ? null : trim((string) $call->caller_name);
     }
 
     /** @return list<string> */
@@ -343,7 +387,7 @@ final class CheckPage
         $call = $callId === null || ! $this->isPersonKnown() ? null : CaptureSession::acrossPeople()->whereKey($callId)->where(['user_id' => $this->owner->id, 'workspace_id' => $this->call->workspace_id])->first();
         $contacts = $this->contacts();
         // The only contact of the file stands for a call without any name; a call with another one, wherever it is from, was not theirs.
-        $was = $call === null ? null : self::caller($call) ?? (count($contacts) === 1 && GenericTitles::namesNobody((string) $call->caller_name) ? $contacts[0] : null);
+        $was = $call === null ? null : self::named($call) ?? (count($contacts) === 1 ? $contacts[0] : null);
 
         return $was !== null && mb_strtolower($was) === mb_strtolower($this->them());
     }

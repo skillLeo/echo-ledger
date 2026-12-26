@@ -75,9 +75,13 @@ final class Press
         }
         $isDay = $ask === Problem::TwoDays->value;
         if ($do === 'pick') {
-            $options = CheckPage::options($line, $ask);
+            $options = $check->options($line, $ask);
             $number = is_string($typed['n'] ?? null) && ctype_digit($typed['n']) ? (int) $typed['n'] : -1;
             $pick = $options[$number] ?? throw new CannotCheck('changed');
+            // The answers can change while a page is open: a tap counts for the one that was read.
+            if (isset($typed['is']) && $typed['is'] !== CheckPage::sign($pick)) {
+                throw new CannotCheck('changed');
+            }
             // A time belongs to its day, but one that the owner typed is theirs.
             $time = isset($pick['date']) ? self::ownTime($check, $line) : [];
             $change = ['value' => $ask === Problem::TwoAnswers->value ? self::answer($check, $line, $pick) : [...array_diff_key($line['value'], isset($pick['date']) ? ['time' => 0] : []), ...$pick, ...$time]];
@@ -115,7 +119,7 @@ final class Press
      */
     private static function answer(CheckPage $check, array $line, array $pick): array
     {
-        [$heard, $between] = [$check->heard($line['id']), self::others($line['options'])];
+        [$heard, $between] = [$check->heard($line['id']), CheckPage::others($line['options'])];
         $settled = array_merge(...array_map(static fn (string $ask): array => self::ANSWERED_BY[$ask] ?? [], array_values(array_diff($line['asked'], $line['open']))));
         $stays = [];
         foreach ([['money', 'unit'], ['percent', 'of'], ['date'], ['time']] as $part) {
@@ -128,17 +132,6 @@ final class Press
         $stays = isset($pick['date']) ? [...array_diff_key($stays, ['time' => 0]), ...self::ownTime($check, $line)] : $stays;
 
         return [...$stays, ...$pick];
-    }
-
-    /**
-     * The fields in which some values are not the same.
-     *
-     * @param  list<Value>  $values
-     * @return list<string>
-     */
-    private static function others(array $values): array
-    {
-        return array_values(array_filter(['money', 'unit', 'percent', 'of', 'date', 'time'], static fn (string $field): bool => count(array_unique(array_map(static fn (array $value): string => (string) ($value[$field] ?? ''), $values))) > 1));
     }
 
     /**
@@ -213,9 +206,9 @@ final class Press
             throw new CannotCheck('no_kind', 'why');
         }
         // An open question stays open when nothing was typed that answers this very question.
-        $fields = isset($change['value']) ? self::others([$line['value'], $change['value']]) : [];
+        $fields = isset($change['value']) ? CheckPage::others([$line['value'], $change['value']]) : [];
         $done = array_filter($line['asked'], static fn (string $ask): bool => $ask === Problem::TwoAnswers->value
-            ? ($between = self::others($line['options'])) !== [] && array_diff($between, $fields) === []
+            ? ($between = CheckPage::others($line['options'])) !== [] && array_diff($between, $fields) === []
             : array_intersect(self::ANSWERED_BY[$ask] ?? [], $fields) !== []);
         $done = isset($change['who']) ? [...$done, ...array_intersect($line['asked'], [Problem::Who->value])] : $done;
         $done = $change === [] ? [] : [...$done, ...array_intersect($line['asked'], [CheckPage::LOOK, CheckPage::CHANGED])];
