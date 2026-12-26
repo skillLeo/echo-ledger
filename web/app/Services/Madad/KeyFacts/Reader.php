@@ -357,7 +357,7 @@ final class Reader
             isset($l->half[$w]) => ['half', 0.5, false],
             isset($l->quarter[$w]) => ['quarter', 0.25, false],
             isset($l->point[$w]) => ['point', 0, false],
-            isset($l->and[$w]) => ['and', 0, false],
+            isset($l->and[$w]), isset($l->englishAnd[$w]) && $this->isEnglishAnd($i, $l) => ['and', 0, false],
             default => null,
         };
     }
@@ -372,6 +372,14 @@ final class Reader
     private function isEnglishNumber(int $i): bool
     {
         return $this->isEnglishWord($i) || isset($this->b->words->englishBeside[$this->word($i)]);
+    }
+
+    /** An English hundred or thousand before the word, an English number behind it: سکس ہنڈرڈ اینڈ ففٹی. */
+    private function isEnglishAnd(int $i, Words $l): bool
+    {
+        $before = $i > 0 && $this->isEnglishWord($i - 1) ? $this->word($i - 1) : null;
+
+        return $before !== null && (isset($l->hundred[$before]) || isset($l->scale[$before])) && $this->isEnglishNumber($i + 1);
     }
 
     /** The word before is a number or the end of one, with nothing but a space between: مئة وخمسين ألفا. */
@@ -1888,8 +1896,9 @@ final class Reader
                 return $this->timeFact($value, $this->afterMinutes($next), $i);
             }
         }
-        $part = ['half' => 0.5, 'quarter' => 0.25][$this->word($i)] ?? null;
-        $side = ['past' => 1, 'to' => -1][$this->word($i + 1)] ?? null;
+        $is = fn (string $list, int $at): bool => $this->b->has($list, $this->word($at));
+        $part = $is('part_of_hour_half', $i) ? 0.5 : ($is('part_of_hour_quarter', $i) ? 0.25 : null);
+        $side = $is('part_of_hour_past', $i + 1) ? 1 : ($is('part_of_hour_to', $i + 1) ? -1 : null);
         $n = $part !== null && $side !== null ? $this->number($i + 2) : null;
         if ($n !== null && $n['value'] >= 1 && $n['value'] <= 12) {
             return $this->timeFact($n['value'] + $side * $part, $n['next'], $i);

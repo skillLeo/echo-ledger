@@ -18218,6 +18218,270 @@
    "note": "before a hundred it is no \"again\""
   },
   {
+   "id": "R1414",
+   "lang": "ur",
+   "text": "آن لائن پرائس سکسٹی نائن تاؤزن ریالز ہے",
+   "facts": [
+    [
+     "amount",
+     69000,
+     "riyal"
+    ]
+   ],
+   "note": "\"thousand\" as an engine writes it in Urdu letters"
+  },
+  {
+   "id": "R1415",
+   "lang": "ur",
+   "text": "رینٹ فورٹی ٹو ٹاؤزن ڈالرز ہے",
+   "facts": [
+    [
+     "amount",
+     42000,
+     "dollar"
+    ]
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1416",
+   "lang": "ur",
+   "text": "فائنل پرائس سکسٹی ون تاؤزنٹ روپیز ہے",
+   "facts": [
+    [
+     "amount",
+     61000,
+     "rupee"
+    ]
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1417",
+   "lang": "ur",
+   "text": "فیس نائن تاؤزند ایٹ ہنڈڈ رائیلز ہے",
+   "facts": [
+    [
+     "amount",
+     9800,
+     "riyal"
+    ]
+   ],
+   "note": "and \"hundred\""
+  },
+  {
+   "id": "R1418",
+   "lang": "ur",
+   "text": "ریٹ سکس ہنڈرڈ اینڈ ففٹی درہمز ہے",
+   "facts": [
+    [
+     "amount",
+     650,
+     "dirham"
+    ]
+   ],
+   "note": "\"six hundred and fifty\" in Urdu letters is one number"
+  },
+  {
+   "id": "R1419",
+   "lang": "ur",
+   "text": "بجٹ ٹو ہنڈرڈ اینڈ ففٹی تھاؤزن ڈالرز ہے",
+   "facts": [
+    [
+     "amount",
+     250000,
+     "dollar"
+    ]
+   ],
+   "note": "two hundred and fifty thousand"
+  },
+  {
+   "id": "R1420",
+   "lang": "ur",
+   "text": "روم فائیو اینڈ سکس دیکھیں",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "note": "\"and\" joins only behind a hundred or a thousand"
+  },
+  {
+   "id": "R1421",
+   "lang": "ur",
+   "text": "تری ہنڈرڈ ڈالرز دیے",
+   "facts": [
+    [
+     "amount",
+     300,
+     "dollar"
+    ]
+   ],
+   "note": "\"three\" before a hundred"
+  },
+  {
+   "id": "R1422",
+   "lang": "ur",
+   "text": "زمین میں تری ہے",
+   "facts": [],
+   "note": "\"the ground is damp\": no three"
+  },
+  {
+   "id": "R1423",
+   "lang": "ur",
+   "text": "کال ہاف پاسٹ فائیو پر ہے",
+   "facts": [
+    [
+     "time",
+     330,
+     null
+    ]
+   ],
+   "note": "half past five in Urdu letters"
+  },
+  {
+   "id": "R1424",
+   "lang": "ur",
+   "text": "کال ہارف پاسٹ پانچ پر ہے",
+   "facts": [
+    [
+     "time",
+     330,
+     null
+    ]
+   ],
+   "note": "the same with the Urdu five"
+  },
+  {
+   "id": "R1425",
+   "lang": "ur",
+   "text": "میٹنگ کوارٹر ٹو نائن پر ہے",
+   "facts": [
+    [
+     "time",
+     525,
+     null
+    ]
+   ],
+   "note": "quarter to nine"
+  },
+  {
+   "id": "R1426",
+   "lang": "ur",
+   "text": "کال کوارٹر ٹو ٹو پر ہے",
+   "facts": [
+    [
+     "time",
+     105,
+     null
+    ]
+   ],
+   "note": "quarter to two: the first ٹو is \"to\""
+  },
+  {
+   "id": "R1427",
+   "lang": "ur",
+   "text": "کال کوارٹر پاسٹ نائن پر ہے",
+   "facts": [
+    [
+     "time",
+     555,
+     null
+    ]
+   ],
+   "note": "quarter past nine"
+  },
+  {
+   "id": "R1428",
+   "lang": "ur",
+   "text": "گیسٹس نائن اکلاک پر آئیں گے",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ]
+   ],
+   "note": "nine o'clock"
+  },
+  {
+   "id": "R1429",
+   "lang": "ur",
+   "text": "گیسٹس نائن او کلاک پر آئیں گے",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ]
+   ],
+   "note": "nine o'clock"
+  },
+  {
+   "id": "R1430",
+   "lang": "ur",
+   "text": "رینٹ 5,000 ڈالر پر یئر ہے",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "dollar"
+    ],
+    [
+     "per",
+     "year",
+     null
+    ]
+   ],
+   "note": "per year"
+  },
+  {
+   "id": "R1431",
+   "lang": "ur",
+   "text": "فلائٹ تینتھ آف ستمبر کو ہے",
+   "facts": [
+    [
+     "date",
+     "10-9",
+     null
+    ]
+   ],
+   "note": "the tenth of September"
+  },
+  {
+   "id": "R1432",
+   "lang": "ur",
+   "text": "اس پر دوہزار دو سو ریال لگے",
+   "facts": [
+    [
+     "amount",
+     2200,
+     "riyal"
+    ]
+   ],
+   "note": "\"two thousand\" in one word"
+  },
+  {
+   "id": "R1433",
+   "lang": "ur",
+   "text": "اس نے دوسو درہم دیے",
+   "facts": [
+    [
+     "amount",
+     200,
+     "dirham"
+    ]
+   ],
+   "note": "\"two hundred\" in one word"
+  },
+  {
    "id": "R1448",
    "lang": "ar",
    "text": "12.500 دينار كويتي",
@@ -20670,14 +20934,14 @@
   {
    "id": "C125",
    "lang": "ur",
-   "first": "ساڑھے تین لاکھ",
-   "second": "ساھے تین لاکھ",
+   "first": "چار لاکھ",
+   "second": "ساڑھ تین لاکھ",
    "second_lang": null,
    "doubts": [
     [
      "number",
-     350000,
-     "ساھے تین لاکھ"
+     400000,
+     "ساڑھ تین لاکھ"
     ]
    ]
   },

@@ -16,7 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
+use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, line_said, lists, or_a_thousandth, spellings, which_day};
+use crate::spelled::{CLEARLY, Role, near_numbers};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -474,14 +475,24 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
-    let places = Places { first: ends(&la), second: ends(&lb), beside: None };
-    let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
     if no_line(&la, &lb) {
+        let places = Places { first: ends(&la), second: ends(&lb), beside: None };
+        let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
         return Compared { doubts: all_doubts(&la), first: listed(la), second: listed(lb), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: 0.0, places, broken, answers };
     }
+    let mut beside = Beside::new(&la.toks, &lb.toks);
+    if as_spelled(&mut lb, second, &la, lang, &|r| beside.place_in_b(r)) {
+        beside = Beside::new(&la.toks, &lb.toks);
+    }
+    if as_spelled(&mut la, first, &lb, lang, &|r| beside.place_in_a(r)) {
+        beside = Beside::new(&la.toks, &lb.toks);
+    }
+    nearly_more(&mut la, lang);
+    nearly_more(&mut lb, lang);
+    let places = Places { first: ends(&la), second: ends(&lb), beside: None };
+    let (broken, answers) = ([la.broken, lb.broken], [la.answer, lb.answer]);
     let near = share(&la, &lb);
     let short = places.few_words();
-    let beside = Beside::new(&la.toks, &lb.toks);
     let (broken_a, broken_b) = (in_pieces(&la, &lb, &|own, other| beside.touch(own, other)), in_pieces(&lb, &la, &|own, other| beside.touch(other, own)));
     in_one(&mut la, broken_a, |or| or == Or::Nothing && !keep);
     in_one(&mut lb, broken_b, |or| or != Or::Nothing || keep);
@@ -514,6 +525,118 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     }
     (out.first, out.second, out.places.beside) = (listed(la), listed(lb), Some(beside));
     out
+}
+
+/// The words that differ around a number, at most so many: in a longer run nobody can say which one belongs to it.
+const AROUND: usize = 8;
+
+/// So many times one line is read anew with another word in it, at most.
+pub(crate) const TRIES: usize = 40;
+
+/// A number word in a spelling that no list has, "چوتر ہزار" beside 74,000, is the number of the other ear when no other one is
+/// so near to it. It counts only beside an ear that heard it plainly (`Fact::late`). "اتیس" may be 29 and 31, "کفتان ہزار" any
+/// number of thousands, and "تیز" beside 30 is "fast" as well: such a number waits for one more listen (`Fact::odd`), and nobody
+/// asks "74,000 or 1,000?", which nobody said. True when a word is read as another one now.
+fn as_spelled(own: &mut Line, text: &str, other: &Line, lang: &str, there: &dyn Fn(&Range<usize>) -> Option<Range<usize>>) -> bool {
+    // where the other ear's numbers stand, in characters: words that are read as one are fewer words
+    let numbers = other.every.iter().filter(|f| COUNT.contains(&f.kind.as_str()) && !f.weak && !f.odd && !f.late);
+    let numbers: Vec<(&Fact, (i64, i64))> = numbers.filter_map(|f| Some((f, there(&span(&other.toks, f)).filter(|r| r.len() <= AROUND).and_then(|r| place(&own.toks, &r))?))).collect();
+    let mut changed = false;
+    let mut tries = TRIES;
+    for (f, (from, to)) in numbers {
+        if own.every.iter().any(|g| g.start < to && from < g.end && same(f, g)) {
+            continue;
+        }
+        let first = own.toks.iter().position(|t| t.start as i64 >= from);
+        let Some(r) = first.map(|first| first..first + own.toks[first..].iter().take_while(|t| t.end as i64 <= to).count()) else { continue };
+        match read_as(own, text, f, &r, lang, &mut tries) {
+            Some(line) => (*own, changed) = (line, true),
+            None => any_thousands(own, f, &r, lang),
+        }
+    }
+    changed
+}
+
+/// `own` with one misspelled word of `r`, or two that were cut, read as a part of the number `f`.
+fn read_as(own: &Line, text: &str, f: &Fact, r: &Range<usize>, lang: &str, tries: &mut usize) -> Option<Line> {
+    // ربع is a quarter in "5 إلا ربع": a word of a number or of a time is read already
+    let is_read = |i: usize| own.every.iter().any(|g| !g.weak && g.value.num().is_some() && g.start <= own.toks[i].start as i64 && own.toks[i].end as i64 <= g.end);
+    let strange = |i: usize| own.nobody_knows(i, lang) && !is_read(i);
+    // بارہ ہزار is twelve thousand and no چارہزار: two words of one number are read already as well
+    let is_one = |i: usize| own.every.iter().any(|g| !g.weak && !g.odd && g.value.num().is_some() && g.start <= own.toks[i].start as i64 && own.toks[i + 1].end as i64 <= g.end);
+    let cut = |i: usize| i + 1 < r.end && !is_one(i) && own.toks[i + 1].gap == " " && own.is_word(i) && own.is_word(i + 1) && (strange(i) || strange(i + 1) || own.marks[i] == Mark::Number && own.marks[i + 1] == Mark::Number);
+    let words = r.clone().filter(|i| strange(*i)).map(|i| i..i + 1).chain(r.clone().filter(|i| cut(*i)).map(|i| i..i + 2));
+    let mut waits = None;
+    for at in words {
+        let toks = &own.toks[at.clone()];
+        let word: String = toks.iter().map(|t| t.word.as_str()).collect();
+        let near = near_numbers(&word, spellings(lang, toks[0].latin));
+        for one in &near {
+            // a line full of such words costs no more than any other: the rest stays as the ears wrote it
+            *tries = tries.checked_sub(1)?;
+            let mut said = own.said.clone();
+            said.push((toks[0].start, toks[toks.len() - 1].end, one.spelling.usual.clone()));
+            let mut line = line_said(text, lang, &said);
+            // a number that was guessed before this one stays a guess
+            for x in own.every.iter().filter(|x| x.guessed) {
+                if let Some(y) = line.every.iter_mut().find(|y| (y.start, y.end) == (x.start, x.end)) {
+                    *y = Fact { uid: y.uid, ..x.clone() };
+                }
+            }
+            let (start, end) = (toks[0].start as i64, toks[toks.len() - 1].end as i64);
+            let Some(n) = line.every.iter().position(|g| !g.weak && g.start <= start && end <= g.end && same(f, g)) else { continue };
+            let g = &line.every[n];
+            // the other facts of the line stand as they stood
+            if own.every.iter().any(|x| (x.end <= g.start || g.end <= x.start) && !line.every.iter().any(|y| x.start == y.start && x.value == y.value)) {
+                continue;
+            }
+            // سون is nearly "seven" and "hundred", and behind "six" only one of them is a number
+            let others = near.iter().filter(|x| x.spelling.role == one.spelling.role && x.spelling.value != one.spelling.value);
+            let sure = others.map(|x| x.wrong).fold(f64::INFINITY, f64::min) >= one.wrong + CLEARLY;
+            // nothing of a number beside it, or one more word before it that nobody can read
+            let alone = g.start == start && g.end == end;
+            let before = own.toks.iter().position(|t| t.start as i64 == g.start).and_then(|k| k.checked_sub(1)).is_some_and(|k| k >= r.start && strange(k));
+            let ordinary = at.len() == 1 && own.is_like_a_number(at.start, lang);
+            if alone && ordinary {
+                continue; // "account" beside 51, "again" beside 12: the ear heard this word
+            }
+            if sure && !alone && !before && !ordinary {
+                (line.every[n].late, line.every[n].guessed) = (true, true);
+                return Some(line);
+            }
+            (line.every[n].odd, line.every[n].guessed) = (true, true);
+            waits.get_or_insert(line);
+        }
+    }
+    waits
+}
+
+/// A thousand behind a word that is like no number, "کفتان ہزار" beside 74,000: some number of thousands, and not 1,000.
+fn any_thousands(own: &mut Line, f: &Fact, r: &Range<usize>, lang: &str) {
+    let is_it = |g: &Fact| {
+        let at = span(&own.toks, g).start;
+        g.bare && r.start < at && at < r.end && own.nobody_knows(at - 1, lang) && near_numbers(&own.toks[at - 1].word, spellings(lang, own.toks[at - 1].latin)).is_empty()
+    };
+    let Some(n) = own.every.iter().position(is_it) else { return };
+    let (Some(all), Some(one)) = (f.value.num(), own.every[n].value.num()) else { return };
+    let Some(scale) = [1e9, 1e7, 1e6, 1e5, 1e3, 1e2].into_iter().find(|s| *s <= one) else { return };
+    let more = (all - one) / scale;
+    let read = Fact { value: Value::Num(all), also: Vec::new(), odd: true, guessed: true, ..own.every[n].clone() };
+    if is_whole(more) && (1.0..1000.0).contains(&more) && same(f, &read) {
+        own.every[n] = read;
+    }
+}
+
+/// "چوتر ہزار" is no 1,000 either when both ears wrote it: the word before the thousand is nearly a number.
+fn nearly_more(own: &mut Line, lang: &str) {
+    let more = |g: &Fact| {
+        let at = span(&own.toks, g).start;
+        let strange = |k: usize| own.toks[at].gap == " " && own.nobody_knows(k, lang) && !own.is_like_a_number(k, lang);
+        let number = |k: usize| near_numbers(&own.toks[k].word, spellings(lang, own.toks[k].latin)).iter().any(|x| x.spelling.role == Role::Number);
+        g.bare && at.checked_sub(1).is_some_and(|k| strange(k) && number(k))
+    };
+    let found: Vec<bool> = own.every.iter().map(more).collect();
+    own.every.iter_mut().zip(found).filter(|(_, more)| *more).for_each(|(g, _)| (g.odd, g.guessed) = (true, true));
 }
 
 /// A number that an ear wrote in two pieces, and what the other ear has there.

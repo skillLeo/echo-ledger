@@ -13,6 +13,7 @@ pub mod key_facts;
 pub mod listen_again;
 pub mod names;
 pub mod settle;
+mod spelled;
 pub mod text;
 mod urdu_names;
 pub mod value;
