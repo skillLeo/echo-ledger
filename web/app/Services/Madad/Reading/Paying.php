@@ -13,8 +13,7 @@ use Closure;
 
 /**
  * What stands before every question about the words of a finished call or a paper: the switch and the limits of Admin › AI in
- * calls, then the money of the month. One job at a time reads a source (ProjectFacts::takeToRead), so nobody else counts beside
- * it.
+ * calls, then the money of the month. One job at a time reads a source, so nobody else counts beside it.
  *
  * @phpstan-import-type Worst from FactModel
  */
@@ -29,6 +28,16 @@ final class Paying
     public function isOn(): bool
     {
         return $this->steps->isOn(self::STEP);
+    }
+
+    /** Why no question at all would go out now, in the fixed word of a source; null: one may. To be asked before something else is paid for it. */
+    public function whyNot(): ?string
+    {
+        return match (true) {
+            ! $this->isOn() => 'key',
+            $this->steps->ask(self::STEP, 0, 0.0, 0.0) === null => 'busy', // The company told us to wait.
+            default => null,
+        };
     }
 
     /**

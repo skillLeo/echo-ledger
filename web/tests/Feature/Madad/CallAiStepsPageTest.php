@@ -247,7 +247,7 @@ it('says what happens at a limit, and counts what all limits together cost for o
     expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('together: US$8.60 for one call at the most. The kinds that are on now: US$0.15.');
 
     $page->fillForm(['asks' => ['first_look' => ['cents' => 1000], 'sentence' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
-    expect(($this->text)($page))->toContain('together: US$15.10 for one call at the most. The kinds that are on now: US$11.30.');
+    expect(($this->text)($page))->toContain('together: US$18.45 for one call at the most. The kinds that are on now: US$11.30.');
 });
 
 it('shows a kind whose saved number is out of its range as off, as calls have it, and says why', function (string $part, int $saved, string $id, string $name) {

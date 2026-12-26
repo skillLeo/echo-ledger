@@ -12,11 +12,14 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\PageText;
 use App\Services\Documents\PopplerTool;
+use App\Services\Madad\AiSteps;
+use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
+use App\Services\Madad\Reading\Paying;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -375,6 +378,33 @@ it('waits for money or a key without counting a try, for a busy provider three t
     'no key' => [fn () => new ApiError(503, 'ai_not_configured', 'No key.'), ['state' => 'waiting', 'reason' => 'key'], 0],
     'busy' => [fn () => new NotRead('busy', later: true), ['state' => 'waiting', 'reason' => 'busy'], 1],
     'refused' => [fn () => new NotRead('refused'), ['state' => 'failed', 'reason' => 'refused'], 1],
+]);
+
+it('pays for the pages of a paper three times at the most when the question after them has to wait', function (Closure $error, string $why) {
+    requirePoppler();
+    $paper = paperOf($this->w, pagePdf([paperSheet('The website is 5,000 riyals.')]));
+    $this->model->during = static fn () => throw $error();
+    foreach (range(1, 5) as $try) {
+        readPaper($this->w, $paper, paperReader($this->model, [[seenPage(1, ['5,000'])]]));
+        $this->travel(11)->minutes();
+    }
+
+    expect(paperPaid())->toBe(['client_file' => 3])->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => $why]);
+})->with([
+    'the company told us to wait in between' => [fn () => new NotRead('busy', later: true, asked: false), 'busy'],
+    'the money went in between' => [fn () => new ApiError(403, 'ai_budget_reached', 'Used up.'), 'money'],
+]);
+
+it('does not pay for the pages of a paper when the question after them could not be asked', function (Closure $not, string $why) {
+    requirePoppler();
+    $paper = paperOf($this->w, pagePdf([paperSheet('The website is 5,000 riyals.')]));
+    $not();
+    readPaper($this->w, $paper, paperReader($this->model, [[seenPage(1, ['5,000'])]]));
+
+    expect(paperPaid())->toBe([])->and($this->model->asked)->toBe([])->and(paperState($paper, 'tries'))->toBe(['state' => 'waiting', 'reason' => $why, 'tries' => 0]);
+})->with([
+    'the reading is switched off' => [fn () => app(AiSteps::class)->set(Paying::STEP, false, 290_000, 40, 400, 0), 'key'],
+    'the company told us to wait' => [fn () => app(CompanyRoom::class)->busy('anthropic', 900), 'busy'],
 ]);
 
 it('gives up a paper that is busy three times', function () {
