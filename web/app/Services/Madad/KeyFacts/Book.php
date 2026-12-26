@@ -334,6 +334,7 @@ final class Book
             'not_listed' => $folded($m['not_prefix']['listed']),
             'change_what' => $folded($m['change_it']['what']),
             'change_to' => $folded($m['change_it']['to']),
+            'stays_not' => $folded($m['change_it']['stays_not']), // غير مشمول is "not included", also with a double letter that nobody said
             'reply_no' => $folded($m['reply_no']['words']),
             'reply_then' => $folded($m['reply_no']['then']),
             'only' => $folded($m['maybe_not']['only'][$lang] ?? []),

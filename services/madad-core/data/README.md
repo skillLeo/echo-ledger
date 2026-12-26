@@ -43,7 +43,7 @@ In `number_words.json`:
 | `meaning.answer_but` | "yes, but", "yes, if": never a plain yes; `next` (پر) only right behind the yes or where a part of the line begins |
 | `meaning.answer_short` | زين, خلاص, بالکل: a yes only as a part of the line for itself or right in front of a "but"; `question` words end it |
 | `meaning.except`, `meaning.nobody` | "except", "unless", إلا, سوائے, "no one", ولا ريال: these count as a "not" |
-| `meaning.change_it` | غيّر is "change it" and no "not"; without its double letter only in front of a word of `what`, with a `please` or a word of `to` |
+| `meaning.change_it` | غيّر is "change it" and no "not"; without its double letter only in front of a word of `what`, with a `please` or a word of `to`. In front of a word of `stays_not` it is always a "not": غير مشمول |
 | `meaning.name_before_not` | علي ما بيجي is "Ali is not coming", على ما يبدو "as it seems": told by the letters of the name |
 | `meaning.turned` | "before" and "after", "no later than": the same without a number |
 

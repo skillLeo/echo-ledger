@@ -4651,7 +4651,7 @@
   },
   {
    "id": "W224",
-   "name": "two prices for two things in both ears are never one without a question without a question without a question without a question",
+   "name": "two prices for two things in both ears are never one without a question without a question without a question without a question without a question",
    "lang": "en",
    "ear1": "Delivery and fitting are 100 and 50 dirhams.",
    "ear2": "Delivery and fitting are 100 and 50 dirhams.",
@@ -6138,6 +6138,34 @@
   },
   {
    "id": "W378",
+   "name": "\"not included\", and one ear wrote a double letter that nobody said",
+   "lang": "ar",
+   "ear1": "التطبيق غيّر مشمول في السعر",
+   "ear2": "التطبيق غير مشمول في السعر",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "التطبيق غيّر مشمول في السعر"
+  },
+  {
+   "id": "W379",
+   "name": "\"not included\", and the other ear wrote a double letter that nobody said",
+   "lang": "ar",
+   "ear1": "التطبيق غير مشمول في السعر",
+   "ear2": "التطبيق غيّر مشمول في السعر",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "التطبيق غير مشمول في السعر"
+  },
+  {
+   "id": "W380",
    "name": "\"change the price\" with its double letter and without",
    "lang": "ar",
    "ear1": "غيّر السعر من فضلك",
@@ -6151,7 +6179,7 @@
    "shown": "غيّر السعر من فضلك"
   },
   {
-   "id": "W379",
+   "id": "W381",
    "name": "\"change the price\", and nothing that tells it in ear 2: no red line",
    "lang": "ar",
    "ear1": "غيّر السعر الحين",
@@ -6165,7 +6193,7 @@
    "shown": "غيّر السعر الحين"
   },
   {
-   "id": "W380",
+   "id": "W382",
    "name": "\"change the price\", and nothing that tells it in ear 1: no red line, one more listen",
    "lang": "ar",
    "ear1": "غير السعر الحين",

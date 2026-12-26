@@ -143,7 +143,7 @@ fn a_doubt_that_was_found_and_waits_for_a_question_ends_as_a_question() {
 /// Our user wants a fact heard again. Another one that waits for its quiet check does not wait longer because of it.
 #[test]
 fn a_grey_fact_has_its_own_time() {
-    let line = "We can pay 4,000 to 5,000 riyals, or 15% on Friday";
+    let line = "We can pay from 4,000 to 5,000 riyals, or 15% on Friday";
     let mut call = Call::new("en", "ar", &[]);
     call.end(line, "en");
     let mut job = call.ear2.take().expect("a job for ear 2");
@@ -154,7 +154,7 @@ fn a_grey_fact_has_its_own_time() {
     let (percent, ends) = (id(&call, "percent"), [call.now()["facts"][0]["id"].clone(), call.now()["facts"][1]["id"].clone()]);
     assert_eq!(seen(&call, "percent").1, "held", "ear 1 was not sure of it");
     for (n, at) in [5_000, 7_500].into_iter().enumerate() {
-        let data = json!({"line_id": "them-1", "at": [11, 16]});
+        let data = json!({"line_id": "them-1", "at": [16, 21]});
         call.put(at, "command", json!({"command": "line.listen_again", "command_id": format!("k-{n}"), "call": "c_1", "data": data}));
     }
     call.until(30_000);
@@ -289,11 +289,11 @@ fn what_was_found_ends_when_its_words_have_no_room_any_more() {
 /// be clear without it, and it ends too.
 #[test]
 fn an_end_of_a_range_never_waits_for_ever() {
-    let line = "We can pay 4,000 to 5,000 riyals first";
+    let line = "We can pay from 4,000 to 5,000 riyals first";
     for first in [0, 1] {
         let mut call = heard("en", line, line);
         assert!(call.now()["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear"));
-        let both = json!({"line_id": "them-1", "at": [11, 32]});
+        let both = json!({"line_id": "them-1", "at": [16, 37]});
         call.put(5_000, "command", json!({"command": "line.listen_again", "command_id": "k-1", "call": "c_1", "data": both}));
         let mut other = call.now()["facts"][first].clone();
         assert_eq!(other["state"], "checking");

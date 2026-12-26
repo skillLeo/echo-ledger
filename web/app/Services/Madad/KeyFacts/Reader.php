@@ -1677,7 +1677,9 @@ final class Reader
             return false;
         }
         if (str_contains($this->toks[$i]->text, "\u{0651}")) {
-            return true;
+            $next = $this->word($i + 1);
+
+            return ! $this->b->has('stays_not', $next) && ! (str_starts_with($next, 'ال') && $this->b->has('stays_not', mb_substr($next, 2)));
         }
         $please = function (int $n): ?int {
             $hit = $this->at('change_please', $n);

@@ -18680,6 +18680,48 @@
     ]
    ],
    "note": "behind a comma one ear alone reads two"
+  },
+  {
+   "id": "R1481",
+   "lang": "ar",
+   "text": "التطبيق غيّر مشمول في السعر",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "note": "a double letter that nobody said: still not included"
+  },
+  {
+   "id": "R1482",
+   "lang": "ar",
+   "text": "الخدمة غيّر المشمولة",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "R1483",
+   "lang": "ar",
+   "text": "غيّر لي الحجز من 20 يوليو إلى 15 أبريل",
+   "facts": [
+    [
+     "date",
+     "20-7",
+     null
+    ],
+    [
+     "date",
+     "15-4",
+     null
+    ]
+   ]
   }
  ],
  "compare": [
@@ -22697,6 +22739,28 @@
    "second": "The price is 68,000 dirhams",
    "second_lang": "en",
    "doubts": []
+  },
+  {
+   "id": "C366",
+   "lang": "ar",
+   "first": "التطبيق غيّر مشمول في السعر",
+   "second": "التطبيق غير مشمول في السعر",
+   "second_lang": null,
+   "doubts": []
+  },
+  {
+   "id": "C367",
+   "lang": "ar",
+   "first": "التطبيق غيّر مشمول في السعر",
+   "second": "The app is included in the price",
+   "second_lang": "en",
+   "doubts": [
+    [
+     "not",
+     "not",
+     null
+    ]
+   ]
   }
  ],
  "alike": [

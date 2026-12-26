@@ -637,6 +637,8 @@ pub struct Book {
     change_what: HashSet<String>,
     change_please: Phrases,
     change_to: HashSet<String>,
+    /// غير مشمول is "not included", also when an engine wrote a double letter that nobody said.
+    stays_not: HashSet<String>,
     /// Paisa, fils, cents: the words, and how many of them make one of each money.
     small_money: Vec<(Phrases, HashMap<String, f64>)>,
     /// A half, a third: in percent. And the words about paying that must stand beside it.
@@ -858,6 +860,7 @@ impl Book {
             change_what: folded(&m["change_it"]["what"]),
             change_please: Phrases::new(&Ordered::yes(&strings(&m["change_it"]["please"])), lang),
             change_to: folded(&m["change_it"]["to"]),
+            stays_not: folded(&m["change_it"]["stays_not"]),
             small_money: u["small_money"]
                 .as_object()
                 .into_iter()
@@ -2615,7 +2618,8 @@ impl<'a> Reader<'a> {
             return false;
         }
         if t[i].text.contains('\u{0651}') {
-            return true;
+            let next = self.word(i + 1);
+            return ![next, next.strip_prefix("ال").unwrap_or(next)].iter().any(|w| b.stays_not.contains(*w));
         }
         let please = |n: usize| b.change_please.at(t, n, false).map(|(_, m)| n + m);
         let end = (i + 1..t.len()).find(|n| self.begins_part(*n)).unwrap_or(t.len());
