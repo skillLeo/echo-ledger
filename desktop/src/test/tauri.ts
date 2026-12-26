@@ -11,6 +11,8 @@ type Listener = (event: { event: string; id: number; payload: unknown }) => void
 
 const handlers = new Map<string, Handler>();
 const listeners = new Map<string, Set<Listener>>();
+/** The window a listener named as its own. One that named none hears what is sent to any window, as in the app. */
+const targets = new WeakMap<Listener, string>();
 
 /** Every command is routed here; a command nobody registered fails loudly instead of resolving to undefined. */
 export const invoke = vi.fn(async (command: string, args: Args = {}): Promise<unknown> => {
@@ -19,8 +21,9 @@ export const invoke = vi.fn(async (command: string, args: Args = {}): Promise<un
   return handler(args);
 });
 
-export const listen = vi.fn(async (event: string, callback: Listener): Promise<() => void> => {
+export const listen = vi.fn(async (event: string, callback: Listener, options?: { target?: string }): Promise<() => void> => {
   const set = listeners.get(event) ?? new Set<Listener>();
+  if (options?.target !== undefined) targets.set(callback, options.target);
   set.add(callback);
   listeners.set(event, set);
   return () => {
@@ -88,6 +91,16 @@ export function listenerCount(event: string): number {
 export async function emitEvent(event: string, payload?: unknown): Promise<void> {
   await act(async () => {
     listeners.get(event)?.forEach((callback) => callback({ event, id: 0, payload }));
+  });
+}
+
+/** The core's `emit_to`: for one window alone. A listener without a target of its own hears it all the same, whatever window
+ *  its page is in (tauri, event/listener.rs `match_any_or_filter`). */
+export async function emitEventTo(label: string, event: string, payload?: unknown): Promise<void> {
+  await act(async () => {
+    listeners.get(event)?.forEach((callback) => {
+      if ((targets.get(callback) ?? label) === label) callback({ event, id: 0, payload });
+    });
   });
 }
 

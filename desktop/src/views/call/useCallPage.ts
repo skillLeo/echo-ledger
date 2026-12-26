@@ -1,7 +1,8 @@
 // What the call window's page and the small bar's share: whether to draw (the core says so: a closed window draws
 // nothing and lets clicks through), the parts to draw with, and the word to the core that the page is there.
 import { useEffect, useState } from "react";
-import { api, listenTo } from "../../lib/ipc";
+import { api } from "../../lib/ipc";
+import { listenHere } from "../../lib/listenHere";
 import { useConcealed } from "../../lib/privacy";
 import { loadFrame, type FrameParts } from "./frame";
 
@@ -12,7 +13,8 @@ export function useCallPage(more: () => Promise<() => void>[]): { shown: boolean
 
   useEffect(() => {
     let alive = true;
-    const listening = [listenTo("call:show", (on) => setShown(!!on)), ...more()];
+    // Its own only: the core tells the other of the two windows the opposite under the same name.
+    const listening = [listenHere("call:show", (on) => setShown(!!on)), ...more()];
     // Ready once it listens and has its parts: the core shows the window only then, so nobody sees it half drawn. A part
     // that cannot be loaded never keeps the window away.
     void Promise.allSettled([loadFrame().then((loaded) => { if (alive) setParts(loaded); }), ...listening])

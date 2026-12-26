@@ -178,6 +178,90 @@ const PAGE: &str = r#"JSON.stringify((() => {
   };
 })())"#;
 
+/// Runs in the pages of the call window's test before any script of theirs: keeps what the core tells them, on its way to
+/// the page's own ear. Messages of the call are counted. News is kept with its time and its yes or no, and so is what the
+/// page writes to the console as a mistake: fixed sentences (`lib/callErrors.ts`).
+const HEARS: &str = r#"(() => {
+  const heard = window.smokeHeard = { messages: 0, newest: null, news: [], mistakes: [] };
+  const { callbacks } = window.__TAURI_INTERNALS__ ?? {};
+  if (!callbacks) return;
+  const keep = (list, one) => { if (list.length < 40) list.push(one); };
+  const set = callbacks.set.bind(callbacks);
+  callbacks.set = (id, run) => set(id, (data) => {
+    if (Number.isInteger(data?.index)) { heard.messages++; heard.newest = data.message?.seq ?? heard.newest; }
+    else if (typeof data?.event === "string" && data.event !== "call:ask") keep(heard.news, [Math.round(performance.now()), data.event, typeof data.payload === "boolean" ? data.payload : null]);
+    return run(data);
+  });
+  const error = console.error.bind(console);
+  console.error = (...what) => { keep(heard.mistakes, String(what[0]).slice(0, 120)); error(...what); };
+})();"#;
+
+/// Has the pages of the call window's test keep what they hear ([`HEARS`]). Nothing in every other start of the app.
+pub fn hears<'a, R: tauri::Runtime, M: tauri::Manager<R>>(builder: tauri::WebviewWindowBuilder<'a, R, M>) -> tauri::WebviewWindowBuilder<'a, R, M> {
+    if super::tests_call_window() { builder.initialization_script(HEARS) } else { builder }
+}
+
+/// Begins to count the page's frames and its timer's turns.
+const TICKS: &str = r#"(() => {
+  const ticks = window.smokeTicks = { on: true, frames: 0, turns: 0, from: performance.now() };
+  const frame = () => { if (ticks.on) { ticks.frames++; requestAnimationFrame(frame); } };
+  const turn = () => { if (ticks.on) { ticks.turns++; setTimeout(turn, 50); } };
+  requestAnimationFrame(frame);
+  setTimeout(turn, 50);
+})(); "[]""#;
+
+/// Why a page shows no words, as it says so itself: whether it takes itself for hidden, whether it gets frames, what came to
+/// it, and in which form it stands.
+const ITSELF: &str = r#"JSON.stringify((() => {
+  const ticks = window.smokeTicks ?? {};
+  ticks.on = false;
+  const count = (what) => document.querySelectorAll(what).length;
+  return {
+    visibility: document.visibilityState, focus: document.hasFocus(), counted_ms: Math.round(performance.now() - ticks.from), frames: ticks.frames, turns: ticks.turns,
+    heard: window.smokeHeard ?? null, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
+    boxes: count(".mdb-box"), lines: count(".mdw-line"),
+    form: [...document.querySelectorAll("body [class]")].slice(0, 12).map((one) => one.getAttribute("class")).filter(Boolean),
+    says: document.body.innerText.slice(0, 300)
+  };
+})())"#;
+
+/// What the page says of itself after one more second.
+pub fn page_itself(app: &tauri::AppHandle) -> Value {
+    page_answers(app, TICKS);
+    std::thread::sleep(Duration::from_secs(1));
+    page_answers(app, ITSELF)
+}
+
+/// How many letters the page shows.
+const LETTERS: &str = "JSON.stringify(document.body.innerText.trim().length)";
+/// The page draws, or draws nothing any more, within this. How fast it does is no matter of this test.
+const DRAWS_WITHIN: Duration = Duration::from_secs(2);
+
+/// The open window shows something, closed its page is empty, and opened again it shows something again. What the core
+/// notes of a window says nothing about that: it stood there open and drawn for a whole call, with an empty page in it.
+pub fn page_comes_and_goes(app: &tauri::AppHandle, slow: u32) -> Result<(), String> {
+    let shows = |wanted: bool, when: &str| {
+        let from = Instant::now();
+        while page_answers(app, LETTERS).as_u64().is_none_or(|letters| (letters > 0) != wanted) {
+            if from.elapsed() > DRAWS_WITHIN * slow {
+                let what = if wanted { "is empty" } else { "still shows something" };
+                return Err(format!("the page of the call window {what} {when}. It says of itself {}", page_itself(app)));
+            }
+            std::thread::sleep(LOOK_EVERY / 10);
+        }
+        Ok(())
+    };
+    shows(true, "after it opened for the first time")?;
+    for _ in 0..3 {
+        call::press(false);
+        shows(false, "after it was closed")?;
+        call::press(true);
+        shows(true, "after it was opened again")?;
+    }
+    super::say("ok: the page of the open window shows something, closed it is empty, opened again it is there again");
+    Ok(())
+}
+
 /// The page's answer: JSON of a text that is JSON (pure). Null when it is anything else.
 pub fn page_of(answer: &str) -> Value {
     serde_json::from_str::<String>(answer).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
@@ -289,6 +373,15 @@ mod tests {
         for other in ["", "null", "{}", "3", r#""not json""#] {
             assert_eq!(page_of(other), Value::Null, "{other}");
         }
+    }
+
+    /// The page is asked for its sign of life four times a second: that would fill the list and say nothing.
+    #[test]
+    fn what_the_page_hears_is_kept_only_in_the_test_and_without_the_core_s_steady_question() {
+        assert!(HEARS.contains(&format!("data.event !== \"{}\"", call::ASK_EVENT)));
+        assert!(!super::super::tests_call_window(), "this is no such test, so no page gets the script");
+        let build = include_str!("../overlay/call/mod.rs");
+        assert_eq!(build.matches("crate::smoke::stands::hears(crate::smoke::isolate(").count(), 1, "both windows of the call are built in one place");
     }
 
     #[test]
