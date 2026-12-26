@@ -1396,11 +1396,14 @@ it passes on.
     the first result that was made with it. Again when the pack brings other names, when the app sends other ones, and when our user picks
     another file or it is taken away: then the names of the old file go at once, before the new pack is asked for, and `names: []`
     says that there are none. The same list is not sent twice in a row on one connection.
-  - `ready` and a new record take the list away. A relay that knows the call sends it again after the first message that names the record. No such message
-    means no names: a call without a file, a file without names, a pack that cannot be had, a ticket without the right `checks`, or a relay before
-    this. The app then does as it does today.
-  - `file_id` is the file whose names are among them; missing: they are only the app's own. When our user has picked another file by now, the
-    app drops the message. The list is for the app's own checks: it goes to no window, no web page, no snapshot and no log.
+  - On a new connection the app keeps the list it has of the same file until the relay's comes, so that no line in between is without a check.
+    Once the relay knows the names (the pack is there, or the file is gone) it sends the list on every connection, also an empty one: names
+    that went meanwhile do not stay. A new record begins without a list.
+  - No such message means that this relay knows of none (yet): a call without a file, a pack that is on its way or cannot be had, a ticket
+    without the right `checks`, or a relay before this.
+  - `file_id` is the file whose names are among them; missing: no file is open here, and they are only the app's own. When our user has picked
+    another file by now, the app drops the message; the names of the old one go in the app at once, also while the relay is away. The list
+    is for the app's own checks: it goes to no window, no web page, no snapshot and no log.
 
 ```json
 {"type": "names", "call": "c_1", "file_id": "p_1", "names": [

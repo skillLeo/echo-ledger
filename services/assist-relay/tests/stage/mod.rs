@@ -387,6 +387,8 @@ pub struct App<S = DuplexStream> {
     pub facts: Vec<Value>,
     /// What the relay said about the checks of this call: the code, and the words for the user.
     pub told: Vec<(String, String)>,
+    /// Which names the relay said it works with, each time: the file they are of, and every spelling.
+    pub names: Vec<(Option<String>, Vec<Vec<String>>)>,
     /// What the relay itself wrote for our user, before the keeper took it.
     pub written: Vec<Value>,
     /// The jobs the keeper gave beside those for a second ear.
@@ -524,6 +526,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             no_clip: Vec::new(),
             facts: Vec::new(),
             told: Vec::new(),
+            names: Vec::new(),
             written: Vec::new(),
             jobs: Vec::new(),
             line_ended: started,
@@ -662,6 +665,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
         if result["type"] == "checks" {
             let word = |name: &str| result[name].as_str().unwrap_or_default().to_owned();
             self.told.push((word("code"), word("message")));
+            return;
+        }
+        if result["type"] == "names" {
+            assert_eq!(result["call"], json!(self.record), "a list is of one record");
+            let names: Vec<Value> = result["names"].as_array().expect("a list").clone();
+            let forms = names.into_iter().map(|name| serde_json::from_value(name["forms"].clone()).expect("spellings"));
+            self.names.push((result["file_id"].as_str().map(str::to_owned), forms.collect()));
             return;
         }
         // What the relay can do now, and what it has of the file: this app shows no switch for it.

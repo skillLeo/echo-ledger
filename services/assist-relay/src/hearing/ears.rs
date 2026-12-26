@@ -19,7 +19,7 @@ use futures_util::{Stream, StreamExt, stream};
 use madad_core::key_facts::{guess_lang, language};
 use madad_core::names::{NameIn, NameList, letters_of, sounds};
 use madad_engines::Heard;
-use madad_record::input::{HeardWord, Name};
+use madad_record::input::HeardWord;
 use madad_record::output::SecondEar;
 use madad_record::record;
 use madad_sound::{Clip, Heard as Sounds, Side};
@@ -222,11 +222,8 @@ impl std::fmt::Debug for Names {
 }
 
 impl Names {
-    pub(super) fn new(names: Vec<Name>, held: Hold) -> Self {
-        let rows: Vec<NameIn> = names
-            .into_iter()
-            .map(|Name { id, kind, forms }| NameIn { id, kind, forms })
-            .collect();
+    /// The likeliest name first.
+    pub(super) fn new(rows: Vec<NameIn>, held: Hold) -> Self {
         Names {
             list: NameList::new(&rows),
             called: rows.iter().map(|name| spellings(&name.forms)).collect(),
@@ -237,6 +234,10 @@ impl Names {
 
     pub(super) fn none(meter: &Arc<Meter>) -> Self {
         Names::new(Vec::new(), Hold::none(meter))
+    }
+
+    pub(super) fn rows(&self) -> &[NameIn] {
+        &self.rows
     }
 
     pub(super) fn list(&self) -> &NameList {

@@ -1,6 +1,7 @@
 //! The names of the person whose file is open reach the second engine by themselves. A name that our user corrected after the
 //! last call stands in the pack of the file, and in the next call both ears know it. Nobody else's names do: they go with the
-//! file. The server and the engines only pretend, and all names are invented.
+//! file. The app gets the same list, for its own checks of the same lines. The server and the engines only pretend, and all names
+//! are invented.
 
 mod common;
 mod stage;
@@ -27,8 +28,12 @@ use tokio::time::sleep;
 const RIGHTS: &[&str] = &["ear2", "checks"];
 const HEARD: &str = "We work with Centrics on this.";
 const SAID: &str = "We work with Zentrix on this.";
-/// The pack is there, or the line has settled.
+/// The pack is there.
+const SOON: u64 = 300;
+/// The line has settled.
 const A_MOMENT: u64 = 1_500;
+/// A server that takes so long is slower than a line: that one takes two and a half seconds.
+const SLOW: u64 = 6_000;
 
 /// The files of the server, by their id: their names, and how long the server takes for them.
 #[derive(Default)]
@@ -95,6 +100,22 @@ fn with_file(n: u64, file_id: &str) -> CallClaims {
     }
 }
 
+/// Our user picks another person: the app says so, and has a new ticket for them.
+async fn picks(app: &mut App, n: u64, file_id: &str) {
+    app.command("file.pick", json!({"file_id": file_id})).await;
+    app.renew(&with_file(n, file_id)).await;
+}
+
+/// What the relay told the app since the last time: the file, and the names in one line.
+fn told(app: &mut App) -> Vec<(Option<String>, String)> {
+    let names = std::mem::take(&mut app.names);
+    names.into_iter().map(|(file_id, names)| (file_id, names.concat().join(", "))).collect()
+}
+
+fn of(file_id: &str, names: &str) -> (Option<String>, String) {
+    (Some(file_id.into()), names.into())
+}
+
 fn zentrix() -> Value {
     json!([{"id": "n-k1", "kind": "product", "en": "Zentrix"}])
 }
@@ -110,9 +131,11 @@ async fn hears(relay: &Relay, app: &mut App, one: &str, two: &'static str) -> Ve
     asked[before].names.clone()
 }
 
-/// The states of the names in the line that stands on the screen now.
+/// The states of the names in the newest line, as it stands on the screen now. An older one may still be listened to again.
 fn marks(app: &App) -> Vec<&str> {
-    let facts = app.now_shown()["facts"].as_array().expect("facts");
+    let lines = app.seen.iter().filter_map(|(_, message)| message.pointer("/data/line"));
+    let newest = lines.max_by_key(|line| (line["n"].as_u64(), line["rev"].as_u64())).expect("a line");
+    let facts = newest["facts"].as_array().expect("facts");
     let names = facts.iter().filter(|fact| fact["kind"] == "name");
     names.filter_map(|fact| fact["state"].as_str()).collect()
 }
@@ -122,7 +145,8 @@ async fn a_corrected_name_is_known_to_the_second_ear_in_the_next_call_and_a_wron
     let (relay, files) = world().await;
     files.has("p_1", zentrix());
     let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
-    app.pass(A_MOMENT).await;
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")], "before the first line");
     assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, ["Zentrix"]);
     assert_eq!(marks(&app), ["ask"], "two different names, and nobody guesses");
     // Both ears write it right: nothing is red.
@@ -134,11 +158,13 @@ async fn a_corrected_name_is_known_to_the_second_ear_in_the_next_call_and_a_wron
 async fn every_name_goes_in_each_of_its_alphabets_and_one_that_is_broken_stops_no_other() {
     let (relay, files) = world().await;
     let names = json!([{"id": "n-c1", "kind": "person", "contact": true, "en": "Yusuf", "ar": "يوسف", "ur": "یوسف"},
-        "secretword", {"kind": "person", "en": "Nobody"}, {"id": "n-k2", "kind": "product"}, {"id": "n-k3", "kind": "product", "en": 5}, {"id": "n-k1", "en": "Zentrix"}]);
+        "secretword", {"kind": "person", "en": "Nobody"}, {"id": "n-k2", "kind": "product"}, {"id": "n-k3", "kind": "product", "en": 5}, {"id": "n-k4", "kind": "product", "en": "Studio 54"},
+        {"id": "n-k5", "kind": "product", "en": "five thousand"}, {"id": "n-k1", "en": "Zentrix"}]);
     files.has("p_1", names);
     let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
-    app.pass(A_MOMENT).await;
+    app.pass(SOON).await;
     for (text, lang, told) in [("Where was he yesterday", "en", ["Yusuf", "Zentrix"]), ("وين كان أمس", "ar", ["يوسف", "Zentrix"]), ("وہ کل کہاں تھے", "ur", ["یوسف", "Zentrix"])] {
+        assert!(told(&mut app).iter().all(|told| *told == of("p_1", "Yusuf, يوسف, یوسف, Zentrix")));
         relay.stage.does("mai-2.5", says(300, "5000"));
         app.line(text, lang, "").await;
         app.pass(A_MOMENT).await;
@@ -150,12 +176,15 @@ async fn every_name_goes_in_each_of_its_alphabets_and_one_that_is_broken_stops_n
 async fn a_pack_that_comes_late_holds_no_line_and_the_next_one_knows_the_name() {
     let (relay, files) = world().await;
     files.has("p_1", zentrix());
-    files.takes_ms.store(2_500, Ordering::SeqCst);
+    files.takes_ms.store(SLOW, Ordering::SeqCst);
     let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, Vec::<String>::new());
     assert_eq!(app.now_shown()["ears"], 2, "the line has settled as always");
-    app.pass(2_500).await;
+    assert_eq!(told(&mut app), []);
+    app.pass(SLOW).await;
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Zentrix"]);
+    assert_eq!(told(&mut app), [], "once");
 }
 
 #[tokio::test]
@@ -164,48 +193,116 @@ async fn the_names_of_one_person_are_never_told_in_the_call_of_another() {
     files.has("p_1", zentrix());
     files.has("p_2", json!([{"id": "n-k9", "kind": "product", "en": "Orbitalis"}]));
     let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
-    app.pass(A_MOMENT).await;
+    app.pass(SOON).await;
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Zentrix"]);
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
     // Our user picks another person. Their pack takes a while: until then nobody has names, least of all the old ones.
-    files.takes_ms.store(2_500, Ordering::SeqCst);
-    app.renew(&with_file(2, "p_2")).await;
+    files.takes_ms.store(SLOW, Ordering::SeqCst);
+    picks(&mut app, 2, "p_2").await;
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), [(None, String::new())], "they go at once");
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, Vec::<String>::new());
-    app.pass(2_500).await;
+    app.pass(SLOW).await;
+    assert_eq!(told(&mut app), [of("p_2", "Orbitalis")]);
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Orbitalis"]);
-    // And back again, before the pack is there: what was on its way for the other one is nobody's.
-    app.renew(&with_file(3, "p_1")).await;
-    app.renew(&with_file(4, "p_2")).await;
-    app.renew(&with_file(5, "p_1")).await;
-    app.pass(4_000).await;
+    // Three times in a row, while the packs are on their way: what comes for the one before is nobody's.
+    for (n, file_id) in [(3, "p_1"), (4, "p_2"), (5, "p_1")] {
+        picks(&mut app, n, file_id).await;
+        app.pass(SOON).await;
+    }
+    app.pass(2 * SLOW).await;
+    assert_eq!(told(&mut app), [(None, String::new()), of("p_1", "Zentrix")]);
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Zentrix"]);
     // The file is taken away in the middle of the call.
     relay.calls.take_file(CALL, 5);
-    app.pass(200).await;
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), [(None, String::new())]);
     assert_eq!(hears(&relay, &mut app, SAID, SAID).await, Vec::<String>::new());
 }
 
 #[tokio::test]
-async fn what_the_app_says_itself_counts_and_a_call_without_a_file_or_without_names_is_as_before() {
+async fn a_new_connection_gets_the_list_again_and_a_relay_that_knows_nothing_of_the_call_too() {
     let (relay, files) = world().await;
     files.has("p_1", zentrix());
     let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
-    let own = json!({"names": [{"id": "p1", "kind": "person", "forms": ["Faisal"]}]});
-    app.send(&json!({"type": "names", "call": RECORD, "at_ms": 1, "data": own})).await;
-    app.pass(A_MOMENT).await;
-    assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Faisal"], "the pack came after it");
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
+    let (other, files) = world().await;
+    files.has("p_1", zentrix());
+    for relay in [&relay, &other] {
+        app.moves_to(relay, &with_file(1, "p_1")).await;
+        app.pass(SOON).await;
+        assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
+    }
+    // Between two connections the name was taken back, and nobody else is named in the file: the app may not keep it.
+    let (third, files) = world().await;
+    files.has("p_1", json!([]));
+    app.moves_to(&third, &with_file(1, "p_1")).await;
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), [of("p_1", "")]);
+    // And the server gives this file no more.
+    let (fourth, _) = world().await;
+    app.moves_to(&fourth, &with_file(1, "p_1")).await;
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), [(None, String::new())]);
+}
 
+/// The app keeps its list until this one comes, and a word before that would take it away for nothing.
+#[tokio::test]
+async fn while_the_pack_is_on_its_way_a_new_connection_hears_nothing_of_names() {
+    let (relay, files) = world().await;
+    files.has("p_1", zentrix());
+    files.takes_ms.store(SLOW, Ordering::SeqCst);
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
+    app.pass(2_000).await;
+    assert_eq!(told(&mut app), []);
+    app.pass(SLOW).await;
+    assert_eq!(told(&mut app), [of("p_1", "Zentrix")]);
+}
+
+#[tokio::test]
+async fn a_ticket_without_the_checks_brings_no_names_and_all_is_as_before() {
+    let (relay, files) = world().await;
+    files.has("p_1", zentrix());
+    let claims = CallClaims { file_id: Some("p_1".into()), file_v: Some(1), ..claims(&["ear2"], CALL, "user-1") };
+    let mut app = App::with(&relay, CALL, claims).await;
+    app.pass(SOON).await;
+    assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, Vec::<String>::new());
+    assert_eq!((told(&mut app), marks(&app)), (vec![], vec![]));
+}
+
+#[tokio::test]
+async fn the_names_of_the_app_and_of_the_file_count_together_each_once() {
+    let (relay, files) = world().await;
+    files.has("p_1", json!([{"id": "n-c1", "kind": "person", "en": "FAISAL", "ar": "فيصل"}, {"id": "n-k1", "kind": "product", "en": "Zentrix"}]));
+    let mut app = App::with(&relay, CALL, with_file(1, "p_1")).await;
+    let own = json!({"names": [{"id": "p1", "kind": "person", "forms": ["Faisal"]}, {"id": "p2", "kind": "product", "forms": ["Room 7"]}]});
+    app.send(&json!({"type": "names", "call": RECORD, "at_ms": 1, "data": own})).await;
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app).last(), Some(&of("p_1", "Faisal, فيصل, Zentrix")));
+    assert_eq!(hears(&relay, &mut app, SAID, SAID).await, ["Faisal", "Zentrix"]);
+    // The app takes its own away: those of the file stay.
+    app.send(&json!({"type": "names", "call": RECORD, "at_ms": 2, "data": {"names": []}})).await;
+    app.pass(SOON).await;
+    assert_eq!(told(&mut app), [of("p_1", "FAISAL, فيصل, Zentrix")]);
+}
+
+#[tokio::test]
+async fn a_call_without_a_file_or_without_names_is_as_before() {
+    let (relay, files) = world().await;
     for (call, names) in [("c-81", Some(json!([]))), ("c-82", None)] {
         if let Some(names) = &names {
-            files.has("p_0", names.clone());
+            files.has("p_1", names.clone());
         }
         let claims = CallClaims {
-            file_id: names.is_some().then(|| "p_0".into()),
+            file_id: names.is_some().then(|| "p_1".into()),
             file_v: names.is_some().then_some(1),
             ..claims(RIGHTS, call, "user-1")
         };
         let mut app = App::with(&relay, call, claims).await;
-        app.pass(A_MOMENT).await;
+        app.pass(SOON).await;
         assert_eq!(hears(&relay, &mut app, HEARD, SAID).await, Vec::<String>::new());
-        assert_eq!(marks(&app), Vec::<&str>::new());
+        let none = names.map(|_| of("p_1", ""));
+        assert_eq!((told(&mut app), marks(&app)), (none.into_iter().collect(), vec![]));
     }
 }
