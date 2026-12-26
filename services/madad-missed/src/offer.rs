@@ -111,10 +111,12 @@ impl Row {
         value.or_else(|| self.offers.iter().position(|offer| self.says_no(offer)).map(|at| (Clear::No, at)))
     }
 
-    /// The first of `offers` that refuses or takes something back: "cancelled", or a "not" with a word of agreeing. "It has no end
-    /// yet" and "not bad" are no such thing.
+    /// The first of `offers` that refuses or takes something back: "cancelled", or a "not" and a sure word of agreeing with no sign
+    /// between them. "It has no end yet", "We do not need it, okay?" and "No, we agree" are no such thing.
     pub fn refusal(&self) -> Option<usize> {
-        let refuses = |offer: &Offer| self.says(offer, &["not"]) && may_say(&offer.text, &self.lang).is_some_and(|may| may.contains(&"agreed"));
+        let refuses = |offer: &Offer| {
+            offer.text.split(['.', ',', ';', ':', '?', '!', '،', '؛', '؟', '۔']).any(|part| says(part, &self.lang).is_some_and(|said| said.contains(&"not") && said.contains(&"agreed")))
+        };
         self.offers.iter().position(|offer| self.says(offer, &["cancelled"]) || refuses(offer))
     }
 

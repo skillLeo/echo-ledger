@@ -557,7 +557,7 @@ fn tells_their_no_also_when_the_model_leaves_it_out() {
     // Without a no the choice is the model's.
     assert_eq!(told_by(&minute("We talk about this discount"), "{\"points\": [1, 2, 4]}"), "a me-1 c");
     // In Arabic and in Urdu too, as our user reads it.
-    for (lang, no) in [("ar", "مب موافقين على الخصم هذا"), ("ar", "ما نقبل هذا السعر"), ("ur", "ہم اس رعایت پر متفق نہیں ہیں"), ("en", "We don't accept that"), ("en", "That is not acceptable to us")] {
+    for (lang, no) in [("ar", "مب موافقين على الخصم هذا"), ("ar", "ما نقبل هذا السعر"), ("ur", "ہم اس رعایت پر متفق نہیں ہیں"), ("en", "We don't accept that"), ("en", "No, sorry, we do not agree")] {
         let mut b = line("b", 30, no);
         b["lang"] = json!(lang);
         let minute = missed(vec![price("a", 50, "72,000", 72_000, "72,000"), mine(price("me-1", 40, "2,000", 2_000, "2,000")), b, price("c", 20, "500", 500, "500")]);
@@ -565,8 +565,8 @@ fn tells_their_no_also_when_the_model_leaves_it_out() {
     }
 }
 
-/// Who gives way to their no: first a line that says nothing clear, then what we said before it. Never what we answered to it, never
-/// another price, day or yes of theirs, and never for a no of our own.
+/// Who gives way to their no: what we said before it, and a line of theirs only when none of ours is there and it says nothing
+/// clear. Never what we answered to it, never another price, day or yes of theirs, and never for a no of our own.
 #[test]
 fn their_no_takes_no_place_of_something_that_counts() {
     let told_by = |lines: Vec<Value>, answer: &str| ids(&missed(lines).points(answer)).join(" ");
@@ -575,9 +575,16 @@ fn their_no_takes_no_place_of_something_that_counts() {
     let (first, second) = (|| price("a", 50, "The unit is 40 dollars", 40, "40"), || price("b", 10, "The visit is 70 dollars", 70, "70"));
     // Our answer to the no stays, and so do their numbers.
     assert_eq!(told_by(vec![first(), no("n", 30), answered(), second()], "{\"points\": [1, 3, 4]}"), "a me-1 b");
-    // A line without a number, a day, a yes or a no goes before our offer.
-    let lines = || vec![mine(price("me-0", 50, "I pay 300 dollars", 300, "300")), line("y", 45, "Yes, that is accepted"), line("w", 40, "I send the paper by mail"), line("n", 30, "The old contract is cancelled")];
-    assert_eq!(told_by(lines(), "{\"points\": [1, 2, 3]}"), "me-0 y n");
+    // What they promise, name or ask never goes for a line of ours, also when no number and no day stands in it.
+    for theirs in ["We will send you a new machine for free", "We deliver it today", "If you sign the paper, we start", "Yes, that is accepted"] {
+        let lines = vec![mine(price("me-0", 50, "I pay 300 dollars", 300, "300")), first(), line("w", 40, theirs), line("n", 30, "The old contract is cancelled")];
+        assert_eq!(told_by(lines, "{\"points\": [1, 2, 3]}"), "a w n", "{theirs}");
+    }
+    // Our small talk goes too, wherever it stands. Their promise beside our answer stays, and so does the answer.
+    assert_eq!(told_by(vec![first(), line("w", 40, "I send the paper by mail"), no("n", 30), mine(line("me-1", 20, "Let me think about it"))], "{\"points\": [1, 2, 4]}"), "a w n");
+    assert_eq!(told_by(vec![first(), line("w", 40, "I send the paper by mail"), no("n", 30), answered()], "{\"points\": [1, 2, 4]}"), "a w me-1");
+    // None of ours is there: a line of theirs that says nothing clear goes.
+    assert_eq!(told_by(vec![first(), line("w", 40, "I get my coffee"), no("n", 30), second()], "{\"points\": [1, 2, 4]}"), "a n b");
     // Three of theirs that count: the model has chosen.
     let third = || price("c", 5, "The key is 20 dollars", 20, "20");
     assert_eq!(told_by(vec![first(), no("n", 30), second(), third()], "{\"points\": [1, 3, 4]}"), "a b c");
@@ -589,7 +596,7 @@ fn their_no_takes_no_place_of_something_that_counts() {
     assert_eq!(told_by(vec![first(), offer(), no("n", 30), no("m", 20), second()], "{\"points\": [1, 2, 5]}"), "a m b");
     assert_eq!(told_by(vec![first(), no("n", 30), no("m", 20), no("o", 15), no("p", 10)], "{\"points\": [1]}"), "a o p");
     // "No problem" is no no.
-    for talk in ["No problem", "No worries, thank you", "Not bad", "It has no end yet", "It is not so hot today"] {
+    for talk in ["No problem", "No worries, thank you", "Not bad", "It has no end yet", "It is not so hot today", "We do not need it, okay?", "Do not worry, we agree", "No, we agree"] {
         assert_eq!(told_by(vec![first(), offer(), line("n", 30, talk), second()], "{\"points\": [1, 2, 4]}"), "a me-3 b", "{talk}");
     }
 }
