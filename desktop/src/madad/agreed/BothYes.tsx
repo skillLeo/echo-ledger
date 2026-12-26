@@ -34,7 +34,7 @@ export function BothYes({ card, agreed, lang, name, digits, row, proof }: BothYe
   const over = items.length > ROOM;
   return (
     <CheckCardView card={card} lang={lang} name={name} digits={digits} row={row} actions={{ end: time && <Said className="mdg-time" text={time} lang={lang} digits={digits} own />, proof }}
-      deal={
+      deal={items.length > 0 && (
         <ul className="mdg-tiles" {...menuProps(lang)}>
           {items.map((item, n) => {
             const { id, topic, parts: [part] } = pointOf(item, lang, name);
@@ -48,6 +48,6 @@ export function BothYes({ card, agreed, lang, name, digits, row, proof }: BothYe
           })}
           {over && <li className="mdg-tile mdg-tile--more"><Said text={`+${items.length - ROOM + 1}`} lang={lang} digits={digits} own /></li>}
         </ul>
-      } />
+      )} />
   );
 }

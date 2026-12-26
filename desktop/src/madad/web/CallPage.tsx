@@ -7,6 +7,7 @@
 import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AdjustPanel, useCallTheme, useChoices, type CallChoices } from "../adjust";
 import { SHOWN, Switch } from "../adjust/Switch";
+import { BothYes } from "../agreed/BothYes";
 import { AgreedPanel } from "../agreed/AgreedPanel"; // not from "../agreed": that also loads the sending of a card, which only the computer app has
 import { answersOf, CheckCardView, SayCard, type AnyCard } from "../cards";
 import { EmptyStrip, FrameView, type Moment } from "../frame/FrameView";
@@ -18,7 +19,7 @@ import { LineStoreProvider, useCall, useLine, useLineStore } from "../store/hook
 import type { Agreed, CallState, Fact } from "../store/events";
 import { Coming } from "../strip/Coming";
 import { DealTiles, tileOf, TILES } from "../strip/DealTiles";
-import { inDigits, isOver, placesFor } from "../strip/shown";
+import { cardNow, inDigits, isOver, placesFor } from "../strip/shown";
 import { word, type WindowLang, type WordKey } from "../words";
 import "../styles";
 import "../strip/strip.css";
@@ -82,14 +83,16 @@ function Page(props: CallPageProps) {
 }
 
 function Call({ lang, assistant, file, links, filePanel, status, time }: CallPageProps & { status: FollowStatus; time: { ms: number; running: boolean } }) {
-  const { state, card, say, agreed } = useCall();
+  const call = useCall();
+  const { state, say, agreed } = call;
+  const card = cardNow(call);
   const store = useLineStore();
   const [choices, change] = useChoices();
   useCallTheme(choices.theme);
   const moment = state ? MOMENTS[state.state] : "before";
   const them = state?.sides.them.name || word("before.they", lang);
   const captionLang = state?.sides.me.lang ?? lang;
-  const places = placesFor({ state, card, say, agreed }, choices);
+  const places = placesFor(call, choices);
   const name = state?.sides.them.name || undefined;
   // Without a point there is no page for the deal: an empty one would say that nothing was agreed.
   const deal = agreed?.items.length ? agreed : undefined;
@@ -154,9 +157,8 @@ function Check({ card, lang, deal, ...rest }: { card: AnyCard; lang: WindowLang;
   // While a line still moves nothing in it is asked yet.
   const record = card.check === 7 && line?.record.state !== "moving" ? line?.record : undefined;
   const fact = record?.facts.find(({ id }) => id === card.why?.fact_id) as Fact | undefined;
-  // The yes of both sides names the points it stands for.
-  const covered = card.check === 9 ? deal?.items.filter(({ id }) => card.vars?.item_ids.includes(id)) : undefined;
-  return <CheckCardView card={card} lang={lang} readings={answersOf(fact, lang).map(({ text }) => text)} spoken={record?.lang} deal={covered?.length ? <DealTiles items={covered} lang={lang} digits={rest.digits} name={rest.name || word("before.they", lang)} /> : undefined} {...rest} />;
+  if (card.check === 9) return deal && <BothYes card={card} agreed={deal} lang={lang} {...rest} />;
+  return <CheckCardView card={card} lang={lang} readings={answersOf(fact, lang).map(({ text }) => text)} spoken={record?.lang} {...rest} />;
 }
 
 /** The deal when the call is over, as in the call window, but with every point: this page has no side panel then. In a low window it is

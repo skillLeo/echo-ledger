@@ -3,7 +3,8 @@
 // the core's; the two switches and the digits are the user's.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CallChoices } from "../adjust/choices";
-import { CheckCardView, pointFrom, SayCard, sentenceOf, titleOf } from "../cards";
+import { BothYes } from "../agreed/BothYes"; // not from "../agreed": that also loads the sending of a card
+import { CheckCardView, type CheckCardViewProps, pointFrom, SayCard, sentenceOf, titleOf } from "../cards";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { Hold } from "../frame/FrameView";
 import { PopUp } from "../frame/PopUp";
@@ -16,7 +17,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { Answers, Away, MissedButton, ProofButton, SayButtons, useMissed, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
+import { answersOf, cardFor, cardNow, checksUsedUp, inDigits, isOver, notChecked, placesFor, sayFor, stillOpen, toldOf, usedUp, usedUpWords, whyNoAsk, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -93,16 +94,21 @@ const calmOf = (call: CallView): { icon: FrameIconName; key: WordKey; tone: "goo
   return key === "line.listening" ? { icon: "again", key, tone: "busy" } : { icon: "warn", key, tone: "care" };
 };
 
+/** What a check found. The yes of both sides has a card of its own, with the deal and the time in it. */
+function Found({ agreed, ...of }: CheckCardViewProps & { agreed: CallView["agreed"] }) {
+  if (of.card.check !== 9) return <CheckCardView {...of} />;
+  return agreed && <BothYes card={of.card} agreed={agreed} lang={of.lang} digits={of.digits} name={of.name} row={of.row} proof={of.actions?.proof} />;
+}
+
 function CheckPlace({ lang, call, card, fact, choices: { digits }, actions, around }: Place) {
   const { state, agreed } = call;
   const items = agreed?.items ?? [];
   const tiles = (some: AgreedItem[]) => <DealTiles items={some} lang={lang} digits={digits} name={around.name || word("before.they", lang)} />;
   if (card) {
     const { proof } = card;
-    const covered = card.check === 9 ? items.filter((item) => card.vars?.item_ids.includes(item.id)) : [];
     return (
       <Coming key={card.id}>
-        <CheckCardView card={card} lang={lang} digits={digits} {...around} deal={covered.length > 0 && tiles(covered)} actions={{
+        <Found card={card} agreed={agreed} lang={lang} digits={digits} {...around} actions={{
           // The deal both said yes to, and help with a word, are not something to wave away.
           end: card.level === "amber" || card.level === "red" ? <Away card={card} lang={lang} {...actions} /> : undefined,
           choices: card.check === 7 ? <Answers card={card} fact={fact} lang={lang} digits={digits} {...actions} /> : undefined,
@@ -192,7 +198,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
     return () => clearTimeout(end);
   }, [open, has]);
   const line: Record<"check" | "say", { full: boolean; name: string; content: ReactNode }> = {
-    check: { full: !!card, name: word("switch.check", lang), content: card ? <CheckCardView row card={card} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-tone={calm.tone}><FrameIcon name={calm.icon} /><span>{word(calm.key, lang)}</span></span> },
+    check: { full: !!card, name: word("switch.check", lang), content: card ? <Found row card={card} agreed={agreed} lang={lang} digits={digits} {...around} /> : <span className="mds-line" data-tone={calm.tone}><FrameIcon name={calm.icon} /><span>{word(calm.key, lang)}</span></span> },
     say: { full: !!say, name: word("L.whatT", lang), content: say ? <SayCard row say={say} lang={lang} digits={digits} /> : <span className="mds-line"><FrameIcon name="say" /><span>{word("L.whatT", lang)}</span></span> },
   };
   return (
@@ -210,7 +216,7 @@ function RowStrip(props: Place & Asking & { places: { check: boolean; say: boole
 export function CallStrip(props: CallStripProps) {
   const { lang, as, fact, privacy } = props;
   // From here on there is only what this window may show.
-  const call = { ...props.call, card: cardFor(props.call.card, privacy), say: sayFor(props.call.say, privacy) };
+  const call = { ...props.call, card: cardFor(cardNow(props.call), privacy), say: sayFor(props.call.say, privacy) };
   // Kept while a card or a sentence takes the field's place, so nothing half written is lost.
   const [text, setText] = useState("");
   const { card } = call;
