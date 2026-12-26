@@ -251,16 +251,28 @@
    "ur-Latn": ["namumkin", "namumkin hai", "na mumkin", "ghalat", "ghalat hai", "galat", "galat hai", "pohanch se bahar", "pohanch se bahar hai", "budget se bahar", "budget se bahar hai", "bhool jaein", "bhool jao"]
   },
   "beside_a_refusal": {
-   "en": ["for me", "for us", "to me", "i", "we", "you", "me", "us", "sir", "brother", "bro", "my friend", "very", "way", "far", "money", "honestly", "sorry", "man"],
+   "en": ["for me", "for us", "to me", "i", "we", "me", "us", "sir", "brother", "bro", "my friend", "very", "way", "far", "money", "honestly", "sorry", "man"],
    "ar": ["علي", "علينا", "لنا", "لي", "بالنسبة لي", "بالنسبة لنا", "مرة", "جدا", "والله", "أنا", "احنا", "نحن", "آسف"],
    "ur": ["میرے لیے", "ہمارے لیے", "مجھے", "ہمیں", "میں", "ہم", "جی", "بھائی", "معاف کریں"],
    "ur-Latn": ["mere liye", "hamare liye", "mujhe", "hamein", "main", "hum", "ji", "bhai", "sorry"]
   },
   "only_a_part": {
-   "en": ["deposit", "deposit of", "advance", "in advance", "advance of", "upfront", "up front", "down payment", "down payment of", "first payment", "first payment of", "second payment", "second payment of", "final payment", "final payment of", "part payment", "instalment", "installment", "remaining"],
-   "ar": ["مقدم", "مقدما", "عربون", "دفعة", "دفعة أولى", "قسط", "الباقي", "المتبقي"],
-   "ur": ["ایڈوانس", "پیشگی", "بیعانہ", "قسط", "بقایا", "باقی"],
-   "ur-Latn": ["advance", "peshgi", "bayana", "deposit", "qist", "baqaya", "baqi", "baaki"]
+   "en": ["deposit", "deposit of", "advance of", "down payment", "down payment of", "first payment", "first payment of", "second payment", "second payment of", "final payment", "final payment of", "part payment", "instalment", "installment", "remaining"],
+   "ar": ["عربون", "دفعة أولى", "قسط", "الباقي", "المتبقي"],
+   "ur": ["بیعانہ", "قسط", "بقایا", "باقی"],
+   "ur-Latn": ["bayana", "deposit", "qist", "baqaya", "baqi", "baaki"]
+  },
+  "the_rest": {
+   "en": ["the rest", "the balance", "the remaining", "the other half"],
+   "ar": ["الباقي", "والباقي", "المتبقي", "والمتبقي"],
+   "ur": ["باقی", "بقایا"],
+   "ur-Latn": ["baqi", "baaki", "baqaya"]
+  },
+  "not_their_no": {
+   "en": ["you", "you just", "don't", "do not", "never"],
+   "ar": ["أنت", "انت", "أنتم", "انتو"],
+   "ur": ["آپ", "تم", "مت"],
+   "ur-Latn": ["aap", "tum", "mat"]
   },
   "links": {
    "en": ["be", "is", "are", "been", "being", "really", "even", "it", "going to be", "at all", "yet", "a", "an", "the", "of", "that"],
