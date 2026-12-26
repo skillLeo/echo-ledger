@@ -252,9 +252,14 @@ fn lines_of(text: &str, words: &[Word], lang: Lang) -> Vec<Line> {
 
 // ---------------------------------------------------------------- names
 
-/// The same word, also as "logos" for "logo", مرحلے for مرحلہ, ہونے for ہونا and دفتر کے for دفتر کا.
+/// An Urdu word without its ending: مرحل for مرحلہ and مرحلے, میز for میزیں and میزوں, کرس for کرسی, کرسیاں and کرسیوں.
+fn stem(word: &str) -> &str {
+    const ENDS: [&str; 7] = ["يان", "يون", "ين", "ون", "ه", "ي", "ا"];
+    ENDS.iter().find_map(|end| word.strip_suffix(end).filter(|s| s.chars().count() >= 3)).unwrap_or(word)
+}
+
+/// The same word, also as "logos" for "logo", مرحلے for مرحلہ, ہونے for ہونا, میزوں for میزیں and دفتر کے for دفتر کا.
 fn same_word(word: &Word, name: &str, lang: Lang) -> bool {
-    let stem = |w: &str| w.strip_suffix(['ه', 'ي', 'ا']).filter(|s| s.chars().count() >= 3).unwrap_or(w).to_string();
     let of = |w: &str| w == "كا" || w == "كي";
     word.forms.iter().map(|f| bare(f)).any(|f| {
         f == name
@@ -266,8 +271,12 @@ fn same_word(word: &Word, name: &str, lang: Lang) -> bool {
 
 /// What the same word has in common in two texts: "logo" in "logos", تطبيق in والتطبيق, مرحل in مرحلہ and مرحلے.
 fn roots(w: &Word, lang: Lang) -> impl Iterator<Item = &str> {
-    let ends: &[char] = if w.latin { &['s'] } else if lang == Lang::Ur { &['ه', 'ي', 'ا'] } else { &[] };
-    w.forms.iter().map(|f| bare(f)).map(move |f| f.strip_suffix(ends).filter(|s| s.chars().count() >= 3).unwrap_or(f))
+    let root = move |f| match lang {
+        _ if w.latin => str::strip_suffix(f, 's').filter(|s| s.chars().count() >= 3).unwrap_or(f),
+        Lang::Ur => stem(f),
+        _ => f,
+    };
+    w.forms.iter().map(|f| bare(f)).map(root)
 }
 
 /// Where every word of a sentence stands, to look for the words of many rules in it.
