@@ -168,6 +168,15 @@ function onlyBy(settings, ears) {
   return before + row.replace(/^("?[a-z+]+"?) = \[.*\]$/gm, `$1 = [${ears.map((ear) => `"${ear}"`).join(', ')}]`) + own.join('') + after;
 }
 
+/**
+ * What the second ear wrote stands nowhere else when it was the same or came too late, and a test without money can be made of it.
+ * Only the words of an invented call: in a machine that stands a person may speak, unless somebody has said that a computer does.
+ */
+export const keepsHeard = (folder, stands) => {
+  const invented = !stands || stands.speaks === 'computer';
+  return invented ? (one) => appendFileSync(join(folder, 'ear2.jsonl'), `${JSON.stringify(one)}\n`) : undefined;
+};
+
 export class Machine {
   #programs = new Map();
   #cables = [];
@@ -278,9 +287,7 @@ export class Machine {
     });
     // The day of the real account is no business of a practice.
     const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
-    // What the second ear wrote stands nowhere else when it was the same or came too late, and a test without money can be made of it.
-    const heard = (one) => appendFileSync(join(this.folder, 'ear2.jsonl'), `${JSON.stringify(one)}\n`);
-    return WayOut.start({ keys, most_usd, heard, pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
+    return WayOut.start({ keys, most_usd, heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
   }
 
   async #startServer() {

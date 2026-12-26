@@ -13,6 +13,7 @@ import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { answersOf, looksOf, readCall, TEST_CALL } from './call.mjs';
 import { wayOf } from './checks.mjs';
+import { keepsHeard } from './machine.mjs';
 import { seenOf, seenTable } from './seen.mjs';
 import { keysIn, modelsIn, read, start, stop, whoSpeaks } from './stand.mjs';
 import { companiesOf } from './way-out.mjs';
@@ -293,6 +294,16 @@ test('AssemblyAI hears the voices of a computer first and Groq behind it, and no
   for (const language of ['ar', '"ar+en"', 'ur', 'en', 'other']) assert.ok(row.includes(`\n${language} = ["assemblyai-sync", "groq-whisper"]\n`), row);
   assert.match(readFileSync(join(now.place, 'relay.toml'), 'utf8'), /\[ears\.engines\."assemblyai-sync"\]\npatience_ms = 900\n/);
   assert.deepEqual((await stop({ folder })).left, []);
+});
+
+test('what the second ear wrote is kept only of an invented call, never where a person may speak', () => {
+  const one = { company: 'assemblyai', said: 'words' };
+  for (const [stands, kept] of [[undefined, true], [{ speaks: 'computer' }, true], [{ speaks: 'person' }, false], [{ speaks: undefined }, false], [{}, false], [{ speaks: 'somebody' }, false]]) {
+    const folder = newFolder();
+    keepsHeard(folder, stands)?.(one);
+    assert.deepEqual(readdirSync(folder), kept ? ['ear2.jsonl'] : [], JSON.stringify(stands));
+    if (kept) assert.deepEqual(JSON.parse(readFileSync(join(folder, 'ear2.jsonl'), 'utf8')), one);
+  }
 });
 
 test('a person is heard by AssemblyAI only with the word for it, and without it all is as before', async () => {
