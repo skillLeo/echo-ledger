@@ -93,6 +93,10 @@
     {"id": "q07", "before": [["me", "Can you send the first payment?"]], "say": {"en": ["If the bank agrees, inshallah.", "I have to ask my partner, we will see.", "That is too much. We will see."], "ar": ["لازم أسأل المدير، نشوف."]}, "asks": null, "why": "another answer than a kind yes"},
     {"id": "q08", "before": [["me", "Can you send the first payment?"]], "say": {"en": ["Will you be there too, inshallah?"]}, "asks": null, "why": "they ask"},
     {"id": "q09", "before": [], "say": {"en": ["God willing, the roof will hold."], "ar": ["الجو بيكون أحسن إن شاء الله."]}, "asks": null, "why": "it is about something else"},
-    {"id": "q10", "before": [["me", "Can you send the first payment?"]], "side": "me", "say": {"en": ["Inshallah.", "We will see."], "ar": ["إن شاء الله."]}, "asks": null, "why": "our user said it"}
+    {"id": "q10", "before": [["me", "Can you send the first payment?"]], "side": "me", "say": {"en": ["Inshallah.", "We will see."], "ar": ["إن شاء الله."]}, "asks": null, "why": "our user said it"},
+    {"id": "q11", "before": [["me", "Can you send the first payment?"]], "say": {"en": ["The first payment on Thursday, inshallah.", "The first payment tomorrow, we will see."], "ar": ["الدفعة الأولى يوم الخميس إن شاء الله."], "ur": ["پہلی ادائیگی جمعرات کو، ان شاء اللہ۔"]}, "asks": null, "why": "it names a day"},
+    {"id": "q12", "before": [["me", "Can you send the first payment?"]], "say": {"en": ["The first payment is not ready, inshallah.", "If the bank agrees, the first payment, inshallah.", "I have to ask my partner about the first payment, we will see."], "ar": ["لازم أسأل المدير عن الدفعة الأولى، نشوف."], "ur": ["پہلی ادائیگی نہیں، ان شاء اللہ۔"]}, "asks": null, "why": "another answer"},
+    {"id": "q13", "before": [["me", "Can you send the first payment?"]], "say": {"en": ["Is the first payment late, inshallah?", "Do you need the first payment, inshallah?"], "ar": ["هل الدفعة الأولى جاهزة إن شاء الله؟"], "ur": ["کیا پہلی ادائیگی تیار ہے، ان شاء اللہ؟"]}, "asks": null, "why": "a question"},
+    {"id": "q14", "before": [["me", "Can you send the first payment?"]], "say": {"en": ["Later.", "Soon, my friend."], "ar": ["بعدين."], "ur": ["بعد میں۔"], "ur-Latn": ["baad mein."]}, "asks": null, "why": "no soft yes, only later"}
   ]
 }

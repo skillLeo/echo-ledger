@@ -84,6 +84,20 @@ fn once_for_each_topic() {
     assert_eq!(asks(&hear(&mut checks, &line("them-6", 80_000, "The first payment, inshallah."))), [PAYMENT]);
 }
 
+/// Their line runs on over the moment in which our user picks another file and comes back, and is not settled again yet. What was asked
+/// because of it belongs to the file of before.
+#[test]
+fn what_was_asked_for_another_file_is_forgotten() {
+    let mut checks = asked_for_the_payment();
+    for (file, at_ms) in [("p_other", 4_400), ("p_test", 4_600)] {
+        state(&mut checks, &call(Some(file)), at_ms);
+    }
+    give_pack(&mut checks, &pack());
+    let again = later(&line("them-2", 4_000, "The first"), 2, State::Held);
+    assert!(hear(&mut checks, &again).is_empty());
+    assert_eq!(asks(&hear(&mut checks, &line("them-3", 9_000, "The first payment, inshallah."))), [PAYMENT]);
+}
+
 /// Check 8 has its card for a user in London, who may not know the word, and it is as it was. The question comes in the same step:
 /// so whoever shows them never has two for one line.
 #[test]
