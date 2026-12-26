@@ -112,7 +112,7 @@ dataset('settings pages', [
         '<h2 class="el-set-head">سوالات</h2>', '<h2 class="el-set-head">Questions</h2>',
         '#help.article.dark_mode' => ['ڈارک موڈ کیسے آن کروں؟', 'How do I turn on dark mode?'],
         // The paid plans by their launch names: Pro or Business, never the old Ultra.
-        '#help.article.pay' => ['Pro یا Business کی ادائیگی کیسے کروں؟', 'How do I pay for Pro or Business?'],
+        '#help.article.pay' => ["\u{200F}Pro یا Business کی ادائیگی کیسے کروں؟", 'How do I pay for Pro or Business?'],
         // Both ways to pay: the account the Pay screen shows, bank transfer or JazzCash.
         'رقم دکھائے گئے اکاؤنٹ (بینک ٹرانسفر یا JazzCash) میں بھیجیں', 'send the amount to the account shown (bank transfer or JazzCash)',
         '>تھیم کھولیں</a>', '>Open Theme</a>',
@@ -172,7 +172,7 @@ it('words the Transcription key page in Urdu on Free, and keeps its English', fu
     settingsUrduAs($this, 'ur');
     expect(settingsUrduHtml($this, '/app/settings/transcription-key'))
         ->toContain('جس پلان میں ٹرانسکرپشن شامل نہیں، اس پر ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔ اس میں تقریباً 2 منٹ لگتے ہیں۔')
-        ->toContain('<label for="el-groq-key">Groq کلید</label>');
+        ->toContain("<label for=\"el-groq-key\">\u{200F}Groq کلید</label>");
     Livewire::test(EditProfile::class, ['subpage' => 'transcription-key'])->set('groqKey', 'short')->call('saveGroqKey')
         ->assertSet('groqKeyError', 'پوری کلید پیسٹ کریں۔ یہ gsk_ سے شروع ہوتی ہے۔');
 
