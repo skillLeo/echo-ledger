@@ -139,11 +139,13 @@ final class Points
         if ($yes !== null && is_string($fact['answer']['quote'] ?? null)) {
             $proof[] = [$yes->ref, $fact['answer']['quote']];
         }
+        $isSpeaker = $group === 'tasks' && WhoDoes::isSpeaker($quote->sentence()->text(), $line->lang());
+        $asks = $group === 'tasks' && ! $isSpeaker ? [...$value['asks'], Problem::Who] : $value['asks'];
         $code = DraftWords::said();
 
-        return new Point($id, $group, $fact['kind'], $group === 'tasks' ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
+        return new Point($id, $group, $fact['kind'], $isSpeaker ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
             [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
-            note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $value['asks'], options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
+            note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $asks, options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
             accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true));
     }
 
@@ -184,7 +186,7 @@ final class Points
         }
         // A line with a day has no "if" beside it: "on Sunday, if you pay" stays as it was said, in words.
         if (in_array($fact['kind'], ['date', 'promise', 'payment'], true) && ! Said::isIf($quote->sentence()->text(), $quote->line->lang())) {
-            $days = PossibleDays::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day']);
+            $days = PossibleDays::in($quote->line->text, $quote->from, $quote->to, $quote->line->lang(), $this->about['day'], PointGate::before($this->call['lines'], $quote->line->ref));
             $over = array_filter($days, fn (string $day): bool => $day < $this->about['day']);
             if ($over !== []) {
                 return count($over) === count($days) ? Problem::OtherPerson : ['value' => [], 'asks' => [Problem::TwoDays], 'options' => self::dates($days)];

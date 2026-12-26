@@ -135,6 +135,335 @@
     "2027-01-07"
    ],
    "note": "the coming one"
+  },
+  {
+   "id": "D16",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "The drawings come on the 12th of next month",
+   "days": [
+    "2027-02-12"
+   ],
+   "note": "the month was said"
+  },
+  {
+   "id": "D17",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "next month, on the 3rd",
+   "days": [
+    "2027-02-03"
+   ],
+   "note": "said in front of it"
+  },
+  {
+   "id": "D18",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "يوم 12 الشهر القادم",
+   "days": [
+    "2027-02-12"
+   ]
+  },
+  {
+   "id": "D19",
+   "call_day": "2027-01-05",
+   "lang": "ur",
+   "text": "اگلے مہینے کی بارہ تاریخ کو",
+   "days": [
+    "2027-02-12"
+   ]
+  },
+  {
+   "id": "D20",
+   "call_day": "2027-01-05",
+   "lang": "ur-Latn",
+   "text": "agle mahine ki 12 tareekh",
+   "days": [
+    "2027-02-12"
+   ]
+  },
+  {
+   "id": "D21",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "Friday in three weeks",
+   "days": [],
+   "note": "another Friday than the coming one: keep the words"
+  },
+  {
+   "id": "D22",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "Friday in a fortnight",
+   "days": []
+  },
+  {
+   "id": "D23",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "a week on Friday",
+   "days": []
+  },
+  {
+   "id": "D24",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "Friday week",
+   "days": []
+  },
+  {
+   "id": "D25",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "الجمعة بعد ثلاثة أسابيع",
+   "days": []
+  },
+  {
+   "id": "D26",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "الجمعة بعد أسبوع",
+   "days": []
+  },
+  {
+   "id": "D27",
+   "call_day": "2027-01-05",
+   "lang": "ur",
+   "text": "تین ہفتے بعد جمعے کو",
+   "days": []
+  },
+  {
+   "id": "D28",
+   "call_day": "2027-01-05",
+   "lang": "ur-Latn",
+   "text": "teen hafte baad jumay ko",
+   "days": []
+  },
+  {
+   "id": "D29",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "the first Friday of March",
+   "days": [],
+   "note": "a weekday of another month"
+  },
+  {
+   "id": "D30",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "a Friday in March",
+   "days": []
+  },
+  {
+   "id": "D31",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "أول جمعة في مارس",
+   "days": []
+  },
+  {
+   "id": "D32",
+   "call_day": "2027-01-05",
+   "lang": "ur",
+   "text": "مارچ کی پہلی جمعرات",
+   "days": []
+  },
+  {
+   "id": "D33",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "the second Friday",
+   "days": []
+  },
+  {
+   "id": "D34",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "the 12th of every month",
+   "days": [],
+   "note": "again and again"
+  },
+  {
+   "id": "D35",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "يوم 12 من كل شهر",
+   "days": []
+  },
+  {
+   "id": "D36",
+   "call_day": "2027-01-05",
+   "lang": "ur",
+   "text": "ہر مہینے کی 12 تاریخ",
+   "days": []
+  },
+  {
+   "id": "D37",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "the 3rd of last month",
+   "days": [],
+   "note": "it is over"
+  },
+  {
+   "id": "D38",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "on 10 March next year",
+   "days": [],
+   "note": "the year was said and no number for it"
+  },
+  {
+   "id": "D39",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "I sent the drawings on Friday",
+   "days": [
+    "2027-01-01",
+    "2027-01-08"
+   ],
+   "note": "it can be over: ask"
+  },
+  {
+   "id": "D40",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "we paid it on the 3rd",
+   "days": [
+    "2027-01-03",
+    "2027-02-03"
+   ],
+   "note": "it can be over: ask"
+  },
+  {
+   "id": "D41",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "أرسلت الرسومات يوم الجمعة",
+   "days": [
+    "2027-01-01",
+    "2027-01-08"
+   ],
+   "note": "it can be over: ask"
+  },
+  {
+   "id": "D42",
+   "call_day": "2027-01-05",
+   "lang": "ur",
+   "text": "میں نے جمعے کو نقشے بھیجے تھے",
+   "days": [
+    "2027-01-01",
+    "2027-01-08"
+   ],
+   "note": "it can be over: ask"
+  },
+  {
+   "id": "D43",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "I will send the drawings on Friday",
+   "days": [
+    "2027-01-08"
+   ],
+   "note": "nothing moves it"
+  },
+  {
+   "id": "D44",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "برسل لك الرسومات يوم الجمعة",
+   "days": [
+    "2027-01-08"
+   ]
+  },
+  {
+   "id": "D45",
+   "call_day": "2027-01-05",
+   "lang": "ur",
+   "text": "میں جمعے کو نقشے بھیج دوں گا",
+   "days": [
+    "2027-01-08"
+   ]
+  },
+  {
+   "id": "D46",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "Friday next week",
+   "days": [
+    "2027-01-08",
+    "2027-01-15"
+   ],
+   "note": "ask"
+  },
+  {
+   "id": "D47",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "two Fridays from now",
+   "days": [],
+   "note": "not the coming one"
+  },
+  {
+   "id": "D48",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "on Fridays",
+   "days": [],
+   "note": "again and again"
+  },
+  {
+   "id": "D49",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "every other Friday",
+   "days": []
+  },
+  {
+   "id": "D50",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "some Friday",
+   "days": []
+  },
+  {
+   "id": "D51",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "الجمعة الأسبوع القادم",
+   "days": [
+    "2027-01-08",
+    "2027-01-15"
+   ],
+   "note": "ask"
+  },
+  {
+   "id": "D52",
+   "call_day": "2027-01-05",
+   "lang": "ar",
+   "text": "الجمعة اللي بعد الجاي",
+   "days": [],
+   "note": "not the coming one"
+  },
+  {
+   "id": "D53",
+   "call_day": "2027-01-05",
+   "lang": "ur-Latn",
+   "text": "agle hafte jumay ko",
+   "days": [
+    "2027-01-08",
+    "2027-01-15"
+   ],
+   "note": "ask"
+  },
+  {
+   "id": "D54",
+   "call_day": "2027-01-05",
+   "lang": "en",
+   "text": "the 31st of next month",
+   "days": [],
+   "note": "February has none"
   }
  ],
  "recommend": [

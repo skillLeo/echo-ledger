@@ -143,6 +143,47 @@ final class PageLines
     }
 
     /**
+     * The lines as the owner gets them. An id is made of everything that stands on the line, so a tap counts for those words and
+     * that value only: a page that is made again gives another line another id, and the same line the same one.
+     *
+     * @param  array{lines: list<Draft>, left_out: list<Row>}  $draft
+     * @return array{lines: list<Draft>, left_out: list<Row>}
+     */
+    public static function named(array $draft): array
+    {
+        /** @var array<string, string> $ids */
+        $ids = [];
+        $lines = $draft['lines'];
+        // A percent names the line of its price, so the prices get their ids first.
+        foreach ([false, true] as $isPart) {
+            foreach ($lines as $n => $line) {
+                if (isset($line['value']['of']) !== $isPart) {
+                    continue;
+                }
+                $line['value'] = self::renamed($line['value'], $ids);
+                $line['options'] = array_map(static fn (array $value): array => self::renamed($value, $ids), $line['options']);
+                $seen = json_encode(array_diff_key($line, ['id' => 0, 'fact' => 0, 'start_ms' => 0, 'end_ms' => 0]), JSON_THROW_ON_ERROR);
+                $id = 'l'.substr(hash('sha256', $seen), 0, 16);
+                $same = count(array_filter($ids, static fn (string $other): bool => str_starts_with($other, $id))); // the very same line twice
+                $ids[$line['id']] = $id.($same === 0 ? '' : "-{$same}");
+                $lines[$n] = [...$line, 'id' => $ids[$line['id']]];
+            }
+        }
+
+        return [...$draft, 'lines' => $lines];
+    }
+
+    /**
+     * @param  Value  $value
+     * @param  array<string, string>  $ids  the new one by the old one
+     * @return Value
+     */
+    private static function renamed(array $value, array $ids): array
+    {
+        return isset($value['of']) ? [...$value, 'of' => $ids[$value['of']] ?? $value['of']] : $value;
+    }
+
+    /**
      * The page as Body wants it: the lines the owner looked at, and of those only what he need not be asked about any more.
      *
      * @param  list<Draft>  $lines
@@ -277,7 +318,7 @@ final class PageLines
         return match (true) {
             isset($call['ordered'][$quote->line->ref]) => Problem::Order,
             Said::isMaybe($sentence, $lang) => Problem::Maybe,
-            count(PossibleDays::in($quote->line->text, $quote->from, $quote->to, $lang, $call['day'])) > 1 => Problem::TwoDays,
+            count(PossibleDays::in($quote->line->text, $quote->from, $quote->to, $lang, $call['day'], PointGate::before($call['lines'], $quote->line->ref))) > 1 => Problem::TwoDays,
             default => Problem::Missing,
         };
     }

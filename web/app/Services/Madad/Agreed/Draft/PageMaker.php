@@ -195,6 +195,7 @@ final class PageMaker
         $points = $this->points($world);
         $save = function (array $written, string $state) use ($draft, $world, $points, $languages): bool {
             $made = PageLines::written($points, $world['call'], $written, $languages);
+            $made = $state === 'written' ? $made : PageLines::named($made);
 
             return $this->save($draft, $world, $state, [...$made, 'not_said' => [], 'now' => $this->whatNow($points, $world), 'changed' => []]);
         };
@@ -215,12 +216,12 @@ final class PageMaker
         $body = $draft->body ?? throw new NotRead('shape');
 
         return $this->ask($draft, 'page_check', $world, fn (Closure $pay): array => $this->second->check(PageLines::shown($body['lines']), $world['lines'], OftenForgotten::asked(), $pay), function (array $verdict) use ($draft, $world, $body): bool {
-            $made = PageLines::checked($body, $verdict, $world['lines'], $world['call']);
+            $made = PageLines::named(PageLines::checked($body, $verdict, $world['lines'], $world['call']));
 
             return $this->save($draft, $world, 'ready', [...$body, ...$made, 'not_said' => OftenForgotten::of($verdict['work'], $verdict['talked'])]);
         }, function () use ($draft, $world, $body): bool {
             // Nobody looked at these words a second time, so only those that code can write stay.
-            $made = PageLines::written($this->points($world), $world['call'], [], self::languages($draft));
+            $made = PageLines::named(PageLines::written($this->points($world), $world['call'], [], self::languages($draft)));
 
             return $this->save($draft, $world, 'failed', [...$body, ...$made]);
         });

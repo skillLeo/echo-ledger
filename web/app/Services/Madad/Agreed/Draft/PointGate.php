@@ -53,7 +53,7 @@ final class PointGate
             if (($ordered[$ref] ?? false) === true) {
                 return [Problem::Order];
             }
-            $one = isset($call['lines'][$ref]) ? self::quoted($ref, $call['lines'][$ref], $quote, $call['day'], ! isset($ordered[$ref])) : Problem::NoQuote;
+            $one = isset($call['lines'][$ref]) ? self::quoted($ref, $call['lines'][$ref], $quote, $call['day'], ! isset($ordered[$ref]), self::before($call['lines'], (string) $ref)) : Problem::NoQuote;
             if ($one instanceof Problem) {
                 return [$one];
             }
@@ -109,14 +109,28 @@ final class PointGate
     }
 
     /**
+     * The few lines before a line, for PossibleDays.
+     *
+     * @param  array<string, array{side: string|null, lang: string, text: string, red?: bool}>  $lines  in the order of the call
+     * @return list<string>
+     */
+    public static function before(array $lines, string $ref): array
+    {
+        $at = array_search($ref, array_map(strval(...), array_keys($lines)), true);
+
+        return $at === false ? [] : array_column(array_slice($lines, max(0, $at - PossibleDays::LINES), min($at, PossibleDays::LINES)), 'text');
+    }
+
+    /**
      * A quote with all that the line says about it. It is cut at whole words, so "5,000" is not found in "15,000", and its values
      * are read in the whole line. When it stands there more than once, every place counts.
      *
      * @param  array{side: string|null, lang: string, text: string, red?: bool}  $line
      * @param  bool  $counts  a yes in it is a yes to the point, and not to an order right before it
+     * @param  list<string>  $before  the lines before it, for its day
      * @return Quoted|Problem
      */
-    private static function quoted(string $ref, array $line, string $quote, string $callDay, bool $counts): array|Problem
+    private static function quoted(string $ref, array $line, string $quote, string $callDay, bool $counts, array $before): array|Problem
     {
         $text = Said::squeezed($line['text']);
         $lang = Said::language($line['text'], $line['lang']);
@@ -130,7 +144,7 @@ final class PointGate
         if (count(array_unique($values)) > 1) {
             return Problem::Unsure; // "5,000 riyals, or 5,000 dollars", and only "5,000" was copied
         }
-        $days = array_map(static fn (Span $place): array => PossibleDays::in($text, $place->from, $place->to, $lang, $callDay), $places);
+        $days = array_map(static fn (Span $place): array => PossibleDays::in($text, $place->from, $place->to, $lang, $callDay, $before), $places);
         $own = $places[0]->text();
 
         return [

@@ -6,6 +6,7 @@ use App\Services\Madad\Agreed\Draft\LeftOut;
 use App\Services\Madad\Agreed\Draft\Point;
 use App\Services\Madad\Agreed\Draft\Points;
 use App\Services\Madad\Agreed\Draft\Problem;
+use App\Services\Madad\Agreed\Draft\WhoDoes;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Facts\Line;
 
@@ -197,3 +198,39 @@ it('asks about a percent that was only said as a number', function () {
 
     expect($points->points[1]->value)->toBe(['percent' => 50, 'of' => 'p1'])->and($points->points[1]->asks)->toBe([Problem::TwoReadings])->and($points->points[0]->asks)->toBe([]);
 });
+
+it('asks for the day when the lines before moved it', function (array $said, string $quote, array $days) {
+    $n = count($said);
+    $lines = array_combine(range(1, $n), array_map(static fn (string $text, int $at): array => [$at % 2 === 0 ? 'them' : 'me', $text, 'en'], $said, array_keys($said)));
+    $points = smallPoints($lines, [[$n, $quote, 'promise']]);
+
+    expect($points->points)->toHaveCount(1)->and($points->points[0]->value)->toBe([])->and($points->points[0]->asks)->toContain(Problem::TwoDays)
+        ->and(array_column($points->points[0]->options, 'date'))->toBe($days);
+})->with([
+    'next month' => [['Shall we do it next month?', 'Yes. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2027-01-12', '2027-02-12']],
+    'the name of a month' => [['Is the opening in March?', 'Yes. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2027-01-12', '2027-03-12']],
+    'next week' => [['Then next week?', 'Yes. I will send the drawings on Friday.'], 'I will send the drawings on Friday', ['2027-01-08', '2027-01-15']],
+    'in two weeks' => [['So in two weeks?', 'Yes. I will send the drawings on Friday.'], 'I will send the drawings on Friday', ['2027-01-08', '2027-01-22']],
+    'in the same line' => [['Good morning.', 'Let us say next month. I will send the drawings on the 12th.'], 'I will send the drawings on the 12th', ['2027-01-12', '2027-02-12']],
+]);
+
+it('gives a task to whoever says that they do it, and asks where nobody says it', function (string $lang, string $said, ?string $who) {
+    $points = smallPoints([1 => ['me', $said, $lang], 2 => ['them', 'Okay, agreed.', 'en']], [[1, $said, 'promise', 2, 'Okay, agreed']]);
+
+    expect($points->points)->toHaveCount(1)->and($points->points[0]->who)->toBe($who)->and(in_array(Problem::Who, $points->points[0]->asks, true))->toBe($who === null);
+})->with([
+    ['en', 'I will send the drawings', 'me'], ['en', "We'll bring the drawings to you", 'me'], ['en', "I'll send you the drawings", 'me'],
+    ['en', 'You send me the drawings', null], ['en', 'Please send the drawings', null], ['en', 'Can you bring the drawings', null], ['en', 'We bring the frame, and then you bring the drawings', null],
+    ['en', 'I get the drawings from you', null], ['en', 'The drawings come to the office', null], ['en', 'I will wait, and you bring the drawings', null], ['en', 'Let me send the drawings', 'me'],
+    ['ar', 'أنا أجيب الرسومات', 'me'], ['ar', 'برسل لك الرسومات', 'me'], ['ar', 'راح أرسل الرسومات', 'me'], ['ar', 'أرسل لي الرسومات', null], ['ar', 'لو سمحت أرسل الرسومات', null], ['ar', 'أنت تجيب الرسومات', null], ['ar', 'أنا أبغاك تجيب الرسومات', null],
+    ['ur', 'میں نقشے بھیج دوں گا', 'me'], ['ur', 'میں آپ کو نقشے بھیج دوں گی', 'me'], ['ur', 'آپ نقشے بھیج دیں', null], ['ur', 'آپ مجھے نقشے بھیج دیں گے', null], ['ur', 'نقشے بھیج دیں پلیز', null],
+    ['ur-Latn', 'main naqshay bhej dunga', 'me'], ['ur-Latn', 'aap mujhe naqshay bhej dein', null],
+    ['en', 'I am away, so you bring the drawings', null], ['ar', 'أنا مسافر، أرسل الرسومات', null], ['ar', 'أقول لك ترسل الرسومات', null], ['ur', 'ہم نقشے بھیجیں گے', 'me'], ['ur-Latn', 'hum naqshay bhejenge', 'me'],
+]);
+
+it('never takes a hope, a wish or the work of somebody else for a task of the speaker', function (string $lang, string $said) {
+    expect(WhoDoes::isSpeaker($said, $lang))->toBeFalse();
+})->with([
+    ['en', 'We hope that they bring the drawings'], ['en', 'I need you to send the drawings'], ['en', 'I think you send the drawings'], ['en', 'He sends it and I check'], ['en', 'I told Sara to send it'], ['en', 'If I send you the draft, you correct it'],
+    ['ar', 'أنا أنتظر الرسومات'], ['ar', 'قلت لك أرسل الرسومات'], ['ar', 'أنا أبغى الرسومات'], ['ur', 'میں انتظار کروں گا'], ['ur', 'میں مصروف ہوں، نقشے لے آئیں'], ['ur-Latn', 'aap naqshay bhejenge'],
+]);

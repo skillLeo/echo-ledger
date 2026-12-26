@@ -22,6 +22,18 @@ final class DraftWords
     /** So many words beside a day are looked at: "سے پہلے", "or any day before". */
     private const NEAR = 3;
 
+    /** One of the phrases stands anywhere in the text. */
+    public static function has(string $list, string $text, string $lang): bool
+    {
+        return Said::hasOf("draft {$list}", array_filter(self::table()[$list], is_array(...)), $text, $lang);
+    }
+
+    /** @return list<string> */
+    public static function list(string $list, string $lang): array
+    {
+        return self::table()[$list][$lang] ?? [];
+    }
+
     /** One of the phrases is the last thing in the text, an "on" or "the" behind it left aside. */
     public static function ends(string $list, string $text, string $lang): bool
     {

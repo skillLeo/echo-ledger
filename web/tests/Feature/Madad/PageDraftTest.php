@@ -372,3 +372,24 @@ it('gives a page of two languages to Body as it stands', function () {
     // Only the promise: about the money there is still a question.
     expect(array_column($body['points'], 'group'))->toBe(['tasks'])->and(Body::checked($body)['points'][0])->not->toHaveKeys(['proof', 'start_ms', 'fact', 'asks']);
 });
+
+it('forgets a tap when the line is another one by now', function () {
+    $w = draftCall();
+    draftWanted($w);
+    draftRun();
+    $before = array_column(draftSeen($w)['page']['lines'], null, 'id');
+    $task = array_find($before, static fn (array $line): bool => $line['group'] === 'tasks');
+    $body = static fn (array $ids): array => app(PageDrafts::class)->body($w['session'], $w['user'], $ids)['points'];
+    expect($body([$task['id']]))->toHaveCount(1);
+
+    // The same words made again are the same line, in whatever place it stands.
+    ClientPageDraft::query()->withoutGlobalScopes()->update(['state' => 'failed']);
+    draftWanted($w);
+    draftRun();
+    expect(array_keys($before))->toBe(array_column(draftSeen($w)['page']['lines'], 'id'));
+
+    // In other languages it says something that nobody has looked at.
+    draftWanted($w, ['en', 'ar']);
+    draftRun();
+    expect(draftSeen($w)['state'])->toBe('ready')->and($body(array_keys($before)))->toBe([]);
+});

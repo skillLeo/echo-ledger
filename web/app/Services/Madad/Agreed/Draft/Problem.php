@@ -41,6 +41,7 @@ enum Problem: string
     case OneSide = 'ask only one side said it';
     case TwoAnswers = 'ask two answers in the call';
     case OfWhat = 'ask a part of which price';
+    case Who = 'ask who does it';
 
     /** It may not stand on the page at all. */
     public function stops(): bool
@@ -81,6 +82,7 @@ enum Problem: string
             self::OneSide => ['Only one of you said this. Is it agreed?', 'قاله أحدكما فقط. هل اتفقتما عليه؟', 'یہ صرف ایک نے کہا تھا۔ کیا یہ طے ہے؟'],
             self::TwoAnswers => ['There are two answers in the call. Which one is right?', 'في المكالمة جوابان. أيهما الصحيح؟', 'کال میں دو جواب ہیں۔ کون سا درست ہے؟'],
             self::OfWhat => ['A part of which price?', 'جزء من أي سعر؟', 'کس قیمت کا حصہ؟'],
+            self::Who => ['Who does this?', 'من سيقوم بهذا؟', 'یہ کون کرے گا؟'],
         };
 
         return ['en' => $en, 'ar' => $ar, 'ur' => $ur];
