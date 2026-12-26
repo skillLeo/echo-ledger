@@ -211,6 +211,12 @@ final class AnswerPage
         return array_values(array_unique(array_merge(...array_values($says)), SORT_REGULAR));
     }
 
+    /** @return list<Says> the owner's private rules that the page would break as they changed it themselves */
+    public function brokenBy(PageChanges $list): array
+    {
+        return array_values(array_unique(array_filter(array_merge(...array_values($this->rulesOn($list->body))), static fn (array $says): bool => $says['breaks']), SORT_REGULAR));
+    }
+
     /**
      * The sentences of a fair answer, for each change and each answer to it, in the language of who asked.
      *
@@ -275,7 +281,7 @@ final class AnswerPage
         // First on a copy: what the page would be, and whether it is possible at all.
         $try = clone $this->page;
         $this->trying(static fn (): State => $try->reply($answers, $seen, now()->getTimestamp(), $note), $answers);
-        if ($this->rules()->isToldIn($note, $try->body())) {
+        if ($this->rules()->isToldIn($this->withoutOurs($note, $lang), $try->body())) {
             throw new CannotAnswer('tells_rule', 'note');
         }
         // Every line of the page as it would be, also those that are only counted again: half of a lower price is lower too.
@@ -290,11 +296,16 @@ final class AnswerPage
     /**
      * Sends the page as the owner changed it themselves: every answer to the one before ends with it.
      *
+     * @param  bool  $isSure  they know that it breaks one of their own rules
+     *
      * @throws CannotAnswer
      */
-    public function sendNew(PageChanges $list, string $seen): Page
+    public function sendNew(PageChanges $list, string $seen, bool $isSure): Page
     {
         $this->mustStand($seen);
+        if (! $isSure && $this->brokenBy($list) !== []) {
+            throw new CannotAnswer('breaks_rule');
+        }
 
         return $this->press(static fn (Page $page, int $at): State => $page->sendNewVersion($list->body, $seen, $at));
     }
@@ -501,6 +512,24 @@ final class AnswerPage
         }
 
         return array_filter($says);
+    }
+
+    /**
+     * [$note] without the sentences this app wrote into it, as they are: they say only what stands on the page or what the other side
+     * wrote themselves. Every word of the owner's own stays, so a number of theirs is still found.
+     */
+    private function withoutOurs(string $note, string $lang): string
+    {
+        $bare = static fn (string $text): string => (string) preg_replace('/[\x{2066}-\x{2069}]/u', '', $text);
+        $ours = [];
+        foreach (array_unique([...array_map($this->languageOf(...), $this->whoSaid('changes')), $lang]) as $language) {
+            foreach ($this->sentences($language) as $sentence) {
+                array_push($ours, $bare($sentence['accept']), $bare($sentence['keep']));
+            }
+        }
+        usort($ours, static fn (string $one, string $other): int => strlen($other) <=> strlen($one));
+
+        return str_replace($ours, ' · ', $bare($note));
     }
 
     /**

@@ -1752,23 +1752,26 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
 | `do` | What it does |
 |---|---|
 | `reply` | Answers every change: `a[<change>]` is `accept`, `keep` or `offer`, with `o[<change>][money\|percent\|date\|time]` for an offer; `note` for the other side, at most 500 letters |
-| `send_new` | Sends the page with the owner's own changes, `list` |
+| `send_new` | Sends the page with the owner's own changes, `list`; also after a no while somebody else asks for changes |
 | `close`, `take_back` | Ends the page: nothing is agreed, its links stop |
 | `change`, `line:<n>`, `new`, `put:<n>`, `out:<n>`, `drop:<id>` | The next step of the owner's own changes. Saves nothing |
 
 - **Every press says what it was for**: `seen` is `Page::standing()`, the version and every answer to it. An answer that came or was taken
   back meanwhile changes it, then nothing is saved and the page shows what is true now. `version` tells a press that came twice from
-  one that came too late: the second one is told that it was sent already.
+  one that came too late: the second one is told that an answer was sent before it, and that only that one counts.
 - **"Both said yes" comes only from the state of the page**, never from a press or an address. All changes accepted exactly as asked, within
   7 days, is agreed at once; anything else is the next version, and everybody says yes to that one.
 - **Only for the owner**: what the call says (`Answering\CallWords`: found by code, with the minute, never sure where two readings differ), and
-  their private rules (`Answering\OwnRules`), checked on the whole page an answer would make. An answer that breaks a rule needs one more
-  press (`sure`). A note with the number of a private rule in it is never sent, unless that number stands on the page.
+  their private rules (`Answering\OwnRules`), checked on the whole page an answer or a change of their own would make. What breaks a rule needs one more
+  press (`sure`). A note with the number of a private rule in it is never sent, unless that number stands on the page or in a sentence of
+  the fair answer as it is.
+- **Not there yet**: nothing leads from a page to its recording, so what the call says is not shown; and the `note` is saved with the answer, but
+  the page of the other person does not show it.
 - **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
   It follows what the owner chooses, until they change a word of it.
 - **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
   saved as plain text and read on lock screens. The email stays general.
 - **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had
   open or answered, and the whole page one press away. Whoever saw none reads all of it. Their name stands there already when they
-  gave it to an earlier version.
+  gave it to an earlier version. An open question that has its answer now is "Answered now", never "Your answer": it may be somebody else's.
 - `drop` and `unpick` of AG-08 say why a change stays (`parts_more`, `price_needed`), and a question is known by the question marks of every script.

@@ -17,10 +17,8 @@
         <h2 class="gap">{{ $say('what_now') }}</h2>
         <section class="go"><div><b>{{ $say('way_call') }}</b><p class="t2">{{ $say('way_call_text') }}</p></div>
             <a class="btn" href="{{ $back }}">@include('madad.answer.icon', ['icon' => 'call'])<span>{{ $say('way_call_do') }}</span></a></section>
-        @if ($answer->whoSaid('changes') === [])
-            <section class="go"><div><b>{{ $say('way_change') }}</b><p class="t2">{{ $say('way_change_text', ['version' => (string) ($page->version() + 1), 'old' => (string) $page->version()]) }}</p></div>
-                <a class="btn" href="{{ $here(['show' => 'change']) }}">@include('madad.answer.icon', ['icon' => 'pen'])<span>{{ $say('way_change_do') }}</span></a></section>
-        @endif
+        <section class="go"><div><b>{{ $say('way_change') }}</b><p class="t2">{{ $say('way_change_text', ['version' => (string) ($page->version() + 1), 'old' => (string) $page->version()]) }}</p></div>
+            <a class="btn" href="{{ $here(['show' => 'change']) }}">@include('madad.answer.icon', ['icon' => 'pen'])<span>{{ $say('way_change_do') }}</span></a></section>
         <form class="go" method="post" action="{{ $here() }}">@csrf<input type="hidden" name="seen" value="{{ $seen }}">
             <div><b>{{ $say('way_close') }}</b><p class="t2">{{ $say('way_close_text') }}</p></div>
             <button class="btn" name="do" value="close">{{ $say('way_close') }}</button></form>

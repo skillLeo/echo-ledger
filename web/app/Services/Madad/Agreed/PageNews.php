@@ -12,7 +12,7 @@ namespace App\Services\Madad\Agreed;
  * Lines are compared as they are read and not only as they are saved: "50% of the price" is the same line under a new price, and
  * another amount.
  *
- * @phpstan-type News array{id: string, about: string, old: string, new: string, isPick: bool}
+ * @phpstan-type News array{id: string, about: string, old: string, new: string, isAnswered: bool}
  */
 final readonly class PageNews
 {
@@ -37,13 +37,14 @@ final readonly class PageNews
         $lines = [];
         foreach ($now = self::read($page, $person, $lang) as $id => $line) {
             if (! isset($was[$id]) || $was[$id] !== $line) {
-                // A question with answers to pick from has its answer now: nothing of it was taken away.
-                $isPick = ($was[$id]['offered'] ?? '') !== '' && $line['offered'] === '';
-                $lines[] = ['id' => (string) $id, 'about' => $line['about'], 'old' => $isPick ? '' : self::says($was[$id] ?? null), 'new' => $isPick ? $line['value'] : self::says($line), 'isPick' => $isPick];
+                // A question with answers to pick from has its answer now: nothing of it was taken away. It may be another one than this
+                // person gave, or somebody else's, so it is never called theirs.
+                $isAnswered = ($was[$id]['offered'] ?? '') !== '' && $line['offered'] === '';
+                $lines[] = ['id' => (string) $id, 'about' => $line['about'], 'old' => $isAnswered ? '' : self::says($was[$id] ?? null), 'new' => $isAnswered ? $line['value'] : self::says($line), 'isAnswered' => $isAnswered];
             }
         }
         foreach (array_diff_key($was, $now) as $id => $line) {
-            $lines[] = ['id' => (string) $id, 'about' => $line['about'], 'old' => self::says($line), 'new' => '', 'isPick' => false];
+            $lines[] = ['id' => (string) $id, 'about' => $line['about'], 'old' => self::says($line), 'new' => '', 'isAnswered' => false];
         }
 
         return new self($lines, $isAnswer);

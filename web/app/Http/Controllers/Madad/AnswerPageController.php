@@ -63,7 +63,7 @@ final class AnswerPageController extends Controller
         if (in_array($what, self::STEPS, true)) {
             return $this->step($request, $answer, $what, $which);
         }
-        // Only the owner makes a new version. There is one more than in this form: it was sent already, by its first press.
+        // Only the owner makes a new version. There is one more than in this form: by its first press, or from another window.
         if (in_array($what, ['reply', 'send_new'], true) && $answer->page->version() > (int) self::text($request, 'version')) {
             return $this->back($request, $answer, 'already');
         }
@@ -71,7 +71,7 @@ final class AnswerPageController extends Controller
         $list = null;
         try {
             $list = $what === 'send_new' ? self::listOf($request, $answer) : null;
-            $after = $list !== null ? $answer->sendNew($list, $seen) : match ($what) {
+            $after = $list !== null ? $answer->sendNew($list, $seen, $request->boolean('sure')) : match ($what) {
                 'reply' => $answer->reply(self::strings($request->post('a')), self::offers($request), $seen, self::text($request, 'note'), $request->boolean('sure'), $this->language($request)),
                 'take_back', 'close' => $answer->end($seen, $what === 'take_back'),
                 default => throw new NotFoundHttpException,
@@ -193,7 +193,7 @@ final class AnswerPageController extends Controller
         $screen = match (true) {
             $state->isAgreed() => 'agreed',
             $state === State::TakenBack, $state === State::Closed => 'ended',
-            $state->isOut() && $asksToChange && $answer->whoSaid('changes') === [] => $step === 'line' ? 'line' : 'change',
+            $state->isOut() && $asksToChange && $state !== State::Changes => $step === 'line' ? 'line' : 'change',
             $state === State::No => 'no',
             $state === State::Changes => 'changes',
             $state->isOut() => 'waiting',
@@ -227,6 +227,7 @@ final class AnswerPageController extends Controller
             'fair' => $screen === 'changes' ? $this->fair($answer, $asked, $language) : [],
             'look' => new PageLook($page, $page->owner, $language),
             'marks' => $marks,
+            'broken' => $no?->word === 'breaks_rule' && $screen === 'change' ? $answer->brokenBy($list) : [],
             'list' => $list,
             'sheet' => $sheet,
             'seen' => $page->standing(),

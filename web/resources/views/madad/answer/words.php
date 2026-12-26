@@ -25,7 +25,7 @@ return [
         // After a press.
         'now_sent' => 'Version :version is on the page now. The link is the same.',
         'now_agreed' => 'Agreed. Everybody said yes to this page.',
-        'already' => 'You sent this already. It was sent once.',
+        'already' => 'An answer was sent before this one, and only that one counts. This is the page now.',
         'changed' => 'This changed while you looked at it. Nothing was sent. Please read it again.',
         'over' => 'This page takes no more answers. Nothing was sent.',
         'not_sent' => 'This did not work. Nothing was sent. Please try again.',
@@ -232,7 +232,7 @@ return [
         // After a press.
         'now_sent' => 'النسخة :version موجودة الآن في الصفحة. الرابط لم يتغير.',
         'now_agreed' => 'تم الاتفاق. وافق الجميع على هذه الصفحة.',
-        'already' => 'أُرسل هذا من قبل، ومرة واحدة فقط.',
+        'already' => 'أُرسل رد قبل هذا، وهو وحده المعتمد. هذه هي الصفحة الآن.',
         'changed' => 'تغيّر هذا أثناء قراءتك، ولم يُرسل شيء. اقرأه مرة أخرى من فضلك.',
         'over' => 'هذه الصفحة لا تقبل ردودًا بعد الآن، ولم يُرسل شيء.',
         'not_sent' => 'لم تنجح هذه الخطوة ولم يُرسل شيء. حاول مرة أخرى من فضلك.',
@@ -439,7 +439,7 @@ return [
         // After a press.
         'now_sent' => 'ورژن :version اب صفحے پر ہے۔ لنک وہی ہے۔',
         'now_agreed' => 'اتفاق ہو گیا۔ سب نے اس صفحے پر ہاں کہہ دی۔',
-        'already' => 'یہ پہلے ہی بھیجا جا چکا ہے، اور صرف ایک بار گیا ہے۔',
+        'already' => 'اس سے پہلے ایک جواب بھیجا جا چکا ہے، اور صرف وہی مانا جائے گا۔ صفحہ اب ایسا ہے۔',
         'changed' => 'آپ کے دیکھتے ہوئے یہ بدل گیا۔ کچھ نہیں بھیجا گیا۔ براہ کرم دوبارہ پڑھیں۔',
         'over' => 'یہ صفحہ اب کوئی جواب نہیں لیتا۔ کچھ نہیں بھیجا گیا۔',
         'not_sent' => 'یہ نہیں ہو سکا۔ کچھ نہیں بھیجا گیا۔ براہ کرم دوبارہ کوشش کریں۔',

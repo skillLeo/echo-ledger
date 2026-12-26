@@ -12,10 +12,12 @@ use App\Models\User;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
 use App\Services\Health\ErrorAlerts;
+use App\Services\Madad\Agreed\Kind;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
+use LogicException;
 use Throwable;
 
 /**
@@ -95,8 +97,12 @@ final class AgreementNotices
      */
     private static function sayings(ClientAgreementLink $link, string $press): ?array
     {
-        $page = Route::has('madad.pages.answer') ? ProjectFacts::ofAgreement($link->agreement_id, $link->workspace_id, $link->user_id)?->page($link->agreement_id) : null;
-        $event = $page === null ? null : array_find($page->events(), static fn (array $one): bool => $one['hash'] === $press);
+        try {
+            $page = Route::has('madad.pages.answer') ? ProjectFacts::ofAgreement($link->agreement_id, $link->workspace_id, $link->user_id)?->page($link->agreement_id) : null;
+        } catch (LogicException) {
+            return null; // Whoever pressed is signed in to an account of their own: the facts of somebody else stay closed there.
+        }
+        $event = $page?->kind !== Kind::Confirm ? null : array_find($page->events(), static fn (array $one): bool => $one['hash'] === $press);
         if ($event === null) {
             return null;
         }

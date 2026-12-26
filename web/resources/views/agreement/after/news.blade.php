@@ -4,7 +4,7 @@
     <ul class="marks">
         @foreach ($news->lines as $line)
             <li>
-                <span class="k">{{ $line['old'] === '' ? implode(' · ', array_filter([$say($line['isPick'] ? 'your_pick' : 'new_line'), $line['about']])) : $line['about'] }}</span>
+                <span class="k">{{ $line['old'] === '' ? implode(' · ', array_filter([$say($line['isAnswered'] ? 'news_pick' : 'new_line'), $line['about']])) : $line['about'] }}</span>
                 @include('agreement.after.both', ['old' => $line['old'], 'new' => $line['new']])
                 @if ($line['new'] === '')
                     <span class="s">{{ $say('news_gone') }}</span>
