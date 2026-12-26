@@ -186,3 +186,17 @@ it('asks for at most two things that nobody spoke of', function () {
         }
     }
 });
+
+it('asks what else was said when code writes the thing in place of words that may not stand there', function (array $of, array $words, bool $isAsked) {
+    $draft = draftLine($of + ['topic' => ['en' => 'photos', 'ar' => 'الصور', 'ur' => 'تصویریں']], $words);
+
+    expect($draft['lines'])->toHaveCount(1)->and(array_first($draft['lines'][0]['text']))->toBe('')
+        ->and(in_array(Problem::MoreSaid->value, $draft['lines'][0]['asks'], true))->toBe($isAsked);
+})->with([
+    'until a feast' => [['quote' => 'The photos are 5,000 riyals until Eid'], ['en' => line('Photos', 'Until Eid')], true],
+    'from so many on' => [['quote' => 'The photos are 5,000 riyals for at least 20 photos'], ['en' => line('Photos', 'For at least 20 photos')], true],
+    'the first hundred' => [['quote' => 'الصور بـ 5,000 ريال لأول 100 صورة', 'lang' => 'ar'], ['ar' => line('الصور', 'لأول 100 صورة')], true],
+    'in the name of the thing' => [['quote' => 'The photos are 5,000 riyals until Eid'], ['en' => line('Photos until Eid')], true],
+    'nobody wrote anything' => [['quote' => 'The photos are 5,000 riyals'], ['en' => line('')], false],
+    'the thing alone' => [['quote' => 'The photos are 5,000 riyals'], ['en' => line('Photos')], false],
+]);

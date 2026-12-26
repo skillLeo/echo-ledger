@@ -36,6 +36,9 @@ enum Problem: string
     case WhichMoney = 'ask which money was meant';
     case About = 'ask they said about';
     case TwoDays = 'ask two days are possible';
+    case Time = 'ask from when and for how long';
+    case MoreSaid = 'ask what else was said with it';
+    case Doubt = 'ask another call says something else';
     case Maybe = 'ask they said maybe';
     case Red = 'ask the words are not sure';
     case OneSide = 'ask only one side said it';
@@ -77,6 +80,9 @@ enum Problem: string
             self::WhichMoney => ['Which money did you mean?', 'أي عملة قصدتما؟', 'کون سی کرنسی مراد تھی؟'],
             self::About => ['You said “about”. Is this the exact number?', 'قيل «تقريبًا». هل هذا هو الرقم بالضبط؟', '"تقریباً" کہا گیا تھا۔ کیا یہی درست رقم ہے؟'],
             self::TwoDays => ['Which day did you mean?', 'أي يوم قصدتما؟', 'کون سا دن مراد تھا؟'],
+            self::Time => ['From when, and for how long?', 'من متى، ولأي مدة؟', 'کب سے، اور کتنے وقت کے لیے؟'],
+            self::MoreSaid => ['Something more was said with this. What goes with it?', 'قيل مع هذا شيء آخر. ما الذي يرتبط به؟', 'اس کے ساتھ کچھ اور بھی کہا گیا۔ اس کے ساتھ کیا طے ہے؟'],
+            self::Doubt => ['Another call says something else. Which one is right?', 'في مكالمة أخرى قيل شيء مختلف. أيهما الصحيح؟', 'دوسری کال میں کچھ اور کہا گیا تھا۔ کون سا درست ہے؟'],
             self::Maybe => ['Somebody said “maybe”. Is it agreed?', 'قال أحدكما «ربما». هل اتفقتما عليه؟', 'کسی نے "شاید" کہا تھا۔ کیا یہ طے ہے؟'],
             self::Red => ['The sound was not clear here. Is this right?', 'الصوت لم يكن واضحًا هنا. هل هذا صحيح؟', 'یہاں آواز صاف نہیں تھی۔ کیا یہ درست ہے؟'],
             self::OneSide => ['Only one of you said this. Is it agreed?', 'قاله أحدكما فقط. هل اتفقتما عليه؟', 'یہ صرف ایک نے کہا تھا۔ کیا یہ طے ہے؟'],
