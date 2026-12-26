@@ -96,6 +96,7 @@
     <string name="ca_err_voice_not_set_up">سرور پر وائس نوٹ ابھی سیٹ اپ نہیں ہوئے۔</string>
     <string name="ca_err_budget_minutes">اس مہینے کے منٹ استعمال ہو چکے ہیں۔</string>
     <string name="ca_err_budget_prep">اس مہینے کی تیاری کی حد پوری ہو گئی ہے۔ اگلے مہینے یہ پھر سے شروع ہو گی۔</string>
+    <string name="ca_err_paused">تیاری ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔</string>
     <string name="ca_err_prep_busy">ذرا انتظار کریں: آپ کی دوسری تیاری یا فائلیں ابھی پڑھی جا رہی ہیں۔</string>
     <string name="ca_err_prep_building">اس تیاری پر ابھی کام ہو رہا ہے۔</string>
     <string name="ca_err_prep_not_ready">پہلے تیاری کریں دبائیں۔</string>
@@ -257,6 +258,7 @@
     <string name="ca_pr_opening_line">اسے اونچی آواز میں کہیں، جیسے کال شروع ہونے پر کہیں گے۔ پھر سوالوں کی طرف بڑھیں۔</string>
     <string name="ca_pr_no_answer">ابھی کوئی جواب سنائی نہیں دیا۔ بول کر جواب دیں، پھر میں نے جواب دے دیا دبائیں۔</string>
     <string name="ca_pr_budget">اس مہینے کی مشق کی حد پوری ہو گئی ہے۔ اگلے مہینے یہ پھر سے شروع ہو گی۔</string>
+    <string name="ca_pr_paused">مشق ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔</string>
     <string name="ca_pr_failed">یہ نہیں ہو سکا۔ ذرا دیر بعد دوبارہ کوشش کریں۔</string>
     <string name="ca_pr_trouble_budget">اس مہینے بولنے کا وقت ختم ہو گیا ہے، اس لیے مشق آپ کو نہیں سن سکتی۔</string>
     <string name="ca_pr_trouble_setup">اس سرور پر آواز سننے کی سہولت سیٹ اپ نہیں ہے، اس لیے مشق آپ کو نہیں سن سکتی۔</string>

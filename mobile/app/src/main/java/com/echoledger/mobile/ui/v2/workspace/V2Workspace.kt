@@ -956,7 +956,12 @@ private fun MemoryTab(
         }
         EchoCard {
             if (w.brief.status == "failed") {
-                Text(stringResource(R.string.v2_ws_brief_failed), style = EchoV2.type.meta, color = c.danger)
+                val paused = w.brief.error == com.echoledger.mobile.core.Problems.AI_PAUSED
+                Text(
+                    stringResource(if (paused) R.string.v2_vm_ai_paused else R.string.v2_ws_brief_failed),
+                    style = EchoV2.type.meta,
+                    color = c.danger
+                )
             }
             val edit = editing
             when {
@@ -1199,7 +1204,9 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
                     "pending" -> Text(stringResource(R.string.v2_ws_notes_writing), style = EchoV2.type.meta, color = c.textSecondary)
 
                     "failed", "skipped" -> Text(
-                        stringResource(R.string.v2_ws_notes_skipped),
+                        stringResource(
+                            if (note.error == com.echoledger.mobile.core.Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_notes_skipped
+                        ),
                         style = EchoV2.type.meta,
                         color = c.textSecondary
                     )

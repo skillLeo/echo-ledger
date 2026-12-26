@@ -96,6 +96,7 @@
     <string name="ca_err_voice_not_set_up">Voice notes are not set up on the server yet.</string>
     <string name="ca_err_budget_minutes">This month\'s minutes are used.</string>
     <string name="ca_err_budget_prep">This month’s preparing is used up. It starts again next month.</string>
+    <string name="ca_err_paused">Get ready is paused for now. Your recordings are safe: try again later.</string>
     <string name="ca_err_prep_busy">Wait a moment: your other prep or files are still being read.</string>
     <string name="ca_err_prep_building">Get ready is still working on this prep.</string>
     <string name="ca_err_prep_not_ready">Press Get ready first.</string>
@@ -257,6 +258,7 @@
     <string name="ca_pr_opening_line">Say it out loud, as you would when the call starts. Then go on to the questions.</string>
     <string name="ca_pr_no_answer">I didn\'t hear an answer yet. Answer out loud, then tap I\'m done.</string>
     <string name="ca_pr_budget">This month\'s practice is used up. It starts again next month.</string>
+    <string name="ca_pr_paused">Practice is paused for now. Your recordings are safe: try again later.</string>
     <string name="ca_pr_failed">That didn\'t work. Try again in a moment.</string>
     <string name="ca_pr_trouble_budget">This month\'s speaking time is used up, so practice can\'t hear you.</string>
     <string name="ca_pr_trouble_setup">Speech isn\'t set up on this server, so practice can\'t hear you.</string>

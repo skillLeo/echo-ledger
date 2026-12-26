@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cw (2026-12-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cz (2026-12-27; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cz (proposed 2026-12-27, accepted when merged; built on 2.0.0-cw; cx and cy belong to other branches; see "Usage and monthly limit"; docs/API_ASSIST.md 1.10.12): while the AI provider takes no request of the server's account, one request finds out, then nothing is sent for 5 minutes, then one request tries again. Meanwhile client workspace AI, views, a new Live Assist or Practice session, Ask about a call and Get ready answer `403 turned_off` with `reason: "resting"` and a `message` that says what is paused and that the recording is safe; a view, a note or a brief that was already on its way fails with the same sentence as its `error`. Recording, uploads, transcripts, live captions, dictation and Live Translate go on. No new code and no new field to read: an app that shows a `403 turned_off` message as it comes is right already.
 2.0.0-cw (proposed 2026-12-25, accepted when merged; built on 2.0.0-cv; see "Your own transcription key" and "Usage and monthly limit"): Free is "120 minutes a month, then your own Groq key". On the free plan with transcription on EchoLedger, a final transcript that the month's minutes do not hold any more runs on the person's own Groq key when one is saved, bills nothing and counts no minutes; without a key it fails with `budget_exceeded`, as before. A paid plan never turns to the key. `plan.own_key_after_minutes` in `GET /api/me/entitlements` says whether the person's plan works so; the estimates of `POST /api/sessions/transcribe-estimate` and `transcribe_estimate` give 0 minutes for a recording the key takes. Clients need no change.
 2.0.0-cv (proposed 2026-12-25, accepted when merged; built on 2.0.0-cu; see "Caller names", "Filing rules (since v1.5)" and "`POST /api/call-rules`"): a phone number is compared by its number inside its country, no longer by its last 10 digits. "050 123 4567" and "+966 50 123 4567" are one number now, also with the 8 and 9 digits of the Gulf; "+92 300 1234567" and "+1 300 123 4567" are two. A local number that contacts of two countries can have files nothing by itself. No request and no answer changes.
 2.0.0-cu (proposed 2026-12-25, accepted when merged; BW-157, built on 2.0.0-cq; cr to ct belong to other branches; see "Caption time (since 2.0.0-cu)"): the server compares what an app reports for a recording's live captions with the lines of its live transcript, and counts what is clearly missing itself. No request and no answer changes; an app that reports what it streamed notices nothing.
@@ -177,7 +178,7 @@ Every addition below is marked **(since v1.1)**.
 | 403 | `device_limit_reached` | Since B20: pairing would pass the workspace plan's devices (message `Device limit reached — raise it in Settings`) | Show the message; do not retry |
 | 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker); since 2.0.0-ck, from Soniox's cutoff (`2027-01-14T10:00:00Z`), `live-translate/token` for an app that does not list `soniox_rt_header`: "Live Translate needs the latest version of the app." | Permanent; show the message |
 | 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits; since 2.0.0-bf also while the server's AI is paused ("AI is paused for now: this month's AI limit is reached. Try again later.") | Show the message; client notes and Ask wait until next month or a higher budget |
-| 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai` | Show the message; try again later, not in a loop |
+| 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai`. Since 2.0.0-cz also, with `reason: "resting"` and no `feature`, while the AI provider takes no request of the server's account: client workspace AI, views, and Live Assist (docs/API_ASSIST.md 1.10.12) | Show the message; try again later, not in a loop |
 | 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`) | Hide the feature; show the message once |
 | 403 | `seat_limit_reached` | Since v1.5: an invitation would pass the plan's seats | Show the message |
 | 404 | `not_found` | Unknown route | Permanent |
@@ -4489,6 +4490,14 @@ the usage ledger:
   final transcript not yet sent fails with `error_code` `turned_off`; titles are the first words. What is on its way
   finishes; the person's own Groq key is not affected. docs/runbooks/AI_SPEND_SWITCHES.md lists every paid feature
   with its switch and its budget stop.
+- **The AI answers nothing for now (since 2.0.0-cz):** when the AI provider refuses a request because of the server's own
+  account (no credit left, or its spend limit is reached), nobody asks again for 5 minutes; then one request tries, and an
+  answer ends the pause at once. Meanwhile every new AI action is refused when it starts: views, client workspace AI, a
+  new Live Assist or Practice session, Ask about a call and Get ready `403 turned_off` with `reason: "resting"`; titles
+  are the first words; screens keep the device's text; a call report comes without the AI's part and asks for it again
+  each hour. Suggestions, Practice's questions and screen help are answered by the second provider where they have one,
+  else a stream error `turned_off` (`retry: false`). The admin console says it once, on the dashboard and in Settings.
+  Recording, uploads, transcripts and captions never wait for it.
 
 ---
 

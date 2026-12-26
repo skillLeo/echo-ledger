@@ -94,7 +94,9 @@ fun ScriptMenu(available: List<String>, selected: ShowAs, views: TranscriptViews
             Text(
                 when (views?.status) {
                     "ready" -> stringResource(R.string.v2_rec_view_ready, name)
-                    "failed" -> stringResource(R.string.v2_rec_view_failed)
+                    "failed" -> stringResource(
+                        if (views?.error == com.echoledger.mobile.core.Problems.VIEWS_PAUSED) R.string.v2_vm_views_paused else R.string.v2_rec_view_failed
+                    )
                     else -> stringResource(R.string.v2_rec_view_making, name)
                 },
                 style = EchoV2.type.meta,

@@ -458,7 +458,7 @@ function CallNotesTab({ ws, projectName, onOpenRecording }: { ws: ClientWorkspac
             <Button size="sm" variant="quiet" aria-label={note.session?.title ? t("Open :name", { name: note.session.title }) : t("Open the call")} onClick={() => onOpenRecording(note.session_id)}>{t("Open")}</Button>
           </div>
           {note.status === "pending" && <p className="el-caption" role="status">{t("Writing the notes…")}</p>}
-          {(note.status === "failed" || note.status === "skipped") && <p className="el-caption">{note.error ?? t("No notes were written for this call.")}</p>}
+          {(note.status === "failed" || note.status === "skipped") && <p className="el-caption">{note.error ? t(note.error) : t("No notes were written for this call.")}</p>}
           {note.status === "ready" && <NotesSections notes={note} onOpen={(ms) => onOpenRecording(note.session_id, ms)} />}
         </Card>
       ))}
@@ -583,7 +583,7 @@ function Memory({ projectId, projectName, ws, onChanged, onOpenRecording, say, a
           )}
         </div>
         <Card className="el-form">
-          {ws.brief?.status === "failed" && <p className="el-field__error" role="alert">{ws.brief.error ?? t("The brief could not be written.")}</p>}
+          {ws.brief?.status === "failed" && <p className="el-field__error" role="alert">{ws.brief.error ? t(ws.brief.error) : t("The brief could not be written.")}</p>}
           {editing ? (
             <form className="el-form el-brief-edit" onSubmit={(e) => { e.preventDefault(); void saveBrief(); }}>
               {BRIEF_FIELDS.map(([key]) => key === "goal" ? (
