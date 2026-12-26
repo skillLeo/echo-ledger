@@ -1,1 +1,4 @@
 ci/madad-39
+only: none
+calls: long
+minutes: 10
