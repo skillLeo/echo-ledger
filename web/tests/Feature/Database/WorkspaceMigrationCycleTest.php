@@ -2702,7 +2702,8 @@ it('adds the files of a page and changes no link, and takes only them away again
     $file = ['client_id' => $project, 'link_id' => $link, 'name' => 'sealed', 'mime' => 'application/pdf', 'size_bytes' => 20 * 1024 * 1024, 'sha256' => str_repeat('e', 64), 'chunk_size_bytes' => 5 * 1024 * 1024, 'total_chunks' => 4, ...$owner, ...$made];
     $db->table('client_agreement_files')->insert(['id' => (string) Str::ulid(), ...$file]);
     $row = $db->table('client_agreement_files')->sole();
-    expect([$row->path, $row->press, $row->sent_at])->toBe([null, null, null])->and((array) $db->table('client_agreement_links')->sole())->toBe($old);
+    // Later migrations add columns to a link. What it had is as it was, column for column.
+    expect([$row->path, $row->press, $row->sent_at])->toBe([null, null, null])->and(array_intersect_key((array) $db->table('client_agreement_links')->sole(), $old))->toBe($old);
 
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_FILES)]);
     expect($schema->hasTable('client_agreement_files'))->toBeFalse()->and((array) $db->table('client_agreement_links')->sole())->toBe($old);
