@@ -74,6 +74,8 @@ struct Kept {
     /// The user has seen it.
     is_shown: bool,
     is_open: bool,
+    /// It had to go for a number that may be the newer one. When it stands again, or the newer one comes, it is the same card.
+    is_away: bool,
     /// How far from `from` the farthest value was that the user has seen.
     farthest: Option<f64>,
     tapped: Option<Tap>,
@@ -271,6 +273,8 @@ impl Quiet {
             Err("said_before_that")
         } else if is_new_deal {
             Ok(None)
+        } else if kept.is_away {
+            Ok(Some(kept.id.clone()))
         } else if is_same_value && quiet_when("shown_already", kept.is_shown) {
             Err("shown_already")
         } else if kept.is_open || !kept.is_shown {
@@ -297,6 +301,7 @@ impl Quiet {
             now: now.cloned(),
             is_shown: old.as_ref().is_some_and(|old| old.is_shown && old.id == card_id),
             is_open: true,
+            is_away: false,
             farthest: old.as_ref().and_then(|old| old.farthest),
             from: old.and_then(|old| old.from).or(from.cloned()),
             tapped: None,
@@ -316,8 +321,24 @@ impl Quiet {
         // Nobody taps what he cannot see.
         self.shown(known, card_id);
         if let Some(kept) = self.kept.iter_mut().find(|kept| kept.id == card_id) {
-            (kept.is_open, kept.tapped) = (false, Some(tap));
+            (kept.is_open, kept.is_away, kept.tapped) = (false, false, Some(tap));
         }
+    }
+
+    /// It goes for a number that may be the newer one, and may stand there again.
+    pub fn makes_way(&mut self, card_id: &str) {
+        self.kept.iter_mut().filter(|kept| kept.id == card_id).for_each(|kept| kept.is_away = true);
+    }
+
+    /// The very card that had to go.
+    pub fn is_away(&self, seen: &Seen, finding: &Finding) -> bool {
+        let about = About::new(finding);
+        self.kept.iter().any(|kept| kept.is_away && kept.about == about && kept.line == order(seen) && kept.check == finding.what.check() && is_same(kept.now.as_ref(), values(finding).1))
+    }
+
+    /// The words of its line are other ones now.
+    pub fn is_not_away(&mut self, seen: &Seen) {
+        self.kept.retain(|kept| !(kept.is_away && kept.line == order(seen)));
     }
 
     /// The checks took it back. `by`: the line that did it, when it was one.
@@ -325,7 +346,9 @@ impl Quiet {
         let Some(at) = self.kept.iter().position(|kept| kept.id == card_id) else { return };
         let kept = &mut self.kept[at];
         kept.is_open = false;
-        if reason == Reason::Answered {
+        if kept.is_away && reason == Reason::FactChanged {
+            // Nothing of what it stood on was wrong.
+        } else if reason == Reason::Answered {
             kept.line = by.map_or(kept.line, order).max(kept.line);
         } else if kept.is_shown || reason == Reason::LineGone {
             // It stood on something that was never said, so it was no news either. And no card is named after a line that is gone.

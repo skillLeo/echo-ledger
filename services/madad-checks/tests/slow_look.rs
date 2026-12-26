@@ -461,7 +461,7 @@ fn an_open_card_comes_back_when_the_number_was_something_else() {
     assert_eq!(cards(&sent(checks.not_yet(&two))), ["gone card-them-1-1"]);
     let mut other = website("statement");
     (other["use"], other["facts"][0]["use"]) = (json!("other_person"), json!("other_person"));
-    assert_eq!(cards(&comes(&mut checks, &two, other)), ["card card-them-1-2"]);
+    assert_eq!(cards(&comes(&mut checks, &two, other)), ["card card-them-1-1"]);
 }
 
 /// Our user has said the agreed price in between, and then their correction is understood: the old price is gone all the same.
@@ -516,6 +516,225 @@ fn a_number_far_away_leaves_the_card() {
         if let Step::Look(id) = step {
             assert_eq!(cards(&sent(checks.not_yet(&id))), [""; 0], "{then}");
             assert_eq!(cards(&sent(checks.no_look(&id))), [""; 0], "{then}");
+        }
+    }
+}
+
+/// The card about 4,000 is on the screen.
+fn on_the_screen(rule: bool) -> Checks {
+    let mut checks = if rule { with_a_rule() } else { open_call() };
+    say(&mut checks, &line("them-1", 1_000, LESS), website("offer"));
+    checks.shown("card-them-1-1");
+    checks
+}
+
+/// A difference, the price of a page and a number nobody is sure of are no newer price: 4,000 is still what they want. The card stays
+/// when that is understood in time, and when it is understood late it is there again, the same one.
+#[test]
+fn only_a_price_of_the_same_kind_takes_the_card_away() {
+    for (then, is) in [("That is 1,000 riyals less than before.", "change"), ("That is 400 riyals for each page.", "unit"), ("And 1,500 riyals.", "other"), ("The tax is 600 riyals.", "tax"), ("Half of it is 2,000 riyals.", "part")] {
+        for rule in [false, true] {
+            let read = || {
+                let mut read = website("statement");
+                read["facts"][0]["is"] = json!(is);
+                read
+            };
+            let mut checks = on_the_screen(rule);
+            assert_eq!(cards(&say(&mut checks, &line("them-2", 3_000, then), read())), [""; 0], "in time: {then} rule: {rule}");
+            let mut checks = on_the_screen(rule);
+            let (two, went) = slow(&mut checks, "them-2", 3_000, then);
+            let came = cards(&comes(&mut checks, &two, read()));
+            assert!(if went.is_empty() { came.is_empty() } else { cards(&went) == ["gone card-them-1-1"] && came == ["card card-them-1-1"] }, "{then} rule: {rule}: {went:?} {came:?}");
+        }
+    }
+}
+
+/// The first look at this line: its price is one for the website.
+fn about_its_price(text: &str, act: &str) -> Value {
+    let price = line("them-2", 0, text).facts.iter().position(|fact| fact.kind == "amount").expect("a price");
+    answer(act, &[(&format!("f{}", price + 1), "t-website")])
+}
+
+/// They name our number, or any other, only to refuse it. Whatever the answer calls it, and also when there is none, what they want is
+/// still the 4,000.
+#[test]
+fn a_number_they_refuse_is_no_newer_price() {
+    let refusals = ["4,500 riyals is too much for me.", "No, 4,500 riyals is too much.", "4,500 riyals for the website is too expensive.", "4,500 ریال بہت زیادہ ہے۔", "4,500 ريال غالي علي."];
+    for ours in ["We can do 4,500 riyals for the website.", "What about 4,500 riyals for the website?"] {
+        for then in refusals {
+            for (act, usage) in [("refuse", "now"), ("refuse", "not_this"), ("statement", "now")] {
+                let what = format!("{ours} {then} {act} {usage}");
+                let read = || {
+                    let mut read = about_its_price(then, act);
+                    read["facts"][0]["use"] = json!(usage);
+                    read
+                };
+                let begin = || {
+                    let mut checks = on_the_screen(false);
+                    say(&mut checks, &line("me-1", 2_500, ours), website(if ours.ends_with('?') { "question" } else { "offer" }));
+                    checks
+                };
+                assert_eq!(cards(&say(&mut begin(), &line("them-2", 4_000, then), read())), [""; 0], "in time: {what}");
+                let mut checks = begin();
+                let (two, out) = slow(&mut checks, "them-2", 4_000, then);
+                assert_eq!(cards(&out), [""; 0], "nobody has read it: {what}");
+                assert_eq!(cards(&comes(&mut checks, &two, read())), [""; 0], "late: {what}");
+            }
+        }
+    }
+    // Our own number, with a plain no. Another number behind a no is what they want now.
+    for (then, is_new) in [("No, 4,500 riyals.", false), ("No, 3,500 riyals.", true)] {
+        let mut checks = on_the_screen(false);
+        say(&mut checks, &line("me-1", 2_500, "We can do 4,500 riyals for the website."), website("offer"));
+        let out = say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"));
+        assert_eq!(!cards(&out).is_empty(), is_new, "{then} {out:?}");
+    }
+}
+
+/// Nobody has read these yet, and perhaps nobody will: without a coin or a word for a price they are no price.
+#[test]
+fn a_number_without_a_coin_leaves_the_card() {
+    for then in ["We have 3,000 customers now.", "We started in 2024.", "My extension is 4512.", "It has 3,500 visitors a day.", "We meet on 14 January."] {
+        for rule in [false, true] {
+            let mut checks = on_the_screen(rule);
+            let (step, out) = checks.line(&line("them-2", 3_000, then));
+            assert_eq!(cards(&sent(out)), [""; 0], "{then}");
+            if let Step::Look(id) = step {
+                assert_eq!(cards(&sent(checks.not_yet(&id))), [""; 0], "{then}");
+                assert_eq!(cards(&sent(checks.no_look(&id))), [""; 0], "{then}");
+            }
+        }
+    }
+    let mut checks = on_the_screen(false);
+    assert_eq!(cards(&slow(&mut checks, "them-2", 3_000, "The price is now 4,500.").1), ["gone card-them-1-1"]);
+}
+
+/// It goes for a number with a coin and is there again as the same card, with the same words on it: whoever has it on the screen or a
+/// sentence for it needs nothing new. The same with our user's limit on it.
+#[test]
+fn a_card_that_stands_again_is_the_same_one() {
+    for rule in [false, true] {
+        let mut checks = if rule { with_a_rule() } else { open_call() };
+        let card = |out: Vec<Value>| out.into_iter().find(|one| one.get("card").is_some()).expect("a card");
+        let first = card(say(&mut checks, &line("them-1", 1_000, LESS), website("offer")));
+        checks.shown("card-them-1-1");
+        for n in 2..5 {
+            let id = format!("them-{n}");
+            let (look, out) = slow(&mut checks, &id, n * 3_000, "The logo is 2,000 riyals as agreed.");
+            assert_eq!(cards(&out), ["gone card-them-1-1"], "{n} rule: {rule}");
+            let mut other = website("statement");
+            other["facts"][0]["topic"] = json!("none");
+            assert_eq!(card(comes(&mut checks, &look, other)), first, "{n} rule: {rule}");
+            checks.shown("card-them-1-1");
+        }
+        // The next price comes on this card too, also after it had to go.
+        let (look, _) = slow(&mut checks, "them-6", 20_000, "Okay, 4,400 riyals for the website.");
+        let out = comes(&mut checks, &look, website("offer"));
+        assert!(cards(&out).iter().all(|one| one.ends_with("card-them-1-1")), "rule: {rule}: {out:?}");
+    }
+}
+
+/// While it is away our user taps it, or they say the agreed price again: then it does not come back.
+#[test]
+fn a_card_that_is_away_stays_away_when_it_is_over() {
+    let mut checks = on_the_screen(false);
+    let (two, out) = slow(&mut checks, "them-2", 3_000, "The logo is 2,000 riyals.");
+    assert_eq!(cards(&out), ["gone card-them-1-1"]);
+    let _: Vec<Out> = checks.tap("card-them-1-1", Tap::Close);
+    let mut other = website("statement");
+    other["facts"][0]["topic"] = json!("none");
+    assert_eq!(cards(&comes(&mut checks, &two, other)), [""; 0]);
+    let mut checks = on_the_screen(false);
+    let (two, out) = slow(&mut checks, "them-2", 3_000, "Sorry, 5,000 riyals.");
+    assert_eq!(cards(&out), ["gone card-them-1-1"]);
+    assert_eq!(cards(&comes(&mut checks, &two, website("offer"))), [""; 0]);
+}
+
+/// Nobody is sure what the later number was: a card that nobody has seen yet does not come with the older one.
+#[test]
+fn a_number_nobody_is_sure_of_keeps_a_new_card_back() {
+    let mut checks = open_call();
+    let (one, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+    let (two, _) = slow(&mut checks, "them-2", 3_000, "Sorry, 4,500 riyals.");
+    assert_eq!(cards(&comes(&mut checks, &one, website("offer"))), [""; 0]);
+    let mut other = website("offer");
+    other["facts"][0]["is"] = json!("other");
+    assert_eq!(cards(&comes(&mut checks, &two, other)), [""; 0]);
+}
+
+/// "1,000 less than before" is no price for anybody who can read, so nobody has to read it first.
+#[test]
+fn a_difference_leaves_the_card_also_when_nobody_reads_it() {
+    let mut checks = on_the_screen(false);
+    let (two, out) = slow(&mut checks, "them-2", 3_000, "That is 1,000 riyals less than before.");
+    assert_eq!(cards(&out), [""; 0]);
+    assert_eq!(cards(&sent(checks.no_look(&two))), [""; 0]);
+}
+
+/// "Too much" belongs to the number beside it.
+#[test]
+fn only_the_number_beside_too_much_is_refused() {
+    let mut checks = on_the_screen(false);
+    let mut both = answer("statement", &[("f1", "t-website"), ("f2", "t-website")]);
+    both["facts"][1]["use"] = json!("not_this");
+    let out = say(&mut checks, &line("them-2", 3_000, "I pay 4,200 riyals because 5,500 riyals is too much."), both);
+    let card = &out.iter().find_map(|one| one.get("card")).expect("the newer price")["item"];
+    assert_eq!((&card["id"], &card["vars"]["now"]["value"]), (&json!("card-them-1-1"), &json!(4_200)));
+}
+
+/// While the card is away the second ear hears its line anew: 3,000 was never said. What is farther from the deal than 4,000 is news.
+#[test]
+fn a_price_that_was_never_said_counts_for_nothing() {
+    let mut checks = open_call();
+    say(&mut checks, &line("them-1", 1_000, "The website is 3,000 riyals."), website("offer"));
+    checks.shown("card-them-1-1");
+    let (two, out) = slow(&mut checks, "them-2", 3_000, "The logo is 2,000 riyals.");
+    assert_eq!(cards(&out), ["gone card-them-1-1"]);
+    let mut anew = line("them-1", 1_000, LESS);
+    anew.rev = 2;
+    let one = asked(checks.line(&anew).0);
+    comes(&mut checks, &one, website("offer"));
+    let mut other = website("statement");
+    other["facts"][0]["topic"] = json!("none");
+    let out = comes(&mut checks, &two, other);
+    let id = out.iter().find_map(|one| one["card"]["item"]["id"].as_str()).expect("a card").to_owned();
+    checks.shown(&id);
+    let _: Vec<Out> = checks.tap(&id, Tap::Close);
+    assert_eq!(cards(&say(&mut checks, &line("them-3", 9_000, "The website is 3,500 riyals."), website("offer"))).len(), 1);
+}
+
+/// A whole short call: the wrong price has its card, our user's line leaves it, their yes to the agreed price answers it, and what they
+/// speak about next brings nothing back. Whether the answers come in time, late or never.
+#[test]
+fn a_wrong_price_and_a_yes_to_the_right_one() {
+    let mut accept = website("accept");
+    accept["facts"][0]["use"] = json!("now");
+    let talk = [
+        ("them-1", "So the website is four thousand riyals, right?", website("question")),
+        ("me-1", "We agreed on five thousand riyals for the website.", website("statement")),
+        ("them-2", "You are right, the website is five thousand riyals.", accept),
+        ("me-2", "And the mobile app is two thousand riyals.", answer("offer", &[("f1", "t-app")])),
+        ("them-3", "That is fine for us.", website("accept")),
+    ];
+    for rule in [false, true] {
+        for (is_slow, is_read) in [(false, true), (true, true), (true, false)] {
+            let mut checks = if rule { with_a_rule() } else { open_call() };
+            let mut came = Vec::new();
+            for (n, (id, text, look)) in talk.iter().enumerate() {
+                let (step, out) = checks.line(&line(id, 1_000 + 3_000 * n as u64, text));
+                let mut out = sent(out);
+                if let Step::Look(id) = step {
+                    if is_slow {
+                        out.extend(sent(checks.not_yet(&id)));
+                    }
+                    out.extend(if is_read { comes(&mut checks, &id, look.clone()) } else { sent(checks.no_look(&id)) });
+                }
+                came.extend(cards(&out).into_iter().map(|card| format!("{id}: {card}")));
+                checks.shown("card-them-1-1");
+            }
+            // The limit comes on the card that is open, with the answer that is late.
+            came.dedup();
+            assert_eq!(came, ["them-1: card card-them-1-1", "them-2: gone card-them-1-1"], "rule: {rule}, slow: {is_slow}, read: {is_read}");
         }
     }
 }

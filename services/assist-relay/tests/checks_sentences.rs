@@ -336,6 +336,31 @@ async fn a_sentence_that_is_not_right_any_more_is_taken_back() {
     }
 }
 
+/// Nobody has understood their next number yet, so the card goes. It was about something else: the same card stands there again, with
+/// the same sentence, and no model is asked for one a second time.
+#[tokio::test]
+async fn a_card_that_stands_again_has_its_sentence_and_nobody_pays_twice() {
+    let world = World::with(|asked| total_of(if asked.to_string().contains("logo is") { "none" } else { "t-website" })).await;
+    world.files.has(&checks::pack("p_james", 5_000));
+    world.sentences(|_| Some(KEEP.into()));
+    let (mut app, card, say) = with_a_sentence(&world).await;
+    app.say("check.card", json!({"card": card})).await;
+    for n in 2..4 {
+        world.model.takes_ms.store(2_000, Ordering::SeqCst);
+        app.at_ms = u64::from(n) * 5_000;
+        let text = "The logo is 6,900 riyals as you know.";
+        let mut line = price(n, 6_900, "clear", 2);
+        (line["heard"]["text"], line["shown"]["text"], line["facts"][0]["in_shown"]) = (json!(text), json!(text), json!([12, 24]));
+        app.say("line.settled", json!({"line": line})).await;
+        let came = until(&mut app, "say", 1).await;
+        assert_eq!(came.iter().map(|(of, _)| of.as_str()).collect::<Vec<_>>(), ["say_gone", "card_gone", "card", "say"], "{came:?}");
+        assert_eq!(came[2].1["item"], card);
+        let again = &came[3].1["item"];
+        assert_eq!((&again["text"], &again["card_id"]), (&say["item"]["text"], &say["item"]["card_id"]));
+    }
+    assert_eq!(world.model.wrote_for().len(), 1);
+}
+
 /// Our user has read the card and closes it, or the app shows another one: the sentence they are just saying stays.
 #[tokio::test]
 async fn a_sentence_may_stay_longer_than_its_card() {

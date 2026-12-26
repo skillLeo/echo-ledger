@@ -545,8 +545,9 @@ impl Checks {
     fn make_way(&mut self, out: &mut Vec<Out>) {
         // Only the lines with something new in them: a call has thousands.
         let new: Vec<usize> = (0..self.known.lines.len()).filter(|at| !self.known.lines[*at].is_compared).collect();
-        let is_old = |open: &&Open| quiet_when(NEWER_WAS_SAID, self.has_newer(open, |at| new.iter().filter(|n| **n > at).map(|n| &self.known.lines[*n]).collect()).is_some());
+        let is_old = |open: &&Open| quiet_when(NEWER_WAS_SAID, self.has_newer(open, |at| new.iter().copied().filter(|n| *n > at).collect()).is_some());
         let old: Vec<String> = self.cards.iter().filter(is_old).map(|open| open.id.clone()).collect();
+        old.iter().for_each(|id| self.quiet.makes_way(id));
         self.close(Reason::FactChanged, None, |open| old.contains(&open.id), out);
         for at in new {
             // Before its turn it may still answer a card, and what stands then has to look at it once more.
@@ -556,7 +557,7 @@ impl Checks {
     }
 
     /// The same for the card of a rule and the card about the value, when both are about one number: "5,000 is too much" leaves both.
-    fn has_newer<'a>(&'a self, open: &Open, later: impl Fn(usize) -> Vec<&'a Seen>) -> Option<bool> {
+    fn has_newer(&self, open: &Open, later: impl Fn(usize) -> Vec<usize>) -> Option<bool> {
         let of_the_value = |other: &&Open| other.finding.what.is_a_value_before() && other.is_about_the_number(&open.line_id, &open.finding);
         let finding = self.cards.iter().find(of_the_value).map_or(&open.finding, |other| &other.finding);
         let at = self.known.position(&open.line_id)?;
@@ -611,8 +612,9 @@ impl Checks {
             let late = is_late.then(|| self.comes_too_late(at, finding, &mut waits)).flatten();
             // The very card that is on the screen stays as it is. As soon as anything of it changes, it would come again.
             let open = self.cards.iter().find(|open| open.line_id == self.known.lines[at].line.id && open.finding == *finding);
-            let later = || self.known.lines[at + 1..].iter();
-            let newer = open.map_or_else(|| newer::number(&self.known, at, later(), finding, newer::Card::New), |open| self.has_newer(open, |_| later().collect()));
+            let later = || at + 1..self.known.lines.len();
+            let card = if self.quiet.is_away(&self.known.lines[at], finding) { newer::Card::Away } else { newer::Card::New };
+            let newer = open.map_or_else(|| newer::number(&self.known, at, later(), finding, card), |open| self.has_newer(open, |_| later().collect()));
             // A later line that had a card about it keeps this one back by itself (`said_before_that`).
             let newer = newer.filter(|_| late.is_none() && !self.quiet.is_said_before(&self.known.lines[at], finding));
             waits |= newer == Some(true);
@@ -651,7 +653,7 @@ impl Checks {
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
         let is_newer = later.any(is_newer);
-        let number = newer::number(&self.known, at, self.known.lines[at + 1..].iter(), finding, newer::Card::Late).filter(|_| !is_newer);
+        let number = newer::number(&self.known, at, at + 1..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)
     }
@@ -735,6 +737,7 @@ impl Checks {
         let id = self.known.lines[at].line.id.clone();
         let is_on = |open: &Open| facts.is_none_or(|facts| open.facts.iter().any(|fact| facts.contains(fact)));
         self.close(reason, None, |open| open.stands_on.contains(&id) && is_on(open), out);
+        self.quiet.is_not_away(&self.known.lines[at]);
         let seen = &mut self.known.lines[at];
         seen.is_checked = false;
         let had_no_day = seen.no_day.take().is_some();

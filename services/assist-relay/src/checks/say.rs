@@ -87,6 +87,7 @@ const RULES_OF_A_PACK: usize = 50;
 /// Sentences of a call that can still be taken back, and right ones that wait for "Another".
 const MOST_GIVEN: usize = 50;
 const MOST_KEPT: usize = 8;
+const MOST_AWAY: usize = 4;
 /// What a call keeps to work with, however long it is and whatever is said in it: the newest lines and values, and the cards that
 /// left last.
 const MOST_HEARD: usize = 5_000;
@@ -1550,6 +1551,8 @@ pub struct Sayings {
     /// The newest one stands at the end.
     given: Vec<Given>,
     kept: Vec<Given>,
+    /// Those whose card had to go for a number that may be the newer one. The same card may stand again, and then so do they.
+    away: Vec<Given>,
     faults: u32,
     closed_until: Option<Instant>,
     counts: SayCounts,
@@ -1574,6 +1577,7 @@ impl Sayings {
             questions: Vec::new(),
             given: Vec::new(),
             kept: Vec::new(),
+            away: Vec::new(),
             faults: 0,
             closed_until: None,
             counts: SayCounts::default(),
@@ -1621,7 +1625,11 @@ impl Sayings {
             self.given.retain(|given| !is_less(&given.about));
         }
         let asked = Instant::now();
-        let waited = matches!(reason, Reason::Another { .. }).then(|| self.take_kept(&about)).flatten();
+        let waited = match &reason {
+            Reason::Another { .. } => self.take_kept(&about),
+            Reason::Card { command_id: None, .. } => self.take_away(&about),
+            _ => None,
+        };
         let state = match waited {
             _ if about.form == Form::NoDay => State::Ready,
             Some(sentence) => State::Waited(sentence),
@@ -1679,7 +1687,11 @@ impl Sayings {
         self.kept.retain(|kept| kept.is_good(facts));
         let (good, bad): (Vec<Given>, Vec<Given>) = std::mem::take(&mut self.given).into_iter().partition(|given| given.is_good(facts));
         self.given = good;
-        bad.into_iter().map(|given| given.id).collect()
+        let ids = bad.iter().map(|given| given.id.clone()).collect();
+        let had_to_go = |given: &Given| given.about.card.as_ref().and_then(|card| facts.card(&card.id)).is_some_and(|card| card.left == Some(Left::FactChanged));
+        self.away.extend(bad.into_iter().filter(had_to_go));
+        self.away.drain(..self.away.len().saturating_sub(MOST_AWAY));
+        ids
     }
 
     /// The next answer. It may be dropped and called again at any time; without a question it waits for ever.
@@ -1742,6 +1754,14 @@ impl Sayings {
         let fits = |kept: &Given| kept.about.key() == about.key() && kept.about.wish == about.wish && kept.sentence.lang() == about.speak && kept.sentence.meaning().is_none_or(|(lang, _)| lang == about.read);
         let at = self.kept.iter().position(|kept| fits(kept) && !seen.contains(&kept.sentence.text()) && about.check(&kept.sentence).is_ok())?;
         Some(self.kept.remove(at).sentence)
+    }
+
+    /// The card stands again as it was, and so does its sentence: nobody is asked and paid once more.
+    fn take_away(&mut self, about: &About) -> Option<Sentence> {
+        let is_it = |away: &Given| away.about.pick == about.pick && away.about.key() == about.key() && away.sentence.lang() == about.speak && away.sentence.meaning().is_none_or(|(lang, _)| lang == about.read);
+        let is_as_it_was = |away: &Given| away.about.card.as_ref().zip(about.card.as_ref()).is_some_and(|(old, new)| says_the_same(old, new));
+        let at = self.away.iter().rposition(|away| is_it(away) && is_as_it_was(away) && about.check(&away.sentence).is_ok())?;
+        Some(self.away.remove(at).sentence)
     }
 
     fn request(&mut self, about: &About, facts: &Facts, until: Instant) -> Result<Asking, WhyNot> {
