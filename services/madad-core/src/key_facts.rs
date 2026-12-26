@@ -2472,12 +2472,33 @@ impl<'a> Reader<'a> {
         }
         for n in 0..facts.len() {
             let Some(at) = self.token_at(facts[n].start).filter(|at| *at > 0) else { continue };
+            if n > 0 && self.day_in_two(&facts[n - 1], &facts[n]) {
+                (facts[n - 1].odd, facts[n].odd) = (true, true);
+            }
             if self.says_another(at, &facts[n]) {
                 facts[n].odd = true;
             } else if self.lost_ten(at) {
                 facts[n].odd = true;
                 facts[..n].iter_mut().rev().take(1).filter(|f| self.token_at(f.end - 1) == Some(at - 1)).for_each(|f| f.odd = true);
             }
+        }
+    }
+
+    /// "8:10 أكتوبر" is the eighteenth, ثمانية عشر, and "6 و20 فبراير" the twenty sixth, or two days: an engine cut one day in two.
+    fn day_in_two(&self, a: &Fact, b: &Fact) -> bool {
+        if self.lang != "ar" || a.end > b.start {
+            return false;
+        }
+        let between = slice(&self.chars, a.end as usize, b.start as usize);
+        let between = strip(&between);
+        match (a.kind.as_str(), b.kind.as_str()) {
+            ("time", "month") => between.is_empty() && a.value.num().is_some_and(|v| v % 60.0 == 10.0 && (3.0..10.0).contains(&((v / 60.0).floor() % 12.0))),
+            ("number" | "date", "date") => {
+                let ones = a.value.num().or_else(|| a.value.as_str().and_then(|v| v.parse().ok()));
+                let tens = b.value.as_str().and_then(|v| v.split('-').next()).unwrap_or_default();
+                between == "و" && ones.is_some_and(|v| v == 1.0 || tens == "20" && is_int(v) && (2.0..10.0).contains(&v)) && matches!(tens, "20" | "30")
+            }
+            _ => false,
         }
     }
 
@@ -2646,20 +2667,20 @@ impl<'a> Reader<'a> {
         let (per, n) = self.b.per.at(&self.toks, i, false).or_else(before_money)?;
         let behind_price = out.last().is_some_and(|l| matches!(l.kind.as_str(), "amount" | "number" | "percent") && self.toks[i].start as i64 - l.end <= 1);
         let money = |k: usize| self.number(k).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some());
-        // ڈیلے is "delay", and "daily" only beside a price: the reader takes the two last letters for one. In front of it, it may be both
-        let delay = !behind_price && self.b.delay.contains(&self.toks[i].text);
-        if small_word(&self.toks[i].word) && !behind_price || delay && !money(i + n) {
+        // ڈیلے is "delay", and only beside a price perhaps "daily": 5 ڈیلے ہوئے are five delays. Clear only when the other ear says "daily"
+        let delay = self.b.delay.contains(&self.toks[i].text);
+        if small_word(&self.toks[i].word) && !behind_price || delay && !behind_price && !money(i + n) {
             return None;
         }
         // مہینے کے: not in "by the end of this month"
-        // ٹیوشن والے گھنٹے کے 26,000 ریال: "the tutors", each hour, or "of the last hour" (پچھلے والے), so never clear
+        // ٹیوشن والے گھنٹے کے 26,000 ریال: "the tutors", each hour, or "of the last hour" (پچھلے والے): the other ear has to say it plainly
         let people = || i > 1 && self.b.perhaps[6].contains(self.word(i - 1)) && !self.b.perhaps[5].contains(self.word(i - 2)) && money(i + n);
         let behind_wale = i > 0 && n > 1 && self.lang.starts_with("ur") && self.b.per_not[0].contains(self.word(i - 1));
         if n > 1 && self.b.per_not[1].contains(self.word(i + n)) && self.lang.starts_with("ur") || behind_wale && !people() {
             return None;
         }
         let mut f = Fact::new("per", per.name(), None);
-        f.odd = delay || behind_wale;
+        f.late = delay || behind_wale;
         Some((Some(f), i + n))
     }
 

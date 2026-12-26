@@ -9340,7 +9340,7 @@
    "quiet": 1,
    "clear": 0,
    "word": null,
-   "shown": "ٹو ہنڈرڈ اینڈ ففٹی ریال"
+   "shown": "ٹو ہنڈریڈ اینڈ ففٹی ریال"
   },
   {
    "id": "W851",
@@ -9425,6 +9425,76 @@
    "clear": 1,
    "word": null,
    "shown": "It costs 5,60 dollars."
+  },
+  {
+   "id": "W857",
+   "name": "both ears: five delays, and no \"5 per day\" that is clear",
+   "lang": "ur",
+   "ear1": "5 ڈیلے ہوئے",
+   "ear2": "5 ڈیلے ہوئے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 1,
+   "word": null,
+   "shown": "5 ڈیلے ہوئے"
+  },
+  {
+   "id": "W858",
+   "name": "one ear writes ڈیلے behind a price and the other \"every day\": it is clear",
+   "lang": "ur",
+   "ear1": "500 روپے ڈیلے",
+   "ear2": "500 روپے روزانہ",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "500 روپے ڈیلے"
+  },
+  {
+   "id": "W859",
+   "name": "both ears: 8:10 and a month is the 18th that an engine cut in two",
+   "lang": "ar",
+   "ear1": "سوي حجز من 8:10 أكتوبر",
+   "ear2": "سوي حجز من 8:10 أكتوبر",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "سوي حجز من 8:10 أكتوبر"
+  },
+  {
+   "id": "W860",
+   "name": "both ears: 6 and 20 before a month is the 26th, or two days",
+   "lang": "ar",
+   "ear1": "سوي حجز من 6 و20 فبراير",
+   "ear2": "سوي حجز من 6 و20 فبراير",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "سوي حجز من 6 و20 فبراير"
+  },
+  {
+   "id": "W861",
+   "name": "both ears: ten past eight, and a month behind a comma",
+   "lang": "ar",
+   "ear1": "الساعة 8:10، أكتوبر بارد",
+   "ear2": "الساعة 8:10، أكتوبر بارد",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "الساعة 8:10، أكتوبر بارد"
   }
  ]
 }

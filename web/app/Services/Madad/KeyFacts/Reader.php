@@ -1509,6 +1509,9 @@ final class Reader
             if ($at === null || $at === 0) {
                 continue;
             }
+            if ($n > 0 && $this->isDayInTwo($facts[$n - 1], $f)) {
+                $facts[$n - 1]->odd = $f->odd = true;
+            }
             if ($this->saysAnother($at, $f)) {
                 $f->odd = true;
             } elseif ($this->lostTen($at)) {
@@ -1520,6 +1523,25 @@ final class Reader
         }
 
         return $facts;
+    }
+
+    /** "8:10 أكتوبر" is the eighteenth, ثمانية عشر, and "6 و20 فبراير" the twenty sixth, or two days: an engine cut one day in two. */
+    private function isDayInTwo(Fact $a, Fact $b): bool
+    {
+        if ($this->lang !== 'ar' || $a->end > $b->start) {
+            return false;
+        }
+        $between = Text::strip($this->slice($a->end, $b->start));
+        $v = Text::number($a->value) ?? (ctype_digit((string) $a->value) ? (int) $a->value : null);
+        if ($a->kind === 'time' && $b->kind === 'month') {
+            $hour = $v === null ? 0 : intdiv((int) $v, 60) % 12;
+
+            return $between === '' && $v !== null && (int) $v % 60 === 10 && $hour >= 3 && $hour < 10;
+        }
+        $tens = explode('-', (string) $b->value)[0];
+
+        return in_array($a->kind, ['number', 'date'], true) && $b->kind === 'date' && $between === 'و' && $v !== null && Text::isWhole($v)
+            && (($tens === '20' && $v >= 1 && $v < 10) || ($tens === '30' && $v == 1));
     }
 
     /**
@@ -1678,9 +1700,9 @@ final class Reader
         }
         $money = fn (int $k): bool => ($n = $this->number($k)) !== null && $this->at('currency', $n['next']) !== null;
         $behindPrice = $price !== null && $this->toks[$i]->start - $price->end <= 1;
-        // ڈیلے is "delay", and "daily" only beside a price: the reader takes the two last letters for one. In front of it, it may be both
-        $delay = ! $behindPrice && $this->b->has('perhaps_delay', $this->toks[$i]->text);
-        if ((self::small($this->word($i)) && ! $behindPrice) || ($delay && ! $money($i + $hit[1]))) {
+        // ڈیلے is "delay", and only beside a price perhaps "daily": 5 ڈیلے ہوئے are five delays, so it is never clear
+        $delay = $this->b->has('perhaps_delay', $this->toks[$i]->text);
+        if (! $behindPrice && (self::small($this->word($i)) || ($delay && ! $money($i + $hit[1])))) {
             return null;
         }
         // مہینے کے: not in "by the end of this month"
