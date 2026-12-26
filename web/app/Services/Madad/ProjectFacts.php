@@ -1351,6 +1351,17 @@ final class ProjectFacts
     }
 
     /**
+     * The call the page [$pageId] is from, for its owner's own screen. Null when this project has no such page, when it was made
+     * without a call, and when the call is gone or is in another file now. It only reads.
+     */
+    public function callOfPage(string $pageId): ?string
+    {
+        $page = $this->rows(ClientAgreement::class)->whereKey($pageId)->whereNotNull('kind')->whereNull('root_id');
+
+        return $this->rows(CaptureSession::class)->whereIn('id', $page->select('capture_session_id'))->value('id');
+    }
+
+    /**
      * One press of the page's owner: `$door->press($id, fn (Page $page, int $at) => $page->send($seen, $at))`. Presses on one page
      * come one after the other, also those of two people in the same second: each gets the page as the one before left it.
      * What Page refuses comes back as Refused, and nothing is written. When the page ends, its links end with it.

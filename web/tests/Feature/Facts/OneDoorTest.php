@@ -19,6 +19,9 @@ require_once __DIR__.'/Support/fact_world.php';
 | that forgets one of them would bring one customer's facts into another customer's call.
 */
 
+/** The owner's own answer to a page, which reads their own rules too: beside a wish that breaks one, and before anything is sent. */
+const ONE_DOOR_ANSWER = 'app/Services/Madad/Answering/AnswerPage.php';
+
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement|ClientAgreementEvent|ClientSentences)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements|agreement_events|sentences)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
@@ -79,6 +82,10 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Teach.php',
     // The question before a call which of two values is right.
     'app/Services/Madad/TwoValues.php',
+    // The bell of a page's owner: who answered it, and with what. No price and no word of theirs.
+    'app/Services/Madad/AgreementNotices.php',
+    // The owner's own answer to a page that they sent: that page, the presses on it, and the rules only they may see.
+    ONE_DOOR_ANSWER, 'app/Services/Madad/Answering/OwnRules.php',
 ];
 
 /**
@@ -136,19 +143,21 @@ function oneDoorAll(ProjectFacts $door): string
 it('lets nothing in the application name the tables or models behind the door', function () {
     $code = oneDoorCode();
     $named = oneDoorNamedIn($code, ONE_DOOR_BEHIND);
-    $allowed = ONE_DOOR_FILES;
+    [$allowed, $callers, $readers] = [ONE_DOOR_FILES, ONE_DOOR_CALLERS, [ONE_DOOR_ANSWER, ...ONE_DOOR_RULE_READERS]];
     sort($allowed);
+    sort($callers);
+    sort($readers);
 
     // Everything of the door but the one method of each public page. The comments of the page's classes name it too.
     $more = array_map(fn (string $text): string => str_replace(['use App\Services\Madad\ProjectFacts;', 'ProjectFacts::onPage(', 'ProjectFacts::pageOnLink(', 'door of a project (ProjectFacts)'], '', $text), $code);
 
     // The search finds what is there: every allowed file names them, and no other file does.
     expect($named)->toBe($allowed)
-        ->and(oneDoorNamedIn($more, '/\bProjectFacts\b/'))->toBe(ONE_DOOR_CALLERS)
+        ->and(oneDoorNamedIn($more, '/\bProjectFacts\b/'))->toBe($callers)
         ->and(oneDoorNamedIn($code, '/ProjectFacts::onPage\(/'))->toBe(ONE_DOOR_PAGE)
         ->and(oneDoorNamedIn($code, '/ProjectFacts::pageOnLink\(/'))->toBe(ONE_DOOR_PAGE_AFTER)
         ->and(oneDoorNamedIn($code, '/\bPageRows::/'))->toBe(ONE_DOOR_PAGE_ROWS)
-        ->and(oneDoorNamedIn($code, '/\bprivateRules\b/'))->toBe(ONE_DOOR_RULE_READERS);
+        ->and(oneDoorNamedIn($code, '/\bprivateRules\b/'))->toBe($readers);
 });
 
 it('opens only with the project, its workspace and its person together, in 500 tries with swapped ids', function () {

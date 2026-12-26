@@ -1743,3 +1743,53 @@ What the other person changes on a page after a call, and the files they add. Sa
   are sent again, the files in the list go along to the new press. One that was picked and not sent is erased after 48 hours.
   They go with the project, and into the owner's export.
 - Without a script the page has no button for files, and all the rest works.
+
+## AG-09
+
+The owner's side of a page after a call that is out: what the other side answered, and the owner's own answer. On the web, signed in,
+behind the switch `md_page`; without it, for somebody else's page and for a page that was never sent every address answers 404.
+
+| Address | What it does |
+|---|---|
+| `GET /madad/pages/{page}/answer` | The page as it stands: changes to answer, a no, waiting, agreed or ended. `?show=change`: the owner's own changes. `?lang=`: `en`, `ar`, `ur` |
+| `POST /madad/pages/{page}/answer` with `do` | One press (below). `303` when it was saved, `200` for a step that saves nothing, `422` when something is missing, `409` when the page changed meanwhile |
+| `GET /madad/pages/{page}/answer/files/{file}` | A file that came with an answer, always as a download |
+
+| `do` | What it does |
+|---|---|
+| `reply` | Answers every change: `a[<change>]` is `accept`, `keep` or `offer`, with `o[<change>][money\|percent\|date\|time]` for an offer; `note` for the other side, at most 500 letters |
+| `send_new` | Sends the page with the owner's own changes, `list`; also after a no while somebody else asks for changes |
+| `close`, `take_back` | Ends the page: nothing is agreed, its links stop |
+| `change`, `line:<n>`, `new`, `put:<n>`, `out:<n>`, `drop:<id>` | The next step of the owner's own changes. Saves nothing |
+
+- **Every press says what it was for**: `seen` is `Page::standing()`, the version and every answer to it. An answer that came or was taken
+  back meanwhile changes it, then nothing is saved and the page shows what is true now. `version` tells a press that came twice from
+  one that came too late: the second one is told that an answer was sent before it, and that only that one counts.
+- **"Both said yes" comes only from the state of the page**, never from a press or an address. All changes accepted exactly as asked, within
+  7 days, is agreed at once; anything else is the next version, and everybody says yes to that one.
+- **Only for the owner**: what the call says (`Answering\CallWords`: found by code, with the minute, never sure where two readings differ; it
+  names only the part of a line that it looked for, "50% was said at 9:31", and does not know what a number was about), and
+  their private rules (`Answering\OwnRules`), checked on the whole page an answer or a change of their own would make. What breaks a rule needs one more
+  press: `sure` holds the keys of the rules they were shown (`CannotAnswer::$rules`), each for one line. One more that is broken asks again and names all of them;
+  a choice that breaks none asks nothing. A note with the number of a private rule in it is never sent, unless that number stands on the page or in a sentence of
+  the fair answer as it is.
+- **The way to the call**: `ProjectFacts::callOfPage(page)`, for the owner's screen alone. Null when the page was made without a call, or when the call is
+  gone or in another project now: then nothing is said about a call.
+- **The `note`** goes only to those whose changes it answers. Their page shows it above the lines; nobody else's does. It stands only over the version it was
+  sent with: over a later one it could say what is not true any more.
+- **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
+  It never says that something was said in the call. With more than one who asked there is none: one text goes to all of them.
+  When somebody asked or took back while the owner was reading, the box is emptied: its text was about other wishes.
+  It follows what the owner chooses, until they change a word of it. `FairAnswer::follow` looks once more before it is saved: a text that
+  fits what was chosen is never touched; one that is made of these sentences alone is written again from the last choice, and what they took out stays
+  out; a text with words of their own is never changed, and when one of these sentences in it does not fit, it is not sent (`text_other`). Each offer says
+  the name of its line and only what is another one than on the page (never the old percent beside a new amount), and the script writes a day with
+  the words of `page_words.json`, so both sides know a sentence again.
+- **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
+  saved as plain text and read on lock screens. The email stays general.
+- **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had
+  open or answered, and the whole page one press away. Each of their own wishes says what became of it: "As you asked" stands only where the
+  page now says exactly what they asked for (read from the page, never from the button the owner pressed), else "Not as you asked". Nobody reads
+  what somebody else asked for and did not get. `Page::said(n)` opens an earlier press for it, checked against its fingerprint. Whoever saw none reads all of it. Their name stands there already when they
+  gave it to an earlier version. An open question that has its answer now is "Your answer" only for who gave it, else "Answered now".
+- `drop` and `unpick` of AG-08 say why a change stays (`parts_more`, `price_needed`), and a question is known by the question marks of every script.

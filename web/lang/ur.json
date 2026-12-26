@@ -4352,5 +4352,11 @@
     "Could not be read: it is too long": "پڑھی نہیں جا سکی: یہ بہت لمبی ہے",
     "Could not be read": "پڑھی نہیں جا سکی",
     "This file is no longer in this project, so nothing was read.": "یہ فائل اب اس پروجیکٹ میں نہیں، اس لیے کچھ نہیں پڑھا گیا۔",
-    "AI notes are off for this project. Turn them on to read its files.": "اس پروجیکٹ کے لیے AI نوٹس بند ہیں۔ اس کی فائلیں پڑھنے کے لیے انہیں آن کریں۔"
+    "AI notes are off for this project. Turn them on to read its files.": "اس پروجیکٹ کے لیے AI نوٹس بند ہیں۔ اس کی فائلیں پڑھنے کے لیے انہیں آن کریں۔",
+    "An answer to your page: yes": "آپ کے صفحے کا جواب: ہاں",
+    "An answer to your page: no": "آپ کے صفحے کا جواب: نہیں",
+    "An answer to your page was taken back": "آپ کے صفحے کا جواب واپس لے لیا گیا",
+    "An answer to your page: changes": "آپ کے صفحے کا جواب: تبدیلیاں",
+    "An answer to your page: 1 change|An answer to your page: :count changes": "آپ کے صفحے کا جواب: 1 تبدیلی|آپ کے صفحے کا جواب: :count تبدیلیاں",
+    "Open the page to read it.": "پڑھنے کے لیے صفحہ کھولیں۔"
 }
