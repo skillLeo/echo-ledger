@@ -98,7 +98,7 @@ final class Paying
         $asked = $recordingId === null ? null : UsageLedgerEntry::query()->withoutGlobalScopes()->where(['capture_session_id' => $recordingId, 'use_case' => $useCase])->where('occurred_at', '>', now()->subDay())
             ->selectRaw('count(*) as asks, coalesce(sum(cost_usd), 0) as usd')->toBase()->first();
         [$asks, $cents] = [(int) ($asked->asks ?? 0), 100 * (float) ($asked->usd ?? 0)];
-        $next = Spending::cents($worst);
+        $next = Spending::priceOf($worst);
         $may = $this->steps->ask(self::STEP, $asks, $cents, $next);
         if ($may !== null) {
             return (int) $may['timeout_ms'];

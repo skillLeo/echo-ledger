@@ -96,6 +96,6 @@ it('lets the second of two readings wait, and then says no to it', function (): 
 it('gives a reading only what the ticket of the same call left', function (): void {
     $given = callClaims(app(CallTicket::class)->for($this->device, $this->w['session']->id)['token'])['cents'];
 
-    expect($given)->toBe(75)->and(meetAsk($this->w, 76))->toBeFalse()->and(meetAsk($this->w, 75))->toBeTrue()->and(meetAll($this->w['session']))->toBe(150);
+    expect($given)->toBe(65)->and(meetAsk($this->w, 86))->toBeFalse()->and(meetAsk($this->w, 85))->toBeTrue()->and(meetAll($this->w['session']))->toBe(150);
     expect(fn () => app(CallTicket::class)->for($this->device, $this->w['session']->id))->not->toThrow(ApiError::class);
 });

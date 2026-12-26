@@ -10,7 +10,7 @@
     $sum = fn (float $usd): string => '$'.number_format($usd, 2);
     $dir = fn (string $words): string => TranscriptExporter::isRtl($words) ? 'rtl' : 'ltr';
     $calls = fn (int $count): string => trans_choice(':count call|:count calls', $count, ['count' => number_format($count)]);
-    $hasNews = $price['calls'] > 0 || $asked || $failed !== [] || $notice !== null || $followed;
+    $hasNews = $price['calls'] > 0 || $asked || $failed !== [] || $too_long > 0 || $notice !== null || $followed;
     $isOpen = $hasNews || $questions !== [];
     $zone = app(\App\Services\SettingsRepository::class)->consoleTimezone();
 @endphp
@@ -61,9 +61,11 @@
                         {{ __('It is paid from your AI credits: :left left this month.', ['left' => $sum($credits_left_usd)]) }}
                     </p>
                 @endif
-            @elseif ($followed || $failed !== [])
+            @elseif ($followed || $failed !== [] || $too_long > 0)
                 <h3 class="el-old-title">{{ __('Earlier calls') }}</h3>
+                @if ($followed || $failed !== [] || $done > 0)
                 <p class="el-old-muted" role="status">{{ trans_choice(':count call is read.|:count calls are read.', $done, ['count' => number_format($done)]) }}{{ $waiting > 0 ? ' '.trans_choice(':count more is being read.|:count more are being read.', $waiting, ['count' => number_format($waiting)]) : '' }}</p>
+                @endif
             @endif
             @foreach ($failed as $one)
                 <p class="el-old-muted" data-old-failed="{{ $one['why'] }}">
@@ -72,6 +74,9 @@
                         : trans_choice(':count call could not be read. You can try it again.|:count calls could not be read. You can try them again.', $one['calls'], ['count' => number_format($one['calls'])]) }}
                 </p>
             @endforeach
+            @if ($too_long > 0)
+                <p class="el-old-muted" data-old-long>{{ trans_choice(':count call is too long to be read to its end.|:count calls are too long to be read to their end.', $too_long, ['count' => number_format($too_long)]) }}</p>
+            @endif
             @if ($left_out > 0 && $price['calls'] > 0)
                 <p class="el-old-muted">{{ trans_choice(':count uploaded recording is left out, because its day is not known.|:count uploaded recordings are left out, because their day is not known.', $left_out, ['count' => number_format($left_out)]) }}</p>
             @endif

@@ -439,3 +439,20 @@ it('offers only what Madad\'s own month holds too, and never says that credits a
     oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 0.5])->assertForbidden()->assertJsonPath('code', 'ai_budget_reached');
     expect($this->model->asked)->toBe(0);
 });
+
+it('offers no call that is too long for what one call may cost, and says how many there are', function () {
+    $w = oldCallsFile(2);
+    foreach ([150, 180, 240] as $n => $minutes) {
+        $w['calls'][] = oldCall($w, 3 + $n, minutes: $minutes);
+    }
+    $shown = oldCallsAsk($w)->assertOk()->json('data');
+    expect($shown['too_long'])->toBe(2)->and($shown['price'])->toMatchArray(['calls' => 3, 'minutes' => 210])->and($shown['offer'])->toMatchArray(['calls' => 3]);
+
+    // What the calls cost while they ran counts too: the one of 150 minutes had checks for 40 cents.
+    spendBooked($w, 'call_checks', 40, $w['calls'][2]['session']);
+    $shown = oldCallsAsk($w)->json('data');
+    expect($shown['too_long'])->toBe(3)->and($shown['price']['calls'])->toBe(2);
+    oldCallsAsk($w, '/read', ['calls' => 2, 'usd' => $shown['offer']['usd']])->assertSuccessful();
+    readJobRun();
+    expect($this->model->asked)->toBe(2)->and(oldCallsAsk($w)->json('data'))->toMatchArray(['done' => 2, 'too_long' => 3]);
+});

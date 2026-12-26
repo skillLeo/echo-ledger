@@ -333,5 +333,5 @@ it('says in plain words how long the money of one call lasts, and what ends firs
     expect('An hour of everything costs '.round(array_sum(array_column($kinds, 1))).' cents, a call may spend '.$call.' while it runs. These end, in minutes: '.implode(', ', $ends).'.')->toBe($words);
 })->with([
     'finished calls are not read' => [0, 'An hour of everything costs 203 cents, a call may spend 150 while it runs. These end, in minutes: answers after 27, sentences after 34, first looks after 43, the second ear, the judges and the translation after 63.'],
-    'finished calls are read' => [fn (): int => (int) config('madad.MA-04d.after_call_cents'), 'An hour of everything costs 203 cents, a call may spend 75 while it runs. These end, in minutes: answers after 13, sentences after 17, first looks after 21, the second ear, the judges and the translation after 32.'],
+    'finished calls are read' => [fn (): int => (int) config('madad.MA-04d.after_call_cents'), 'An hour of everything costs 203 cents, a call may spend 65 while it runs. These end, in minutes: answers after 12, sentences after 15, first looks after 19, the second ear, the judges and the translation after 27.'],
 ]);

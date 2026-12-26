@@ -17,6 +17,7 @@ use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\Sentences;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
+use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\SettingsRepository;
 use App\Services\Usage\UsagePeriod;
 use Illuminate\Database\Eloquent\Builder;
@@ -84,6 +85,35 @@ final readonly class Spending
         return ! $this->plans->hasNoLimit($user->id) && $this->spent($user, $counts) >= $most;
     }
 
+    /**
+     * Those of [$calls] that can be read to their end for what one call may cost: with what each of them cost already, and with
+     * its last question at its highest price.
+     *
+     * @template T of array{capture_session_id: string, ms: int}
+     *
+     * @param  list<T>  $calls
+     * @return list<T>
+     */
+    public function readable(int $userId, array $calls): array
+    {
+        $cost = $given = [];
+        foreach (array_chunk(array_column($calls, 'capture_session_id'), 1000) as $ids) {
+            $cost += $this->booked($userId, [CallTicket::USE_CASE, self::READING])->whereIn('capture_session_id', $ids)
+                ->groupBy('capture_session_id', 'use_case')->selectRaw('capture_session_id, use_case, sum(cost_usd) as usd')->toBase()->get()
+                ->groupBy('capture_session_id')->map(static fn ($rows): array => $rows->pluck('usd', 'use_case')->all())->all();
+            $given += MadadCall::acrossPeople()->whereKey($ids)->get()->keyBy('capture_session_id')->all();
+        }
+        ['most' => $most, 'usual' => $usual] = config('madad.MA-04d.after_call_question');
+
+        return array_values(array_filter($calls, function (array $call) use ($cost, $given, $most, $usual): bool {
+            $of = $cost[$call['capture_session_id']] ?? [];
+            $checks = self::cents((float) ($of[CallTicket::USE_CASE] ?? 0));
+            $left = (int) config('madad.MA-04d.ticket_cents') - self::cents((float) ($of[self::READING] ?? 0)) - $this->mostOfChecks($given[$call['capture_session_id']] ?? null, $checks);
+
+            return max(0, 100 * ReadForFacts::priceFor([$call['ms']])['usd'] - $usual) + $most <= $left;
+        }));
+    }
+
     /** What the papers, finished calls and sentences of [$file] may still cost this month; null: nobody counts them. */
     public function ofFile(Client $file): ?int
     {
@@ -117,7 +147,7 @@ final readonly class Spending
         if ($user === null) {
             return; // Its account goes, and with it what it asked for.
         }
-        $next = self::cents($worst);
+        $next = self::priceOf($worst);
         if ($payer['session'] !== null) {
             $this->checkCall($user, $payer['session'], $next);
         }
@@ -127,7 +157,7 @@ final readonly class Spending
     }
 
     /** @param  array{input_tokens: int, output_tokens: int, model: string}  $worst */
-    public static function cents(array $worst): float
+    public static function priceOf(array $worst): float
     {
         [$in, $out] = ClaudeClientAi::price($worst['model'], $worst['input_tokens']);
 
@@ -139,12 +169,23 @@ final readonly class Spending
         $left = (int) config('madad.MA-04d.ticket_cents') - $this->spent($user, [self::READING], $callId);
         $checks = $this->ofChecks($user, $callId);
         $call = MadadCall::acrossPeople()->find($callId);
-        // The relay reports with a delay, at the latest a day after the last ticket. Until then all that its tickets gave may be gone.
-        $isReported = $call?->ticket_ends_at === null || $call->ticket_ends_at->lt(now()->subHours((int) config('madad.MA-13a.hours_late')));
-        if ($next <= $left - ($isReported ? $checks : max($checks, $call->live_cents ?? (int) config('madad.MA-04d.ticket_cents')))) {
+        if ($next <= $left - $this->mostOfChecks($call, $checks)) {
             return;
         }
-        throw new NotRead('limit', later: ! $isReported && $next <= $left - $checks, asked: false);
+        // What was only set aside for its checks may come back with the relay's report.
+        throw new NotRead('limit', later: ! self::isReported($call) && $next <= $left - $checks, asked: false);
+    }
+
+    /** The most that the checks of a call can have cost, of which [$reported] cents are booked. */
+    private function mostOfChecks(?MadadCall $call, int $reported): int
+    {
+        return self::isReported($call) ? $reported : max($reported, $call->live_cents ?? (int) config('madad.MA-04d.ticket_cents'));
+    }
+
+    /** The relay reports with a delay, at the latest a day after the last ticket. Until then all that its tickets gave may be gone. */
+    private static function isReported(?MadadCall $call): bool
+    {
+        return $call?->ticket_ends_at === null || $call->ticket_ends_at->lt(now()->subHours((int) config('madad.MA-13a.hours_late')));
     }
 
     private function countsAll(User $user, int $workspaceId): bool
@@ -185,9 +226,22 @@ final readonly class Spending
      */
     private function spent(User $user, array $useCases, ?string $callId = null): int
     {
-        return (int) ceil(round(100 * (float) UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $user->id)
-            ->whereIn('use_case', $useCases)->where('billable', true)
+        return self::cents((float) $this->booked($user->id, $useCases)
             ->when($callId !== null, fn ($q) => $q->where('capture_session_id', $callId), fn ($q) => $q->where('occurred_at', '>=', UsagePeriod::current($this->settings)['start']))
-            ->sum('cost_usd'), 4));
+            ->sum('cost_usd'));
+    }
+
+    /**
+     * @param  list<string>  $useCases
+     * @return Builder<UsageLedgerEntry>
+     */
+    private function booked(int $userId, array $useCases): Builder
+    {
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $userId)->whereIn('use_case', $useCases)->where('billable', true);
+    }
+
+    private static function cents(float $usd): int
+    {
+        return (int) ceil(round(100 * $usd, 4));
     }
 }

@@ -13,8 +13,12 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CallSwitch;
 use App\Services\Madad\CallTicket;
+use App\Services\Madad\Facts\Line;
+use App\Services\Madad\OldCalls;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\Sentences;
+use App\Services\Madad\Reading\CallReader;
+use App\Services\Madad\Reading\ClaudeFactModel;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
@@ -118,6 +122,39 @@ describe('one call', function (): void {
         expect(spendWhyNot(fn () => spendAsk($this->w, 'call_facts', 80)))->toBeNull('nobody reports anything after a day');
     });
 
+    /** A call of so many lines, a price in the first and in the last of them; each question holds 52 cents and costs 10. */
+    $long = function (int $lines): array {
+        [, $out] = ClaudeClientAi::price(ClaudeClientAi::MODEL, 2000);
+        test()->model->writes = [(int) (51 * 10_000 / $out), (int) (9.5 * 10_000 / $out)];
+        $said = [['Me', 'The website is five thousand riyals.'], ...array_fill(0, $lines - 2, ['Client', 'I must think about it.']), ['Me', 'The app is three thousand riyals.']];
+
+        return readJobCall(readJobFile(), $said, ['started_at' => now()->subHours(30), 'ended_at' => now()->subHours(29)]);
+    };
+
+    it('of an hour is read to its end, also when its checks took all that they may', function () use ($long) {
+        $w = $long(700);
+        spendBooked($w, CallTicket::USE_CASE, 150 - (int) config('madad.MA-04d.after_call_cents'), $w['session']);
+        readJobRun();
+
+        expect(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'read', 'reason' => null])->and(readJobFacts($w))->toHaveCount(2)
+            ->and(spendOfCall($w))->toBeLessThanOrEqual(150.0);
+    });
+
+    it('that is too long keeps what was read of it, and nothing in its project is sure because of the rest', function () use ($long) {
+        $w = $long(2000);
+        spendBooked($w, CallTicket::USE_CASE, 65, $w['session']);
+        readJobRun();
+
+        expect(readJobSource($w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'limit'])->and(readJobFacts($w))->toBe(['website-price 5000 offered'])
+            ->and(readJobDoor($w)->reading())->toMatchArray(['done' => 0, 'of' => 1])->and(readJobDoor($w)->reading()['unread'])->not->toBeNull()
+            ->and(spendOfCall($w))->toBeLessThanOrEqual(150.0)->toBeGreaterThan(95.0);
+        // Another reading of it begins at nothing, and does not double what is there.
+        $asked = $this->model->asked;
+        readJobNext($w);
+        readJobRun();
+        expect($this->model->asked)->toBe($asked)->and(readJobFacts($w))->toHaveCount(1);
+    });
+
     it('is read for good, or not at all: one at its limit does not stop the next call of its project', function () {
         spendBooked($this->w, CallTicket::USE_CASE, 150, $this->w['session']);
         $next = readJobCall($this->w, call: ['started_at' => now()->subMinutes(9)]);
@@ -126,7 +163,7 @@ describe('one call', function (): void {
         expect(readJobSource($this->w)->only(['state', 'reason']))->toBe(['state' => 'failed', 'reason' => 'limit'])
             ->and(readJobSource($next)->only(['state', 'reason']))->toMatchArray(['state' => 'read'])
             // It is not offered for a price again, for nobody could read it.
-            ->and(readJobDoor($this->w)->unreadCalls())->toBe([]);
+            ->and(OldCalls::of($this->w['client'], $this->w['user'])->shown())->toMatchArray(['price' => ['calls' => 0, 'minutes' => 0, 'usd' => 0.0], 'too_long' => 1, 'failed' => []]);
     });
 
     it('gives its ticket all of it while finished calls are not read, and keeps the part for its reading while they are', function (bool $isRead, int $spent, int $read, ?int $cents) {
@@ -149,7 +186,7 @@ describe('one call', function (): void {
         expect($given)->toBe($cents)->and(MadadCall::acrossPeople()->find($call->id)?->live_cents)->toBe($cents === null ? null : $spent + $cents);
     })->with([
         'nothing read' => [false, 0, 0, 150], 'nothing read, some spent' => [false, 149, 0, 1], 'nothing read, all spent' => [false, 150, 0, null],
-        'read later' => [true, 0, 0, 75], 'read later, some spent' => [true, 70, 0, 5], 'read later, its part spent' => [true, 75, 0, null],
+        'read later' => [true, 0, 0, 65], 'read later, some spent' => [true, 60, 0, 5], 'read later, its part spent' => [true, 65, 0, null],
         'read already, and it goes on' => [true, 10, 100, 40], 'read already, nothing left' => [true, 10, 140, null],
     ]);
 });
@@ -244,9 +281,23 @@ it('has a limit for each step that is no higher than what one call may cost', fu
     foreach (config('madad.MM-14b.asks') as $id => $row) {
         expect($row['most_cents'])->toBeLessThanOrEqual($call, $id);
     }
-    // While finished calls are read, the part that is kept for it is enough for its dearest question.
-    expect(config('madad.MA-04d.after_call_cents'))->toBeGreaterThanOrEqual(60)->toBeLessThan($call);
 });
+
+it('keeps enough for the reading of an hour, with the highest price of a real question', function (string $line) {
+    $lines = array_map(static fn (int $n): Line => new Line("T{$n}", $line), range(1, CallReader::PART));
+    $worst = null;
+    try {
+        app(ClaudeFactModel::class)->read('call', $lines, [], function (array $most) use (&$worst): never {
+            $worst = Spending::priceOf($most);
+            throw new NotRead('busy');
+        });
+    } catch (NotRead) {
+    }
+    ['most' => $most, 'usual' => $usual] = config('madad.MA-04d.after_call_question');
+
+    expect($worst)->toBeGreaterThan(40.0)->toBeLessThanOrEqual((float) $most)
+        ->and(3 * $usual + $most)->toBeLessThanOrEqual(config('madad.MA-04d.after_call_cents'))->and(config('madad.MA-04d.after_call_cents'))->toBeLessThan(config('madad.MA-04d.ticket_cents'));
+})->with(['English' => 'We can start the website next week when the first part is paid, that is fine.', 'Urdu' => 'ہم اگلے ہفتے ویب سائٹ شروع کر سکتے ہیں جب پہلی قسط ادا ہو جائے، ٹھیک ہے۔']);
 
 it('is off with Madad: nothing is asked, and nobody counts', function () {
     app(CallSwitch::class)->set(false, 0);

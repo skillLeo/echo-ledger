@@ -1549,7 +1549,7 @@ final class ProjectFacts
      */
     public function unreadCalls(): array
     {
-        $known = $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where(fn (Builder $q) => $q->where('state', '!=', 'failed')->orWhere('reason', 'limit'))->select('transcript_id')->whereNotNull('transcript_id');
+        $known = $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where('state', '!=', 'failed')->select('transcript_id')->whereNotNull('transcript_id');
 
         return array_values($this->rows(CaptureSession::class)->where('capture_sessions.status', SessionStatus::Completed)->whereNull('origin')
             ->join('transcripts', fn (JoinClause $join) => $join->on('transcripts.capture_session_id', '=', 'capture_sessions.id')
@@ -2101,7 +2101,10 @@ final class ProjectFacts
 
                 return false;
             }
-            if ($first ? in_array($state, ['reading', 'read'], true) : in_array($state, ['failed', 'skipped'], true)) {
+            // A call that has cost what a call may cost keeps what was read of it: it is paid, and nobody can read the rest. It
+            // counts as one that nobody read (reading()), so what the rest may have changed is not sure.
+            $isStopped = $state === 'failed' && ($counts['reason'] ?? null) === 'limit';
+            if ($first ? in_array($state, ['reading', 'read'], true) : in_array($state, ['failed', 'skipped'], true) && ! $isStopped) {
                 $this->letGo($row);
             }
             $dropped = $first ? [] : $row->dropped ?? [];

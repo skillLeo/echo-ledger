@@ -73,8 +73,10 @@ return [
         // all together: its checks, however many tickets it gets, and its reading after it. An hour of everything costs more:
         // tests/Feature/Madad/CallCostsTest.php says for how long it lasts, and the relay which questions end first.
         'ticket_cents' => 150,
-        // Of that, kept for the reading of the finished call while finished calls are read: its dearest question may cost 60.
-        'after_call_cents' => 75,
+        // Of that, kept for the reading of the finished call while finished calls are read: an hour of talk is read in four
+        // questions of about 10 cents, and each one leaves only when its highest price is free.
+        'after_call_cents' => 85,
+        'after_call_question' => ['most' => 55, 'usual' => 10],
         // What one person's month may cost: the checks during calls.
         'month_cents' => 300,
         // A plan that is named here has a month in which everything Madad asks counts: calls, finished calls, papers, sentences.

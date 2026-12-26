@@ -30,7 +30,7 @@ use Illuminate\Support\Str;
  * @phpstan-type Price array{calls: int, minutes: int, usd: float}
  * @phpstan-type Said array{text: string, language: string|null, at_ms: int}
  * @phpstan-type Question array{recording_id: string, name: string, at: string, usd: float, voices: list<array{voice: string, lines: list<Said>}>}
- * @phpstan-type Shown array{price: Price, offer: Price|null, credits_left_usd: float, left_out: int, done: int, waiting: int, asked: bool, failed: list<array{why: string, calls: int}>, waits_for: string|null, questions: list<Question>, off: array{code: string, message: string}|null}
+ * @phpstan-type Shown array{price: Price, offer: Price|null, credits_left_usd: float, left_out: int, too_long: int, done: int, waiting: int, asked: bool, failed: list<array{why: string, calls: int}>, waits_for: string|null, questions: list<Question>, off: array{code: string, message: string}|null}
  */
 final readonly class OldCalls
 {
@@ -60,7 +60,7 @@ final readonly class OldCalls
         $waitsFor = null;
         foreach ($this->door->howFar() as ['state' => $state, 'reason' => $reason, 'calls' => $calls]) {
             // Corrected words are looked at again by code: the call was read. Without a day it was never asked for. One that has cost
-            // what a call may cost is not offered again, so it is not named here either: in the list of sources it stands as unread.
+            // what a call may cost is one of `too_long`.
             if (in_array($state, ['waiting', 'reading'], true) && $reason !== 'edited') {
                 $waiting += $calls;
                 $waitsFor = ['money' => 'credits', 'key' => 'ai'][$reason] ?? $waitsFor;
@@ -72,7 +72,7 @@ final readonly class OldCalls
             }
         }
         $refusal = $this->refusal();
-        $unread = array_column($this->door->unreadCalls(), 'ms');
+        $unread = array_column($this->reading->unread($this->file), 'ms');
         $left = $this->left();
         $asked = $this->asksAlready();
 
@@ -81,6 +81,7 @@ final readonly class OldCalls
             'offer' => $refusal !== null || $asked ? null : self::offer($unread, $this->pays()),
             'credits_left_usd' => $left,
             'left_out' => $this->leftOut(),
+            'too_long' => count($this->door->unreadCalls()) - count($unread),
             'done' => $done,
             'waiting' => $waiting,
             'asked' => $asked,
@@ -112,7 +113,7 @@ final readonly class OldCalls
 
     private function readNow(int $calls, float $usd): void
     {
-        $unread = array_column($this->door->unreadCalls(), 'ms');
+        $unread = array_column($this->reading->unread($this->file), 'ms');
         // Another device was first: its calls wait already, or the last of them is read now. A second yes adds nothing.
         if ($this->asksAlready() || ($unread === [] && $this->shown()['waiting'] > 0)) {
             return;
@@ -184,7 +185,7 @@ final readonly class OldCalls
     private function refusal(): ?ApiError
     {
         $why = $this->credits->whyNot($this->file, 'AI notes are off for this project. Turn them on to read its calls.');
-        $newest = array_slice(array_column($this->door->unreadCalls(), 'ms'), 0, 1);
+        $newest = array_slice(array_column($this->reading->unread($this->file), 'ms'), 0, 1);
         // The credits pay the newest call, and Madad's own month does not: nobody is told that credits are missing.
         $isMonth = $why === null && $newest !== [] && self::offer($newest, $this->left()) !== null && self::offer($newest, $this->pays()) === null;
 
