@@ -311,15 +311,16 @@ it('opens for every fact of a long paper the very page it came from', function (
     madadFlag('md_people', true);
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     $prices = [1 => '5,000', 7 => '6,000', 23 => '7,000', 40 => '8,000'];
-    $pdf = pagePdf(array_map(static fn (int $n): string => letters(72, 700, isset($prices[$n]) ? "The website is {$prices[$n]} riyals." : 'Nothing of money stands here.'), range(1, 40)));
+    $pdf = pagePdf(array_map(static fn (int $n): string => letters(72, 716, 'This page belongs to the offer for the shop, and it holds for a month.').letters(72, 700, isset($prices[$n]) ? "The website is {$prices[$n]} riyals." : 'Nothing of money stands here.'), range(1, 40)));
     $paper = projectPaper($device, $pdf);
     Queue::fake();
     $model = new PaperModel;
     $w = ['client' => Client::query()->withoutGlobalScopes()->findOrFail($paper->client_id), 'user' => User::query()->findOrFail($paper->user_id)];
     readPaper($w, $paper, paperReader($model, array_map(static fn (int $n): array => [seenPage($n, [$prices[$n]])], array_keys($prices))));
 
+    expect(paperState($paper))->toBe(['state' => 'read', 'reason' => null]);
     $facts = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('page')->get();
-    expect($facts->pluck('page')->all())->toBe(array_keys($prices))->and($facts->pluck('line_ref')->all())->toBe(['P1:L1', 'P7:L1', 'P23:L1', 'P40:L1']);
+    expect($facts->pluck('page')->all())->toBe(array_keys($prices))->and($facts->pluck('line_ref')->all())->toBe(['P1:L2', 'P7:L2', 'P23:L2', 'P40:L2']);
     $this->asToken($token);
     foreach ($facts as $fact) {
         expect($fact->quote)->toContain($prices[$fact->page])
