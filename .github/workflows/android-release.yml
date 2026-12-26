@@ -63,11 +63,41 @@ jobs:
         run: ../services/madad-phone/build.sh
 
       - name: Unsigned release APK (R8)
+        env:
+          # The server the sign-in uses and whose share links open in the app: a repository variable, never in the
+          # sources, as for the desktop. Without it the app would ask a customer for a server address.
+          ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+          # The phone's error reports project (mobile/RELEASE.md "Error reports"); not set, the app sends none.
+          SENTRY_DSN_PHONE: ${{ vars.SENTRY_DSN_PHONE }}
         # The runner's JDK 17 (the image sets JAVA_HOME_17_X64).
-        run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon :app:assembleFullRelease
+        run: |
+          host=${ECHOLEDGER_DEFAULT_SERVER#https://}
+          host=${host%%[:/]*}
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon :app:assembleFullRelease -Pecholedger.appLinkHost="$host"
 
       - name: The APK is a release build (not debuggable or test-only, minified, no debug parts or debug key)
         run: bash scripts/check-release-apk.sh app/build/outputs/apk/full/release/app-full-release-unsigned.apk --unsigned-ok --library ../services/madad-phone/out/release.sha256
+
+      # A pull request from a fork is given no repository variables: its file is never released, so it is only told.
+      - name: The app knows its server and opens its share links
+        env:
+          SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          apk=app/build/outputs/apk/full/release/app-full-release-unsigned.apk
+          if [ -z "$SERVER" ]; then
+            [ "$EVENT" = pull_request ] && { echo "::warning::Built without a server: not a file to release."; exit 0; }
+            echo "::error::The repository variable ECHOLEDGER_DEFAULT_SERVER is not set: the app would ask people for a server address."
+            exit 1
+          fi
+          host=${SERVER#https://}
+          host=${host%%[:/]*}
+          unzip -p "$apk" 'classes*.dex' | strings -n 6 > "$RUNNER_TEMP/words"
+          grep -qF "$SERVER" "$RUNNER_TEMP/words" || { echo "::error::The app does not hold its server's address."; exit 1; }
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2
+          "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" > "$RUNNER_TEMP/manifest"
+          grep -qF "\"$host\"" "$RUNNER_TEMP/manifest" || { echo "::error::The app does not open its server's share links."; exit 1; }
+          echo "The app signs in to its server and opens its share links."
 
       # The APK just checked is the one released (mobile/RELEASE.md "Signing"): the person who holds the release key
       # signs this exact file, so the checked build and the published one are the same. Unsigned, Android won't install it.

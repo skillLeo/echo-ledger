@@ -12,12 +12,14 @@
 // never logged or written anywhere) as its bearer. Each request is logged as one JSON line (method, path, the query's
 // names, status; never a header, a body or a query value); a path with no answer here is answered 404, as an older
 // server answers what it doesn't have.
+// While the file named by --away exists the server is gone, as without internet: every connection is dropped unanswered
+// (the update trial, update-trial.mjs). Each request's line also has the app version it came with (X-App-Version).
 //   SOAK_TOKEN=… node desktop/scripts/soak-stand-in.mjs --log requests.jsonl --ready ready.json --files dir --summary uploads.jsonl
 // --captions <file>: the app gets live captions too, made up here (madad-window/captions.mjs); what became of each sentence
 // is noted in that file. Only the tests of the call window ask for it. Plain Node, no packages.
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { appendFileSync, createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +34,7 @@ const log = options.log ?? join(process.cwd(), "requests.jsonl");
 const ready = options.ready ?? null;
 const files = options.files ?? join(process.cwd(), "uploads");
 const summary = options.summary ?? join(process.cwd(), "uploads.jsonl");
+const away = options.away ?? null;
 const token = process.env.SOAK_TOKEN ?? "";
 mkdirSync(files, { recursive: true });
 const captions = options.captions ? (await import("./madad-window/captions.mjs")).captions(options.captions) : null;
@@ -228,6 +231,10 @@ async function answer(method, path, query, headers, body) {
 }
 
 const server = createServer((request, response) => {
+  if (away && existsSync(away)) {
+    request.socket.destroy();
+    return;
+  }
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   const parts = [];
   request.on("data", (part) => parts.push(part));
@@ -244,7 +251,7 @@ const server = createServer((request, response) => {
     const text = JSON.stringify(body);
     response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(text) });
     response.end(text);
-    note({ method: request.method, path: url.pathname, query: [...new Set(url.searchParams.keys())], status, ...(error ? { error } : {}) });
+    note({ method: request.method, path: url.pathname, query: [...new Set(url.searchParams.keys())], status, app: request.headers["x-app-version"] ?? null, ...(error ? { error } : {}) });
   });
 });
 

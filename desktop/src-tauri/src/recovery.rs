@@ -1,7 +1,9 @@
 //! Recordings cut short (since v1.3): when the app is closed or stops in the middle of a recording, its folder keeps
 //! `mic.wav` and `system.wav` (valid up to the last two seconds: the writer flushes them) but no upload file and no
 //! queue entry, so nobody would ever see it and the audio would stay on disk. At start-up such a folder is encoded
-//! again and waits for Keep or Discard as "Recovered recording"; one with less than a second of sound is removed. A
+//! again and waits for Keep or Discard as "Recovered recording"; one with less than a second of sound is removed. One
+//! written in the last minute could still be running and is left, then looked at once more a minute later: an update or
+//! a crash with a quick restart cuts a recording off only seconds before the start ([`recover_left`]). A
 //! call skipped as short or silent (v1.5) has no queue entry either: its folder waits in `skipped.json` and is left
 //! alone. A folder that was on its way out (Discard, Undo, Cancel, a finished upload) but could not be deleted then
 //! is deleted now, never recovered (v1.5: "Keep automatically" would upload it).
@@ -25,6 +27,10 @@ const UPLOAD_FILES: [&str; 4] = ["recording.ogg", "voice-note.ogg", "recording.f
 /// The marker a recording folder gets beside it (`<folder>.leaving`) just before it is deleted. Beside it rather than
 /// in it: a delete that stops half-way may already have taken the files inside.
 const LEAVING: &str = ".leaving";
+
+/// How long after the start the folders written just before it are looked at again: past the minute in which a folder
+/// counts as still being recorded.
+pub const LOOK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(61);
 
 /// What one start-up pass did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -133,6 +139,42 @@ fn leaving_marker(dir: &Path) -> Option<PathBuf> {
 /// Looks at every recording folder no queue knows. Call it before any recording starts (the one being recorded has
 /// no queue entry yet either). `lock`: the queue lock, held while each one is put back with its account ([`owner_of`]).
 pub fn recover(data_dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>) -> Recovery {
+    look(data_dir, now, lock, None)
+}
+
+/// The recording folders written in the last minute, each with its last write: [`recover`] leaves them, as they could
+/// still be recorded. Read it before `recover`, for [`recover_left`].
+pub fn written_lately(data_dir: &Path, now: DateTime<Utc>) -> Vec<(PathBuf, DateTime<Utc>)> {
+    let Ok(entries) = std::fs::read_dir(paths::recordings(data_dir)) else { return Vec::new() };
+    entries.flatten().filter_map(|entry| last_write(&entry.path()).map(|at| (entry.path(), at))).filter(|(_, at)| is_live(*at, now)).collect()
+}
+
+/// Looks once more at the folders [`written_lately`] named at the start, [`LOOK_AGAIN_AFTER`] later: one that nobody
+/// wrote to since was cut off just before the start (an update, a crash with a quick restart) and is recovered now, not
+/// only at the next start. One written to since is being recorded, and a folder made after the start is not looked at.
+/// `running`: the recording that runs now, asked before each folder: it is left even when no sound came to it since the
+/// start. And an almost empty folder is not deleted here but at the next start. So a running recording is never touched,
+/// a paused or silent one neither.
+pub fn recover_left(data_dir: &Path, left: &[(PathBuf, DateTime<Utc>)], running: impl Fn() -> Option<String>, now: DateTime<Utc>, lock: &Mutex<()>) -> Recovery {
+    look(data_dir, now, lock, Some(&|dir: &Path| {
+        left.iter().any(|(was, at)| was == dir && last_write(dir) == Some(*at))
+            && running().is_none_or(|id| !dir.ends_with(id))
+            && frames_in(dir).is_none_or(|frames| frames >= u64::from(TARGET_RATE))
+    }))
+}
+
+/// When the microphone's sound in `dir` was last written; None for a folder that is no recording.
+fn last_write(dir: &Path) -> Option<DateTime<Utc>> {
+    std::fs::metadata(dir.join("mic.wav")).and_then(|m| m.modified()).map(DateTime::<Utc>::from).ok()
+}
+
+/// A recording in progress writes its WAVs every two seconds: anything touched in the last minute is live.
+fn is_live(touched: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    now - touched < Duration::seconds(60)
+}
+
+/// One look at the recording folders: all of them, or `only` those it says yes to.
+fn look(data_dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>, only: Option<&dyn Fn(&Path) -> bool>) -> Recovery {
     let mut result = Recovery::default();
     // The folders as they are now: one that appears while this runs is a new recording, not a leftover.
     let Ok(entries) = std::fs::read_dir(paths::recordings(data_dir)) else { return result };
@@ -154,6 +196,9 @@ pub fn recover(data_dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>) -> Recover
             continue;
         }
         if known.contains(&dir) {
+            continue;
+        }
+        if only.is_some_and(|wanted| !wanted(&dir)) {
             continue;
         }
         if leaving_marker(&dir).is_some_and(|marker| marker.is_file()) {
@@ -208,14 +253,18 @@ fn recover_folder(data_dir: &Path, dir: &Path, files: &DecisionFiles, now: DateT
     if !mic.is_file() || !system.is_file() {
         return Folder::Left; // not a cut-short call recording: left alone
     }
-    // A recording in progress writes its WAVs every two seconds: anything touched in the last minute is live.
-    let touched = std::fs::metadata(&mic).and_then(|m| m.modified()).map(DateTime::<Utc>::from).unwrap_or(now);
-    if live_check && now - touched < Duration::seconds(60) {
+    let touched = last_write(dir).unwrap_or(now);
+    if live_check && is_live(touched, now) {
         return Folder::Left;
     }
-    // Record now's recording in the room is the microphone alone, as when it is stopped; anything else both channels.
     let in_person = recorded_in_person(dir);
-    let frames = if in_person { wav_frames(&mic) } else { wav_frames(&mic).max(wav_frames(&system)) };
+    // Only sound that can be read and is really too short is a reason to delete.
+    let mended = || mend(&mic).is_ok() && (in_person || mend(&system).is_ok());
+    let readable = frames_in(dir).filter(|frames| *frames < TARGET_RATE as u64 || mended());
+    let Some(frames) = readable else {
+        eprintln!("[echoledger] a recording's sound file cannot be read: its folder stays and is tried again at the next start");
+        return Folder::Left;
+    };
     if frames < TARGET_RATE as u64 {
         return if std::fs::remove_dir_all(dir).is_ok() { Folder::Removed } else { Folder::Left };
     }
@@ -277,9 +326,67 @@ fn note_recovered(dir: &Path) {
     }
 }
 
-/// Frames a WAV header says it holds (0 when it cannot be read).
-fn wav_frames(path: &Path) -> u64 {
-    hound::WavReader::open(path).map(|r| u64::from(r.duration())).unwrap_or(0)
+/// How much sound the recording in `dir` holds; None when a side of it cannot be read. Record now's recording in the room
+/// is the microphone alone, as when it is stopped; anything else both channels.
+fn frames_in(dir: &Path) -> Option<u64> {
+    let mic = wav_frames(&dir.join("mic.wav"))?;
+    if recorded_in_person(dir) { Some(mic) } else { wav_frames(&dir.join("system.wav")).map(|system| mic.max(system)) }
+}
+
+/// The bytes before the sound in a WAV the recorder writes (mono, 16 bit, [`TARGET_RATE`]).
+const HEADER: u64 = 44;
+
+/// What a WAV's header says it holds, in frames: None when it cannot be read, `Err` when it names a format the recorder
+/// never writes. Such a header is not believed, whatever it says, and not written again either.
+fn header_says(path: &Path) -> Option<Result<u64, ()>> {
+    let wav = hound::WavReader::open(path).ok()?;
+    let ours = (wav.spec().channels, wav.spec().sample_rate, wav.spec().bits_per_sample) == (1, TARGET_RATE, 16);
+    Some(if ours { Ok(u64::from(wav.duration())) } else { Err(()) })
+}
+
+/// Frames a WAV holds: what its header says, or the length of the file when [`header_is_wrong`]. None when that is not
+/// known: the file cannot be read, its header names another format, or it is broken with less than a second behind it.
+/// A file of 0 bytes holds none.
+fn wav_frames(path: &Path) -> Option<u64> {
+    let bytes = std::fs::metadata(path).ok()?.len();
+    if bytes == 0 {
+        return Some(0);
+    }
+    if header_is_wrong(path) { Some((bytes - HEADER) / 2) } else { header_says(path)?.ok() }
+}
+
+/// Whether a header is broken, or says something else than the file holds (the app was ended while it wrote), with a
+/// second of sound or more behind it. The usual one is up to two seconds behind the sound: that is not wrong.
+fn header_is_wrong(path: &Path) -> bool {
+    let second = u64::from(TARGET_RATE);
+    let holds = std::fs::metadata(path).map(|m| m.len().saturating_sub(HEADER) / 2).unwrap_or(0);
+    let wrong = match header_says(path) {
+        Some(Ok(says)) => says < second || says > holds || holds > says + 5 * second,
+        Some(Err(())) => false,
+        None => true,
+    };
+    wrong && holds >= second
+}
+
+/// Writes a wrong header again, from the length of the file. The sound behind it is not touched, and neither is the time
+/// of the last write: it is the recording's date, and tells whose it is ([`owner_of`]).
+fn mend(path: &Path) -> std::io::Result<()> {
+    if !header_is_wrong(path) {
+        return Ok(());
+    }
+    // Read as well: a file that may not be read is not one with a broken header.
+    let mut file = std::fs::File::options().read(true).write(true).open(path)?;
+    let written = file.metadata()?.modified()?;
+    let sound = u32::try_from((file.metadata()?.len() - HEADER) / 2 * 2).map_err(std::io::Error::other)?;
+    let mut header = Vec::with_capacity(HEADER as usize);
+    header.extend(b"RIFF".iter().chain(&(sound + HEADER as u32 - 8).to_le_bytes()).chain(b"WAVEfmt ").chain(&16u32.to_le_bytes()));
+    header.extend([1u16, 1].iter().flat_map(|n| n.to_le_bytes()));
+    header.extend([TARGET_RATE, TARGET_RATE * 2].iter().flat_map(|n| n.to_le_bytes()));
+    header.extend([2u16, 16].iter().flat_map(|n| n.to_le_bytes()));
+    header.extend(b"data".iter().chain(&sound.to_le_bytes()));
+    let done = std::io::Write::write_all(&mut file, &header);
+    file.set_modified(written)?;
+    done
 }
 
 #[cfg(test)]
@@ -328,6 +435,259 @@ mod tests {
         assert_eq!(waiting[0].duration_ms, 3000);
 
         assert_eq!(recover(data.path(), later, &Mutex::new(())), Recovery::default(), "a second start finds nothing new");
+    }
+
+    #[test]
+    fn a_recording_an_update_cut_off_comes_back_a_minute_after_the_start_and_not_only_at_the_next_one() {
+        let data = tempfile::tempdir().unwrap();
+        let cut = recording(data.path(), "cut-by-the-update", 3.0);
+        let start = Utc::now();
+        let left = written_lately(data.path(), start);
+        assert_eq!(left.iter().map(|(dir, _)| dir.clone()).collect::<Vec<_>>(), vec![cut.clone()]);
+        assert_eq!(recover(data.path(), start, &Mutex::new(())), Recovery::default(), "it was written a moment ago");
+
+        let again = start + Duration::from_std(LOOK_AGAIN_AFTER).unwrap();
+        let done = recover_left(data.path(), &left, || None, again, &Mutex::new(()));
+
+        assert_eq!((done.recovered, done.cut_short), (vec!["cut-by-the-update".to_string()], vec!["cut-by-the-update".to_string()]));
+        assert!(cut.join("recording.ogg").is_file());
+        assert_eq!(recover_left(data.path(), &left, || None, again, &Mutex::new(())), Recovery::default(), "never twice");
+        assert_eq!(recover(data.path(), again, &Mutex::new(())), Recovery::default(), "nor at the next start");
+        assert_eq!(DecisionFiles::in_dir(data.path()).load().items.len(), 1);
+        // The app does it: at the start it reads what was written lately, before the first look, and looks again later.
+        let app = include_str!("lib.rs");
+        let at = |line: &str| app.find(line).unwrap_or_else(|| panic!("lib.rs: {line}"));
+        assert!(at("recovery::written_lately(") < at("recovery::recover(&state.data_dir"));
+        assert!(at("recovery::recover(&state.data_dir") < at("std::thread::sleep(recovery::LOOK_AGAIN_AFTER)"));
+        assert!(at("std::thread::sleep(recovery::LOOK_AGAIN_AFTER)") < at("recovery::recover_left("));
+    }
+
+    #[test]
+    fn the_second_look_never_touches_a_running_or_paused_recording_nor_one_on_its_way_out() {
+        let data = tempfile::tempdir().unwrap();
+        let written_at = |dir: &Path, at: DateTime<Utc>| {
+            std::fs::File::options().write(true).open(dir.join("mic.wav")).unwrap().set_modified(at.into()).unwrap();
+        };
+        let start = Utc::now();
+        let runs = recording(data.path(), "runs", 3.0);
+        let paused = recording(data.path(), "paused", 3.0);
+        let discarded = recording(data.path(), "discarded", 3.0);
+        for dir in [&runs, &paused, &discarded] {
+            written_at(dir, start - Duration::seconds(5));
+        }
+        let old = recording(data.path(), "old", 3.0);
+        written_at(&old, start - Duration::minutes(5));
+        let left = written_lately(data.path(), start);
+        assert_eq!(left.len(), 3, "the old one is the first look's: {left:?}");
+
+        // Since then: one goes on, one went on and was paused at once, one was discarded, one began after the start and is
+        // paused for longer than a minute.
+        let again = start + Duration::minutes(3);
+        written_at(&runs, again - Duration::seconds(1));
+        written_at(&paused, start + Duration::seconds(1));
+        mark_leaving(&discarded).unwrap();
+        let new = recording(data.path(), "new", 3.0);
+        written_at(&new, start + Duration::seconds(20));
+
+        let done = recover_left(data.path(), &left, || None, again, &Mutex::new(()));
+
+        assert_eq!(done, Recovery { removed: vec!["discarded".into()], ..Default::default() });
+        for dir in [&runs, &paused, &new, &old] {
+            assert!(dir.join("mic.wav").is_file() && !dir.join("recording.ogg").exists(), "{dir:?} is as it was");
+        }
+        assert!(DecisionFiles::in_dir(data.path()).load().items.is_empty());
+    }
+
+    #[test]
+    fn the_second_look_leaves_a_running_recording_that_no_sound_came_to_since_the_start() {
+        // Record now as the app starts: its folder can be there before the first look reads, and with no sound from either
+        // side nothing is written to it. The app names the recording that runs, and an almost empty folder is never
+        // deleted by the second look: the next start does that.
+        let data = tempfile::tempdir().unwrap();
+        let start = Utc::now();
+        let runs = recording(data.path(), "runs-without-sound", 0.0);
+        let went_quiet = recording(data.path(), "went-quiet", 3.0);
+        let empty = recording(data.path(), "empty", 0.2);
+        let left = written_lately(data.path(), start);
+        assert_eq!(left.len(), 3);
+        let again = start + Duration::minutes(2);
+
+        for running in ["runs-without-sound", "went-quiet"] {
+            let done = recover_left(data.path(), &left, || Some(running.to_string()), again, &Mutex::new(()));
+            assert!(!done.recovered.contains(&running.to_string()) && done.removed.is_empty(), "{running}: {done:?}");
+            assert!(runs.is_dir() && empty.is_dir(), "nothing is deleted");
+            if running == "went-quiet" {
+                assert!(!went_quiet.join("recording.ogg").exists());
+            } else {
+                // The other one was cut off by the update: it came back, and is put out of the way for the next round.
+                assert_eq!(done.recovered, vec!["went-quiet".to_string()]);
+                std::fs::remove_file(went_quiet.join("recording.ogg")).unwrap();
+                std::fs::remove_file(data.path().join("pending.json")).unwrap();
+            }
+        }
+        assert_eq!(recover(data.path(), again, &Mutex::new(())).removed.len(), 2, "the next start removes the empty ones");
+        assert!(include_str!("lib.rs").contains("recovery::recover_left(&state.data_dir, &left, || state.capture.info().map(|i| i.client_ref),"));
+    }
+
+    /// Overwrites the first bytes of a file, as a crash can leave them.
+    fn spoil(path: &Path, at: usize, bytes: &[u8]) {
+        let mut file = std::fs::read(path).unwrap();
+        file[at..at + bytes.len()].copy_from_slice(bytes);
+        std::fs::write(path, file).unwrap();
+    }
+
+    fn cut_to(path: &Path, bytes: u64) {
+        std::fs::File::options().write(true).open(path).unwrap().set_len(bytes).unwrap();
+    }
+
+    #[test]
+    fn a_sound_file_that_cannot_be_read_is_never_a_reason_to_delete_its_recording() {
+        let data = tempfile::tempdir().unwrap();
+        let both = |dir: &Path, change: &dyn Fn(&Path)| ["mic.wav", "system.wav"].iter().for_each(|side| change(&dir.join(side)));
+        let zeros = recording(data.path(), "header-of-zeros", 0.5);
+        both(&zeros, &|side| spoil(side, 0, &[0; 44]));
+        let half = recording(data.path(), "half-a-header", 0.5);
+        both(&half, &|side| cut_to(side, 20));
+        let bad_side = recording(data.path(), "one-good-and-one-bad-side", 0.5);
+        cut_to(&bad_side.join("system.wav"), 20);
+        let bad_side_long = recording(data.path(), "a-long-good-and-one-bad-side", 3.0);
+        cut_to(&bad_side_long.join("mic.wav"), 20);
+        let empty = recording(data.path(), "empty", 3.0);
+        both(&empty, &|side| cut_to(side, 0));
+        let short = recording(data.path(), "readable-and-short", 0.5);
+        let kept = [&zeros, &half, &bad_side, &bad_side_long];
+        let before: Vec<Vec<u8>> = kept.iter().flat_map(|dir| [dir.join("mic.wav"), dir.join("system.wav")]).map(|f| std::fs::read(f).unwrap()).collect();
+
+        for start in ["the first start", "the next start"] {
+            let done = recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
+            assert!(done.recovered.is_empty(), "{start}: {done:?}");
+            for dir in kept {
+                assert!(dir.join("mic.wav").is_file() && dir.join("system.wav").is_file(), "{start}: {dir:?} stays");
+            }
+            assert!(!empty.exists() && !short.exists(), "{start}: what is empty, or readable and too short, goes as before");
+        }
+        let after: Vec<Vec<u8>> = kept.iter().flat_map(|dir| [dir.join("mic.wav"), dir.join("system.wav")]).map(|f| std::fs::read(f).unwrap()).collect();
+        assert!(before == after, "and its files are as they were");
+        assert!(DecisionFiles::in_dir(data.path()).load().items.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_recording_nobody_may_read_now_stays_and_comes_back_at_a_start_that_may() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = tempfile::tempdir().unwrap();
+        let rights = |dir: &Path, mode: u32| {
+            for side in ["mic.wav", "system.wav"] {
+                std::fs::set_permissions(dir.join(side), std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        let long = recording(data.path(), "long", 3.0);
+        let short = recording(data.path(), "short", 0.5);
+        rights(&long, 0o000);
+        rights(&short, 0o000);
+        // In the room only the microphone counts: the other file is no reason to wait.
+        let room = recording(data.path(), "room", 3.0);
+        mark_in_person(&room);
+        std::fs::set_permissions(room.join("system.wav"), std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(long.join("mic.wav")).is_ok() {
+            return; // run as root, who may read everything: there is no such file here
+        }
+
+        let done = recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
+        assert_eq!((done.recovered, done.removed), (vec!["room".to_string()], vec![]));
+        assert!(long.is_dir() && short.is_dir());
+
+        rights(&long, 0o600);
+        rights(&short, 0o600);
+        let done = recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
+        assert_eq!((done.recovered, done.removed), (vec!["long".to_string()], vec!["short".to_string()]));
+    }
+
+    #[test]
+    fn a_broken_header_with_sound_behind_it_is_mended_from_the_length_of_the_file() {
+        let data = tempfile::tempdir().unwrap();
+        let length = |seconds: f32| ((seconds * TARGET_RATE as f32) as u32 * 2).to_le_bytes();
+        let sides = |dir: &Path| [dir.join("mic.wav"), dir.join("system.wav")];
+        let zeros = recording(data.path(), "a-header-of-zeros", 3.0);
+        let whole = std::fs::read(zeros.join("mic.wav")).unwrap();
+        assert_eq!(whole.len(), 44 + 3 * 2 * TARGET_RATE as usize, "our header is 44 bytes long");
+        spoil(&zeros.join("mic.wav"), 0, &[0; 44]);
+        let nothing = recording(data.path(), "b-length-zero", 3.0);
+        let little = recording(data.path(), "c-length-too-small", 9.0);
+        let much = recording(data.path(), "d-length-too-big", 3.0);
+        for (dir, says) in [(&nothing, 0.0), (&little, 1.5), (&much, 4.0)] {
+            sides(dir).iter().for_each(|side| spoil(side, 40, &length(says)));
+        }
+        // The writer brings the header up to date every two seconds: a little more sound than it says is the usual case.
+        let usual = recording(data.path(), "e-usual", 4.0);
+        sides(&usual).iter().for_each(|side| spoil(side, 40, &length(3.0)));
+        let usual_was = std::fs::read(usual.join("mic.wav")).unwrap();
+
+        let mut done = recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
+
+        done.recovered.sort();
+        assert_eq!(done.recovered, ["a-header-of-zeros", "b-length-zero", "c-length-too-small", "d-length-too-big", "e-usual"]);
+        assert!(done.removed.is_empty());
+        let mut waiting = DecisionFiles::in_dir(data.path()).load().items;
+        waiting.sort_by_key(|d| d.dir().to_path_buf());
+        assert_eq!(waiting.iter().map(|d| d.duration_ms).collect::<Vec<_>>(), [3000, 3000, 9000, 3000, 3000]);
+        assert!(std::fs::read(zeros.join("mic.wav")).unwrap() == whole, "the header is the one it had, the sound is untouched");
+        assert!(std::fs::read(usual.join("mic.wav")).unwrap() == usual_was, "a usual one is not written to");
+    }
+
+    #[test]
+    fn a_mended_recording_keeps_its_date_and_waits_for_its_own_account_when_the_first_try_fails() {
+        // The last write of a recording's file is its date, and tells whether somebody signed in since. Mending its header
+        // is a write too: were the time not put back, a second try would take it for one of now, and of the account here.
+        use crate::owner::{Owner, may_upload};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let server = "https://ledger.example.test";
+        let made = Utc::now() - Duration::days(3);
+        let cut = recording(dir, "three-days-old", 3.0);
+        for side in ["mic.wav", "system.wav"] {
+            spoil(&cut.join(side), 0, &[0; 44]);
+            std::fs::File::options().write(true).open(cut.join(side)).unwrap().set_modified(made.into()).unwrap();
+        }
+        // Sara signed in after it was made, and nothing says whose it is.
+        let sara = Owner::new(server, Some("sara@example.test"));
+        sara.save(dir).unwrap();
+        crate::settings::Settings { server_url: Some(server.into()), sign_in_id: Some("S-2".into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
+        // The first try cannot write its upload file: the names are taken.
+        for file in ["recording.ogg", "recording.flac"] {
+            std::fs::create_dir(cut.join(file)).unwrap();
+        }
+        assert_eq!(recover(dir, Utc::now(), &Mutex::new(())), Recovery::default());
+        for file in ["recording.ogg", "recording.flac"] {
+            std::fs::remove_dir(cut.join(file)).unwrap();
+        }
+
+        assert_eq!(recover(dir, Utc::now() + Duration::minutes(2), &Mutex::new(())).recovered, vec!["three-days-old".to_string()]);
+
+        let waiting = DecisionFiles::in_dir(dir).load().items.remove(0);
+        let ended = DateTime::parse_from_rfc3339(&waiting.ended_at).unwrap().with_timezone(&Utc);
+        assert!((ended - made).num_seconds().abs() < 2, "its date is {ended}, it was made {made}");
+        let owner = waiting.to_upload().owner.expect("whose it is can't be told");
+        assert!(!owner.is_known() && !may_upload(Some(&owner), Some(&sara)));
+    }
+
+    #[test]
+    fn a_header_that_names_another_format_is_not_believed_when_it_says_there_is_no_sound() {
+        let data = tempfile::tempdir().unwrap();
+        let rate_zero = recording(data.path(), "rate-zero", 6.0);
+        let eight_bit = recording(data.path(), "eight-bit", 6.0);
+        for side in ["mic.wav", "system.wav"] {
+            spoil(&rate_zero.join(side), 24, &[0; 8]);
+            spoil(&eight_bit.join(side), 28, &TARGET_RATE.to_le_bytes());
+            spoil(&eight_bit.join(side), 32, &[1, 0, 8, 0]);
+            for dir in [&rate_zero, &eight_bit] {
+                spoil(&dir.join(side), 40, &[0; 4]);
+            }
+        }
+        for _start in 0..2 {
+            assert!(recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(())).removed.is_empty());
+            assert!(rate_zero.join("mic.wav").is_file() && eight_bit.join("mic.wav").is_file());
+        }
     }
 
     #[test]
