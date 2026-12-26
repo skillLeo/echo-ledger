@@ -10,19 +10,14 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Models\MadadCall;
-use App\Models\Scopes\WorkspaceScope;
-use App\Models\UsageLedgerEntry;
 use App\Models\User;
-use App\Services\Assist\AssistPlans;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayToken;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Madad\Pack\CallPack;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
-use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\Workspaces;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -66,9 +61,9 @@ final class CallTicket
         private readonly CallSwitch $calls,
         private readonly RelayHealth $relay,
         private readonly SettingsRepository $settings,
-        private readonly AssistPlans $plans,
         private readonly Workspaces $workspaces,
         private readonly CheckSwitches $switches,
+        private readonly Spending $spending,
     ) {}
 
     /**
@@ -105,7 +100,7 @@ final class CallTicket
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
-            $row->fill(['tickets' => (int) $row->tickets + 1, 'rights' => $rights, 'held_cents' => $cents, 'ticket_ends_at' => $now->copy()->addSeconds(self::SECONDS)])->save();
+            $row->fill(['tickets' => (int) $row->tickets + 1, 'rights' => $rights, 'held_cents' => $cents, 'live_cents' => max((int) $row->live_cents, $this->spending->ofChecks($user, $call->id) + $cents), 'ticket_ends_at' => $now->copy()->addSeconds(self::SECONDS)])->save();
 
             return [$row, $now];
         });
@@ -160,50 +155,30 @@ final class CallTicket
     /** US cents the call [$callId] of [$user] may spend from now on, at least 1; with nothing left, the reason. */
     private function mayStillSpend(User $user, string $callId): int
     {
-        $ofCall = (int) config('madad.MA-04d.ticket_cents') - $this->spent($user, $callId);
-        $ofMonth = $this->left($user, $callId);
+        $workspaceId = self::workspaceOf($user, $callId);
+        $ofCall = $this->spending->ofCall($user, $callId);
+        $ofMonth = $this->spending->ofMonth($user, $workspaceId, $callId);
         if (min($ofCall, $ofMonth) > 0) {
             return min($ofCall, $ofMonth);
         }
         [$reason, $message] = match (true) {
             $ofCall < 1 => ['call', 'This call has used up its checks. Captions keep working.'],
-            $this->spent($user) < (int) config('madad.MA-04d.month_cents') => ['held', 'Your other calls are using the checks that are left this month. Try again in a few minutes. Captions keep working.'],
+            ! $this->spending->isMonthSpent($user, $workspaceId) => ['held', 'Your other calls are using the checks that are left this month. Try again in a few minutes. Captions keep working.'],
             default => ['month', 'This month\'s checks during calls are used up. Captions keep working.'],
         };
         throw new ApiError(402, 'budget_exhausted', $message, ['reason' => $reason, 'fallback' => 'captions_only']);
     }
 
-    /**
-     * US cents [$user] may still spend on checks this month, less what is held back for their other calls. The server's
-     * super admin has no month's limit.
-     */
+    /** US cents [$user] may still spend this month, less what is held back for their other calls (Spending::ofMonth). */
     public function left(User $user, ?string $exceptCall = null): int
     {
-        if ($this->plans->hasNoLimit($user->id)) {
-            return (int) config('madad.MA-04d.month_cents');
-        }
-        $calls = fn (): Builder => CaptureSession::acrossPeople()->withTrashed()->select('id')->where('user_id', $user->id);
-        $held = (int) MadadCall::acrossPeople()->where('user_id', $user->id)->when($exceptCall !== null, fn ($q) => $q->whereKeyNot($exceptCall))
-            // The call goes on: its next ticket holds the same money, however long the app was away.
-            ->where(fn ($q) => $q->whereIn('capture_session_id', $calls()->where('status', SessionStatus::Recording)->whereNull('deleted_at')
-                ->where('created_at', '>', now()->subHours(self::MAX_CALL_HOURS)->subSeconds(self::STOPPED_SECONDS)))
-                // It is over a moment ago: the relay hears it with its next question, and may spend until then.
-                ->orWhere(fn ($q) => $q->where('ticket_ends_at', '>', now()->subSeconds(self::LEEWAY_SECONDS))
-                    ->where(fn ($q) => $q->whereIn('capture_session_id', $calls()->where('updated_at', '>', now()->subSeconds(self::STOPPED_SECONDS)))
-                        // Its recording was erased for good, nobody knows when: held until its ticket ends.
-                        ->orWhereNotIn('capture_session_id', $calls()))))
-            ->sum('held_cents');
-
-        return max(0, (int) config('madad.MA-04d.month_cents') - $this->spent($user) - $held);
+        return $this->spending->ofMonth($user, self::workspaceOf($user, $exceptCall), $exceptCall);
     }
 
-    /** US cents of checks that were reported: of one call, or of [$user]'s month. */
-    private function spent(User $user, ?string $callId = null): int
+    /** The plan of a call is that of its own workspace. */
+    private static function workspaceOf(User $user, ?string $callId): int
     {
-        return (int) ceil(100 * (float) UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $user->id)
-            ->where('use_case', self::USE_CASE)->where('billable', true)
-            ->when($callId !== null, fn ($q) => $q->where('capture_session_id', $callId), fn ($q) => $q->where('occurred_at', '>=', UsagePeriod::current($this->settings)['start']))
-            ->sum('cost_usd'));
+        return (int) (($callId === null ? null : CaptureSession::acrossPeople()->whereKey($callId)->value('workspace_id')) ?? $user->current_workspace_id);
     }
 
     /**

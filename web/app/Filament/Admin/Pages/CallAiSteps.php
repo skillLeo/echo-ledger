@@ -62,7 +62,7 @@ class CallAiSteps extends Page
     public const LIMITS = [
         'name' => 'The limits of one call',
         'reached' => 'When a kind has used up its questions or its money, it is quiet for the rest of that call. The other kinds, the captions and the checks by code go on.',
-        'cost' => 'All the limits below together: :all for one call at the most. The kinds that are on now: :on. What the engines that listen cost is not in it.',
+        'cost' => 'One call costs :call at the most, all together: when that is used up, every kind below is quiet, and the captions go on. The limits of all kinds together: :all. The kinds that are on now: :on. What the engines that listen cost is in the :call too.',
         'range' => 'It was saved as on, but calls do not ask it, because what is saved is out of its range (:fields): the usual number stands there now.',
     ];
 
@@ -200,14 +200,19 @@ class CallAiSteps extends Page
     {
         return Section::make(__(self::LIMITS['name']))->schema([
             Text::make(__(self::LIMITS['reached'])),
-            Text::make(fn (): string => __(self::LIMITS['cost'], ['all' => self::money($this->shown), 'on' => self::money(array_filter($this->shown, fn (array $row): bool => $row['on']))])),
+            Text::make(fn (): string => __(self::LIMITS['cost'], ['call' => self::usd((int) config('madad.MA-04d.ticket_cents')), 'all' => self::money($this->shown), 'on' => self::money(array_filter($this->shown, fn (array $row): bool => $row['on']))])),
         ]);
     }
 
     /** @param  array<string, array{on: bool, seconds: float|null, asks: int|null, cents: int|null, fast?: bool}>  $rows */
     private static function money(array $rows): string
     {
-        return 'US$'.number_format(array_sum(array_column($rows, 'cents')) / 100, 2);
+        return self::usd(array_sum(array_column($rows, 'cents')));
+    }
+
+    private static function usd(int $cents): string
+    {
+        return 'US$'.number_format($cents / 100, 2);
     }
 
     private function rowOf(string $id): Section

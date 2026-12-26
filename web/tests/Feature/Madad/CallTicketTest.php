@@ -145,7 +145,8 @@ describe('what a ticket says', function (): void {
         expect($claims)->toBe([
             'iss' => 'echoledger', 'aud' => 'madad-call', 'sub' => (string) $this->device->user_id, 'ws' => (string) $this->device->workspace_id,
             'sid' => $call->id, 'dev' => (string) $this->device->id, 'iat' => now()->getTimestamp(), 'exp' => now()->getTimestamp() + 900,
-            'n' => 1, 'rights' => ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'], 'langs' => ['me' => 'ur', 'them' => 'ar-AE'], 'cents' => 50,
+            'n' => 1, 'rights' => ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'], 'langs' => ['me' => 'ur', 'them' => 'ar-AE'], 'cents' => 150,
+
         ]);
         $text = (string) $answer->getContent().json_encode($claims);
         foreach (['SECRET-TITLE', $this->device->user->name, $this->device->user->email] as $private) {
@@ -202,7 +203,7 @@ describe('what a ticket says', function (): void {
         callChecksFor($this->device, []);
         $answer = askTicket($this->device, runningCall($this->device))->assertOk();
         expect($answer->json('rights'))->toBe(['translate'])
-            ->and(callClaims($answer->json('token')))->toMatchArray(['rights' => ['translate'], 'cents' => 50]);
+            ->and(callClaims($answer->json('token')))->toMatchArray(['rights' => ['translate'], 'cents' => 150]);
     });
 
     it('lets no model translate a line when one thing for it is missing', function (Closure $without, int $status, string $code): void {
@@ -418,8 +419,8 @@ describe('who gets one', function (): void {
             checksCost(Fx::user(), 950);
             expect(AiPause::on())->toBeTrue();
         }, 402, 'budget_exhausted', ['reason' => 'ai_paused', 'fallback' => 'captions_only']],
-        'the month used up' => [fn (Device $d) => checksCost($d->user, 300), 402, 'budget_exhausted', ['reason' => 'month', 'fallback' => 'captions_only']],
-        'the call used up' => [fn (Device $d, CaptureSession $c) => checksCost($d->user, 50, ['capture_session_id' => $c->id]), 402, 'budget_exhausted', ['reason' => 'call', 'fallback' => 'captions_only']],
+        'the month used up' => [fn (Device $d) => checksCost($d->user, 1000), 402, 'budget_exhausted', ['reason' => 'month', 'fallback' => 'captions_only']],
+        'the call used up' => [fn (Device $d, CaptureSession $c) => checksCost($d->user, 150, ['capture_session_id' => $c->id]), 402, 'budget_exhausted', ['reason' => 'call', 'fallback' => 'captions_only']],
         'no engine open' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic', 'azure_mai', 'groq', 'munsit', 'echonova', 'openai', 'elevenlabs', 'gemini']]), 503, 'provider_not_configured'],
         'no relay' => [fn () => app(SettingsRepository::class)->set('relay.url', null), 503, 'provider_not_configured'],
     ]);
@@ -474,6 +475,9 @@ describe('who gets one', function (): void {
 });
 
 describe('the money held back', function (): void {
+    // How money is held is the same whatever the sums are: a month of 300 cents, a call of 50. Today's sums: SpendingTest.
+    beforeEach(fn () => config(['madad.MA-04d.ticket_cents' => 50, 'madad.MA-04d.month_cents_all' => []]));
+
     $held = fn (): array => MadadCall::acrossPeople()->orderBy('created_at')->orderBy('capture_session_id')->pluck('held_cents')->all();
 
     it('holds once for a call, however many tickets it gets', function () use ($held): void {

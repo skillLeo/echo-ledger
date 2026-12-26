@@ -226,14 +226,16 @@ final class ClientWorkspace
      * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
      * @param  array{input_tokens: int, output_tokens: int, model: string}  $worst
      * @param  Closure(): T  $call
+     * @param  (Closure(): void)|null  $may  throws when another limit is reached; asked before it is booked, in the same transaction
      * @return T
      */
-    public function spend(array $payer, string $purpose, array $worst, Closure $call): array
+    public function spend(array $payer, string $purpose, array $worst, Closure $call, ?Closure $may = null): array
     {
-        $row = DB::transaction(function () use ($payer, $purpose, $worst): UsageLedgerEntry {
+        $row = DB::transaction(function () use ($payer, $purpose, $worst, $may): UsageLedgerEntry {
             // One request of a workspace at a time is checked and booked.
             Workspace::query()->whereKey($payer['workspace'])->lockForUpdate()->first();
             $this->assertCanSpend($payer['workspace']);
+            $may === null ?: $may();
 
             return $this->charge($payer, $purpose, $worst);
         });

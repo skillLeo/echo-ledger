@@ -59,11 +59,12 @@ final readonly class OldCalls
         $failed = [];
         $waitsFor = null;
         foreach ($this->door->howFar() as ['state' => $state, 'reason' => $reason, 'calls' => $calls]) {
-            // Corrected words are looked at again by code: the call was read. Without a day it was never asked for.
+            // Corrected words are looked at again by code: the call was read. Without a day it was never asked for. One that has cost
+            // what a call may cost is not offered again, so it is not named here either: in the list of sources it stands as unread.
             if (in_array($state, ['waiting', 'reading'], true) && $reason !== 'edited') {
                 $waiting += $calls;
                 $waitsFor = ['money' => 'credits', 'key' => 'ai'][$reason] ?? $waitsFor;
-            } elseif ($state === 'failed' && $reason !== 'stopped') {
+            } elseif ($state === 'failed' && ! in_array($reason, ['stopped', 'limit'], true)) {
                 $why = self::WHY[$reason] ?? 'try_again';
                 $failed[$why] = ($failed[$why] ?? 0) + $calls;
             } elseif ($state !== 'failed' && $reason !== 'date') {
@@ -77,7 +78,7 @@ final readonly class OldCalls
 
         return [
             'price' => ReadForFacts::priceFor($unread),
-            'offer' => $refusal !== null || $asked ? null : self::offer($unread, $left),
+            'offer' => $refusal !== null || $asked ? null : self::offer($unread, $this->pays()),
             'credits_left_usd' => $left,
             'left_out' => $this->leftOut(),
             'done' => $done,
@@ -116,7 +117,7 @@ final readonly class OldCalls
         if ($this->asksAlready() || ($unread === [] && $this->shown()['waiting'] > 0)) {
             return;
         }
-        $offer = self::offer($unread, $this->left());
+        $offer = self::offer($unread, $this->pays());
         if ($offer === null || $calls > $offer['calls'] || $this->reading->readOld($this->file, $this->person, $usd, $calls) === null) {
             throw $this->priceChanged($offer);
         }
@@ -182,7 +183,18 @@ final readonly class OldCalls
     /** Why no call of this file can be read now, or null. The words are for the person. */
     private function refusal(): ?ApiError
     {
-        return $this->credits->whyNot($this->file, 'AI notes are off for this project. Turn them on to read its calls.');
+        $why = $this->credits->whyNot($this->file, 'AI notes are off for this project. Turn them on to read its calls.');
+        $newest = array_slice(array_column($this->door->unreadCalls(), 'ms'), 0, 1);
+        // The credits pay the newest call, and Madad's own month does not: nobody is told that credits are missing.
+        $isMonth = $why === null && $newest !== [] && self::offer($newest, $this->left()) !== null && self::offer($newest, $this->pays()) === null;
+
+        return $isMonth ? new ApiError(403, 'ai_budget_reached', Spending::USED_UP) : $why;
+    }
+
+    /** What the credits and Madad's own month (Spending) both hold, in USD. */
+    private function pays(): float
+    {
+        return min($this->left(), $this->credits->ofMonth($this->file));
     }
 
     /**

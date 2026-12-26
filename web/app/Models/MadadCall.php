@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $client_id the file chosen for the call
  * @property int $file_version which choice of a file it is, from 1
  * @property int $held_cents US cents held back for it, while it may still spend them
+ * @property int|null $live_cents the most its checks can have cost, by all its tickets; null before 28 December 2026
  * @property Carbon|null $ticket_ends_at when its newest ticket runs out
  * @property int $checks_came one bit for each check that came in it, 0 again a day after its last ticket (App\Services\Madad\CallNumbers)
  * @property int $checks_wrong one bit for each check that somebody called wrong in it, 0 again at the same time
@@ -41,12 +42,12 @@ class MadadCall extends Model
 
     public $incrementing = false;
 
-    protected $fillable = ['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'ticket_ends_at'];
+    protected $fillable = ['capture_session_id', 'workspace_id', 'user_id', 'tickets', 'rights', 'client_id', 'file_version', 'held_cents', 'live_cents', 'ticket_ends_at'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['tickets' => 'integer', 'rights' => 'array', 'file_version' => 'integer', 'held_cents' => 'integer', 'ticket_ends_at' => 'datetime',
+        return ['tickets' => 'integer', 'rights' => 'array', 'file_version' => 'integer', 'held_cents' => 'integer', 'live_cents' => 'integer', 'ticket_ends_at' => 'datetime',
             'checks_came' => 'integer', 'checks_wrong' => 'integer'];
     }
 

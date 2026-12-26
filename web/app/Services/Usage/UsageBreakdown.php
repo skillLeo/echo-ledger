@@ -45,6 +45,7 @@ final class UsageBreakdown
         'client_file' => 'Reading files',
         'client_call_facts' => 'Facts from calls',
         'client_paper_facts' => 'Facts from files',
+        'client_paper_pages' => 'Reading files',
         'client_call_sentences' => 'Sentences before a call',
         'live_captions' => 'Live captions',
         'dictation' => 'Dictation',

@@ -86,6 +86,7 @@ final class PaperReader
         private readonly PaperPrice $price,
         private readonly ClientWorkspace $workspace,
         private readonly Paying $paying,
+        private readonly ReadingCredits $credits,
         private readonly RecordingFiles $files,
         private readonly Saver $saver,
         private readonly SettingsRepository $settings,
@@ -153,7 +154,7 @@ final class PaperReader
             }
             $pay = function (array $worst, Closure $call) use ($file, &$isPaid): array {
                 try {
-                    $answer = $this->spend($file, $worst, $call);
+                    $answer = $this->paying->pages($file, $worst, $call);
                 } catch (Throwable $e) {
                     // It stays in the books although nobody can use it.
                     $isPaid = $isPaid || $e instanceof UnusableAnswer || PaidCall::lostOnTheWay($e);
@@ -252,10 +253,11 @@ final class PaperReader
     private function tooMuch(Client $file, int $pages, ?int $allowed): ?string
     {
         $budget = $this->workspace->budget((int) $file->workspace_id);
+        $left = min($budget['budget_usd'] - $budget['spent_usd'], $this->credits->ofMonth($file));
 
         return match (true) {
             $pages > ($allowed ?? PaperPrice::BY_ITSELF) => 'long',
-            PaperPrice::usd($pages) > $budget['budget_usd'] - $budget['spent_usd'] => 'money',
+            PaperPrice::usd($pages) > $left => 'money',
             default => null,
         };
     }
@@ -404,16 +406,6 @@ final class PaperReader
     private static function not(string $why): array
     {
         return ['why' => $why, 'lines' => [], 'sure' => static fn (): array => [], 'from' => 0, 'to' => 0, 'last' => true, 'missed' => false];
-    }
-
-    /**
-     * @param  array{input_tokens: int, output_tokens: int, model: string}  $worst
-     * @param  Closure(): array<string, mixed>  $call
-     * @return array<string, mixed>
-     */
-    private function spend(Client $file, array $worst, Closure $call): array
-    {
-        return $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => null], 'file', $worst, $call);
     }
 
     /** The file as it was sent, or the words of a pasted text. */

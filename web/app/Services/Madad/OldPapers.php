@@ -90,6 +90,9 @@ final readonly class OldPapers
         if ($price['usd'] <= $usd && $price['usd'] > $left) {
             throw new ApiError(409, 'not_enough_credits', 'You have :left of AI credits left this month. That is not enough for this.', values: ['left' => '$'.number_format($left, 2)]);
         }
+        if ($price['usd'] <= $usd) {
+            $this->credits->mustHold($this->file, $price['usd']);
+        }
         // One whose pages nobody counted has no price that anybody saw.
         if ($counting > 0 || $reading->readOld($this->file, $this->person, $usd, $papers) === null) {
             unset($price['counting']);

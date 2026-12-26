@@ -1549,7 +1549,7 @@ final class ProjectFacts
      */
     public function unreadCalls(): array
     {
-        $known = $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where('state', '!=', 'failed')->select('transcript_id')->whereNotNull('transcript_id');
+        $known = $this->rows(ClientFactSource::class)->whereNotNull('capture_session_id')->where(fn (Builder $q) => $q->where('state', '!=', 'failed')->orWhere('reason', 'limit'))->select('transcript_id')->whereNotNull('transcript_id');
 
         return array_values($this->rows(CaptureSession::class)->where('capture_sessions.status', SessionStatus::Completed)->whereNull('origin')
             ->join('transcripts', fn (JoinClause $join) => $join->on('transcripts.capture_session_id', '=', 'capture_sessions.id')

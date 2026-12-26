@@ -17,6 +17,7 @@ use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Spending;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -27,6 +28,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/madad_routes.php';
 require_once __DIR__.'/Support/reading_world.php';
+require_once __DIR__.'/Support/spending.php';
 
 /*
 | Old calls as a source (docs/MADAD_API.md, MM-15c): the price first, the yes to that very sum, how far the reading is, and
@@ -422,4 +424,18 @@ it('opens for the one who made the file and nobody else', function () {
     expect(fn () => OldCalls::of($w['client'], Fx::user())->read(1, 0.2))->not->toThrow(Throwable::class);
     // Asked for by somebody else, nothing waits.
     expect(ClientFactSource::query()->count())->toBe(0);
+});
+
+it('offers only what Madad\'s own month holds too, and never says that credits are missing when they are not', function () {
+    $w = oldCallsFile();
+    spendPlan($w['user'], (int) $w['client']->workspace_id, 'pro');
+    $two = ReadForFacts::priceFor(array_slice(array_column(readJobDoor($w)->unreadCalls(), 'ms'), 0, 2))['usd'];
+    expect(oldCallsAsk($w)->json('data.offer.calls'))->toBe(3);
+
+    spendBooked($w, 'client_paper_facts', 1000 - (int) round(100 * $two));
+    expect(oldCallsAsk($w)->assertJsonPath('data.off', null)->json('data.offer'))->toMatchArray(['calls' => 2, 'usd' => $two]);
+    spendBooked($w, 'client_paper_facts', (int) round(100 * $two) - 1);
+    oldCallsAsk($w)->assertJsonPath('data.offer', null)->assertJsonPath('data.off', ['code' => 'ai_budget_reached', 'message' => Spending::USED_UP]);
+    oldCallsAsk($w, '/read', ['calls' => 1, 'usd' => 0.5])->assertForbidden()->assertJsonPath('code', 'ai_budget_reached');
+    expect($this->model->asked)->toBe(0);
 });

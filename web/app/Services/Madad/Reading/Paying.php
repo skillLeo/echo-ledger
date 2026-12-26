@@ -6,14 +6,14 @@ namespace App\Services\Madad\Reading;
 
 use App\Models\Client;
 use App\Models\UsageLedgerEntry;
-use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\Spending;
 use Closure;
 
 /**
  * What stands before every question about the words of a finished call or a paper: the switch and the limits of Admin › AI in
- * calls, then the money of the month. One job at a time reads a source, so nobody else counts beside it.
+ * calls, then what one call and a month may cost (Spending), and the credits of the plan. One job at a time reads a source, so nobody else counts beside it.
  *
  * @phpstan-import-type Worst from FactModel
  */
@@ -22,7 +22,7 @@ final class Paying
     /** The row of AiSteps. */
     public const STEP = 'after_call';
 
-    public function __construct(private readonly AiSteps $steps, private readonly ClientWorkspace $workspace) {}
+    public function __construct(private readonly AiSteps $steps, private readonly ClientWorkspace $workspace, private readonly Spending $spending) {}
 
     /** Whether finished calls and papers are read at all now. */
     public function isOn(): bool
@@ -59,7 +59,31 @@ final class Paying
     {
         $ms = $this->mayTake($worst, 'client_'.$purpose, $recordingId);
 
-        return $this->workspace->spend(['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => $recordingId], $purpose, $worst, static fn (): array => $call($ms));
+        return $this->spend($file, $purpose, $recordingId, $worst, static fn (): array => $call($ms));
+    }
+
+    /**
+     * The pictures of a paper's pages are paid like its other questions. Their own switches and times stand with who asks them.
+     *
+     * @param  Worst  $worst
+     * @param  Closure(): array<string, mixed>  $call
+     * @return array<string, mixed>
+     */
+    public function pages(Client $file, array $worst, Closure $call): array
+    {
+        return $this->spend($file, 'paper_pages', null, $worst, $call);
+    }
+
+    /**
+     * @param  Worst  $worst
+     * @param  Closure(): array<string, mixed>  $call
+     * @return array<string, mixed>
+     */
+    private function spend(Client $file, string $purpose, ?string $recordingId, array $worst, Closure $call): array
+    {
+        $payer = ['user' => (int) $file->user_id, 'workspace' => (int) $file->workspace_id, 'client' => $file->id, 'session' => $recordingId];
+
+        return $this->workspace->spend($payer, $purpose, $worst, $call, may: fn () => $this->spending->check($payer, $worst));
     }
 
     /**
@@ -74,8 +98,7 @@ final class Paying
         $asked = $recordingId === null ? null : UsageLedgerEntry::query()->withoutGlobalScopes()->where(['capture_session_id' => $recordingId, 'use_case' => $useCase])->where('occurred_at', '>', now()->subDay())
             ->selectRaw('count(*) as asks, coalesce(sum(cost_usd), 0) as usd')->toBase()->first();
         [$asks, $cents] = [(int) ($asked->asks ?? 0), 100 * (float) ($asked->usd ?? 0)];
-        [$in, $out] = ClaudeClientAi::price($worst['model'], $worst['input_tokens']);
-        $next = ($worst['input_tokens'] * $in + $worst['output_tokens'] * $out) / 10_000;
+        $next = Spending::cents($worst);
         $may = $this->steps->ask(self::STEP, $asks, $cents, $next);
         if ($may !== null) {
             return (int) $may['timeout_ms'];

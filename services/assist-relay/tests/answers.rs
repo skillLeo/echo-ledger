@@ -494,8 +494,9 @@ async fn with_another_file_the_answers_of_the_first_one_go() {
 #[tokio::test]
 async fn a_late_search_and_one_that_was_stopped_leave_money_for_the_next() {
     let (relay, company) = world_with(1_000, 45).await;
+    // Of 75 cents 45 are for answers: the rest is kept for the checks.
     let ticket = CallClaims {
-        cents: Some(50),
+        cents: Some(75),
         ..claims(RIGHTS, CALL, "user-1")
     };
     let mut app = began(&relay, ticket).await;

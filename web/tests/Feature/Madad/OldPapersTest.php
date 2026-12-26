@@ -13,6 +13,7 @@ use App\Services\Madad\AiSteps;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
+use App\Services\Madad\Spending;
 use App\Services\SettingsRepository;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Security\Support\ApiClient;
@@ -20,6 +21,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/madad_routes.php';
 require_once __DIR__.'/Support/papers_to_say_yes_to.php';
+require_once __DIR__.'/Support/spending.php';
 
 /*
 | Papers that wait for a yes to their price (docs/MADAD_API.md, MM-03d): what each costs, the yes to that very sum, how far the
@@ -130,6 +132,17 @@ it('reads nothing for a yes to a paper that went between the price and the yes',
     'deleted' => [fn (array $w, ClientFile $paper) => app(ClientWorkspace::class)->deleteFile($paper)],
     'in another project' => [fn (array $w, ClientFile $paper) => $paper->forceFill(['client_id' => Client::factory()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id])->id])->save()],
 ]);
+
+it('says so when Madad\'s own month does not hold it, without a sum, and reads nothing', function () {
+    spendPlan($this->w['user'], (int) $this->w['client']->workspace_id, 'pro');
+    [$one, $two] = [yesPaper($this->w, 'One', 11), yesPaper($this->w, 'Two', 12)];
+    yesRun();
+    spendBooked($this->w, 'client_call_facts', 1000 - 34);
+    yesAsk($this->w, ['paper_ids' => [$one->id, $two->id], 'usd' => 0.69])->assertForbidden()->assertJson(['code' => 'ai_budget_reached', 'message' => Spending::TOO_MUCH]);
+    yesRun();
+    expect($this->model->asked)->toBe([])->and(Spending::TOO_MUCH)->not->toMatch('/[0-9$]/');
+    yesAsk($this->w, ['paper_ids' => [$one->id], 'usd' => 0.33])->assertStatus(202)->assertJson(['data' => ['waiting' => 1]]);
+});
 
 it('says so when the credits do not pay it, and reads nothing', function () {
     app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.34);
