@@ -19,9 +19,10 @@
 /* While the lines go up they lie a little lower than their place. That must not make the box longer. */
 .mdb-page { flex: none; overflow: visible clip; }
 /* One under the other as blocks. In a flex column the browser looks at every line again for each new word, also at those that
-   did not change; the row gap stays for stayPut.ts, which reads it. */
-.mdb-page > .mdw-lines { display: block; will-change: transform; }
-.mdb-page > .mdw-lines > * + * { margin-block-start: var(--mdw-between); }
+   did not change; the row gap stays for stayPut.ts, which reads it. Every line has the room above it, and the list takes the
+   first one back: with "* + *" Chromium works out the styles of all lines anew for each line that comes or goes. */
+.mdb-page > .mdw-lines { display: flow-root; margin-block-start: calc(var(--mdw-between) * -1); will-change: transform; }
+.mdb-page > .mdw-lines > * { margin-block-start: var(--mdw-between); }
 /* On a Mac they get no picture of their own: with 60 lines it is as high as many windows, and each word draws in it. Windows
    keeps it: there it also decides how the edges of the letters look. */
 [data-platform="macos"] .mdb-page > .mdw-lines { will-change: auto; }

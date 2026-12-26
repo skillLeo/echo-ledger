@@ -55,8 +55,10 @@ async function compare(page, call) {
   }
   for (const { id } of knows.lines) if (!call.reader.lines.has(id)) problems.push(`${id} is not in the call any more`);
   let count = 0;
-  for (const [name, list] of [["me", drawn.me], ["them", drawn.them]]) {
-    const wanted = lines.filter(({ side }) => (side === "me" ? "me" : "them") === name).slice(-DRAWN);
+  // In a narrow window, or when the person wants it so, both sides stand in one column.
+  const columns = drawn.all ? [["all", drawn.all]] : [["me", drawn.me], ["them", drawn.them]];
+  for (const [name, list] of columns) {
+    const wanted = lines.filter(({ side }) => name === "all" || (side === "me" ? "me" : "them") === name).slice(-DRAWN);
     const ids = list.map(({ id }) => id);
     count += ids.length;
     for (const { id, shown } of wanted) {
