@@ -11,6 +11,8 @@
 //! | `n<ms>` | always first: when `tick` is due, on the steady clock; `n-1`: nothing is due |
 //! | `w<line> <input>` | the words of a line, by the ear's own number of it (`KeptCall.heard`) |
 //! | `a<input>` | something else about the call (`KeptCall.app`) |
+//! | `s<ms> <language>` | the other people speak that language, not the one that was asked for: since then in the recording |
+//! | `o<ms>` | the language that was picked is not the one that is spoken, it seems: to be asked for as a hint only |
 //! | `b<place>` | the rules broke there. The streams go on and a new ear hears them: what follows tells the record so |
 //!
 //! A handle is an [`Ear`] that Kotlin made with `create` and gives back with `close`. Between the two one thread uses it.
@@ -21,6 +23,7 @@ use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use madad_core::names::{NameIn, NameList};
+use madad_ear::speaks::{Heard, Speaks};
 use madad_ear::{Channel, Engine, FirstEar};
 use madad_record::Input;
 use madad_record::input::Break;
@@ -47,6 +50,8 @@ pub struct Ear {
     everybody: bool,
     streams: Vec<Stream>,
     names: Option<Vec<NameIn>>,
+    /// Which language each side goes on in. It knows no words, so what breaks the ear does not break it.
+    speaks: Speaks,
     loudspeaker: bool,
     /// The highest number a line has: a new ear begins behind it.
     newest: u64,
@@ -57,7 +62,7 @@ impl Ear {
     /// `everybody`: the call has one track with all voices.
     pub fn new(everybody: bool) -> Self {
         let ear = Some(FirstEar::new(everybody));
-        Self { ear, everybody, streams: Vec::new(), names: None, loudspeaker: false, newest: 0, broke: 0 }
+        Self { ear, everybody, streams: Vec::new(), names: None, speaks: Speaks::default(), loudspeaker: false, newest: 0, broke: 0 }
     }
 
     /// The names of the call, as the record takes them (`{"in":"names","data":[…]}`). Anything else changes nothing.
@@ -75,6 +80,15 @@ impl Ear {
             self.names = Some(names);
         }
         answer
+    }
+
+    /// The languages the streams are asked for from here on, ours and theirs; empty: nobody knows it. `picked`: somebody
+    /// chose it for this call, so the engine keeps to it.
+    pub fn asked(&mut self, now: Now, me: &str, them: &str, picked: bool) -> String {
+        for (side, language) in [(Side::Me, me), (Side::Them, them)] {
+            self.speaks.asked(side, Some(language).filter(|language| !language.is_empty()), picked);
+        }
+        self.with(now, |_| Vec::new())
     }
 
     pub fn loudspeaker(&mut self, now: Now, on: bool) -> String {
@@ -136,16 +150,31 @@ impl Ear {
         let done = guarded(move || {
             let told = work(&mut ear);
             let text = answer(ear.due(), &told);
-            (ear, text)
+            (ear, text, told)
         });
         match done {
-            Ok((ear, text)) => {
+            Ok((ear, text, told)) => {
                 self.newest = ear.newest();
                 self.ear = Some(ear);
-                text
+                text + &guarded(|| self.languages(&told)).unwrap_or_default()
             }
             Err(place) => self.begin_again(&place, |old| old.another(now)),
         }
+    }
+
+    /// What the lines that ended just now say about the language of the call. Our user is heard in any language, and what
+    /// they read is theirs to say: of their side it only counts that the picked one is wrong.
+    fn languages(&mut self, told: &[Input]) -> String {
+        let mut text = String::new();
+        for input in told {
+            let Input::End(end) = input else { continue };
+            let _ = match self.speaks.line(end) {
+                Some(Heard::Speaks { lang, since_ms }) if end.side == Side::Them => writeln!(text, "s{since_ms} {lang}"),
+                Some(Heard::Open) => writeln!(text, "o{}", end.start_ms),
+                _ => Ok(()),
+            };
+        }
+        text
     }
 
     /// The broken ear is gone, and what it knew of the lines being spoken. The record ends those by itself; the streams
@@ -246,6 +275,21 @@ pub extern "system" fn Java_com_echoledger_mobile_madad_ear_EarLibrary_names<'a>
 ) -> JByteArray<'a> {
     let input = text(&env, &input);
     with(&env, handle, |ear| ear.names(now(steady_ms, rec_ms), &input))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_echoledger_mobile_madad_ear_EarLibrary_asked<'a>(
+    env: JNIEnv<'a>,
+    _: JClass<'a>,
+    handle: jlong,
+    steady_ms: jlong,
+    rec_ms: jlong,
+    me: JByteArray<'a>,
+    them: JByteArray<'a>,
+    picked: jboolean,
+) -> JByteArray<'a> {
+    let (me, them) = (text(&env, &me), text(&env, &them));
+    with(&env, handle, |ear| ear.asked(now(steady_ms, rec_ms), &me, &them, picked != 0))
 }
 
 #[unsafe(no_mangle)]
@@ -475,6 +519,71 @@ mod tests {
         assert!(ear.with(at(1_200), |_| panic!()).contains("\nb"));
         assert_eq!(ear.heard(at(1_500), Channel::System, 0, 0, &words("Shall", 900)), "n-1\n", "its unfinished words fight nobody's");
         assert!(ear.heard(at(1_600), Channel::System, 1, 1_000, &words("we", 200)).contains(r#""in":"words""#));
+    }
+
+    /// A line of the engine in `lang`, said at `ms`, and what the ear says about the language of the call.
+    fn language_after(ear: &mut Ear, side: Channel, ms: u64, lang: &str, conf: f64) -> Option<String> {
+        let words = ["one ", "two ", "three ", "four."];
+        let mut tokens: Vec<Value> = words
+            .iter()
+            .enumerate()
+            .map(|(at, word)| {
+                let from = 100 + 100 * at as u64;
+                serde_json::json!({"text": word, "start_ms": from, "end_ms": from + 90, "is_final": true, "language": lang, "confidence": conf})
+            })
+            .collect();
+        tokens.push(serde_json::json!({"text": "<end>", "is_final": true}));
+        let at = Now { steady_ms: ms + 900, rec_ms: ms + 900 };
+        let answer = ear.heard(at, side, 0, ms, &serde_json::json!({ "tokens": tokens }).to_string());
+        assert!(answer.contains(r#""in":"end""#), "{answer}");
+        answer.lines().find(|line| line.starts_with(['s', 'o'])).map(str::to_string)
+    }
+
+    fn both_sides() -> Ear {
+        let mut ear = Ear::new(false);
+        for side in [Channel::Mic, Channel::System] {
+            ear.opened(Now { steady_ms: 0, rec_ms: 0 }, side, 0, "soniox_rt_header");
+        }
+        ear
+    }
+
+    #[test]
+    fn they_go_on_in_another_language_and_it_is_told_once_since_its_first_line() {
+        let start = Now { steady_ms: 0, rec_ms: 0 };
+        let mut ear = both_sides();
+        assert_eq!(ear.asked(start, "en", "en", false), "n-1\n");
+        let said: Vec<_> = [("en", 1_000), ("ar", 3_000), ("ar", 5_000), ("ar", 7_000), ("ar", 9_000)]
+            .into_iter()
+            .map(|(lang, ms)| language_after(&mut ear, Channel::System, ms, lang, 0.98))
+            .collect();
+        assert_eq!(said, [None, None, None, Some("s3100 ar".to_string()), None]);
+        // Our user may speak what they like.
+        for ms in [11_000, 13_000, 15_000, 17_000] {
+            assert_eq!(language_after(&mut ear, Channel::Mic, ms, "ur", 0.98), None);
+        }
+    }
+
+    #[test]
+    fn a_picked_language_that_is_heard_badly_is_only_a_hint_from_then_on() {
+        let start = Now { steady_ms: 0, rec_ms: 0 };
+        let mut ear = both_sides();
+        ear.asked(start, "", "en", true);
+        let badly: Vec<_> = [1_000, 3_000, 5_000].into_iter().map(|ms| language_after(&mut ear, Channel::System, ms, "en", 0.4)).collect();
+        assert_eq!(badly, [None, None, Some("o5100".to_string())]);
+        ear.asked(start, "", "en", false);
+        let next: Vec<_> = [7_000, 9_000, 11_000].into_iter().map(|ms| language_after(&mut ear, Channel::System, ms, "ur", 0.98)).collect();
+        assert_eq!(next, [None, None, Some("s7100 ur".to_string())]);
+    }
+
+    #[test]
+    fn a_new_ear_still_knows_which_language_was_asked_for() {
+        let start = Now { steady_ms: 0, rec_ms: 0 };
+        let mut ear = both_sides();
+        ear.asked(start, "", "ar", false);
+        language_after(&mut ear, Channel::System, 1_000, "ur", 0.98);
+        assert!(ear.with(Now { steady_ms: 2_500, rec_ms: 2_500 }, |_| panic!()).contains("\nb"));
+        assert_eq!(language_after(&mut ear, Channel::System, 3_000, "ur", 0.98), None);
+        assert_eq!(language_after(&mut ear, Channel::System, 5_000, "ur", 0.98), Some("s1100 ur".to_string()));
     }
 
     #[test]
