@@ -36,8 +36,8 @@ final class AiRestBanner
                 ->danger()
                 ->icon(Heroicon::OutlinedExclamationTriangle)
                 ->description(($limit ? 'Raise the limit, or wait until it starts again. ' : 'Add credit in the Anthropic dashboard. ')
-                    .'Since '.self::time($open['since']).', last refused '.self::time($open['last_at']).'. '
-                    .'Views, notes, Ask, Get ready, reports, titles and screen descriptions stand still, and live help uses its second engine. '
+                    .'Started '.self::time($open['since']).', last refused '.self::time($open['last_at']).'. '
+                    .'Views, notes, Ask, Get ready, reports, titles and screen descriptions stand still, and live help uses its second engine where it has one. '
                     .'Recording, transcripts and captions go on. One question tries again every '.intdiv(AiRest::PAUSE_SECONDS, 60).' minutes; the first answer ends this.')
                 ->key('ai-rest')
                 ->extraAttributes(['data-ai-rest' => true, 'role' => 'alert'])

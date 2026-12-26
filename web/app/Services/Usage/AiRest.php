@@ -99,7 +99,7 @@ final class AiRest
      * @param  Closure(): T  $call
      * @return T
      *
-     * @throws AiResting when it was not sent, or was refused for the account
+     * @throws AiResting|Throwable AiResting when it was not sent, or was refused for the account; else what [$call] throws
      */
     public static function ask(Closure $call): mixed
     {

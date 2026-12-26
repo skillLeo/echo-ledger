@@ -49,6 +49,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.LibraryFilters
 import com.echoledger.mobile.core.LibraryQuery
 import com.echoledger.mobile.core.LibrarySort
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.data.CallNotesDto
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.FilingRuleDto
@@ -956,7 +957,7 @@ private fun MemoryTab(
         }
         EchoCard {
             if (w.brief.status == "failed") {
-                val paused = w.brief.error == com.echoledger.mobile.core.Problems.AI_PAUSED
+                val paused = w.brief.error == Problems.AI_PAUSED
                 Text(
                     stringResource(if (paused) R.string.v2_vm_ai_paused else R.string.v2_ws_brief_failed),
                     style = EchoV2.type.meta,
@@ -1205,7 +1206,7 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
 
                     "failed", "skipped" -> Text(
                         stringResource(
-                            if (note.error == com.echoledger.mobile.core.Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_notes_skipped
+                            if (note.error == Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_notes_skipped
                         ),
                         style = EchoV2.type.meta,
                         color = c.textSecondary
