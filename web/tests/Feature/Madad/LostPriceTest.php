@@ -175,3 +175,32 @@ it('asks about the lost price of a long call too, when the old one was read with
 
     expect(readJobSource($w)->state)->toBe('read')->and(lostPriceRows($w))->toBe(['garden 28000 offered', 'palms 1200 offered', 'garden 26000 offered waits']);
 });
+
+it('keeps the thing of a price that the person said is right, whatever is corrected in the old one', function (bool $hasYes) {
+    $said = $hasYes ? [...LOST_PRICE_TALK, 'them: Okay, agreed.'] : LOST_PRICE_TALK;
+    $w = lostPriceCall($said, $hasYes ? [...array_slice(LOST_PRICE_SAYS, 0, 2), [4, '26,000 riyals', 'garden', 5]] : LOST_PRICE_SAYS);
+    readJobDoor($w)->confirm(ClientFact::acrossPeople()->where('client_id', $w['client']->id)->where('proof_state', 'changed')->sole()->id);
+    $right = lostPriceRows($w);
+    expect($right)->toContain($hasYes ? 'garden 26000 agreed' : 'garden 26000 offered');
+
+    lostPriceCorrected($w, ['The fence is 28,000 riyals.', ...array_slice($said, 1)]);
+    expect(lostPriceRows($w))->toContain($hasYes ? 'garden 26000 agreed' : 'garden 26000 offered')->not->toContain('nothing 26000 accepted')->not->toContain('nothing 26000 offered');
+
+    lostPriceCorrected($w, $said);
+    expect(lostPriceRows($w))->toBe($right);
+})->with(['with a yes' => true, 'an offer' => false]);
+
+it('keeps a day that the person said is right, and that was kept before its hour had a half of the day, when a word of its line is corrected', function (string $now, array $value) {
+    $w = lostPriceCall(['The garden is 28,000 riyals.', 'We meet on 14 January at 7 pm in the big office.'], [[1, '28,000 riyals', 'garden']]);
+    $line = $w['transcript']->fresh()->segments[1];
+    $fact = ClientFact::acrossPeople()->where('client_id', $w['client']->id)->sole()->replicate()->forceFill(['fingerprint' => hash('sha256', 'an older reading'), 'topic_id' => null, 'kind' => 'date', 'status' => 'offered', 'verdict' => 'right', 'confirmed_at' => now(), 'segment_index' => 1,
+        'value' => ['kind' => 'date', 'value' => '14-1', 'time' => 420], 'quote' => $line['text'], 'quote_start' => 0, 'quote_end' => strlen($line['text']), 'start_ms' => $line['start_ms'], 'end_ms' => $line['end_ms']]);
+    $fact->save();
+
+    lostPriceCorrected($w, ['The garden is 28,000 riyals.', $now]);
+    $days = ClientFact::acrossPeople()->where('client_id', $w['client']->id)->where('kind', 'date')->where('proof_state', 'ok')->get();
+    expect($days->map(static fn (ClientFact $day): array => [$day->verdict, $day->value])->all())->toEqual([$value]);
+})->with([
+    'the same hour' => ['We meet on 14 January at 7 pm in the new office.', ['right', ['kind' => 'date', 'value' => '14-1', 'time' => 420]]],
+    'another hour' => ['We meet on 14 January at 8 pm in the new office.', [null, ['kind' => 'date', 'value' => '14-1', 'time' => 480, 'half' => 'pm']]],
+]);

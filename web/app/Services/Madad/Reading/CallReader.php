@@ -24,6 +24,7 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\PaidCall;
 use Closure;
 use DateTimeZone;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -144,7 +145,13 @@ final class CallReader
                 $claim = new Claim($claim->ref, $claim->quote, $claim->kind, $claim->status, topic: $claim->topic, topicWords: $claim->topicWords, yesRef: $yes?->ref, yesQuote: $yes === null ? null : (string) $fact['answer']['quote']);
                 $found = Gates::run($type, $lines, [$claim], $on)->facts[0] ?? null;
 
-                return $found === null ? null : [...$found->columns(), ...$columns($found), 'topic_id' => $claim->topic, 'changes' => $found->changes];
+                if ($found === null) {
+                    return null;
+                }
+                $says = [...$found->columns(), ...$columns($found), 'topic_id' => $claim->topic, 'changes' => $found->changes];
+
+                // A day that was kept before its hour had a half of the day is still the same one.
+                return isset($says['value']['half']) && Arr::except($says['value'], 'half') == $fact['value'] ? [...$says, 'value' => $fact['value']] : $says;
             });
         }
 

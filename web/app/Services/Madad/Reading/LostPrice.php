@@ -96,7 +96,7 @@ final readonly class LostPrice
     /**
      * After words of the call were corrected: "The garden is 28,000" was the fence. Then nothing says any more that the 26,000 is for the
      * garden, and alone it would be the price of the garden, sure, and nobody was asked. So it stands without a thing, until the
-     * words of the old price are back.
+     * words of the old price are back. What the person answered keeps its thing: they said so themselves.
      *
      * @param  list<FactRow>  $facts  as they were before
      * @param  array<string, array<string, mixed>|null>  $now  by the fact's id: what it says in the corrected words, or null
@@ -108,6 +108,7 @@ final readonly class LostPrice
     {
         $prices = array_filter($now, static fn (?array $one): bool => $one !== null && $one['kind'] === 'price' && isset($lines[$one['segment_index']]));
         $ofTopic = array_filter($prices, static fn (array $one): bool => isset($topics[$one['topic_id'] ?? '']));
+        $answered = array_column(array_filter($facts, static fn (array $fact): bool => array_any(['verdict', 'confirmed_at', 'closed_by', 'outcome', 'agreement_id', 'replaced_at'], static fn (string $by): bool => $fact[$by] !== null)), 'id', 'id');
         $had = static fn (array $one): bool => array_any($facts, static fn (array $fact): bool => $fact['kind'] === 'price' && $fact['topic_id'] === $one['topic_id'] && $fact['source']['line'] < $one['segment_index']);
         if (array_filter($ofTopic, $had) === []) {
             return $now;
@@ -116,7 +117,7 @@ final readonly class LostPrice
         $proven = array_filter(array_combine(array_keys($ofTopic), array_column(array_slice($said->where($lines)->claims, 0, count($ofTopic)), 'topic')) ?: []);
         foreach ($ofTopic as $id => $one) {
             $isBeside = array_any(array_intersect_key($ofTopic, $proven), static fn (array $other): bool => $other['topic_id'] === $one['topic_id'] && $other['segment_index'] < $one['segment_index']);
-            $now[$id] = isset($proven[$id]) || $isBeside || ! $had($one) ? $one : [...$one, 'topic_id' => null, 'changes' => null];
+            $now[$id] = isset($answered[$id]) || isset($proven[$id]) || $isBeside || ! $had($one) ? $one : [...$one, 'topic_id' => null, 'changes' => null];
         }
         // What stood without a thing meanwhile goes when the same words have theirs again.
         $place = static fn (array $one): array => [$one['segment_index'], $one['quote_start'], $one['value']];
