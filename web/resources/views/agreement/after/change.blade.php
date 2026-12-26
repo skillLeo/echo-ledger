@@ -96,7 +96,7 @@
                                 @if ($row['about'] !== '')
                                     <span class="k">{{ $row['about'] }}</span>
                                 @endif
-                                @include('agreement.after.pair', ['old' => $row['old'], 'new' => $row['new']])
+                                @include('agreement.after.both', ['old' => $row['old'], 'new' => $row['new']])
                             @endif
                             <button class="pen" form="edit" name="do" value="line:{{ $row['which'] }}" aria-label="{{ str_replace(':what', $row['about'] !== '' ? $row['about'] : $line['says'], $say('edit_line')) }}">@include('agreement.after.icon', ['icon' => 'pen'])</button>
                         </li>

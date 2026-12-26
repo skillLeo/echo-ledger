@@ -6,7 +6,8 @@
         var words = { again: @json($say('file_again')), big: @json($say('file_big')), many: @json($say('file_many')), comes: @json($say('file_comes')) };
         var most = {{ App\Services\ClientAi\ClientWorkspace::MAX_FILE_BYTES }}, room = {{ $mostFiles - $files->count() }}, to = @json($address.'/files?lang='.$language);
         function keep() { if (name) { edit.elements.name.value = name.value; } }
-        function say(text) { note.textContent = text; note.hidden = text === ''; }
+        // Not behind the bar with Send, which stays at the bottom of a phone.
+        function say(text) { note.textContent = text; note.hidden = text === ''; if (text !== '') { note.scrollIntoView({ block: 'center' }); } }
         function hold(event) { if (isBusy) { event.preventDefault(); say(words.comes); } }
         edit.addEventListener('submit', keep);
         [edit, page].forEach(function (form) { form.addEventListener('submit', hold); });
@@ -58,6 +59,7 @@
             if (files.length > room) { pick.value = ''; say(words.many); return; }
             isBusy = true;
             pick.disabled = true;
+            add.classList.add('rest-now');
             bar.hidden = false;
             say(words.comes);
             files.reduce(function (before, file) {
@@ -65,6 +67,7 @@
             }, Promise.resolve()).then(function () { return null; }, function (error) { return error && error.say ? error : { note: 'file_again', say: words.again }; }).then(function (missed) {
                 isBusy = false;
                 pick.disabled = false;
+                add.classList.remove('rest-now');
                 pick.value = '';
                 bar.hidden = true;
                 say(missed ? missed.say : '');

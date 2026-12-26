@@ -128,6 +128,24 @@ it('decides by what is in a file, not by its name', function (string $name, stri
     'a web page' => ['Page.html', '<p>Hello</p>', 'text/html'],
     'a program' => ['Setup.exe', "MZ\x90\x00", 'application/x-msdownload'],
     'nothing in it' => ['Empty.pdf', ''],
+    'a program in words that the browser calls a text' => ['run.bat', 'del everything', 'text/plain'],
+    'a script that the browser calls a text' => ['open me.js', 'alert(1)', 'text/plain'],
+    'a web page that the browser calls a picture' => ['Page.html', 'words', 'image/png'],
+]);
+
+it('gives a file the ending of what is in it', function (string $name, string $type, string $bytes, string $kept): void {
+    $token = pageLink(pageWorld());
+    $code = pageForm(pageGet($token))['code'];
+    $id = fileStart($token, $code, $name, $bytes, ['type' => $type])->assertOk()->json('id');
+    filePart($token, $code, $id, 0, $bytes)->assertOk()->assertJson(['missing' => []]);
+
+    expect(fileRow($id)->name)->toBe($kept)->and(fileRow($id)->getRawOriginal('name'))->not->toContain('Plan');
+})->with([
+    'the right one' => ['Plan.PDF', '', FILE_PDF, 'Plan.PDF'],
+    'one of two for the same kind' => ['Plan.jpeg', '', "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00", 'Plan.jpeg'],
+    'a text that calls itself a PDF' => ['Plan.pdf', '', 'Only words', 'Plan.txt'],
+    'none, as a phone sends it' => ['Plan', 'application/pdf', FILE_PDF, 'Plan.pdf'],
+    'a dot and nothing' => ['Plan.bat.', 'text/plain', 'Only words', 'Plan.bat.txt'],
 ]);
 
 it('takes the kinds that Request files take', function (string $name, Closure $bytes, string $mime): void {

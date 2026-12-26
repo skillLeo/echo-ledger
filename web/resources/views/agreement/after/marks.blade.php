@@ -3,7 +3,7 @@
     @foreach ($marks->all() as $mark)
         <li{!! $canEdit ? ' class="can"' : '' !!}>
             <span class="k">{{ $mark['kind'] === 'add' ? implode(' · ', array_filter([$say('new_line'), $mark['about']])) : ($mark['kind'] === 'pick' ? implode(' · ', array_filter([$say('your_pick'), $mark['about']])) : $mark['about']) }}</span>
-            @include('agreement.after.pair', ['old' => $mark['old'], 'new' => $mark['new']])
+            @include('agreement.after.both', ['old' => $mark['old'], 'new' => $mark['new']])
             @if ($mark['kind'] === 'remove')
                 <span class="s">{{ $say('line_goes') }}</span>
             @endif

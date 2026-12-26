@@ -1611,8 +1611,7 @@ back: sent twice it takes nothing more away, and when they answered again since,
 | `429` | 20 answers came through this link within 24 hours or 60 in all, or 200 to this page through every link together, in every version. The first 5 of each link always pass, so nobody uses up the answers of another person. The page says to write to the owner, who can still change it; a new link starts at 0 |
 
 - **Its steps are pages from the server** and work without a script: `?step=yes` one last look with the name, `?step=no` the
-  reasons, `?step=change` a field for what is different (saved as a `no` with `not what we said`, until AG-08), `?step=done` what
-  comes next. A step that is not theirs to take shows the page to read. `pick[<question>]=<number>` is an offered answer they
+  reasons, `?step=change` their list of changes (AG-08 below), `?step=done` what comes next. A step that is not theirs to take shows the page to read. `pick[<question>]=<number>` is an offered answer they
   picked and did not confirm yet.
 - **A yes is only for what was read.** Buttons and links carry `seen`, the first 16 signs of the fingerprint. When another version
   came meanwhile, the page to read comes back with "This has changed since you opened it", never a sheet, also when the press
@@ -1654,3 +1653,47 @@ app(AgreementLinks::class)->sentAgain($link); // a message with it went out agai
 
 `make` for somebody who is on the page but not among those who must answer gives a link to read. While a new version of an
 agreement waits for its owner's signature, its links answer `404`.
+
+## AG-08
+
+What the other person changes on a page after a call, and the files they add. Same address, same switch `md_page`, same lock.
+
+| Address | What it does |
+|---|---|
+| `GET /m/a/{key}?step=change` | Their list of changes, then the page with them in it: a pencil on every line |
+| `GET /m/a/{key}?edit=<n>` | The line with the number `n` (from 0) with a field for each part of its value. From the pencils of the page to read |
+| `POST /m/a/{key}` with `do` | The next step (below). Saves nothing, so it takes no `answer` |
+| `POST /m/a/{key}` with `answer=changes` | Sends the list with their name. Also takes `files`: the ids of at most 3 files, with commas |
+| `POST /m/a/{key}/files` | A file begins, or one of its parts. Only the page's own script comes here |
+
+| `do` | What it shows next |
+|---|---|
+| `line:<n>`, `new` | The sheet of a line, or of a new one |
+| `put:<n>`, `put:` | The list with what they typed in `f[…]`: `why` (`said`: we said something else in the call; `want`: I want it different), `money`, `unit`, `percent`, `date`, `time`, `text`, `only_if[]` (ids of other changes), for an open question `offer` (its number, `other`, `open`), for a new line `group` and `who`. Something missing or not clear: `422`, the sheet again with all they typed and one sentence |
+| `out:<n>` | The list, with this line taken away from the page |
+| `drop:<id>`, `unpick:<n>` | The list without this change, and without those that were only for it (the page says so) |
+| `file:<ids>`, `nofile:<id>` | The list with these files, or without one. A file that was not sent is erased at once |
+| `list`, `question` | The list as it is; the sheet for a question to the owner |
+
+- **The list is saved nowhere until it is sent.** It travels in the form (`changes`, `picks`, `files`, `name`), never in an address.
+  At most 20 changes, 500 letters each, 64 KB in all, one for each line. What they sent before is where the next list begins; the
+  newest one that was sent is the one that counts.
+- **A value stays a value.** A line with an amount, a percent or a day takes only another one of these, typed in fields and never
+  read out of words. A number with a currency, a percent, or a day such as "tomorrow" in words is refused with a sentence that says
+  where to put it. Other words are a new line or a question.
+- **A question is a question.** It is saved as `no` with the reason `talk first`, never as a change.
+- **What they type is only text**: escaped on every page, never an order to anything.
+- **Files are never read**, so none can change a line. They are checked as those of a request link (`App\Services\Sharing\RequestLinks`):
+  PDF, Word (`.docx`), text, PNG, JPEG, WebP by what is in them, 20 MB each. A wrong ending is refused, and a file is stored with the
+  ending of what it really is. No Excel yet: a request link takes none either.
+- **A file begins** with `code`, `name`, `type`, `size` and `sha256` in the form, and answers `{"id", "part_bytes", "missing": [0, 1, …]}`.
+  Each part comes as raw bytes with `Upload-Code`, `Upload-Id`, `Upload-Chunk-Index` and `Upload-Chunk-Sha256` in the headers and
+  gets the same answer; with nothing missing the file is whole. The same file once more goes on where it stopped. `422` has
+  `note` and `say`, the sentence in the reader's language.
+- **Kept encrypted** at `page-files/`, one row each (`client_agreement_files`), counted in the storage of the page's owner from the
+  first moment. With their storage full the page says only that no more files can be added; the changes can still be sent. At most 9
+  files of one person on a page, 30 new ones a day through a link.
+- **Sent with the answer or not at all**: `press` in the row is the press of the answer (`answerOf($person)['press']`). When the changes
+  are sent again, the files in the list go along to the new press. One that was picked and not sent is erased after 48 hours.
+  They go with the project, and into the owner's export.
+- Without a script the page has no button for files, and all the rest works.

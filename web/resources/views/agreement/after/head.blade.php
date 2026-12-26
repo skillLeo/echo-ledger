@@ -127,7 +127,7 @@
         .page > main:not(.changes) .open .has-pen > .pen, .behind .open .has-pen > .pen { top: 0; margin-top: -8px; }
         [dir="rtl"] .open .has-pen > .pen, [dir="rtl"] .not_included .has-pen > .pen, [dir="rtl"] .terms .has-pen > .pen { right: auto; left: -8px; }
         .changes .has-pen > .pen { background: var(--tint); }
-        .pair { display: block; }
+        .both { display: block; }
         del, ins { display: table; margin: 3px 0; padding: 1px 9px; border-radius: 8px; font-weight: 600; text-decoration-thickness: 1.5px; }
         del { background: var(--badb); color: var(--bad); }
         ins { background: var(--okb); color: var(--ok); text-underline-offset: 4px; }
@@ -157,7 +157,11 @@
         .files .btn input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; font-size: 1rem; cursor: pointer; }
         .files .btn:focus-within { outline: 3px solid var(--acc); outline-offset: 2px; }
         .files .t2, .files .note { margin: 8px 0 0; }
-        .files progress { display: block; width: 100%; height: 8px; margin-top: 8px; accent-color: var(--acc); }
+        .files .btn.rest-now { opacity: .55; }
+        .files progress { display: block; width: 100%; height: 10px; margin-top: 10px; border: 0; border-radius: 5px; background: var(--raised); color: var(--acc); overflow: hidden; -webkit-appearance: none; appearance: none; }
+        .files progress::-webkit-progress-bar { background: var(--raised); }
+        .files progress::-webkit-progress-value { background: var(--acc); }
+        .files progress::-moz-progress-bar { background: var(--acc); }
         .changes > .asks > .btn, .changes form > .btn { margin-top: 10px; }
         .send { margin: 14px -16px 0; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--card); }
         .send .t2 { margin-top: 8px; }
@@ -253,7 +257,7 @@
             .two > .asks { grid-column: 2; grid-row: 1; }
             .two > .whole { grid-column: 1; grid-row: 1; margin: 0; padding: 26px 32px 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: 0 14px 40px var(--sh); }
             .two h1 { font-size: 1.5rem; }
-            .price_dates .pair { grid-column: 2; }
+            .price_dates .both { grid-column: 2; }
             .send { margin: 14px 0 0; border: 1px solid var(--line); border-radius: 16px; }
             .over { justify-content: center; padding: 48px 0; }
             .sheet { max-width: 520px; padding: 24px 28px 28px; border: 0; border-radius: 24px; }

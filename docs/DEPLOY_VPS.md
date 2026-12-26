@@ -126,7 +126,7 @@ php artisan recordings:check-storage
 Moving existing files: keep the keys, and leave the unfinished upload parts out (they are not encrypted):
 
 ```
-rclone copy storage/app/private/recordings remote:<bucket> --exclude "parts/**" --exclude "request-parts/**"
+rclone copy storage/app/private/recordings remote:<bucket> --exclude "parts/**" --exclude "request-parts/**" --exclude "page-file-parts/**"
 ```
 
 Run it once while the site works, once more after setting the site to maintenance, then switch `RECORDINGS_DRIVER` and

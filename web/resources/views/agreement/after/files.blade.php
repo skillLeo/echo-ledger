@@ -18,8 +18,8 @@
         @if ($canEdit)
             @if ($files->count() < $mostFiles)
                 <label class="btn" id="attach" hidden>@include('agreement.after.icon', ['icon' => 'plus'])<span>{{ $say('add_file') }}</span><input id="file" type="file" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" aria-describedby="file-rules"></label>
+                <p class="t2" id="file-rules">{{ $say('file_rules') }}</p>
             @endif
-            <p class="t2" id="file-rules">{{ $say('file_rules') }}</p>
             <progress id="file-bar" max="1" value="0" hidden aria-label="{{ $say('file_comes') }}"></progress>
             <p class="note" id="file-note" role="status" hidden></p>
         @endif

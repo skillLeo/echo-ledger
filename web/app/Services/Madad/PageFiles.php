@@ -18,7 +18,6 @@ use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -66,7 +65,8 @@ final class PageFiles
     public function start(ClientAgreementLink $link, PageOnLink $page, string $name, string $type, int $size, string $sha256): ClientAgreementFile
     {
         $name = RequestLinks::fileName(mb_scrub($name));
-        $mime = RequestLinks::documentType($name, $type);
+        // What the browser calls it helps only a name without an ending. A wrong ending is no file for here, whatever it is called.
+        $mime = RequestLinks::documentType($name, self::endingOf($name) === '' ? $type : null);
         if ($mime === null || $size < 1) {
             throw new NotClear('file_kind');
         }
@@ -257,7 +257,8 @@ final class PageFiles
             }
             $this->store->encryptInto($plain, $path, $file->id);
             // Taken out or swept in the same moment: then nothing of it stays.
-            $isKept = ClientAgreementFile::acrossPeople()->whereKey($file->id)->whereNull('path')->update(['path' => $path, 'mime' => $mime, 'updated_at' => Carbon::now()]) === 1;
+            $isKept = DB::transaction(fn (): bool => ClientAgreementFile::acrossPeople()->whereKey($file->id)->whereNull('path')->lockForUpdate()->first()
+                ?->update(['path' => $path, 'mime' => $mime, 'name' => self::named($file->name, $mime)]) === true, attempts: 3);
         } catch (NotClear $notClear) {
             throw $notClear;
         } catch (Throwable $e) {
@@ -273,6 +274,22 @@ final class PageFiles
         $this->store->eraseFolder($file->partsFolder());
 
         return [];
+    }
+
+    /** [$name] with the ending of what the file really is, so nobody gets a program that calls itself a text, or a text that calls itself a PDF. */
+    private static function named(string $name, string $mime): string
+    {
+        $ending = self::endingOf($name);
+        if ((RequestLinks::DOCUMENTS[$ending] ?? null) === $mime) {
+            return $name;
+        }
+
+        return rtrim($ending === '' ? $name : mb_substr($name, 0, -mb_strlen($ending)), '.').'.'.array_search($mime, RequestLinks::DOCUMENTS, true);
+    }
+
+    private static function endingOf(string $name): string
+    {
+        return strtolower(pathinfo($name, PATHINFO_EXTENSION));
     }
 
     private static function pathOf(ClientAgreementFile $file): string

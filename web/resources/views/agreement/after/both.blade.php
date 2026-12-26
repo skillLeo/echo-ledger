@@ -1,4 +1,4 @@
-<span class="pair">
+<span class="both">
     @if ($old !== '')
         <del><span class="hear">{{ $say('before') }}: </span><i aria-hidden="true">&minus;</i> {{ $old }}</del>
     @endif
