@@ -20,7 +20,7 @@ function costLine(string $step, mixed $answer, array $fields = []): string
 }
 
 /** @param  array<string, mixed>  $usage */
-function claudeAnswer(array $usage, string $model = 'claude-haiku-5-5'): array
+function costAnswer(array $usage, string $model = 'claude-haiku-5-5'): array
 {
     return ['type' => 'message', 'model' => $model, 'content' => [['type' => 'text', 'text' => 'Made up.']], 'usage' => $usage];
 }
@@ -74,7 +74,7 @@ function costTable(array $lines, ?string $engines = null): array
 
 it('prices a model as the ledger does, also above the long-prompt limit', function (string $model, int $cached) {
     $tokens = ['input' => 1_003, 'cached' => $cached, 'written' => 77, 'output' => 251];
-    $answer = claudeAnswer(['input_tokens' => 1_003, 'cache_read_input_tokens' => $cached, 'cache_creation_input_tokens' => 77, 'output_tokens' => 251], $model);
+    $answer = costAnswer(['input_tokens' => 1_003, 'cache_read_input_tokens' => $cached, 'cache_creation_input_tokens' => 77, 'output_tokens' => 251], $model);
     $row = callCosts([costLine('first_look', $answer)])->rows()[0];
     expect($row['micros'])->toBe(Pricing::cost($model, $tokens))->toBeGreaterThan(0)
         ->and($row['tokens'])->toBe($tokens)->and($row['model'])->toBe($model)->and($row['short'])->toBeFalse();
@@ -108,7 +108,7 @@ it('gives the sums that were worked out by hand', function (string $model, int $
 ]);
 
 it('has no price of its own: a new price in a list is the new price here', function () {
-    $lines = [costLine('first_look', claudeAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0])), json_encode(['call' => 1, 'step' => 'ear_1', 'model' => 'soniox', 'sound_s' => 3600])];
+    $lines = [costLine('first_look', costAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0])), json_encode(['call' => 1, 'step' => 'ear_1', 'model' => 'soniox', 'sound_s' => 3600])];
     config(['assist.models.claude-haiku-5-5' => ['price' => ['input' => 7.0, 'cache_write' => 0, 'cache_read' => 0, 'output' => 0]]]);
     app(SettingsRepository::class)->set('budget.prices', ['soniox' => ['game_translate' => 3.5, 'live_captions' => 1.25]]);
     expect(array_column(callCosts($lines)->rows(), 'micros'))->toBe([3_500_000, 7_000_000])
@@ -144,7 +144,7 @@ it('takes nothing for a count that is none', function (mixed $answer) {
 
 it('bills every attempt at its own model', function () {
     $one = ['input_tokens' => 1_000_000, 'output_tokens' => 0];
-    $costs = callCosts([costLine('sentence', claudeAnswer([...$one, 'iterations' => [$one, [...$one, 'model' => 'claude-haiku-5-5']]], 'claude-haiku-5-5'), ['model' => 'claude-opus-5-5'])]);
+    $costs = callCosts([costLine('sentence', costAnswer([...$one, 'iterations' => [$one, [...$one, 'model' => 'claude-haiku-5-5']]], 'claude-haiku-5-5'), ['model' => 'claude-opus-5-5'])]);
     $none = ['cached' => 0, 'written' => 0, 'output' => 0];
     expect($costs->rows()[0]['micros'])->toBe(Pricing::cost('claude-opus-5-5', ['input' => 1_000_000, ...$none]) + Pricing::cost('claude-haiku-5-5', ['input' => 1_000_000, ...$none]))
         ->and($costs->rows()[0]['model'])->toBe('claude-opus-5-5')->and($costs->rows()[0]['tokens']['input'])->toBe(2_000_000);
@@ -167,7 +167,7 @@ it('prices a judge from the engines\' list, and never says that a model without 
     expect(callCosts([$judge])->rows()[0]['micros'])->toBe(225)->and(callCosts([$dated])->rows()[0]['micros'])->toBe(1_200)
         ->and(gapsOf(callCosts([$dated], false)))->toBe(['price']);
     config(['assist.models.claude-haiku-5-5.price' => ['input' => 0, 'cache_write' => 0, 'cache_read' => 0, 'output' => 0]]);
-    expect(gapsOf(callCosts([costLine('first_look', claudeAnswer(['input_tokens' => 9, 'output_tokens' => 9]))])))->toBe(['price']);
+    expect(gapsOf(callCosts([costLine('first_look', costAnswer(['input_tokens' => 9, 'output_tokens' => 9]))])))->toBe(['price']);
 });
 
 /** Today's price list without what it did not always have: fast mode, the cache of an hour and the price of a search. */
@@ -187,12 +187,12 @@ it('says at least, and why, when the bill is higher than the sum', function (mix
     [$code, $said] = costTable([costLine('sentence', $answer, $fields), '{"call":1,"length_s":60}']);
     expect($code)->toBe(0)->and($said)->toContain('at least ', CallCosts::GAPS[$gap]);
 })->with([
-    'a model no list has' => [claudeAnswer(['input_tokens' => 9, 'output_tokens' => 9], 'claude-made-up-9'), ['model' => 'claude-made-up-9'], 'price'],
-    'another model answered' => [claudeAnswer(['input_tokens' => 9, 'output_tokens' => 9], 'claude-made-up-9'), ['model' => 'claude-opus-5-5'], 'price'],
+    'a model no list has' => [costAnswer(['input_tokens' => 9, 'output_tokens' => 9], 'claude-made-up-9'), ['model' => 'claude-made-up-9'], 'price'],
+    'another model answered' => [costAnswer(['input_tokens' => 9, 'output_tokens' => 9], 'claude-made-up-9'), ['model' => 'claude-opus-5-5'], 'price'],
     'no counts' => [['content' => []], ['model' => 'claude-opus-5-5'], 'counts'],
-    'fast mode, which our list has no price for' => [claudeAnswer(['input_tokens' => 9, 'output_tokens' => 9, 'speed' => 'fast'], 'claude-opus-5-5'), [], 'fast'],
-    'a cache for an hour' => [claudeAnswer(['input_tokens' => 9, 'cache_creation_input_tokens' => 600, 'cache_creation' => ['ephemeral_1h_input_tokens' => 600], 'output_tokens' => 9], 'claude-opus-5-5'), [], 'hour'],
-    'a web search' => [claudeAnswer(['input_tokens' => 9, 'output_tokens' => 9, 'server_tool_use' => ['web_search_requests' => 1]], 'claude-opus-5-5'), [], 'search'],
+    'fast mode, which our list has no price for' => [costAnswer(['input_tokens' => 9, 'output_tokens' => 9, 'speed' => 'fast'], 'claude-opus-5-5'), [], 'fast'],
+    'a cache for an hour' => [costAnswer(['input_tokens' => 9, 'cache_creation_input_tokens' => 600, 'cache_creation' => ['ephemeral_1h_input_tokens' => 600], 'output_tokens' => 9], 'claude-opus-5-5'), [], 'hour'],
+    'a web search' => [costAnswer(['input_tokens' => 9, 'output_tokens' => 9, 'server_tool_use' => ['web_search_requests' => 1]], 'claude-opus-5-5'), [], 'search'],
     'no answer in time' => [['error' => 'timeout'], ['model' => 'claude-opus-5-5', 'ms' => 1200], 'lost'],
 ]);
 
@@ -200,19 +200,19 @@ it('takes the prices of fast mode, of the one-hour cache and of a search as soon
     config(['assist.models.claude-opus-5-5' => ['price' => ['input' => 4, 'cache_write' => 5, 'cache_write_1h' => 8, 'cache_read' => 0.2, 'output' => 20],
         'fast' => ['input' => 8, 'cache_write' => 10, 'cache_write_1h' => 16, 'cache_read' => 0.4, 'output' => 40]], 'assist.web_search' => 10]);
     $usage = ['input_tokens' => 1_000, 'cache_read_input_tokens' => 20_000, 'cache_creation_input_tokens' => 1_000, 'output_tokens' => 100];
-    $row = fn (string $step, array $more): array => callCosts([costLine($step, claudeAnswer([...$usage, ...$more], 'claude-opus-5-5'))])->rows()[0];
+    $row = fn (string $step, array $more): array => callCosts([costLine($step, costAnswer([...$usage, ...$more], 'claude-opus-5-5'))])->rows()[0];
     $hour = ['cache_creation' => ['ephemeral_1h_input_tokens' => 1_000]];
     expect($row('sentence', []))->toMatchArray(['micros' => 15_000, 'fast' => 30_000, 'short' => false])
         ->and($row('sentence', ['speed' => 'fast']))->toMatchArray(['micros' => 30_000, 'fast' => 30_000, 'short' => false])
         ->and($row('sentence', $hour))->toMatchArray(['micros' => 18_000, 'fast' => 36_000, 'short' => false])
         ->and($row('answer', ['server_tool_use' => ['web_search_requests' => 2]]))->toMatchArray(['micros' => 35_000, 'fast' => null, 'short' => false]);
     config(['assist.models.claude-haiku-5-5.long_context.cache_write_1h' => 1.0]);
-    expect(callCosts([costLine('first_look', claudeAnswer(['input_tokens' => 0, 'cache_creation_input_tokens' => 200_000, 'cache_creation' => ['ephemeral_1h_input_tokens' => 200_000], 'output_tokens' => 0]))])->rows()[0]['micros'])->toBe(200_000);
+    expect(callCosts([costLine('first_look', costAnswer(['input_tokens' => 0, 'cache_creation_input_tokens' => 200_000, 'cache_creation' => ['ephemeral_1h_input_tokens' => 200_000], 'output_tokens' => 0]))])->rows()[0]['micros'])->toBe(200_000);
 });
 
 it('shows what fast mode would add, for What to say alone', function () {
     shortPriceList();
-    $lines = ['{"call":1,"length_s":3600}', costLine('sentence', claudeAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0], 'claude-opus-5-5')), costLine('after_call', claudeAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0], 'claude-opus-5-5'))];
+    $lines = ['{"call":1,"length_s":3600}', costLine('sentence', costAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0], 'claude-opus-5-5')), costLine('after_call', costAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0], 'claude-opus-5-5'))];
     expect(costTable($lines)[1])->toMatch('/What to say .*\| 4\.000 +\| no price in the list /')->toMatch('/Together .*\| 8\.000 +\| +\|/');
     config(['assist.models.claude-opus-5-5.fast' => ['input' => 8, 'cache_write' => 10, 'cache_read' => 0.4, 'output' => 40]]);
     expect(costTable($lines)[1])->toMatch('/What to say .*\| 4\.000 +\| 8\.000 /')->toMatch('/Reading a finished .*\| 4\.000 +\| +\|/')->toMatch('/Together .*\| 8\.000 +\| 12\.000 /');
@@ -234,18 +234,18 @@ it('counts an answer that was refused as none, for nothing', function () {
 });
 
 it('says when the cache is not read', function () {
-    $ask = fn (int $cached, int $input = 900, int $call = 1): string => costLine('first_look', claudeAnswer(['input_tokens' => $input, 'cache_read_input_tokens' => $cached, 'output_tokens' => 9]), ['call' => $call]);
+    $ask = fn (int $cached, int $input = 900, int $call = 1): string => costLine('first_look', costAnswer(['input_tokens' => $input, 'cache_read_input_tokens' => $cached, 'output_tokens' => 9]), ['call' => $call]);
     expect(callCosts([$ask(0), $ask(700), $ask(0, 900, 2)])->cold())->toBe([])          // the first request of a call fills it
         ->and(callCosts([$ask(0, 300), $ask(0, 300)])->cold())->toBe([])                 // too short to be kept
         ->and(callCosts([$ask(0), $ask(0), $ask(700)])->cold())->toBe([['step' => 'First look', 'model' => 'claude-haiku-5-5', 'times' => 1, 'of' => 2]]);
     expect(costTable([$ask(0), $ask(0)])[1])->toContain('1 of 1 later requests read nothing from the cache');
     // A question to the web carries no file. When it writes one into the cache all the same, it counts.
-    $web = fn (int $written): string => costLine('answer', claudeAnswer(['input_tokens' => 9_000, 'cache_creation_input_tokens' => $written, 'output_tokens' => 9]));
+    $web = fn (int $written): string => costLine('answer', costAnswer(['input_tokens' => 9_000, 'cache_creation_input_tokens' => $written, 'output_tokens' => 9]));
     expect(callCosts([$web(0), $web(0)])->cold())->toBe([])->and(callCosts([$web(700), $web(700)])->cold())->toHaveCount(1);
 });
 
 it('shows an hour from the calls whose length is known', function () {
-    $ask = fn (int $call, int $times): string => costLine('translation', claudeAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0]), ['call' => $call, 'times' => $times]);
+    $ask = fn (int $call, int $times): string => costLine('translation', costAnswer(['input_tokens' => 1_000_000, 'output_tokens' => 0]), ['call' => $call, 'times' => $times]);
     config(['assist.models.claude-haiku-5-5' => ['price' => ['input' => 1.0, 'cache_write' => 0, 'cache_read' => 0, 'output' => 0]]]);
     $lines = ['{"call":1,"length_s":1800}', $ask(1, 2), $ask(2, 4), '{"call":2,"length_s":5400}', $ask(3, 100)];
     $costs = callCosts($lines);
@@ -259,13 +259,13 @@ it('shows an hour from the calls whose length is known', function () {
 });
 
 it('says in which time half and 95 of 100 were there', function () {
-    $ask = fn (int $ms, int $times): string => costLine('sentence', claudeAnswer(['input_tokens' => 1, 'output_tokens' => 1]), ['ms' => $ms, 'first_ms' => intdiv($ms, 2), 'times' => $times]);
+    $ask = fn (int $ms, int $times): string => costLine('sentence', costAnswer(['input_tokens' => 1, 'output_tokens' => 1]), ['ms' => $ms, 'first_ms' => intdiv($ms, 2), 'times' => $times]);
     expect(callCosts([$ask(3000, 5), $ask(400, 60), $ask(900, 35)])->rows()[0])->toMatchArray(['answers' => 100, 'half_ms' => 400, 'most_ms' => 900, 'first_ms' => 450])
         ->and(callCosts([$ask(3000, 6), $ask(400, 60), $ask(900, 34)])->rows()[0])->toMatchArray(['half_ms' => 400, 'most_ms' => 3000]);
 });
 
 it('says which line it left out, and does not end well', function (string $line, string $problem) {
-    [$code, $said] = costTable(['{"call":1,"length_s":60}', $line, costLine('first_look', claudeAnswer(['input_tokens' => 1, 'output_tokens' => 1]))]);
+    [$code, $said] = costTable(['{"call":1,"length_s":60}', $line, costLine('first_look', costAnswer(['input_tokens' => 1, 'output_tokens' => 1]))]);
     expect($code)->toBe(1)->and($said)->toContain('File 1, line 2: it '.CallCosts::PROBLEMS[$problem], 'First look');
 })->with([
     ['{"call": 1, "step', 'json'], ['[1]', 'json'], ['{"step":"judge","answer":{}}', 'call'], ['{"call":1,"step":"tea","answer":{}}', 'step'], ['{"call":1}', 'step'],
@@ -281,7 +281,7 @@ it('does not end well without an answer to count', function () {
 it('prints nothing of what people said, no name and no key', function () {
     $marker = 'marker-khalid-4500';
     $answers = [
-        claudeAnswer(['input_tokens' => 9, 'output_tokens' => 9, 'speed' => $marker, $marker => $marker], $marker),
+        costAnswer(['input_tokens' => 9, 'output_tokens' => 9, 'speed' => $marker, $marker => $marker], $marker),
         ['text' => $marker, 'words' => [['text' => $marker]], 'ms' => 5, 'cost_usd' => 0.001], ['error' => $marker], ['error' => ['message' => $marker]],
         "data: {\"model\":\"{$marker}\",\"usage\":{\"input_tokens\":\"{$marker}\"}}", $marker, [$marker], ['usage' => ['input_tokens' => 1, 'iterations' => [['model' => $marker], ['model' => $marker]]]],
     ];
