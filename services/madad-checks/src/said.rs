@@ -55,6 +55,9 @@ struct Open<'a> {
     value: Option<Worth>,
 }
 
+/// "Per" of a price for one of many.
+const PIECE: &str = "piece";
+
 /// The rules of `unclear`.
 const UNCLEAR: [&str; 3] = ["range", "roughly", "two_meanings"];
 
@@ -94,9 +97,14 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
         others.sort_unstable();
         others.dedup();
         let is_other_topic = others.len() == 1 && !named.iter().any(|named| is_chosen(named.topic));
+        // "A chair is 135 riyals", when the file has a price for one chair: that is the whole value. Of a thing with one price for all of
+        // it, or with a price a month, nobody knows what one piece costs.
+        let is_the_piece = pointed.is == Is::Unit
+            && known.deal(topic, at).is_some_and(|deal| deal.value.per.as_deref() == Some(PIECE))
+            && fact.per.as_deref().is_none_or(|per| per == PIECE);
         let rules = [
             ("in_doubt", fact.state != State::Clear),
-            ("not_the_whole_value", pointed.is != Is::Total),
+            ("not_the_whole_value", pointed.is != Is::Total && !is_the_piece),
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),

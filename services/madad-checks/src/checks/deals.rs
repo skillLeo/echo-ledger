@@ -407,7 +407,8 @@ fn own_price(case: &Case, part: &Topic) -> Option<(Option<Worth>, Proofs)> {
 /// A whole price of this line is not what was agreed, or nobody can say so: then the price is the news, and not the part.
 fn is_price_open(case: &Case, answer: &Answer, prices: &[Price]) -> bool {
     let has_deal = |id: &String| case.known.topic(id).is_some_and(|topic| case.known.deal(topic, case.at).is_some());
-    let mut whole = answer.facts.iter().filter(|pointed| pointed.is == Is::Total && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
+    let counts = |fact: usize, is: Is| is == Is::Total || prices.iter().any(|price| price.number.fact == fact);
+    let mut whole = answer.facts.iter().filter(|pointed| counts(pointed.fact, pointed.is) && pointed.when == Use::Now && value::is_number(&case.seen.line.facts[pointed.fact]));
     whole.any(|pointed| match prices.iter().find(|price| price.number.fact == pointed.fact) {
         Some(price) => !price.deals.is_empty() && price.stands() != Some(Stands::Same),
         None => pointed.topic.iter().chain(&pointed.covers).any(has_deal),
