@@ -90,7 +90,7 @@ final class Press
                 throw new CannotCheck('no_who');
             }
             $change = ['who' => $who];
-        } elseif (in_array($ask, [Problem::Who->value, Problem::TwoDays->value, Problem::OfWhat->value], true)) {
+        } elseif (in_array($ask, [Problem::Who->value, Problem::TwoDays->value, Problem::OfWhat->value, CheckPage::BROKEN], true)) {
             throw new CannotCheck('not_now'); // "yes" is no answer to these
         } else {
             $change = [];

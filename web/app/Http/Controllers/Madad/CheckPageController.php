@@ -18,7 +18,6 @@ use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Checking\CheckSheet;
 use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\Checking\HeardSoFar;
-use App\Services\Madad\PageDrafts;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
@@ -49,14 +48,12 @@ final class CheckPageController extends Controller
     }
 
     /** The owner wants the page: it is made, or made again when it failed. Which voice is theirs can come along. */
-    public function want(Request $request, PageDrafts $drafts, ReadForFacts $reading, string $session): RedirectResponse|Response|JsonResponse
+    public function want(Request $request, ReadForFacts $reading, string $session): RedirectResponse|Response|JsonResponse
     {
         $check = $this->pageToPress($request, $session);
         $voice = $request->post('voice');
         is_string($voice) && $voice !== '' ? $reading->iAm($check->call, $voice) : null;
-        // A page that is there keeps its languages: in others it would be made, and paid, once more.
-        $languages = $check->draft['languages'] ?? CheckPage::languagesFor($check->call, $check->file, $this->language($request));
-        if ($drafts->want($check->call, $this->user($request), $languages) === null) {
+        if (! $check->want($this->language($request))) {
             return $this->refused($request, $no = new CannotCheck('cannot_make')) ?? $this->whatNow($request, $check, $no);
         }
 
@@ -157,7 +154,7 @@ final class CheckPageController extends Controller
     /** A press that changed nothing, for a script; null: the page itself says it. */
     private function refused(Request $request, CannotCheck $no): ?JsonResponse
     {
-        return $request->expectsJson() ? response()->json(['message' => CheckWords::say($this->language($request), $no->word), 'code' => $no->word, 'field' => $no->field], 422, self::PRIVATE) : null;
+        return $request->expectsJson() ? response()->json(['message' => CheckWords::say($this->language($request), $no->word), 'code' => $no->word, 'field' => $no->field], $no->status, self::PRIVATE) : null;
     }
 
     // ---- What is shown ------------------------------------------------------------------------------------------------
@@ -176,6 +173,10 @@ final class CheckPageController extends Controller
             'reason' => $check->draft['reason'] ?? null,
             'now' => $now,
             'heard' => $state === 'waiting' ? HeardSoFar::of($check) : null,
+            // In the language of the owner, as far as the page has it: this side is only for them.
+            'sheet' => in_array($state, ['ready', 'failed'], true) && $check->hasLines() ? new CheckSheet($check, in_array($this->language($request), $check->languages(), true) ? $this->language($request) : $check->languages()[0]) : null,
+            'old' => $check->isSent() ? null : $check->oldPoint(),
+            'sound' => $this->sound($check),
             'voices' => $state === 'who' ? HeardSoFar::voices($check->call) : [],
         ]);
     }
@@ -207,7 +208,7 @@ final class CheckPageController extends Controller
             'units' => array_map(static fn (string|array $name): string => is_array($name) ? $name['other'] : $name, PageWords::table()['money'][$this->language($request)]),
             'amount' => static fn (int $coins, string $unit): string => PageMoney::isUnit($unit) ? PageFields::amount($coins, $unit) : '',
             'seen' => $check->isSent() ? null : $check->page()?->fingerprint(),
-            'asks' => static fn (string $ask, string $language): string => Problem::tryFrom($ask)?->words()[$language] ?? CheckWords::say($language, 'ask_'.$ask),
+            'asks' => static fn (string $ask, string $language): string => Problem::tryFrom($ask)?->words()[$language] ?? CheckWords::say($language, in_array($ask, [CheckPage::LOOK, CheckPage::CHANGED, CheckPage::BROKEN], true) ? 'ask_'.$ask : 'ask_look'),
             'sound' => $this->sound($check),
         ]);
     }

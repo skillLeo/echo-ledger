@@ -13,6 +13,7 @@
     $out = array_values(array_filter($check->lines(), static fn (array $line): bool => $line['out']));
     $notSaid = $may ? $check->notSaid() : [];
     $leftOut = $isSent ? [] : $check->leftOut();
+    $quote = $language === 'ar' ? ['«', '»'] : ['“', '”'];
     $first = \Illuminate\Support\Str::before($them, ' ');
 @endphp
 @extends('madad.check.frame', ['at' => 1])
@@ -108,11 +109,12 @@
                 <h3>{{ $say('left_out') }}</h3>
                 @foreach ($leftOut as $row)
                     <div class="item side">
+                        @include('madad.check.icon', ['icon' => $row['words'] === null ? 'lock' : 'ask'])
                         <div>
                             @if ($row['words'] === null)
                                 <p>{{ $say('left_private') }}</p><p class="t2">{{ $say('left_private_text') }}</p>
                             @else
-                                <p dir="auto">“{{ $row['words'] }}”</p><p class="t2">{{ $clock($row['start_ms']) }} · {{ $asks($row['why'], $language) }}</p>
+                                <p dir="auto">{{ $quote[0] }}{{ $row['words'] }}{{ $quote[1] }}</p><p class="t2">{{ $clock($row['start_ms']) }} · {{ $asks($row['why'], $language) }}</p>
                             @endif
                         </div>
                         @if ($row['words'] !== null && $may)
@@ -137,17 +139,17 @@
     </aside>
 </div>
 <footer class="bar">
-    <a class="btn" href="{{ $here('', ['see' => null]) }}">{{ $say('back') }}</a>
+    <a class="btn turn" href="{{ $here('', ['see' => null]) }}">@include('madad.check.icon', ['icon' => 'back']){{ $say('back') }}</a>
     @if ($isSent)
         <p class="says">{{ $say('sent') }}</p>
         <a class="btn main" href="{{ $send }}">{{ $say('see_send') }}</a>
     @else
-        <p @class(['says', 'warn' => $waiting > 0])>{{ $waiting === 0 ? $say($added ? 'some_added' : 'all_from_calls') : ($waiting === 1 ? $say('stay_1') : $say('stay_many', ['n' => $waiting])) }}</p>
+        <p @class(['says', 'warn' => $waiting > 0])>@if ($waiting === 0)@include('madad.check.icon', ['icon' => 'shield'])@endif<span>{{ $waiting === 0 ? $say($added ? 'some_added' : 'all_from_calls') : ($waiting === 1 ? $say('stay_1') : $say('stay_many', ['n' => $waiting])) }}</span></p>
         @if ($canPress)
             <form method="post" action="{{ $here('.next') }}" data-go>
                 @csrf
                 @if ($seen !== null)<input type="hidden" name="seen" value="{{ $seen }}">@endif
-                <button class="btn main" @disabled($seen === null || ($question !== null && $question['id'] === ''))>{{ $say('next') }}</button>
+                <button class="btn main turn" @disabled($seen === null || ($question !== null && $question['id'] === ''))>@include('madad.check.icon', ['icon' => 'next']){{ $say('next') }}</button>
             </form>
         @endif
     @endif

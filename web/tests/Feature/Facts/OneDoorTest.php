@@ -48,6 +48,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Deletions/DeletedKinds.php',
     // Their own page after a call.
     'app/Services/Madad/AfterCall.php',
+    // Makes the lines of a page after a call from the facts of that call, for its owner.
+    'app/Services/Madad/Agreed/Draft/PageMaker.php',
     // "Check": its owner makes the page of what they looked at, and sees what was heard in their own call while it is prepared.
     'app/Services/Madad/Checking/CheckPage.php', 'app/Services/Madad/Checking/HeardSoFar.php',
     // What they typed in place of a value.
@@ -88,7 +90,7 @@ const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php'];
 const ONE_DOOR_PAGE_ROWS = ['app/Providers/MadadServiceProvider.php', 'app/Services/Madad/ProjectFacts.php'];
 
 /** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, and the check that throws a sentence away before anybody sees it. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Agreed/Draft/PageMaker.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array

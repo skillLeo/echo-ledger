@@ -3,6 +3,7 @@
     $ask = $question['ask'];
     $isDay = $ask === 'ask two days are possible';
     $isWho = $ask === 'ask who does it';
+    $isBroken = $ask === \App\Services\Madad\Checking\CheckPage::BROKEN;
     $picks = $question['options'];
     $isPick = $isDay || in_array($ask, ['ask two readings of the amount', 'ask which money was meant', 'ask a part of which price', 'ask two answers in the call'], true);
     $id = $line['id'];
@@ -15,12 +16,17 @@
         @if ($isWho)
             @include('madad.check.press', ['do' => 'who', 'id' => $id, 'fields' => ['ask' => $ask, 'who' => 'me'], 'text' => $say('me')])
             @include('madad.check.press', ['do' => 'who', 'id' => $id, 'fields' => ['ask' => $ask, 'who' => 'them'], 'text' => $them])
+        @elseif ($isBroken)
+            <a class="btn" data-stay href="{{ $here('.check', ['edit' => $id]) }}#line-{{ $id }}">{{ $say('change') }}</a>
         @elseif ($isPick)
             @foreach ($picks as $n => $value)
                 @include('madad.check.press', ['do' => 'pick', 'id' => $id, 'fields' => ['ask' => $ask, 'n' => $n], 'text' => $sheet->answer($value, $language)])
             @endforeach
-        @else
+        @elseif (\App\Services\Madad\Checking\CheckPage::isYes($ask))
             @include('madad.check.press', ['do' => 'yes', 'id' => $id, 'fields' => ['ask' => $ask], 'text' => $say('yes')])
+        @else
+            <a class="btn" data-stay href="{{ $here('.check', ['edit' => $id]) }}#line-{{ $id }}">{{ $say('change') }}</a>
+            @include('madad.check.press', ['do' => 'yes', 'id' => $id, 'fields' => ['ask' => $ask], 'text' => $say('as_it_is')])
         @endif
         @if ($isDay)
             <details class="more" @if ($error('date')) open @endif>
@@ -37,7 +43,7 @@
         @endif
     </div>
     <div class="acts quiet">
-        @unless ($isDay || $isWho)<a class="link" data-stay href="{{ $here('.check', ['edit' => $id]) }}#line-{{ $id }}">{{ $say($isPick ? 'another' : 'change') }}</a>@endunless
+        @if ($isPick && ! $isDay || \App\Services\Madad\Checking\CheckPage::isYes($ask))<a class="link" data-stay href="{{ $here('.check', ['edit' => $id]) }}#line-{{ $id }}">{{ $say($isPick ? 'another' : 'change') }}</a>@endif
         @include('madad.check.press', ['do' => 'out', 'id' => $id, 'text' => $say('leave_out'), 'class' => 'link'])
     </div>
 </section>

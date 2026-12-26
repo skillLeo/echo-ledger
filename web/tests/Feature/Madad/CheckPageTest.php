@@ -107,6 +107,15 @@ it('says why it could not be made, and tries again when asked', function () {
 
 // ---- One question at a time -------------------------------------------------------------------------------------------------
 
+it('opens a page that is there also when the AI notes are off by now', function () {
+    $w = checkWorld([checkLine('l1')]);
+    $w['client']->forceFill(['ai_notes' => false])->save();
+    $this->actingAs($w['user'])->post($w['at'].'/want')->assertRedirect($w['at']);
+    $this->get($w['at'])->assertOk()->assertSee('Summary to confirm');
+    $w['draft']->forceFill(['state' => 'failed', 'body' => null])->save();
+    $this->post($w['at'].'/want')->assertStatus(422)->assertSee('AI notes may be off for this project');
+});
+
 it('asks one question at a time and takes a tap for each kind', function (array $line, string $asks, array $press, array $value, ?string $who) {
     $w = checkWorld([checkLine('l0', ['label' => ['en' => 'App'], 'value' => ['money' => 300000, 'unit' => 'SAR']]), $line]);
     checkOpen($w)->assertOk()->assertSee($asks);
@@ -130,6 +139,21 @@ it('asks one question at a time and takes a tap for each kind', function (array 
     'only one side' => [checkLine('l1', ['asks' => ['ask only one side said it']]), 'Only one of you said this', ['yes', []], ['money' => 500000, 'unit' => 'SAR'], null],
     'a part of which price' => [checkLine('l1', ['label' => ['en' => 'First part'], 'value' => ['percent' => 50], 'asks' => ['ask a part of which price'], 'options' => [['percent' => 50, 'of' => 'l0']]]), 'A part of which price?', ['pick', ['n' => '0']], ['percent' => 50, 'of' => 'l0', 'money' => 150000, 'unit' => 'SAR'], null],
 ]);
+
+it('never offers "Yes" for a question that Yes does not answer', function (string $ask) {
+    // Questions that a newer reader of calls may bring along: from when, what goes with it, which of two calls.
+    $w = checkWorld([checkLine('l1', ['asks' => [$ask]]), checkLine('l2', ['label' => ['en' => 'App']])]);
+    checkOpen($w)->assertOk()->assertDontSee('Yes, that is right')->assertSee('It is right like this')->assertSee('Change it');
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l2']);
+
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => 'Website, each month'], 'money' => '5,000', 'unit' => 'SAR'])->assertStatus(303);
+    checkOpen($w)->assertSee('Website, each month')->assertSee('It is right like this'); // other words alone may be a corrected letter
+    checkPress($w, 'yes', 'l1', ['ask' => $ask])->assertStatus(303);
+    checkOpen($w)->assertDontSee('It is right like this');
+    checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2']);
+})->with(['ask from when and for how long', 'ask what else was said with it', 'ask another call says something else']);
 
 it('has one open question, and the next one opens by itself', function () {
     $w = checkWorld([checkLine('l1', ['asks' => ['ask they said maybe', 'ask only one side said it']]), checkTask('l2', ['who' => null, 'asks' => ['ask who does it']])]);
@@ -184,6 +208,22 @@ it('keeps a percent and its price together: both go or none', function () {
     expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l3']);
     checkPress($w, 'back', 'l1');
     checkNext($w);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2', 'l3']);
+});
+
+it('asks about a line that no page may say, and never holds the others back for it', function () {
+    // A draft can be older than a rule of the page.
+    $w = checkWorld([checkLine('l1'), checkLine('l2', ['label' => ['en' => 'Hosting for 7,000 SAR']]), checkLine('l3', ['label' => ['en' => 'First payment'], 'value' => ['percent' => 50, 'of' => 'l2']])]);
+    checkOpen($w)->assertOk()->assertSee('This line cannot go on the page like this')->assertSee('1 of 1')->assertSee('2 lines still have a question');
+    checkPress($w, 'yes', 'l2', ['ask' => 'broken'])->assertStatus(422);
+    checkPress($w, 'edit', 'l2', ['why' => 'said', 'label' => ['en' => 'Hosting for 8,000 SAR'], 'money' => '5,000', 'unit' => 'SAR'])->assertStatus(422);
+    expect(checkDid($w)['lines'] ?? [])->toBe([]);
+    checkNext($w)->assertStatus(303);
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1']);
+
+    checkPress($w, 'edit', 'l2', ['why' => 'said', 'label' => ['en' => 'Hosting'], 'money' => '5,000', 'unit' => 'SAR'])->assertStatus(303);
+    checkOpen($w)->assertDontSee('This line cannot go on the page like this');
+    checkNext($w)->assertStatus(303);
     expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2', 'l3']);
 });
 

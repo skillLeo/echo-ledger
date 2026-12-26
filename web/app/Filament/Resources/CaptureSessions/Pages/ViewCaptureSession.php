@@ -54,7 +54,6 @@ use App\Services\Library\ReadyNotices;
 use App\Services\LibraryOrganiser;
 use App\Services\Madad\Checking\CheckPage;
 use App\Services\Madad\Checking\CheckWords;
-use App\Services\Madad\PageDrafts;
 use App\Services\Madad\PageSwitch;
 use App\Services\Madad\RememberedNames;
 use App\Services\RetentionPolicy;
@@ -741,9 +740,7 @@ class ViewCaptureSession extends ViewRecord
                 if ($session->client_id === null) {
                     $session = app(LibraryOrganiser::class)->update($session, ['client_id' => $data['client_id']])->refresh();
                 }
-                $check = CheckPage::of($session->id, auth()->user(), (int) $session->workspace_id);
-                $languages = $check === null ? [] : $check->draft['languages'] ?? CheckPage::languagesFor($session, $check->file, app()->getLocale());
-                if ($check === null || app(PageDrafts::class)->want($session, auth()->user(), $languages) === null) {
+                if (CheckPage::of($session->id, auth()->user(), (int) $session->workspace_id)?->want(app()->getLocale()) !== true) {
                     Notification::make()->title(CheckWords::say(CheckWords::language(app()->getLocale()), 'cannot_make'))->warning()->send();
 
                     return;

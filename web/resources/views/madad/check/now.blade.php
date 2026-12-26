@@ -5,11 +5,16 @@
         'you talked about signing' => 'why_signing', 'big amount' => 'why_big', 'price or date' => 'why_price', 'a task' => 'why_task'];
     $because = isset($reasons[$why]) ? $say($reasons[$why]) : '';
     $isReady = $state === 'ready' || ($state === 'failed' && $check->hasLines());
+    // The first price of the call, for the small picture of what the other person gets.
+    $yes = (require resource_path('views/agreement/words.php'))[$language]['yes'];
+    $price = $sheet === null ? null : array_find($check->lines(), static fn (array $line): bool => ! $line['out'] && isset($line['value']['money']));
+    $quote = $language === 'ar' ? ['«', '»'] : ['“', '”'];
     $fail = ['key' => 'fail_key', 'words' => 'fail_words', 'money' => 'fail_money'][$reason] ?? 'fail_wait';
 @endphp
-@extends('madad.check.frame', ['at' => 0, 'polls' => $state === 'waiting', 'sound' => null])
+@extends('madad.check.frame', ['at' => 0, 'polls' => $state === 'waiting', 'sides' => $sheet !== null && $isReady])
 @section('page')
-<main class="now">
+<div class="body">
+<main @class(['now', 'mid' => $sheet === null || ! $isReady])>
     @if ($no !== null)
         <p class="note" role="alert">{{ $say($no->word) }}</p>
     @endif
@@ -28,7 +33,7 @@
                     @csrf
                     <input type="hidden" name="voice" value="{{ $voice['voice'] }}">
                     @foreach ($voice['lines'] as $line)
-                        <p dir="auto">“{{ $line['words'] }}” <span class="t2">{{ $clock($line['at_ms']) }}</span></p>
+                        <p dir="auto">{{ $quote[0] }}{{ $line['words'] }}{{ $quote[1] }} <span class="t2">{{ $clock($line['at_ms']) }}</span></p>
                     @endforeach
                     @if ($canPress)
                         <button class="btn">{{ $say('my_voice') }}</button>
@@ -66,17 +71,17 @@
                 <p class="note">{{ $because }}</p>
             @endif
             <div class="opts">
-                <a @class(['opt', 'on' => $which === 'confirm']) href="{{ $here('.check', ['how' => null]) }}">
-                    <span class="pic" aria-hidden="true">@include('madad.check.icon', ['icon' => 'checks'])</span>
-                    <span class="in">
-                        @if ($which === 'confirm')<em>{{ $say('best') }}</em>@endif
-                        <b>{{ $say('confirm') }}</b><span class="t2">{{ $say('confirm_text', ['person' => $them]) }}</span>
-                        @if ($which === 'confirm' && $because !== '')<span class="because">{{ $because }}</span>@endif
-                    </span>
+                <a @class(['opt', 'big', 'on' => $which === 'confirm']) href="{{ $here('.check', ['how' => null]) }}">
+                    <span class="row1"><span class="pic" aria-hidden="true">@include('madad.check.icon', ['icon' => 'checks'])</span>@if ($which === 'confirm')<em>{{ $say('best') }}</em>@endif</span>
+                    <span class="in"><b>{{ $say('confirm') }}</b><span class="t2">{{ $say('confirm_text', ['person' => $them]) }}</span></span>
+                    <span class="sample" aria-hidden="true"><span>{{ $price === null ? '' : $sheet->answer(array_intersect_key($price['value'], ['money' => 0, 'unit' => 0]), $language) }}</span><span class="yes">@include('madad.check.icon', ['icon' => 'checks']){{ $yes }}</span></span>
+                    @if ($which === 'confirm' && $because !== '')<span class="because">@include('madad.check.icon', ['icon' => 'ear']){{ $because }}</span>@endif
                 </a>
-                <div class="opt off" aria-disabled="true">
-                    <span class="pic" aria-hidden="true">@include('madad.check.icon', ['icon' => 'sign'])</span>
-                    <span class="in"><b>{{ $say('sign') }}</b><span>{{ $say('sign_text') }}</span><span class="because">{{ $say('soon') }}</span></span>
+                <div class="opt big off" aria-disabled="true">
+                    <span class="row1"><span class="pic" aria-hidden="true">@include('madad.check.icon', ['icon' => 'sign'])</span></span>
+                    <span class="in"><b>{{ $say('sign') }}</b><span>{{ $say('sign_text') }}</span></span>
+                    <span class="sample" dir="ltr" aria-hidden="true"><svg class="pen" viewBox="0 0 150 40"><path d="M6 28c10-2 15-22 20-21 4 1-6 24-1 24 5-1 7-14 12-14 4 0-1 12 4 12s7-11 11-11c4 1 0 10 4 10 6 0 6-16 11-17 4 0-4 18 1 18 6 0 9-11 14-11 3 0 1 9 5 9 7 0 12-6 26-7 10-1 18 1 28-1"/></svg></span>
+                    <span class="because">@include('madad.check.icon', ['icon' => 'clock']){{ $say('soon') }}</span>
                 </div>
             </div>
             <div class="opts small">
@@ -88,4 +93,29 @@
         @endif
     @endif
 </main>
+@if ($sheet !== null && $isReady)
+    <aside class="aside told">
+        <div class="told-top"><span class="pic" aria-hidden="true">@include('madad.check.icon', ['icon' => 'ear'])</span><div><h2>{{ $say('heard_all') }}</h2><p class="t2">{{ $say('heard_in') }}</p></div></div>
+        @foreach ($sheet->groups() as $group)
+            <section class="{{ $group['group'] }}">
+                <h3>{{ $group['title'] }}</h3>
+                @foreach ($group['rows'] as ['line' => $line, 'shown' => $shown])
+                    <div class="told-line">
+                        <p dir="auto">@if ($group['group'] === 'price_dates')@if ($shown['about'] !== '')<span class="t2">{{ $shown['about'] }}</span>@endif<b>{{ $shown['says'] }}</b>@else @if ($shown['who'] !== '')<b>{{ $shown['who'] }}</b> · @endif{{ $shown['says'] }}@endif</p>
+                        @if ($line['start_ms'] !== null)@include('madad.check.minute')@endif
+                    </div>
+                @endforeach
+            </section>
+        @endforeach
+        @if ($old !== null)
+            <section class="ask">
+                <h3 class="with">@include('madad.check.icon', ['icon' => 'clock']){{ $say('still_open') }}</h3>
+                <p><b>{{ $old['names'][$language] ?? $old['names']['en'] ?? array_values($old['names'])[0] }}</b></p>
+                <p dir="auto">{{ $quote[0] }}{{ $old['quote'] }}{{ $quote[1] }}</p>
+                <p class="t2">{{ $day($old['at']) }}</p>
+            </section>
+        @endif
+    </aside>
+@endif
+</div>
 @endsection

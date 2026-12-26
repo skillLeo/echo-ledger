@@ -17,7 +17,7 @@
     @include('madad.check.look')
 </head>
 <body>
-<div id="all" @class(['all', 'two' => $at === 1]) @if ($polls ?? false) data-again="4000" @endif>
+<div id="all" @class(['all', 'two' => $at === 1 || ($sides ?? false)]) @if ($polls ?? false) data-again="4000" @endif>
     <header class="top">
         <span class="mark" aria-hidden="true">@include('madad.check.icon', ['icon' => 'folder'])</span>
         <div class="who"><b><bdi>{{ $project }}</bdi></b><span>{{ $say('only') }}</span></div>

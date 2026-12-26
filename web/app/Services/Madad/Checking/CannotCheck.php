@@ -8,10 +8,10 @@ use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use RuntimeException;
 
-/** A press on "Check" that changed nothing. [$word] is the sentence for it in views/madad/check/words.php, [$field] where it belongs. */
+/** A press on "Check" that changed nothing. [$word] is the sentence for it in views/madad/check/words.php, [$field] where it belongs, [$status] what a script gets. */
 final class CannotCheck extends RuntimeException
 {
-    public function __construct(public readonly string $word, public readonly ?string $field = null)
+    public function __construct(public readonly string $word, public readonly ?string $field = null, public readonly int $status = 422)
     {
         parent::__construct($word);
     }

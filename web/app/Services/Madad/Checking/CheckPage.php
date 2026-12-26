@@ -50,6 +50,9 @@ final class CheckPage
 
     public const CHANGED = 'changed';
 
+    /** A line that no page may say as it is. No answer settles it: it gets other words, or it stays here. */
+    public const BROKEN = 'broken';
+
     /** The order of a page, as PageLook has it: the questions come in the same one. */
     public const ORDER = ['price_dates', 'tasks', 'open', 'not_included', 'terms'];
 
@@ -65,6 +68,9 @@ final class CheckPage
         'ask a part of which price' => ['of'],
         'ask two answers in the call' => ['money', 'unit', 'percent', 'of', 'date', 'time'],
     ];
+
+    /** Questions that "Yes, that is right" answers. To the others it says nothing: there the owner says that the line is right as it stands. */
+    private const YES = ['ask they said about', 'ask they said maybe', 'ask the words are not sure', 'ask only one side said it', self::LOOK, self::CHANGED];
 
     /** @var list<Checked>|null */
     private ?array $lines = null;
@@ -109,6 +115,16 @@ final class CheckPage
         return array_values(array_unique([CheckWords::language($ownerLanguage), ...(in_array($other, Body::LANGUAGES, true) ? [$other] : [])]));
     }
 
+    /**
+     * The owner wants the page. One that is ready only opens, also when the AI notes are off by now: nothing is read or paid again, and
+     * it keeps its languages. False: none can be made for this call.
+     */
+    public function want(string $ownerLanguage): bool
+    {
+        return ($this->draft['state'] ?? null) === 'ready'
+            || app(PageDrafts::class)->want($this->call, $this->owner, $this->draft['languages'] ?? self::languagesFor($this->call, $this->file, $ownerLanguage)) !== null;
+    }
+
     // ---- What is there ------------------------------------------------------------------------------------------------
 
     /** Whether there are lines to check: also of a page that did not get ready, when code could write some. */
@@ -151,6 +167,13 @@ final class CheckPage
             $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
                 'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null];
         }
+        // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
+        foreach ($lines as &$line) {
+            if (self::isReady($line) && $this->tried($line) instanceof Refused) {
+                [$line['asked'], $line['open']] = [[...$line['asked'], self::BROKEN], [self::BROKEN]];
+            }
+        }
+        unset($line);
         // Half of a price that is not on the page is half of nothing.
         do {
             $on = array_column(array_filter($lines, static fn (array $line): bool => self::isReady($line)), 'id');
@@ -175,7 +198,7 @@ final class CheckPage
     /** @return Checked */
     public function line(string $id): array
     {
-        return array_find($this->lines(), static fn (array $line): bool => $line['id'] === $id) ?? throw new CannotCheck('changed');
+        return array_find($this->lines(), static fn (array $line): bool => $line['id'] === $id) ?? throw new CannotCheck('changed', status: 404);
     }
 
     /**
@@ -215,6 +238,11 @@ final class CheckPage
         $isDay = $ask === Problem::TwoDays->value;
 
         return $of($line['options']) ?: ($isDay && ! isset($line['value']['date']) ? [] : $of([$line['value']]));
+    }
+
+    public static function isYes(string $ask): bool
+    {
+        return in_array($ask, self::YES, true);
     }
 
     /** Lines that stay here when it is sent now, because something about them is open. */
@@ -328,11 +356,19 @@ final class CheckPage
      */
     public function alone(array $line): ?Page
     {
+        $page = $this->tried($line);
+
+        return $page instanceof Page ? $page : null;
+    }
+
+    /** @param  Checked  $line */
+    private function tried(array $line): Page|Refused
+    {
         $line['value'] = isset($line['value']['of']) ? array_diff_key($line['value'], ['of' => 0]) : $line['value'];
         try {
             return Page::draft($this->body([$line]), 'me', ['them']);
-        } catch (Refused) {
-            return null;
+        } catch (Refused $refused) {
+            return $refused;
         }
     }
 
@@ -388,6 +424,20 @@ final class CheckPage
         return $this->work['open'] ?? null;
     }
 
+    /** @return array<string, Refused> the lines that no page may say as they are, by id */
+    private function broken(): array
+    {
+        $broken = [];
+        foreach ($this->lines() as $line) {
+            $tried = in_array(self::BROKEN, $line['open'], true) ? $this->tried($line) : null;
+            if ($tried instanceof Refused) {
+                $broken[$line['id']] = $tried;
+            }
+        }
+
+        return $broken;
+    }
+
     // ---- One press ----------------------------------------------------------------------------------------------------
 
     /**
@@ -398,13 +448,19 @@ final class CheckPage
     public function press(string $do, string $id, array $typed): void
     {
         $this->change(function (array $work) use ($do, $id, $typed): array {
-            $was = $this->refused();
+            [$was, $wasBroken] = [$this->refused(), $this->broken()];
             $new = Press::of($this, $work, $do, $id, $typed);
             $this->work = $new;
             $this->again();
             $now = $this->refused();
             if ($now !== null && $now !== $was) {
                 throw CannotCheck::by(new Refused($now));
+            }
+            // New words that no page may say are not taken, and what was fine is not broken by a press.
+            foreach ($this->broken() as $broken => $refused) {
+                if ($broken === $id && $do === 'edit' || ! isset($wasBroken[$broken])) {
+                    throw CannotCheck::by($refused);
+                }
             }
             if (count($new['added'] ?? []) > self::MOST_ADDED) {
                 throw new CannotCheck('long');
