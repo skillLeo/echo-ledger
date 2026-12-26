@@ -1,0 +1,219 @@
+# The phone's update, tried on a virtual phone before a release (mobile/scripts/update-trial.py, which says each step):
+# the public version is used, the new file is tried over it, then installed in its place, and no recording may be lost.
+# The server is a real one from this checkout on the runner, with invented customers (web/tests/e2e/support/seed.php);
+# the phone finds only this runner under every name (dnsmasq), so nothing reaches the live server or anyone else. The new
+# file is CI's own unsigned APK of the commit, signed here with a key that is thrown away: the release key is never in
+# CI. Nothing is published. Kept for 14 days: pictures of the screens, the summary and the crash log.
+#
+# Runs by hand, or by a push to a release's own branch that changes the trial:
+# gh workflow run android-update-trial.yml --ref <branch> -f commit=<full sha>
+name: Android (update trial)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The full commit whose Android release build is tried
+        required: true
+  push:
+    branches: ['fix/LA-03']
+    paths:
+      - '.github/workflows/android-update-trial.yml'
+      - 'mobile/scripts/update-trial.py'
+
+permissions:
+  contents: read
+  # To read the APK of an Android release build run.
+  actions: read
+
+concurrency:
+  group: android-update-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: Update trial, Android 13
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+      OLD_FILE: https://github.com/${{ github.repository }}/releases/download/v2.2.0/EchoLedger-Android.apk
+      IMAGE: system-images;android-33;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Find the newest successful Android release build of the commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit || '9b0f9ad531f0a004f559d4ae62fb4698edbfa6fa' }}
+        run: |
+          case "$COMMIT" in
+            *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
+          esac
+          run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/android-release.yml/runs" -f head_sha="$COMMIT" -f status=success -f per_page=50 \
+            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+          [ -n "$run" ] || { echo "::error::No successful Android release build of $COMMIT"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "The APK of Android release build run $run, commit $COMMIT." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-android-full-release-unsigned
+          path: new
+          run-id: ${{ steps.find.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: The public version, checked, and the new file signed with a key for this run only
+        run: |
+          curl -fsSL -o old.apk "$OLD_FILE"
+          echo "221b52b67e8e9c7d3a4b58f3957ecf3df55496f0bf8c3c3a9cdf05b2db972dfc  old.apk" | sha256sum -c -
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          pass=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/trial.jks" -storepass "$pass" -alias trial -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Update trial" 2> /dev/null
+          "$tools/zipalign" -P 16 -f 4 new/app-full-release-unsigned.apk new/aligned.apk
+          PASS="$pass" "$tools/apksigner" sign --ks "$RUNNER_TEMP/trial.jks" --ks-pass env:PASS --out new/signed.apk new/aligned.apk
+          sha256sum new/app-full-release-unsigned.apk >> "$GITHUB_STEP_SUMMARY"
+          "$tools/aapt2" dump badging new/signed.apk | head -1 >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tools (a sound device, names, the emulator's libraries)
+        timeout-minutes: 10
+        run: bash .github/scripts/apt-install.sh dnsmasq-base pulseaudio pulseaudio-utils ffmpeg libpulse0
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, sodium, sqlite3, zip
+          ini-values: memory_limit=512M, post_max_size=512M, upload_max_filesize=512M
+          coverage: none
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      - name: Composer packages
+        timeout-minutes: 15
+        working-directory: web
+        run: bash ../.github/scripts/composer-install.sh
+
+      - name: The server of this checkout, with invented customers
+        working-directory: web
+        run: |
+          [ -n "$SERVER" ] || { echo "::error::The repository variable ECHOLEDGER_DEFAULT_SERVER is not set."; exit 1; }
+          cp .env.example .env
+          # The settings of the browser tests' server (tests/e2e/playwright.config.ts), under the name the app looks for.
+          {
+            echo "APP_ENV=local"
+            echo "APP_DEBUG=false"
+            echo "APP_URL=$SERVER"
+            echo "ECHOLEDGER_RECORDINGS_KEY=$(openssl rand -base64 32)"
+            echo "DB_CONNECTION=sqlite"
+            echo "DB_DATABASE=$PWD/database/e2e.sqlite"
+            echo "DB_URL='sqlite://localhost?transaction_mode=IMMEDIATE&busy_timeout=20000'"
+            echo "TRUSTED_PROXIES=127.0.0.1,::1"
+            echo "SESSION_DRIVER=database"
+            echo "CACHE_STORE=file"
+            echo "QUEUE_CONNECTION=database"
+            echo "MAIL_MAILER=log"
+            echo "ADMIN_EMAIL=owner@echoledger.local"
+            echo "ADMIN_PASSWORD=e2e-owner-pass-123"
+            echo "DEMO_SEED=true"
+            echo "PHP_CLI_SERVER_WORKERS=8"
+          } > "$RUNNER_TEMP/server.env"
+          echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$RUNNER_TEMP/server.env"
+          touch database/e2e.sqlite
+          set -a; . "$RUNNER_TEMP/server.env"; set +a
+          php artisan passport:keys -q
+          php tests/e2e/support/seed.php fresh local
+          nohup php artisan serve --host=127.0.0.1 --port=8000 --no-reload > "$RUNNER_TEMP/server.log" 2>&1 &
+          nohup php artisan queue:work --tries=1 > "$RUNNER_TEMP/queue.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -fs http://127.0.0.1:8000/up > /dev/null && break; sleep 1; done
+          curl -fsS -o /dev/null http://127.0.0.1:8000/up
+
+      - name: HTTPS under the app's own server name, on this runner only
+        run: |
+          host=${SERVER#https://}
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca.pem -subj "/CN=Update trial CA" 2> /dev/null
+          openssl req -newkey rsa:2048 -nodes -keyout tls.key -out tls.csr -subj "/CN=$host" 2> /dev/null
+          printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$host" > tls.ext
+          openssl x509 -req -in tls.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile tls.ext -out tls.pem 2> /dev/null
+          cat > proxy.mjs <<'JS'
+          import { createServer } from "node:https";
+          import { request } from "node:http";
+          import { readFileSync } from "node:fs";
+          createServer({ key: readFileSync("tls.key"), cert: readFileSync("tls.pem") }, (from, to) => {
+            const headers = { ...from.headers, "x-forwarded-proto": "https", "x-forwarded-for": "127.0.0.1", "x-forwarded-port": "443" };
+            const on = request({ host: "127.0.0.1", port: 8000, method: from.method, path: from.url, headers }, (answer) => {
+              console.log(`${new Date().toISOString()} ${from.method} ${from.url.split("?")[0]} ${answer.statusCode} ${from.headers["x-app-version"] ?? ""}`);
+              to.writeHead(answer.statusCode, answer.headers);
+              answer.pipe(to);
+            });
+            on.on("error", () => { to.writeHead(502); to.end(); });
+            from.pipe(on);
+          }).listen(443, "0.0.0.0");
+          JS
+          sudo nohup "$(command -v node)" proxy.mjs > proxy.log 2>&1 &
+          # Every name in the world is this runner, seen from the phone.
+          sudo dnsmasq --no-resolv --no-hosts --listen-address=127.0.0.1 --bind-interfaces --address=/#/10.0.2.2
+          sleep 2
+          curl -fsS --cacert ca.pem --resolve "$host:443:127.0.0.1" -o /dev/null "https://$host/up"
+
+      - name: The virtual phone, which hears a made-up conversation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses > /dev/null
+          "$sdk/sdkmanager" "platform-tools" "emulator" "$IMAGE" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n trial -k "$IMAGE" -d pixel_5 --force
+          # The conversation plays into a device without a speaker; what comes out of it is the phone's microphone.
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=call
+          pactl set-default-sink call
+          pactl set-default-source call.monitor
+          node desktop/scripts/soak-audio.mjs "$RUNNER_TEMP/call.wav"
+          nohup sh -c 'while :; do paplay --device=call "$1" || sleep 1; done' sh "$RUNNER_TEMP/call.wav" > /dev/null 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+            -allow-host-audio -dns-server 127.0.0.1 -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 300 adb wait-for-device
+          timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb root
+          sleep 3
+          adb wait-for-device
+          # This run's own certificate authority among the phone's (Android 13 keeps them in /system).
+          hash=$(openssl x509 -in "$RUNNER_TEMP/ca.pem" -noout -subject_hash_old)
+          adb push "$RUNNER_TEMP/ca.pem" "/data/local/tmp/$hash.0"
+          adb shell "mkdir -p /data/local/tmp/ca && cp /system/etc/security/cacerts/* /data/local/tmp/ca/ && cp /data/local/tmp/$hash.0 /data/local/tmp/ca/ && mount -t tmpfs tmpfs /system/etc/security/cacerts && cp /data/local/tmp/ca/* /system/etc/security/cacerts/ && chown root:root /system/etc/security/cacerts/* && chmod 644 /system/etc/security/cacerts/* && chcon u:object_r:system_file:s0 /system/etc/security/cacerts/*"
+          # No question of Android's own about the internet, no animations.
+          adb shell "settings put global captive_portal_mode 0; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 0; svc power stayon true"
+          adb shell "cmd connectivity airplane-mode enable; sleep 3; cmd connectivity airplane-mode disable"
+          sleep 10
+
+      - name: The trial
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 mobile/scripts/update-trial.py --old old.apk --new new/signed.apk --email uploader.local@e2e.test \
+            --password e2e-customer-pass-123 --server "$SERVER" --db "$PWD/web/database/e2e.sqlite" --out "$RUNNER_TEMP/trial"
+
+      - name: The logs, with no secret in them
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/trial"
+          cp "$RUNNER_TEMP/proxy.log" "$RUNNER_TEMP/trial/requests.txt" || true
+          tail -n 60 "$RUNNER_TEMP/queue.log" > "$RUNNER_TEMP/trial/queue.txt" || true
+          tail -n 60 "$RUNNER_TEMP/emulator.log" > "$RUNNER_TEMP/trial/emulator.txt" || true
+          rm -f "$RUNNER_TEMP/trial.jks" "$RUNNER_TEMP/ca.key" "$RUNNER_TEMP/tls.key"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: trial-phone
+          path: ${{ runner.temp }}/trial
+          if-no-files-found: warn
+          retention-days: 14
