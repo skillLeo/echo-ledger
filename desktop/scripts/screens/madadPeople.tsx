@@ -5,6 +5,7 @@
 //     &only=try (as in the app, where a sentence can be tried: 4,000 a card, 4,200 a rule, 1 January a day off, "later" nobody could look)
 //     &old=price|part|little|dearer|going|held|failed|again (earlier calls nobody read: the offer, credits for some or for none, a price that rose,
 //      half read, waiting for credits, some that could not be read, one that is read again for a price when a voice is named)
+//     &paper=page|failed|offline (what "Open" beside a paper shows: its page, or why there is none)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -95,6 +96,15 @@ if (only === "try") {
   source.tryIt = async (_, said) => {
     if (said.includes("later")) throw new PeopleError("not_checked");
     return triedFrom(cards.find(([words]) => said.includes(words))?.[1] ?? { answer: "quiet", card: null }, { name: "James", rules: ["1"] }, wordsOf(lang));
+  };
+}
+const paper = one("paper", ["none", "page", "failed", "offline"], "none");
+if (paper !== "none") {
+  const line = (y: number, text: string, size = 30) => `<text x="120" y="${y}" font-family="Georgia, serif" font-size="${size}" fill="#222">${text}</text>`;
+  const sheet = `<svg xmlns="http://www.w3.org/2000/svg" width="1108" height="1568"><rect width="1108" height="1568" fill="#fff"/>${line(180, "Quotation", 56)}${line(250, "Harbor Foods, version 2")}${line(400, "Website, five pages: 5,000 SAR")}${line(460, "Mobile app: 12,000 SAR")}${line(520, "Delivery: six weeks after the first payment")}${line(1480, "Page 2 of 4", 24)}</svg>`;
+  source.pagePicture = async () => {
+    if (paper !== "page") throw new PeopleError(paper);
+    return `data:image/svg+xml,${encodeURIComponent(sheet)}`;
   };
 }
 const start: PeopleView = page === "person" || page === "teach" ? { page, id: params.get("id") ?? "james" } : { page: "list" };
