@@ -17,10 +17,13 @@
     <title>{{ __('Your call') }} · @brand</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <style>
+        /* The script's look names this face for Urdu words. The computer app carries it; here it is the website's own file. */
+        @font-face { font-family: "EL Nastaliq"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
         /* The page fills the window; its parts scroll by themselves. */
         html, body, #madad-call { block-size: 100%; }
         body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
         .el-wait { display: grid; place-content: center; min-height: 100dvh; margin: 0; padding: 1.5rem; box-sizing: border-box; text-align: center; line-height: 1.6; }
+        :lang(ur) .el-wait { font-family: "EL Nastaliq", system-ui, sans-serif; line-height: 2.2; }
     </style>
     @if ($script !== null)
         @vite($script, $built)
