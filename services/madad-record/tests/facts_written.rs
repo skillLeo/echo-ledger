@@ -264,6 +264,35 @@ fn a_button_has_no_coin_that_nobody_heard() {
     }
 }
 
+/// The same on the screen, and in the question for a reader of another language: "1,200 reels" are riyals only when the other ear heard
+/// 1,200 riyals there.
+#[test]
+fn the_screen_and_the_question_have_no_coin_that_nobody_heard() {
+    let play = |one: &str, two: &str, me: &str| {
+        let mut call = Call::new("en", me, &[]);
+        call.end(one, "en");
+        call.heard(2_900, two);
+        call.until(30_000);
+        call.now().clone()
+    };
+    let (many, few) = ("We need 1,200 reels and paid 5,000 riyals.", "We need 12 reels and paid 5,000 riyals.");
+    let both = play(many, many, "ar");
+    assert_eq!((both["shown"]["text"].as_str(), both["facts"][0]["state"].as_str()), (Some(many), Some("not_checked")), "{both}");
+    let heard = play(many, "We need 1,200 riyals and paid 5,000 riyals.", "ar");
+    assert_eq!((heard["shown"]["text"].as_str(), heard["facts"][0]["state"].as_str()), (Some("We need 1,200 riyals and paid 5,000 riyals."), Some("clear")), "{heard}");
+    for (one, two, me, asked, meaning) in [
+        (few, many, "ar", "12 or 1,200 reels?", "12 أو 1,200 reels؟"),
+        (few, many, "ur", "12 or 1,200 reels?", "12 یا 1,200 reels؟"),
+        (many, few, "ar", "1,200 reels or 12?", "1,200 reels أو 12؟"),
+    ] {
+        let line = play(one, two, me);
+        let fact = &line["facts"][0];
+        assert_eq!((fact["state"].as_str(), fact["question"]["text"].as_str(), fact["question"]["meaning"]["text"].as_str()), (Some("ask"), Some(asked), Some(meaning)), "{line}");
+    }
+    let late = of_two("en", many, "We need 1,200 riyals and paid 5,000 riyals.", with_late_ear2);
+    assert_eq!(late.shown.text, many, "the line has settled with these words");
+}
+
 /// "Two hundred and fifty dirhams" as an engine writes it, "200 and 50 dirhams", is one price as soon as ear 2 wrote 250: on the screen, and
 /// as one fact with the words of both pieces. When both ears wrote the pieces somebody has to say it, see `both_ears_wrote_pieces`.
 #[test]

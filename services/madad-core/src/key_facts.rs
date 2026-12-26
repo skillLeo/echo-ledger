@@ -4000,6 +4000,13 @@ pub fn has_maybe_three_decimals(unit: &str) -> bool {
     lists().three_decimals_maybe.contains(unit)
 }
 
+/// The word for this coin that is an ordinary one too, as an ear wrote it: the "reels" of "1,200 reels" for a riyal.
+pub fn maybe_coin(words: &str, unit: &str) -> Option<String> {
+    let lang = guess_lang(words);
+    let coins = &book(lang).late_money.1;
+    tokens(words, lang).into_iter().rfind(|t| coins.get(&t.word).is_some_and(|coin| coin == unit)).map(|t| t.text)
+}
+
 /// A dinar with no country and three digits after the point, "750.000 دينار": 750,000 in Iraq and 750 in Kuwait. The smaller one.
 pub fn or_a_thousandth(f: &Fact) -> Option<f64> {
     let is_maybe = f.kind == "amount" && f.unit.as_deref().is_some_and(has_maybe_three_decimals);

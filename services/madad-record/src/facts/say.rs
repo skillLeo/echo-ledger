@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use madad_core::data::strings;
-use madad_core::key_facts::Fact as Core;
+use madad_core::key_facts::{Fact as Core, maybe_coin};
 use madad_core::text::digit_value;
 use madad_core::value::{is_int, num_str};
 use serde_json::Value;
@@ -274,7 +274,7 @@ fn as_written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Opt
     if fits(&own, lang) {
         return Some(Said::only(own));
     }
-    let last_one = number(kind, v, &Reading { text: String::new(), ..reading.clone() }, lang, speech)?;
+    let last_one = in_words(kind, v, reading, lang, speech)?;
     let between = match (&last.range, language(lang)) {
         (Some(_), _) => " - ",
         (None, "ar" | "ur") => "، ",
@@ -301,15 +301,28 @@ fn numbers_of(words: &str) -> Vec<Core> {
 }
 
 fn number(kind: &str, v: f64, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
+    let own = around_digits(v, &reading.text).filter(|(before, after)| kind != "percent" && fits(before, lang) && fits(after, lang));
+    match own {
+        Some((before, after)) => Some(Said { before, value: figure(kind, v), after }),
+        None => in_words(kind, v, reading, lang, speech),
+    }
+}
+
+fn figure(kind: &str, v: f64) -> String {
+    if kind == "amount" { money(v) } else { digits(v, kind == "number") }
+}
+
+/// A number with its unit in words of this language. Where nobody heard the coin the word stays as it was heard: "1,200 reels" are
+/// 1,200 riyals only for the ear that heard riyals.
+fn in_words(kind: &str, v: f64, reading: &Reading, lang: &str, speech: &Speech) -> Option<Said> {
     if kind == "percent" {
         return Some(Said::only(format!("{}%", digits(v, false))));
     }
-    let own = around_digits(v, &reading.text).filter(|(before, after)| fits(before, lang) && fits(after, lang));
-    let written = if kind == "amount" { money(v) } else { digits(v, kind == "number") };
-    if let Some((before, after)) = own {
-        return Some(Said { before, value: written, after });
-    }
+    let written = figure(kind, v);
     let Some(unit) = reading.unit.as_deref() else { return Some(Said::only(written)) };
+    if let Some(word) = maybe_coin(&reading.text, unit) {
+        return Some(Said { before: String::new(), value: written, after: format!(" {word}") });
+    }
     let table = if kind == "amount" { "money" } else { "duration" };
     let after = match speech.table[table][unit].as_array() {
         // 1 week, 3 weeks; Arabic has a third form from 11 on
@@ -520,7 +533,8 @@ fn two_numbers((a, x): (&Reading, &Value), (b, y): (&Reading, &Value), speech: &
     let (x, y) = (x.as_f64()?, y.as_f64()?);
     if x == y {
         let table = |unit: &str| ["money", "duration"].iter().find_map(|t| speech.table[t][unit].get(2)?.as_str().map(str::to_string));
-        return Some(speech.either(&table(a.unit.as_deref()?)?, &table(b.unit.as_deref()?)?)); // Riyals or dollars?
+        let word = |r: &Reading| r.unit.as_deref().and_then(|unit| maybe_coin(&r.text, unit).or_else(|| table(unit)));
+        return Some(speech.either(&word(a)?, &word(b)?)); // Riyals or dollars?
     }
     if a.unit.is_some() && b.unit.is_some() && a.unit != b.unit { None } else { speech.numbers(x, y) }
 }
