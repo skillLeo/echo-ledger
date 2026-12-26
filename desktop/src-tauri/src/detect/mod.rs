@@ -1628,6 +1628,39 @@ mod tests {
     }
 
     #[test]
+    fn a_call_that_is_over_takes_its_own_question_off_the_screen_and_no_other() {
+        let detect = DetectState::default();
+        let clock = AskClock::new(1_000, PROMPT_SECONDS);
+        for (id, root_pid) in [("ask-1", 4_200), ("ask-2", 5_300)] {
+            let tab = TreeAudio { root_pid, ..browser("com.google.Chrome", &[], &[]) };
+            let chip = chip_subject(&tab, None, &web_calls::CallSites::fallback());
+            lock(&detect.asks).insert(id.into(), AskTarget { root_pid, name: tab.name.clone(), tree: tab, system: None, chip, clock: clock.clone(), v2: true, prep: None, refused: false });
+        }
+        assert_eq!(detect.take_over(&[]), Vec::<String>::new());
+        assert_eq!(detect.take_over(&[4_200, 9_999]), ["ask-1"]);
+        assert_eq!(lock(&detect.asks).keys().cloned().collect::<Vec<_>>(), ["ask-2"]);
+        assert_eq!(detect.take_over(&[4_200]), Vec::<String>::new(), "once");
+    }
+
+    #[test]
+    fn a_change_of_the_call_offered_is_told_once_and_never_waited_for() {
+        let detect = DetectState::default();
+        let offer = |missed: bool| Some(CallOffer { root_pid: 4_200, name: "com.google.Chrome".into(), missed });
+        // Every look says what is offered; only a change is passed on (the window, the icon and its menu).
+        let told: Vec<bool> = [None, offer(true), offer(true), offer(false), None, None].into_iter().map(|now| detect.offers(now)).collect();
+        assert_eq!(told, [false, true, false, true, true, false]);
+        assert_eq!(detect.offer(), None);
+        // In the loop: a recording's start and stop come first, and the status is told off the loop.
+        let code = include_str!("mod.rs");
+        let tick = &code[code.find("fn tick(app: &AppHandle").unwrap()..];
+        let tick = &tick[..tick.find("\n}\n").unwrap()];
+        let (before, after) = tick.split_once("if detect.offers(offer) {").expect("the loop keeps what is offered");
+        assert!(before.contains("Some(MicUseEvent::Start(source)) => {") && before.contains("Some(MicUseEvent::Stop(_)) => {"));
+        assert!(after.contains("tauri::async_runtime::spawn(async move { crate::actions::emit_status(&app) });"));
+        assert_eq!(tick.matches("emit_status").count(), 1);
+    }
+
+    #[test]
     fn it_says_names_reasons_and_a_time_only() {
         let kept = NotRecorded { user: user("slack.exe", "ignored", Some("unknown_app")), at: at(0) };
         let json = serde_json::to_value(&kept).unwrap();
