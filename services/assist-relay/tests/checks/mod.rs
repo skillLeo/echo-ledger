@@ -184,15 +184,25 @@ pub fn switches() -> Value {
 impl World {
     pub async fn with(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
         let model = Arc::new(Model { knows: Box::new(knows), takes_ms: AtomicU64::new(20), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
-        let files = Arc::new(Files::default());
         let model_at = listen(axum::Router::new().route("/v1/messages", axum::routing::post(answer)).with_state(model.clone())).await;
+        World::at(&model_at, model).await
+    }
+
+    /// The same with somebody else in the place of the model: this one is asked nothing.
+    pub async fn asking(model_at: &str) -> World {
+        let model = Arc::new(Model { knows: Box::new(|_| Value::Null), takes_ms: AtomicU64::new(0), asked: Mutex::default(), writes: Mutex::new(Box::new(|_| None)), wrote_for: Mutex::default() });
+        World::at(model_at, model).await
+    }
+
+    async fn at(model_at: &str, model: Arc<Model>) -> World {
+        let files = Arc::new(Files::default());
         let files_at = listen(axum::Router::new().route("/api/internal/madad/calls/pack", axum::routing::post(give)).with_state(files.clone())).await;
         let mut config = RelayConfig::built_in();
         config.calls.enabled = true;
         config.calls.keys = vec![signer().public()];
         let config = Arc::new(Shared::new(config));
         let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
-        let kit = Arc::new(Kit::at(&model_at, config.clone(), bills.clone()));
+        let kit = Arc::new(Kit::at(model_at, config.clone(), bills.clone()));
         kit.take_key(Some(Secret::new(KEY)));
         kit.take_rows(&serde_json::from_value(switches()).expect("rows"));
         let calls = Calls::with_checks(config.clone(), "echoledger", engine.clone(), kit.clone());
