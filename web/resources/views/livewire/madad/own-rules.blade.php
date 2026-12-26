@@ -16,29 +16,43 @@
             try { await work(); } catch { this.wrong = this.$root.dataset.failed; } finally { this.busy = false; }
         },
         clear() { this.text = ''; this.asks = null; this.op = ''; this.kind = ''; this.fixes = null; },
+        refused(answer) { this.wrong = answer.why ?? ''; return !! answer.why; },
         typed() { if (this.asks) { this.asks = null; this.op = ''; this.kind = ''; } this.wrong = ''; },
         ready() { return this.text.trim() !== '' && (! this.asks || ((this.asks.op || this.op) && (this.asks.kind || this.kind))); },
         save() {
             return this.run(async () => {
-                const text = this.text.trim();
+                const [text, fixes] = [this.text.trim(), this.fixes];
                 if (text === '') return;
+                // Whoever types on while the answer is on its way writes the next rule: those words stay.
+                const isNext = () => this.text.trim() !== text;
                 if (! this.asks) {
                     const means = await this.$wire.read(text);
-                    if (means.why) { this.wrong = means.why; return; }
+                    if (this.refused(means)) return;
+                    if (! means.whole && isNext()) { this.wrong = this.$root.dataset.failed; return; }
                     if (! means.whole) { this.asks = means; return; }
                 }
                 const said = [text, this.op || null, this.kind || null];
-                const done = this.fixes ? await this.$wire.change(this.fixes.id, this.fixes.seen, ...said) : await this.$wire.add(...said);
-                if (done.why) { this.wrong = done.why; return; }
-                if (this.fixes) delete this.seen[this.fixes.id];
-                this.clear(); this.gone = null;
+                const done = fixes ? await this.$wire.change(fixes.id, fixes.seen, ...said) : await this.$wire.add(...said);
+                // Deleted in another window: the words stay, and can be added as a new rule.
+                if (done.gone) this.fixes = null;
+                if (this.refused(done)) return;
+                if (fixes) delete this.seen[fixes.id];
+                const next = isNext() ? this.text : '';
+                this.clear(); this.text = next; this.gone = null;
             });
         },
-        show(id, stamp) { return this.run(async () => { if (this.known(id, stamp)) delete this.seen[id]; else this.seen[id] = await this.$wire.words(id); }); },
+        show(id, stamp) {
+            return this.run(async () => {
+                if (this.known(id, stamp)) { delete this.seen[id]; return; }
+                const words = await this.$wire.words(id);
+                if (! this.refused(words)) this.seen[id] = words;
+            });
+        },
         fix(id) {
             return this.run(async () => {
                 // Always asked anew, never from what this page remembers.
                 const words = await this.$wire.words(id);
+                if (this.refused(words)) return;
                 this.clear(); this.text = words.text; this.fixes = { id, seen: words.seen };
                 this.$nextTick(() => this.$refs.field.focus());
             });
@@ -46,7 +60,8 @@
         remove(id) {
             return this.run(async () => {
                 const gone = await this.$wire.remove(id);
-                if (gone.why) { this.wrong = gone.why; return; }
+                if (gone.gone && this.fixes?.id === id) this.fixes = null;
+                if (this.refused(gone)) return;
                 delete this.seen[id];
                 if (this.fixes?.id === id) this.clear();
                 this.gone = gone;
@@ -55,8 +70,7 @@
         undo() {
             return this.run(async () => {
                 const done = await this.$wire.add(this.gone.text, this.gone.op, this.gone.kind, this.gone.topic);
-                if (done.why) { this.wrong = done.why; return; }
-                this.gone = null;
+                if (! this.refused(done)) this.gone = null;
             });
         },
     }"

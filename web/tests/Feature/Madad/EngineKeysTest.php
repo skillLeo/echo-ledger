@@ -168,6 +168,8 @@ describe('the test of a key', function () {
         'a key that may only hear' => ['echonova', 403, ['errorMessage' => 'This API key does not have access to Text-to-Speech services'], 'limited', 'knows this key but did not allow the test'],
         'a key that may only hear, as 401' => ['elevenlabs', 401, ['detail' => ['status' => 'missing_permissions']], 'limited', 'knows this key'],
         'the same in words' => ['openai', 401, ['error' => ['message' => 'You have insufficient permissions for this operation.']], 'limited', 'knows this key'],
+        'a key for texts' => ['anthropic', 403, ['error' => ['type' => 'permission_error']], 'limited', 'Check there that the key may be used for this.'],
+        'a key of OpenAI hears in a call' => ['openai', 403, [], 'limited', 'Check there that the key may turn speech into text.'],
         'no money' => ['munsit', 402, [], 'no', 'no money left'],
         'its spend limit' => ['anthropic', 400, ['error' => ['type' => 'invalid_request_error']], 'no', 'Look at its spend limit'],
         'at its limit' => ['assemblyai', 429, [], 'no', 'at its limit'],

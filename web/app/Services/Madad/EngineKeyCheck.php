@@ -51,7 +51,7 @@ final class EngineKeyCheck
         }
 
         return $this->test($company, $key, self::address($company, $place), 'madad-key-check:'.$company, $place === null ? self::UNKNOWN
-            : 'The company does not know this key at this place. Check the place, or copy the whole key again.');
+            : 'The company does not know this key at this place. Check the place, or copy the whole key again.', hears: $company !== 'anthropic');
     }
 
     /** Whether the server's own key of [$provider], as CredentialVault names it, can be tested here. */
@@ -78,7 +78,9 @@ final class EngineKeyCheck
         }
 
         return $this->test($company, $key, $address, 'own-key-check:'.$provider,
-            self::UNKNOWN.(in_array($provider, ['assemblyai', 'azure', 'elevenlabs'], true) ? ' If it was made for another region, change that in Settings.' : ''));
+            self::UNKNOWN.(in_array($provider, ['assemblyai', 'azure', 'elevenlabs'], true) ? ' If it was made for another region, change that in Settings.' : ''),
+            // The server's own keys of these two write texts (EngineKeys::COMPANIES).
+            hears: ! in_array($provider, ['anthropic', 'openai'], true));
     }
 
     private static function companyOf(string $provider): ?string
@@ -126,9 +128,10 @@ final class EngineKeyCheck
 
     /**
      * @param  string  $unknown  what to say when the company does not know the key
+     * @param  bool  $hears  the key is there to turn speech into text, and not only for texts
      * @return array{state: 'works'|'limited'|'no', text: string}
      */
-    private function test(string $company, #[SensitiveParameter] string $key, string $address, string $limit, string $unknown): array
+    private function test(string $company, #[SensitiveParameter] string $key, string $address, string $limit, string $unknown, bool $hears): array
     {
         if (! Limits::take($limit, self::PER_HOUR, 3600)) {
             return self::no('Tested '.self::PER_HOUR.' times in this hour. Try again in '.max(1, (int) ceil(RateLimiter::availableIn($limit) / 60)).' minutes.');
@@ -143,7 +146,7 @@ final class EngineKeyCheck
             return self::no('The test could not be sent. Save the key again, then test it once more.');
         }
 
-        return self::read($company, $answer, intdiv(hrtime(true) - $started, 1_000_000), $unknown);
+        return self::read($company, $answer, intdiv(hrtime(true) - $started, 1_000_000), $unknown, $hears);
     }
 
     /**
@@ -178,15 +181,15 @@ final class EngineKeyCheck
     }
 
     /** @return array{state: 'works'|'limited'|'no', text: string} */
-    private static function read(string $company, Response $answer, int $ms, string $unknown): array
+    private static function read(string $company, Response $answer, int $ms, string $unknown, bool $hears): array
     {
         $status = $answer->status();
 
         return match (true) {
             $answer->successful() => ['state' => 'works', 'text' => "Works. It answered in {$ms} ms."],
-            // A key that may only hear is known, and that is all this can say.
+            // A key that may only do its own work is known, and that is all this can say.
             $status === 403 || ($status === 401 && self::namesRights($answer)) => ['state' => 'limited',
-                'text' => 'The company knows this key but did not allow the test. Check there that the key may turn speech into text.'],
+                'text' => 'The company knows this key but did not allow the test. Check there that the key may '.($hears ? 'turn speech into text.' : 'be used for this.')],
             $status === 401 || ($status === 400 && $company === 'gemini') => self::no($unknown),
             $status === 402 => self::no('The account has no money left.'),
             // Its own number for a spend limit that is reached, and for an account on hold.

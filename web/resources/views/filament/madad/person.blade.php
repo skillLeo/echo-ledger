@@ -1,6 +1,6 @@
 {{--
     One person or project (App\Filament\Pages\Madad\Person; design picture 23). Each thing that is known has its proof beside
-    it and, where there is one, the way to it: the recording at its place or the project's files. The rules are a part of
+    it and, where there is one, the way to it: the recording at its place or the paper at its page. The rules are a part of
     their own, so their words are in nothing that this page sends.
 --}}
 @php
@@ -101,6 +101,8 @@
                                 @if (isset($row['opens']['recording']))
                                     @php($hear = $row['opens']['hear'])
                                     <a class="pp-small pp-soft" href="{{ $recording($row['opens']['recording'], $row['opens']['ms']) }}" aria-label="{{ $words->w($hear ? 'hearOf' : 'openOf', ['what' => $row['topic']['text']]) }}">@svg($hear ? 'heroicon-o-play' : 'heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w($hear ? 'hear' : 'open') }}</a>
+                                @elseif (isset($row['opens']['page']))
+                                    <button type="button" class="pp-small pp-soft" wire:click="mountAction('paper', { file: '{{ $row['opens']['file'] }}', page: {{ $row['opens']['page'] }} })" aria-label="{{ $words->w('openOf', ['what' => $row['topic']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</button>
                                 @elseif (isset($row['opens']['file']))
                                     <a class="pp-small pp-soft" href="{{ $project }}?tab=files" aria-label="{{ $words->w('openOf', ['what' => $row['topic']['text']]) }}">@svg('heroicon-o-document-text', ['aria-hidden' => 'true']){{ $words->w('open') }}</a>
                                 @endif

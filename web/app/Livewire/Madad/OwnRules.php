@@ -25,12 +25,17 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * words, its number and its meaning stand in no page and in no state that Livewire sends along. They are the answer to one
  * press (Show, Fix, or Undo after Delete), in the browser of the person who pressed.
  *
- * @phpstan-type Answer array{done: true}|array{why: string}
+ * @phpstan-type Gone array{why: string, gone: true}
+ * @phpstan-type Answer array{done: true}|array{why: string, gone?: true}
  */
 final class OwnRules extends Component
 {
     #[Locked]
     public string $projectId = '';
+
+    /** @var list<string> the ids of the rules that this page showed since it was opened: one may be deleted elsewhere while it is being changed here */
+    #[Locked]
+    public array $shown = [];
 
     public function mount(string $projectId): void
     {
@@ -40,13 +45,13 @@ final class OwnRules extends Component
     /**
      * The words of a rule and the moment they are from: the page shows and changes them only together.
      *
-     * @return array{text: string, lang: string, dir: string, seen: string}
+     * @return array{text: string, lang: string, dir: string, seen: string}|Gone
      */
     public function words(string $rule): array
     {
         $found = $this->one($rule);
 
-        return [...PeopleView::said($found['text'], $found['language'] === 'ur-Latn' ? null : $found['language']), 'seen' => $found['updated_at']];
+        return $found === null ? $this->gone() : [...PeopleView::said($found['text'], $found['language'] === 'ur-Latn' ? null : $found['language']), 'seen' => $found['updated_at']];
     }
 
     /**
@@ -85,6 +90,9 @@ final class OwnRules extends Component
     public function change(string $rule, string $seen, #[SensitiveParameter] string $text, ?string $op = null, ?string $kind = null): array
     {
         $old = $this->one($rule);
+        if ($old === null) {
+            return $this->gone();
+        }
 
         return $this->tried(function (Rules $rules) use ($rule, $seen, $text, $op, $kind, $old): array {
             $typed = $this->whole($rules, ['text' => $text, 'op' => $op, 'kind' => $kind]);
@@ -101,11 +109,14 @@ final class OwnRules extends Component
     /**
      * Really gone; the answer is what the page needs to write it again on Undo.
      *
-     * @return array{text: string, op: string, kind: string, topic: string|null}|array{why: string}
+     * @return array{text: string, op: string, kind: string, topic: string|null}|array{why: string, gone?: true}
      */
     public function remove(string $rule): array
     {
         $old = $this->one($rule);
+        if ($old === null) {
+            return $this->gone();
+        }
 
         return $this->tried(static function (Rules $rules) use ($rule, $old): array {
             $rules->remove($rule);
@@ -117,11 +128,10 @@ final class OwnRules extends Component
     public function render(): View
     {
         $file = PeoplePages::file($this->projectId);
+        $rules = array_map(static fn (array $rule): array => ['id' => $rule['id'], 'seen' => $rule['updated_at']], $this->rules()->all());
+        $this->shown = array_values(array_unique([...$this->shown, ...array_column($rules, 'id')]));
 
-        return view('livewire.madad.own-rules', [
-            'words' => PeopleWords::in(), 'name' => PeopleView::called($file->name, $file->kind),
-            'rules' => array_map(static fn (array $rule): array => ['id' => $rule['id'], 'seen' => $rule['updated_at']], $this->rules()->all()),
-        ]);
+        return view('livewire.madad.own-rules', ['words' => PeopleWords::in(), 'name' => PeopleView::called($file->name, $file->kind), 'rules' => $rules]);
     }
 
     /** Asked anew at every press: the switch, the role and the owner may have changed since the page was opened. */
@@ -130,10 +140,25 @@ final class OwnRules extends Component
         return Rules::of(PeoplePages::file($this->projectId));
     }
 
-    /** @return array<string, mixed> */
-    private function one(string $rule): array
+    /**
+     * A rule of this file; null when this page showed it and it was deleted on another screen. Every other one is an
+     * address that does not exist.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function one(string $rule): ?array
     {
-        return array_column($this->rules()->all(), null, 'id')[$rule] ?? throw new NotFoundHttpException;
+        $found = array_column($this->rules()->all(), null, 'id')[$rule] ?? null;
+
+        return $found !== null || in_array($rule, $this->shown, true) ? $found : throw new NotFoundHttpException;
+    }
+
+    /** @return Gone the list comes fresh with every answer, and the number beside its tab with this one */
+    private function gone(): array
+    {
+        $this->dispatch('own-rules-changed');
+
+        return ['why' => PeopleWords::in()->w('why.rule_gone'), 'gone' => true];
     }
 
     /**

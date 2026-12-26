@@ -314,10 +314,11 @@ final readonly class PeopleView
     }
 
     /**
-     * What a press on the fact opens: the recording at its place, or the paper. Nothing for the person's own word.
+     * What a press on the fact opens: the recording at its place, or the paper at its page (null: it has none). Nothing for the
+     * person's own word.
      *
      * @param  list<array<string, mixed>>  $proofs
-     * @return array{recording: string, ms: int, hear: bool}|array{file: string}|null
+     * @return array{recording: string, ms: int, hear: bool}|array{file: string, page: int|null}|null
      */
     private static function opens(array $proofs): ?array
     {
@@ -326,7 +327,7 @@ final readonly class PeopleView
                 return ['recording' => $proof['recording_id'], 'ms' => $proof['start_ms'], 'hear' => $proof['playable'] !== false];
             }
             if (isset($proof['file_id'])) {
-                return ['file' => $proof['file_id']];
+                return ['file' => $proof['file_id'], 'page' => $proof['page'] ?? null];
             }
         }
 

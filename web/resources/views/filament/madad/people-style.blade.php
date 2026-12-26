@@ -141,6 +141,8 @@
     .el-pp .pp-told { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); }
     .el-pp .pp-told label { display: flex; flex-direction: column; gap: var(--space-1); font-size: .875rem; }
     .el-pp .pp-wrong { color: var(--danger); font-size: .875rem; }
+    /* Paper is white, in the dark too. */
+    .el-pp .pp-paper { display: block; box-sizing: border-box; width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
     .el-pp .pp-hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .el-pp [x-cloak] { display: none !important; }
 

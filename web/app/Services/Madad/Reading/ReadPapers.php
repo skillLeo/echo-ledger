@@ -18,7 +18,8 @@ use Throwable;
 /**
  * Which papers of a project are read for facts, and when; the queue, its order and who may ask are those of the calls
  * (ReadForFacts). A new paper is read by itself when it has at most PaperPrice::BY_ITSELF pages and fits into what is left of
- * the month. A longer one, and every older one, is only counted, which costs nothing: the person sees the price first.
+ * the month. A longer one, every older one and every one that came through a request link is only counted, which costs
+ * nothing: the person sees the price first.
  *
  * @phpstan-import-type Going from CallReader
  */
@@ -141,8 +142,9 @@ final class ReadPapers
         }
         // A picture is kept as it is, and nobody reads it yet.
         $skip = str_starts_with($paper->mime, 'image/') ? 'kind' : null;
-        $isNew = $paper->created_at->isAfter(now()->subDays(self::NEW_DAYS));
-        if ($this->door($file)->waits([...PaperReader::source($paper), 'pages' => $isNew ? null : 0], skip: $skip, again: $skip === null)) {
+        // One that came through a request link is a stranger's: it costs nothing before the person said yes, however short it is.
+        $goesByItself = $paper->request_submission_id === null && $paper->created_at->isAfter(now()->subDays(self::NEW_DAYS));
+        if ($this->door($file)->waits([...PaperReader::source($paper), 'pages' => $goesByItself ? null : 0], skip: $skip, again: $skip === null)) {
             ReadForFacts::start($file);
         }
     }

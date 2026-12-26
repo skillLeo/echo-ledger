@@ -10,11 +10,15 @@ use App\Filament\Pages\Madad\Person;
 use App\Filament\Support\ConsoleV2Nav;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\ClientFile;
 use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Where;
+use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 /*
@@ -23,6 +27,7 @@ use Livewire\Livewire;
 */
 
 require_once __DIR__.'/Support/pack_world.php';
+require_once __DIR__.'/Support/page_pdf.php';
 
 beforeEach(function (): void {
     ['user' => $this->person, 'file' => $this->file, 'calls' => $this->calls, 'paper' => $this->paper] = packStory();
@@ -167,7 +172,9 @@ it('says what is known about one person, each with its proof and the way to it',
         ->toContain('Quotation-v2.pdf · page 2')->toContain('From a document')
         ->toContain('James promised it, 2 times')->toContain('Still open')
         ->toContain('London')->not->toContain('MARKEROTHER')->not->toContain('4,321')
-        ->and(html_entity_decode($html))->toContain('/'.$this->calls['first']->id.'?t=872000"')->toContain('/app/clients/'.$this->file->id.'?tab=files');
+        ->and(html_entity_decode($html))->toContain('/'.$this->calls['first']->id.'?t=872000"')
+        // "Open" at the paper leads to its page and no longer to the list of files.
+        ->toContain("mountAction('paper', { file: '{$this->paper->id}', page: 2 })")->not->toContain('/app/clients/'.$this->file->id.'?tab=files');
 
     $tab = fn (string $name): string => peoplePageWords(Livewire::withQueryParams(['tab' => $name])->test(Person::class, ['project' => $this->file->id])->html());
     expect($tab('calls'))->toContain('Zoom · Tue 15 Dec 2026')->and($tab('documents'))->toContain('Quotation-v2.pdf 2 pages · added 20 Nov 2026')->and($tab('nonsense'))->toContain('Both agreed');
@@ -228,4 +235,54 @@ it('keeps a number and its word in their own order in a line of Arabic, and says
     expect(Livewire::test(People::class)->html())->toContain("عدد الصفحات: \u{2068}8\u{a0}pages\u{2069}");
     $offer = Livewire::test(Person::class, ['project' => $this->file->id])->html();
     expect($offer)->toContain('الدفعة الأولى')->not->toContain("\u{2068}الدفعة الأولى\u{2069}: ");
+});
+
+describe('a paper at its page', function (): void {
+    beforeEach(function (): void {
+        Storage::fake('recordings');
+        pretendPoppler(['pdftotext' => 'echo "pdftotext version 26.12.0" >&2', 'pdftoppm' => "printf '\\211PNG a page'"]);
+        $plain = (string) tempnam(sys_get_temp_dir(), 'el-test-');
+        file_put_contents($plain, '%PDF-1.7');
+        app(RecordingFiles::class)->encryptInto($plain, $path = "client-files/{$this->file->id}/{$this->paper->id}.elr", $this->paper->id);
+        @unlink($plain);
+        $this->paper->forceFill(['path' => $path])->save();
+        $this->page = Livewire::test(Person::class, ['project' => $this->file->id]);
+    });
+
+    it('opens in a window that names it, with the way to all files, and its picture stands in nothing that is kept', function (string $lang, string $title): void {
+        app()->setLocale($lang);
+        $page = Livewire::test(Person::class, ['project' => $this->file->id])->mountAction('paper', ['file' => $this->paper->id, 'page' => 2])
+            ->assertMountedActionModalSeeHtml(['data-paper', '/app/clients/'.$this->file->id.'?tab=files']);
+        $heading = (string) $page->instance()->getMountedAction()->getModalHeading();
+        expect(peoplePageWords($heading))->toBe($title)->and($heading)->toContain($lang === 'ur' ? 'dir="rtl"' : 'dir="ltr"');
+
+        $page->call('paperPage', $this->paper->id, 2)->assertReturned(['picture' => 'data:image/png;base64,'.base64_encode("\x89PNG a page")]);
+        expect($page->html().json_encode($page->snapshot))->not->toContain(base64_encode("\x89PNG a page"));
+    })->with([['en', 'Quotation-v2.pdf · page 2'], ['ur', 'Quotation-v2.pdf · صفحہ 2']]);
+
+    it('shows a name with signs as it was written', function (): void {
+        $this->paper->forceFill(['name' => '<b>Offer</b> & "more".pdf'])->save();
+        $heading = (string) $this->page->mountAction('paper', ['file' => $this->paper->id, 'page' => 2])->instance()->getMountedAction()->getModalHeading();
+        expect($heading)->not->toContain('<b>')->and(peoplePageWords($heading))->toBe('<b>Offer</b> & "more".pdf · page 2');
+    });
+
+    it('says in plain words why it cannot be shown', function (Closure $change, string $says): void {
+        $change($this->paper);
+        $this->page->call('paperPage', $this->paper->id, 2)->assertOk()->assertReturned(['why' => $says]);
+    })->with([
+        'its file is gone' => [fn (ClientFile $paper) => Storage::disk('recordings')->delete((string) $paper->path), 'Nothing is lost. Try again in a moment.'],
+        'it is no PDF' => [fn (ClientFile $paper) => $paper->forceFill(['mime' => 'text/plain'])->save(), 'Nothing is lost. Try again in a moment.'],
+        'the server draws no pages' => [fn () => pretendPoppler([]), 'Nothing is lost. Try again in a moment.'],
+        'twenty in this minute' => [fn (ClientFile $paper) => array_map(fn () => RateLimiter::hit('madad-page-picture:'.$paper->user_id), range(1, 20)), 'That was a lot in a short time. Try again later.'],
+    ]);
+
+    it('is an unknown address when it is not theirs, or not of this file', function (): void {
+        $other = Client::factory()->create(['user_id' => $this->person->id, 'workspace_id' => $this->file->workspace_id]);
+        $elsewhere = Livewire::test(Person::class, ['project' => $other->id]);
+        $elsewhere->call('paperPage', $this->paper->id, 2)->assertReturned(['why' => 'Nothing is lost. Try again in a moment.']);
+        $elsewhere->call('mountAction', 'paper', ['file' => $this->paper->id, 'page' => 2])->assertStatus(404);
+
+        app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, false, 0, [], []);
+        $this->page->call('paperPage', $this->paper->id, 2)->assertStatus(404);
+    });
 });
