@@ -90,7 +90,7 @@ def nodes():
     found = []
     for node in root.iter("node"):
         x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
-        found.append({"text": node.get("text") or "", "desc": node.get("content-desc") or "", "field": node.get("class", "").endswith("EditText"),
+        found.append({"text": node.get("text") or "", "desc": node.get("content-desc") or "", "pkg": node.get("package") or "", "field": node.get("class", "").endswith("EditText"),
                       "x": (x1 + x2) // 2, "y": (y1 + y2) // 2, "tall": y2 - y1})
     return found
 
@@ -145,26 +145,58 @@ def launch():
     time.sleep(6)
 
 
-ONWARD = ("Get started", "Skip the test", "Start using EchoLedger", "Got it", "Not now", "While using the app", "Allow", "ALLOW", "Continue", "Skip setup", "Close")
+# The app's own buttons that go on, the wizard's first. Never its "Allow": that opens a page of Android's settings.
+ONWARD = ("Got it", "Get started", "Skip the test", "Start using EchoLedger", "Continue", "Not now")
 
 
 def home(screen):
-    return find(screen, "Library") and find(screen, "Projects", "Activity", "Home") and not any(n["field"] for n in screen)
+    """The app's own frame: its tabs. (The first page has a "Get started" of its own, a heading.)"""
+    return find(screen, "Library") and find(screen, "Projects", "Activity", "Home") and not find(screen, "Got it") and not any(n["field"] for n in screen)
+
+
+def not_ours(screen):
+    """A screen of Android's or another app's is left as a person does; True when there was one."""
+    packages = {n["pkg"] for n in screen}
+    if not screen or PACKAGE in packages:
+        return False
+    if any("permissioncontroller" in p for p in packages) and find(screen, "While using the app", "Allow"):
+        tap(find(screen, "While using the app", "Allow"))
+    elif find(screen, "Wait"):
+        tap(find(screen, "Wait"))
+    elif any("launcher" in p for p in packages):
+        launch()
+    else:
+        say(f"Back from {', '.join(sorted(packages))}")
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(2)
+    return True
+
+
+def no_sheet():
+    """What's new may slide over any page a moment after the sign-in: it is closed."""
+    sheet = find(nodes(), "Got it")
+    if sheet:
+        tap(sheet)
 
 
 def settle(sign_in, name):
     """From the first screen to the app's own frame: the steps a person takes, each pressed once it shows."""
     consented = emailed = passworded = False
+    seen = None
     for step in range(60):
         screen = nodes()
         words = {n["text"] for n in screen} | {n["desc"] for n in screen}
-        if home(screen) and not find(screen, "Got it", "Get started"):
-            look(f"{name}-home")
+        if words != seen:
+            seen = words
+            look(f"{name}-{step}")
+        if not_ours(screen):
+            continue
+        if home(screen):
             return True
         field = any(n["field"] for n in screen)
         if field and "Password" in words and "Sign in" in words and sign_in and not passworded:
-            look(f"{name}-password")
             fill(screen, ("Password",), args.password)
+            look(f"{name}-password")
             tap(find(nodes(), "Sign in"))
             passworded = True
         elif field and "Email" in words and sign_in and not emailed:
@@ -190,8 +222,6 @@ def settle(sign_in, name):
                 tap(onward)
             else:
                 time.sleep(3)
-                if step % 8 == 7:
-                    look(f"{name}-step{step}")
     look(f"{name}-stuck")
     return False
 
@@ -225,6 +255,7 @@ def kept_files():
 def voice_note(name, seconds, stop=True):
     shell(f"am start -W -a android.intent.action.VIEW -n {PACKAGE}/.MainActivity --es open voice_note")
     time.sleep(4)
+    no_sheet()
     screen = nodes()
     # The page's own round button, not the frame's Record in the bar below: the one higher on the screen.
     buttons = sorted((n for n in screen if "Record" in (n["text"], n["desc"])), key=lambda n: n["y"])
@@ -261,6 +292,8 @@ def version():
 
 def library(name):
     shell(f"am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PACKAGE}/.MainActivity")
+    time.sleep(3)
+    no_sheet()
     press("Library")
     time.sleep(6)
     look(name)
