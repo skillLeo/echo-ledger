@@ -8,12 +8,14 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreement;
 use App\Models\ClientAgreementAnswer;
+use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientFact;
 use App\Models\ClientRule;
 use App\Models\ClientTopic;
 use Closure;
 use Illuminate\Support\Collection;
+use LogicException;
 use Throwable;
 
 /**
@@ -39,10 +41,11 @@ final class KnownForExport
         $facts = $known->facts();
         $agreements = $known->agreements();
         $links = $known->links();
+        $presses = $known->presses();
         $files = array_filter([
             'facts.json' => $topics === [] && $facts === [] ? [] : ['topics' => $topics, 'facts' => $facts],
             'rules.json' => $known->rules(),
-            'agreements.json' => $agreements === [] && $links === [] ? [] : ['agreements' => $agreements, 'links' => $links],
+            'agreements.json' => $agreements === [] && $links === [] ? [] : ['agreements' => $agreements, 'links' => $links, ...($presses === [] ? [] : ['presses' => $presses])],
         ]);
 
         return ['files' => $files, 'closed' => array_keys($known->closed)];
@@ -136,6 +139,9 @@ final class KnownForExport
             'first_version_id' => $agreement->root_id ?? $agreement->id,
             'version' => $agreement->version,
             'status' => $agreement->status,
+            // A page both sides answer after a call: which kind, and on its first version where it stands.
+            'page' => $agreement->kind,
+            'page_state' => $agreement->page_state,
             'recording_id' => $agreement->capture_session_id,
             // What the card and the client's page show, in each language.
             'text' => $agreement->shown(),
@@ -163,6 +169,11 @@ final class KnownForExport
             'last_sent_at' => $link->last_sent_at->toAtomString(),
             'ends_at' => $link->ends_at->toAtomString(),
             'withdrawn_at' => $link->withdrawn_at?->toAtomString(),
+            // Of a page after a call: whose link it is.
+            'person' => $link->person,
+            'language' => $link->language,
+            'email' => $link->email,
+            'phone_ends_in' => $link->last4,
             'answers' => $this->open('agreements.json', $link->answers, fn (ClientAgreementAnswer $answer): array => [
                 'version_id' => $answer->agreement_id,
                 'version' => $answer->version,
@@ -171,6 +182,21 @@ final class KnownForExport
                 'words' => $answer->words,
                 'created_at' => $answer->created_at->toAtomString(),
             ]),
+        ]);
+    }
+
+    /** @return list<array<string, mixed>> what was pressed on each page after a call, in its order */
+    private function presses(): array
+    {
+        $rows = ClientAgreementEvent::acrossPeople()->where('client_id', $this->project->id)->where('user_id', $this->project->user_id)->orderBy('agreement_id')->orderBy('n')->get();
+
+        return $this->open('agreements.json', $rows, fn (ClientAgreementEvent $row): array => [
+            'first_version_id' => $row->agreement_id,
+            'version' => $row->version,
+            'what' => $row->what,
+            'who' => $row->press()['who'] ?? throw new LogicException("Press {$row->id} cannot be read."),
+            'said' => $row->press()['data'] ?? null,
+            'created_at' => $row->created_at->toAtomString(),
         ]);
     }
 

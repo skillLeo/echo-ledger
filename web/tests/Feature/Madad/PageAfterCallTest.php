@@ -1,0 +1,634 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\CaptureSession;
+use App\Models\ClientAgreementEvent;
+use App\Models\ClientAgreementLink;
+use App\Models\User;
+use App\Services\ActivityFeed;
+use App\Services\InterfaceFlags;
+use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageRows;
+use App\Services\Madad\Agreed\Reason;
+use App\Services\Madad\Agreed\Refused;
+use App\Services\Madad\Agreed\State;
+use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\PageLinks;
+use App\Services\Madad\PageSwitch;
+use App\Services\Madad\ProjectFacts;
+use Illuminate\Console\Scheduling\Event as ScheduledEvent;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Cookie\CookieValuePrefix;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+use Symfony\Component\HttpFoundation\Cookie;
+
+/*
+| A page after a call, on the server (docs/MADAD_API.md, AG-02): its versions and presses, one link for each person, the lock and
+| the answers. What a press means is counted by Agreed\Page and has its own tests; here is what the database and the address add.
+| Two people in the same second are in Database/PageAnswersThatMeetTest. Invented people and words only.
+*/
+
+require_once __DIR__.'/Support/page_world.php';
+
+beforeEach(function (): void {
+    Livewire::flushState();
+    Mail::fake();
+    madadOpen(base_path('routes/madad'));
+    pageSwitch(true);
+    $this->travelTo(now()->startOfSecond());
+});
+
+/** Every row of the database but what counts requests, as one text. */
+function pageEveryRow(): string
+{
+    $rows = [];
+    foreach (Schema::getTables(Schema::getCurrentSchemaListing()) as $table) {
+        $rows[$table['name']] = in_array($table['name'], ['cache', 'cache_locks', 'sessions'], true) ? [] : DB::table($table['name'])->get()->all();
+    }
+
+    return json_encode($rows, JSON_THROW_ON_ERROR);
+}
+
+/** The reason the rules gave for a no. */
+function pageRefused(Closure $press): ?Reason
+{
+    try {
+        $press();
+    } catch (Refused $refused) {
+        return $refused->reason;
+    }
+
+    return null;
+}
+
+const PAGE_YES = ['answer' => 'yes', 'name' => 'James Carter'];
+
+// ---- The switch --------------------------------------------------------------------------------------------------------
+
+it('stays shut while its switch is off, also when the agreements of a call are on', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token)->assertOk());
+    pageSwitch(false);
+    madadFlag(InterfaceFlags::MD_AGREED, true);
+
+    pageGet($token)->assertNotFound()->assertDontSee('Khalid');
+    pageGet($token, '/copy')->assertNotFound();
+    pagePost($token, [...$form, ...PAGE_YES])->assertNotFound();
+    expect(pagePresses($w))->toBe(['sent']);
+});
+
+it('is off for everybody until the list of switches names it', function () {
+    app()->offsetUnset(PageSwitch::class);
+    $w = pageWorld();
+
+    expect(app(PageSwitch::class)->isOn($w['user'], (int) $w['client']->workspace_id))->toBeFalse();
+});
+
+// ---- Reading -----------------------------------------------------------------------------------------------------------
+
+it('shows the page to the person of the link, in its languages, and says who it is for', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+
+    expect($token)->toMatch('/\A[A-Za-z0-9]{22}\z/');
+    pageGet($token)->assertOk()->assertSee('Khalid Al Amri')->assertSee('James Carter')->assertSee('5,000 SAR')->assertSee('Tuesday 5 January 2027')->assertSee('Thursday 14 January 2027')
+        ->assertSee('50%')->assertSee('Still open: 800 SAR')
+        ->assertHeader('Referrer-Policy', 'no-referrer')->assertHeader('X-Robots-Tag', 'noindex, nofollow')->assertHeader('Cache-Control', 'no-store, private');
+    pageGet($token, '?lang=ar')->assertOk()->assertSee('dir="rtl"', false)->assertSee('خالد العمري')->assertSee('جيمس كارتر')->assertSee('السعر');
+    pageGet($token, '/copy')->assertOk()->assertSee('5,000 SAR')->assertHeader('Content-Disposition', 'attachment; filename="agreement-record.html"');
+});
+
+it('writes nothing when it is opened, whoever opens it and however', function () {
+    $w = pageWorld();
+    $open = pageLink($w);
+    $before = pageEveryRow();
+    foreach (['WhatsApp/2.23.20.0', 'facebookexternalhit/1.1 Facebot Twitterbot/1.0', 'Mozilla/5.0 (compatible; Googlebot/2.1)'] as $agent) {
+        foreach (['', '?step=no', '?step=done', '?answer=yes&name=James', '?answer=opened', '?digits=4711&answer=digits', '/copy'] as $rest) {
+            foreach (['GET', 'HEAD', 'OPTIONS'] as $method) {
+                $answer = $this->call($method, "/m/a/{$open}{$rest}", server: ['HTTP_USER_AGENT' => $agent]);
+                expect($answer->status())->toBe(200)->and($answer->headers->getCookies())->toBe([]);
+            }
+        }
+    }
+    // Behind its lock too, and for a link nobody has.
+    $this->travel(25)->hours();
+    pageGet($open)->assertOk()->assertDontSee('5,000');
+    pageGet(str_repeat('a', 22))->assertNotFound();
+
+    expect(pageEveryRow())->toBe($before);
+});
+
+it('keeps names, prices and the key out of the address, the title, the headers, the log and every other table', function () {
+    $logged = '';
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+        $logged .= $event->message.json_encode($event->context, JSON_UNESCAPED_UNICODE);
+    });
+    $w = pageWorld();
+    $token = pageLink($w);
+    $page = pageGet($token);
+    $outside = $page->headers->__toString().Str::between((string) $page->getContent(), '<head>', '</head>');
+    pagePress($token, ['answer' => 'yes', 'name' => ''])->assertStatus(422);
+    pagePress($token, PAGE_YES)->assertOk();
+    $everywhere = $logged.$outside.pageEveryRow();
+
+    foreach (['James', 'Khalid', 'Harbor', '5,000', '500000', '4711', $token] as $word) {
+        expect($everywhere)->not->toContain($word);
+    }
+});
+
+// ---- Yes ---------------------------------------------------------------------------------------------------------------
+
+it('saves one yes with the name, once, also when the same press comes again an hour later', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token));
+
+    pagePost($token, [...$form, 'answer' => 'yes', 'name' => ' . '])->assertStatus(422)->assertSee('Please write your name');
+    expect(pagePresses($w))->toBe(['sent']);
+    pagePost($token, [...$form, ...PAGE_YES])->assertOk()->assertSee('Thank you');
+    $this->travel(1)->hours();
+    pagePost($token, [...$form, ...PAGE_YES])->assertOk()->assertSee('Thank you');
+
+    $page = $w['door']->page($w['page']);
+    expect(pagePresses($w))->toBe(['sent', 'yes'])
+        ->and($page->state())->toBe(State::Agreed)
+        ->and($page->answerOf('james')['data']['name'])->toBe('James Carter');
+    [$version] = pageVersions($w);
+    expect([$version->status, $version->client_answer, $version->page_state, $version->last_event_hash])->toBe(['confirmed', 'yes', 'agreed', $page->events()[1]['hash']])
+        ->and($w['user']->notifications()->get()->filter(fn (DatabaseNotification $n): bool => ActivityFeed::kindOf($n) === ActivityFeed::AGREEMENT_ANSWERED))->toHaveCount(1);
+
+    // It is agreed: no other answer, and the page says so.
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time'])->assertStatus(409)->assertSee('Everybody said yes to this page');
+    expect(pagePresses($w))->toBe(['sent', 'yes']);
+});
+
+it('refuses other words under a press that was used, a code that is not of this page, and a press from another website', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen')];
+    [$form, $hers] = [pageForm(pageGet($james)), pageForm(pageGet($helen))];
+
+    foreach ([['code' => ''], ['code' => 'x'], ['code' => $hers['code']], ['code' => strrev($form['code'])]] as $wrong) {
+        pagePost($james, [...$form, ...PAGE_YES, ...$wrong])->assertStatus(422)->assertSee('Your answer was not saved');
+    }
+    pagePost($james, [...$form, ...PAGE_YES], headers: ['Sec-Fetch-Site' => 'cross-site'])->assertStatus(422);
+    pagePost($james, [...$form, 'answer' => 'yes', 'name' => 'James Carter', 'fingerprint' => ''])->assertStatus(409);
+    expect(pagePresses($w))->toBe(['sent']);
+
+    pagePost($james, [...$form, ...PAGE_YES])->assertOk();
+    pagePost($james, [...$form, 'answer' => 'no', 'reason' => 'more time'])->assertStatus(422)->assertSee('Your answer was not saved');
+    pagePost($james, [...$form, 'answer' => 'yes', 'name' => 'Somebody Else'])->assertStatus(422);
+    $old = pageForm(pageGet($james));
+    $this->travel(AgreementLinks::CODE_HOURS)->hours();
+    pagePost($james, [...$old, 'answer' => 'no', 'reason' => 'more time'])->assertStatus(422);
+
+    expect(pagePresses($w))->toBe(['sent', 'yes']);
+});
+
+it('is agreed only when everybody said yes, each on their own link', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen')];
+
+    pagePress($james, PAGE_YES)->assertOk();
+    expect($w['door']->page($w['page'])->state())->not->toBe(State::Agreed);
+    // Neither page says what the other one answered.
+    pagePress($helen, ['answer' => 'no', 'reason' => 'talk first', 'words' => 'HELENWORDS'])->assertOk();
+    pageGet($james)->assertOk()->assertDontSee('HELENWORDS')->assertSee('Confirmed on this page');
+    pagePress($helen, ['answer' => 'yes', 'name' => 'Helen Ward'])->assertOk()->assertSee('Everybody said yes');
+
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed)->and(pagePresses($w))->toBe(['sent', 'yes', 'no', 'yes']);
+});
+
+it('refuses a yes to a version that changed meanwhile, and shows the new one', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token));
+    $body = pageBody();
+    $body['points'][0]['value']['money'] = 600000;
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->sendNewVersion($body, $page->standing(), $at));
+
+    pagePost($token, [...$form, ...PAGE_YES])->assertStatus(409)->assertSee('This has changed since you opened it')->assertSee('6,000 SAR')->assertDontSee('5,000 SAR');
+    [$one, $two] = pageVersions($w);
+    expect(pagePresses($w))->toBe(['sent', 'changed by owner', 'sent'])
+        ->and([$two->version, $two->root_id, $two->previous_id, $two->status])->toBe([2, $one->id, $one->id, 'sent'])
+        ->and($two->sent_at?->equalTo(now()))->toBeTrue()->and($one->page_state)->toBe('sent')->and($two->page_state)->toBeNull();
+    pagePress($token, PAGE_YES)->assertOk();
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
+});
+
+it('takes no yes 30 days after it was sent, and counts a clock that was set back as no time at all', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $phone = pageKept(pagePress($token, ['answer' => 'no', 'reason' => 'more time'])->assertOk());
+
+    // The server's clock is set back by an hour: the next press is not older than the one before.
+    $this->travel(-1)->hours();
+    pagePress($token, ['answer' => 'back'], $phone)->assertOk();
+    expect(pagePresses($w))->toBe(['sent', 'no', 'answer taken back'])->and(array_column($w['door']->page($w['page'])->events(), 'at'))->toBe(array_fill(0, 3, now()->addHour()->getTimestamp()));
+
+    $this->travel(30 * 24 + 2)->hours();
+    $phone = pageKept(pagePost($token, ['answer' => 'digits', 'digits' => '4711'])->assertOk());
+    pagePress($token, PAGE_YES, $phone)->assertStatus(422)->assertSee('more than 30 days ago');
+    expect($w['door']->page($w['page'])->state()->isAgreed())->toBeFalse();
+});
+
+// ---- No, and changes ---------------------------------------------------------------------------------------------------
+
+it('saves a no with its reason and words, takes it back once, and takes a yes after it', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    pageGet($token, '?step=no')->assertOk()->assertSee('Why not?')->assertSee('I need more time');
+
+    pagePress($token, ['answer' => 'no', 'reason' => 'because'])->assertStatus(422)->assertSee('Please choose why');
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time', 'words' => str_repeat('a', 501)])->assertStatus(422)->assertSee('at most 500 letters');
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time', 'words' => '<b>Next week</b> <script>x</script>'])->assertOk()->assertSee('sees your answer now')->assertDontSee('<b>Next', false);
+    expect($w['door']->page($w['page'])->answerOf('james')['data'])->toBe(['reason' => 'more time', 'words' => '<b>Next week</b> <script>x</script>'])
+        ->and(pageVersions($w)[0]->status)->toBe('different');
+
+    pagePress($token, ['answer' => 'back'])->assertOk();
+    pagePress($token, ['answer' => 'back'])->assertOk();
+    pagePress($token, PAGE_YES)->assertOk();
+    expect(pagePresses($w))->toBe(['sent', 'no', 'answer taken back', 'yes'])->and(pageVersions($w)[0]->status)->toBe('confirmed');
+});
+
+it('takes changes with our own ids, and is agreed at once when the owner accepts all of them', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $changes = json_encode([
+        ['id' => 'x', 'kind' => 'change', 'why' => 'want', 'line' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR'], 'only_if' => ['y']],
+        ['id' => 'y', 'kind' => 'change', 'why' => 'said', 'line' => 'live', 'value' => ['date' => '2027-01-20']],
+        ['id' => 'x2', 'kind' => 'add', 'why' => 'want', 'line' => ['id' => 'price', 'group' => 'tasks', 'who' => 'khalid', 'topic' => 'INJECTED', 'text' => ['en' => 'Sends the photos']]],
+    ], JSON_THROW_ON_ERROR);
+    pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'changes' => $changes])->assertOk();
+
+    $asked = $w['door']->page($w['page'])->answerOf('james')['data']['changes'];
+    [$price, $live, $new] = $asked;
+    expect(array_unique(array_column($asked, 'id')))->toHaveCount(3)->and(array_intersect(array_column($asked, 'id'), ['x', 'y', 'x2']))->toBe([])
+        ->and($price['only_if'])->toBe([$live['id']])->and($new['line']['id'])->not->toBe('price')->and($new['line'])->not->toHaveKey('topic');
+
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->reply(array_fill_keys(array_column($asked, 'id'), 'accept'), $page->standing(), $at));
+    [$one, $two] = pageVersions($w);
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed)
+        ->and([$two->status, $two->client_answer, $one->page_state, $one->status])->toBe(['confirmed', 'yes', 'agreed', 'different']);
+    pageGet($token)->assertOk()->assertSee('4,500 SAR')->assertSee('Everybody said yes to this page');
+});
+
+it('refuses changes that are no list, too big, or about something that is not there, and writes nothing', function (string $changes, int $status) {
+    $w = pageWorld();
+    pagePress(pageLink($w), ['answer' => 'changes', 'name' => 'James Carter', 'changes' => $changes])->assertStatus($status);
+
+    expect(pagePresses($w))->toBe(['sent']);
+})->with([
+    'nothing' => ['', 422], 'no JSON' => ['{', 422], 'an object' => ['{"a":1}', 422], 'words' => ['["a"]', 422], 'none' => ['[]', 422],
+    'a line that is not there' => ['[{"id":"a","kind":"remove","why":"want","line":"nobody"}]', 422],
+    'a condition that is not there' => ['[{"id":"a","kind":"remove","why":"want","line":"live","only_if":["b"]}]', 422],
+    'a price with a point' => ['[{"id":"a","kind":"change","why":"want","line":"price","value":{"money":4500.5,"unit":"SAR"}}]', 422],
+    'words that say another price' => ['[{"id":"a","kind":"change","why":"want","line":"price","text":{"en":"Website for 4,000 SAR"}}]', 422],
+    'too big' => ['['.str_repeat(' ', 65_536).']', 422],
+]);
+
+// ---- The links ---------------------------------------------------------------------------------------------------------
+
+it('shows nothing for a guessed link, an old one, one that was taken back and one that ended', function () {
+    $w = pageWorld();
+    $first = pageLink($w);
+    $form = pageForm(pageGet($first)->assertOk());
+    // A new link for the same person ends the one before.
+    $second = pageLink($w);
+    foreach ([$first, strrev($second), substr($second, 0, 21), $second.'a', str_repeat('0', 22), rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=')] as $dead) {
+        foreach (['', '/copy', '?step=no'] as $rest) {
+            pageGet($dead, $rest)->assertNotFound()->assertDontSee('Khalid')->assertDontSee('5,000');
+        }
+        pagePost($dead, [...$form, ...PAGE_YES])->assertNotFound();
+    }
+    pageGet($second)->assertOk();
+    app(AgreementLinks::class)->takeBack($w['page'], (int) $w['client']->workspace_id, (int) $w['user']->id);
+    pageGet($second)->assertNotFound();
+
+    $third = pageLink($w);
+    $this->travel(AgreementLinks::DAYS)->days();
+    pageGet($third)->assertNotFound()->assertDontSee('Khalid');
+    pagePost($third, ['answer' => 'digits', 'digits' => '4711'])->assertNotFound();
+    expect(pagePresses($w))->toBe(['sent']);
+});
+
+it('opens no page with a link of another page, and no agreement of a call with one of these', function () {
+    [$mine, $theirs] = [pageWorld(), pageWorld()];
+    [$here, $there] = [pageLink($mine), pageLink($theirs)];
+    $form = pageForm(pageGet($here));
+    pagePost($there, [...$form, ...PAGE_YES])->assertStatus(422);
+    expect(pagePresses($theirs))->toBe(['sent'])->and(pagePresses($mine))->toBe(['sent'])
+        ->and(app(AgreementLinks::class)->open($here))->toBeNull()
+        ->and(fn () => app(PageLinks::class)->make($mine['page'], $theirs['client']->id, (int) $theirs['client']->workspace_id, (int) $theirs['user']->id, 'james'))->toThrow(LogicException::class)
+        ->and(fn () => app(PageLinks::class)->make($mine['page'], $mine['client']->id, (int) $mine['client']->workspace_id, (int) $mine['user']->id, 'khalid'))->toThrow(LogicException::class)
+        ->and(fn () => app(PageLinks::class)->make($mine['page'], $mine['client']->id, (int) $mine['client']->workspace_id, (int) $mine['user']->id, 'helen'))->toThrow(LogicException::class)
+        ->and(fn () => $theirs['door']->press($mine['page'], fn (Page $page, int $at) => $page->takeBack($at)))->toThrow(Refused::class)
+        ->and($theirs['door']->page($mine['page']))->toBeNull();
+});
+
+it('gives a link before the page is sent to nobody, and lets somebody read who does not have to answer', function () {
+    $w = factsWorld();
+    $w['door'] = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $w['page'] = $w['door']->addPage(pageBody('two'), 'khalid', ['james']);
+    expect(fn () => pageLink($w))->toThrow(LogicException::class)->and(pageVersions($w)[0]->status)->toBe('draft');
+
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $token = pageLink($w, 'helen');
+    $page = pageGet($token)->assertOk()->assertSee('5,000 SAR')->assertDontSee('value="yes"', false);
+    pagePost($token, [...pageForm($page), 'answer' => 'yes', 'name' => 'Helen Ward'])->assertStatus(422)->assertSee('Nobody waits for your answer');
+    expect(pagePresses($w))->toBe(['sent'])->and(ClientAgreementLink::acrossPeople()->sole()->must_answer)->toBeFalse();
+});
+
+it('keeps the key as a hash and encrypted, and shows its owner the same address again until it is over', function () {
+    $w = pageWorld();
+    ['link' => $link, 'url' => $url] = app(PageLinks::class)->make($w['page'], $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id, 'james', '٤٧١١', 'james@example.test', 'ar');
+    $stored = json_encode(DB::table('client_agreement_links')->get(), JSON_THROW_ON_ERROR);
+
+    expect($stored)->not->toContain(basename($url))->not->toContain('4711')->not->toContain('james@example.test')->toContain(hash('sha256', basename($url)))
+        ->and(app(PageLinks::class)->address($link->fresh()))->toBe($url)->and($link->fresh()->last4)->toBe('4711')
+        ->and(json_encode($link->fresh(), JSON_THROW_ON_ERROR))->not->toContain(basename($url))->not->toContain('4711');
+    app(AgreementLinks::class)->takeBack($w['page'], (int) $w['client']->workspace_id, (int) $w['user']->id);
+    expect(app(PageLinks::class)->address($link->fresh()))->toBeNull();
+});
+
+it('ends every link with the page: taken back or closed, nobody reads or answers it', function (string $end) {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen')];
+    $form = pageForm(pageGet($james));
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->{$end}($at));
+
+    pagePost($james, [...$form, ...PAGE_YES])->assertNotFound()->assertDontSee('5,000');
+    pageGet($helen)->assertNotFound();
+    expect(ClientAgreementLink::acrossPeople()->whereNull('withdrawn_at')->count())->toBe(0)
+        ->and(pageRefused(fn () => $w['door']->press($w['page'], fn (Page $page, int $at) => $page->takeBack($at))))->toBe($end === 'close' ? Reason::Closed : Reason::TakenBack)
+        ->and($w['door']->page($w['page'])->state())->toBe($end === 'close' ? State::Closed : State::TakenBack)
+        ->and(pageVersions($w)[0]->status)->toBe('withdrawn');
+})->with(['takeBack', 'close']);
+
+it('takes 30 answers an hour through a link, and still answers a press that comes again', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    foreach (range(1, 15) as $time) {
+        $last = pageForm(pageGet($token));
+        pagePost($token, [...$last, 'answer' => 'no', 'reason' => 'more time'])->assertOk();
+        pagePress($token, ['answer' => 'back'])->assertOk();
+    }
+    pagePress($token, PAGE_YES)->assertStatus(429);
+    pagePost($token, [...$last, 'answer' => 'no', 'reason' => 'more time'])->assertOk();
+    expect(pagePresses($w))->toHaveCount(31);
+    $this->travel(61)->minutes();
+    pagePress($token, PAGE_YES)->assertOk();
+});
+
+// ---- The lock ----------------------------------------------------------------------------------------------------------
+
+it('opens by itself for 24 hours, then asks for four digits and shows nothing until they are right', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $this->travel(24)->hours();
+    $form = pageForm(pageGet($token)->assertOk()->assertSee('5,000 SAR'));
+    $this->travel(1)->seconds();
+    foreach (['', '/copy', '?step=no', '?lang=ar'] as $rest) {
+        pageGet($token, $rest)->assertOk()->assertDontSee('5,000')->assertDontSee('James')->assertDontSee('name="code"', false)->assertSee('name="digits"', false);
+    }
+    pageGet($token)->assertSee('Only for you')->assertSee('Khalid Al Amri');
+    // An answer from a page that was opened before the lock closed needs the digits too.
+    pagePost($token, [...$form, ...PAGE_YES])->assertStatus(422)->assertSee('Only for you');
+    pagePost($token, ['answer' => 'opened', 'code' => $form['code']])->assertStatus(422);
+    foreach (['471', '', '47111', 'abcd'] as $noTry) {
+        pagePost($token, ['answer' => 'digits', 'digits' => $noTry])->assertStatus(422)->assertDontSee('not the right digits');
+    }
+    expect(ClientAgreementLink::acrossPeople()->sole()->wrong)->toBe(0);
+    pagePost($token, ['answer' => 'digits', 'digits' => '4712'])->assertStatus(422)->assertSee('not the right digits')->assertDontSee('5,000');
+
+    $right = pagePost($token, ['answer' => 'digits', 'digits' => '٤٧١١'])->assertOk()->assertSee('5,000 SAR');
+    [$cookie] = $right->headers->getCookies();
+    expect([$cookie->isSecure(), $cookie->isHttpOnly(), $cookie->getSameSite(), $cookie->getPath(), $cookie->getExpiresTime()])
+        ->toBe([true, true, Cookie::SAMESITE_LAX, '/m/a', now()->addDays(30)->getTimestamp()])
+        ->and($cookie->getName().$cookie->getValue())->not->toContain($token)->not->toContain($w['page']);
+    pagePress($token, PAGE_YES, pageKept($right))->assertOk();
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
+});
+
+it('keeps a phone open for 30 days that used the link, that phone and that link only', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen', '1234')];
+    $phone = pageKept(pagePress($james, ['answer' => 'no', 'reason' => 'more time'])->assertOk());
+
+    $this->travel(29)->days();
+    pageGet($james, cookies: $phone)->assertOk()->assertSee('5,000 SAR');
+    pageGet($james)->assertOk()->assertDontSee('5,000');
+    pageGet($helen, cookies: $phone)->assertOk()->assertDontSee('5,000');
+    [$name, $value] = [array_key_first($phone), current($phone)];
+    [$until, $seal] = explode('.', $value);
+    pageGet($james, cookies: [$name => ((int) $until + 9_999).'.'.$seal])->assertDontSee('5,000');
+    $this->travel(1)->days();
+    pageGet($james, cookies: $phone)->assertOk()->assertDontSee('5,000');
+});
+
+it('pauses for an hour after five wrong tries and stops for everybody after fifteen', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $phone = pageKept(pagePress($token, ['answer' => 'no', 'reason' => 'more time'])->assertOk());
+    $this->travel(2)->days();
+    $try = fn (string $digits) => pagePost($token, ['answer' => 'digits', 'digits' => $digits]);
+    foreach ([1, 2, 3] as $round) {
+        foreach (range(1, 4) as $n) {
+            $try("000{$n}")->assertStatus(422)->assertSee('not the right digits');
+        }
+        $try('0005')->assertStatus(422)->assertDontSee('name="digits"', false);
+        if ($round < 3) {
+            // While it waits the right ones do not open it either, and a phone that knows the link is open all the time.
+            $try('4711')->assertStatus(422)->assertSee('try again in one hour')->assertDontSee('5,000');
+            pageGet($token, cookies: $phone)->assertOk()->assertSee('5,000 SAR');
+            $this->travel(1)->hours();
+        }
+    }
+    $this->travel(2)->hours();
+    $try('4711')->assertStatus(422)->assertSee('This link is closed');
+    pageGet($token, cookies: $phone)->assertOk()->assertSee('This link is closed')->assertDontSee('5,000');
+
+    // The owner makes a new one.
+    pageGet(pageLink($w))->assertOk()->assertSee('5,000 SAR');
+});
+
+it('says what to do when nobody knows the phone number', function () {
+    $w = pageWorld();
+    $token = pageLink($w, last4: null);
+    pageGet($token)->assertOk()->assertSee('5,000 SAR');
+    $this->travel(25)->hours();
+
+    pageGet($token)->assertOk()->assertSee('to send it again')->assertDontSee('name="digits"', false)->assertDontSee('5,000');
+    app(AgreementLinks::class)->sentAgain(ClientAgreementLink::acrossPeople()->sole());
+    pageGet($token)->assertOk()->assertSee('5,000 SAR');
+});
+
+// ---- Opened ------------------------------------------------------------------------------------------------------------
+
+it('knows it was opened from the page itself, once, and keeps the link of a page that is used', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token));
+    pagePost($token, ['answer' => 'opened'])->assertNoContent();
+    pagePost($token, ['answer' => 'opened', 'code' => $form['code']], headers: ['Sec-Fetch-Site' => 'cross-site'])->assertNoContent();
+    expect(pagePresses($w))->toBe(['sent']);
+
+    $phone = pageKept(pagePost($token, ['answer' => 'opened', 'code' => $form['code']])->assertNoContent());
+    pagePost($token, ['answer' => 'opened', 'code' => $form['code']])->assertNoContent();
+    expect(pagePresses($w))->toBe(['sent', 'opened'])->and($phone)->toHaveCount(1)->and($w['door']->page($w['page'])->state())->toBe(State::Opened);
+    // It is no yes, and it does not use up the press.
+    pagePost($token, [...$form, ...PAGE_YES], $phone)->assertOk();
+
+    // Read again on day 29, it stays open for 90 days from then.
+    $this->travel(29)->days();
+    pagePost($token, ['answer' => 'opened', 'code' => pageForm(pageGet($token, cookies: $phone))['code']], $phone)->assertNoContent();
+    expect(ClientAgreementLink::acrossPeople()->sole()->ends_at->equalTo(now()->addDays(90)))->toBeTrue()->and(pagePresses($w))->toBe(['sent', 'opened', 'yes']);
+});
+
+it('does not count its owner, signed in here, as somebody who opened or answered it', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token));
+    $guard = Auth::guard('web');
+    $session = [$guard->getRecallerName() => Crypt::encrypt(CookieValuePrefix::create($guard->getRecallerName(), Crypt::getKey()).$w['user']->id.'|x|y', false)];
+
+    pagePost($token, ['answer' => 'opened', 'code' => $form['code']], $session)->assertNoContent();
+    pagePost($token, [...$form, ...PAGE_YES], $session)->assertStatus(422)->assertSee('You are signed in as the person who sent this');
+    expect(pagePresses($w))->toBe(['sent']);
+});
+
+// ---- What was saved ----------------------------------------------------------------------------------------------------
+
+it('never changes or deletes a press, and never changes a version', function () {
+    $w = pageWorld();
+    $press = ClientAgreementEvent::acrossPeople()->sole();
+    expect(fn () => $press->update(['what' => 'yes']))->toThrow(LogicException::class)
+        ->and(fn () => $press->delete())->toThrow(LogicException::class)
+        ->and(fn () => pageVersions($w)[0]->update(['kind' => 'agreement']))->toThrow(LogicException::class)
+        ->and(fn () => pageVersions($w)[0]->update(['kind' => null]))->toThrow(LogicException::class);
+});
+
+it('shuts a page that somebody changed past our code, and tells the admins that night, once', function (Closure $change) {
+    Exceptions::fake();
+    $admin = User::factory()->create(['is_super_admin' => true]);
+    $w = pageWorld();
+    $token = pageLink($w);
+    pagePress($token, PAGE_YES)->assertOk();
+    $whole = pageWorld();
+    expect(PageRows::broken())->toBe([]);
+    $change($w['page']);
+
+    pageGet($token)->assertNotFound();
+    expect(PageRows::broken())->toBe([$w['page']])->and($w['door']->page($w['page']))->toBeNull()->and($whole['door']->page($whole['page']))->not->toBeNull();
+    foreach ([1, 2] as $night) {
+        pageNightly()->run(app());
+    }
+    $told = $admin->notifications()->get()->filter(fn (DatabaseNotification $n): bool => ActivityFeed::kindOf($n) === ActivityFeed::SERVER_PROBLEM);
+    expect($told)->toHaveCount(1)->and(json_encode($told->first()->data, JSON_THROW_ON_ERROR))->toContain($w['page'])->not->toContain('James')->not->toContain('5,000');
+})->with([
+    'a press taken out' => [fn (string $page) => DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 2])->delete()],
+    'a press that says something else' => [fn (string $page) => DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 2])->update(['what' => 'no'])],
+    'words of a press' => [function (string $page): void {
+        $row = DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 2]);
+        $row->update(['event' => Crypt::encryptString(str_replace('James', 'Janes', Crypt::decryptString($row->value('event'))))]);
+    }],
+    'a press that cannot be read' => [fn (string $page) => DB::table('client_agreement_events')->where(['agreement_id' => $page, 'n' => 1])->update(['event' => 'x'])],
+    'every press taken out' => [fn (string $page) => DB::table('client_agreement_events')->where('agreement_id', $page)->delete()],
+    'a price' => [function (string $page): void {
+        $row = DB::table('client_agreements')->where('id', $page);
+        $row->update(['text' => Crypt::encryptString(str_replace('500000', '400000', Crypt::decryptString($row->value('text'))))]);
+    }],
+    'no page any more' => [fn (string $page) => DB::table('client_agreements')->where('id', $page)->update(['kind' => null])],
+]);
+
+it('finds a copy of the state that somebody wrote by hand', function () {
+    $w = pageWorld();
+    DB::table('client_agreements')->where('id', $w['page'])->update(['page_state' => 'agreed']);
+
+    expect(PageRows::broken())->toBe([$w['page']]);
+});
+
+it('checks every night, and only where the doors are open', function () {
+    expect(pageNightly()->expression)->toBe('10 4 * * *')->and(pageNightly()->filtersPass(app()))->toBeTrue();
+    config(['madad.open' => false]);
+    expect(pageNightly()->filtersPass(app()))->toBeFalse();
+});
+
+/** The check of each night, as the server runs it. */
+function pageNightly(): ScheduledEvent
+{
+    return collect(app(Schedule::class)->events())->sole(fn (ScheduledEvent $event): bool => $event->description === 'madad-pages-are-whole');
+}
+
+it('stays shut after a restored backup in which it was not taken back yet', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token));
+    // As the list of deletions writes it: the version is taken back, and the backup has no press that says so.
+    pageVersions($w)[0]->forceFill(['status' => 'withdrawn', 'withdrawn_at' => now(), 'page_state' => 'taken back'])->save();
+
+    pageGet($token)->assertNotFound();
+    pagePost($token, [...$form, ...PAGE_YES])->assertNotFound();
+    expect(pageRefused(fn () => $w['door']->press($w['page'], fn (Page $page, int $at) => $page->sendNewVersion(pageBody('two'), $page->standing(), $at))))->toBe(Reason::TakenBack)
+        ->and(PageRows::broken())->toBe([]);
+});
+
+it('touches no recording and does not make a call that runs read its pack again', function () {
+    $w = pageWorld();
+    $rows = fn (): array => [DB::table('clients')->where('id', $w['client']->id)->first(), DB::table('capture_sessions')->where('id', $w['session']->id)->first()];
+    $before = $rows();
+    $this->travel(1)->minutes();
+    pagePress(pageLink($w), PAGE_YES)->assertOk();
+
+    expect($rows())->toEqual($before);
+});
+
+it('is none of the agreements of a call: they do not show, send or take back a page', function () {
+    $w = pageWorld();
+
+    expect($w['door']->agreements())->toBe([])
+        ->and(fn () => $w['door']->markSent($w['page']))->toThrow(LogicException::class)
+        ->and(fn () => $w['door']->takeBack($w['page']))->toThrow(LogicException::class)
+        ->and(ProjectFacts::onPage($w['page'], $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id))->toBeNull();
+});
+
+it('names a call no more that is filed under somebody else', function () {
+    $w = pageWorld();
+    $other = factsWorld($w['user'], ['workspace_id' => $w['client']->workspace_id]);
+    CaptureSession::query()->withoutGlobalScopes()->findOrFail($w['session']->id)->update(['client_id' => $other['client']->id]);
+    ProjectFacts::takeBackOfCall(CaptureSession::query()->withoutGlobalScopes()->findOrFail($w['session']->id));
+
+    expect(pageVersions($w)[0]->capture_session_id)->toBeNull()->and($w['door']->page($w['page'])->state())->toBe(State::Sent);
+});
+
+it('shows nobody the next version of an agreement before its owner signed it', function () {
+    $w = factsWorld();
+    $w['door'] = ProjectFacts::of($w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id);
+    $w['page'] = $w['door']->addPage(pageBody(), 'khalid', ['james'], Kind::Agreement);
+    $w['door']->press($w['page'], function (Page $page, int $at): void {
+        $page->sign('khalid', $page->fingerprint(), 'Khalid Al Amri', 'press-1', $at, codeOk: true);
+        $page->send($page->fingerprint(), $at);
+    });
+    $token = pageLink($w);
+    pageGet($token)->assertOk()->assertSee('5,000 SAR');
+    // A yes is no signature.
+    pagePress($token, PAGE_YES)->assertStatus(422);
+    $body = pageBody();
+    $body['points'][0]['value']['money'] = 600000;
+    $w['door']->press($w['page'], fn (Page $page, int $at) => $page->sendNewVersion($body, $page->standing(), $at));
+
+    pageGet($token)->assertNotFound()->assertDontSee('6,000');
+    expect(pagePresses($w))->toBe(['signed', 'sent', 'changed by owner']);
+});

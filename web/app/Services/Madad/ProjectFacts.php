@@ -12,6 +12,7 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreement;
+use App\Models\ClientAgreementEvent;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
 use App\Models\ClientFile;
@@ -26,6 +27,13 @@ use App\Models\User;
 use App\Services\Deletions\DeletedKind;
 use App\Services\Deletions\DeletedStep;
 use App\Services\Deletions\DeletionLine;
+use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageOnLink;
+use App\Services\Madad\Agreed\PageRows;
+use App\Services\Madad\Agreed\Reason;
+use App\Services\Madad\Agreed\Refused;
+use App\Services\Madad\Agreed\State;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\Pack\NameForms;
 use App\Services\Madad\Pack\SentenceCheck;
@@ -56,7 +64,7 @@ use LogicException;
  * instead of throwing. Every query below names the three again.
  *
  * A page that anybody with a link can open never gets this door. The page of an agreement gets `onPage`: one version,
- * its text only, and one answer to it.
+ * its text only, and one answer to it. A page after a call gets `pageOnLink`: that page, and one press on it.
  *
  * It gives plain rows, not models, so no caller can walk from a row to another one. Ids passed in must be of this
  * project; others are refused. The person's rules have their own methods: no list of facts ever holds one.
@@ -856,14 +864,14 @@ final class ProjectFacts
     // ---- Agreements ----------------------------------------------------------------------------------------------
 
     /**
-     * Every version, newest first. One whose text is not the text it was made with is left out and reported: nobody may
-     * see it as agreed.
+     * Every version of what was read back in calls, newest first. One whose text is not the text it was made with is left out
+     * and reported: nobody may see it as agreed. A page after a call is none of these (page).
      *
      * @return list<AgreementRow>
      */
     public function agreements(): array
     {
-        return array_values($this->rows(ClientAgreement::class)->orderByDesc('created_at')->orderByDesc('version')->orderByDesc('id')->get()
+        return array_values($this->cards()->orderByDesc('created_at')->orderByDesc('version')->orderByDesc('id')->get()
             ->filter(self::fits(...))->map(fn (ClientAgreement $agreement): array => [
                 'id' => $agreement->id,
                 'root_id' => $agreement->root_id,
@@ -909,7 +917,7 @@ final class ProjectFacts
     public function markSent(string $agreementId): bool
     {
         return $this->saving(function () use ($agreementId): bool {
-            $agreement = $this->one(ClientAgreement::class, $agreementId, lock: true);
+            $agreement = $this->card($agreementId);
             $first = $agreement->root_id ?? $agreement->id;
             $newer = $this->rows(ClientAgreement::class)->where(fn (Builder $q) => $q->whereKey($first)->orWhere('root_id', $first))
                 ->where('version', '>', $agreement->version)->whereNotNull('sent_at')->lockForUpdate()->value('id');
@@ -931,7 +939,7 @@ final class ProjectFacts
     public function takeBack(string $agreementId): bool
     {
         return $this->saving(function () use ($agreementId): bool {
-            $agreement = $this->one(ClientAgreement::class, $agreementId, lock: true);
+            $agreement = $this->card($agreementId);
             if ($agreement->withdrawn_at !== null) {
                 return false;
             }
@@ -998,6 +1006,11 @@ final class ProjectFacts
             if ($version['recording_id'] === $call->id && $call->client_id !== $this->projectId) {
                 $this->one(ClientAgreement::class, $version['id'], lock: true)->update(['capture_session_id' => null]);
             }
+        }
+        // A page after a call stands as it was sent, but from here it opens no call that is filed elsewhere.
+        if ($call->client_id !== $this->projectId) {
+            $this->rows(ClientAgreement::class)->whereNotNull('kind')->where('capture_session_id', $call->id)->lockForUpdate()->get()
+                ->each(static fn (ClientAgreement $version) => $version->update(['capture_session_id' => null]));
         }
         $agreed = [];
         foreach ($only === null ? $roots : array_intersect_key($roots, [$only => true]) as $root => $versions) {
@@ -1096,7 +1109,7 @@ final class ProjectFacts
 
     private function newestSent(string $agreementId, bool $lock = false): ?ClientAgreement
     {
-        $newest = $this->rows(ClientAgreement::class)->where(fn (Builder $q) => $q->whereKey($agreementId)->orWhere('root_id', $agreementId))
+        $newest = $this->cards()->where(fn (Builder $q) => $q->whereKey($agreementId)->orWhere('root_id', $agreementId))
             ->whereNotNull('sent_at')->orderByDesc('version')->when($lock, fn (Builder $q) => $q->lockForUpdate())->first();
 
         return $newest !== null && $newest->withdrawn_at === null && self::fits($newest) ? $newest : null;
@@ -1123,6 +1136,91 @@ final class ProjectFacts
 
             return $agreement->update(['status' => $answer === 'yes' ? 'confirmed' : 'different', ...$note, ...$first]);
         }, self::ATTEMPTS);
+    }
+
+    /** @return Builder<ClientAgreement> what was read back in calls, without the pages after a call */
+    private function cards(): Builder
+    {
+        return $this->rows(ClientAgreement::class)->whereNull('kind');
+    }
+
+    /** One of them by its id, locked. A page is refused: only a press changes it. */
+    private function card(string $id): ClientAgreement
+    {
+        return $this->cards()->whereKey($id)->lockForUpdate()->first() ?? throw new LogicException('ClientAgreement of this project not found.');
+    }
+
+    // ---- Pages after a call ----------------------------------------------------------------------------------------
+
+    /**
+     * Saves a new page as a draft: nobody but its owner has it.
+     *
+     * @param  array<string, mixed>  $body  as Page::draft takes it, with the day of the call
+     * @param  list<string>  $others  who must say yes, by the ids they have on the page
+     * @param  string|null  $recordingId  the call it is from
+     * @return string the id of its first version, which is the id of the page
+     */
+    public function addPage(array $body, string $owner, array $others, Kind $kind = Kind::Confirm, ?string $recordingId = null): string
+    {
+        $row = PageRows::columns(Page::draft($body, $owner, $others, $kind), 1);
+
+        return $this->saving(fn (): string => ClientAgreement::query()->create([...$row, 'page_state' => State::Draft->value, 'capture_session_id' => $recordingId, ...$this->keys()])->id,
+            ['capture_session_id' => $recordingId], isKnown: false);
+    }
+
+    /** The page [$pageId], to read. Null when this project has none, or when it is not the one that was saved: that is reported. */
+    public function page(string $pageId): ?Page
+    {
+        try {
+            return PageRows::of($this->rows(ClientAgreement::class), $this->rows(ClientAgreementEvent::class), $pageId)?->page;
+        } catch (Refused) {
+            return null;
+        }
+    }
+
+    /**
+     * One press of the page's owner: `$door->press($id, fn (Page $page, int $at) => $page->send($seen, $at))`. Presses on one page
+     * come one after the other, also those of two people in the same second: each gets the page as the one before left it.
+     * What Page refuses comes back as Refused, and nothing is written. When the page ends, its links end with it.
+     *
+     * @param  Closure(Page, int): mixed  $press
+     */
+    public function press(string $pageId, Closure $press, ?string $linkId = null): Page
+    {
+        return $this->saving(function () use ($pageId, $press, $linkId): Page {
+            $rows = PageRows::of($this->rows(ClientAgreement::class), $this->rows(ClientAgreementEvent::class), $pageId, lock: true) ?? throw new Refused(Reason::NotWhole);
+            if ($rows->isShut()) {
+                throw new Refused($rows->page->state() === State::Closed ? Reason::Closed : Reason::TakenBack);
+            }
+            $events = $rows->page->events();
+            // A server's clock that was set back never makes a press older than the one before it.
+            $press($rows->page, max(now()->getTimestamp(), $events === [] ? 0 : $events[count($events) - 1]['at']));
+            $rows->save($this->keys(), $linkId);
+            if ($rows->isShut()) {
+                app(AgreementLinks::class)->takeBack($pageId, $this->workspaceId, $this->userId);
+            }
+
+            return $rows->page;
+        }, isKnown: false);
+    }
+
+    /**
+     * For the page behind somebody's link and nothing else (the test of this door names its one caller), as onPage: the ids are
+     * those of the link's own row.
+     *
+     * @return PageOnLink|null null when it was not sent, when it was taken back or closed, and when it is not the one that was saved
+     */
+    public static function pageOnLink(string $pageId, string $projectId, int $workspaceId, int $userId): ?PageOnLink
+    {
+        $door = new self($projectId, $workspaceId, $userId);
+        try {
+            $rows = PageRows::of($door->rows(ClientAgreement::class), $door->rows(ClientAgreementEvent::class), $pageId);
+        } catch (Refused) {
+            return null;
+        }
+
+        return $rows === null || $rows->isShut() || $rows->page->state() === State::Draft ? null
+            : new PageOnLink($rows->page, $rows->newest()->shown(), fn (Closure $press, string $linkId): Page => $door->press($pageId, $press, $linkId));
     }
 
     // ---- What is read, and counts --------------------------------------------------------------------------------
@@ -2052,7 +2150,7 @@ final class ProjectFacts
             DeletedKind::deleted('topic', ClientTopic::class, 'topics of a project'),
             DeletedKind::deleted('fact', ClientFact::class, 'facts of a project'),
             DeletedKind::ended('agreement', ClientAgreement::class, 'withdrawn_at', 'agreements taken back', static function (ClientAgreement $agreement, DeletionLine $line) use ($noted): void {
-                $agreement->forceFill(['status' => 'withdrawn', 'withdrawn_at' => Carbon::createFromTimestamp($line->at)])->save();
+                $agreement->forceFill(['status' => 'withdrawn', 'withdrawn_at' => Carbon::createFromTimestamp($line->at)] + ($agreement->page_state === null ? [] : ['page_state' => State::TakenBack->value]))->save();
                 $noted($agreement);
             }),
             // Taken away, its row stays without a country, so our user is not asked again.
@@ -2075,11 +2173,12 @@ final class ProjectFacts
      *
      * @param  Closure(): TResult  $save
      * @param  array<string, mixed>  $from  what a new row is read from: the words, the recording or the file
+     * @param  bool  $isKnown  false for what no pack holds: a press on a page never makes a call that runs read its pack again
      * @return TResult
      */
-    private function saving(Closure $save, array $from = []): mixed
+    private function saving(Closure $save, array $from = [], bool $isKnown = true): mixed
     {
-        return DB::transaction(function () use ($save, $from): mixed {
+        return DB::transaction(function () use ($save, $from, $isKnown): mixed {
             $above = ['workspaces' => $this->workspaceId, 'users' => $this->userId, 'transcripts' => $from['transcript_id'] ?? null,
                 'capture_sessions' => $from['capture_session_id'] ?? null, 'client_files' => $from['client_file_id'] ?? null];
             foreach (array_filter($above) as $table => $id) {
@@ -2090,7 +2189,9 @@ final class ProjectFacts
                 throw new LogicException('This project, workspace and person do not belong together any more.');
             }
             $saved = $save();
-            $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
+            if ($isKnown) {
+                $this->files()->toBase()->update(['facts_saved_ms' => (int) now()->getTimestampMs()]);
+            }
 
             return $saved;
         }, self::ATTEMPTS);

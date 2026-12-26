@@ -7,15 +7,25 @@ namespace App\Http\Controllers;
 use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementLink;
 use App\Models\User;
+use App\Services\Madad\Agreed\LockState;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageOnLink;
+use App\Services\Madad\Agreed\PageText;
+use App\Services\Madad\Agreed\Reason;
+use App\Services\Madad\Agreed\Refused;
+use App\Services\Madad\Agreed\State;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\AgreementOnPage;
+use App\Services\Madad\PageLinks;
 use App\Services\SettingsRepository;
 use App\Support\ServerNames;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Cookie\CookieValuePrefix;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Session;
@@ -29,6 +39,11 @@ use IntlTimeZone;
  * Opening it saves nothing. A press on a button sends the fingerprint of the text that was shown and the opened page's
  * one-time code. Names, prices and topics stand only inside the page: not in its address, title, preview, headers or file
  * names, and no answer sends the reader on to another address.
+ *
+ * A page after a call (AG-02) stands at the same address with a shorter key: the lines are shown the same way, and what can be
+ * pressed is more (PageLinks, Agreed\Page). It has a lock and one cookie, which only a POST sets.
+ *
+ * @phpstan-import-type Shown from AgreementOnPage
  */
 final class AgreementPageController extends Controller
 {
@@ -38,12 +53,27 @@ final class AgreementPageController extends Controller
     /** Of a text that was too long, this much comes back into the field to be made shorter. */
     private const LETTERS_BACK = 2_000;
 
+    /** What came in one field of a page after a call: more is refused before anything reads it. */
+    private const BYTES = 64 * 1024;
+
+    /** The sentence for what the rules of a page refuse, and the answer's status. Whatever is not here: "not saved, press again". */
+    private const REFUSED = [
+        'old version' => ['changed', 409], 'too old' => ['late', 422], 'already agreed' => ['all_yes', 409], 'not on this page' => ['reader', 422], 'no name' => ['no_name', 422],
+        'too much' => ['long', 422], 'nothing changed' => ['same', 422], 'words and value differ' => ['differ', 422], 'unknown reason' => ['no_reason', 422],
+    ];
+
     private const RIGHT_TO_LEFT = ['ar', 'fa', 'he', 'ur'];
 
-    public function __construct(private readonly AgreementLinks $links) {}
+    public function __construct(private readonly AgreementLinks $links, private readonly PageLinks $pages) {}
 
     public function show(Request $request, string $token): Response
     {
+        if (PageLinks::isOne($token)) {
+            ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
+            $says = $this->pages->lock($link, $request);
+
+            return $says === LockState::Open ? $this->after($request, $token, $link, $page, $request->query('step') === 'no' ? 'no' : 'ask') : $this->locked($request, $token, $link, $page, $says);
+        }
         ['link' => $link, 'page' => $page] = $this->links->open($token) ?? abort(404);
         $last = $this->links->lastAnswer($link, $page);
         $step = $request->query('step');
@@ -57,6 +87,9 @@ final class AgreementPageController extends Controller
 
     public function answer(Request $request, string $token): Response
     {
+        if (PageLinks::isOne($token)) {
+            return $this->press($request, $token);
+        }
         ['link' => $link, 'page' => $page] = $this->links->open($token) ?? abort(404);
         $answer = $request->post('answer') === 'yes' ? 'yes' : 'different';
         $step = $answer === 'yes' ? 'ask' : 'different';
@@ -103,22 +136,221 @@ final class AgreementPageController extends Controller
     /** What the page shows, in all its languages, as a file to keep. */
     public function copy(Request $request, string $token): Response
     {
+        if (PageLinks::isOne($token)) {
+            ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
+            $says = $this->pages->lock($link, $request);
+
+            return $says === LockState::Open ? $this->record($link, $page->shown, $page->page->version(), $page->page->fingerprint(), self::saidOn($page->page, (string) $link->person))
+                : $this->locked($request, $token, $link, $page, $says);
+        }
         ['link' => $link, 'page' => $page] = $this->links->open($token) ?? abort(404);
         $last = $this->links->lastAnswer($link, $page);
+
+        return $this->record($link, $page->shown, $page->version, $page->fingerprint, $last === null ? null : [$last->answer === 'yes' ? 'was_yes' : 'was_different', $last->created_at]);
+    }
+
+    /**
+     * @param  Shown  $all
+     * @param  array{0: string, 1: CarbonInterface}|null  $last  the sentence about the last answer, and when it was given
+     */
+    private function record(ClientAgreementLink $link, array $all, int $version, string $fingerprint, ?array $last): Response
+    {
         $parts = [];
-        foreach ($page->shown as $language => $shown) {
+        foreach ($all as $language => $shown) {
             $words = self::words((string) $language);
             $parts[(string) $language] = ['shown' => $shown, 't' => $words, 'dir' => self::direction((string) $language),
-                'answered' => $last === null ? null : str_replace(':at', self::at($link, $last->created_at, $words), $words[$last->answer === 'yes' ? 'was_yes' : 'was_different'])];
+                'answered' => $last === null ? null : str_replace(':at', self::at($link, $last[1], $words), $words[$last[0]])];
         }
 
-        return response()->view('agreement.copy', ['parts' => $parts, 'page' => $page, 'line' => self::line(...)])
+        return response()->view('agreement.copy', ['parts' => $parts, 'version' => $version, 'fingerprint' => $fingerprint, 'line' => self::line(...)])
             ->header('Content-Disposition', 'attachment; filename="agreement-record.html"');
     }
 
+    // ---- A page after a call -------------------------------------------------------------------------------------------
+
+    /**
+     * One press on a page after a call: `digits` for the lock, `opened` when the page was really on a screen, and the answers `yes`,
+     * `no`, `changes` and `back` (take my answer back).
+     */
+    private function press(Request $request, string $token): Response
+    {
+        ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
+        $sent = array_map(fn (string $name): string => is_string($request->post($name)) ? $request->post($name) : '',
+            array_combine($names = ['answer', 'digits', 'fingerprint', 'code', 'name', 'reason', 'words', 'changes', 'picks'], $names));
+        $isOurs = in_array($request->headers->get('Sec-Fetch-Site', 'same-origin'), ['same-origin', 'none'], true);
+        if ($sent['answer'] === 'digits' && $isOurs) {
+            $says = $this->pages->tryDigits($link, $sent['digits']);
+
+            return $says === LockState::Open ? $this->after($request, $token, $link, $page, 'ask')->withCookie($this->pages->known($link))
+                : $this->locked($request, $token, $link, $page, $says, 422);
+        }
+        $says = $this->pages->lock($link, $request);
+        if ($says !== LockState::Open) {
+            return $this->locked($request, $token, $link, $page, $says, 422);
+        }
+        $step = $sent['answer'] === 'no' ? 'no' : 'ask';
+        $again = fn (string $note, int $status = 422): Response => $this->after($request, $token, $link, $page, $step, $note, $status);
+        if ($sent['answer'] === 'opened') {
+            // Its owner looking at it is nobody who opened it. The page needs no answer to this, so a no is as silent as a yes.
+            if (! $isOurs || self::signedInAs($request, $link->user_id)) {
+                return response()->noContent();
+            }
+            try {
+                $this->pages->opened($link, $page, $sent['code']);
+            } catch (Refused) {
+                return response()->noContent();
+            }
+
+            return response()->noContent()->withCookie($this->pages->known($link));
+        }
+        if (! $isOurs) {
+            return $again('again');
+        }
+        if (self::signedInAs($request, $link->user_id)) {
+            return $again('own');
+        }
+        if (max(array_map(strlen(...), $sent)) > self::BYTES) {
+            return $again('long');
+        }
+        $language = $this->language($request, $page->shown);
+
+        try {
+            $this->pages->answer($link, $page, $sent['code'], fn (Page $now, string $person, string $press, int $at): State => match ($sent['answer']) {
+                'yes' => $now->yes($person, $sent['fingerprint'], $sent['name'], $press, $at, self::picksOf($sent['picks'])),
+                'no' => $now->no($person, $sent['fingerprint'], $sent['reason'], $press, $at, mb_scrub($sent['words'])),
+                'changes' => $now->ask($person, $sent['fingerprint'], self::changesOf($sent['changes'], $press), $sent['name'], $press, $at, self::picksOf($sent['picks'])),
+                'back' => $now->takeAnswerBack($person, $at),
+                default => throw new Refused(Reason::BadPress),
+            });
+        } catch (ThrottleRequestsException) {
+            return $again('many', 429);
+        } catch (Refused $refused) {
+            // Taken back or closed meanwhile: it is no page any more. Else as it stands there now, which may be another version.
+            ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
+            // Pressed twice: it is taken back already.
+            if ($refused->reason === Reason::NothingToTakeBack) {
+                return $this->after($request, $token, $link, $page, 'ask');
+            }
+            [$note, $status] = self::REFUSED[$refused->reason->value] ?? ['again', 422];
+            $step = $status === 409 ? 'ask' : $step;
+
+            return $again($note, $status);
+        }
+        ['link' => $link, 'page' => $page] = $this->pages->open($token) ?? abort(404);
+
+        return $this->after($request, $token, $link, $page, $sent['answer'] === 'back' ? 'ask' : 'done')->withCookie($this->pages->known($link));
+    }
+
+    /**
+     * What somebody asks to change. The ids are ours, never the browser's: two people must not be able to take the same one, and
+     * a new line cannot take the place of another. The same press gives the same ids.
+     *
+     * @return array<mixed>
+     */
+    private static function changesOf(string $json, string $press): array
+    {
+        $changes = PageText::read($json);
+        if (! is_array($changes) || ! array_is_list($changes) || ! array_all($changes, static fn (mixed $change): bool => is_array($change))) {
+            throw new Refused(Reason::UnknownChange);
+        }
+        $ids = [];
+        foreach ($changes as $n => $change) {
+            $ids[is_string($change['id'] ?? null) ? $change['id'] : ''] = "c-{$press}-{$n}";
+        }
+
+        return array_map(static fn (array $change, int $n): array => [
+            ...$change,
+            'id' => "c-{$press}-{$n}",
+            ...(is_array($change['line'] ?? null) ? ['line' => [...$change['line'], 'id' => "l-{$press}-{$n}"]] : []),
+            ...(is_array($change['only_if'] ?? null) ? ['only_if' => array_map(static fn (mixed $other): string => is_string($other) && isset($ids[$other]) ? $ids[$other] : throw new Refused(Reason::BadCondition), $change['only_if'])] : []),
+        ], $changes, array_keys($changes));
+    }
+
+    /** @return array<mixed> */
+    private static function picksOf(string $json): array
+    {
+        $picks = $json === '' ? [] : PageText::read($json);
+
+        return is_array($picks) ? $picks : throw new Refused(Reason::BadValue);
+    }
+
+    /** The page behind the lock: from whom it is, and four digits to type. Not one of its lines. */
+    private function locked(Request $request, string $token, ClientAgreementLink $link, PageOnLink $page, LockState $says, int $status = 200): Response
+    {
+        $view = $this->frame($request, $token, $page);
+        $tried = $request->isMethod('POST') && preg_match('/^\d{4}$/D', PageText::plainDigits((string) (is_string($request->post('digits')) ? $request->post('digits') : ''))) === 1;
+
+        return response()->view('agreement.lock', [...$view, 'step' => 'lock', 'asks' => $says === LockState::Ask && $link->last4 !== null, 'note' => match (true) {
+            $says === LockState::Wait => 'lock_wait',
+            $says === LockState::Stopped => 'lock_stopped',
+            $link->last4 === null => 'lock_none',
+            default => $tried ? 'lock_wrong' : null,
+        }], $status);
+    }
+
+    private function after(Request $request, string $token, ClientAgreementLink $link, PageOnLink $page, string $step, ?string $note = null, int $status = 200): Response
+    {
+        $view = $this->frame($request, $token, $page);
+        $person = (string) $link->person;
+        $said = self::saidOn($page->page, $person);
+        $isAgreed = $page->page->state()->isAgreed();
+        $answers = in_array($person, $page->page->others, true) && ! $isAgreed;
+        $names = array_column($page->page->body()['people'], 'name', 'id')[$person];
+        $words = self::words($view['language']);
+
+        return response()->view('agreement.after', [
+            ...$view,
+            'step' => $answers || $step === 'done' ? $step : 'ask',
+            'note' => $note ?? ($isAgreed && $step !== 'done' ? 'all_yes' : null),
+            'fingerprint' => $page->page->fingerprint(),
+            'code' => $this->links->code($link),
+            'for' => str_replace(':person', "\u{2068}".($names[$view['language']] ?? $names['en'] ?? array_values($names)[0])."\u{2069}", $words['for']),
+            'answers' => $answers,
+            'said' => $said === null ? null : str_replace(':at', self::at($link, $said[1], $words), $words[$said[0]]),
+            'answered' => $page->page->answerOf($person)['what'] ?? null,
+            'isAgreed' => $isAgreed,
+            'reasons' => Page::REASONS,
+            // What they typed comes back only when it was not saved.
+            'wrote' => $note === null ? [] : array_map(static fn (mixed $typed): string => is_string($typed) ? mb_substr(mb_scrub(substr($typed, 0, 4 * self::LETTERS_BACK)), 0, self::LETTERS_BACK) : '', $request->only(['name', 'reason', 'words'])),
+            'letters' => self::LETTERS,
+        ], $status);
+    }
+
+    /** @return array{0: string, 1: CarbonInterface}|null the sentence about what [$person] said to this version, and when */
+    private static function saidOn(Page $page, string $person): ?array
+    {
+        $answer = $page->answerOf($person);
+
+        return $answer === null ? null : [in_array($answer['what'], ['yes', 'signed'], true) ? 'was_yes' : 'was_different', Carbon::createFromTimestamp($answer['at'])];
+    }
+
+    /**
+     * What every view of a page after a call needs.
+     *
+     * @return array<string, mixed>
+     */
+    private function frame(Request $request, string $token, PageOnLink $page): array
+    {
+        $language = $this->language($request, $page->shown);
+        $words = self::words($language);
+        $shown = $page->shown[$language];
+
+        return [
+            'address' => PageLinks::url($token),
+            'shown' => $shown,
+            'language' => $language,
+            'languages' => self::languages($page->shown),
+            'dir' => self::direction($language),
+            'say' => fn (string $key): string => str_replace([':name', ':when'], ["\u{2068}".$shown['from']."\u{2069}", $shown['when']], $words[$key]),
+            'line' => self::line(...),
+        ];
+    }
+
+    // ---- An agreement --------------------------------------------------------------------------------------------------
+
     private function page(Request $request, string $token, ClientAgreementLink $link, AgreementOnPage $page, string $step, ?ClientAgreementAnswer $last, ?string $note = null, int $status = 200): Response
     {
-        $language = $this->language($request, $page);
+        $language = $this->language($request, $page->shown);
         $words = self::words($language);
         $shown = $page->shown[$language];
         // A stranger's page: the name is somebody's words, kept apart from the sentence around it (its direction too).
@@ -129,7 +361,7 @@ final class AgreementPageController extends Controller
             'page' => $page,
             'shown' => $shown,
             'language' => $language,
-            'languages' => array_map(fn (string $one): string => self::words($one)['language'], array_combine(array_keys($page->shown), array_keys($page->shown))),
+            'languages' => self::languages($page->shown),
             'dir' => self::direction($language),
             'step' => $step,
             'last' => $last,
@@ -150,10 +382,23 @@ final class AgreementPageController extends Controller
         return new HtmlString(preg_match('/\p{Arabic}/u', $text) === 1 ? (string) preg_replace('/\d[\d.,]*\s?%/', '<bdi>$0</bdi>', e($text)) : e($text));
     }
 
-    /** One of the card's languages: the one asked for, else the browser's, else the card's first. */
-    private function language(Request $request, AgreementOnPage $page): string
+    /**
+     * @param  Shown  $shown
+     * @return array<string, string> the name of each of its languages, by language
+     */
+    private static function languages(array $shown): array
     {
-        $all = array_map(strval(...), array_keys($page->shown));
+        return array_map(fn (string $one): string => self::words($one)['language'], array_combine(array_keys($shown), array_keys($shown)));
+    }
+
+    /**
+     * One of the card's languages: the one asked for, else the browser's, else the card's first.
+     *
+     * @param  Shown  $shown
+     */
+    private function language(Request $request, array $shown): string
+    {
+        $all = array_map(strval(...), array_keys($shown));
         $asked = $request->input('lang');
         if (is_string($asked) && in_array($asked, $all, true)) {
             return $asked;

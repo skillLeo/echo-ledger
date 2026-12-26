@@ -30,6 +30,6 @@
         @endif
     </section>
 @endforeach
-<p class="small" dir="ltr">{{ $page->version }} · {{ $page->fingerprint }}</p>
+<p class="small" dir="ltr">{{ $version }} · {{ $fingerprint }}</p>
 </body>
 </html>

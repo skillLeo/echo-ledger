@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * The outer lock of Madad's pages without sign-in (`<card>.public.php`, App\Providers\MadadServiceProvider): the link's
- * secret, 43 characters of the address, is the only key.
+ * secret, the last 43 or 22 characters of the address, is the only key.
  *
  * - A right link always opens: thousands of people can share one mobile network's address, so one of them trying links
  *   must not shut the page for the rest. Wrong links are counted per network (IpNetwork: an IPv6 address by its /64);
@@ -24,12 +24,13 @@ use Symfony\Component\HttpFoundation\Response;
  *   form, unknown, ended, taken back, the flag or the door off.
  * - Every answer, an error too, stays out of caches and search engines and gives the address to no other site.
  *
- * No secret goes into a limit's name; these pages have no session, so they set no cookie and read none.
+ * No secret goes into a limit's name; these pages have no session. The one cookie is that of a page after a call (PageLinks): it
+ * says that this phone opened the link before, and nothing else.
  */
 final class MadadPublicPage
 {
-    /** What a link's secret looks like: 32 random bytes in base64url. */
-    public const TOKEN = '/\A[A-Za-z0-9_-]{43}\z/';
+    /** What a link's secret looks like: 32 random bytes in base64url, or the 22 letters and digits of a page after a call. */
+    public const TOKEN = '/\A(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9]{22})\z/';
 
     public const WRONG = 30;
 

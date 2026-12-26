@@ -11,6 +11,7 @@ use App\Models\ClientAgreementLink;
 use App\Models\User;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
+use App\Services\Health\ErrorAlerts;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -28,15 +29,45 @@ final class AgreementNotices
     /** Tells it once the answer is saved for good: an answer that is rolled back rings nothing. */
     public function answered(ClientAgreementAnswer $answer): void
     {
-        DB::afterCommit(function () use ($answer): void {
+        $this->tell($answer->link_id, (string) $answer->id);
+    }
+
+    /** The same for a page after a call: [$press] is the hash of the press, so one press rings once. */
+    public function pressed(ClientAgreementLink $link, string $press): void
+    {
+        $this->tell($link->id, $press);
+    }
+
+    /**
+     * The check of each night: pages whose versions or presses are not the ones that were saved. They are shut
+     * already. Every super admin gets one item for each page, and the alarm of the server goes, where one is set up. Neither says
+     * more than the id of the page.
+     *
+     * @param  list<string>  $pages
+     */
+    public function broken(array $pages): void
+    {
+        foreach ($pages as $page) {
+            ErrorAlerts::problem('page-not-whole:'.$page, 'A page after a call was changed past the app', ["Page {$page} is not the one that was saved. It is shut."]);
+            foreach (User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get() as $admin) {
+                $this->feed->once($admin, ActivityFeed::SERVER_PROBLEM, 'page-not-whole:'.$page, 'A page after a call was changed past the app',
+                    "Page {$page} is not the one that was saved: a version or an answer was changed, added or taken out in the database. It is shut, and nobody can answer it. Look at who wrote to the database, then restore it from a backup.",
+                    'heroicon-o-exclamation-triangle', '/admin');
+            }
+        }
+    }
+
+    private function tell(string $linkId, string $key): void
+    {
+        DB::afterCommit(function () use ($linkId, $key): void {
             try {
-                $link = ClientAgreementLink::acrossPeople()->find($answer->link_id);
+                $link = ClientAgreementLink::acrossPeople()->find($linkId);
                 $person = $link === null ? null : User::query()->find($link->user_id);
                 if ($link === null || $person === null) {
                     return;
                 }
                 $url = ClientResource::getUrl('view', ['record' => $link->client_id], panel: 'app');
-                $rang = $this->feed->once($person, ActivityFeed::AGREEMENT_ANSWERED, ActivityFeed::AGREEMENT_ANSWERED.':'.$answer->id,
+                $rang = $this->feed->once($person, ActivityFeed::AGREEMENT_ANSWERED, ActivityFeed::AGREEMENT_ANSWERED.':'.$key,
                     ActivityFeed::line('An answer came to your agreement'), ActivityFeed::line('Someone with the link answered. Open the project to read it.'),
                     'heroicon-o-chat-bubble-left-right', $url, extra: ['agreement_id' => $link->agreement_id, 'client_id' => $link->client_id]);
                 // Counted at once, so two answers at the same moment cannot both be the first of the hour.

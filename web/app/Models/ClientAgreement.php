@@ -8,6 +8,8 @@ use App\Models\Concerns\BelongsToClient;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasFixedValues;
 use App\Models\Concerns\OwnedByMaker;
+use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Agreed\State;
 use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\AgreementOnPage;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -28,9 +30,14 @@ use LogicException;
  * too. It cannot read the sealed text, so a text written past this class is found by `fits`: such a version is not given
  * out any more. Sealing the text again after a change of the server's key changes none of the three.
  *
+ * Some agreements are a page both sides answer after a call (App\Services\Madad\Agreed). Then the text holds the page as plain
+ * data too, `shown` is written from it, and every press is a row of client_agreement_events: only the door of a project
+ * writes them, with the status of the version.
+ *
  * @phpstan-import-type Shown from AgreementOnPage
  *
  * @phpstan-type Point array{topic?: string|null, fact?: string|null, value?: array<string, mixed>|null}
+ * @phpstan-type PagePart array{kind: string, owner: string, others: list<string>, body: array<string, mixed>}
  *
  * @property string $id
  * @property int $workspace_id
@@ -52,6 +59,9 @@ use LogicException;
  * @property string|null $client_answer yes | different; the first yes stays, a later "different" shows in `status` only
  * @property string|null $client_note what the client wrote last under "Something is different"; a yes after it keeps it
  * @property Carbon|null $client_answered_at
+ * @property string|null $kind confirm | agreement: a version of a page both sides answer after a call; null: a deal read back in a call
+ * @property string|null $page_state on version 1 of a page: where it stands (App\Services\Madad\Agreed\State), a copy
+ * @property string|null $last_event_hash on version 1 of a page: the hash of its last press
  * @property Carbon $created_at
  */
 class ClientAgreement extends Model
@@ -66,7 +76,7 @@ class ClientAgreement extends Model
     public const NOTE_LETTERS = 500;
 
     /** Never changed once the version is there. */
-    private const FROZEN = ['root_id', 'previous_id', 'version', 'text', 'text_hash', 'languages'];
+    private const FROZEN = ['root_id', 'previous_id', 'version', 'text', 'text_hash', 'languages', 'kind'];
 
     /** Written once, with the yes. */
     private const ONCE = ['lines', 'agreed_at', 'yes_hash'];
@@ -75,6 +85,7 @@ class ClientAgreement extends Model
     protected $fillable = [
         'workspace_id', 'user_id', 'client_id', 'capture_session_id', 'root_id', 'previous_id', 'version', 'status', 'text',
         'lines', 'agreed_at', 'sent_at', 'withdrawn_at', 'client_answer', 'client_note', 'client_answered_at',
+        'kind', 'page_state', 'last_event_hash',
     ];
 
     /** @var array<string, mixed> */
@@ -142,10 +153,11 @@ class ClientAgreement extends Model
      *
      * @param  Shown  $shown  by language, in the order of the card
      * @param  list<Point>  $points
+     * @param  PagePart|null  $page  for a page both sides answer after a call: the page as plain data
      */
-    public static function exactText(int $version, array $shown, array $points = []): string
+    public static function exactText(int $version, array $shown, array $points = [], ?array $page = null): string
     {
-        return json_encode(['version' => $version, 'key' => bin2hex(random_bytes(16)), 'shown' => $shown, 'points' => $points],
+        return json_encode(['version' => $version, 'key' => bin2hex(random_bytes(16)), 'shown' => $shown, 'points' => $points] + ($page === null ? [] : ['page' => $page]),
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 
@@ -159,6 +171,12 @@ class ClientAgreement extends Model
     public function points(): array
     {
         return json_decode($this->text, true, flags: JSON_THROW_ON_ERROR)['points'];
+    }
+
+    /** @return PagePart|null the page as plain data; null for an agreement that is none */
+    public function page(): ?array
+    {
+        return json_decode($this->text, true, flags: JSON_THROW_ON_ERROR)['page'] ?? null;
     }
 
     /** False when the text is not the one this version was made with: then nobody may be shown it as agreed. */
@@ -246,6 +264,6 @@ class ClientAgreement extends Model
     /** @return array<string, list<string>> */
     protected static function fixedValues(): array
     {
-        return ['status' => self::STATUSES, 'client_answer' => self::CLIENT_ANSWERS];
+        return ['status' => self::STATUSES, 'client_answer' => self::CLIENT_ANSWERS, 'kind' => array_column(Kind::cases(), 'value'), 'page_state' => array_column(State::cases(), 'value')];
     }
 }

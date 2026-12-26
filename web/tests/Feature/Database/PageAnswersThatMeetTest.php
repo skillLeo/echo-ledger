@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\ClientAgreementLink;
+use App\Services\Madad\Agreed\LockState;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageRows;
+use App\Services\Madad\Agreed\State;
+use App\Services\Madad\AgreementLinks;
+use App\Services\Madad\PageLinks;
+use Livewire\Livewire;
+
+require_once __DIR__.'/Support/meeting_saves.php';
+require_once dirname(__DIR__).'/Madad/Support/page_world.php';
+
+/*
+| Two presses on one page after a call in the same second (docs/MADAD_API.md, AG-02): one after the other, whoever comes first.
+| The second one sees what the first one did, and nothing is there twice. On MariaDB the second one has a connection of its own;
+| the first one's first look at the database is before the second one's press, so its plain reads would show the page of before.
+*/
+
+beforeEach(function (): void {
+    Livewire::flushState();
+    madadOpen(base_path('routes/madad'));
+    pageSwitch(true);
+    saveForEverybody($this);
+});
+
+afterEach(fn () => putBackWhatWasThere($this));
+
+/** The first look of a press at the page, before it locks anything. */
+const PAGE_FIRST_LOOK = '/^select .*from client_agreements where/';
+
+/** The moment a press holds the page: nobody else gets it until this one is saved. */
+const PAGE_IS_HELD = '/from client_agreement_events where .* for update/';
+
+it('takes one of two answers that James gives on two phones in the same second, and tells the other one', function (): void {
+    $w = pageWorld();
+    $token = pageLink($w);
+    [$here, $there] = [pageForm(pageGet($token)), pageForm(pageGet($token))];
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($token, [...$there, 'answer' => 'yes', 'name' => 'James Carter'])->assertOk());
+
+    pagePost($token, [...$here, 'answer' => 'no', 'reason' => 'more time'])->assertStatus(409)->assertSee('Everybody said yes to this page');
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent', 'yes'])->and(PageRows::broken())->toBe([]);
+});
+
+it('writes one yes when a slow phone sends the same press twice at the same moment', function (): void {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $press = [...pageForm(pageGet($token)), 'answer' => 'yes', 'name' => 'James Carter'];
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($token, $press)->assertOk());
+
+    pagePost($token, $press)->assertOk()->assertSee('Thank you');
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent', 'yes']);
+});
+
+it('keeps both yes of two people in the same second, and is agreed', function (): void {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen')];
+    [$his, $hers] = [pageForm(pageGet($james)), pageForm(pageGet($helen))];
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => pagePost($helen, [...$hers, 'answer' => 'yes', 'name' => 'Helen Ward'])->assertOk());
+
+    pagePost($james, [...$his, 'answer' => 'yes', 'name' => 'James Carter'])->assertOk()->assertSee('Everybody said yes');
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent', 'yes', 'yes'])->and($w['door']->page($w['page'])->state())->toBe(State::Agreed)->and(PageRows::broken())->toBe([]);
+});
+
+it('takes no yes in the same second in which the owner takes the page back or changes it', function (string $what): void {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token));
+    $body = pageBody();
+    $body['points'][0]['value']['money'] = 600000;
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => $w['door']->press($w['page'], fn (Page $page, int $at): State => $what === 'back' ? $page->takeBack($at) : $page->sendNewVersion($body, $page->standing(), $at)));
+
+    $answer = pagePost($token, [...$form, 'answer' => 'yes', 'name' => 'James Carter']);
+    $what === 'back' ? $answer->assertNotFound() : $answer->assertStatus(409)->assertSee('6,000 SAR');
+    expect($met())->toBe(1)->and($w['door']->page($w['page'])->state())->toBe($what === 'back' ? State::TakenBack : State::Sent)->and(pagePresses($w))->not->toContain('yes');
+})->with(['back', 'new version']);
+
+it('takes no yes through a link that is taken back in the same second', function (): void {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $form = pageForm(pageGet($token));
+    $met = meanwhile(PAGE_FIRST_LOOK, fn () => app(AgreementLinks::class)->takeBack($w['page'], (int) $w['client']->workspace_id, (int) $w['user']->id));
+
+    pagePost($token, [...$form, 'answer' => 'yes', 'name' => 'James Carter'])->assertNotFound();
+    expect($met())->toBe(1)->and(pagePresses($w))->toBe(['sent']);
+});
+
+it('makes the second press wait while the first one is being saved', function (): void {
+    $w = pageWorld('two', ['james', 'helen']);
+    [$james, $helen] = [pageLink($w), pageLink($w, 'helen')];
+    $her = ClientAgreementLink::acrossPeople()->where('person', 'helen')->sole();
+    $form = pageForm(pageGet($james));
+    $waited = null;
+    $met = meanwhile(PAGE_IS_HELD, function () use ($w, &$waited): void {
+        $waited = hasToWait(fn () => $w['door']->press($w['page'], fn (Page $page, int $at) => $page->takeBack($at)));
+    });
+
+    pagePost($james, [...$form, 'answer' => 'yes', 'name' => 'James Carter'])->assertOk();
+    pagePress($helen, ['answer' => 'yes', 'name' => 'Helen Ward'])->assertOk();
+    expect($met())->toBe(1)->and($waited)->toBeTrue()->and($her->refresh()->last_answer_at)->not->toBeNull()->and(pagePresses($w))->toBe(['sent', 'yes', 'yes']);
+})->skip(fn () => ! locksRows(), 'Only MariaDB and MySQL lock rows.');
+
+it('counts two wrong tries in the same second as two', function (): void {
+    $w = pageWorld();
+    pageLink($w);
+    $this->travel(25)->hours();
+    $link = ClientAgreementLink::acrossPeople()->sole();
+    $links = app(PageLinks::class);
+    $met = meanwhile('/^select .*from client_agreement_links where/', fn () => expect($links->tryDigits($link, '0001'))->toBe(LockState::Ask));
+    // Both phones have read the link before either of them tries.
+    ClientAgreementLink::acrossPeople()->find($link->id);
+
+    expect($links->tryDigits($link, '0002'))->toBe(LockState::Ask)->and($met())->toBe(1)->and($link->refresh()->wrong)->toBe(2);
+});

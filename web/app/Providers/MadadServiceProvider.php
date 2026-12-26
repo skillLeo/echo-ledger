@@ -18,12 +18,15 @@ use App\Http\Middleware\VerifyAssistRelay;
 use App\Models\CaptureSession;
 use App\Models\ClientFile;
 use App\Models\Transcript;
+use App\Services\Madad\Agreed\PageRows;
+use App\Services\Madad\AgreementNotices;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Reading\ClaudeFactModel;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\ReadForFacts;
 use App\Services\Madad\Reading\ReadPapers;
 use Filament\Http\Middleware\AuthenticateSession;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -77,6 +80,9 @@ final class MadadServiceProvider extends ServiceProvider
         CaptureSession::forceDeleted(ReadForFacts::callErased(...));
         ClientFile::saved(ReadPapers::saved(...));
         ClientFile::deleted(static fn (ClientFile $paper) => ReadPapers::gone($paper));
+        // Every night each page after a call is read whole: a press or a version that somebody changed in the database is told to the admins.
+        $this->callAfterResolving(Schedule::class, static fn (Schedule $schedule) => $schedule->call(static fn () => app(AgreementNotices::class)->broken(PageRows::broken()))
+            ->dailyAt('04:10')->name('madad-pages-are-whole')->withoutOverlapping(60)->when(static fn (): bool => config('madad.open') === true));
         // With the routes cached (php artisan route:cache) they are read from there, as the door was when it was made.
         if (config('madad.open') === true && ! $this->app->routesAreCached()) {
             self::load(base_path('routes/madad'));

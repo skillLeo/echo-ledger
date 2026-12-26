@@ -27,6 +27,9 @@ use LogicException;
  *   saved says that someone with the link answered, never who.
  *
  * It reads an agreement only through the one method that the door of a project has for a page.
+ *
+ * A link to a page after a call is a row here too, of one person of that page (PageLinks): what every link needs, to be found, locked,
+ * kept open and taken back, is the same for both. Neither kind opens as the other.
  */
 final class AgreementLinks
 {
@@ -52,7 +55,7 @@ final class AgreementLinks
 
     public const GONE = 'gone';
 
-    public function __construct(private readonly InterfaceFlags $flags) {}
+    public function __construct(private readonly InterfaceFlags $flags, private readonly PageSwitch $switch) {}
 
     /**
      * A new link to the agreement whose first version is [$agreementId]; its address is given this once. The agreement must
@@ -117,13 +120,18 @@ final class AgreementLinks
      */
     public function open(string $token): ?array
     {
-        $link = ClientAgreementLink::acrossPeople()->where('token_hash', hash('sha256', $token))->first();
-        if (! $link instanceof ClientAgreementLink || ! $link->isOpen() || ! $this->ownerThere($link)) {
-            return null;
-        }
-        $page = ProjectFacts::onPage($link->agreement_id, $link->client_id, $link->workspace_id, $link->user_id);
+        $link = $this->find($token, ofPage: false);
+        $page = $link === null ? null : ProjectFacts::onPage($link->agreement_id, $link->client_id, $link->workspace_id, $link->user_id);
 
         return $page === null ? null : ['link' => $link, 'page' => $page];
+    }
+
+    /** The open link of [$token] whose owner is there; [$ofPage] of a page after a call, else of an agreement. */
+    public function find(string $token, bool $ofPage): ?ClientAgreementLink
+    {
+        $link = ClientAgreementLink::acrossPeople()->where('token_hash', hash('sha256', $token))->first();
+
+        return $link instanceof ClientAgreementLink && ($link->person !== null) === $ofPage && $link->isOpen() && $this->ownerThere($link) ? $link : null;
     }
 
     /** The last answer to the version [$page] shows, through this link. */
@@ -149,7 +157,7 @@ final class AgreementLinks
      */
     public function answer(ClientAgreementLink $link, string $fingerprint, string $code, string $answer, ?int $line = null, ?string $words = null): string
     {
-        if (! self::codeFits($link, $code)) {
+        if (self::pressOf($link, $code) === null) {
             return self::NO_CODE;
         }
 
@@ -184,34 +192,36 @@ final class AgreementLinks
     }
 
     /** [$link] read again under its lock, while it is open. */
-    private function locked(ClientAgreementLink $link): ?ClientAgreementLink
+    public function locked(ClientAgreementLink $link): ?ClientAgreementLink
     {
         $now = ClientAgreementLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
 
         return $now?->isOpen() === true ? $now : null;
     }
 
-    private function keptOpen(ClientAgreementLink $link, string $because): bool
+    /** Open for DAYS from now. [$because]: the column that keeps when it was sent or answered; null when it was only used. */
+    public function keptOpen(ClientAgreementLink $link, ?string $because = null): bool
     {
         $last = $link->created_at->copy()->addDays(self::MOST_DAYS);
 
-        return $link->update([$because => now(), 'ends_at' => Carbon::now()->addDays(self::DAYS)->min($last)]);
+        return $link->update([...($because === null ? [] : [$because => now()]), 'ends_at' => Carbon::now()->addDays(self::DAYS)->min($last)]);
     }
 
-    /** Whether the link's person still works in its workspace, keeps their account and has the agreements. */
+    /** Whether the link's owner still works in its workspace, keeps their account and has the agreements, or the pages after a call. */
     private function ownerThere(ClientAgreementLink $link): bool
     {
         $owner = User::query()->whereKey($link->user_id)->whereNull('deletes_at')->first();
         $role = DB::table('workspace_user')->where('workspace_id', $link->workspace_id)->where('user_id', $link->user_id)->value('role');
 
         return $owner instanceof User && is_string($role) && WorkspaceRole::tryFrom($role)?->records() === true
-            && $this->flags->active(InterfaceFlags::MD_AGREED, $owner, $link->workspace_id);
+            && ($link->person === null ? $this->flags->active(InterfaceFlags::MD_AGREED, $owner, $link->workspace_id) : $this->switch->isOn($owner, $link->workspace_id));
     }
 
-    private static function codeFits(ClientAgreementLink $link, string $code): bool
+    /** Which press [$code] is: random, one for each opened page. Null when it is not a code of [$link], or too old. */
+    public static function pressOf(ClientAgreementLink $link, string $code): ?string
     {
-        return preg_match('/\A([0-9a-f]{32}\.([0-9]{10}))\.([0-9a-f]{64})\z/', $code, $m) === 1
-            && hash_equals(self::seal($link, $m[1]), $m[3]) && (int) $m[2] > now()->getTimestamp();
+        return preg_match('/\A(([0-9a-f]{32})\.([0-9]{10}))\.([0-9a-f]{64})\z/', $code, $m) === 1
+            && hash_equals(self::seal($link, $m[1]), $m[4]) && (int) $m[3] > now()->getTimestamp() ? $m[2] : null;
     }
 
     private static function seal(ClientAgreementLink $link, string $part): string
