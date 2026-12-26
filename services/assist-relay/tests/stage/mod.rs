@@ -368,6 +368,8 @@ pub struct App<S = DuplexStream> {
     wants_sound: bool,
     /// 100 ms of the voice that says the lines.
     pub voice: Vec<Vec<u8>>,
+    /// Up to where the sound of me and of them was sent.
+    sent_ms: [u64; 2],
     /// What the live engine's side says about the sound of a line, `gaps` for one.
     pub sound: Option<&'static str>,
 }
@@ -434,6 +436,8 @@ impl App {
     pub async fn moves_to(&mut self, relay: &Relay, claims: &CallClaims) {
         self.put("relay", json!("away")).await;
         (self.socket, self.wants_sound) = App::connect(relay, claims).await;
+        // It gets the sound of the recording from here on.
+        self.sent_ms = [self.at_ms().next_multiple_of(100); 2];
         for kind in ["call.state", "agreed.changed"] {
             let mut seen = self.seen.iter().rev().map(|(_, message)| message);
             let last = seen.find(|message| message["type"] == kind).cloned();
@@ -490,6 +494,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             line_ended: started,
             wants_sound,
             voice: voice().to_vec(),
+            sent_ms: [began_at_ms; 2],
             sound: None,
         };
         app.give(out).await;
@@ -686,6 +691,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
         let before = if self.at_ms() == 0 { 5 } else { 0 };
         let from = self.at_ms().next_multiple_of(100);
         let voice = self.voice.clone();
+        // A recording has the quiet between two lines too. Only a side that plays nothing for a second and more sends nothing:
+        // a shorter hole is a piece that got lost.
+        let sent_ms = self.sent_ms[side as usize];
+        if from < sent_ms + 1_000 {
+            for quiet_ms in (sent_ms..from).step_by(100) {
+                self.piece(side, quiet_ms, quiet()).await;
+            }
+        }
         for n in 0..before + 25 {
             self.piece(side, from + n * 100, &voice).await;
             self.pass(100).await;
@@ -717,6 +730,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
             .iter()
             .map(|bytes| Packet::new(Format::Opus, bytes).unwrap())
             .collect();
+        self.sent_ms[side as usize] = from_ms + 100;
         let piece = write(side, from_ms, &packets).unwrap().as_ref().to_vec();
         self.socket
             .send(Message::Binary(piece.into()))
@@ -773,6 +787,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
 pub fn voice() -> &'static [Vec<u8>] {
     static VOICE: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
     VOICE.get_or_init(|| voice_of(9_000.0))
+}
+
+/// 100 ms in which nobody speaks.
+fn quiet() -> &'static [Vec<u8>] {
+    static QUIET: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    QUIET.get_or_init(|| {
+        let mut encoder = Encoder::new(Format::Opus).unwrap();
+        let mut packet = |_| encoder.encode(&[0; 320]).unwrap().as_ref().to_vec();
+        (0..5).map(&mut packet).collect()
+    })
 }
 
 /// The same as loud as this. Above 32,767 its loudest parts are cut off, as by a microphone.
