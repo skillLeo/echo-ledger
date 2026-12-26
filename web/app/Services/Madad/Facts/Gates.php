@@ -52,6 +52,7 @@ final class Gates
         $byRef = [];
         foreach ($lines as $line) {
             $line->isNote = $source === 'voice_note' && $line->side !== 'them';
+            $line->prices = [];
             $byRef[$line->ref] ??= $line;
         }
         // "Those are free" can be claimed as a price.
@@ -66,6 +67,10 @@ final class Gates
         foreach ($claims as $claim) {
             if ($claim->kind === 'price' && $claim->topic !== null) {
                 $prices[$claim->ref][] = $claim->topic;
+            }
+            if ($claim->kind === 'price' && isset($byRef[$claim->ref])) {
+                $quote = QuoteGate::find($byRef[$claim->ref], $claim->quote);
+                $quote instanceof Span ? $byRef[$claim->ref]->prices[] = $quote : null;
             }
         }
         $wordsOnly = 0;

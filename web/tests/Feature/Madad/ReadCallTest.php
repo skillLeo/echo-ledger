@@ -94,23 +94,25 @@ function readCallFile(array $w): array
     return $rows;
 }
 
-it('leaves the price of a thing alone when the model gives it that of a part for it', function (string $says, string $price) {
+it('leaves the price of a thing alone when the model gives it that of a part for it', function (string $says, string $price, bool $waits = false) {
     $w = factsWorld();
     [, $taken] = readCallTaken($w, [['Me', 'The printer is 1,200 riyals.'], ['Client', 'Good.'], ['Me', $says]]);
     readCallSaved($w, $taken, [new Claim('L1', '1,200 riyals', 'price', 'offered', topic: 'it'), new Claim('L3', $price, 'price', 'offered', topic: 'it')], ['it' => ['Printer', 'price']]);
 
-    expect(readCallFile($w))->toBe(['- 340 offered', 'printer-price 1200 offered']);
+    // Where nobody sees that it is for something else, the price waits for the person beside the one that is there.
+    expect(readCallFile($w))->toBe($waits ? ['printer-price 1200 offered'] : ['- 340 offered', 'printer-price 1200 offered'])
+        ->and(array_map(fn (array $row): int => $row['value']['value'], readCallDoor($w)->doubts()))->toBe($waits ? [340] : []);
 })->with([
     'spare' => ['A spare drum for the printer is 340 riyals.', '340 riyals'],
     'no currency' => ['A spare drum for the printer is 340.', '340'],
-    'a page' => ['A page for the printer is 340 riyals.', '340 riyals'],
-    'a course' => ['A course for the printer is 340 riyals.', '340 riyals'],
-    'words between' => ['A really nice small table for the printer is 340 riyals.', '340 riyals'],
+    'a page' => ['A page for the printer is 340 riyals.', '340 riyals', true],
+    'a course' => ['A course for the printer is 340 riyals.', '340 riyals', true],
+    'words between' => ['A really nice small table for the printer is 340 riyals.', '340 riyals', true],
     'one' => ['One drum for the printer is 340 riyals.', '340 riyals'],
     'a table' => ['A small table for the printer is 340 riyals.', '340 riyals'],
     'the price first' => ['It is 340 riyals for a spare drum for the printer.', '340 riyals'],
     'Urdu in our letters' => ['printer ke liye ek cable 340 riyal ki hai', '340 riyal'],
-    'the same with the thing in front' => ['ek cable printer ke liye 340 riyal ki hai', '340 riyal'],
+    'the same with the thing in front' => ['ek cable printer ke liye 340 riyal ki hai', '340 riyal', true],
 ]);
 
 it('puts what a call says into its file, each fact with the words that prove it', function () {

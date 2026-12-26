@@ -67,7 +67,7 @@ final class Talk
         return $isIt;
     }
 
-    /** Some line speaks about work on [$topic], as "the translation of the contract" or "a course for the exam", and none gives a price to the thing itself. */
+    /** Some line speaks about work on [$topic], as "the translation of the contract", and none gives a price to the thing itself. */
     public function isOnlyWork(NamedTopic $topic): bool
     {
         $isWork = false;
@@ -76,7 +76,7 @@ final class Talk
             if (! array_any($names, static fn (Named $one): bool => $one->is($topic))) {
                 continue;
             }
-            $isWork = $isWork || array_any(['work_on', 'given_as', 'thing_words'], static fn (string $list): bool => Words::has($list, $line->text, $line->lang()));
+            $isWork = $isWork || Words::has('work_on', $line->text, $line->lang());
             $values = ValueGate::places(new Span($line, 0, mb_strlen($line->text, 'UTF-8')), 'price')[0];
             if (array_any($values, static fn (array $value): bool => WhatFor::tells(new Span($line, ...$value), 'price', $names, array_values(array_filter($values, static fn (array $one): bool => $one !== $value)), $topic) === true)) {
                 return false;

@@ -68,6 +68,29 @@ final class Change
     }
 
     /**
+     * "The printer is 1,200, sorry, the cable for it is 340": behind the "sorry" stands another price that was claimed too, with
+     * words that can be about something else. So the first one is not taken back.
+     *
+     * @param  list<string>  $names
+     * @param  bool  $isRightBehind  nothing but the "sorry" or "no" stands between the two: "1,200. No, the cable is 340", not "1,200, no, that is too much, I pay 900"
+     */
+    public static function isBeside(Line $line, Fact $fact, array $names, bool $isRightBehind = false): bool
+    {
+        $next = array_find($line->facts(), static fn (Fact $next): bool => $next->start >= $fact->end && in_array($next->kind, self::SUMS, true));
+        if ($next === null || ! array_any($line->prices, static fn (Span $price): bool => $price->from >= $fact->end && $price->holds($next->start, $next->end))) {
+            return false;
+        }
+        $clause = (new Span($line, $next->start, $next->end))->clause();
+        if ($isRightBehind && ! Nearby::isOnly(['take_back', 'slip', 'not_words', 'filler', 'links', 'is_words'], mb_substr($line->text, $fact->end, max(0, $clause->from - $fact->end), 'UTF-8'), $line->lang())) {
+            return false;
+        }
+        $rest = new Span($line, $fact->end, $clause->to);
+        $places = self::places($names, $rest);
+
+        return ! self::isSmall($line, $rest, $names, [$next]) || self::isForAnother($line, $rest, $places) || array_any($places, static fn (array $place): bool => self::isForIt($line, $rest, $place));
+    }
+
+    /**
      * The sentence names the thing and says its price, and not one word more: "The printer is 1,200 riyals." Of two prices for one
      * thing in one call this one is surely meant for it.
      *

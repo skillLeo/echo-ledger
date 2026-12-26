@@ -30,6 +30,10 @@ const PRICED = [
     'printer' => ['names' => ['en' => 'Printer', 'ar' => 'الطابعة', 'ur' => 'پرنٹر'], 'costs' => ['en' => 'The printer is 1,200 riyals.', 'ar' => 'سعر الطابعة 1200 ريال.', 'ur' => 'پرنٹر 1200 ریال کا ہے۔', 'ur-Latn' => 'printer 1200 riyal ka hai.']],
     'website' => ['names' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ'], 'costs' => ['en' => 'The website is 1,200 riyals.', 'ar' => 'سعر الموقع 1200 ريال.', 'ur' => 'ویب سائٹ 1200 ریال کی ہے۔', 'ur-Latn' => 'website 1200 riyal ki hai.']],
     'app' => ['names' => ['en' => 'App', 'ar' => 'التطبيق', 'ur' => 'ایپ'], 'costs' => ['en' => 'The app is 1,200 riyals.', 'ar' => 'سعر التطبيق 1200 ريال.', 'ur' => 'ایپ 1200 ریال کی ہے۔', 'ur-Latn' => 'app 1200 riyal ki hai.']],
+    'kitchen' => ['names' => ['en' => 'Kitchen', 'ar' => 'المطبخ', 'ur' => 'کچن'], 'costs' => ['en' => 'The kitchen is 1,200 riyals.']],
+    'car' => ['names' => ['en' => 'Car', 'ar' => 'السيارة', 'ur' => 'گاڑی'], 'costs' => ['en' => 'The car is 1,200 riyals.']],
+    'contract' => ['names' => ['en' => 'Contract', 'ar' => 'العقد', 'ur' => 'معاہدہ'], 'costs' => ['en' => 'The contract is 1,200 riyals.']],
+    'maths' => ['names' => ['en' => 'Maths', 'ar' => 'الرياضيات', 'ur' => 'ریاضی'], 'costs' => ['en' => 'Maths is 1,200 riyals.']],
 ];
 
 const PRICED_1200 = ['en' => '1,200 riyals', 'ar' => '1200 ريال', 'ur' => '1200 ریال', 'ur-Latn' => '1200 riyal'];

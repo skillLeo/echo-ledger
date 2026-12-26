@@ -66,7 +66,7 @@ const OTHER_340 = ['en' => '340 riyals', 'ar' => '340 ريال', 'ur' => '340 ر
  * @param  bool  $isFirst  the sentence comes before the price
  * @return list<string>
  */
-function pricedWrong(string $language, Closure $story, string $expected, bool $isDeal = false, bool $isFirst = false): array
+function pricedWrong(string $language, Closure $story, string $expected, bool $isDeal = false, bool $isFirst = false, bool $isOneLine = false): array
 {
     $user = User::factory()->create();
     $wrong = [];
@@ -80,10 +80,12 @@ function pricedWrong(string $language, Closure $story, string $expected, bool $i
             $is = in_array("{$thing} {$stands}", $rows, true)
                 && array_diff($rows, ["{$thing} {$stands}", '- 340 offered', "{$thing} 340 offered waits"]) === []
                 && $pack === ['deal' => $isDeal ? 1200 : null, 'last' => $isDeal ? null : 1200]
-                // The other price is in nothing that the call or a sentence is made of.
-                && preg_match('/"value":340\b|\b340 /u', (string) json_encode([CallPack::of($file['client']), Arr::except(BeforeCall::of($file['client']), 'which')], JSON_UNESCAPED_UNICODE)) === 0
+                // The other price is in nothing that the call or a sentence is made of. One sentence with both of them is the proof of the first.
+                && preg_match('/"value":340\b'.($isOneLine ? '' : '|\b340 ').'/u', (string) json_encode([CallPack::of($file['client']), Arr::except(BeforeCall::of($file['client']), 'which')], JSON_UNESCAPED_UNICODE)) === 0
                 // One that waits is asked about.
                 && (pricedAsked($file) !== null) === in_array("{$thing} 340 offered waits", $rows, true);
+            // A sentence in which somebody else asks for the money proves no price at all: neither of the two is kept.
+            $is = $is || ($isOneLine && $rows === [] && preg_match('/مانگ رہا|maang raha/u', $sentence) === 1);
             if (! $is) {
                 $wrong[] = $sentence.' → '.implode(', ', $rows).' | the pack: '.json_encode($pack).' | asked: '.json_encode(pricedAsked($file));
             }
@@ -121,6 +123,29 @@ it('keeps the deal of an earlier call', function (string $language) {
         pricedCall($file, $thing, $lang, [$sentence.' '.PRICED_WELL[$lang]], [[0, OTHER_340[$lang]]], daysAgo: -1);
     }, '1200 agreed right', isDeal: true))->toBe([]);
 })->with(array_keys(OTHER_PRICES));
+
+it('keeps it when both prices are in one line of the call', function (string $language, string $between) {
+    expect(pricedWrong($language, fn (array $file, string $thing, string $lang, string $sentence) => pricedCall($file, $thing, $lang, [rtrim(PRICED[$thing]['costs'][$lang], '.۔').$between.lcfirst($sentence)],
+        [[0, PRICED_1200[$lang]], [0, OTHER_340[$lang]]]), '1200 offered', isOneLine: $between === ', '))->toBe([]);
+})->with(array_keys(OTHER_PRICES))->with(['two sentences' => '. ', 'one sentence' => ', ']);
+
+it('keeps the price of a thing where nobody sees that the next one is for something else', function (bool $isFirst) {
+    $cases = json_decode((string) file_get_contents(__DIR__.'/Support/other_things.json'), true, flags: JSON_THROW_ON_ERROR)['cases'];
+    $user = User::factory()->create();
+    $wrong = [];
+    foreach ($cases as [$language, $thing, $costs, $well, $other, $words]) {
+        $file = pricedFile($user);
+        preg_match('/\\d,\\d{3} \\S+/u', $costs, $price);
+        $price = trim($price[0], '.۔');
+        $value = (int) str_replace(',', '', $price);
+        pricedCall($file, $thing, $language, $isFirst ? [$other, "them: {$well}", $costs] : [$costs, "them: {$well}", $other], [[$isFirst ? 2 : 0, $price], [$isFirst ? 0 : 2, $words]]);
+        $rows = pricedRows($file);
+        $is = in_array("{$thing} {$value} offered", $rows, true) && array_intersect($rows, ['- 340 offered', "{$thing} 340 offered waits"]) !== [] && count($rows) === 2 && pricedPack($file, $thing)['last'] === $value;
+        $is ?: $wrong[] = $other.' → '.implode(', ', $rows);
+    }
+
+    expect($wrong)->toBe([])->and(count($cases))->toBe(37);
+})->with(['it comes later' => false, 'it comes first' => true]);
 
 /** Lines that say themselves that they change the price: it is replaced and nobody is asked. */
 const CHANGES_IT = [
@@ -220,14 +245,15 @@ it('compares the prices of a long call that is read in parts', function () {
     $said = array_fill(0, 2000, 'Good.');
     [$said[3], $said[1990]] = ['This table for the printer is 340 riyals.', 'The printer is 1,200 riyals.'];
     $transcript = factsTranscript($session);
-    $transcript->update(['segments' => array_map(static fn (string $text, int $n): array => ['channel' => 1 + $n % 2 * 0, 'speaker' => 'Me', 'start_ms' => $n * 5000, 'end_ms' => $n * 5000 + 3000, 'text' => $text], $said, array_keys($said))]);
+    $transcript->update(['segments' => array_map(static fn (string $text, int $n): array => ['channel' => 1, 'speaker' => 'Me', 'start_ms' => $n * 5000, 'end_ms' => $n * 5000 + 3000, 'text' => $text], $said, array_keys($said))]);
     $door = pricedDoor($file);
     $source = ['source_type' => 'call', 'capture_session_id' => $session->id, 'transcript_id' => $transcript->id, 'happened_at' => $session->started_at];
     $with = ['text_hash' => 'x', 'reader' => 'kf-1', 'prompt' => 'p-1'];
-    pricedSaved($file, $session, $door->takeToRead($source, $with), 'printer', [[3, '340 riyals']], last: false);
+    $taken = $door->takeToRead($source, $with);
+    pricedSaved($file, $session, $taken, 'printer', [[3, '340 riyals']], last: false);
     expect(pricedRows($file))->toBe(['printer 340 offered']);
 
-    pricedSaved($file, $session, $door->takeToRead($source, $with), 'printer', [[1990, '1,200 riyals']], first: false);
+    pricedSaved($file, $session, $taken, 'printer', [[1990, '1,200 riyals']], first: false);
     expect(pricedRows($file))->toBe(['printer 340 offered waits', 'printer 1200 offered']);
 });
 

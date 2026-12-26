@@ -394,7 +394,7 @@ final class ValueGate
         if (Nearby::isDenied($here, isCount: $kind === 'quantity')) {
             return Refusal::Not;
         }
-        if (OtherValues::isGone($line, $fact)) {
+        if (OtherValues::isGone($line, $fact) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords))) {
             return Refusal::Use;
         }
         $why = FromAfar::find($here, $fact, $kind, $before);
@@ -415,7 +415,7 @@ final class ValueGate
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here))) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords, isRightBehind: true))) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {

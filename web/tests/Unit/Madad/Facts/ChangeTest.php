@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\Madad\Facts\Change;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Span;
 use App\Services\Madad\KeyFacts\Fact;
 
 /*
@@ -77,4 +78,25 @@ it('takes a line without a name for the price before it only when nothing else w
     'another thing was named' => [['>Good.', 'We have a nice table too.'], null],
     'another price was said' => [['>The table was 340 riyals.'], null],
     'too long ago' => [['>Good.', 'Yes.', '>Good.', 'Yes.'], null],
+]);
+
+it('takes no price back for the price of something else in the same line', function (string $language, string $text, bool $isBeside, bool $isRightBehind) {
+    $line = new Line(ref: 'L1', text: $text, side: 'me', language: $language);
+    [$first, $second] = array_values(array_filter($line->facts(), fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true)));
+    $line->prices = [new Span($line, $first->start, $first->end), new Span($line, $second->start, $second->end)];
+
+    expect(Change::isBeside($line, $first, CHANGE_NAMES))->toBe($isBeside)->and(Change::isBeside($line, $first, CHANGE_NAMES, isRightBehind: true))->toBe($isRightBehind);
+    // Only one of the two was claimed: nobody says that both are prices.
+    $line->prices = [$line->prices[0]];
+    expect(Change::isBeside($line, $first, CHANGE_NAMES))->toBeFalse();
+})->with([
+    'another thing' => ['en', 'The printer is 1,200 riyals, sorry, the cable for the printer is 340 riyals.', true, true],
+    'another thing in the next sentence' => ['en', 'The printer is 1,200 riyals. No, the table for the printer is 340 riyals.', true, true],
+    'the same thing' => ['en', 'The printer is 1,200 riyals, sorry, the printer is 1,000 riyals.', false, false],
+    'nothing named' => ['en', 'The printer is 1,200 riyals, no, 1,000 riyals.', false, false],
+    'turned down first' => ['en', 'The printer is 1,200 riyals, no, that is too much, I pay 900 riyals.', true, false],
+    'Arabic' => ['ar', 'الطابعة 1200 ريال، آسف، الكيبل للطابعة 340 ريال.', true, true],
+    'Arabic, the same thing' => ['ar', 'الطابعة 1200 ريال، آسف، 1000 ريال.', false, false],
+    'Urdu' => ['ur', 'پرنٹر 1200 ریال کا ہے۔ نہیں، پرنٹر کی کیبل 340 ریال کی ہے۔', true, true],
+    'Urdu, the same thing' => ['ur', 'پرنٹر 1200 ریال کا ہے، نہیں، 1000 ریال۔', false, false],
 ]);
