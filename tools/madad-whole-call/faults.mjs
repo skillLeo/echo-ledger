@@ -15,6 +15,8 @@
 //   open      lines that the live engine had not finished when it went away: they end there, up to a second later
 //   starts    so often the live streams start
 //   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
+//   grant_s   how long a grant of it lasts; null for as long as the server gives it
+//   alone     it is played when all others are over: it would disturb them
 //
 // Where a list of lines depends on the call, it is a function of it.
 
@@ -94,11 +96,9 @@ export const FAULTS = {
     happens: [[ASLEEP.at_ms, (machine) => machine.sleep(ASLEEP.ms)]],
     asleep: ASLEEP,
     late: [4, 5],
-    // It ends when the computer is awake again, a minute after it was said. By our own rule no ear opens a doubt so late
-    // (services/madad-record/src/keeper.rs, `passed`): the line stands at once, and its number says that nobody checked it.
+    // It is cut when the computer falls asleep, and grey. Awake again, the next stream hears the sound that the app has kept, and writes it
+    // whole: its times count from then on (docs/MADAD_CONTRACT.md, words that a break held up), so two ears hear it like any other line.
     open: [3],
-    one_ear: [3],
-    ends_as: { 3: ['not_checked'] },
     starts: 2,
   },
   'change-late': {
@@ -126,8 +126,16 @@ export const FAULTS = {
     late: said(41_000, 56_000),
     starts: 4, // also the one that never opened
   },
+  'change-usual': {
+    of: 'changes',
+    rounds: 31,
+    grant_s: null,
+    starts: 2,
+    says: 'nothing goes wrong, with the usual grants of 15 minutes, over their change',
+  },
   'change-busy': {
     ...TWO_CHANGES,
+    alone: true,
     says: 'the computer is busy with something else, all through the call',
     happens: [[FROM_THE_START, (machine) => machine.load()]],
     late: everyLine,

@@ -90,15 +90,16 @@ async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, 
     ...(name === CALLS[0] ? [] : [{ name, fault: 'none', as: name }]),
     ...faults.filter((one) => callOf(one) === name).map((one) => ({ name, fault: one, as: one })),
   ]);
-  const waiting = [...games];
+  const [alone, waiting] = [true, false].map((which) => games.filter((one) => Boolean(FAULTS[one.fault].alone) === which));
   const wrong = [];
-  const player = async () => {
-    for (let one = waiting.shift(); one; one = waiting.shift()) {
+  const player = async (list) => {
+    for (let one = list.shift(); one; one = list.shift()) {
       const is_wrong = await (one.name === TEST_CALL ? playTwice(join(place, one.as)) : play(readCall(one.name, FAULTS[one.fault]), one.fault, join(place, one.as))).catch((error) => { console.log(`\n=== ${one.as}\nwrong: it did not come to its end: ${error.message}`); return true; });
       if (is_wrong) wrong.push(one);
     }
   };
-  await Promise.all(Array.from({ length: AT_ONCE }, player));
+  await Promise.all(Array.from({ length: AT_ONCE }, () => player(waiting)));
+  await player(alone);
   for (const one of PRETENDS) console.log(`only pretends: ${one}`);
   // Only the test call has a sentence of "What to say".
   for (const one of [...(calls.includes(TEST_CALL) ? [] : ['a sentence of "What to say"']), ...NOT_PLAYED]) console.log(`not played: ${one}`);

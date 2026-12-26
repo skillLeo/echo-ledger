@@ -55,9 +55,12 @@ export function timesOf(call, bytes) {
   }
   const all = [...rows.values()].sort((a, b) => (a.line?.start_ms ?? 0) - (b.line?.start_ms ?? 0));
   // A line that a stream left behind when it broke goes in the moment in which the next stream, which hears the same sound, has it whole.
-  const isHeardAgain = (row) => row.line?.cut && all.some((other) => other !== row && !other.gone_at && other.line?.side === row.line.side
+  // Its first words stood on the screen then, so they count for the line that takes its place.
+  const nextOf = (row) => row.gone_at && row.line?.cut && all.find((other) => other !== row && !other.gone_at && other.line?.side === row.line.side
     && other.line.start_ms === row.line.start_ms && Math.abs(other.words_at - row.gone_at) <= AT_ONCE_MS);
-  const inOrder = all.filter((row) => !(row.gone_at && isHeardAgain(row)));
+  const heardAgain = all.map((row) => [row, nextOf(row)]).filter(([, next]) => next);
+  for (const [row, next] of heardAgain) next.words_at = row.words_at ?? next.words_at;
+  const inOrder = all.filter((row) => !heardAgain.some(([gone]) => gone === row));
   const rowOf = (line) => inOrder.find(({ line: row }) => row?.side === line.side && row.start_ms < line.end_ms && (row.end_ms ?? Infinity) > line.start_ms);
   return { messages, rows: inOrder, said: call.lines.map((line) => ({ line, row: rowOf(line) })) };
 }

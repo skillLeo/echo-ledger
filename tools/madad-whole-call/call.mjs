@@ -37,9 +37,10 @@ export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
  * round after the other: they sound the same each time, and their place tells them apart.
  */
-export function readCall(name, { rounds } = {}) {
+export function readCall(name, { rounds, grant_s } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
   call.rounds = rounds ?? call.rounds ?? 1;
+  if (grant_s !== undefined) call.grant_s = grant_s;
   let at = call.starts_ms;
   call.name = name;
   call.ears ??= EARS;
