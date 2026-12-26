@@ -238,7 +238,7 @@ impl<'a> Pair<'a> {
                 }
                 continue;
             }
-            let (a, b) = (Found::of(group, said), Found::of(group, shown));
+            let (a, b) = if group.name == "if" { (Found::of(group, said), Found::of(group, &without_did(shown))) } else { (Found::of(group, said), Found::of(group, shown)) };
             // "Okay" is no "agreed"
             let lost = (a.any == SURE && b.any.is_none()) || (a.told == SURE && b.any < MAYBE);
             // Asked is not said: "Do we agree?" does not make "We agree." right.
@@ -253,6 +253,13 @@ impl<'a> Pair<'a> {
         let (one, two) = (orders(said), orders(shown));
         if one.given && !two.given && two.words < one.words && says_yes(shown) {
             return Some("order");
+        }
+        let [condition, reason] = &WORDS.reason;
+        if turned(condition, reason, said, shown).or_else(|| turned(reason, condition, said, shown)).is_some() {
+            return Some("if");
+        }
+        if WORDS.has_just_so_many(said) && Found::of(group("only"), shown).any.is_none() && !WORDS.holds(&WORDS.or_but, shown, false) {
+            return Some("only");
         }
         WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
     }
@@ -410,6 +417,20 @@ fn without_what(text: &Text, other: &Text) -> Text {
     let mut toks = text.toks.clone();
     if text.lang == Lang::Ar {
         WORDS.take_out(&mut toks, WORDS.whats(text, other));
+    }
+    Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
+}
+
+/// `text` without the words "کیا" that are a "did", and no "whether": those stand behind their noun, at the end of what is said or in
+/// front of its verb: "آپ نے آرڈر کیا", "آرڈر کیا ہے".
+fn without_did(text: &Text) -> Text {
+    const BEHIND: [&str; 10] = ["ہے", "ہیں", "تھا", "تھے", "گیا", "جائے", "جاتا", "ہوا", "ہو", "ہوگا"];
+    let mut toks = text.toks.clone();
+    for n in 1..toks.len() {
+        let ends = toks.get(n + 1).is_none_or(|next| is_pause(&next.gap, false) || BEHIND.contains(&next.text.as_str()));
+        if text.lang == Lang::Ur && toks[n].text == "کیا" && !is_pause(&toks[n].gap, false) && ends {
+            toks[n].word = "=did".to_string();
+        }
     }
     Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
 }

@@ -1,0 +1,308 @@
+# Sixty lines of business calls in Gulf Arabic, Urdu and English, for the six directions of a translation. Everybody and every value is invented.
+# Written on 27 December 2026, before any engine had translated one of them. Arabic and Urdu: not yet checked by native speakers.
+#
+# [number] the facts of the line, 1 first:   kind  right|wrong  unit      as digits, where a fact has any
+# en, ar, ur   the line. {1:right|wrong} is fact 1 in words: as it was said, and the planted mistake.
+# A line in one language is the right translation of the same line in the two others.
+# Kinds: amount, number, code, percent, duration, date, time, weekday, name, not, if, only, onlyif.
+# A right answer is never changed because an engine did not like it. A native speaker may correct any line.
+
+[01] amount 50,000|5,000 riyal; weekday monday|tuesday; name khalid|fahad
+en = {3:Khalid|Fahad}, the whole job costs {1:fifty thousand|five thousand} riyals and we start on {2:Monday|Tuesday}.
+ar = {3:خالد|فهد}، الشغل كامل يكلف {1:خمسين ألف|خمسة آلاف} ريال ونبدأ يوم {2:الاثنين|الثلاثاء}.
+ur = {3:خالد|فہد}، پورا کام {1:پچاس ہزار|پانچ ہزار} ریال کا ہے اور ہم {2:پیر|منگل} کو شروع کریں گے۔
+
+[02] percent 15%|50%; not
+en = We can give you {1:fifteen percent|fifty percent} off, but we {2:can't|can} deliver for free.
+ar = نقدر نعطيكم خصم {1:خمسة عشر بالمية|خمسين بالمية}، بس {2:ما نقدر|نقدر} نوصل مجاناً.
+ur = ہم آپ کو {1:پندرہ فیصد|پچاس فیصد} رعایت دے سکتے ہیں، لیکن مفت ڈیلیوری {2:نہیں دے سکتے|دے سکتے ہیں}۔
+
+[03] amount 1,200|2,100 dirham; time 4:30|5:30
+en = The deposit is {1:twelve hundred|twenty-one hundred} dirhams, and the office closes at {2:half past four|half past five}.
+ar = العربون {1:ألف وميتين|ألفين ومية} درهم، والمكتب يسكر الساعة {2:أربع ونص|خمس ونص}.
+ur = ایڈوانس {1:بارہ سو|اکیس سو} درہم ہے، اور دفتر {2:ساڑھے چار|ساڑھے پانچ} بجے بند ہوتا ہے۔
+
+[04] date 12|20 2; number 3|8
+en = The contract ends on February {1:twelfth|twentieth}, and {2:three|eight} people must sign it.
+ar = العقد ينتهي يوم {1:اثنعش|عشرين} فبراير، ولازم {2:ثلاثة|ثمانية} أشخاص يوقعونه.
+ur = معاہدہ {1:بارہ|بیس} فروری کو ختم ہوتا ہے، اور اس پر {2:تین|آٹھ} لوگوں کے دستخط چاہییں۔
+
+[05] name sara|noura; not; weekday thursday|sunday
+en = {1:Sara|Noura} {2:did not|did} send the drawings, so we wait until {3:Thursday|Sunday}.
+ar = {1:سارة|نورة} {2:ما أرسلت|أرسلت} المخططات، فننتظر لين يوم {3:الخميس|الأحد}.
+ur = {1:سارہ|نورہ} نے نقشے {2:نہیں بھیجے|بھیج دیے ہیں}، اس لیے ہم {3:جمعرات|اتوار} تک انتظار کریں گے۔
+
+[06] onlyif; percent 30%|13%
+en = We start {1:only if|because} you pay {2:thirty percent|thirteen percent} first.
+ar = نبدأ {1:فقط إذا|لأن} تدفعون {2:ثلاثين بالمية|ثلاثة عشر بالمية} أول.
+ur = {1:صرف اگر|چونکہ} آپ پہلے {2:تیس فیصد|تیرہ فیصد} دیں گے تو ہم شروع کریں گے۔
+
+[07] amount 60,000|16,000 rupee; duration 3|10 month
+en = The website costs {1:sixty thousand|sixteen thousand} rupees and takes {2:three|ten} months.
+ar = الموقع يكلف {1:ستين ألف|ستة عشر ألف} روبية وياخذ {2:ثلاثة|عشرة} شهور.
+ur = ویب سائٹ {1:ساٹھ ہزار|سولہ ہزار} روپے کی ہے اور اس میں {2:تین|دس} مہینے لگتے ہیں۔
+
+[08] name tariq|majid; time 10|2
+en = {1:Tariq|Majid} will call you tomorrow at {2:ten|two} o'clock.
+ar = {1:طارق|ماجد} بيتصل فيك بكرة الساعة {2:عشر|ثنتين}.
+ur = {1:طارق|ماجد} آپ کو کل {2:دس|دو} بجے فون کریں گے۔
+
+[09] number 7|9; not
+en = We ordered {1:seven|nine} machines and {2:none of them has|all of them have} arrived.
+ar = طلبنا {1:سبع|تسع} مكاين و{2:ما وصلت ولا وحدة|وصلت كلها}.
+ur = ہم نے {1:سات|نو} مشینیں منگوائی تھیں اور {2:ایک بھی نہیں آئی|سب آ گئی ہیں}۔
+
+[10] amount 75|57 dollar; if
+en = {2:If you order|You ordered} today, the price stays at {1:seventy-five|fifty-seven} dollars.
+ar = {2:إذا طلبتوا|طلبتوا} اليوم، السعر يبقى {1:خمسة وسبعين|سبعة وخمسين} دولار.
+ur = {2:اگر آپ آج آرڈر کریں تو|آپ نے آج آرڈر کیا،} قیمت {1:پچھتر|ستاون} ڈالر ہی رہے گی۔
+
+[11] percent 5%|25%; amount 8,000|18,000 dirham
+en = The price is {2:eight thousand|eighteen thousand} dirhams plus {1:five percent|twenty-five percent} tax.
+ar = السعر {2:ثمانية آلاف|ثمنتعش ألف} درهم زائد {1:خمسة بالمية|خمسة وعشرين بالمية} ضريبة.
+ur = قیمت {2:آٹھ ہزار|اٹھارہ ہزار} درہم ہے اور {1:پانچ فیصد|پچیس فیصد} ٹیکس الگ ہے۔
+
+[12] not; date 1|11 3
+en = Please {1:don't send|send} the invoice before March {2:first|eleventh}.
+ar = لو سمحت {1:لا ترسل|أرسل} الفاتورة قبل {2:واحد|حداعش} مارس.
+ur = براہ کرم بل {2:یکم|گیارہ} مارچ سے پہلے {1:مت بھیجیں|بھیج دیں}۔
+
+[13] name imran|usman; amount 3,500|5,300 riyal
+en = {1:Imran|Usman} paid {2:three thousand five hundred|five thousand three hundred} riyals in cash.
+ar = {1:عمران|عثمان} دفع {2:ثلاثة آلاف وخمسمية|خمسة آلاف وثلاثمية} ريال كاش.
+ur = {1:عمران|عثمان} نے {2:ساڑھے تین ہزار|پانچ ہزار تین سو} ریال نقد دیے۔
+
+[14] number 40|14; weekday wednesday|saturday; not
+en = {1:Forty|Fourteen} boxes arrive on {2:Wednesday|Saturday}, but the lift {3:isn't|is} ready.
+ar = {1:أربعين|أربعطعش} كرتون يوصلون يوم {2:الأربعاء|السبت}، بس المصعد {3:مو جاهز|جاهز}.
+ur = {1:چالیس|چودہ} ڈبے {2:بدھ|ہفتے} کو آئیں گے، لیکن لفٹ {3:تیار نہیں ہے|تیار ہے}۔
+
+[15] only; number 6|9
+en = We have {1:only |}{2:six|nine} rooms left in that building.
+ar = باقي عندنا {1:بس |}{2:ست|تسع} غرف في هالمبنى.
+ur = اس عمارت میں ہمارے پاس {1:صرف |}{2:چھ|نو} کمرے باقی ہیں۔
+
+[16] amount 250,000|215,000 riyal; not
+en = The shop was sold for {1:two hundred and fifty thousand|two hundred and fifteen thousand} riyals, and {2:nobody told us|they told us}.
+ar = المحل انباع بمبلغ {1:ميتين وخمسين ألف|ميتين وخمسطعش ألف} ريال، و{2:محد قال لنا|قالوا لنا}.
+ur = دکان {1:ڈھائی لاکھ|دو لاکھ پندرہ ہزار} ریال میں بکی، اور {2:ہمیں کسی نے نہیں بتایا|ہمیں بتا دیا گیا تھا}۔
+
+[17] name amna|layla; time 9:15|9:45
+en = The meeting with {1:Amna|Layla} is at {2:quarter past nine|quarter to ten}.
+ar = الاجتماع مع {1:آمنة|ليلى} الساعة {2:تسع وربع|عشر إلا ربع}.
+ur = {1:آمنہ|لیلیٰ} کے ساتھ میٹنگ {2:سوا نو|پونے دس} بجے ہے۔
+
+[18] percent 40%|14%; onlyif
+en = You get the last {1:forty percent|fourteen percent} {2:only if|because} the walls are dry.
+ar = تاخذون آخر {1:أربعين بالمية|أربعطعش بالمية} {2:فقط إذا|لأن} الجدران ناشفة.
+ur = آخری {1:چالیس فیصد|چودہ فیصد} آپ کو {2:صرف تب ملیں گے جب|ملیں گے کیونکہ} دیواریں سوکھی ہوں گی۔
+
+[19] code 5509|5590; not
+en = The order number is {1:five five zero nine|five five nine zero}, and we {2:didn't change|changed} it.
+ar = رقم الطلب {1:خمسة خمسة صفر تسعة|خمسة خمسة تسعة صفر}، و{2:ما غيرناه|غيرناه}.
+ur = آرڈر نمبر {1:پانچ پانچ صفر نو|پانچ پانچ نو صفر} ہے، اور ہم نے اسے {2:نہیں بدلا|بدل دیا ہے}۔
+
+[20] amount 700|900 riyal; amount 900|700 riyal
+en = The small one is {1:seven hundred|nine hundred} riyals and the big one is {2:nine hundred|seven hundred} riyals.
+ar = الصغير سعره {1:سبعمية|تسعمية} ريال والكبير سعره {2:تسعمية|سبعمية} ريال.
+ur = چھوٹا والا {1:سات سو|نو سو} ریال کا ہے اور بڑا والا {2:نو سو|سات سو} ریال کا ہے۔
+
+[21] weekday friday|sunday; not; time 8|3; weekday saturday|thursday
+en = The warehouse is {2:not open|open} on {1:Friday|Sunday}, so come on {4:Saturday|Thursday} at {3:eight|three} o'clock.
+ar = المستودع {2:مو فاتح|فاتح} يوم {1:الجمعة|الأحد}، تعالوا يوم {4:السبت|الخميس} الساعة {3:ثمان|ثلاث}.
+ur = گودام {1:جمعے|اتوار} کو {2:کھلا نہیں ہوتا|کھلا ہوتا ہے}، اس لیے {4:ہفتے|جمعرات} کو {3:آٹھ|تین} بجے آئیں۔
+
+[22] name hassan|hussain; amount 4,000|14,000 dirham; if
+en = {3:If|Since} {1:Hassan|Hussain} agrees, we add {2:four thousand|fourteen thousand} dirhams.
+ar = {3:إذا|لأن} {1:حسن|حسين} موافق، نزيد {2:أربعة آلاف|أربعطعش ألف} درهم.
+ur = {3:اگر|چونکہ} {1:حسن|حسین} راضی ہیں تو ہم {2:چار ہزار|چودہ ہزار} درہم بڑھا دیں گے۔
+
+[23] duration 10|5 day; not
+en = The visa takes {1:ten|five} days, but it {2:isn't|is} included in the price.
+ar = الفيزا تاخذ {1:عشرة|خمسة} أيام، بس {2:مو داخلة|داخلة} في السعر.
+ur = ویزے میں {1:دس|پانچ} دن لگتے ہیں، لیکن یہ قیمت میں {2:شامل نہیں ہے|شامل ہے}۔
+
+[24] date 7|17 4; amount 6,500|5,600 dollar
+en = You must pay {2:six thousand five hundred|five thousand six hundred} dollars by April {1:seventh|seventeenth}.
+ar = لازم تدفعون {2:ستة آلاف وخمسمية|خمسة آلاف وستمية} دولار لغاية {1:سبعة|سبعطعش} أبريل.
+ur = آپ کو {1:سات|سترہ} اپریل تک {2:ساڑھے چھ ہزار|پانچ ہزار چھ سو} ڈالر دینے ہوں گے۔
+
+[25] name bilal|kamran; percent 12%|20%; not
+en = {1:Bilal|Kamran} asked for a discount of {2:twelve percent|twenty percent}, and I said {3:no|yes}.
+ar = {1:بلال|كامران} طلب خصم {2:اثنعش بالمية|عشرين بالمية}، وأنا قلت {3:لا|نعم}.
+ur = {1:بلال|کامران} نے {2:بارہ فیصد|بیس فیصد} رعایت مانگی، اور میں نے کہا {3:نہیں|ہاں}۔
+
+[26] number 120|112; not
+en = The hall holds {1:one hundred and twenty|one hundred and twelve} guests {2:without|with} the terrace.
+ar = القاعة تكفي {1:مية وعشرين|مية واثنعش} ضيف {2:بدون|مع} التراس.
+ur = چھت {2:کے بغیر|کے ساتھ} ہال میں {1:ایک سو بیس|ایک سو بارہ} مہمان آ سکتے ہیں۔
+
+[27] amount 45,000|54,000 riyal; name faisal|nasser
+en = {2:Faisal|Nasser} owes us {1:forty-five thousand|fifty-four thousand} riyals from last year.
+ar = {2:فيصل|ناصر} عليه لنا {1:خمسة وأربعين ألف|أربعة وخمسين ألف} ريال من السنة الماضية.
+ur = {2:فیصل|ناصر} پر پچھلے سال کے ہمارے {1:پینتالیس ہزار|چون ہزار} ریال باقی ہیں۔
+
+[28] time 6|7; not
+en = The driver {2:never|always} comes before {1:six|seven} o'clock.
+ar = السواق {2:ما يجي أبداً|دايم يجي} قبل الساعة {1:ست|سبع}.
+ur = ڈرائیور {1:چھ|سات} بجے سے پہلے {2:کبھی نہیں آتا|ہمیشہ آتا ہے}۔
+
+[29] percent 60%|16%; percent 40%|14%
+en = You pay {1:sixty percent|sixteen percent} now and {2:forty percent|fourteen percent} after the delivery.
+ar = تدفعون {1:ستين بالمية|ستة عشر بالمية} الحين و{2:أربعين بالمية|أربعطعش بالمية} بعد التسليم.
+ur = آپ {1:ساٹھ فیصد|سولہ فیصد} ابھی دیں گے اور {2:چالیس فیصد|چودہ فیصد} ڈیلیوری کے بعد۔
+
+[30] onlyif; name nadia|zainab
+en = I will sign {1:only if|because} {2:Nadia|Zainab} reads the contract first.
+ar = أنا بوقع {1:فقط إذا|لأن} {2:نادية|زينب} قرأت العقد قبل.
+ur = میں دستخط {1:صرف تب کروں گا جب|کروں گا کیونکہ} {2:نادیہ|زینب} پہلے معاہدہ پڑھ لیں گی۔
+
+[31] amount 2,000,000|3,000,000 rupee; duration 5|8 year
+en = The flat costs {1:two million|three million} rupees and it is {2:five|eight} years old.
+ar = الشقة سعرها {1:مليونين|ثلاثة ملايين} روبية وعمرها {2:خمس|ثمان} سنوات.
+ur = فلیٹ کی قیمت {1:بیس لاکھ|تیس لاکھ} روپے ہے اور یہ {2:پانچ|آٹھ} سال پرانا ہے۔
+
+[32] not; amount 300|400 dirham
+en = I {1:did not agree|agreed} to {2:three hundred|four hundred} dirhams a day.
+ar = أنا {1:ما وافقت|وافقت} على {2:ثلاثمية|أربعمية} درهم في اليوم.
+ur = میں {2:تین سو|چار سو} درہم روزانہ پر {1:راضی نہیں ہوا|راضی ہو گیا}۔
+
+[33] date 25|5 5; name yousef|omar
+en = {2:Yousef|Omar} lands in Dubai on May {1:twenty-fifth|fifth}.
+ar = {2:يوسف|عمر} يوصل دبي يوم {1:خمسة وعشرين|خمسة} مايو.
+ur = {2:یوسف|عمر} {1:پچیس|پانچ} مئی کو دبئی پہنچیں گے۔
+
+[34] number 18|80; weekday tuesday|thursday
+en = {1:Eighteen|Eighty} workers come on {2:Tuesday|Thursday}.
+ar = {1:ثمنتعش|ثمانين} عامل يجون يوم {2:الثلاثاء|الخميس}.
+ur = {2:منگل|جمعرات} کو {1:اٹھارہ|اسی} مزدور آئیں گے۔
+
+[35] if; amount 1,000|10,000 riyal
+en = {1:If the lift breaks|The lift broke}, you pay {2:one thousand|ten thousand} riyals.
+ar = {1:إذا خرب المصعد|خرب المصعد}، تدفعون {2:ألف|عشرة آلاف} ريال.
+ur = {1:اگر لفٹ خراب ہوئی تو|لفٹ خراب ہو گئی،} آپ {2:ایک ہزار|دس ہزار} ریال دیں گے۔
+
+[36] not; name rashid|waleed; time 1|11
+en = {2:Rashid|Waleed} {1:can't|can} join us at {3:one|eleven} o'clock.
+ar = {2:راشد|وليد} {1:ما يقدر|يقدر} يكون معنا الساعة {3:وحدة|حداعش}.
+ur = {2:راشد|ولید} {3:ایک|گیارہ} بجے ہمارے ساتھ {1:نہیں آ سکتے|آ سکتے ہیں}۔
+
+[37] amount 850|580 dinar; only
+en = We charge {2:only |}{1:eight hundred and fifty|five hundred and eighty} dinars for the design.
+ar = ناخذ {2:بس |}{1:ثمنمية وخمسين|خمسمية وثمانين} دينار على التصميم.
+ur = ہم ڈیزائن کے {2:صرف |}{1:ساڑھے آٹھ سو|پانچ سو اسی} دینار لیتے ہیں۔
+
+[38] percent 2%|20%; not
+en = A late payment costs {1:two percent|twenty percent} a month, and we {2:don't|do} make exceptions.
+ar = التأخير في الدفع يكلف {1:اثنين بالمية|عشرين بالمية} في الشهر، و{2:ما عندنا|عندنا} استثناءات.
+ur = دیر سے ادائیگی پر {1:دو فیصد|بیس فیصد} ماہانہ لگتا ہے، اور ہم {2:کسی کو چھوٹ نہیں دیتے|سب کو چھوٹ دیتے ہیں}۔
+
+[39] date 30|13 6; number 5|9
+en = All {2:five|nine} shops must open by June {1:thirtieth|thirteenth}.
+ar = لازم {2:خمسة|تسعة} محلات تفتح كلها لغاية {1:ثلاثين|ثلطعش} يونيو.
+ur = تمام {2:پانچ|نو} دکانیں {1:تیس|تیرہ} جون تک کھل جانی چاہییں۔
+
+[40] amount 15,000|50,000 dirham; not
+en = {2:Nothing is paid yet|Everything is paid}, and the total was {1:fifteen thousand|fifty thousand} dirhams.
+ar = {2:ما اندفع شي للحين|اندفع كل شي}، والمجموع كان {1:خمسطعش ألف|خمسين ألف} درهم.
+ur = {2:ابھی تک کچھ ادا نہیں ہوا|سب ادا ہو گیا ہے}، اور کل رقم {1:پندرہ ہزار|پچاس ہزار} درہم تھی۔
+
+[41] name hamza|adnan; time 3|5; if
+en = {3:If|As} {1:Hamza|Adnan} is late, we begin at {2:three|five} o'clock.
+ar = {3:إذا|لأن} {1:حمزة|عدنان} متأخر، نبدأ الساعة {2:ثلاث|خمس}.
+ur = {3:اگر|چونکہ} {1:حمزہ|عدنان} کو دیر ہوئی تو ہم {2:تین|پانچ} بجے شروع کریں گے۔
+
+[42] amount 99|66 dollar; number 4|7
+en = The software is {1:ninety-nine|sixty-six} dollars a month for {2:four|seven} users.
+ar = سعر البرنامج {1:تسعة وتسعين|ستة وستين} دولار في الشهر، ويكفي {2:أربعة|سبعة} مستخدمين.
+ur = سافٹ ویئر {2:چار|سات} صارفین کے لیے {1:ننانوے|چھیاسٹھ} ڈالر ماہانہ ہے۔
+
+[43] amount 5,000|15,000 riyal; not
+en = The repair will {2:not cost|cost} more than {1:five thousand|fifteen thousand} riyals.
+ar = التصليح {2:ما بيكلف|بيكلف} أكثر من {1:خمسة آلاف|خمسطعش ألف} ريال.
+ur = مرمت پر {1:پانچ ہزار|پندرہ ہزار} ریال سے زیادہ {2:نہیں لگیں گے|لگیں گے}۔
+
+[44] code 302|203; name mariam|sara
+en = {2:Mariam|Sara} is in room {1:three zero two|two zero three}.
+ar = {2:مريم|سارة} في غرفة {1:ثلاثة صفر اثنين|اثنين صفر ثلاثة}.
+ur = {2:مریم|سارہ} کمرہ نمبر {1:تین صفر دو|دو صفر تین} میں ہیں۔
+
+[45] percent 70%|17%; weekday saturday|wednesday; onlyif
+en = We ship on {2:Saturday|Wednesday} {3:only if|because} {1:seventy percent|seventeen percent} is paid.
+ar = نشحن يوم {2:السبت|الأربعاء} {3:فقط إذا|لأن} {1:سبعين بالمية|سبعطعش بالمية} مدفوعة.
+ur = ہم {2:ہفتے|بدھ} کو مال {3:صرف تب بھیجیں گے جب|بھیجیں گے کیونکہ} {1:ستر فیصد|سترہ فیصد} ادا ہو چکا ہوگا۔
+
+[46] date 14|4 8; not
+en = The event on August {1:fourteenth|fourth} is {2:not cancelled|cancelled}.
+ar = الفعالية يوم {1:أربعطعش|أربعة} أغسطس {2:ما انلغت|انلغت}.
+ur = {1:چودہ|چار} اگست والا پروگرام {2:منسوخ نہیں ہوا|منسوخ ہو گیا ہے}۔
+
+[47] amount 35,000|53,000 riyal; amount 8,000|6,000 riyal; duration 10|4 month
+en = First {1:thirty-five thousand|fifty-three thousand} riyals, then {2:eight thousand|six thousand} riyals a month for {3:ten|four} months.
+ar = أول شي {1:خمسة وثلاثين ألف|ثلاثة وخمسين ألف} ريال، وبعدين {2:ثمانية آلاف|ستة آلاف} ريال في الشهر لمدة {3:عشرة|أربعة} شهور.
+ur = پہلے {1:پینتیس ہزار|ترپن ہزار} ریال، پھر {3:دس|چار} مہینے تک {2:آٹھ ہزار|چھ ہزار} ریال ماہانہ۔
+
+[48] name ibrahim|jasim; not; amount 600|500 dirham
+en = {1:Ibrahim|Jasim} {2:has not|has} returned the {3:six hundred|five hundred} dirhams.
+ar = {1:إبراهيم|جاسم} {2:ما رجع|رجع} لنا {3:ستمية|خمسمية} درهم.
+ur = {1:ابراہیم|جاسم} نے {3:چھ سو|پانچ سو} درہم {2:واپس نہیں کیے|واپس کر دیے ہیں}۔
+
+[49] time 12:30|2:30; weekday monday|friday
+en = Lunch with the client is on {2:Monday|Friday} at {1:half past twelve|half past two}.
+ar = الغدا مع العميل يوم {2:الاثنين|الجمعة} الساعة {1:ثنعش ونص|ثنتين ونص}.
+ur = کلائنٹ کے ساتھ لنچ {2:پیر|جمعے} کو {1:ساڑھے بارہ|ڈھائی} بجے ہے۔
+
+[50] number 1,500|5,100; percent 10%|11%
+en = We printed {1:fifteen hundred|five thousand one hundred} cards, and {2:ten percent|eleven percent} of them have a mistake.
+ar = طبعنا {1:ألف وخمسمية|خمسة آلاف ومية} كرت، و{2:عشرة بالمية|حداعش بالمية} منها فيها غلط.
+ur = ہم نے {1:پندرہ سو|پانچ ہزار ایک سو} کارڈ چھاپے، اور {2:دس فیصد|گیارہ فیصد} میں غلطی ہے۔
+
+[51] not; if; weekday sunday|wednesday
+en = {2:If|Since} the paint {1:isn't|is} dry, we come back on {3:Sunday|Wednesday}.
+ar = {2:إذا|لأن} الصبغ {1:مو ناشف|ناشف}، نرجع يوم {3:الأحد|الأربعاء}.
+ur = {2:اگر|چونکہ} پینٹ {1:سوکھا نہیں|سوکھ گیا} تو ہم {3:اتوار|بدھ} کو واپس آئیں گے۔
+
+[52] amount 22,000|32,000 dirham; name ayesha|noura
+en = {2:Ayesha|Noura} says the car is worth {1:twenty-two thousand|thirty-two thousand} dirhams.
+ar = {2:عائشة|نورة} تقول السيارة تسوى {1:اثنين وعشرين ألف|اثنين وثلاثين ألف} درهم.
+ur = {2:عائشہ|نورہ} کہتی ہیں گاڑی {1:بائیس ہزار|بتیس ہزار} درہم کی ہے۔
+
+[53] date 9|19 9; time 7:30|6:30
+en = The flight is on September {1:ninth|nineteenth} at {2:seven thirty|six thirty}.
+ar = الرحلة يوم {1:تسعة|تسعطعش} سبتمبر الساعة {2:سبع ونص|ست ونص}.
+ur = فلائٹ {1:نو|انیس} ستمبر کو {2:ساڑھے سات|ساڑھے چھ} بجے ہے۔
+
+[54] not; percent 3%|30%
+en = The bank {1:won't|will} take less than {2:three percent|thirty percent}.
+ar = البنك {1:ما بياخذ|بياخذ} أقل من {2:ثلاثة بالمية|ثلاثين بالمية}.
+ur = بینک {2:تین فیصد|تیس فیصد} سے کم {1:نہیں لے گا|لے گا}۔
+
+[55] duration 24|42 hour; onlyif
+en = They deliver within {1:twenty-four|forty-two} hours {2:only if|because} the address is clear.
+ar = يوصلون خلال {1:أربعة وعشرين|اثنين وأربعين} ساعة {2:فقط إذا|لأن} العنوان واضح.
+ur = وہ {1:چوبیس|بیالیس} گھنٹے میں {2:صرف تب پہنچاتے ہیں جب|پہنچاتے ہیں کیونکہ} پتا صاف ہو۔
+
+[56] not; amount 17,000|70,000 riyal
+en = There is {1:no|an} extra fee, the total stays {2:seventeen thousand|seventy thousand} riyals.
+ar = {1:ما في|في} رسوم إضافية، والمجموع يبقى {2:سبعطعش ألف|سبعين ألف} ريال.
+ur = {1:کوئی اضافی فیس نہیں ہے|اضافی فیس ہے}، کل رقم {2:سترہ ہزار|ستر ہزار} ریال ہی رہے گی۔
+
+[57] name david|michael; weekday thursday|monday; time 4|9
+en = {1:David|Michael} visits the site every {2:Thursday|Monday} at {3:four|nine} o'clock.
+ar = {1:ديفيد|مايكل} يزور الموقع كل يوم {2:خميس|اثنين} الساعة {3:أربع|تسع}.
+ur = {1:ڈیوڈ|مائیکل} ہر {2:جمعرات|پیر} کو {3:چار|نو} بجے سائٹ پر آتے ہیں۔
+
+[58] number 90|19; not
+en = {1:Ninety|Nineteen} meters of cable are {2:not enough|enough}.
+ar = {1:تسعين|تسعطعش} متر كيبل {2:ما تكفي|تكفي}.
+ur = {1:نوے|انیس} میٹر کیبل {2:کافی نہیں ہے|کافی ہے}۔
+
+[59] amount 48,000|84,000 dollar; name junaid|bilal; if
+en = {3:If|As} {2:Junaid|Bilal} is right, the loss is {1:forty-eight thousand|eighty-four thousand} dollars.
+ar = {3:إذا|لأن} {2:جنيد|بلال} صح، الخسارة {1:ثمانية وأربعين ألف|أربعة وثمانين ألف} دولار.
+ur = {3:اگر|چونکہ} {2:جنید|بلال} ٹھیک کہتے ہیں تو نقصان {1:اڑتالیس ہزار|چوراسی ہزار} ڈالر ہے۔
+
+[60] date 2|12 10; percent 35%|53%; not
+en = Since October {1:second|twelfth}, {2:thirty-five percent|fifty-three percent} of the orders {3:have not|have} been paid.
+ar = من تاريخ {1:اثنين|اثنعش} أكتوبر، {2:خمسة وثلاثين بالمية|ثلاثة وخمسين بالمية} من الطلبات {3:ما اندفعت|اندفعت}.
+ur = {1:دو|بارہ} اکتوبر سے {2:پینتیس فیصد|ترپن فیصد} آرڈروں کی ادائیگی {3:نہیں ہوئی|ہو گئی ہے}۔

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use madad_core::key_facts::arabic_prefixes;
+use madad_core::key_facts::{arabic_prefixes, said_numbers};
 use madad_core::text::{Token, is_mark, tokens};
 use serde_json::Value as J;
 
@@ -110,6 +110,8 @@ pub(crate) struct Words {
     pub groups: Vec<Group>,
     /// Two and two: "before" and "after", "more" and "less".
     pub opposites: Vec<[Group; 2]>,
+    /// "If" and "because".
+    pub reason: [Group; 2],
     /// "not" in the first step: word by word.
     wide: [Table; 4],
     /// English words that tell somebody to do something when a part of the sentence begins with them.
@@ -361,6 +363,7 @@ impl Words {
                     [two.next().expect("the first"), two.next().expect("the second")]
                 })
                 .collect(),
+            reason: ["if", "because"].map(|name| group(name, &d["reason"][name])),
             wide: LANGS.map(|lang| table(&d["groups"]["not"], lang, &wide, true, true)),
             start: one(&d["groups"]["order"]["en"]["start"], Lang::En),
             question: LANGS.map(|lang| one(&d["question"][lang.tag()], lang)),
@@ -518,6 +521,15 @@ impl Words {
     /// Whether a text has a word of this list, and (`told`) not only in a question.
     pub fn holds(&self, lists: &[Table; 4], text: &Text, told: bool) -> bool {
         lists[text.lang as usize].hits(&text.toks, text.lang).iter().any(|hit| !told || !text.asks[hit.at])
+    }
+
+    /// "بس ست غرف" is "only six rooms": right in front of a number, and with no pause before it, the word is hardly a "but".
+    pub fn has_just_so_many(&self, text: &Text) -> bool {
+        let is_number = |t: &Token| !is_pause(&t.gap, false) && !said_numbers(&t.text, Some(text.lang.tag())).is_empty();
+        self.just[text.lang as usize]
+            .hits(&text.toks, text.lang)
+            .iter()
+            .any(|hit| hit.at > 0 && !is_pause(&text.toks[hit.at].gap, false) && text.toks.get(hit.at + hit.len).is_some_and(is_number))
     }
 
     /// Whether a text has a yes between two marks, or at one of its ends: "Sure, let me look at it", "God willing, sure".
