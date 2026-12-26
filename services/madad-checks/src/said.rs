@@ -172,11 +172,13 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Refused {
     // Not "4,500 I can't pay more", and not "that is wrong, it is 4,500".
     let is_the_last_word = |word: &Range<usize>| is_tied(word) && word.end == clause.end;
     let is_before = |word: &Range<usize>| word.end == place.start;
+    // "You can't accept 4,500", "don't forget the 4,000".
+    let is_not_their_no = places(&[List::NotTheirNo]).iter().any(|word| places(&[List::RefusedBefore]).iter().any(|before| is_before(before) && word.end == before.start));
     let nos = places(&[List::No]);
     // "4,500 زیادہ نہیں": in Urdu the "not" of the word stands behind it.
     let is_turned_at = |word: &Range<usize>| nos.iter().any(|no| no.start == word.end && !seen.begins_a_part(no.start));
     let is_too_much_for_them = places(&[List::Rejected]).iter().any(is_too_much) || judges.iter().any(|judge| is_tied(judge) && is_turned_at(judge));
-    let is_a_word_for_no = places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(is_before);
+    let is_a_word_for_no = places(&[List::RefusedBehind]).iter().any(is_the_last_word) || places(&[List::RefusedBefore]).iter().any(is_before) && !is_not_their_no;
     if !is_too_much_for_them && !is_a_word_for_no && !(is_a_no && is_our_number(known, at, fact, topic)) {
         return Refused::No;
     }

@@ -95,8 +95,12 @@ pub(crate) enum List {
     RefusedBehind,
     /// "for me", "honestly": beside a refusal they change nothing about it.
     BesideARefusal,
-    /// "deposit of", "upfront": right beside a number they make it a part of the price.
+    /// "deposit of", "down payment": right beside a number they make it a part of the price.
     OnlyAPart,
+    /// "and the rest later": the other number of the line is a part.
+    TheRest,
+    /// "you", "don't": before "can't pay" or "forget" they make it another no than theirs.
+    NotTheirNo,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
     /// "hmm", "well", يعني, اچھا
@@ -104,7 +108,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 43] = [
+    pub const ALL: [List; 45] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -146,6 +150,8 @@ impl List {
         List::RefusedBehind,
         List::BesideARefusal,
         List::OnlyAPart,
+        List::TheRest,
+        List::NotTheirNo,
         List::TakesBack,
         List::Filler,
     ];
@@ -193,6 +199,8 @@ impl List {
             List::RefusedBehind => "refused_behind",
             List::BesideARefusal => "beside_a_refusal",
             List::OnlyAPart => "only_a_part",
+            List::TheRest => "the_rest",
+            List::NotTheirNo => "not_their_no",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
         }

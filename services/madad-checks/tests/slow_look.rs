@@ -786,6 +786,11 @@ fn a_price_beside_a_complaint_never_leaves_the_older_one() {
         ("No that is wrong the website is 4,500 riyals.", "refuse"),
         ("No way it is 4,500 riyals for the website.", "refuse"),
         ("Forget it 4,500 riyals is my price.", "refuse"),
+        // "You can't" is what they hear from us, and "don't forget" is no "forget".
+        ("You can't accept 4,500 riyals for the website.", "statement"),
+        ("Don't forget the 4,500 riyals for the website.", "statement"),
+        ("No you can't do 4,500 riyals.", "refuse"),
+        ("You forget the 4,500 riyals.", "refuse"),
         ("No, 4,500 riyals insane work costs that.", "refuse"),
     ];
     let in_doubt = [
@@ -818,6 +823,7 @@ fn a_price_beside_a_complaint_never_leaves_the_older_one() {
         ("4,500 ریال بہت زیادہ نہیں ہے۔", "statement"),
         ("4,500 ریال زیادہ نہیں ہے۔", "statement"),
         ("4,500 riyals is a lot? Not for me.", "statement"),
+        ("My boss can't pay 4,500 riyals.", "statement"),
         ("If you can't do 4,500 riyals we go to somebody else.", "refuse"),
     ];
     for (rows, is_theirs) in [(&theirs[..], true), (&in_doubt[..], false)] {
@@ -939,10 +945,67 @@ fn a_number_in_doubt_answers_nothing_and_says_nothing() {
     }
 }
 
+/// They take back the very price that stands on the card. It goes, whatever the first look calls the line, and also when nobody reads it.
+#[test]
+fn a_price_they_take_back_leaves_the_screen() {
+    for then in ["Forget the 4,000 riyals.", "4,000 riyals is wrong, my mistake.", "انسى 4,000 ريال.", "4,000 ریال غلط ہے۔", "4,000 riyals is too much for me."] {
+        for (act, usage) in [("statement", "not_this"), ("refuse", "not_this"), ("statement", "now"), ("refuse", "now")] {
+            for in_time in [true, false] {
+                let mut read = about_its_price(then, act);
+                read["facts"][0]["use"] = json!(usage);
+                let mut checks = on_the_screen(false);
+                let out = if in_time {
+                    say(&mut checks, &line("them-2", 3_000, then), read)
+                } else {
+                    let (two, mut out) = slow(&mut checks, "them-2", 3_000, then);
+                    out.extend(comes(&mut checks, &two, read));
+                    out
+                };
+                // "4,000 is wrong, my mistake" in the words of a price: they may as well mean ours.
+                if usage == "now" && then.contains("mistake") {
+                    continue;
+                }
+                assert_eq!(cards(&out), ["gone card-them-1-1"], "{then} {act} {usage} in time: {in_time}");
+            }
+        }
+    }
+    // A complaint about it takes nothing back, a "not" in front of it does.
+    for (then, goes) in [("4,000 riyals is a lot but I will pay it.", false), ("The website is not 4,000 riyals that is a lot but okay.", true)] {
+        for way in ["in time", "never"] {
+            let mut checks = on_the_screen(false);
+            let out = if way == "in time" {
+                say(&mut checks, &line("them-2", 3_000, then), about_its_price(then, "statement"))
+            } else {
+                let (two, mut out) = slow(&mut checks, "them-2", 3_000, then);
+                out.extend(sent(checks.no_look(&two)));
+                out
+            };
+            assert_eq!(cards(&out), if goes { vec!["gone card-them-1-1"] } else { vec![] }, "{then} {way}");
+        }
+    }
+    // The first look is sure that they do not take 4,500: the 4,000 stays, with whatever words.
+    let mut read = website("statement");
+    read["facts"][0]["use"] = json!("not_this");
+    assert_eq!(cards(&say(&mut on_the_screen(false), &line("them-2", 3_000, "4,500 riyals is too much but I like your work."), read)), [""; 0]);
+}
+
+/// Who asks whether it is too much names no price, and who asks for a better one does not take it.
+#[test]
+fn a_question_with_too_much_leaves_the_card() {
+    for then in ["Is 4,500 riyals too much for you?", "5,000 riyals is too much, can you do better?", "4,500 riyals is a lot, can you do better?"] {
+        for act in ["question", "statement"] {
+            let mut checks = on_the_screen(false);
+            let (two, out) = slow(&mut checks, "them-2", 3_000, then);
+            assert_eq!(cards(&out), [""; 0], "{then}");
+            assert_eq!(cards(&comes(&mut checks, &two, about_its_price(then, act))), [""; 0], "{then} {act}");
+        }
+    }
+}
+
 /// A discount, a transfer or a "not more" somewhere in the line does not make its price a difference.
 #[test]
 fn a_price_with_a_coin_takes_the_card_away_before_anybody_reads_it() {
-    for then in ["Give me a discount, 3,500 riyals.", "Sorry, it is 4,500 riyals, not more.", "I can transfer 3,500 riyals for the website.", "With the discount it is 3,500 riyals.", "Not more than 3,500 riyals.", "4,500 riyals more or less.", "We can pay 3,500 riyals at the end."] {
+    for then in ["Give me a discount, 3,500 riyals.", "Sorry, it is 4,500 riyals, not more.", "I can transfer 3,500 riyals for the website.", "With the discount it is 3,500 riyals.", "Not more than 3,500 riyals.", "4,500 riyals more or less.", "We can pay 3,500 riyals at the end.", "I pay 4,500 riyals upfront for everything."] {
         let mut checks = on_the_screen(false);
         assert_eq!(cards(&slow(&mut checks, "them-2", 3_000, then).1), ["gone card-them-1-1"], "{then}");
     }
