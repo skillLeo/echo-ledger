@@ -146,10 +146,16 @@ pub fn written_lately(data_dir: &Path, now: DateTime<Utc>) -> Vec<(PathBuf, Date
 
 /// Looks once more at the folders [`written_lately`] named at the start, [`LOOK_AGAIN_AFTER`] later: one that nobody
 /// wrote to since was cut off just before the start (an update, a crash with a quick restart) and is recovered now, not
-/// only at the next start. One written to since is being recorded, and a folder made after the start is not looked at,
-/// so a running recording is never touched, a paused one neither.
-pub fn recover_left(data_dir: &Path, left: &[(PathBuf, DateTime<Utc>)], now: DateTime<Utc>, lock: &Mutex<()>) -> Recovery {
-    look(data_dir, now, lock, Some(left))
+/// only at the next start. One written to since is being recorded, and a folder made after the start is not looked at.
+/// `running`: the recording that runs now, asked before each folder: it is left even when no sound came to it since the
+/// start. And an almost empty folder is not deleted here but at the next start. So a running recording is never touched,
+/// a paused or silent one neither.
+pub fn recover_left(data_dir: &Path, left: &[(PathBuf, DateTime<Utc>)], running: impl Fn() -> Option<String>, now: DateTime<Utc>, lock: &Mutex<()>) -> Recovery {
+    look(data_dir, now, lock, Some(&|dir: &Path| {
+        left.iter().any(|(was, at)| was == dir && last_write(dir) == Some(*at))
+            && running().is_none_or(|id| !dir.ends_with(id))
+            && frames_in(dir) >= u64::from(TARGET_RATE)
+    }))
 }
 
 /// When the microphone's sound in `dir` was last written; None for a folder that is no recording.
@@ -162,8 +168,8 @@ fn is_live(touched: DateTime<Utc>, now: DateTime<Utc>) -> bool {
     now - touched < Duration::seconds(60)
 }
 
-/// One look at the recording folders: all of them, or `only` those that are as they were then.
-fn look(data_dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>, only: Option<&[(PathBuf, DateTime<Utc>)]>) -> Recovery {
+/// One look at the recording folders: all of them, or `only` those it says yes to.
+fn look(data_dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>, only: Option<&dyn Fn(&Path) -> bool>) -> Recovery {
     let mut result = Recovery::default();
     // The folders as they are now: one that appears while this runs is a new recording, not a leftover.
     let Ok(entries) = std::fs::read_dir(paths::recordings(data_dir)) else { return result };
@@ -187,7 +193,7 @@ fn look(data_dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>, only: Option<&[(P
         if known.contains(&dir) {
             continue;
         }
-        if only.is_some_and(|left| !left.iter().any(|(was, at)| *was == dir && last_write(&dir) == Some(*at))) {
+        if only.is_some_and(|wanted| !wanted(&dir)) {
             continue;
         }
         if leaving_marker(&dir).is_some_and(|marker| marker.is_file()) {
@@ -246,9 +252,8 @@ fn recover_folder(data_dir: &Path, dir: &Path, files: &DecisionFiles, now: DateT
     if live_check && is_live(touched, now) {
         return Folder::Left;
     }
-    // Record now's recording in the room is the microphone alone, as when it is stopped; anything else both channels.
     let in_person = recorded_in_person(dir);
-    let frames = if in_person { wav_frames(&mic) } else { wav_frames(&mic).max(wav_frames(&system)) };
+    let frames = frames_in(dir);
     if frames < TARGET_RATE as u64 {
         return if std::fs::remove_dir_all(dir).is_ok() { Folder::Removed } else { Folder::Left };
     }
@@ -308,6 +313,13 @@ fn note_recovered(dir: &Path) {
     if let Err(e) = std::fs::write(&path, notes) {
         eprintln!("[echoledger] could not note a recovered recording: {e}");
     }
+}
+
+/// How much sound the recording in `dir` holds. Record now's recording in the room is the microphone alone, as when it is
+/// stopped; anything else both channels.
+fn frames_in(dir: &Path) -> u64 {
+    let mic = wav_frames(&dir.join("mic.wav"));
+    if recorded_in_person(dir) { mic } else { mic.max(wav_frames(&dir.join("system.wav"))) }
 }
 
 /// Frames a WAV header says it holds (0 when it cannot be read).
@@ -373,11 +385,11 @@ mod tests {
         assert_eq!(recover(data.path(), start, &Mutex::new(())), Recovery::default(), "it was written a moment ago");
 
         let again = start + Duration::from_std(LOOK_AGAIN_AFTER).unwrap();
-        let done = recover_left(data.path(), &left, again, &Mutex::new(()));
+        let done = recover_left(data.path(), &left, || None, again, &Mutex::new(()));
 
         assert_eq!((done.recovered, done.cut_short), (vec!["cut-by-the-update".to_string()], vec!["cut-by-the-update".to_string()]));
         assert!(cut.join("recording.ogg").is_file());
-        assert_eq!(recover_left(data.path(), &left, again, &Mutex::new(())), Recovery::default(), "never twice");
+        assert_eq!(recover_left(data.path(), &left, || None, again, &Mutex::new(())), Recovery::default(), "never twice");
         assert_eq!(recover(data.path(), again, &Mutex::new(())), Recovery::default(), "nor at the next start");
         assert_eq!(DecisionFiles::in_dir(data.path()).load().items.len(), 1);
         // The app does it: at the start it reads what was written lately, before the first look, and looks again later.
@@ -415,13 +427,44 @@ mod tests {
         let new = recording(data.path(), "new", 3.0);
         written_at(&new, start + Duration::seconds(20));
 
-        let done = recover_left(data.path(), &left, again, &Mutex::new(()));
+        let done = recover_left(data.path(), &left, || None, again, &Mutex::new(()));
 
         assert_eq!(done, Recovery { removed: vec!["discarded".into()], ..Default::default() });
         for dir in [&runs, &paused, &new, &old] {
             assert!(dir.join("mic.wav").is_file() && !dir.join("recording.ogg").exists(), "{dir:?} is as it was");
         }
         assert!(DecisionFiles::in_dir(data.path()).load().items.is_empty());
+    }
+
+    #[test]
+    fn the_second_look_leaves_a_running_recording_that_no_sound_came_to_since_the_start() {
+        // Record now as the app starts: its folder can be there before the first look reads, and with no sound from either
+        // side nothing is written to it. The app names the recording that runs, and an almost empty folder is never
+        // deleted by the second look: the next start does that.
+        let data = tempfile::tempdir().unwrap();
+        let start = Utc::now();
+        let runs = recording(data.path(), "runs-without-sound", 0.0);
+        let went_quiet = recording(data.path(), "went-quiet", 3.0);
+        let empty = recording(data.path(), "empty", 0.2);
+        let left = written_lately(data.path(), start);
+        assert_eq!(left.len(), 3);
+        let again = start + Duration::minutes(2);
+
+        for running in ["runs-without-sound", "went-quiet"] {
+            let done = recover_left(data.path(), &left, || Some(running.to_string()), again, &Mutex::new(()));
+            assert!(!done.recovered.contains(&running.to_string()) && done.removed.is_empty(), "{running}: {done:?}");
+            assert!(runs.is_dir() && empty.is_dir(), "nothing is deleted");
+            if running == "went-quiet" {
+                assert!(!went_quiet.join("recording.ogg").exists());
+            } else {
+                // The other one was cut off by the update: it came back, and is put out of the way for the next round.
+                assert_eq!(done.recovered, vec!["went-quiet".to_string()]);
+                std::fs::remove_file(went_quiet.join("recording.ogg")).unwrap();
+                std::fs::remove_file(data.path().join("pending.json")).unwrap();
+            }
+        }
+        assert_eq!(recover(data.path(), again, &Mutex::new(())).removed.len(), 2, "the next start removes the empty ones");
+        assert!(include_str!("lib.rs").contains("recovery::recover_left(&state.data_dir, &left, || state.capture.info().map(|i| i.client_ref),"));
     }
 
     #[test]

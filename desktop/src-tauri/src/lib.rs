@@ -848,7 +848,7 @@ pub fn run() {
                     return;
                 }
                 std::thread::sleep(recovery::LOOK_AGAIN_AFTER);
-                let again = recovery::recover_left(&state.data_dir, &left, chrono::Utc::now(), &state.queue_lock);
+                let again = recovery::recover_left(&state.data_dir, &left, || state.capture.info().map(|i| i.client_ref), chrono::Utc::now(), &state.queue_lock);
                 if !again.recovered.is_empty() {
                     actions::after_recovery(&recovering, &again.cut_short);
                 }
