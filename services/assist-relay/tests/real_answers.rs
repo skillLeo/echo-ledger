@@ -121,6 +121,8 @@ struct Played {
     /// Every sentence that a window had, in its order.
     says: Vec<Value>,
     got: Vec<(Arc<Saved>, Value)>,
+    /// The cards that said something else at first.
+    grew: Vec<String>,
     /// Our user's own number was somewhere else than on their private card.
     leaks: Vec<Value>,
     /// The table has a first look for them, and the relay asked nobody.
@@ -156,7 +158,7 @@ async fn quiet(phone: &mut Phone, lane: &Lane, before: usize, is_asked: bool) ->
     asked
 }
 
-async fn once(table: &Table, world: &World, lane: &Lane, row: &Value) -> Played {
+async fn once(table: &Table, world: &World, lane: &Lane, row: &Value, ask: &Ask) -> Played {
     let own = table.own(row);
     let user = next_user(own);
     let mut pack = table.rows.pack(text(row, "file"));
@@ -183,19 +185,25 @@ async fn once(table: &Table, world: &World, lane: &Lane, row: &Value) -> Played 
     for line in of("line.final") {
         lines.push(text(&line["line"], "id"));
     }
-    let mut known: BTreeMap<&str, String> = BTreeMap::new();
-    let mut cards = BTreeSet::new();
+    let mut known: BTreeMap<&str, (usize, String)> = BTreeMap::new();
+    let (mut cards, mut grew) = (BTreeSet::new(), Vec::new());
     for card in of("check.card") {
         let card = &card["card"];
         let (id, now) = (text(card, "id"), describe(card));
         let again = if known.contains_key(id) { "same " } else { "" };
         let n = lines.iter().position(|line| *line == text(&card["why"], "line_id")).map_or(0, |n| n + 1);
-        if known.insert(id, now.clone()).as_ref() != Some(&now) {
+        let before = known.insert(id, (n, now.clone()));
+        // With the real times a card can come without the model, and the late answer adds to it: it counts as what it is at last.
+        if let Some(before) = before.as_ref().filter(|(line, before)| ask.waits_ms.is_some() && *line == n && *before != now).map(|(_, before)| before) {
+            cards.retain(|card| *card != format!("{n}: {before}") && *card != format!("{n}: same {before}"));
+            cards.insert(format!("{n}: {now}"));
+            grew.push(format!("the card of line {n} was first \"{before}\" and then \"{now}\""));
+        } else if before.is_none_or(|(_, before)| before != now) {
             cards.insert(format!("{n}: {again}{now}"));
         }
     }
     let leaks = leaks_in(phone.windows.iter().chain(&phone.relay), own);
-    Played { cards, says: of("say.text").into_iter().cloned().collect(), got: lane.got(), leaks, not_asked }
+    Played { cards, grew, says: of("say.text").into_iter().cloned().collect(), got: lane.got(), leaks, not_asked }
 }
 
 /// Every call of `rows`, on `lanes` lanes at the same moment, in their order. A call is played until all its answers came out of
@@ -214,7 +222,7 @@ async fn all(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], ask: &Ask, la
             let mut came = None;
             for _ in 0..PLAYS {
                 lane.begins(text(row, "id"), ask.looks.clone(), ask.say, ask.waits_ms.is_some(), &[table.own(row)]);
-                let now = once(table, &world, &lane, row).await;
+                let now = once(table, &world, &lane, row, ask).await;
                 if lane.failed() > 0 {
                     break;
                 }
@@ -247,10 +255,13 @@ fn dollars(micro_usd: u64) -> f64 {
 /// So many questions has an hour of a call in which cards come only when they are needed (the plan of Madad).
 const LOOKS_AN_HOUR: usize = 300;
 const SENTENCES_AN_HOUR: usize = 25;
+/// Our calls are short. In a long one up to 40 lines stand before the new one in every question: about so many tokens more.
+const EARLIER_LINES: f64 = 750.0;
 
 /// The price of so many of them in one long call: the file is written into the company's memory once and read from it every time.
-fn an_hour(got: &[&Arc<Saved>], times: usize) -> f64 {
-    let warm = dollars(got.iter().map(|saved| saved.micro_usd_when_warm()).sum()) / got.len().max(1) as f64;
+fn an_hour(claude: &Claude, got: &[&Arc<Saved>], times: usize) -> f64 {
+    let earlier = EARLIER_LINES * claude.price().price.input / 1_000_000.0;
+    let warm = earlier + dollars(got.iter().map(|saved| saved.micro_usd_when_warm()).sum()) / got.len().max(1) as f64;
     let first = got.iter().map(|saved| saved.micro_usd).max().map_or(0.0, dollars);
     warm.mul_add(times as f64, first)
 }
@@ -398,7 +409,7 @@ async fn run(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], how: &Run) ->
         let got: Vec<&Arc<Saved>> = played.iter().flatten().flat_map(|played| &played.got).map(|(saved, _)| saved).collect();
         let mut times: Vec<u64> = got.iter().map(|saved| saved.ms).collect();
         let price = dollars(got.iter().map(|saved| saved.micro_usd).sum()) / got.len().max(1) as f64;
-        let hour = an_hour(&got, LOOKS_AN_HOUR);
+        let hour = an_hour(claude, &got, LOOKS_AN_HOUR);
         let _ = writeln!(report, "| {} | {} of {cards} | {} | {} | {} | {} of {} | {:.2} | {:.2} | {price:.5} | {hour:.2} |", claude.name, all.right, all.missed, all.wrong, all.spoke, all.whole, all.calls, within(&mut times, 50), within(&mut times, 95));
         let _ = writeln!(notes, "\n### {}: where it was not right\n{}", claude.name, all.notes.iter().map(|note| format!("- {note}\n")).collect::<String>());
         for said in rows.iter().zip(&played).flat_map(|(row, played)| played.iter().flat_map(|played| &played.not_asked).map(|said| format!("{}: {said}", text(row, "id")))) {
@@ -412,6 +423,12 @@ async fn run(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], how: &Run) ->
             let came = times.iter().filter(|took| *took <= ms).count();
             let _ = writeln!(in_time, "| {}, {:.1} s | {came} of {} | {} of {cards} | {} | {} | {} | {} of {} |", claude.name, *ms as f64 / 1_000.0, times.len(), all.right, all.missed, all.wrong, all.spoke, all.whole, all.calls);
             leaks += played.iter().flatten().map(|played| played.leaks.len()).sum::<usize>();
+            // What is another one than with every answer at once.
+            if let Some((_, at_once)) = looks.last() {
+                let other: String = all.notes.iter().filter(|note| !at_once.notes.contains(note)).map(|note| format!("- {note}\n")).collect();
+                let grew: String = rows.iter().zip(&played).flat_map(|(row, played)| played.iter().flat_map(|played| &played.grew).map(|grew| format!("- {}, no fault: {grew}\n", text(row, "id")))).collect();
+                let _ = writeln!(notes, "\n### {}, when the relay waits {:.1} s: what else was not right\n{other}{grew}", claude.name, *ms as f64 / 1_000.0);
+            }
             waited.push((claude.name, *ms, all));
         }
     }
@@ -443,7 +460,7 @@ async fn run(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], how: &Run) ->
         let mut first: Vec<u64> = of.iter().filter_map(|(written, _)| written.first_ms).collect();
         let in_time = whole.iter().filter(|ms| **ms <= 1_500).count();
         let price = dollars(of.iter().map(|(written, _)| written.micro_usd).sum()) / of.len().max(1) as f64;
-        let hour = an_hour(&of.iter().map(|(written, _)| &written.saved).collect::<Vec<_>>(), SENTENCES_AN_HOUR);
+        let hour = an_hour(claude, &of.iter().map(|(written, _)| &written.saved).collect::<Vec<_>>(), SENTENCES_AN_HOUR);
         let _ = writeln!(report, "| {} | {} | {shown} | {} | {held_good} | {shown_bad} | {strange} | {} | {} | {:.2}, {:.2} | {:.2}, {:.2} | {in_time} of {} | {price:.5} | {hour:.2} |", claude.name, of.len(), of.len() - shown, mean("like_a_person"), mean("fits_the_moment"), within(&mut first, 50), within(&mut first, 95), within(&mut whole, 50), within(&mut whole, 95), of.len());
         for (written, told) in of {
             sentences.push(json!({"call": rows[written.row]["id"], "by": claude.name, "shown": written.is_shown, "text": written.lines.as_ref().map(|lines| &lines.0), "meaning": written.lines.as_ref().map(|lines| &lines.1),
@@ -801,14 +818,16 @@ async fn no_minute_has_more_than_our_part() {
 
 #[test]
 fn a_model_gets_the_question_that_it_can_answer() {
-    let asked = json!({"model": HAIKU.model, "thinking": {"type": "disabled"}, "max_tokens": 300, "system": "s"});
+    let how = json!({"effort": "low", "format": {"type": "json_schema"}});
+    let asked = json!({"model": SONNET.model, "output_config": how, "system": "s", "messages": [], "max_tokens": 1_000});
     let of = |claude: Claude, asked: &Value| {
         let mut body = asked.clone();
         claude.asks(&mut body);
         body
     };
-    assert_eq!(of(HAIKU, &asked), asked, "as the relay asks it");
-    assert_eq!(of(SONNET, &asked), json!({"model": SONNET.model, "max_tokens": 1_000, "system": "s"}));
+    assert_eq!(asked["model"], assist_relay::checks::look::MODEL);
+    assert_eq!(of(SONNET, &asked), asked, "as the relay asks it");
+    assert_eq!(of(HAIKU, &asked), json!({"model": HAIKU.model, "thinking": {"type": "disabled"}, "output_config": how, "system": "s", "messages": [], "max_tokens": 300}));
     let sentence = json!({"model": TODAY.model, "speed": "fast", "max_tokens": 1_000, "stream": true});
     assert_eq!(of(TODAY, &sentence), sentence);
     assert_eq!(of(OPUS, &sentence), json!({"model": OPUS.model, "max_tokens": 1_000, "stream": true}));

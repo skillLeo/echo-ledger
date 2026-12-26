@@ -55,7 +55,8 @@ use crate::provider::http;
 use crate::provider::{ProviderError, Usage};
 use crate::text::upper_tokens;
 
-pub const MODEL: &str = "claude-haiku-5-5";
+/// In 121 made-up calls it found 52 of 56 cards and named no wrong one; Haiku 5.5 found 37 (tests/real_answers.rs, 26 December 2026).
+pub const MODEL: &str = "claude-sonnet-5-6";
 /// So long a line waits. Then it goes on without the answer, which may still come.
 pub const WAITS: Duration = Duration::from_millis(1_200);
 /// All the time there is for one line, when the server does not allow less.
@@ -67,11 +68,12 @@ pub const FAULTS_IN_A_ROW: u32 = 5;
 pub const PAUSE: Duration = Duration::from_secs(30);
 /// The model keeps the file for 5 minutes. After so many a quiet call asks a tiny question, so that it goes on keeping it.
 pub const KEEP_AFTER: Duration = Duration::from_secs(4 * 60);
-/// Writing costs 12.5 times as much as reading.
+/// Writing costs 25 times as much as reading, so this is cheaper than one new start.
 pub const KEEP_MOST: u32 = 12;
 /// The longest wait for its answer, when the server allows more.
 const KEEP_WAITS: Duration = Duration::from_secs(10);
-const MOST_TOKENS: u32 = 300;
+/// What it thinks counts too, and it cannot be asked not to. Of 130 real answers the longest took 342.
+const MOST_TOKENS: u32 = 1_000;
 
 // ---- what is asked
 
@@ -161,7 +163,6 @@ fn body(file: &str, call: &str, most_tokens: u32) -> Bytes {
     let block = |name: &str, json: &str| format!("<{name}>\n{}\n</{name}>", json.replace('<', "\\u003c"));
     json!({
         "model": MODEL,
-        "thinking": {"type": "disabled"},
         "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": form()}},
         "system": [{"type": "text", "text": INSTRUCTION}],
         "messages": [{"role": "user", "content": [
