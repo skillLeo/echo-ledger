@@ -4340,5 +4340,11 @@
   "Free includes :minutes transcription minutes a month. After that, your recordings are transcribed with your own free Groq key. It takes about 2 minutes to set up.": "ہر مہینے Free پلان میں :minutes ٹرانسکرپشن منٹ شامل ہیں۔ اس کے بعد آپ کی ریکارڈنگز کے ٹرانسکرپٹ آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔ اسے لگانے میں تقریباً 2 منٹ لگتے ہیں۔",
   "Used once this month's :minutes minutes are used up.": "اس مہینے کے :minutes منٹ ختم ہونے کے بعد یہ کلید استعمال ہوتی ہے۔",
   "Once this month's minutes are used up, new recordings wait for the next month.": "اس مہینے کے منٹ ختم ہونے کے بعد نئی ریکارڈنگز اگلے مہینے تک انتظار کریں گی۔",
-  "Key saved. It is used once this month's minutes are used up.": "کلید محفوظ ہو گئی۔ یہ اس مہینے کے منٹ ختم ہونے کے بعد استعمال ہوگی۔"
+  "Key saved. It is used once this month's minutes are used up.": "کلید محفوظ ہو گئی۔ یہ اس مہینے کے منٹ ختم ہونے کے بعد استعمال ہوگی۔",
+  "AI is paused for now. Your recordings and transcripts are safe: try again later.": "‏AI ابھی رکا ہوا ہے۔ آپ کی ریکارڈنگز اور ٹرانسکرپٹس محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
+  "Views are paused for now. Your recording and transcript are safe: try again later.": "ویوز ابھی رکے ہوئے ہیں۔ آپ کی ریکارڈنگ اور ٹرانسکرپٹ محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
+  "Screen help is paused for now. Your recording and captions go on.": "اسکرین مدد ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔",
+  "Suggestions are paused for now. Your recording and captions go on.": "تجاویز ابھی رکی ہوئی ہیں۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔",
+  "Practice is paused for now. Your recordings are safe: try again later.": "مشق ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
+  "Get ready is paused for now. Your recordings are safe: try again later.": "تیاری ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔"
 }

@@ -29,6 +29,7 @@ export const SCREEN_CODES: Readonly<Record<string, ScreenCode>> = {
   screen_http_unavailable: { line: "Screen help can't look at your screen on this connection.", hide: true },
   rate_limited: { line: "Still looking at the last one." },
   model_declined: { line: "Screen help couldn't help with this one." },
+  turned_off: { line: "Screen help is paused for now. Your recording and captions go on." },
 };
 
 /** An error's line and what it offers: its code's, else the core's sentence as it came (pure). */

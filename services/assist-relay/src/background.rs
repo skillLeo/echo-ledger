@@ -411,7 +411,7 @@ pub async fn run(
     question: String,
     max_output_tokens: u32,
 ) -> TaskRun {
-    let mut last = ProviderError::Unavailable;
+    let mut last: Option<ProviderError> = None;
     let mut abandoned = Vec::new();
     for (attempt, model) in models.iter().enumerate() {
         let Some(spec) = config.model(model) else { continue };
@@ -455,7 +455,7 @@ pub async fn run(
                 return TaskRun { result: Ok(outcome), abandoned };
             }
             Err(error) => {
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected) {
+                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_)) {
                     // The input side the provider counted at the start, with the words so far when it counted none of
                     // them; the context and the words as an estimate when it counted nothing.
                     let spent = match usage {
@@ -464,11 +464,11 @@ pub async fn run(
                     };
                     abandoned.push((model.clone(), spec.provider, spent));
                 }
-                last = error;
+                last = Some(last.map_or(error, |before| before.then(error)));
             }
         }
     }
-    TaskRun { result: Err(last), abandoned }
+    TaskRun { result: Err(last.unwrap_or(ProviderError::Unavailable)), abandoned }
 }
 
 #[cfg(test)]

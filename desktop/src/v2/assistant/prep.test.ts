@@ -112,6 +112,7 @@ describe("limits, from the server only", () => {
     expect(refusalWords({ code: "file_too_large" })).toBe("This file is too large to send.");
     expect(refusalWords({ code: "voice_too_long" }, { voice_seconds: 180 })).toBe("Voice notes can be up to 3:00.");
     expect(refusalWords({ code: "voice_too_long" }, null)).toBe("This voice note is too long.");
+    expect(refusalWords({ code: "turned_off", text: "AI is paused" })).toBe("Get ready is paused for now. Your recordings are safe: try again later.");
     expect(refusalWords({ code: "voice_not_set_up", status: 503 })).toBe("Voice notes are not set up on the server yet.");
     expect(refusalWords({ code: "prep_not_set_up" })).toBe("Get ready isn’t set up on the server yet.");
     expect(refusalWords({ code: "corrections_used" })).toBe("Press Get ready again.");
@@ -220,6 +221,7 @@ describe("Get ready's progress and the bubbles", () => {
     expect(bubbleLines(item({ kind: "file", name: "CV.pdf", pages: 2 }))).toEqual({ title: "CV.pdf", meta: "2 pages" });
     expect(bubbleLines(item({ kind: "file", name: "CV.pdf", status: "reading" }))).toEqual({ title: "CV.pdf", meta: "Reading…" });
     expect(bubbleLines(item({ kind: "file", name: "scan.pdf", status: "failed", error: "pdf_pages_unknown" })).meta).toMatch(/^I couldn't count this PDF's pages/);
+    expect(bubbleLines(item({ kind: "file", name: "photo.jpg", status: "failed", error: "turned_off" })).meta).toBe("Get ready is paused for now. Your recordings are safe: try again later.");
     expect(bubbleLines(item({ kind: "voice", duration_ms: 42_000, text: "I built the app.", edited: true }))).toEqual({ title: "I built the app.", meta: "0:42 · Edited" });
     expect(bubbleLines(item({ kind: "saved_cv", name: "Ali CV.pdf" })).title).toBe("Your saved CV: Ali CV.pdf");
     expect(bubbleLines(item({ kind: "file", mime: "image/png", name: null })).title).toBe("Photo");

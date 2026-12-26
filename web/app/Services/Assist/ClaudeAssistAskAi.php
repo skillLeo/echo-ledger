@@ -9,6 +9,7 @@ use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiRest;
 use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Support\Facades\Log;
 
@@ -39,14 +40,14 @@ class ClaudeAssistAskAi implements AssistAskAi
             throw new AssistReportFailed(ClaudeAssistReportAi::NOT_SET_UP);
         }
         try {
-            $message = $this->client($key)->beta->messages->create(
+            $message = AiRest::ask(fn () => $this->client($key)->beta->messages->create(
                 model: (string) config('assist.ask.model', 'claude-haiku-5-5'),
                 maxTokens: (int) config('assist.ask.max_output_tokens', 800),
                 system: [['type' => 'text', 'text' => self::INSTRUCTIONS, 'cacheControl' => ['type' => 'ephemeral']]],
                 messages: [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
                 outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
                 requestOptions: ['timeout' => self::TIMEOUT_SECONDS, 'maxRetries' => 0],
-            );
+            ));
         } catch (AnthropicException $e) {
             Log::warning('Live Assist ask failed', ['error' => mb_substr($e->getMessage(), 0, 300)]);
             $sent = $e instanceof APIConnectionException;

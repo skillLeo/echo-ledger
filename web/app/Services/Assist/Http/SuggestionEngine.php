@@ -973,6 +973,8 @@ class SuggestionEngine
         if ($e->reason === ModelFailure::TIMEOUT && ! $run->fallbackUsed && $run->firstTokenAt === null) {
             $this->firstWords->record($run->model, self::TIMED_LEVEL, ModelRequest::firstTokenMs($run->model));
         }
+        $e = $run->before?->then($e) ?? $e;
+        $run->before = $e;
         $out = $stream->expired() || $stream->aborted();
         if ($e->reason === ModelFailure::DECLINED) {
             $run->refusal ??= 'unspecified';

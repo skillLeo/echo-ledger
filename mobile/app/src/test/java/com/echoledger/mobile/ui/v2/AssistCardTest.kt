@@ -287,6 +287,7 @@ class AssistCardTest {
         val codes = mapOf(
             "provider_unavailable" to AssistProblem.Slow,
             "model_declined" to AssistProblem.Declined,
+            "turned_off" to AssistProblem.Paused,
             "nothing_to_rewrite" to AssistProblem.NothingToRewrite,
             "documents_too_large" to AssistProblem.DocumentsTooLarge,
             "rate_limited" to AssistProblem.TooFast,

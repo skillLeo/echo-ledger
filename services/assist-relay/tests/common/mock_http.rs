@@ -26,6 +26,8 @@ pub enum Reply {
     /// (a model thinking for seconds before its first word).
     Sse { fixture: &'static str, first: Duration, gap: Duration, cut_after: Option<usize> },
     Status { code: u16, retry_after: Option<&'static str> },
+    /// An error with the provider's own words.
+    Error { code: u16, body: &'static str },
 }
 
 impl Reply {
@@ -89,6 +91,7 @@ async fn answer(shared: Shared, uri: Uri, headers: HeaderMap, body: Bytes) -> Re
             }
             response
         }
+        Some(Reply::Error { code, body }) => (StatusCode::from_u16(code).unwrap(), body).into_response(),
         Some(Reply::Sse { fixture: name, first, gap, cut_after }) => {
             let mut events = events(&fixture(name));
             let cut = cut_after.is_some_and(|n| n < events.len());

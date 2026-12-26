@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.core.RecordingSteps
 import com.echoledger.mobile.core.RowProgress
 import com.echoledger.mobile.core.TranscriptText
@@ -662,7 +663,11 @@ fun SummaryPane(vm: MainViewModel, item: LibraryItem, ready: Boolean, notesOnPla
             when (note.status) {
                 "pending" -> Text(stringResource(R.string.v2_ws_notes_writing), style = EchoV2.type.meta, color = c.textSecondary)
 
-                "failed", "skipped" -> Text(stringResource(R.string.v2_ws_notes_skipped), style = EchoV2.type.meta, color = c.textSecondary)
+                "failed", "skipped" -> Text(
+                    stringResource(if (note.error == Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_notes_skipped),
+                    style = EchoV2.type.meta,
+                    color = c.textSecondary
+                )
 
                 else -> if (note.sections.isEmpty()) {
                     Text(stringResource(R.string.v2_ws_notes_nothing), style = EchoV2.type.meta, color = c.textSecondary)

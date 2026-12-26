@@ -13,7 +13,7 @@ use std::time::Duration;
 use futures_util::{StreamExt, stream};
 use reqwest::{RequestBuilder, Response, StatusCode};
 
-use super::{ProviderError, StreamEvent, TokenStream};
+use super::{ProviderError, Refusal, StreamEvent, TokenStream};
 use crate::domain::ProviderKind;
 
 /// A copy of every response body a client reads, for `assist-relay-smoke --record` (which turns the hand-written test
@@ -105,12 +105,24 @@ pub async fn send(kind: ProviderKind, retry: Retry, build: impl Fn() -> RequestB
     loop {
         let (status, after) = match build().send().await {
             Ok(response) if response.status().is_success() => return Ok(response),
-            // A 400 about the picture: no other model would take it either.
-            Ok(response) if response.status() == StatusCode::BAD_REQUEST => {
-                let body = response.bytes().await.unwrap_or_default();
-                return Err(if about_image(&body) { ProviderError::ImageRejected } else { ProviderError::Invalid });
+            Ok(response) => {
+                let (status, after) = (response.status(), retry_after(&response));
+                let account = kind == ProviderKind::Anthropic && matches!(status.as_u16(), 400 | 402 | 429);
+                if account || status == StatusCode::BAD_REQUEST {
+                    let body = response.bytes().await.unwrap_or_default();
+                    // Our account gets no answers for now: every request would be refused, so none is tried again.
+                    if account
+                        && let Some(why) = Refusal::of(status.as_u16(), &body)
+                    {
+                        return Err(ProviderError::Resting(why));
+                    }
+                    // A 400 about the picture: no other model would take it either.
+                    if status == StatusCode::BAD_REQUEST {
+                        return Err(if about_image(&body) { ProviderError::ImageRejected } else { ProviderError::Invalid });
+                    }
+                }
+                (status, after)
             }
-            Ok(response) => (response.status(), retry_after(&response)),
             Err(_) => (StatusCode::SERVICE_UNAVAILABLE, None),
         };
         match retry.wait(attempt, status, after) {

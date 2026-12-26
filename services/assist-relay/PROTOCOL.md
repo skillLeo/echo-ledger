@@ -776,6 +776,7 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `budget_exhausted` | Help now or a rewrite in `captions_only` | no | Show "Suggestions are off"; captions continue |
 | `budget_exhausted` (`retry: true`) | Help now or a rewrite: for now, the budget free beside calls in flight doesn't cover it even in the cheapest mode (it passes when they finish) | yes | "Try again in a moment" |
 | `provider_not_configured` | The model's provider has no key on the server. Message: "Live Assist is not set up on the server yet. Ask your admin." (no vendor name) | no | Show the message |
+| `turned_off` | The model's provider takes no request of our account for now (no credit, or a spend limit), and no other company answered. Nothing is sent for 5 minutes, then one request tries again. Message: "Suggestions are paused for now. Your recording and captions go on.", in Practice "Practice is paused for now. Your recordings are safe: try again later." (such a question is no try of `practice_next`) | no | Show its own sentence; captions continue |
 | `provider_unavailable`, `provider_timeout` | The model failed, after the fallback model if any | yes | Show the message; help now may work |
 | `model_declined` | The model declined, after the fallback model if any | no | Show the message |
 | `frame_invalid` | `screen_help` with a picture that isn't a JPEG or PNG, isn't base64, is larger than 1.4 MB or 8,000 px a side, or can't be read; nothing is sent or charged. Also (with the `suggestion_id`) when the model provider refused the picture | no | Show the message; take a new picture |
@@ -934,7 +935,7 @@ Answers run on the answer route: Claude Haiku 5.5, then gpt-oss-120b on Groq.
   end of turn. The app replaces the card's text. A Balanced draft's upgrade carries over: the fallback's answer is the
   new draft (`draft: true`), and the upgrade replaces it under the usual rule (not after I spoke, not a `SKIP`).
 - Without a fallback (or when it fails too), the suggestion ends with an `error` (`retry: true` except for
-  `model_declined` and `provider_not_configured`).
+  `model_declined`, `provider_not_configured` and `turned_off`).
 
 ## The facts ledger and the running summary
 
@@ -1004,13 +1005,16 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    "seconds", "reason", "at"}`, seconds of the session lost to our own failures, which the server's spent time leaves
    out. `reason`: `provider_outage` or `relay_restart`. The relay counts an outage only after
    `outage_after_failures` (2) live answers in a row failed on every model (the answer model and its fallback or
-   hedge), with provider errors only (unavailable, a broken stream, or no first word in time on a context of at most
+   hedge), with provider errors only (unavailable, a broken stream, an account that gets no answers, or no first word in time on a context of at most
    `outage_timeout_max_tokens`, 30,000); never refusals, requests
    turned away as invalid or rate limited, a model not configured, rewrites, or hidden and upgrade answers. It runs
    from the first of those answers until words reach the card again, a cancel or a skip, a mode change, or the end of
    the connection, and gives back at most `uncharged_per_outage_secs` (600) per outage and
    `uncharged_per_session_secs` (1,800) per session, in whole seconds. The relay's own assist-time count leaves the
    same seconds out. A session that never connected is the server's to leave out (the relay never saw it).
+   **`POST /api/internal/assist/refused`** (HMAC): `{"kind": "no_credit" | "limit"}`, the provider takes no request of
+   our account for now. Once for each pause of 5 minutes, whatever the number of sessions; the server pauses its own
+   requests too and tells the admin. A server without it answers `404`, which the relay only logs.
 
 10. **Speed and cost per route** (V23-31): every usage record also has `route` (`answer`, help now included;
    `shorter`; `go_deeper`, the `deeper` rewrite included; `rewrite` for the other rewrites; `upgrade`; `screen`;

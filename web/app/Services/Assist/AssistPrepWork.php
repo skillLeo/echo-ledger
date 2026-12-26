@@ -22,6 +22,8 @@ use App\Services\Documents\PdfTool;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAlerts;
+use App\Services\Usage\AiOff;
+use App\Services\Usage\AiRest;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Support\PictureMetadata;
@@ -590,7 +592,12 @@ final class AssistPrepWork
             if ($e instanceof AssistPrepFailed && $e->usage !== null) {
                 PrepUsage::record($workspaceId, $row->user_id, $prepId, 'prep_read', 'light', $e->usage, 'error');
             }
-            $failed($e instanceof RuntimeException && $e->getMessage() === DocumentText::PDF_PAGES_UNKNOWN ? 'pdf_pages_unknown' : 'file_unreadable');
+            $failed(match (true) {
+                // The AI answers nothing for now (AiRest): nothing is wrong with the file.
+                $e instanceof AssistPrepFailed && $e->reason === AiRest::REASON => AiOff::CODE,
+                $e instanceof RuntimeException && $e->getMessage() === DocumentText::PDF_PAGES_UNKNOWN => 'pdf_pages_unknown',
+                default => 'file_unreadable',
+            });
         }
     }
 
