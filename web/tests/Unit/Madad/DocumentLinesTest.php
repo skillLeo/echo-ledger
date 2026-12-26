@@ -17,6 +17,7 @@ use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Reading\DocumentLines;
 use App\Services\Madad\Reading\NotRead;
+use Illuminate\Support\Carbon;
 
 require_once __DIR__.'/Facts/Support/gate_world.php';
 require_once __DIR__.'/Support/office_files.php';
@@ -464,6 +465,38 @@ it('is through a Word file with a table after every line in a moment', function 
     expect(DocumentLines::ofWord(new WordFile(PopplerTool::OK, $lines), asked: ['L7']))->toHaveCount(80_000)
         ->and($used() - $from)->toBeLessThan(5.0);
 });
+
+it('is through a long text that could be a table, and through a very wide row, in a moment', function () {
+    $used = static fn (): float => ($now = getrusage())['ru_utime.tv_sec'] + $now['ru_utime.tv_usec'] / 1e6;
+    $from = $used();
+    foreach (["a;b\n", "a  b\n", "a,b,c\n"] as $line) {
+        expect(DocumentLines::ofText(str_repeat($line, 40_000), []))->toHaveCount(40_000);
+    }
+    $name = static function (int $n): string {
+        for ($at = '', $n++; $n > 0; $n = intdiv($n - 1, 26)) {
+            $at = chr(65 + ($n - 1) % 26).$at;
+        }
+
+        return $at;
+    };
+    $wide = array_merge(...array_map(static fn (int $n): array => [new SheetCell('Wide', $name($n).'1', SheetCell::TEXT, 'head'), new SheetCell('Wide', $name($n).'2', SheetCell::TEXT, $n % 2 === 0 ? 'word' : '7')], range(0, 15_999)));
+
+    expect(DocumentLines::ofSheet(new SheetFile(PopplerTool::OK, $wide), []))->toHaveCount(32_000)->and($used() - $from)->toBeLessThan(6.0);
+});
+
+it('says of what a day in a table is, and leaves the day of the paper itself alone', function (string $table, string $row, string $quote, string $words) {
+    $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [paperPage($table, '15 01 2027 7 13 30')]));
+    $texts = array_values(lineTexts($lines));
+    expect(end($texts))->toBe($row);
+
+    $passed = Gates::run('document', DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [paperPage($table, '15 01 2027 7 13 30')])), [new Claim(end($lines)->ref, $quote, 'date', 'offered', topic: 't', topicWords: [$words])], Carbon::parse('2026-12-01'));
+    expect($passed->facts)->toHaveCount(1);
+})->with([
+    'English' => ["Work\tDate\nPainting\t15/01/2027", 'Work: Painting | Date (Painting): 15/01/2027', '15/01/2027', 'Painting'],
+    'the day first' => ["Date\tWork\n15/01/2027\tPainting", 'Date (Painting): 15/01/2027 | Work: Painting', '15/01/2027', 'Painting'],
+    'Arabic' => ["المرحلة\tالتاريخ\nالدهان\t15/01/2027", 'المرحلة: الدهان | التاريخ (الدهان): 15/01/2027', '15/01/2027', 'الدهان'],
+    'Urdu' => ["کام\tتاریخ\nپینٹ\t15/01/2027", 'کام: پینٹ | تاریخ (پینٹ): 15/01/2027', '15/01/2027', 'پینٹ'],
+]);
 
 it('gives nothing from a line it had no time to look at', function () {
     $lines = DocumentLines::ofPdf(new PdfText(PopplerTool::OK, [paperPage('The price is 5,000 riyals.', '5,000', hidden: ['Paid']), paperPage('Hosting is 300 riyals.', '300', 2)]), seconds: 0.0);

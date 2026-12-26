@@ -11,7 +11,9 @@ use App\Services\Documents\SheetCell;
 use App\Services\Documents\SheetFile;
 use App\Services\Documents\WordFile;
 use App\Services\Documents\WordLine;
+use App\Services\Madad\Facts\Days;
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
@@ -53,6 +55,8 @@ final class DocumentLines
     private const YEAR = '(?:19|20)\p{Nd}{2}';
 
     private const HEAD_LENGTH = 40;
+
+    private const WORDS_OF_ROW = 6;
 
     /** A line this long, and nearly as long as the longest one of its page, was broken by the edge of the paper. */
     private const WRAPPED = 45;
@@ -244,9 +248,10 @@ final class DocumentLines
                 }
                 $isHead = $isFirst && $heads !== [];
                 $first = array_key_first($cells);
+                $words = $heads === [] || $isHead ? [] : self::words($cells, $first);
                 foreach ($cells as $column => $cell) {
                     $with = $isHead || $column === $first ? [] : [[$heads[$first] ?? null, $cells[$first]], ...array_map(
-                        static fn (string $at): array => [$heads[$at] ?? null, $cells[$at]], self::beside($cells, $first, $column, $heads !== []))];
+                        static fn (string $at): array => [$heads[$at] ?? null, $cells[$at]], self::hasNumber($cell->text) ? $words : [])];
                     $parts = [...$with, [$isHead ? null : $heads[$column] ?? null, $cell]];
                     self::sayAgain($again, array_map(static fn (?SheetCell $said): string => $said->text ?? '', [...array_merge(...$with), end($parts)[0]]));
                     // What a cell shows is sure, unless the sheet can show something else there.
@@ -263,17 +268,29 @@ final class DocumentLines
 
     /**
      * The columns whose words say more about a number in the same row: "per copy", "without tax". Another number is another fact,
-     * and a cell with words alone needs none.
+     * a cell with words alone needs none, and a row with many of them is no price.
      *
      * @param  array<string, SheetCell>  $cells
      * @return list<string>
      */
-    private static function beside(array $cells, string $first, string $column, bool $isTable): array
+    private static function words(array $cells, string $first): array
     {
-        $isNumber = static fn (SheetCell $cell): bool => preg_match('/\p{Nd}/u', $cell->text) === 1;
+        $words = [];
+        foreach ($cells as $at => $cell) {
+            if ($at !== $first && ! self::hasNumber($cell->text) && mb_strlen($cell->text) <= self::HEAD_LENGTH) {
+                $words[] = $at;
+            }
+            if (count($words) > self::WORDS_OF_ROW) {
+                return [];
+            }
+        }
 
-        return ! $isTable || ! $isNumber($cells[$column]) ? [] : array_values(array_filter(array_keys($cells), static fn (string $at): bool => $at !== $first && $at !== $column
-            && ! $isNumber($cells[$at]) && mb_strlen($cells[$at]->text) <= self::HEAD_LENGTH));
+        return $words;
+    }
+
+    private static function hasNumber(string $text): bool
+    {
+        return preg_match('/\p{Nd}/u', $text) === 1;
     }
 
     /**
@@ -409,13 +426,35 @@ final class DocumentLines
     private static function cells(array $cells): string
     {
         $said = [];
-        foreach ($cells as [$head, $cell]) {
+        $days = array_map(static fn (array $of): bool => self::isDayOfPaper((string) $of[0]), $cells);
+        $thing = ! in_array(true, $days, true) ? null : array_find($cells, static fn (array $of, int $n): bool => ! $days[$n] && trim((string) $of[0]) !== ''
+            && ! self::hasNumber($of[1]) && preg_match('/\p{L}/u', $of[1]) === 1 && mb_strlen(trim($of[1])) <= self::HEAD_LENGTH);
+        foreach ($cells as $n => [$head, $cell]) {
             if (trim($cell) !== '') {
-                $said[] = ($head === null || trim($head) === '' ? '' : rtrim(self::withYear(trim($head)), ':').': ').trim($cell);
+                $named = rtrim(self::withYear(trim((string) $head)), ':');
+                $said[] = ($named === '' ? '' : $named.($days[$n] && $thing !== null ? ' ('.trim($thing[1]).')' : '').': ').trim($cell);
             }
         }
 
         return implode(' | ', $said);
+    }
+
+    /**
+     * "Date: 15 January" on a page is the day of the paper itself, and the gates take none (Days::isOfPaper). As the head of a column it is
+     * the day of what stands in the row, so the row says of what: "Work: Painting | Date (Painting): 15 January".
+     */
+    private static function isDayOfPaper(string $head): bool
+    {
+        static $known = [];
+        $head = rtrim(trim($head), ':');
+        if ($head === '' || mb_strlen($head) > self::HEAD_LENGTH || self::hasNumber($head)) {
+            return false;
+        }
+        if (count($known) > 500) {
+            $known = [];
+        }
+
+        return $known[$head] ??= Days::isOfPaper(new Span(new Line(ref: '', text: "{$head}: 1", written: true), mb_strlen($head) + 2, mb_strlen($head) + 3));
     }
 
     /**
@@ -481,9 +520,11 @@ final class DocumentLines
             [2, static fn (string $line): array => str_getcsv(trim($line), ';', '"', '')],
             [3, static fn (string $line): array => str_getcsv(trim($line), ',', '"', '')],
         ];
+        // Up to here a way to cut has seen the lines already, and they were no table: a long text without a number is gone through once.
+        $seen = array_fill_keys(array_keys($cut), 0);
         for ($at = 0; $at < count($lines); $at++) {
-            foreach (preg_match('/[\t|]/', $lines[$at]) === 1 ? [] : $cut as [$least, $split]) {
-                $heads = $split($lines[$at]);
+            foreach (preg_match('/[\t|]/', $lines[$at]) === 1 ? [] : $cut as $way => [$least, $split]) {
+                $heads = $at < $seen[$way] ? [] : $split($lines[$at]);
                 if (count($heads) < $least || ! self::isHead($heads) || array_any($heads, static fn (?string $head): bool => mb_strlen((string) $head) > self::HEAD_LENGTH || preg_match('/[.!?؟۔]\s*$/u', (string) $head) === 1)) {
                     continue;
                 }
@@ -491,6 +532,7 @@ final class DocumentLines
                 for ($next = $at + 1; $next < count($lines) && self::isRow($cells = $split($lines[$next]), count($heads)); $next++) {
                     $table[] = $cells;
                 }
+                $seen[$way] = $next;
                 if (array_any($table, static fn (array $cells): bool => preg_grep('/\p{Nd}/u', $cells) !== [])) {
                     foreach ([$heads, ...$table] as $n => $cells) {
                         $lines[$at + $n] = implode("\t", array_map(static fn (?string $cell): string => trim(str_replace("\t", ' ', (string) $cell)), $cells));

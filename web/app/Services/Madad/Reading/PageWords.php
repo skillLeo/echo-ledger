@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Reading;
 
-use Anthropic\Core\Exceptions\AnthropicException;
 use App\Exceptions\ApiError;
 use App\Services\Documents\DocumentText;
 use App\Services\Usage\PaidCall;
@@ -123,8 +122,8 @@ class PageWords extends PageQuestion
                 $answer = $pay(self::worst(count($asked)), fn (): array => $this->ask(array_map(static fn (array $half): string => $half[2], $asked)))['pages'];
             } catch (UnusableAnswer) {
                 continue; // Paid, and no use: not asked again.
-            } catch (AnthropicException|RuntimeException $e) {
-                // No key, no money left, nobody there: the next question would end the same way.
+            } catch (Throwable $e) {
+                // No key, no money left, nobody there: the next question would end the same way. Whatever it is, the paper was read once already.
                 Log::warning('The words of a paper were not read a second time', ['error' => $e::class]);
 
                 break;
