@@ -1015,6 +1015,13 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
         let twice = settle(lang, one, two, "");
         assert!(twice.facts.iter().all(|f| state(f) != "checking"), "{one}: {:#?}", short(&twice));
     }
+    // An answer is stricter: a "no" that a comma makes in one ear only stays a question, though both ears wrote the word.
+    let (one, two) = ("The reference is 04872, no, wait, 03450.", "The reference is 04872, no wait, 03450.");
+    for (one, two) in [(one, two), (two, one)] {
+        let settled = settle("en", one, two, "");
+        let answers: Vec<&str> = settled.facts.iter().filter(|f| f.readings.iter().any(|r| r.kind.as_deref() == Some("yesno")) || f.kind == "yesno").map(state).collect();
+        assert_eq!(answers, ["checking"], "{one} / {two}: {:#?}", short(&settled));
+    }
 }
 
 #[test]
