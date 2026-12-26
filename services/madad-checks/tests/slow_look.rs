@@ -601,7 +601,7 @@ fn a_number_they_refuse_is_no_newer_price() {
 /// A number that nobody of us said, refused without a "too much". And one they refuse beside the one they want.
 #[test]
 fn a_clear_no_to_any_number_leaves_the_card() {
-    for then in ["4,500 riyals for the website is impossible.", "We can't pay you 4,500 riyals.", "Forget the 4,500 riyals.", "4,500 ريال مستحيل.", "4,500 ریال ناممکن ہے۔", "4,500 riyals is a mistake."]
+    for then in ["4,500 riyals for the website is impossible.", "We can't pay you 4,500 riyals.", "Forget the 4,500 riyals.", "No forget the 4,500 riyals.", "4,500 ريال مستحيل.", "4,500 ریال ناممکن ہے۔", "4,500 riyals is a mistake."]
         .into_iter()
         // "You forget it" is what they tell us to do.
         .chain(["You just forget the 4,500 riyals.", "آپ بھول جائیں 4,500 ریال۔", "aap bhool jaein 4,500 riyal.", "تم بھول جاؤ 4,500 ریال۔", "انت انسى 4,500 ريال."])
@@ -794,6 +794,10 @@ fn a_price_beside_a_complaint_never_leaves_the_older_one() {
         ("You can't accept 4,500 riyals for the website.", "statement"),
         ("Don't forget the 4,500 riyals for the website.", "statement"),
         ("لا تنسى 4,500 ريال للموقع.", "statement"),
+        ("I won't forget the 4,500 riyals.", "statement"),
+        // Anas is a name.
+        ("أنس 4,500 ريال للموقع.", "statement"),
+        ("يا أنس، 4,500 ريال للموقع.", "refuse"),
         ("ویب سائٹ کے 4,500 ریال مت بھولیں۔", "statement"),
         ("No you can't do 4,500 riyals.", "refuse"),
         ("No, 4,500 riyals insane work costs that.", "refuse"),
@@ -829,6 +833,7 @@ fn a_price_beside_a_complaint_never_leaves_the_older_one() {
         ("4,500 ریال زیادہ نہیں ہے۔", "statement"),
         ("4,500 riyals is a lot? Not for me.", "statement"),
         ("My boss can't pay 4,500 riyals.", "statement"),
+        ("If you can't do 4,500 riyals we go to somebody else.", "refuse"),
     ];
     for (rows, is_theirs) in [(&theirs[..], true), (&in_doubt[..], false)] {
         for (then, act) in rows {
@@ -987,6 +992,17 @@ fn a_price_they_take_back_leaves_the_screen() {
             assert_eq!(cards(&out), if goes { vec!["gone card-them-1-1"] } else { vec![] }, "{then} {way}");
         }
     }
+    // Nobody takes it back here.
+    for then in ["I won't forget the 4,000 riyals.", "Let's not forget the 4,000 riyals.", "Don't you forget the 4,000 riyals.", "ما راح أنسى 4,000 ريال.", "You just can't do 4,000 riyals.", "أنس 4,000 ريال للموقع."] {
+        for act in ["statement", "refuse"] {
+            let mut checks = on_the_screen(false);
+            let (two, out) = slow(&mut checks, "them-2", 3_000, then);
+            assert_eq!(cards(&out), [""; 0], "{then}");
+            assert_eq!(cards(&comes(&mut checks, &two, about_its_price(then, act))), [""; 0], "{then} {act}");
+        }
+    }
+    let name = "يا أنس 4,000 ريال للموقع.";
+    assert_eq!(cards(&say(&mut open_call(), &line("them-1", 1_000, name), about_its_price(name, "statement"))), ["card card-them-1-1"]);
     // They say no to our no: they insist on it.
     for (ours, then) in [("I can't do 4,000 riyals.", "No, 4,000 riyals."), ("You want 4,000 riyals now.", "No, 4,000 riyals."), ("ما أقدر على 4,000 ريال.", "لا، 4,000 ريال."), ("میں 4,000 ریال نہیں کر سکتا۔", "نہیں، 4,000 ریال۔")] {
         let mut checks = on_the_screen(false);
@@ -1009,6 +1025,21 @@ fn a_price_with_another_question_behind_it_takes_the_older_one_away() {
         "4,500 ریال بہت زیادہ ہے لیکن دے دوں گا، آپ کب شروع کریں گے؟",
         "Okay, 4,500 riyals, when can you start?",
         "4,500 riyals, can you do that?",
+        "Okay 4,500 riyals when can you start?",
+        "Okay 4,500 riyals can you start on Monday?",
+        "Okay 4,500 riyals how soon is it ready?",
+        "ٹھیک ہے 4,500 ریال کام کب شروع ہوگا؟",
+        "طيب 4,500 ريال متى تبدأ؟",
+        // It says something about the price and asks nothing.
+        "4,500 riyals is a lot, your price is fine.",
+        // Nothing of this asks for a better price.
+        "The website is 4,500 riyals, that is my final price, when can you start?",
+        "4,500 riyals, I can't pay more, when can you start?",
+        "The website is 4,500 riyals, can you finish it in less than a month?",
+        "4,500 riyals is a lot, but I will pay it, can you do the next one for less?",
+        "4,500 riyals is a lot, okay, can you do the next one for less?",
+        "ویب سائٹ 4,500 ریال، یہ آخری قیمت ہے، کام کب شروع ہوگا؟",
+        "theek hai, 4,500 riyal, kam kab shuru hoga?",
         "The website is 4,500 riyals, and the app is 3,000 riyals, when can you start?",
         "The website is 4,500 riyals, can you start on Monday?",
         "The website is 4,500 riyals, so when can you start, this week?",
@@ -1036,10 +1067,50 @@ fn a_price_with_another_question_behind_it_takes_the_older_one_away() {
     }
 }
 
+/// "4,500 is a lot" and a question about another thing: perhaps they take it.
+#[test]
+fn a_better_price_for_another_thing_says_nothing_about_this_one() {
+    for (then, goes) in [("4,500 riyals is a lot, can you do the app for 2,000 riyals?", true), ("4,500 riyals is a lot, can you do the app for less?", true), ("4,500 riyals is a lot, can you do the website for 4,000 riyals?", false)] {
+        for act in ["statement", "refuse"] {
+            let out = say(&mut on_the_screen(false), &line("them-2", 3_000, then), about_its_price(then, act));
+            assert_eq!(cards(&out), if goes { vec!["gone card-them-1-1"] } else { vec![] }, "{then} {act}");
+        }
+    }
+}
+
+/// They are back at the agreed price, and only the question behind it is one. "Can you do 4,000?" behind it still wants the 4,000.
+#[test]
+fn the_agreed_price_with_another_question_behind_it_ends_the_card() {
+    let lines = [
+        ("Okay, 5,000 riyals, when can you start?", true),
+        ("The website is 5,000 riyals, when can you start?", true),
+        ("طيب، 5,000 ريال، متى تبدأ؟", true),
+        ("ٹھیک ہے، 5,000 ریال، کام کب شروع ہوگا؟", true),
+        ("5,000 riyals, can you do 4,000 riyals?", false),
+        ("5,000 riyals is too much, can you do 4,000 riyals?", false),
+        ("Is it 5,000 riyals, because we start on Monday?", false),
+    ];
+    for (then, goes) in lines {
+        for act in ["statement", "offer", "question"] {
+            for way in ["in time", "late", "never"] {
+                let mut checks = on_the_screen(false);
+                let out = if way == "in time" {
+                    say(&mut checks, &line("them-2", 3_000, then), about_its_price(then, act))
+                } else {
+                    let (two, mut out) = slow(&mut checks, "them-2", 3_000, then);
+                    out.extend(if way == "late" { comes(&mut checks, &two, about_its_price(then, act)) } else { sent(checks.no_look(&two)) });
+                    out
+                };
+                assert_eq!(cards(&out), if goes { vec!["gone card-them-1-1"] } else { vec![] }, "{then} {act} {way}");
+            }
+        }
+    }
+}
+
 /// Who asks whether it is too much names no price, and who asks for a better one does not take it.
 #[test]
 fn a_question_with_too_much_leaves_the_card() {
-    for then in ["Is 4,500 riyals too much for you?", "5,000 riyals is too much, can you do better?", "4,500 riyals is a lot, can you do better?", "5,000 riyals is too much, what is your best price?", "Can you do 4,500 riyals, because we start on Monday?", "Sorry can you do 4,500 riyals, because we start on Monday?", "الموقع ممكن 4,500 ريال، لأن المشروع صغير؟", "Can it be 4,500 riyals, for the website?"] {
+    for then in ["Is 4,500 riyals too much for you?", "5,000 riyals is too much, can you do better?", "4,500 riyals is a lot, can you do better?", "5,000 riyals is too much, what is your best price?", "Can you do 4,500 riyals, because we start on Monday?", "Sorry can you do 4,500 riyals, because we start on Monday?", "Brother can you do 4,500 riyals, because we start on Monday?", "But can you do 4,500 riyals, because we start on Monday?", "Would 4,500 riyals be okay, for the website?", "تسويه بـ 4,500 ريال، لأن المشروع صغير؟", "5,000 riyals is too much. What is your best price?", "الموقع ممكن 4,500 ريال، لأن المشروع صغير؟", "Can it be 4,500 riyals, for the website?"] {
         for act in ["question", "statement"] {
             let mut checks = on_the_screen(false);
             let (two, out) = slow(&mut checks, "them-2", 3_000, then);

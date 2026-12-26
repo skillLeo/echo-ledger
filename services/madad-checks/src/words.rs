@@ -99,9 +99,15 @@ pub(crate) enum List {
     OnlyAPart,
     /// "and the rest later": the other number of the line is a part.
     TheRest,
-    /// "you can't pay", "don't forget": right before a number they are no refusal of theirs.
+    /// "you": right before "can't pay" it is what they hear from us.
     NotTheirNo,
-    /// "do better", "best price": a question with it is about the number before it.
+    /// "forget the", انسى: right before a number they tell us to drop it.
+    Forget,
+    /// "don't forget": its "not" belongs to the forgetting and to no number.
+    DoNotForget,
+    /// "when", "where": it asks for something else than a price.
+    When,
+    /// "do better", "best price": behind "5,000 is too much" they ask for a better price.
     AboutThePrice,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
@@ -110,7 +116,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 46] = [
+    pub const ALL: [List; 49] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -154,6 +160,9 @@ impl List {
         List::OnlyAPart,
         List::TheRest,
         List::NotTheirNo,
+        List::Forget,
+        List::DoNotForget,
+        List::When,
         List::AboutThePrice,
         List::TakesBack,
         List::Filler,
@@ -204,6 +213,9 @@ impl List {
             List::OnlyAPart => "only_a_part",
             List::TheRest => "the_rest",
             List::NotTheirNo => "not_their_no",
+            List::Forget => "forget",
+            List::DoNotForget => "do_not_forget",
+            List::When => "when",
             List::AboutThePrice => "about_the_price",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
