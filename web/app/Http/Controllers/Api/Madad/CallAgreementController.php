@@ -353,7 +353,7 @@ final class CallAgreementController extends Controller
     }
 
     /**
-     * @param  DealPoint  $point  one that was saved before the versions has none, and is kept by nobody
+     * @param  DealPoint  $point  one that was saved without a version is kept by nobody
      * @param  list<Kept>  $keeps
      */
     private static function isKept(array $point, array $keeps): bool
@@ -560,7 +560,11 @@ final class CallAgreementController extends Controller
         if (! is_array($item) || array_diff_key($item, ['id' => 0, 'version' => 0, 'topic' => 0, 'deal' => 0, 'words' => 0]) !== []) {
             throw self::refused("{$no} holds id, version, topic, deal and words, and nothing that is still open.");
         }
-        $version = self::version($item, $no);
+        // Without one the point is saved, and no later relay can keep it.
+        $version = $item['version'] ?? null;
+        if ($version !== null && (! is_int($version) || $version < 1)) {
+            throw self::refused("{$no}: version is the number that the app has of this point, 1 or more.");
+        }
         [$topic, $names] = self::topic($item['topic'] ?? null, $no);
         $deal = is_array($item['deal'] ?? null) ? $item['deal'] : [];
         $value = self::value($deal['value'] ?? null) ?? throw self::refused("{$no}: the value is not one that can be agreed.");
@@ -574,15 +578,7 @@ final class CallAgreementController extends Controller
             $both[$language] = [$names[$language], $said];
         }
 
-        return ['call' => $callId, 'topic' => $topic, 'version' => $version, 'value' => $value, 'words' => $both, 'proof' => self::proof($deal['proof'] ?? null, $value, $no)];
-    }
-
-    /** @param  array<string, mixed>  $point */
-    private static function version(array $point, string $no): int
-    {
-        $version = $point['version'] ?? null;
-
-        return is_int($version) && $version > 0 ? $version : throw self::refused("{$no}: version is the number that the app has of this point, 1 or more.");
+        return ['call' => $callId, 'topic' => $topic, ...($version === null ? [] : ['version' => $version]), 'value' => $value, 'words' => $both, 'proof' => self::proof($deal['proof'] ?? null, $value, $no)];
     }
 
     /** @return array{string, array<string, string>} the id of a topic, and its name in every language */

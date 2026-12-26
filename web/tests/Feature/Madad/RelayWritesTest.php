@@ -20,7 +20,6 @@ use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
@@ -451,12 +450,8 @@ describe('a relay that was started again in the call', function (): void {
         sendDeal(dealBody($this->call, [], '2027-01-05T11:21:00+03:00', ['keeps' => [dealKept(version: 2)]]))->assertOk()
             ->assertExactJson(['saved' => false, 'agreement' => $this->first, 'version' => 1]);
         expect(DB::table('client_agreements')->whereNull('withdrawn_at')->count())->toBe(0);
-        // One that was saved before the versions stood there is not kept either.
-        $old = sendDeal(dealBody($this->call, [dealItem(4500)], '2027-01-05T11:22:00+03:00'))->assertJsonPath('saved', true)->json('agreement');
-        $row = ClientAgreement::query()->withoutGlobalScopes()->findOrFail($old);
-        $lines = $row->lines;
-        unset($lines['points'][0]['version']);
-        DB::table('client_agreements')->where('id', $old)->update(['lines' => Crypt::encryptString((string) json_encode($lines))]);
+        // One that was saved without a version is not kept either.
+        $old = sendDeal(dealBody($this->call, [Arr::except(dealItem(4500), 'version')], '2027-01-05T11:22:00+03:00'))->assertJsonPath('saved', true)->json('agreement');
         sendDeal(dealBody($this->call, [], '2027-01-05T11:23:00+03:00', ['keeps' => [dealKept()]]))->assertOk()->assertJsonPath('agreement', $old);
         expect(DB::table('client_agreements')->whereNull('withdrawn_at')->count())->toBe(0);
     });
@@ -854,6 +849,8 @@ it('saves nothing without both yes and the line with the value', function (Closu
         'a card without one of its languages' => [static fn (array $item): array => array_replace_recursive($item, ['words' => ['ur' => '']])],
         'words that turn round' => [static fn (array $item): array => array_replace_recursive($item, ['topic' => ['names' => ['en' => "Web\u{202E}site"]]])],
         'no value' => [static fn (array $item): array => array_replace_recursive($item, ['deal' => ['value' => ['value' => null]]])],
+        'agreed no time at all' => [static fn (array $item): array => [...$item, 'version' => 0]],
+        'agreed a number of times in words' => [static fn (array $item): array => [...$item, 'version' => '1']],
     ];
 });
 
