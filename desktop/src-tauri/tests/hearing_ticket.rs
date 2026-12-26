@@ -71,8 +71,8 @@ async fn a_person_the_server_does_not_have_costs_the_call_only_the_file() {
     }
 }
 
-/// The server with one call: a pick counts when it names no number, or the one of the choice that counts, or when it was made
-/// after that choice (CallTicket.php).
+/// The server with one call: a pick counts when it names no number, or when it was made after the choice that counts. When
+/// nobody knows that, it counts with the number of that choice (CallTicket.php).
 #[derive(Default)]
 struct Files {
     file: Option<String>,
@@ -113,7 +113,7 @@ impl Files {
             return no(404, "file_not_found");
         }
         let picked = body["file_ms"].as_u64().and_then(|ago_ms| Instant::now().checked_sub(Duration::from_millis(ago_ms)));
-        let is_newest = body.get("file_v").is_none_or(|number| *number == self.number) || self.chosen.zip(picked).is_some_and(|(chosen, picked)| picked > chosen);
+        let is_newest = body.get("file_v").is_none_or(|number| self.chosen.zip(picked).map_or(*number == self.number, |(chosen, picked)| picked > chosen));
         if body.get("file_id").is_some() && self.file.as_deref() != file && is_newest {
             self.moves(file);
         }
@@ -263,7 +263,8 @@ async fn a_newer_pick_counts_after_one_whose_answer_was_lost() {
         call.asks(newer.clone()).await;
         let (bodies, file) = call.asks(newer.clone()).await;
         assert_eq!((bodies.len(), file), (2, match newer { Person::Is(id) => Some(id), _ => None }), "{older:?}");
-        assert!(bodies[1].get("file_v").is_none());
+        // With the number the server has just named: a move between the two questions is not undone either.
+        assert_eq!(bodies[1]["file_v"], json!(older.len()));
     }
 }
 
@@ -352,5 +353,22 @@ async fn of_two_lost_picks_the_newer_one_counts_and_a_move_after_them_stays() {
             call.moves_later(moved).await;
         }
         assert_eq!(call.tells_again(&is("p_omar")).await, (1, now.map(str::to_string)));
+    }
+}
+
+/// Two picks never arrive, and then the call is moved on the website to the very person of the older one: that is no pick of
+/// ours that came after all.
+#[tokio::test]
+async fn a_move_to_the_person_of_an_older_lost_pick_stays() {
+    for (older, moved) in [(is("p_james"), Some("p_james")), (Person::Nobody, None)] {
+        let call = Call::timed();
+        call.picks(&is("p_sara"), None).await;
+        call.picks(&older, Some(NotAsked)).await;
+        call.picks(&is("p_omar"), Some(NotAsked)).await;
+        call.moves_later(moved).await;
+        assert_eq!(call.tells_again(&is("p_omar")).await.1.as_deref(), moved);
+        assert_eq!(call.asks(Person::AsBefore).await, (vec![json!({})], moved.map(str::to_string)), "and it is told no more");
+        // Picked after that, it is the newest again.
+        assert_eq!(call.asks(is("p_omar")).await, (vec![json!({"file_id": "p_omar"})], Some("p_omar".into())));
     }
 }

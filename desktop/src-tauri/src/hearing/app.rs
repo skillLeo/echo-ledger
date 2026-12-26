@@ -217,16 +217,17 @@ impl Choice {
     }
 
     /// The server gave a ticket for this person. `Some`: it left the pick alone for an older one of ours whose answer was
-    /// lost, and not for a move on the website. Then it has to be asked once more, with this.
-    fn heard(&mut self, person: &Person, now: Chosen) -> Option<Value> {
+    /// lost, or for a move on the website to that same file. Then it has to be asked once more, with this: it names the choice
+    /// that counts now, so a server that knows when that one was made says which it is, and any other lets the pick count.
+    fn heard(&mut self, person: &Person, now: Chosen, at: Reading) -> Option<Value> {
         let most = self.number.map(|number| number + self.lost.len() as u64);
         let is_ours = self.lost.contains(&now.file_id) && now.file_v.is_some() && now.file_v <= most;
         let left = file_of(person).filter(|file| is_ours && *file != now.file_id);
-        (self.number, self.lost) = (now.file_v, left.iter().cloned().collect());
+        (self.number, self.lost) = (now.file_v, Vec::new());
         if left.is_none() {
             self.pick = None;
         }
-        left.map(|file| json!({"file_id": file}))
+        left.map(|file| self.tells(file, at))
     }
 }
 
@@ -262,7 +263,7 @@ pub async fn ticket(api: &ApiClient, session: &str, person: &Person, choice: &Mu
         let given = read(answer, pins.clone());
         // After that nothing is lost any more, so it is asked at most once again.
         if given.is_ok()
-            && let Some(left) = now.and_then(|now| choice().heard(&person, now))
+            && let Some(left) = now.and_then(|now| choice().heard(&person, now, SystemClock.read()))
         {
             body = left;
             continue;

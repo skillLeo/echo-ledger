@@ -151,7 +151,7 @@ class Choice(private val steadyMs: () -> Long = SystemClock::elapsedRealtime) {
 
     /**
      * The server gave a ticket for [person]. True: it left the pick alone for an older one of ours whose answer was lost,
-     * and not for a move on the website. Then it has to be asked once more, with nothing that goes along.
+     * or for a move on the website to that same file. Then it has to be asked [once more][onceMore].
      */
     @Synchronized
     fun heard(person: Person, now: CallTicketAnswer): Boolean {
@@ -160,9 +160,16 @@ class Choice(private val steadyMs: () -> Long = SystemClock::elapsedRealtime) {
         val isOurs = isOther && now.fileId in lost && now.fileV != null && most != null && now.fileV <= most
         number = now.fileV
         lost.clear()
-        if (isOurs) lost += fileOf(person) else pick = null
+        if (!isOurs) pick = null
         return isOurs
     }
+
+    /**
+     * What goes along with [person] then: the choice that counts now. So a server that knows when that one was made says
+     * which of the two is newer, and any other lets the pick count.
+     */
+    @Synchronized
+    fun onceMore(person: Person): Again? = tells(fileOf(person))
 
     private fun tells(file: String?): Again? {
         val told = pick?.takeIf { it.again }
@@ -243,7 +250,7 @@ class ServerTickets(
         }
         val lasts = answer.lastsMs(serverNow) ?: return null
         // After that nothing is lost any more, so it is asked at most once again.
-        if (choice.heard(person, answer)) return given(id, person, null)
+        if (choice.heard(person, answer)) return given(id, person, choice.onceMore(person))
         return TicketAnswer.Here(CallTicket(answer.url, answer.token, lasts, pins()))
     }
 }

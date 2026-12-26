@@ -21,7 +21,7 @@ use Illuminate\Support\Carbon;
  * @property list<string>|null $rights what its newest ticket allows
  * @property string|null $client_id the file chosen for the call
  * @property int $file_version which choice of a file it is, from 1
- * @property int|null $file_chosen_ms when that choice was made, in ms of the server's clock; null for one from before this was kept
+ * @property int|null $file_chosen_ms when a file was chosen last, in ms of the server's clock, also by a move on the website that left this row as it was; null: before this was kept
  * @property int $held_cents US cents held back for it, while it may still spend them
  * @property Carbon|null $ticket_ends_at when its newest ticket runs out
  * @property int $checks_came one bit for each check that came in it, 0 again a day after its last ticket (App\Services\Madad\CallNumbers)

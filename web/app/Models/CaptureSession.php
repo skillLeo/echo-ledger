@@ -538,6 +538,9 @@ class CaptureSession extends Model
             // The call's own row follows, as another choice of the file: what still comes for the old one is refused.
             if ($call->client_id !== null && $leaves($call->client_id)) {
                 $call->update(['client_id' => $to, 'file_version' => $call->file_version + 1]);
+            } elseif ($to !== null) {
+                // The row keeps what it has, and the move is a choice all the same: a pick from before it is older.
+                $call->forceFill(['file_chosen_ms' => (int) now()->getTimestampMs()])->save();
             }
             ProjectFacts::takeBackOfCall($session, in: $leaves);
         });

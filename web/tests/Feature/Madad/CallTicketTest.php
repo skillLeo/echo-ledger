@@ -340,6 +340,11 @@ describe('what a ticket says', function (): void {
 
                 continue;
             }
+            if ($does === 'is heard' || $does === 'asks') {
+                $knew = $says($does === 'asks' ? [] : ['file_id' => $file])['file_v'];
+
+                continue;
+            }
             [$picked, $picked_at] = [$file, now()];
             if ($does === 'arrives') {
                 $says(['file_id' => $file]); // The app never hears the answer.
@@ -364,6 +369,14 @@ describe('what a ticket says', function (): void {
         'two picks, and only the older one came' => [[['arrives', 'B'], ['is lost', 'C']], 'C'],
         'moved between two picks' => [[['arrives', 'C'], ['website', 'B'], ['is lost', 'C']], 'C'],
         'moved two times, picked in between' => [[['website', 'B'], ['is lost', 'C'], ['website', 'A']], 'A'],
+        // The call has no file then, and a move on the website gives it none: it is newer than the pick all the same.
+        'taken out, picked, then moved' => [[['website', null], ['is lost', 'C'], ['website', 'B']], null],
+        'the same, and the app knew that it was taken out' => [[['website', null], ['asks', null], ['is lost', 'C'], ['website', 'B']], null],
+        'taken out, picked, then moved to the very same one' => [[['website', null], ['is lost', 'B'], ['website', 'B']], 'B'],
+        'picked, then moved to the one that counts already' => [[['is heard', 'C'], ['is lost', 'B'], ['website', 'C']], 'C'],
+        // The app asks once more when it finds a file it had told itself, with the number of the choice that counts.
+        'picked, then moved, and the app knows the number of the move' => [[['is lost', 'C'], ['website', 'B'], ['asks', null]], 'B'],
+        'moved, then picked, with the number of the move' => [[['website', 'B'], ['asks', null], ['is lost', 'C']], 'C'],
     ]);
 
     it('leaves the choice alone when nobody knows which one is newer', function (): void {

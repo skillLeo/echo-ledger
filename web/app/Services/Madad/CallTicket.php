@@ -98,9 +98,10 @@ final class CallTicket
         // Under a lock on the person, so that tickets asked for at the same time never hold more than is left.
         [$row, $now] = DB::transaction(function () use ($call, $user, $workspaceId, $asked, $file, $rights, $came_ms): array {
             User::query()->whereKey($user->id)->lockForUpdate()->first();
-            $row = MadadCall::query()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
+            // Locked, so that no move on the website comes between what is read here and what is saved.
+            $row = MadadCall::query()->lockForUpdate()->firstOrNew(['capture_session_id' => $call->id], ['workspace_id' => $workspaceId, 'user_id' => $user->id]);
             $cents = $this->mayStillSpend($user, $call->id);
-            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && self::isNewest($asked, $row, $came_ms)) {
+            if (array_key_exists('file_id', $asked) && $row->client_id !== $file && self::isNewest($asked, $row, $file, $came_ms)) {
                 $row->fill(['client_id' => $file, 'file_version' => (int) $row->file_version + 1]);
             }
             $now = now();
@@ -152,19 +153,26 @@ final class CallTicket
 
     /**
      * Whether the pick of an app that asked at [$came_ms] counts. Told for the first time it does: it is the newest. Told again,
-     * because its answer was lost, it names the choice the app knew and how long ago it was made. When another choice counts by
-     * now (the call was moved on the website), the newer one of the two stays; when nobody knows which that is, the one that is
-     * there.
+     * because its answer was lost, it names the choice the app knew and how long ago it was made. Of the pick and the last choice
+     * (the call may have been moved on the website) the newer one stays. When nobody knows which that is, the pick counts only on
+     * top of the choice it names.
      *
      * @param  array{file_v?: int, file_ms?: int}  $asked
      */
-    private static function isNewest(array $asked, MadadCall $row, int $came_ms): bool
+    private static function isNewest(array $asked, MadadCall $row, ?string $file, int $came_ms): bool
     {
-        if (! isset($asked['file_v']) || $asked['file_v'] === (int) $row->file_version) {
+        if (! isset($asked['file_v'])) {
             return true;
         }
+        $isOnTop = $asked['file_v'] === (int) $row->file_version;
+        if (! isset($asked['file_ms'], $row->file_chosen_ms)) {
+            return $isOnTop;
+        }
+        $picked_ms = $came_ms - $asked['file_ms'];
 
-        return isset($asked['file_ms'], $row->file_chosen_ms) && $came_ms - $asked['file_ms'] > $row->file_chosen_ms;
+        return $picked_ms > $row->file_chosen_ms || ($isOnTop && $picked_ms === $row->file_chosen_ms)
+            // The website filed the call there too, so the two agree.
+            || ($file !== null && CaptureSession::query()->whereKey($row->capture_session_id)->value('client_id') === $file);
     }
 
     /** Whether a recording of this status, open since [$since], is a call that goes on. */
