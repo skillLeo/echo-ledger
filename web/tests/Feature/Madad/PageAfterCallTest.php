@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Models\AccountExport;
 use App\Models\CaptureSession;
 use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementLink;
 use App\Models\User;
+use App\Services\Accounts\AccountExporter;
 use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Kind;
@@ -30,6 +32,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -375,6 +378,88 @@ it('refuses changes that are no list, too big, or about something that is not th
     'too big' => ['['.str_repeat(' ', 65_536).']', 422],
 ]);
 
+/** What James asks for: [$letters] letters in new lines of 500, as the page sends it. */
+function pageNewLines(int $letters, string $letter = 'a', int $lines = 12): string
+{
+    return json_encode(array_map(fn (int $n): array => ['id' => "x{$n}", 'kind' => 'add', 'why' => 'want', 'line' => ['id' => "y{$n}", 'group' => 'tasks', 'who' => 'khalid',
+        'text' => ['en' => str_repeat($letter, $n < $lines ? 500 : $letters - 500 * ($lines - 1))]]], range(1, $lines)), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+}
+
+/** James asks for a price, but only if [$others] of his changes are taken too. */
+function pageOnlyIf(string ...$others): string
+{
+    return json_encode([
+        ['id' => 'x', 'kind' => 'change', 'why' => 'want', 'line' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR'], 'only_if' => $others],
+        ['id' => 'y', 'kind' => 'change', 'why' => 'said', 'line' => 'live', 'value' => ['date' => '2027-01-20']],
+    ], JSON_THROW_ON_ERROR);
+}
+
+it('refuses an answer that is too much to keep, says so, and writes nothing', function (string $changes) {
+    $w = pageWorld();
+    $token = pageLink($w);
+    expect(strlen($changes))->toBeLessThan(65_536);
+    $before = pageEveryRow();
+    pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'changes' => $changes])->assertStatus(422)
+        ->assertSee('This is too much for one answer. Please make it shorter.')->assertDontSee('500 letters');
+
+    expect(pagePresses($w))->toBe(['sent'])->and(pageEveryRow())->toBe($before);
+})->with([
+    'one condition 15,500 times' => [pageOnlyIf(...array_fill(0, 15_500, 'y'))],
+    'one condition 21 times' => [pageOnlyIf(...array_fill(0, 21, 'y'))],
+    'lines of 500 letters each' => [pageNewLines(10_000, lines: 20)],
+    'fewer letters of two bytes each' => [pageNewLines(4_500, 'س', 9)],
+]);
+
+it('keeps each condition of a change once', function () {
+    $w = pageWorld();
+    pagePress(pageLink($w), ['answer' => 'changes', 'name' => 'James Carter', 'changes' => pageOnlyIf(...array_fill(0, 20, 'y'))])->assertOk();
+
+    [$price, $live] = $w['door']->page($w['page'])->answerOf('james')['data']['changes'];
+    expect($price['only_if'])->toBe([$live['id']]);
+});
+
+/** The bytes of the newest press on the page of [$w], as its exact text. */
+function pageBytes(array $w): int
+{
+    return strlen(Crypt::decryptString((string) DB::table('client_agreement_events')->where('agreement_id', $w['page'])->orderByDesc('n')->value('event')));
+}
+
+it('keeps an answer of 8 KB, and none with one letter more', function () {
+    $ask = fn (string $token, int $letters): TestResponse => pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'changes' => pageNewLines($letters)]);
+    $w = pageWorld();
+    $token = pageLink($w);
+    $ask($token, 5_501)->assertOk();
+    $most = 5_501 + 8_192 - pageBytes($w);
+    expect($most)->toBeGreaterThan(5_501)->toBeLessThan(6_000);
+
+    $ask($token, $most + 1)->assertStatus(422);
+    $ask($token, $most)->assertOk();
+    expect(pageBytes($w))->toBe(8_192)->and(pagePresses($w))->toBe(['sent', 'changes', 'changes']);
+});
+
+it('exports 200 of the largest answers in less than 64 MB', function () {
+    Storage::fake('recordings');
+    $w = pageWorld();
+    pagePress(pageLink($w), ['answer' => 'changes', 'name' => 'James Carter', 'changes' => pageNewLines(5_650)])->assertOk();
+    expect(pageBytes($w))->toBeGreaterThan(8_000);
+    $asked = $w['door']->page($w['page'])->answerOf('james')['data']['changes'];
+    foreach (range(2, 200) as $n) {
+        $w['door']->press($w['page'], fn (Page $page, int $at) => $page->ask('james', $page->fingerprint(), $asked, 'James Carter', "p{$n}", $at));
+    }
+    expect(DB::table('client_agreement_events')->where('agreement_id', $w['page'])->where('what', 'changes')->count())->toBe(200);
+
+    $export = AccountExport::query()->create(['user_id' => $w['user']->id, 'status' => 'making']);
+    gc_collect_cycles();
+    memory_reset_peak_usage();
+    $before = memory_get_usage();
+    app(AccountExporter::class)->build($export);
+    $most = memory_get_peak_usage() - $before;
+    if (getenv('SHOW_MEMORY')) {
+        fwrite(STDERR, json_encode(['stored' => (int) DB::table('client_agreement_events')->sum(DB::raw('length(event)')), 'export' => $most]).PHP_EOL);
+    }
+    expect($export->fresh()->status)->toBe('ready')->and($most)->toBeLessThan(64 * 1024 * 1024);
+});
+
 // ---- The links ---------------------------------------------------------------------------------------------------------
 
 it('shows nothing for a guessed link, an old one, one that was taken back and one that ended', function () {
@@ -474,23 +559,60 @@ it('takes 20 answers a day through a link, then says to write to the owner, and 
     expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
 });
 
-it('takes 200 answers for a page in all, through every link together, and the owner can still change it', function () {
-    $w = pageWorld('two', ['james', 'helen']);
-    // As many as fit, written by the same rules: 100 times a no that is taken back.
-    foreach (range(1, 100) as $n) {
-        $w['door']->press($w['page'], function (Page $page, int $at) use ($n): void {
-            $page->no($n % 2 ? 'james' : 'helen', $page->fingerprint(), 'more time', "p{$n}", $at);
-            $page->takeAnswerBack($n % 2 ? 'james' : 'helen', $at);
+/** [$person] says no and takes it back, [$times] presses in all, written by the same rules without the address. */
+function pageManyAnswers(array $w, string $person, int $times): void
+{
+    foreach (range(1, intdiv($times, 2)) as $n) {
+        $w['door']->press($w['page'], function (Page $page, int $at) use ($person): void {
+            $page->no($person, $page->fingerprint(), 'more time', 'p'.count($page->events()), $at);
+            $page->takeAnswerBack($person, $at);
         });
     }
-    $this->travel(3)->days();
-    foreach (['james', 'helen'] as $person) {
-        pagePress(pageLink($w, $person), PAGE_YES)->assertStatus(429)->assertSee('Please write to');
+}
+
+it('takes 60 answers through a link in all, and still answers a press that comes again', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    pageManyAnswers($w, 'james', 58);
+    $this->travel(2)->days();
+    $phone = pageKept(pagePress($token, ['answer' => 'digits', 'digits' => '4711'])->assertOk());
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time'], $phone)->assertOk();
+    $last = [...pageForm(pageGet($token, cookies: $phone)), 'answer' => 'no', 'reason' => 'talk first'];
+    pagePost($token, $last, $phone)->assertOk();
+
+    pagePress($token, PAGE_YES, $phone)->assertStatus(429)->assertSee('You have answered this page many times. Please write to');
+    pagePost($token, $last, $phone)->assertOk();
+    expect(pagePresses($w))->toHaveCount(61)->and($w['door']->page($w['page'])->state())->toBe(State::No);
+    // Its owner makes a new one: a new start.
+    pagePress(pageLink($w), PAGE_YES)->assertOk();
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
+});
+
+it('takes 200 answers for a page in all, but the first five of each link always: nobody uses up the answers of another person', function () {
+    $w = pageWorld('two', ['james', 'helen']);
+    $helen = pageLink($w, 'helen');
+    $james = pageLink($w);
+    pageManyAnswers($w, 'james', 200);
+    $this->travel(2)->days();
+    $phones = array_map(fn (string $token): array => pageKept(pagePress($token, ['answer' => 'digits', 'digits' => '4711'])->assertOk()), ['james' => $james, 'helen' => $helen]);
+    pagePress($james, PAGE_YES, $phones['james'])->assertStatus(429)->assertSee('Please write to');
+
+    foreach (['no', 'back', 'no', 'back'] as $answer) {
+        pagePress($helen, ['answer' => $answer, 'reason' => 'more time'], $phones['helen'])->assertOk();
     }
-    expect(pagePresses($w))->toHaveCount(201);
+    pagePress($helen, ['answer' => 'yes', 'name' => 'Helen Brooks'], $phones['helen'])->assertOk();
+    pagePress($helen, ['answer' => 'no', 'reason' => 'more time'], $phones['helen'])->assertStatus(429)->assertSee('Please write to');
+    expect(pagePresses($w))->toHaveCount(206)->and($w['door']->page($w['page'])->answerOf('helen')['what'])->toBe('yes');
+
+    // The owner can still change it, and with a new link everybody can answer that.
     $body = pageBody('two');
     $body['points'][0]['value']['money'] = 600000;
     expect($w['door']->press($w['page'], fn (Page $page, int $at) => $page->sendNewVersion($body, $page->standing(), $at))->version())->toBe(2);
+    pagePress($helen, ['answer' => 'yes', 'name' => 'Helen Brooks'], $phones['helen'])->assertStatus(429);
+    $this->travel(1)->minutes();
+    pagePress(pageLink($w, 'helen'), ['answer' => 'yes', 'name' => 'Helen Brooks'])->assertOk();
+    pagePress(pageLink($w), PAGE_YES)->assertOk();
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed)->and(PageRows::broken())->toBe([]);
 });
 
 /** As much as one answer can hold: twenty new lines with 500 letters in two languages. */
@@ -713,6 +835,21 @@ it('shuts a page that somebody changed past our code, and tells the admins that 
     }],
     'no page any more' => [fn (string $page) => DB::table('client_agreements')->where('id', $page)->update(['kind' => null])],
 ]);
+
+it('tells the admins that a page with a changed old answer may still be open, because people can still answer it', function () {
+    $admin = User::factory()->create(['is_super_admin' => true]);
+    $w = pageWorld();
+    $token = pageLink($w);
+    pagePress($token, ['answer' => 'no', 'reason' => 'more time'])->assertOk();
+    pagePress($token, ['answer' => 'no', 'reason' => 'talk first'])->assertOk();
+    DB::table('client_agreement_events')->where(['agreement_id' => $w['page'], 'n' => 2])->update(['event' => 'x']);
+    pageNightly()->run(app());
+
+    $told = $admin->notifications()->get()->sole(fn (DatabaseNotification $n): bool => ActivityFeed::kindOf($n) === ActivityFeed::SERVER_PROBLEM);
+    expect(json_encode($told->data, JSON_THROW_ON_ERROR))->toContain($w['page'])->toContain('It may still be open and take answers.')->not->toContain('shut')->not->toContain('nobody');
+    pagePress($token, PAGE_YES)->assertOk();
+    expect($w['door']->page($w['page'])->state())->toBe(State::Agreed);
+});
 
 it('finds a copy of the state that somebody wrote by hand', function () {
     $w = pageWorld();

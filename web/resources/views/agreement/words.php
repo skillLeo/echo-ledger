@@ -41,6 +41,7 @@ return [
         'many' => 'This page takes no more answers today. Please try again tomorrow, or tell :name.',
         'enough' => 'You have answered this page many times. Please write to :name.',
         'long' => 'Please write at most 500 letters.',
+        'too_big' => 'This is too much for one answer. Please make it shorter.',
         'empty' => 'Tap the line that is different, or write what it should say.',
         // A page after a call (AG-02).
         'for' => 'For :person',
@@ -156,6 +157,7 @@ return [
         'many' => 'لا تقبل هذه الصفحة ردودًا أخرى اليوم. حاول غدًا، أو أخبر :name.',
         'enough' => 'أرسلت ردودًا كثيرة على هذه الصفحة. اكتب إلى :name من فضلك.',
         'long' => 'اكتب 500 حرف على الأكثر.',
+        'too_big' => 'هذا كثير على رد واحد. اختصره من فضلك.',
         'empty' => 'اضغط على السطر المختلف، أو اكتب ما الصحيح.',
         'for' => 'إلى :person',
         'name' => 'اسمك',
@@ -269,6 +271,7 @@ return [
         'many' => 'یہ صفحہ آج مزید جواب نہیں لے سکتا۔ کل دوبارہ کوشش کریں، یا :name کو بتائیں۔',
         'enough' => 'آپ اس صفحے پر کئی بار جواب دے چکے ہیں۔ براہ کرم :name کو لکھیں۔',
         'long' => 'زیادہ سے زیادہ 500 حروف لکھیں۔',
+        'too_big' => 'یہ ایک جواب کے لیے بہت زیادہ ہے۔ براہ کرم اسے مختصر کریں۔',
         'empty' => 'جو سطر مختلف ہے اس پر ٹیپ کریں، یا لکھیں کہ درست بات کیا ہے۔',
         'for' => ':person کے لیے',
         'name' => 'آپ کا نام',

@@ -39,19 +39,19 @@ final class AgreementNotices
     }
 
     /**
-     * The check of each night: pages whose versions or presses are not the ones that were saved. They are shut
-     * already. Every super admin gets one item for each page, and the alarm of the server goes, where one is set up. Neither says
-     * more than the id of the page.
+     * The check of each night: pages whose versions or presses are not the ones that were saved. One is shut when what was changed
+     * still counts; with a changed old answer it is open, so neither message says that it is shut. Every super admin gets one item
+     * for each page, and the alarm of the server goes, where one is set up. Neither says more than the id of the page.
      *
      * @param  list<string>  $pages
      */
     public function broken(array $pages): void
     {
         foreach ($pages as $page) {
-            ErrorAlerts::problem('page-not-whole:'.$page, 'A page after a call was changed past the app', ["Page {$page} is not the one that was saved. It is shut."]);
+            ErrorAlerts::problem('page-not-whole:'.$page, 'A page after a call was changed past the app', ["Page {$page} is not the one that was saved. It may still be open and take answers."]);
             foreach (User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get() as $admin) {
                 $this->feed->once($admin, ActivityFeed::SERVER_PROBLEM, 'page-not-whole:'.$page, 'A page after a call was changed past the app',
-                    "Page {$page} is not the one that was saved: a version or an answer was changed, added or taken out in the database. It is shut, and nobody can answer it. Look at who wrote to the database, then restore it from a backup.",
+                    "Page {$page} is not the one that was saved: a version or an answer was changed, added or taken out in the database. It may still be open and take answers. Look at who wrote to the database, then restore it from a backup.",
                     'heroicon-o-exclamation-triangle', '/admin');
             }
         }
