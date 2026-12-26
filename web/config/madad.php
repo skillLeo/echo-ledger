@@ -166,6 +166,14 @@ return [
         'poppler' => env('MADAD_POPPLER_DIR'),
     ],
 
+    // Papers that wait for a yes to their price (App\Services\Madad\OldPapers).
+    'MM-03d' => [
+        // The newest ones a list shows and one yes can be for. The others follow when these are read.
+        'most_papers' => 50,
+        // Yes from one app, a minute.
+        'a_minute' => 30,
+    ],
+
     // The checks and their steps.
     'MM-06c' => [
     ],

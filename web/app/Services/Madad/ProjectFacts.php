@@ -1576,6 +1576,18 @@ final class ProjectFacts
             ->map(static fn (ClientFile $paper): array => ['source_type' => 'document', 'client_file_id' => $paper->id, 'happened_at' => $paper->created_at, 'pages' => $known->get($paper->id)?->pages])->all());
     }
 
+    /**
+     * How far each paper of this file is that a reader was told about: `price` when it waits for a yes to its price or to be
+     * counted for it, else the state of its reading, with the fixed word beside it.
+     *
+     * @return array<string, array{state: string, reason: string|null, pages: int|null}> by the paper
+     */
+    public function papersHowFar(): array
+    {
+        return $this->rows(ClientFactSource::class)->whereIn('client_file_id', $this->rows(ClientFile::class)->select('id'))->get(['client_file_id', 'state', 'reason', 'pages'])
+            ->mapWithKeys(static fn (ClientFactSource $row): array => [(string) $row->client_file_id => ['state' => self::isForThePerson($row) ? 'price' : $row->state, 'reason' => $row->reason, 'pages' => $row->pages]])->all();
+    }
+
     /** A paper that nobody reads before the person saw its price and said yes: counted, or still to be counted. */
     private static function isForThePerson(ClientFactSource $row): bool
     {

@@ -88,12 +88,13 @@ final class ReadPapers
     }
 
     /**
-     * What it costs to read the papers of a file that wait for the person, or [$only] one of them: asked before anything is
+     * What it costs to read the papers of a file that wait for the person, or [$only] some of them: asked before anything is
      * paid. Those that nobody counted yet are counted now, by a job and for nothing; ask again while there are some.
      *
+     * @param  list<string>|string|null  $only
      * @return array{papers: int, pages: int, usd: float, counting: int}
      */
-    public function priceOf(Client $file, User $person, ?string $only = null): array
+    public function priceOf(Client $file, User $person, array|string|null $only = null): array
     {
         $papers = $this->mayRead($file, $person) ? $this->waiting($file, $only) : [];
         $counted = array_filter($papers, static fn (array $paper): bool => $paper['pages'] > 0);
@@ -109,11 +110,12 @@ final class ReadPapers
     }
 
     /**
-     * The person says yes to the sum they saw, for all papers that wait for it or for [$only] one.
+     * The person says yes to the sum they saw, for all papers that wait for it or for [$only] some.
      *
+     * @param  list<string>|string|null  $only
      * @return int|null how many wait to be read now; null when it costs more by now than [$seenUsd]: show the new sum
      */
-    public function readOld(Client $file, User $person, float $seenUsd, ?string $only = null): ?int
+    public function readOld(Client $file, User $person, float $seenUsd, array|string|null $only = null): ?int
     {
         if (! $this->mayRead($file, $person)) {
             return 0;
@@ -149,10 +151,13 @@ final class ReadPapers
         }
     }
 
-    /** @return list<array{source_type: string, client_file_id: string, happened_at: Carbon, pages: int|null}> */
-    private function waiting(Client $file, ?string $only): array
+    /**
+     * @param  list<string>|string|null  $only
+     * @return list<array{source_type: string, client_file_id: string, happened_at: Carbon, pages: int|null}>
+     */
+    private function waiting(Client $file, array|string|null $only): array
     {
-        return array_values(array_filter($this->door($file)->unreadPapers(), static fn (array $paper): bool => $only === null || $paper['client_file_id'] === $only));
+        return array_values(array_filter($this->door($file)->unreadPapers(), static fn (array $paper): bool => $only === null || in_array($paper['client_file_id'], (array) $only, true)));
     }
 
     /** The person's own file, with the page of it and the AI notes on. */
