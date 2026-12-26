@@ -20,8 +20,9 @@ use Throwable;
 
 /**
  * An answer came through a client's link (docs/MADAD_API.md, MM-13b): the bell of the person who sent the agreement rings
- * for each one, and at most one email an hour goes out for an agreement. Both say only that an answer came: no name, no
- * price, no topic, nothing the client wrote, and not whether it was a yes. They are read on lock screens and in mailboxes.
+ * for each one, and at most one email an hour goes out for an agreement. Neither has a name, a
+ * price, a topic or anything the client wrote: they are read on lock screens and in mailboxes. For an agreement both say only that an
+ * answer came, and not whether it was a yes; for a page after a call the bell says which answer, the email does not.
  */
 final class AgreementNotices
 {
@@ -34,8 +35,8 @@ final class AgreementNotices
     }
 
     /**
-     * The same for a page after a call: [$press] is the hash of the press, so one press rings once. Here the bell says who and which
-     * answer ("James asks for 3 changes"), and leads to it. It still has no price, no day and no word of theirs in it.
+     * The same for a page after a call: [$press] is the hash of the press, so one press rings once. Here the bell says which answer
+     * ("3 changes"), and leads to it. It has no name, no price, no day and no word of theirs: a bell is saved as plain text.
      */
     public function pressed(ClientAgreementLink $link, string $press): void
     {
@@ -70,7 +71,7 @@ final class AgreementNotices
                 if ($link === null || $person === null) {
                     return;
                 }
-                $says = $press === null ? null : self::sayings($link, $press, $person->preferredLocale());
+                $says = $press === null ? null : self::sayings($link, $press);
                 $url = $says === null ? ClientResource::getUrl('view', ['record' => $link->client_id], panel: 'app') : route('madad.pages.answer', ['page' => $link->agreement_id]);
                 $rang = $this->feed->once($person, ActivityFeed::AGREEMENT_ANSWERED, ActivityFeed::AGREEMENT_ANSWERED.':'.$key,
                     $says ?? ActivityFeed::line('An answer came to your agreement'),
@@ -88,30 +89,26 @@ final class AgreementNotices
     }
 
     /**
-     * Who gave which answer with [$press]; null when it cannot be told, then the bell says only that one came.
+     * Which answer came with [$press]; null when it cannot be told, then the bell says only that one came.
      *
      * @return array{key: string, params: array<string, mixed>, count?: int}|null
      */
-    private static function sayings(ClientAgreementLink $link, string $press, string $language): ?array
+    private static function sayings(ClientAgreementLink $link, string $press): ?array
     {
         $page = Route::has('madad.pages.answer') ? ProjectFacts::ofAgreement($link->agreement_id, $link->workspace_id, $link->user_id)?->page($link->agreement_id) : null;
         $event = $page === null ? null : array_find($page->events(), static fn (array $one): bool => $one['hash'] === $press);
-        // A name stands on the page in one language or in more.
-        $names = $page === null ? [] : (array) (array_column($page->body()['people'], 'name', 'id')[$event['who'] ?? ''] ?? []);
-        $name = $names[$language] ?? $names['en'] ?? array_first($names);
-        if ($event === null || ! is_string($name)) {
+        if ($event === null) {
             return null;
         }
-        $with = ['person' => $name];
 
         return match ($event['what']) {
-            'yes' => ActivityFeed::line(':person said yes', $with),
-            'no' => ActivityFeed::line(':person said no', $with),
-            'answer taken back' => ActivityFeed::line(':person took the answer back', $with),
+            'yes' => ActivityFeed::line('An answer to your page: yes'),
+            'no' => ActivityFeed::line('An answer to your page: no'),
+            'answer taken back' => ActivityFeed::line('An answer to your page was taken back'),
             // How many, only while it is the answer that counts: an older one is not opened for a bell.
             'changes' => ($page->answerOf($event['who'])['hash'] ?? '') === $press
-                ? ActivityFeed::plural(':person asks for 1 change|:person asks for :count changes', count($page->answerOf($event['who'])['data']['changes'] ?? []) ?: 1, $with)
-                : ActivityFeed::line(':person asks for changes', $with),
+                ? ActivityFeed::plural('An answer to your page: 1 change|An answer to your page: :count changes', count($page->answerOf($event['who'])['data']['changes'] ?? []) ?: 1)
+                : ActivityFeed::line('An answer to your page: changes'),
             default => null,
         };
     }

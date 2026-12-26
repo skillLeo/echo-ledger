@@ -1766,7 +1766,8 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
   press (`sure`). A note with the number of a private rule in it is never sent, unless that number stands on the page.
 - **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
   It follows what the owner chooses, until they change a word of it.
-- **The bell** says who and which answer ("James asks for 3 changes") and leads here: no price, no day, no word of theirs. The email stays general.
+- **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
+  saved as plain text and read on lock screens. The email stays general.
 - **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had
   open or answered, and the whole page one press away. Whoever saw none reads all of it. Their name stands there already when they
   gave it to an earlier version.

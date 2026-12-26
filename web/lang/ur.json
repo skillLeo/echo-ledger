@@ -4325,10 +4325,10 @@
     "Your own Groq key is used until :date.": ":date تک آپ کی اپنی Groq کلید استعمال ہوگی۔",
     ":minutes minutes a month, then your own Groq key": "ہر مہینے :minutes منٹ، پھر آپ کی اپنی Groq کلید",
     "On Free once this month's minutes are used up, and always on a plan without included transcription. Create a free key at console.groq.com and paste it in Settings › Transcription key. It takes about 2 minutes.": "جب Free پلان پر اس مہینے کے منٹ ختم ہو جائیں، اور جس پلان میں ٹرانسکرپشن شامل نہیں اس پر ہمیشہ۔ console.groq.com پر ایک مفت کلید بنائیں اور اسے ترتیبات › ٹرانسکرپشن کی کلید میں پیسٹ کریں۔ اس میں تقریباً 2 منٹ لگتے ہیں۔",
-    ":person said yes": ":person نے ہاں کہا",
-    ":person said no": ":person نے نہیں کہا",
-    ":person took the answer back": ":person نے جواب واپس لیا",
-    ":person asks for changes": ":person کی طرف سے تبدیلیاں",
-    ":person asks for 1 change|:person asks for :count changes": ":person کی طرف سے 1 تبدیلی|:person کی طرف سے :count تبدیلیاں",
+    "An answer to your page: yes": "آپ کے صفحے کا جواب: ہاں",
+    "An answer to your page: no": "آپ کے صفحے کا جواب: نہیں",
+    "An answer to your page was taken back": "آپ کے صفحے کا جواب واپس لے لیا گیا",
+    "An answer to your page: changes": "آپ کے صفحے کا جواب: تبدیلیاں",
+    "An answer to your page: 1 change|An answer to your page: :count changes": "آپ کے صفحے کا جواب: 1 تبدیلی|آپ کے صفحے کا جواب: :count تبدیلیاں",
     "Open the page to read it.": "پڑھنے کے لیے صفحہ کھولیں۔"
 }

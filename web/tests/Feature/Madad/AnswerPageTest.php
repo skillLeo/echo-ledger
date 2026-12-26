@@ -250,15 +250,21 @@ it('compares with the last version the other person really saw, and shows the wh
     pageGet($helen)->assertOk()->assertDontSee('Only the marked lines are new.')->assertSee('6,000 SAR');
 });
 
-it('rings with the name and the answer, never with a price, and leads to the answer', function () {
+it('rings with the answer, never with a name or a price, and leads to the answer', function () {
     [$w, $token] = answerThreeChanges();
     $bell = $w['user']->notifications()->get()->first(fn ($n): bool => ActivityFeed::kindOf($n) === ActivityFeed::AGREEMENT_ANSWERED);
-    expect(ActivityFeed::localized($bell)['title'])->toBe('James Carter asks for 3 changes');
+    expect(ActivityFeed::localized($bell)['title'])->toBe('An answer to your page: 3 changes');
     $all = json_encode($bell->data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    expect($all)->toContain("/madad/pages/{$w['page']}/answer")->not->toContain('SAR')->not->toContain('January');
+    expect($all)->toContain("/madad/pages/{$w['page']}/answer")->not->toContain('SAR')->not->toContain('January')->not->toContain('James')->not->toContain('Harbor');
     pagePress($token, ['answer' => 'no', 'reason' => 'talk first', 'words' => 'MARKWORDS'])->assertOk();
-    expect($w['user']->notifications()->get()->map(fn ($n): string => ActivityFeed::localized($n)['title'])->all())->toContain('James Carter said no');
+    expect($w['user']->notifications()->get()->map(fn ($n): string => ActivityFeed::localized($n)['title'])->all())->toContain('An answer to your page: no');
     expect(pageText(answerGet($w)->assertOk()))->toContain('James Carter wants to talk first')->toContain('MARKWORDS')->not->toContain('rejected');
+    // Every bell as it is saved, read past the app.
+    $saved = json_encode(DB::table('notifications')->get()->map(fn (object $row): mixed => json_decode($row->data, true)), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    expect($saved)->toContain('An answer to your page: no');
+    foreach (['James', 'Khalid', 'Harbor', 'MARKWORDS', 'talk first', '5,000'] as $word) {
+        expect($saved)->not->toContain($word);
+    }
 });
 
 it('looks at the whole page a yes would make, and not only at the change, before it leaves one of the owner\'s rules', function () {
