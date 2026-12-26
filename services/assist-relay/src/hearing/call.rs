@@ -510,7 +510,9 @@ impl Call {
                 if let Brought::Pack(_, _, text) = &brought {
                     self.answers.pack(text);
                 }
-                if !self.checks.brought(brought) && self.file.gone() {
+                if self.checks.brought(brought) {
+                    self.checks.warm();
+                } else if self.file.gone() {
                     self.file_changed();
                 }
             }

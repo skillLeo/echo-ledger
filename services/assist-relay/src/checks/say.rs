@@ -1282,7 +1282,12 @@ impl fmt::Debug for SayModel {
 
 impl SayModel {
     pub fn new(base: &str, key: Arc<Shared<Option<Secret>>>, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Arc<Self> {
-        Arc::new(SayModel { url: format!("{}/v1/messages", base.trim_end_matches('/')), key, config, costs, http: http::client() })
+        Self::on(base, key, config, costs, http::client_that_stays())
+    }
+
+    /// The same on connections that stand already: those of the first look, whose answer comes right before a sentence.
+    pub(super) fn on(base: &str, key: Arc<Shared<Option<Secret>>>, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>, http: reqwest::Client) -> Arc<Self> {
+        Arc::new(SayModel { url: format!("{}/v1/messages", base.trim_end_matches('/')), key, config, costs, http })
     }
 
     fn key(&self) -> Option<HeaderValue> {

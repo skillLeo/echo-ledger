@@ -30,6 +30,10 @@ pub(crate) struct Seen {
     pub look: Looked,
     /// The pack of its file came later, so the first look sees it once more.
     pub again: bool,
+    /// The answer of the first look came when the line had gone the way without it already.
+    pub is_late: bool,
+    /// Our user closed a card about these facts of it before that answer was there.
+    pub closed: Vec<Option<String>>,
     /// Its turn was there, and nothing it stands on has changed since.
     pub is_checked: bool,
     /// What was given out for it.
@@ -135,6 +139,8 @@ impl Seen {
             line,
             look: Looked::NotAsked,
             again: false,
+            is_late: false,
+            closed: Vec::new(),
             is_checked: false,
             said: Vec::new(),
             no_day: None,

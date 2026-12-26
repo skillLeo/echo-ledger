@@ -131,12 +131,17 @@ pub(crate) struct Open {
     facts: Vec<String>,
 }
 
-/// So long after its end a line may still wait for the second ear (1.5 s) and for the first look (1.2 s). The lines behind it
-/// wait with it, no longer.
+/// So long after its end a line may still wait for the second ear (1.5 s) and for the first look (1.2 s, then [`Checks::not_yet`]
+/// lets it go on). The lines behind it wait with it, no longer.
 const ON_ITS_WAY_MS: u64 = 3_000;
 
 /// The rule that keeps a card back while its value is only asked for.
 const ONLY_ASKED: &str = "only_asked";
+
+/// The two rules for a card that only came with a late answer: something newer was said about its topic, or our user has closed
+/// the card about this number.
+const NEWER_WAS_SAID: &str = "newer_was_said";
+const CLOSED_BEFORE: &str = "closed_before";
 
 /// When the pack of the file comes late, the lines before it have their turn again: those of so long, and no more than so many
 /// questions to the first look.
@@ -230,7 +235,7 @@ impl Checks {
             if seen.end_ms() + BEFORE_THE_PACK_MS < now || looks.len() >= MOST_ASKED_AGAIN {
                 break;
             }
-            (seen.is_checked, seen.look, seen.again) = (false, Looked::NotAsked, true);
+            (seen.is_checked, seen.look, seen.again, seen.is_late) = (false, Looked::NotAsked, true, false);
             if let Step::Look(id) = self.ask(at) {
                 looks.push(id);
             }
@@ -351,6 +356,8 @@ impl Checks {
             // An answer belongs to words. It is still good when only a state changed or a translation came.
             seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
             seen.again = old.again;
+            seen.is_late = old.is_late;
+            seen.closed = std::mem::take(&mut old.closed);
             seen.is_checked = old.is_checked && !is_changed;
             seen.said = std::mem::take(&mut old.said);
             seen.no_day = old.no_day.take();
@@ -416,19 +423,47 @@ impl Checks {
         look::question(&self.known, self.waiting(id)?)
     }
 
+    /// What every question about the open file begins with. A model that has read it once answers the first real one sooner.
+    /// `None`: no file, or nothing is known of it yet.
+    pub fn file_part(&self) -> Option<String> {
+        self.known.pack.as_ref().map(|_| look::file_part(&self.known))
+    }
+
     /// The answer. For other words, another file or a question that is over, it is dropped.
     pub fn look(&mut self, id: &LookId, answer: Look) -> Vec<Out> {
         let mut out = Vec::new();
         if let Some(at) = self.waiting(id) {
             let fitting = look::read(&answer, &self.known, &self.known.lines[at]);
             *(if fitting.is_some() { &mut self.counts.answers } else { &mut self.counts.lies }) += 1;
-            self.known.lines[at].look = fitting.map_or(Looked::Lies, Looked::Fits);
+            let seen = &mut self.known.lines[at];
+            let is_late = matches!(seen.look, Looked::Slow);
+            seen.look = match fitting {
+                Some(fitting) => Looked::Fits(fitting),
+                // What the line said without a model does not hang on the answer.
+                None if is_late => Looked::Late,
+                None => Looked::Lies,
+            };
+            if is_late && matches!(seen.look, Looked::Fits(_)) {
+                (seen.is_late, seen.is_checked) = (true, false);
+                self.known.check_all_after(at);
+            }
             self.go_on(&mut out);
         }
         self.one_for_a_number(out)
     }
 
-    /// No answer: late, down, refused, or no JSON. What comes later for it is dropped.
+    /// No answer yet. The line and those behind it wait no longer and go the way without the model, but [`Self::look`] still takes
+    /// the answer: it may add what only a model sees, and take back what it knows better.
+    pub fn not_yet(&mut self, id: &LookId) -> Vec<Out> {
+        let mut out = Vec::new();
+        if let Some(at) = self.waiting(id).filter(|at| matches!(self.known.lines[*at].look, Looked::Waiting)) {
+            self.known.lines[at].look = Looked::Slow;
+            self.go_on(&mut out);
+        }
+        self.one_for_a_number(out)
+    }
+
+    /// No answer: too late, down, refused, or no JSON. What comes later for it is dropped.
     pub fn no_look(&mut self, id: &LookId) -> Vec<Out> {
         let mut out = Vec::new();
         if let Some(at) = self.waiting(id) {
@@ -441,7 +476,7 @@ impl Checks {
     fn waiting(&self, id: &LookId) -> Option<usize> {
         let at = self.known.position(&id.line_id).filter(|_| id.pick == self.pick)?;
         let seen = &self.known.lines[at];
-        (seen.hash == id.words && seen.again == id.again && matches!(seen.look, Looked::Waiting)).then_some(at)
+        (seen.hash == id.words && seen.again == id.again && matches!(seen.look, Looked::Waiting | Looked::Slow)).then_some(at)
     }
 
     // ---- our user
@@ -458,6 +493,10 @@ impl Checks {
         let ids = self.behind(card_id);
         for id in &ids {
             self.quiet.tapped(&self.known, id, tap);
+            let Some(open) = self.cards.iter().find(|open| open.id == *id) else { continue };
+            if let Some(seen) = self.known.lines.iter_mut().find(|seen| seen.line.id == open.line_id && matches!(seen.look, Looked::Slow)) {
+                seen.closed.push(open.finding.fact_id.clone());
+            }
         }
         self.cards.retain(|open| !ids.contains(&open.id));
         self.under.retain(|(id, _)| !ids.contains(id));
@@ -531,6 +570,14 @@ impl Checks {
             kept_quiet.extend(is_asked.then_some(ONLY_ASKED));
             !is_asked
         });
+        if self.known.lines[at].is_late {
+            findings.retain(|finding| {
+                let Some(rule) = self.comes_too_late(at, finding) else { return true };
+                // The counts tell of no private rule.
+                kept_quiet.extend((!finding.is_private()).then_some(rule));
+                false
+            });
+        }
         let seen = &mut self.known.lines[at];
         if seen.kept_quiet != kept_quiet {
             kept_quiet.iter().for_each(|rule| self.counts.kept_quiet(rule));
@@ -541,6 +588,21 @@ impl Checks {
         }
         self.close(Reason::Answered, Some(at), |open| answered.contains(&open.id), out);
         self.show(at, findings, out);
+    }
+
+    /// Line `at` was understood late. A card of it that is open already goes on. A new one comes only when nobody has said anything
+    /// newer about its topic, and our user has not closed the card about this number.
+    fn comes_too_late(&self, at: usize, finding: &Finding) -> Option<&'static str> {
+        let seen = &self.known.lines[at];
+        let is_it = |open: &Open| open.line_id == seen.line.id && (quiet::is_about_the_same(&open.finding, finding) || finding.fact_id.is_some() && open.finding.fact_id == finding.fact_id);
+        if quiet_when(CLOSED_BEFORE, seen.closed.contains(&finding.fact_id)) {
+            return Some(CLOSED_BEFORE);
+        }
+        // Also a number beside the name of the topic that nobody has understood yet.
+        let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
+        let is_newer = |later: &Seen| later.is_spoken() && (later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later));
+        let has_newer = !self.cards.iter().any(is_it) && self.known.lines[at + 1..].iter().any(is_newer);
+        quiet_when(NEWER_WAS_SAID, has_newer).then_some(NEWER_WAS_SAID)
     }
 
     /// Gives out what the line says for its topics. The lines behind it are checked again: a bare number of theirs may mean
