@@ -75,6 +75,19 @@ async fn the_story_has_its_day_off_and_its_prayer_time() {
     }
 }
 
+/// Check 4 is switched off for people: the same story has every other card, and none of a day off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_story_as_people_have_it_shows_no_day_off() {
+    let calls = story::LANGS.map(|lang| (lang, tokio::spawn(story::play(lang, |_| {})), tokio::spawn(story::play_in(lang, |_| {}, false))));
+    for (lang, shown, as_it_is) in calls {
+        let (shown, as_it_is) = (shown.await.expect("the story"), as_it_is.await.expect("the story"));
+        assert_eq!(as_it_is.came(4..=4), Vec::<Value>::new(), "{lang}");
+        for check in [1, 2, 3, 5, 6, 7, 8, 9] {
+            assert_eq!(as_it_is.came(check..=check), shown.came(check..=check), "{lang}: check {check}");
+        }
+    }
+}
+
 // ---- the table
 
 #[derive(Clone)]
@@ -138,7 +151,7 @@ fn model(look: Value) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
 
 /// A call as this row wants it, with the file open.
 async fn open(row: &Value) -> (World, App<DuplexStream>) {
-    let world = World::with(model(row["look"].clone())).await;
+    let world = World::with_days_off(model(row["look"].clone())).await;
     let mut pack = talk::pack();
     (pack["workspace_id"], pack["user_id"], pack["names"], pack["private"]) = (json!(12), json!(31), json!([]), json!({"rules": []}));
     world.files.has(&pack);

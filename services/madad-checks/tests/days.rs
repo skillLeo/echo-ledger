@@ -37,8 +37,12 @@ fn a_call(row: &Value) -> Value {
     call
 }
 
+/// With the cards of check 4, whether the product shows them or not.
 fn open(call: &Value, pack: &Value) -> Checks {
-    let mut checks = Checks::new();
+    opened(Checks::with_days_off(), call, pack)
+}
+
+fn opened(mut checks: Checks, call: &Value, pack: &Value) -> Checks {
     state(&mut checks, call, 0);
     give_pack(&mut checks, pack);
     checks
@@ -110,12 +114,30 @@ fn a_day_off_gets_its_card_and_nothing_else_does() {
     assert!(wrong.is_empty(), "{} lines are wrong\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Check 4 is switched off: no card, and the counts say why, for exactly the lines that would have one.
+#[test]
+fn switched_off_a_day_off_has_no_card_and_says_why() {
+    let mut wrong = Vec::new();
+    for row in rows("days") {
+        for (name_of_line, text) in lines(&row) {
+            let mut checks = opened(Checks::new(), &a_call(&row), &pack());
+            let id = format!("{}-1", row["side"].as_str().expect("a side"));
+            let out = hear(&mut checks, &line(&id, 0, &text), &row["look"]);
+            let is_told = checks.counts().quiet.contains_key("day_off_is_switched_off");
+            if !cards(&out).is_empty() || is_told == row["card"].is_null() {
+                wrong.push(format!("{name_of_line}: {}, told: {is_told}", json!(cards(&out))));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} lines are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
 #[test]
 fn a_word_the_other_side_may_not_know() {
     let mut wrong = Vec::new();
     for row in rows("other_words") {
         for (name_of_line, text) in lines(&row) {
-            let mut checks = open(&a_call(&row), &pack());
+            let mut checks = opened(Checks::new(), &a_call(&row), &pack());
             let id = format!("{}-1", row["side"].as_str().expect("a side"));
             let out = hear(&mut checks, &line(&id, 0, &text), &row["look"]);
             let is: Vec<Value> = cards(&out).into_iter().map(|card| json!([card["check"], card["level"], card["title_key"], card["vars"]["clock"], card["vars"]["number"]])).collect();

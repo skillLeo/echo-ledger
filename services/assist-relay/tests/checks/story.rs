@@ -119,11 +119,17 @@ fn run(messages: impl Iterator<Item = (String, Value)>, [card, item, gone, id]: 
 
 /// The call in this language. `state` may add to each `call.state` what the story does not say.
 pub async fn play(lang: &str, state: impl Fn(&mut Value)) -> Played {
+    play_in(lang, state, true).await
+}
+
+/// `days_off`: with the cards of check 4, whether the product shows them or not. Without it the call is as people have it.
+pub async fn play_in(lang: &str, state: impl Fn(&mut Value), days_off: bool) -> Played {
     let data: Value = serde_json::from_str(STORY).expect("JSON");
     let (_, call) = CALLS.into_iter().find(|(of, _)| *of == lang).expect("a call in this language");
     let messages: Vec<Value> = call.lines().skip(1).map(|line| serde_json::from_str(line).expect("a message")).collect();
     let lines = Arc::<Mutex<HashMap<String, Value>>>::default();
-    let world = World::with(teller(&data, lines.clone())).await;
+    let teller = teller(&data, lines.clone());
+    let world = if days_off { World::with_days_off(teller).await } else { World::with(teller).await };
     // How fast the relay is has its own tests. Here an answer counts however busy this machine is.
     world.switch(|rows| rows["asks"]["first_look"]["timeout_ms"] = json!(30_000));
     let mut pack = data["pack"].clone();

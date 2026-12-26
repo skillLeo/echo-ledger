@@ -154,6 +154,13 @@ impl Checks {
         Self::default()
     }
 
+    /// The same with the cards of check 4, also while nobody else sees them: for its tests and its counts.
+    pub fn with_days_off() -> Self {
+        let mut checks = Self::default();
+        checks.days.shows_days_off = true;
+        checks
+    }
+
     // ---- the call and its file
 
     /// Every `call.state`, with its `at_ms`: `wall` is the time of day at that moment.
