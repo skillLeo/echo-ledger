@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Madad\Agreed\Draft\LeftOut;
 use App\Services\Madad\Agreed\Draft\Point;
 use App\Services\Madad\Agreed\Draft\Points;
+use App\Services\Madad\Agreed\Draft\PossibleDays;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\WhoDoes;
 use App\Services\Madad\Agreed\PageMoney;
@@ -233,4 +234,28 @@ it('never takes a hope, a wish or the work of somebody else for a task of the sp
 })->with([
     ['en', 'We hope that they bring the drawings'], ['en', 'I need you to send the drawings'], ['en', 'I think you send the drawings'], ['en', 'He sends it and I check'], ['en', 'I told Sara to send it'], ['en', 'If I send you the draft, you correct it'],
     ['ar', 'أنا أنتظر الرسومات'], ['ar', 'قلت لك أرسل الرسومات'], ['ar', 'أنا أبغى الرسومات'], ['ur', 'میں انتظار کروں گا'], ['ur', 'میں مصروف ہوں، نقشے لے آئیں'], ['ur-Latn', 'aap naqshay bhejenge'],
+]);
+
+it('is sure of a weekday or a bare day only when one single thing is still to come', function (string $lang, string $said, array $near, bool $isSure) {
+    $days = PossibleDays::in($said, 0, mb_strlen($said), $lang, '2027-01-05', $near);
+
+    expect(count($days) === 1)->toBe($isSure);
+})->with([
+    ['en', 'I will bring the drawings on Friday', [], true], ['en', "Okay, we'll bring it on Friday.", [], true], ['en', 'We meet on Friday', [], true], ['en', 'Friday the 15th', [], true], ['en', 'We open on 15 January', [], true],
+    ['ar', 'راح أجيب الرسومات يوم الجمعة', [], true], ['ar', 'طيب، بأرسل الرسومات يوم الجمعة', [], true], ['ur', 'میں جمعے کو نقشے بھیج دوں گا', [], true], ['ur-Latn', 'main jumay ko naqshay bhej dunga', [], true],
+    // What was, with verbs that stand in no list.
+    ['en', 'We tiled the floor on Friday', [], false], ['en', 'They closed the road on Friday', [], false], ['en', 'We hung it on the 3rd', [], false], ['ar', 'لصقنا الورق يوم الجمعة', [], false], ['ar', 'بنينا الجدار يوم الجمعة', [], false],
+    ['ur', 'جمعے کو کام ختم ہوا', [], false], ['ur-Latn', 'jumay ko kaam khatam hua', [], false],
+    // Two things in one sentence.
+    ['en', 'We tiled it on Friday, I will send the bill', [], false], ['en', 'I put it there on Friday', [], false],
+    // Somebody near speaks of another week or month.
+    ['en', 'I will bring the drawings on Friday', ['Not this one, the week after.'], false], ['en', 'I will bring the drawings on the 12th', ['In three months?'], false], ['en', 'I will bring the drawings the following Friday', [], false],
+    ['ar', 'راح أجيب الرسومات الجمعة', ['الأسبوع اللي بعده؟'], false], ['ur', 'میں جمعے کو نقشے بھیج دوں گا', ['آنے والے ہفتے؟'], false], ['ur-Latn', 'main jumay ko bhej dunga', ['us ke baad wale hafte'], false],
+]);
+
+it('gives nobody a name in a sentence that says two things', function (string $lang, string $said) {
+    expect(WhoDoes::isSpeaker($said, $lang))->toBeFalse();
+})->with([
+    ['en', 'I will pay it, your office will bring the drawings'], ['en', 'I will pay it your office brings the drawings'], ['en', 'I bring the frame, okay you hang it'], ['en', 'I will let you bring it'],
+    ['ar', 'بدفع لك وتجيب الرسومات'], ['ar', 'أنا متأكد أنك تجيب الرسومات'], ['ur', 'میں پیسے دوں گا اور نقشے بھیج دینا'], ['ur', 'میں پیسے دوں گا نقشے بھیج دینا'], ['ur-Latn', 'main paise dunga aur naqshay bhej dena'],
 ]);

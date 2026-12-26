@@ -53,7 +53,7 @@ final class PointGate
             if (($ordered[$ref] ?? false) === true) {
                 return [Problem::Order];
             }
-            $one = isset($call['lines'][$ref]) ? self::quoted($ref, $call['lines'][$ref], $quote, $call['day'], ! isset($ordered[$ref]), self::before($call['lines'], (string) $ref)) : Problem::NoQuote;
+            $one = isset($call['lines'][$ref]) ? self::quoted($ref, $call['lines'][$ref], $quote, $call['day'], ! isset($ordered[$ref]), self::near($call['lines'], (string) $ref)) : Problem::NoQuote;
             if ($one instanceof Problem) {
                 return [$one];
             }
@@ -109,16 +109,19 @@ final class PointGate
     }
 
     /**
-     * The few lines before a line, for PossibleDays.
+     * The few lines around a line, for PossibleDays.
      *
      * @param  array<string, array{side: string|null, lang: string, text: string, red?: bool}>  $lines  in the order of the call
      * @return list<string>
      */
-    public static function before(array $lines, string $ref): array
+    public static function near(array $lines, string $ref): array
     {
         $at = array_search($ref, array_map(strval(...), array_keys($lines)), true);
+        if ($at === false) {
+            return [];
+        }
 
-        return $at === false ? [] : array_column(array_slice($lines, max(0, $at - PossibleDays::LINES), min($at, PossibleDays::LINES)), 'text');
+        return array_column([...array_slice($lines, max(0, $at - PossibleDays::LINES), min($at, PossibleDays::LINES)), ...array_slice($lines, $at + 1, PossibleDays::LINES)], 'text');
     }
 
     /**
@@ -127,10 +130,10 @@ final class PointGate
      *
      * @param  array{side: string|null, lang: string, text: string, red?: bool}  $line
      * @param  bool  $counts  a yes in it is a yes to the point, and not to an order right before it
-     * @param  list<string>  $before  the lines before it, for its day
+     * @param  list<string>  $near  the lines around it, for its day
      * @return Quoted|Problem
      */
-    private static function quoted(string $ref, array $line, string $quote, string $callDay, bool $counts, array $before): array|Problem
+    private static function quoted(string $ref, array $line, string $quote, string $callDay, bool $counts, array $near): array|Problem
     {
         $text = Said::squeezed($line['text']);
         $lang = Said::language($line['text'], $line['lang']);
@@ -144,7 +147,7 @@ final class PointGate
         if (count(array_unique($values)) > 1) {
             return Problem::Unsure; // "5,000 riyals, or 5,000 dollars", and only "5,000" was copied
         }
-        $days = array_map(static fn (Span $place): array => PossibleDays::in($text, $place->from, $place->to, $lang, $callDay, $before), $places);
+        $days = array_map(static fn (Span $place): array => PossibleDays::in($text, $place->from, $place->to, $lang, $callDay, $near), $places);
         $own = $places[0]->text();
 
         return [
@@ -187,8 +190,8 @@ final class PointGate
             $days = array_values(array_unique(array_merge(...array_column($said, 'days'))));
             if (! in_array($value['date'], $days, true)) {
                 $out[] = Problem::OtherDay;
-            } elseif (count($days) > 1) {
-                $out[] = Problem::TwoDays;
+            } elseif (count($said[0]['days']) > 1 || array_any($said, static fn (array $one): bool => $one['days'] !== [] && ! in_array($value['date'], $one['days'], true))) {
+                $out[] = Problem::TwoDays; // "Yes, Thursday" says no other day than the sentence before it
             }
         }
 
@@ -302,7 +305,7 @@ final class PointGate
 
         return ($one['answer'] === 'yes' && $one['counts']) || match (true) {
             isset($value['money'], $value['unit']) => array_any($one['facts'], static fn (Fact $fact): bool => ($fact->kind === 'amount' || ($isFirst && $fact->kind === 'number')) && self::isMoney($fact, $value['money'], $value['unit'])),
-            isset($value['date']) => $isFirst || $one['days'] === [$value['date']],
+            isset($value['date']) => $isFirst || in_array($value['date'], $one['days'], true),
             default => $isFirst,
         };
     }

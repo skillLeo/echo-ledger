@@ -300,36 +300,6 @@
    "gaye"
   ]
  },
- "day_ahead": {
-  "about": "And these say that it is still to come: \"I told you that I will send it on Monday\".",
-  "en": [
-   "will",
-   "i'll",
-   "we'll",
-   "you'll",
-   "he'll",
-   "she'll",
-   "they'll",
-   "it'll",
-   "going to",
-   "shall"
-  ],
-  "ar": [
-   "راح",
-   "رح",
-   "سوف"
-  ],
-  "ur": [
-   "گا",
-   "گی",
-   "گے"
-  ],
-  "ur-Latn": [
-   "ga",
-   "gi",
-   "ge"
-  ]
- },
  "from_now": {
   "about": "Right in front of \"two weeks\", in Urdu behind it, they count from the day of the call.",
   "en": [
@@ -431,8 +401,7 @@
    "refund",
    "invoice",
    "quote",
-   "go",
-   "let"
+   "go"
   ]
  },
  "you_do": {
@@ -612,5 +581,66 @@
   "EG": "EGP",
   "JO": "JOD",
   "IQ": "IQD"
+ },
+ "day_near": {
+  "about": "Parts of words that speak of another week or month, or of before and after. One of them near a day that has no month, and the owner is asked. In doubt add one.",
+  "en": [
+   "week",
+   "month",
+   "year",
+   "fortnight",
+   "after",
+   "before",
+   "following",
+   "next",
+   "later",
+   "earlier",
+   "other"
+  ],
+  "ar": [
+   "بعد",
+   "عقب",
+   "قبل",
+   "أسبوع",
+   "اسبوع",
+   "أسابيع",
+   "اسابيع",
+   "شهر",
+   "شهور",
+   "قادم",
+   "جاي",
+   "ياي",
+   "مقبل",
+   "ثاني",
+   "تالي",
+   "سنة"
+  ],
+  "ur": [
+   "ہفت",
+   "مہین",
+   "ماہ",
+   "بعد",
+   "پہلے",
+   "اگل",
+   "آنے وال",
+   "آئندہ",
+   "دوسر",
+   "سال"
+  ],
+  "ur-Latn": [
+   "haft",
+   "mahin",
+   "maah",
+   "baad",
+   "pehl",
+   "pahl",
+   "agl",
+   "aane wal",
+   "aainda",
+   "ainda",
+   "doosr",
+   "dusr",
+   "saal"
+  ]
  }
 }

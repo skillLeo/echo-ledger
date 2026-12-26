@@ -8,6 +8,7 @@ use App\Services\Madad\Facts\Sentences;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Text;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -20,6 +21,8 @@ use DateTimeZone;
  */
 final class PossibleDays
 {
+    private static ?string $near = null;
+
     private const WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
     private const NEAR = ['today', 'tomorrow', 'day after tomorrow'];
@@ -27,18 +30,24 @@ final class PossibleDays
     /** "Monday, the 18th": a weekday and a date with no more than this between them are one day. */
     private const APART = 6;
 
-    /** So many lines before it can say which week or month is meant. */
+    /** So many lines before a day and behind it can say which week or month is meant. */
     public const LINES = 3;
+
+    /** The 4th of January, said on the 5th: it can be the one that was. */
+    private const FAR = 240;
 
     /**
      * The same for a piece [$from, $to) of a line of the call. "Thursday" can be cut out of "before Thursday", "next Thursday" or
-     * "Thursday, 14 January", so the words around the piece are read with it. What the rest of the line and the lines before say about
-     * the week or the month makes a question of it: "Next month then?" "Yes, on the 12th".
+     * "Thursday, 14 January", so the words around the piece are read with it.
      *
-     * @param  list<string>  $before  the lines before it, the last one last
+     * A weekday or "the 12th" without its month is one day only when its sentence says one single thing that is still to come, and
+     * nothing near it speaks of a week, a month, before or after. Else the days that it can be: "we painted it on Monday", "Next month
+     * then?" "Yes, on the 12th". No list of words knows every verb, so this does not look for what was; it looks for what will be.
+     *
+     * @param  list<string>  $near  the lines around it
      * @return list<string>
      */
-    public static function in(string $line, int $from, int $to, string $lang, string $callDay, array $before = []): array
+    public static function in(string $line, int $from, int $to, string $lang, string $callDay, array $near = []): array
     {
         $lang = Said::language($line, $lang);
         $days = array_values(array_filter(KeyFacts::read($line, $lang), static fn (Fact $fact): bool => in_array($fact->kind, ['weekday', 'date'], true)));
@@ -51,16 +60,21 @@ final class PossibleDays
         }
         [$start, $end] = Sentences::around($line, $from, $to, clauses: true);
 
-        return self::of(mb_substr($line, $start, $end - $start, 'UTF-8'), $lang, $callDay, [$from - $start, $to - $start], [...array_slice($before, -self::LINES), mb_substr($line, 0, $start, 'UTF-8'), mb_substr($line, $end, null, 'UTF-8')]);
+        [$first, $last] = Sentences::around($line, $from, $to, clauses: false);
+
+        return self::of(mb_substr($line, $start, $end - $start, 'UTF-8'), $lang, $callDay, [$from - $start, $to - $start], [...$near, mb_substr($line, 0, $start, 'UTF-8'), mb_substr($line, $end, null, 'UTF-8')],
+            isAhead: self::isAhead(mb_substr($line, $first, $last - $first, 'UTF-8'), $lang), isAlone: ! array_any([...$near, $line], self::speaksOfOthers(...)));
     }
 
     /**
      * @param  string  $callDay  the day of the call where the speaker was: 2027-01-05
      * @param  array{0: int, 1: int}|null  $piece  only a day that stands here is meant; the rest of the text says how
      * @param  list<string>  $near  what else was said around it
+     * @param  bool  $isAhead  it is known to be still to come
+     * @param  bool  $isAlone  no other week or month is spoken of
      * @return list<string>
      */
-    public static function of(string $text, string $lang, string $callDay, ?array $piece = null, array $near = []): array
+    public static function of(string $text, string $lang, string $callDay, ?array $piece = null, array $near = [], bool $isAhead = true, bool $isAlone = true): array
     {
         $lang = Said::language($text, $lang);
         $all = KeyFacts::read($text, $lang);
@@ -74,7 +88,7 @@ final class PossibleDays
         if (self::isMoved($text, $lang, $all) || count($months) > 1) {
             return [];
         }
-        $isOver = self::isOver($text, $lang);
+        $isOver = ! $isAhead || self::isOver($text, $lang);
         $month = in_array('next month', $dayWords, true) ? self::plus($call->modify('first day of this month'), 31) : null;
         $weekdays = array_values(array_filter(array_map(static fn (Fact $fact): int|false => $fact->kind === 'weekday' ? array_search($fact->value, self::WEEK, true) : false, $facts), is_int(...)));
         $dates = array_values(array_filter($facts, static fn (Fact $fact): bool => $fact->kind === 'date'));
@@ -93,11 +107,20 @@ final class PossibleDays
                 continue;
             }
             $found[] = $is;
+            if ($named !== '' && $date->unit === null && $piece !== null && $is > self::plus($call, self::FAR)) {
+                $found[] = self::last($call, (int) $day, (int) $named) ?? $is;
+            }
+            if ($isOpen && in_array(self::weekday($is), $weekdays, true)) {
+                continue; // "Thursday the 14th": the two say the same day
+            }
+            if ($isOpen && ! $isAlone && $others['months'] === []) {
+                $found[] = self::ofMonth($is->modify('first day of next month'), (int) $day) ?? $is;
+            }
             if ($isOpen) {
                 array_push($found, ...array_filter(array_map(static fn (DateTimeImmutable $month): ?DateTimeImmutable => self::ofMonth($month, (int) $day), $others['months'])));
             }
-            if ($isOver && $date->unit === null && $is > $call) {
-                $found[] = self::last($call, (int) $day, $named === '' ? $months[0] ?? null : (int) $named) ?? $is;
+            if ($isOpen && $isOver && $is > $call) {
+                $found[] = self::last($call, (int) $day, null) ?? $is;
             }
             if ($weekdays !== [] && ! in_array(self::weekday($is), $weekdays, true)) { // "Monday the seventeenth", and the 17th is a Sunday
                 array_push($found, ...array_map(static fn (int $weekday): DateTimeImmutable => self::plus($is, self::mod($weekday - self::weekday($is) + 3, 7) - 3), $weekdays));
@@ -119,10 +142,10 @@ final class PossibleDays
             foreach ($weekdays as $weekday) {
                 $ahead = self::mod($weekday - self::weekday($call), 7);
                 $found[] = self::plus($call, $ahead);
-                if ($ahead === 0 || $saysNext) {
+                if ($ahead === 0 || $saysNext || (! $isAlone && $others['weeks'] === [])) {
                     $found[] = self::plus($call, $ahead + 7);
                 }
-                if ($isOver) {
+                if ($isOver && ! $saysNext) {
                     $found[] = self::plus($call, $ahead - 7);
                 }
                 array_push($found, ...array_map(static fn (int $weeks): DateTimeImmutable => self::plus($call, $ahead + 7 * $weeks), $others['weeks']));
@@ -198,7 +221,39 @@ final class PossibleDays
             return $which === 'yesterday' || ($which === null && (DraftWords::has('day_over', $text, $lang) || Words::has('has_done', $text, $lang)));
         }
 
-        return (DraftWords::has('day_over', $text, $lang) || Words::has('past', $text, $lang) || Words::has('has_done', $text, $lang)) && ! DraftWords::has('day_ahead', $text, $lang);
+        return DraftWords::has('day_over', $text, $lang) || Words::has('past', $text, $lang) || Words::has('has_done', $text, $lang);
+    }
+
+    /** The sentence says one single thing, and that it is still to come. */
+    private static function isAhead(string $sentence, string $lang): bool
+    {
+        $one = OneThing::in($sentence, $lang);
+        if ($one === null || self::isOver($sentence, $lang)) {
+            return false;
+        }
+        $s = Text::SPACE;
+
+        return preg_match("/(?<!\p{L})(?:will|shall|going to|\p{L}+'ll)(?!\p{L})/ui", $one) === 1 || KeyFacts::whichDay($sentence, $lang) === 'tomorrow'
+            // I send, we meet: a verb that has the same form for what was ("I put it there") says nothing.
+            || (preg_match("/(?<!\p{L})(?:I|we){$s}+(?!(?:put|set|cut){$s})\p{L}+/ui", $one) === 1 && $lang === 'en' && WhoDoes::saysI($one))
+            // راح أرسل, سأرسل, بأرسل, بنرسل; and بنينا is "we built"
+            || preg_match("/(?<!\p{L})(?:(?:راح|رح|سوف){$s}+[أاني]\p{L}{2,}|سأ\p{L}{3,}|سن\p{L}{3,}|بأ\p{L}{3,}|بن\p{L}{3,})(?<!نا|ت|ته|تها|وات|تين|وية|ية)(?!\p{L})/u", $one) === 1;
+    }
+
+    /** Whether a line speaks of another week or month, or of before and after. الخميس القادم alone is the coming one. */
+    private static function speaksOfOthers(string $line): bool
+    {
+        $lang = Said::language($line, null);
+        foreach (KeyFacts::read($line, $lang) as $fact) {
+            if ($fact->kind === 'weekday') { // ہفتے is a Saturday too
+                $line = mb_substr($line, 0, $fact->start, 'UTF-8').str_repeat('_', $fact->end - $fact->start).mb_substr($line, $fact->end, null, 'UTF-8');
+            }
+        }
+        $line = preg_replace('/_'.Text::SPACE.'+(?:القادم|الجاي|الياي|المقبل)(?!\p{L})/u', '_', $line) ?? $line;
+        self::$near ??= '/(?<!\p{L})(?:'.implode('|', array_map(preg_quote(...), [...DraftWords::list('day_near', 'en'), ...DraftWords::list('day_near', 'ur'), ...DraftWords::list('day_near', 'ur-Latn')])).')|'
+            .implode('|', array_map(preg_quote(...), DraftWords::list('day_near', 'ar'))).'/ui';
+
+        return preg_match(self::$near, $line) === 1;
     }
 
     /**
