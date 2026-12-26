@@ -1885,6 +1885,32 @@ async fn a_piece_of_another_number_at_the_edge_of_the_line_is_no_yes() {
         ("en", "It takes 2 hours now.", "2", "It takes 2 hours and a half now."),
         ("ar", "المدة 2 سنة.", "2", "المدة 2 سنة ونصف."),
         ("ur", "مدت 1 سال ہے۔", "1", "مدت 1 سال اور آدھا ہے۔"),
+        // More words between the two.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and then 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and uh 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and also 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and another 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and I think 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams only and 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and on top of that 900."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams for you all and then 900."),
+        ("en", "The price is 5000.", "5000.", "The price is 5000 UAE dirhams and 900."),
+        ("en", "The price is 5000.", "5000.", "The price is 5000 and then 900 dirhams."),
+        ("en", "900 dirhams is the price.", "900", "5000 and then 900 dirhams is the price."),
+        ("en", "It takes 1 year.", "1", "It takes 1 year and about 6 months."),
+        ("en", "It takes 2 hours.", "2", "It takes 2 hours and maybe 30 minutes."),
+        ("en", "I can wait 6 years.", "6", "I can wait 6 years and about a half for the money."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم و بعدين 900."),
+        ("ar", "السعر 5000 درهم.", "5000", "السعر 5000 درهم وفوق هذا 900."),
+        ("ar", "المدة 2 سنة.", "2", "المدة 2 سنة وحوالي 6 أشهر."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے اور پھر 900 ہے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور پھر 900۔"),
+        ("ur", "مدت 1 سال ہے۔", "1", "مدت 1 سال اور تقریباً 6 مہینے ہے۔"),
+        // The second one has a coin of its own, also a small one or one that the engine wrote badly.
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 50 fils."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 900 durhams."),
+        ("en", "The price is 5000 dirhams.", "5000", "The price is 5000 dirhams and 9 durhams."),
+        ("ur", "مرمت پر 5000 روپے ہے۔", "5000", "مرمت پر 5000 روپے اور 9 لگیں گے۔"),
         // Hundreds, and then tens of something.
         ("en", "It takes 100 now.", "100", "It takes 100 and 20 days now."),
         ("ar", "المدة 20 سنة.", "20", "المدة 5 و20 سنة."),
@@ -1935,14 +1961,47 @@ async fn other_words_beside_a_number_take_no_yes_away() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Another number right beside it that no ear has is no yes, also when it counts something else: nobody can be sure of that.
+/// A number beside it that counts something else for sure is no piece of it: the yes stays.
+#[tokio::test(start_paused = true)]
+async fn a_number_with_its_own_thing_takes_no_yes_away() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third) in [
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals for 12 months."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals in 3 parts."),
+        ("en", "The price is 5000.", "5000.", "The price is 5000 for 12 months."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 3 shops."),
+        ("en", "The price is 5000 now.", "5000", "The price is 5000 and 3 shops are ready now."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 6 months are free."),
+        ("en", "The price is 5000 riyals now.", "5000", "The price is 5000 riyals now, 2 people signed."),
+        ("en", "We meet at 5 pm.", "5", "We meet at 5 pm for 2 hours."),
+        ("en", "We come on March 15.", "15", "We come on March 15 for 2 days."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال كل 3 أشهر."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال لمدة 12 شهر."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال و3 محلات جاهزة."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اور 3 دکانیں تیار ہیں۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے 12 مہینے کے لیے۔"),
+        // Small words that are numbers too: "for this very reason", "no problem", "so".
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے اسی لیے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے نو پرابلم۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 5000 روپے ہے۔ سو ہم کل آئیں گے۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "ہاں جی سو قیمت 5000 روپے ہے۔"),
+        ("ur-Latn", "Qeemat 5000 rupay hai.", "5000", "Qeemat 5000 rupay hai do din baad."),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            let end = the_end(lang, (line, unsure, sound), line, third, late).await;
+            if end.was_red || end.states.iter().any(|state| state != "clear") {
+                wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Another number right beside it that no ear has is no yes when nobody can be sure that it counts something else: "900 and 2 months" may be 902.
 #[tokio::test(start_paused = true)]
 async fn another_number_beside_it_that_no_ear_has_is_no_yes() {
     let mut wrong = Vec::new();
     for (lang, line, unsure, third) in [
-        ("en", "The price is 5000 now.", "5000", "The price is 5000 and 3 shops are ready now."),
-        ("en", "The price is 5000 riyals.", "5000", "The price is 5000 riyals and 6 months are free."),
-        ("ar", "السعر 5000 ريال.", "5000", "السعر 5000 ريال و3 محلات جاهزة."),
         ("ar", "الإيجار 4000 ريال.", "4000", "الإيجار 4000 ريال وعندنا 2 محل جاهز."),
         ("en", "The rent is 900.", "900.", "The rent is 900 and 2 months are free."),
         ("en", "2 months are free.", "2", "The rent is 900 and 2 months are free."),
