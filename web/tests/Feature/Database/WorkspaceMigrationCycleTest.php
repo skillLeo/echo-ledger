@@ -2944,6 +2944,40 @@ it('adds the sentences before a call, none for every project, and takes them awa
     expect($schema->hasTable('client_sentences'))->toBeTrue();
 });
 
+/** A page after a call while it is prepared. */
+const CYCLE_PAGE_DRAFTS = '2027_03_17_000003_create_client_page_drafts_table';
+
+it('adds the pages in preparation, none for every call, and takes them away again keeping the call', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_DRAFTS)]);
+    expect($schema->hasTable('client_page_drafts'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $owner = ['workspace_id' => $workspace, 'user_id' => $user];
+    $new = fn (string $table, array $row): string => tap((string) Str::ulid(), fn (string $id) => $db->table($table)->insert(['id' => $id, ...$row, ...$owner, ...$made]));
+    $project = $new('clients', ['name' => 'Ahmed']);
+    [$gone, $stays] = array_map(fn (string $title): string => $new('capture_sessions', ['title' => $title, 'client_ref' => (string) Str::uuid(), 'client_id' => $project, 'started_at' => now(), 'source_device' => 'phone', 'source_app' => 'whatsapp', 'status' => 'completed']), ['one', 'two']);
+
+    cycleArtisan('migrate');
+    expect($db->table('client_page_drafts')->count())->toBe(0);
+
+    // One page for a call; it goes with the call.
+    $draft = fn (string $call): string => $new('client_page_drafts', ['client_id' => $project, 'capture_session_id' => $call, 'state' => 'waiting', 'languages' => 'en,ar', 'body' => str_repeat('x', 100_000), 'wanted_at' => now()]);
+    $draft($gone);
+    $draft($stays);
+    expect(fn () => $draft($stays))->toThrow(QueryException::class)
+        ->and(fn () => $draft((string) Str::ulid()))->toThrow(QueryException::class);
+    $db->table('capture_sessions')->where('id', $gone)->delete();
+    expect($db->table('client_page_drafts')->pluck('capture_session_id')->all())->toBe([$stays]);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_DRAFTS)]);
+    expect($schema->hasTable('client_page_drafts'))->toBeFalse()->and($db->table('capture_sessions')->pluck('title')->all())->toBe(['two']);
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
