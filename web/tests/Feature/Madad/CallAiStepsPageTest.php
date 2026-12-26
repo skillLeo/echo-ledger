@@ -11,6 +11,7 @@ use App\Services\Madad\Engines;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Toggle;
+use Illuminate\Support\Str;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 /*
@@ -244,10 +245,10 @@ it('says what happens at a limit, and counts what all limits together cost for o
     app(AiSteps::class)->set('first_look', true, 1200, 1000, 15, 0);
     $this->signInAsAdmin();
     $page = ($this->openPage)();
-    expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('together: US$5.25 for one call at the most. The kinds that are on now: US$0.15.');
+    expect(($this->text)($page))->toContain('it is quiet for the rest of that call')->toContain('together: US$8.60 for one call at the most. The kinds that are on now: US$0.15.');
 
     $page->fillForm(['asks' => ['first_look' => ['cents' => 1000], 'sentence' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
-    expect(($this->text)($page))->toContain('together: US$15.10 for one call at the most. The kinds that are on now: US$11.30.');
+    expect(($this->text)($page))->toContain('together: US$18.45 for one call at the most. The kinds that are on now: US$11.30.');
 });
 
 it('shows a kind whose saved number is out of its range as off, as calls have it, and says why', function (string $part, int $saved, string $id, string $name) {
@@ -279,6 +280,27 @@ it('says nothing of a range for a kind that is off anyway', function () {
     expect(($this->text)(($this->openPage)()->assertSetStrict('data.asks.first_look', ['on' => false, 'seconds' => 1.2, 'asks' => 1000, 'cents' => 15])))->not->toContain('out of its range');
 });
 
+it('says beside a kind which numbers are the usual ones when others are saved, also while it is off, and changes none by itself', function (string $locale) {
+    openEngines();
+    // As the reading of a finished call was saved before it got more room.
+    app(AiSteps::class)->set('after_call', false, 180_000, 3, 65, 0);
+    app(AiSteps::class)->set('first_look', true, ...[...array_values(app(AiSteps::class)->usual('first_look')), 0]);
+    $this->signInAsAdmin();
+    app()->setLocale($locale);
+    $says = __(CallAiSteps::USUAL, ['seconds' => '290', 'asks' => '40', 'cents' => '400']);
+    expect($says)->not->toMatch('/:[a-z]/')->toMatch($locale === 'ur' ? '/\p{Arabic}/u' : '/^Other numbers/');
+
+    $page = ($this->openPage)()->assertSetStrict('data.asks.after_call', ['on' => false, 'seconds' => 180.0, 'asks' => 3, 'cents' => 65]);
+    expect(substr_count(($this->text)($page), $says))->toBe(1)->and(substr_count(($this->text)($page), Str::before(__(CallAiSteps::USUAL), ':')))->toBe(1);
+
+    // Switched on as it stands, it keeps what was saved, and the page still says so.
+    $page->fillForm(['asks' => ['after_call' => ['on' => true]]])->call('save')->assertHasNoFormErrors();
+    expect(($this->row)('after_call'))->toMatchArray(['on' => true, 'timeout_ms' => 180_000, 'most_asks' => 3, 'most_cents' => 65])->and(($this->text)($page))->toContain($says);
+
+    $page->fillForm(['asks' => ['after_call' => ['seconds' => 290, 'asks' => 40, 'cents' => 400]]])->call('save')->assertHasNoFormErrors();
+    expect(($this->row)('after_call'))->toMatchArray(['on' => true, ...app(AiSteps::class)->usual('after_call')])->and(($this->text)($page))->not->toContain($says);
+})->with(['en', 'ur']);
+
 it('says what its limits do in Urdu too', function () {
     openEngines();
     app(SettingsRepository::class)->set('madad.ask.first_look', ['on' => true, 'timeout_ms' => 1200, 'most_asks' => 9_000, 'most_cents' => 15, 'by' => 0, 'at' => now()->toIso8601String()]);
@@ -286,7 +308,7 @@ it('says what its limits do in Urdu too', function () {
     app()->setLocale('ur');
     $text = ($this->text)(($this->openPage)());
 
-    $filled = ['all' => 'US$5.25', 'on' => 'US$0.00', 'fields' => 'Most questions in one call'];
+    $filled = ['all' => 'US$8.60', 'on' => 'US$0.00', 'fields' => 'Most questions in one call'];
     foreach (CallAiSteps::LIMITS as $sentence) {
         $said = __($sentence, $filled);
         expect($said)->toMatch('/\p{Arabic}/u')->not->toMatch('/:[a-z]/')->and($text)->toContain($said)->not->toContain(__($sentence, $filled, 'en'));

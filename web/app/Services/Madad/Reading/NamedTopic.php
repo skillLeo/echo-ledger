@@ -45,8 +45,9 @@ final readonly class NamedTopic
      * @param  string|null  $id  null: a new one
      * @param  array<string, string>  $names  by language
      * @param  array<string, list<string>>  $words  what people say for it, by language
+     * @param  bool  $isWork  it is work on what it is called: the "contract" of a translator is its translation
      */
-    private function __construct(public ?string $id, public string $kind, public array $names, public array $words) {}
+    private function __construct(public ?string $id, public string $kind, public array $names, public array $words, public bool $isWork = false) {}
 
     /** @param  TopicRow  $topic */
     public static function known(array $topic): self
@@ -72,6 +73,11 @@ final readonly class NamedTopic
         $said = self::said(array_values(array_filter([...array_values($kept), ...array_slice($words, 0, self::MAX_ASKED)], is_string(...))), $lines);
 
         return $kept === [] || $said === [] || ! in_array($kind, Gates::KINDS, true) ? null : new self(null, $kind, $kept, $said);
+    }
+
+    public function asWork(): self
+    {
+        return new self($this->id, $this->kind, $this->names, $this->words, true);
     }
 
     /** @return list<string> its names and the words for it, in every language */

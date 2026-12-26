@@ -1213,6 +1213,18 @@ transaction:
 Only then is the model asked, outside of the transaction. With its answer the real cost takes the place of the most. A question
 that was sent stays counted, also without an answer.
 
+**`after_call` counts in the books.** Only one job at a time reads a finished call or a paper, so nobody else can take the last
+place. Its count is the usage ledger: the questions of this call in the last 24 hours and what they cost, each booked at its most
+before it is sent. A question holds at most 200 lines. A longer call is read in parts, each saved by itself, and a part that was
+paid is not paid again. Of a paper only the one question is held against the two limits: its whole price was shown before, and
+somebody said yes to it. What may not be asked now waits, and no try is counted:
+
+| Reason | Why | Goes on |
+|---|---|---|
+| `key` | the kind or all of Madad in calls is switched off, or the company does not take our key | the night after it is on again, or with the next call of the project |
+| `money` | one of the two limits is reached, or the money of the month is used up | the same |
+| `busy` | the company told us to wait, or could not be reached | after 10 minutes |
+
 A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
 `after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
 

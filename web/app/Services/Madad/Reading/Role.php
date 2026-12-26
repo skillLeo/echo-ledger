@@ -21,4 +21,7 @@ enum Role
 
     /** It is left out: "without the app", "not the app". */
     case Not;
+
+    /** It only tells which one of another thing is meant: "the cable for the printer". */
+    case Which;
 }
