@@ -133,20 +133,26 @@ async fn all(gate: &Arc<Gate>, table: &Table, by: Claude, lanes: usize) -> Vec<O
             let Some(row) = table.rows.get(n) else { return asked };
             let case = format!("{} {}", by.name, text(row, "asks"));
             let one = async {
+                // First everything is asked and kept. Only then the six seconds are played, with the time each answer took: a new
+                // question waits for its turn at the gate, and that is no time of the product.
+                let mut at_last = None;
+                for _ in 0..TIMES {
+                    desk.begins(&case, 0, false);
+                    let last = came(row, &ask(&web, &base, table.search(row)).await);
+                    let got = desk.got().await?;
+                    if desk.anew.load(Ordering::SeqCst) == 0 {
+                        at_last = Some((last, got));
+                        break;
+                    }
+                }
+                let (at_last, got) = at_last.unwrap_or_else(|| panic!("{case}: every answer is in the file, and it still asks"));
                 desk.begins(&case, 0, true);
                 let began = Instant::now();
                 let live = came(row, &ask(&web, &base, table.search(row)).await);
                 let took_ms = u64::try_from(began.elapsed().as_millis()).expect("a short wait");
                 desk.got().await?;
-                for _ in 0..TIMES {
-                    desk.begins(&case, 0, false);
-                    let at_last = came(row, &ask(&web, &base, table.search(row)).await);
-                    let got = desk.got().await?;
-                    if desk.anew.load(Ordering::SeqCst) == 0 {
-                        return Some(Asked { live, took_ms, at_last, got });
-                    }
-                }
-                panic!("{case}: every answer is in the file, and it still asks");
+                assert_eq!(desk.anew.load(Ordering::SeqCst), 0, "{case}: the six seconds are played with kept answers only");
+                Some(Asked { live, took_ms, at_last, got })
             };
             asked.push((n, one.await));
         }

@@ -98,6 +98,21 @@ it('reads a paper with its picture to the end and counts its facts', function ()
     moreKeepsNoKey();
 });
 
+it('gives a table as the Excel file a project takes, with the head of its column at every price', function (): void {
+    mkdir($this->folder.'/sheets/open', 0o700, true);
+    file_put_contents($this->folder.'/sheets/open/paper-2.csv', "\u{FEFF}Work,Old price in riyals,New price in riyals\nWebsite,\"4,500\",\"5,000\"\n");
+    file_put_contents($this->folder.'/sheets/open/paper-2.json', json_encode(['id' => 'paper-2', 'source' => 'document', 'recording' => 'table', 'sheet' => 'Rates', 'language' => 'en', 'kind' => 'offer', 'title' => 'Prices',
+        'start' => '2026-08-12T09:00', 'currency' => 'SAR', 'client' => 'Cedar Lane', 'file' => 'paper-2.csv', 'people' => [], 'topics' => ['website' => ['names' => ['website']]], 'traps' => [],
+        'lines' => [['n' => 1, 'page' => 1, 'ref' => 'Rates!R1', 'who' => 'me', 'text' => 'Work | Old price | New price']], 'facts' => []]));
+
+    moreRuns()(['papers', '1.00'], MORE_KEY);
+    $kept = glob($this->folder.'/papers/answers/paper-2-*.json');
+    expect(moreSeen())->toHaveCount(1)->and($kept)->toHaveCount(1);
+    $asked = json_decode((string) file_get_contents($kept[0]), true)['question']['messages'][0]['content'];
+    expect($asked)->toContain('Rates!C2')->toContain('New price in riyals: 5,000')->not->toContain('Website,');
+    moreKeepsNoKey();
+});
+
 /** A question that is not a stream, with [$pictures] pictures of 300,000 letters. */
 function moreQuestion(int $pictures): Request
 {

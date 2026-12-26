@@ -19,6 +19,7 @@ use Anthropic\Client as Company;
 use App\Models\Client;
 use App\Models\ClientFact;
 use App\Models\User;
+use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\PopplerTool;
 use App\Services\Madad\AiSteps;
@@ -269,9 +270,36 @@ if ($what === 'before') {
 
 // ---- Papers ---------------------------------------------------------------------------------------------------------
 
-const KINDS = ['pdf' => 'application/pdf', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'csv' => 'text/csv'];
+const KINDS = ['pdf' => 'application/pdf', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => ClientWorkspace::XLSX];
 
 require "{$root}/web/tests/Feature/Madad/Support/paper_world.php";
+require_once "{$root}/web/tests/Unit/Madad/Support/office_files.php";
+
+/**
+ * A table of the sheets is a CSV. A project takes none (ClientWorkspace::FILE_TYPES), so it goes in as the Excel file it stands for: every
+ * cell with the words it shows.
+ */
+function excelOf(string $csv, string $name): string
+{
+    $file = fopen('php://memory', 'r+b');
+    fwrite($file, (string) preg_replace('/^\xEF\xBB\xBF/', '', $csv));
+    rewind($file);
+    $words = [];
+    $rows = '';
+    for ($row = 1; is_array($cells = fgetcsv($file, escape: '')); $row++) {
+        $all = '';
+        foreach ($cells as $n => $cell) {
+            if (trim((string) $cell) !== '') {
+                $all .= cellXml(chr(65 + $n).$row, count($words), type: 's');
+                $words[] = (string) $cell;
+            }
+        }
+        $rows .= "<row r=\"{$row}\">{$all}</row>";
+    }
+
+    return workbookFile([$name => "<sheetData>{$rows}</sheetData>"], '<cellXfs><xf numFmtId="0"/></cellXfs>', $words);
+}
+
 readingOn();
 app(CredentialVault::class)->put('anthropic', 'api_key', KeptAnswers::NO_KEY);
 $parts = ['model' => new ClaudeFactModel(app(CredentialVault::class), app(AiSteps::class), new Http(['handler' => $kept])),
@@ -284,6 +312,10 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $at) {
     }
     $kept->call = $sheet['id'];
     $bytes = (string) file_get_contents("{$folder}/open/{$sheet['file']}");
+    if (str_ends_with($sheet['file'], '.csv')) {
+        $bytes = excelOf($bytes, $sheet['sheet']);
+        $sheet['file'] = substr($sheet['file'], 0, -3).'xlsx';
+    }
     for ($try = 1, $isLate = true; $try <= 2 && $isLate; $try++) {
         $person = User::factory()->create(['timezone' => $sheet['tz'] ?? 'Asia/Riyadh']);
         $w = ['user' => $person, 'client' => Client::factory()->create(['user_id' => $person->id])->refresh()];
