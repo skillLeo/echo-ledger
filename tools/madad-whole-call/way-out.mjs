@@ -220,10 +220,15 @@ export class WayOut {
     delete headers['accept-encoding']; // what it used is read out of the answer
     const out = this.ask({ agent: this.#agent, rejectUnauthorized: true, host: place.host, port: 443, method: request.method, path: request.url, headers });
     answer.once('close', () => { if (!answer.writableFinished) out.destroy(); });
+    // Without a connection nothing left, so nobody can want money for it.
+    let connected = false;
+    out.once('socket', (socket) => {
+      if (!socket.connecting) connected = true; // one that is open since the question before
+      else socket.once(socket.encrypted ? 'secureConnect' : 'connect', () => { connected = true; });
+    });
     return new Promise((done) => {
-      out.once('error', ({ syscall }) => {
-        // Without a connection nothing left, so nobody can want money for it.
-        if (['getaddrinfo', 'connect'].includes(syscall)) row.usd = 0;
+      out.once('error', () => {
+        if (!connected) row.usd = 0;
         ended(row.status || 502);
         this.#refuse(answer, 502, `${place.host} did not answer`);
         done();

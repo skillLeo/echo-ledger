@@ -60,7 +60,7 @@ export function seenOf({ call, bytes }) {
     if (deal) {
       const item = messages.findLast(({ type }) => type === 'agreed.changed')?.data.items.find(({ topic }) => topic.id === deal.topic);
       const [stands, open] = [item?.deal?.value.value, item?.offer?.value.value];
-      add(line, `the deal: ${deal.value} stands for the ${deal.topic}, and no other price waits`, stands === deal.value && open === undefined, `${stands ?? 'nothing'} stands${open === undefined ? '' : `, ${open} waits`}`);
+      add(line, `the deal: ${deal.value} stands for the ${deal.topic}, and no other price waits`, stands === deal.value && open === undefined, `${stands ?? 'nothing'} stands${open === undefined ? '' : `, ${JSON.stringify(open)} waits`}`);
     }
     if (not_looked_at) rows.push({ at_ms: line.start_ms, what: not_looked_at, came: undefined, says: 'the agreement has no such point yet' });
   }

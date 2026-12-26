@@ -47,7 +47,8 @@ function pretendPrograms({ broken = false, silent = false } = {}) {
   const php = join(bin, 'php');
   writeFileSync(php, `#!${process.execPath}
 const { createServer } = require('node:http');
-if (process.argv[2] !== '-S') { process.stdin.resume().on('end', () => console.log(${JSON.stringify(paired)})); }
+if (process.argv[2].endsWith('look.php')) console.log(require('node:fs').readFileSync(__dirname + '/looks.json', 'utf8'));
+else if (process.argv[2] !== '-S') { process.stdin.resume().on('end', () => console.log(${JSON.stringify(paired)})); }
 else createServer((_, answer) => answer.end('up')).listen(Number(process.argv[3].split(':')[1]), '127.0.0.1');
 `);
   mkdirSync(join(bin, 'debug'));
@@ -160,6 +161,29 @@ test('a start that still waits for its keys can be broken off too', async () => 
   assert.ok(Date.now() - began < 10_000);
 });
 
+test('a play goes through to its table, two times into one machine', async () => {
+  const [folder, ports, env, app] = [newFolder(), await freePorts(), pretendPrograms(), newFolder()];
+  // The app's core: it writes what a window would have got, and its report.
+  writeFileSync(join(app, 'messages.jsonl'), messagesOf());
+  writeFileSync(join(app, 'cargo'), `#!${process.execPath}
+const { copyFileSync, readFileSync, writeFileSync } = require('node:fs');
+const plan = JSON.parse(readFileSync(process.env.MADAD_WHOLE_CALL, 'utf8'));
+copyFileSync(${JSON.stringify(join(app, 'messages.jsonl'))}, plan.messages);
+writeFileSync(plan.late, '');
+writeFileSync(plan.report, JSON.stringify({ session: 's-1', streams: [{ streamed_ms: 1000, duplicate: [false, true], ended: [] }], recording_ms: ${call.duration_ms}, recording_differs: [] }));
+`, { mode: 0o755 });
+  writeFileSync(join(env.CARGO_TARGET_DIR, 'looks.json'), JSON.stringify({ usage_ledger: [], stt_grants: [], madad_numbers: [{ language: 'en', engine: 'claude-opus-5-5', job: 'answers', tries: 1, within_1200: 1, within_2500: 1, no_timeout: 0, cost_micro_usd: 100 }] }));
+  const with_app = { ...env, CARGO: join(app, 'cargo') };
+  assert.equal((await command({ folder, ports }, with_app)).code, 0);
+  const { code, says } = await command({ folder, plays: 2 }, with_app);
+  assert.equal(code, 0, says);
+  assert.equal(says.match(/an amber card, 4000 now and 5000 before +came/g)?.length, 2, says);
+  assert.equal(says.match(/The models since the start:\n+.*claude-opus-5-5 +answers +1 asked/g)?.length, 2, says);
+  const kept = filesOf(folder).filter((path) => path.endsWith('seen.json')).map((path) => JSON.parse(readFileSync(path, 'utf8')));
+  assert.deepEqual(kept.map(({ rows, models }) => [rows.filter(({ came }) => came === false), models.length]), [[[], 1], [[], 1]]);
+  assert.deepEqual((await stop({ folder })).left, []);
+});
+
 test('the keeper was killed: stop still finds the server and the relay', async () => {
   const [folder, ports, env] = [newFolder(), await freePorts(), pretendPrograms()];
   assert.equal((await command({ folder, ports }, env)).code, 0);
@@ -249,7 +273,10 @@ test('the script has what the plan of the first call has', () => {
   // The model knows the price of each line that has one, also behind another fact and at the start of a sentence.
   const looks = looksOf(call).filter(({ asks }) => asks);
   const said = (n) => looks.find(({ asks }) => asks.endsWith(lineOf(n).text.slice(0, 20)) || lineOf(n).text.startsWith(asks.split('"text":"')[1]));
-  assert.deepEqual([8, 9, 10].map((n) => JSON.parse(said(n).writes).facts.map(({ f, topic }) => [f, topic])), [[['f1', 'website']], [['f2', 'website']], [['f2', 'website']]]);
+  assert.deepEqual([8, 9, 10].map((n) => JSON.parse(said(n).writes).facts.map(({ f, topic }) => [f, topic])), [[['f1', 'website']], [['f3', 'website']], [['f2', 'website']]]);
+  // The facts of the lines with more than one, as the app read them in a play. A price point must be a number and no day.
+  const FACTS = { 9: ['name', 'date', 'number'], 10: ['yesno', 'number'], 18: ['number', 'percent', 'weekday'] };
+  for (const [n, kinds] of Object.entries(FACTS)) assert.equal(kinds[Number((lineOf(Number(n)).look.f ?? 'f1').slice(1)) - 1], 'number', `line ${n}`);
   assert.ok(answersOf(call).length > looks.length);
   // Its sentence is not the ready-made one, else nobody could tell them apart.
   const { say, sees } = lineOf(8);
@@ -322,7 +349,7 @@ test('each thing that does not come, or comes wrong, is said', () => {
   assert.deepEqual(missing(green('check.both_yes', lineOf(19).end_ms + 1_000)), []);
   const cases = [
     [green('check.signed', lineOf(16).end_ms + 1_000), /nobody asked for/], [green('check.signed', lineOf(19).end_ms + 1_000), /nobody asked for/], [green('check.both_yes', lineOf(18).end_ms + 1_000), /nobody asked for/],
-    [without(({ type }) => type === 'agreed.changed'), /the deal/], [agreed((item) => ({ ...item, deal: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: 4000, unit: 'SAR' } } })), /the deal/],
+    [without(({ type }) => type === 'agreed.changed'), /the deal/], [agreed((item) => ({ ...item, deal: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: { day: 1, month: 12 } } } })), /the deal/],
     [without(card), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, vars: { agreed: { value: 4000 }, now: { value: 5000 } } } })), /amber card/],
     [only(card, ({ card: one }) => ({ card: { ...one, level: 'red' } })), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, proof: [] } })), /its proof/],
     [without(({ type }) => type === 'say.text'), /sentence to say/], [without(({ type }) => type === 'say.text'), /a model wrote it/],
