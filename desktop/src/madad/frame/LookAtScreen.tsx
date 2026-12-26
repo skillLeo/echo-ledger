@@ -51,6 +51,8 @@ export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onS
   const asks = step === "secret" || step === "unchecked";
   const canLook = step === "ready" || step === "pick";
   const isMine = privacy === "private";
+  // The picture goes and the look counts all the same, so it is said before the press and not only in the answer's place.
+  const unseen = !isMine && <p className="mdt-why">{w("look.answerPrivate")}</p>;
   const namesOne = windows ? windows !== "coming" && windows.length > 0 : state.window !== null;
   return (
     <ToolPage lang={lang} heading={w("bar.5")} onClose={onClose}>
@@ -60,6 +62,7 @@ export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onS
       {asks && (
         <>
           <p className="mdt-why" role="alert">{w(step === "secret" ? "look.secret" : "look.unchecked")}</p>
+          {unseen}
           <div className="mdt-two">
             <Act look="outlined" onPress={look.dontSend}>{w("look.dontSend")}</Act>
             <Act look="main" busy={look.isBusy} onPress={() => { if (!look.isBusy) void go(true); }}>{w("look.sendAnyway")}</Act>
@@ -86,6 +89,7 @@ export function LookPopUp({ lang, assistant, look, privacy, onClose, onSent, onS
       {canLook && namesOne && !isMine && <p className="mdt-quiet">{w("look.noTitles")}</p>}
       {look.why && !first && <p className="mdt-why" role="alert">{w(look.why, { assistant })}</p>}
       {step === "pick" && !windows && <Act look="main" onPress={look.choose}>{w("look.pick")}</Act>}
+      {step === "ready" && !windows && unseen}
       {step === "ready" && !windows && <Act look="main" icon="screen" busy={look.isBusy || look.seen?.stands === "looking"} onPress={() => { if (!look.isBusy) void go(false); }}>{w(look.isBusy ? "look.taking" : "look.go")}</Act>}
       {onShow && <Act look="outlined" onPress={onShow}>{w("look.show")}</Act>}
       {canLook && !windows && <p className="mdt-quiet">{w("look.about", { assistant })}{state.looks_left !== null && ` ${w("look.left", { count: String(state.looks_left) })}`}</p>}

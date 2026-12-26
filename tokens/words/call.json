@@ -3084,6 +3084,12 @@
       "ur": "دوسری ونڈوز کے عنوان صرف تب نظر آتے ہیں جب کال کی ونڈو نجی ہو۔",
       "note": "New text, not in the design: Look at screen: under the names of windows, where others may see this window"
     },
+    "look.answerPrivate": {
+      "en": "The answer is shown only in a private window. This window is not private now, and the look still counts.",
+      "ar": "تظهر الإجابة فقط في نافذة خاصة. هذه النافذة ليست خاصة الآن، وستُحتسب المرة رغم ذلك.",
+      "ur": "جواب صرف نجی ونڈو میں نظر آتا ہے۔ یہ ونڈو ابھی نجی نہیں، اور یہ باری پھر بھی گنی جائے گی۔",
+      "note": "New text, not in the design: Look at screen: over the button that sends the picture, while the answer could not be shown here"
+    },
     "look.noWindows": {
       "en": "No window can be picked now",
       "ar": "لا توجد نافذة يمكن اختيارها الآن",

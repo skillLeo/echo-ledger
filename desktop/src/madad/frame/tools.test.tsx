@@ -556,6 +556,40 @@ describe("the titles of other windows", () => {
   });
 });
 
+describe("a look whose answer could not be shown here", () => {
+  const ready: HelpState = { ...help, window: { kind: "window", app: "Mail", title: "Inbox" }, looks_left: 2 };
+  const draw = (lang: WindowLang, privacy: PrivacyKind, now: HelpState, more: Partial<LookAtScreen> = {}) =>
+    render(<LookPopUp lang={lang} assistant="Madad" look={lookOf(now, more)} privacy={privacy} onClose={nothing} onSent={nothing} onShow={nothing} />);
+  /** Every button that sends the picture. */
+  const sends: [string, HelpState, WordKey][] = [
+    ["ready", ready, "look.go"], ["a password", { ...ready, secret_pending: true }, "look.sendAnyway"], ["not checked", { ...ready, secret_pending: true, unread: true }, "look.sendAnyway"],
+  ];
+
+  it("says so before the press, over the button that sends the picture, and the press still works", () => {
+    for (const privacy of (Object.keys(PRIVACY) as PrivacyKind[])) for (const lang of ["en", "ar", "ur"] as const) for (const [name, now, button] of sends) {
+      const look = vi.fn(async () => true);
+      const { container, unmount } = draw(lang, privacy, now, { look });
+      const says = word("look.answerPrivate", lang);
+      const send = screen.getByRole("button", { name: word(button, lang) });
+      const line = [...container.querySelectorAll("p")].find((p) => p.textContent === says);
+      expect(Boolean(line), `${privacy} ${lang} ${name}`).toBe(privacy !== "private");
+      if (line) expect(line.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING, "it stands before the button").toBeTruthy();
+      fireEvent.click(send);
+      expect(look, `${privacy} ${lang} ${name}`).toHaveBeenCalledOnce();
+      unmount();
+    }
+  });
+
+  it("is not spoken of where no press can send a picture", () => {
+    const others: [HelpState, Partial<LookAtScreen>][] = [[{ ...ready, looks_left: 0 }, {}], [{ ...ready, on: false }, {}], [{ ...ready, window: null }, {}], [ready, { windows: [] }], [ready, { windows: "coming" }]];
+    for (const [now, more] of others) {
+      const { container, unmount } = draw("en", "visible", now, more);
+      expect(container.textContent).not.toContain(word("look.answerPrivate", "en"));
+      unmount();
+    }
+  });
+});
+
 describe("what stands in the way of a look", () => {
   const steps: [Partial<HelpState>, WordKey][] = [
     [{ session_id: null }, "look.noAssistant"], [{ supported: false }, "look.unavailable"], [{ on: false }, "look.off"], [{ permission: false }, "look.noPermission"],
