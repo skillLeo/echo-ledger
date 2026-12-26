@@ -435,6 +435,10 @@ it('keeps a phone open for 30 days that used the link, that phone and that link 
     [$name, $value] = [array_key_first($phone), current($phone)];
     [$until, $seal] = explode('.', $value);
     pageGet($james, cookies: [$name => ((int) $until + 9_999).'.'.$seal])->assertDontSee('5,000');
+    // What the phone keeps for his link, under the name of hers.
+    $hers = array_key_first(pageKept(pagePost($helen, ['answer' => 'digits', 'digits' => '1234'])->assertOk()));
+    expect($hers)->not->toBe($name);
+    pageGet($helen, cookies: [$hers => $value])->assertOk()->assertDontSee('5,000');
     $this->travel(1)->days();
     pageGet($james, cookies: $phone)->assertOk()->assertDontSee('5,000');
 });
