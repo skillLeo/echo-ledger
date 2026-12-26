@@ -688,20 +688,20 @@ describe('labels v2: suggested labels, the label editor, the limit and Undo (con
     });
 });
 
-describe('the ten Madad flags, which only the server reads (gt_ and md_)', function () {
-    $ten = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_ear2', 'md_check', 'md_people', 'md_agreed', 'md_page'];
+describe('the eleven Madad flags, which only the server reads (gt_ and md_)', function () {
+    $eleven = ['gt_captions', 'gt_doubt', 'gt_voice', 'gt_read_only', 'md_window', 'md_ear2', 'md_check', 'md_people', 'md_agreed', 'md_page', 'md_sign'];
 
-    it('starts every one off, turns each on by itself for the admin\'s lists or everyone, never opt-in', function () use ($ten) {
+    it('starts every one off, turns each on by itself for the admin\'s lists or everyone, never opt-in', function () use ($eleven) {
         [$listed, $other] = [Fx::user(), Fx::user()];
         $flags = app(InterfaceFlags::class);
-        $on = fn (User $person): array => array_values(array_filter($ten, fn (string $flag): bool => $flags->active($flag, $person)));
+        $on = fn (User $person): array => array_values(array_filter($eleven, fn (string $flag): bool => $flags->active($flag, $person)));
 
         expect([InterfaceFlags::GT_CAPTIONS, InterfaceFlags::GT_DOUBT, InterfaceFlags::GT_VOICE, InterfaceFlags::GT_READ_ONLY, InterfaceFlags::MD_WINDOW,
-            InterfaceFlags::MD_EAR2, InterfaceFlags::MD_CHECK, InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_AGREED, InterfaceFlags::MD_PAGE])->toBe($ten)
-            ->and(array_values(array_diff($ten, InterfaceFlags::SERVER_ONLY)))->toBe([])
-            ->and(array_values(array_intersect($ten, InterfaceFlags::names())))->toBe([])
+            InterfaceFlags::MD_EAR2, InterfaceFlags::MD_CHECK, InterfaceFlags::MD_PEOPLE, InterfaceFlags::MD_AGREED, InterfaceFlags::MD_PAGE, InterfaceFlags::MD_SIGN])->toBe($eleven)
+            ->and(array_values(array_diff($eleven, InterfaceFlags::SERVER_ONLY)))->toBe([])
+            ->and(array_values(array_intersect($eleven, InterfaceFlags::names())))->toBe([])
             ->and($on($listed))->toBe([]);
-        foreach ($ten as $flag) {
+        foreach ($eleven as $flag) {
             expect(InterfaceFlags::defaultAvailability($flag))->toBe('off', $flag)->and($flags->forEveryone($flag))->toBeFalse($flag);
 
             $flags->set($flag, false, 0, [], [$listed->id], 'opt_in');
@@ -714,35 +714,35 @@ describe('the ten Madad flags, which only the server reads (gt_ and md_)', funct
         }
     });
 
-    it('never sends one to the apps, not even with all ten on for everyone', function () use ($ten) {
+    it('never sends one to the apps, not even with all ten on for everyone', function () use ($eleven) {
         $person = Fx::user();
         $api = $this->api(Fx::token(Fx::device($person, ['workspace_id' => $person->current_workspace_id])));
-        $expectNone = function () use ($api, $ten): void {
+        $expectNone = function () use ($api, $eleven): void {
             foreach ([$api->getJson('/api/config'), $api->getJson('/api/account/ui'), $api->putJson('/api/account/ui', ['design' => null])] as $answer) {
                 expect($answer->assertOk()->json('ui_flags'))->toBe(flagsWith());
-                foreach ($ten as $flag) {
+                foreach ($eleven as $flag) {
                     expect((string) $answer->getContent())->not->toContain($flag);
                 }
             }
         };
 
         $expectNone();
-        foreach ($ten as $flag) {
+        foreach ($eleven as $flag) {
             app(InterfaceFlags::class)->set($flag, true, 0, [], []);
         }
         $expectNone();
     });
 
-    it('lists each on the admin page with its own line, Off until the admin switches it on', function () use ($ten) {
+    it('lists each on the admin page with its own line, Off until the admin switches it on', function () use ($eleven) {
         Filament::setCurrentPanel('admin');
         $admin = User::factory()->create();
         $admin->forceFill(['is_super_admin' => true])->save();
         $person = Fx::user();
         $this->actingAs($admin, 'web');
-        $on = fn (): array => array_values(array_filter($ten, fn (string $flag): bool => app(InterfaceFlags::class)->active($flag, $person)));
+        $on = fn (): array => array_values(array_filter($eleven, fn (string $flag): bool => app(InterfaceFlags::class)->active($flag, $person)));
 
         $page = Livewire::test(InterfaceFlagsPage::class)->assertOk();
-        foreach ($ten as $flag) {
+        foreach ($eleven as $flag) {
             expect(InterfaceFlags::LABELS[$flag] ?? '')->toStartWith('Madad: ')->not->toContain('_');
             $page->assertSee($flag)->assertSee(InterfaceFlags::LABELS[$flag])->assertSet("data.{$flag}.availability", 'off');
         }

@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Device;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\PageLinks;
+use App\Services\Madad\Signing\SignSwitch;
+use App\Services\SettingsRepository;
+
+require_once dirname(__DIR__).'/Support/sign_world.php';
+
+// A page that James said yes to; and an agreement to sign from it that Khalid signed and sent. Both switches are on: the door shuts
+// for each of them alone (SignPageTest).
+$world = static function (Device $owner): array {
+    app(SettingsRepository::class)->set('mail.host', 'smtp.example.test');
+    pageSwitch(true);
+
+    return signWorld(user: $owner->user()->firstOrFail());
+};
+$links = static function (Device $owner) use ($world): array {
+    madadFlag(SignSwitch::FLAG, true);
+    $w = $world($owner);
+    $id = signMade($w);
+    $w['door']->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    auth()->forgetGuards();
+    $made = [];
+    foreach (['ended' => ['ends_at' => now()->subSecond()], 'taken back' => ['withdrawn_at' => now()], 'right' => []] as $which => $state) {
+        ['link' => $link, 'url' => $url] = app(PageLinks::class)->make($id, $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id, 'james', '4711');
+        $link->update($state);
+        $made[$which] = basename($url);
+    }
+
+    return $made;
+};
+$page = ['flag' => SignSwitch::FLAG, 'answer' => 200];
+
+return [
+    'madad.pages.sign' => ['method' => 'GET', ...$page, 'make' => fn (Device $owner): array => ['uri' => '/madad/pages/'.$world($owner)['page'].'/sign']],
+    // The step before the signature: it shows the paper, and nothing is saved.
+    'madad.pages.sign.press' => ['method' => 'POST', ...$page, 'make' => fn (Device $owner): array => ['uri' => '/madad/pages/'.$world($owner)['page'].'/sign', 'body' => ['do' => 'read', ...signTyped()]]],
+    'public.madad.sign' => ['method' => 'GET', ...$page, 'links' => $links],
+    // Without a word in it: nothing is signed, and the sheet says what is missing.
+    'public.madad.sign.press' => ['method' => 'POST', 'flag' => SignSwitch::FLAG, 'answer' => 422, 'links' => $links],
+];

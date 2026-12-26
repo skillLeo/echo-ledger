@@ -2635,6 +2635,51 @@ it('adds the PDFs of agreed pages, one for each version, and takes only that awa
     expect($db->table('client_agreement_papers')->count())->toBe(0);
 });
 
+/** What an agreement to sign was made from, its codes and its signatures (Madad). */
+const CYCLE_SIGNATURES = '2027_03_21_000001_an_agreement_keeps_its_signatures';
+
+it('adds the signatures of an agreement, one of each person for each version, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
+    cycleArtisan('migrate:fresh');
+    $everything = $tables();
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $agreement = (string) Str::ulid();
+    $ours = ['client_id' => $project, 'agreement_id' => $agreement, ...$owner, 'created_at' => now()];
+    $page = ['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, 'created_at' => now(), 'updated_at' => now()];
+    $signing = [...$ours, 'source_id' => (string) Str::ulid(), 'source_version' => 2, 'details' => 'sealed', 'mail' => 'sealed'];
+    $code = [...$ours, 'person' => 'james', 'mark' => str_repeat('a', 64), 'meant_for' => str_repeat('b', 64), 'ends_at' => now()];
+    $signature = [...$ours, 'person' => 'james', 'version' => 1, 'press' => str_repeat('c', 64), 'seal' => str_repeat('sealed', 20_000)];
+    $add = fn (string $table, array $row) => $db->table($table)->insert(['id' => (string) Str::ulid(), ...$row]);
+    $all = function () use ($add, $signing, $code, $signature): void {
+        $add('client_agreement_signings', $signing);
+        $add('client_agreement_codes', $code);
+        $add('client_agreement_signatures', $signature);
+    };
+    $db->table('client_agreements')->insert($page);
+    $all();
+    // One agreement is made from one page; nobody signs a version twice, and no press has two signatures. Codes can be many.
+    expect(fn () => $add('client_agreement_signings', $signing))->toThrow(QueryException::class)
+        ->and(fn () => $add('client_agreement_signatures', [...$signature, 'press' => str_repeat('e', 64)]))->toThrow(QueryException::class)
+        ->and(fn () => $add('client_agreement_signatures', [...$signature, 'version' => 2]))->toThrow(QueryException::class);
+    $add('client_agreement_signatures', [...$signature, 'version' => 2, 'press' => str_repeat('e', 64)]);
+    $add('client_agreement_codes', $code);
+    expect((int) $db->table('client_agreement_codes')->max('tries'))->toBe(0)->and(strlen((string) $db->table('client_agreement_signatures')->where('version', 1)->value('seal')))->toBe(120_000);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SIGNATURES)]);
+    expect(array_values(array_diff($everything, $tables())))->toEqualCanonicalizing(['client_agreement_codes', 'client_agreement_signatures', 'client_agreement_signings'])->and($db->table('client_agreements')->count())->toBe(1);
+
+    // They go with their agreement.
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($everything);
+    $all();
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    foreach (['client_agreement_codes', 'client_agreement_signatures', 'client_agreement_signings'] as $table) {
+        expect($db->table($table)->count())->toBe(0);
+    }
+});
+
 /** How the link of one person to a page after a call was sent (Madad). */
 const CYCLE_LINK_SENT = '2027_03_19_000001_a_link_knows_how_it_was_sent';
 

@@ -19,6 +19,9 @@ use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Signing\AgreementMaker;
+use App\Services\Madad\Signing\Handwriting;
+use App\Services\Madad\Signing\Wishes;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -198,6 +201,8 @@ const OWN_EXPORT_HAS = [
     'client_agreement_files' => ['projects/*/files/Plan of the shop xxx*x.txt', 'The door is on the left side'],
     'client_agreement_events' => ['projects/*/agreements.json', '"what": "sent"'],
     'client_agreement_papers' => ['projects/*/agreed/agreed-page-v1-*.pdf', '%PDF-'],
+    'client_agreement_signings' => ['projects/*/agreements.json', 'Harbor Foods Ltd'],
+    'client_agreement_signatures' => ['projects/*/agreements.json', '"known_by": "signed in"'],
     'assist_preps' => ['live-assist/preps.json', 'Interview'],
     'assist_prep_documents' => ['live-assist/preps.json', 'notes.pdf'],
     'assist_prep_items' => ['live-assist/get-ready.json', 'The job'],
@@ -225,7 +230,7 @@ const OWN_EXPORT_SHOWN_IN = [
 const OWN_EXPORT_NOT = [
     // What opens an account: keys and marks of a sign-in, nothing the person wrote.
     'signing in' => ['devices', 'device_pairing_codes', 'device_sign_in_codes', 'email_codes', 'password_reset_tokens', 'sessions', 'known_browsers', 'passkeys',
-        'personal_access_tokens', 'connected_apps', 'oauth_access_tokens', 'oauth_auth_codes', 'oauth_clients', 'oauth_refresh_tokens'],
+        'personal_access_tokens', 'client_agreement_codes', 'connected_apps', 'oauth_access_tokens', 'oauth_auth_codes', 'oauth_clients', 'oauth_refresh_tokens'],
     // Counts and orders, on the person's own pages about the plan.
     'plans, minutes and money' => ['usage_ledger', 'stt_grants', 'assist_uncharged', 'assist_prep_voice_counts', 'practice_speech_grants', 'madad_calls', 'trial_claims', 'upgrade_requests',
         'upgrade_request_proofs', 'freemius_licenses', 'promo_codes', 'promo_code_uses', 'user_addons', 'storage_addons', 'storage_bonuses'],
@@ -271,6 +276,10 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     $door->press($pageId, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
     $door->press($pageId, fn (Page $page, int $at) => $page->yes('james', $page->fingerprint(), 'James Carter', 'p1', $at));
     app(AgreedPapers::class)->make($pageId, $w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
+    // An agreement to sign that was made from that page.
+    $maker = AgreementMaker::of($pageId, (int) $w->project->workspace_id, $w->person);
+    $wishes = Wishes::of(['p' => ['khalid' => ['name' => 'Khalid Al Amri', 'city' => 'Riyadh'], 'james' => ['name' => 'James Carter', 'company' => 'Harbor Foods Ltd', 'city' => 'London']], 'mail' => 'james@harbor.example', 'std' => ['proof']], $maker->source, (string) $w->person->email, 'en');
+    $maker->sign($wishes, $maker->draft($wishes)->fingerprint(), Handwriting::typed('Khalid Al Amri'), str_repeat('a', 32), '203.0.113.7');
     $w->prep->forceFill(['client_id' => $w->project->id])->save();
     $w->prep->documents()->attach($w->file->id);
     // A file that the other person added to their changes on that page.
@@ -289,6 +298,7 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
         $found = array_filter($files, fn (string $text, string $file): bool => Str::is($name, $file) && str_contains($text, $words), ARRAY_FILTER_USE_BOTH);
         expect($found)->not->toBe([], "{$table}: “{$words}” is not in {$name}");
     }
+    expect(implode("\n", $files))->not->toContain('203.0.113.7');
     foreach (OWN_EXPORT_SHOWN_IN as $test) {
         expect(File::get(dirname(__DIR__).'/'.$test))->toContain('AccountExporter');
     }
