@@ -107,7 +107,8 @@
 
     <!-- Teach Madad: add -->
     <string name="md_pe_teach">Madad کو سکھائیں</string>
-    <string name="md_pe_teach_about">Madad کو %1$s کے بارے میں سکھائیں</string>
+    <!-- A title takes the direction of its first letter, and "Madad" is Latin. The name stands last, so a long one is what "…" shortens. -->
+    <string name="md_pe_teach_about">\u200FMadad کو سکھائیں: %1$s</string>
     <string name="md_pe_teach_once">یہ ایک بار کریں۔ اس کے بعد Madad ہر کال سے مزید سیکھتا ہے۔</string>
     <string name="md_pe_step_add">شامل کریں</string>
     <string name="md_pe_step_add_about">فائلیں، متن اور پہلے کی کالز</string>

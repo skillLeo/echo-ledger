@@ -166,7 +166,7 @@ function DealSoFar({ agreed: { items, state }, lang, name, digits, as }: { agree
     const good = state === "agreed";
     const values = items.flatMap((item) => tileOf(item, lang, name).value ?? []);
     return (
-      <p className="mds-line mdww-deal-line" data-good={good || undefined}>
+      <p className="mds-line mdww-deal-line" data-tone={good ? "good" : undefined}>
         <FrameIcon name={good ? "check" : "clock"} />
         <span>{word("L.deal", lang)}{values.map((value, n) => <span key={n}> · <bdi>{inDigits(value, lang, digits)}</bdi></span>)}</span>
       </p>

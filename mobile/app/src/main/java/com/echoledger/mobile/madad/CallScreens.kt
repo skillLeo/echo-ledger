@@ -107,7 +107,7 @@ internal fun CallScreen(
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val room = when {
                         largeLetters() -> maxHeight * HELP_SHARE_LARGE
-                        now.saysUnderCard -> maxOf(maxHeight * HELP_SHARE, maxHeight - newestRoom())
+                        now.saysUnderCard -> maxOf(maxHeight * HELP_SHARE_UNDER_CARD, maxHeight - newestRoom())
                         else -> maxHeight * HELP_SHARE
                     }
                     Column(Modifier.fillMaxSize()) {
@@ -142,7 +142,10 @@ private fun CallHead(state: CallState?, around: CallAround, actions: CallActions
             Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 val live = state?.state == "live"
                 // Beside the first row of the words, however many there are.
-                val row = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code).rowHeight()
+                val style = Letters.plain(words.code).of(EchoTokens.Phone.callStatus, words.code)
+                val row = with(LocalDensity.current) {
+                    if (style.lineHeight.isEm) style.fontSize.toDp() * style.lineHeight.value else style.lineHeight.toDp()
+                }
                 Box(Modifier.height(row), contentAlignment = Alignment.Center) {
                     val dot = if (live) app.record else app.textSecondary
                     Box(Modifier.size(EchoTokens.Component.statusDotSize).background(dot, CircleShape))
@@ -505,21 +508,23 @@ private const val HELP_SHARE = 0.66f
 /** A warning and what to say about it: the sentence is seen without a scroll, and the captions keep the newest line. */
 private val CallNow.saysUnderCard get() = card?.known == true && say?.text != null
 
-/** The big words of the newest line, three rows of them in our user's letters, with the place of its note and the edge under it. */
+/**
+ * The big words of the newest line, three rows of them in our user's letters, with the place of its note and the edge under
+ * it. The rows are measured, with something in them: over its first word and under its last one Nastaliq needs more room than
+ * its lines are high.
+ */
 @Composable
 private fun newestRoom(): Dp {
     val code = CallLook.words.code
-    val row = Letters.of(code).of(EchoTokens.Phone.callNewest, code).rowHeight()
-    return row * NEWEST_ROWS + EchoTokens.Phone.callNoteRoom + EchoTokens.Space.s8 + EchoTokens.Border.hairline
+    val style = Letters.of(code).of(EchoTokens.Phone.callNewest, code)
+    val rows = rememberTextMeasurer().measure(List(NEWEST_ROWS) { "0" }.joinToString("\n"), style).size.height
+    return with(LocalDensity.current) { rows.toDp() } + EchoTokens.Phone.callNoteRoom + EchoTokens.Space.s8 + EchoTokens.Border.hairline
 }
 
 private const val NEWEST_ROWS = 3
 
-/** How high one row of these words is. */
-@Composable
-private fun TextStyle.rowHeight(): Dp = with(LocalDensity.current) {
-    if (lineHeight.isEm) fontSize.toDp() * lineHeight.value else lineHeight.toDp()
-}
+/** Under a warning the newest line keeps its three rows, also in Nastaliq: only on a low screen the help takes some of them. */
+private const val HELP_SHARE_UNDER_CARD = 0.65f
 
 /** With the largest letters one sentence needs half of the room, and it is what the call is about. */
 private const val HELP_SHARE_LARGE = 0.5f

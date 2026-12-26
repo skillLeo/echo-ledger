@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FrameView } from "../frame";
 import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { AgreedItem, CallState, CheckCard, Fact, FinishedLine, Say } from "../store/events";
-import type { CallView } from "../store/lineStore";
+import { createLineStore, type CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
 import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
@@ -129,7 +129,7 @@ describe("while no card is open", () => {
         draw({ lang, as: "row", call: { state: change ? { ...state, ...change } : undefined } });
         const line = document.querySelector(".mds-row .mds-line")!;
         const isGood = key === "L.okQuiet";
-        expect([line.hasAttribute("data-good"), line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(isGood ? key : "switch.check", lang)]);
+        expect([line.getAttribute("data-tone") === "good", line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(isGood ? key : "switch.check", lang)]);
         fireEvent.click(document.querySelector(".mds-row button")!);
         expect(document.querySelector(".mds-over")!.textContent).toContain(word(key, lang));
         cleanup();
@@ -163,6 +163,85 @@ describe("while no card is open", () => {
       const said: AgreedItem = { id: "6", version: 1, topic: topic("Logo"), offer: { value: sar(900), by: "them", state: "proposed", proof: [] } };
       draw({ call: { state: nameless, agreed: { state: "draft", items: [items[1], said] } } });
       expect(screen.getAllByRole("listitem").map((tile) => tile.lastElementChild!.textContent)).toEqual(["The other side: 2,000 SAR", "The other side said"]);
+      cleanup();
+    }
+  });
+});
+
+describe("while a line of the call is still open", () => {
+  const SAID = "Fifteen percent, then the rest";
+  const line = (id: string, now: FinishedLine["state"], more: Partial<FinishedLine> = {}): FinishedLine => {
+    const [side, n] = [id.split("-")[0] as "me" | "them", Number(id.split("-")[1])];
+    const facts = now === "clear" ? [] : [{ id: `${id}/f1`, kind: "word", value: "fifteen", state: now, in_shown: [0, 7], in_heard: [0, 7], sound: [0, 400], ears: 1, readings: [], tries: 1 } as unknown as Fact];
+    return { id, side, n, rev: 1, state: now, start_ms: n * 1000, end_ms: n * 1000 + 900, lang: "en", ears: 1, heard: { text: SAID }, shown: { text: SAID, from: "ear1" }, facts, ...more };
+  };
+  const doubted = { lang: "ar", text: "خمسون بالمئة", state: "settled", doubt: [{ at: [0, 5] }] } as const;
+  const OPEN: [string, FinishedLine, WordKey][] = [
+    ["it is heard again", line("them-1", "checking"), "line.listening"],
+    ["its question is open and the card was put away", line("them-1", "ask"), "strip.unclear"],
+    ["a word stayed unclear", line("them-1", "unsure"), "strip.unclear"],
+    ["its translation says another value", line("them-1", "clear", { translation: doubted }), "strip.mayBeWrong"],
+    ["a price was heard once only", line("them-1", "not_checked"), "strip.someNotChecked"],
+    ["it was cut off, and nothing in it could be checked", line("them-1", "not_checked", { facts: [], cut: true }), "strip.someNotChecked"],
+  ];
+  const CALM: WordKey[] = ["L.okQuiet", "strip.notAll", ...new Set(OPEN.map(([, , key]) => key))];
+  /** A call as the window keeps it: its messages go through the real store. */
+  const heard = (...lines: FinishedLine[]) => {
+    const store = createLineStore();
+    let seq = 0;
+    const say = (now: FinishedLine) => store.push({ v: 1, call: "c", seq: ++seq, at_ms: seq * 1000, type: "line.settled", data: { line: now, changed: false } });
+    store.push({ v: 1, call: "c", seq: ++seq, at_ms: 1000, type: "call.state", data: { ...state, captions: "on" } });
+    lines.forEach(say);
+    return { store, say };
+  };
+  const says = (lang: WindowLang) => CALM.filter((key) => text().includes(word(key, lang)));
+
+  it("never says that nothing is to fix: it says what is open, also behind newer lines, until that line is clear", () => {
+    for (const [when, open, key] of OPEN) {
+      const { store, say } = heard(open, line("me-2", "clear"), line("them-3", "clear"));
+      for (const lang of LANGS) {
+        for (const as of ["cards", "stack", "row"] as const) {
+          draw({ lang, as, call: store.call() });
+          expect(says(lang), `${when}: ${lang} ${as}`).toEqual([key]);
+          expect(document.querySelector('[data-tone="good"]'), `${when}: no tick, ${lang} ${as}`).toBeNull();
+          if (as === "row") {
+            fireEvent.click(document.querySelector(".mds-row button")!);
+            expect(document.querySelector(".mds-over")!.textContent, `${when}: opened, ${lang}`).toContain(word(key, lang));
+          }
+          cleanup();
+        }
+      }
+      say(line("them-1", "clear", { rev: 2 }));
+      draw({ call: store.call() });
+      expect(says("en"), `${when}: it is clear now`).toEqual(["L.okQuiet"]);
+      cleanup();
+    }
+  });
+
+  it("says first what goes on now, and then what our user can look at", () => {
+    const { store, say } = heard(line("them-1", "not_checked"), line("them-2", "clear", { translation: doubted }), line("me-3", "unsure"), line("them-4", "checking"));
+    const said: WordKey[] = [];
+    for (const id of ["them-4", "me-3", "them-2", "them-1", ""]) {
+      draw({ call: store.call() });
+      said.push(...says("en"));
+      cleanup();
+      if (id) say(line(id, "clear", { rev: 2 }));
+    }
+    expect(said).toEqual(["line.listening", "strip.unclear", "strip.mayBeWrong", "strip.someNotChecked", "L.okQuiet"]);
+  });
+
+  it("keeps the deal so far beside it", () => {
+    const { store } = heard(line("them-1", "unsure"));
+    const items = [{ id: "a", version: 1, topic: { id: "a", names: { en: "Website", ar: "a", ur: "a" } }, deal: { value: { kind: "percent", value: 50 }, proof: [] } }] as unknown as AgreedItem[];
+    draw({ call: { ...store.call(), agreed: { state: "draft", items } } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(says("en")).toEqual(["strip.unclear"]);
+  });
+
+  it("does not promise anything while the captions do not come, and keeps the deal then too", () => {
+    for (const captions of ["reconnecting", "off"] as const) for (const lang of LANGS) for (const as of ["cards", "row"] as const) {
+      draw({ lang, as, call: { state: { ...state, captions } } });
+      expect(says(lang), `${captions} ${lang} ${as}`).toEqual(["strip.notAll"]);
       cleanup();
     }
   });
@@ -328,7 +407,7 @@ describe("the level and the switches", () => {
     const items = [{ id: "a", version: 1, topic: { id: "a", names: { en: "Website", ar: "a", ur: "a" } }, offer: { value: { kind: "percent", value: 50 }, by: "me", state: "proposed", proof: [] } }] as unknown as AgreedItem[];
     for (const said of ["draft", "waiting_them", "agreed"] as const) {
       const { container, unmount } = draw({ as: "row", call: { state: { ...state, state: "ended" }, agreed: { state: said, items } } });
-      expect(container.querySelector(".mds-line")!.hasAttribute("data-good"), said).toBe(said === "agreed");
+      expect(container.querySelector(".mds-line")!.getAttribute("data-tone") === "good", said).toBe(said === "agreed");
       unmount();
     }
   });
