@@ -50,6 +50,12 @@ pub(crate) enum List {
     AsksWhatWas,
     /// "you said", "wasn't it", اتفقنا, کہا تھا: a question about what was said, also with a "can" in it.
     AsksWhatWasSaid,
+    /// "you win", أقبل, "koi masla nahi": our user says yes to what they want. No other rule takes it for a yes.
+    OurYes,
+    /// "give", "keep", "that way", نسويه, دیتا: small words beside our own yes.
+    BesideOurYes,
+    /// "says", "gave me", مكتوب, یاد: a sentence that tells what was said or written.
+    Tells,
     /// "can", "what if", ممكن, سکتی: a question for something that is not agreed.
     AsksFor,
     /// "fair", "a lot", كثير, کافی: a "not" beside it only asks for his opinion.
@@ -118,7 +124,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 50] = [
+    pub const ALL: [List; 53] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -136,6 +142,9 @@ impl List {
         List::AsksFirst,
         List::AsksWhatWas,
         List::AsksWhatWasSaid,
+        List::OurYes,
+        List::BesideOurYes,
+        List::Tells,
         List::AsksFor,
         List::Judges,
         List::CallsYou,
@@ -190,6 +199,9 @@ impl List {
             List::AsksFirst => "asks_first",
             List::AsksWhatWas => "asks_what_was",
             List::AsksWhatWasSaid => "asks_what_was_said",
+            List::OurYes => "our_yes",
+            List::BesideOurYes => "beside_our_yes",
+            List::Tells => "tells",
             List::AsksFor => "asks_for",
             List::Judges => "judges",
             List::CallsYou => "calls_you",
@@ -283,6 +295,10 @@ fn lists(lang: &str) -> &'static HashMap<List, Phrases<&'static str>> {
                     for phrase in strings(&table["lists"][list.key()][writing]) {
                         if writing == lang || !not_in.contains(&phrase) {
                             phrases.put(&phrase, lang, false, writing);
+                        }
+                        // People write "kahe thay" and "kahe the". Alone it is the English word.
+                        if let Some(verb) = phrase.strip_suffix(" thay").filter(|_| writing == "ur-Latn") {
+                            phrases.put(&format!("{verb} the"), lang, false, writing);
                         }
                     }
                 }

@@ -7,6 +7,7 @@
 
 use std::ops::Range;
 
+use madad_core::text::Token;
 use madad_record::input::Reason;
 use madad_record::record::{Fact, Side, Worth};
 
@@ -133,7 +134,35 @@ pub(crate) fn is_asked_for(seen: &Seen, finding: &Finding) -> bool {
     let is_value = matches!(finding.what, What::Deal { .. } | What::SameCall { .. });
     let Some(fact) = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref()).filter(|_| is_value) else { return false };
     let number = &seen.places[fact];
-    seen.is_asked(number, seen.answer().is_some_and(|answer| answer.act == Act::Question)) && !is_about_what_was_said(seen, fact)
+    let is_question = seen.answer().is_some_and(|answer| answer.act == Act::Question) && !is_told(seen, number);
+    seen.is_asked(number, is_question) && !is_about_what_was_said(seen, fact)
+}
+
+/// "Your email says 4,000 for the website." The first look may call it a question, but the ear wrote a full stop behind it, a word in
+/// it tells what was said, and none asks, wants or judges. The full stop alone is not enough: an ear loses a question mark.
+fn is_told(seen: &Seen, number: &Range<usize>) -> bool {
+    const ASKS: [List; 7] = [List::Asks, List::AsksFor, List::AsksWhatWas, List::Judges, List::When, List::Condition, List::Maybe];
+    let Some(sentence) = seen.sentence_of(number.start).filter(|sentence| sentence.has_full_stop()) else { return false };
+    let holds = |lists: &[List]| words::places(lists, &seen.words, seen.lang).any(|at| sentence.words.contains(&at.start));
+    // "That's what you wrote" asks nothing with its "what".
+    let begins_to_ask = words::places(&[List::AsksFirst], &seen.words, seen.lang).any(|at| sentence.words.contains(&at.start) && seen.begins_a_part(at.start));
+    holds(&[List::Tells]) && !holds(&ASKS) && !begins_to_ask
+}
+
+/// The words about what was said, also with a "not" among them: "did you not say", "نہیں کہے تھے" and "کہے نہیں تھے".
+pub(crate) fn what_was_said(seen: &Seen) -> Vec<Range<usize>> {
+    let mut places: Vec<Range<usize>> = words::places(&[List::AsksWhatWasSaid], &seen.words, seen.lang).collect();
+    let (words, at) = seen.without_its_nots();
+    if words.len() < seen.words.len() {
+        places.extend(words::places(&[List::AsksWhatWasSaid], &words, seen.lang).map(|phrase| at[phrase.start]..at[phrase.end - 1] + 1));
+    }
+    places
+}
+
+/// Another company, another year. "You offered me 4,000" is about ours, though "offered me" alone is somebody else's price.
+pub(crate) fn is_elsewhere(seen: &Seen) -> bool {
+    let said = what_was_said(seen);
+    words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| !said.iter().any(|said| said.start < at.start && at.start < said.end))
 }
 
 /// "You said it could be 4,000, didn't you?" asks about what was said, whatever else stands in it. "You said 5,000, could it be
@@ -151,7 +180,7 @@ pub(crate) fn is_about_what_was_said(seen: &Seen, fact: usize) -> bool {
     if is_not && places(List::Judges).next().is_some() {
         return false;
     }
-    let said: Vec<Range<usize>> = places(List::AsksWhatWasSaid).filter(is_free).collect();
+    let said: Vec<Range<usize>> = what_was_said(seen).into_iter().filter(|at| sentence.words.contains(&at.start) && is_free(at)).collect();
     let own_part = seen.numbers().map(|(fact, _)| seen.places[fact].end).filter(|end| *end <= number.start && sentence.words.contains(end)).max().unwrap_or(sentence.words.start);
     if said.iter().any(|at| at.start >= own_part) {
         return true;
@@ -171,6 +200,10 @@ fn hangs_on(seen: &Seen, sentence: &Sentence, number: &Range<usize>) -> bool {
     let places = |list: List| -> Vec<Range<usize>> { words::places(&[list], &seen.words, seen.lang).collect() };
     let (calls, judges) = (places(List::CallsYou), places(List::Judges));
     let is_open = |tail: &Range<usize>| judges.iter().any(|at| tail.contains(&at.start));
+    // "What do I get for 4,000, only the website?": it asked before the comma.
+    if [List::Asks, List::AsksFirst].iter().any(|list| places(*list).iter().any(|at| at.start == sentence.words.start && at.end <= number.start)) {
+        return false;
+    }
     seen.tail(sentence, number.end).is_some_and(|tail| tail.len() <= HANGS_ON && !is_open(&tail) && !words::are_all_in(tail, &calls))
 }
 
@@ -211,9 +244,11 @@ fn is_taken_back(known: &Known, yes: &Seen, finding: &Finding) -> bool {
 /// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
 /// no list can name all that may stand behind an "okay".
 fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    const YES: [List; 3] = [List::YesWeak, List::YesStrong, List::YesToAWish];
-    const BESIDE: [List; 4] = [List::WithYes, List::BesideAYes, List::Plain, List::CallsYou];
-    let is_asking = seen.sentences.iter().any(Sentence::has_question_mark);
+    const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
+    const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
+    // "Okay, can you give me that": the ear lost its question mark.
+    let asks_us = words::places(&[List::AsksFirst], &seen.words, seen.lang).any(|at| at.len() > 1 && seen.begins_a_part(at.start));
+    let is_asking = asks_us || seen.sentences.iter().any(Sentence::has_question_mark);
     let yeses: Vec<Range<usize>> = words::places(&YES, &seen.words, seen.lang).collect();
     // "Got it" alone is no yes, "you've got it" is one.
     let is_part_of_a_yes = |never: &Range<usize>| yeses.iter().any(|yes| yes.len() > never.len() && yes.start <= never.start && never.end <= yes.end);
@@ -228,7 +263,18 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     places.extend(words::places(&BESIDE, &seen.words, seen.lang));
     places.extend(seen.numbers().map(|(fact, _)| seen.places[fact].clone()));
     places.extend(known.named(seen).into_iter().filter(|named| finding.is_about(&named.topic.id)).map(|named| named.words));
+    places.extend(with_its_object(seen, &[&YES[..], &BESIDE[..]].concat()));
     has_a_yes && words::are_all_in(0..seen.words.len(), &places)
+}
+
+/// «نعتمدها», «نمشيه»: in Arabic the "it" grows onto the end of the word, and the word stays the same one.
+fn with_its_object(seen: &Seen, lists: &[List]) -> Vec<Range<usize>> {
+    if seen.lang != "ar" {
+        return Vec::new();
+    }
+    let bare = |word: &Token| ["ها", "ه"].iter().find_map(|it| word.word.strip_suffix(it)).filter(|rest| rest.chars().count() > 2).map(str::to_string);
+    let is_known = |word: String, token: &Token| words::places(lists, &[Token { word, ..token.clone() }], seen.lang).next().is_some();
+    seen.words.iter().enumerate().filter(|(_, word)| bare(word).is_some_and(|rest| is_known(rest, word))).map(|(at, _)| at..at + 1).collect()
 }
 
 /// Both are about the same topic, day, promise, rule or word.

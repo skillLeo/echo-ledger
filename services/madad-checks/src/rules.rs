@@ -19,6 +19,7 @@ use crate::known::Known;
 use crate::line::Seen;
 use crate::look::{Act, Use};
 use crate::pack::{self, Topic, TopicKind, text, topic_kind};
+use crate::promises;
 use crate::said::{self, Counted};
 use crate::value;
 use crate::words::{self, List, Phrases};
@@ -117,12 +118,13 @@ impl Rule {
         match (&self.limit, &self.forbids) {
             (Some(limit), _) => numbers.filter_map(|number| Some((of_number(number), self.is_crossed(case, limit, number)?))).collect(),
             (None, Some(forbids)) => self.forbidden(case, forbids),
-            // "Never the app": a price for it, or the app inside another price.
+            // "Never the app": a price for it, the app inside another price, or they ask to get it.
             (None, None) => {
                 let its = |id: &str| self.topic.as_deref() == Some(id);
                 let priced = numbers.filter(|number| its(&number.topic.id) || number.covers.iter().any(|topic| its(&topic.id))).map(of_number);
                 let answer = case.seen.answer().filter(|answer| answer.when == Use::Now && is_offered(case, None));
-                let inside = answer.filter(|answer| answer.includes.iter().any(|id| its(id))).map(|_| Offer { topic: self.label(known), fact: None, value: value::included() });
+                let is_wanted = || case.seen.line.side == Side::Them && known.named(case.seen).iter().any(|named| its(&named.topic.id) && promises::is_asked_for(case.seen, &named.words));
+                let inside = answer.filter(|answer| answer.includes.iter().any(|id| its(id)) || is_wanted()).map(|_| Offer { topic: self.label(known), fact: None, value: value::included() });
                 priced.chain(inside).map(|offer| (offer, true)).collect()
             }
         }

@@ -65,6 +65,11 @@ impl Sentence {
     pub fn has_question_mark(&self) -> bool {
         self.end.contains(['?', '؟'])
     }
+
+    /// The ear that wrote it writes signs, and it heard no question.
+    pub fn has_full_stop(&self) -> bool {
+        self.end.contains(['.', '۔', '!']) && !self.has_question_mark()
+    }
 }
 
 /// Nobody speaks a longer line, minutes without a pause, or one with more facts. The checks compare the words, the numbers and the
@@ -264,6 +269,12 @@ impl Seen {
         self.line.facts.iter().zip(&self.places).filter(move |(fact, place)| is_not(fact) && !place.is_empty()).map(|(_, place)| place)
     }
 
+    /// Its words without every "not" and "no", each with its place in the line: a "not" may stand in the middle of a phrase.
+    pub fn without_its_nots(&self) -> (Vec<Token>, Vec<usize>) {
+        let nots = words::marks(self.words.len(), self.every_not().cloned());
+        self.words.iter().enumerate().filter(|(at, _)| !nots[*at]).map(|(at, word)| (word.clone(), at)).unzip()
+    }
+
     /// The numbers that a "not" or a "no" takes away, as places in `line.facts`. The word itself says which side it looks at,
     /// because people mix languages:
     /// - "no", لا: the number before it. "No, four thousand" is a clear four thousand. But لا with a word behind it is a
@@ -281,8 +292,14 @@ impl Seen {
     fn asks_for_a_yes(&self, not: &Range<usize>, number: usize) -> bool {
         let place = &self.places[number];
         let Some(sentence) = self.sentence_of(place.start).filter(|sentence| sentence.words.contains(&not.start)) else { return false };
-        let is_percent = |at: usize| self.line.facts[at].kind == "percent";
-        let is_one_of_two = |(at, _): (usize, &Fact)| at != number && sentence.words.contains(&self.places[at].start) && is_percent(at) == is_percent(number);
+        // "One minute, wasn't it 4,000?": a time of another size, or a month, is no second number for the same thing.
+        let size = |at: usize| self.line.facts[at].value.as_ref().and_then(Value::as_f64);
+        let is_of_another_kind = |at: usize| {
+            let [one, other] = [at, number].map(|at| self.line.facts[at].kind.as_str());
+            let is_time = |kind: &str| matches!(kind, "duration" | "month" | "date" | "time");
+            (one == "percent") != (other == "percent") || (is_time(one) != is_time(other) && !size(at).zip(size(number)).is_some_and(|(at, number)| value::is_near(at, number)))
+        };
+        let is_one_of_two = |(at, _): (usize, &Fact)| at != number && sentence.words.contains(&self.places[at].start) && !is_of_another_kind(at);
         let hangs_on = not.end == sentence.words.end && sentence.has_question_mark() && self.is_said_before(not, sentence);
         !self.numbers().any(is_one_of_two) && (hangs_on || self.is_asked(place, self.answer().is_some_and(|answer| answer.act == Act::Question)))
     }

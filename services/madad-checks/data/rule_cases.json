@@ -211,6 +211,11 @@
    "quiet": [["them", "الشعار بـ 800 ريال مستحيل.", "refuse logo"]]},
   {"about": "a value they agree to, and one they refuse without a not", "lang": "ur", "rule": "r_small",
    "speaks": [["them", "لوگو 800 ریال میں ٹھیک ہے۔", "offer logo"]], "topic": "logo", "now": {"kind": "amount", "value": 800, "unit": "SAR"},
-   "quiet": [["them", "لوگو 800 ریال میں ناممکن ہے۔", "refuse logo"]]}
+   "quiet": [["them", "لوگو 800 ریال میں ناممکن ہے۔", "refuse logo"]]},
+  {"about": "never this thing, and they ask to get it", "lang": "en", "rule": "r_app", "speaks": [["them", "Can you send us the app?", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "Can you open the app?", "question app"]]},
+  {"about": "never this thing, and they ask to get it", "lang": "en", "rule": "r_app", "speaks": [["them", "Can we have the app too?", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "Did you send us the app?", "question app"]]},
+  {"about": "never this thing, and they ask to get it", "lang": "ar", "rule": "r_app", "speaks": [["them", "ممكن ترسل لنا التطبيق؟", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "تقدر تفتح التطبيق؟", "question app"]]},
+  {"about": "never this thing, and they ask to get it", "lang": "ur", "rule": "r_app", "speaks": [["them", "کیا آپ ایپ بھیج سکتے ہیں؟", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "کیا آپ ایپ کا لنک بھیج سکتے ہیں؟", "question app"]]},
+  {"about": "never this thing, and they ask to get it", "lang": "ur-Latn", "rule": "r_app", "speaks": [["them", "kya aap app bhej sakte hain?", "question app"]], "topic": "app", "now": "included", "quiet": [["them", "kya aap app ka link bhej sakte hain?", "question app"]]}
  ]
 }

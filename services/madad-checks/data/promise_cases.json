@@ -222,7 +222,18 @@
    "quiet": [["me", "logo ki payment ki raseed nahi mili.", "statement"]], "because": "promise_not_spoken_of"},
   {"about": "where they are, not where to print them", "lang": "ur-Latn",
    "speaks": [["them", "photos kahan hain bhai?", "question"]], "card": ["k_photos", null, 2],
-   "quiet": [["them", "photos kahan print karein?", "question"]], "because": "promise_not_spoken_of"}
+   "quiet": [["them", "photos kahan print karein?", "question"]], "because": "promise_not_spoken_of"},
+  {"about": "who asks for it has not got it", "lang": "en", "speaks": [["them", "Could you send the photos, please?", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "Could you send the photos to my boss as well?", "question photos"]]},
+  {"about": "who asks for it has not got it", "lang": "ar", "speaks": [["them", "تقدر ترسل لي الصور؟", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "تقدر تفتح الصور؟", "question photos"]]},
+  {"about": "who asks for it has not got it", "lang": "ur", "speaks": [["them", "تصویریں بھیج دیں گے؟", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "تصویریں دوبارہ بھیج دیں گے؟", "question photos"]]},
+  {"about": "who asks for it has not got it", "lang": "ur-Latn", "speaks": [["them", "please aap photos bhej dein.", "question photos"]], "card": ["k_photos", null, 2], "quiet": [["them", "please aap photos dobara bhej dein.", "question photos"]]},
+  {"about": "our user asks for it too", "lang": "en", "speaks": [["me", "Could you send the logo payment, please?", "question logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "Did you send the logo payment?", "question logo-payment"]]},
+  {"about": "it is still open, not a question about it", "lang": "en", "speaks": [["me", "The logo payment is still open on our side.", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "The question about the logo payment is still open.", "statement logo-payment"]]},
+  {"about": "it is still open, not a question about it", "lang": "ar", "speaks": [["me", "دفعة الشعار لسا ما اندفعت.", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "دفعة الشعار اندفعت خلاص."]]},
+  {"about": "a not in the middle of what is over", "lang": "ur", "speaks": [["me", "لوگو کی ادائیگی ابھی تک نہیں ہوئی۔", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "لوگو کی ادائیگی ہو چکی ہے۔", "statement logo-payment"]]},
+  {"about": "to be paid is not paid", "lang": "en", "speaks": [["me", "When can we expect the logo payment to be paid?", "question logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["me", "When was the logo payment paid?", "question logo-payment"]]},
+  {"about": "it has to be finished yet", "lang": "en", "speaks": [["them", "We still have to finish the logo payment.", "statement logo-payment"]], "card": ["k_logo", null, 1], "quiet": [["them", "We still have to finish the logo."]]},
+  {"about": "its own words and nothing between them", "lang": "ur-Latn", "speaks": [["them", "website ka draft tayyar hai?", "question website"]], "card": ["k_draft", null, null], "quiet": [["them", "website ka draft kaisa hai?", "question website"]]}
  ],
  "everyday": {
   "about": "The day after every promise of the file is over. Everyday lines with the plain word of a promise in them, from the one who gave it and from the one who waits. None says that it was not kept, so none has a card of check 5.",

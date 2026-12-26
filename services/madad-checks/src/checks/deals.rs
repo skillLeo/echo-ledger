@@ -15,6 +15,7 @@ use crate::known::{Known, Named};
 use crate::line::Seen;
 use crate::look::{Act, Answer, Is, Looked, Use};
 use crate::pack::{Deal, FileKind, Topic, TopicKind};
+use crate::quiet;
 use crate::said::{self, Counted};
 use crate::value::{self, Stands};
 use crate::words::{self, List};
@@ -136,12 +137,13 @@ impl<'a> Price<'a> {
             return false;
         }
         let is_ours = seen.line.side == Side::Me;
-        // "We agreed four thousand": our own slip. Every other value of ours is an offer.
-        if found.stays_quiet("our_own_offer", is_ours && !(act == Act::Statement && seen.holds(List::Agreed))) {
+        // "We agreed four thousand": our own slip. Every other value of ours is an offer, and "yes, 4,000 was last year" is none.
+        let is_of_before = quiet::is_elsewhere(seen) && quiet::what_was_said(seen).is_empty();
+        if found.stays_quiet("our_own_offer", is_ours && !(act == Act::Statement && seen.holds(List::Agreed) && !is_of_before)) {
             return false;
         }
         // The first look may take somebody else's price for this one. "You told me last time" is about ours.
-        if found.stays_quiet("somebody_elses_price", !is_ours && seen.holds(List::Elsewhere) && !seen.holds(List::Agreed)) {
+        if found.stays_quiet("somebody_elses_price", !is_ours && quiet::is_elsewhere(seen) && !seen.holds(List::Agreed)) {
             return false;
         }
         let is_more = stands == Stands::More;
