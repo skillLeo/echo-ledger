@@ -129,9 +129,10 @@
 /* Low windows: one line, and the whole of it over the captions after a press. */
 .mds-row { display: flex; flex: 0 1 auto; min-inline-size: 0; }
 .mds-row[data-full] { flex: 1 1 0; }
-/* The words of the green card stand whole before its time does. */
-.mds-row[data-full] { container: mds-row / inline-size; }
-@container mds-row (inline-size < 310px) { .mdc-end:has(> .mdg-time) { display: none; } }
+/* The words of the green card come before its time: the time has the room they leave, and where that is too little it goes under the
+   line, which shows one row only. A time is never cut in the middle. */
+.mds-row .mdc-end { flex: 1 1 0; flex-wrap: wrap; align-content: flex-start; justify-content: flex-end; gap: var(--el-space-8); min-inline-size: 0; margin-inline-start: calc(-1 * var(--el-space-8)); block-size: var(--el-space-24); overflow: clip; }
+.mds-row .mdc-end::before { content: ""; block-size: 100%; }
 .mds-row > button { display: flex; flex: 1; align-items: center; min-inline-size: 0; min-block-size: var(--el-space-32); padding-inline: var(--el-space-12); border: var(--mdf-line); border-radius: var(--el-radius-md); background: var(--el-role-bg-surface); }
 .mds-row > button:hover { background: var(--el-role-state-hover); }
 /* A card is its own button: its colour goes to the edge. */

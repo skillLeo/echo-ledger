@@ -135,7 +135,7 @@ async function strip(browser, engine) {
           // Something of a card that stands lower than its place is cut off.
           const cut = await view.page.evaluate(() => [...document.querySelectorAll(".mds-place, .mdf-strip-head")].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className} ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`));
           // The words of a card in one line come before its time.
-          cut.push(...(await view.page.evaluate(() => [...document.querySelectorAll(".mds-row .mdc-end")].filter((end) => end.getClientRects().length > 0 && [...end.parentElement.querySelectorAll(".mdc-title")].some((title) => title.scrollWidth > title.clientWidth + 1)).map((end) => `"${end.parentElement.textContent}" is cut for its time`))));
+          cut.push(...(await view.page.evaluate(() => [...document.querySelectorAll(".mds-row .mdc-end")].filter((end) => end.lastElementChild.getBoundingClientRect().top < end.getBoundingClientRect().bottom && [...end.parentElement.querySelectorAll(".mdc-title")].some((title) => title.scrollWidth > title.clientWidth + 1)).map((end) => `"${end.parentElement.textContent}" is cut for its time`))));
           // "Nothing to fix" has a title too: the picture is only right with its own card in it.
           const card = moment.startsWith("check") ? `check${(await view.state()).card?.check}` : moment;
           if (card !== moment) cut.push(`${card} in its place`);
