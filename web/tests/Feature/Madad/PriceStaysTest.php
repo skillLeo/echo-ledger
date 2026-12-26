@@ -123,6 +123,33 @@ it('keeps the yes when the one who gave it names another number, and takes it ba
     'a number of things' => ['No, we need 2 printers.', 'offered'],
 ]);
 
+it('takes the yes back when its giver says no to the thing beside another number, whatever word the "no" has', function (string $language, string $line, string $status) {
+    foreach ([[], [PRICED_WELL[$language]]] as $between) {
+        $file = pricedFile(User::factory()->create());
+        pricedCall($file, 'printer', $language, [PRICED['printer']['costs'][$language], 'them: '.PRICED_YES[$language], ...$between, "them: {$line}"], [[0, PRICED_1200[$language], 1]]);
+        expect(pricedRows($file))->toBe(["printer 1200 {$status}"], ($between === [] ? '' : 'after a word of the other side: ').$line);
+    }
+})->with([
+    'no way' => ['en', 'No way, 1,000 riyals, I just saw what the others take.', 'offered'],
+    'I do not agree' => ['en', "No, I don't agree, 1,000 riyals.", 'offered'],
+    'I do not agree, behind the number' => ['en', '1,000 riyals, I do not agree to more.', 'offered'],
+    'cancel it by its name' => ['en', 'No, wait, cancel the printer, just the ink for 340 riyals.', 'offered'],
+    'cancel it, without a no' => ['en', 'Cancel the printer, just the ink for 340 riyals.', 'offered'],
+    'Arabic, I do not agree' => ['ar', 'لا، ما أوافق، 1000 ريال.', 'offered'],
+    'Arabic, not agreed' => ['ar', 'لا، مو موافق، 1000 ريال.', 'offered'],
+    'Arabic, cancel it by its name' => ['ar', 'لا، كنسل الطابعة، بس الحبر 340 ريال.', 'offered'],
+    'Urdu, I do not agree' => ['ur', 'نہیں، میں راضی نہیں، 1000 ریال۔', 'offered'],
+    'Urdu, cancel it by its name' => ['ur', 'نہیں، پرنٹر کینسل کر دیں، صرف سیاہی 340 ریال کی۔', 'offered'],
+    'Roman Urdu, I do not agree' => ['ur-Latn', 'nahi, main raazi nahi, 1000 riyal.', 'offered'],
+    'Roman Urdu, cancel it by its name' => ['ur-Latn', 'nahi, printer cancel kar dein, sirf ink 340 riyal ki.', 'offered'],
+    // Nobody said no to the printer.
+    'another thing is cancelled' => ['en', 'Sorry, cancel the ink, the ink is 340 riyals.', 'accepted'],
+    'no problem' => ['en', 'No problem, the ink is 340 riyals.', 'accepted'],
+    'Arabic, another thing' => ['ar', 'لا، الحبر 340 ريال.', 'accepted'],
+    'Urdu, another thing' => ['ur', 'نہیں، سیاہی 340 ریال کی ہے۔', 'accepted'],
+    'Roman Urdu, another thing' => ['ur-Latn', 'nahi, ink 340 riyal ki hai.', 'accepted'],
+]);
+
 it('tries more than 500 sentences', function () {
     expect(count(array_merge(...array_map(otherSentences(...), array_keys(OTHER_SAYS)))))->toBeGreaterThan(550);
 });

@@ -115,7 +115,22 @@ final class AfterYes
             }
         }
 
-        return false;
+        return $offer->value !== null && self::isCancelled($line, $offer);
+    }
+
+    /** "Cancel the kitchen": the thing by its name, and no other one in that part. "Cancel the cable for the printer" is for the cable. */
+    private static function isCancelled(Line $line, Offer $offer): bool
+    {
+        $cancels = Nearby::free('cancel', $line);
+        $names = $cancels === [] ? [] : Words::places($offer->topicWords, $line->text, $line->lang());
+
+        return array_any($names, static function (array $name) use ($line, $cancels, $names): bool {
+            $part = (new Span($line, $name[0], $name[1]))->clause();
+            $known = [...$names, ...$cancels];
+            $others = array_filter(Offer::names($part->text(), $line->lang()), static fn (Token $token): bool => ! Nearby::isInside($part->from + $token->start, $part->from + $token->end, $known));
+
+            return $others === [] && array_any($cancels, static fn (array $span): bool => $part->holds($span[0], $span[1]));
+        });
     }
 
     /**
@@ -307,6 +322,9 @@ final class AfterYes
     private static function isTakenBack(Line $line, Offer $offer): bool
     {
         $isAnother = self::namesAnother($line, $offer);
+        if ($isAnother && self::saysNoBeside($line)) {
+            return true;
+        }
         $line = $isAnother ? self::withoutStart($line) : $line;
         foreach (['rejected', 'condition', 'hesitates'] as $list) {
             if (Nearby::free($list, $line) !== []) {
@@ -332,6 +350,27 @@ final class AfterYes
     private static function namesAnother(Line $line, Offer $offer): bool
     {
         return $offer->kind === 'price' && $offer->value?->fact !== null && self::isOtherValue($line, $offer, null);
+    }
+
+    /**
+     * "No way, 7,000", "no, I don't agree, 1,000": beside the other number the line says no in a part of its own. A mere "no" that it
+     * begins with is none ("no, the ink is 340"), nor is "the ink is not included".
+     */
+    private static function saysNoBeside(Line $line): bool
+    {
+        [$text, $lang] = [$line->text, $line->lang()];
+        $start = mb_strlen($text, 'UTF-8') - mb_strlen(self::withoutStart($line)->text, 'UTF-8');
+        // «ما أوافق», "no thanks": one "no" for the reader, and more than the small word.
+        $isWhole = static fn (array $no): bool => ! Nearby::isOnly(['take_back', 'not_words', 'filler'], mb_substr($text, $no[0], $no[1] - $no[0], 'UTF-8'), $lang);
+        if (array_any(Nearby::free('rejected', $line), static fn (array $span): bool => $span[0] < $start && $span[1] > $start) || array_any(Answers::no($text, $lang), $isWhole)) {
+            return true;
+        }
+        $free = Words::spans('not_included', $text, $lang);
+        $sums = array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true));
+
+        return array_any(Sentences::parts($text), static fn (array $part): bool => $part[1] > $start
+            && ! array_any($sums, static fn (Fact $fact): bool => $fact->start < $part[1] && $fact->end > $part[0])
+            && array_any(Nearby::nots(new Span($line, $part[0], $part[1]), $free), static fn (array $not): bool => $not[0] >= $start));
     }
 
     /** The line without the "no", "wait", "sorry" or "but" that it begins with. */

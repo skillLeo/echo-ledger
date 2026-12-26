@@ -64,6 +64,10 @@ final class Ranges
 
             return $isPair && preg_match('/^[\s\-–—~]*$/u', $between) === 1;
         }
+        // "12 up to 40", "بارہ سے لے کر چالیس تک". "5,000 riyals, up to 10 pages" is a price and a count.
+        if (($one->unit === null || $one->kind === $next->kind) && Nearby::isOnly(['range_links'], $between, $lang)) {
+            return true;
+        }
         if (count($words) !== 1) {
             return false;
         }

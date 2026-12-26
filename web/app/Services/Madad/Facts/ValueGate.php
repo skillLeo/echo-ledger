@@ -481,13 +481,15 @@ final class ValueGate
         $clause = $here->clause()->text();
         $topics = Words::places($topicWords, $text, $lang);
         $more = array_values(array_filter(Words::spans('than_this', $text, $lang), static fn (array $span): bool => $span[1] <= $here->from));
+        // "الصفحة الزيادة" is the name of the thing, and "delivery is 340 more" the price of the delivery.
+        $change = [...$more, ...array_values(array_filter(Words::spans('change', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))), ...self::onTop($here, $topics)];
         $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : [];
         $heSays = self::heSays($here->line);
         $isTold = Words::has('told', $clause, $lang) || (Words::has('rate_words', $clause, $lang) && Words::has('gave_rate', $clause, $lang));
 
         return [
             'condition' => $condition,
-            'change' => $more,
+            'change' => $change,
             'limit_before' => $more,
             // "They ask for fifteen days of credit" says when it is paid.
             'no_price' => [...array_values(array_filter(Words::spans('sold_too', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))), ...($fact->kind === 'duration' ? Words::spans('on_credit', $text, $lang) : [])],
@@ -495,6 +497,23 @@ final class ValueGate
             'usual' => $heSays,
             'elsewhere' => [...$heSays, ...Others::behind($here)],
         ];
+    }
+
+    /**
+     * "Delivery is 340 more": the price of what always costs something of its own, on top of the rest. "The kitchen is 340 more" and
+     * "delivery is 340 more than before" tell a difference.
+     *
+     * @param  list<array{0: int, 1: int}>  $topics
+     * @return list<array{0: int, 1: int}> where the "more" stands
+     */
+    private static function onTop(Span $here, array $topics): array
+    {
+        [$line, $clause] = [$here->line, $here->clause()];
+        $lang = $line->lang();
+        $isOwn = array_any($topics, static fn (array $span): bool => $span[1] <= $here->from && $clause->holds($span[0], $span[1]) && Words::has('own_thing', mb_substr($line->text, $span[0], $span[1] - $span[0], 'UTF-8'), $lang));
+        $behind = mb_substr($line->text, $here->to, max(0, $clause->to - $here->to), 'UTF-8');
+
+        return $isOwn && Nearby::isOnly(['more_of', 'filler'], $behind, $lang) ? Words::spans('more_of', $line->text, $lang) : [];
     }
 
     /**

@@ -41,6 +41,18 @@
    "ur": ["کم از کم", "زیادہ سے زیادہ"],
    "ur-Latn": ["kam az kam", "kam se kam", "zyada se zyada", "ziyada se ziyada", "up to"]
   },
+  "range_links": {
+   "en": ["up to", "all the way to", "all the way up to", "right up to", "and up to"],
+   "ar": ["لحد", "وحتى", "ولغاية", "ولحد", "وإلى"],
+   "ur": ["سے لے کر", "سے لیکر", "سے لے کے"],
+   "ur-Latn": ["se le kar", "se lekar", "se le ke", "se leke"]
+  },
+  "it_words": {
+   "en": ["it", "that", "this", "one", "them", "some"],
+   "ar": ["هذا", "هذه", "هذي"],
+   "ur": ["یہ", "وہ", "آپ", "آپ کو"],
+   "ur-Latn": ["ye", "yeh", "wo", "woh", "aap", "aap ko"]
+  },
   "limit_after": {
    "en": ["at least", "at most", "maximum", "max", "minimum", "min", "or more", "or less", "and up", "and above", "upwards", "tops"],
    "ar": ["على الأقل", "عالأقل", "كحد أدنى", "كحد أقصى", "بحد أدنى", "بحد أقصى", "وفوق", "وأكثر", "وطالع", "أو أكثر", "أو أقل"],
@@ -324,10 +336,10 @@
    "ur-Latn": ["haan", "han", "ji haan", "haan ji", "ji bilkul", "bilkul", "theek hai", "thik hai", "theek", "ok", "okay", "koi masla nahi", "koi baat nahi", "koi baat nahin", "chalega", "pakka", "sahi hai", "munasib hai", "zaroor", "durust hai", "durust", "masla nahi", "koi aitraz nahi", "aitraz nahi", "koi issue nahi", "theek rahega", "theek rahegi", "shuru karein", "shuru kar dein", "kaam shuru karein", "kaam shuru kar dein", "aage barhein", "zabardast", "behtareen", "shandaar", "ji zaroor", "chal jayega", "chal jayegi", "theek lag raha hai", "munasib lag raha hai", "qubool", "no problem", "perfect", "sounds good", "sure", "ji behtar hai", "ji behtar", "behtar hai", "ji ji"]
   },
   "never_yes": {
-   "en": ["yeah right", "go on", "okay do me", "do me a", "do me", "got it", "i got", "got that", "i see", "i know", "i understand", "i hear you", "with you", "have that", "that is it", "that's it", "what is the deal", "what a deal", "no deal", "good deal for", "a better deal", "i'm done", "i am done", "we are done", "we're done", "done with", "done talking", "agreed on what", "agreed to what", "agree with you that", "so you say", "as if", "sure sure", "you said"],
-   "ar": ["معك", "معاك", "أنا معك", "ايه معك", "أيوه معاك", "فهمت", "فاهم", "أدري", "عارف", "كمل", "تفضل كمل", "ايه بس", "وبعدين", "اتفقنا على وش", "اتفقنا على إيش", "ايش اتفقنا", "قلت لي"],
-   "ur": ["ہاں تو", "جی تو", "وہ تو ہے", "ہاں وہ تو", "آپ نے کہا", "آپ نے بتایا", "سمجھ گیا", "سمجھ گئی", "سن رہا", "سن رہی", "پتا ہے", "پتہ ہے", "معلوم ہے", "تو پھر", "مجھے پکا", "مناسب کریں", "مناسب کر", "آگے بولیں", "بولیں"],
-   "ur-Latn": ["haan to", "han to", "ji to", "woh to hai", "wo to hai", "haan woh to", "aap ne kaha", "aap ne bataya", "samajh gaya", "samajh gayi", "sun raha", "sun rahi", "pata hai", "maloom hai", "to phir", "mujhe pakka", "munasib karein", "munasib kar", "aage bolein", "bolein"]
+   "en": ["yeah right", "go on", "okay do me", "do me a", "do me", "got it", "i got", "got that", "i see", "i know", "i understand", "i hear you", "with you", "have that", "that is it", "that's it", "what is the deal", "what a deal", "no deal", "good deal for", "a better deal", "i'm done", "i am done", "we are done", "we're done", "done with", "done talking", "agreed on what", "agreed to what", "agree with you that", "so you say", "as if", "sure sure", "you said", "that's true", "that is true", "very true", "so true", "true enough"],
+   "ar": ["معك", "معاك", "أنا معك", "ايه معك", "أيوه معاك", "فهمت", "فاهم", "أدري", "عارف", "كمل", "تفضل كمل", "ايه بس", "وبعدين", "اتفقنا على وش", "اتفقنا على إيش", "ايش اتفقنا", "قلت لي", "كلامك صح", "صح كلامك", "كلامك صحيح", "صحيح كلامك", "معك حق", "معاك حق"],
+   "ur": ["ہاں تو", "جی تو", "وہ تو ہے", "ہاں وہ تو", "آپ نے کہا", "آپ نے بتایا", "سمجھ گیا", "سمجھ گئی", "سن رہا", "سن رہی", "پتا ہے", "پتہ ہے", "معلوم ہے", "تو پھر", "مجھے پکا", "مناسب کریں", "مناسب کر", "آگے بولیں", "بولیں", "صحیح بات ہے", "صحیح بات", "سچ بات ہے", "سچ ہے"],
+   "ur-Latn": ["haan to", "han to", "ji to", "woh to hai", "wo to hai", "haan woh to", "aap ne kaha", "aap ne bataya", "samajh gaya", "samajh gayi", "sun raha", "sun rahi", "pata hai", "maloom hai", "to phir", "mujhe pakka", "munasib karein", "munasib kar", "aage bolein", "bolein", "sahi baat hai", "sahi baat", "sach baat hai", "sach hai"]
   },
   "but": {
    "en": ["but", "only", "except", "however", "although", "as long as", "just make", "just give"],
@@ -919,7 +931,7 @@
   },
   "if_want": {
    "en": ["want", "need", "would like", "like", "want to add", "add", "take", "choose", "go for"],
-   "ar": ["تبي", "تبغى", "تبين", "تبغين", "تبون", "تبغون", "تحتاج", "تحتاجين", "حاب", "حابة", "حبيت", "تريد", "تريدون", "عايز", "عايزة", "بدك", "ودك", "تضيف", "نضيف"],
+   "ar": ["تبي", "تبغى", "تبين", "تبغين", "تبون", "تبغون", "تحتاج", "تحتاجين", "حاب", "حابة", "حبيت", "تريد", "تريدون", "عايز", "عايزة", "بدك", "ودك", "تضيف", "نضيف", "تبيه", "تبيها", "تبينه", "تبينها", "تبونه", "تبونها", "تبغاه", "تبغاها", "تبغونه", "تبغونها", "تحتاجه", "تحتاجها", "تحتاجونه", "تحتاجونها", "تريده", "تريدها", "تريدونه", "تريدونها", "عايزه", "عايزها"],
    "ur": ["چاہیے", "چاہئے", "لگوانی", "لگوانا", "کروانی", "کروانا", "لینی", "لینا", "بنوانی", "بنوانا", "رکھنی", "رکھنا", "ڈلوانی", "ڈلوانا"],
    "ur-Latn": ["chahiye", "chahiyay", "lagwani", "lagwana", "karwani", "karwana", "leni", "lena", "banwani", "banwana", "rakhni", "rakhna", "dalwani", "dalwana"]
   },
