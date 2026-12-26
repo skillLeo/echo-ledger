@@ -292,6 +292,10 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Heard, NoVote> {
         }
     }
     let more = another_number(place, (ear, fact), &own, is_far, lang)?;
+    if is_far && more.is_none() {
+        // "Five thousand people were there" beside "Nine thousand.": another line.
+        return Err(NoVote::Elsewhere);
+    }
     let mut is_only_a_no = more.is_some();
     let vote = if more.is_some() {
         more
@@ -305,16 +309,13 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Heard, NoVote> {
         // Only a yes can be taken away by a number beside it: another value is a "no" with or without one.
         let is_yes = place.facts().any(|(_, reading)| same(number, reading));
         let is_sure = is_alone && stands_once(number, (ear, fact), &own, lang);
-        if is_yes && (!is_sure || is_far) {
+        if is_yes && !is_sure {
             return Err(NoVote::Elsewhere);
         }
         if !is_yes && is_piece(number, &read(&own, Some(lang))) {
             return Err(NoVote::OtherNumbers);
         }
         is_only_a_no |= !is_sure || is_far;
-    }
-    if vote.is_none() && is_far {
-        return Err(NoVote::Elsewhere);
     }
     if vote.is_none() {
         // At the edge of the line: only an engine that went on past it knows that nothing was there. A cut answer does not.
