@@ -83,7 +83,6 @@ final class Belongs
             && $isAlone(new Span($line, end($pers)[1], $part->to), [])
             && $isAlone($clause, $values);
 
-
         return $isOfValue || self::isAdded($part->text(), $lang) ? $pers[0][2] : null;
     }
 
