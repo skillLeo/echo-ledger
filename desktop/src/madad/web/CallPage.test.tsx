@@ -152,12 +152,22 @@ describe("the page that follows a call", () => {
     show();
     give(says(1, { state: "live" }), deals(2), { ...first, seq: 3, type: "check.card", data: bothYes.data } as unknown as CallEvent);
     const card = () => document.querySelector(".mdww-card--check .mdc");
-    expect(card()!.querySelectorAll(".mds-tile")).toHaveLength(1);
+    expect(card()!.querySelectorAll(".mdg-tile")).toHaveLength(1);
+    expect(card()!.querySelector(".mdg-time")).not.toBeNull();
     give(says(4, { state: "after" }));
-    expect(document.querySelectorAll(".mdf-strip-cards .mds-tile")).toHaveLength(1);
+    expect(document.querySelectorAll(".mdf-strip-cards .mdg-tile")).toHaveLength(1);
     give({ ...first, seq: 5, type: "check.gone", data: { card_id: bothYes.data.card.id, why: "done" } } as unknown as CallEvent);
     expect(card()).toBeNull();
     expect(document.querySelectorAll(".mdf-strip-cards .mds-tile")).toHaveLength(1);
+  });
+
+  it("takes the yes of both sides away as soon as a point is open again", () => {
+    show();
+    give(says(1, { state: "live" }), deals(2), { ...first, seq: 3, type: "check.card", data: bothYes.data } as unknown as CallEvent);
+    expect(document.querySelector('.mdc[data-tone="green"]')).not.toBeNull();
+    give(deals(4, { state: "draft", agreed_at: undefined }));
+    expect(document.querySelector('.mdc[data-tone="green"]')).toBeNull();
+    expect(text()).not.toContain("Both said yes");
   });
 
   it("opens the whole card over the lines from its one line in a low window, and closes it again", () => {
@@ -174,7 +184,7 @@ describe("the page that follows a call", () => {
     expect(whole()).toBeNull();
     fireEvent.click(line());
     // All of it: the points it stands for are not in the one line.
-    expect(whole()!.querySelectorAll(".mds-tile")).toHaveLength(1);
+    expect(whole()!.querySelectorAll(".mdg-tile")).toHaveLength(1);
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(whole()).toBeNull();
     expect(line()).toHaveFocus();

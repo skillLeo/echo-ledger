@@ -38,7 +38,8 @@ it("draws every card of the contract in every language and place, with no word m
   for (const lang of LANGS) {
     for (const as of ["cards", "row", "stack"] as const) {
       for (const card of cards) {
-        draw({ lang, as, call: { state, card, say }, fact: open, actions: all() });
+        draw({ lang, as, call: { state, card, say, agreed: sample("agreed.changed-agreed") }, fact: open, actions: all() });
+        expect(document.querySelector(".mdc[data-check]"), `${card.title_key} is drawn`).not.toBeNull();
         expect(text(), `${card.title_key} ${lang} ${as}`).not.toMatch(/\{\w+\}|undefined|NaN/);
         cleanup();
       }
@@ -372,6 +373,33 @@ it("shows under the green card the points that both said yes to, and no other", 
   draw({ call: { state, card: { ...cardOf(9), vars: { item_ids: ["a", "c"] } } as CheckCard, agreed: { state: "agreed", items: ["a", "b", "c"].map(point) } } });
   expect(text()).toMatch(/Point a.*Point c/);
   expect(text()).not.toContain("Point b");
+});
+
+describe("the green card", () => {
+  const deal = sample("agreed.changed-agreed") as NonNullable<CallView["agreed"]>;
+  const green = { ...cardOf(9), vars: { item_ids: deal.items.map(({ id }) => id) } } as CheckCard;
+  const plain = (words: string | null | undefined) => (words ?? "").replace(/[\u2066-\u2069]/g, "");
+
+  it("says when both said yes, in every place", () => {
+    for (const as of ["cards", "row", "stack"] as const) {
+      draw({ as, call: { state, card: green, agreed: deal } });
+      expect(plain(document.querySelector('.mdc[data-tone="green"] .mdc-head')?.textContent), as).toMatch(/Agreed\. Both said yes.*11:11\sAM/);
+      cleanup();
+    }
+  });
+
+  it("goes at once when a point is open again, also before the core takes it away", () => {
+    for (const over of ["live", "after"] as const) {
+      for (const as of ["cards", "row", "stack"] as const) {
+        draw({ as, call: { state: { ...state, state: over }, card: green, agreed: { ...deal, state: "draft", agreed_at: undefined } } });
+        expect(document.querySelector('[data-tone="green"]'), `${over} ${as}`).toBeNull();
+        expect(text()).not.toContain("Both said yes");
+        cleanup();
+      }
+    }
+    // After the call nothing else keeps the place open.
+    expect(stripOpen({ state: { ...state, state: "after" }, card: green }, base.choices)).toBe(false);
+  });
 });
 
 describe("the level and the switches", () => {

@@ -85,6 +85,12 @@ const measure = () => {
       found.push(`${cut} ${el.className || el.tagName} "${(el.textContent ?? "").slice(0, 24)}" ${el.scrollWidth} > ${el.clientWidth}`);
     }
   }
+  // The band of the calls in no file has room above it: it is not one more row of cards.
+  const [band, cards] = [root.querySelector(".el-people-loose"), root.querySelector(".el-people-grid")];
+  if (band && cards) {
+    const room = Math.round(band.getBoundingClientRect().top - cards.getBoundingClientRect().bottom);
+    if (room < 32) found.push(`only ${room} px between the cards and the calls in no file`);
+  }
   return found;
 };
 

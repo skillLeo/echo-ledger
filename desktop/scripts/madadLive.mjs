@@ -116,14 +116,16 @@ async function strip(browser, engine) {
     const cards = messages.map(({ text }) => JSON.parse(text)).filter(({ type }) => type === "check.card").map(({ at_ms, data: { card } }) => [`check${card.check}`, at_ms + 1900 - begin, messages.filter(({ at }) => at <= at_ms + 1900)]);
     const answered = messages.map(({ text }) => JSON.parse(text)).find(({ type, data }) => type === "say.text" && data.purpose === "answer");
     const moments = [["empty", 200_000], ...cards, ["answer", answered.at_ms + 400 - begin], ["everyline", 200_000]];
-    for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 768, "dark"], [1280, 640, "dark"]]) {
+    for (const [width, height, theme] of [[1440, 900, "dark"], [1440, 900, "light"], [1024, 768, "dark"], [1280, 640, "dark"], [430, 860, "dark"]]) {
       if (sizes.length > 0 && !sizes.includes(`${width}x${height}`)) continue;
       if ((theme === "light" && name !== "en") || (height === 640 && name === "ar")) continue;
       for (const [moment, at, said = messages] of moments) {
         if (looks.length > 0 && !looks.includes(moment)) continue;
+        // The side view: the green card, which is another one there than in the big window.
+        if (width === 430 && moment !== "check9") continue;
         const all = moment !== "everyline" ? said : messages.map((one) => ({ ...one, text: one.text.replace('"level":"needed"', '"level":"every_line"') }));
         const core = await pretendCore(all, { at, waits: true });
-        const view = await open(browser, core.address, { width, height, theme, lang, platform });
+        const view = await open(browser, core.address, { width, height, theme, lang, platform, more: width === 430 ? "&side=1" : "" });
         const picture = `strip-${name}-${moment}-${width}x${height}-${theme}-${engine}.png`;
         try {
           await view.page.waitForSelector(moment.startsWith("check") ? ".mdf-strip-cards .mds-place--check .mdc-title, .mds-row[data-full]" : ".mdw-line", { timeout: 15000 });
@@ -132,6 +134,8 @@ async function strip(browser, engine) {
           await view.page.screenshot({ path: join(out, picture) });
           // Something of a card that stands lower than its place is cut off.
           const cut = await view.page.evaluate(() => [...document.querySelectorAll(".mds-place, .mdf-strip-head")].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => `${el.className} ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`));
+          // The words of a card in one line come before its time.
+          cut.push(...(await view.page.evaluate(() => [...document.querySelectorAll(".mds-row .mdc-end")].filter((end) => end.lastElementChild.getBoundingClientRect().top < end.getBoundingClientRect().bottom && [...end.parentElement.querySelectorAll(".mdc-title")].some((title) => title.scrollWidth > title.clientWidth + 1)).map((end) => `"${end.parentElement.textContent}" is cut for its time`))));
           // "Nothing to fix" has a title too: the picture is only right with its own card in it.
           const card = moment.startsWith("check") ? `check${(await view.state()).card?.check}` : moment;
           if (card !== moment) cut.push(`${card} in its place`);

@@ -89,12 +89,17 @@ const OPEN: Record<Doubt, WordKey> = { listening: "line.listening", unclear: "st
 export const stillOpen = ({ state, doubt }: CallView): WordKey | null =>
   state?.state === "live" && state.captions !== "on" ? "strip.notAll" : doubt ? OPEN[doubt] : null;
 
+/** The card that stands now. The one of both sides' yes stands only while the deal is agreed: a point that is open again takes it away at
+ *  once, also before the core does. */
+export const cardNow = ({ card, agreed }: CallView): Card | undefined => (card?.check === 9 && agreed?.state !== "agreed" ? undefined : card);
+
 /** The places the user wants. With "Captions only" there is none. After the call nothing is checked and nobody waits for an answer, so only
  *  a place that still holds something stays: a card, what both sides said yes to, a sentence. */
-export function placesFor({ state, card, say, agreed }: CallView, choices: Pick<CallChoices, "check" | "say">) {
+export function placesFor(call: CallView, choices: Pick<CallChoices, "check" | "say">) {
+  const { state, say, agreed } = call;
   if (state?.level === "captions") return { check: false, say: false };
   const over = isOver(state);
-  return { check: choices.check && (!over || !!card || !!agreed?.items.length), say: choices.say && (!over || !!say) };
+  return { check: choices.check && (!over || !!cardNow(call) || !!agreed?.items.length), say: choices.say && (!over || !!say) };
 }
 
 /** ٠-٩ or ۰-۹ where the user wants them. */
