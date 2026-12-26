@@ -1,0 +1,60 @@
+# Only for a while: which function the test program of the desktop library cannot find on Windows. Taken out again.
+name: Windows test program
+on:
+  push:
+    branches: ['madad/BD-18']
+    paths: ['.github/workflows/bd18-probe.yml']
+permissions:
+  contents: read
+jobs:
+  look:
+    name: ${{ matrix.what }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: launch, ref: 70eb68600 }
+          - { what: before, ref: e08325018a74f0e90f7efec178df399516a421b5 }
+          - { what: repaired, ref: '' }
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ matrix.ref || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.99.1-x86_64-pc-windows-msvc
+      - name: Build the library's test program
+        working-directory: desktop/src-tauri
+        shell: bash
+        run: cargo test --lib --no-run
+      - name: What it imports, what is missing, and whether it starts
+        working-directory: desktop/src-tauri
+        shell: python
+        run: |
+          import ctypes, glob, os, re, shutil, subprocess
+          exe = max(glob.glob(r'target\debug\deps\desktop_lib-*.exe'), key=os.path.getmtime)
+          dumpbin = glob.glob(r'C:\Program Files*\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe')[-1]
+          mt = glob.glob(r'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\mt.exe')[-1]
+          text = subprocess.run([dumpbin, '/nologo', '/imports', exe], capture_output=True, text=True).stdout
+          k = ctypes.WinDLL('kernel32'); k.GetProcAddress.restype = ctypes.c_void_p; k.GetProcAddress.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+          dll = None
+          for line in text.splitlines():
+              if m := re.match(r'^    (\S+\.(?:dll|drv))\s*$', line, re.I):
+                  dll = m[1]
+                  try: lib = ctypes.WinDLL(dll)
+                  except OSError as e: lib = None; print('NOT LOADED', dll, e)
+              elif dll and (m := re.match(r'^\s+[0-9A-F]+ ([A-Za-z_?@][\w?@$]*)\s*$', line)):
+                  if dll.lower().startswith('comctl32'): print('comctl32 import:', m[1])
+                  if lib and not k.GetProcAddress(lib._handle, m[1].encode()): print('MISSING', dll, m[1])
+          start = lambda p: hex(subprocess.run([p, '--list'], capture_output=True).returncode & 0xffffffff)
+          print('has a manifest:', b'Microsoft.Windows.Common-Controls' in open(exe, 'rb').read())
+          print('starts:', start(exe))
+          given = os.path.abspath(r'target\debug\deps\with-manifest.exe'); shutil.copy(exe, given)
+          open('cc6.manifest', 'w').write('<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency></assembly>')
+          subprocess.run([mt, '-nologo', '-manifest', 'cc6.manifest', f'-outputresource:{given};#1'], check=True)
+          print('the same program with only that manifest added starts:', start(given))
