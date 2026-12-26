@@ -2251,16 +2251,19 @@ impl<'a> Reader<'a> {
         for n in 0..facts.len() {
             let start = facts[n].start;
             let before = facts[..n].last().into_iter().chain(weak.iter().filter(|w| w.start < start)).max_by_key(|f| f.start);
-            let first = before.map(|a| a.uid);
-            (facts[n].pieces, facts[n].hundreds) = before.map_or((None, None), |a| (self.as_one(a, &facts[n]), self.hundreds_behind(a, &facts[n])));
-            if facts[n].hundreds.as_ref().is_some_and(|p| p.or.is_never_clear()) {
-                facts[..=n].iter_mut().rev().take(2).filter(|f| f.start >= start || Some(f.uid) == first).for_each(|f| f.odd = true);
+            let pieces = before.and_then(|a| self.as_one(a, &facts[n]));
+            // "4 thousand monthly and 5 hundred": the number before it, not the "monthly"
+            let last = facts[..n].iter().rposition(|f| matches!(f.kind.as_str(), "number" | "amount" | "percent"));
+            let hundreds = last.and_then(|k| self.hundreds_behind(&facts[k], &facts[n]));
+            (facts[n].pieces, facts[n].hundreds) = (pieces, hundreds);
+            if let Some(k) = last.filter(|_| facts[n].hundreds.as_ref().is_some_and(|p| p.or.is_never_clear())) {
+                (facts[k].odd, facts[n].odd) = (true, true);
                 if let [b, c, ..] = &mut facts[n..] {
                     c.odd |= self.goes_on_below(b, c); // "4000 and 5 hundred and 50 riyals"
                 }
             }
-            if n > 0 && self.hundreds_before_thousands(&facts[n - 1], &facts[n]) {
-                (facts[n - 1].odd, facts[n].odd) = (true, true);
+            if let Some(k) = last.filter(|k| self.hundreds_before_thousands(&facts[*k], &facts[n])) {
+                (facts[k].odd, facts[n].odd) = (true, true);
             }
         }
     }
@@ -2323,16 +2326,16 @@ impl<'a> Reader<'a> {
         b.kind == "number" && matches!(c.kind.as_str(), "number" | "amount") && (and || first == last + 1) && c.value.num().is_some_and(|v| (1.0..100.0).contains(&v))
     }
 
-    /// "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without the first "and", and
-    /// in digits: "4000 and 500 and six thousand".
+    /// "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without an "and", in digits,
+    /// "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred".
     fn hundreds_before_thousands(&self, a: &Fact, b: &Fact) -> bool {
         let (Some(last), Some(first), Some(end)) = (self.token_at(a.end - 1), self.token_at(b.start), self.token_at(b.end - 1)) else { return false };
         let round = a.value.num().is_some_and(|x| x >= 1000.0 && py_mod(x, 1000.0) == 0.0);
-        let of_thousands = (round || a.size.is_some_and(|s| s >= 1000.0)) && b.size.is_some_and(|s| s >= 1000.0) && matches!(a.kind.as_str(), "number" | "amount");
-        let and = |n: usize| self.look(n).is_some_and(|k| k.kind == K::And || k.and);
+        let of_thousands = (round || a.size.is_some_and(|s| s >= 1000.0)) && matches!(a.kind.as_str(), "number" | "amount");
+        let thousand = |n: usize| self.look(n).is_some_and(|k| k.kind == K::Scale && k.v >= 1000.0);
         let digits = |n: usize| read_digits(self.word(n).trim_start_matches('و')).is_some_and(|(v, _)| (100.0..1000.0).contains(&v));
         let hundreds = |n: usize| self.look(n).is_some_and(|k| matches!(k.kind, K::Hundred | K::Hundreds)) || digits(n);
-        of_thousands && first > last && first - last <= 4 && (first..end).any(|n| hundreds(n) && and(n + 1))
+        of_thousands && first > last && first - last <= 4 && (first..end).any(|n| hundreds(n) && (n + 2..=end).any(thousand))
     }
 
     /// "between 4 thousand and 5 hundred", in Urdu with "کے درمیان" behind: `true`, two ends. `false` with one more number in the line:

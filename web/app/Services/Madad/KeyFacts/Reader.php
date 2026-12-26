@@ -481,17 +481,12 @@ final class Reader
      * ways to write it: only what makes two numbers of them for sure is listed.
      *
      * @param  list<Fact>  $facts
-     * @param  list<Fact>  $weak
      */
-    private function hundredsBehind(array $facts, array $weak): void
+    private function hundredsBehind(array $facts): void
     {
         foreach ($facts as $n => $b) {
-            $before = $n > 0 ? $facts[$n - 1] : null;
-            foreach ($weak as $w) {
-                if ($w->start < $b->start && $w->start > ($before->start ?? -1)) {
-                    $before = $w;
-                }
-            }
+            // "4 thousand monthly and 5 hundred": the number before it, not the "monthly"
+            $before = array_find(array_reverse(array_slice($facts, 0, $n)), static fn (Fact $f): bool => in_array($f->kind, ['number', 'amount', 'percent'], true));
             if ($before === null) {
                 continue;
             }
@@ -502,8 +497,8 @@ final class Reader
                     $next->odd = true; // "4000 and 5 hundred and 50 riyals"
                 }
             }
-            if ($n > 0 && $this->hundredsBeforeThousands($facts[$n - 1], $b)) {
-                $facts[$n - 1]->odd = $b->odd = true;
+            if ($this->hundredsBeforeThousands($before, $b)) {
+                $before->odd = $b->odd = true;
             }
         }
     }
@@ -559,29 +554,28 @@ final class Reader
     }
 
     /**
-     * "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without the first "and",
-     * and in digits: "4000 and 500 and six thousand".
+     * "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without an "and", in
+     * digits, "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred".
      */
     private function hundredsBeforeThousands(Fact $a, Fact $b): bool
     {
         [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
         $x = Text::number($a->value) ?? 0;
         $isRound = $x >= 1000 && Text::mod($x, 1000) == 0;
-        if ($last === null || $first === null || $end === null || (! $isRound && ($a->size ?? 1) < 1000) || ($b->size ?? 1) < 1000 || ! in_array($a->kind, ['number', 'amount'], true)) {
+        if ($last === null || $first === null || $end === null || (! $isRound && ($a->size ?? 1) < 1000) || ! in_array($a->kind, ['number', 'amount'], true)) {
             return false;
         }
         $digits = fn (int $n): int|float => self::readDigits(preg_replace('/^و+/u', '', $this->word($n)) ?? '')[0] ?? 0;
         $isHundreds = fn (int $n): bool => in_array($this->look($n)[0] ?? '', ['hundred', 'hundreds'], true) || ($digits($n) >= 100 && $digits($n) < 1000);
 
+        $isThousand = function (int $n): bool {
+            $k = $this->look($n);
+
+            return $k !== null && $k[0] === 'scale' && $k[1] >= 1000;
+        };
+
         return $first > $last && $first - $last <= 4
-            && array_any(range($first, max($first, $end - 1)), fn (int $n): bool => $n < $end && $isHundreds($n) && $this->isAnd($n + 1));
-    }
-
-    private function isAnd(int $n): bool
-    {
-        $k = $this->look($n);
-
-        return $k !== null && ($k[0] === 'and' || $k[2]);
+            && array_any(range($first, $end), fn (int $n): bool => $isHundreds($n) && $n + 2 <= $end && array_any(range($n + 2, $end), $isThousand));
     }
 
     /**
@@ -1571,7 +1565,7 @@ final class Reader
             $facts[] = $f;
         }
         $this->lateMoney($facts);
-        $this->hundredsBehind($facts, $weak);
+        $this->hundredsBehind($facts);
         $this->onePriceOrTwo($facts);
         $this->oddRanges($facts);
         $this->lostAnd($facts);

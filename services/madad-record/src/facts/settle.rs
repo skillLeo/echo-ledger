@@ -95,15 +95,14 @@ fn add_doubted(text: &Text, pieces: &mut Vec<Piece>, said: Option<&Said>) {
         return;
     }
     let there: Vec<usize> = (0..pieces.len()).filter(|k| overlap(pieces[*k].at, piece.at)).collect();
-    if let [first, last] = there[..]
-        && last == first + 1
+    if let [first, .., last] = there[..]
         && said.core.pieces.as_ref().is_some_and(|p| said.core.start <= p.at.0)
     {
-        // "9 to 7,000" in a line that has settled: one number, or what stands there.
+        // "9 to 7,000" in a line that has settled: one number, or what stands there. The month of "4 thousand monthly and 5 hundred" goes with it.
         let gone: Vec<Piece> = pieces.drain(first..=last).collect();
         piece.covers.extend(gone.into_iter().flat_map(|p| p.covers));
         for p in pieces.iter_mut() {
-            p.range = p.range.filter(|(k, _)| *k != first && *k != last).map(|(k, end)| (if k > last { k - 1 } else { k }, end));
+            p.range = p.range.filter(|(k, _)| !(first..=last).contains(k)).map(|(k, end)| (if k > last { k - (last - first) } else { k }, end));
         }
         pieces.insert(first, piece);
         return;

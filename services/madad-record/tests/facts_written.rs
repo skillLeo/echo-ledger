@@ -435,6 +435,7 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         ("ar", "السعر 4000 و5 مئة ريال.", "السعر 4000 و5 مئة ريال.", ["4000 و5 مئة ريال", "4,500 ريال"]),
         ("en", "The rent is four thousand, and five hundred the deposit.", "The rent is four thousand, and five hundred the deposit.", ["four thousand, and five hundred", "4,500"]),
         ("en", "We need 4 thousand and 5 hundred days.", "We need 4 thousand and 5 hundred days.", ["4 thousand and 5 hundred days", "4,500 days"]),
+        ("en", "The rent is 4 thousand monthly and 5 hundred riyals.", "The rent is 4 thousand monthly and 5 hundred riyals.", ["4 thousand monthly and 5 hundred riyals", "4,500 riyals"]),
         ("ur", "قیمت 4 ہزار اور 5 سو روپے ہے۔", "قیمت 4 ہزار اور 5 سو روپے ہے۔", ["4 ہزار اور 5 سو روپے", "4,500 روپے"]),
         ("ur-Latn", "qeemat 4 hazar aur 5 sau rupay hai", "qeemat 4 hazar aur 5 sau rupay hai", ["4 hazar aur 5 sau rupay", "4,500 rupay"]),
     ] {

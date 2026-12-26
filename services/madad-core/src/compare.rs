@@ -528,7 +528,9 @@ fn lined_up(first: &str, second: &str, lang: &str, keep: bool, of_a_line: bool) 
 
 /// A number that an ear wrote in two pieces, and what the other ear has there.
 struct Broken {
-    /// The second piece, in `Line::every`.
+    /// The first piece, in `Line::every`. A "monthly" may stand between the two.
+    first: usize,
+    /// The second one.
     at: usize,
     pieces: Pieces,
     there: There,
@@ -548,15 +550,16 @@ enum There {
 fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) -> Vec<Broken> {
     let mut out: Vec<Broken> = Vec::new();
     for at in 1..own.every.len() {
-        let (a, b) = (&own.every[at - 1], &own.every[at]);
-        let is_free = out.last().is_none_or(|last| last.at + 1 < at);
-        let Some(p) = b.pieces.as_ref().filter(|p| is_free && a.start <= p.at.0 && a.end > p.at.0) else { continue };
+        let b = &own.every[at];
+        let Some(p) = &b.pieces else { continue };
+        let Some(first) = first_piece(&own.every[..at], p).filter(|k| out.last().is_none_or(|last| last.at < *k)) else { continue };
+        let a = &own.every[first];
         let r = span(&own.toks, a).start..span(&own.toks, b).end;
         let hundreds = p.or.is_never_clear();
         // two pieces of the other ear are looked at as the one number that they may be, so that both ears see each other
         let place = |k: usize, g: &Fact| {
             let r = span(&other.toks, g);
-            let first = || other.every[..k].last().map_or(r.start, |f| span(&other.toks, f).start);
+            let first = || g.pieces.as_ref().and_then(|q| first_piece(&other.every[..k], q)).map_or(r.start, |k| span(&other.toks, &other.every[k]).start);
             let with_first = g.pieces.as_ref().is_some_and(|q| hundreds || q.or.is_never_clear());
             if with_first { first()..r.end } else { r }
         };
@@ -565,9 +568,14 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
             Some(q) if q.value == p.value => (p.alone && q.alone || hundreds || q.or.is_never_clear()).then_some(There::Pieces(or_of_two(p.or, q.or))),
             _ => (g.value.num() == Some(p.value) && p.or != Or::Own).then_some(There::Whole),
         });
-        out.extend(there.or(hundreds.then_some(There::Other)).map(|there| Broken { at, pieces: p.clone(), there }));
+        out.extend(there.or(hundreds.then_some(There::Other)).map(|there| Broken { first, at, pieces: p.clone(), there }));
     }
     out
+}
+
+/// The one of these facts that is the first piece.
+fn first_piece(before: &[Fact], p: &Pieces) -> Option<usize> {
+    before.iter().rposition(|a| COUNT.contains(&a.kind.as_str()) && a.start <= p.at.0 && a.end > p.at.0)
 }
 
 /// What two pieces may be when each ear wrote them in its own way, "6 to 7,000" and "60 7,000": the same for both ears, so that always one
@@ -582,8 +590,8 @@ fn or_of_two(a: Or, b: Or) -> Or {
 /// the second piece: then the two are a doubt, and nobody takes one of them for sure.
 fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     let Line { every, chars, .. } = own;
-    for Broken { at, pieces: p, there } in broken.into_iter().rev() {
-        let first = every.remove(at - 1);
+    for Broken { first, at, pieces: p, there } in broken.into_iter().rev() {
+        let first = every.remove(first);
         let f = &mut every[at - 1];
         let whole = match there {
             There::Whole => !matches!(p.or, Or::Said | Or::HundredsAnd),

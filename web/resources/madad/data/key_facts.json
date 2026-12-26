@@ -19528,6 +19528,47 @@
      "rupee"
     ]
    ]
+  },
+  {
+   "id": "R1529",
+   "lang": "en",
+   "text": "It is between four thousand five hundred and six thousand five hundred riyals",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "riyal"
+    ],
+    [
+     "amount",
+     506500,
+     "riyal"
+    ]
+   ],
+   "note": "4,500 to 6,500: no engine heard 506,500, so both are odd"
+  },
+  {
+   "id": "R1530",
+   "lang": "en",
+   "text": "The rent is 4 thousand monthly and 5 hundred riyals",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ],
+    [
+     "amount",
+     500,
+     "riyal"
+    ]
+   ],
+   "note": "the first and the last are odd: together they may be 4,500"
   }
  ],
  "compare": [

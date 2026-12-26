@@ -1349,13 +1349,12 @@ fn in_shown(line: &Line, place: Place) -> Option<Place> {
 }
 
 /// Whether `old` is a piece of the number `whole`, which an ear wrote in two: its words are some of the words of this one. Of days too:
-/// "4 thousand and 5 hundred days".
+/// "4 thousand and 5 hundred days". And what stands between two pieces: the month of "4 thousand monthly and 5 hundred riyals".
 fn is_piece(old: &Fact, whole: &Fact) -> bool {
-    let is_within = |[from, to]: Place, [start, end]: Place| start <= from && to <= end;
     let is_number = |fact: &Fact| ["amount", "number"].contains(&fact.kind.as_str());
-    old.id != whole.id
-        && (is_number(old) && is_number(whole) || whole.kind == "duration" && (is_number(old) || old.kind == "duration"))
-        && old.in_heard.zip(whole.in_heard).is_some_and(|(piece, all)| is_within(piece, all))
+    let is_piece = is_number(old) && is_number(whole) || whole.kind == "duration" && (is_number(old) || old.kind == "duration");
+    let is_within = |[from, to]: Place, [start, end]: Place| if is_piece { start <= from && to <= end } else { is_number(whole) && start < from && to < end };
+    old.id != whole.id && old.in_heard.zip(whole.in_heard).is_some_and(|(piece, all)| is_within(piece, all))
 }
 
 /// How many more facts of this line may wait for an ear.
