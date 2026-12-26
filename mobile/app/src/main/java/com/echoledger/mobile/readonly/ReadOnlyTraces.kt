@@ -16,6 +16,9 @@ object ReadOnlyTraces {
     /** No call lasts longer: what an app that Android ended left on the phone says nothing after this ([appStarts]). */
     const val MOST_MS = 12 * 60 * 60_000L
 
+    /** The capture log hears of a call a moment before its journal does. */
+    private const val LOG_BEFORE_MS = 2_000L
+
     /**
      * From the choice until that call is over ([ReadOnly.quiet]). It never lapses by itself: only [over] writes down until
      * when nobody looks for a recording, and without that this call would be one that is missing.
@@ -40,7 +43,7 @@ object ReadOnlyTraces {
         quiet = true
         CallJournal.update(context, nowMs) { book ->
             val open = book.calls.filter { it.endedAtMs == null }
-            open.minOfOrNull { it.atMs }?.let { CaptureLog.forgetSince(context, it) }
+            open.minOfOrNull { it.atMs }?.let { CaptureLog.forgetSince(context, it - LOG_BEFORE_MS) }
             book.copy(calls = book.calls - open.toSet())
         }
         CallSightings.update(context) { seen -> seen.filter { it.endMs != null } }
