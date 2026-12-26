@@ -101,3 +101,31 @@ it('takes the words as they are where there never was a value', function () {
     expect(correctionOf('London', 'place', null))->toBeNull()
         ->and(Correction::read('لندن', ['kind' => 'place', 'value' => null, 'happened_at' => null], 'Asia/Riyadh')['language'])->toBe('ar');
 });
+
+it('knows when the words that are typed for a promise name somebody else than the one it is from', function (string $text, bool $mine, bool $theirs) {
+    expect(Correction::saysAnother($text, 'me', ['Yusuf Haddad', 'يوسف']))->toBe($mine)
+        ->and(Correction::saysAnother($text, 'them', ['Yusuf Haddad', 'يوسف']))->toBe($theirs)
+        ->and(Correction::saysAnother($text, null))->toBeFalse();
+})->with([
+    // [typed, not my promise any more, not theirs any more]
+    ['3 January', false, false],
+    ['Send the drawings on 3 January', false, false],
+    ['The client sends the drawings on 3 January', true, false],
+    ['They will send it on 3 January', true, false],
+    ['On 3 January Yusuf sends the drawings', true, false],
+    ['I will send the drawings on 3 January', false, true],
+    ["We'll send it on 3 January", false, true],
+    ['I will send it to the client on 3 January', false, true],
+    ['Send it to the client on 3 January', false, false],
+    ['Send it on 3 January, when they have paid', false, false],
+    ['Send it to Yusuf on 3 January', false, false],
+    ['العميل يرسل الرسومات في 3 يناير', true, false],
+    ['يوسف يرسل الرسومات في 3 يناير', true, false],
+    ['سأرسل الرسومات في 3 يناير', false, true],
+    ['إرسال الرسومات إلى العميل في 3 يناير', false, false],
+    ['کلائنٹ 3 جنوری کو نقشے بھیجے گا', true, false],
+    ['وہ 3 جنوری کو نقشے بھیجیں گے', true, false],
+    ['میں 3 جنوری کو نقشے بھیجوں گا', false, true],
+    ['ہم 3 جنوری کو نقشے بھیجیں گے', false, true],
+    ['3 جنوری میں کلائنٹ کو نقشے بھیجنا', false, false],
+]);

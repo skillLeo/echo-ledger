@@ -70,6 +70,38 @@ final class Correction
         return ['value' => $found] + $read;
     }
 
+    /** Words by which the person who types says that they do it themselves. */
+    private const MINE = '/(?<![\p{L}\p{N}])(?:(?:i|we)(?:[\'’](?:ll|m|re))?|أنا|انا|نحن|إحنا|احنا|س[أن]\p{L}{2,}|ہم|main|hum)(?![\p{L}\p{N}])|^میں(?!\p{L})|\p{L}وں\s*گ[ای](?!\p{L})/iu';
+
+    /** And by which they say that the other side does. */
+    private const THEIRS = ['client', 'customer', 'other side', 'they', 'they\'ll', 'he', 'he\'ll', 'she', 'she\'ll', 'you', 'you\'ll',
+        'العميل', 'الزبون', 'الطرف الآخر', 'هو', 'هي', 'هم', 'أنت', 'انت', 'أنتم', 'انتم', 'کلائنٹ', 'گاہک', 'وہ', 'آپ', 'wo', 'woh', 'aap'];
+
+    /** Behind one of these the word is not who does it: "to the client", "when they pay". */
+    private const NOT_AFTER = ['to', 'for', 'from', 'with', 'by', 'after', 'when', 'once', 'if', 'before', 'until', 'إلى', 'الى', 'مع', 'من', 'عند', 'عندما', 'لما', 'إذا', 'اذا', 'قبل', 'بعد', 'جب', 'اگر'];
+
+    /** In Urdu it stands behind the word: "کلائنٹ کو". */
+    private const NOT_BEFORE = 'کو|کے|سے|کا|کی|پر|ko|ke|se|ka|ki';
+
+    /**
+     * Whether what was typed for a promise says that somebody else does it than the one it is from: "The client sends the
+     * drawings" in place of our own "I will send the drawings". Then nobody is known to have promised it: the words stand as
+     * they were typed, and no page and no call says "you promised" or "they promised".
+     *
+     * @param  string|null  $by  me or them, whose promise it was
+     * @param  list<string>  $names  the people of the other side
+     */
+    public static function saysAnother(string $text, ?string $by, array $names = []): bool
+    {
+        $isMine = preg_match(self::MINE, trim($text)) === 1;
+        $words = array_merge(...array_map(static fn (string $name): array => [$name, ...array_filter(preg_split('/\s+/u', $name) ?: [], static fn (string $word): bool => mb_strlen($word) > 2)], $names));
+        $theirs = implode('|', array_map(static fn (string $word): string => preg_quote($word, '/'), [...self::THEIRS, ...$words]));
+        $after = implode('|', array_merge(...array_map(static fn (string $word): array => ["{$word} ", "{$word} the ", "{$word} our "], self::NOT_AFTER)));
+        $isTheirs = preg_match("/(?<![\\p{L}\\p{N}])(?<!{$after})(?:{$theirs})(?![\\p{L}\\p{N}])(?!\\s+(?:".self::NOT_BEFORE.')(?!\p{L}))/iu', $text) === 1;
+
+        return ($by === 'me' && $isTheirs && ! $isMine) || ($by === 'them' && $isMine && ! $isTheirs);
+    }
+
     /**
      * "45" in place of "50 SAR", "40" in place of "50%": too little to be sure of in a call, and clear here when nothing
      * else was typed.
