@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Icon, Icons, type IconType } from "../components";
 import { CHECK_AT_ONCE, shortName, type Choice, type FactToCheck, type Person, type Proof, type Rating, type SourceRow, type Teaching, type TryAnswer, type Verdict } from "./data";
+import { HearIcon } from "./callIcons";
 import { useWords } from "./context";
 import { ChooseCalls, WriteWords } from "./dialogs";
 import { inOrder, proofWords, Quiet, ReadMark, Said, saidIn, useOnce } from "./parts";
@@ -85,12 +86,14 @@ function TwoValues({ choice, onChoose }: { choice: Choice; onChoose: (factId: st
   const words = useWords();
   const { w } = words;
   const [busy, once] = useOnce();
+  // Marked from the press on, until it is saved. Before it none is: which one is right only our user says.
+  const [picked, setPicked] = useState<string>();
   const title: WordKey = choice.about === "price" ? "twoPrices" : choice.about === "date" ? "twoDates" : "twoAnswers";
   return (
     <div className="el-people-choice" role="group" aria-labelledby="el-people-choice-title">
       <p id="el-people-choice-title" className="el-people-choice__title"><Icon icon={Icons.WarningIcon} />{w(title)}</p>
       {choice.options.map((o) => (
-        <button key={o.factId} type="button" className="el-people-choice__one" aria-busy={busy || undefined} onClick={() => once(() => onChoose(o.factId))}>
+        <button key={o.factId} type="button" className="el-people-choice__one" aria-busy={busy || undefined} data-picked={(busy && picked === o.factId) || undefined} onClick={() => once(() => { setPicked(o.factId); return onChoose(o.factId); })}>
           <b dir="auto">{inOrder(o.value)}</b><span className="el-caption">{proofWords(o.proof, words, { weekday: false })}</span>
         </button>
       ))}
@@ -111,7 +114,7 @@ function FactCard({ fact, open, onVerdict, onFailed }: { fact: FactToCheck; open
       <b dir="auto">{inOrder(fact.value)}</b>
       <span className="el-people-check__proof">
         <span className="el-caption">{proofWords(fact.proof, words, { weekday: false })}</span>
-        {open && <Button size="sm" variant="quiet" icon={hear ? Icons.PlayIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: fact.value })} onClick={open}>{w(hear ? "hear" : "open")}</Button>}
+        {open && <Button size="sm" variant="quiet" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: fact.value })} onClick={open}>{w(hear ? "hear" : "open")}</Button>}
       </span>
       <div className="el-people-check__actions">
         <Button className="el-people-soft" aria-busy={busy || undefined} aria-label={w("rightOf", { what: fact.topic })} onClick={() => answer({ say: "right" })}>{w("right")}</Button>

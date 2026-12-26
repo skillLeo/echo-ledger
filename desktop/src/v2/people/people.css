@@ -6,8 +6,11 @@
   --el-people-side: calc(var(--el-space-64) * 6);
   container: el-people / inline-size;
   min-block-size: 100%;
+  /* As high as the window, so that the foot of a page stands at its foot. */
+  display: flex; flex-direction: column;
   color: var(--el-role-text-primary);
 }
+.el-people > .el-people__in { flex: 1 0 auto; min-inline-size: 0; }
 /* Arabic in IBM Plex Sans Arabic, as in the call window (the faces are its own, madad/captions.css), also in the menus,
    which float outside this element. Urdu keeps Nastaliq: neither is ever drawn in the other's letters. */
 .el-root .el-people:lang(ar), .el-root .el-people [lang="ar"], .el-root.el-layer:lang(ar) { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; }
@@ -60,8 +63,10 @@
 }
 .el-people-number--on { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .el-people-number--big { inline-size: var(--el-space-32); block-size: var(--el-space-32); font-size: var(--el-text-title-s-size); }
-.el-people-soft.el-button { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); border-color: transparent; }
-.el-people-soft.el-button:hover:not(:disabled) { background: var(--el-role-accent-soft); border-color: var(--el-role-accent-default); }
+/* The tint of the call window (madad/frame/frame.css, --mdf-tint), so that the same button looks the same in both. */
+.el-people-soft.el-button, .el-people-soft.el-button:hover:not(:disabled), .el-people-choice__one:is(:hover, [data-picked]) { background: color-mix(in srgb, var(--el-role-accent-default) 12%, transparent); }
+.el-people-soft.el-button { color: var(--el-role-accent-text); border-color: transparent; }
+.el-people-soft.el-button:hover:not(:disabled), .el-people-choice__one:is(:hover, [data-picked]) { border-color: var(--el-role-accent-default); }
 
 /* Picture 22: filters, search and the cards. */
 .el-people-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-12); }
@@ -104,6 +109,7 @@
 
 /* The calls in no file: at the foot of the page. */
 .el-people-first + .el-people-loose { margin-block-start: 0; }
+.el-people-grid:has(~ .el-people-loose) { margin-block-end: var(--el-space-20); }
 .el-people-loose {
   margin-block-start: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-12) var(--el-space-16); padding: var(--el-space-16) var(--el-space-20);
   border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sheet); background: var(--el-role-accent-soft);
@@ -228,7 +234,6 @@
 .el-people-choice__title { display: flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-warning-default); font-weight: var(--el-text-body-strong-weight); }
 .el-people-choice__one { min-block-size: calc(var(--el-space-40) + var(--el-space-4)); padding: var(--el-space-8) var(--el-space-12); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-4) var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-control); border-radius: var(--el-radius-md); background: var(--el-role-bg-surface); text-align: start; cursor: pointer; }
 .el-people-choice__one > b { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
-.el-people-choice__one:hover { border-color: var(--el-role-accent-default); background: var(--el-role-accent-soft); }
 .el-people-check { padding-block: var(--el-space-12); display: flex; flex-direction: column; text-align: start; overflow-wrap: anywhere; }
 .el-people-check > b { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
 .el-people:lang(ur) :is(.el-people-check, .el-people-choice__one) > b { line-height: var(--el-text-urdu-title-s-line); }

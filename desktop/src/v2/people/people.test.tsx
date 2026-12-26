@@ -1,6 +1,8 @@
 // People & projects (MC-10, flag md_people) on the design's invented people: the list with its filters and search, one
 // person's page with the proof of each fact, Teach Madad's three steps, the first time, and what stands there while it
 // loads, when it fails and when the computer is offline.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { People, type PeopleProps } from "./People";
@@ -472,11 +474,28 @@ describe("Teach Madad", () => {
     expect(screen.queryByRole("button", { name: "Just talk about it" })).toBeNull();
   });
 
+  it("has the call window's own look for Hear it and for the soft buttons", async () => {
+    open({ start: teach, onOpenRecording: vi.fn() });
+    const hear = await screen.findAllByRole("button", { name: /^Hear it: / });
+    expect(hear.map((b) => b.querySelector("svg")!.dataset.icon)).toEqual(hear.map(() => "play"));
+    const css = (file: string) => readFileSync(join(__dirname, file), "utf8");
+    const tint = /--mdf-tint: ([^;]+);/.exec(css("../../madad/frame/frame.css"))![1];
+    expect(/\.el-people-soft\.el-button[^{]*\{ background: ([^;]+);/.exec(css("people.css"))![1]).toBe(tint);
+  });
+
   it("asks which of two prices is right, then takes Right, Fix and Not important", async () => {
     const { source } = open({ start: teach });
     const verdict = vi.spyOn(source, "verdict");
-    const choose = vi.spyOn(source, "choose");
-    press(/^5,000\sSAR/, await screen.findByRole("group", { name: "Two prices. Which one is right?" }));
+    const real = source.choose.bind(source);
+    let save = () => {};
+    const choose = vi.spyOn(source, "choose").mockImplementation((...asked) => new Promise<void>((done) => { save = done; }).then(() => real(...asked)));
+    const prices = await screen.findByRole("group", { name: "Two prices. Which one is right?" });
+    const marked = () => within(prices).getAllByRole("button").filter((b) => b.dataset.picked !== undefined).map((b) => plain(b.querySelector("b")!.textContent));
+    // Nobody but our user says which one is right: none is marked before a press, and then the one that was pressed.
+    expect(marked()).toEqual([]);
+    press(/^5,000\sSAR/, prices);
+    await waitFor(() => expect(marked()).toEqual(["5,000 SAR"]));
+    save();
     await waitFor(() => expect(screen.queryByText("Two prices. Which one is right?")).toBeNull());
     expect(choose).toHaveBeenCalledWith("james", "price", "f-5000");
     press("Right: Mobile app");
