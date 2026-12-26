@@ -23,6 +23,7 @@ const EARS = ['groq-whisper'];
 const MORE_OF_THE_CALL_MS = 2_000;
 /** Where the number of a line begins, also as the first word of a sentence. */
 const NUMBER = / (?:(?:[Tt]wo|[Tt]hree|[Ff]our|[Ff]ive|[Ss]ix|[Ss]even|[Ee]ight|[Nn]ine) thousand|بثلاثة آلاف|تین ہزار)/;
+const THOUSANDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 const HERE = new URL('./calls/', import.meta.url);
 /** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
@@ -59,19 +60,31 @@ export function tapeOf(call, side) {
   return Buffer.from(tape.buffer);
 }
 
+/** The first three words of a line as an engine may write them: a comma, a full stop or nothing between them, and digits. */
+function waysToWrite(text) {
+  const words = text.replace(NUMBER, (number) => ` ${number.trim().replace(' ', '_')}`).split(/\s+/).slice(0, 3).map((word) => word.replace(/[.,?!]+$/, ''));
+  const forms = (word) => {
+    const thousands = THOUSANDS.indexOf(word.split('_')[0].toLowerCase());
+    return word.includes('_') && thousands >= 0 ? [word.replace('_', ' '), `${thousands},000`, `${thousands}000`] : [word];
+  };
+  const capital = (word) => word[0].toUpperCase() + word.slice(1);
+  return words.slice(1).reduce((ways, word) => ways.flatMap((before) => forms(word).flatMap((one) => [`${before} ${one}`, `${before}, ${one}`, `${before}. ${capital(one)}`])), forms(words[0]));
+}
+
 /**
  * What the pretend checking model says of a line, by the words the line begins with: up to its number, which the relay may
  * write in digits. A line without a `look` is small talk to it. A `new_topic` is one that no fact of the file is about yet: it
  * has the name that was spoken. `f` is the price of the line when it is not the first fact: "Yes, five thousand" has a yes before it.
+ * With `voices` a real engine writes the line, with its own commas and digits: then it is known by its first three words.
  */
-export function looksOf(call) {
+export function looksOf(call, { voices = false } = {}) {
   const answer = ({ topic, new_topic, ...look } = {}) => JSON.stringify({
     act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
     includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { en: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
-  const about = call.lines.filter((line) => line.look).map((line) => ({
-    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${line.text.split(NUMBER)[0]}`, writes: answer(line.look),
-  }));
+  const about = call.lines.filter((line) => line.look).flatMap((line) => [line.text.split(NUMBER)[0], ...(voices ? waysToWrite(line.text) : [])].map((begins) => ({
+    engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look),
+  })));
   return call.file ? [...about, { engine: MODEL, writes: answer() }] : [];
 }
 

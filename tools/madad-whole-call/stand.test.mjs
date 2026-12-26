@@ -221,6 +221,20 @@ test('the script has what the plan of the first call has', () => {
   assert.ok(answersOf(call).length > looks.length);
 });
 
+test('the model knows a line also as a real engine writes it, and takes no other line for it', () => {
+  const looks = looksOf(call, { voices: true });
+  // As the pretend companies choose: the first row whose words stand in the question.
+  const act = (side, text) => JSON.parse(looks.find(({ asks }) => !asks || `{"line":{"side":"${side}","lang":"en","text":"${text}"}}`.includes(asks)).writes);
+  const about = ({ act: what, facts: [fact] }) => [what, fact?.f, fact?.topic];
+  for (const text of ['So for our website it is four thousand riyals, as we said.', 'So, for our website, it is 4,000 riyals, as we said.']) assert.deepEqual(about(act('them', text)), ['offer', 'f1', 'website'], text);
+  for (const text of ['Ah yes, you are right. Five thousand for the website.', 'Ah, yes. You are right. 5,000 for the website.', 'Ah yes you are right, 5,000 for the website.']) assert.deepEqual(about(act('them', text)), ['accept', 'f2', 'website'], text);
+  for (const text of ['So, five thousand for the website, fifty percent first', 'So 5,000 for the website, 50% first', 'So. Five thousand for the website']) assert.deepEqual(about(act('them', text)), ['offer', 'f1', 'website'], text);
+  for (const text of ['Yes, agreed.', 'Yes. Agreed.']) assert.equal(act('me', text).act, 'accept', text);
+  for (const { side, text } of call.lines.filter((line) => !line.look)) assert.deepEqual(about(act(side, text)), ['small_talk', undefined, undefined], text);
+  // The calls with tones are written word for word, and stay as they were.
+  assert.deepEqual(looks.filter((row) => looksOf(call).some((one) => one.asks === row.asks && one.writes === row.writes)).length, looksOf(call).length);
+});
+
 /** The messages of a window in which all of it came, as far as seen.mjs reads them. `change` spoils one thing. */
 function messagesOf(change = (rows) => rows) {
   const rows = [];
