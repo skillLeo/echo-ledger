@@ -31,6 +31,9 @@ final class Answer
 
     private const DAYS = ['day', 'date', 'weekday'];
 
+    /** The whole of it, without its day. */
+    private const PAYS_IT = '/^(?:(?:and )?(?:i|we)(?:\'ll|’ll| will)? (?:pay|transfer|send)(?: it| you| the money)*(?: on)?|و?[أن](?:دفع|حول)(?:ها|ه)?(?: لك| لكم)?|(?:میں |ہم )?(?:دے|بھیج|ادا کر) (?:دوں گا|دوں گی|دیں گے|دیتا ہوں|دیتی ہوں|دیتے ہیں)|(?:main |hum )?(?:de|bhej|ada kar) (?:doon ga|doon gi|dunga|dungi|denge|deta hoon|deti hoon|dete hain))$/ui';
+
     /** What a yes can say again. */
     private const VALUES = ['amount', 'number', 'percent', 'duration', 'time', 'day', 'date', 'weekday'];
 
@@ -205,6 +208,10 @@ final class Answer
             if ($isOrdered && ! Words::has('pay_words', $text, $this->lang) && ! Words::has('pays', $text, $this->lang)) {
                 return false;
             }
+            // "Fifty percent, okay, the rest on delivery", "ninety, okay, I'll transfer it tomorrow".
+            if (($this->offer->kind === 'payment' && Words::startsWith('the_rest', (string) preg_replace('/^\s*و(?=ال|باقي)/u', '', $text), $this->lang)) || $this->paysIt($part[0], $part[1])) {
+                return false;
+            }
             if (Answers::ordersIt($text, $this->lang, $this->offer)) {
                 $isOrdered = true;
 
@@ -216,6 +223,20 @@ final class Answer
         });
 
         return implode(' . ', array_map(fn (array $part): string => $this->cut($part[0], $part[1]), $kept));
+    }
+
+    /** "I'll pay it tomorrow", «أحولها اليوم», «کل دے دوں گا»: the whole part says that they pay, and at most on which day. */
+    private function paysIt(int $from, int $to): bool
+    {
+        $text = $this->cut($from, $to);
+        foreach (array_reverse($this->offer->read($text, $this->lang)->facts()) as $fact) {
+            if (! in_array($fact->kind, self::DAYS, true)) {
+                return false;
+            }
+            $text = mb_substr($text, 0, $fact->start, 'UTF-8').' '.mb_substr($text, $fact->end, null, 'UTF-8');
+        }
+
+        return preg_match(self::PAYS_IT, trim((string) preg_replace('/\s+/u', ' ', $text))) === 1;
     }
 
     /** "Do you take a cheque or a transfer?", "when do we sign?" */
@@ -502,7 +523,20 @@ final class Answer
         $wanted = $this->offer->isWhatTheyWant() ? ['yes_wanted'] : [];
 
         return Nearby::isOnly([...self::SMALL, ...$wanted, ...array_diff($more, ['days'])], $text, $this->lang, [...Answers::seals($text, $this->lang), ...$this->offer->again($text, $this->lang), ...Answers::names($text, $this->lang),
-            ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values($days))]);
+            ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values($days)), ...$this->ownWords($text)]);
+    }
+
+    /**
+     * "Okay, fifty percent in advance": the words of the offer said again add nothing to it.
+     *
+     * @return list<array{int, int}>
+     */
+    private function ownWords(string $text): array
+    {
+        $quote = $this->offer->quote;
+        $own = array_map(static fn (Token $token): string => $token->word, Text::tokens($quote->text(), $quote->line->lang()));
+
+        return array_values(array_map(static fn (Token $token): array => [$token->start, $token->end], array_filter(Text::tokens($text, $this->lang), static fn (Token $token): bool => in_array($token->word, $own, true))));
     }
 
     /**

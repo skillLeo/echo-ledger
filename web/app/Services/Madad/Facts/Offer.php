@@ -215,6 +215,10 @@ final class Offer
         if ($fact->kind === 'duration' && $value->kind === 'duration' && ($fact->unit === self::PARTS) !== ($value->fact->unit === self::PARTS)) {
             return false;
         }
+        // "We come on Tuesday." – "Tuesday at seven, okay.": the hour only says more exactly when.
+        if ($fact->kind === 'time' && in_array($value->kind, ['weekday', 'day', 'date'], true) && ! array_any($this->quote->line->facts(), static fn (Fact $one): bool => $one->kind === 'time')) {
+            return false;
+        }
         $isMoney = $this->isMoney();
         $kinds = match (true) {
             $isMoney => ['amount', 'percent', 'number'],

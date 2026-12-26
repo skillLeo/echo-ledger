@@ -39,6 +39,10 @@ final class AfterYes
         for ($i = $from; $i <= $yesAt + self::LINES && isset($lines[$i]); $i++) {
             $line = $lines[$i];
             if ($line->side === $said->side) {
+                // "No, sorry, I was wrong", "but you pay the delivery": who offers can take it back as well, right behind the yes.
+                if ($turn === 0 && $i === $from && self::takesItBack($line, $lines[$i - 1], $offer)) {
+                    return false;
+                }
                 if ($turn === 0 && (self::isOfferChanged($line, $offer, $isFirm, $offer->kind === 'price' && $offer->value?->fact !== null ? Change::isOf($lines, $i, $offer->value->fact, $offer->topicWords) : null) || ($isOpen && ! self::isNothing($line)))) {
                     return false;
                 }
@@ -190,6 +194,35 @@ final class AfterYes
         }
 
         return array_any(['take_back', 'but', 'condition', 'rejected', 'hesitates'], static fn (string $list): bool => Nearby::startsAt($list, $line, $start)) || Nearby::isRefusal($line->text, $line->lang());
+    }
+
+    /**
+     * "No, sorry, I was wrong", "wait, not like that", "but you pay the delivery": the first thing that the side of the offer says behind
+     * the yes. "No extra cost" and "no problem" are no such "no", and the "no" to a question is for the question.
+     */
+    private static function takesItBack(Line $line, Line $before, Offer $offer): bool
+    {
+        $first = self::sentences($line)[0] ?? null;
+        if ($first === null || self::isAsked($line, $before) || Nearby::asksAnything($first->text, $first->lang()) || self::withoutNo($line, $before, $offer) !== $line) {
+            return false;
+        }
+        [$text, $lang, $start] = [$first->text, $first->lang(), Nearby::start($first)];
+        // "Sorry, I mean 5,000" is another price, and those have their own rule.
+        if (array_any($first->facts(), static fn (Fact $fact): bool => $offer->isRival($first, $fact))) {
+            return false;
+        }
+        if (Nearby::startsAt('but', $first, $start)) {
+            return true;
+        }
+        $backs = [...Words::spans('take_back', $text, $lang), ...Words::spans('slip', $text, $lang)];
+        $yes = Answers::yes($text, $lang);
+        $word = array_find($backs, static fn (array $span): bool => $span[0] === $start && ! Nearby::isInside($span[0], $span[1], $yes));
+        if ($word === null || ! Nearby::isInside($word[0], $word[1], Answers::no($text, $lang))) {
+            return $word !== null;
+        }
+        $next = Nearby::wordAfter(new Span($first, 0, mb_strlen($text, 'UTF-8')), $word[1]);
+
+        return $next === null || Nearby::isInside($next[0], $next[1], $backs) || preg_match('/[,،.!–—-]/u', mb_substr($text, $word[1], $next[0] - $word[1], 'UTF-8')) === 1;
     }
 
     /** "And only if my partner agrees": it goes on with the deal, whatever word it begins with. */
