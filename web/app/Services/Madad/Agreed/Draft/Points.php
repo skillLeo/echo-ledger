@@ -41,6 +41,9 @@ final class Points
     /** @var Call */
     private array $call;
 
+    /** @var list<string>|null the money that the amounts of this call name */
+    private ?array $named = null;
+
     /** @var list<Point> */
     public array $points = [];
 
@@ -68,6 +71,10 @@ final class Points
                 continue;
             }
             $problems = $this->problems($point);
+            if ($problems !== [] && $problems[0] === Problem::NoNumber && isset($point->value['money'], $point->value['unit'])) {
+                $point = $this->inShortWords($point);
+                $problems = $this->problems($point);
+            }
             $stop = array_find($problems, static fn (Problem $problem): bool => $problem->stops());
             $stop === null ? $made[] = $point->with(asks: $problems) : $this->leaves($point, $stop);
         }
@@ -136,7 +143,8 @@ final class Points
 
         return new Point($id, $group, $fact['kind'], $group === 'tasks' ? $line->side : null, $this->about['topics'][$fact['topic_id'] ?? ''] ?? [], $fact['topic_id'], $value['value'], $proof,
             [$quote->sentence()->text(), $line->lang()], (int) $line->startMs, (int) ($line->endMs ?? $line->startMs), [(int) $line->index, $this->at($fact, $quote)], needsYes: $group !== 'tasks' && $fact['kind'] !== 'place',
-            note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $value['asks'], options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null);
+            note: self::joined([$code['per'][$fact['value']['per'] ?? ''] ?? [], $code['tax'][$fact['value']['tax'] ?? ''] ?? []]), asks: $value['asks'], options: $value['options'], factId: $fact['id'], says: is_string($scope) ? $scope : null,
+            accepted: count($proof) > 1 && in_array($fact['status'], ['accepted', 'agreed'], true));
     }
 
     /**
@@ -167,7 +175,7 @@ final class Points
 
             return match (count($options)) {
                 0 => Problem::Unsure,
-                1 => ['value' => $options[0], 'asks' => isset($is['unit']) ? $asks : [...$asks, Problem::WhichMoney], 'options' => []],
+                1 => ['value' => $options[0], 'asks' => isset($is['unit']) || $this->isOnlyMoney($options[0]['unit']) ? $asks : [...$asks, Problem::WhichMoney], 'options' => []],
                 default => ['value' => $options[0], 'asks' => [...$asks, Problem::WhichMoney], 'options' => $options],
             };
         }
@@ -212,6 +220,29 @@ final class Points
         }
 
         return array_values(array_filter($named, PageMoney::isUnit(...)));
+    }
+
+    /**
+     * "Twenty six, then", after "twenty eight thousand": the reading knows from the lines before what was meant, and the words
+     * themselves say another number. So the page prints none of the two, and the owner is asked with both.
+     */
+    private function inShortWords(Point $point): Point
+    {
+        $unit = $point->value['unit'] ?? '';
+        $quote = QuoteGate::find($this->lines[$point->proof[0][0]], $point->proof[0][1]);
+        $words = array_filter($quote instanceof Span ? $quote->line->facts() : [], static fn (Fact $fact): bool => $fact->kind === 'number' && (is_int($fact->value) || is_float($fact->value)) && $quote instanceof Span && $quote->touches($fact->start, $fact->end));
+        $coins = array_unique([$point->value['money'] ?? 0, ...array_map(static fn (Fact $fact): int => (int) round((float) $fact->value * 10 ** PageMoney::places($unit)), array_values($words))]);
+        $options = array_map(static fn (int $money): array => ['money' => $money, 'unit' => $unit], array_values($coins));
+
+        return $point->with([], [Problem::TwoReadings], $options);
+    }
+
+    /** Every amount of this call that names its money names this one: "nine hundred" beside it is no other money. */
+    private function isOnlyMoney(string $unit): bool
+    {
+        $this->named ??= array_values(array_unique(array_filter(array_map(static fn (Fact $fact): ?string => $fact->kind === 'amount' ? $fact->unit : null, array_merge([], ...array_map(static fn (Line $line): array => $line->facts(), array_values($this->lines)))))));
+
+        return $this->named !== [] && array_all($this->named, static fn (string $named): bool => $named === $unit || Lists::all()->sameMoney($named, $unit));
     }
 
     /**

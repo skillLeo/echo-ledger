@@ -21,9 +21,9 @@ use App\Services\Madad\KeyFacts\Lists;
  * the call. In doubt it may not. Nothing here believes a model: not its quote, not its number, not that the other side said yes.
  *
  * @phpstan-type Value array{money?: int, unit?: string, percent?: int, date?: string, time?: string, ...}
- * @phpstan-type Asked array{lang: string, text: string|null, value?: Value, proof: list<array{0: string, 1: string}>, both_yes?: bool, beside?: list<array{0: string, 1: string}>}
+ * @phpstan-type Asked array{lang: string, text: string|null, value?: Value, proof: list<array{0: string, 1: string}>, both_yes?: bool, accepted?: bool, beside?: list<array{0: string, 1: string}>}
  * @phpstan-type Call array{day: string, private?: list<array{0: int, 1: string}>, lines: array<string, array{side: string|null, lang: string, text: string, red?: bool}>, ordered?: array<string, bool>}
- * @phpstan-type Quoted array{ref: string, side: string|null, quote: string, lang: string, line: string, around: non-empty-list<string>, sentence: non-empty-list<string>, days: list<string>, red: bool, answer: string|null, counts: bool, facts: list<Fact>}
+ * @phpstan-type Quoted array{ref: string, side: string|null, quote: string, lang: string, line: string, around: non-empty-list<string>, sentence: non-empty-list<string>, days: list<string>, red: bool, answer: string|null, counts: bool, behind: string, accepted: bool, facts: list<Fact>}
  */
 final class PointGate
 {
@@ -35,7 +35,8 @@ final class PointGate
     /**
      * `proof` begins with the words that say the point; a yes to it follows. `beside` are words of the call next to them, with
      * their language: the line may name a number or a day from there too ("8 pages"), and nothing else counts from them. Without
-     * a `text` nothing is written yet, and only the value and the proof are looked at.
+     * a `text` nothing is written yet, and only the value and the proof are looked at. `accepted`: the gate of the reading found
+     * that the words behind the first ones are a yes to exactly this (Facts\AgreedGate); what stops a yes here stops it still.
      *
      * @param  Asked  $point
      * @param  Call  $call
@@ -48,13 +49,18 @@ final class PointGate
         }
         $ordered = $call['ordered'] ?? self::ordered($call['lines']);
         $said = [];
-        foreach ($point['proof'] as [$ref, $quote]) {
+        foreach ($point['proof'] as $n => [$ref, $quote]) {
             if (($ordered[$ref] ?? false) === true) {
                 return [Problem::Order];
             }
             $one = isset($call['lines'][$ref]) ? self::quoted($ref, $call['lines'][$ref], $quote, $call['day'], ! isset($ordered[$ref])) : Problem::NoQuote;
             if ($one instanceof Problem) {
                 return [$one];
+            }
+            if ($point['accepted'] ?? false) {
+                $one['accepted'] = true;
+                // Not where it takes the yes back itself: "sold. No, wait".
+                $one['answer'] ??= $n > 0 && self::isOpen($one) ? 'yes' : null;
             }
             $said[] = $one;
         }
@@ -132,7 +138,8 @@ final class PointGate
             'around' => array_map(static fn (Span $place): string => Said::around($text, $place->from, $place->to), $places),
             'sentence' => array_map(static fn (Span $place): string => Said::around($text, $place->from, $place->to, sentence: true), $places),
             'days' => in_array([], $days, true) ? [] : array_values(array_unique(array_merge(...$days))),
-            'red' => $line['red'] ?? false, 'answer' => KeyFacts::answer($own, $lang), 'counts' => $counts, 'facts' => $facts[0],
+            'red' => $line['red'] ?? false, 'answer' => KeyFacts::answer($own, $lang), 'counts' => $counts,
+            'behind' => mb_substr($text, $places[0]->sentence()->from, null, 'UTF-8'), 'accepted' => false, 'facts' => $facts[0],
         ];
     }
 
@@ -156,7 +163,8 @@ final class PointGate
         }
         if (isset($value['percent']) && ! array_any($facts, static fn (Fact $fact): bool => $fact->kind === 'percent' && $fact->value == $value['percent'])
             && ($value['percent'] !== 50 || ! array_any($said, static fn (array $one): bool => Said::has('half', $one['quote'], $one['lang'])))) {
-            $out[] = Problem::NoNumber;
+            // "Make it fifty": that it is a part of the price stood in the line before.
+            $out[] = array_any($said[0]['facts'], static fn (Fact $fact): bool => $fact->kind === 'number' && $fact->value == $value['percent']) ? Problem::TwoReadings : Problem::NoNumber;
         }
         if (isset($value['time']) && ! array_any($facts, static fn (Fact $fact): bool => self::isTime($fact, $value['time']))) {
             $out[] = Problem::NoNumber;
@@ -266,22 +274,33 @@ final class PointGate
 
     /**
      * Whether one side stands behind the point: it said it, it says the same value again, or it says a clear yes. "Yes, but only
-     * if …" is neither, also when only its "yes" was copied; the whole line is asked.
+     * if …" is neither, also when only its "yes" was copied; the whole line is asked. Where the gate of the reading found a yes to
+     * exactly this, a "no" to something else in front of it is none: "No sugar for me. Nine hundred, yes, agreed."
      *
      * @param  Quoted  $one
      * @param  Value  $value
      */
     private static function says(array $one, array $value, bool $isFirst): bool
     {
-        if (in_array(KeyFacts::answer($one['line'], $one['lang']), $isFirst ? ['not yet'] : ['no', 'not yet'], true)) {
+        if (! self::isOpen($one, $isFirst)) {
             return false;
         }
 
         return ($one['answer'] === 'yes' && $one['counts']) || match (true) {
-            isset($value['money'], $value['unit']) => array_any($one['facts'], static fn (Fact $fact): bool => $fact->kind === 'amount' && self::isMoney($fact, $value['money'], $value['unit'])),
+            isset($value['money'], $value['unit']) => array_any($one['facts'], static fn (Fact $fact): bool => ($fact->kind === 'amount' || ($isFirst && $fact->kind === 'number')) && self::isMoney($fact, $value['money'], $value['unit'])),
             isset($value['date']) => $isFirst || $one['days'] === [$value['date']],
             default => $isFirst,
         };
+    }
+
+    /**
+     * Whether nothing in the line takes back what the quote says.
+     *
+     * @param  Quoted  $one
+     */
+    private static function isOpen(array $one, bool $isFirst = false): bool
+    {
+        return ! in_array(KeyFacts::answer($one['accepted'] ? $one['behind'] : $one['line'], $one['lang']), $isFirst ? ['not yet'] : ['no', 'not yet'], true);
     }
 
     public static function isMoney(Fact $fact, int $coins, string $unit): bool

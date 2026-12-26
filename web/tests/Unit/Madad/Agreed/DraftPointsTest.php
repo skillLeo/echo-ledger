@@ -7,6 +7,7 @@ use App\Services\Madad\Agreed\Draft\Point;
 use App\Services\Madad\Agreed\Draft\Points;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Facts\Line;
 
 require_once __DIR__.'/Support/short_calls.php';
 
@@ -148,4 +149,51 @@ it('asks which money was meant when the words do not say it', function () {
         ->and($of(['QA', 'SA'])->points[0]->asks)->toBe([Problem::WhichMoney])
         ->and(array_column($of(['QA', 'SA'])->points[0]->options, 'unit'))->toBe(['QAR', 'SAR'])
         ->and($of([null])->points[0]->asks)->toBe([Problem::WhichMoney]);
+});
+
+it('believes a yes in other words that the gate of the reading accepted', function (string $lang, string $price, string $yes) {
+    expect(sureLines(smallPoints([1 => ['me', $price, $lang], 2 => ['them', $yes, $lang]], [[1, rtrim($price, '.۔'), 'price', 2, trim(array_last(preg_split('/[.،,۔]\s+/u', $yes)), ' .۔')]])))->toHaveCount(1);
+})->with([
+    'ar' => ['ar', 'الطابعة بتسعمية ريال.', 'تسعمية، زين. موافقة.'],
+    'ur' => ['ur', 'پرنٹر نو سو ریال کا ہے۔', 'نو سو، اچھا، ٹھیک ہے'],
+    'en' => ['en', 'The printer is 900 riyals.', 'Nine hundred each, yes, agreed.'],
+]);
+
+it('asks for the money of a bare number only when the call names none, or two', function (array $more, bool $asks) {
+    $points = smallPoints([1 => ['me', 'The printer is nine hundred.', 'en'], 2 => ['them', 'Okay, agreed.', 'en'], ...$more], [[1, 'The printer is nine hundred', 'price', 2, 'Okay, agreed']]);
+
+    expect($points->points[0]->value)->toBe(['money' => 90000, 'unit' => 'SAR'])->and(in_array(Problem::WhichMoney, $points->points[0]->asks, true))->toBe($asks);
+})->with([
+    'none' => [[], true],
+    'one, and it is the one' => [[3 => ['me', 'And the ink is 100 riyals.', 'en']], false],
+    'another one' => [[3 => ['me', 'And the ink is 100 dollars.', 'en']], true],
+    'two' => [[3 => ['me', 'And the ink is 100 riyals, or 30 dollars.', 'en']], true],
+]);
+
+it('makes a question of a price in short words, with both readings, and never prints one of them', function (string $lang, array $said, string $quote, int $coins, array $options, string $unit) {
+    // As the door gives it: the reading knows from the lines before what "twenty-five" means here.
+    $lines = array_map(static fn (string $text, int $n): Line => new Line(ref: 'L'.($n + 1), text: $text, side: $n % 2 === 0 ? 'me' : 'them', language: $lang, startMs: $n * 5000, endMs: $n * 5000 + 4000, index: $n), $said, array_keys($said));
+    $fact = ['id' => 'f1', 'topic_id' => 'it', 'kind' => 'price', 'value' => ['kind' => 'number', 'value' => $coins], 'status' => 'accepted', 'said_by' => 'me', 'quote' => $quote, 'answer' => ['segment_index' => count($said) - 1, 'quote' => rtrim(array_last($said), '.۔')], 'line' => count($said) - 2, 'start_ms' => 0, 'replaced' => false, 'verdict' => null];
+    $about = ['day' => '2027-01-05', 'countries' => [['SAR' => 'SA', 'PKR' => 'PK'][$unit]], 'private' => [], 'topics' => ['it' => ['en' => 'Printer']]];
+    $points = Points::of([$fact], $lines, $about);
+
+    expect($points->leftOut)->toBe([])->and($points->points)->toHaveCount(1)->and($points->points[0]->value)->toBe([])->and($points->points[0]->asks)->toContain(Problem::TwoReadings)
+        ->and($points->points[0]->options)->toBe(array_map(static fn (int $money): array => ['money' => $money, 'unit' => $unit], $options));
+
+    // One of the owner's private numbers is no answer to choose from.
+    $hidden = Points::of([$fact], $lines, [...$about, 'private' => [[$options[0], $unit]]]);
+    expect($hidden->points)->toBe([])->and($hidden->leftOut[0]->why)->toBe(Problem::Private);
+})->with([
+    'ar' => ['ar', ['الطابعة بثمانية وعشرين ألف.', 'غالية.', 'خلاص، ستة وعشرين.', 'موافق.'], 'ستة وعشرين', 26000, [2_600_000, 2_600], 'SAR'],
+    'en' => ['en', ['The printer is twenty eight thousand.', 'Too much.', 'Twenty six then.', 'Okay, agreed.'], 'Twenty six then', 26000, [2_600_000, 2_600], 'SAR'],
+]);
+
+it('asks about a percent that was only said as a number', function () {
+    $said = ['The printer is 900 riyals.', 'Okay, agreed.', 'You pay fifty first.', 'Okay, agreed.'];
+    $lines = array_map(static fn (string $text, int $n): Line => new Line(ref: 'L'.($n + 1), text: $text, side: $n % 2 === 0 ? 'me' : 'them', language: 'en', startMs: $n * 5000, endMs: $n * 5000 + 4000, index: $n), $said, array_keys($said));
+    $fact = static fn (string $id, string $kind, array $value, string $quote, int $line): array => ['id' => $id, 'topic_id' => $id, 'kind' => $kind, 'value' => $value, 'status' => 'accepted', 'said_by' => 'me', 'quote' => $quote,
+        'answer' => ['segment_index' => $line + 1, 'quote' => 'Okay, agreed'], 'line' => $line, 'start_ms' => 0, 'replaced' => false, 'verdict' => null];
+    $points = Points::of([$fact('price', 'price', ['kind' => 'amount', 'value' => 900, 'unit' => 'riyal'], '900 riyals', 0), $fact('first', 'payment', ['kind' => 'percent', 'value' => 50], 'You pay fifty first', 2)], $lines, ['day' => '2027-01-05', 'countries' => ['SA'], 'private' => [], 'topics' => []]);
+
+    expect($points->points[1]->value)->toBe(['percent' => 50, 'of' => 'p1'])->and($points->points[1]->asks)->toBe([Problem::TwoReadings])->and($points->points[0]->asks)->toBe([]);
 });
