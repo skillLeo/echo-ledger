@@ -146,7 +146,8 @@ class CallTicketTest {
         val id = asked["file_id"]?.jsonPrimitive?.contentOrNull
         val pickedMs = asked["file_ms"]?.let { nowMs - it.jsonPrimitive.long }?.takeIf { knowsTime && number > 0 }
         val fileV = asked["file_v"]?.jsonPrimitive?.long
-        val isNewest = fileV == null || (if (pickedMs == null) fileV == number else pickedMs > chosenMs)
+        val isOnTop = fileV == number
+        val isNewest = fileV == null || (if (pickedMs == null) isOnTop else pickedMs > chosenMs || (isOnTop && pickedMs == chosenMs))
         if (arrives && id in gone) return@on FakeServer.json(404, """{"code":"file_not_found","message":"No."}""")
         if (arrives && "file_id" in asked && id != file && isNewest) chooses(id)
         val chosen = if (isOld) "" else ""","file_id":${file?.let { "\"$it\"" }},"file_v":$number"""

@@ -373,6 +373,7 @@ describe('what a ticket says', function (): void {
         'taken out, picked, then moved' => [[['website', null], ['is lost', 'C'], ['website', 'B']], null],
         'the same, and the app knew that it was taken out' => [[['website', null], ['asks', null], ['is lost', 'C'], ['website', 'B']], null],
         'taken out, picked, then moved to the very same one' => [[['website', null], ['is lost', 'B'], ['website', 'B']], 'B'],
+        'the call has no file, picked, then taken out of its project' => [[['is heard', null], ['is lost', 'C'], ['website', null]], null],
         'picked, then moved to the one that counts already' => [[['is heard', 'C'], ['is lost', 'B'], ['website', 'C']], 'C'],
         // The app asks once more when it finds a file it had told itself, with the number of the choice that counts.
         'picked, then moved, and the app knows the number of the move' => [[['is lost', 'C'], ['website', 'B'], ['asks', null]], 'B'],
