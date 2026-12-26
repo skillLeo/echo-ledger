@@ -68,6 +68,9 @@ final class FirstEar
      */
     public const LINE_ENDS_AFTER_MS = 1000;
 
+    /** How much sound the app sends at a time. With 20 ms the first word came about 50 ms sooner than with 50, and no word was another one. */
+    public const PIECE_MS = 20;
+
     /** Soniox refuses a stream whose names and words are longer than about 10,000 characters together. */
     public const CONTEXT_CHARS = 9000;
 
@@ -195,7 +198,7 @@ final class FirstEar
             $first['context'] = ['terms' => array_column($told, 'source'), 'translation_terms' => $told];
         }
 
-        return [...$grant, 'init_messages' => [$first]];
+        return [...$grant, 'audio' => [...$grant['audio'], 'frame_ms' => self::PIECE_MS], 'init_messages' => [$first]];
     }
 
     /**
