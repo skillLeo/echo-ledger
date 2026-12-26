@@ -1,4 +1,4 @@
-// One thing goes wrong in the call of ten lines. The captions go on in every one of them, and a number that only one ear has
+// One thing goes wrong in the call of ten lines, or in a short one with two changes of the live streams (`of`). The captions go on in every one of them, and a number that only one ear has
 // heard never looks like a checked one.
 //
 //   happens   [ms of the call, what is done to the machine then]
@@ -14,12 +14,27 @@
 //   late      lines whose first words were said then
 //   open      lines that the live engine had not finished when it went away: they end there, up to a second later
 //   starts    so often the live streams start
+//   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
+//
+// Where a list of lines depends on the call, it is a function of it.
 
 /** Before the first word is said. */
 const FROM_THE_START = 0;
 const SECOND_EAR = 'groq-whisper';
 const EVERY_LINE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const ASLEEP = { at_ms: 12_400, ms: 60_000 };
+
+/** The lines that are said between two moments of the call. */
+const said = (from_ms, until_ms) => ({ lines }) => lines.filter((line) => line.start_ms < until_ms && line.end_ms > from_ms).map(({ n }) => n);
+const everyLine = ({ lines }) => lines.map(({ n }) => n);
+
+/**
+ * A change of the live streams, with grants of a minute: 40 s after a stream has opened the next one is asked for, 55 s after it
+ * the sound has moved, and at 60 s it is over. The first two streams open less than a second before the first sample. When no next
+ * stream came, another start follows 5 s after the end, and it hears what was said meanwhile (`stt/kept.rs`).
+ */
+const TWO_CHANGES = { of: 'changes', rounds: 3, starts: 3 };
+const LIVE_ENGINE = 'soniox-live';
 
 /** From the line `ears_away_from` on no company hears a line of the call again. */
 export const earsAway = ({ ears, ears_away_from, lines, pause_ms }) => (ears_away_from
@@ -87,5 +102,35 @@ export const FAULTS = {
     one_ear: [3],
     ends_as: { 3: ['not_checked'] },
     starts: 2,
+  },
+  'change-late': {
+    ...TWO_CHANGES,
+    says: 'the next live stream needs 8 s to open, so the sound moves later',
+    happens: [[30_000, ({ toSoniox }) => toSoniox.slow(8_000)], [60_000, ({ toSoniox }) => toSoniox.slow(0)]],
+  },
+  'change-too-late': {
+    ...TWO_CHANGES,
+    says: 'the next live stream does not open before the grant of the old one is over',
+    happens: [[30_000, ({ toSoniox }) => toSoniox.slow(40_000)], [61_000, ({ toSoniox }) => toSoniox.slow(0)]],
+    late: said(57_000, 72_000),
+  },
+  'change-refused': {
+    ...TWO_CHANGES,
+    says: 'the live engine refuses the next stream, once',
+    happens: [[30_000, ({ companies }) => companies.fail(LIVE_ENGINE, 'busy', { times: 2 })]],
+    late: said(57_000, 72_000),
+  },
+  'change-old-dies': {
+    ...TWO_CHANGES,
+    says: 'the old live stream breaks while the next one still opens',
+    happens: [[30_000, ({ toSoniox }) => toSoniox.slow(8_000)], [43_000, ({ toSoniox }) => { toSoniox.slow(0); toSoniox.cut(); }]],
+    late: said(41_000, 56_000),
+  },
+  'change-busy': {
+    ...TWO_CHANGES,
+    says: 'the computer is busy with something else, all through the call',
+    happens: [[FROM_THE_START, (machine) => machine.load()]],
+    late: everyLine,
+    one_ear: everyLine,
   },
 };

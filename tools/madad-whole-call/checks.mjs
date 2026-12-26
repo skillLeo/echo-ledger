@@ -245,7 +245,9 @@ export function waitOf({ asked, clips, lines, tries, held, sound_ms }) {
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], stays = [], happens = [], starts = 1, asked, asleep } = fault;
+  const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep } = fault;
+  const linesOf = (which = []) => (typeof which === 'function' ? which(call) : which);
+  const [by_one, may_be_late, lost, were_open] = [fault.one_ear, fault.late, fault.lost, fault.open].map(linesOf);
   const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
   const times = timesOf(call, bytes);
   const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, starts, asleep });

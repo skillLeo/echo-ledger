@@ -29,24 +29,30 @@ const HERE = new URL('./calls/', import.meta.url);
 /** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
 export const TEST_CALL = 'harbour';
 /** Every call that is checked in all its parts, the one with the faults first. */
-export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
+export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
 
-/** The call, each line with its number, its loudness and its place. */
-export function readCall(name) {
+/**
+ * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
+ * round after the other: they sound the same each time, and their place tells them apart.
+ */
+export function readCall(name, { rounds } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
+  call.rounds = rounds ?? call.rounds ?? 1;
   let at = call.starts_ms;
   call.name = name;
   call.ears ??= EARS;
   // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
-  call.lines = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices).map((line, i) => {
+  const tones = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices);
+  const said = Array.from({ length: call.rounds }, (_, round) => tones.map((line) => ({ ...line, n: line.n + round * call.lines.length }))).flat();
+  call.lines = said.map((line, i) => {
     const start_ms = at;
     at += line.ms + call.pause_ms;
-    return { ...line, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
+    return { ...line, loudness: ((i % tones.length) + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
   // What our user presses after a line: it is settled by then, and nobody speaks yet.
   call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
   call.duration_ms = at - call.pause_ms + call.ends_ms;
-  if (call.lines.some((line) => line.ms % 10) || call.lines.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
+  if (call.lines.some((line) => line.ms % 10) || tones.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
   return call;
 }
 
@@ -96,11 +102,12 @@ export function looksOf(call, { voices = false } = {}) {
 
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */
 export function answersOf(call) {
-  const live = call.lines.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
+  const tones = call.lines.slice(0, call.lines.length / (call.rounds ?? 1));
+  const live = tones.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
   // An answer goes by the exact loudness, so there is one for each that Opus can make of a line. `hears` says what an engine
   // makes of the line, and as a second text what it hears when it is asked about more of the call. Without it, it stays with
   // `again`, or with the words of the live engine.
-  const again = call.lines.flatMap(({ loudness, ms, text, again: other, hears = {} }) => {
+  const again = tones.flatMap(({ loudness, ms, text, again: other, hears = {} }) => {
     const [least, most] = [1 - AFTER_OPUS, 1 + AFTER_OPUS].map((times) => Math.round(loudness * times));
     const own = Object.entries(hears).flatMap(([engine, said]) => {
       const [first, later] = [said].flat();

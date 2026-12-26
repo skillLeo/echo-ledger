@@ -57,7 +57,7 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   stop       ends what stands in --folder, and looks that nothing is left
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud
   --call     which of them, with a comma between (all when left out)
-  --fault    what goes wrong in the call "${CALLS[0]}": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
+  --fault    what goes wrong in the call "${CALLS[0]}", or in a short "changes": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
              more than one with a comma between them, or "all": they are played at the same time
   --folder   where everything of the run stands (a new folder when left out)
   --built    the two Rust programs are built already
@@ -84,13 +84,17 @@ async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, 
   if (unknown.length) throw new Error(`there is no fault ${unknown.join(', ')}; there are ${Object.keys(FAULTS).join(', ')}`);
   const place = folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-whole-call-'));
   if (!built) await build();
-  // The faults say which lines of the first call they hit. Every other call is played as it is.
-  const games = calls.flatMap((name) => (name === CALLS[0] ? faults.map((one) => ({ name, fault: one, as: one })) : [{ name, fault: 'none', as: name }]));
+  // The faults say which lines of their call they hit. Every other call is played as it is.
+  const callOf = (one) => FAULTS[one].of ?? CALLS[0];
+  const games = calls.flatMap((name) => [
+    ...(name === CALLS[0] ? [] : [{ name, fault: 'none', as: name }]),
+    ...faults.filter((one) => callOf(one) === name).map((one) => ({ name, fault: one, as: one })),
+  ]);
   const waiting = [...games];
   const wrong = [];
   const player = async () => {
     for (let one = waiting.shift(); one; one = waiting.shift()) {
-      const is_wrong = await (one.name === TEST_CALL ? playTwice(join(place, one.as)) : play(readCall(one.name), one.fault, join(place, one.as))).catch((error) => { console.log(`\n=== ${one.as}\nwrong: it did not come to its end: ${error.message}`); return true; });
+      const is_wrong = await (one.name === TEST_CALL ? playTwice(join(place, one.as)) : play(readCall(one.name, FAULTS[one.fault]), one.fault, join(place, one.as))).catch((error) => { console.log(`\n=== ${one.as}\nwrong: it did not come to its end: ${error.message}`); return true; });
       if (is_wrong) wrong.push(one);
     }
   };

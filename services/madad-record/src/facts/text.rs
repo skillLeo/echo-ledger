@@ -15,15 +15,23 @@ pub(super) fn has_lists(lang: &str) -> bool {
     madad_core::key_facts::LANGS.contains(&lang)
 }
 
-/// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round.
+/// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round. And a line in
+/// two languages is no English one, however many of its words are English: the lists of the others know English numbers, dates and "not" too,
+/// and the English ones know no مو.
 fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
     let letters = || text.chars().filter(|c| c.is_alphabetic());
     let other = letters().filter(|c| !c.is_ascii()).count();
     match language(lang) {
+        "en" if text.chars().any(is_arabic) => madad_core::key_facts::guess_lang(text),
         "ur" if other == 0 && letters().next().is_some() => "ur-Latn",
         "ur-Latn" if other * 2 > letters().count() => "ur",
         lang => lang,
     }
+}
+
+/// The letters of Arabic and Urdu. Their digits and marks alone say nothing about the language.
+fn is_arabic(c: char) -> bool {
+    c.is_alphabetic() && matches!(c, '\u{0600}'..='\u{06ff}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
 }
 
 /// Where each character begins, in UTF-16 units; one more for the end.

@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request as askPlain } from 'node:http';
 import { connect, createServer } from 'node:net';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -84,7 +85,10 @@ export async function build() {
 class Cable {
   #server = createServer((from) => this.#join(from));
   #sockets = new Set();
+  /** Connections that are not through yet. */
+  #waiting = new Set();
   #pulled = false;
+  #later = 0;
 
   static async to(port) {
     const cable = new Cable();
@@ -96,6 +100,15 @@ class Cable {
 
   #join(from) {
     if (this.#pulled) return from.destroy();
+    if (!this.#later) return this.#through(from);
+    this.#waiting.add(from);
+    from.on('error', () => {}).on('close', () => this.#waiting.delete(from));
+    return setTimeout(() => {
+      if (this.#waiting.delete(from)) this.#through(from);
+    }, this.#later);
+  }
+
+  #through(from) {
     const on = connect(this.target, '127.0.0.1');
     for (const [socket, other] of [[from, on], [on, from]]) {
       this.#sockets.add(socket);
@@ -111,11 +124,22 @@ class Cable {
   /** Every connection breaks, and no new one comes through until `mend`. */
   pull() {
     this.#pulled = true;
-    for (const socket of this.#sockets) socket.destroy();
+    this.cut();
+    for (const socket of this.#waiting) socket.destroy();
   }
 
   mend() {
     this.#pulled = false;
+  }
+
+  /** Every connection that is through breaks; one that waits, and a new one, still comes through. */
+  cut() {
+    for (const socket of this.#sockets) socket.destroy();
+  }
+
+  /** A new connection comes through only after so long. */
+  slow(ms) {
+    this.#later = ms;
   }
 
   close() {
@@ -333,7 +357,7 @@ export class Machine {
     writeFileSync(plan, JSON.stringify({
       server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project, picks: Boolean(call.file),
       name: call.name, title: call.title, sides: call.sides, names: call.names, tapes: { me: join(folder, 'me.pcm'), them: join(folder, 'them.pcm') },
-      recording: join(folder, 'recording'), mutes, commands: call.commands, ...files,
+      recording: join(folder, 'recording'), mutes, commands: call.commands, grant_s: call.grant_s ?? null, ...files,
     }));
     const out = openSync(this.log('app'), 'a');
     // A group of its own, so that a computer that sleeps stops all of it.
@@ -365,6 +389,11 @@ export class Machine {
     process.kill(-this.app.pid, 'SIGSTOP');
     await sleep(ms);
     process.kill(-this.app.pid, 'SIGCONT');
+  }
+
+  /** As many programs as the computer has cores do nothing but count, until the machine stops. */
+  async load() {
+    for (let i = 0; i < availableParallelism(); i++) await this.#start(`load ${i + 1}`, process.execPath, ['-e', 'for (;;);'], {});
   }
 
   stopRelay() {
