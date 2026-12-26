@@ -4,6 +4,8 @@ import { reach } from "./reach";
 describe("how far a word reaches under the line", () => {
   it("is deepest in Arabic where a last ي has its two dots, and no deeper than the word needs", () => {
     expect(["فريقي", "علي،", "إلى", "شيء", "جارٍ"].map((w) => reach(w, "ar"))).toEqual([0.45, 0.45, 0.38, 0.52, 0.63]);
+    // The tooth of these letters pushes the ي behind it down.
+    expect(["الأساسي", "شخصي", "ماضي", "سياسي،"].map((w) => reach(w, "ar"))).toEqual([0.52, 0.52, 0.52, 0.52]);
     expect(["المبلغ", "صحيح", "اليوم", "يناير", "7,000 أو 9,000؟"].map((w) => reach(w, "ar"))).toEqual([0.31, 0.31, 0.31, 0.31, 0.31]);
   });
 

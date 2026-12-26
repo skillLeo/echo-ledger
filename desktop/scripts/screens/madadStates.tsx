@@ -284,7 +284,7 @@ function Looks() {
 // words of the second row are tall ones, so the wave is also seen against what stands under it.
 const WAVE_SIZES = [22, 26, 30, 36, 44, 58];
 const DEEP: Record<WindowLang, { worn: string; tall: string; small: string; hears: string }> = {
-  ar: { worn: "{u:فريقي} {r:شيء} {u:على} {r:المبلغ} {u:صحيح} {u:7,000}", tall: "كل الإيجار لا كما قال أحمد الآن", small: "My team, a thing, on the amount, right, 7,000", hears: "James" },
+  ar: { worn: "{u:فريقي} {r:شيء} {u:شخصي} {u:على} {r:المبلغ} {u:صحيح} {u:7,000}", tall: "كل الإيجار لا كما قال أحمد الآن", small: "My team, a thing, personal, on the amount, right, 7,000", hears: "James" },
   ur: { worn: "{u:ٹیم} {r:کام} {u:پیچھے} {r:لڑکی} {u:چاہیے} {u:7,000}", tall: "کل کا خرچہ ٹھیک لگا تھا اور", small: "Team, work, behind, girl, wanted, 7,000", hears: "James" },
   en: { worn: "{u:pay} {r:fifty} {u:agency} {r:(page)} {u:7,000}", tall: "But the rent had to be lower", small: "My team, a thing, right, 7,000", hears: "James" },
 };
@@ -315,7 +315,7 @@ function Wave() {
       </header>
       <div className="mdb-waves" dir={l === "en" ? "ltr" : "rtl"}>
         {rows.map(({ name, size, line }) => (
-          <section key={name} className="mdb-wave" data-wave={name} data-wide={(size ?? 0) > 40 || undefined}>
+          <section key={name} className="mdb-wave" data-wave={name} data-wide={(size ?? 0) > 30 || undefined}>
             <code dir="ltr">{name}</code>
             <div className="mdw" style={size ? ({ "--mdw-size": `${size}px` } as React.CSSProperties) : undefined}>
               <CaptionLine line={line} />

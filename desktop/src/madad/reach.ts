@@ -13,7 +13,7 @@ const UNDER = "[\\u0650\\u064D]";
 /** The deepest first. */
 const ARABIC: [RegExp, number][] = [
   [new RegExp(UNDER), 0.63],
-  [/[يى]ء/, 0.52],
+  [new RegExp(`[يى]ء|[سشصض]ي${LAST}`), 0.52],
   [new RegExp(`ي${LAST}`), 0.45],
   [new RegExp(`[ىئی]${LAST}`), 0.38],
   [LETTER, 0.31],
