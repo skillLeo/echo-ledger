@@ -9,6 +9,7 @@ use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Reader;
 use App\Services\Madad\KeyFacts\Text;
+use App\Services\Madad\KeyFacts\Token;
 
 /**
  * Numbers the shared reader leaves out, because alone they say something else as often: "two" and "دو" (give), an Arabic
@@ -150,12 +151,17 @@ final class MoreNumbers
         }
         foreach (Words::spans('two_alone', $line->text, $lang) as [$from, $to]) {
             $next = self::next($line, $to);
-            if (! self::isBehind($line, 'no_count_before', $from) && ($next === null || ! PlainWords::hasArticle($next[2]))) {
+            // «كرسيين اثنين» says the two again: one two, not two of them.
+            $pair = $lang === 'ar' ? array_find(Text::tokens($line->text, $lang), static fn (Token $token): bool => $token->end < $from && preg_match('/\p{L}{2}ين$/u', $token->word) === 1
+                && trim(mb_substr($line->text, $token->end, $from - $token->end, 'UTF-8')) === '') : null;
+            if ($pair !== null) {
+                $spans = [...array_filter($spans, static fn (array $span): bool => $span[1] <= $pair->start || $span[0] >= $pair->end), [$pair->start, $to]];
+            } elseif (! self::isBehind($line, 'no_count_before', $from) && ($next === null || ! PlainWords::hasArticle($next[2]))) {
                 $spans[] = [$from, $to];
             }
         }
 
-        return array_map(static fn (array $span): Fact => self::fact($line, 'number', 2, $span[0], $span[1]), $spans);
+        return array_map(static fn (array $span): Fact => self::fact($line, 'number', 2, $span[0], $span[1]), array_values($spans));
     }
 
     /**

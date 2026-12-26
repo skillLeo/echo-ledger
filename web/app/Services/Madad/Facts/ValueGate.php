@@ -153,8 +153,8 @@ final class ValueGate
                 || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords))
                 || ($fact->kind === 'time' && self::isHourOfAnswer($here, $before)),
             $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
-            // "It takes half an hour to pay": so long the paying takes, it is no time to pay in.
-            $kind === 'payment' && $value->kind === 'duration' && $value->fact?->unit !== 'installment' => ! Days::lasts($here),
+            // "It takes half an hour to pay": so long the paying takes, it is no time to pay in. "I take two months in advance" is.
+            $kind === 'payment' && $value->kind === 'duration' && $value->fact?->unit !== 'installment' => ! Days::lasts($here) || Nearby::stands('part', $here, [null, 1]),
             default => true,
         };
 

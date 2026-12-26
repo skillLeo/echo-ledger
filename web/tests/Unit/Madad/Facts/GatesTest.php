@@ -218,6 +218,15 @@ it('shows the whole sentence as the proof, and only the quote when a word around
         ->and($quote(['them: '.str_repeat('We talk and talk ', 20).'5,000 riyals.']))->toBe('5,000 riyals');
 });
 
+it('shows as agreed only the words that the yes names', function (string $line, string $quote, string $yes, string $shown) {
+    $passed = Gates::run('call', Lines::ofCall(gateSegments(["me: {$line}", "them: {$yes}"], 'en')), [new Claim('L1', $quote, 'condition', 'offered', topic: 'T1', topicWords: ['delivery'], yesRef: 'L2', yesQuote: $yes)]);
+    expect($passed->facts[0]->status)->toBe('accepted')->and($passed->facts[0]->quote->text())->toBe($shown);
+})->with([
+    'half of the sentence' => ['The boxes go to the back door, in plastic crates.', 'in plastic crates', 'Plastic crates, okay, agreed.', 'in plastic crates'],
+    'a yes to all of it' => ['The boxes go to the back door, in plastic crates.', 'in plastic crates', 'Agreed.', 'The boxes go to the back door, in plastic crates.'],
+    'a not is never lost' => ['The boxes do not go to the back door, only in plastic crates.', 'in plastic crates', 'Plastic crates, okay, agreed.', 'The boxes do not go to the back door, only in plastic crates.'],
+]);
+
 it('keeps no rule in words whose "if", "only" or "not" cannot be shown with it', function (string $line, string $quote, array $unsure, ?string $shown) {
     $passed = Gates::run('call', Lines::ofCall(gateSegments([["them: {$line}", 'unsure' => $unsure]], 'en')), [new Claim('L1', $quote, 'condition', 'offered')]);
 

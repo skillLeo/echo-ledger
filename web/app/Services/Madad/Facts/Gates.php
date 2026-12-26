@@ -7,6 +7,7 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Token;
 use Illuminate\Support\Carbon;
 
 /**
@@ -333,6 +334,7 @@ final class Gates
         if ($value === null && ! in_array($kind, ['person', 'place'], true) && self::isLost($quote, $shown)) {
             return Refusal::Cut;
         }
+        $shown = $value === null && $yes instanceof Span ? self::agreed($shown, $offer, $yes) : $shown;
 
         // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.
         $isOfTopic = $kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
@@ -356,6 +358,23 @@ final class Gates
         $sentence = $quote->sentence();
 
         return QuoteGate::isSure($sentence) ? $sentence : $quote;
+    }
+
+    /**
+     * "Payment is at the end of the month, by transfer." – "By transfer is good.": the yes names one half, so only that half is shown as
+     * agreed. A yes to all of it keeps the sentence, and so does an "if", an "only" or a "not" that would be lost.
+     */
+    private static function agreed(Span $shown, Offer $offer, Span $yes): Span
+    {
+        $half = $offer->quote->clause();
+        $line = $half->line;
+        if (($half->from <= $shown->from && $half->to >= $shown->to) || ! AgreedGate::isForDay($yes, $offer, mustBeNamed: true) || ! QuoteGate::isSure($half)) {
+            return $shown;
+        }
+        $rest = array_filter(Offer::names($line->text, $line->lang()), static fn (Token $token): bool => $shown->holds($token->start, $token->end) && ! $half->touches($token->start, $token->end));
+        $isAll = Words::places(array_map(static fn (Token $token): string => $token->text, array_values($rest)), $yes->line->text, $yes->line->lang()) !== [];
+
+        return $isAll || self::isLost($half, $half) || Nearby::nots($shown) !== [] ? $shown : $half;
     }
 
     /**

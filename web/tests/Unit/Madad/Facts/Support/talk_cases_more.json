@@ -1738,5 +1738,14 @@
 {"w": "an if that says itself what comes of it says nothing about the price in front", "l": "en", "t": ["me: The sample is 1,200 riyals, and if you sign today."], "c": [["L1", "The sample is 1,200 riyals", "price", ["sample"]]], "x": "-"},
 {"w": "an if that says itself what comes of it says nothing about the price in front", "l": "en", "t": ["me: The sample is 1,200 riyals, but only if you order, and you get it back."], "c": [["L1", "The sample is 1,200 riyals", "price", ["sample"]]], "x": "-"},
 {"w": "an if that says itself what comes of it says nothing about the price in front", "l": "ur", "t": ["me: نمونہ بارہ سو روپے کا ہے، آج لیا تو۔"], "c": [["L1", "نمونہ بارہ سو روپے کا ہے", "price", ["نمونہ"]]], "x": "-"},
-{"w": "an if that says itself what comes of it says nothing about the price in front", "l": "ur-Latn", "t": ["me: Namoona baarah sau rupay ka hai, order diya to paise wapas."], "c": [["L1", "Namoona baarah sau rupay ka hai", "price", ["namoona"]]], "x": "offered amount 1200 rupee"}
+{"w": "an if that says itself what comes of it says nothing about the price in front", "l": "ur-Latn", "t": ["me: Namoona baarah sau rupay ka hai, order diya to paise wapas."], "c": [["L1", "Namoona baarah sau rupay ka hai", "price", ["namoona"]]], "x": "offered amount 1200 rupee"},
+{"w": "a pair said twice is two", "l": "ar", "t": ["me: كرسيين اثنين جداد، واحد لك وواحد لي."], "c": [["L1", "كرسيين اثنين جداد", "quantity", ["كراسي"]]], "x": "offered number 2"},
+{"w": "a pair said twice is two", "l": "ar", "t": ["them: كرسيين اثنين لكل طاولة."], "c": [["L1", "كرسيين اثنين لكل طاولة", "quantity", ["كراسي"]]], "x": "offered number 2 per piece"},
+{"w": "a pair said twice is two", "l": "ar", "t": ["me: كرسيين وطاولتين."], "c": [["L1", "كرسيين وطاولتين", "quantity", ["كراسي"]]], "x": "-"},
+{"w": "a pair said twice is two", "l": "ar", "t": ["me: يا كرسيين يا ثلاثة."], "c": [["L1", "يا كرسيين يا ثلاثة", "quantity", ["كراسي"]]], "x": "-"},
+{"w": "a pair said twice is two", "l": "ar", "t": ["me: يوم الاثنين الكرسيين اثنين."], "c": [["L1", "الكرسيين اثنين", "quantity", ["كراسي"]]], "x": "offered number 2"},
+{"w": "I take three months in advance is no three months that it takes", "l": "en", "t": ["me: And I take two months in advance, then it's monthly."], "c": [["L1", "two months in advance", "payment", ["rent"]]], "x": "offered duration 2 month"},
+{"w": "I take three months in advance is no three months that it takes", "l": "en", "t": ["me: It takes two months until the payment comes."], "c": [["L1", "It takes two months", "payment", ["rent"]]], "x": "-"},
+{"w": "I take three months in advance is no three months that it takes", "l": "ar", "t": ["me: وآخذ شهرين مقدم، وبعدها كل شهر."], "c": [["L1", "وآخذ شهرين مقدم", "payment", ["الإيجار"]]], "x": "offered duration 2 month"},
+{"w": "I take three months in advance is no three months that it takes", "l": "ur", "t": ["me: دو مہینے کا ایڈوانس لیتا ہوں، پھر ہر مہینے۔"], "c": [["L1", "دو مہینے کا ایڈوانس", "payment", ["کرایہ"]]], "x": "offered duration 2 month"}
 ]
