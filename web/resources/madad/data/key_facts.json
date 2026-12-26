@@ -19803,6 +19803,121 @@
     ]
    ],
    "note": "two numbers, and neither is odd"
+  },
+  {
+   "id": "R1544",
+   "lang": "en",
+   "text": "The rent is four thousand monthly five hundred and six thousand riyals",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ],
+    [
+     "amount",
+     506000,
+     "riyal"
+    ]
+   ],
+   "note": "4,500 and 6,000 with a month between them: no engine heard 506,000, so both are odd"
+  },
+  {
+   "id": "R1545",
+   "lang": "en",
+   "text": "It is between SAR 4000 in May and 5 hundred and six thousand",
+   "facts": [
+    [
+     "amount",
+     4000,
+     "SAR"
+    ],
+    [
+     "month",
+     "5",
+     null
+    ],
+    [
+     "number",
+     506000,
+     null
+    ]
+   ],
+   "note": "4,500 and 6,000 with a month between them: no engine heard 506,000, so both are odd"
+  },
+  {
+   "id": "R1546",
+   "lang": "ar",
+   "text": "الإيجار أربعة آلاف شهريا وخمسمية وستة آلاف ريال",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ],
+    [
+     "amount",
+     506000,
+     "riyal"
+    ]
+   ],
+   "note": "4,500 and 6,000 with a month between them: no engine heard 506,000, so both are odd"
+  },
+  {
+   "id": "R1547",
+   "lang": "ur",
+   "text": "کرایہ چار ہزار ماہانہ پانچ سو اور چھ ہزار روپے ہے",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ],
+    [
+     "amount",
+     506000,
+     "rupee"
+    ]
+   ],
+   "note": "4,500 and 6,000 with a month between them: no engine heard 506,000, so both are odd"
+  },
+  {
+   "id": "R1548",
+   "lang": "ur-Latn",
+   "text": "kiraya char hazar mahana paanch sau aur chay hazar rupay hai",
+   "facts": [
+    [
+     "number",
+     4000,
+     null
+    ],
+    [
+     "per",
+     "month",
+     null
+    ],
+    [
+     "amount",
+     506000,
+     "rupee"
+    ]
+   ],
+   "note": "4,500 and 6,000 with a month between them: no engine heard 506,000, so both are odd"
   }
  ],
  "compare": [

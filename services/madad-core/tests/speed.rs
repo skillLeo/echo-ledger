@@ -58,6 +58,13 @@ const LONG: (&str, &str) = (
      can all start today",
 );
 
+/// A line of 48 words with two prices and a day that only one ear heard: what is compared a second time, because the question about the two
+/// prices would take the day in. The day stands behind them, and between them.
+const ONE_DAY: [(&str, &str); 2] = [
+    ("you pay 4,000 riyals and 500 riyals", "you pay 4,000 riyals and 500 riyals tomorrow"),
+    ("you pay 4,000 riyals tomorrow and 500 riyals", "you pay 4,000 riyals and 500 riyals"),
+];
+
 /// The settle table's own names first (its cases need them), then invented people up to 100.
 fn hundred_names(table: &J) -> Vec<NameIn> {
     let mut out: Vec<NameIn> = table["names"]
@@ -182,12 +189,27 @@ fn a_line_takes_under_a_millisecond() {
         &J::from("both ears"),
     );
 
+    let mut one_day = Total::default();
+    for (k, (ear1, ear2)) in ONE_DAY.into_iter().enumerate() {
+        let [ear1, ear2] = [(LONG.0, ear1), (LONG.1, ear2)].map(|(long, end)| long.replace("we can all start today", end));
+        assert_eq!(tokens(&ear1, "en").len().max(tokens(&ear2, "en").len()), 48, "48 words: {ear1} / {ear2}");
+        for (turned, one, two) in [(0, &ear1, &ear2), (1, &ear2, &ear1)] {
+            one_day.add(
+                time(|| {
+                    black_box(settle(black_box(one), Some(black_box(two)), "en", &[], None, Some(&list)));
+                }),
+                &J::from(2 * k + turned + 1),
+            );
+        }
+    }
+
     let all = [
         (reading, "read"),
         (settling, "settle"),
         (finding, "names in 15 words"),
         (finding_long, "names in 45 words"),
         (settling_long, "settle, 45 words"),
+        (one_day, "settle, 48 words, a day in one ear"),
     ];
     for (total, what) in &all {
         total.show(what);

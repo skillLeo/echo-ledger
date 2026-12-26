@@ -431,7 +431,6 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         ("en", "The price is 4000 and 5 hundred riyals.", "The price is 4000 and 5 hundred riyals.", ["4000 and 5 hundred riyals", "4,500 riyals"]),
         ("en", "The price is 4000 riyals and 5 hundred.", "The price is 4000 riyals and 5 hundred.", ["4000 riyals and 5 hundred", "4,500 riyals"]),
         ("en", "The price is 4000 and 5 hundred reels.", "The price is 4000 and 5 hundred reels.", ["4000 and 5 hundred", "4500 reels"]),
-        ("en", "The price is SAR 4000 and 5 hundred.", "The price is SAR 4,000.", ["SAR 4000 and 5 hundred", "SAR 4,000"]),
         ("ar", "السعر 4000 و5 مئة ريال.", "السعر 4000 و5 مئة ريال.", ["4000 و5 مئة ريال", "4,500 ريال"]),
         ("en", "The rent is four thousand, and five hundred the deposit.", "The rent is four thousand, and five hundred the deposit.", ["four thousand, and five hundred", "4,500"]),
         ("en", "We need 4 thousand and 5 hundred days.", "We need 4 thousand and 5 hundred days.", ["4 thousand and 5 hundred days", "4,500 days"]),
@@ -466,6 +465,12 @@ fn hundreds_behind_a_thousand_are_asked_as_they_were_heard() {
         let settled = of_two("en", reels, reels, how);
         let said: Vec<&str> = settled.facts[0].readings.iter().map(|r| r.text.as_str()).collect();
         assert_eq!((state(&settled.facts[0]), said), ("checking", vec!["4000 riyals and 5 hundred", "4,500 riyals"]));
+    }
+    // The other ear has only the thousand: the hundreds are asked, and the thousand is not clear.
+    for how in [with_ear2, with_late_ear2] {
+        let settled = of_two("en", "The price is SAR 4000 and 5 hundred.", "The price is SAR 4,000.", how);
+        let all: Vec<(&str, &str)> = settled.facts.iter().map(|fact| (state(fact), fact.readings[0].text.as_str())).collect();
+        assert_eq!(all, [("held", "SAR 4,000"), ("checking", "500")]);
     }
     // A "monthly" between the two: nothing asks about both, and neither is clear.
     let monthly = "The rent is 4 thousand monthly and 5 hundred riyals.";

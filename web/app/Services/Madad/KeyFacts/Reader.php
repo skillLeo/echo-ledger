@@ -486,10 +486,11 @@ final class Reader
     {
         foreach ($facts as $n => $b) {
             // "4 thousand monthly and 5 hundred": the number before it, not the "monthly"
-            $before = array_find(array_reverse(array_slice($facts, 0, $n)), static fn (Fact $f): bool => in_array($f->kind, ['number', 'amount', 'percent'], true));
-            if ($before === null) {
+            $k = array_find_key(array_reverse(array_slice($facts, 0, $n), true), static fn (Fact $f): bool => in_array($f->kind, ['number', 'amount', 'percent'], true));
+            if ($k === null) {
                 continue;
             }
+            $before = $facts[$k];
             if ($this->isHundredsBehind($before, $b)) {
                 $before->odd = $b->odd = true;
                 $next = $facts[$n + 1] ?? null;
@@ -497,7 +498,7 @@ final class Reader
                     $next->odd = true; // "4000 and 5 hundred and 50 riyals"
                 }
             }
-            if ($this->hundredsBeforeThousands($before, $b)) {
+            if ($this->hundredsBeforeThousands($before, $b, $k + 1 < $n)) {
                 $before->odd = $b->odd = true;
             }
         }
@@ -582,9 +583,10 @@ final class Reader
      * "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without an "and", in
      * digits, "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred". "From 4000 to two
      * hundred fifty thousand" are two, and so are "between 4000 and two hundred fifty thousand" when no "and" stands inside the
-     * second one.
+     * second one, and "5,000 workers and two hundred fifty thousand". [$parted]: a "monthly", a day or a month stands between, and
+     * that hides nothing.
      */
-    private function hundredsBeforeThousands(Fact $a, Fact $b): bool
+    private function hundredsBeforeThousands(Fact $a, Fact $b, bool $parted): bool
     {
         [$last, $first, $end] = [$this->tokenAt($a->end - 1), $this->tokenAt($b->start), $this->tokenAt($b->end - 1)];
         $x = Text::number($a->value) ?? 0;
@@ -592,7 +594,7 @@ final class Reader
         if ($last === null || $first === null || $end === null || (! $isRound && ($a->size ?? 1) < 1000) || ! in_array($a->kind, ['number', 'amount'], true)) {
             return false;
         }
-        if ($first <= $last || $first - $last > 4 || ! $this->isJoined($last, $first) || ($first > $last + 1 && $this->isOrTo($first - 1))) {
+        if ($first <= $last || $first - $last > 4 || (! $parted && ! $this->isJoined($last, $first)) || ($first > $last + 1 && $this->isOrTo($first - 1))) {
             return false;
         }
         $hasAnd = fn (int $n): bool => ($k = $this->look($n)) !== null && ($k[2] || $k[0] === 'and');

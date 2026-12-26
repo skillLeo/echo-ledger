@@ -396,13 +396,29 @@ pub struct Compared {
 }
 
 impl Compared {
-    /// Whether another doubt, or a name of the second text, stands on the words of such a question. Then nobody would be asked about it.
-    pub(crate) fn takes_in(&self, doubts: &[Doubt], names: &[Found]) -> bool {
-        let place = |d: &Doubt| d.place.or_else(|| d.first.as_ref().map(|f| (f.start, f.end)));
-        let named = names.iter().filter_map(|n| self.places.in_first((n.start, n.end))).map(|(start, end)| (start as i64, end as i64));
-        self.joined.iter().any(|(uid, (start, end))| {
-            let others = doubts.iter().filter(|d| !d.first.iter().chain(&d.second).any(|f| f.uid == *uid)).filter_map(place);
-            others.chain(named.clone()).any(|at| at.0 < *end && *start < at.1)
+    /// Whether two numbers of this line are one question, "4000 and 5 hundred riyals or 4,500 riyals?".
+    pub(crate) fn asks_as_one(&self) -> bool {
+        !self.joined.is_empty()
+    }
+
+    /// Whether another doubt, or a name of the second text, stands on the words of such a question. Then nobody would be asked about it. What
+    /// only the second ear heard has no words in the first text: it may be put at a word up to two words away, so it counts from there on. The
+    /// same for a name where the first ear heard none. `names`: those of each text.
+    pub(crate) fn takes_in(&self, doubts: &[Doubt], names: [&[Found]; 2]) -> bool {
+        let chars = |(start, end): (i64, i64)| (start.max(0) as usize, end.max(0) as usize);
+        let place = |d: &Doubt| d.place.or_else(|| d.first.as_ref().map(|f| (f.start, f.end))).map(chars);
+        let there = |f: &Fact| self.places.in_first(chars((f.start, f.end)));
+        let touch = |x: (usize, usize), y: (usize, usize)| x.0 < y.1 && y.0 < x.1;
+        self.joined.iter().any(|(uid, at)| {
+            let at = chars(*at);
+            let around = words_of(&self.places.first, at).and_then(|w| chars_of(&self.places.first, &(w.start.saturating_sub(2)..(w.end + 2).min(self.places.first.len())))).unwrap_or(at);
+            let is_own = |d: &Doubt| d.first.iter().chain(&d.second).any(|f| f.uid == *uid);
+            let on_it = |d: &Doubt| match &d.second {
+                Some(f) if d.first.is_none() => place(d).into_iter().chain(there(f)).any(|p| touch(p, around)),
+                _ => place(d).is_some_and(|p| touch(p, at)),
+            };
+            let is_new = |p: (usize, usize)| touch(p, at) || touch(p, around) && !names[0].iter().any(|n| touch(p, (n.start, n.end)));
+            doubts.iter().any(|d| !is_own(d) && on_it(d)) || names[1].iter().filter_map(|n| self.places.in_first((n.start, n.end))).any(is_new)
         })
     }
 }
@@ -485,20 +501,14 @@ impl Side<'_> {
 /// Lines up what two ears heard. For a third engine that listens again too: "6000 riyals and 900" is another price than 5,000 then, and stays
 /// two numbers.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
-    two_ears_of(first, second, lang, false, false)
+    let lang = language(lang);
+    two_ears_of([line(first, lang), line(second, lang)], lang, false, false)
 }
 
 /// The two ears of one line. `keep`: the words of the first ear stand on the screen already and stay, so of a number that both ears wrote in
-/// two pieces the first reading is the one with these words. `joined`: "4000 and 5 hundred" is one question; without it they are two numbers
-/// that nobody could check.
-pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, joined: bool) -> Compared {
-    let lang = language(lang);
-    let (mut la, mut lb) = (line(first, lang), line(second, lang));
-    if joined {
-        for f in la.every.iter_mut().chain(&mut lb.every).filter(|f| f.hundreds.is_some()) {
-            f.pieces = f.hundreds.take();
-        }
-    }
+/// two pieces the first reading is the one with these words. `joined`: "4000 and 5 hundred" is one question when both ears heard the same;
+/// without it they are two numbers that nobody could check.
+pub(crate) fn two_ears_of([mut la, mut lb]: [Line; 2], lang: &str, keep: bool, joined: bool) -> Compared {
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
@@ -509,6 +519,12 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, joi
     let near = share(&la, &lb);
     let short = places.few_words();
     let beside = Beside::new(&la.toks, &lb.toks);
+    if joined {
+        let (one, two) = (as_one(&la, &lb, &|own, other| beside.touch(own, other)), as_one(&lb, &la, &|own, other| beside.touch(other, own)));
+        for (l, all) in [(&mut la, one), (&mut lb, two)] {
+            all.into_iter().for_each(|(k, pieces)| l.every[k].pieces = pieces);
+        }
+    }
     let joined = joined_in(&la, &lb, &beside);
     let (broken_a, broken_b) = (in_pieces(&la, &lb, &|own, other| beside.touch(own, other)), in_pieces(&lb, &la, &|own, other| beside.touch(other, own)));
     in_one(&mut la, broken_a, |or| or == Or::Nothing && !keep);
@@ -544,6 +560,44 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, joi
     out
 }
 
+/// What the hundreds behind a thousand are beside the other ear, by their place in `Line::every`. One question only when both ears heard the
+/// same: the same two numbers, or one of them has the whole number, and no two coins. When the ears differ in a number or in a coin, that is
+/// the doubt, and it needs these words for its own question.
+fn as_one(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) -> Vec<(usize, Option<Pieces>)> {
+    let two = |l: &Line, k: usize| {
+        let p = l.every[k].hundreds.clone()?;
+        first_piece(&l.every[..k], &p).map(|first| (first, p))
+    };
+    let mut out = Vec::new();
+    for (at, (first, p)) in (1..own.every.len()).filter_map(|at| Some((at, two(own, at)?))) {
+        let (a, b) = (&own.every[first], &own.every[at]);
+        let r = span(&own.toks, a).start..span(&own.toks, b).end;
+        let near = |x: &Fact, g: &Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &(span(&other.toks, x).start..span(&other.toks, g).end));
+        // whether they have one coin, and whether the other ear has the whole number
+        let there = other.every.iter().enumerate().find_map(|(k, g)| match two(other, k) {
+            Some((first, q)) if p.or.is_never_clear() || q.or.is_never_clear() => {
+                let x = &other.every[first];
+                (x.value == a.value && g.value == b.value && near(x, g)).then(|| (is_one_coin(&[a, b, x, g]), false))
+            }
+            _ => (g.value.num() == Some(p.value) && p.or != Or::Own && near(g, g)).then(|| (is_one_coin(&[a, b, g]), true)),
+        });
+        match there {
+            Some((true, _)) => out.push((at, Some(p))),
+            Some((false, true)) => {}
+            Some((false, false)) => out.push((at, None)),
+            None if p.or == Or::Own => out.push((at, None)), // two numbers for sure are no pieces
+            None => {}
+        }
+    }
+    out
+}
+
+/// Whether no two of these numbers have another coin, or another unit. A number without one is no other one.
+fn is_one_coin(all: &[&Fact]) -> bool {
+    let mut units = all.iter().filter_map(|f| f.coin.as_ref().map(|c| &c.unit).filter(|_| f.kind == "number").or(f.unit.as_ref()));
+    units.next().is_none_or(|first| units.all(|unit| same_coin(Some(first), Some(unit))))
+}
+
 /// See [`Compared::joined`]. When only the second ear has the two, it is the number of the first one beside them.
 fn joined_in(la: &Line, lb: &Line, beside: &Beside) -> Vec<(u64, (i64, i64))> {
     let two = |f: &Fact| f.pieces.as_ref().filter(|p| p.or.is_never_clear()).map(|p| Fact { start: p.at.0, ..f.clone() });
@@ -564,16 +618,8 @@ struct Broken {
     /// The second one.
     at: usize,
     pieces: Pieces,
-    there: There,
-}
-
-enum There {
-    /// The number in one.
-    Whole,
-    /// Pieces of the same number: what else the two may be.
-    Pieces(Or),
-    /// Something else, or nothing. Only hundreds behind a thousand are looked at then: "SAR 4000 and 5 hundred" beside "SAR 4,000".
-    Other,
+    /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
+    both: Option<Or>,
 }
 
 /// The numbers that an engine wrote in two pieces, "200 and 50 dirhams", "9 to 7,000": the other ear has 250 there, or two pieces as well.
@@ -596,10 +642,10 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
         };
         let near = |(k, g): &(usize, &Fact)| COUNT.contains(&g.kind.as_str()) && touch(&r, &place(*k, g));
         let there = other.every.iter().enumerate().filter(near).find_map(|(_, g)| match &g.pieces {
-            Some(q) if q.value == p.value => (p.alone && q.alone || hundreds || q.or.is_never_clear()).then_some(There::Pieces(or_of_two(p.or, q.or))),
-            _ => (g.value.num() == Some(p.value) && p.or != Or::Own).then_some(There::Whole),
+            Some(q) if q.value == p.value => (p.alone && q.alone || hundreds || q.or.is_never_clear()).then_some(Some(or_of_two(p.or, q.or))),
+            _ => (g.value.num() == Some(p.value)).then_some(None),
         });
-        out.extend(there.or(hundreds.then_some(There::Other)).map(|there| Broken { first, at, pieces: p.clone(), there }));
+        out.extend(there.map(|both| Broken { first, at, pieces: p.clone(), both }));
     }
     out
 }
@@ -621,14 +667,10 @@ fn or_of_two(a: Or, b: Or) -> Or {
 /// the second piece: then the two are a doubt, and nobody takes one of them for sure.
 fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     let Line { every, chars, .. } = own;
-    for Broken { first, at, pieces: p, there } in broken.into_iter().rev() {
+    for Broken { first, at, pieces: p, both } in broken.into_iter().rev() {
         let first = every.remove(first);
         let f = &mut every[at - 1];
-        let whole = match there {
-            There::Whole => !matches!(p.or, Or::Said | Or::HundredsAnd),
-            There::Pieces(or) => is_whole(or),
-            There::Other => true,
-        };
+        let whole = both.map_or(!matches!(p.or, Or::Said | Or::HundredsAnd), &is_whole);
         (f.start, f.with_one, f.range) = (first.start, None, None);
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
@@ -637,10 +679,7 @@ fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
         }
         if whole {
             f.value = Value::Num(p.value);
-            (f.odd, f.bare) = (f.odd && p.or == Or::Two || matches!(there, There::Other), false);
-            if let (There::Other, Some(own)) = (&there, &mut f.pieces) {
-                own.written = None; // the screen keeps the words
-            }
+            (f.odd, f.bare) = (f.odd && p.or == Or::Two, false);
         }
         every.iter_mut().filter(|f| f.range.is_some_and(|(uid, _)| uid == first.uid)).for_each(|f| f.range = None);
     }

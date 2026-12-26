@@ -129,6 +129,84 @@ fn a_day_between_the_two_and_one_whole_number_in_the_other_ear() {
     }
 }
 
+/// The same two prices with another coin or another number in one ear: what stands before them, the two coins, the "and", what stands behind
+/// (in Arabic two prices with the same coin are one at the end of a line), and the question about the coin and about the number.
+type Differs = (&'static str, &'static str, [&'static str; 2], &'static str, &'static str, [&'static str; 2], [&'static str; 2]);
+const DIFFERS: [Differs; 4] = [
+    ("en", "The price is", ["riyals", "dollars"], "and ", "", ["Riyals or dollars?", "Dollars or riyals?"], ["500 or 50 riyals?", "50 or 500 riyals?"]),
+    ("ar", "السعر", ["ريال", "دولار"], "و", " يوم الجمعة", ["ريال أو دولار؟", "دولار أو ريال؟"], ["500 أو 50 ريال؟", "50 أو 500 ريال؟"]),
+    ("ur", "قیمت", ["روپے", "ڈالر"], "اور ", " ہے", ["روپے یا ڈالر؟", "ڈالر یا روپے؟"], ["500 یا 50 روپے؟", "50 یا 500 روپے؟"]),
+    ("ur-Latn", "qeemat", ["rupay", "dollar"], "aur ", " hai", ["Rupay ya dollar?", "Dollar ya rupay?"], ["500 ya 50 rupay?", "50 ya 500 rupay?"]),
+];
+
+fn asked(call: &Call) -> Vec<&str> {
+    facts(call).into_iter().filter(|fact| fact["state"] == "ask").filter_map(|fact| fact["question"]["text"].as_str()).collect()
+}
+
+/// When the ears do not agree about the two numbers and their coins, that is the doubt, and nobody asks whether the two are one price.
+#[test]
+fn another_coin_or_another_number_is_the_question_and_nothing_is_clear() {
+    let mut bad = Vec::new();
+    for (lang, front, [coin, other_coin], and, end, coins, numbers) in DIFFERS {
+        let line = |x: &str, y: &str| format!("{front} 4,000{x} {and}{y}{end}");
+        let of = |coin: &str| format!(" {coin}");
+        let (plain, same) = (line("", &format!("500{}", of(coin))), line(&of(coin), &format!("500{}", of(coin))));
+        let first = line(&of(other_coin), &format!("500{}", of(coin)));
+        let second = line(&of(coin), &format!("500{}", of(other_coin)));
+        let all = line(&of(other_coin), &format!("500{}", of(other_coin)));
+        let (fifty, plain_fifty) = (line(&of(coin), &format!("50{}", of(coin))), line("", &format!("50{}", of(coin))));
+        for (one, two, question, how_many) in [(&same, &first, coins, 1), (&same, &second, coins, 1), (&same, &all, coins, 2), (&same, &fifty, numbers, 1), (&plain, &plain_fifty, numbers, 1)] {
+            for (turned, one, two) in [(0, one, two), (1, two, one)] {
+                for heard_at in HEARD_AT {
+                    let call = call(lang, one, two, heard_at);
+                    let is_open = prices(&call).iter().all(|(_, state)| state != "clear") && prices(&call).len() == 2;
+                    if asked(&call) != vec![question[turned]; how_many] || !is_open || !broken(&call).is_empty() {
+                        bad.push(format!("{one} / {two}, at {heard_at}: {:?} {:?} {:?}", asked(&call), prices(&call), broken(&call)));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} are wrong:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Our user says which one it is: that number is clear with it, the other one stays, and no button writes a number two times or drops one.
+#[test]
+fn a_tap_on_another_number_keeps_the_other_one() {
+    for (one, two, taps) in [
+        ("We pay 4,000 and 500 riyals", "We pay 4,000 and 50 riyals", ["We pay 4,000 and 500 riyals", "We pay 4,000 and 50 riyals"]),
+        ("We pay 4,000 and 500 riyals", "We pay 4000 cash and 50", ["We pay 4,000 and 500 riyals", "We pay 4,000 and 50"]),
+        ("We pay 4,000 and 500 riyals tomorrow", "We pay 4,000 riyals tomorrow and 50 riyals", ["We pay 4,000 and 500 riyals tomorrow", "We pay 4,000 and 50 riyals tomorrow"]),
+    ] {
+        for heard_at in HEARD_AT {
+            for (reading, shown) in taps.iter().enumerate() {
+                let mut call = call("en", one, two, heard_at);
+                assert!(tap(&mut call, 31_000, true, reading), "{one} / {two}, at {heard_at}: {}", call.now());
+                assert_eq!(call.now()["shown"]["text"], *shown, "{one} / {two}, at {heard_at}, button {reading}");
+                assert_eq!(prices(&call)[0], (4_000, "not_checked".to_string()), "{one} / {two}, at {heard_at}, button {reading}");
+                assert_eq!(broken(&call), BTreeSet::new(), "{one} / {two}, at {heard_at}, button {reading}");
+            }
+        }
+    }
+}
+
+/// "4,500 and 6,000" said in one breath is no 506,000, whatever stands between the first two.
+#[test]
+fn no_five_hundred_and_six_thousand_behind_a_thousand() {
+    for (lang, line) in [
+        ("en", "The rent is four thousand monthly five hundred and six thousand riyals"),
+        ("en", "It is between SAR 4000 in May and 5 hundred and six thousand"),
+        ("ar", "الإيجار أربعة آلاف شهريا وخمسمية وستة آلاف ريال"),
+        ("ur", "کرایہ چار ہزار ماہانہ پانچ سو اور چھ ہزار روپے ہے"),
+        ("ur-Latn", "kiraya char hazar mahana paanch sau aur chay hazar rupay hai"),
+    ] {
+        for heard_at in HEARD_AT {
+            let call = call(lang, line, line, heard_at);
+            assert!(!prices(&call).is_empty() && prices(&call).iter().all(|(_, state)| state != "clear"), "{line}, at {heard_at}: {}", call.now());
+        }
+    }
+}
+
 /// Two prices with a doubt behind them.
 const BEHIND: [(&str, &str, [&str; 2]); 4] = [
     ("en", "The price is 4,000 riyals and 500 riyals", ["on Monday", "on Sunday"]),

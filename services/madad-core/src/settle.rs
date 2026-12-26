@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears_of};
+use crate::compare::{self, Compared, Doubt, Places, TOO_DIFFERENT, nearly, sounds_like_another, two_ears_of};
 use crate::data::number_words;
 use crate::difflib::SequenceMatcher;
 use crate::glued::{Parted, part};
@@ -442,28 +442,34 @@ fn settle_parted(
         let (shown, facts) = table.done();
         return Settled { shown: shown.text, changes: shown.changes, other: Written::default(), came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts, first: Vec::new(), second };
     }
+    let lines = [line(ear1, lang), line(ear2, lang)];
+    let apart = lines.iter().flat_map(|l| &l.every).any(|f| f.hundreds.is_some()).then(|| lines.clone());
+    let mut lined = two_ears_of(lines, lang, keep, true);
+    // names are compared without a list too: two that everybody knows are two people
+    let one_sentence = lined.alike >= TOO_DIFFERENT || lined.places.few_words() || same_letters(ear1, ear2, lang);
     let list = names.unwrap_or(NameList::none());
-    let compared = |joined: bool| {
-        let mut lined = two_ears_of(ear1, ear2, lang, keep, joined);
+    let search = || (list.search(ear1, lang), list.search(ear2, lang));
+    let named = one_sentence.then(search);
+    let of_names: Vec<(Doubt, bool)> = named.iter().flat_map(|(one, two)| one.differences(two)).collect();
+    let near_name = of_names.iter().filter(|(_, quiet)| *quiet).find_map(|(doubt, _)| Some(doubt.first.as_ref()?.uid));
+    let all_doubts = |lined: &mut Compared| {
         let mut doubts = std::mem::take(&mut lined.doubts);
-        // names are compared without a list too: two that everybody knows are two people
-        let one_sentence = lined.alike >= TOO_DIFFERENT || lined.places.few_words() || same_letters(ear1, ear2, lang);
-        let named = one_sentence.then(|| (list.search(ear1, lang), list.search(ear2, lang)));
-        let mut near_name = None;
-        for (doubt, quiet) in named.iter().flat_map(|(one, two)| one.differences(two)) {
-            near_name = near_name.or(doubt.first.as_ref().filter(|_| quiet).map(|f| f.uid));
-            doubts.push(doubt);
-        }
+        doubts.extend(of_names.iter().map(|(doubt, _)| doubt.clone()));
         if let Some(two) = two.filter(|two| !one.maybe.is_empty() || !two.maybe.is_empty()) {
             doubts_of_maybe(&mut doubts, one, two, &lined.places);
         }
-        (lined, doubts, named, near_name)
+        doubts
     };
-    let mut found = compared(true);
-    if found.0.takes_in(&found.1, found.2.as_ref().map_or(&[], |(_, two)| two.found())) {
-        found = compared(false); // a day, a name or a "not" that only one ear heard needs these words for its own question
+    let mut doubts = all_doubts(&mut lined);
+    let takes_in = || {
+        let all = if named.is_none() && lined.asks_as_one() { Some(search()) } else { None };
+        lined.takes_in(&doubts, named.as_ref().or(all.as_ref()).map_or([&[], &[]], |(one, two)| [one.found(), two.found()]))
+    };
+    if let Some(lines) = apart.filter(|_| takes_in()) {
+        // a day, a name or a "not" that only one ear heard needs the words of the joined question for its own one
+        lined = two_ears_of(lines, lang, keep, false);
+        doubts = all_doubts(&mut lined);
     }
-    let (mut lined, mut doubts, named, near_name) = found;
     let (a, b, near) = (std::mem::take(&mut lined.first), std::mem::take(&mut lined.second), lined.alike);
     // one name that the other ear wrote nearly is the quiet check of the line, and no red line
     let near_name = near_name.and_then(|uid| doubts.iter().position(|d| d.first.as_ref().is_some_and(|f| f.uid == uid)));

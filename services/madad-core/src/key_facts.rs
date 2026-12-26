@@ -141,10 +141,8 @@ pub enum End {
 
 impl Fact {
     /// Two pieces of one number as they were written: "9 to 7,000 rupees" with the value of its last piece. Nobody knows what was said.
-    /// And "SAR 4000 and 5 hundred" beside an ear that heard something else: a question says these words too, and no 4,500.
     pub fn is_as_written(&self) -> bool {
-        let is_heard = |p: &Pieces| self.value.num() != Some(p.value) || p.or.is_never_clear() && p.written.is_none();
-        self.pieces.as_ref().is_some_and(|p| self.start <= p.at.0 && is_heard(p))
+        self.pieces.as_ref().is_some_and(|p| self.start <= p.at.0 && self.value.num() != Some(p.value))
     }
 
     pub fn new(kind: &str, value: impl Into<Value>, unit: Option<&str>) -> Self {
@@ -2273,7 +2271,7 @@ impl<'a> Reader<'a> {
                     c.odd |= self.goes_on_below(b, c); // "4000 and 5 hundred and 50 riyals"
                 }
             }
-            if let Some(k) = last.filter(|k| self.hundreds_before_thousands(&facts[*k], &facts[n])) {
+            if let Some(k) = last.filter(|k| self.hundreds_before_thousands(&facts[*k], &facts[n], *k + 1 < n)) {
                 (facts[k].odd, facts[n].odd) = (true, true);
             }
         }
@@ -2356,8 +2354,9 @@ impl<'a> Reader<'a> {
 
     /// "between four thousand and five hundred and six thousand" is 4,500 to 6,000, and no 506,000. The same without an "and", in digits,
     /// "4000 and 500 and six thousand", and with more behind it: "... and six thousand five hundred". "From 4000 to two hundred fifty
-    /// thousand" are two, and so are "between 4000 and two hundred fifty thousand" when no "and" stands inside the second one.
-    fn hundreds_before_thousands(&self, a: &Fact, b: &Fact) -> bool {
+    /// thousand" are two, and so are "between 4000 and two hundred fifty thousand" when no "and" stands inside the second one, and "5,000
+    /// workers and two hundred fifty thousand". `parted`: a "monthly", a day or a month stands between, and that hides nothing.
+    fn hundreds_before_thousands(&self, a: &Fact, b: &Fact, parted: bool) -> bool {
         let (Some(last), Some(first), Some(end)) = (self.token_at(a.end - 1), self.token_at(b.start), self.token_at(b.end - 1)) else { return false };
         let round = a.value.num().is_some_and(|x| x >= 1000.0 && py_mod(x, 1000.0) == 0.0);
         let of_thousands = (round || a.size.is_some_and(|s| s >= 1000.0)) && matches!(a.kind.as_str(), "number" | "amount");
@@ -2367,7 +2366,7 @@ impl<'a> Reader<'a> {
         let and = |n: usize| self.look(n).is_some_and(|k| k.and || k.kind == K::And);
         let is_between = || (first + 1..=end).all(|n| !and(n)) && self.token_at(a.start).is_some_and(|begin| self.between_two(begin, self.behind(b, end)) == Some(true));
         let are_two = || first > last + 1 && self.is_or_to(first - 1) || is_between();
-        of_thousands && first > last && first - last <= 4 && self.is_joined(a, b) && !are_two() && (first..end).any(|n| hundreds(n) && (n + 2..=end).any(thousand))
+        of_thousands && first > last && first - last <= 4 && (parted || self.is_joined(a, b)) && !are_two() && (first..end).any(|n| hundreds(n) && (n + 2..=end).any(thousand))
     }
 
     /// "between 4 thousand and 5 hundred", in Urdu with "کے درمیان" behind: `true`, two ends. `false` with one more number in the line:
@@ -4383,6 +4382,7 @@ pub(crate) enum Mark {
 }
 
 /// A line read for comparing it with another one.
+#[derive(Clone)]
 pub(crate) struct Line {
     pub chars: Vec<char>,
     pub toks: Vec<Token>,

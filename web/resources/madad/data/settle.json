@@ -9353,72 +9353,96 @@
   },
   {
    "id": "W569",
-   "name": "the other ear has only the thousand",
+   "name": "the other ear has only the thousand: it is held, and the hundreds are the doubt",
    "lang": "en",
    "ear1": "The price is SAR 4000 and 5 hundred",
    "ear2": "The price is SAR 4,000",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 1,
-   "quiet": 0,
+   "quiet": 1,
    "clear": 0,
    "word": null,
    "shown": "The price is SAR 4000 and 5 hundred",
    "facts": [
     [
-     "checking",
+     "held",
      "amount",
-     4500,
      4000,
-     "SAR 4000 and 5 hundred",
+     4000,
+     "SAR 4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "number",
+     500,
+     null,
+     "5 hundred",
      "odd"
     ]
    ]
   },
   {
    "id": "W570",
-   "name": "the ears turned round",
+   "name": "the ears turned round: the thousand is held, and the hundreds are the doubt",
    "lang": "en",
    "ear1": "The price is SAR 4,000",
    "ear2": "The price is SAR 4000 and 5 hundred",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 1,
-   "quiet": 0,
+   "quiet": 1,
    "clear": 0,
    "word": null,
    "shown": "The price is SAR 4,000",
    "facts": [
     [
-     "checking",
+     "held",
      "amount",
      4000,
-     4500,
+     4000,
      "SAR 4,000",
+     "odd"
+    ],
+    [
+     "checking",
+     "number",
+     null,
+     500,
+     "4,000",
      "odd"
     ]
    ]
   },
   {
    "id": "W571",
-   "name": "the thousands differ",
+   "name": "the thousands differ: that is the doubt, and the hundreds are held",
    "lang": "ur",
    "ear1": "قیمت 4000 اور 5 سو روپے ہے",
    "ear2": "قیمت 9000 اور 5 سو روپے ہے",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 1,
-   "quiet": 0,
+   "quiet": 1,
    "clear": 0,
    "word": null,
    "shown": "قیمت 4000 اور 5 سو روپے ہے",
    "facts": [
     [
      "checking",
+     "number",
+     4000,
+     9000,
+     "4000",
+     "odd"
+    ],
+    [
+     "held",
      "amount",
-     4500,
-     9500,
-     "4000 اور 5 سو روپے",
+     500,
+     500,
+     "5 سو روپے",
      "odd"
     ]
    ]
@@ -13355,6 +13379,1560 @@
      4500,
      4500,
      "4500 riyals"
+    ]
+   ]
+  },
+  {
+   "id": "W682",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "en",
+   "ear1": "The price is 4,000 riyals and 500 riyals",
+   "ear2": "The price is 4,000 dollars and 500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 riyals and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W683",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, late",
+   "lang": "en",
+   "ear1": "The price is 4,000 riyals and 500 riyals",
+   "ear2": "The price is 4,000 dollars and 500 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 riyals and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W684",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, the ears turned round",
+   "lang": "en",
+   "ear1": "The price is 4,000 dollars and 500 riyals",
+   "ear2": "The price is 4,000 riyals and 500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 dollars and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 dollars",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W685",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, the ears turned round, late",
+   "lang": "en",
+   "ear1": "The price is 4,000 dollars and 500 riyals",
+   "ear2": "The price is 4,000 riyals and 500 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 dollars and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 dollars",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W686",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "en",
+   "ear1": "The price is 4,000 riyals and 500 riyals",
+   "ear2": "The price is 4,000 riyals and 500 dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 riyals and 500 riyals",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W687",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "en",
+   "ear1": "The price is 4,000 riyals and 500 riyals",
+   "ear2": "The price is 4,000 dollars and 500 dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 riyals and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W688",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "ar",
+   "ear1": "السعر 4,000 ريال و500 ريال يوم الجمعة",
+   "ear2": "السعر 4,000 دولار و500 ريال يوم الجمعة",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 1,
+   "word": null,
+   "shown": "السعر 4,000 ريال و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W689",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, late",
+   "lang": "ar",
+   "ear1": "السعر 4,000 ريال و500 ريال يوم الجمعة",
+   "ear2": "السعر 4,000 دولار و500 ريال يوم الجمعة",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 1,
+   "word": null,
+   "shown": "السعر 4,000 ريال و500 ريال يوم الجمعة",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 ريال",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 ريال",
+     "odd"
+    ],
+    [
+     "clear",
+     "weekday",
+     "friday",
+     "friday",
+     "الجمعة"
+    ]
+   ]
+  },
+  {
+   "id": "W690",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "ar",
+   "ear1": "السعر 2000 و 500 درهم",
+   "ear2": "السعر 2000 و 500 دولار",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 2000 و 500 درهم",
+   "facts": [
+    [
+     "held",
+     "number",
+     2000,
+     2000,
+     "2000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     500,
+     "500 درهم",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W691",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, late",
+   "lang": "ar",
+   "ear1": "السعر 2000 و 500 درهم",
+   "ear2": "السعر 2000 و 500 دولار",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "السعر 2000 و 500 درهم",
+   "facts": [
+    [
+     "held",
+     "number",
+     2000,
+     2000,
+     "2000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     500,
+     "500 درهم",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W692",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "ur",
+   "ear1": "قیمت 4,000 روپے اور 500 روپے ہے",
+   "ear2": "قیمت 4,000 ڈالر اور 500 روپے ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت 4,000 روپے اور 500 روپے ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W693",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, late",
+   "lang": "ur",
+   "ear1": "قیمت 4,000 روپے اور 500 روپے ہے",
+   "ear2": "قیمت 4,000 ڈالر اور 500 روپے ہے",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت 4,000 روپے اور 500 روپے ہے",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 روپے",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W694",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "ur-Latn",
+   "ear1": "qeemat 4,000 rupay aur 500 rupay hai",
+   "ear2": "qeemat 4,000 dollar aur 500 rupay hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "qeemat 4,000 rupay aur 500 rupay hai",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W695",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, late",
+   "lang": "ur-Latn",
+   "ear1": "qeemat 4,000 rupay aur 500 rupay hai",
+   "ear2": "qeemat 4,000 dollar aur 500 rupay hai",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "qeemat 4,000 rupay aur 500 rupay hai",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4000,
+     "4,000 rupay",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W696",
+   "name": "another coin in one ear is the doubt, and no joined question hides it",
+   "lang": "en",
+   "ear1": "The price is 4,000 riyals and 500 riyals",
+   "ear2": "The price is 4,500 dollars",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,000 riyals and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4000,
+     4500,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     null,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W697",
+   "name": "another coin in one ear is the doubt, and no joined question hides it, the ears turned round",
+   "lang": "en",
+   "ear1": "The price is 4,500 dollars",
+   "ear2": "The price is 4,000 riyals and 500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The price is 4,500 dollars",
+   "facts": [
+    [
+     "checking",
+     "amount",
+     4500,
+     4000,
+     "4,500 dollars",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     null,
+     500,
+     "4,500 dollars",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W698",
+   "name": "another number in one ear is the doubt, and the other number is held",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 500 riyals",
+   "ear2": "We pay 4,000 and 50 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay 4,000 and 500 riyals",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W699",
+   "name": "another number in one ear is the doubt, and the other number is held, late",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 500 riyals",
+   "ear2": "We pay 4,000 and 50 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay 4,000 and 500 riyals",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W700",
+   "name": "another number in one ear is the doubt, and the other number is held, the ears turned round",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 50 riyals",
+   "ear2": "We pay 4,000 and 500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay 4,000 and 50 riyals",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     50,
+     500,
+     "50 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W701",
+   "name": "another number in one ear is the doubt, and the other number is held, the ears turned round, late",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 50 riyals",
+   "ear2": "We pay 4,000 and 500 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay 4,000 and 50 riyals",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     50,
+     500,
+     "50 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W702",
+   "name": "another number in one ear is the doubt, and the other number is held",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 500 riyals tomorrow",
+   "ear2": "We pay 4,000 riyals tomorrow and 50 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 1,
+   "word": null,
+   "shown": "We pay 4,000 and 500 riyals tomorrow",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "tomorrow"
+    ]
+   ]
+  },
+  {
+   "id": "W703",
+   "name": "another number in one ear is the doubt, and the other number is held, late",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 500 riyals tomorrow",
+   "ear2": "We pay 4,000 riyals tomorrow and 50 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 1,
+   "word": null,
+   "shown": "We pay 4,000 and 500 riyals tomorrow",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "tomorrow"
+    ]
+   ]
+  },
+  {
+   "id": "W704",
+   "name": "another number in one ear is the doubt, and the other number is held",
+   "lang": "ar",
+   "ear1": "ندفع 4000 و500 ريال",
+   "ear2": "ندفع 4000 و50 ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع 4000 و500 ريال",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W705",
+   "name": "another number in one ear is the doubt, and the other number is held, late",
+   "lang": "ar",
+   "ear1": "ندفع 4000 و500 ريال",
+   "ear2": "ندفع 4000 و50 ريال",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع 4000 و500 ريال",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W706",
+   "name": "another number in one ear is the doubt, and the other number is held, the ears turned round",
+   "lang": "ar",
+   "ear1": "ندفع 4000 و50 ريال",
+   "ear2": "ندفع 4000 و500 ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع 4000 و50 ريال",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     50,
+     500,
+     "50 ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W707",
+   "name": "another number in one ear is the doubt, and the other number is held, the ears turned round, late",
+   "lang": "ar",
+   "ear1": "ندفع 4000 و50 ريال",
+   "ear2": "ندفع 4000 و500 ريال",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع 4000 و50 ريال",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     50,
+     500,
+     "50 ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W708",
+   "name": "another number in one ear is the doubt, and the other number is held",
+   "lang": "ur",
+   "ear1": "ہم 4000 اور 500 روپے دیں گے",
+   "ear2": "ہم 4000 اور 50 روپے دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم 4000 اور 500 روپے دیں گے",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W709",
+   "name": "another number in one ear is the doubt, and the other number is held, late",
+   "lang": "ur",
+   "ear1": "ہم 4000 اور 500 روپے دیں گے",
+   "ear2": "ہم 4000 اور 50 روپے دیں گے",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم 4000 اور 500 روپے دیں گے",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W710",
+   "name": "another number in one ear is the doubt, and the other number is held",
+   "lang": "ur-Latn",
+   "ear1": "hum 4000 aur 500 rupay denge",
+   "ear2": "hum 4000 aur 50 rupay denge",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "hum 4000 aur 500 rupay denge",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 rupay",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W711",
+   "name": "another number in one ear is the doubt, and the other number is held, late",
+   "lang": "ur-Latn",
+   "ear1": "hum 4000 aur 500 rupay denge",
+   "ear2": "hum 4000 aur 50 rupay denge",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "hum 4000 aur 500 rupay denge",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4000",
+     "odd"
+    ],
+    [
+     "checking",
+     "amount",
+     500,
+     50,
+     "500 rupay",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W712",
+   "name": "the same two numbers, and a day between them in one ear: both are held",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 500 riyals tomorrow",
+   "ear2": "We pay 4,000 riyals tomorrow and 500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "We pay 4,000 and 500 riyals tomorrow",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "tomorrow"
+    ]
+   ]
+  },
+  {
+   "id": "W713",
+   "name": "the same two numbers, and a day between them in one ear: both are held, late",
+   "lang": "en",
+   "ear1": "We pay 4,000 and 500 riyals tomorrow",
+   "ear2": "We pay 4,000 riyals tomorrow and 500 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "We pay 4,000 and 500 riyals tomorrow",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "tomorrow"
+    ]
+   ]
+  },
+  {
+   "id": "W714",
+   "name": "the same two numbers, and a day between them in one ear: both are held, the ears turned round",
+   "lang": "en",
+   "ear1": "We pay 4,000 riyals tomorrow and 500 riyals",
+   "ear2": "We pay 4,000 and 500 riyals tomorrow",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "We pay 4,000 riyals tomorrow and 500 riyals",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "tomorrow"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W715",
+   "name": "the same two numbers, and a day between them in one ear: both are held, the ears turned round, late",
+   "lang": "en",
+   "ear1": "We pay 4,000 riyals tomorrow and 500 riyals",
+   "ear2": "We pay 4,000 and 500 riyals tomorrow",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "We pay 4,000 riyals tomorrow and 500 riyals",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "4,000 riyals",
+     "odd"
+    ],
+    [
+     "clear",
+     "day",
+     "tomorrow",
+     "tomorrow",
+     "tomorrow"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W716",
+   "name": "what only the other ear heard beside the two numbers keeps its own doubt",
+   "lang": "en",
+   "ear1": "Today 4,000 and 500 riyals",
+   "ear2": "Not 4,000 and 500 riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "Today 4,000 and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "day",
+     "today",
+     null,
+     "Today"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "Today"
+    ],
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W717",
+   "name": "what only the other ear heard beside the two numbers keeps its own doubt, late",
+   "lang": "en",
+   "ear1": "Today 4,000 and 500 riyals",
+   "ear2": "Not 4,000 and 500 riyals",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "Today 4,000 and 500 riyals",
+   "facts": [
+    [
+     "checking",
+     "day",
+     "today",
+     null,
+     "Today"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "Today"
+    ],
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W718",
+   "name": "what only the other ear heard beside the two numbers keeps its own doubt",
+   "lang": "ur-Latn",
+   "ear1": "aaj 4,000 aur 500 rupay",
+   "ear2": "nahi 4,000 aur 500 rupay",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "aaj 4,000 aur 500 rupay",
+   "facts": [
+    [
+     "checking",
+     "day",
+     "today",
+     null,
+     "aaj"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "aaj"
+    ],
+    [
+     "held",
+     "yesno",
+     null,
+     "no",
+     "aaj"
+    ],
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W719",
+   "name": "what only the other ear heard beside the two numbers keeps its own doubt, late",
+   "lang": "ur-Latn",
+   "ear1": "aaj 4,000 aur 500 rupay",
+   "ear2": "nahi 4,000 aur 500 rupay",
+   "confidence": {},
+   "show_from": "ear1",
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 2,
+   "clear": 0,
+   "word": null,
+   "shown": "aaj 4,000 aur 500 rupay",
+   "facts": [
+    [
+     "checking",
+     "day",
+     "today",
+     null,
+     "aaj"
+    ],
+    [
+     "checking",
+     "not",
+     null,
+     "not",
+     "aaj"
+    ],
+    [
+     "held",
+     "yesno",
+     null,
+     "no",
+     "aaj"
+    ],
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "4,000",
+     "odd"
+    ],
+    [
+     "held",
+     "amount",
+     500,
+     500,
+     "500 rupay",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W720",
+   "name": "4,500 and 6,000 in one breath are no 506,000, also with a month between them",
+   "lang": "en",
+   "ear1": "The rent is four thousand monthly five hundred and six thousand riyals",
+   "ear2": "The rent is four thousand monthly five hundred and six thousand riyals",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "The rent is four thousand monthly five hundred and six thousand riyals",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "four thousand",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "monthly"
+    ],
+    [
+     "held",
+     "amount",
+     506000,
+     506000,
+     "five hundred and six thousand riyals",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W721",
+   "name": "4,500 and 6,000 in one breath are no 506,000, also with a month between them",
+   "lang": "en",
+   "ear1": "It is between SAR 4000 in May and 5 hundred and six thousand",
+   "ear2": "It is between SAR 4000 in May and 5 hundred and six thousand",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "It is between SAR 4000 in May and 5 hundred and six thousand",
+   "facts": [
+    [
+     "held",
+     "amount",
+     4000,
+     4000,
+     "SAR 4000",
+     "odd"
+    ],
+    [
+     "clear",
+     "month",
+     "5",
+     "5",
+     "May"
+    ],
+    [
+     "held",
+     "number",
+     506000,
+     506000,
+     "5 hundred and six thousand",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W722",
+   "name": "4,500 and 6,000 in one breath are no 506,000, also with a month between them",
+   "lang": "ar",
+   "ear1": "الإيجار أربعة آلاف شهريا وخمسمية وستة آلاف ريال",
+   "ear2": "الإيجار أربعة آلاف شهريا وخمسمية وستة آلاف ريال",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "الإيجار أربعة آلاف شهريا وخمسمية وستة آلاف ريال",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "أربعة آلاف",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "شهريا"
+    ],
+    [
+     "held",
+     "amount",
+     506000,
+     506000,
+     "وخمسمية وستة آلاف ريال",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W723",
+   "name": "4,500 and 6,000 in one breath are no 506,000, also with a month between them",
+   "lang": "ur",
+   "ear1": "کرایہ چار ہزار ماہانہ پانچ سو اور چھ ہزار روپے ہے",
+   "ear2": "کرایہ چار ہزار ماہانہ پانچ سو اور چھ ہزار روپے ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "کرایہ چار ہزار ماہانہ پانچ سو اور چھ ہزار روپے ہے",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "چار ہزار",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "ماہانہ"
+    ],
+    [
+     "held",
+     "amount",
+     506000,
+     506000,
+     "پانچ سو اور چھ ہزار روپے",
+     "odd"
+    ]
+   ]
+  },
+  {
+   "id": "W724",
+   "name": "4,500 and 6,000 in one breath are no 506,000, also with a month between them",
+   "lang": "ur-Latn",
+   "ear1": "kiraya char hazar mahana paanch sau aur chay hazar rupay hai",
+   "ear2": "kiraya char hazar mahana paanch sau aur chay hazar rupay hai",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 2,
+   "clear": 1,
+   "word": null,
+   "shown": "kiraya char hazar mahana paanch sau aur chay hazar rupay hai",
+   "facts": [
+    [
+     "held",
+     "number",
+     4000,
+     4000,
+     "char hazar",
+     "odd"
+    ],
+    [
+     "clear",
+     "per",
+     "month",
+     "month",
+     "mahana"
+    ],
+    [
+     "held",
+     "amount",
+     506000,
+     506000,
+     "paanch sau aur chay hazar rupay",
+     "odd"
     ]
    ]
   }
