@@ -271,7 +271,10 @@ pub(super) fn heard_at(place: &Place, text: &str) -> Result<Option<Fact>, NoVote
         let is_read = number.uid != fact.uid;
         let at = |place: i64| place + piece.start as i64;
         let words = span(&all, &Fact { start: at(number.start), end: at(number.end), ..number.clone() });
-        if !stands_once(number, (ear, fact), &own, lang) || (is_read && !words.is_some_and(|words| is_alone_there(place, number, text, &all, &words, lang))) {
+        // Only a yes can be taken away by a number beside it: another value is a "no" with or without one.
+        let is_yes = place.facts().any(|(_, reading)| same(number, reading));
+        let is_alone = || words.is_some_and(|words| is_alone_there(place, number, text, &all, &words, lang));
+        if !stands_once(number, (ear, fact), &own, lang) || (is_read && is_yes && !is_alone()) {
             return Err(NoVote::Elsewhere);
         }
     }

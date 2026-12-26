@@ -1210,7 +1210,8 @@ more, and without a yes of the third one the fact ends as `not_checked`. A numbe
 of each ear one time and in one piece. In two pieces ("5000 and 600" beside 5,600) it is a question at once, with the words of
 each ear, and nobody is paid for it; two times in one line it is red and then `not_checked`. No number is ever put together from
 two pieces here. An answer with another number within two words of it ("5000 and 900", "1 year, 6 months", "2 hours and a half")
-is no yes, unless an ear wrote that number there too, whatever joins the two. "At 5" and "at 5 pm" are one time. Listening again needs the right `again`. What comes of it is a `result` of `fact`: `checking` with the number of `tries`
+is no yes, unless an ear wrote that number there too, whatever joins the two. An answer with another value at the place is a "no" in
+any case, and both stand in the question. "At 5" and "at 5 pm" are one time. Listening again needs the right `again`. What comes of it is a `result` of `fact`: `checking` with the number of `tries`
 while it runs, then `clear` when enough different engines agree, and otherwise both readings with `ask` (`unsure` for an
 ordinary word). When nobody may or can listen (no right, switched off, no engine, no sound any more, no money), that
 comes at once. News that is lost with the connection does not come again: the app ends the doubt itself after its six

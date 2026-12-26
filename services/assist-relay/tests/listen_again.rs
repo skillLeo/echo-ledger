@@ -716,12 +716,23 @@ async fn the_end(
     third: &'static str,
     late: bool,
 ) -> End {
+    the_end_with(lang, (one, unsure, sound), two, [third, third], late).await
+}
+
+/// The same with two third engines that do not write the same.
+async fn the_end_with(
+    lang: &str,
+    (one, unsure, sound): (&'static str, &str, Option<&'static str>),
+    two: &'static str,
+    thirds: [&'static str; 2],
+    late: bool,
+) -> End {
     let relay = relay();
     relay
         .stage
         .does("mai-2.5", says(if late { 1_400 } else { 600 }, two));
     let nobody = fails(0, EngineError::BadAnswer);
-    for other in ["groq-whisper", "gpt-transcribe"] {
+    for (other, third) in ["groq-whisper", "gpt-transcribe"].into_iter().zip(thirds) {
         let then = says(700, third);
         let does = if late { vec![nobody, then, then] } else { vec![then] };
         relay.stage.does_first(other, &does);
@@ -1026,13 +1037,14 @@ async fn the_question_about_a_price_in_two_pieces_has_the_words_of_each_ear() {
     }
 }
 
-/// "5000 and 900" of the third engine may be two numbers or one, whatever the two ears heard. It has no vote, and the line is red and never clear.
+/// "5000 and 900" of the third engine may be two numbers or one, whatever the two ears heard. It is no yes and is never put together, and the line
+/// is red and never clear. Where one number of it stands in the place of the ears' number, there is a question.
 #[tokio::test(start_paused = true)]
-async fn two_numbers_of_a_third_engine_are_no_vote() {
+async fn two_numbers_of_a_third_engine_are_no_yes() {
     let two_facts = "The rent is 5000, the fee is 600 dirhams.";
     let price = "The price is 5,600 dirhams now.";
     for (line, unsure, third, wanted, readings) in [
-        (two_facts, "600", "The rent is 5000 and 900 dirhams.", "not_checked", vec![600]),
+        (two_facts, "600", "The rent is 5000 and 900 dirhams.", "ask", vec![600, 900]),
         (price, "5,600", "The price is 7,000, no, 5000 and 900 dirhams now.", "not_checked", vec![5_600]),
         (price, "5,600", "The price is 7,000 or 5000 and 900 dirhams now.", "not_checked", vec![5_600]),
         (
@@ -1045,12 +1057,16 @@ async fn two_numbers_of_a_third_engine_are_no_vote() {
         (price, "5,600", "The price is 5000 and 900 dirhams, 7,000 dirhams now.", "not_checked", vec![5_600]),
     ] {
         for late in [false, true] {
-            let (states, was_red, shown) = after_the_check("en", (line, unsure, None), line, third, late).await;
-            assert_eq!((states.last().unwrap().as_str(), was_red), (wanted, true), "late {late}: {shown}");
-            let fact = shown["facts"].as_array().unwrap().last().unwrap();
-            let values = fact["readings"].as_array().unwrap().iter().map(|one| one["value"].clone());
-            assert_eq!(values.collect::<Vec<_>>(), readings, "late {late}: {shown}");
+            let end = the_end("en", (line, unsure, None), line, third, late).await;
+            assert_eq!((end.states.last().unwrap().as_str(), end.was_red, end.was_clear), (wanted, true, false), "late {late}: {}", end.line);
+            let values = end.last()["readings"].as_array().unwrap().iter().map(|one| one["value"].clone());
+            assert_eq!(values.collect::<Vec<_>>(), readings, "late {late}: {}", end.line);
         }
+    }
+    // Also when the next engine hears what the ears wrote.
+    for late in [false, true] {
+        let end = the_end_with("en", (two_facts, "600", None), two_facts, ["The rent is 5000 and 900 dirhams.", two_facts], late).await;
+        assert_eq!((end.states.last().unwrap().as_str(), end.was_red, end.was_clear), ("ask", true, false), "late {late}: {}", end.line);
     }
 }
 
@@ -1937,6 +1953,38 @@ async fn another_number_beside_it_that_no_ear_has_is_no_yes() {
             let end = the_end(lang, (line, unsure, sound), line, third, late).await;
             if !end.was_red || end.was_clear {
                 wrong.push(format!("{line} / {third}, {sound:?}, late {late}: {:?}, red {}", end.states, end.was_red));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A number beside it takes only a yes away. A third engine that writes another price is a "no" with or without one, so there is a question, also
+/// when the next engine hears what the ears wrote.
+#[tokio::test(start_paused = true)]
+async fn another_price_with_a_number_beside_it_is_still_asked() {
+    let mut wrong = Vec::new();
+    for (lang, line, unsure, third) in [
+        ("en", "The price is 5000 riyals.", "5000", "The price is 6000 riyals for 2 months."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 6000 riyals and 3 shops."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 5900 riyals and 3 shops."),
+        ("en", "The price is 5000 riyals.", "5000", "The price is 6000 riyals and 900."),
+        ("en", "It takes 1 year.", "1", "It takes 4 years and 6 months."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 6000 ريال كل 3 أشهر."),
+        ("ar", "السعر 5000 ريال.", "5000", "السعر 6000 ريال و3 محلات."),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 6000 روپے ہے نو پرابلم۔"),
+        ("ur", "قیمت 5000 روپے ہے۔", "5000", "قیمت 6000 روپے ہے اور 3 دکانیں۔"),
+    ] {
+        for (unsure, sound, late) in ways(unsure) {
+            for thirds in [[third, line], [line, third], [third, third]] {
+                let end = the_end_with(lang, (line, unsure, sound), line, thirds, late).await;
+                let is_yes_first = thirds[0] == line;
+                let (is_asked, texts) = (end.states == ["ask"], end.texts());
+                // Who answers first with a yes ends the check, as before.
+                let is_right = if is_yes_first { is_asked || end.states == ["clear"] } else { is_asked && end.was_red && !end.was_clear && texts.len() == 2 };
+                if !is_right {
+                    wrong.push(format!("{line} / {thirds:?}, {sound:?}, late {late}: {:?} {texts:?}, red {}", end.states, end.was_red));
+                }
             }
         }
     }
