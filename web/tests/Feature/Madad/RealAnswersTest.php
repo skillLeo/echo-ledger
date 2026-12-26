@@ -14,6 +14,7 @@ use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Str;
 use Psr\Http\Message\RequestInterface;
 use Symfony\Component\Process\Process;
 
@@ -188,7 +189,10 @@ it('lets only one run use the answers, so that no two spend the same money', fun
 
 it('reads the short calls from its one line in the shell to the end, with a pretend company', function (): void {
     mkdir($this->folder, 0o700);
-    $port = random_int(20_000, 40_000);
+    // A door that is free at this moment, as the system says it: a number by chance can be another program's.
+    $free = stream_socket_server('tcp://127.0.0.1:0');
+    $port = (int) Str::afterLast((string) stream_socket_get_name($free, false), ':');
+    fclose($free);
     $company = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", __DIR__.'/Support/claude_server.php'], env: ['PRETEND_SEEN' => $this->folder.'/seen.txt']);
     $company->start();
     $tries = 0;

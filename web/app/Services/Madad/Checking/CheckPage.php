@@ -331,7 +331,7 @@ final class CheckPage
     /**
      * One thing the same person promised in an earlier call and that nobody spoke of in this one. Only while nothing else is asked.
      *
-     * @return array{id: string, names: array<string, string>, quote: string, at: Carbon|null, call: string, start_ms: int}|null
+     * @return array{id: string, names: array<string, string>, quote: string, at: Carbon|null, call: string, start_ms: int, checked: bool}|null `checked`: the owner has looked at it, else the screen says that nobody has
      */
     public function oldPoint(): ?array
     {
@@ -346,7 +346,7 @@ final class CheckPage
             $names = array_intersect_key($known->topics[$fact['topic_id']]['names'] ?? [], array_flip(Body::LANGUAGES));
             if ($promise['shaken'] === 0 && $fact['said_by'] === 'them' && $fact['source']['recording_id'] !== $this->call->id && $names !== [] && ! in_array($fact['topic_id'], $here, true)
                 && $fact['happened_at'] !== null && $fact['happened_at']->lessThan($this->call->started_at) && ! in_array('promise:'.$fact['id'], $over, true) && $this->isSamePerson($fact['source']['recording_id'])) {
-                return ['id' => 'promise:'.$fact['id'], 'names' => $names, 'quote' => $fact['quote'], 'at' => $fact['happened_at'], 'call' => (string) $fact['source']['recording_id'], 'start_ms' => (int) $fact['source']['start_ms']];
+                return ['id' => 'promise:'.$fact['id'], 'names' => $names, 'quote' => $fact['quote'], 'at' => $fact['happened_at'], 'call' => (string) $fact['source']['recording_id'], 'start_ms' => (int) $fact['source']['start_ms'], 'checked' => $fact['checked']];
             }
         }
 

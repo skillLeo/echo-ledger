@@ -83,6 +83,9 @@
                 <h3>{{ $say('one_question') }}</h3>
                 <p><b>{{ $say('old_open', ['what' => $names[$language] ?? $names['en'] ?? array_values($names)[0]]) }}</b></p>
                 <p>{{ $say('old_text', ['person' => $first, 'day' => $day($old['at']), 'quote' => $old['quote']]) }}</p>
+                @if (! $old['checked'])
+                    <p class="t2">{{ $say('old_unchecked') }}</p>
+                @endif
                 <p><a class="minute" href="{{ $moment($old['call'], $old['start_ms']) }}" target="_blank" rel="noopener" aria-label="{{ $say('hear', ['time' => $clock($old['start_ms'])]) }}">@include('madad.check.icon', ['icon' => 'play'])<bdi>{{ $clock($old['start_ms']) }}</bdi></a></p>
                 <div class="acts">
                     @include('madad.check.press', ['do' => 'ask', 'id' => $old['id'], 'text' => $say('ask_for_day', ['person' => $first]), 'class' => 'btn main'])

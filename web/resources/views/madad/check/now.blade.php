@@ -112,6 +112,9 @@
                 <h3 class="with">@include('madad.check.icon', ['icon' => 'clock']){{ $say('still_open') }}</h3>
                 <p><b>{{ $old['names'][$language] ?? $old['names']['en'] ?? array_values($old['names'])[0] }}</b></p>
                 <p dir="auto">{{ $quote[0] }}{{ $old['quote'] }}{{ $quote[1] }}</p>
+                @if (! $old['checked'])
+                    <p class="t2">{{ $say('old_unchecked') }}</p>
+                @endif
                 <p class="t2">{{ $day($old['at']) }} <a class="minute" href="{{ $moment($old['call'], $old['start_ms']) }}" target="_blank" rel="noopener" aria-label="{{ $say('hear', ['time' => $clock($old['start_ms'])]) }}">@include('madad.check.icon', ['icon' => 'play'])<bdi>{{ $clock($old['start_ms']) }}</bdi></a></p>
             </section>
         @endif

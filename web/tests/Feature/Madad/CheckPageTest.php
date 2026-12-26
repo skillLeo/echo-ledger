@@ -566,8 +566,12 @@ it('asks about one old promise of the other person, and only when nothing else i
     checkOpen($w)->assertDontSee('is still open');
     checkPress($w, 'yes', 'l1', ['ask' => 'ask they said maybe']);
     $page = checkOpen($w)->assertSee('is still open')->assertSee('Logo')->assertSee('/app/sessions/'.$old['session']->id.'?t=10000', false); // its proof opens
-    $this->get($w['at'])->assertSee('/app/sessions/'.$old['session']->id.'?t=10000', false);
+    $this->get($w['at'])->assertSee('/app/sessions/'.$old['session']->id.'?t=10000', false)->assertSee('You have not checked it yet');
+    // A program read it out of an older call: that stands beside it until its owner has looked at it.
+    $page->assertSee('You have not checked it yet');
     $id = Str::match('/value="(promise:[0-9a-z]+)"/', (string) $page->getContent());
+    readJobDoor($w)->confirm(Str::after($id, 'promise:'));
+    checkOpen($w)->assertSee('is still open')->assertDontSee('You have not checked it yet');
     checkPress($w, 'ask', $id)->assertStatus(303);
     checkOpen($w)->assertDontSee('is still open');
     checkNext($w);

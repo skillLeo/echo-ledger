@@ -333,12 +333,13 @@ it('lets no reading close a deal', function (array $deal) {
 })->with(['agreed' => [['status' => 'agreed', 'closed_by' => 'user']], 'read back' => [['status' => 'agreed', 'closed_by' => 'read_back']], 'cancelled' => [['status' => 'cancelled', 'closed_by' => 'user']]]);
 
 it('gives facts to nobody but the parts that are looked at here', function () {
-    $uses = collect(File::allFiles(app_path()))->filter(static fn (SplFileInfo $file): bool => preg_match('/\bKnown::of\(|\bdoor->(?:facts|doubts|heardIn|waiting|deal)\(/', (string) file_get_contents($file->getPathname())) === 1)
+    $uses = collect(File::allFiles(app_path()))->filter(static fn (SplFileInfo $file): bool => preg_match('/\bKnown::of\(|\bdoor(?:\(\))?->(?:facts|doubts|heardIn|waiting|deal)\(/', (string) file_get_contents($file->getPathname())) === 1)
         ->map(static fn (SplFileInfo $file): string => str_replace(app_path().'/', '', $file->getPathname()))->sort()->values()->all();
 
     // A new one? It leaves out what nobody has looked at, or says beside it that it is not checked. Then it gets its line here.
     expect($uses)->toBe([
         'Services/Madad/AfterCall.php', // Says it, and takes the answer.
+        'Services/Madad/Checking/CheckPage.php', // Says it beside the words of the older call (CheckPageTest).
         'Services/Madad/Pack/BeforeCall.php', // Says it.
         'Services/Madad/Pack/CallPack.php', // Leaves it out.
         'Services/Madad/Pack/Known.php', // Hands it on with its mark.
