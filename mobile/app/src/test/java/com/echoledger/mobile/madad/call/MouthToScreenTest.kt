@@ -113,7 +113,7 @@ class MouthToScreenTest {
         /** The ear's rules gave it to the record. */
         @Volatile var told = 0L
 
-        /** No letter follows it: another word came, or nothing for [HALF_MS]. */
+        /** The engine's answer says that no letter follows it: another word came, the same again, or nothing for [HALF_MS]. */
         @Volatile var whole = 0L
 
         @Volatile var recorded = 0L
@@ -126,7 +126,7 @@ class MouthToScreenTest {
         @Volatile var aside = false
 
         /** All of the way but the engine, and the wait for the other half of a word: only whole words appear. */
-        val oursMs get() = ms(taken, sent) + ms(whole, drawn)
+        val oursMs get() = ms(taken, sent) + ms(whole, drawn).coerceAtLeast(0.0)
     }
 
     private class Talk(val name: String, val ears: List<Pair<String, List<String>>>)
@@ -204,6 +204,8 @@ class MouthToScreenTest {
         private val moving = ArrayList<Word>()
         private var next = 0
 
+        @Volatile private var newestWord: Word? = null
+
         @Volatile var socket: WebSocket? = null
 
         /** How it ended; null: it has not. */
@@ -240,6 +242,7 @@ class MouthToScreenTest {
         /** As the real one: a word is certain when two more were said, and all of them at the end of the line. */
         private fun says(webSocket: WebSocket, word: Word) {
             moving += word
+            newestWord = word
             val certain = if (word.lastOfLine) moving.toList() else moving.dropLast(2)
             repeat(certain.size) { moving.removeAt(0) }
             val open = moving.toList()
@@ -249,6 +252,13 @@ class MouthToScreenTest {
                 (certain + open).forEach { if (it !== word) it.whole = minOf(it.whole, at) }
                 webSocket.send(reply(certain, open))
                 if (word.lastOfLine) webSocket.send(END)
+            }
+            // Every second word comes again a moment later, as more of the sound was heard. The others wait in the record.
+            if (word.lastOfLine || word.endPiece / EACH_PIECES % 2 == 0) return
+            after(word.sent, ANSWER_MS + AGAIN_MS) { at ->
+                if (newestWord !== word) return@after
+                word.whole = minOf(word.whole, at)
+                webSocket.send(reply(emptyList(), open))
             }
         }
 
@@ -531,15 +541,18 @@ class MouthToScreenTest {
         talks = true
         call.captions(true)
         goesOn("the streams") { EarSide.entries.all { side -> streams.any { it.side == side && it.socket != null && it.end == null } } }
+        val slower = ArrayList<Pair<String, List<Word>>>()
         val rows = TALKS.mapIndexed { n, talk ->
             val once = talk(talk) {
                 if (n == 0) hold()
                 if (n == 1) networkGone()
             }
-            talk.name to if (slowest(once) <= MOST_MS) once else listOf(once, talk(talk)).minBy(::slowest)
+            val held = if (slowest(once) <= MOST_MS) listOf(once) else listOf(once, talk(talk)).sortedBy(::slowest)
+            held.drop(1).forEach { slower += "${talk.name}, held twice, the slower one:" to it }
+            talk.name to held.first()
         }
 
-        val table = table(rows)
+        val table = table(rows, slower)
         println(table)
         System.getProperty("screenshots.dir")?.let {
             File(it, "phone/call").apply { mkdirs() }.resolve("mouth-to-screen.txt").writeText(table)
@@ -581,7 +594,7 @@ class MouthToScreenTest {
         override fun over() = Unit
     }
 
-    private fun table(rows: List<Pair<String, List<Word>>>) = buildString {
+    private fun table(rows: List<Pair<String, List<Word>>>, slower: List<Pair<String, List<Word>>>) = buildString {
         val steps = listOf<Pair<String, (Word) -> Double>>(
             "sound to piece" to { ms(it.taken, it.sent) },
             "engine" to { ms(it.sent, it.answered) },
@@ -594,7 +607,7 @@ class MouthToScreenTest {
         )
         appendLine("From the mouth to the screen, ms for 50 and 95 of 100 words, $behind lines behind them")
         val last = rows.flatMap { it.second }.partition { it.lastOfLine }
-        for ((name, all) in rows + ("ends" to last.first) + ("inside" to last.second)) {
+        for ((name, all) in rows + ("ends" to last.first) + ("inside" to last.second) + slower) {
             val cells = steps.joinToString(" · ") { (step, of) ->
                 val times = all.map(of)
                 "%s %.0f/%.0f".format(step, part(times, 50), part(times, 95))
@@ -614,7 +627,8 @@ class MouthToScreenTest {
         const val MOST_MS = 100.0
         const val ANSWER_MS = 150L
 
-        /** So long the last word of an answer waits for its other half. */
+        /** So long after an answer comes the next one (50 of 100 of the real engine's), and so long a last word waits for more. */
+        const val AGAIN_MS = 95L
         const val HALF_MS = 200L
         const val SECONDS = 15
         const val FRAME_MS = 16L
