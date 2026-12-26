@@ -720,11 +720,24 @@ No error repeats what was typed.
 `learned`. `topic_id` goes into this address. The same flags, right and `404` as above.
 
 - `{"fact_id": "01…"}`: this one is the deal from now on, whichever was said last, and the other one is behind it. `200` with
-  `fact` as above. A fact of another topic answers `404`.
+  `fact` as above. A fact of another topic answers `404`. Did nobody say yes to one of the two, then the chosen one is no deal:
+  it stays `offered`, as the last price that was named, and the other one is behind it.
 - `{"later": true}`: `200` with `{"fact": null}`. The question does not come again on the same day of our user.
 
 Two values disagree only when one of them claims to be settled: a deal, or a yes that waits, beside a yes or a document that
 came later. A document from before the yes is behind it. What was only said or offered in a call is how people talk about a price.
+
+A **second price for a thing that has one** is asked about too, also when both were only offered. Reading never puts it in the
+place of the first one: a price of a table for the printer can be taken for that of the printer, and no list of words finds every
+such sentence. Until the person answers, the first price stays as it was, and the new one is in no pack, no comparison and no
+sentence before a call. Only a line that names the old price itself changes it without a question: "not 1,200 but 1,000", "1,000
+instead of 1,200". "Sorry, 1,000" and "I can do 1,000 instead" wait and are asked about. The same goes for the yes: a price that the
+other side said yes to stays `accepted` when our user names another number behind it.
+
+An answer to one of the two never makes the other one disappear. "Not important" on one: the other one is the price of the thing now,
+or it is asked about beside the next one. "Right" after "Not important": the other one waits again. "Fix" on one: what was typed is
+asked about beside the other one, and stands meanwhile, unless the other one is a deal or was answered with "Right"; then that one
+stands, and what was typed is an `offered` price that waits.
 
 ## MM-04b
 

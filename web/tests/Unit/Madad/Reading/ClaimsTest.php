@@ -102,8 +102,9 @@ it('takes work on a thing for the thing only when a new topic has no other price
     'the project knows the thing: it may have a price there' => [['The translation of the contract is 800.'], ['800'], '01T', [false]],
     'something else than work' => [['The stamp on the contract is 80.'], ['80'], null, [false]],
     'a course for it' => [['A course for the contract is 800.'], ['800'], null, [true]],
-    'a course for it, and the thing itself' => [['The contract is 5,000.', 'A course for the contract is 800.'], ['5,000', '800'], null, [true, false]],
-    'a course for a thing that the project knows' => [['A course for the contract is 800.'], ['800'], '01T', [false]],
+    // Nobody sees here that the course is something else: the second price waits for the person then (Feature/Madad/TwoPricesTest).
+    'a course for it, and the thing itself' => [['The contract is 5,000.', 'A course for the contract is 800.'], ['5,000', '800'], null, [true, true]],
+    'a course for a thing that the project knows' => [['A course for the contract is 800.'], ['800'], '01T', [true]],
     'Arabic' => [['ترجمة العقد بثمانمية ريال.'], ['بثمانمية ريال'], null, [true]],
     'Arabic, and the thing itself' => [['العقد بخمسة آلاف ريال.', 'وترجمة العقد بثمانمية ريال.'], ['بخمسة آلاف ريال', 'بثمانمية ريال'], null, [true, false]],
     'Urdu' => [['معاہدے کا ترجمہ آٹھ سو روپے میں ہو گا۔'], ['آٹھ سو روپے'], null, [true]],

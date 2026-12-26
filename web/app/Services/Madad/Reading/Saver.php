@@ -41,7 +41,10 @@ final class Saver
     public function save(ProjectFacts $door, array $taken, Claims $claims, Passed $passed, Closure $source, ?Closure $same = null, bool $first = true, bool $last = true, ?Closure $then = null, ?string $reason = null): ?int
     {
         $rows = array_map(static fn (Found $found): array => [$found, [...$found->columns(), ...$source($found)]], $passed->facts);
-        usort($rows, static fn (array $a, array $b): int => $a[1]['happened_at'] <=> $b[1]['happened_at']);
+        // Of two values in one line the first one was said first. Lines of one moment stay as they came.
+        $lines = array_unique(array_map(static fn (array $row): int => spl_object_id($row[0]->quote->line), $rows));
+        $at = static fn (array $row): array => [$row[1]['happened_at'], array_search(spl_object_id($row[0]->quote->line), $lines, true), $row[0]->value?->fact?->start];
+        usort($rows, static fn (array $a, array $b): int => $at($a) <=> $at($b));
 
         try {
             return DB::transaction(function () use ($door, $taken, $claims, $passed, $same, $first, $last, $then, $reason, $rows): ?int {
@@ -57,7 +60,10 @@ final class Saver
                 foreach ($rows as [$found, $columns]) {
                     $named = $claims->topics[$found->topic ?? ''] ?? null;
                     $topic = $named === null ? null : $this->topic($door, $topics, $named, $found->kind);
-                    $new += $door->addFact([...$columns, 'topic_id' => $topic]) === null ? 0 : 1;
+                    $new += $door->addRead([...$columns, 'topic_id' => $topic], $found->changes) === null ? 0 : 1;
+                }
+                if ($last) {
+                    $door->letStand();
                 }
                 if ($then !== null) {
                     $then();

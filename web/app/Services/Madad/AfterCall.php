@@ -148,13 +148,14 @@ final readonly class AfterCall
     /**
      * At most five, one for each topic: first what the other side or the person said yes to, then what was read back, then
      * the rest, the newest first. An answer changes neither the order nor the place, so no card moves under the pointer.
+     * Another price than its thing has stands here only with a yes: the page before the next call asks which one is right.
      *
      * @return list<array<string, mixed>>
      */
     private function learned(): array
     {
         $facts = array_filter($this->heard, static fn (array $fact): bool => $fact['kind'] !== 'promise' && $fact['status'] !== 'offered'
-            && $fact['proof'] !== [] && ($fact['replaced_at'] === null || $fact['verdict'] !== null));
+            && $fact['proof'] !== [] && (! $fact['in_doubt'] || $fact['status'] === 'accepted') && ($fact['replaced_at'] === null || $fact['verdict'] !== null));
         $rank = static fn (array $fact): int => match (true) {
             self::wasYes($fact) => 0,
             $fact['status'] === 'agreed' => 1,

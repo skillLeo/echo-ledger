@@ -17,7 +17,7 @@ require_once __DIR__.'/Support/gate_world.php';
 | document or a web page stand on one page, a voice note is spoken. A row marked "open" still comes out wrong: that number may only go down.
 */
 
-const TALK_STILL_OPEN = 14;
+const TALK_STILL_OPEN = 13;
 
 /** @return array<string, list<array<string, mixed>>> the rows by what they show */
 function talkRows(): array

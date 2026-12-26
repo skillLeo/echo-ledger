@@ -6,6 +6,7 @@ namespace App\Services\Madad\Facts;
 
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
+use App\Services\Madad\KeyFacts\KeyFacts;
 use Illuminate\Support\Carbon;
 
 /**
@@ -52,6 +53,7 @@ final class Gates
         $byRef = [];
         foreach ($lines as $line) {
             $line->isNote = $source === 'voice_note' && $line->side !== 'them';
+            $line->prices = [];
             $byRef[$line->ref] ??= $line;
         }
         // "Those are free" can be claimed as a price.
@@ -66,6 +68,10 @@ final class Gates
         foreach ($claims as $claim) {
             if ($claim->kind === 'price' && $claim->topic !== null) {
                 $prices[$claim->ref][] = $claim->topic;
+            }
+            if ($claim->kind === 'price' && isset($byRef[$claim->ref])) {
+                $quote = QuoteGate::find($byRef[$claim->ref], $claim->quote);
+                $quote instanceof Span ? $byRef[$claim->ref]->prices[] = $quote : null;
             }
         }
         $wordsOnly = 0;
@@ -99,7 +105,8 @@ final class Gates
             $facts[$key] = $found;
         }
 
-        $last = array_filter($facts, static fn (Found $fact): bool => ! self::isCorrected($fact, $facts, $lines));
+        $names = array_column($claims, 'topicWords', 'topic');
+        $last = array_filter($facts, static fn (Found $fact): bool => ! self::isCorrected($fact, $facts, $lines, $names[$fact->topic ?? ''] ?? []));
         for ($i = count($last); $i < count($facts); $i++) {
             $drop(Refusal::Use);
         }
@@ -109,12 +116,14 @@ final class Gates
 
     /**
      * The same side said another value for the same thing right after it, or took it back. A value the other side said yes
-     * to was answered in between and stays.
+     * to was answered in between and stays. So does a price, unless the line names it as gone (Change): the second one can be the
+     * price of something else that a model gave to the same thing.
      *
      * @param  array<string, Found>  $facts
      * @param  list<Line>  $lines
+     * @param  list<string>  $names  what the thing is called
      */
-    private static function isCorrected(Found $fact, array $facts, array $lines): bool
+    private static function isCorrected(Found $fact, array $facts, array $lines, array $names): bool
     {
         $line = $fact->quote->line;
         if ($fact->yes !== null || $line->written) {
@@ -136,20 +145,23 @@ final class Gates
         }
         $between = [];
         $own = 0;
-        foreach (array_slice($lines, $at + 1, self::CORRECTS_WITHIN) as $other) {
+        $isPrice = $fact->kind === 'price' && ! $isWords;
+        $isGone = static fn (?array $old): bool => in_array($fact->value->fact->value, $old ?? [], false);
+        foreach (array_slice($lines, $at + 1, self::CORRECTS_WITHIN) as $n => $other) {
             if (! $isSame($other)) {
                 $between[] = $other;
 
                 continue;
             }
             $later = array_filter($facts, static fn (Found $later): bool => $later->quote->line === $other && $later->topic !== null
-                && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]);
+                && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]
+                && (! $isPrice || KeyFacts::same($later->value->fact, $fact->value->fact) || $isGone($later->changes)));
             // "The design is 15,000." – "Put it into the price." – "No, but make it 10,000.": a new offer, no slip of the tongue. The
             // old one was made, and the new one is there to follow it.
             if ($later !== [] && self::isHaggled($fact, $between, $other)) {
                 return false;
             }
-            if ($later !== [] || (! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== []))) {
+            if ($later !== [] || ($isPrice ? Change::isOf($lines, $at + 1 + $n, $fact->value->fact, $names) : ! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== []))) {
                 return true;
             }
             if (++$own === self::CORRECTS) {
@@ -336,6 +348,7 @@ final class Gates
             value: $value,
             yes: $yes instanceof Span ? $yes : null,
             reader: 'kf-'.Book::data()['version'],
+            changes: $kind !== 'price' || $value?->fact === null || $value->soft || $line->written ? null : Change::of($lines, (int) array_search($line, $lines, true), $value->fact, $claim->topicWords),
         );
     }
 

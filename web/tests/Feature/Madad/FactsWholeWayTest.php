@@ -14,9 +14,11 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\Madad\AiSteps;
+use App\Services\Madad\Pack\Known;
 use App\Services\Madad\Reading\PageNumbers;
 use App\Services\Madad\Reading\PageWords;
 use App\Services\Madad\Reading\Paying;
+use App\Services\Madad\TwoValues;
 use App\Services\TranscriptStore;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
@@ -145,9 +147,10 @@ it('knows the right price in the next call, with the line it was said in: a pape
     expect(factsWayPack($this->way)['website-price']['deal'] ?? null)->toBeNull();
     factsWayWorker();
 
-    // They said yes; a deal is only what the person says is one.
+    // They said yes; a deal is only what the person says is one. Until then a call knows the price of the paper, and both are asked about.
     $waits = factsWayPack($this->way)['website-price'];
-    expect($sent)->toHaveCount(2)->and($waits['deal'] ?? null)->toBeNull()->and($waits['last'])->toMatchArray(['status' => 'accepted', 'by' => 'me'])->toHaveKey('value.value', 5000);
+    expect($sent)->toHaveCount(2)->and($waits['deal'] ?? null)->toBeNull()->and($waits['last'])->toMatchArray(['status' => 'offered'])->toHaveKey('value.value', 5500)
+        ->and(array_map(static fn (array $fact): string => "{$fact['status']} {$fact['value']['value']}", TwoValues::ask(Known::of($file->fresh()))['facts']))->toBe(['accepted 5000', 'offered 5500']);
     $fact = ClientFact::query()->withoutGlobalScopes()->where(['client_id' => $file->id, 'status' => 'accepted'])->sole();
     factAnswer($this->way, $fact->id, ['answer' => 'right'])->assertOk()->assertJsonPath('fact.status', 'agreed');
 

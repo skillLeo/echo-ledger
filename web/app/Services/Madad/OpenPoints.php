@@ -20,8 +20,9 @@ final readonly class OpenPoints
     /**
      * @param  list<TFact>  $facts  what stands and whose proof can be shown, newest said first
      * @param  list<ClientFact|array<string, mixed>>  $dismissed  promises that are "Not important" to the person: they are shown nowhere, and settle older ones
+     * @param  list<TFact>  $doubts  prices of a thing that has another one: a yes to one of them waits as every yes does, and they are nothing else here
      */
-    public function __construct(private array $facts, private array $dismissed = []) {}
+    public function __construct(private array $facts, private array $dismissed = [], private array $doubts = []) {}
 
     /**
      * @param  string  $today  the day it is for the person, "2026-12-25"
@@ -111,7 +112,9 @@ final readonly class OpenPoints
     private function yesWaits(): array
     {
         $waits = $closed = [];
-        foreach ($this->facts as $fact) {
+        $facts = [...$this->facts, ...array_filter($this->doubts, static fn (mixed $fact): bool => $fact['status'] === 'accepted')];
+        usort($facts, static fn (mixed $a, mixed $b): int => self::moment($b) <=> self::moment($a));
+        foreach ($facts as $fact) {
             if ($fact['topic_id'] !== null && in_array($fact['status'], ClientFact::DEAL_STATUSES, true)) {
                 $closed[$fact['topic_id']] = true;
             } elseif ($fact['status'] === 'accepted' && $fact['verdict'] === null && $fact['kind'] !== 'promise' && ! isset($closed[$fact['topic_id'] ?? ''])) {

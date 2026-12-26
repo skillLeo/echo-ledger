@@ -86,7 +86,10 @@ it('gives the next part of a long call the things of the part before', function 
     readJobRun();
 
     expect($sent)->toHaveCount(2)->and((string) $sent[0]['request']->getBody())->not->toContain('["T1"')->and((string) $sent[1]['request']->getBody())->toContain('website')
-        ->and(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 5000 accepted', 'website-price 6000 offered'])->and(claudePaid($w))->toHaveCount(2);
+        ->and(readJobFacts($w))->toBe(['app-price 3000 offered', 'website-price 5000 accepted'])->and(claudePaid($w))->toHaveCount(2)
+        // It is known to be about the website: so the second price of it waits for the person.
+        ->and(array_map(fn (array $fact): array => [$fact['topic_id'], $fact['value']['value'], $fact['status']], readJobDoor($w)->doubts()))
+        ->toBe([[array_column(readJobDoor($w)->topics(), 'id', 'slug')['website-price'], 6000, 'offered']]);
 });
 
 it('takes nothing from an answer that is not whole or not in the form, says why in one word, and books it', function (Closure $answer, string $why): void {

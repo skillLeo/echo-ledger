@@ -224,7 +224,8 @@ describe('a PDF', function (): void {
         readPaper($this->w, $paper, paperReader($this->model, $numbers));
 
         expect(paperState($paper, 'kept'))->toBe(['state' => 'read', 'reason' => null, 'kept' => 12])
-            ->and(paperFacts($paper))->toBe(array_map(static fn (int $n): string => "P{$n}:L2 website-price {$n}000 ok", range(1, 12)))
+            // One thing with twelve prices: the first one stands, and the others wait for the person.
+            ->and(paperFacts($paper))->toBe(array_map(static fn (int $n): string => "P{$n}:L2 website-price {$n}000 ".($n === 1 ? 'ok' : 'changed'), range(1, 12)))
             ->and($this->model->asked)->toHaveCount(3)
             ->and($this->model->asked[0])->toBe(['P1:L1', 'P1:L2', 'P2:L1', 'P2:L2', 'P3:L1', 'P3:L2', 'P4:L1', 'P4:L2', 'P5:L1', 'P5:L2'])
             ->and($this->model->asked[1][0])->toBe('P1:L1')->and(end($this->model->asked[1]))->toBe('P10:L2')
@@ -567,7 +568,7 @@ it('goes on after the part that was paid when a later one had to wait, and still
     $this->travel(11)->minutes();
     readPaper($this->w, $paper, $reader);
 
-    expect(paperState($paper, 'kept'))->toBe(['state' => 'read', 'reason' => 'pages', 'kept' => 5])->and(paperFacts($paper)[4])->toBe('P6:L2 website-price 6000 ok')
+    expect(paperState($paper, 'kept'))->toBe(['state' => 'read', 'reason' => 'pages', 'kept' => 5])->and(paperFacts($paper)[4])->toBe('P6:L2 website-price 6000 changed')
         ->and($this->model->asked)->toHaveCount(3)->and($this->model->asked[2])->toBe($this->model->asked[1]);
 });
 

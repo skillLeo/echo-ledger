@@ -36,6 +36,9 @@ final class Line
     /** The person speaks to himself: "he said nine thousand" is how the client's words are told there. */
     public bool $isNote = false;
 
+    /** @var list<Span> the words of every price that was claimed in this line */
+    public array $prices = [];
+
     /**
      * @param  string  $ref  what the model points with: "L12" in a call, "P2:L14" on a page
      * @param  string|null  $side  me | them; null when it is not known who speaks

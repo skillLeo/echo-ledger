@@ -28,6 +28,7 @@ final readonly class Known
     /**
      * @param  array<string, TopicRow>  $topics  by id
      * @param  list<FactRow>  $facts  newest said first
+     * @param  list<FactRow>  $doubts  another price than its thing has, newest said first: for the question which one is right (TwoValues), and a yes to it waits for the person
      * @param  list<FactRow>  $replaced  what stood before and does not stand any more, newest said first
      * @param  array<string, FactRow>  $deals  by topic id
      * @param  array{done: int, of: int, unread: array{from: Carbon, to: Carbon}|null}  $reading
@@ -38,6 +39,7 @@ final readonly class Known
         public string $zone,
         public array $topics,
         public array $facts,
+        public array $doubts,
         public array $replaced,
         public array $deals,
         public array $reading,
@@ -51,12 +53,14 @@ final readonly class Known
         $reading = $door->reading();
         $facts = array_filter($door->facts(), static fn (array $fact): bool => $fact['proof'] !== []);
         $stands = static fn (array $fact): bool => $fact['replaced_at'] === null;
+        $doubts = array_filter($door->doubts(), static fn (array $fact): bool => $fact['proof'] !== []);
 
         return new self(
             door: $door,
             zone: app(SettingsRepository::class)->timezoneFor(User::query()->find($file->user_id)),
             topics: array_column($door->topics(), null, 'id'),
             facts: array_values(array_filter($facts, $stands)),
+            doubts: array_values($doubts),
             replaced: array_values(array_filter($facts, static fn (array $fact): bool => ! $stands($fact))),
             deals: array_filter($door->deal($reading), static fn (array $deal): bool => $deal['proof'] !== []),
             reading: $reading,
@@ -67,7 +71,7 @@ final readonly class Known
     /** @return OpenPoints<FactRow> what is still open: the same for the pack, the page before a call and the page of the file */
     public function points(): OpenPoints
     {
-        return new OpenPoints($this->facts, $this->dismissed);
+        return new OpenPoints($this->facts, $this->dismissed, $this->doubts);
     }
 
     /** @return list<Promise> the promises that are still open, newest first */
