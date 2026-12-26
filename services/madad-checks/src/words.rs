@@ -89,8 +89,26 @@ pub(crate) enum List {
     Fee,
     /// "is", "really", ہے: they tie a number to what is said about it.
     Links,
-    /// "but", "only", لیکن: what stands before it is not the last word.
-    But,
+    /// "forget the", "can't pay": right before a number that they do not take.
+    RefusedBefore,
+    /// "impossible", "out of our budget": the last word about a number that they do not take.
+    RefusedBehind,
+    /// "for me", "honestly": beside a refusal they change nothing about it.
+    BesideARefusal,
+    /// "deposit of", "down payment": right beside a number they make it a part of the price.
+    OnlyAPart,
+    /// "and the rest later": the other number of the line is a part.
+    TheRest,
+    /// "you": right before "can't pay" it is what they hear from us.
+    NotTheirNo,
+    /// "forget the", انسى: right before a number they tell us to drop it.
+    Forget,
+    /// "don't forget": its "not" belongs to the forgetting and to no number.
+    DoNotForget,
+    /// "when", "where": it asks for something else than a price.
+    When,
+    /// "do better", "best price": behind "5,000 is too much" they ask for a better price.
+    AboutThePrice,
     /// "sorry", "my mistake", قصدي, معذرت: somebody takes back what he said.
     TakesBack,
     /// "hmm", "well", يعني, اچھا
@@ -98,7 +116,7 @@ pub(crate) enum List {
 }
 
 impl List {
-    pub const ALL: [List; 40] = [
+    pub const ALL: [List; 49] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -136,7 +154,16 @@ impl List {
         List::Plain,
         List::Fee,
         List::Links,
-        List::But,
+        List::RefusedBefore,
+        List::RefusedBehind,
+        List::BesideARefusal,
+        List::OnlyAPart,
+        List::TheRest,
+        List::NotTheirNo,
+        List::Forget,
+        List::DoNotForget,
+        List::When,
+        List::AboutThePrice,
         List::TakesBack,
         List::Filler,
     ];
@@ -180,7 +207,16 @@ impl List {
             List::Plain => "plain",
             List::Fee => "fee",
             List::Links => "links",
-            List::But => "but",
+            List::RefusedBefore => "refused_before",
+            List::RefusedBehind => "refused_behind",
+            List::BesideARefusal => "beside_a_refusal",
+            List::OnlyAPart => "only_a_part",
+            List::TheRest => "the_rest",
+            List::NotTheirNo => "not_their_no",
+            List::Forget => "forget",
+            List::DoNotForget => "do_not_forget",
+            List::When => "when",
+            List::AboutThePrice => "about_the_price",
             List::TakesBack => "takes_back",
             List::Filler => "filler",
         }

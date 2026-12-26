@@ -622,7 +622,7 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str) -> tauri::Result<We
     let call = label == CALL;
     let size = if call { place::LEAST } else { place::BAR };
     let on_top = !call || inner().on_top;
-    let builder = crate::smoke::isolate(WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())))
+    let builder = crate::smoke::stands::hears(crate::smoke::isolate(WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))))
         .title("EchoLedger")
         .inner_size(size.width, size.height)
         .resizable(call)
@@ -954,6 +954,7 @@ pub fn how_it_stands<R: Runtime>(app: &AppHandle<R>) -> serde_json::Value {
         })),
         "left_out": crate::privacy::read_flag(app, CALL).map(|read| format!("{read:?}")),
         "keyboard": has_keyboard(app),
+        "concealed": app.try_state::<crate::privacy::Privacy>().map(|privacy| privacy.concealed()),
     })
 }
 

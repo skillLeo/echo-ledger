@@ -80,13 +80,16 @@ fn a_line_takes_less_than_a_millisecond() {
 #[test]
 #[ignore = "a measurement: run it in a release build"]
 fn a_line_without_end_does_not_hold_up_the_relay() {
-    let words = ["we will see ", "👍 we will see 5 ", "inshallah maybe later ", "is it good. ", "yes, okay, inshallah. ", "how much is 5 ", "the website is 4000 riyals, ", "you said the app is included, ", "if "];
+    let words = ["we will see ", "👍 we will see 5 ", "inshallah maybe later ", "is it good. ", "yes, okay, inshallah. ", "how much is 5 ", "the website is 4000 riyals, ", "you said the app is included, ", "if ", "you ", "you 5 ", "4500 riyals is too much ", "forget the 4500 riyals, "];
     let mut slow = Vec::new();
     for word in words {
         for bytes in [2_000, 6_000, 18_000, 60_000] {
             let text = format!("{}design", word.repeat(bytes / word.len()));
             let said = line("them-2", 4_000, &text);
             let mut checks = talk::open_call();
+            // Every number of the line may be the newer price of the card on the screen.
+            talk::say(&mut checks, &line("them-1", 0, "The website is 4,000 riyals."), talk::answer("offer", &[("f1", "t-website")]));
+            checks.shown("card-them-1-1");
             checks.line(&line("me-1", 0, "Can you send the first payment?"));
             let from = Instant::now();
             if let (Step::Look(id), _) = checks.line(&said) {

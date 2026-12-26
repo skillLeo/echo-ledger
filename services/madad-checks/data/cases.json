@@ -571,6 +571,9 @@
   {"id": "W18 the same in Arabic", "file": "client", "lines": [["them", "الموقع بـ 4,000 ريال لأن الشغل غالي", "statement website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"]},
   {"id": "W19 a price that is really too much", "file": "client", "lines": [["them", "The website is 4,000 riyals.", "offer website"], ["them", "4,500 riyals for the website is really too much.", "statement website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"], "rule": "refused"},
   {"id": "W20 the word stands in front", "file": "client", "lines": [["them", "The website is 4,000 riyals.", "offer website"], ["them", "Forget the 4,500 riyals for the website.", "refuse website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"], "rule": "refused"},
-  {"id": "W21 the reason stands in front", "file": "client", "lines": [["them", "No, good work is expensive so it is 4,000 riyals for the website.", "refuse website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"]}
+  {"id": "W21 the reason stands in front", "file": "client", "lines": [["them", "No, good work is expensive so it is 4,000 riyals for the website.", "refuse website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"]},
+  {"id": "W22 a lot, and perhaps they pay it, perhaps not", "file": "client", "lines": [["them", "4,000 riyals for the website is too much but I like your work.", "statement website"]], "rule": "refused"},
+  {"id": "W23 the same in Arabic", "file": "client", "lines": [["them", "4,000 ريال غالي بس شغلكم حلو.", "statement website"]], "rule": "refused"},
+  {"id": "W24 a yes all the same, and the model hears it", "file": "client", "lines": [["them", "4,000 riyals for the website is a lot but I will pay it.", "offer website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"]}
  ]
 }

@@ -308,10 +308,12 @@ impl Seen {
     /// Every "not" and "no", with the number that it belongs to.
     fn nots(&self) -> Vec<(Range<usize>, usize)> {
         let no_words = words::find(List::No, &self.words, self.lang);
+        let not_to_forget: Vec<usize> = words::places(&[List::DoNotForget], &self.words, self.lang).map(|at| at.start).collect();
         let mut nots = Vec::new();
         for (fact, place) in self.line.facts.iter().zip(&self.places) {
             let is_no = fact.kind == "not" || (fact.kind == "yesno" && fact.value.as_ref().and_then(|v| v.as_str()) == Some("no"));
-            if !is_no || place.is_empty() {
+            // "Don't forget the 4,000" says it.
+            if !is_no || place.is_empty() || not_to_forget.contains(&place.start) {
                 continue;
             }
             let before = self.numbers().rfind(|(i, _)| self.places[*i].end <= place.start);
@@ -368,6 +370,36 @@ impl Seen {
         let points = words::marks(self.words.len(), words::places(&POINTS_BACK[..2], &self.words, self.lang).map(|at| at.start..at.start + 1));
         let is_back = |sentence: &Sentence| known[sentence.words.clone()].iter().all(|is| *is) && points[sentence.words.clone()].contains(&true);
         self.questions().any(|sentence| !is_back(sentence))
+    }
+
+    /// The number is said, and only what stands behind it is asked: "4,500 riyals, when can you start?", "4,500 riyals, can you do that?".
+    /// "Can you do 4,500, because …?" asks about the number itself. In doubt it is said.
+    pub fn asks_behind(&self, number: &Range<usize>) -> bool {
+        let Some(sentence) = self.sentence_of(number.start) else { return false };
+        let own = self.clause(number);
+        let places = |lists: &[List]| -> Vec<Range<usize>> { words::places(lists, &self.words, self.lang).collect() };
+        let lead = words::marks(self.words.len(), places(&[List::Filler, List::TakesBack]));
+        let first = own.clone().find(|at| !lead[*at]).unwrap_or(own.start);
+        // "The website is 4,500": one word asks only where the part begins, "can you" anywhere before the number.
+        let asks_first = |at: &Range<usize>| at.start == first || (at.len() > 1 && own.contains(&at.start) && at.end <= number.start);
+        let when = places(&[List::When]);
+        let is_asked = places(&[List::AsksFirst]).iter().any(asks_first) || places(&[List::Asks]).iter().any(|at| own.contains(&at.start) && !when.contains(at));
+        // An engine that writes no comma: "okay 4,500 riyals when can you start?"
+        let is_behind = |at: &Range<usize>| at.start >= number.end && at.start < own.end;
+        !is_asked && (own.end < sentence.words.end || when.iter().any(is_behind) || places(&[List::AsksFirst]).iter().any(|at| at.len() > 1 && is_behind(at)))
+    }
+
+    /// Behind a comma or the end of a sentence they ask for a better price: "5,000 is too much, *can you do better?*", "…, *can you do
+    /// 4,000 riyals?*". Not when anything else stands between: "…, but I will pay it, can you do the next one for less?"
+    pub fn asks_for_a_better_price(&self, number: &Range<usize>) -> Option<usize> {
+        let end = self.clause(number).end;
+        let places = |lists: &[List]| -> Vec<Range<usize>> { words::places(lists, &self.words, self.lang).collect() };
+        let filler = words::marks(self.words.len(), places(&[List::Filler]));
+        let first = (end..self.words.len()).find(|at| !filler[*at])?;
+        let begins = places(&[List::Asks, List::AsksFirst, List::AboutThePrice]).iter().any(|at| at.start == first);
+        let is_a_question = self.sentences.last().is_some_and(Sentence::has_question_mark) || self.holds_a_question();
+        let has_an_amount = || self.places.iter().zip(&self.line.facts).any(|(at, fact)| fact.kind == "amount" && at.start >= first);
+        (begins && is_a_question && (has_an_amount() || places(&[List::AboutThePrice]).iter().any(|at| at.start >= first))).then_some(end)
     }
 
     /// The words behind the last comma of a sentence, when that stands behind word `from`: "you said that, *remember*?"
