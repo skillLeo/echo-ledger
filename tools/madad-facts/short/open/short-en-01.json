@@ -1,0 +1,15 @@
+{"id": "short-en-01", "order": 175, "source": "call", "recording": "two_channels", "language": "en", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "answer": {"names": ["price", "right price", "call", "the right price"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "them", "text": "Hi, did you find out about the printer?"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "me", "text": "Yes. The printer is 1,200 riyals. Sorry, not 1,200, I was wrong."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "So how much is it?"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "I don't know yet. I will call you tomorrow with the right price."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "Thanks, bye."}
+ ],
+ "facts": [
+  {"id": "call", "topic": "answer", "kind": "promise", "value": {"kind": "day", "value": "tomorrow"}, "status": "said", "n": 4, "quote": "I will call you tomorrow with the right price", "topic_ok": ["printer"]}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "n": 2, "quote": "1,200 riyals", "why": "He takes it back and names no other price."}
+ ]
+}

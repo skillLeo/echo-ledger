@@ -1,0 +1,15 @@
+{"id": "short-ur-6", "order": 929, "source": "call", "recording": "two_channels", "language": "ur", "about": "the yes stays", "start": "2026-11-10T10:00", "tz": "Asia/Karachi", "currency": "PKR", "topics": {"website": {"names": ["ویب سائٹ", "website"]}, "logo": {"names": ["لوگو", "logo"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "ویب سائٹ 50,000 روپے کی ہے۔"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "ٹھیک ہے، منظور ہے۔"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "اور لوگو؟"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "لوگو 8,000 روپے کا ہے۔"},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "لوگو ابھی رہنے دیں۔"}
+ ],
+ "facts": [
+  {"id": "website", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 50000, "unit": "rupee"}, "status": "accepted", "n": 1, "quote": "50,000 روپے", "yes": {"n": 2, "quote": "ٹھیک ہے، منظور ہے۔"}},
+  {"id": "logo", "topic": "logo", "kind": "price", "value": {"kind": "amount", "value": 8000, "unit": "rupee"}, "status": "offered", "n": 4, "quote": "8,000 روپے"},
+  {"id": "nologo", "topic": "logo", "kind": "scope", "value": {"kind": "scope", "value": "not_included"}, "status": "offered", "n": 5, "quote": "لوگو ابھی رہنے دیں", "optional": true}
+ ],
+ "traps": []
+}

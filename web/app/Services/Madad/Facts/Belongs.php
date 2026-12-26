@@ -66,15 +66,22 @@ final class Belongs
         $last = array_find(array_reverse(Sentences::parts($line->text)), static fn (array $part): bool => $part[1] <= $clause->from);
         $part = $last === null || $last[0] < $from ? null : new Span($line, $last[0], $last[1]);
         $pers = $part === null ? [] : self::pers($part);
+        // "The hosting is not paid monthly, 4,200". The "no" that begins the part answers somebody: «نہیں ہوسٹنگ ماہانہ ہے».
+        $start = $part === null ? 0 : Nearby::firstWord($part);
+        $answers = Words::spans('take_back', $line->text, $lang);
+        if ($part !== null && array_any(Nearby::nots($part), static fn (array $not): bool => $not[0] !== $start || ! Nearby::isInside($not[0], $not[1], $answers))) {
+            return null;
+        }
         // "Payment is monthly, the total is 12,000": the total is no price for each month.
         if (count(array_unique(array_column($pers, 2))) !== 1 || ! is_string($pers[0][2]) || Words::has('in_total', $clause->text(), $lang)) {
             return null;
         }
         // "350 is the price" says more than the value. Urdu ends with its "is".
         $isAlone = static fn (Span $area, array $free): bool => Nearby::isOnly(['filler', 'links', ...($lang === 'ur' ? ['is_words'] : [])], $area->text(), $lang, array_map(static fn (array $one): array => [$one[0] - $area->from, $one[1] - $area->from], $free));
+        $values = array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => $clause->holds($fact->start, $fact->end) && in_array($fact->kind, ['amount', 'number'], true))));
         $isOfValue = array_all($line->facts(), static fn (Fact $fact): bool => ! $part->holds($fact->start, $fact->end) || ! in_array($fact->kind, ['amount', 'number', 'percent'], true))
             && $isAlone(new Span($line, end($pers)[1], $part->to), [])
-            && $isAlone($clause, array_values(array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_filter($line->facts(), static fn (Fact $fact): bool => $clause->holds($fact->start, $fact->end) && in_array($fact->kind, ['amount', 'number'], true)))));
+            && $isAlone($clause, $values);
 
         return $isOfValue || self::isAdded($part->text(), $lang) ? $pers[0][2] : null;
     }
@@ -117,16 +124,28 @@ final class Belongs
         // "لليوم الواحد" is a day, "لليوم للواحد" a day for each one.
         $single = Words::spans('single', $line->text, $lang);
         $known = [];
+        // Longer ones first come from the reader: in "har mahine nahi" the "har" alone is denied with them.
+        $denied = array_filter($found, static fn (array $per): bool => self::isDenied($line, $per[0], $per[1]));
         foreach ($found as $per) {
             if (in_array([$per[0], $per[1]], $single, true) && array_any($found, static fn (array $other): bool => $other[1] <= $per[0] && Nearby::words($line, $other[1], $per[0]) === 0)) {
                 continue;
             }
-            if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
+            if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
                 $known[] = $per;
             }
         }
 
         return $known;
+    }
+
+    /** "Not monthly", «مو شهرية», "monthly nahi": in Urdu the "not" stands behind it, and one in front answers somebody. */
+    private static function isDenied(Line $line, int $from, int $to): bool
+    {
+        $isUrdu = in_array($line->lang(), ['ur', 'ur-Latn'], true);
+
+        return array_any(Nearby::nots(new Span($line, $from, $to)), static fn (array $not): bool => $isUrdu
+            ? $not[0] >= $to && Nearby::words($line, $to, $not[0]) === 0
+            : $not[1] <= $from && Nearby::words($line, $not[1], $from) === 0);
     }
 
     /**
@@ -246,7 +265,9 @@ final class Belongs
                 return false;
             }
         }
-        $behind = array_map(static fn (array $per): ?array => Nearby::wordAfter($line, $per[1]), $pers);
+        // "For every piece", "every month upfront"; but «كل شهر نتقابل», "every month support" tells what happens then.
+        $happens = [...Words::spans('each_time', $text, $lang), ...Words::spans('own_thing', $text, $lang)];
+        $behind = array_filter(array_map(static fn (array $per): ?array => Nearby::wordAfter($line, $per[1]), $pers), static fn (?array $word): bool => $word === null || ! Nearby::isInside($word[0], $word[1], $happens));
         array_push($free, ...array_filter($behind));
 
         return Nearby::isOnly([...self::SMALL, ...self::HOW_OFTEN], $text, $lang, $free);

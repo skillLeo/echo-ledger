@@ -1,0 +1,15 @@
+{"id": "short-ar-2", "order": 500, "source": "call", "recording": "two_channels", "language": "ar", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"website": {"names": ["الموقع", "website"]}, "logo": {"names": ["الشعار", "logo"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "بخصوص الموقع، سعر الموقع 4500 ريال. صار 4000 ريال بدل 4500، هذي القائمة الجديدة."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "والشعار؟"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "الشعار 600 ريال."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "خلني أفكر فيها."}
+ ],
+ "facts": [
+  {"id": "website", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 4000, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "4000 ريال"},
+  {"id": "logo", "topic": "logo", "kind": "price", "value": {"kind": "amount", "value": 600, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "600 ريال"}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "website", "value": {"kind": "amount", "value": 4500, "unit": "riyal"}, "n": 1, "quote": "4500 ريال", "why": "The old list."}
+ ]
+}

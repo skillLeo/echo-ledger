@@ -394,7 +394,8 @@ final class ValueGate
         if (Nearby::isDenied($here, isCount: $kind === 'quantity')) {
             return Refusal::Not;
         }
-        if (OtherValues::isGone($line, $fact) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords))) {
+        // No price is lost because of a number beside it: the other one only makes a question (Reading\Claims).
+        if ($kind === 'price' ? Change::isGoneLater($line, $fact, $topicWords) : OtherValues::isGone($line, $fact)) {
             return Refusal::Use;
         }
         $why = FromAfar::find($here, $fact, $kind, $before);
@@ -415,7 +416,7 @@ final class ValueGate
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact, $topicWords, isTurnedDown: true))) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact))) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {
@@ -480,13 +481,15 @@ final class ValueGate
         $clause = $here->clause()->text();
         $topics = Words::places($topicWords, $text, $lang);
         $more = array_values(array_filter(Words::spans('than_this', $text, $lang), static fn (array $span): bool => $span[1] <= $here->from));
+        // "الصفحة الزيادة" is the name of the thing.
+        $change = [...$more, ...array_values(array_filter(Words::spans('change', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics)))];
         $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : [];
         $heSays = self::heSays($here->line);
         $isTold = Words::has('told', $clause, $lang) || (Words::has('rate_words', $clause, $lang) && Words::has('gave_rate', $clause, $lang));
 
         return [
             'condition' => $condition,
-            'change' => $more,
+            'change' => $change,
             'limit_before' => $more,
             // "They ask for fifteen days of credit" says when it is paid.
             'no_price' => [...array_values(array_filter(Words::spans('sold_too', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))), ...($fact->kind === 'duration' ? Words::spans('on_credit', $text, $lang) : [])],

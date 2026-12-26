@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compare, count, print, range, readAnswers, sameValue } from './madad-facts/count.mjs';
+import { end, endOf, print as printEnd } from './madad-facts/end.mjs';
 import { printTable, table } from './madad-facts/gates.mjs';
 
 const sources = readAnswers(fileURLToPath(new URL('./madad-facts/example', import.meta.url)));
@@ -241,5 +242,106 @@ describe('the table of the gates', () => {
     const made = gates();
     made['ex-call'].traps.t2 = { facts: [fact(call, call.facts[1])], dropped: { yes: 1 } };
     assert.equal(table(sources, made).groups.get('open').held, 3);
+  });
+});
+
+describe('the 40 short calls', () => {
+  const calls = readAnswers(fileURLToPath(new URL('./madad-facts/short', import.meta.url)));
+
+  test('20 English, 7 Arabic, 7 Urdu, 6 Urdu in our letters, of 4 to 12 lines, and each has its place in the row', () => {
+    const of = (language) => calls.filter((one) => one.language === language);
+    assert.deepEqual(['en', 'ar', 'ur', 'ur-Latn'].map((language) => of(language).length), [20, 7, 7, 6]);
+    for (const one of calls) assert.ok(one.lines.length >= 4 && one.lines.length <= 12 && one.order > 0, one.id);
+  });
+  test('every quote stands in its line, every fact and trap has its thing, and only an accepted one has a yes of the other side', () => {
+    for (const one of calls) {
+      const says = (at) => one.lines[at.n - 1].text.includes(at.quote);
+      for (const at of [...one.facts, ...one.traps]) assert.ok(says(at) && one.topics[at.topic], `${one.id} ${at.id}`);
+      for (const answer of one.facts) {
+        assert.equal(answer.status === 'accepted', Boolean(answer.yes), `${one.id} ${answer.id}`);
+        if (answer.yes) assert.ok(says(answer.yes) && one.lines[answer.yes.n - 1].who !== one.lines[answer.n - 1].who && answer.yes.n > answer.n, `${one.id} ${answer.id}`);
+        if (answer.yes_gone) assert.equal(answer.status, 'offered', `${one.id} ${answer.id}`);
+      }
+    }
+  });
+});
+
+describe('what stands in the file at the end', () => {
+  const riyals = (value) => ({ kind: 'amount', value, unit: 'riyal' });
+  const talk = {
+    id: 'talk', part: 'open', source: 'call', recording: 'two_channels', language: 'en', about: 'made up', currency: 'SAR', topics: { printer: { names: ['printer'] }, ink: { names: ['ink'] } },
+    lines: ['The printer is 1,200 riyals.', 'Okay, agreed.', 'Sorry, the ink is 340 riyals.', 'Now the printer is 1,000 riyals.', 'No, I do not agree.'].map((text, at) => ({ n: at + 1, who: at % 2 ? 'them' : 'me', text })),
+    facts: [{ id: 'printer', topic: 'printer', kind: 'price', value: riyals(1200), status: 'offered', n: 1, quote: '1,200 riyals' }, { id: 'ink', topic: 'ink', kind: 'price', value: riyals(340), status: 'offered', n: 3, quote: '340 riyals' }],
+    traps: [],
+  };
+  const row = (value, line, more = {}) => ({ kind: 'price', topic: 'printer', topics: ['printer'], thing: 'printer-price', value: riyals(value), status: 'offered', state: 'sure', segment_index: line - 1, quote: talk.lines[line - 1].text, answer: null, ...more });
+  const ink = (more = {}) => row(340, 3, { topic: 'ink', topics: ['ink'], thing: 'ink-price', ...more });
+  /** The numbers that are not nothing. */
+  const sum = (rows, source = talk) => Object.fromEntries(Object.entries(endOf(source, rows, []).sum).filter(([name, n]) => n > 0 && name !== 'facts'));
+  const changed = { ...talk, facts: [{ ...talk.facts[0], replaced_by: 'new' }, { id: 'new', topic: 'printer', kind: 'price', value: riyals(1000), status: 'offered', n: 4, quote: '1,000 riyals' }] };
+
+  test('both prices at their things: right', () => assert.deepEqual(sum([row(1200, 1), ink()]), { right: 2 }));
+  test('the price of the ink at the printer is wrong: asked while it waits, sure when it took the place', () => {
+    assert.deepEqual(sum([row(1200, 1), row(340, 3, { state: 'asked' })]), { right: 1, wrongAsked: 1 });
+    assert.deepEqual(sum([row(1200, 1, { state: 'behind' }), row(340, 3)]), { right: 1, wrongSure: 1, pushed: 1 });
+  });
+  test('without a thing it is in no sentence: loose', () => assert.deepEqual(sum([row(1200, 1), row(99, 5, { thing: null, topic: null, topics: [] })]), { right: 1, missing: 1, wrongLoose: 1 }));
+  const half = { ...talk, facts: [...talk.facts, { id: 'half', topic: 'ink', kind: 'payment', value: { kind: 'percent', value: 50 }, status: 'offered', n: 4, quote: 'Now the printer', kind_ok: ['condition'] }] };
+  const paid = (more = {}) => row(0, 4, { kind: 'payment', value: { kind: 'percent', value: 50 }, topic: 'ink', topics: ['ink'], ...more });
+  test('the right line, kind and value under another name: a column of its own, no right fact and no wrong one', () => {
+    assert.deepEqual(sum([row(1200, 1), ink(), paid()], half), { right: 3 });
+    assert.deepEqual(sum([row(1200, 1), ink(), paid({ topic: 'printer', topics: ['printer'] })], half), { right: 2, otherName: 1 });
+    // Another line, or another value, is no matter of the name.
+    assert.deepEqual(sum([row(1200, 1), ink(), paid({ topic: 'printer', topics: ['printer'], segment_index: 4, quote: 'No, I do not agree.' })], half), { right: 2, missing: 1, wrongOther: 1 });
+    assert.deepEqual(sum([row(1200, 1), ink(), paid({ topic: 'printer', topics: ['printer'], value: { kind: 'percent', value: 40 } })], half).otherName, undefined);
+  });
+  test('one fact of the sheet counts one time under another name, and not at all when it is in the file already', () => {
+    const other = () => paid({ topic: 'printer', topics: ['printer'] });
+    assert.deepEqual(sum([row(1200, 1), ink(), other(), other()], half), { right: 2, otherName: 1 });
+    assert.deepEqual(sum([row(1200, 1), ink(), paid(), other()], half), { right: 3 });
+  });
+  test('a price under another name is always wrong', () => assert.equal(sum([row(340, 3)]).otherName, undefined));
+  test('a kind that the sheet allows too and that has no value is right by its words', () => {
+    const words = (more = {}) => paid({ kind: 'condition', value: null, ...more });
+    assert.deepEqual(sum([row(1200, 1), ink(), words()], half), { right: 3 });
+    // A kind that the sheet does not allow, and the kind itself without its value, stay wrong.
+    assert.deepEqual(sum([row(1200, 1), ink(), words({ kind: 'promise' })], half).right, 2);
+    assert.deepEqual(sum([row(1200, 1), ink(), words({ kind: 'payment' })], half).right, 2);
+  });
+  test('the old price beside the new one that waits is no mistake; alone it is sure and wrong', () => {
+    assert.deepEqual(sum([row(1200, 1), row(1000, 4, { state: 'asked' })], changed), { right: 2, asked: 1 });
+    assert.deepEqual(sum([row(1200, 1, { state: 'behind' }), row(1000, 4)], changed), { right: 2 });
+    assert.deepEqual(sum([row(1200, 1)], changed), { right: 1, missing: 1, wrongSure: 1 });
+  });
+  test('the old price at a thing of its own and the new one at another: two things, not a price that stands alone', () => {
+    const two = { ...changed, topics: { ...talk.topics, printer: { names: ['printer', 'small printer', 'big printer'] } } };
+    const small = (more = {}) => row(1200, 1, { topic: 'small printer', topics: ['small printer'], thing: 'small-printer-price', ...more });
+    const big = (more = {}) => row(1000, 4, { topic: 'big printer', topics: ['big printer'], thing: 'big-printer-price', ...more });
+    assert.deepEqual(sum([small(), big()], two), { right: 2, twoThings: 1 });
+    // Missing, without a thing, behind another price: then nobody hears of the new one.
+    assert.deepEqual(sum([small()], two), { right: 1, missing: 1, wrongSure: 1 });
+    assert.equal(sum([small(), big({ thing: null })], two).wrongSure, 1);
+    assert.equal(sum([small(), big({ state: 'behind' })], two).wrongSure, 1);
+    assert.equal(sum([small(), big({ value: riyals(900) })], two).twoThings, undefined);
+  });
+  test('a yes that was taken back, and a yes nobody gave: the price stays right', () => {
+    const yes = { status: 'accepted', answer: { segment_index: 1, quote: 'Okay, agreed.' } };
+    const gone = { ...talk, facts: [{ ...talk.facts[0], yes_gone: true }, talk.facts[1]] };
+    assert.deepEqual(sum([row(1200, 1, yes), ink()], gone), { right: 2, yesGone: 1 });
+    assert.deepEqual(sum([row(1200, 1, yes), ink()]), { right: 2, yesWrong: 1 });
+    assert.deepEqual(sum([row(1200, 1), ink()], { ...talk, facts: [{ ...talk.facts[0], status: 'accepted', yes: { n: 2, quote: 'Okay, agreed.' } }, talk.facts[1]] }), { right: 2, yes: 1, yesMissing: 1 });
+  });
+  test('who lost a missing fact: the model, or a rule by its name', () => {
+    const why = (said) => endOf(talk, [row(1200, 1)], said).list.map((one) => one.why);
+    assert.deepEqual(why([]), ['the model did not point at it']);
+    assert.deepEqual(why([{ ref: 'L3', quote: '340 riyals', kind: 'price', why: 'use' }]), ['rule: use']);
+  });
+  test('the table: a row for each language and all of them, and nothing of the locked part', () => {
+    const read = { rules: 'abc', version: 'facts-2', reader: 'nobody', facts: { talk: [row(1200, 1), ink()], shut: [] }, said: {}, notRead: { other: 'not asked yet' } };
+    const text = printEnd(end([talk, { ...talk, id: 'shut', part: 'locked' }], read), read);
+    assert.match(text, /1 calls/);
+    assert.match(text, /\nen +2 +2 \(100\)/);
+    assert.match(text, /\nall +2 +2 \(100\)/);
+    assert.match(text, /Not read: 1 not asked yet/);
   });
 });

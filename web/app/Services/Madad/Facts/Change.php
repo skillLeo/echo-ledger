@@ -19,9 +19,6 @@ final class Change
     /** Words that say nothing about any thing. No "for", "with", "without" or "on" is among them: with these it can be another price. */
     private const SMALL = ['filler', 'links', 'is_words', 'rate_words', 'take_back', 'slip', 'but', 'thanks', 'instead_before', 'instead_after'];
 
-    /** Between a price and one that follows it in the same line there may also stand a better offer: "but for you". */
-    private const OFFERS = ['gives_way', 'comes_to'];
-
     /** What can be said between a price and its change without a word about anything else. */
     private const TALK = ['filler', 'yes_weak', 'yes_strong', 'yes_named', 'thanks', 'friends', 'links', 'rejected', 'asks_less', 'not_words', 'haggles', 'looks', 'take_back'];
 
@@ -72,27 +69,86 @@ final class Change
     }
 
     /**
-     * "The printer is 1,200, sorry, the cable for it is 340", "1,200. No, without the printer 340": behind the "sorry" stands another
-     * price that was claimed too, in a sentence of its own or with words that can be about something else. So the first one is not
-     * taken back. "1,200, sorry, 1,000" in one breath takes it back.
+     * "Not 1,200 but 1,000", "1,000 instead of 1,200": the line names [$price] as gone, whatever else it says. Enough for who said
+     * yes to it, to take that back.
+     */
+    public static function isGone(Line $line, Fact $price): bool
+    {
+        return array_any($line->facts(), static function (Fact $new) use ($line, $price): bool {
+            $old = in_array($new->kind, self::SUMS, true) ? self::old($line, (new Span($line, $new->start, $new->end))->sentence(PHP_INT_MAX), $new) : null;
+
+            return $old !== null && $old->value == $price->value;
+        });
+    }
+
+    /**
+     * "The printer is 1,200. Sorry, not 1,200 but 1,000": further on in its own line the price is named as gone, in a sentence that says
+     * nothing about another thing.
      *
      * @param  list<string>  $names
-     * @param  bool  $isTurnedDown  a "no" stands behind the first one: "1,200. No, the cable is 340" is none to it, "1,200, no, that is too much, I pay 900" is
      */
-    public static function isBeside(Line $line, Fact $fact, array $names, bool $isTurnedDown = false): bool
+    public static function isGoneLater(Line $line, Fact $price, array $names): bool
     {
-        $next = array_find($line->facts(), static fn (Fact $next): bool => $next->start >= $fact->end && in_array($next->kind, self::SUMS, true));
-        if ($next === null || ! array_any($line->prices, static fn (Span $price): bool => $price->from >= $fact->end && $price->holds($next->start, $next->end))) {
-            return false;
+        return array_any($line->facts(), static function (Fact $new) use ($line, $price, $names): bool {
+            if ($new->start < $price->end || ! in_array($new->kind, self::SUMS, true) || Sentences::isAsked($line->text, $new->end)) {
+                return false;
+            }
+            $all = (new Span($line, $new->start, $new->end))->sentence(PHP_INT_MAX);
+            $sentence = new Span($line, max($all->from, $price->end), $all->to);
+            $old = self::old($line, $sentence, $new);
+
+            return $old !== null && $old->value == $price->value && ! self::points($sentence) && self::isSmall($line, $sentence, self::SMALL, $names, [$new, $old]);
+        });
+    }
+
+    /**
+     * "1,200. No, the cable is 340": the "no" behind the first price begins the next one, and turns nothing down. "1,200, no, that
+     * is too much, I pay 900" does.
+     */
+    public static function isBeside(Line $line, Fact $fact): bool
+    {
+        $next = self::next($line, $fact, $fact->end);
+        $between = $next === null ? '' : mb_substr($line->text, $fact->end, $next->start - $fact->end, 'UTF-8');
+
+        return $next !== null && ! Words::has('rejected', $between, $line->lang()) && ! Words::has('thanks', $between, $line->lang());
+    }
+
+    /**
+     * "The printer is 1,200, sorry, 1,000", "1,200, but it is 1,000": the number behind the price [$quote] that can be a price of the
+     * same thing, for the line takes something back before it or says nothing else. The first one stays all the same.
+     *
+     * @param  list<string>  $names
+     */
+    public static function second(Span $quote, array $names): ?Fact
+    {
+        $line = $quote->line;
+        // "200 flyers for 1,000": of the numbers in the words that were claimed one is the price.
+        foreach (array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, self::SUMS, true) && $quote->holds($fact->start, $fact->end)) as $fact) {
+            $next = self::next($line, $fact, $quote->to);
+            if ($next !== null && (OtherValues::isGone($line, $fact) || self::isBare($line, $fact, $next, $names))) {
+                return $next;
+            }
         }
-        $between = mb_substr($line->text, $fact->end, $next->start - $fact->end, 'UTF-8');
-        if ($isTurnedDown && (Words::has('rejected', $between, $line->lang()) || Words::has('thanks', $between, $line->lang()))) {
-            return false;
-        }
+
+        return null;
+    }
+
+    /**
+     * Between the two numbers and behind the second one stands nothing about any thing: "1,200, but it is 1,000".
+     *
+     * @param  list<string>  $names
+     */
+    private static function isBare(Line $line, Fact $fact, Fact $next, array $names): bool
+    {
         $rest = new Span($line, $fact->end, (new Span($line, $next->start, $next->end))->clause()->to);
 
-        return ! (new Span($line, $fact->start, $fact->end))->sentence(PHP_INT_MAX)->holds($next->start, $next->end) || self::points($rest)
-            || ! self::isSmall($line, $rest, [...self::SMALL, ...self::OFFERS], $names, [$next]);
+        return $next->kind === $fact->kind && ! Sentences::isAsked($line->text, $next->end) && ! self::points($rest) && self::isSmall($line, $rest, [...self::SMALL, 'with_yes', 'yes_weak', 'gives_way', 'comes_to'], $names, [$next]);
+    }
+
+    /** The first other sum behind [$from]. */
+    private static function next(Line $line, Fact $fact, int $from): ?Fact
+    {
+        return array_find($line->facts(), static fn (Fact $next): bool => $next->start >= $from && in_array($next->kind, self::SUMS, true) && ! KeyFacts::same($next, $fact));
     }
 
     /**

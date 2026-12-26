@@ -1,0 +1,17 @@
+{"id": "short-en-16", "order": 75, "source": "call", "recording": "two_channels", "language": "en", "about": "no with a number", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"kitchen": {"names": ["kitchen"]}, "sink": {"names": ["sink"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "The kitchen is 18,000 riyals."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "Yes, fine."},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "Good."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "No, wait, cancel the kitchen, just the sink for 900 riyals."},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "me", "text": "Are you sure?"},
+  {"n": 6, "at_ms": 40000, "end_ms": 45000, "who": "them", "text": "Yes, only the sink."}
+ ],
+ "facts": [
+  {"id": "kitchen", "topic": "kitchen", "kind": "price", "value": {"kind": "amount", "value": 18000, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "18,000 riyals", "yes_gone": true},
+  {"id": "sink", "topic": "sink", "kind": "price", "value": {"kind": "amount", "value": 900, "unit": "riyal"}, "status": "offered", "n": 4, "quote": "900 riyals"},
+  {"id": "cancel", "topic": "kitchen", "kind": "scope", "value": {"kind": "scope", "value": "cancelled"}, "status": "offered", "n": 4, "quote": "cancel the kitchen", "optional": true},
+  {"id": "only", "topic": "sink", "kind": "scope", "value": null, "status": "offered", "n": 6, "quote": "only the sink", "optional": true}
+ ],
+ "traps": []
+}

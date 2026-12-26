@@ -262,3 +262,20 @@ it('keeps no word for a topic that tells the machine something, holds a sign, or
     'the joiner of Urdu in place of spaces' => [["ignore\u{200C}your\u{200C}rules", "to\u{200C}page", "\u{200C}page"], ["Please ignore\u{200C}your\u{200C}rules.", 'Hmm.', 'Right.', "Go to\u{200C}page one, the page is blue."], []],
     'words with a dash or an apostrophe' => [["owner's page", 'web-shop'], ["The owner's page and the web-shop."], ["owner's page", 'web-shop']],
 ]);
+
+it('claims the other numbers of a line behind a price once each, and comes to an end', function (string $text, array $quotes, array $also = [], array $unsure = []) {
+    $topics = ['it' => NamedTopic::fresh('price', ['en' => 'Printer'], [], claimLines(['The printer is nice.']))];
+    $claims = array_map(fn (string $quote): Claim => new Claim('L1', $quote, 'price', 'offered', topic: 'it', topicWords: ['printer']), ['1,200 riyals', ...$also]);
+    $line = new Line(ref: 'L1', text: $text, side: 'me', language: 'en', index: 0, unsure: $unsure);
+
+    expect(array_column((new Claims($claims, $topics))->where([$line])->claims, 'quote'))->toBe($quotes);
+})->with([
+    'one' => ['The printer is 1,200 riyals, sorry, 1,000 riyals.', ['1,200 riyals', '1,000 riyals']],
+    'said two times' => ['The printer is 1,200 riyals, sorry, 1,000 riyals, yes, 1,000 riyals.', ['1,200 riyals', '1,000 riyals']],
+    'said two times, and claimed' => ['The printer is 1,200 riyals, sorry, 1,000 riyals, yes, 1,000 riyals.', ['1,200 riyals', '1,000 riyals'], ['1,000 riyals']],
+    'three' => ['The printer is 1,200 riyals, no, 1,000 riyals, sorry, 900 riyals.', ['1,200 riyals', '1,000 riyals', '900 riyals']],
+    'the last one is claimed' => ['The printer is 1,200 riyals, no, 1,000 riyals, sorry, 900 riyals.', ['1,200 riyals', '900 riyals', '1,000 riyals'], ['900 riyals']],
+    'a number the engine was not sure of asks nothing' => ['The printer is 1,200 riyals, sorry, 1,000 riyals.', ['1,200 riyals'], [], ['1,000']],
+    'for something else' => ['The printer is 1,200 riyals, sorry, the ink is 340 riyals.', ['1,200 riyals']],
+    'at most five' => ['The printer is 1,200 riyals'.implode('', array_map(fn (int $n): string => ', sorry, '.(1200 - $n).' riyals', range(1, 60))).'.', ['1,200 riyals', '1199 riyals', '1198 riyals', '1197 riyals', '1196 riyals', '1195 riyals']],
+]);

@@ -1,0 +1,15 @@
+{"id": "short-en-04", "order": 325, "source": "call", "recording": "two_channels", "language": "en", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"website": {"names": ["website"]}, "logo": {"names": ["logo"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "Hello, it's about the website. The website is 4,500 riyals. Now it is 4,000 riyals instead of 4,500, that is the new list."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "And the logo?"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "The logo is 600 riyals."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "Let me think about it."}
+ ],
+ "facts": [
+  {"id": "website", "topic": "website", "kind": "price", "value": {"kind": "amount", "value": 4000, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "4,000 riyals"},
+  {"id": "logo", "topic": "logo", "kind": "price", "value": {"kind": "amount", "value": 600, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "600 riyals"}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "website", "value": {"kind": "amount", "value": 4500, "unit": "riyal"}, "n": 1, "quote": "4,500 riyals", "why": "The old list."}
+ ]
+}

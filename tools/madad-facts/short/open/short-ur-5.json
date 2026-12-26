@@ -1,0 +1,14 @@
+{"id": "short-ur-5", "order": 71, "source": "call", "recording": "two_channels", "language": "ur", "about": "no with a number", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["پرنٹر", "printer"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "پرنٹر 1200 ریال کا ہے۔"},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "ٹھیک ہے، منظور ہے۔"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "them", "text": "نہیں، میں راضی نہیں، 1000 ریال۔"},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "me", "text": "1000 میں نہیں ہو سکتا۔"},
+  {"n": 5, "at_ms": 32000, "end_ms": 37000, "who": "them", "text": "پھر مجھے سوچنا پڑے گا۔"}
+ ],
+ "facts": [
+  {"id": "printer", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "1200 ریال", "yes_gone": true},
+  {"id": "theirs", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "status": "offered", "n": 3, "quote": "1000 ریال", "optional": true}
+ ],
+ "traps": []
+}

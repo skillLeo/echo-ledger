@@ -386,6 +386,11 @@ it('takes a line of a call for unclear as the transcript marks it', function (ar
     'nothing was said' => [['text' => ' '], false],
 ]);
 
+it('has no list twice: the second one would win without a word', function () {
+    preg_match_all('/^  "([^"]+)": \{/m', (string) file_get_contents(dirname(__DIR__, 4).'/resources/madad/facts/words.json'), $found);
+    expect($found[1])->not->toBe([])->and(array_diff_assoc($found[1], array_unique($found[1])))->toBe([]);
+});
+
 it('has every word of its lists in four writings, and finds each of them in a line', function () {
     $table = json_decode((string) file_get_contents(dirname(__DIR__, 4).'/resources/madad/facts/words.json'), true, flags: JSON_THROW_ON_ERROR);
     $missed = $empty = [];

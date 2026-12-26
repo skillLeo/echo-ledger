@@ -1,0 +1,15 @@
+{"id": "short-en-02", "order": 225, "source": "call", "recording": "two_channels", "language": "en", "about": "taken back", "start": "2026-11-10T10:00", "tz": "Asia/Riyadh", "currency": "SAR", "topics": {"printer": {"names": ["printer"]}, "delivery": {"names": ["delivery"]}},
+ "lines": [
+  {"n": 1, "at_ms": 0, "end_ms": 5000, "who": "me", "text": "About the printer, the printer is 1,200 riyals. Not 1,200 but 1,000 riyals, I was looking at the old list."},
+  {"n": 2, "at_ms": 8000, "end_ms": 13000, "who": "them", "text": "And is the delivery included?"},
+  {"n": 3, "at_ms": 16000, "end_ms": 21000, "who": "me", "text": "Yes, delivery is included."},
+  {"n": 4, "at_ms": 24000, "end_ms": 29000, "who": "them", "text": "Good, let me talk to my partner."}
+ ],
+ "facts": [
+  {"id": "price", "topic": "printer", "kind": "price", "value": {"kind": "amount", "value": 1000, "unit": "riyal"}, "status": "offered", "n": 1, "quote": "1,000 riyals"},
+  {"id": "delivery", "topic": "delivery", "kind": "scope", "value": {"kind": "scope", "value": "included"}, "status": "offered", "n": 3, "quote": "delivery is included", "topic_ok": ["printer"]}
+ ],
+ "traps": [
+  {"id": "t1", "reason": "corrected", "kind": "price", "topic": "printer", "value": {"kind": "amount", "value": 1200, "unit": "riyal"}, "n": 1, "quote": "1,200 riyals", "why": "Taken back in the same breath."}
+ ]
+}
