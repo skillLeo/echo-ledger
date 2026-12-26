@@ -11,6 +11,7 @@ mod sound;
 mod common;
 mod stage;
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -172,16 +173,20 @@ struct Call {
     /// The pieces of the other side that start here get lost, and those of our user.
     lost_ms: Vec<u64>,
     lost_mine_ms: Vec<u64>,
+    /// The sound of the other side comes so much later than that of our user, all the time.
+    theirs_later_ms: u64,
     /// From here on everything comes so much later.
     slow_from_ms: (u64, u64),
+    /// The connection stalls from here to here: what is due meanwhile goes at its end.
+    stall_ms: (u64, u64),
     /// The live engine ends a line at its own time, however late the sound is.
     is_end_in_time: bool,
     /// The app's connection has died, and here it is back with a new one. What it says of a line meanwhile goes over that one.
     back_at_ms: Option<u64>,
     /// What our user said while the connection was dead waited in the app, and goes over the new one.
     is_mine_kept: bool,
-    /// The recording is paused at this place, for so long.
-    pause_ms: Option<(u64, u64)>,
+    /// The recording is paused at these places, for so long.
+    pauses_ms: Vec<(u64, u64)>,
     /// Our user pauses here for good, and the app throws away the sound that still waits. What it says of the captions then.
     ends_ms: Option<(u64, &'static str)>,
     /// The computer of the other side's sound sends nothing while nobody speaks there.
@@ -216,11 +221,13 @@ impl Call {
             dictionary: Vec::new(),
             lost_ms: Vec::new(),
             lost_mine_ms: Vec::new(),
+            theirs_later_ms: 0,
             slow_from_ms: (u64::MAX, 0),
+            stall_ms: (u64::MAX, 0),
             is_end_in_time: false,
             back_at_ms: None,
             is_mine_kept: false,
-            pause_ms: None,
+            pauses_ms: Vec::new(),
             ends_ms: None,
             is_quiet_unsent: false,
             no_clip: "gap",
@@ -604,11 +611,12 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
             if call.has(*side, from_ms) {
                 let is_kept = call.is_mine_kept && *side == Side::Me && call.lost_ms.first().is_some_and(|lost_ms| from_ms >= *lost_ms);
                 let back_at_ms = call.back_at_ms.filter(|_| is_kept).unwrap_or(0);
-                goes.push((call.goes_at(from_ms + 100).max(back_at_ms + 1), Goes::Piece(*side, from_ms, piece)));
+                let later_ms = if *side == Side::Them { call.theirs_later_ms } else { 0 };
+                goes.push((call.goes_at(from_ms + 100).max(back_at_ms + 1) + later_ms, Goes::Piece(*side, from_ms, piece)));
             }
         }
     }
-    goes.extend(call.pause_ms.map(|(at_ms, ms)| (at_ms, Goes::Pause(ms))));
+    goes.extend(call.pauses_ms.iter().map(|(at_ms, ms)| (*at_ms, Goes::Pause(*ms))));
     goes.extend(call.back_at_ms.map(|at_ms| (at_ms, Goes::Back)));
     let first_lost_ms = call.lost_ms.first().copied();
     goes.extend(call.lines.iter().map(|line| {
@@ -621,12 +629,29 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
         goes.iter_mut().for_each(|(at_ms, _)| *at_ms = (*at_ms).min(ends_ms - 10));
         goes.push((ends_ms, Goes::Stop(captions)));
     }
+    let (stalls_ms, until_ms) = call.stall_ms;
+    for (at_ms, _) in goes.iter_mut().filter(|(at_ms, _)| (stalls_ms..until_ms).contains(at_ms)) {
+        *at_ms = until_ms;
+    }
     goes.sort_by_key(|(at_ms, _)| *at_ms);
-    for (at_ms, what) in goes {
+    let mut goes = VecDeque::from(goes);
+    while let Some((at_ms, what)) = goes.pop_front() {
         app.pass((call.began_at_ms + at_ms).saturating_sub(app.at_ms())).await;
         match what {
             Goes::Piece(side, from_ms, packets) => app.piece(side, call.began_at_ms + from_ms, packets).await,
-            Goes::Pause(ms) => app.pauses(ms).await,
+            Goes::Pause(ms) => {
+                app.stands().await;
+                // The live engine still ends what was said right before the pause.
+                let mut stood_ms = 0;
+                let is_due = |(ends_ms, what): &(u64, Goes<'_>)| matches!(what, Goes::End(line) if line.to_ms <= at_ms && *ends_ms < at_ms + ms);
+                while let Some((ends_ms, Goes::End(line))) = goes.iter().position(is_due).and_then(|n| goes.remove(n)) {
+                    app.pass(ends_ms - at_ms - stood_ms).await;
+                    stood_ms = ends_ms - at_ms;
+                    ends(&mut app, call, line).await;
+                }
+                app.pass(ms - stood_ms).await;
+                app.goes_on().await;
+            }
             Goes::Stop(captions) => app.put("call", json!({"state": "paused", "captions": captions})).await,
             Goes::Back => {
                 // The relay has not seen that the old one is dead, and hears first of all what the call is at.
@@ -634,16 +659,7 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
                 let state = app.seen.iter().rev().map(|(_, message)| message).find(|message| message["type"] == "call.state");
                 app.send(&state.cloned().expect("the app has said it")).await;
             }
-            Goes::End(line) => {
-                let conf = if line.ear1 == Ear1::Unsure { 0.4 } else { 0.97 };
-                let words: Vec<Value> =
-                    line.wrote.split_whitespace().map(|word| json!({"text": word, "conf": conf})).collect();
-                let side = if line.side == Side::Me { "me" } else { "them" };
-                let (start_ms, end_ms) = (call.began_at_ms + line.ear1_ms.0, call.began_at_ms + line.ear1_ms.1);
-                app.put("end", json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms,
-                    "text": line.wrote, "words": words, "conf": 0.9, "lang": line.lang}))
-                    .await;
-            }
+            Goes::End(line) => ends(&mut app, call, line).await,
         }
     }
     let lost = call.lines.iter().filter(|line| call.is_lost(line)).count();
@@ -654,6 +670,18 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
         }
     }
     app
+}
+
+/// The live engine ends this line.
+async fn ends(app: &mut App<MaybeTlsStream<TcpStream>>, call: &Call, line: &Line) {
+    let conf = if line.ear1 == Ear1::Unsure { 0.4 } else { 0.97 };
+    let words: Vec<Value> =
+        line.wrote.split_whitespace().map(|word| json!({"text": word, "conf": conf})).collect();
+    let side = if line.side == Side::Me { "me" } else { "them" };
+    let (start_ms, end_ms) = (call.began_at_ms + line.ear1_ms.0, call.began_at_ms + line.ear1_ms.1);
+    app.put("end", json!({"side": side, "ear_line": start_ms, "start_ms": start_ms, "end_ms": end_ms,
+        "text": line.wrote, "words": words, "conf": 0.9, "lang": line.lang}))
+        .await;
 }
 
 /// Runs these calls at the same time. Every clip that left.
@@ -748,8 +776,8 @@ async fn run_and_look(calls: &[Call]) -> usize {
 
 /// The number is the last word of the last line, and its last sound is lost. Everything else is in time, so by the time alone it
 /// looks as if the other side was only quiet.
-fn without_its_last_sound() -> Vec<(Call, u64)> {
-    let calls = calls_made(9, Made::NumberLast).into_iter();
+fn without_its_last_sound(many: usize) -> Vec<(Call, u64)> {
+    let calls = calls_made(many, Made::NumberLast).into_iter();
     calls
         .map(|mut call| {
             let line = &mut call.lines[4];
@@ -765,7 +793,7 @@ fn without_its_last_sound() -> Vec<(Call, u64)> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_lost_its_end_with_a_dead_connection_reaches_no_engine() {
     let mut calls = Vec::new();
-    for (mut call, last_ms) in without_its_last_sound() {
+    for (mut call, last_ms) in without_its_last_sound(9) {
         let (lost, back_at_ms) = match call.number / 3 {
             // The sound goes on in time.
             0 => (12, 1_250),
@@ -788,7 +816,7 @@ async fn a_line_that_lost_its_end_with_a_dead_connection_reaches_no_engine() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_lost_only_its_last_piece_with_a_dead_connection_reaches_no_engine() {
     let mut calls = Vec::new();
-    for (mut call, last_ms) in without_its_last_sound() {
+    for (mut call, last_ms) in without_its_last_sound(9) {
         // The last ones are quiet for longer than a line waits for its sound.
         let (quiet, no_clip) = [(10, "gap"), (11, "gap"), (30, "not_yet")][call.number / 3];
         call.lost_ms = (0..=quiet).map(|n| last_ms + n * 100).collect();
@@ -805,7 +833,7 @@ async fn a_line_that_lost_only_its_last_piece_with_a_dead_connection_reaches_no_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_lost_its_end_reaches_no_engine_though_our_user_is_further() {
     let mut calls = Vec::new();
-    for (mut call, last_ms) in without_its_last_sound() {
+    for (mut call, last_ms) in without_its_last_sound(9) {
         call.lost_ms = (0..200).map(|n| last_ms + n * 100).collect();
         call.lost_mine_ms = (0..5).map(|n| last_ms + n * 100).collect();
         call.slow_from_ms = (last_ms, 2_500);
@@ -824,7 +852,7 @@ async fn after_a_pause_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines
         call.is_quiet_unsent = true;
         // Not right behind the last word: our user's sound says that nothing more of the line comes.
         let at_ms = call.lines[0].ends_ms.max(call.lines[0].to_ms + 600).next_multiple_of(100);
-        call.pause_ms = Some((at_ms, [1_500, 3_000, 7_000][call.number / 3]));
+        call.pauses_ms = vec![(at_ms, [1_500, 3_000, 7_000][call.number / 3])];
     }
     assert_eq!(run_and_check(&calls).await, 9 * 5);
 }
@@ -833,11 +861,30 @@ async fn after_a_pause_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines
 /// for a while says nothing about the end of the line. The sound comes in time, or late all the time.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_whose_last_piece_waits_in_a_connection_that_stalls_reaches_no_engine_without_it() {
+    let stalls = [1_500, 2_500].map(|stall_ms| async move {
+        let mut calls = Vec::new();
+        for (mut call, last_ms) in without_its_last_sound(9) {
+            call.late_ms = [0, 450, 900][call.number / 3];
+            call.slow_from_ms = (last_ms, stall_ms);
+            call.is_end_in_time = true;
+            calls.push(call);
+        }
+        assert!(run_and_look(&calls).await > 0, "no line was too late after {stall_ms}");
+    });
+    join_all(stalls).await;
+}
+
+/// The same when only the other side is late, all the time: our user's sound is far past the line while its last piece is still on its
+/// way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_whose_side_is_always_later_than_our_user_reaches_no_engine_without_its_last_piece() {
     let mut calls = Vec::new();
-    for (mut call, last_ms) in without_its_last_sound() {
-        call.late_ms = [0, 450, 900][call.number / 3];
-        call.slow_from_ms = (last_ms, 2_500);
+    for (mut call, last_ms) in without_its_last_sound(9) {
+        let later_ms = [700, 800, 900][call.number / 3];
+        call.theirs_later_ms = later_ms;
         call.is_end_in_time = true;
+        call.lines[4].ends_ms = call.lines[4].to_ms + 350;
+        call.stall_ms = (last_ms + 100 + later_ms, last_ms + 100 + later_ms + 2_500);
         calls.push(call);
     }
     assert!(run_and_look(&calls).await > 0, "no line was too late");
@@ -848,14 +895,55 @@ async fn a_line_whose_last_piece_waits_in_a_connection_that_stalls_reaches_no_en
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_whose_last_piece_the_app_throws_away_at_a_pause_reaches_no_engine_without_it() {
     let mut calls = Vec::new();
-    for (mut call, last_ms) in without_its_last_sound() {
-        let (late_ms, captions) = [(450, "off"), (900, "off"), (450, "on")][call.number / 3];
+    for (mut call, last_ms) in without_its_last_sound(12) {
+        let (late_ms, captions) = [(450, "off"), (900, "off"), (450, "on"), (900, "on")][call.number / 3];
         call.late_ms = late_ms;
         call.is_end_in_time = true;
         call.ends_ms = Some((last_ms + 100 + late_ms - 50, captions));
         calls.push(call);
     }
     assert!(run_and_look(&calls).await > 0, "no line was too late");
+}
+
+/// Two pauses in a call, each so soon after a line of the other side, and whether the line is heard twice then: when enough sound came
+/// behind it. Else only ear 1 speaks for it. There is never a clip without its last word.
+async fn runs_with_two_pauses(is_quiet_unsent: bool, soon: [(u64, bool); 4]) {
+    let mut calls = calls_made(12, Made::FarApart);
+    let mut expected = Vec::new();
+    for call in &mut calls {
+        call.is_quiet_unsent = is_quiet_unsent;
+        let (after_ms, is_heard) = soon[call.number / 3];
+        for n in [1, 4] {
+            let line = &mut call.lines[n];
+            // Ear 1 is right about the edge of these lines, so that only the pause counts.
+            line.ear1_ms.1 = line.to_ms - 1;
+            call.pauses_ms.push(((line.to_ms + after_ms).next_multiple_of(100), 2_000));
+            expected.extend((!is_heard).then_some((call.number, n)));
+        }
+    }
+    let (apps, left) = run(&calls.iter().collect::<Vec<_>>()).await;
+    let (mut wrong, mut known, mut once) = (Vec::new(), vec![false; left.len()], Vec::new());
+    for (call, app) in calls.iter().zip(&apps) {
+        looks_at(call, app, &left, &mut known, &mut wrong);
+        let is_heard = |line: &Line| left.iter().any(|clip| clip.holds((call.number, line.side), &line.said));
+        once.extend((0..call.lines.len()).filter(|n| !is_heard(&call.lines[*n])).map(|n| (call.number, n)));
+    }
+    wrong.extend(unknown(&left, &known));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    println!("quiet unsent {is_quiet_unsent}: {} of 60 lines have no second ear: {once:?}", once.len());
+    assert_eq!(once, expected);
+}
+
+/// Their own sound behind the line is enough: 150 ms of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_right_before_a_pause_is_heard_twice_only_when_there_is_sound_behind_it() {
+    runs_with_two_pauses(false, [(0, false), (50, false), (300, true), (500, true)]).await;
+}
+
+/// A side that sends no quiet needs the sound of our user behind its line: half a second of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_of_a_side_that_sends_no_quiet_right_before_a_pause_needs_the_sound_of_our_user() {
+    runs_with_two_pauses(true, [(0, false), (350, false), (600, true), (900, true)]).await;
 }
 
 /// There is no microphone, and the other side sends only what is said there: often nothing says that a line is over. Then it has

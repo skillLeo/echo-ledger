@@ -1086,8 +1086,11 @@ async fn a_recording_that_stands_still_sends_no_sound_and_keeps_the_last_only_fo
         let held = relay.held();
         app.sounds(Side::Them, 4_000, 5_000).await;
         // The last line ends within 2 s, and is still heard.
-        app.finish("them-1", 1_000, 3_900).await;
+        app.finish("them-1", 1_000, 3_800).await;
         assert_eq!(app.next().await, heard_again("c_1", "them-1"), "{state}");
+        // Of one that ends right at the last sound nobody knows whether all of it is here: the app may have thrown a piece away.
+        app.finish("them-3", 1_000, 3_900).await;
+        assert_eq!(app.next().await, result("c_1", "them-3", json!({"no_clip": "not_yet"})), "{state}");
         assert_eq!(relay.held(), held, "{state}: no new sound is taken");
         app.stay(SECOND * 8).await;
         assert_eq!(relay.held(), 0, "{state}");

@@ -102,6 +102,7 @@ const TOO_MUCH: u16 = 1008;
 const UNSAID: State = State {
     recording: Recording::Still,
     checks: Checks::Paused,
+    captions: true,
 };
 
 /// An order from the list of calls.
@@ -955,6 +956,10 @@ impl Call {
         } else {
             None
         };
+        if !self.state.captions {
+            // They are on again, and this piece is faster than the news. The app threw its sound away until now.
+            self.sound.starts_anew();
+        }
         match self.sound.push(piece, bytes.len() - PIECE_HEAD, now) {
             Ok(()) => self.counts.pieces += 1,
             Err(NotKept::Place) => self.counts.dropped += 1,
@@ -1102,13 +1107,10 @@ impl Call {
 
     fn on_state(&mut self, state: State, now: Instant) -> ControlFlow<&'static str> {
         let before = std::mem::replace(&mut self.state, state);
-        let has_sound = |state: State| state.recording == Recording::On && state.checks == Checks::On;
+        let has_sound = |state: State| state.recording == Recording::On && state.checks == Checks::On && state.captions;
         if has_sound(state) && !has_sound(before) {
             // The clock of the recording stood still meanwhile, or the recording went on without its sound.
             self.sound.starts_anew();
-        }
-        if has_sound(before) && state.recording == Recording::Still {
-            self.sound.stands_still();
         }
         match state.recording {
             Recording::Ended => return self.end(close::ENDED, "ended"),

@@ -545,9 +545,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> App<S> {
 
     /// The recording is paused for `ms`, and goes on where it stopped.
     pub async fn pauses(&mut self, ms: u64) {
+        self.stands().await;
+        self.pass(ms).await;
+        self.goes_on().await;
+    }
+
+    /// The recording is paused.
+    pub async fn stands(&mut self) {
         self.stands_at_ms = Some(self.at_ms());
         self.put("call", json!({"state": "paused"})).await;
-        self.pass(ms).await;
+    }
+
+    /// It goes on where it stopped.
+    pub async fn goes_on(&mut self) {
         let stood_at_ms = self.stands_at_ms.take().expect("it stands");
         self.stood_ms += self.at_ms() - stood_at_ms;
         self.put("call", json!({"state": "live"})).await;

@@ -224,8 +224,17 @@ Measured on 2026-12-25 on a GitHub machine that did nothing else (ubuntu-24.04, 
 - The last row missed its goal (at most 1 %, and no call paused): the sound alone filled 403 of the 419 MB. Because of it one
   relay now takes 200 calls (`max_calls`) and holds up to 530 MB, sound and lines together.
 
-**Not measured yet:** those settings of today, with the text of the lines counted in the same ceiling. The rows above are
-from before that change, and their calls had only the second ear. Both commands above give the row that is missing here.
+The settings of today (200 calls, 530 MB for sound and lines together), measured on 2026-12-26 in the same way (run
+51969579427, the relay of commit `058b906ce`). The ceiling in the table is in MiB:
+
+| Calls | Length | Speech | Speak at once | Ceiling | Memory with every call full | At most | For each call | Middle to end | Processors | Live answer p95 before / during / after | Checks paused | Lines without a clip |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 200 | 10 minutes | as fast as people speak | 100 | 505 MB | 327 MB | 351 MB | 1.58 MB | -8.2 % beside the text of the lines | 0.35 | 353 / 352 / 353 ms | 0 | 0 of 23,900 |
+| 200 | 50 seconds | four times as fast | 100 | 505 MB | 326 MB | 334 MB | 1.50 MB | +1.0 % beside the text of the lines | 0.72 | 353 / 353 / 353 ms | 0 | 0 of 3,804 |
+
+- The text of the lines is the only thing that grows: 33 MB in 10 minutes for all calls together.
+- No engine is there in this run, so a line ends with `no_ear` after its clip was cut. That is not counted as a line without a
+  clip; every other reason is, from what the apps hear and from the relay's own log.
 
 ## What this does not measure
 
