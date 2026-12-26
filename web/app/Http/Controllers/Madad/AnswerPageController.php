@@ -71,8 +71,8 @@ final class AnswerPageController extends Controller
         $list = null;
         try {
             $list = $what === 'send_new' ? self::listOf($request, $answer) : null;
-            $after = $list !== null ? $answer->sendNew($list, $seen, $request->boolean('sure')) : match ($what) {
-                'reply' => $answer->reply(self::strings($request->post('a')), self::offers($request), $seen, self::text($request, 'note'), $request->boolean('sure'), $this->language($request)),
+            $after = $list !== null ? $answer->sendNew($list, $seen, self::text($request, 'sure')) : match ($what) {
+                'reply' => $answer->reply(self::strings($request->post('a')), self::offers($request), $seen, self::text($request, 'note'), self::text($request, 'sure'), $this->language($request)),
                 'take_back', 'close' => $answer->end($seen, $what === 'take_back'),
                 default => throw new NotFoundHttpException,
             };
@@ -229,7 +229,9 @@ final class AnswerPageController extends Controller
             'fair' => $screen === 'changes' ? $this->fair($answer, $asked, $language) : [],
             'look' => new PageLook($page, $page->owner, $language),
             'marks' => $marks,
-            'broken' => $no?->word === 'breaks_rule' && $screen === 'change' ? $answer->brokenBy($list) : [],
+            // Named once, also when it is about more than one line; the tick is for exactly these.
+            'broken' => array_values(array_unique(array_column($no->rules ?? [], 'text'))),
+            'known' => implode(',', array_column($no->rules ?? [], 'key')),
             'list' => $list,
             'sheet' => $sheet,
             'seen' => $page->standing(),

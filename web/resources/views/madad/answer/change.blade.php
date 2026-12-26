@@ -7,7 +7,7 @@
         <h1>{{ $say('change') }}</h1>
         <p class="t2">{{ $say('change_text') }}</p>
         @foreach ($broken as $rule)
-            <p class="rule care gap">@include('madad.answer.icon', ['icon' => 'warn'])<span><b>{{ $say('rule_breaks') }}</b> <bdi>“{{ $rule['text'] }}”</bdi> {{ $say('rule_hidden') }}</span></p>
+            <p class="rule care gap">@include('madad.answer.icon', ['icon' => 'warn'])<span><b>{{ $say('rule_breaks') }}</b> <bdi>“{{ $rule }}”</bdi> {{ $say('rule_hidden') }}</span></p>
         @endforeach
         @if ($list->changes !== [])
             <h2 class="gap">{{ $say('your_changes') }}</h2>
@@ -34,7 +34,7 @@
         <a class="btn" href="{{ $here() }}">{{ $say('go_back') }}</a>
         <p class="says">{{ $say($list->changes === [] ? 'nothing_new' : 'yes_again') }}</p>
         {{-- Not "required": the other buttons of this form work without it, and the server asks again. --}}
-        @if ($broken !== [])<label class="sure"><input type="checkbox" name="sure" value="1"><span>{{ $say('sure') }}</span></label>@endif
+        @if ($broken !== [])<label class="sure"><input type="checkbox" name="sure" value="{{ $known }}"><span>{{ $say('sure') }}</span></label>@endif
         <button class="btn main" name="do" value="send_new" @disabled($list->changes === [])>@include('madad.answer.icon', ['icon' => 'send'])<span>{{ $say('send', ['version' => (string) ($page->version() + 1)]) }}</span></button>
     </div>
 </form>

@@ -58,7 +58,7 @@
     </div>
     @endif
 
-    @if ($isBad)<p class="note" role="alert">{{ $say($no->word, $no->with) }}</p>@endif
+    @if ($isBad)<p class="note" role="alert" @if ($no->word === 'breaks_rule') data-asks @endif>{{ $say($no->word, $no->with) }}</p>@endif
     <div class="ways">
         <label class="way"><input type="radio" name="a[{{ $id }}]" value="accept" required @checked($chose === 'accept')><span>{{ $say('accept') }}</span></label>
         <label class="way"><input type="radio" name="a[{{ $id }}]" value="keep" @checked($chose === 'keep')><span>{{ $keeps }}</span></label>

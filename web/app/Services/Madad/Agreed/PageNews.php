@@ -100,7 +100,8 @@ final readonly class PageNews
                 $lines = array_map(static fn (array $change): string => is_string($change['line']) ? $change['line'] : $change['line']['id'], $list->changes);
 
                 return ['wishes' => array_fill_keys($lines, true), 'picks' => $list->picks, 'wished' => self::read(Page::draft($list->body, $page->owner, $page->others, $page->kind), $person, $lang),
-                    'note' => (string) ($answer['note'] ?? ''), 'isAnswer' => true];
+                    // It was written about the version it went with. Over a later one it could say what is not true any more.
+                    'note' => $event['version'] === $page->version() ? (string) ($answer['note'] ?? '') : '', 'isAnswer' => true];
             }
         } catch (Refused) {
             // An old answer is not the one that was saved: nothing is said about it. The lines themselves are compared all the same.

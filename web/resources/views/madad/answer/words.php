@@ -110,6 +110,7 @@ return [
         'breaks_rule' => 'This breaks your own rule. Look again, or send it anyway.',
         'sure' => 'I know. Send it anyway.',
         'tells_rule' => 'Your text has a number from your private rules in it. The other side would see it. Please take it out.',
+        'text_other' => 'Your text still says something else than what you chose. Change it, or let me write it again.',
         // A no.
         'no_0' => ':person: this is not what we said',
         'no_1' => ':person needs more time',
@@ -317,6 +318,7 @@ return [
         'breaks_rule' => 'هذا يخالف تعليمتك الخاصة. راجعه، أو أرسله رغم ذلك.',
         'sure' => 'أعرف ذلك. أرسله رغم ذلك.',
         'tells_rule' => 'في نصك رقم من تعليماتك الخاصة، وسيراه الطرف الآخر. احذفه من فضلك.',
+        'text_other' => 'ما زال نصك يقول شيئًا غير ما اخترته. عدّله، أو دعني أكتبه من جديد.',
         // A no.
         'no_0' => ':person: هذا ليس ما قلناه',
         'no_1' => 'طلب :person: مزيد من الوقت',
@@ -524,6 +526,7 @@ return [
         'breaks_rule' => 'یہ آپ کی اپنی ہدایت کے خلاف ہے۔ دوبارہ دیکھیں، یا پھر بھی بھیج دیں۔',
         'sure' => 'مجھے معلوم ہے۔ پھر بھی بھیج دیں۔',
         'tells_rule' => 'آپ کی تحریر میں آپ کی نجی ہدایات کا ایک نمبر ہے۔ دوسری طرف اسے دیکھ لے گی۔ براہ کرم اسے نکال دیں۔',
+        'text_other' => 'آپ کی تحریر میں اب بھی آپ کے انتخاب سے الگ بات لکھی ہے۔ اسے بدل دیں، یا مجھے دوبارہ لکھنے دیں۔',
         // A no.
         'no_0' => ':person: یہ وہ نہیں جو ہم نے کہا تھا',
         'no_1' => ':person کو مزید وقت چاہیے',

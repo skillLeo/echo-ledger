@@ -52,8 +52,12 @@
     </div></aside>
     <div class="bar">
         <p class="says">{{ $answer->canAgreeAtOnce() ? $say('at_once') : $say('sees_new') }}</p>
-        @if ($no?->word === 'breaks_rule')
-            <label class="sure"><input type="checkbox" name="sure" value="1" required><span>{{ $say('sure') }}</span></label>
+        {{-- About what was chosen when it was refused. Not "required": another choice may break nothing, and the server asks again. --}}
+        @if ($broken !== [])
+            <div class="asks" data-asks>
+                @foreach ($broken as $rule)<p class="rule care">@include('madad.answer.icon', ['icon' => 'warn'])<span><b>{{ $say('rule_breaks') }}</b> <bdi>“{{ $rule }}”</bdi></span></p>@endforeach
+                <label class="sure"><input type="checkbox" name="sure" value="{{ $known }}"><span>{{ $say('sure') }}</span></label>
+            </div>
         @endif
         <button class="btn main" name="do" value="reply">@include('madad.answer.icon', ['icon' => 'send'])<span>{{ $say('send', ['version' => (string) ($page->version() + 1)]) }}</span></button>
     </div>

@@ -218,12 +218,18 @@ final class AnswerPage
             return null;
         }
 
-        return [...$place, 'says' => match ($place['part']) {
+        return [...$place, 'says' => $this->written($value, $place['part'], $lang)];
+    }
+
+    /** @param  Value  $value */
+    private function written(array $value, string $part, string $lang): string
+    {
+        return match ($part) {
             'money' => PageMoney::write((int) $value['money'], (string) $value['unit'], $lang),
             'percent' => $value['percent'].'%',
             'date' => PageDay::write((string) $value['date'], $lang),
             default => (new PageLook($this->page, $this->page->owner, $lang))->time((string) ($value['date'] ?? ''), (string) $value['time']),
-        }];
+        };
     }
 
     /** @return list<Says> what the owner's private rules say about a change, when they would accept it */
@@ -239,12 +245,6 @@ final class AnswerPage
         }
 
         return array_values(array_unique(array_merge(...array_values($says)), SORT_REGULAR));
-    }
-
-    /** @return list<Says> the owner's private rules that the page would break as they changed it themselves */
-    public function brokenBy(PageChanges $list): array
-    {
-        return array_values(array_unique(array_filter(array_merge(...array_values($this->rulesOn($list->body))), static fn (array $says): bool => $says['breaks']), SORT_REGULAR));
     }
 
     /**
@@ -284,11 +284,11 @@ final class AnswerPage
      * @param  array<string, string>  $chosen  'accept', 'keep' or 'offer', by the id of the change
      * @param  array<string, Typed>  $typed  what was typed for an offer, by the id of the change
      * @param  string  $seen  standing() of the page they looked at
-     * @param  bool  $isSure  they know that it breaks one of their own rules
+     * @param  string  $known  the rules of their own they said "I know" to: the keys of CannotAnswer::$rules, with commas
      *
      * @throws CannotAnswer
      */
-    public function reply(array $chosen, array $typed, string $seen, string $note, bool $isSure, string $lang): Page
+    public function reply(array $chosen, array $typed, string $seen, string $note, string $known, string $lang): Page
     {
         $this->mustStand($seen);
         $answers = [];
@@ -307,6 +307,7 @@ final class AnswerPage
                 }
             }
         }
+        $note = $this->following($note, $answers);
         // First on a copy: what the page would be, and whether it is possible at all.
         $try = clone $this->page;
         $this->trying(static fn (): State => $try->reply($answers, $seen, now()->getTimestamp(), $note), $answers);
@@ -314,10 +315,7 @@ final class AnswerPage
             throw new CannotAnswer('tells_rule', 'note');
         }
         // Every line of the page as it would be, also those that are only counted again: half of a lower price is lower too.
-        $broken = array_filter($this->rulesOn($try->body()), static fn (array $rules): bool => array_any($rules, static fn (array $says): bool => $says['breaks']));
-        if ($broken !== [] && ! $isSure) {
-            throw new CannotAnswer('breaks_rule', $moves[array_key_first($broken)] ?? array_first($moves) ?? '');
-        }
+        $this->mustKnow($try->body(), $known, $moves);
 
         return $this->press(static fn (Page $page, int $at): State => $page->reply($answers, $seen, $at, $note), $answers);
     }
@@ -325,16 +323,14 @@ final class AnswerPage
     /**
      * Sends the page as the owner changed it themselves: every answer to the one before ends with it.
      *
-     * @param  bool  $isSure  they know that it breaks one of their own rules
+     * @param  string  $known  the rules of their own they said "I know" to
      *
      * @throws CannotAnswer
      */
-    public function sendNew(PageChanges $list, string $seen, bool $isSure): Page
+    public function sendNew(PageChanges $list, string $seen, string $known): Page
     {
         $this->mustStand($seen);
-        if (! $isSure && $this->brokenBy($list) !== []) {
-            throw new CannotAnswer('breaks_rule');
-        }
+        $this->mustKnow($list->body, $known);
 
         return $this->press(static fn (Page $page, int $at): State => $page->sendNewVersion($list->body, $seen, $at));
     }
@@ -541,6 +537,93 @@ final class AnswerPage
         }
 
         return array_filter($says);
+    }
+
+    /**
+     * What breaks a rule of the owner goes out only when they said "I know" to that rule on that line. One more that is broken asks
+     * again, and then every one of them is named.
+     *
+     * @param  array<string, mixed>  $body  the page as it would be
+     * @param  array<string, string>  $moves  the change that moves a line, by the id of the line
+     *
+     * @throws CannotAnswer
+     */
+    private function mustKnow(array $body, string $known, array $moves = []): void
+    {
+        $broken = [];
+        $first = null;
+        foreach ($this->rulesOn($body) as $line => $rules) {
+            foreach ($rules as $says) {
+                if ($says['breaks']) {
+                    $broken[] = ['key' => $key = substr(hash('sha256', $line."\n".$says['text']), 0, 16), 'text' => $says['text']];
+                    $first ??= in_array($key, explode(',', $known), true) ? null : $line;
+                }
+            }
+        }
+        if ($first !== null) {
+            throw new CannotAnswer('breaks_rule', $moves[$first] ?? array_first($moves) ?? '', rules: $broken);
+        }
+    }
+
+    /**
+     * [$note] as it is saved. The sentences this app wrote follow what was chosen last, also when the box did not: a text that is
+     * made of nothing else is written again. What the owner took out of it stays out.
+     *
+     * In a text with words of their own nothing is changed behind their back but the value of an offer. When a sentence of the app in
+     * it still says the other choice, it is not sent, and they read why.
+     *
+     * @param  array<string, 'accept'|'keep'|array{offer: Value}>  $answers
+     *
+     * @throws CannotAnswer
+     */
+    private function following(string $note, array $answers): string
+    {
+        $askers = $this->whoSaid('changes');
+        if ($note === '' || count($askers) !== 1) {
+            return $note; // then the app wrote nothing into it
+        }
+        $lang = $this->languageOf($askers[0]);
+        $ours = [];
+        $now = [];
+        foreach ($this->sentences($lang) as $id => $says) {
+            $value = is_array($answers[$id]) ? $answers[$id]['offer'] : [];
+            $new = implode(', ', array_map(fn (string $part): string => $this->written($value, $part, $lang), array_filter(['money', 'percent', 'date', 'time'], static fn (string $part): bool => isset($value[$part]))));
+            $how = $value === [] ? $answers[$id] : 'offer';
+            $now[$id] = [$how, str_replace(':new', "\u{2068}".$new."\u{2069}", $says[$how])];
+            foreach ($says as $which => $sentence) {
+                $parts = $which === 'offer' ? explode(':new', $sentence) : [$sentence];
+                $ours[] = ['id' => $id, 'how' => $which, 'like' => '/'.implode('\x{2068}[^\x{2069}]*\x{2069}', array_map(static fn (string $part): string => preg_quote($part, '/'), $parts)).'/u'];
+            }
+        }
+        // The longest first: "I can offer" of one change stands inside that of another one with a name.
+        usort($ours, static fn (array $one, array $other): int => strlen($other['like']) <=> strlen($one['like']));
+        $rest = $note;
+        $found = [];
+        $isOther = false;
+        foreach ($ours as ['id' => $id, 'how' => $how, 'like' => $like]) {
+            $rest = (string) preg_replace($like, '', $rest, -1, $count);
+            if ($count > 0) {
+                $found[$id] = $like;
+                $isOther = $isOther || $how !== $now[$id][0];
+            }
+        }
+        if (trim($rest) !== '') {
+            $isOther && throw new CannotAnswer('text_other', 'note');
+            foreach ($found as $id => $like) {
+                $note = $now[$id][0] === 'offer' ? (string) preg_replace_callback($like, static fn (): string => $now[$id][1], $note) : $note;
+            }
+
+            return $note;
+        }
+        $text = '';
+        foreach (['keep', 'offer', 'accept'] as $how) {
+            foreach (array_intersect_key($now, $found) as [$is, $sentence]) {
+                $next = trim($text.' '.$sentence);
+                $text = $is === $how && mb_strlen($next) <= self::LETTERS ? $next : $text;
+            }
+        }
+
+        return $text;
     }
 
     /**

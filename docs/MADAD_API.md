@@ -1764,15 +1764,18 @@ behind the switch `md_page`; without it, for somebody else's page and for a page
 - **Only for the owner**: what the call says (`Answering\CallWords`: found by code, with the minute, never sure where two readings differ; it
   names only the part of a line that it looked for, "50% was said at 9:31", and does not know what a number was about), and
   their private rules (`Answering\OwnRules`), checked on the whole page an answer or a change of their own would make. What breaks a rule needs one more
-  press (`sure`). A note with the number of a private rule in it is never sent, unless that number stands on the page or in a sentence of
+  press: `sure` holds the keys of the rules they were shown (`CannotAnswer::$rules`), each for one line. One more that is broken asks again and names all of them;
+  a choice that breaks none asks nothing. A note with the number of a private rule in it is never sent, unless that number stands on the page or in a sentence of
   the fair answer as it is.
 - **The way to the call**: `ProjectFacts::callOfPage(page)`, for the owner's screen alone. Null when the page was made without a call, or when the call is
   gone or in another project now: then nothing is said about a call.
-- **The `note`** goes only to those whose changes it answers. Their page shows it above the lines; nobody else's does.
+- **The `note`** goes only to those whose changes it answers. Their page shows it above the lines; nobody else's does. It stands only over the version it was
+  sent with: over a later one it could say what is not true any more.
 - **The fair answer** is made of fixed sentences with the values of the page (`Answering\FairAnswer`), in the language of who asked. No model.
   It never says that something was said in the call. With more than one who asked there is none: one text goes to all of them.
   When somebody asked or took back while the owner was reading, the box is emptied: its text was about other wishes.
-  It follows what the owner chooses, until they change a word of it.
+  It follows what the owner chooses, until they change a word of it. The server writes it again from the last choice before it is saved, and what they
+  took out stays out. A text with words of their own in which one of these sentences still says the other choice is not sent (`text_other`).
 - **The bell** says which answer came ("An answer to your page: 3 changes") and leads here: no name, no price, no day, no word of theirs, because a bell is
   saved as plain text and read on lock screens. The email stays general.
 - **A new version for the other person** (`Agreed\PageNews`, on `/m/a/{key}`) shows only what reads differently against the last version *they* had

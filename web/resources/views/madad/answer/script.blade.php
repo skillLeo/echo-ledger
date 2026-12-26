@@ -35,6 +35,17 @@
             });
             return says;
         }
+        // "I know" was asked for what was chosen then. With another choice the question goes, and its tick with it.
+        var asks = form.querySelectorAll('[data-asks]'), sure = form.querySelector('[name="sure"]');
+        function choice() {
+            return Array.prototype.map.call(form.querySelectorAll('input[name^="a["]:checked, input[name^="o["]'), function (field) { return field.name + '=' + field.value; }).join('&');
+        }
+        var refused = choice();
+        function ask() {
+            var isSame = choice() === refused;
+            asks.forEach(function (part) { part.hidden = !isSame; });
+            if (sure && !isSame) { sure.checked = false; }
+        }
         function fill() {
             write.hidden = !own || !ready;
             if (own || !ready) { return; }
@@ -44,13 +55,15 @@
                 means.hidden = note.value === '';
             }
         }
-        form.addEventListener('change', function (event) { if (event.target !== note) { fill(); } });
+        form.addEventListener('change', function (event) { if (event.target !== note) { ask(); fill(); } });
         form.addEventListener('input', function (event) {
-            if (event.target === note) { own = note.value !== ''; if (means) { means.hidden = true; } write.hidden = !ready; } else { fill(); }
+            if (event.target === note) { own = note.value !== ''; if (means) { means.hidden = true; } write.hidden = !ready; } else { ask(); fill(); }
         });
         write.addEventListener('click', function () { own = false; fill(); });
         form.addEventListener('submit', function () { setTimeout(function () { form.querySelectorAll('.bar button').forEach(function (button) { button.disabled = true; }); }, 0); });
         addEventListener('pageshow', function () { form.querySelectorAll('.bar button').forEach(function (button) { button.disabled = false; }); });
+        // A press that was refused brings the text back. While nobody changed a word of it, it goes on following the choice.
+        if (ready && note.value === text(fair.to, fair.language)) { own = false; }
         fill();
     })();
 </script>
