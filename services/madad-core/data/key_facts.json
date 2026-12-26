@@ -19090,6 +19090,95 @@
     ]
    ],
    "note": "nobody says two thousand and thirty-five thousand"
+  },
+  {
+   "id": "R1507",
+   "lang": "ar",
+   "text": "ندفع في 7 و20 ألف درهم مقدم",
+   "facts": [
+    [
+     "number",
+     7,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "note": "on the 7th"
+  },
+  {
+   "id": "R1508",
+   "lang": "ar",
+   "text": "الراتب في 5 و20 ألف درهم",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ]
+  },
+  {
+   "id": "R1509",
+   "lang": "ar",
+   "text": "ندفع على 3 و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     3,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "in 3 parts"
+  },
+  {
+   "id": "R1510",
+   "lang": "ar",
+   "text": "الإيجار من 1 و20 ألف درهم تأمين",
+   "facts": [
+    [
+     "number",
+     1,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "note": "from the 1st"
+  },
+  {
+   "id": "R1511",
+   "lang": "ar",
+   "text": "السعر الآن 8 و60 ألف درهم",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "note": "only a word that is named as harmless may stand between the price word and the number"
   }
  ],
  "compare": [

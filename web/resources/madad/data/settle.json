@@ -6817,6 +6817,708 @@
   },
   {
    "id": "W424",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question",
+   "lang": "ar",
+   "ear1": "ندفع في 7 و20 ألف درهم مقدم",
+   "ear2": "ندفع في 7 و20 ألف درهم مقدم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع في 7 و20 ألف درهم مقدم"
+  },
+  {
+   "id": "W425",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "ندفع في 7 و20 ألف درهم مقدم",
+   "ear2": "ندفع في 7 و20 ألف درهم مقدم",
+   "confidence": {
+    "7": 0.5,
+    "20": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع في 7 و20 ألف درهم مقدم"
+  },
+  {
+   "id": "W426",
+   "name": "the same beside one number: still a question",
+   "lang": "ar",
+   "ear1": "ندفع في 7 و20 ألف درهم مقدم",
+   "ear2": "ندفع في 27 ألف درهم مقدم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع في 7 و20 ألف درهم مقدم"
+  },
+  {
+   "id": "W427",
+   "name": "the same beside one number: still a question, the ears the other way round",
+   "lang": "ar",
+   "ear1": "ندفع في 27 ألف درهم مقدم",
+   "ear2": "ندفع في 7 و20 ألف درهم مقدم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع في 27 ألف درهم مقدم"
+  },
+  {
+   "id": "W428",
+   "name": "the same beside one number: still a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "ندفع في 7 و20 ألف درهم مقدم",
+   "ear2": "ندفع في 27 ألف درهم مقدم",
+   "confidence": {
+    "7": 0.5,
+    "20": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع في 7 و20 ألف درهم مقدم"
+  },
+  {
+   "id": "W429",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question",
+   "lang": "ar",
+   "ear1": "الراتب في 5 و20 ألف درهم",
+   "ear2": "الراتب في 5 و20 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الراتب في 5 و20 ألف درهم"
+  },
+  {
+   "id": "W430",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "الراتب في 5 و20 ألف درهم",
+   "ear2": "الراتب في 5 و20 ألف درهم",
+   "confidence": {
+    "5": 0.5,
+    "20": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الراتب في 5 و20 ألف درهم"
+  },
+  {
+   "id": "W431",
+   "name": "the same beside one number: still a question",
+   "lang": "ar",
+   "ear1": "الراتب في 5 و20 ألف درهم",
+   "ear2": "الراتب في 25 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الراتب في 5 و20 ألف درهم"
+  },
+  {
+   "id": "W432",
+   "name": "the same beside one number: still a question, the ears the other way round",
+   "lang": "ar",
+   "ear1": "الراتب في 25 ألف درهم",
+   "ear2": "الراتب في 5 و20 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الراتب في 25 ألف درهم"
+  },
+  {
+   "id": "W433",
+   "name": "the same beside one number: still a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "الراتب في 5 و20 ألف درهم",
+   "ear2": "الراتب في 25 ألف درهم",
+   "confidence": {
+    "5": 0.5,
+    "20": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الراتب في 5 و20 ألف درهم"
+  },
+  {
+   "id": "W434",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question",
+   "lang": "ar",
+   "ear1": "ندفع على 3 و60 ألف درهم",
+   "ear2": "ندفع على 3 و60 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع على 3 و60 ألف درهم"
+  },
+  {
+   "id": "W435",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "ندفع على 3 و60 ألف درهم",
+   "ear2": "ندفع على 3 و60 ألف درهم",
+   "confidence": {
+    "3": 0.5,
+    "60": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع على 3 و60 ألف درهم"
+  },
+  {
+   "id": "W436",
+   "name": "the same beside one number: still a question",
+   "lang": "ar",
+   "ear1": "ندفع على 3 و60 ألف درهم",
+   "ear2": "ندفع على 63 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع على 3 و60 ألف درهم"
+  },
+  {
+   "id": "W437",
+   "name": "the same beside one number: still a question, the ears the other way round",
+   "lang": "ar",
+   "ear1": "ندفع على 63 ألف درهم",
+   "ear2": "ندفع على 3 و60 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع على 63 ألف درهم"
+  },
+  {
+   "id": "W438",
+   "name": "the same beside one number: still a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "ندفع على 3 و60 ألف درهم",
+   "ear2": "ندفع على 63 ألف درهم",
+   "confidence": {
+    "3": 0.5,
+    "60": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع على 3 و60 ألف درهم"
+  },
+  {
+   "id": "W439",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question",
+   "lang": "ar",
+   "ear1": "الإيجار من 1 و20 ألف درهم تأمين",
+   "ear2": "الإيجار من 1 و20 ألف درهم تأمين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار من 1 و20 ألف درهم تأمين"
+  },
+  {
+   "id": "W440",
+   "name": "a price word, and \"in\", \"on\" or \"from\" behind it: the number may be a day, a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "الإيجار من 1 و20 ألف درهم تأمين",
+   "ear2": "الإيجار من 1 و20 ألف درهم تأمين",
+   "confidence": {
+    "1": 0.5,
+    "20": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار من 1 و20 ألف درهم تأمين"
+  },
+  {
+   "id": "W441",
+   "name": "the same beside one number: still a question",
+   "lang": "ar",
+   "ear1": "الإيجار من 1 و20 ألف درهم تأمين",
+   "ear2": "الإيجار من 21 ألف درهم تأمين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار من 1 و20 ألف درهم تأمين"
+  },
+  {
+   "id": "W442",
+   "name": "the same beside one number: still a question, the ears the other way round",
+   "lang": "ar",
+   "ear1": "الإيجار من 21 ألف درهم تأمين",
+   "ear2": "الإيجار من 1 و20 ألف درهم تأمين",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار من 21 ألف درهم تأمين"
+  },
+  {
+   "id": "W443",
+   "name": "the same beside one number: still a question, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "الإيجار من 1 و20 ألف درهم تأمين",
+   "ear2": "الإيجار من 21 ألف درهم تأمين",
+   "confidence": {
+    "1": 0.5,
+    "20": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 1,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار من 1 و20 ألف درهم تأمين"
+  },
+  {
+   "id": "W444",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "en",
+   "ear1": "We pay on 7 and 20 thousand dirhams in advance",
+   "ear2": "We pay on 7 and 20 thousand dirhams in advance",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "We pay on 7 and 20 thousand dirhams in advance"
+  },
+  {
+   "id": "W445",
+   "name": "a day and a price beside one number: a question",
+   "lang": "en",
+   "ear1": "We pay on 7 and 20 thousand dirhams in advance",
+   "ear2": "We pay on 27 thousand dirhams in advance",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay on 7 and 20 thousand dirhams in advance"
+  },
+  {
+   "id": "W446",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "en",
+   "ear1": "We pay on 27 thousand dirhams in advance",
+   "ear2": "We pay on 7 and 20 thousand dirhams in advance",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay on 27 thousand dirhams in advance"
+  },
+  {
+   "id": "W447",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "en",
+   "ear1": "The salary is paid on 5 and 20 thousand dirhams",
+   "ear2": "The salary is paid on 5 and 20 thousand dirhams",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "The salary is paid on 5 and 20 thousand dirhams"
+  },
+  {
+   "id": "W448",
+   "name": "a day and a price beside one number: a question",
+   "lang": "en",
+   "ear1": "The salary is paid on 5 and 20 thousand dirhams",
+   "ear2": "The salary is paid on 25 thousand dirhams",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The salary is paid on 5 and 20 thousand dirhams"
+  },
+  {
+   "id": "W449",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "en",
+   "ear1": "The salary is paid on 25 thousand dirhams",
+   "ear2": "The salary is paid on 5 and 20 thousand dirhams",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The salary is paid on 25 thousand dirhams"
+  },
+  {
+   "id": "W450",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "en",
+   "ear1": "We pay in 3 and 60 thousand dirhams",
+   "ear2": "We pay in 3 and 60 thousand dirhams",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "We pay in 3 and 60 thousand dirhams"
+  },
+  {
+   "id": "W451",
+   "name": "a day and a price beside one number: a question",
+   "lang": "en",
+   "ear1": "We pay in 3 and 60 thousand dirhams",
+   "ear2": "We pay in 63 thousand dirhams",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay in 3 and 60 thousand dirhams"
+  },
+  {
+   "id": "W452",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "en",
+   "ear1": "We pay in 63 thousand dirhams",
+   "ear2": "We pay in 3 and 60 thousand dirhams",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "We pay in 63 thousand dirhams"
+  },
+  {
+   "id": "W453",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "en",
+   "ear1": "The rent is from 1 and 20 thousand dirhams deposit",
+   "ear2": "The rent is from 1 and 20 thousand dirhams deposit",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "The rent is from 1 and 20 thousand dirhams deposit"
+  },
+  {
+   "id": "W454",
+   "name": "a day and a price beside one number: a question",
+   "lang": "en",
+   "ear1": "The rent is from 1 and 20 thousand dirhams deposit",
+   "ear2": "The rent is from 21 thousand dirhams deposit",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The rent is from 1 and 20 thousand dirhams deposit"
+  },
+  {
+   "id": "W455",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "en",
+   "ear1": "The rent is from 21 thousand dirhams deposit",
+   "ear2": "The rent is from 1 and 20 thousand dirhams deposit",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "The rent is from 21 thousand dirhams deposit"
+  },
+  {
+   "id": "W456",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "ur",
+   "ear1": "ہم 7 کو اور 20 ہزار درہم ایڈوانس دیں گے",
+   "ear2": "ہم 7 کو اور 20 ہزار درہم ایڈوانس دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "ہم 7 کو اور 20 ہزار درہم ایڈوانس دیں گے"
+  },
+  {
+   "id": "W457",
+   "name": "a day and a price beside one number: a question",
+   "lang": "ur",
+   "ear1": "ہم 7 کو اور 20 ہزار درہم ایڈوانس دیں گے",
+   "ear2": "ہم 27 ہزار درہم ایڈوانس دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم 7 کو اور 20 ہزار درہم ایڈوانس دیں گے"
+  },
+  {
+   "id": "W458",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "ur",
+   "ear1": "ہم 27 ہزار درہم ایڈوانس دیں گے",
+   "ear2": "ہم 7 کو اور 20 ہزار درہم ایڈوانس دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم 27 ہزار درہم ایڈوانس دیں گے"
+  },
+  {
+   "id": "W459",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "ur",
+   "ear1": "تنخواہ 5 کو اور 20 ہزار درہم",
+   "ear2": "تنخواہ 5 کو اور 20 ہزار درہم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "تنخواہ 5 کو اور 20 ہزار درہم"
+  },
+  {
+   "id": "W460",
+   "name": "a day and a price beside one number: a question",
+   "lang": "ur",
+   "ear1": "تنخواہ 5 کو اور 20 ہزار درہم",
+   "ear2": "تنخواہ 25 ہزار درہم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "تنخواہ 5 کو اور 20 ہزار درہم"
+  },
+  {
+   "id": "W461",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "ur",
+   "ear1": "تنخواہ 25 ہزار درہم",
+   "ear2": "تنخواہ 5 کو اور 20 ہزار درہم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "تنخواہ 25 ہزار درہم"
+  },
+  {
+   "id": "W462",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "ur",
+   "ear1": "ہم 3 میں اور 60 ہزار درہم دیں گے",
+   "ear2": "ہم 3 میں اور 60 ہزار درہم دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "ہم 3 میں اور 60 ہزار درہم دیں گے"
+  },
+  {
+   "id": "W463",
+   "name": "a day and a price beside one number: a question",
+   "lang": "ur",
+   "ear1": "ہم 3 میں اور 60 ہزار درہم دیں گے",
+   "ear2": "ہم 63 ہزار درہم دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم 3 میں اور 60 ہزار درہم دیں گے"
+  },
+  {
+   "id": "W464",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "ur",
+   "ear1": "ہم 63 ہزار درہم دیں گے",
+   "ear2": "ہم 3 میں اور 60 ہزار درہم دیں گے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "ہم 63 ہزار درہم دیں گے"
+  },
+  {
+   "id": "W465",
+   "name": "only Arabic says the ones first: a day and a price are two numbers",
+   "lang": "ur",
+   "ear1": "کرایہ 1 سے اور 20 ہزار درہم",
+   "ear2": "کرایہ 1 سے اور 20 ہزار درہم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "کرایہ 1 سے اور 20 ہزار درہم"
+  },
+  {
+   "id": "W466",
+   "name": "a day and a price beside one number: a question",
+   "lang": "ur",
+   "ear1": "کرایہ 1 سے اور 20 ہزار درہم",
+   "ear2": "کرایہ 21 ہزار درہم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "کرایہ 1 سے اور 20 ہزار درہم"
+  },
+  {
+   "id": "W467",
+   "name": "a day and a price beside one number: a question, the ears the other way round",
+   "lang": "ur",
+   "ear1": "کرایہ 21 ہزار درہم",
+   "ear2": "کرایہ 1 سے اور 20 ہزار درہم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 2,
+   "quiet": 0,
+   "clear": 0,
+   "word": null,
+   "shown": "کرایہ 21 ہزار درہم"
+  },
+  {
+   "id": "W468",
+   "name": "behind \"to you\" and \"about\" it is one number",
+   "lang": "ar",
+   "ear1": "ندفع لك 8 و60 ألف درهم",
+   "ear2": "ندفع لك 8 و60 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "ندفع لك 8 و60 ألف درهم"
+  },
+  {
+   "id": "W469",
+   "name": "behind \"to you\" and \"about\" it is one number, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "ندفع لك 8 و60 ألف درهم",
+   "ear2": "ندفع لك 8 و60 ألف درهم",
+   "confidence": {
+    "8": 0.5,
+    "60": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ندفع لك 8 و60 ألف درهم"
+  },
+  {
+   "id": "W470",
+   "name": "behind \"to you\" and \"about\" it is one number",
+   "lang": "ar",
+   "ear1": "الإيجار حوالي 8 و60 ألف درهم",
+   "ear2": "الإيجار حوالي 8 و60 ألف درهم",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 1,
+   "word": null,
+   "shown": "الإيجار حوالي 8 و60 ألف درهم"
+  },
+  {
+   "id": "W471",
+   "name": "behind \"to you\" and \"about\" it is one number, ear 1 not sure",
+   "lang": "ar",
+   "ear1": "الإيجار حوالي 8 و60 ألف درهم",
+   "ear2": "الإيجار حوالي 8 و60 ألف درهم",
+   "confidence": {
+    "8": 0.5,
+    "60": 0.5
+   },
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "الإيجار حوالي 8 و60 ألف درهم"
+  },
+  {
+   "id": "W472",
    "name": "the 7 is the month and no part of the price",
    "lang": "ar",
    "ear1": "نبدأ شهر 7 و20 ألف درهم مقدم",
@@ -6830,7 +7532,7 @@
    "shown": "نبدأ شهر 7 و20 ألف درهم مقدم"
   },
   {
-   "id": "W425",
+   "id": "W473",
    "name": "a dinar with no country and three digits after the point: 750,000 or 750, a question",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6844,7 +7546,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W426",
+   "id": "W474",
    "name": "a dinar with no country and three digits after the point: 750,000 or 750, a question, ear 1 not sure",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6860,7 +7562,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W427",
+   "id": "W475",
    "name": "the same beside a comma: a question",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6874,7 +7576,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W428",
+   "id": "W476",
    "name": "the same beside a comma: a question, the ears the other way round",
    "lang": "ar",
    "ear1": "الإيجار 750,000 دينار",
@@ -6888,7 +7590,7 @@
    "shown": "الإيجار 750,000 دينار"
   },
   {
-   "id": "W429",
+   "id": "W477",
    "name": "the same beside a comma: a question, ear 1 not sure",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6904,7 +7606,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W430",
+   "id": "W478",
    "name": "the same beside a comma and the country: a question",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6918,7 +7620,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W431",
+   "id": "W479",
    "name": "the same beside a comma and the country: a question, the ears the other way round",
    "lang": "ar",
    "ear1": "الإيجار 750,000 دينار كويتي",
@@ -6932,7 +7634,7 @@
    "shown": "الإيجار 750,000 دينار كويتي"
   },
   {
-   "id": "W432",
+   "id": "W480",
    "name": "the same beside a comma and the country: a question, ear 1 not sure",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6948,7 +7650,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W433",
+   "id": "W481",
    "name": "the same beside 750, which is nothing else",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6962,7 +7664,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W434",
+   "id": "W482",
    "name": "the same beside 750, which is nothing else, the ears the other way round",
    "lang": "ar",
    "ear1": "الإيجار 750 دينار",
@@ -6976,7 +7678,7 @@
    "shown": "الإيجار 750 دينار"
   },
   {
-   "id": "W435",
+   "id": "W483",
    "name": "the same beside 750, which is nothing else, ear 1 not sure",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -6992,7 +7694,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W436",
+   "id": "W484",
    "name": "the same, and the other ear heard the country",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -7006,7 +7708,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W437",
+   "id": "W485",
    "name": "the same, and the other ear heard the country, the ears the other way round",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار كويتي",
@@ -7020,7 +7722,7 @@
    "shown": "الإيجار 750.000 دينار كويتي"
   },
   {
-   "id": "W438",
+   "id": "W486",
    "name": "the same, and the other ear heard the country, ear 1 not sure",
    "lang": "ar",
    "ear1": "الإيجار 750.000 دينار",
@@ -7036,7 +7738,7 @@
    "shown": "الإيجار 750.000 دينار"
   },
   {
-   "id": "W439",
+   "id": "W487",
    "name": "a \"not\" with a double letter that nobody said",
    "lang": "ar",
    "ear1": "نحن غيّر متأكدين",
@@ -7050,7 +7752,7 @@
    "shown": "نحن غيّر متأكدين"
   },
   {
-   "id": "W440",
+   "id": "W488",
    "name": "a \"not\" with a double letter that nobody said, the ears the other way round",
    "lang": "ar",
    "ear1": "نحن غير متأكدين",
@@ -7064,7 +7766,7 @@
    "shown": "نحن غير متأكدين"
   },
   {
-   "id": "W441",
+   "id": "W489",
    "name": "a \"not\" with a double letter that nobody said, ear 1 not sure",
    "lang": "ar",
    "ear1": "نحن غيّر متأكدين",
@@ -7080,7 +7782,7 @@
    "shown": "نحن غيّر متأكدين"
   },
   {
-   "id": "W442",
+   "id": "W490",
    "name": "a \"not\" with a double letter that nobody said",
    "lang": "ar",
    "ear1": "الباقات غيّر مشمولين",
@@ -7094,7 +7796,7 @@
    "shown": "الباقات غيّر مشمولين"
   },
   {
-   "id": "W443",
+   "id": "W491",
    "name": "a \"not\" with a double letter that nobody said, the ears the other way round",
    "lang": "ar",
    "ear1": "الباقات غير مشمولين",
@@ -7108,7 +7810,7 @@
    "shown": "الباقات غير مشمولين"
   },
   {
-   "id": "W444",
+   "id": "W492",
    "name": "a \"not\" with a double letter that nobody said, ear 1 not sure",
    "lang": "ar",
    "ear1": "الباقات غيّر مشمولين",
@@ -7124,7 +7826,7 @@
    "shown": "الباقات غيّر مشمولين"
   },
   {
-   "id": "W445",
+   "id": "W493",
    "name": "a \"not\" with a double letter that nobody said",
    "lang": "ar",
    "ear1": "العرض غيّر معتمد",
@@ -7138,7 +7840,7 @@
    "shown": "العرض غيّر معتمد"
   },
   {
-   "id": "W446",
+   "id": "W494",
    "name": "a \"not\" with a double letter that nobody said, the ears the other way round",
    "lang": "ar",
    "ear1": "العرض غير معتمد",
@@ -7152,7 +7854,7 @@
    "shown": "العرض غير معتمد"
   },
   {
-   "id": "W447",
+   "id": "W495",
    "name": "a \"not\" with a double letter that nobody said, ear 1 not sure",
    "lang": "ar",
    "ear1": "العرض غيّر معتمد",
@@ -7168,7 +7870,7 @@
    "shown": "العرض غيّر معتمد"
   },
   {
-   "id": "W448",
+   "id": "W496",
    "name": "a \"not\" with a double letter that nobody said",
    "lang": "ar",
    "ear1": "التجار غيّر موافقين",
@@ -7182,7 +7884,7 @@
    "shown": "التجار غيّر موافقين"
   },
   {
-   "id": "W449",
+   "id": "W497",
    "name": "a \"not\" with a double letter that nobody said, the ears the other way round",
    "lang": "ar",
    "ear1": "التجار غير موافقين",
@@ -7196,7 +7898,7 @@
    "shown": "التجار غير موافقين"
   },
   {
-   "id": "W450",
+   "id": "W498",
    "name": "a \"not\" with a double letter that nobody said, ear 1 not sure",
    "lang": "ar",
    "ear1": "التجار غيّر موافقين",
@@ -7212,7 +7914,7 @@
    "shown": "التجار غيّر موافقين"
   },
   {
-   "id": "W451",
+   "id": "W499",
    "name": "without the tax, with a double letter that nobody said",
    "lang": "ar",
    "ear1": "السعر 300 ريال غيّر الضريبة",
@@ -7226,7 +7928,7 @@
    "shown": "السعر 300 ريال غيّر الضريبة"
   },
   {
-   "id": "W452",
+   "id": "W500",
    "name": "without the tax, with a double letter that nobody said, the ears the other way round",
    "lang": "ar",
    "ear1": "السعر 300 ريال غير الضريبة",
@@ -7240,7 +7942,7 @@
    "shown": "السعر 300 ريال غير الضريبة"
   },
   {
-   "id": "W453",
+   "id": "W501",
    "name": "a \"not\" and \"changed\", told only by a double letter in ear 1: a question",
    "lang": "ar",
    "ear1": "المدير غيّر السعر",
@@ -7254,7 +7956,7 @@
    "shown": "المدير غيّر السعر"
   },
   {
-   "id": "W454",
+   "id": "W502",
    "name": "a \"not\" and \"changed\", told only by a double letter in ear 2: a question",
    "lang": "ar",
    "ear1": "المدير غير السعر",
@@ -7268,7 +7970,7 @@
    "shown": "المدير غير السعر"
   },
   {
-   "id": "W455",
+   "id": "W503",
    "name": "\"change the price\" with its double letter and without",
    "lang": "ar",
    "ear1": "غيّر السعر من فضلك",
@@ -7282,7 +7984,7 @@
    "shown": "غيّر السعر من فضلك"
   },
   {
-   "id": "W456",
+   "id": "W504",
    "name": "\"change the price now\" and \"not the price now\", told only by a double letter: a question",
    "lang": "ar",
    "ear1": "غيّر السعر الحين",
@@ -7296,7 +7998,7 @@
    "shown": "غيّر السعر الحين"
   },
   {
-   "id": "W457",
+   "id": "W505",
    "name": "\"change the price now\" and \"not the price now\", told only by a double letter: a question, the ears the other way round",
    "lang": "ar",
    "ear1": "غير السعر الحين",
@@ -7310,7 +8012,7 @@
    "shown": "غير السعر الحين"
   },
   {
-   "id": "W458",
+   "id": "W506",
    "name": "\"change the price now\" and \"not the price now\", told only by a double letter: a question, ear 1 not sure",
    "lang": "ar",
    "ear1": "غيّر السعر الحين",

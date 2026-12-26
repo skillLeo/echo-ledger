@@ -1180,11 +1180,14 @@ final class Reader
         return false;
     }
 
-    /** "The price is", "we pay you about": the first word in front of a number that tells something is about a price. */
+    /**
+     * A price word stands in front of the ones of a number, and nothing between them that may own these ones: "the rent about",
+     * "we pay you", and not "we pay on 7 and 20,000". Only words that are named one by one are stepped over.
+     */
     private function priceInFront(int $first): bool
     {
-        for ($n = $first - 1; $n >= max(0, $first - 4) && ! $this->beginsPart($n + 1); $n--) {
-            if (! $this->b->has('price_between', $this->word($n))) {
+        for ($n = $first - 1; $n >= 0 && ! $this->beginsPart($n + 1); $n--) {
+            if (! $this->b->has('price_steps', $this->word($n))) {
                 return $this->b->has('price_before', $this->word($n));
             }
         }

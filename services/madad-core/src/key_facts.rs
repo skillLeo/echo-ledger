@@ -630,6 +630,8 @@ pub struct Book {
     late_round: Option<(f64, f64)>,
     /// Beside a price they are the coin and nothing else: words before the number, behind the coin, and between.
     late_price: [HashSet<String>; 3],
+    /// What may stand between a price word and the ones of its number: "we pay you", and not "we pay on".
+    price_steps: HashSet<String>,
     late_money_before: HashMap<String, HashSet<String>>,
     /// Behind "a thousand riyals and five hundred riyals" they tell that it is one price: لهذا المشروع, مع الضريبة.
     whole_price: HashSet<String>,
@@ -855,6 +857,7 @@ impl Book {
             ),
             late_round: u["late_money"]["round"][0].as_f64().zip(u["late_money"]["round"][1].as_f64()),
             late_price: ["price_before", "price_behind", "price_between"].map(|k| folded(&u["late_money"][k])),
+            price_steps: folded(&u["late_money"]["price_steps"]),
             late_money_before: u["late_money"]["only_before"].as_object().into_iter().flatten().map(|(x, then)| (fold(x, lang), strings(then).iter().map(|x| fold(x, lang)).collect())).collect(),
             whole_price: folded(&u["whole_price"]["words"]),
             change_what: folded(&m["change_it"]["what"]),
@@ -2409,18 +2412,20 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// "The price is", "we pay you about": the first word in front of a number that tells something is about a price.
+    /// A price word stands in front of the ones of a number, and nothing between them that may own these ones: "the rent about", "we pay
+    /// you", and not "we pay on 7 and 20,000". Only words that are named one by one are stepped over.
     fn price_in_front(&self, first: usize) -> bool {
-        let [before, _, between] = &self.b.late_price;
-        let own = (0..first).rev().take(4).take_while(|n| !self.begins_part(n + 1)).find(|n| !between.contains(self.word(*n)));
-        own.is_some_and(|n| before.contains(self.word(n)))
+        let own = (0..first).rev().take_while(|n| !self.begins_part(n + 1)).find(|n| !self.b.price_steps.contains(self.word(*n)));
+        own.is_some_and(|n| self.b.late_price[0].contains(self.word(n)))
     }
 
     /// "the price is 500 rails", "92,000 rails off the invoice", and not "the price of 1,200 rails". `first`: the number, `coin`: the word.
     fn beside_a_price(&self, first: usize, coin: usize) -> bool {
-        let [_, behind, between] = &self.b.late_price;
+        let [before, behind, between] = &self.b.late_price;
+        let part = |n: usize| !self.begins_part(n + 1);
+        let own = (0..first).rev().take(4).take_while(|n| part(*n)).find(|n| !between.contains(self.word(*n)));
         let next = (coin + 1..self.toks.len()).take(4).take_while(|n| !self.begins_part(*n)).find(|n| !between.contains(self.word(*n)));
-        self.price_in_front(first) || next.is_some_and(|n| behind.contains(self.word(n)))
+        own.is_some_and(|n| before.contains(self.word(n))) || next.is_some_and(|n| behind.contains(self.word(n)))
     }
 
     /// "32,000 reels" are riyals, "30 reels" are films.

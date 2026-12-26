@@ -35,6 +35,7 @@ In `number_words.json`:
 | `numbers.ar.own_number` | room, package, floor, day, month, instalment: a number behind such a word belongs to it, so غرفة 5 و70 كرسي is no 75 |
 | `as_heard` | English words as an engine writes them in Urdu or Arabic letters (ٹھرسڈے, ديرهمس), read as the usual word. `(a|b|)` stands for one of these letters or none. No spelling may be a word of its own |
 | `units.late_money` | words that are money only behind a number ("750 reals"); `only_before` holds what must follow a word that also counts things ("8,200 real a year", not "8,200 real people") |
+| `units.late_money.price_steps` | the only words that may stand between a price word and "8 و60 ألف" (68,000). Behind every other word it is a question. A new word needs its own row in both tables |
 | `units.coin_on_screen` | how the coin stands on the screen when the engine wrote it in its own way |
 | `when.month_link` | what may stand between a day and its month; `joined` is written into the month (7 ليونيو) |
 | `units.whole_price` | words behind "a thousand riyals and five hundred riyals" that tell that it is one price |

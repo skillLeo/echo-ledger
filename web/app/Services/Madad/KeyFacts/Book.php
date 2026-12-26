@@ -336,7 +336,7 @@ final class Book
             'change_to' => $folded($m['change_it']['to']),
             'change_for' => $folded($m['change_it']['for']), // غيّر لي, "change it for me"
             'price_before' => $folded($u['late_money']['price_before']),
-            'price_between' => $folded($u['late_money']['price_between']),
+            'price_steps' => $folded($u['late_money']['price_steps']), // what may stand between a price word and the ones of its number
             'reply_no' => $folded($m['reply_no']['words']),
             'reply_then' => $folded($m['reply_no']['then']),
             'only' => $folded($m['maybe_not']['only'][$lang] ?? []),

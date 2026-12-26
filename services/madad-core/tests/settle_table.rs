@@ -157,3 +157,31 @@ fn our_own_side_asks_ear_2_only_when_something_can_be_wrong() {
     assert!(unsure("plan") && !unsure("the"), "a word ear 1 was not sure of counts, a small one does not");
     assert!(asks("हम कल आएंगे", "ur"), "the wrong letters");
 }
+
+/// "We pay on 7 and 20 thousand": a word between the price word and the number may own the 7. Only the words that are named as harmless
+/// leave one clear price. Behind every other one it is never clear, whatever the other ear wrote.
+#[test]
+fn only_a_named_word_may_stand_between_a_price_and_its_ones() {
+    let words: J = serde_json::from_str(include_str!("../data/number_words.json")).unwrap();
+    let list = |key: &str| -> Vec<String> { words["units"]["late_money"][key].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect() };
+    let steps = list("price_steps");
+    assert_eq!(steps, ["حوالي", "لك"], "a new word needs its own rows");
+    let between = list("price_between");
+    assert!(steps.iter().all(|word| between.contains(word)) && between.len() > 60);
+    let more = ["في", "على", "من", "عند", "بعد", "قبل", "يوم", "كل", "on", "in", "from", "کو", "میں", "سے"].map(String::from);
+    for word in between.iter().chain(&more) {
+        let [pieces, whole] = ["7 و20", "27"].map(|number| format!("ندفع {word} {number} ألف درهم مقدم"));
+        for (one, two) in [(&pieces, &pieces), (&pieces, &whole), (&whole, &pieces)] {
+            let s = settle(one, Some(two), "ar", &[], None, None);
+            let is_clear = s.clear.iter().any(|f| f.value == Value::Num(27_000.0));
+            assert_eq!(is_clear, steps.contains(word), "{one} / {two}: {:?}", s.facts);
+            // "On day 7" is a date of its own in both ears, so nothing is left to ask.
+            let is_date = word == "يوم" && one == two && s.clear.iter().any(|f| f.kind == "date" && f.value == Value::Str("7".into()));
+            // A word with letters that only Urdu has makes an Arabic line wait. It is a question or it waits, and no price is clear.
+            let is_silent = s.clear.iter().any(|f| f.kind == "amount");
+            assert_eq!(is_silent, is_clear || is_date, "{one} / {two}: a price in silence: {:?}", s.facts);
+            let is_arabic = !word.chars().any(|c| "ہےکیںگپچ".contains(c));
+            assert_eq!(s.doubts.is_empty() && is_arabic, is_silent, "{one} / {two}: a question: {:?}", s.facts);
+        }
+    }
+}
