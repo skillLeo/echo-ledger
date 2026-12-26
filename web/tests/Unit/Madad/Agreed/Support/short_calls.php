@@ -56,7 +56,7 @@ function shortRead(array $call, array $claimed): array
     ], $found, array_keys($found));
 }
 
-function shortPoints(array $call, bool $lies = false): Points
+function shortCallPoints(array $call, bool $lies = false): Points
 {
     $country = ['SAR' => 'SA', 'PKR' => 'PK', 'AED' => 'AE', 'KWD' => 'KW'][$call['currency']];
 

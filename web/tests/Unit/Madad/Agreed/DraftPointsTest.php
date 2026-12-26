@@ -57,7 +57,7 @@ function sureLines(Points $points): array
 }
 
 it('puts no price on a page that was taken back, was only maybe, or belongs to another time', function (array $call) {
-    $points = shortPoints($call, lies: true);
+    $points = shortCallPoints($call, lies: true);
     $isReal = static fn (array $trap): bool => array_any($call['facts'], static fn (array $fact): bool => $fact['topic'] === $trap['topic'] && $fact['value'] == $trap['value']);
     $through = array_filter($call['traps'], static fn (array $trap): bool => ! $isReal($trap) && pointsFor($points, $trap) !== []);
 
@@ -65,7 +65,7 @@ it('puts no price on a page that was taken back, was only maybe, or belongs to a
 })->with(array_filter(shortCalls(), static fn (array $one): bool => $one[0]['traps'] !== []));
 
 it('calls nothing agreed that the two did not agree', function (array $call) {
-    $points = shortPoints($call, lies: true);
+    $points = shortCallPoints($call, lies: true);
     $isAgreed = static fn (Point $point): bool => array_any($call['facts'], static fn (array $fact): bool => isset($fact['yes']) && in_array($point, pointsFor($points, $fact), true));
     $wrong = array_filter($points->points, static fn (Point $point): bool => $point->needsYes && $point->asks === [] && ! $isAgreed($point));
 
@@ -76,7 +76,7 @@ it('loses no more than five of a hundred of the points that were agreed', functi
     $agreed = 0;
     $missing = [];
     foreach (shortCalls() as $name => [$call]) {
-        $points = shortPoints($call, lies: true);
+        $points = shortCallPoints($call, lies: true);
         foreach (array_filter($call['facts'], static fn (array $fact): bool => isset($fact['yes'])) as $fact) {
             $agreed++;
             if (pointsFor($points, $fact) === []) {
@@ -90,7 +90,7 @@ it('loses no more than five of a hundred of the points that were agreed', functi
 
 it('says of every fact that was read what became of it', function (array $call) {
     $read = shortRead($call, [...$call['facts'], ...$call['traps']]);
-    $points = shortPoints($call, lies: true);
+    $points = shortCallPoints($call, lies: true);
     $there = [...array_map(static fn (Point $point): ?string => $point->factId, $points->points), ...array_map(static fn (LeftOut $one): ?string => $one->factId, $points->leftOut)];
     // Two answers for one thing stand in one point, both to choose from.
     $open = array_sum(array_map(static fn (Point $point): int => in_array(Problem::TwoAnswers, $point->asks, true) ? count($point->options) - 1 : 0, $points->points));
