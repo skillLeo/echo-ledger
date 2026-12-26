@@ -589,23 +589,12 @@ fn a_number_they_refuse_is_no_newer_price() {
     say(&mut checks, &line("me-1", 1_000, "The mobile app is 4,500 riyals."), answer("offer", &[("f1", "t-app")]));
     let then = "No, the website is 4,500 riyals.";
     assert_eq!(cards(&say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"))), ["card card-them-2-1"]);
-    // Nobody has read our line: "would it work?" is an offer too, "is it 4,500 now?" is none.
-    for (ours, stays) in [("Would 4,500 riyals work for you?", true), ("Is it 4,500 riyals for the website now?", false)] {
+    // Our own number, with a plain no. Another number behind a no is what they want now.
+    for (then, is_new) in [("No, 4,500 riyals.", false), ("No, 3,500 riyals.", true)] {
         let mut checks = on_the_screen(false);
-        let (one, _) = slow(&mut checks, "me-1", 2_500, ours);
-        checks.no_look(&one);
-        let then = "No no, 4,500 riyals.";
-        let out = say(&mut checks, &line("them-2", 6_000, then), about_its_price(then, "refuse"));
-        assert_eq!(cards(&out).is_empty(), stays, "{ours} {out:?}");
-    }
-    // Our own number, with a plain no, also when we only asked whether it would do. Another number behind a no is what they want now.
-    for (ours, act) in [("We can do 4,500 riyals for the website.", "offer"), ("Can we meet at 4,500 riyals for the website?", "question"), ("Would 4,500 riyals work for you?", "question")] {
-        for (then, is_new) in [("No, 4,500 riyals.", false), ("No, 3,500 riyals.", true)] {
-            let mut checks = on_the_screen(false);
-            say(&mut checks, &line("me-1", 2_500, ours), website(act));
-            let out = say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"));
-            assert_eq!(!cards(&out).is_empty(), is_new, "{ours} {then} {out:?}");
-        }
+        say(&mut checks, &line("me-1", 2_500, "We can do 4,500 riyals for the website."), website("offer"));
+        let out = say(&mut checks, &line("them-2", 4_000, then), about_its_price(then, "refuse"));
+        assert_eq!(!cards(&out).is_empty(), is_new, "{then} {out:?}");
     }
 }
 
@@ -1163,6 +1152,66 @@ fn a_no_to_a_price_we_only_asked_about_is_no_price_of_theirs() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A plain "No, 4,500" to a number that we only asked for: they refuse our offer, or 4,500 is all that they pay. Nobody knows which, so no
+/// card says 4,500, and the older 4,000 goes in every case. Where we ask for more than it, or ask it back, it is their price.
+#[test]
+fn a_plain_no_to_a_price_we_only_asked_about_takes_the_older_card_away() {
+    let asks = [
+        ("Would 4,500 riyals work for you?", false),
+        ("Can we meet at 4,500 riyals for the website?", false),
+        ("Can you go higher than 4,500 riyals?", false),
+        ("Is 4,500 riyals the most you can pay?", false),
+        ("Is 4,500 riyals your limit?", false),
+        ("Only 4,500 riyals?", false),
+        ("کیا 4,500 ریال آخری قیمت ہے؟", false),
+        ("Can you go above 4,500 riyals?", true),
+        ("Can you pay more than 4,500 riyals?", true),
+        ("ممكن أكثر من 4,500 ريال؟", true),
+        ("Is it 4,500 riyals for the website now?", true),
+    ];
+    for (ours, is_theirs) in asks {
+        for our_way in ["in time", "never"] {
+            for way in ["in time", "late"] {
+                for rule in [false, true] {
+                    let what = format!("{ours} ours {our_way}, theirs {way}, rule {rule}");
+                    let mut checks = on_the_screen(rule);
+                    if our_way == "in time" {
+                        say(&mut checks, &line("me-1", 2_500, ours), website("question"));
+                    } else {
+                        let (one, _) = slow(&mut checks, "me-1", 2_500, ours);
+                        checks.no_look(&one);
+                    }
+                    let then = "No, 4,500 riyals.";
+                    let read = || about_its_price(then, "refuse");
+                    let out = if way == "in time" {
+                        say(&mut checks, &line("them-2", 6_000, then), read())
+                    } else {
+                        let (two, mut out) = slow(&mut checks, "them-2", 6_000, then);
+                        out.extend(comes(&mut checks, &two, read()));
+                        out
+                    };
+                    let last = out.iter().rev().find_map(|one| one.get("card")).map(|card| &card["item"]["vars"]["now"]["value"]);
+                    // While nobody has read our line, 4,500 may be our offer that they take (`takes_our_offer`): said, and no card.
+                    assert_eq!(last, (is_theirs && our_way == "in time").then_some(&json!(4_500)), "{what}: {out:?}");
+                    assert!(last.is_some() || cards(&out) == ["gone card-them-1-1"], "{what}: {out:?}");
+                    assert_eq!(out.iter().any(|one| one.get("said").is_some()), is_theirs, "{what}: {out:?}");
+                }
+            }
+        }
+    }
+}
+
+/// "Is too much" stands behind the parts: they agree to nothing, so nothing is said. What they want nobody knows.
+#[test]
+fn a_refusal_behind_the_parts_agrees_to_nothing() {
+    for then in ["5,000 riyals, half now and half later is too much.", "5,000 riyals, half now and half later, no way.", "5,000 riyals, 50 percent now and the rest on Thursday is impossible.", "5,000 riyals, half now and half later won't work for me."] {
+        for act in ["statement", "refuse"] {
+            let out = say(&mut on_the_screen(false), &line("them-2", 3_000, then), about_its_price(then, act));
+            assert!(!out.iter().any(|one| one.get("said").is_some() || one["gone"]["reason"] == "answered"), "{then} {act}: {out:?}");
         }
     }
 }

@@ -206,14 +206,16 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     let mut befores = places(&[List::RefusedBefore]);
     befores.retain(|word| is_before(word) && !not_theirs.iter().any(|you| you.end == word.start));
     befores.extend(places(&[List::Forget]).into_iter().filter(|word| is_before(word) && !is_kept(word)));
-    let by = if places(&[List::RefusedBehind]).iter().any(is_the_last_word) || !befores.is_empty() {
-        By::TakenBack
+    // "Can you go higher than 4,500?", "No, 4,500": to a number that we only asked for a plain no is never sure.
+    let (by, is_plain) = if places(&[List::RefusedBehind]).iter().any(is_the_last_word) || !befores.is_empty() {
+        (By::TakenBack, true)
     } else if is_too_much {
-        By::TooMuch
-    } else if is_a_no && is_our_number(known, at, fact, topic) {
-        By::No
+        (By::TooMuch, true)
     } else {
-        return None;
+        match our_number(known, at, fact, topic).filter(|_| is_a_no)? {
+            Ours::Said => (By::No, true),
+            Ours::Asked => (By::No, false),
+        }
     };
     // One word more, and it may be anything: "but", "I'll pay it", "if", "that much we can't pay, 4,500". In front of the number only a
     // "no" is sure: with "so now it's" or the name of the thing it is a price first of all.
@@ -225,26 +227,35 @@ pub(crate) fn refused(known: &Known, at: usize, fact: usize) -> Option<Refusal> 
     // "Is it a lot? No.", "زیادہ نہیں": the word itself is taken back.
     let is_turned = (better_price.is_none() && seen.holds_a_question()) || rejected.iter().chain(&judges).any(is_turned_at);
     let is_all = front[..place.start].iter().chain(&behind[place.end..better_price.unwrap_or(count)]).all(|is| *is);
-    Some(Refusal { is_sure: is_all && !is_turned, by })
+    Some(Refusal { is_sure: is_plain && is_all && !is_turned, by })
 }
 
-/// It is our newest number for the same thing. In a line of ours that nobody has read it may be for this one. What we deny is none, and
-/// neither is what we only ask back: "is it 3,500 now?". "Would 4,500 work for you?" offers it.
-fn is_our_number(known: &Known, at: usize, fact: usize, topic: Option<&String>) -> bool {
+/// How we named a number that they refuse.
+enum Ours {
+    Said,
+    /// "Would 4,500 work for you?" offers it, and "is 4,500 the most you can pay?" does not. No code can tell the two apart.
+    Asked,
+}
+
+/// Our newest number for the same thing, when it is this one. In a line of ours that nobody has read it may be for this one. What we deny
+/// is none, and neither is what we only ask back ("is it 3,500 now?") or ask them to go beyond ("can you pay more than 3,500?").
+fn our_number(known: &Known, at: usize, fact: usize, topic: Option<&String>) -> Option<Ours> {
     let number = &known.lines[at].line.facts[fact];
     let ours = |before: &Seen| {
-        let asks_back = |fact: &String| before.line.facts.iter().position(|own| own.id == *fact).is_none_or(|fact| quiet::is_about_what_was_said(before, fact));
+        let is_no_offer = |fact: usize| quiet::is_about_what_was_said(before, fact) || rules::is_a_limit(before, fact);
+        let how = |is_asked: bool| if is_asked { Ours::Asked } else { Ours::Said };
         if before.answer().is_some() {
-            let is_none = |said: &Said| said.asked && said.fact_id.as_ref().is_none_or(asks_back);
-            let mut same = before.said.iter().filter(|said| topic == Some(&said.topic.id) && !is_none(said)).peekable();
+            let its_fact = |said: &Said| before.line.facts.iter().position(|own| Some(&own.id) == said.fact_id.as_ref());
+            let mut same = before.said.iter().filter(|said| topic == Some(&said.topic.id) && !(said.asked && its_fact(said).is_none_or(is_no_offer))).peekable();
             same.peek()?;
-            return Some(same.any(|said| said.value.value == number.value));
+            return Some(same.find(|said| said.value.value == number.value).map(|said| how(said.asked)));
         }
         let denied = before.denied();
-        let is_it = |at: usize, ours: &Fact| ours.kind == number.kind && ours.value == number.value && !denied.contains(&at) && !(before.is_asked(&before.places[at], false) && quiet::is_about_what_was_said(before, at));
-        before.numbers().any(|(at, ours)| is_it(at, ours)).then_some(true)
+        let is_asked = |at: usize| before.is_asked(&before.places[at], false);
+        let mut same = before.numbers().filter(|(at, ours)| ours.kind == number.kind && ours.value == number.value && !denied.contains(at) && !(is_asked(*at) && is_no_offer(*at)));
+        same.next().map(|(at, _)| Some(how(is_asked(at))))
     };
-    known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours) == Some(true)
+    known.lines[..at].iter().rev().filter(|before| before.line.side == Side::Me).find_map(ours).flatten()
 }
 
 /// Whether a percent can be the value of this topic: a payment, something both sides gave a percent to, or what its own name calls a
@@ -277,8 +288,8 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
         let mut percents = seen.numbers().filter(|(other, fact)| *other != at && fact.kind == "percent").map(|(other, _)| between(&seen.places[other], word));
         percents.any(|words| words <= 1 && words < between(place, word))
     };
-    // "5,000 riyals, 50 percent now and the rest on Thursday": they only say how they pay it.
-    let (is_agreed, shares) = (LazyCell::new(is_agreed), LazyCell::new(|| seen.shares_of(at)));
+    // "5,000 riyals, 50 percent now and the rest on Thursday": they only say how they pay it. With "is too much" behind it they say no yes.
+    let (is_agreed, shares) = (LazyCell::new(is_agreed), LazyCell::new(|| if seen.holds(List::Rejected) || seen.holds(List::RefusedBehind) { vec![false; seen.words.len()] } else { seen.shares_of(at) }));
     let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && *is_agreed && ((list == List::Part && is_of_a_percent(word)) || shares[word.start]);
     let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
