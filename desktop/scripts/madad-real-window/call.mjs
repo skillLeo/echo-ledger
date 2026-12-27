@@ -4,6 +4,8 @@
 //
 //   node call.mjs --app <app> --out <folder> [--only headset,held,server] [--minutes 180] [--calls 50] [--today <app>]
 //
+// - second   beside headset, on a Mac and only when it is asked for: the microphone is another sound card than the loudspeaker, and
+//            it is changed twice during the recording
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
@@ -57,7 +59,28 @@ function still(pid, hold, page = false) {
   for (const one of [pid, ...(page ? list("com.apple.WebKit.WebContent") : [])]) run("kill", [hold ? "-STOP" : "-CONT", String(one)]);
 }
 
+/** A second sound card on a Mac, and a voice that only its microphone hears. It is a device like a USB microphone, and the headset
+ *  above is not: that one is put together from others, and a Mac takes no such device into the one the app makes for itself. */
+const SECOND = "BlackHole 16ch";
+let voice = null;
+const microphone = (name) => run("SwitchAudioSource", ["-t", "input", "-s", name]);
+
 const tests = {
+  second: {
+    minutes: 4,
+    words: "a second sound card was the microphone, then the first one for 20 s, then the second again: the recording went on, both sides, right length",
+    signedIn: () => {
+      if (!mac) throw new Error("only on a Mac");
+      voice = spawn("sh", ["-c", 'while :; do say -a "$1" "one two three four five six seven eight nine ten"; done', "sh", SECOND], { stdio: "ignore", detached: true });
+      microphone(SECOND);
+    },
+    events: [
+      [70, "the first microphone", () => microphone("BlackHole 2ch")],
+      [90, "the second microphone", () => microphone(SECOND)]
+    ],
+    // The whole group: the shell and what it says at that moment.
+    over: () => { if (voice) process.kill(-voice.pid, "SIGKILL"); voice = null; }
+  },
   headset: {
     minutes: 4,
     words: "the microphone was pulled out for 20 s and plugged in again: the recording went on, both sides, right length",
@@ -204,6 +227,7 @@ for (const name of options.only.split(",")) {
   } catch (error) {
     result = { result: "not measured", words: `the test itself broke: ${error.message}` };
   }
+  try { tests[name]?.over?.(); } catch { /* It has ended by itself. */ }
   console.log("::endgroup::");
   results.push({ name, ...result });
   console.log(`${result.result === "passed" ? "" : "::error::"}${name}: ${result.result}: ${result.words}`);
