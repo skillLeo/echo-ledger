@@ -4,7 +4,7 @@
 //! (`inputDevice`) while connected, else the default communications capture device. Both request 16 kHz mono f32 with
 //! AUTOCONVERTPCM, event-driven shared mode, and timestamps from GetBuffer's QPC position (100 ns units).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, SyncSender};
@@ -311,7 +311,6 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
         following.opened(id.clone());
     }
 
-    let mut queue: VecDeque<u8> = VecDeque::new();
     let mut last_device_check = Instant::now();
     let mut last_packet = Instant::now();
     let mut delivered = false;
@@ -361,19 +360,12 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
                 }
                 continue;
             }
-            while capture.get_next_packet_size().map_err(|e| e.to_string())?.unwrap_or(0) > 0 {
+            while let Some((samples, info)) = next_packet(&capture).map_err(|e| e.to_string())? {
                 last_packet = Instant::now();
                 if !delivered {
                     delivered = true;
                     news(StreamNews::Delivering);
                 }
-                let start = queue.len();
-                let info = capture.read_from_device_to_deque(&mut queue).map_err(|e| e.to_string())?;
-                if info.flags.silent {
-                    queue.range_mut(start..).for_each(|b| *b = 0); // wasapi does not zero-fill SILENT packets
-                }
-                let bytes: Vec<u8> = queue.drain(..).collect();
-                let samples: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
                 let ts_ns = if info.flags.timestamp_error { None } else { Some(info.timestamp.saturating_mul(100)) };
                 if tx.send(AudioChunk { channel, samples, ts_ns, discontinuity: info.flags.data_discontinuity }).is_err() {
                     return Ok(()); // recorder gone
@@ -384,6 +376,24 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
     })();
     let _ = client.stop_stream();
     result
+}
+
+/// The packet that waits next, as mono samples; none when none waits. wasapi has a second way to read one, into a queue,
+/// and that one ends the app when the device is pulled out while it reads (0.26: an `unwrap` on ReleaseBuffer, which may
+/// answer that the device is gone). This way the answer comes back as an error, and the stream opens again.
+fn next_packet(capture: &wasapi::AudioCaptureClient) -> Result<Option<(Vec<f32>, wasapi::BufferInfo)>, wasapi::WasapiError> {
+    let frames = capture.get_next_packet_size()?.unwrap_or(0) as usize;
+    if frames == 0 {
+        return Ok(None);
+    }
+    // Windows gives the size it said. Were it ever more, there is place for 100 ms, because a packet that does not fit is lost.
+    let mut bytes = vec![0; frames.max(TARGET_RATE as usize / 10) * 4];
+    let (read, info) = capture.read_from_device(&mut bytes)?;
+    let mut samples: Vec<f32> = bytes.as_chunks::<4>().0[..read as usize].iter().map(|b| f32::from_le_bytes(*b)).collect();
+    if info.flags.silent {
+        samples.fill(0.0); // wasapi does not zero-fill SILENT packets
+    }
+    Ok(Some((samples, info)))
 }
 
 /// The active capture endpoints with their friendly names; the default communications device is marked, and
@@ -729,20 +739,13 @@ pub fn app_loopback(pid: u32, stop: &AtomicBool, mut on_samples: impl FnMut(Vec<
     let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
     let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
     client.start_stream().map_err(|e| e.to_string())?;
-    let mut queue: VecDeque<u8> = VecDeque::new();
     let result = (|| -> Result<(), String> {
         while !stop.load(Ordering::SeqCst) {
             if event.wait_for_event(200).is_err() {
                 continue;
             }
-            while capture.get_next_packet_size().map_err(|e| e.to_string())?.unwrap_or(0) > 0 {
-                let start = queue.len();
-                let info = capture.read_from_device_to_deque(&mut queue).map_err(|e| e.to_string())?;
-                if info.flags.silent {
-                    queue.range_mut(start..).for_each(|b| *b = 0);
-                }
-                let bytes: Vec<u8> = queue.drain(..).collect();
-                on_samples(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect());
+            while let Some((samples, _)) = next_packet(&capture).map_err(|e| e.to_string())? {
+                on_samples(samples);
             }
         }
         Ok(())
