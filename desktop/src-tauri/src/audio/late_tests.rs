@@ -3,7 +3,7 @@
 
 use super::devices::{CaptureHost, DeviceLog, Route, Supervisor, watch};
 use super::health::{SystemProblem, SystemSide, SystemVerdict, SystemWatch};
-use super::in_time::{Asked, CLOSES_WITHIN, Came, Door, Openings, ends_within};
+use super::in_time::{Asked, CLOSES_WITHIN, Came, Door, Openings, WayIn, ends_within};
 use super::types::{AudioChunk, BackendKind, CaptureError, NOT_YET};
 use super::*;
 use std::sync::OnceLock;
@@ -17,8 +17,8 @@ const PIECE: u64 = 160;
 
 /// The frame of the computer's one clock now.
 fn frame_now() -> u64 {
-    static SINCE: OnceLock<Instant> = OnceLock::new();
-    1_000_000 + SINCE.get_or_init(Instant::now).elapsed().as_micros() as u64 * 16 / 1_000
+    static BEGUN: OnceLock<Instant> = OnceLock::new();
+    1_000_000 + BEGUN.get_or_init(Instant::now).elapsed().as_micros() as u64 * 16 / 1_000
 }
 
 fn sound(frame: u64) -> f32 {
@@ -38,6 +38,8 @@ struct Computer {
     began: Mutex<[usize; 2]>,
     running: AtomicUsize,
     output: Mutex<String>,
+    /// So long after its opening a stream has its first sound.
+    first_sound_ms: AtomicU64,
     openings: &'static Openings,
 }
 
@@ -58,7 +60,7 @@ fn close(mut playing: Playing) {
 
 impl Computer {
     fn new(mic: Does, both: Does) -> &'static Self {
-        Box::leak(Box::new(Self { does: Mutex::new([mic, both]), began: Mutex::default(), running: AtomicUsize::new(0), output: Mutex::new("speaker".into()), openings: Box::leak(Box::default()) }))
+        Box::leak(Box::new(Self { does: Mutex::new([mic, both]), began: Mutex::default(), running: AtomicUsize::new(0), output: Mutex::new("speaker".into()), first_sound_ms: AtomicU64::new(0), openings: Box::leak(Box::default()) }))
     }
 
     fn now(&self, mic: Does, both: Does) {
@@ -80,13 +82,16 @@ impl Computer {
         self.running.fetch_add(1, Ordering::SeqCst);
         let (recording, waits) = channel::<Sender<AudioChunk>>();
         let (ends, packets, with_tap) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)), asked.with_tap);
-        let (ending, counts) = (ends.clone(), packets.clone());
+        let (ending, counts, first) = (ends.clone(), packets.clone(), frame_now() + self.first_sound_ms.load(Ordering::SeqCst) * 16);
         let thread = std::thread::spawn(move || {
             // As a Mac's stream: it runs from here on, and what it brings waits for its recording.
             let (mut tx, mut kept) = (None, Vec::new());
-            let mut next = frame_now().div_ceil(PIECE) * PIECE;
-            while !ending.load(Ordering::SeqCst) {
+            let mut next = first.div_ceil(PIECE) * PIECE;
+            let mut goes_on = true;
+            while goes_on {
                 std::thread::sleep(Duration::from_millis(2));
+                // Once more after its end, as there: what was captured until then belongs to the recording.
+                goes_on = !ending.load(Ordering::SeqCst);
                 while next + PIECE <= frame_now() {
                     let samples: Vec<f32> = (next..next + PIECE).map(sound).collect();
                     for channel in [Channel::Mic, Channel::System].into_iter().take(1 + usize::from(with_tap)) {
@@ -107,7 +112,7 @@ impl Computer {
     /// The backend of one recording on this computer, as a Mac's is made.
     fn start(&'static self, streams: Streams, tx: Sender<AudioChunk>, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, CaptureError> {
         let (stop, again, failure) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, self.openings, LIMIT);
+        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT);
         let mut host = Host { computer: self, streams, tx, door, stop: stop.clone(), failure: failure.clone() };
         let route = host.want();
         let opened = host.door.open_first(&route, streams, asks, goes_on)?;
@@ -341,6 +346,23 @@ fn an_answer_that_comes_late_brings_the_other_side_at_its_own_moment() {
     assert_eq!(done.capture_notes.iter().filter(|note| note.starts_with("The other side is recorded from 0:0")).count(), 1, "{:?}", done.capture_notes);
 }
 
+/// The device has started, and its first sound takes a moment more: a headset, or a busy computer.
+#[test]
+fn the_microphone_goes_on_until_the_late_stream_has_its_first_sound() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
+    begin(&capture, computer, dir.path()).unwrap();
+    wait_ms(700);
+    computer.first_sound_ms.store(400, Ordering::SeqCst);
+    computer.now(Does::Opens, Does::Opens);
+    wait_ms(250);
+    assert!(failure(&capture).is_some(), "it is still true that the other side is missing");
+    soon("the other side joins", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
+    wait_ms(300);
+    let found = files(&capture.stop().unwrap().unwrap());
+    found.microphone_is_whole();
+    assert!(found.other_side_joins() / 16 >= 1_050, "{}", found.other_side_joins() / 16);
+}
+
 #[test]
 fn a_slow_answer_within_the_limit_is_as_before() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
@@ -500,7 +522,8 @@ fn a_resume_that_hangs_can_be_paused_again_or_stopped() {
             assert!(capture.is_paused() && !resume.is_finished());
             if pauses {
                 quick("the pause", AT_ONCE, || capture.pause().unwrap());
-                assert!(resume.join().unwrap().is_err());
+                let said = resume.join().unwrap().unwrap_err().to_string();
+                assert_eq!(said, "Nothing is paused.", "they pressed it themselves: no word of a computer that does not answer");
                 assert!(capture.is_paused());
                 computer.now(Does::Opens, Does::Opens);
                 soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
@@ -600,4 +623,62 @@ fn a_computer_that_has_not_answered_is_no_missing_permission_and_the_line_goes_w
     watch.look(&waits);
     assert!(matches!(watch.look(&SystemSide { failure: Some("told no".into()), ..waits }), SystemVerdict::Missing(SystemProblem::Failed(_))));
     assert_eq!(watch.warning().unwrap().0, crate::permissions::OtherSide::Permission);
+}
+
+#[test]
+fn a_driver_that_comes_back_after_the_pause_brings_nothing_of_the_pause_into_the_recording() {
+    /// It delivers until it is stopped. Then it hangs, and what it had kept comes when it is let go.
+    struct Hangs {
+        way: WayIn,
+        stop: Arc<AtomicBool>,
+        thread: Vec<JoinHandle<()>>,
+    }
+    impl CaptureBackend for Hangs {
+        fn kind(&self) -> BackendKind {
+            BackendKind::ProcessLoopback
+        }
+        fn stop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            ends_within(self.thread.drain(..), Duration::from_millis(100));
+            self.way.close();
+        }
+    }
+    let begun = Instant::now();
+    let opens = |tx: Sender<AudioChunk>, level: f32, lets_go: Arc<AtomicBool>| {
+        let (way, stop) = (WayIn::new(tx), Arc::new(AtomicBool::new(false)));
+        let sound = move |at: Instant| AudioChunk { channel: Channel::Mic, samples: vec![level; 160], ts_ns: Some((at - begun).as_nanos() as u64), discontinuity: false };
+        let thread = std::thread::spawn({
+            let (way, stop, lets_go) = (way.clone(), stop.clone(), lets_go.clone());
+            move || {
+                while !stop.load(Ordering::SeqCst) {
+                    way.send(sound(Instant::now()));
+                    wait_ms(10);
+                }
+                let kept = Instant::now();
+                while !lets_go.load(Ordering::SeqCst) {
+                    wait_ms(1);
+                }
+                for packet in 0..5 {
+                    way.send(sound(kept + Duration::from_millis(packet * 10)));
+                }
+            }
+        });
+        Ok(Box::new(Hangs { way, stop, thread: vec![thread] }) as Box<dyn CaptureBackend>)
+    };
+    let (dir, capture, lets_go) = (tempfile::tempdir().unwrap(), CaptureController::default(), Arc::new(AtomicBool::new(false)));
+    capture.start_on(dir.path(), RecordingMode::MicNote, "test", None, |_, tx| opens(tx, 0.5, lets_go.clone())).unwrap();
+    wait_ms(200);
+    capture.pause().unwrap();
+    wait_ms(1_500);
+    capture
+        .resume_on(|_, tx| {
+            // The old one comes back in the very moment in which the recording goes on.
+            lets_go.store(true, Ordering::SeqCst);
+            wait_ms(50);
+            opens(tx, 0.25, Arc::new(AtomicBool::new(true)))
+        })
+        .unwrap();
+    wait_ms(200);
+    let done = capture.stop().unwrap().unwrap();
+    assert!((300..900).contains(&done.output.duration_ms), "{} ms: its old clock would have put 1.5 s of silence into the file", done.output.duration_ms);
 }

@@ -103,8 +103,10 @@ mod tests {
     #[tokio::test]
     async fn the_sound_device_fails() {
         let device = crate::audio::types::CaptureError::Device("no default output device".into());
-        assert!(include_str!("../audio/mod.rs").contains("open(streams, tx.clone()).map_err(|e| AppError::Audio(e.to_string()))?;"), "how the start refuses it");
-        not_recorded(AppError::Audio(device.to_string()), "Audio error: audio device error: no default output device").await;
+        assert!(include_str!("../audio/mod.rs").contains("open(streams, tx.clone()).map_err(refused)?;"), "how the start refuses it");
+        not_recorded(crate::audio::refused(device), "Audio error: audio device error: no default output device").await;
+        // It gives no answer, as macOS while a question of it stands on the screen for this or another app (27 December 2026).
+        not_recorded(crate::audio::refused(crate::audio::types::CaptureError::NoAnswer), crate::permissions::NOTHING_OPENED).await;
     }
 
     #[tokio::test]

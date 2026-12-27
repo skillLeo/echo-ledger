@@ -522,7 +522,8 @@ fn door(tap_empty: Arc<AtomicU64>) -> Door<Stream> {
         let opened_at = (!asked.quickly).then(Instant::now);
         unsafe { open_stream(&asked.route, asked.streams, asked.with_tap, tap_empty.clone(), opened_at, wanted) }
     };
-    Door::new(open, close_stream, &OPENINGS, OPENS_WITHIN)
+    // Some rounds, so that the stream it takes the place of has had the same moment.
+    Door::new(open, close_stream, |stream| stream.packets.load(Ordering::Relaxed) >= 3, &OPENINGS, OPENS_WITHIN)
 }
 
 impl MacHost {

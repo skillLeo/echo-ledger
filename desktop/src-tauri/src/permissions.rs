@@ -369,7 +369,7 @@ pub const SYSTEM_NO_SOUND: &str = "Can't hear your computer's sound. Allow Syste
 /// The sentence of a call recording whose other side is not there yet (`audio::health::SystemProblem::NotYet`).
 pub const SYSTEM_NOT_YET: &str = "Only your microphone is recorded. The other person is not recorded yet.";
 /// Why a recording did not begin: the computer did not open its sound in time (`audio::in_time`).
-pub const NOTHING_OPENED: &str = "Nothing is recorded: this computer did not open its sound. If it shows a question on the screen, answer it, then start again.";
+pub const NOTHING_OPENED: &str = "Nothing is recorded: this computer did not open its sound. A question from it may be waiting, perhaps behind another window or for another app. Answer it, then start again.";
 /// The same once trying again did not help: macOS applies it when EchoLedger opens again.
 pub const SYSTEM_NOT_RECORDED_REOPEN: &str = "The other side still isn't being recorded. Allow System Audio Recording for EchoLedger, then quit and reopen EchoLedger.";
 

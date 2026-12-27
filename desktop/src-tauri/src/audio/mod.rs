@@ -157,7 +157,7 @@ pub fn is_resume_marker(chunk: &AudioChunk) -> bool {
 /// Sent the same way when the person switches the voice of `side` off or on: what was said before it stands before it in
 /// the channel. By the moment of the press a recorder that is behind would give away what was said while the voice was off.
 pub fn quiet_marker(side: Channel, quiet: bool) -> AudioChunk {
-    let pressed_ns = SystemClock.read().awake_ns.min(PRESSED - 2);
+    let pressed_ns = SystemClock.read().awake_ns.min(PRESSED - 3);
     AudioChunk { channel: side, samples: Vec::new(), ts_ns: Some(PRESSED + pressed_ns), discontinuity: quiet }
 }
 
@@ -167,7 +167,7 @@ const PRESSED: u64 = 1 << 63;
 
 /// The side of a [`quiet_marker`], whether its voice is off from there on, and when that was pressed (time awake).
 pub fn quiet_from(chunk: &AudioChunk) -> Option<(Channel, bool, u64)> {
-    let pressed_ns = chunk.ts_ns.filter(|ts| chunk.samples.is_empty() && *ts != u64::MAX)?.checked_sub(PRESSED)?;
+    let pressed_ns = chunk.ts_ns.filter(|ts| chunk.samples.is_empty() && *ts != u64::MAX && !is_end_marker(chunk))?.checked_sub(PRESSED)?;
     Some((chunk.channel, chunk.discontinuity, pressed_ns))
 }
 
@@ -182,7 +182,7 @@ pub fn is_end_marker(chunk: &AudioChunk) -> bool {
 }
 
 /// What the person reads when the devices did not open.
-fn refused(error: types::CaptureError) -> AppError {
+pub(crate) fn refused(error: types::CaptureError) -> AppError {
     match error {
         types::CaptureError::NoAnswer => AppError::Message(crate::words::tr(crate::permissions::NOTHING_OPENED)),
         error => AppError::Audio(error.to_string()),
@@ -603,8 +603,7 @@ impl CaptureController {
     pub fn pause(&self) -> AppResult<()> {
         let mut guard = self.lock();
         let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is recording."))?;
-        // A resume that still opens the devices ends with it.
-        self.ends.fetch_add(1, Ordering::SeqCst);
+        self.end_opening(); // a resume that still opens the devices ends with it
         let Some(mut backend) = active.backend.take() else { return Ok(()) };
         backend.stop(); // joins the capture threads: every captured packet is in the channel now
         drop(backend);
@@ -614,6 +613,11 @@ impl CaptureController {
         active.clock.pause(now);
         *active.link.levels.lock().unwrap_or_else(|p| p.into_inner()) = [0.0, 0.0];
         Ok(())
+    }
+
+    /// Ends a start or a resume that still opens the devices: what it opens is closed and records nothing.
+    pub fn end_opening(&self) {
+        self.ends.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Resumes a paused recording on fresh devices. The recorder is told first, so the new backend's first packet is
@@ -661,7 +665,7 @@ impl CaptureController {
             Err(e) => {
                 // Back to "paused" for the recorder too: nothing may be written until a resume succeeds.
                 let _ = active.keepalive.send(pause_marker());
-                Err(refused(e))
+                Err(if is_wanted { refused(e) } else { nothing() })
             }
         }
     }
@@ -743,7 +747,7 @@ impl CaptureController {
     pub fn detach(&self) -> Option<Stopping> {
         let active = {
             let mut guard = self.lock();
-            self.ends.fetch_add(1, Ordering::SeqCst); // a start or a resume that still opens the devices ends with it
+            self.end_opening(); // a start or a resume that still opens the devices ends with it
             guard.take()?
         };
         let Active { info, backend, keepalive, thread, notes, capture_notes, joined, .. } = active;
