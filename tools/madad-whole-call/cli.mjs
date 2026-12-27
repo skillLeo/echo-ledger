@@ -41,7 +41,7 @@ const PRETENDS_BESIDE_REAL = [
 const AT_ONCE = 4;
 
 /** Where the key of each company comes from: `el-secret --env` puts it there, and it leaves this program's settings at once. */
-const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY', anthropic: 'MADAD_CLAUDE_TEST_KEY' };
+const KEY_IN = { soniox: 'SONIOX_TEST_KEY', assemblyai: 'ASSEMBLYAI_TEST_KEY', groq: 'GROQ_TEST_KEY', anthropic: 'MADAD_CLAUDE_TEST_KEY', openai: 'MADAD_OPENAI_TEST_KEY' };
 const MOST_USD = '0.50';
 
 const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai,groq]
@@ -49,7 +49,8 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   run        plays the calls and says what came of them; exit code 0 when all of it is right
   start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
              --real soniox,groq,anthropic the keys come on standard input, a line for each company: soniox=<key>. Without
-             "anthropic" the checking model pretends. AssemblyAI (soniox,assemblyai,groq,anthropic) hears a line again only with
+             "anthropic" the checking model pretends, and only with ",openai" behind it a model of OpenAI translates every line.
+             AssemblyAI (soniox,assemblyai,groq,anthropic) hears a line again only with
              one of these two, and Groq is behind it then:
                --voices computer            only "play" speaks there, and nobody can sign in
                --assemblyai-may-hear-me     a person speaks, who has said yes, and training is switched off at AssemblyAI

@@ -60,7 +60,8 @@ async fn run(settings: Settings, port: u16) -> Result<(), Box<dyn Error>> {
     let ears = Arc::new(SecondEars::made_by(file.ears.clone(), file.again.clone(), Box::new(make), Box::new(make_judge)));
     let models = format!("http://127.0.0.1:{port}");
     let checks = Arc::new(Kit::at(&models, config.clone(), Arc::new(LogCosts)));
-    let translator = Arc::new(Translator::at(&models, config.clone(), Arc::new(LogCosts)));
+    // Whether every line is translated is only the server's word here (MADAD_TRANSLATES): the relay of our customers is not built for it.
+    let translator = Arc::new(Translator::at(&models, config.clone(), Arc::new(LogCosts)).with_every_line(&models));
     state.calls = Calls::with_models(config, settings.token_issuer, ears, checks, translator);
     state.calls.fetch_keys(server.clone());
     state.calls.for_website(&url);

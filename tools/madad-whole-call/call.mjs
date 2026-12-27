@@ -19,6 +19,8 @@ const PRESSED_AFTER_MS = 2_000;
 
 /** The checking model at tools/madad-pretend-engines. */
 export const MODEL = 'claude-messages';
+/** And the one that translates every line, when the server names it (MADAD_TRANSLATES). */
+export const EVERY_LINE = 'gpt-6-luna';
 /** The engines that hear a line again, when the call names none: the one we have a key for. */
 const EARS = ['groq-whisper'];
 /** Asked about more of the call an engine gets 1.5 s more on both sides; the usual clip has 0.3 s (services/madad-engines). */
@@ -35,15 +37,17 @@ export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see
 
 /**
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
- * round after the other: they sound the same each time, and their place tells them apart.
+ * round after the other: they sound the same each time, and their place tells them apart. With `openai` a model of OpenAI
+ * translates every finished line, and that is what it writes of one.
  */
-export function readCall(name, { rounds, grant_s, ends_ms } = {}) {
+export function readCall(name, { rounds, grant_s, ends_ms, openai } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
   call.rounds = rounds ?? call.rounds ?? 1;
   if (grant_s !== undefined) call.grant_s = grant_s;
   if (ends_ms !== undefined) call.ends_ms = ends_ms;
   let at = call.starts_ms;
   call.name = name;
+  call.openai = openai;
   call.ears ??= EARS;
   // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
   const tones = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices);
@@ -120,7 +124,8 @@ export function answersOf(call) {
     });
     return Array.from({ length: most - least + 1 }, (_, i) => [...own, { text: other ?? text }].map((row) => ({ ...row, clip: least + i }))).flat();
   });
-  return [...live, ...again, ...looksOf(call)];
+  const every = call.openai ? tones.filter((line) => line.translated).map((line) => ({ engine: EVERY_LINE, asks: `<line>\n${line.text}\n</line>`, writes: call.openai(line) })) : [];
+  return [...live, ...again, ...looksOf(call), ...every];
 }
 
 /** The line a clip of an engine is, by its loudness; undefined when it is none of them. */

@@ -262,6 +262,22 @@ test('a question that is given up is given up at the company too, and counts as 
   assert.ok(way.usd() >= (300 * 0.5) / 1e6, `${way.usd()}`);
 });
 
+test('OpenAI is let through for the one model that translates every line, and for nothing else', async () => {
+  const usage = { input_tokens: 1_000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 40, total_tokens: 1_040 };
+  await open({ keys: { ...MODEL_KEYS, openai: 'test-openai-behind-the-way-out' }, ask: await company((response) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ status: 'completed', output: [], usage }))) });
+  const line = (more = {}) => ({ body: JSON.stringify({ model: 'gpt-6-luna', input: '<line>\nThat is fine for us.\n</line>', max_output_tokens: 240, store: false, ...more }), key: MADE_UP, headers: { 'content-type': 'application/json' } });
+  // The question that opens the connection before the first line.
+  assert.equal((await send('GET', '/v1/models/gpt-6-luna', { key: MADE_UP })).status, 200);
+  assert.equal(way.usd(), 0);
+  assert.equal((await send('POST', '/v1/responses', line())).status, 200);
+  assert.deepEqual(asked.map(({ host, path, headers }) => [host, path, headers.authorization]), [['api.openai.com', '/v1/models/gpt-6-luna', 'Bearer test-openai-behind-the-way-out'], ['api.openai.com', '/v1/responses', 'Bearer test-openai-behind-the-way-out']]);
+  assert.ok(Math.abs(way.usd() - (1_000 * 0.1 + 40 * 0.5) / 1e6) < 1e-12, `${way.usd()}`);
+  assert.ok(!JSON.stringify(way.asked).includes('fine for us'));
+  // Another model, and a question that may become as long as it likes, stay here.
+  for (const more of [{ model: 'gpt-6.3-astra' }, { max_output_tokens: undefined }]) assert.equal((await send('POST', '/v1/responses', line(more))).status, 400);
+  assert.equal(asked.length, 2);
+});
+
 test('the money stops the model before it is asked, and a no of the company costs nothing', async () => {
   await open({ keys: MODEL_KEYS, most_usd: 0.01, ask: await company((response) => response.writeHead(529, { 'content-type': 'application/json', 'retry-after': '2' }).end('{"type":"error"}')) });
   // A thousand tokens of the largest model may cost two cents.
@@ -407,7 +423,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.openai.com', 'api.openai.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {
@@ -446,6 +462,6 @@ test('a company that does not answer, and a start that says too little', async (
   await open({ ask: at(port) });
   const { status, text } = await send('POST', '/v1/transcribe', clip());
   assert.deepEqual([status, Object.values(KEYS).some((key) => text.includes(key))], [502, false]);
-  await assert.rejects(WayOut.start({ keys: { openai: 'test' }, pretend: near.port, most_usd: 1 }), /no way out to openai/);
+  await assert.rejects(WayOut.start({ keys: { nobody: 'test' }, pretend: near.port, most_usd: 1 }), /no way out to nobody/);
   for (const most_usd of [undefined, 0, NaN]) await assert.rejects(WayOut.start({ keys: KEYS, pretend: near.port, most_usd }), /how much/);
 });

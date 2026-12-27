@@ -46,6 +46,13 @@ export const COMPANIES = {
     key: (key) => key,
     models: { 'claude-haiku-5-5': { in: 0.1, out: 0.5, long: 5 }, 'claude-sonnet-5-5': { in: 2, out: 10 }, 'claude-sonnet-5-6': { in: 2, out: 10 }, 'claude-opus-5-5': { in: 4, out: 20 } },
   },
+  // Only for the model that translates every line. The question about the model itself is free: it opens the connection.
+  openai: {
+    routes: { 'POST /v1/responses': { host: 'api.openai.com', by_token: true }, 'GET /v1/models/gpt-6-luna': { host: 'api.openai.com' } },
+    key: (key) => `Bearer ${key}`,
+    usd_an_hour: 0,
+    models: { 'gpt-6-luna': { in: 0.1, out: 0.5 } },
+  },
 };
 /** Nobody can say more than this for one call: a slip of the hand must not cost much. An hour costs about 0.70, and the guard counts more. */
 export const mostUsdOf = ({ duration_ms }) => Math.max(2, (1.2 * duration_ms) / HOUR_MS);
@@ -65,11 +72,12 @@ const [PLAYS, GROQ] = ['POST /way-out/plays', 'GET /way-out/groq'];
 
 /**
  * The live ear and one that hears a line again, or both of them, AssemblyAI first: with one ear alone it is no whole call.
- * Behind them the checking model, which also translates and writes sentences; without it a pretended one answers.
+ * Behind them the checking model, which also translates and writes sentences; without it a pretended one answers. And behind
+ * that OpenAI, when one of its models shall translate every finished line.
  */
 export function companiesOf(real) {
   const ears = [...SECOND_EARS, SECOND_EARS.join()];
-  if (!ears.some((again) => [`soniox,${again}`, `soniox,${again},anthropic`].includes(real))) throw new Error(`--real is ${ears.map((one) => `soniox,${one}`).join(' or ')}, and behind it ",anthropic" for the real checking model: one ear is not a whole call, and nobody else is let through`);
+  if (!ears.some((again) => [`soniox,${again}`, `soniox,${again},anthropic`, `soniox,${again},anthropic,openai`].includes(real))) throw new Error(`--real is ${ears.map((one) => `soniox,${one}`).join(' or ')}, and behind it ",anthropic" for the real checking model, and then ",openai" for the model that translates every line: one ear is not a whole call, and nobody else is let through`);
   return real.split(',');
 }
 
@@ -276,12 +284,13 @@ export class WayOut {
     try { asks = JSON.parse(body); } catch { /* It is refused below. */ }
     const { models } = COMPANIES[place.company];
     const price = Object.hasOwn(models, asks?.model) && models[asks.model];
-    if (!price || !(Number.isInteger(asks.max_tokens) && asks.max_tokens > 0)) return this.#refuse(answer, 400, 'a model whose price is known, and a number for max_tokens');
+    const most_tokens = asks?.max_tokens ?? asks?.max_output_tokens;
+    if (!price || !(Number.isInteger(most_tokens) && most_tokens > 0)) return this.#refuse(answer, 400, 'a model whose price is known, and a number for max_tokens');
     // A faster answer costs twice as much. A token has about two bytes or more, also in Arabic and Urdu.
     const times = asks.speed === 'fast' ? 2 : 1;
     const searches = (asks.tools ?? []).reduce((sum, { type, max_uses = 5 }) => sum + (/^web_search/.test(type) ? max_uses : 0), 0);
     const costs = (usage) => times * usdOf(price, usage);
-    const most = costs({ cache_creation_input_tokens: Math.ceil(body.length / 2), output_tokens: asks.max_tokens, server_tool_use: { web_search_requests: searches } });
+    const most = costs({ cache_creation_input_tokens: Math.ceil(body.length / 2), output_tokens: most_tokens, server_tool_use: { web_search_requests: searches } });
     if (this.usd() + most > this.most_usd) return this.#refuse(answer, 402, `the ${this.most_usd} dollars of this run are used up`);
     if (this.#usdOf(this.asked.filter(({ model }) => model)) + most > this.most_usd * FOR_MODELS) return this.#refuse(answer, 402, 'what the models may cost in this run is used up');
 
@@ -321,7 +330,7 @@ export class WayOut {
           const { usage, ended: is_whole } = usedIn(Buffer.concat(parts).toString('utf8'));
           if (came.statusCode < 300 && came.complete && is_whole) row.usd = costs(usage);
           // Given up on its way: what it was asked with is known, and the answer may have become as long as it was allowed.
-          else if (came.statusCode < 300 && usage?.input_tokens !== undefined) row.usd = Math.min(most, costs({ ...usage, output_tokens: asks.max_tokens, server_tool_use: { web_search_requests: searches } }));
+          else if (came.statusCode < 300 && usage?.input_tokens !== undefined) row.usd = Math.min(most, costs({ ...usage, output_tokens: most_tokens, server_tool_use: { web_search_requests: searches } }));
           if (came.complete) answer.end(); else answer.destroy();
           done();
         });

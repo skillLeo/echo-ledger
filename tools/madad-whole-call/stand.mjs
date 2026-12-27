@@ -27,7 +27,7 @@ const ENDS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 const STANDS_WITHIN_MS = 120_000;
 const ENDS_WITHIN_MS = 25_000;
 /** Who may get what an app sends. AssemblyAI only when somebody has said who speaks (`whoSpeaks`). */
-const FOR_AN_APP = ['soniox', 'groq', 'anthropic'];
+const FOR_AN_APP = ['soniox', 'groq', 'anthropic', 'openai'];
 /** `computer`: nobody signs in, and only `play` speaks. `person`: whoever speaks has said yes to AssemblyAI. */
 const SPEAKS = ['computer', 'person'];
 /** So often the keeper writes down what has gone out to real companies. */
