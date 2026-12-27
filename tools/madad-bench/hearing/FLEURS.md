@@ -50,14 +50,15 @@ sentence of FLEURS (dev and test) with a number that is in no other call makes a
 recording that fits its text). Chosen from the text alone, before an
 engine heard one of them. It has only sentences with numbers, so its wrong words say nothing about usual speech. What decides was written down before, too:
 
-- words: all 200, and the 117 whose answers nobody had read, must say the same;
+- words: all 200, and the 117 whose answers nobody had read, must say the same. The 117 are Urdu only: 83 Urdu sentences had been read. In Arabic all 200 count in both tables, and
+  Whisper's answers to four of them had been read before the freeze (F-ar-1730, 1748, 1835, 1976), so nobody may write that Arabic was untouched;
 - numbers: all 200, and this extra set, must say the same.
 
 **Added after the first answers were read** (27 December, 23:25). The ten rules above stay as they are, and so does the table that they make. Beside it `fleurs_count.py` can make a
 second table that says "milder rules" over its numbers:
 
 - `--after digits`: "2" for "دو" and "11واں" for "گیارہواں" are right. The ruler takes a small number word for no number at all, so an engine that writes digits was punished for a
-  number that nobody said. Only the same number at the same place, and nothing inside of a fact.
+  number that nobody said. Only the same number at the same place, and nothing inside of a fact. It is mild in both ways: "2" for "the second" and "2nd" for "two" count as right too.
 - `--after join`: Arabic numbers that an engine wrote in parts are joined first. No app does this today.
 - `--without ids.txt`: the same table without the sentences whose answers somebody had read before this count was frozen. An answer to "which engine" counts only when both tables
   say the same.

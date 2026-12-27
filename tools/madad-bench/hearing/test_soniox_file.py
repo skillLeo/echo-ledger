@@ -25,9 +25,9 @@ PIECES = [("We", 500), (" pay", 600), (" Fif", 700), ("teen", 800), (" dir", 900
 class Pretend(ThreadingHTTPServer):
     """seen: (method, path, headers, body). answers: what the job says each time somebody asks; the last one stays."""
 
-    def __init__(self, answers=("queued", "processing", "completed"), status: int = 200, no_delete: bool = False):
+    def __init__(self, answers=("queued", "processing", "completed"), status: int = 200, no_delete: bool = False, empty: bool = False):
         super().__init__(("127.0.0.1", 0), Answers)
-        self.seen, self.answers, self.status, self.no_delete, self.wanted = [], list(answers), status, no_delete, None
+        self.seen, self.answers, self.status, self.no_delete, self.empty, self.wanted = [], list(answers), status, no_delete, empty, None
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
         threading.Thread(target=self.serve_forever, args=(0.01,), daemon=True).start()
 
@@ -58,6 +58,8 @@ class Answers(BaseHTTPRequestHandler):
         if self.path == "/v1/transcriptions/job1":
             now = s.answers.pop(0) if len(s.answers) > 1 else s.answers[0]
             return self.say(200, {"status": now, "error_message": "We pay" if now == "error" else None})
+        if self.path == "/v1/transcriptions/job1/transcript" and s.empty:
+            return self.say(200, {"id": "job1", "text": "all of it"})
         if self.path == "/v1/transcriptions/job1/transcript":
             return self.say(200, {"id": "job1", "text": "all of it", "tokens": [{"text": t, "start_ms": at, "end_ms": at + 90, "confidence": 0.9} for t, at in PIECES]})
         self.say(404, {})
@@ -131,6 +133,14 @@ class SonioxForFiles(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertIsNotNone(kept)
         self.assertIn("not deleted", said)
+
+    def test_an_answer_without_its_pieces_is_a_mistake_and_the_run_still_says_what_it_cost(self):
+        server = Pretend(empty=True)
+        code, said, kept = self.run_("ar", server)
+        self.assertEqual((code, kept), (1, None))
+        self.assertIn("vendor_error", said)
+        self.assertIn("at most US$", said)
+        self.assertEqual(server.did()[-1], ("DELETE", "/v1/files/file1"))
 
     def test_a_refusal_is_one_word(self):
         code, said, kept = self.run_("ar", Pretend(status=401))

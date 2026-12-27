@@ -46,7 +46,10 @@ class SonioxFile(Finished):
                 time.sleep(finished.EVERY_S)
             if now == "error":
                 raise Failed("vendor_error")
-            return [[None, {"tokens": send("GET", f"{url}/v1/{made[-1]}/transcript", head)["tokens"]}]]
+            pieces = send("GET", f"{url}/v1/{made[-1]}/transcript", head).get("tokens")
+            if not isinstance(pieces, list):
+                raise Failed("vendor_error")
+            return [[None, {"tokens": pieces}]]
         finally:
             for thing in reversed(made):             # an answer that is paid for is not thrown away because the cleaning failed
                 try:
