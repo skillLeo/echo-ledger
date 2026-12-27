@@ -252,6 +252,9 @@ export function afterStops({ mic, system, stops, beside = null, log = [], failur
     // That the other side is silent then is what this test is about; the length and all else count.
     const others = failures.filter((one) => !/^The computer's-sound side was silent in minute /.test(one));
     if (others.length) return failed(words);
+    // The app tells the person after 30 s; it looks every few seconds.
+    const silent = ms(gaps(part(system, stops[0].at, system.length), peaks[1]).reduce((most, { long }) => Math.max(most, long), 0));
+    if (silent >= 40_000 && !log.some((line) => line.includes("the person is told"))) return failed(`the other side was silent for ${Math.round(silent / 1000)} s, and the person was not told: ${words}`);
     return seen.every(({ reached }) => reached) ? passed(words) : unmeasured(`not every stop reached the recording: ${words}`);
   }
   if (seen.some(({ never, back, lost, may }) => never || back > BACK_MS + (listener === "slow" ? 5_000 : 0) || lost > may) || early.some(({ own }) => own) || failures.length) return failed(words);

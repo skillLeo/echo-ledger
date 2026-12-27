@@ -153,7 +153,7 @@ async function measured() {
 /** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
 const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null, rounds: [], lines: [] };
 /** The app's own lines about a stop and its second tap. */
-const SOUND = /stood still|last opening|opened anew|opening the stream again|listener/;
+const SOUND = /stood still|last opening|opened anew|opening the stream again|listener|the person is told|warning about the other side/;
 /** The app waits 3 s from one opening to the next, and longer when it did not help: with more time between them each stop has its own. */
 const halting = [
   ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),

@@ -651,6 +651,7 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         lock(&detect.playing).get(Instant::now(), crate::audio::platform::others_playing)
     });
     if let Some(payload) = lock(&detect.far_side).tick(silent_ms, enabled) {
+        eprintln!("[echoledger] capture: {}", if payload.silent { format!("the other side was silent for {} s while another app played: the person is told", payload.seconds) } else { "the warning about the other side is taken back".into() });
         let _ = app.emit("capture:far_side", payload);
     }
     // The system-side check's "Can't hear your computer's sound" (a Mac): whether the call's own app runs its sound

@@ -185,9 +185,9 @@ test("stops: a hole before any stop is the machine's own only when the recorder 
 
 test("slow and hangs: a second tap that needs five seconds, and one that never answers", () => {
   const RATE = 16_000;
-  const judged = (listener, { mic = [], system = [], log = [`listener 1: its test asks: ${listener}`], ...more } = {}) => afterStops({
+  const judged = (listener, { mic = [], system = [], log = [`listener 1: its test asks: ${listener}`], seconds = 50, ...more } = {}) => afterStops({
     ...Object.fromEntries(Object.entries({ mic, system }).map(([name, without]) => {
-      const side = Int16Array.from({ length: 50 * RATE }, (_, at) => 8_000 * Math.sin((2 * Math.PI * 440 * at) / RATE));
+      const side = Int16Array.from({ length: seconds * RATE }, (_, at) => 8_000 * Math.sin((2 * Math.PI * 440 * at) / RATE));
       for (const [second, long] of [[25.2, 0.3], ...without]) side.fill(0, Math.round(second * RATE), Math.round((second + long) * RATE));
       return [name, side];
     })), stops: [{ at: 25 * RATE, ms: 301, stood: 301 }], log, listener, ...more
@@ -204,6 +204,10 @@ test("slow and hangs: a second tap that needs five seconds, and one that never a
   assert.equal(judged("hangs", { ...gone, failures: [...gone.failures, "The microphone side was silent in minute 3 (-120 dB over the last 10 s)."] }).result, "FAILED");
   assert.equal(judged("hangs", { ...gone, failures: ["The recording says it is 299 s long; it recorded for 312 s."] }).result, "FAILED");
   assert.equal(judged("hangs").result, "not measured", "nothing broke, so nothing is shown");
+  // After 30 s the person is told that the other side is not heard.
+  const longer = { ...gone, seconds: 75, system: [[25.2, 49.8]] };
+  assert.match(judged("hangs", longer).words, /^the other side was silent for 50 s, and the person was not told: /);
+  assert.equal(judged("hangs", { ...longer, log: ["listener 1: its test asks: hangs", "the other side was silent for 30 s while another app played: the person is told"] }).result, "passed");
   for (const how of ["slow", "hangs"]) assert.match(judged(how, { ...gone, log: [] }).words, /^the app's second tap was not held up: /, "an app that does not know the switch");
 });
 
