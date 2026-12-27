@@ -116,6 +116,17 @@ class DictationScreenTest : ScreenTest() {
     }
 
     @Test
+    fun `while the words go in a tap on the microphone starts again, as holding it does`() {
+        val keys = Keys()
+        show { VoiceKeyboard(DictationUi(DictationPhase.Finishing), holdToTalk = false, needsMic = false, keys = keys) }
+
+        compose.onNodeWithText("Inserting…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Start dictation").performClick()
+
+        assertEquals(listOf("start"), keys.pressed)
+    }
+
+    @Test
     fun `the editing keys reach the focused field`() {
         val keys = Keys()
         show { VoiceKeyboard(DictationUi(), holdToTalk = false, needsMic = false, keys = keys) }

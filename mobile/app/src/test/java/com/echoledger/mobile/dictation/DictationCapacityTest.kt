@@ -1,5 +1,7 @@
 package com.echoledger.mobile.dictation
 
+import android.content.Intent
+import android.os.Looper
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
@@ -8,6 +10,7 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.keyboardStatus
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -206,34 +209,43 @@ class DictationCapacityTest : AppTest() {
 
     /**
      * A stream of AssemblyAI that hears once [begins] is open: asked to finish it sends [said] as its last turn, if any
-     * sound came, [thinksMs] later, and then its Termination.
+     * sound came, [thinksMs] later, and then its Termination. [heard] counts the sound's bytes; [letGo] is open once the
+     * phone has asked it to finish, or has gone.
      */
-    private fun hearingAssemblyAi(said: String? = null, begins: CountDownLatch = CountDownLatch(0), thinksMs: Long = 0) =
-        MockResponse.Builder().webSocketUpgrade(
-            object : WebSocketListener() {
-                private val heard = AtomicInteger()
-
-                override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
-                    begins.await(20, TimeUnit.SECONDS)
-                    webSocket.send(BEGIN)
-                }
-
-                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    heard.addAndGet(bytes.size)
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    if (!text.contains("Terminate")) return
-                    Thread.sleep(thinksMs)
-                    if (said != null && heard.get() > 0) webSocket.send(turn(said))
-                    webSocket.send("""{"type":"Termination","audio_duration_seconds":1,"session_duration_seconds":1}""")
-                }
-
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    webSocket.close(code, null)
-                }
+    private fun hearingAssemblyAi(
+        said: String? = null,
+        begins: CountDownLatch = CountDownLatch(0),
+        thinksMs: Long = 0,
+        heard: AtomicInteger = AtomicInteger(),
+        letGo: CountDownLatch = CountDownLatch(1)
+    ) = MockResponse.Builder().webSocketUpgrade(
+        object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                begins.await(20, TimeUnit.SECONDS)
+                webSocket.send(BEGIN)
             }
-        ).build()
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                heard.addAndGet(bytes.size)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (!text.contains("Terminate")) return
+                letGo.countDown()
+                Thread.sleep(thinksMs)
+                if (said != null && heard.get() > 0) webSocket.send(turn(said))
+                webSocket.send("""{"type":"Termination","audio_duration_seconds":1,"session_duration_seconds":1}""")
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) {
+                letGo.countDown()
+            }
+        }
+    ).build()
 
     /** A stream of AssemblyAI that hears, says [said] if anything, and whose connection is then lost. */
     private fun lostAssemblyAi(said: String? = null) = MockResponse.Builder().webSocketUpgrade(
@@ -532,6 +544,72 @@ class DictationCapacityTest : AppTest() {
         assertEquals(emptyList<String>(), typed)
         val kept = DictationHistory.of(app).all().map { it.text }
         assertTrue("$kept", kept.single().contains("Send the invoice"))
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    private fun keyboard() = buildService(VoiceKeyboardService::class.java, Intent()).create().get()
+
+    /** [pumpUntil] for the keyboard itself, which waits on the main thread, where a test's clock stands still. */
+    private fun keyboardUntil(what: String, condition: () -> Boolean) = pumpUntil(what) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5))
+        condition()
+    }
+
+    @Test
+    fun `the keyboard destroyed by Android while the last words come keeps them in the history`() {
+        val heard = AtomicInteger()
+        val letGo = CountDownLatch(1)
+        providerGives(hearingAssemblyAi("Send the invoice.", thinksMs = 1_000, heard = heard, letGo = letGo))
+        val keyboard = keyboard()
+
+        keyboard.start()
+        keyboardUntil("some sound at the engine") { heard.get() > 0 }
+        keyboard.finish()
+        keyboardUntil("the engine to be asked for the last words") { letGo.count == 0L }
+        closeService(keyboard)
+
+        keyboardUntil("the words in the history") { DictationHistory.of(app).all().isNotEmpty() }
+        val kept = DictationHistory.of(app).all().map { it.text }
+        assertTrue("$kept", kept.single().contains("Send the invoice"))
+        keyboardUntil("its report") { dictationReports().isNotEmpty() }
+        assertEquals(emptyMap<String, Any>(), com.echoledger.mobile.net.StreamingCheckpoints.of(app).all())
+    }
+
+    @Test
+    fun `the keyboard destroyed by Android before its stream has begun leaves no stream open`() {
+        val begins = CountDownLatch(1)
+        val letGo = CountDownLatch(1)
+        providerGives(hearingAssemblyAi("Send the invoice.", begins, letGo = letGo))
+        val keyboard = keyboard()
+
+        keyboard.start()
+        keyboardUntil("the stream to be asked for") { provider.requestCount == 1 }
+        keyboard.finish()
+        closeService(keyboard)
+        begins.countDown()
+
+        keyboardUntil("the stream to be let go") { letGo.count == 0L }
+        keyboardUntil("its report") { dictationReports().isNotEmpty() }
+        assertEquals(emptyMap<String, Any>(), com.echoledger.mobile.net.StreamingCheckpoints.of(app).all())
+    }
+
+    @Test
+    fun `the plan's refusal that comes after the keyboard closed opens nothing over the other app and says nothing`() {
+        tone()
+        val gate = server.hold()
+        server.on("POST", "/api/stt/token") { _ ->
+            gate.await()
+            FakeServer.json(403, """{"message":"x","code":"feature_not_in_plan","feature":"dictation","lowest_plan":"pro"}""")
+        }
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        pumpUntil("the token to be asked for") { server.requestsTo("POST", "/api/stt/token").isNotEmpty() }
+        session.cancel()
+        gate.open()
+        pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
+
+        assertEquals(null, shadowOf(app).nextStartedActivity)
         assertEquals("Hold the microphone while you speak", session.line())
     }
 
