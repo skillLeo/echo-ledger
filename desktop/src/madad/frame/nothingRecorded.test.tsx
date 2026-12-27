@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MissingPermission, RecordingState } from "../../lib/ipc";
 import { makeRecordingState } from "../../test/fixtures";
-import { Channel, emitEvent, flushAsync, resetTauriMock, respondAll } from "../../test/tauri";
+import { Channel, emitEvent, flushAsync, resetTauriMock, respond, respondAll, respondWith } from "../../test/tauri";
 import { theCall } from "../live/LiveCall";
 import { fastCall } from "../store/testCall";
 import { word } from "../words";
@@ -10,6 +10,12 @@ import { CallFrame, SmallBar } from "./index";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+const broken = vi.hoisted(() => ({ lines: false }));
+vi.mock("../web/Lines", async (original) => {
+  const real = await original<typeof import("../web/Lines")>();
+  return { Lines: (props: Parameters<typeof real.Lines>[0]) => { if (broken.lines) throw new Error("broken"); return real.Lines(props); } };
+});
 
 /** What the core sends of a call when the person has said no to both questions (`permissions::missing_during`). */
 const both: MissingPermission[] = [{ kind: "microphone", sentence: "" }, { kind: "system_audio", sentence: "" }];
@@ -41,6 +47,22 @@ describe("a call of which nothing is recorded, because the app may use neither s
     expect(screen.getByRole("status").textContent).toBe(word("window.closedPaused", "en"));
   });
 
+  it("is known as soon as the bar is there, before the core's next word; an answer that comes late goes over nothing newer", async () => {
+    respond("recording_state", makeRecordingState({ active: true, mode: "call", missing: both }));
+    render(<SmallBar news={{ paused: false, why: "closed" }} onOpen={() => {}} />);
+    await flushAsync();
+    expect(screen.getByRole("status").textContent).toBe(NOTHING);
+    cleanup();
+
+    let answer: (state: RecordingState) => void = () => undefined;
+    respondWith("recording_state", () => new Promise((done) => { answer = done; }));
+    render(<SmallBar news={{ paused: false, why: "closed" }} onOpen={() => {}} />);
+    await flushAsync();
+    await tell({ missing: [] });
+    await act(async () => answer(makeRecordingState({ active: true, mode: "call", missing: both })));
+    expect(screen.getByRole("status").textContent).toMatch(/Recording continues/);
+  });
+
   it("is said only then: one side is enough, silence is recorded too, and a recording in the room has the microphone alone", async () => {
     render(<SmallBar news={{ paused: false, why: "closed" }} onOpen={() => {}} />);
     await flushAsync();
@@ -70,5 +92,21 @@ describe("a call of which nothing is recorded, because the app may use neither s
     expect(document.body.textContent).not.toMatch(/Recording continues|The recording goes on/);
     await tell({ missing: [] });
     expect(lines()).not.toContain(NOTHING);
+  });
+
+  it("goes for the words in place of lines that broke, too: they say how to see them again, and no more", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    broken.lines = true;
+    // The call of the test before still runs: the page has one for as long as it lives.
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />, { onCaughtError: () => undefined });
+    await flushAsync();
+    const inPlace = () => document.querySelector(".mdf-middle")!.textContent;
+    await tell({ missing: [] });
+    expect(inPlace()).toBe(word("window.crashedOften", "en"));
+    await tell({});
+    expect(inPlace()).toBe("Open the window again to see the captions.");
+    expect(document.body.textContent).not.toMatch(/Recording continues|The recording goes on/);
+    broken.lines = false;
+    said.mockRestore();
   });
 });
