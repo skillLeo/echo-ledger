@@ -100,6 +100,13 @@ final class OwnerWords
             }
             $to = $languages[0] === $from ? $languages[1] : $languages[0];
             $text = Said::squeezed($new[$from]);
+            $old = $was[$field] ?? [];
+            // One language was put right, and now both say the same: the other one stays as it is.
+            if (count($old) === 2 && TwoLanguages::differ($old[$from], $from, $old[$to], $to, $people) !== [] && TwoLanguages::differ($text, $from, $old[$to], $to, $people) === []) {
+                $both[$field] = [$from => $text, $to => $old[$to]];
+
+                continue;
+            }
             $other = FixedLines::say($text, $from, $to) ?? self::otherNumber($text, $was[$field] ?? [], $from, $to);
             if ($other !== null && TwoLanguages::differ($text, $from, $other, $to, $people) === []) {
                 $both[$field] = [$from => $text, $to => $other];
@@ -243,7 +250,7 @@ final class OwnerWords
             $isNear => $isAlone && ! ($lang === 'ar' && preg_match('/اليوم\s*$/u', $front.mb_substr($text, $days[0]->start, $days[0]->end - $days[0]->start)) === 1),
             default => $before !== $front && $isAlone,
         };
-        $left = (string) preg_replace('/^[\s,،;؛:]+|[\s,،;؛:]+$/u', '', Said::squeezed($before.' '.$after));
+        $left = (string) preg_replace('/^[\s,،;؛:]+|[\s,،;؛:]+$/u', '', (string) preg_replace('/\s+(?=[.,،;؛:!?؟۔])/u', '', Said::squeezed($before.' '.$after)));
 
         return $isDay && self::days($left, $lang) === [] ? $left : null;
     }

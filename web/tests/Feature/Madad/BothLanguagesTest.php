@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 
 require_once __DIR__.'/Support/check_world.php';
+require_once __DIR__.'/Support/other_words.php';
 
 /*
 | Two languages that say the same (AG-04): the owner changes one of them on "Check" and both change, a line whose languages differ or
@@ -198,7 +199,9 @@ it('keeps a line off the page while its two languages differ, and shows both to 
     checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends 12 photos', 'ar' => $ar], 'date' => '2027-01-05'])->assertStatus(422)->assertSee('The two languages do not say the same.');
     checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة'], 'date' => '2027-01-05'])->assertStatus(303);
     checkNext($w)->assertStatus(303);
-    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2']);
+    // One language was put right: the other one was right already, stays as it is and costs nothing.
+    expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2'])->and(checkMade($w)['points'][0]['text'])->toEqual(['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة'])
+        ->and($this->other->asked)->toBe(0);
 })->with(['another number' => 'إرسال 20 صورة', 'a "not"' => 'عدم إرسال 12 صورة', 'a day' => 'إرسال 12 صورة يوم الخميس']);
 
 it('leaves the question about the price open when the owner writes other words', function (array $line, string $ask) {
@@ -255,6 +258,20 @@ it('asks once how to speak to a person, keeps it for them, and holds a line that
     $another = twoLanguagesWorld($line, 'en,ur');
     $this->actingAs($another['user']);
     expect(twoLanguagesCheck($another)->asksHowToSpeak())->toBeTrue();
+});
+
+it('asks again when words that were written for one person are to go to another one', function () {
+    $w = twoLanguagesWorld(['text' => ['en' => 'You send the photos', 'ur' => 'تصاویر آپ کی طرف سے'], 'who' => 'them'], 'en,ur');
+    checkPress($w, 'speak', '', ['as' => HeOrShe::HER])->assertStatus(303);
+    $this->other->says = ['You send 12 photos' => ['آپ 12 تصاویر بھیجیں گی']];
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'You send 12 photos', 'ur' => 'تصاویر آپ کی طرف سے'], 'date' => '2027-01-05'])->assertStatus(303);
+    expect(checkDid($w)['lines']['l1']['written'])->toBe(['text' => 'ur'])->and(twoLanguagesCheck($w)->page())->not->toBeNull();
+
+    checkPress($w, 'person', '', ['name' => 'Omar Said'])->assertStatus(303);
+    expect(twoLanguagesCheck($w)->asksHowToSpeak())->toBeTrue()->and(twoLanguagesCheck($w)->page())->toBeNull();
+    // What the owner types is theirs, for whomever.
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => '', 'ur' => 'آپ 12 تصویریں بھیجیں گے'], 'date' => '2027-01-05'])->assertStatus(303);
+    expect(twoLanguagesCheck($w)->page())->not->toBeNull();
 });
 
 it('does not ask when the words fit both, and never again after "both"', function () {

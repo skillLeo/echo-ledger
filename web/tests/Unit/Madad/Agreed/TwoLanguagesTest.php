@@ -15,7 +15,7 @@ require_once __DIR__.'/Support/two_language_lines.php';
 
 it('finds every planted difference in 500 lines and holds back no right one', function (string $first, string $second) {
     $dice = new Randomizer(new Xoshiro256StarStar(20270105));
-    $kinds = ['money', 'money', 'percent', 'date', 'time', 'count', 'count', 'person', 'not', 'if', 'limit', 'until', 'unlimited'];
+    $kinds = ['money', 'money', 'percent', 'date', 'time', 'count', 'count', 'person', 'not', 'if', 'limit', 'until', 'unlimited', 'within', 'often', 'refund'];
     [$held, $missed, $planted] = [[], [], array_fill_keys(PLANTED, 0)];
     for ($i = 0; $i < 500; $i++) {
         $line = lineOfPage($dice, $kinds[$i % count($kinds)]);
@@ -36,6 +36,14 @@ it('finds every planted difference in 500 lines and holds back no right one', fu
         ->and(count($held))->toBeLessThanOrEqual(5, implode("\n", $held))
         ->and(array_keys($planted, 0, true))->toBe([]); // each kind was really planted
 })->with([['ar', 'en'], ['ur', 'en'], ['ar', 'ur']]);
+
+it('holds back who does something when nobody knows the word, and never a thing or a client', function () {
+    // It could be a name, so the owner looks at it. No list of all trades: a name that is lost would be worse.
+    expect(TwoLanguages::differ('Contractor pays the fees', 'en', 'المقاول يدفع الرسوم', 'ar'))->toBe(['name']);
+    foreach (['Client pays the fees' => 'العميل يدفع الرسوم', 'Price includes the hosting' => 'السعر يشمل الاستضافة', 'Phone calls' => 'مكالمات هاتفية', 'Logo designs' => 'تصاميم الشعار', 'Kitchen tiles' => 'بلاط المطبخ', 'Work will start on Sunday' => 'يبدأ العمل يوم الأحد'] as $en => $ar) {
+        expect(TwoLanguages::differ($en, 'en', $ar, 'ar'))->toBe([], $en);
+    }
+});
 
 it('takes two lines for the same that say it in their own way', function (string $en, string $lang, string $other) {
     expect(TwoLanguages::differ($en, 'en', $other, $lang))->toBe([])->and(TwoLanguages::differ($other, $lang, $en, 'en'))->toBe([]);
@@ -104,6 +112,23 @@ it('knows a limit from the number, the hour and the day beside it', function (st
     'two that Arabic hides in the word' => ['2 pages in 3 languages', 'ar', 'صفحتان في 3 لغات', '3 صفحات بلغتين'],
     'the same, turned round' => ['3 pages in 2 languages', 'ar', '3 صفحات بلغتين', 'صفحتان في 3 لغات'],
     'a name at the beginning' => ['Sanjay sends the photos', 'ar', 'سانجاي يرسل الصور', 'إرسال الصور'],
+    'within, and after' => ['Pay within 30 days', 'ar', 'الدفع خلال 30 يومًا', 'الدفع بعد 30 يومًا'],
+    'after, and within' => ['Pay after 30 days', 'ur', '30 دن کے بعد ادائیگی', '30 دن کے اندر ادائیگی'],
+    'within, and nothing' => ['Pay within 30 days', 'ar', 'الدفع في غضون 30 يومًا', 'الدفع 30 يومًا'],
+    'days before, and days after' => ['2 days before the event', 'ar', 'قبل المناسبة بيومين', 'بعد المناسبة بيومين'],
+    'days after, and days before' => ['10 days after delivery', 'ur', 'ڈیلیوری کے 10 دن بعد', 'ڈیلیوری سے 10 دن پہلے'],
+    'before something, and after it' => ['Photos before the work starts', 'ar', 'الصور قبل بدء العمل', 'الصور بعد بدء العمل'],
+    'a week, and a month' => ['3 visits a week', 'ar', '3 زيارات في الأسبوع', '3 زيارات في الشهر'],
+    'a month, and a week' => ['12 posts a month', 'ur', 'مہینے میں 12 پوسٹس', 'ہفتے میں 12 پوسٹس'],
+    'each month, and once' => ['3 visits per month', 'ar', '3 زيارات شهريًا', '3 زيارات'],
+    'non-refundable, in Urdu' => ['Non-refundable deposit', 'ur', 'ناقابل واپسی ڈپازٹ', 'قابل واپسی ڈپازٹ'],
+    'refundable, in Urdu' => ['Refundable deposit', 'ur', 'قابل واپسی ڈپازٹ', 'ناقابل واپسی ڈپازٹ'],
+    'a price that starts there' => ['Starting from 500 SAR', 'ar', 'يبدأ من 500 ريال', '500 ريال'],
+    'a price that starts there, in Urdu' => ['Starting from 500 SAR', 'ur', '500 ریال سے شروع', '500 ریال'],
+    'work that starts on a day' => ['Work starts on Sunday', 'ur', 'کام اتوار سے شروع ہوگا', 'کام اتوار کے بعد شروع ہوگا'],
+    'a name before what they do' => ['Priya checks the design', 'ar', 'بريا تراجع التصميم', 'إرسال التصميم'],
+    'a name before what they will do' => ['Priya will send the design', 'ur', 'پریا ڈیزائن بھیجے گی', 'ڈیزائن بھیجنا'],
+    'a name that became somebody' => ['Priya sends the design', 'ar', 'بريا ترسل التصميم', 'العميل يرسل التصميم'],
     'a place on the map' => ['Google Maps listing', 'ar', 'إدراج في خرائط جوجل', 'إدراج في الموقع'],
 ]);
 

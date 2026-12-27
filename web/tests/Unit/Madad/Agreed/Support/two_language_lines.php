@@ -13,7 +13,7 @@ use Random\Randomizer;
 */
 
 /** The other money, day, number and name that a planted line gets. */
-const PLANTED = ['number', 'five and fifty', 'three and thirty', 'money', 'other money', 'percent', 'day', 'month', 'time', 'name', 'name left out', 'not', 'not added', 'if', 'maybe', 'limit', 'limit left out', 'from and until', 'until left out', 'limited', 'turned digits'];
+const PLANTED = ['number', 'five and fifty', 'three and thirty', 'money', 'other money', 'percent', 'day', 'month', 'time', 'name', 'name left out', 'not', 'not added', 'if', 'maybe', 'limit', 'limit left out', 'from and until', 'until left out', 'limited', 'within and after', 'within left out', 'week and month', 'refundable', 'turned digits'];
 
 const PEOPLE_OF_LINES = [
     ['en' => 'Khalid', 'ar' => 'خالد', 'ur' => 'خالد'], ['en' => 'Hamdan', 'ar' => 'حمدان', 'ur' => 'حمدان'], ['en' => 'Fatima', 'ar' => 'فاطمة', 'ur' => 'فاطمہ'],
@@ -85,6 +85,14 @@ function lineOfPage(Randomizer $dice, string $kind): array
     } elseif ($kind === 'until') {
         $hour = $dice->getInt(1, 11);
         $words = ['en' => "{$words['en']}. Open until {$hour} pm", 'ar' => "{$words['ar']}. مفتوح حتى الساعة {$hour} مساءً", 'ur' => "{$words['ur']}. شام {$hour} بجے تک کھلا"];
+    } elseif ($kind === 'within') {
+        $days = $pick([15, 20, 30, 45, 60, 90]);
+        $words = ['en' => "{$words['en']}. Within {$days} days", 'ar' => "{$words['ar']}. خلال {$days} يومًا", 'ur' => "{$words['ur']}. {$days} دن کے اندر"];
+    } elseif ($kind === 'often') {
+        $times = $pick([3, 4, 8, 12]);
+        $words = ['en' => "{$words['en']}. {$times} times a week", 'ar' => "{$words['ar']}. {$times} مرات في الأسبوع", 'ur' => "{$words['ur']}. ہفتے میں {$times} بار"];
+    } elseif ($kind === 'refund') {
+        $words = ['en' => "{$words['en']}. Non-refundable", 'ar' => "{$words['ar']}. غير قابل للاسترداد", 'ur' => "{$words['ur']}. ناقابل واپسی"];
     } elseif ($kind === 'unlimited') {
         $words = ['en' => "{$words['en']}. Unlimited changes", 'ar' => "{$words['ar']}. تعديلات غير محدودة", 'ur' => "{$words['ur']}. لامحدود تبدیلیاں"];
     } else {
@@ -135,6 +143,10 @@ function plantedLine(array $line, string $what, string $lang): ?string
         'limit left out' => $line['kind'] === 'limit' ? $swap(['en' => ['At least ' => ''], 'ar' => [' على الأقل' => ''], 'ur' => ['کم از کم ' => '']]) : null,
         'from and until' => $line['kind'] === 'until' ? $swap(['en' => ['until' => 'from'], 'ar' => ['حتى' => 'من'], 'ur' => ['بجے تک' => 'بجے سے']]) : null,
         'until left out' => $line['kind'] === 'until' ? $swap(['en' => ['until' => 'at'], 'ar' => ['حتى ' => ''], 'ur' => ['بجے تک' => 'بجے']]) : null,
+        'within and after' => $line['kind'] === 'within' ? $swap(['en' => ['Within' => 'After'], 'ar' => ['خلال' => 'بعد'], 'ur' => ['کے اندر' => 'کے بعد']]) : null,
+        'within left out' => $line['kind'] === 'within' ? $swap(['en' => ['Within ' => ''], 'ar' => ['خلال ' => ''], 'ur' => [' کے اندر' => '']]) : null,
+        'week and month' => $line['kind'] === 'often' ? $swap(['en' => ['week' => 'month'], 'ar' => ['الأسبوع' => 'الشهر'], 'ur' => ['ہفتے' => 'مہینے']]) : null,
+        'refundable' => $line['kind'] === 'refund' ? $swap(['en' => ['Non-refundable' => 'Refundable'], 'ar' => ['غير قابل' => 'قابل'], 'ur' => ['ناقابل' => 'قابل']]) : null,
         'limited' => $line['kind'] === 'unlimited' ? $swap(['en' => ['Unlimited' => 'Limited'], 'ar' => ['غير محدودة' => 'محدودة'], 'ur' => ['لامحدود' => 'محدود']]) : null,
         // Right to left signs around the digits written the other way: "50" for the eye, 05 for every computer.
         'turned digits' => $line['n'] !== null && $line['n'] >= 10 ? str_replace((string) $line['n'], "\u{202E}".strrev((string) $line['n'])."\u{202C}", shownLine($line, $lang)) : null,

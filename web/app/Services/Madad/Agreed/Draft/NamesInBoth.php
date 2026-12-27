@@ -27,8 +27,13 @@ final class NamesInBoth
     /** @var array{latin: array<string, true>, arabic: array<string, true>, ordinary: array<string, true>, called: list<array<string, list<string>>>, no_urdu: array<string, true>}|null */
     private static ?array $lists = null;
 
-    /** What only people do. */
-    private const DOES = '/^(?:sends|pays|brings|delivers|gives|signs|calls|comes|buys|picks|collects|prepares|writes|designs|installs)$/';
+    /** What only people do, and no word for several things: "Phone calls" and "Logo designs" name nobody. */
+    private const DOES = '/^(?:sends|pays|brings|delivers|gives|comes|buys|picks|collects|prepares|writes|installs)$/';
+
+    /** What a thing does too: "Price includes the hosting", "Work will start on Sunday". */
+    private const THING_DOES = '/^(?:be|is|was|has|ha[vs]e?|not|start|begin|end|take|include|cover|cost|need|come|go|open|close|work|run|stay|show|arrive|mean|contain|last|finish|remain|depend)s?$/';
+
+    private const TO_SOMETHING = '/^(?:the|an?|his|her|our|your|my|their|its?|them|us|you|me|all|every|\p{Nd}+)$/u';
 
     /** Who does it without a name. */
     private const SOMEBODY = ['he', 'she', 'it', 'who', 'client', 'customer', 'buyer', 'seller', 'supplier', 'owner', 'tenant', 'landlord', 'worker', 'driver', 'technician', 'designer', 'developer', 'manager', 'accountant', 'lawyer', 'doctor', 'teacher', 'team', 'company', 'firm', 'shop', 'store', 'office', 'factory', 'bank', 'everybody', 'everyone', 'somebody', 'someone', 'nobody', 'each', 'one', 'brother', 'sister', 'father', 'mother', 'son', 'daughter', 'wife', 'husband', 'friend', 'partner'];
@@ -101,7 +106,7 @@ final class NamesInBoth
             }
             $isFirst = $at === 0 || preg_match('/[.!?:;،۔؟؛\n]/u', $word->gap) === 1;
             // "Sanjay sends the photos": who does something is somebody, also at the beginning.
-            $isWho = $lang === 'en' && preg_match(self::DOES, $words[$at + 1]->text ?? '') === 1 && preg_match('/^\p{Lu}\p{Ll}/u', $word->text) === 1 && ! isset(self::lists()['ordinary'][$word->word]) && ! in_array($word->word, self::SOMEBODY, true);
+            $isWho = $lang === 'en' && self::isDoing($words, $at + 1) && preg_match('/^\p{Lu}\p{Ll}/u', $word->text) === 1 && ! isset(self::lists()['ordinary'][$word->word]) && ! in_array($word->word, self::SOMEBODY, true);
             $isShort = preg_match(self::SHORT, $word->text) === 1;
             $isName = match (true) {
                 preg_match('/^\p{L}/u', $word->text) !== 1 || in_array($word->word, self::NO_NAME, true) => false,
@@ -115,6 +120,24 @@ final class NamesInBoth
         }
 
         return $names;
+    }
+
+    /**
+     * Whether somebody does something there: "sends", "checks the design", "will send". Who it is stands in front, and a word that nobody
+     * knows is taken for a name: the other language must have it too, or the owner looks at the line.
+     *
+     * @param  list<Token>  $words
+     */
+    private static function isDoing(array $words, int $at): bool
+    {
+        [$verb, $next] = [$words[$at]->text ?? '', $words[$at + 1]->text ?? ''];
+        $isOne = trim($words[$at + 1]->gap ?? '.') === ''; // "Two languages, 80 pages" is no sentence
+
+        return trim($words[$at]->gap ?? '.') === '' && match (true) {
+            preg_match(self::DOES, $verb) === 1 => true,
+            preg_match('/^(?:will|must|shall|should|can)$/', $verb) === 1 => preg_match('/^\p{Ll}+$/u', $next) === 1 && preg_match(self::THING_DOES, $next) !== 1,
+            default => preg_match('/^\p{Ll}+[^s\P{Ll}]s$/u', $verb) === 1 && preg_match(self::THING_DOES, $verb) !== 1 && $isOne && preg_match(self::TO_SOMETHING, $next) === 1,
+        };
     }
 
     /**

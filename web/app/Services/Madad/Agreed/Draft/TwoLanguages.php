@@ -41,7 +41,7 @@ final class TwoLanguages
         ],
         'ur' => [
             '/(?<!\p{L})سے\s+زیادہ\s+نہیں(?!\p{L})/u' => 'زیادہ سے زیادہ', '/(?<!\p{L})سے\s+کم\s+نہیں(?!\p{L})/u' => 'کم از کم',
-            '/(?<!\p{L})(?:لا(?=محدود)|(?:عدم|ممنوع|منع)(?!\p{L})|غیر(?!\p{L}|\s+ملکی)|ان\s?(?=لی?می?ٹڈ))/u' => 'نہیں ',
+            '/(?<!\p{L})(?:لا(?=محدود)|نا(?=قابل|مکمل|منظور|کافی|درست|جائز|ممکن|موجود)|(?:عدم|ممنوع|منع)(?!\p{L})|غیر(?!\p{L}|\s+ملکی)|ان\s?(?=لی?می?ٹڈ))/u' => 'نہیں ',
         ],
     ];
 
@@ -135,9 +135,11 @@ final class TwoLanguages
         }
         [$first, $second] = [self::plain($first, $firstLang), self::plain($second, $secondLang)];
         $different = [];
+        [$often, $otherOften] = [HowOften::of($first, $firstLang), HowOften::of($second, $secondLang)];
         foreach (KeyFacts::compare($first, $second, $firstLang, $secondLang) as $doubt) {
             // The last word of یہ قیمت میں شامل نہیں is an answer for the reader, so the "not" is looked for below.
-            if ($doubt->kind !== 'not' && ! self::isNoDay($doubt, $first, $firstLang, $second, $secondLang)) {
+            $isOften = $doubt->kind === 'per' && $often !== [] && $often === $otherOften;
+            if ($doubt->kind !== 'not' && ! $isOften && ! self::isNoDay($doubt, $first, $firstLang, $second, $secondLang)) {
                 $different[] = $doubt->kind;
             }
         }
@@ -152,6 +154,9 @@ final class TwoLanguages
             if ($says($first, $firstLang) !== $says($second, $secondLang)) {
                 $different[] = $word;
             }
+        }
+        if ($often !== $otherOften) {
+            $different[] = 'per';
         }
         if (Bounds::differ($first, $firstLang, $second, $secondLang)) {
             $different[] = 'limit';

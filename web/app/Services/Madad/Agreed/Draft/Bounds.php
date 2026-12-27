@@ -28,9 +28,26 @@ final class Bounds
     /** "9 am to 11 pm" is both, in whatever words. */
     private const RANGE = '/^\s*(?:to|till|until|through|and|-|–|—|و?إلى|و?الى|حتى|لين|لحد|لغاية|بجے\s+سے|سے|تا)\s*(?:the|الساعة|يوم|صبح|شام|رات|دوپہر)?\s*$/ui';
 
-    private const LEAST = ['en' => '/\b(?:at least|minimum|min|more than|over(?=\s*\p{Nd})|or more|starting from)\b/ui',
-        'ar' => '/(?<!\p{L})(?:(?:على|ع)\s*ال[أا]قل|[أا]قل شيء?|(?:[كب]|ال)?حد\s*(?:ال)?[أا]دنى|الحد الأدنى|[أا]كثر من|فوق(?=\s*\p{Nd})|[أا]و [أا]كثر|و[أا]كثر)(?!\p{L})/u',
-        'ur' => '/(?<!\p{L})(?:کم از کم|کم سے کم|(?<!زیادہ )سے (?:زیادہ|زائد)|یا (?:اس سے )?زیادہ)(?!\p{L})/u'];
+    /** "Work starts on Sunday" and "کام اتوار سے شروع ہوگا": beside such a word "from" says nothing new, but "after" does. */
+    private const STARTS = '/\b(?:start(?:s|ing)?|begin(?:s|ning)?)\b|(?<!\p{L})(?:[وال]{0,3}[يتن]?بد[أاءئ]|(?:شروع|آغاز)(?!\p{L}))/ui';
+
+    private const PLAIN_FROM = ['en' => '/\b(?:from|starting|as of)$/ui', 'ar' => '/(?<!\p{L})[وف]?(?:من|منذ)$/u', 'ur' => '/^سے(?!\p{L})/u'];
+
+    /** Which side of a length of time: "within 30 days", "after 30 days", "2 days before". Right before it, or right behind it. */
+    private const LENGTH = [
+        'en' => ['within' => ['/\b(?:within|in|inside)(?:\s+the)?(?:\s+(?:next|first))?\s*$/ui', null], 'after' => ['/\bafter\s*$/ui', '/^\s+(?:after|from|later)\b/ui'], 'before' => ['/\bbefore\s*$/ui', '/^\s+(?:before|prior|ahead|earlier)\b/ui']],
+        'ar' => ['within' => ['/(?<!\p{L})[وف]?(?:خلال|في غضون|في ظرف|ضمن|في)\s*$/u', null], 'after' => ['/(?<!\p{L})[وف]?بعد(?:\s*|\s+(?:\p{L}+\s+){1,4}بـ?\s*)$/u', null], 'before' => ['/(?<!\p{L})[وف]?قبل(?:\s*|\s+(?:\p{L}+\s+){1,4}بـ?\s*)$/u', null]],
+        'ur' => ['within' => [null, '/^\s*(?:کے\s+)?(?:اندر|میں)(?!\p{L})/u'], 'after' => [null, '/^\s*(?:کے\s+)?بعد(?!\p{L})/u'], 'before' => [null, '/^\s*(?:پہلے|قبل)(?!\p{L})/u']],
+    ];
+
+    /** Before and after, wherever they stand. An Urdu پہلے alone is also "first". */
+    private const BEFORE = ['en' => '/\bbefore\b/ui', 'ar' => '/(?<!\p{L})[وف]?قبل(?!\p{L})/u', 'ur' => '/(?<!\p{L})(?:سے|دن|گھنٹے|ہفتے|مہینے)\s+(?:پہلے|قبل)(?!\p{L})/u'];
+
+    private const AFTER = ['en' => '/\bafter\b/ui', 'ar' => '/(?<!\p{L})[وف]?بعد(?!\p{L})/u', 'ur' => '/(?<!\p{L})بعد(?!\p{L})/u'];
+
+    private const LEAST = ['en' => '/\b(?:at least|minimum|min|more than|over(?=\s*\p{Nd})|or more|(?:start(?:s|ing)?|from) (?:from|at)(?=\s*(?:\p{L}+\s*)?\p{Nd}))(?!\p{L})/ui',
+        'ar' => '/(?<!\p{L})(?:(?:على|ع)\s*ال[أا]قل|[أا]قل شيء?|(?:[كب]|ال)?حد\s*(?:ال)?[أا]دنى|الحد الأدنى|[أا]كثر من|فوق(?=\s*\p{Nd})|[أا]و [أا]كثر|و[أا]كثر|[وال]{0,3}[يتن]?بد[أاءئ]\p{M}*ا?\s+من(?=\s*\p{Nd}))(?!\p{L})/u',
+        'ur' => '/(?<!\p{L})(?:کم از کم|کم سے کم|(?<!زیادہ )سے (?:زیادہ|زائد)|یا (?:اس سے )?زیادہ|\p{Nd}+\s+(?:\p{L}+\s+)?سے\s+شروع)(?!\p{L})/u'];
 
     private const MOST = ['en' => '/\b(?:at most|maximum|max|(?:up to|until|till)(?=\s*\p{Nd})|less than|(?:under|below)(?=\s*\p{Nd}))\b/ui',
         'ar' => '/(?<!\p{L})(?:(?:على|ع)\s*ال[أا]كثر|[أا]كثر شيء?|(?:[كب]|ال)?حد\s*(?:ال)?[أا]قصى|الحد الأقصى|[أا]قل من|(?:حتى|لين|لحد|لغاية|دون|تحت)(?=\s*\p{Nd}))(?!\p{L})/u',
@@ -39,26 +56,34 @@ final class Bounds
     /** Whether two texts set other limits. Where they do not have the same numbers and days for the reader, it says so itself. */
     public static function differ(string $first, string $firstLang, string $second, string $secondLang): bool
     {
+        $sides = static fn (string $text, string $lang): array => array_map(static fn (array $words): bool => preg_match($words[$lang] ?? $words['en'], $text) === 1, [self::BEFORE, self::AFTER]);
+        [$before, $after] = [$sides($first, $firstLang), $sides($second, $secondLang)];
+        if ($before[0] !== $before[1] && $before === array_reverse($after)) {
+            return true;
+        }
         [$one, $other] = [self::facts($first, $firstLang), self::facts($second, $secondLang)];
+        $isStart = preg_match(self::STARTS, $first."\n".$second) === 1;
 
-        return count($one) === count($other) && self::of($one, $first, $firstLang) !== self::of($other, $second, $secondLang);
+        return count($one) === count($other) && self::of($one, $first, $firstLang, $isStart) !== self::of($other, $second, $secondLang, $isStart);
     }
 
     /** @return list<Fact> */
     private static function facts(string $text, string $lang): array
     {
-        return array_values(array_filter(KeyFacts::read($text, $lang), static fn (Fact $fact): bool => in_array($fact->kind, [...self::DAYS, ...self::NUMBERS], true)));
+        return array_values(array_filter(KeyFacts::read($text, $lang), static fn (Fact $fact): bool => in_array($fact->kind, [...self::DAYS, ...self::NUMBERS], true) && ! $fact->soft));
     }
 
     /**
      * @param  list<Fact>  $facts
-     * @return list<string> least or most, for each limit
+     * @return list<string> least or most for each limit, and the side of each length of time
      */
-    private static function of(array $facts, string $text, string $lang): array
+    private static function of(array $facts, string $text, string $lang, bool $isStart): array
     {
         $alone = self::withoutRanges($facts, $text);
         $days = array_values(array_filter($alone, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)));
-        $bounds = array_filter(array_map(static fn (Fact $fact): ?string => self::ofDay($fact, $text, $lang), $days));
+        $bounds = array_filter(array_map(static fn (Fact $fact): ?string => self::ofDay($fact, $text, $lang, $isStart), $days));
+        $lengths = array_filter($alone, static fn (Fact $fact): bool => $fact->kind === 'duration');
+        $bounds = [...$bounds, ...array_filter(array_map(static fn (Fact $fact): ?string => self::ofLength($fact, $text, $lang), $lengths))];
         if (count($alone) > count($days)) {
             // Hours, days and ranges are looked at already: "until 5 pm" is no "up to 5".
             $over = array_filter($facts, static fn (Fact $fact): bool => in_array($fact, $days, true) || ! in_array($fact, $alone, true));
@@ -72,16 +97,29 @@ final class Bounds
         return $bounds;
     }
 
-    private static function ofDay(Fact $fact, string $text, string $lang): ?string
+    private static function ofDay(Fact $fact, string $text, string $lang, bool $isStart): ?string
     {
         [$before, $behind] = [mb_substr($text, 0, $fact->start), mb_substr($text, $fact->end)];
         $beside = (string) preg_replace(self::BESIDE[$lang] ?? self::BESIDE['en'], '', $lang === 'ur' ? $behind : $before, 1);
+
+        if ($isStart && preg_match(self::PLAIN_FROM[$lang] ?? self::PLAIN_FROM['en'], $beside) === 1) {
+            return null;
+        }
 
         return match (1) {
             preg_match(self::TO[$lang] ?? self::TO['en'], $beside) => 'most',
             preg_match(self::FROM[$lang] ?? self::FROM['en'], $beside) => 'least',
             default => null,
         };
+    }
+
+    private static function ofLength(Fact $fact, string $text, string $lang): ?string
+    {
+        // The Arabic "with" of قبل المناسبة بيومين can be a letter of the length itself.
+        $before = mb_substr($text, 0, $fact->start).($lang === 'ar' && str_starts_with($fact->text, 'ب') ? 'ب' : '');
+        $behind = mb_substr($text, $fact->end);
+
+        return array_find_key(self::LENGTH[$lang] ?? self::LENGTH['en'], static fn (array $words): bool => ($words[0] !== null && preg_match($words[0], $before) === 1) || ($words[1] !== null && preg_match($words[1], $behind) === 1));
     }
 
     /**

@@ -42,7 +42,7 @@ final class Press
     /**
      * @param  Work  $work
      * @param  array<string, mixed>  $typed
-     * @param  list<string>  $both  the fields whose other language was written to go with what the owner typed (OwnerWords)
+     * @param  array<string, string>  $both  the fields whose two languages go together, with the language that was written for the owner; empty: none was (OwnerWords)
      * @return Work
      */
     public static function of(CheckPage $check, array $work, string $do, string $id, array $typed, array $both = []): array
@@ -189,7 +189,7 @@ final class Press
      * @param  Work  $work
      * @param  Checked  $line
      * @param  array<string, mixed>  $typed
-     * @param  list<string>  $both
+     * @param  array<string, string>  $both
      * @return Work
      */
     private static function edited(CheckPage $check, array $work, array $line, array $typed, array $both): array
@@ -198,9 +198,11 @@ final class Press
         $text = $line['text'] === [] ? [] : self::words($check, $typed['text'] ?? $line['text'], $line['text'], 'text', $both);
         $value = self::value($line['value'], $typed, $line['group'] === 'price_dates' && $line['text'] === []);
         $who = $line['who'] !== null || $line['group'] === 'tasks' ? self::who($typed['who'] ?? $line['who'], $line['group'] === 'tasks' && $line['who'] !== null) : null;
+        // Which words are not the owner's own: how those speak to the person is still asked about.
+        $written = array_filter([...$line['written'], ...($label === $line['label'] ? [] : ['label' => $both['label'] ?? '']), ...($text === $line['text'] ? [] : ['text' => $both['text'] ?? ''])]);
         $change = array_filter(['label' => $label === $line['label'] ? null : $label, 'text' => $text === $line['text'] ? null : $text, 'value' => $value == $line['value'] ? null : $value, 'who' => $who === $line['who'] ? null : $who], static fn (mixed $is): bool => $is !== null);
         if ($line['mine']) {
-            $work['added'] = array_map(static fn (array $one): array => $one['id'] === $line['id'] ? array_filter([...$one, ...$change], static fn (mixed $is): bool => $is !== []) : $one, $work['added'] ?? []);
+            $work['added'] = array_map(static fn (array $one): array => $one['id'] === $line['id'] ? array_filter([...$one, ...$change, 'written' => $written], static fn (mixed $is): bool => $is !== []) : $one, $work['added'] ?? []);
 
             return array_diff_key($work, ['open' => 0]);
         }
@@ -215,7 +217,7 @@ final class Press
             : array_intersect(self::ANSWERED_BY[$ask] ?? [], $fields) !== []);
         $done = isset($change['who']) ? [...$done, ...array_intersect($line['asked'], [Problem::Who->value])] : $done;
         $done = $change === [] ? [] : [...$done, ...array_intersect($line['asked'], [CheckPage::LOOK, CheckPage::CHANGED])];
-        $change = $change === [] ? [] : [...$change, 'new' => $why === 'want'];
+        $change = $change === [] ? [] : [...$change, 'new' => $why === 'want', 'written' => $written ?: false];
 
         return array_diff_key(self::on($work, $line, [...$change, 'done' => [...array_diff($line['asked'], $line['open']), ...$done]]), ['open' => 0]);
     }
@@ -225,7 +227,7 @@ final class Press
      *
      * @param  Work  $work
      * @param  array<string, mixed>  $typed
-     * @param  list<string>  $both
+     * @param  array<string, string>  $both
      * @return Work
      */
     private static function added(CheckPage $check, array $work, string $id, array $typed, array $both): array
@@ -239,7 +241,7 @@ final class Press
         if ($group === 'price_dates' && $value === []) {
             throw new CannotCheck('no_value', 'money');
         }
-        $work['added'][] = ['id' => self::newId(), 'group' => $group, 'from' => $from, ...($who === null ? [] : ['who' => $who]), ($group === 'price_dates' ? 'label' : 'text') => $words, ...($value === [] ? [] : ['value' => $value])];
+        $work['added'][] = ['id' => self::newId(), 'group' => $group, 'from' => $from, ...($who === null ? [] : ['who' => $who]), ($group === 'price_dates' ? 'label' : 'text') => $words, ...(($both['words'] ?? '') === '' ? [] : ['written' => [$group === 'price_dates' ? 'label' : 'text' => $both['words']]]), ...($value === [] ? [] : ['value' => $value])];
 
         return array_diff_key($work, ['open' => 0]);
     }
@@ -282,7 +284,7 @@ final class Press
      * say the old thing: then only the new words stand on the page, and both read them.
      *
      * @param  array<string, string>  $was
-     * @param  list<string>  $both
+     * @param  array<string, string>  $both
      * @return array<string, string>
      */
     private static function words(CheckPage $check, mixed $typed, array $was, string $field, array $both): array
@@ -310,7 +312,7 @@ final class Press
         if ($new === [] && count($words) === count($was)) {
             return $was;
         }
-        $words = $new === [] || in_array($field, $both, true) ? $words : $new;
+        $words = $new === [] || isset($both[$field]) ? $words : $new;
         if (TwoLanguages::inLine([], $words, $check->names()) !== []) {
             throw new CannotCheck('languages', $field);
         }

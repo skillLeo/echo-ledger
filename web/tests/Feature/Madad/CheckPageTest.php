@@ -27,6 +27,7 @@ use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 require_once __DIR__.'/Support/check_world.php';
+require_once __DIR__.'/Support/other_words.php';
 
 /*
 | "What now?" and "Check" of a page after a call (AG-05): from the recording to "Send", one question at a time, everything saved with

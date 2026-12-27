@@ -88,6 +88,7 @@ it('takes a day out of the words, so that the program prints it in both language
     expect(ownerDay($text, $lang))->toBe([$day, $left]);
 })->with([
     'Friday for today' => ['Send the photos on Friday', 'en', '2027-01-08', 'Send the photos'],
+    'before a second sentence' => ['Send 3 photos on Friday. Pay on delivery', 'en', '2027-01-08', 'Send 3 photos. Pay on delivery'],
     'at the beginning' => ['On Friday, send the photos', 'en', '2027-01-08', 'send the photos'],
     'with an hour' => ['Send the photos on Friday at 4 pm', 'en', '2027-01-08', 'Send the photos at 4 pm'],
     'tomorrow' => ['Send the photos tomorrow', 'en', '2027-01-06', 'Send the photos'],
@@ -163,6 +164,16 @@ it('tells the model what was different the last time', function () {
     ownerTypes($writer, ['en' => 'Sends 12 photos']);
 
     expect($writer->asked[0]['again'])->toBe([])->and($writer->asked[1]['again']['text'])->not->toBe([])->and($writer->asked[1]['words'])->toBe(['text' => 'Sends 12 photos']);
+});
+
+it('keeps the other language when the owner only put one right, and writes it anew when both were right before', function () {
+    $writer = new OwnersPretendWriter([['text' => 'Sends the photos of the restaurant']]);
+
+    expect(ownerTypes($writer, ['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة'], ['en' => 'Sends 12 photos', 'ar' => 'إرسال 20 صورة']))->toBe(['text' => ['ar' => 'إرسال 12 صورة', 'en' => 'Sends 12 photos']])
+        ->and($writer->asked)->toBe([])
+        // Code finds no difference between a shop and a restaurant, so the old words are never taken for the new ones.
+        ->and(ownerTypes($writer, ['en' => 'Sends the photos of the shop', 'ar' => 'إرسال صور المطعم'], ['en' => 'Sends the photos of the shop', 'ar' => 'إرسال صور المحل']))->toBe(['text' => ['ar' => 'إرسال صور المطعم', 'en' => 'Sends the photos of the restaurant']])
+        ->and($writer->asked)->toHaveCount(1);
 });
 
 it('writes the other language of a line that has only one, when it is saved once more', function () {
