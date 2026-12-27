@@ -544,8 +544,9 @@ struct Broken {
     pieces: Pieces,
     /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
     both: Option<Or>,
-    /// The other ear's number is not clear by itself.
+    /// The other ear's number is not clear by itself, or it is one sound with another number.
     late: bool,
+    alike: bool,
 }
 
 /// The numbers that an engine wrote in two pieces, "200 and 50 dirhams", "9 to 7,000": the other ear has 250 there, or two pieces as well.
@@ -563,9 +564,9 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
                 Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
                 _ => (g.value.num() == Some(p.value)).then_some(None),
             };
-            both.map(|both| (both, g.late))
+            both.map(|both| (both, g.late, g.alike))
         });
-        out.extend(there.map(|(both, late)| Broken { at, pieces: p.clone(), both, late }));
+        out.extend(there.map(|(both, late, alike)| Broken { at, pieces: p.clone(), both, late, alike }));
     }
     out
 }
@@ -582,12 +583,13 @@ fn or_of_two(a: Or, b: Or) -> Or {
 /// the second piece: then the two are a doubt, and nobody takes one of them for sure.
 fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     let Line { every, chars, .. } = own;
-    for Broken { at, pieces: p, both, late } in broken.into_iter().rev() {
+    for Broken { at, pieces: p, both, late, alike } in broken.into_iter().rev() {
         let first = every.remove(at - 1);
         let f = &mut every[at - 1];
         let whole = both.map_or(p.or != Or::Said, &is_whole);
         (f.start, f.with_one, f.range) = (first.start, None, None);
         f.late |= late;
+        f.alike |= alike || first.alike; // the "with" stands before the first piece
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
         if f.unit.is_none() && first.kind == "amount" {

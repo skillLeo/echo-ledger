@@ -10089,31 +10089,33 @@
   },
   {
    "id": "W904",
-   "name": "\"between 5 and half past 6\" in both ears: five and half past six, and never 5.5",
+   "name": "\"5 and half past 6\" in both ears: five and 6:30, or five and a half. Nobody can tell, both ask",
    "lang": "en",
    "ear1": "We are open between 5 and half past 6.",
    "ear2": "We are open between five and half past six.",
    "confidence": {},
    "came_from": "ear1",
    "doubts": 0,
-   "quiet": 0,
-   "clear": 2,
+   "quiet": 2,
+   "clear": 0,
    "word": null,
    "shown": "We are open between 5 and half past 6.",
    "facts": [
     [
-     "clear",
-     "time",
-     300,
-     300,
-     "5"
+     "held",
+     "number",
+     5.5,
+     5.5,
+     "5 and half",
+     "odd"
     ],
     [
-     "clear",
-     "time",
-     390,
-     390,
-     "half past 6"
+     "held",
+     "number",
+     6,
+     6,
+     "6",
+     "odd"
     ]
    ]
   },
@@ -10158,6 +10160,20 @@
    "clear": 0,
    "word": null,
    "shown": "ٹرے کے ساتھ 150 روپے لوں گا"
+  },
+  {
+   "id": "W908",
+   "name": "\"one fifty rupees\" in both ears is 150: a 50 is never clear",
+   "lang": "ur",
+   "ear1": "قیمت one fifty rupees ہے",
+   "ear2": "قیمت one fifty rupees ہے",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "قیمت one fifty rupees ہے"
   }
  ]
 }
