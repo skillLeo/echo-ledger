@@ -1,1 +1,4 @@
-ci/madad-39
+ci/madad-55
+only: changes,clock,busy,alone,typing,shared
+calls: headset,held,server,long
+minutes: 10
