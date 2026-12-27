@@ -111,6 +111,8 @@ pub struct Keeper {
     over: [Vec<speaking::Over>; 3],
     /// What ear 1 said of finished lines while another line of their side is being spoken, in its order. It waits until that one is over.
     waits: [Vec<Input>; 3],
+    /// Where lines went in which a person had chosen a value, and what comes there is not theirs to be sure of.
+    chosen: [Vec<speaking::Chosen>; 3],
     /// So many lines of ear 1 there were ([`Entry::whole`]).
     wholes: u64,
     /// What the sides spoke before, and up to which place of the recording.
@@ -266,6 +268,7 @@ impl Keeper {
             paces: Default::default(),
             over: [Vec::new(), Vec::new(), Vec::new()],
             waits: [Vec::new(), Vec::new(), Vec::new()],
+            chosen: [Vec::new(), Vec::new(), Vec::new()],
             wholes: 0,
             spoke: Vec::new(),
             open: Vec::new(),

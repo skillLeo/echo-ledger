@@ -59,10 +59,9 @@ take a line back, also after its end:
 
 When its connection breaks (`break`) and nothing more comes, the keeper ends the line itself. An `end` that was lost is no harm: the
 next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line, however many lines
-came in between; when its first words are others by then, its parts go and it is written again as one line, but a line in which a person
-has chosen a value stays. An `end` that comes while a later line of the same side is being spoken waits until that one is over, and so do
+came in between; when its first words are others by then, its parts go and it is written again as one line. An `end` that comes while a later line of the same side is being spoken waits until that one is over, and so do
 its translation and the `gone` of the half that it takes the place of. All these lines
-are `cut`, the new one too. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
+are `cut`, the new one too, and so is a whole line that takes the place of one in which a person had chosen a value. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
 one whose last words have no room (more than 1,600 units or 50 facts). "Yes, we agree" may have gone on with "but not now", and whoever
 hears it again hears the same half. So nothing in such a line gets clear, and the line does not, whoever listens. Only a tap of our
 user on a value (`fact.pick`) takes `cut` away and makes this one value clear.

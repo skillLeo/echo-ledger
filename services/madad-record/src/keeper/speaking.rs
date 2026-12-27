@@ -93,12 +93,18 @@ fn begins_with<T: AsRef<str>>(all: &[T], said: &[String]) -> bool {
     said.len() <= all.len() && said.iter().zip(all).all(|(before, now)| plain(before) == plain(now.as_ref()))
 }
 
-/// How many words of `all` are those that stand here as `said`, when some of them are others now: up to the same last word, where it lies
-/// nearest, or as many as there were.
-fn the_same_part(all: &[String], said: &[String]) -> usize {
-    let last = said.last().map(|word| plain(word));
-    let ends = (1..=all.len()).filter(|to| last.as_ref() == Some(&plain(&all[to - 1])));
-    ends.min_by_key(|to| to.abs_diff(said.len())).unwrap_or(said.len().min(all.len()))
+/// A line that went although a person had chosen a value in it, mostly because ear 1 says it again.
+pub struct Chosen {
+    from: u64,
+    to: u64,
+    /// No line has come after it yet. The next one is taken for the same words, because an engine may say no times.
+    is_next: bool,
+}
+
+impl Chosen {
+    fn is_followed_by(&mut self, from: u64, to: u64) -> bool {
+        std::mem::take(&mut self.is_next) || (from < self.to && self.from < to)
+    }
 }
 
 impl Speaking {
@@ -120,8 +126,12 @@ fn clean(words: Vec<String>, skip: usize) -> Vec<String> {
 impl Keeper {
     /// More of the line that is being spoken.
     pub(super) fn words(&mut self, words: Words) {
+        if self.waiting(place_of(words.side), words.ear_line).is_some() {
+            self.counts.late += 1;
+            return;
+        }
         // Words that come so long after they were said do not run any more.
-        let said_to = words.until_ms.filter(|until| self.at_ms >= until + LATE_MS);
+        let said_to = words.until_ms.filter(|until| self.at_ms >= until.saturating_add(LATE_MS));
         let Some(mut speaking) = self.spoken(words.side, words.ear_line, words.start_ms, said_to) else { return };
         let side = place_of(words.side);
         let now = self.now.steady_ms;
@@ -134,7 +144,7 @@ impl Keeper {
             return;
         }
         if !begins_with(&all, &speaking.before[..count.min(speaking.before.len())]) {
-            speaking = self.said_anew(speaking, words.start_ms, &all);
+            speaking = self.said_anew(speaking, words.start_ms);
         }
         speaking.firm = count;
         let fixed = clean(words.fixed, speaking.before.len());
@@ -203,27 +213,16 @@ impl Keeper {
 
     /// Ear 1 says now that the words a line was ended with here were only a guess. Every part of it goes, and it is one line from its
     /// beginning on: no word may stand twice, and none may be lost.
-    ///
-    /// But what a person has decided in it stays, and so does its line: nothing changes that silently, and he has read it. Then only what
-    /// ear 1 has more is new.
-    fn said_anew(&mut self, mut speaking: Speaking, start_ms: u64, all: &[String]) -> Speaking {
-        if self.parts_of(speaking.whole).into_iter().any(|i| !self.lines[i].picked.is_empty()) {
-            // Words that still come say nothing about those behind them.
-            let known = all.len() < speaking.before.len();
-            let to = if known { all.len() } else { the_same_part(all, &speaking.before) };
-            let rest = if known { speaking.before.split_off(to) } else { Vec::new() };
-            speaking.before = [&all[..to], &rest].concat();
-            return speaking;
-        }
+    fn said_anew(&mut self, speaking: Speaking, start_ms: u64) -> Speaking {
         for i in self.parts_of(speaking.whole) {
             if self.lines[i].phase != Phase::Gone {
                 self.remove(i, GoneReason::Empty);
             }
         }
-        self.wholes += 1;
-        let Speaking { side, ear_line, lang, dialect, speaker, .. } = speaking;
+        // It is the same line of ear 1, not a newer one.
+        let Speaking { side, ear_line, whole, lang, dialect, speaker, .. } = speaking;
         let side_lang = self.side_lang_at(side, start_ms).to_string();
-        Speaking { lang, dialect, speaker, side_lang, ..self.start(side, ear_line, self.wholes, (start_ms, None), Vec::new()) }
+        Speaking { lang, dialect, speaker, side_lang, ..self.start(side, ear_line, whole, (start_ms, None), Vec::new()) }
     }
 
     fn start(&self, side: Side, ear_line: u64, whole: u64, (from, to): (u64, Option<u64>), before: Vec<String>) -> Speaking {
@@ -502,10 +501,9 @@ impl Keeper {
         let Some(mut speaking) = self.spoken(end.side, end.ear_line, end.start_ms, Some(end.end_ms)) else { return };
         let all: Vec<String> = end.text.split_whitespace().map(str::to_string).collect();
         if !begins_with(&all, &speaking.before) {
-            speaking = self.said_anew(speaking, end.start_ms, &all);
+            speaking = self.said_anew(speaking, end.start_ms);
         }
         let own = end.translation.take();
-        // It may have fewer words than stand here, in a line on which a person chose.
         let before = speaking.before.len().min(all.len());
         if speaking.before.is_empty() {
             end.translation = own;
@@ -584,6 +582,10 @@ impl Keeper {
             self.counts.not_stable += 1;
         }
         let end_ms = end.end_ms.min(self.at_ms).max(line.start_ms + 1);
+        // Somebody had chosen a value there, and has not read these words yet: nothing in them is sure without a new tap.
+        // Each of them has to hear of this line.
+        let chosen = self.chosen[place_of(speaking.side)].iter_mut().map(|one| one.is_followed_by(line.start_ms, end_ms));
+        let takes_the_place_of_a_choice = chosen.filter(|is| *is).count() > 0;
         line.end_ms = Some(end_ms);
         line.lang = end.lang.filter(|lang| is_lang(lang)).or(speaking.lang);
         line.dialect = end.dialect.or(speaking.dialect);
@@ -601,7 +603,7 @@ impl Keeper {
             found.truncate(MOST_FACTS);
         }
         // Words that have no room in the line were said, and may turn it round.
-        line.cut = end.cut || text != tidy(&end.text);
+        line.cut = end.cut || text != tidy(&end.text) || takes_the_place_of_a_choice;
         self.compared.get_mut().was_read(read);
         line.heard = Some(Heard { text: text.clone(), conf: end.conf.map(short) });
         // Only what the shared rules write in another way than ear 1 may differ from it (`names` in section 4.2).
@@ -730,6 +732,10 @@ impl Keeper {
         self.take_back_line(i);
         self.stop_doubts(i);
         let entry = &mut self.lines[i];
+        if reason == GoneReason::Empty && !entry.picked.is_empty() {
+            let line = &entry.line;
+            self.chosen[place_of(line.side)].push(Chosen { from: line.start_ms, to: line.end_ms.unwrap_or(line.start_ms), is_next: true });
+        }
         let line_id = entry.line.id.clone();
         entry.phase = Phase::Gone;
         entry.work = None;
@@ -953,53 +959,30 @@ mod tests {
         rows.iter().map(|(what, text)| (what.to_string(), text.to_string())).collect()
     }
 
-    /// A pause cuts a line, and our user taps the right number in it. Then ear 1 ends it with other words: his choice stands, his line
-    /// too, and what ear 1 has more comes behind it.
-    #[test]
-    fn a_line_on_which_our_user_chose_stays_when_ear_1_ends_it_with_other_words() {
-        const FIRST: &str = "We pay fifteen percent first";
-        let rows = [
-            ("We pay fifty percent first today", Some("today")),
-            ("We pay fifty percent first", None),
-            ("We will pay fifteen percent first today", Some("today")),
-            ("We only pay fifty percent", None),
-            // Fewer words than stand there.
-            ("We pay fifty", None),
-            ("Fifty percent", None),
-            ("", None),
-            ("We pay fifteen percent first today", Some("today")),
-        ];
-        for (is_goes_on, has_times) in [(false, false), (true, false), (false, true), (true, true)] {
-            for (text, rest) in rows {
-                let mut call = Call::new();
-                words(&mut call, 1_800, 1, 1_000, FIRST);
-                call.put(2_000, "call", json!({"state": "paused"}));
-                call.stands = Some(2_000);
-                call.until(4_500);
-                let fact = |state: &str| json!({"id": "them-1/f1", "kind": "percent", "value": 15, "state": state, "ears": 1, "tries": 1, "in_heard": [7, 22], "in_shown": [7, 22], "sound": [1_300, 1_600],
-                    "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 1}]});
-                let shown = json!({"text": FIRST, "from": "ear1"});
-                call.put(4_600, "settled", json!({"line_id": "them-1", "made_from": FIRST, "shown": shown, "ears": 2, "facts": [fact("checking")]}));
-                call.put(5_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": "them-1", "fact_id": "them-1/f1", "reading": 0}}));
-                assert_eq!(call.newest("fact.clear")["by"], "tap", "{:?}", call.sent.last());
-                call.put(8_000, "call", json!({"state": "live"}));
-                call.stands = None;
-                if is_goes_on {
-                    words(&mut call, 8_500, 1, 1_000, text);
-                }
-                let times: Vec<_> = text.split_whitespace().filter(|_| has_times).map(|word| json!({"text": word, "start_ms": 1_000, "end_ms": 1_100})).collect();
-                call.put(9_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 8_900, "text": text, "words": times}));
-                call.until(12_000);
-                let mut all = vec![("final", FIRST)];
-                all.extend(rest.map(|rest| ("final", rest)));
-                assert_eq!(told(&call), pairs(&all), "{text}, goes on {is_goes_on}");
-                let of_his = call.sent.iter().rev().map(|message| &message["data"]["line"]).find(|line| line["id"] == "them-1").expect("his line");
-                assert_eq!((&of_his["facts"][0]["value"], &of_his["facts"][0]["state"]), (&json!(15), &json!("clear")), "{text}");
-            }
+    const CHOSEN: &str = "We pay fifteen percent first";
+
+    /// 15 or 50 percent, as both ears heard it in `text`.
+    fn percent(id: &str, text: &str, value: u64, state: &str, ears: [u64; 2]) -> Value {
+        let word = |value: u64| if value == 15 { "fifteen percent" } else { "fifty percent" };
+        let at = text.find(word(value)).expect("it is there");
+        let at = [at, at + word(value).len()];
+        let mut readings = vec![json!({"value": value, "text": word(value), "ears": ears[0]})];
+        if ears[1] > 0 {
+            readings.push(json!({"value": 65 - value, "text": word(65 - value), "ears": ears[1]}));
         }
+        json!({"id": format!("{id}/f1"), "kind": "percent", "value": value, "state": state, "ears": ears[0], "tries": 1, "in_heard": at, "in_shown": at, "sound": [1_300, 1_600], "readings": readings})
     }
 
-    const CHOSEN: &str = "We pay fifteen percent first";
+    fn settle(call: &mut Call, at: u64, id: &str, text: &str, fact: Value) {
+        call.put(at, "settled", json!({"line_id": id, "made_from": text, "shown": {"text": text, "from": "ear1"}, "ears": 2, "facts": [fact]}));
+    }
+
+    /// Our user taps the percent of this line.
+    fn choose(call: &mut Call, at: u64, id: &str) {
+        let line = standing(call).into_iter().find(|line| line["id"] == id).expect("it stands");
+        call.put(at, "command", json!({"command": "fact.pick", "command_id": format!("k-{at}"), "call": "c_1", "data": {"line_id": id, "fact_id": the_percent(&line)["id"], "reading": 0}}));
+        assert_eq!(call.newest("fact.clear")["by"], "tap");
+    }
 
     /// A break has cut a line, and our user has tapped 15 in it.
     fn chosen() -> Call {
@@ -1007,55 +990,131 @@ mod tests {
         words(&mut call, 1_800, 1, 1_000, CHOSEN);
         call.put(2_000, "break", json!({"side": "them"}));
         call.until(3_600);
-        let fact = json!({"id": "them-1/f1", "kind": "percent", "value": 15, "state": "checking", "ears": 1, "tries": 1, "in_heard": [7, 22], "in_shown": [7, 22], "sound": [1_300, 1_600],
-            "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 1}]});
-        call.put(3_700, "settled", json!({"line_id": "them-1", "made_from": CHOSEN, "shown": {"text": CHOSEN, "from": "ear1"}, "ears": 2, "facts": [fact]}));
-        call.put(4_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": "them-1", "fact_id": "them-1/f1", "reading": 0}}));
-        assert_eq!(call.newest("fact.clear")["by"], "tap");
+        settle(&mut call, 3_700, "them-1", CHOSEN, percent("them-1", CHOSEN, 15, "checking", [1, 1]));
+        choose(&mut call, 4_000, "them-1");
         call
     }
 
-    /// Whatever ear 1 says of such a line, and however many words: his choice stands, nothing stays open, and nothing breaks.
+    fn the_percent(line: &Value) -> &Value {
+        line["facts"].as_array().and_then(|facts| facts.iter().find(|fact| fact["kind"] == "percent")).expect("the percent")
+    }
+
+    /// The lines that stand, each as it is now.
+    fn standing(call: &Call) -> Vec<Value> {
+        let mut lines: Vec<Value> = Vec::new();
+        for message in &call.sent {
+            let data = &message["data"];
+            if message["type"] == "line.gone" {
+                lines.retain(|line| line["id"] != data["line_id"]);
+            } else if data["line"].is_object() {
+                match lines.iter_mut().find(|line| line["id"] == data["line"]["id"]) {
+                    Some(line) => *line = data["line"].clone(),
+                    None => lines.push(data["line"].clone()),
+                }
+            }
+        }
+        lines
+    }
+
+    fn texts(lines: &[Value]) -> Vec<&str> {
+        lines.iter().filter_map(|line| line["shown"]["text"].as_str()).collect()
+    }
+
+    /// Ear 1 says other words than those in which our user tapped the right number. All of its words stand there, also a "not" that came
+    /// only now. And nothing in them is sure before he taps again, though both ears say the same.
+    #[test]
+    fn a_choice_of_our_user_is_never_passed_over_silently() {
+        type Says = (&'static str, fn(&mut Call, &str));
+        let ways: [Says; 5] = [
+            ("the same line ends", |call, text| end(call, 6_000, 1, [1_000, 5_900], text)),
+            ("it goes on first", |call, text| {
+                words(call, 5_000, 1, 1_000, &format!("{text} and"));
+                end(call, 6_000, 1, [1_000, 5_900], text);
+            }),
+            ("the next stream says it again", |call, text| {
+                call.put(5_000, "gone", json!({"side": "them", "ear_line": 1, "reason": "empty"}));
+                words(call, 5_000, 2, 1_100, "We");
+                end(call, 6_000, 2, [1_100, 5_900], text);
+            }),
+            ("and without times", |call, text| {
+                call.put(5_000, "gone", json!({"side": "them", "ear_line": 1, "reason": "empty"}));
+                end(call, 6_000, 2, [5_000, 5_900], text);
+            }),
+            ("while a later line is being spoken", |call, text| {
+                words(call, 5_000, 3, 4_800, "The second");
+                call.put(5_200, "gone", json!({"side": "them", "ear_line": 1, "reason": "empty"}));
+                end(call, 5_200, 4, [1_000, 4_500], text);
+                end(call, 6_000, 3, [4_800, 5_900], "The second price");
+            }),
+        ];
+        let rows = [
+            ("We cannot pay fifteen percent first", 15),
+            ("We pay fifteen percent never", 15),
+            ("We pay fifteen percent Monday not Sunday", 15),
+            ("We pay fifty percent first", 50),
+            ("We pay fifty percent first today", 50),
+            ("We pay fifty percent", 50),
+        ];
+        for (way, says) in ways {
+            for (text, value) in rows {
+                let mut call = chosen();
+                says(&mut call, text);
+                call.until(6_300);
+                let lines = standing(&call);
+                assert_eq!(texts(&lines).into_iter().filter(|text| !text.starts_with("The second")).collect::<Vec<_>>(), [text], "{way}");
+                let line = lines.iter().find(|line| line["shown"]["text"] == text).expect("it stands");
+                assert_eq!(line["cut"], true, "{way}: {text}");
+                let id = line["id"].as_str().expect("an id").to_string();
+                settle(&mut call, 6_400, &id, text, percent(&id, text, value, "clear", [2, 0]));
+                call.until(14_000);
+                let now = |call: &Call| standing(call).into_iter().find(|line| line["id"] == id.as_str()).expect("it stands");
+                assert!(now(&call)["facts"].as_array().expect("facts").iter().all(|fact| fact["state"] == "not_checked"), "{way}: {text}: {}", now(&call));
+                choose(&mut call, 15_000, &id);
+                let line = now(&call);
+                assert_eq!((&the_percent(&line)["value"], &the_percent(&line)["state"], line.get("cut")), (&json!(value), &json!("clear"), None), "{way}: {text}");
+            }
+        }
+        // What only goes on leaves his line and his choice alone, and a line that is said later has nothing to do with them.
+        let mut call = chosen();
+        end(&mut call, 6_000, 1, [1_000, 5_900], "We pay fifteen percent first, today");
+        end(&mut call, 8_000, 2, [7_000, 7_900], "That is all");
+        let lines = standing(&call);
+        assert_eq!(texts(&lines), [CHOSEN, "today", "That is all"]);
+        assert_eq!((&lines[0]["facts"][0]["value"], &lines[0]["facts"][0]["state"]), (&json!(15), &json!("clear")));
+        assert!(lines[2].get("cut").is_none());
+    }
+
+    /// Whatever ear 1 says of such a line, and however many words: they stand there once, nothing stays open, and nothing breaks.
     #[test]
     fn a_line_on_which_our_user_chose_takes_every_number_of_words() {
         // Every row of up to `most` of these two words.
         let rows = |most: u32| (0..=most).flat_map(|len| (0..1_u32 << len).map(move |bits| (0..len).map(|k| ["first", "today"][(bits >> k & 1) as usize]).collect::<Vec<_>>().join(" ")));
-        for text in rows(7) {
-            for guess in rows(3).chain([format!("{CHOSEN} today"), "We pay fifty percent first today and".to_string()]) {
+        let more = || [format!("{CHOSEN} today"), CHOSEN.to_string(), "We pay fifty percent first today and".to_string(), "We pay".to_string()];
+        for text in rows(6).chain(more()) {
+            for guess in rows(3).chain(more()) {
                 let mut call = chosen();
                 words(&mut call, 5_000, 1, 1_000, &guess);
                 call.until(5_500);
                 end(&mut call, 6_000, 1, [1_000, 5_900], &text);
                 call.until(9_000);
-                let of_his = call.sent.iter().rev().map(|message| &message["data"]["line"]).find(|line| line["id"] == "them-1").expect("his line");
-                assert_eq!((&of_his["facts"][0]["value"], &of_his["facts"][0]["state"]), (&json!(15), &json!("clear")), "{guess} -> {text}");
-                let of = |kind: &str| call.sent.iter().filter(|message| message["type"] == kind).filter_map(|message| message["data"]["line"]["id"].as_str().or(message["data"]["line_id"].as_str())).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
-                let over: std::collections::BTreeSet<_> = of("line.final").union(&of("line.gone")).cloned().collect();
-                assert!(of("line.words").is_subset(&over), "{guess} -> {text}: a line stays open");
+                let lines = standing(&call);
+                assert_eq!(texts(&lines).join(" "), text, "{guess} -> {text}");
+                assert!(lines.iter().all(|line| line["state"] != "moving"), "{guess} -> {text}: a line stays open");
             }
         }
     }
 
-    /// The same line goes on, and what it goes on with is only a guess: its end has other words, or none behind those that stand here.
+    /// Two lines of a side were ended here. Ear 1 ends the first one with other words, and then the second one.
     #[test]
-    fn what_goes_on_behind_a_line_on_which_our_user_chose_ends_as_ear_1_says() {
-        for (guess, text, rest) in [
-            ("We pay fifty percent first today", "We pay fifty percent first tomorrow", Some("tomorrow")),
-            ("We pay fifty percent first today", "We pay fifty percent first", None),
-            ("We pay fifty percent first today", "We pay fifty", None),
-            ("We pay fifty percent first today", "", None),
-            ("We pay fifteen percent first today", "We pay fifteen", None),
-        ] {
-            let mut call = chosen();
-            words(&mut call, 5_000, 1, 1_000, guess);
-            call.until(5_500);
-            assert_eq!(call.newest("line.words")["line"]["shown"]["text"], "today");
-            end(&mut call, 6_000, 1, [1_000, 5_900], text);
-            call.until(9_000);
-            let mut all = vec![("final", CHOSEN)];
-            all.push(rest.map_or(("gone", "them-2"), |rest| ("final", rest)));
-            assert_eq!(told(&call), pairs(&all), "{guess} -> {text}");
-        }
+    fn a_line_that_is_said_anew_is_no_newer_one() {
+        let mut call = Call::new();
+        words(&mut call, 1_800, 1, 1_000, "We pay fifteen");
+        words(&mut call, 3_000, 2, 2_600, "The second price");
+        call.put(3_100, "break", json!({"side": "them"}));
+        call.until(5_000);
+        end(&mut call, 5_100, 1, [1_000, 2_000], "We pay fifty");
+        end(&mut call, 5_200, 2, [2_600, 3_050], "The second price is fixed");
+        assert_eq!(texts(&standing(&call)), ["The second price", "We pay fifty", "is fixed"]);
     }
 
     /// Our user picks the language while the sentence is being said, and the ear names none. Nothing of it was there before, so it is in the
