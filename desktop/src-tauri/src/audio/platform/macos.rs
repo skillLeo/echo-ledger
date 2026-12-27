@@ -8,15 +8,9 @@
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
-<<<<<<< 5e4f4484cc8a45edb684f823a19808f2e5f21f64
 use std::sync::{Arc, OnceLock};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender, TryRecvError, channel};
-=======
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
->>>>>>> 1e918c899742be79a387e2704f6f467fb26aec54
+use std::sync::mpsc::{RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -410,6 +404,22 @@ impl Drop for Listens {
     }
 }
 
+/// Only in EchoLedger Test, and only when its test asks: a listener that hangs in its opening, or needs five seconds for it.
+fn pretend_slow(number: u64) {
+    if !crate::package::TEST_APP {
+        return;
+    }
+    let Ok(how) = std::env::var("ECHOLEDGER_TEST_LISTENER") else { return };
+    eprintln!("[echoledger] capture: listener {number}: its test asks: {how}");
+    match how.as_str() {
+        "hangs" => loop {
+            std::thread::park();
+        },
+        "slow" => std::thread::sleep(Duration::from_secs(5)),
+        _ => {}
+    }
+}
+
 impl Listener {
     /// None: another one is there still, or no thread could start.
     fn open(number: u64, output: Option<String>, listens: &'static AtomicBool) -> Option<Self> {
@@ -422,6 +432,7 @@ impl Listener {
         let says = hears.clone();
         let listen = move || {
             let (_only, since) = (only, Instant::now());
+            pretend_slow(number);
             let say = |line: String| (number <= LISTENERS_SAID).then(|| eprintln!("[echoledger] capture: {line}"));
             // The sender is gone as soon as nobody wants it, and with the recording. Nothing is ever sent.
             let wanted = || closed.try_recv() != Err(TryRecvError::Disconnected);
@@ -452,17 +463,12 @@ impl Listener {
 impl MacHost {
     /// Opens a stream on `route`: with its tap, else for a call without it, so the microphone still records. A voice
     /// note of the microphone never has the tap, and nor does a call once its tap held a stream back.
-<<<<<<< 5e4f4484cc8a45edb684f823a19808f2e5f21f64
     /// `quickly`: after a stop of the system's sound (`sound_stops`).
     fn open_on(&mut self, route: &Route, quickly: bool) -> Result<Stream, CaptureError> {
-        let opened_at = (!quickly).then(Instant::now);
-=======
-    fn open_on(&self, route: &Route) -> Result<Stream, CaptureError> {
->>>>>>> 1e918c899742be79a387e2704f6f467fb26aec54
         let wanted = if self.tap_held_back { Streams { mic: true, system: false } } else { self.streams };
         // Held until this returns: our own stream runs by then.
         let _warm = before_tap(wanted);
-        let opened_at = Instant::now();
+        let opened_at = (!quickly).then(Instant::now);
         let (stream, failure) = super::open_keeping_mic(wanted, |with_tap| {
             let streams = if with_tap { wanted } else { Streams { mic: true, system: false } };
             unsafe { open_stream(route, streams, self.tx.clone(), with_tap, self.tap_empty.clone(), opened_at, &|| true) }
@@ -629,7 +635,6 @@ fn counts_on(macos: u32, rate: u32) -> Option<Arc<Counts>> {
 }
 
 /// Builds the tap and the aggregate device on `route` and starts them. Without `with_tap` (a call whose tap could not
-<<<<<<< 5e4f4484cc8a45edb684f823a19808f2e5f21f64
 /// open) the aggregate has the devices only and records the microphone. `opened_at`: none after a stop of the system's sound.
 /// `wanted` is asked before anything opens and before the device starts.
 unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Option<Instant>, wanted: &dyn Fn() -> bool) -> Result<Stream, CaptureError> {
@@ -637,11 +642,6 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
     if !wanted() {
         return Err(nobody());
     }
-    let system_object = kAudioObjectSystemObject as AudioObjectID;
-=======
-/// open) the aggregate has the devices only and records the microphone.
-unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Instant) -> Result<Stream, CaptureError> {
->>>>>>> 1e918c899742be79a387e2704f6f467fb26aec54
     let output_uid = route.output.clone().ok_or_else(|| CaptureError::Device("no default output device".into()))?;
     let input_uid = route.mic.clone().filter(|_| streams.mic);
     let same_device = input_uid.as_deref() == Some(output_uid.as_str());
@@ -782,16 +782,10 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
         .map_err(|e| CaptureError::Device(e.to_string()))?;
 
     // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
-<<<<<<< 5e4f4484cc8a45edb684f823a19808f2e5f21f64
     let starts = wanted();
     let status = if starts { unsafe { AudioDeviceStart(aggregate, proc_id) } } else { 0 };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, counts, device_rate, opened_at };
+    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, counts, device_rate, opened_at, _hears_us: hears_us };
     if status != 0 || !starts {
-=======
-    let status = unsafe { AudioDeviceStart(aggregate, proc_id) };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, device_rate, opened_at, _hears_us: hears_us };
-    if status != 0 {
->>>>>>> 1e918c899742be79a387e2704f6f467fb26aec54
         close_stream(stream);
         return Err(if starts { CaptureError::Permission(format!("start capture (OSStatus {status})")) } else { nobody() });
     }
@@ -1530,6 +1524,7 @@ mod tests {
             counts,
             opened_at: None,
             device_rate: 48_000,
+            _hears_us: None,
         }
     }
 
