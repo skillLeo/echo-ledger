@@ -27,6 +27,9 @@ use Illuminate\Support\Str;
  */
 final class EngineRoom
 {
+    /** Whether starts are counted at all. Off, the default: every start goes on as it did before there was a count. */
+    public const SETTING = 'streaming.count_open_streams';
+
     /** The most streams at the same time when Admin has no number: Soniox's own first limit; none for the others. */
     public const DEFAULTS = ['soniox' => 10];
 
@@ -56,6 +59,11 @@ final class EngineRoom
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
+    public function on(): bool
+    {
+        return (bool) $this->settings->get(self::SETTING, false);
+    }
+
     /** The setting with the most streams [$provider] takes at the same time. */
     public static function setting(string $provider): string
     {
@@ -73,6 +81,12 @@ final class EngineRoom
         return self::whole($this->settings->get(self::setting($provider)), self::MIN) ?? self::DEFAULTS[$provider] ?? null;
     }
 
+    /** How many of an engine's streams only calls that are on may take. */
+    public function reserve(): int
+    {
+        return self::whole($this->settings->get(self::RESERVE_SETTING), 0) ?? self::DEFAULT_RESERVE;
+    }
+
     /** The streams of [$provider] that are open now or about to open. */
     public function open(string $provider): int
     {
@@ -82,15 +96,18 @@ final class EngineRoom
     /**
      * Holds places for [$streams] new streams of [$provider]: the place to give back once their grant is kept or failed,
      * or null when there is no room. [$goesOn]: they go on for streams of a call that is on, so the reserve is theirs.
-     * While the count itself can't be asked the start goes on uncounted, as it did before.
+     * With the count off, or while it can't be asked, the start goes on uncounted.
      */
     public function take(string $provider, int $streams, bool $goesOn = false): ?string
     {
+        if (! $this->on()) {
+            return self::NOT_COUNTED;
+        }
         $limit = $this->limit($provider);
         $most = match (true) {
             $limit === null => null,
             $goesOn => $limit,
-            default => max(self::MIN, $limit - (self::whole($this->settings->get(self::RESERVE_SETTING), 0) ?? self::DEFAULT_RESERVE)),
+            default => max(self::MIN, $limit - $this->reserve()),
         };
 
         try {
@@ -176,7 +193,7 @@ final class EngineRoom
     }
 
     /** [$value] when it is a whole number from [$least] to MAX. */
-    private static function whole(mixed $value, int $least): ?int
+    public static function whole(mixed $value, int $least): ?int
     {
         if (! is_int($value) && ! (is_string($value) && ctype_digit($value))) {
             return null;

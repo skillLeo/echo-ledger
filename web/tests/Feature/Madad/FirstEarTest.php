@@ -16,6 +16,7 @@ use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\UnsavedCalls;
+use App\Services\Usage\EngineRoom;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Drivers\AssemblyAiDriver;
@@ -400,6 +401,38 @@ describe('how many at the same time', function (): void {
         'the app reported its streams' => [fn (Device $d, CaptureSession $c, TestResponse $a) => ear1Report($d, $a)],
         'the recording was deleted' => [fn (Device $d, CaptureSession $c, TestResponse $a) => $c->forceDelete()],
     ]);
+
+    it('counts the streams of captions and dictation at the same engine too, once the count is on', function (bool $on): void {
+        app(SettingsRepository::class)->set(EngineRoom::SETTING, $on);
+        // Four calls with captions at this engine: 8 of its 10 streams, and 2 are for calls that are on.
+        foreach (range(1, 4) as $_) {
+            app(SttGrants::class)->note(ear1Person(), SttGrants::KIND_CAPTIONS, 'live_captions', 'soniox', 2, 900, 960, true);
+        }
+        $sent = Http::recorded()->count();
+        $answer = ear1Ask($this->device, $call = ear1Call($this->device));
+        if (! $on) {
+            $answer->assertOk();
+
+            return;
+        }
+        $answer->assertStatus(503)->assertJsonPath('code', 'translation_unavailable')->assertJsonPath('fallback', 'captions_only')->assertHeader('Retry-After', '30');
+        expect(Http::recorded()->count())->toBe($sent, 'the engine is not even asked');
+
+        SttGrant::query()->orderBy('id')->first()->forceFill(['reported_at' => now()])->save();
+        ear1Ask($this->device, $call)->assertOk();
+        expect(app(EngineRoom::class)->open('soniox'))->toBe(8, 'a start that has its grant counts once');
+        // The call is on: its next streams come, however full the engine is.
+        ear1Ask($this->device, $call)->assertOk();
+        SttGrant::query()->whereNull('reported_at')->update(['channels' => 2]);
+        expect(app(EngineRoom::class)->open('soniox'))->toBe(10);
+    })->with(['on' => true, 'off, as before' => false]);
+
+    it('holds no place at the engine for a start that got no key', function (): void {
+        app(SettingsRepository::class)->set(EngineRoom::SETTING, true);
+        $this->sonioxSays = fn () => Http::response([], 503);
+        ear1Ask($this->device, ear1Call($this->device))->assertStatus(503);
+        expect(app(EngineRoom::class)->open('soniox'))->toBe(0);
+    });
 
     it('lets a person have one translated call at a time, and everybody else theirs', function (Closure $ends): void {
         $first = ear1Ask($this->device, $call = ear1Call($this->device))->assertOk();

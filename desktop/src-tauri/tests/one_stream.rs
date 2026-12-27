@@ -317,6 +317,89 @@ fn a_refusal_and_its_two_retries_then_ask_for_soniox_within_two_minutes_of_that_
 }
 
 #[test]
+fn an_engine_that_refuses_is_left_at_once_when_the_server_has_another_one() {
+    // The token was good, the engine refused the socket: no wait of 2, 4 and 8 s, the next token is asked for in the
+    // same moment and names the engine that refused.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    assert_eq!(plan.want(Feature::Captions, t0), vec![Step::Open]);
+    plan.other_engine(true);
+    assert_eq!(plan.refused_by(), None);
+    assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(1)), vec![Step::Terminate, Step::Open]);
+    assert_eq!(plan.refused_by(), Some("assemblyai"));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Starting);
+    // The next token came, from an engine nobody can take over from: it waits as always, and names nobody.
+    plan.other_engine(false);
+    assert_eq!(plan.refused_by(), None);
+    assert_eq!(plan.ended_on(Ended::TooManySessions, Some("soniox"), t0 + secs(2)), vec![Step::Terminate]);
+    assert!(matches!(plan.phase(), Phase::Waiting { until } if until > t0 + secs(2)));
+}
+
+#[test]
+fn captions_that_were_live_go_to_the_other_engine_at_once_too_and_say_reconnecting() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.other_engine(true);
+    plan.started(t0 + secs(1));
+    // Its next stream (a longer call, a new language) is refused.
+    assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(900)), vec![Step::Terminate, Step::Open]);
+    assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
+}
+
+#[test]
+fn two_engines_that_both_refuse_never_make_the_app_jump_between_them() {
+    // A server that always promises another engine, and engines that always refuse: two changes a minute, no more.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    let (mut now, mut opens) = (t0, 0);
+    while now < t0 + secs(60) {
+        plan.other_engine(true);
+        let steps = if plan.running() { plan.ended_on(Ended::TooManySessions, AAI, now) } else { plan.tick(now) };
+        opens += steps.iter().filter(|step| **step == Step::Open).count();
+        now += Duration::from_millis(100);
+    }
+    assert!((3..=8).contains(&opens), "{opens} starts in a minute");
+}
+
+#[test]
+fn a_lost_connection_or_a_refused_key_is_no_full_engine() {
+    for how in [Ended::Dropped, Ended::Refused] {
+        let t0 = Instant::now();
+        let mut plan = StreamPlan::default();
+        plan.want(Feature::Captions, t0);
+        plan.other_engine(true);
+        assert_eq!(plan.ended_on(how, AAI, t0 + secs(1)), vec![Step::Terminate], "{how:?}");
+        assert_eq!(plan.refused_by(), None);
+    }
+}
+
+#[test]
+fn with_no_engine_free_the_person_reads_that_captions_come_back_and_the_recording_goes_on() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    assert_eq!(plan.no_room(t0 + secs(1), secs(20)), vec![Step::Terminate]);
+    assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    assert_eq!(message(Shown::NoRoom), Some("Captions come back as soon as there is room. Your recording goes on and will have every word."));
+    // It tries again by itself, without an end, and the sentence stays until words come.
+    assert_eq!(plan.tick(t0 + secs(21)), vec![Step::Open]);
+    assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    plan.started(t0 + secs(22));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Live);
+    // The same in the middle of a call; a break of another kind later says what it always said.
+    plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(30));
+    plan.tick(t0 + secs(90));
+    plan.no_room(t0 + secs(91), secs(5));
+    assert_eq!(plan.shown(Feature::Captions), Shown::NoRoom);
+    plan.tick(t0 + secs(97));
+    plan.started(t0 + secs(98));
+    plan.ended_on(Ended::Dropped, AAI, t0 + secs(99));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
+}
+
+#[test]
 fn a_session_that_starts_after_busy_refusals_is_live_and_a_later_busy_spell_reconnects_and_never_gives_up() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
@@ -645,6 +728,7 @@ fn a_failed_open_waits_in_the_servers_queue_backs_off_or_says_the_servers_words(
     let server = |status: u16, code: &str, retry_after_secs: Option<u64>| AppError::Server { status, message: "server words".into(), code: Some(code.into()), retry_after_secs };
     assert_eq!(open_failure(&server(429, "streaming_busy", Some(20))), OpenFailure::Queued(secs(20)));
     assert_eq!(open_failure(&server(429, "streaming_busy", None)), OpenFailure::Queued(secs(15)));
+    assert_eq!(open_failure(&server(429, "engines_full", Some(20))), OpenFailure::Full(secs(20)));
     // The server's limit on asking (its throttle): reconnecting, with a back-off of at least its Retry-After.
     assert_eq!(open_failure(&server(429, "rate_limited", Some(20))), OpenFailure::Throttled(secs(20)));
     assert_eq!(open_failure(&server(429, "rate_limited", Some(600))), OpenFailure::Throttled(secs(60)), "never held back past a minute");
@@ -2083,7 +2167,7 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     // own start never goes through them.
     assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
     let shared = include_str!("../src/stt/shared.rs");
-    assert!(shared.contains("open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback })"));
+    assert!(shared.contains("open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback, refused_by })"));
     assert_eq!(shared.matches("usage: Some(").count(), 1, "only practice's run is asked for and reported as another use case");
     let open = &shared[shared.find("async fn open_run(").unwrap()..];
     let open = &open[..open.find("\n}\n").unwrap()];

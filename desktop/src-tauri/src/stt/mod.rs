@@ -272,6 +272,9 @@ pub struct RunHooks {
     pub usage: Option<UsageAs>,
     /// The token asks for Soniox (CA-A9: AssemblyAI refused this start as busy, and its two retries too).
     pub fallback: bool,
+    /// The engine that refused the run before this one as full. Named by the first token this run asks for and by no
+    /// later one: its hand-over a quarter of an hour on is no refusal.
+    pub refused_by: Arc<Mutex<Option<String>>>,
 }
 
 /// What a run's token is asked for as and its usage report says it was (a practice: `practice` and its Live Assist
@@ -303,12 +306,14 @@ struct Granted {
     sign_in: crate::owner::SignIn,
     /// Its streams translate what they hear ([`RunSpec::translated_grants`]).
     translated: bool,
+    /// The server has another engine should this one refuse the stream as full.
+    other_engine: bool,
 }
 
 impl Granted {
     /// The grants of `channels` in `token`, asked for in sign-in `sign_in`.
     fn of(token: crate::net::models::SttTokenResponse, channels: &[Channel], sign_in: crate::owner::SignIn) -> Self {
-        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false }
+        Self { provider: token.provider, grants: grants_on(token.grants, channels), grant_id: token.grant_id, sign_in, translated: false, other_engine: token.other_engine }
     }
 
     /// Whether every one of `channels` has a stream this app can open.
@@ -445,10 +450,12 @@ impl RunSpec {
     /// The token for a run, as a start asks for it (`fallback`: Soniox, CA-A9). A call that is translated asks for its
     /// translated streams first.
     async fn grants(&self, fallback: bool) -> AppResult<Granted> {
-        if !fallback && let Some(granted) = self.translated_grants().await {
+        let refused = self.hooks.as_ref().and_then(|hooks| hooks.refused_by.lock().unwrap_or_else(|p| p.into_inner()).take());
+        // An engine that has no room has none for a translated stream either: captions go on at another one.
+        if !fallback && refused.is_none() && let Some(granted) = self.translated_grants().await {
             return granted;
         }
-        grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await
+        grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback, refused).await
     }
 
     /// Who the recorded call is with, asked for anew for every stream: another person can be picked at any time.
@@ -1021,6 +1028,7 @@ impl LiveCaptions {
         if let Some(old) = live.take() {
             old.stop();
         }
+        stream.other_engine(granted.other_engine);
         let sign_in = granted.sign_in.clone();
         let (mut senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
         if let (Some(kept), Some(inputs)) = (&spec.kept, inputs) {
@@ -1163,7 +1171,7 @@ where
 /// A token from the server for `use_case` and the grants of `channels` (no socket opened yet), Soniox asked for with
 /// `fallback` (CA-A9). A refused token comes back as the server's error (`budget_exceeded` also blocks captions until
 /// the next config read).
-async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
+async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool, refused: Option<String>) -> AppResult<Granted> {
     let state = app.state::<crate::AppState>();
     // The client and the sign-in it is, together: the grant is that sign-in's account's.
     let (api, sign_in) = state.api_signed_in()?;
@@ -1171,9 +1179,9 @@ async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, cha
     let client_id = state.settings().client_id.clone();
     let session_id = session_id.map(str::to_string);
     let ask = |client: Option<String>| {
-        let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
+        let (api, names, session, language, refused) = (api.clone(), names.clone(), session_id.clone(), language.clone(), refused.clone());
         let use_case = use_case.to_string();
-        async move { api.stt_token_with(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref(), fallback).await }
+        async move { api.stt_token_with(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref(), fallback, refused.as_deref()).await }
     };
     let fetched = match with_person(person, &ask).await {
         Some(answer) => answer.map(|token| (token, None)),
@@ -1640,7 +1648,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false, other_engine: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -1659,7 +1667,7 @@ mod tests {
             "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
         }))
         .unwrap();
-        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false };
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false, other_engine: false };
         let call = on(&[Channel::Mic, Channel::System]);
         assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
 
@@ -1759,7 +1767,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path();
         b.save(dir).unwrap();
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false, other_engine: false };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
         let (owner, switched) = crate::owner::whose(&granted.sign_in, &at(2, &b), None);
         crate::net::uploader::finish_report(dir, report, owner.as_ref(), Some(&b), switched).unwrap();

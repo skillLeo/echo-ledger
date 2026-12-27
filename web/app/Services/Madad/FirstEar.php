@@ -20,6 +20,7 @@ use App\Services\Madad\Pack\PackNames;
 use App\Services\SettingsRepository;
 use App\Services\UnsavedCalls;
 use App\Services\Usage\BudgetGuard;
+use App\Services\Usage\EngineRoom;
 use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
@@ -96,6 +97,7 @@ final class FirstEar
         private readonly PlanLimits $limits,
         private readonly SttManager $stt,
         private readonly UnsavedCalls $unsaved,
+        private readonly EngineRoom $room,
     ) {}
 
     /**
@@ -125,6 +127,7 @@ final class FirstEar
         $names = $file === null ? [] : LikelyNames::all($file);
         $words = LikelyNames::besides($file, $this->stt->keytermsFor($file, neverNumbers: true));
         $places = array_flip($this->takeRoom($device, $call->id, $sides, $longest));
+        $held = $this->atTheEngine($places, $call->id, count($sides));
         try {
             $grant = $this->stt->driver(SttProviderKey::Soniox)->streamingGrant(new StreamingRequest(
                 useCase: SttUseCase::LiveCaptions,
@@ -146,6 +149,9 @@ final class FirstEar
             $this->change(static fn (array $open): array => array_diff_key($open, $places));
 
             throw $this->notStarted($e, count($sides));
+        } finally {
+            // From here on its grant counts, or nothing does.
+            $this->room->giveBack(SttProviderKey::Soniox->value, $held);
         }
         $started = 0;
         $this->change(static function (array $open) use ($userId, $places, $kept, &$started): array {
@@ -300,6 +306,29 @@ final class FirstEar
         }
 
         return $places;
+    }
+
+    /**
+     * The places at the engine itself, which captions, dictation and Live Translate take from too. A call that is on goes
+     * on without one: nothing else translates it, and the engine may have more room than we think.
+     *
+     * @param  array<string, int>  $places
+     */
+    private function atTheEngine(array $places, string $callId, int $streams): string
+    {
+        if (! $this->room->on()) {
+            return EngineRoom::NOT_COUNTED;
+        }
+        $before = array_diff_key((array) Cache::get(self::OPEN, []), $places);
+        $isOn = in_array($callId, array_column($this->stillOpen($before), 'call'), true);
+        $held = $this->room->take(SttProviderKey::Soniox->value, $streams, goesOn: $isOn);
+        if ($held === null && ! $isOn) {
+            $this->change(static fn (array $open): array => array_diff_key($open, $places));
+
+            throw self::unavailable();
+        }
+
+        return $held ?? EngineRoom::NOT_COUNTED;
     }
 
     /**

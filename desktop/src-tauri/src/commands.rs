@@ -2155,7 +2155,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         assist_running: info.is_some() && state.assist.practice() == Some(false),
         assist_starting: info.is_some() && crate::assist::live::starting(),
         // The speech engine's busy minute at the start (CA-A9): the buttons say "Starting…" and still work.
-        assist_stream_starting: info.is_some() && state.stream.shown(crate::stt::one_stream::Feature::Assist) == crate::stt::one_stream::Shown::Starting,
+        assist_stream_starting: info.is_some() && matches!(state.stream.shown(crate::stt::one_stream::Feature::Assist), crate::stt::one_stream::Shown::Starting | crate::stt::one_stream::Shown::NoRoom),
     }
 }
 

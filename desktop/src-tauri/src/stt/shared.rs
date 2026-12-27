@@ -309,6 +309,17 @@ impl SharedStream {
         self.plan().shown(feature)
     }
 
+    /// The engine that refused the last run as full, for the next token to name.
+    pub fn refused_by(&self) -> Option<String> {
+        self.plan().refused_by().map(str::to_string)
+    }
+
+    /// The token of the run the stream is on came: whether the server has another engine should this one refuse the
+    /// stream. Asked under the sockets' lock, so never with this stream's order lock, which an end takes before that one.
+    pub fn other_engine(&self, can_take_over: bool) {
+        self.plan().other_engine(can_take_over);
+    }
+
     /// Run `generation` is the one the stream is on.
     pub fn is_current(&self, generation: u64) -> bool {
         self.generation.load(Ordering::SeqCst) == generation
@@ -712,7 +723,7 @@ impl SharedStream {
                 app.refused(kind, if plan.wants(Feature::Captions) || plan.wants(Feature::ReadOnly) || !plan.listening() { super::RefusalSource::Captions } else { super::RefusalSource::Assist });
             }
             let was_live = matches!(plan.phase(), Phase::Open);
-            let steps = plan.ended(how, Instant::now());
+            let steps = plan.ended_on(how, provider, Instant::now());
             if was_live && records && plan.due().is_some() {
                 self.broke.store(true, Ordering::SeqCst);
             }
@@ -746,6 +757,7 @@ impl SharedStream {
             match open_failure(&e) {
                 // Spread a little, so the devices the server queued together don't all ask again at once.
                 OpenFailure::Queued(wait) => plan.queued(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),
+                OpenFailure::Full(wait) => plan.no_room(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),
                 OpenFailure::Throttled(wait) => plan.throttled(now, wait),
                 OpenFailure::Dropped => plan.ended(Ended::Dropped, now),
                 OpenFailure::Note(note) => {
@@ -916,7 +928,7 @@ impl SharedStream {
                     app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE));
                 }
             }
-            Shown::Starting if !self.assist_starting_told.swap(true, Ordering::SeqCst) => app.assist_starting(),
+            Shown::Starting | Shown::NoRoom if !self.assist_starting_told.swap(true, Ordering::SeqCst) => app.assist_starting(),
             Shown::Live => {
                 let told = self.assist_told.swap(false, Ordering::SeqCst);
                 if self.assist_starting_told.swap(false, Ordering::SeqCst) || told {
@@ -971,8 +983,9 @@ impl Carrier for AppHandle {
 
     fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
         let app = self.clone();
+        let refused_by = Arc::new(Mutex::new(self.state::<crate::AppState>().stream.refused_by()));
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback }).await {
+            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback, refused_by }).await {
                 app.state::<crate::AppState>().stream.open_failed(&app, generation, e);
             }
         });
@@ -1064,6 +1077,8 @@ pub fn assist_trouble(e: &AppError) -> &'static str {
 pub enum OpenFailure {
     /// The server holds new sessions back for this long (its queue of new sessions: `429 streaming_busy`).
     Queued(Duration),
+    /// No engine has room (`429 engines_full`): asked again after this long, the person told in one honest sentence.
+    Full(Duration),
     /// The server's limit on asking (another `429`): reconnecting, after at least this long.
     Throttled(Duration),
     /// The network or the server failed for now: back off and try again.
@@ -1089,7 +1104,11 @@ pub fn open_failure(e: &AppError) -> OpenFailure {
         AppError::Network(_) => OpenFailure::Dropped,
         AppError::Server { status: 429, retry_after_secs, code, .. } => {
             let wait = Duration::from_secs(retry_after_secs.unwrap_or(15).clamp(1, MAX_QUEUE_WAIT.as_secs()));
-            if code.as_deref() == Some("streaming_busy") { OpenFailure::Queued(wait) } else { OpenFailure::Throttled(wait) }
+            match code.as_deref() {
+                Some("streaming_busy") => OpenFailure::Queued(wait),
+                Some("engines_full") => OpenFailure::Full(wait),
+                _ => OpenFailure::Throttled(wait),
+            }
         }
         AppError::Server { code: Some(code), .. } if code == "budget_exceeded" => OpenFailure::Note(Some(super::BUDGET_REACHED.to_string())),
         AppError::Server { code: Some(code), .. } if code == "session_not_recording" => OpenFailure::Note(Some(super::CAPTIONS_TOO_LONG.to_string())),

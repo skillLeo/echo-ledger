@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Filament\Admin\Pages\Settings;
 use App\Models\Device;
 use App\Models\SttGrant;
 use App\Services\SettingsRepository;
 use App\Services\Usage\EngineRoom;
 use App\Services\Usage\SttGrants;
 use Illuminate\Support\Facades\Cache;
+use Livewire\Livewire;
+use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 /**
  * How many live streams each engine has open now, for the whole account: captions, dictation, practices, Live Translate
@@ -15,6 +18,7 @@ use Illuminate\Support\Facades\Cache;
  * its socket, so a start goes to the next engine before that, and a few places are kept for calls that are on.
  */
 beforeEach(function () {
+    app(SettingsRepository::class)->set(EngineRoom::SETTING, true);
     app(SettingsRepository::class)->set(EngineRoom::setting('soniox'), 10);
     app(SettingsRepository::class)->set(EngineRoom::RESERVE_SETTING, 2);
     $this->travelTo(now()->startOfMinute());
@@ -24,6 +28,8 @@ function roomGrant(string $provider, int $channels, bool $reports = true, int $s
 {
     return app(SttGrants::class)->note(Device::factory()->create(), $kind, 'live_captions', $provider, $channels, $seconds, $seconds + 60, $reports);
 }
+
+uses(AdminTestHelpers::class);
 
 it('counts every kind of live stream of an engine together, and no other engine\'s', function () {
     roomGrant('soniox', 2);
@@ -114,6 +120,17 @@ it('reads a number that makes no sense as the engine\'s own, and never lets the 
         ->and(app(EngineRoom::class)->take('soniox', 2))->toBeString();
 })->with([[0, 10], [-3, 10], ['many', 10], [null, 10], ['4', 4], [2, 2], [200, 200]]);
 
+it('counts nothing and holds nobody back while it is off, which it is until somebody turns it on', function () {
+    expect(SettingsRepository::DEFAULTS[EngineRoom::SETTING])->toBeFalse();
+    app(SettingsRepository::class)->set(EngineRoom::SETTING, false);
+    for ($i = 0; $i < 9; $i++) {
+        roomGrant('soniox', 2);
+    }
+
+    expect(app(EngineRoom::class)->take('soniox', 2))->toBe(EngineRoom::NOT_COUNTED)
+        ->and(app(EngineRoom::class)->open('soniox'))->toBe(18, 'Admin can still see how many are open');
+});
+
 it('remembers for a minute which engine refused a device, for that device only', function () {
     $room = app(EngineRoom::class);
     [$one, $other] = Device::factory()->count(2)->create()->all();
@@ -140,4 +157,17 @@ it('lets the start go on as today when the count itself cannot be asked', functi
     } finally {
         $lock->release();
     }
+});
+
+it('takes the numbers from the Admin page, and an empty one for AssemblyAI means no such limit', function () {
+    $this->signInAsAdmin();
+    app(SettingsRepository::class)->set(EngineRoom::SETTING, false);
+    Livewire::test(Settings::class)
+        ->assertSet('data.count_open_streams', false)->assertSet('data.open_streams_soniox', 10)
+        ->assertSet('data.open_streams_assemblyai', null)->assertSet('data.open_streams_reserve', 2)
+        ->set('data.count_open_streams', true)->set('data.open_streams_soniox', 100)->set('data.open_streams_reserve', 4)
+        ->call('save')->assertHasNoErrors();
+
+    $room = app(EngineRoom::class);
+    expect($room->on())->toBeTrue()->and($room->limit('soniox'))->toBe(100)->and($room->limit('assemblyai'))->toBeNull()->and($room->reserve())->toBe(4);
 });

@@ -729,6 +729,10 @@ pub struct SttTokenResponse {
     /// report of the run it starts, one with nothing used included.
     #[serde(default)]
     pub grant_id: Option<String>,
+    /// Another engine can take over should this one refuse the stream as full: the app then asks again at once and names
+    /// this one (`refused`). False from a server that knows of no such change.
+    #[serde(default)]
+    pub other_engine: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

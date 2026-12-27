@@ -175,6 +175,12 @@ final class SettingsRepository
         'streaming.require_reports_all' => false,
         'streaming.grants_per_hour_free' => 20,
         'streaming.grants_per_hour_paid' => 60,
+        // How many live streams an engine takes at the same time (App\Services\Usage\EngineRoom): whether they are counted,
+        // the number of the account at Soniox (none: no such limit), and how many of them only calls that are on may take.
+        'streaming.count_open_streams' => false,
+        'streaming.open_streams.assemblyai' => null,
+        'streaming.open_streams.soniox' => 10,
+        'streaming.open_streams_reserve' => 2,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],

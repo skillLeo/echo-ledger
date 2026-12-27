@@ -186,6 +186,7 @@ fn how_the_captions_are_in_the_words_of_the_contract() {
         (Shown::Off, Captions::Off),
         (Shown::Connecting, Captions::On),
         (Shown::Starting, Captions::Reconnecting),
+        (Shown::NoRoom, Captions::Reconnecting),
         (Shown::Live, Captions::On),
         (Shown::Reconnecting, Captions::Reconnecting),
         (Shown::Unavailable, Captions::Off),

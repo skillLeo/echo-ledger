@@ -41,6 +41,7 @@ use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
 use App\Services\Usage\AiOff;
+use App\Services\Usage\EngineRoom;
 use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
@@ -279,6 +280,10 @@ class Settings extends Page
             'require_reports_all' => (bool) ($all[SttGrants::REPORTS_SETTING] ?? false),
             'grants_per_hour_free' => self::perHourValue($all[SttGrants::HOUR_SETTING_FREE] ?? null, SttGrants::DEFAULT_HOUR_FREE),
             'grants_per_hour_paid' => self::perHourValue($all[SttGrants::HOUR_SETTING_PAID] ?? null, SttGrants::DEFAULT_HOUR_PAID),
+            'count_open_streams' => (bool) ($all[EngineRoom::SETTING] ?? false),
+            'open_streams_assemblyai' => EngineRoom::whole($all[EngineRoom::setting('assemblyai')] ?? null, EngineRoom::MIN),
+            'open_streams_soniox' => EngineRoom::whole($all[EngineRoom::setting('soniox')] ?? null, EngineRoom::MIN) ?? EngineRoom::DEFAULTS['soniox'],
+            'open_streams_reserve' => EngineRoom::whole($all[EngineRoom::RESERVE_SETTING] ?? null, 0) ?? EngineRoom::DEFAULT_RESERVE,
             'ai_off' => AiOff::off(),
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
@@ -600,6 +605,18 @@ class Settings extends Page
                             TextInput::make('grants_per_hour_paid')->label('Live sessions started per hour, paid plans')
                                 ->integer()->minValue(SttGrants::MIN_HOUR)->maxValue(SttGrants::MAX_HOUR)->default(SttGrants::DEFAULT_HOUR_PAID)->required()
                                 ->helperText('The same for people on a paid plan. Default 60.'),
+                            // How many live streams an engine takes at the same time, everybody together (EngineRoom).
+                            Toggle::make('count_open_streams')->label('Move on before a speech engine is full')->columnSpanFull()
+                                ->helperText('Off (the default): a live session goes to its engine also when that engine has no room left, and is refused there. On: this server counts the live sessions that are open, and a new one goes to the next engine before that.'),
+                            TextInput::make('open_streams_soniox')->label('Soniox: live sessions at the same time')
+                                ->integer()->minValue(EngineRoom::MIN)->maxValue(EngineRoom::MAX)->default(EngineRoom::DEFAULTS['soniox'])->required()
+                                ->helperText('What your Soniox account allows, for everyone together: 10 at first, more on request at Soniox. A call uses one for each side.'),
+                            TextInput::make('open_streams_assemblyai')->label('AssemblyAI: live sessions at the same time')
+                                ->integer()->minValue(EngineRoom::MIN)->maxValue(EngineRoom::MAX)
+                                ->helperText('Leave it empty when your AssemblyAI account has no such limit. How many it starts in a minute is set under AssemblyAI.'),
+                            TextInput::make('open_streams_reserve')->label('Kept for calls that are on')
+                                ->integer()->minValue(0)->maxValue(EngineRoom::MAX)->default(EngineRoom::DEFAULT_RESERVE)->required()
+                                ->helperText('So many of these sessions are never given to a new call, so a call that is on always finds room for its next session. Default 2.'),
                             Toggle::make('charge_unreported')->label('Count a live session that never sends its usage')->columnSpanFull()
                                 ->helperText('On (the default): once such a session has run out, it counts as at most 10 minutes on each channel (less if it could last less). Only apps that send the usage of every session, also one that never connected or was cut short by a crash, are counted this way; older apps never are. Off: only the usage the apps send counts.'),
                             // Since 2.0.0-bz: the 15-minute sessions of 2.0.0-by, off until the apps that move on without a pause are out (SttGrants).
@@ -1200,6 +1217,10 @@ class Settings extends Page
             'require_reports_all' => (bool) ($state['require_reports_all'] ?? false),
             'grants_per_hour_free' => self::perHourValue($state['grants_per_hour_free'] ?? null, SttGrants::DEFAULT_HOUR_FREE),
             'grants_per_hour_paid' => self::perHourValue($state['grants_per_hour_paid'] ?? null, SttGrants::DEFAULT_HOUR_PAID),
+            'count_open_streams' => (bool) ($state['count_open_streams'] ?? false),
+            'open_streams_assemblyai' => EngineRoom::whole($state['open_streams_assemblyai'] ?? null, EngineRoom::MIN),
+            'open_streams_soniox' => EngineRoom::whole($state['open_streams_soniox'] ?? null, EngineRoom::MIN) ?? EngineRoom::DEFAULTS['soniox'],
+            'open_streams_reserve' => EngineRoom::whole($state['open_streams_reserve'] ?? null, 0) ?? EngineRoom::DEFAULT_RESERVE,
             'client_ai_monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'views_monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
             'screens_describe_monthly' => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
@@ -1357,6 +1378,10 @@ class Settings extends Page
             SttGrants::REPORTS_SETTING => $spend['require_reports_all'],
             SttGrants::HOUR_SETTING_FREE => $spend['grants_per_hour_free'],
             SttGrants::HOUR_SETTING_PAID => $spend['grants_per_hour_paid'],
+            EngineRoom::SETTING => $spend['count_open_streams'],
+            EngineRoom::setting('assemblyai') => $spend['open_streams_assemblyai'],
+            EngineRoom::setting('soniox') => $spend['open_streams_soniox'],
+            EngineRoom::RESERVE_SETTING => $spend['open_streams_reserve'],
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',
