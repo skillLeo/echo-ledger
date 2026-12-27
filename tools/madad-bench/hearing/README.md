@@ -77,3 +77,22 @@ python3 change.py notice <calls> <answers>                                      
 python3 change.py run <calls> <answers> --rule letters2 --keep turn --usd 0.20
 python3 change.py count <calls> <answers> --ways assemblyai-now-notice,soniox-auto,changed-letters2-turn
 ```
+
+What was heard on 27 and 28 December 2026, with people who read aloud (FLEURS, Google, CC BY 4.0: calm and clear, for Urdu and Arabic only women, the Arabic from Egypt): 50 sides of calls,
+154 minutes, each engine on Auto. Wrong words in 100:
+
+| call | spoken | Universal-3.6 Pro, today | Soniox for everybody | change to Soniox when Urdu is noticed, last sentence kept |
+|---|---|---|---|---|
+| only English | English | 2.7 | 4.0 | 2.7 |
+| only Urdu | Urdu | 14.1 | 11.4 | 11.1 |
+| only Arabic | Arabic | 8.3 | 3.2 | 8.3 |
+| each side its own language | English | 2.4 | 4.6 | 2.4 |
+| each side its own language | Urdu | 11.1 | 9.1 | 8.8 |
+| one person speaks both | English | 21.2 | 4.4 | 4.4 |
+| one person speaks both | Urdu | 13.9 | 7.3 | 7.0 |
+
+`letters2` noticed Urdu in 25 of 25 sides, after 2.7 s on a calm line, and changed none of the 25 others. With the last sentence kept no more words were gone at the change than with Soniox alone;
+without it 17 in place of 7. The first new word came 2.9 s after Urdu was noticed. The Urdu numbers are too few to decide anything about numbers: 9 of 60 wrong with both.
+An English call with only a few Urdu words was not tried, and no app was: this program made the change.
+
+Known: an engine that sends nothing for 45 seconds (`WAIT_S` in `live.py`) is given up, and the program calls it "network". A silence that long in a call does the same.
