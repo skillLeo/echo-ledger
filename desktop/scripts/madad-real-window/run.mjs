@@ -161,37 +161,35 @@ function toCorner(pid) {
   end tell`]);
 }
 
-/**
- * Ends the process that draws the window's page, and says when that was. On a Mac the app says which one it is. An older build
- * does not: then all of its pages go at once, which is more than this test asks and takes longer.
- */
-function killPages(pid, lines) {
-  if (mac) {
-    const page = lines.map(({ text }) => text.match(/its page is drawn by process (\d+)$/)?.[1]).find(Boolean);
-    const at = now();
-    if (page) {
-      run("kill", ["-9", page]);
-      return at;
-    }
-    // This machine is ours alone, so every page's process of the system is the app's or nobody's.
-    run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
-    return at;
-  }
-  // PowerShell needs seconds to start and to find them: it says itself when it ended them, by the computer's clock.
-  const { at } = answer(powershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(pid)));
-  return at + now() - Date.now();
-}
 
 const later = promisify(execFile);
 const laterPowershell = async (...args) => (await later("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", ...args])).stdout.trim();
 
-/** {@link killPages} while the app is still heard, so that what it says meanwhile has its own time. 0: no page was ended. */
+/**
+ * Ends the process that draws the window's page: when that was (`at`, 0: none was ended) and which one (`who`). On a Mac the app
+ * says which one it is. An older build does not: then all of its pages go at once, which is more than this test asks and takes longer.
+ */
 async function endPage(pid, lines) {
-  if (mac) return killPages(pid, lines);
-  const { pages, at } = answer(await laterPowershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(pid)));
+  const asked = now();
+  const tell = (at, who) => {
+    console.log(`  ${who}`);
+    return { at, who };
+  };
+  if (mac) {
+    const page = lines.map(({ text }) => text.match(/its page is drawn by process (\d+)$/)?.[1]).find(Boolean);
+    // This machine is ours alone, so every page's process of the system is the app's or nobody's.
+    if (page) run("kill", ["-9", page]);
+    else run("sh", ["-c", "pkill -9 -f 'com[.]apple[.]WebKit[.]WebContent' || true"]);
+    return tell(asked, page ? `ended: page's process ${page} of app ${pid}` : `ended: every page's process, app ${pid} named none`);
+  }
+  // PowerShell needs seconds to start and to find them, 18 to 21 on GitHub's Windows 11 on Arm: it says itself when it ended them, by the
+  // computer's clock, and the app is heard meanwhile, so that what it says has its own time.
+  const { ended, family, there, at } = answer(await laterPowershell("-File", join(here, "computer-windows.ps1"), "-KillPages", String(pid)));
+  const about = `${family} processes of app ${pid}, which ${there ? "ran" : "was over"}; the search took ${((now() - asked) / 1000).toFixed(1)} s`;
+  if (!ended.length) return tell(0, `no page's process found among ${about}`);
   const when = at + now() - Date.now();
   // The computer's clock may have jumped by hours between the two.
-  return pages ? when - Math.round((when - now()) / 3_600_000) * 3_600_000 : 0;
+  return tell(when - Math.round((when - now()) / 3_600_000) * 3_600_000, `ended: page's process ${ended.join(", ")} among ${about}`);
 }
 
 /** MB of the app and of the processes that draw its pages. `top`, because `vmmap` holds a program still while it counts: a freeze. */
@@ -255,9 +253,10 @@ const tests = {
   },
 
   async killed() {
-    const call = smoke(program, ["--stands", "20"]);
-    const at = (await stands(call, 3)) ? killPages(call.pid, call.lines) : 0;
-    return killed(await call.ended, at);
+    // Windows on Arm needs about 20 s to find the process: the window stands long enough to be seen afterwards.
+    const call = smoke(program, ["--stands", mac ? "20" : "60"]);
+    const { at, who } = (await stands(call, 3)) ? await endPage(call.pid, call.lines) : { at: 0 };
+    return killed(await call.ended, at, who);
   },
 
   async screen() {
@@ -339,14 +338,14 @@ const tests = {
         // On a Mac the app names its page's process once, at the beginning: one ending is all there.
         for (let nth = 1; nth <= (mac ? 1 : 2) && !over; nth++) {
           const before = standing(call.lines).at(-1);
-          const at = await endPage(call.pid, call.lines);
+          const { at, who } = await endPage(call.pid, call.lines);
           let seen = null;
           while (at && !over) {
             seen = cameBack(call.lines, { at, before });
             if (seen.after !== null || now() > at + watched) break;
             await sleep(100);
           }
-          tries.push({ how, round, nth, ...(seen ?? { result: "not measured", words: "its process was not found" }) });
+          tries.push({ how, round, nth, ...(seen ?? { result: "not measured", words: who }) });
           if (seen?.silent) {
             // The app itself said nothing for a whole minute. Does it go on once the computer is free, and is the recording whole?
             const free = now();

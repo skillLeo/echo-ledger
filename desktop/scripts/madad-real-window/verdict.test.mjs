@@ -331,6 +331,17 @@ test("killed: a page that is still the same one proves nothing", () => {
   assert.equal(killed(stands(() => ({ page: { lines: 0 } })), 10_500).result, "not measured");
 });
 
+test("killed: a process that was found too late or not at all is not measured, and it is said which one it was", () => {
+  // 27 December 2026, Windows 11 on Arm: the search took 18 s, and the window had stood its 20 s.
+  const late = killed(stands(), 10_000_000, "page's process 12");
+  assert.equal(late.result, "not measured");
+  assert.match(late.words, /only after the window had stood its time.*page's process 12/);
+  const none = killed(stands(), 0, "no page's process among 1 of the app");
+  assert.equal(none.result, "not measured");
+  assert.match(none.words, /no process was ended.*among 1 of the app/);
+  assert.match(killed(stands(), 10_500, "page's process 12").words, /still the same page.*page's process 12/);
+});
+
 test("smaller: the window moves, stays outside, or is gone", () => {
   const at = 10_500;
   const small = { display: [0, 0, 1280, 720] };
@@ -709,8 +720,10 @@ test("every answer of the Windows tools is one that can be read", () => {
   const read = ([, made]) => answer(new Function("string", "mode", "all", "there", "seen", "around", "CultureInfo", `return ${made}`)(csharp, { Width: 1024, Height: 768 }, ["[1024,768]", "[800,600]"], [0.5, 0.25], [1], [0.99], {}));
   assert.deepEqual(answers.map(read), [[[1024, 768], [800, 600]], [1024, 768], "ok", "ok", [{ way: "BitBlt", paper: 0.5, one: 0.25, control: 1, around: 0.99 }]]);
   // Its answer is made in PowerShell: "" is a quotation mark there.
-  const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""pages.*\})"\s*$/m)[1];
-  assert.deepEqual(answer(ended.replaceAll('""', '"').replace("$($pages.Count)", "2").replace("$at", "1766671200000")), { pages: 2, at: 1766671200000 });
+  const ended = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/^ {2}"(\{""ended.*\})"\s*$/m)[1];
+  const says = (which) => answer(ended.replaceAll('""', '"').replace("$(@($pages | ForEach-Object { $_.ProcessId }) -join ',')", which).replace("$($family.Count)", "7").replace("$there", "true").replace("$at", "1766671200000"));
+  assert.deepEqual(says("12,34"), { ended: [12, 34], family: 7, there: true, at: 1766671200000 });
+  assert.deepEqual(says("").ended, [], "none was found");
   assert.throws(() => answer("ok"), /that is no answer: ok/);
   // Windows PowerShell takes the first two of "}}}" for a brace inside the number's format, and writes "F1}" and no number.
   const memory = readFileSync(new URL("computer-windows.ps1", import.meta.url), "utf8").match(/'(\{\{"app".*)', \$mb/)[1];

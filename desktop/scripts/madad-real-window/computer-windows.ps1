@@ -2,7 +2,8 @@
 #   -Windows <process id>            the windows of that program that are on the screen
 #   -Hold <process id>, -Let <id>    a program and all it started stand still, and go on
 #   -Microphone off|on               the virtual cable's microphone is pulled out, and plugged in again
-#   -KillPages <process id>          the processes that draw that program's pages are ended: {"pages": how many, "at": when, in ms}
+#   -KillPages <process id>          the processes that draw that program's pages are ended: {"ended": which, "family": how many
+#                                    processes the program and all it started are, "there": whether it still ran, "at": when, in ms}
 #   -Reference <file> -Seconds <n>   the microphone is recorded beside the app, by Windows' own recorder: {"from": when, in ms}
 #   -Ranks <process id> -Other <process id> -Seconds <n>   Windows' word for the priority of both, the priorities of the first one's
 #                                    threads (how many have which), and its share of the whole processor for so long
@@ -107,6 +108,7 @@ if ($KillPages) {
   $pages = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { [int]$_.ProcessId -in $family -and $_.CommandLine -like '*--type=renderer*' })
   # Finding them took a second or two: the time is the one right before they end.
   $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $there = if (Get-Process -Id $KillPages -ErrorAction SilentlyContinue) { 'true' } else { 'false' }
   if ($pages) { Stop-Process -Id @($pages.ProcessId) -Force }
-  "{""pages"":$($pages.Count),""at"":$at}"
+  "{""ended"":[$(@($pages | ForEach-Object { $_.ProcessId }) -join ',')],""family"":$($family.Count),""there"":$there,""at"":$at}"
 }

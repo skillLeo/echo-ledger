@@ -306,13 +306,19 @@ function stood(run) {
   return seen.length ? { seen } : { wrong: unmeasured("this build does not keep its window open (--stands)") };
 }
 
-/** Window test 2 with lines: the page's process is ended at `at`. The window says how it stands once a second, so "back in 2 s" is seen within 3. */
-export function killed(run, at) {
+/**
+ * Window test 2 with lines: the page's process is ended at `at` (0: none was). The window says how it stands once a second, so
+ * "back in 2 s" is seen within 3. `who`: which process that was, for the one who reads why nothing was measured.
+ */
+export function killed(run, at, who = "") {
   const { wrong, seen } = stood(run);
   if (wrong) return wrong;
+  const tried = who && ` (${who})`;
+  if (!at && seen.some((one) => one.page?.lines)) return unmeasured(`no process was ended${tried}`);
   const before = seen.findLast((one) => one.at < at);
-  if (!before?.page?.lines) return unmeasured("no line stood in the window before its process was ended");
-  if (!seen.some((one) => one.pages > before.pages)) return unmeasured("its process was not ended: it is still the same page");
+  if (!before?.page?.lines) return unmeasured(`no line stood in the window before its process was ended${tried}`);
+  if (at > seen.at(-1).at) return unmeasured(`its process was ended only after the window had stood its time${tried}`);
+  if (!seen.some((one) => one.pages > before.pages)) return unmeasured(`its process was not ended: it is still the same page${tried}`);
   const back = seen.find((one) => one.at > at && one.pages > before.pages && (one.page?.lines ?? 0) >= before.page.lines);
   if (!back) return failed(`the ${before.page.lines} lines never came back`);
   const took = back.at - at;
