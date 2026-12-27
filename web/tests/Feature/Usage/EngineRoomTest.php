@@ -66,6 +66,39 @@ it('counts a stream of an app that never reports for a quarter of an hour only, 
     expect(app(EngineRoom::class)->open('soniox'))->toBe(0);
 });
 
+it('frees the places of an app that is gone after a quarter of an hour, also of one that reports every stream', function () {
+    // A computer that was closed or switched off in the middle of its call: no report comes, and its grant runs for hours.
+    $grant = roomGrant('soniox', 2);
+    $this->travel(EngineRoom::SILENT_APP_SECONDS - 1)->seconds();
+    expect(app(EngineRoom::class)->open('soniox'))->toBe(2);
+
+    $this->travel(1)->seconds();
+    expect($grant->fresh()->unsettled())->toBeTrue()
+        ->and(app(EngineRoom::class)->open('soniox'))->toBe(0);
+});
+
+it('counts a long call to its end while its app is heard from, but never one that does not say when it ends', function () {
+    $long = roomGrant('soniox', 2);
+    $old = roomGrant('soniox', 2, reports: false);
+    for ($minutes = 0; $minutes < 170; $minutes += 10) {
+        $this->travel(10)->minutes();
+        Device::query()->whereKey([$long->device_id, $old->device_id])->update(['last_seen_at' => now()]);
+    }
+
+    expect(app(EngineRoom::class)->open('soniox'))->toBe(2);
+});
+
+it('counts one stream of Live Translate for a device, however many keys it holds', function () {
+    $device = Device::factory()->create();
+    // The phone fetches its next key while its stream still runs on the one before.
+    foreach ([$device, $device, Device::factory()->create()] as $holder) {
+        app(SttGrants::class)->note($holder, SttGrants::KIND_TRANSLATE, 'watch_translate', 'soniox', 1, 600, 18600, true);
+    }
+    roomGrant('soniox', 2);
+
+    expect(app(EngineRoom::class)->open('soniox'))->toBe(4);
+});
+
 it('takes a new start up to the limit less the reserve, and a call that is on up to the limit itself', function () {
     $room = app(EngineRoom::class);
     for ($i = 0; $i < 4; $i++) {
