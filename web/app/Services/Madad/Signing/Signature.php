@@ -20,5 +20,6 @@ final readonly class Signature
         public string $how,
         public ?string $to,
         public ?string $ip,
+        public string $agreement,
     ) {}
 }

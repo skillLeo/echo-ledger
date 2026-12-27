@@ -160,7 +160,7 @@ final class AgreementMaker
         $body = $this->source->agreedBody();
         $languages = array_keys($body['title'] ?? array_column($body['people'], 'name', 'id')[$this->source->owner]);
         $names = implode('; ', array_map($wishes->called(...), [$this->source->owner, ...$this->source->others]));
-        $lines = [['id' => self::OURS.'between', 'group' => 'terms', 'tag' => self::YOURS, 'text' => array_combine($languages, array_map(static fn (string $lang): string => SignWords::say($lang, 'between', ['names' => $names]), $languages))]];
+        $lines = [['id' => Between::LINE, 'group' => 'terms', 'tag' => self::YOURS, 'text' => array_combine($languages, array_map(static fn (string $lang): string => SignWords::say($lang, 'between', ['names' => $names]), $languages))]];
         foreach ($wishes->sentences as $id) {
             $text = StandardSentences::all()[$id]['text'];
             $lines[] = ['id' => self::OURS.$id, 'group' => 'terms', 'tag' => self::STANDARD, 'text' => array_intersect_key($text, array_flip($languages)) ?: ['en' => $text['en']]];

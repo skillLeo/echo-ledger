@@ -94,12 +94,13 @@ final readonly class Handwriting
         return $this->strokes !== [];
     }
 
-    /** The drawing as an SVG picture, cut to where something is drawn. Only numbers of ours stand in it. */
-    public function svg(string $colour = '#19191B', int $height = 64): string
+    /** The drawing as an SVG picture, cut to where something is drawn, and never wider than [$widest]. Only numbers of ours stand in it. */
+    public function svg(string $colour = '#19191B', int $height = 64, int $widest = PHP_INT_MAX): string
     {
         $all = array_merge(...$this->strokes);
         [$left, $top] = [min(array_column($all, 0)) - 8, min(array_column($all, 1)) - 8];
         [$wide, $high] = [max(array_column($all, 0)) + 8 - $left, max(array_column($all, 1)) + 8 - $top];
+        $scale = min($height / $high, $widest / $wide);
         $lines = array_map(static function (array $stroke): string {
             $stroke = count($stroke) === 1 ? [$stroke[0], [$stroke[0][0] + 1, $stroke[0][1]]] : $stroke;
 
@@ -107,6 +108,6 @@ final readonly class Handwriting
         }, $this->strokes);
 
         return sprintf('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%d %d %d %d" width="%d" height="%d"><path d="%s" fill="none" stroke="%s" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-            $left, $top, $wide, $high, (int) round($wide * $height / $high), $height, implode(' ', $lines), $colour);
+            $left, $top, $wide, $high, (int) round($wide * $scale), (int) round($high * $scale), implode(' ', $lines), $colour);
     }
 }

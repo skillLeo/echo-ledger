@@ -46,7 +46,7 @@
     <p class="about narrow">{{ $look->title() }}</p>
 @endif
 <p class="t2 call">{{ $when }}</p>
-@php($groups = collect($look->groups())->groupBy(fn (array $group): string => match ($group['group']) {
+@php($groups = collect(App\Services\Madad\Signing\Between::first($look->groups()))->groupBy(fn (array $group): string => match ($group['group']) {
     'open', 'not_included' => 'beside',
     'terms' => 'last',
     default => 'first',

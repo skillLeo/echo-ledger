@@ -25,7 +25,8 @@ final class PaperWord
         $columns = [...array_values(array_diff($paper->languages, $right)), ...array_reverse($right)];
         $rows = self::row($columns, static fn (string $lang): string => self::p($paper->wordNote[$lang], $lang, 20, colour: '8A4B08'))
             .self::row($columns, static fn (string $lang): string => self::p($paper->kind[$lang], $lang, 20, isBold: true, colour: self::GREEN)
-                .($paper->title[$lang] === '' ? '' : self::p($paper->title[$lang], $lang, 36, isBold: true)).self::p($paper->call[$lang], $lang, 20, colour: self::GREY));
+                .($paper->title[$lang] === '' ? '' : self::p($paper->title[$lang], $lang, 36, isBold: true))
+                .(isset($paper->between[$lang]) ? self::p($paper->between[$lang], $lang, 20) : '').self::p($paper->call[$lang], $lang, 20, colour: self::GREY));
         foreach ($paper->groups as $group) {
             $rows .= self::row($columns, static fn (string $lang): string => self::p($group['title'][$lang], $lang, 22, isBold: true, colour: self::GREEN), isHead: true);
             foreach ($group['lines'] as $line) {

@@ -107,14 +107,16 @@ final class SendPageController extends Controller
     {
         $send = $this->sendPage($request, $page);
         $userId = (int) $this->user($request)->id;
-        $isAgreed = PaperText::isAgreed($send->page);
-        $kept = $type === 'pdf' && $isAgreed ? $papers->find($page, $send->page->version(), $send->projectId(), $userId)?->file : null;
+        $kept = $type === 'pdf' && PaperText::isAgreed($send->page) ? $papers->find($page, $send->page->version(), $send->projectId(), $userId, $send->page->kind)?->file : null;
+        if ($kept === null && $type === 'pdf' && $send->page->kind === Kind::Agreement) {
+            // The owner gets the file that is kept and can be checked, also when nobody asked for it yet. Null: it is not signed.
+            $kept = $papers->make($page, $send->projectId(), (int) $this->workspaces->current($this->user($request))?->id, $userId)?->file;
+        }
         $make = fn (): PaperText => PaperText::of($send->page, AgreedPapers::zone($userId));
         $bytes = $kept ?? ($type === 'pdf' ? PaperPdf::make($make()) : PaperWord::make($make()));
-        $name = ($isAgreed ? 'agreed-page' : 'page').'-v'.$send->page->version().'-'.PaperText::code($send->page->fingerprint()).($type === 'pdf' ? '.pdf' : '.docx');
 
         return response($bytes, 200, self::PRIVATE + ['Content-Type' => $type === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'Content-Length' => (string) strlen($bytes), 'X-Content-Type-Options' => 'nosniff', 'Content-Disposition' => 'attachment; filename="'.$name.'"']);
+            'Content-Length' => (string) strlen($bytes), 'X-Content-Type-Options' => 'nosniff', 'Content-Disposition' => 'attachment; filename="'.PaperText::fileName($send->page, $type === 'pdf' ? 'pdf' : 'docx').'"']);
     }
 
     /** The same for a press. Whoever may only look at the workspace sends nothing; a page that is not theirs is not there for anybody. */

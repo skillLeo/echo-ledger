@@ -706,14 +706,14 @@ it('says signed or agreed nowhere then: not to James, not to Khalid, and in no f
     expect($says(pageGet($token, '/copy')->assertOk()))->not->toMatch($never);
     pageGet($token, '/copy?as=calendar')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
     // The PDF that was made in its time is not given out for this page any more, and no new one is made.
-    expect(pageGet($token, '/pdf')->assertOk()->headers->get('Content-Disposition'))->toContain('"page-v1-')
+    expect(pageGet($token, '/pdf')->assertOk()->headers->get('Content-Disposition'))->toContain('"agreement-v1-')
         ->and($papers->make($id, $w['client']->id, (int) $w['client']->workspace_id, (int) $w['user']->id))->toBeNull()
         ->and(PaperText::of($w['door']->page($id), 'Asia/Riyadh')->isAgreed)->toBeFalse();
 
     $owner = signGet($w, $id)->assertOk()->assertSee('A signature in it was changed, or it cannot be read any more.');
     expect($says($owner))->not->toMatch($never);
     $this->actingAs($w['user'])->get("/madad/pages/{$id}/send")->assertRedirectContains("/madad/pages/{$id}/sign");
-    expect($this->actingAs($w['user'])->get("/madad/pages/{$id}/file/pdf")->assertOk()->headers->get('Content-Disposition'))->toContain('"page-v1-');
+    expect($this->actingAs($w['user'])->get("/madad/pages/{$id}/file/pdf")->assertOk()->headers->get('Content-Disposition'))->toContain('"agreement-v1-');
     // The page they both said yes to is still there, so a new one can be made.
     signGet($w)->assertOk()->assertSee('Full name');
     expect(signMade($w))->not->toBe($id);

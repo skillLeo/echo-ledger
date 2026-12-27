@@ -42,7 +42,7 @@ final class AgreementPaperController extends Controller
         if (! PaperText::isAgreed($page->page)) {
             return self::file(PaperPdf::make(PaperText::of($page->page, AgreedPapers::zone($link->user_id))), 'application/pdf', $page->page, 'pdf');
         }
-        $paper = $this->papers->find($link->agreement_id, $page->page->version(), $link->client_id, $link->user_id);
+        $paper = $this->papers->find($link->agreement_id, $page->page->version(), $link->client_id, $link->user_id, $page->page->kind);
 
         return $paper === null ? $this->waiting($request, $token, $page, max(0, min(self::LOOKS + 1, $request->integer('look')))) : self::file($paper->file, 'application/pdf', $page->page, 'pdf');
     }
@@ -70,10 +70,8 @@ final class AgreementPaperController extends Controller
     /** "agreed-page-v2-7F3K-Q9TA.pdf": which one it is, and nothing of what stands in it. */
     private static function file(string $bytes, string $type, Page $page, string $ending): Response
     {
-        $name = (PaperText::isAgreed($page) ? 'agreed-page' : 'page').'-v'.$page->version().'-'.PaperText::code($page->fingerprint()).'.'.$ending;
-
         return response($bytes, 200, ['Content-Type' => $type, 'Content-Length' => (string) strlen($bytes), 'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => ($ending === 'pdf' ? 'inline' : 'attachment').'; filename="'.$name.'"']);
+            'Content-Disposition' => ($ending === 'pdf' ? 'inline' : 'attachment').'; filename="'.PaperText::fileName($page, $ending).'"']);
     }
 
     /** The lock stands on the page itself. */

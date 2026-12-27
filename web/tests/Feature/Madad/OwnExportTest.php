@@ -203,6 +203,7 @@ const OWN_EXPORT_HAS = [
     'client_agreement_files' => ['projects/*/files/Plan of the shop xxx*x.txt', 'The door is on the left side'],
     'client_agreement_events' => ['projects/*/agreements.json', '"what": "sent"'],
     'client_agreement_papers' => ['projects/*/agreed/agreed-page-v1-*.pdf', '%PDF-'],
+    'client_agreement_signed_papers' => ['projects/*/agreed/signed-agreement-v1-*.pdf', '%PDF-'],
     'client_agreement_signings' => ['projects/*/agreements.json', 'Harbor Foods Ltd'],
     'client_agreement_signatures' => ['projects/*/agreements.json', '"known_by": "signed in"'],
     'assist_preps' => ['live-assist/preps.json', 'Interview'],

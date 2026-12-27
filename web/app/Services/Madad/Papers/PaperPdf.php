@@ -86,14 +86,18 @@ final class PaperPdf
         $pdf->SetHTMLHeader(self::part('head', $with));
         $pdf->SetHTMLFooter(self::part('foot', $with));
         $pdf->WriteHTML(self::part('body', $with), HTMLParserMode::HTML_BODY);
-        $isProofAlone = self::proof($pdf, self::part('proof', $with));
+        $isProofAlone = self::proof($pdf, self::part('proof', $with), isPage: $paper->hands !== []);
         $sheets = $pdf->page;
 
         return [self::settled($pdf->Output('', Destination::STRING_RETURN), $paper->at, $mark), $sheets, $isProofAlone];
     }
 
-    /** The proof stands at the foot of the last sheet, and never in two parts. True when it needed a sheet of its own. */
-    private static function proof(Mpdf $pdf, string $html): bool
+    /**
+     * The proof stands at the foot of the last sheet, and never in two parts. True when it needed a sheet of its own.
+     *
+     * @param  bool  $isPage  with signatures it is a page to look at: on a sheet of its own it begins at the top
+     */
+    private static function proof(Mpdf $pdf, string $html, bool $isPage): bool
     {
         $height = $pdf->_getHtmlHeight($html);
         $foot = $pdf->h - $pdf->bMargin - $height;
@@ -101,7 +105,7 @@ final class PaperPdf
         if ($isAlone) {
             $pdf->AddPage();
         }
-        $pdf->y = $foot;
+        $pdf->y = $isAlone && $isPage ? $pdf->tMargin : $foot;
         $pdf->WriteHTML($html, HTMLParserMode::HTML_BODY);
 
         return $isAlone;

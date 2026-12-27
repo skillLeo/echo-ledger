@@ -20,6 +20,7 @@ use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementPaper;
 use App\Models\ClientAgreementSignature;
+use App\Models\ClientAgreementSignedPaper;
 use App\Models\ClientAgreementSigning;
 use App\Models\ClientBrief;
 use App\Models\ClientFact;
@@ -111,6 +112,7 @@ function modelsWithoutAKind(): array
         ClientAgreementSignature::class => $sameContent.' (a signature; it is only added to)',
         ClientAgreementSigning::class => $sameContent.' (what an agreement to sign was made from)',
         ClientAgreementPaper::class => $sameContent.' (the PDF of an agreed page; it is made once and never changed)',
+        ClientAgreementSignedPaper::class => $sameContent.' (the PDF of a signed agreement; it is made once and never changed)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
         ClientAgreementFile::class => 'goes with the project of its page, which is erased again; one that was never sent is cleared by its date, in a restored copy too',

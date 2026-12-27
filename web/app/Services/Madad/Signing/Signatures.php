@@ -92,6 +92,18 @@ final class Signatures
         }
     }
 
+    /**
+     * The version of the confirmed page that the agreement was made from; null when nobody can say.
+     *
+     * @param  array<string, Signature>  $signatures  of()
+     */
+    public static function sourceVersion(array $signatures): ?int
+    {
+        $agreement = array_first($signatures)?->agreement;
+
+        return $agreement === null ? null : ClientAgreementSigning::acrossPeople()->where('agreement_id', $agreement)->first(['source_version'])?->source_version;
+    }
+
     /** @param  array<string, mixed>  $press */
     private static function checked(Page $page, string $person, array $press): ?Signature
     {
@@ -107,6 +119,6 @@ final class Signatures
             === [$row->agreement_id, $page->version(), $page->fingerprint(), $person, $press['data']['name'] ?? null];
 
         return $hand === null || ! $isOfThis || ! in_array($seal['how'] ?? null, self::HOW, true) ? null
-            : new Signature($person, $seal['name'], $seal['version'], $press['at'], $hand, $seal['how'], $seal['to'] ?? null, $seal['ip'] ?? null);
+            : new Signature($person, $seal['name'], $seal['version'], $press['at'], $hand, $seal['how'], $seal['to'] ?? null, $seal['ip'] ?? null, $seal['page']);
     }
 }

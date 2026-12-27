@@ -33,7 +33,7 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
     'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
     'database/migrations/2027_03_10_000001_add_second_to_client_facts.php', 'database/migrations/2027_03_12_000001_a_long_call_remembers_its_part.php', 'database/migrations/2027_03_13_000001_create_client_sentences_table.php',
     'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php', 'database/migrations/2027_03_16_000001_a_page_keeps_every_press.php',
-    'database/migrations/2027_03_17_000001_an_agreed_page_keeps_its_pdf.php', 'database/migrations/2027_03_21_000001_an_agreement_keeps_its_signatures.php'];
+    'database/migrations/2027_03_17_000001_an_agreed_page_keeps_its_pdf.php', 'database/migrations/2027_03_21_000001_an_agreement_keeps_its_signatures.php', 'database/migrations/2027_03_22_000001_a_signed_agreement_keeps_its_pdf.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
