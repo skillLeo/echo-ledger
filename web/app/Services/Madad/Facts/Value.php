@@ -15,7 +15,7 @@ final readonly class Value
      * @param  bool  $soft  "about five thousand": may be shown, never compared or agreed
      * @param  string|null  $tax  plus | included, when it was said
      * @param  int|float|string|null  $time  the time said with a day as the number reader has it: minutes of its half of the day, 720 at twelve
-     * @param  bool  $check  the second reader of the page did not find this number: the person must look at the page
+     * @param  bool  $check  the person must look at it: the second reader of the page did not find this number, or it may be for each month
      * @param  string|null  $half  am | pm, of $time: 19:00 is 420 and pm
      */
     public function __construct(

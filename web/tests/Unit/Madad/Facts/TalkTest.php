@@ -65,3 +65,18 @@ it('has no more open rows than before, and no open row that is right by now', fu
     expect(count($open))->toBeLessThanOrEqual(TALK_STILL_OPEN)
         ->and(array_values(array_filter($open, fn (array $row): bool => talkMiss($row) === null)))->toBe([]);
 });
+
+it('keeps a price that may be for each month and asks for it, and is sure when that was said right at it', function (string $said, string $price, string $lang, bool $isSure) {
+    $lines = Lines::ofCall(gateSegments([$said], $lang));
+    $passed = Gates::run('call', $lines, [new Claim('L1', $price, 'price', 'offered', topic: 'T1', topicWords: [])]);
+
+    expect($passed->facts)->toHaveCount(1)->and($passed->facts[0]->isSure())->toBe($isSure);
+})->with([
+    ['me: The lamps are seventy riyals, every month.', 'seventy riyals', 'en', false],
+    ['me: The photos are 700 riyals, per year', '700 riyals', 'en', false],
+    ['me: الصور بـ 700 ريال، كل شهر', '700 ريال', 'ar', false],
+    ['me: تصویریں 700 ریال، ماہانہ', '700 ریال', 'ur', false],
+    ['me: The care is 700 riyals a month', '700 riyals', 'en', true],
+    ['me: The care is 700 riyals per month, the lamps are free', '700 riyals', 'en', true],
+    ['me: الصيانة بـ 700 ريال شهريا', '700 ريال شهريا', 'ar', true],
+]);

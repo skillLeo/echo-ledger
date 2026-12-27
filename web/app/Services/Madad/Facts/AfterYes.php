@@ -133,7 +133,9 @@ final class AfterYes
         foreach (self::sentences($line) as $one) {
             $isNamed = Words::places($offer->topicWords, $one->text, $lang) !== [];
             $isOpen = Nearby::free('hesitates', $one) !== [] || array_any(Words::spans('yes_strong', $one->text, $lang), static fn (array $yes): bool => Nearby::nots(new Span($one, $yes[0], $yes[1]), [$yes]) !== []);
-            if ($isNamed && $isOpen && ! Nearby::asksAnything($one->text, $lang)) {
+            // "Wait, without the printer it is 340 riyals" is another price, not a doubt about this one.
+            $isOther = $offer->isMoney() && array_any($one->facts(), static fn (Fact $fact): bool => $fact->kind === 'amount' && ! $offer->isIt($fact));
+            if ($isNamed && $isOpen && ! $isOther && ! Nearby::asksAnything($one->text, $lang)) {
                 return true;
             }
         }
@@ -202,8 +204,8 @@ final class AfterYes
             return false;
         }
         [$text, $lang, $start] = [$first->text, $first->lang(), Nearby::start($first)];
-        // "Sorry, I mean 5,000" is another price, and those have their own rule.
-        if (array_any($first->facts(), static fn (Fact $fact): bool => $offer->isRival($first, $fact))) {
+        // "Sorry, I mean 5,000" and "wait, without the printer it is 340 riyals" are another price, and those have their own rule.
+        if (array_any($first->facts(), static fn (Fact $fact): bool => $offer->isRival($first, $fact) || ($offer->isMoney() && $fact->kind === 'amount' && ! $offer->isIt($fact)))) {
             return false;
         }
         // "But the app is extra" says what costs more beside it. "But only this week", "but I have to ask the owner", "but not the curtain" are for this one.

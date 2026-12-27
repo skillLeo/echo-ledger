@@ -448,7 +448,7 @@ final class ValueGate
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
-            soft: $fact->soft || self::isRoughly($here, $fact, $free['change']) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time?->value, check: self::isNotOnPage($line, $fact->value) || self::isNotOnPage($line, $time?->value), half: $time?->unit,
+            soft: $fact->soft || self::isRoughly($here, $fact, $free['change']) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time?->value, check: self::isNotOnPage($line, $fact->value) || self::isNotOnPage($line, $time?->value) || Belongs::maybeEach($here, $per, $kind), half: $time?->unit,
         );
         $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
 

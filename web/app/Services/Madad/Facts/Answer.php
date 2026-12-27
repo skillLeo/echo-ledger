@@ -170,7 +170,7 @@ final class Answer
         }
         // "Okay thank you" says goodbye. Behind a strong yes, and in a sentence of its own, thanks change nothing.
         if ($isStrong) {
-            return ($this->isKnown($this->cut($start, $from), 'thanks') && $this->isWhole($to) && ! $this->isForOther($to, $end));
+            return $this->isKnown($this->cut($start, $from), 'thanks') && $this->isWhole($to) && ! $this->isForOther($to, $end);
         }
         // Nobody hides behind a polite "okay" when it is about a day or a condition: there it is enough that it comes first.
         // "Yes, hosting too" asks for more than was offered.

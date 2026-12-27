@@ -44,11 +44,18 @@ final class Belongs
      */
     public static function per(Span $here, Fact $fact, string $kind = 'price', array $before = []): string|Refusal|null
     {
-        $per = self::perHere($here, $fact, $kind, $before);
-        $more = $kind === 'price' && ! $per instanceof Refusal ? self::inNextPart($here) : [];
+        return self::perHere($here, $fact, $kind, $before);
+    }
 
-        // "Seventy riyals, every month": whether the seventy is for each of them, or only the work is done so often, nobody can tell.
-        return $more === [] || ($per !== null && array_unique($more) === [$per]) ? $per : Refusal::Doubt;
+    /**
+     * "Seventy riyals, every month": whether the seventy is for each of them, or only the work is done so often, nobody can tell. The
+     * price stays, and the person is asked.
+     */
+    public static function maybeEach(Span $here, ?string $per, string $kind): bool
+    {
+        $more = $kind === 'price' ? self::inNextPart($here) : [];
+
+        return $more !== [] && ($per === null || array_unique($more) !== [$per]);
     }
 
     /**
