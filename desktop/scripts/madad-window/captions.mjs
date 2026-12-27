@@ -110,7 +110,8 @@ export function grants(address, sides) {
 /**
  * The part of the server that belongs to the captions. `file` gets one JSON line for each thing that happened:
  * `{at, stream, side, opened}`, `{at, stream, side, said}`, `{at, stream, side, closed}` and at the end `{at, lines: [{side,
- * from, to, numbers}]}`, the lines of the call as the app sends them once it is over.
+ * from, to, numbers}]}`, the lines of the call as the app sends them once it is over. `{at, asks, person}`: the app asked for its
+ * streams, with the id of the person or project whose names they are to know (null: with nobody's).
  */
 export function captions(file, now = Date.now) {
   const note = (entry) => appendFileSync(file, `${JSON.stringify({ at: now(), ...entry })}\n`);
@@ -122,11 +123,13 @@ export function captions(file, now = Date.now) {
     const asked = () => JSON.parse(body.toString("utf8") || "{}");
     const known = (names) => names.filter((name) => SIDE[name]);
     if (method === "POST" && path === "stt/token") {
-      const { channels = ["me", "client"] } = asked();
+      const { channels = ["me", "client"], client_id: person = null } = asked();
+      note({ asks: "captions", person });
       return [200, grants(host, Object.fromEntries(known(channels).map((name) => [name, null])))];
     }
     if (method === "POST" && /^madad\/calls\/[^/]+\/ear1$/.test(path)) {
-      const { sides = {} } = asked();
+      const { sides = {}, file_id: person = null } = asked();
+      note({ asks: "translated captions", person });
       return [200, { ...grants(host, Object.fromEntries(known(Object.keys(sides)).map((name) => [name, sides[name].into ?? null]))), translate: "on" }];
     }
     if (method === "POST" && path === "usage") return [201, {}];

@@ -1,0 +1,10 @@
+// Whether a call's live captions knew who the call was with: every stream was asked for with the person who was picked.
+
+/** `asks`: what the stand-in server noted for each request (../madad-window/captions.mjs); `id`: the person who was picked. */
+export function heardForPerson(asks, id, words) {
+  if (!asks.length) return { result: "not measured", words: "the app asked for no captions" };
+  const kinds = [...new Set(asks.map((one) => one.asks))].join(" and ");
+  const others = asks.filter((one) => one.person !== id);
+  if (others.length) return { result: "FAILED", words: `${others.length} of ${asks.length} requests for ${kinds} came ${others.some((one) => one.person) ? "with somebody else" : "without the person who was picked"}` };
+  return { result: "passed", words: `${words}: all ${asks.length} requests for ${kinds} came with that person` };
+}

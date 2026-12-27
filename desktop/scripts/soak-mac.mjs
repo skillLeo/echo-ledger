@@ -69,6 +69,8 @@ const uploadsLog = join(out, "uploads.jsonl");
 const csv = join(out, "soak.csv");
 // --captions yes: with live captions, made up by the stand-in server (madad-window/captions.mjs).
 const captionsLog = options.captions === "yes" ? join(out, "captions.jsonl") : null;
+// --person <name>: before the yes, this one of docs/api-samples/clients.json is picked in the call window.
+const person = options.person ?? null;
 const appOut = join(out, "app-out.txt");
 const appErr = join(out, "app-err.txt");
 // --identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
@@ -179,6 +181,7 @@ const pressShortcut = () => tryRun("osascript", ["-e", 'tell application "System
 
 /** How often the app said that a recording waits for everybody's yes: the call window came with its question (only where that window is on). */
 const waitsForYes = () => (existsSync(appErr) ? readFileSync(appErr, "utf8").split("asks first whether everybody said yes").length - 1 : 0);
+const pick = () => tryRun("osascript", ["-l", "JavaScript", join(here, "madad-real-window", "pick-mac.js"), String(appPid), person]).trim() || "the window could not be read";
 const sayYes = () => tryRun("osascript", ["-l", "JavaScript", join(here, "madad-real-window", "say-yes-mac.js"), String(appPid)]).trim();
 
 /** Starts a recording as a person starts one: its folder, once its sound is being written, or null. */
@@ -192,6 +195,11 @@ async function start() {
       const fresh = recordings().find((name) => !before.has(name) && existsSync(join(recordingsDir, name, "mic.wav")));
       if (fresh) return join(recordingsDir, fresh);
       if (!answered && waited % 1000 === 0 && waitsForYes() > asked) {
+        // Whoever is not picked before the yes is not picked: the recording goes on and says so.
+        if (person && !facts.person) {
+          facts.person = pick();
+          say(`Who the call is with, ${person}: ${facts.person}.`);
+        }
         answered = sayYes() === "pressed";
         if (answered) say("The call window asked whether everybody said yes: pressed.");
       }
