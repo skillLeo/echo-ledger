@@ -525,7 +525,7 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
 fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
     let is_delay = |f: &Fact| book(lang).is_delay(f);
     let delays = |l: &Line| l.every.iter().filter(|f| f.kind == "per").map(is_delay).collect::<Vec<bool>>();
-    if delays(la) == delays(lb) {
+    if delays(la) == delays(lb) || ![&*la, &*lb].iter().any(|l| delays(l).contains(&true)) {
         return;
     }
     for l in [la, lb] {

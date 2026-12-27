@@ -9932,6 +9932,20 @@
     "لا"
    ],
    "shown": "السعر 500 ولا أقل"
+  },
+  {
+   "id": "W893",
+   "name": "nobody wrote ڈیلے: \"a day\" stays clear, also when one ear lost the coin",
+   "lang": "en",
+   "ear1": "My workers get 96,000 riyals a day, food is from your side.",
+   "ear2": "My workers get 96,000 reels a day. Food is from your side.",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 0,
+   "clear": 2,
+   "word": null,
+   "shown": "My workers get 96,000 riyals a day, food is from your side."
   }
  ]
 }
