@@ -106,7 +106,7 @@ final class TwoReadings
                 foreach ([self::TURNED => array_reverse($cells), self::SAME => $cells] as $side => $order) {
                     foreach ($rows[implode("\t", $order)] ?? [] as $n) {
                         $how[$side] = true;
-                        $known[$n][$key] = true;
+                        $known[$n][$key] = $n;
                     }
                 }
             }
@@ -114,14 +114,14 @@ final class TwoReadings
             foreach (count($cells) > 1 && in_array('', $cells, true) ? [] : self::places($this->lines[$of[0]], $letters) as [$from, $to]) {
                 $how[self::SAME] = true;
                 for ($n = $from; $n < $to; $n++) {
-                    $known[$n][$key] = true;
+                    $known[$n][$key] ??= $from;
                 }
             }
             foreach ($how === [] ? [] : $of as $at) {
                 $this->found[$at][$part] = $how;
             }
         }
-        $this->compare(array_map(array_keys(...), $known));
+        $this->compare($known);
     }
 
     /**
@@ -151,9 +151,11 @@ final class TwoReadings
 
     /**
      * What this part says that the first reading does not have stands for the lines between those that both have. The other half may agree
-     * with the first reading there: two of three is no proof.
+     * with the first reading there: two of three is no proof. A line that stands here behind one that the first reading has after it is no
+     * agreement either: "Website, 500, Logo, 700" and "Website, 700, Logo, 500" have the same lines. All between the two places wait.
      *
-     * @param  array<int, list<array-key>>  $known  for each line of this part the lines of the first reading that it is (`alike`)
+     * @param  array<int, array<array-key, int>>  $known  for each line of this part the lines of the first reading that it is (`alike`), and with
+     *                                                    which line of this part they begin
      */
     private function compare(array $known): void
     {
@@ -161,14 +163,21 @@ final class TwoReadings
         $place = array_flip($lines);
         $last = -1;
         $others = 0;
-        foreach ($known as $keys) {
+        foreach ($known as $n => $keys) {
             if ($keys === []) {
                 $others++;
 
                 continue;
             }
+            // The rest of a line that this reading has broken is where its beginning is.
+            $keys = array_keys(array_filter($keys, static fn (int $from): bool => $from === $n));
+            if ($keys === []) {
+                continue;
+            }
             $here = min(array_map(fn (int|string $key): int => $this->next($this->alike[$key], $place, $last), $keys));
-            if ($others > 0) {
+            if ($here < $last) {
+                $this->doubt($lines, $here, $last + 1);
+            } elseif ($others > 0) {
                 $this->doubt($lines, $last < 0 ? $here - $others : $last + 1, $here);
             }
             [$last, $others] = [$here, 0];

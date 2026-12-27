@@ -96,7 +96,16 @@ class PageWords extends PageQuestion
      */
     public function again(string $pdf, array $pages, Closure $pay, ?Carbon $until = null): array
     {
-        return $this->halves(array_fill_keys($pages, null), $pages === [] ? [] : $this->pictures($pdf, $pages, self::LARGE), $pay, $until);
+        $pictures = [];
+        foreach ($pages as $page) {
+            // One this large can take ten seconds to draw, and without the time for an answer nobody needs it.
+            if (self::isLate($until)) {
+                return array_fill_keys($pages, null);
+            }
+            $pictures += $this->pictures($pdf, [$page], self::LARGE);
+        }
+
+        return $this->halves(array_fill_keys($pages, null), $pictures, $pay, $until);
     }
 
     /**
@@ -244,6 +253,12 @@ class PageWords extends PageQuestion
         }
 
         return $words;
+    }
+
+    /** Whether there is too little time left for an answer: asked now, it would be paid for nothing. */
+    public static function isLate(?Carbon $until): bool
+    {
+        return self::left($until) < self::LEAST;
     }
 
     /** Seconds an answer may take that has to be there at [$until]. */

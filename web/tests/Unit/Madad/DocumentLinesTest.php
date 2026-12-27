@@ -416,6 +416,88 @@ it('is not sure of the numbers under a row of words, which can be the heads of a
         ->and(paperFact($sheet, 'Prices!B2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')->and(paperFact($sheet, 'Prices!B4', 'Price SAR: 3'))->toBe('offered amount 3 SAR (waits)');
 });
 
+it('is not sure of a number under heads that a row between them does not fit', function (array $between, bool $isSure = false) {
+    $rows = [['Item', 'Price SAR'], ['Website', '500'], $between, ['Logo', '14']];
+    $gives = 'offered amount 14 SAR'.($isSure ? '' : ' (waits)');
+    $text = implode("\n", array_map(static fn (array $row): string => implode("\t", $row), $rows));
+    $cells = [];
+    foreach ($rows as $n => $row) {
+        foreach ($row as $at => $said) {
+            $said === '' || $cells[] = new SheetCell('Prices', ['A', 'B', 'C'][$at].($n + 1), SheetCell::TEXT, $said);
+        }
+    }
+    $word = new WordFile(PopplerTool::OK, array_map(static fn (array $row): WordLine => new WordLine(implode("\t", $row), $row, 1, true), $rows));
+    $page = new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $text)]);
+
+    expect(paperFact(DocumentLines::ofText($text), 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')
+        ->and(paperFact(DocumentLines::ofText($text), 'L4', 'Price SAR: 14'))->toBe($gives)
+        ->and(paperFact(DocumentLines::ofWord($word), 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')
+        ->and(paperFact(DocumentLines::ofWord($word), 'L4', 'Price SAR: 14'))->toBe($gives)
+        ->and(in_array('P1:L4', DocumentLines::inDoubt($page, [1 => [$text]]), true))->toBe(! $isSure);
+    // In a sheet a row with one cell ends the table, and the number under it has no head any more.
+    $sheet = DocumentLines::ofSheet(new SheetFile(PopplerTool::OK, $cells));
+    count(array_filter($between)) === 1 ? expect(lineTexts($sheet)['Prices!B4'])->toBe('Logo | 14') : expect(paperFact($sheet, 'Prices!B4', 'Price SAR: 14'))->toBe($gives);
+})->with([
+    'the heads of another table' => [['Work', 'Days']],
+    'heads with a number' => [['Work', 'Days (8 hours each)']],
+    'a title with an empty cell' => [['Delivery time in days', '']],
+    'a title with a number and an empty cell' => [['Delivery in 2 steps', '']],
+    'words for a price' => [['Care', 'on request']],
+    'words and a number for a price' => [['Care', '3 visits free']],
+    'a time for a price' => [['Care', '14 days']],
+    'Arabic heads with a number' => [['العمل', 'الأيام (٨ ساعات لكل يوم)']],
+    'a price' => [['Care', '700'], true],
+    'a price with its currency' => [['Care', '700 SAR'], true],
+    'a price a month' => [['Care', '700 per month'], true],
+    'no price' => [['', '700'], true],
+]);
+
+it('is not sure of a number behind a row of a Word table that has other cells', function () {
+    $row = static fn (string ...$cells): WordLine => new WordLine(implode("\t", $cells), array_values($cells), 1, true);
+    $lines = DocumentLines::ofWord(new WordFile(PopplerTool::OK, [$row('Item', 'Price SAR'), $row('Website', '500'), $row('Delivery time in working days'), $row('Logo', '14')]));
+
+    expect(paperFact($lines, 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')->and(paperFact($lines, 'L4', 'Price SAR: 14'))->toBe('offered amount 14 SAR (waits)');
+});
+
+it('is not sure under heads with a number, with an empty line before them either', function () {
+    expect(paperFact(DocumentLines::ofText("Item\tPrice SAR\nWebsite\t500\n\nWork\tDays (8 hours each)\nWebsite\t14"), 'L5', 'Price SAR: 14'))->toBe('offered amount 14 SAR (waits)');
+});
+
+it('keeps the numbers of a table sure that has notes, other columns and things with a number in their name', function () {
+    $lines = DocumentLines::ofText("Item\tPieces\tPrice SAR\tNote\nPhase 1\t2\t500\twith hosting\nPhase 2\t10\t700\t3 drafts\nCards\t\t90\t\nDoor 80 cm\t4\t60\tin white");
+
+    expect(paperFact($lines, 'L2', 'Price SAR: 500'))->toBe('offered amount 500 SAR')->and(paperFact($lines, 'L3', 'Price SAR: 700'))->toBe('offered amount 700 SAR')
+        ->and(paperFact($lines, 'L4', 'Price SAR: 90'))->toBe('offered amount 90 SAR')->and(paperFact($lines, 'L5', 'Price SAR: 60'))->toBe('offered amount 60 SAR');
+});
+
+it('takes no row for the heads of a table when the next one says the same words with another number', function (string $first, string $second) {
+    $row = static fn (string ...$cells): WordLine => new WordLine(implode("\t", $cells), array_values($cells), 1, true);
+    $cell = static fn (string $at, string $text): SheetCell => new SheetCell('Prices', $at, SheetCell::TEXT, $text);
+
+    expect(lineTexts(DocumentLines::ofText("Logo\t{$first}\nWebsite\t{$second}")))->toBe(['L1' => "Logo | {$first}", 'L2' => "Website | {$second}"])
+        ->and(lineTexts(DocumentLines::ofWord(new WordFile(PopplerTool::OK, [$row('Logo', $first), $row('Website', $second)]))))->toBe(['L1' => "Logo | {$first}", 'L2' => "Website | {$second}"])
+        ->and(lineTexts(DocumentLines::ofSheet(new SheetFile(PopplerTool::OK, [$cell('A1', 'Logo'), $cell('B1', $first), $cell('A2', 'Website'), $cell('B2', $second)])))['Prices!B2'])->toBe("Website | {$second}");
+})->with([['from 1950', 'from 3500'], ['approx. 1950', 'approx. 3500'], ['CHF 1950', 'CHF 3500'], ['Total 1950', 'Total 3500']]);
+
+it('lets the lines wait that stand in another order the second time', function (string $second, array $waits) {
+    $first = "Offer\nWebsite\nPrice 500 SAR\nLogo\nPrice 700 SAR\nThe end";
+
+    expect(DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $first)]), [1 => [$second]]))->toBe($waits);
+})->with([
+    'two prices changed places' => ["Offer\nWebsite\nPrice 700 SAR\nLogo\nPrice 500 SAR\nThe end", ['P1:L3', 'P1:L4', 'P1:L5']],
+    'two things did' => ["Offer\nLogo\nPrice 500 SAR\nWebsite\nPrice 700 SAR\nThe end", ['P1:L2', 'P1:L3', 'P1:L4']],
+    'two pieces of the page did' => ["Logo\nPrice 700 SAR\nThe end\nOffer\nWebsite\nPrice 500 SAR", ['P1:L1', 'P1:L2', 'P1:L3', 'P1:L4', 'P1:L5', 'P1:L6']],
+    'the same order' => ["Offer\nWebsite\nPrice 500 SAR\nLogo\nPrice 700 SAR\nThe end", []],
+    'the same order, broken in other places' => ["Offer\nWebsite\nPrice\n500 SAR\nLogo\nPrice 700\nSAR\nThe end", []],
+]);
+
+it('knows a line again that a page has more than once and that is broken in the second reading only', function () {
+    $doubt = static fn (string $first, string $second): array => DocumentLines::inDoubt(new PdfText(PopplerTool::OK, [PageText::fromPicture(1, $first)]), [1 => [$second]]);
+
+    expect($doubt("Price 500 SAR\nLogo\nPrice 500 SAR\nThe end", "Price\n500 SAR\nLogo\nPrice\n500 SAR\nThe end"))->toBe([])
+        ->and($doubt("Door\nPrice 500 SAR\nPrice 500 SAR\nWindow", "Door\nPrice 500 SAR\nPrice 500 SAR\nWindow"))->toBe([]);
+});
+
 it('ends a number and a word at the edge of a cell, and cuts none inside of it', function (string $row, string $quote, ?string $stands) {
     $span = QuoteGate::find(new Line(ref: 'L1', text: $row, written: true), $quote);
 

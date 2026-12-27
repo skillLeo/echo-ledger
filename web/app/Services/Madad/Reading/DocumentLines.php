@@ -140,7 +140,7 @@ final class DocumentLines
      */
     public static function ofWord(WordFile $file, ?array $asked = null): array
     {
-        $lines = $paragraphs = $heads = [];
+        $lines = $paragraphs = $heads = $under = [];
         $again = 0;
         foreach ($file->lines as $n => $line) {
             if ($line->table === null) {
@@ -154,11 +154,19 @@ final class DocumentLines
             $isFirst = ! isset($heads[$line->table]);
             $heads[$line->table] ??= $line;
             $head = $heads[$line->table];
-            $named = ! $isFirst && self::isHead($head->cells) && count($head->cells) === count($line->cells);
+            $isAsWide = count($head->cells) === count($line->cells);
+            if (! $isFirst && ! isset($under[$line->table])) {
+                $under[$line->table] = self::isHead($head->cells) && (! $isAsWide || UnderHeads::fit($head->cells, $line->cells)) ? new UnderHeads($head->cells) : false;
+            }
+            $holds = $isFirst ? false : $under[$line->table];
+            $named = $holds !== false && $isAsWide;
+            $isLoose = $named && $holds->isLoose($line->cells);
+            // The title of another table in one wide cell, or a row of it with other columns.
+            $holds === false || $isAsWide || $holds->break();
             self::sayAgain($again, $named ? $head->cells : []);
             $text = self::cells(array_map(static fn (int $i): array => [$named ? $head->cells[$i] : null, $line->cells[$i]], array_keys($line->cells)));
             if (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
-                $isSure = $line->sure && (! $named || $head->sure);
+                $isSure = $line->sure && ! $isLoose && (! $named || $head->sure);
                 $lines[] = self::numbered('L'.($n + 1), $text, null, true, static fn (): bool => $isSure, $asked);
             }
         }
@@ -239,17 +247,18 @@ final class DocumentLines
             $isPlain = ! Words::hasInAnyReading('orders', (string) $sheet);
             ksort($rows);
             $heads = [];
-            $last = null;
-            $isLoose = false;
+            $last = $under = null;
             foreach ($rows as $row => $cells) {
                 // A table begins after an empty row, or under a line of its own.
                 $isFirst = $last === null || $row > $last + 1 || count($rows[$last]) === 1;
                 $last = $row;
                 if ($isFirst) {
-                    $isLoose = false;
-                    $heads = self::isHead(array_map(static fn (SheetCell $cell): string => $cell->text, $cells), $cells) && isset($rows[$row + 1]) ? $cells : [];
+                    $texts = self::texts($cells);
+                    $heads = self::isHead($texts, $cells) && isset($rows[$row + 1]) && UnderHeads::fit($texts, self::texts($rows[$row + 1])) ? $cells : [];
+                    $under = $heads === [] ? null : new UnderHeads($texts);
                 }
                 $isHead = $isFirst && $heads !== [];
+                $isLoose = ! $isHead && $under?->isLoose(self::texts($cells)) === true;
                 $first = array_key_first($cells);
                 $words = $heads === [] || $isHead ? [] : self::words($cells, $first);
                 foreach ($cells as $column => $cell) {
@@ -263,12 +272,19 @@ final class DocumentLines
                     $lines[] = self::numbered($ref, self::cells(array_map(static fn (array $part): array => [$part[0]?->text, $part[1]->text], $parts)), null, $isPlain,
                         static fn (Fact $fact, string $words): bool => ! $isLoose && self::isShown($words, $shown, $isHead ? null : $heads[$column] ?? null, $cell), $asked);
                 }
-                // A row of words alone can be the heads of another table: whose heads the next numbers have is for the person to look at.
-                $isLoose = $isLoose || ($heads !== [] && ! $isHead && self::isHead(array_map(static fn (SheetCell $cell): string => $cell->text, $cells), $cells));
             }
         }
 
         return $lines;
+    }
+
+    /**
+     * @param  array<string, SheetCell>  $cells
+     * @return array<string, string>
+     */
+    private static function texts(array $cells): array
+    {
+        return array_map(static fn (SheetCell $cell): string => $cell->text, $cells);
     }
 
     /**
@@ -344,8 +360,8 @@ final class DocumentLines
         $longest = max([0, ...array_map(static fn (string $line): int => str_contains($line, "\t") ? 0 : mb_strlen(trim($line)), $lines)]);
         $lines = $wraps ? $lines : self::columns($lines);
         $rows = [];
-        $heads = $headAt = null;
-        $goesOn = $isBroken = $isLoose = false;
+        $heads = $headAt = $under = null;
+        $goesOn = $isBroken = false;
         foreach ($lines as $i => $raw) {
             $turns = preg_match(self::TURNS, $raw) === 1;
             $chat = $wraps ? null : self::chat($raw);
@@ -362,16 +378,20 @@ final class DocumentLines
                 // A line without cells stood between: a cell that went on, or the title of another table that is as wide. Nobody can tell, so the
                 // heads stay and the numbers under them are for the person to look at, up to the next heads.
                 $isFirst = $heads === null || ($isBroken && (count($heads) !== count($cells) || self::isHead($cells)));
-                $isLoose = ! $isFirst && ($isLoose || $isBroken);
-                $isBroken = false;
-                [$heads, $headAt] = $isFirst ? [self::heads($cells, $lines, $i), $i] : [$heads, $headAt];
+                if ($isFirst) {
+                    [$heads, $headAt] = [self::heads($cells, $lines, $i), $i];
+                    $under = new UnderHeads($heads);
+                }
                 $named = ! $isFirst && count($heads) === count($cells);
+                if (! $isFirst && ($isBroken || ! $named)) {
+                    $under?->break();
+                }
+                $isBroken = false;
+                $isLoose = $named && $under?->isLoose($cells) === true;
                 self::sayAgain($again, $named ? $heads : []);
                 $rows[] = ['at' => $i + 1, 'text' => self::cells(array_map(static fn (int $n): array => [$named ? $heads[$n] : null, $cells[$n]], array_keys($cells))),
-                    'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false, 'head' => $named ? $headAt + 1 : null, 'loose' => $named && $isLoose,
+                    'raw' => $named ? $line.' '.implode(' ', $heads) : $line, 'cut' => false, 'head' => $named ? $headAt + 1 : null, 'loose' => $isLoose,
                     'turns' => $turns || $named && preg_match(self::TURNS, $lines[$headAt]) === 1];
-                // "Care | on request", or the heads of another table right under this one: the same doubt for the rows after it.
-                $isLoose = $isLoose || (! $isFirst && self::isHead($cells));
                 $goesOn = false;
 
                 continue;
@@ -538,7 +558,9 @@ final class DocumentLines
         // The next row, over empty ones and the line under the heads of a text file's table.
         for ($i = $at + 1; $i < count($lines) && preg_match('/^[\s|:-]*$/u', $lines[$i]) === 1; $i++);
 
-        return count(self::split(trim($lines[$i] ?? '', " \n\r\0\x0B"))) === count($cells) ? $cells : [];
+        $next = self::split(trim($lines[$i] ?? '', " \n\r\0\x0B"));
+
+        return count($next) === count($cells) && UnderHeads::fit($cells, $next) ? $cells : [];
     }
 
     /** "Price 2027" as "Price (2027)": the year is no number of the cell under it. */

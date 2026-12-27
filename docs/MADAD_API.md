@@ -571,12 +571,13 @@ as their place. Nothing from a paper is ever "agreed": at most it was offered, a
 waits for the person's look (`check`).
 
 - **Words that a model read** (a scan, a photo, a PDF in Arabic or Urdu) are read a second time, from the two halves of the page,
-  drawn larger. A line that the two do not have the same, letter by letter, gives only facts that wait (`proof_state` `waiting`), also a
+  drawn larger. A line that the two do not have the same, letter by letter, or in another order, gives only facts that wait (`proof_state` `waiting`), also a
   name, a condition or a day. Without a second reading all lines of the page wait. A line in which a stamp or a stain hides
   something gives nothing, and the reading ends with the reason `pages`.
 - **Tables:** each number is looked at with the head of its column. A row says "Item: Care | Price SAR: 750", a column of days
-  says of what ("Date (Painting): 15/01/2027"). Where nobody can tell which head belongs to a cell, there is none. After a line or a
-  row of words alone, which can be the title or the heads of another table, every number under the old heads waits.
+  says of what ("Date (Painting): 15/01/2027"). Where nobody can tell which head belongs to a cell, there is none. From the first
+  row on that does not fit its columns (words, or days, in a column of prices; words in every cell; another number of cells; a line
+  between two rows), every number under these heads waits: that row can be the title or the heads of another table (`UnderHeads`).
 - **Two kinds always wait** for the person's look: `quantity` ("4 visits": the "a month" can stand somewhere else) and `scope` ("not included"
   can stand over a list). That their words were read right does not say what they belong to.
 - **A share of a price** ("30 percent more") is a `condition` with its words, never a `price`.

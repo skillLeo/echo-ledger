@@ -167,6 +167,38 @@ describe('the words of a page that code cannot read', function (): void {
         expect($reader->limits)->toBe([120.0, 120.0, 50.0]);
     });
 
+    it('are not drawn large for a second answer that nobody has the time for', function (int $left, int $drawn, bool $asked): void {
+        $this->freezeTime();
+        app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+        $reader = new class(app(PopplerTool::class), app(CredentialVault::class)) extends PageWords
+        {
+            public int $drawn = 0;
+
+            protected function pictures(string $pdf, array $pages, int $edge = 0): array
+            {
+                $this->drawn += count($pages);
+                test()->travel(9 * count($pages))->seconds(); // On a busy server one of them needs this long.
+
+                return array_fill_keys($pages, phonePhoto());
+            }
+        };
+        $booked = [];
+        $pay = function (array $worst) use (&$booked): never {
+            $booked[] = $worst;
+
+            throw new RuntimeException('nothing is sent in this test');
+        };
+        $read = $reader->again('%PDF-1.7', [1, 2, 3, 4, 5], $pay, now()->addSeconds($left));
+
+        expect($reader->drawn)->toBe($drawn)->and($booked !== [])->toBe($asked)->and($read)->toBe(array_fill_keys([1, 2, 3, 4, 5], null));
+    })->with([
+        'no time left' => [-1, 0, false],
+        'too little for an answer' => [30, 0, false],
+        'enough for one picture only' => [50, 1, false],
+        'enough for three' => [70, 3, false],
+        'enough for all, and for the answer' => [100, 5, true],
+    ]);
+
     it('wait for a key when there is none', function (): void {
         $reader = wordReader([]);
         app(CredentialVault::class)->forget('anthropic', 'api_key');

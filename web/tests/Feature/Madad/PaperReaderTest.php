@@ -312,6 +312,37 @@ describe('a PDF', function (): void {
             ->and(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting']);
     });
 
+    it('is read all the same when its large pictures are slow to draw', function (int $answer, int $picture) {
+        $paper = paperOf($this->w, pagePdf(array_fill(0, 5, "0 0 0 rg 72 600 200 40 re f\n")));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', 'No work on the website without a deposit', 'condition', 'said')];
+        $words = new class(app(PopplerTool::class), app(CredentialVault::class)) extends PageWords
+        {
+            public int $answer = 0;
+
+            public int $picture = 0;
+
+            protected function pictures(string $pdf, array $pages, int $edge = 0): array
+            {
+                test()->travel($edge === self::LARGE ? $this->picture * count($pages) : 0)->seconds();
+
+                return array_fill_keys($pages, phonePhoto());
+            }
+
+            protected function ask(array $pictures, float $seconds = self::SECONDS): array
+            {
+                test()->travel($this->answer)->seconds();
+
+                return ['pages' => array_map(static fn (int $page): array => wordsOfPage($page, "Offer\nNo work on the website without a deposit."), array_combine(array_keys($pictures), array_keys($pictures))),
+                    'input_tokens' => 1, 'output_tokens' => 1, 'model' => self::MODEL];
+            }
+        };
+        [$words->answer, $words->picture] = [$answer, $picture];
+
+        readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => pageReader([]), 'words' => $words]));
+
+        expect(paperState($paper)['state'])->toBe('read')->and(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting']);
+    })->with(['the first answer took 70 seconds, and each picture 9' => [70, 9], 'it took 101 seconds, and each picture 2' => [101, 2]]);
+
     it('lets a rule wait whose number only one of the two readers saw', function (string $line, string $seen, string $state) {
         $paper = paperOf($this->w, pagePdf([paperSheet($line)]));
         $this->model->says = static fn (): array => [new Claim('P1:L2', rtrim($line, '.'), 'condition', 'offered')];

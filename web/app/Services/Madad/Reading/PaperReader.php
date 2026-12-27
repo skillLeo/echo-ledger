@@ -369,7 +369,7 @@ final class PaperReader
         if (self::letters($lines) > self::ON_PAGES) {
             return self::not('large');
         }
-        $again = $lines === [] ? null : $this->words->photoAgain(DocumentText::scaledPhoto($photo, PageWords::LARGE), $pay, $until);
+        $again = $lines === [] || PageWords::isLate($until) ? null : $this->words->photoAgain(DocumentText::scaledPhoto($photo, PageWords::LARGE), $pay, $until);
 
         return ['why' => null, 'lines' => $lines, 'doubt' => DocumentLines::inDoubt($text, [1 => $again]), 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($text, [], $sure), 'from' => 0, 'to' => count($lines), 'last' => true, 'missed' => $page->state === PdfPage::BROKEN || self::hasGaps($page)];
     }
