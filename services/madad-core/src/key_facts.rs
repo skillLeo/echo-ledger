@@ -665,8 +665,8 @@ pub struct Book {
     per_after_amount: Phrases,
     per_not_before: HashSet<String>,
     per_not: [HashSet<String>; 2],
-    /// `perhaps_another` in the lists: to, after, seventy, most, nor, coming, wale, works and fourth; and `delay`, exactly as it is written.
-    perhaps: [HashSet<String>; 9],
+    /// `perhaps_another` in the lists: to, after, seventy, most, nor, coming, wale, works, fourth, half, past, may and minutes; and `delay`, exactly as it is written.
+    perhaps: [HashSet<String>; 13],
     delay: Vec<String>,
     not_in_latin: HashSet<String>,
     one_unit_after: HashSet<String>,
@@ -900,7 +900,7 @@ impl Book {
             per_after_amount: Phrases::new(&Ordered::flip(&w["per_after_amount"]["words"]), lang),
             per_not_before: folded(&w["per_after_amount"]["not_before"]),
             per_not: ["after", "before"].map(|k| folded(&w["per_not"][k])),
-            perhaps: ["to", "after", "seventy", "most", "nor", "coming", "wale", "works", "fourth"].map(|k| folded(&number_words()["perhaps_another"][k])),
+            perhaps: ["to", "after", "seventy", "most", "nor", "coming", "wale", "works", "fourth", "half", "past", "may", "minutes"].map(|k| folded(&number_words()["perhaps_another"][k])),
             delay: strings(&number_words()["perhaps_another"]["delay"]),
             not_in_latin: folded(&number_words()["perhaps_another"]["not"]),
             one_unit_after: folded(&w["one_unit_after"][lang]),
@@ -1186,6 +1186,12 @@ struct NumberRead {
 }
 
 type Got = Option<(Option<Fact>, usize)>;
+
+/// The same, as a fact that is never clear when `odd`.
+fn never_clear((mut f, next): (Option<Fact>, usize), odd: bool) -> (Option<Fact>, usize) {
+    f.iter_mut().for_each(|f| f.odd |= odd);
+    (f, next)
+}
 type KindUnit = (String, Option<String>);
 
 const TEEN_FIRST: [&str; 7] = ["احد", "احدي", "اثنا", "اثني", "اثنتا", "اثنتي", "ثنتا"];
@@ -2472,6 +2478,8 @@ impl<'a> Reader<'a> {
             f.late |= self.words_of(f).any(|k| odd_comma(self.word(k)));
             // ٹو ہنڈرڈ اینڈ ففٹی: a 200 and a 50, or 250
             f.late |= self.words_of(f).any(|k| self.lists(k)[0].english_and.contains(self.word(k)));
+            // ٹین منٹس: ten minutes, or ten months
+            f.late |= f.kind == "duration" && self.words_of(f).any(|k| self.b.perhaps[12].contains(self.word(k)));
             // ستر and ستتر, 70 and 77, are one word for an engine: two ears wrote 70 for a 77 two times of six
             f.late |= self.lang.starts_with("ur") && self.says_seventy(f);
         }
@@ -2479,6 +2487,11 @@ impl<'a> Reader<'a> {
             let Some(at) = self.token_at(facts[n].start).filter(|at| *at > 0) else { continue };
             if n > 0 && self.day_in_two(&facts[n - 1], &facts[n]) {
                 (facts[n - 1].odd, facts[n].odd) = (true, true);
+            }
+            // کے ساتھ 150, "with 150", is one sound with سات سو پچاس, 750. "With one hundred and fifty" can only be 150
+            facts[n].late |= self.perhaps_seven(at, &facts[n]);
+            if n > 0 && self.month_in_not(at, &facts[n - 1], &facts[n]) {
+                (facts[n - 1].late, facts[n].late) = (true, true);
             }
             if self.says_another(at, &facts[n]) {
                 facts[n].odd = true;
@@ -2505,6 +2518,35 @@ impl<'a> Reader<'a> {
             }
             _ => false,
         }
+    }
+
+    /// کے ساتھ 150 and کے ساتھ سو پچاس: a hundred, a thousand or a lakh that nobody counted, behind a word that is "with" or سات, seven.
+    fn perhaps_seven(&self, at: usize, f: &Fact) -> bool {
+        let digits = || first_is_digit(self.word(at)) && f.value.num().is_some_and(|v| [1e2, 1e3, 1e5, 1e7].iter().any(|by| (v / by).floor() == 1.0));
+        matches!(f.kind.as_str(), "amount" | "number")
+            && self.lists(at - 1)[0].with_before_scale.contains_key(self.word(at - 1))
+            && strip(&self.toks[at].gap).is_empty()
+            && (digits() || self.look(at).is_some_and(|k| k.kind == K::Hundred))
+    }
+
+    /// قبل 12 ما يطلع, "before 12 it does not go up", or قبل 12 مايو يطلع, "before 12 May it goes up": one sound for an engine. `at` is the
+    /// "not", `day` the number right before it. An hour that says so (الساعة 5) has no month.
+    fn month_in_not(&self, at: usize, day: &Fact, not: &Fact) -> bool {
+        let near = |n: usize| self.toks.get(n).is_some_and(|t| strip(&t.gap).is_empty());
+        let v = match day.kind.as_str() {
+            "number" => day.value.num(),
+            "date" => day.value.as_str().and_then(|v| v.parse().ok()), // the day alone
+            "time" if self.token_at(day.start) == Some(at - 1) => day.value.num().map(|v| v / 60.0),
+            _ => None,
+        };
+        not.kind == "not"
+            && self.lang == "ar"
+            && self.b.perhaps[11].contains(self.word(at))
+            && self.word(at + 1).starts_with('ي')
+            && near(at)
+            && near(at + 1)
+            && self.token_at(day.end - 1) == Some(at - 1)
+            && v.is_some_and(|v| is_int(v) && (1.0..=31.0).contains(&v))
     }
 
     /// The words of a fact.
@@ -3037,12 +3079,12 @@ impl<'a> Reader<'a> {
                 return Some(self.time_fact(hours, minute_word(next).unwrap_or(next), i));
             }
         }
-        if let Some(part) = self.part_of_hour(i)
+        if let Some((part, plain)) = self.part_of_hour(i)
             && let Some(n) = self.number(i + 2)
             && (1.0..=12.0).contains(&n.value)
-            && (t[i].latin || !self.has_unit_after(n.next) && !self.thing_after(n.next - 1))
+            && (t[i].latin && plain || !self.has_unit_after(n.next) && !self.thing_after(n.next - 1))
         {
-            return Some(self.time_fact(n.value + part, n.next, i));
+            return Some(never_clear(self.time_fact(n.value + part, n.next, i), !plain));
         }
         // "half eight" is 8:30 in Britain; not "a half eight", "one and a half eight", "half eight hundred"
         if t[i].word == "half"
@@ -3061,12 +3103,13 @@ impl<'a> Reader<'a> {
     }
 
     /// "half past" and "quarter to", the first also in other letters: ہاف پاسٹ. What it adds to the hour. کوارٹر ٹو is "quarter two" and a house as
-    /// well, so it is no time.
-    fn part_of_hour(&self, i: usize) -> Option<f64> {
+    /// well, so it is no time. ہاف پاس 6 has lost its t: `false`, it is a time that is never clear.
+    fn part_of_hour(&self, i: usize) -> Option<(f64, bool)> {
         let [half, quarter, past, to] = &self.b.parts;
         let (part, side) = (self.word(i), self.word(i + 1));
-        let part = if half.contains(part) { 0.5 } else { quarter.contains(part).then_some(0.25)? };
-        if past.contains(side) { Some(part) } else { to.contains(side).then_some(-part) }
+        let (cut_half, cut_past) = (self.b.perhaps[9].contains(part), self.b.perhaps[10].contains(side));
+        let part = if half.contains(part) || cut_half { 0.5 } else { quarter.contains(part).then_some(0.25)? };
+        if past.contains(side) || cut_past { Some((part, !cut_half && !cut_past)) } else { to.contains(side).then_some((-part, !cut_half)) }
     }
 
     /// على سبع, قبل ثنتين ونص, لين عشر, من تسع لخمس: the Gulf leaves الساعة out. Such a word stands before the hour; `Some(true)`
@@ -3140,12 +3183,16 @@ impl<'a> Reader<'a> {
         let k = minute_word(j);
         let (word, at) = (self.word(k), i.checked_sub(1).map_or("", |p| self.word(p)));
         let near = |n: usize| t.get(n).is_some_and(|x| matches!(strip(&x.gap), "" | "-"));
-        if !t.get(k).is_some_and(|x| x.latin) || !near(k) || !near(k + 1) || !is_int(value) || !(1.0..60.0).contains(&value) {
+        let other_letters = t.get(k).is_some_and(|x| !x.latin) && self.b.parts[2].contains(word); // ٹین پاسٹ فائیو, "ten past five"
+        if !other_letters && !t.get(k).is_some_and(|x| x.latin) || !near(k) || !near(k + 1) || !is_int(value) || !(1.0..60.0).contains(&value) {
             return None; // "(version 5) before 1 pm"
         }
         let counted = |n: usize| self.counted_by(k).words.contains(self.word(n));
         let hour = self.number(k + 1).filter(|h| is_int(h.value) && (1.0..=12.0).contains(&h.value) && !self.has_unit_after(h.next) && !counted(h.next))?;
         let five = py_mod(value, 5.0) == 0.0;
+        if other_letters {
+            return five.then(|| never_clear(self.time_fact(hour.value + value / 60.0, hour.next, i), true));
+        }
         if word == "past" || (b.past.contains(word) && five) {
             return Some(self.time_fact(hour.value + value / 60.0, hour.next, i));
         }
