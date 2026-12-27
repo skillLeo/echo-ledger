@@ -50,7 +50,7 @@ Live. All of them name Arabic and Urdu, but none of the general ones says anythi
 | OpenAI `gpt-realtime-whisper` | $1.02 | one language | the same | the same | the same |
 | Microsoft `MAI-Transcribe-2-Streaming` (preview, not for customers yet) | $0.54 until 31 December 2026 | yes, without naming a language | one hour a stream; Central US, Sweden Central, Southeast Asia | keeps no live sound | ai.azure.com/catalog/models/MAI-Transcribe-2-Streaming · learn.microsoft.com, mai-transcribe-2-streaming-realtime |
 | ElevenLabs `scribe_v3_live` | $0.22 | yes, `multilang_mode` | 6 to 45 streams at once, by plan | learns from it, unless switched off (Terms and Privacy, Data use); keeping nothing is for large customers only | elevenlabs.io/docs/overview/models · /pricing/api · /privacy-policy |
-| Munsit `munsit`, `munsit-en-ar` (Arabic only; made for the dialects) | $0.30 by its documentation, ten times that by its price page | `munsit-en-ar` | 5 streams for a key, at the speed of speech | its page does not say: computer voices only | docs.munsit.com/speech-to-text/streaming · munsit.com/pricing |
+| Munsit `munsit`, `munsit-en-ar` (Arabic only; made for the dialects) | $0.30: 100 credits a minute, seen in its own bills | `munsit-en-ar` | 5 streams for a key, at the speed of speech | keeps the sound and the text of files until they are deleted, says nothing about live sound; own addresses for the Emirates and Saudi Arabia: computer voices only | docs.munsit.com/speech-to-text/streaming · /transcribe#audio-retention · munsit.com/pricing |
 
 Finished calls.
 
