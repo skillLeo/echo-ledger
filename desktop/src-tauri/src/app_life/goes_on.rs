@@ -104,6 +104,10 @@ impl Asked {
 fn look(app: &AppHandle) -> Option<Was> {
     let state = app.try_state::<crate::AppState>()?;
     let info = state.capture.info()?;
+    // Somebody has just stopped or discarded it, and its last words are waited for: it is over, and stays over.
+    if state.stream.ended(&info.client_ref) {
+        return None;
+    }
     let choice = crate::actions::call_choice_of(&state, &info.client_ref);
     if choice == Some(CallChoice::Delete) {
         return None;
@@ -126,6 +130,11 @@ fn look(app: &AppHandle) -> Option<Was> {
         recording: info.client_ref,
         at: Instant::now(),
     })
+}
+
+/// Whether the keeping for a question still runs, also when nobody waits for it any more.
+pub fn keeping() -> bool {
+    *ASKED.borrow() > 0
 }
 
 /// What becomes of it.
@@ -516,6 +525,10 @@ mod tests {
         let actions = include_str!("../actions.rs");
         in_order(&actions[actions.find("pub async fn start_call_recording_with(").unwrap()..], &["state.capture.start(", "bind_recording(&state", "gate::began(app", "on_recording_started(app, &info);", "help_on_every_call(app, auto", "start_captions(app).await"]);
         // One that the person deletes, or that somebody said no to, stays gone.
+        // One that somebody has just stopped is no running one, although the capture still says so.
+        in_order(body("fn look("), &["state.capture.info()?;", "if state.stream.ended(&info.client_ref) {\n        return None;", "Some(Was {"]);
+        let actions = include_str!("../actions.rs");
+        in_order(&actions[actions.find("async fn end_capture_with(").unwrap()..], &["if state.stream.end(app) {", "wait_closed(", "begin_stop()", "state.capture.stop()"]);
         assert!(body("fn look(").contains("if choice == Some(CallChoice::Delete) {\n        return None;"));
         assert!(body("async fn go_on(").contains("state.capture.is_recording() || crate::said_yes::gate::goes(&was.recording) || state.sign_in_number() != was.sign_in;"));
         assert!(body("async fn go_on(").contains("recording_sign_ins.begun() != was.begun;"));
