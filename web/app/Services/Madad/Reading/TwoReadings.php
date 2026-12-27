@@ -188,7 +188,8 @@ final class TwoReadings
             $of = array_map(fn (int|string $key): int => $last < 0 ? $this->first($key, $lines, $place, $known, $n) : $this->next($this->alike[$key], $place, $last), array_combine(array_keys($keys), array_keys($keys)));
             $here = min($of);
             if ($last < 0) {
-                $this->doubt($lines, $here - $others, $here);
+                // More lines over it than the first reading has: one too many at the top of the page.
+                $this->doubt($lines, $here - $others, $others > $here ? $here + 1 : $here);
             } elseif ($here - $last - 1 === $others) {
                 $this->doubt($lines, $last + 1, $here);
             } else {
@@ -198,7 +199,7 @@ final class TwoReadings
             [$last, $others] = [$here, 0];
         }
         if ($others > 0 && $last >= 0) {
-            $this->doubt($lines, $last + 1, $last + 1 + $others);
+            $this->doubt($lines, $last + $others < count($lines) ? $last + 1 : $last, $last + 1 + $others);
         }
     }
 

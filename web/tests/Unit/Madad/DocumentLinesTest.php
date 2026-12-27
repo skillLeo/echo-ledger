@@ -499,6 +499,8 @@ it('lets the lines wait that stand in another place the second time', function (
     'a price is missing that stands there twice' => ['Website, 500 SAR, Logo, 500 SAR, The end', 'Website, Logo, 500 SAR, The end', [1, 2, 3, 4]],
     'the last price is missing, and stands there twice' => ['Website, 500 SAR, Logo, 500 SAR', 'Website, 500 SAR, Logo', [4]],
     'a line too many between a thing and its price' => ['Offer, Website, 500 SAR, The end', 'Offer, Website, Logo, 500 SAR, The end', [2, 3, 4]],
+    'a line too many at the top' => ['Website, 500 SAR, The end', 'Logo, Website, 500 SAR, The end', [1, 2]],
+    'a line too many at the end' => ['Website, 500 SAR, Logo, 700 SAR', 'Website, 500 SAR, Logo, 700 SAR, 90 SAR', [4]],
     'one other line' => ['Offer, Website, 500 SAR, Logo, 700 SAR, The end', 'Offer, Website, 600 SAR, Logo, 700 SAR, The end', [3, 4]],
 ]);
 
@@ -509,6 +511,35 @@ it('knows where the lower half of a page begins that begins with a line the page
     expect($doubt(["Offer\nWebsite\n500 SAR\nLogo\n500 SAR", "500 SAR\nCare\n90 SAR"]))->toBe([])->and($doubt(["Offer\nWebsite\n500 SAR", "500 SAR\nLogo\n500 SAR\nCare\n90 SAR"]))->toBe([])
         // What only one of the two halves should have shown, and none has.
         ->and($doubt(["Offer\nWebsite\n500 SAR", "500 SAR\nCare\n90 SAR"]))->toBe(['P1:L4', 'P1:L5']);
+});
+
+it('has no page without a line in doubt whose two readings are not the same', function () {
+    mt_srand(7);
+    $clean = 0;
+    for ($page = 0; $page < 3000; $page++) {
+        $first = [];
+        for ($n = mt_rand(2, 7); $n > 0; $n--) {
+            array_push($first, 'Thing '.chr(mt_rand(97, 104)), ...(mt_rand(0, 1) === 0 ? [] : ['with part '.chr(mt_rand(97, 100))]), ...['Price '.(100 * mt_rand(1, 3)).' SAR']);
+        }
+        $second = $first;
+        [$a, $b] = [mt_rand(0, count($second) - 1), mt_rand(0, count($second) - 1)];
+        match (mt_rand(0, 4)) {
+            0 => [$second[$a], $second[$b]] = [$second[$b], $second[$a]],
+            1 => array_splice($second, $a, 1),
+            2 => array_splice($second, mt_rand(0, count($second)), 0, ['Price '.(100 * mt_rand(1, 3)).' SAR']),
+            3 => $second[$a] = 'Thing '.chr(mt_rand(97, 104)),
+            4 => null,
+        };
+        $middle = intdiv(count($second), 2);
+        $parts = mt_rand(0, 1) === 0 ? [$second] : [array_slice($second, 0, $middle + 2), array_slice($second, max(0, $middle - 2))];
+        $readings = new TwoReadings(implode("\n", $first), array_map(static fn (array $part): string => implode("\n", $part), $parts));
+        if (! array_any(array_keys($first), static fn (int $at): bool => $readings->differ($at + 1))) {
+            $clean++;
+            $second === $first || $this->fail(implode(', ', $first).' and then '.implode(' // ', array_map(static fn (array $part): string => implode(', ', $part), $parts)));
+        }
+    }
+
+    expect($clean)->toBeGreaterThan(500);
 });
 
 it('is never sure of a price that the second reading has at another name, whatever it changed', function () {

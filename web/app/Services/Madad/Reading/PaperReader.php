@@ -206,7 +206,7 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasMoreFromHead($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
                 first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
@@ -338,10 +338,32 @@ final class PaperReader
         if (self::letters(array_slice($lines, $from)) > self::ON_PAGES) {
             return self::not('large');
         }
-        $doubt = DocumentLines::inDoubt($upTo, $this->words->again($pdf, array_column($byModel, 'number'), $pay, $until));
+        $doubt = self::doubt($lines, DocumentLines::inDoubt($upTo, $this->words->again($pdf, array_column($byModel, 'number'), $pay, $until)));
 
         return ['why' => null, 'lines' => $lines, 'doubt' => $doubt, 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($upTo, $seen, $sure), 'from' => $from, 'to' => count($lines), 'last' => max($own) === max($filled),
             'missed' => array_any($text->pages, static fn (PdfPage $page): bool => in_array($page->number, $own, true) && ($page->state === PdfPage::BROKEN || self::hasGaps($page)))];
+    }
+
+    /**
+     * One line in doubt on a page that the model read, and all these pages wait. The name of a thing can stand far over its price, in the
+     * heading of the page or on the page before: when it was misread, the price is one of something else.
+     *
+     * @param  list<Line>  $lines
+     * @param  list<string>  $places  of the lines in doubt
+     * @return list<string>
+     */
+    private static function doubt(array $lines, array $places): array
+    {
+        return $places === [] ? [] : array_column($lines, 'ref');
+    }
+
+    /**
+     * Whether a price has more with it than its number and its currency, in a line in which that can come from the head of a column: "Price per
+     * month: 2,000 SAR". Which head a row belongs to nobody can see for certain. A head stands before its cell with a colon (DocumentLines).
+     */
+    private static function hasMoreFromHead(Found $found): bool
+    {
+        return $found->value !== null && ($found->value->per !== null || $found->value->tax !== null || $found->value->soft) && str_contains($found->quote->line->text, ': ');
     }
 
     /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */
@@ -371,7 +393,7 @@ final class PaperReader
         }
         $again = $lines === [] || PageWords::isLate($until) ? null : $this->words->photoAgain(DocumentText::scaledPhoto($photo, PageWords::LARGE), $pay, $until);
 
-        return ['why' => null, 'lines' => $lines, 'doubt' => DocumentLines::inDoubt($text, [1 => $again]), 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($text, [], $sure), 'from' => 0, 'to' => count($lines), 'last' => true, 'missed' => $page->state === PdfPage::BROKEN || self::hasGaps($page)];
+        return ['why' => null, 'lines' => $lines, 'doubt' => self::doubt($lines, DocumentLines::inDoubt($text, [1 => $again])), 'sure' => static fn (array $sure): array => DocumentLines::ofPdf($text, [], $sure), 'from' => 0, 'to' => count($lines), 'last' => true, 'missed' => $page->state === PdfPage::BROKEN || self::hasGaps($page)];
     }
 
     /**

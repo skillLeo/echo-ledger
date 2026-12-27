@@ -262,6 +262,22 @@ describe('a PDF', function (): void {
         'nobody read it again' => [null, ['person' => 'waiting', 'condition' => 'waiting']],
     ]);
 
+    it('is sure of nothing on a scan whose two readings differ anywhere, because a name can stand far over its price', function (string $first, string $second, string $quote, string $state) {
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $ref = 'P1:L'.(array_search($quote, explode("\n", $first), true) + 1);
+        $this->model->says = static fn (): array => [new Claim($ref, $quote, 'condition', 'said')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $first)], [wordsOfPage(1, $second), wordsOfPage(2, '')]]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe([$state]);
+    })->with([
+        'the name two lines up' => ["Website\nwith hosting\nNo work on the website without a deposit", "Webshop\nwith hosting\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
+        'the heading of the page' => ["Offer for the shop\nWebsite\nwith hosting\nand mail\nNo work on the website without a deposit", "Offer for the shops\nWebsite\nwith hosting\nand mail\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
+        'a line far below' => ["Website\nNo work on the website without a deposit\nwith hosting\nThe end", "Website\nNo work on the website without a deposit\nwith hosting\nThe and", 'No work on the website without a deposit', 'waiting'],
+        'in Arabic' => ["الموقع\nمع الاستضافة\nلا عمل بدون عربون", "المتجر\nمع الاستضافة\nلا عمل بدون عربون", 'لا عمل بدون عربون', 'waiting'],
+        'the same everywhere' => ["Website\nwith hosting\nNo work on the website without a deposit", "Website\nwith hosting\nNo work on the website without a deposit", 'No work on the website without a deposit', 'ok'],
+    ]);
+
     it('takes nothing from a line in which a stamp hides a number, and says that something could not be read', function () {
         $says = "Offer\nThe website is [?]00 riyals.\nThe app is 3,000 riyals.";
         $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
@@ -492,6 +508,22 @@ it('says that a text with such a line is too large, and asks nobody', function (
 
     expect(readPaper($this->w, $paper, paperReader($this->model)))->toBe('large')->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'large'])->and($this->model->asked)->toBe([]);
 });
+
+it('is not sure of a price that is for a month, with tax or about so much, in a row whose head can say it', function (string $text, string $ref, string $quote, array $value, string $state) {
+    $paper = paperOf($this->w, $text, 'text/plain');
+    $this->model->says = static fn (): array => [new Claim($ref, $quote, 'price', 'offered', topic: 'Logo')];
+
+    readPaper($this->w, $paper, paperReader($this->model));
+
+    $fact = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->sole();
+    expect($fact->proof_state)->toBe($state)->and($fact->value)->toMatchArray($value);
+})->with([
+    'the head says a month, behind an empty line' => ["Service\tPrice per month\nCare\t750 SAR\n\nLogo\t2,000 SAR", 'L4', '2,000 SAR', ['value' => 2000, 'per' => 'month'], 'waiting'],
+    'one time, under a head that says a month' => ["Service\tKind\tPrice per month\nCare\talways\t750 SAR\nLogo\tone time\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000], 'waiting'],
+    'the head says the tax' => ["Service\tPrice plus VAT\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000], 'waiting'],
+    'the head says nothing of it' => ["Service\tPrice\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000], 'ok'],
+    'a sentence says it' => ["Our offer\nThe logo care is 2,000 SAR per month.", 'L2', 'The logo care is 2,000 SAR per month', ['value' => 2000, 'per' => 'month'], 'ok'],
+]);
 
 it('lets the person look at every quantity of a paper and at all that is included or not, because what they belong to can stand somewhere else', function () {
     $paper = paperOf($this->w, "Offer for one month\nCleaning: 4 visits.\nThe website is 5,000 riyals.\nHosting is not included.", 'text/plain');
