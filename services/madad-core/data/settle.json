@@ -10144,6 +10144,20 @@
    "clear": 0,
    "word": null,
    "shown": "گارنٹی 10 سے 15 منٹس کی ہے"
+  },
+  {
+   "id": "W907",
+   "name": "\"with 150\" in both ears, one time in Latin letters: the same doubtful word, so never clear",
+   "lang": "ur",
+   "ear1": "ٹرے کے ساتھ 150 روپے لوں گا",
+   "ear2": "ٹرے کے saath 150 روپے لوں گا",
+   "confidence": {},
+   "came_from": "ear1",
+   "doubts": 0,
+   "quiet": 1,
+   "clear": 0,
+   "word": null,
+   "shown": "ٹرے کے ساتھ 150 روپے لوں گا"
   }
  ]
 }
