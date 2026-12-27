@@ -88,7 +88,7 @@ pub mod wintitle;
 pub mod server_notice;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -137,7 +137,7 @@ pub struct AppState {
     pub dictation_cancels: dictation::Cancels,
     pub auto_started: AtomicBool,
     /// How many automatic starts wait for the computer to open its sound now: the end of the call ends them too.
-    pub opening_by_itself: AtomicUsize,
+    pub opening_by_itself: actions::StartsByItself,
     pub recording_started_at: Mutex<Option<Instant>>,
     pub library: tokio::sync::Mutex<LibraryCache>,
     pub upload_notify: tokio::sync::Notify,
@@ -303,7 +303,7 @@ impl AppState {
             dictation_stop_requested: AtomicBool::new(false),
             dictation_cancels: dictation::Cancels::default(),
             auto_started: AtomicBool::new(false),
-            opening_by_itself: AtomicUsize::new(0),
+            opening_by_itself: actions::StartsByItself::default(),
             recording_started_at: Mutex::new(None),
             library: tokio::sync::Mutex::new(library),
             upload_notify: tokio::sync::Notify::new(),

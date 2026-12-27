@@ -580,6 +580,21 @@ fn a_call_waits_for_the_note_that_makes_room_as_long_as_the_call_goes_on() {
     assert!(!capture.is_opening());
 }
 
+/// The call ends while its device opens, and that cannot be interrupted (Windows): what came is closed, and nothing is recorded.
+#[test]
+fn a_device_that_came_after_the_end_of_its_call_records_nothing() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
+    let is_over = AtomicBool::new(false);
+    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, &|| !is_over.load(Ordering::SeqCst), |streams, tx, _| {
+        let opened = computer.start(streams, tx, &|| false, &|| true);
+        is_over.store(true, Ordering::SeqCst);
+        opened
+    });
+    assert!(told.unwrap_err().to_string().starts_with("Stopped before it began"));
+    assert!(!capture.is_recording() && !capture.is_opening() && std::fs::read_dir(dir.path()).unwrap().count() == 0);
+    soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
+}
+
 /// Record was pressed by hand, the question stays open, and somebody allows it when the call is over long ago.
 #[test]
 fn a_start_by_hand_gives_up_after_its_time_and_a_yes_later_records_nothing() {

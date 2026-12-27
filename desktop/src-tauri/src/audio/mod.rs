@@ -568,10 +568,11 @@ impl CaptureController {
     }
 
     /// Starts a recording. None when one runs already that somebody else began while this start waited: whoever began it does all
-    /// that belongs to a beginning, once. None for a note, too, when a call began while it still opened. While a question of the computer stands, it goes on for `waits`, none: until it is ended.
-    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>, waits: Option<Duration>) -> AppResult<Option<RecordingInfo>> {
-        let goes_on = self.goes_on(waits);
-        let began = self.begin_on(root, mode, source_app, client_id, &goes_on, platform::start_while)?;
+    /// that belongs to a beginning, once. None for a note, too, when a call began while it still opened. While a question of the
+    /// computer stands, it goes on for `waits` (none: until it is ended), and only while it is `wanted`.
+    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>, waits: Option<Duration>, wanted: &dyn Fn() -> bool) -> AppResult<Option<RecordingInfo>> {
+        let in_time = self.goes_on(waits);
+        let began = self.begin_on(root, mode, source_app, client_id, &|| in_time() && wanted(), platform::start_while)?;
         Ok(began.and_then(|(info, is_new)| is_new.then_some(info)))
     }
 
@@ -637,7 +638,7 @@ impl CaptureController {
         };
         let mut guard = self.lock();
         let gives_way = self.gives_way();
-        if gives_way || self.ends.load(Ordering::SeqCst) != ends {
+        if gives_way || self.ends.load(Ordering::SeqCst) != ends || !goes_on() {
             drop(guard);
             drop(backend);
             if gives_way {

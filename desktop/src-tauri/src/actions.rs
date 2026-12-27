@@ -331,19 +331,46 @@ pub async fn start_call_recording(app: &AppHandle, source_app: &str, auto: bool)
     start_call_recording_with(app, source_app, auto, captions).await.map(drop)
 }
 
-/// An automatic start that waits for the computer to open its sound, for as long as this is kept.
-struct OpensByItself<'a>(&'a std::sync::atomic::AtomicUsize);
+/// The automatic starts that wait for the computer to open its sound, and how many calls have ended.
+#[derive(Default)]
+pub struct StartsByItself {
+    waiting: std::sync::atomic::AtomicUsize,
+    calls_over: std::sync::atomic::AtomicUsize,
+}
+
+impl StartsByItself {
+    fn waits(&self) -> bool {
+        self.waiting.load(Ordering::SeqCst) > 0
+    }
+
+    /// A call is over: what still waits to record it is not wanted any more, whatever it does until it looks.
+    fn call_is_over(&self) {
+        self.calls_over.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// One of them, for as long as this is kept.
+struct OpensByItself<'a> {
+    all: &'a StartsByItself,
+    calls_over: usize,
+}
 
 impl<'a> OpensByItself<'a> {
-    fn now(count: &'a std::sync::atomic::AtomicUsize) -> Self {
-        count.fetch_add(1, Ordering::SeqCst);
-        Self(count)
+    fn now(all: &'a StartsByItself) -> Self {
+        let calls_over = all.calls_over.load(Ordering::SeqCst);
+        all.waiting.fetch_add(1, Ordering::SeqCst);
+        Self { all, calls_over }
+    }
+
+    /// Its call is not over.
+    fn goes_on(&self) -> bool {
+        self.all.calls_over.load(Ordering::SeqCst) == self.calls_over
     }
 }
 
 impl Drop for OpensByItself<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        self.all.waiting.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -384,8 +411,11 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     crate::said_yes::gate::before_start(app, source_app, auto, captions)?;
     let client_id = recording_project(&state);
     let waits = (!auto).then_some(BY_HAND_WAITS);
+    // While the computer asks the person, or the note is stopped, the call can end: then its start ends as well.
+    let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
+    let goes_on = || opening.as_ref().is_none_or(OpensByItself::goes_on);
     let mut note = None;
-    let (info, opening) = loop {
+    let info = loop {
         // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
         // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
         if switch {
@@ -394,12 +424,10 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
         if note.is_none() {
             clear_captions(app); // a new recording never inherits the previous one's lines (a note still being kept keeps its own)
         }
-        // While the computer asks the person, the call can end: then its start ends as well.
-        let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
-        match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id.clone(), waits) {
-            Ok(Some(info)) => break (info, opening),
+        match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id.clone(), waits, &goes_on) {
+            Ok(Some(info)) => break info,
             // A note began to record since this call looked, in the last moment: it is saved as every note is, and the call begins.
-            Ok(None) if note.is_none() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,
+            Ok(None) if note.is_none() && goes_on() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,
             // Another start was first while this one waited: that one does all that belongs to the beginning, once.
             Ok(None) => {
                 if let Some(note) = note {
@@ -687,7 +715,7 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     clear_captions(app);
     // Another start was first while this one waited, or a call takes the place of this one: that one does all that belongs to the
     // beginning, once.
-    let Some(info) = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state), Some(BY_HAND_WAITS))? else { return Ok(()) };
+    let Some(info) = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, recording_project(&state), Some(BY_HAND_WAITS), &|| true)? else { return Ok(()) };
     // A recording's start ends a practice and a call that is read only (as a call's does).
     crate::assist::live::end_practice(app);
     crate::read_only::app::end(app);
@@ -1051,8 +1079,15 @@ fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), joined: c
 pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     // The call may be over before its own start had an answer from the computer: a yes that comes later records nothing.
-    let opens = state.opening_by_itself.load(Ordering::SeqCst) > 0;
+    if from_auto {
+        state.opening_by_itself.call_is_over();
+    }
+    let opens = state.opening_by_itself.waits();
     if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    // A note is the person's own: the call that would have taken its place is over, and the note goes on.
+    if from_auto && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) {
         return Ok(());
     }
     let auto = opens || state.auto_started.load(Ordering::SeqCst);
@@ -4634,8 +4669,8 @@ mod pill_tests {
         }
         assert!(start.contains("let waits = (!auto).then_some(BY_HAND_WAITS);"), "a start by itself ends with its call");
         // What was first can be a note: then the call saves it and begins all the same, and only once more.
-        let after_note = start.find("Ok(None) if note.is_none() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,").unwrap();
-        assert!(start.find("let (info, opening) = loop {").unwrap() < start.find("note = stop_note_for_call(app).await;").unwrap() && after_note < second);
+        let after_note = start.find("Ok(None) if note.is_none() && goes_on() && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) => switch = true,").unwrap();
+        assert!(start.find("let info = loop {").unwrap() < start.find("note = stop_note_for_call(app).await;").unwrap() && after_note < second);
         let room = body(code(), "fn start_microphone_or_sound(");
         assert!(room.find("else { return Ok(()) };").unwrap() < room.find("bind_recording(").unwrap());
         // The watchdog never starts beside a start that still waits, and is not used up by it.
@@ -4652,16 +4687,28 @@ mod pill_tests {
         let [opens, asks, known, over] = ["let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));", "state.capture.start(", "state.auto_started.store(auto, Ordering::SeqCst);", "drop(opening);"]
             .map(|step| start.find(step).unwrap_or_else(|| panic!("{step}")));
         assert!(opens < asks && asks < known && known < over, "never a moment in which the end of the call does not know whose recording it is");
-        assert!(start.find("stop_note_for_call(app).await").unwrap() < opens, "the end of the call never stops the note that the person began");
+        // Kept from before the note is stopped, over both beginnings, and asked by each of them.
+        assert!(opens < start.find("let info = loop {").unwrap() && start.contains("client_id.clone(), waits, &goes_on)"));
+        assert!(start.contains("let goes_on = || opening.as_ref().is_none_or(OpensByItself::goes_on);"));
         let stop = body(code(), "pub async fn stop_recording(");
         assert!(stop.contains("if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {\n        return Ok(());"), "one that the person started goes on");
-        // Two can wait at a time (the watchdog's second try): the end of one is not the end of both.
-        let count = std::sync::atomic::AtomicUsize::new(0);
-        let first = super::OpensByItself::now(&count);
-        drop(super::OpensByItself::now(&count));
-        assert_eq!(count.load(super::Ordering::SeqCst), 1);
+        // The end of the call never stops the note that the person began, and is known before anything is looked at.
+        let [over, waits, note, ends] = ["state.opening_by_itself.call_is_over();", "let opens = state.opening_by_itself.waits();", "if from_auto && state.capture.info().is_some_and(|i| i.mode != RecordingMode::Call) {\n        return Ok(());", "end_capture(app).await"]
+            .map(|step| stop.find(step).unwrap_or_else(|| panic!("{step}")));
+        assert!(over < waits && waits < note && note < ends);
+        // Two can wait at a time (the watchdog's second try): when one of them is through, the other one still waits.
+        let all = super::StartsByItself::default();
+        let first = super::OpensByItself::now(&all);
+        drop(super::OpensByItself::now(&all));
+        assert!(all.waits() && first.goes_on());
+        // The call ends, in whatever moment: this start is not wanted any more, and that of the next call is.
+        all.call_is_over();
+        let next = super::OpensByItself::now(&all);
+        assert!(!first.goes_on() && next.goes_on());
         drop(first);
-        assert_eq!(count.load(super::Ordering::SeqCst), 0);
+        assert!(all.waits());
+        drop(next);
+        assert!(!all.waits());
         // Quit ends one before it looks whether something records, and Pause ends a resume that still opens.
         let quit = body(code(), "pub async fn save_before_quit(");
         assert!(quit.find("capture.end_opening();").unwrap() < quit.find("capture.is_recording()").unwrap());
