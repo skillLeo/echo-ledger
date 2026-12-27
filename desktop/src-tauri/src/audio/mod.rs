@@ -1402,6 +1402,24 @@ mod voice_off_tests {
     }
 
     #[test]
+    fn a_press_is_never_later_than_the_recorder_s_own_time() {
+        // Whoever gives the press a time of another clock, days ahead: it counts as now, and the voice does not stay off for ever.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..4_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 1_000 || ms == 2_000 {
+                recorder.set_quiet_at(Channel::Mic, ms == 1_000, 400_000 * 1_000_000_000);
+            }
+            for channel in [Channel::Mic, Channel::System] {
+                recorder.push(packet(channel, ms, if channel == Channel::System { NOTHING } else if ms < 2_000 { OFF } else { ME })).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!((got(&ears, Channel::Mic, OFF), got(&ears, Channel::Mic, ME)), ([SECOND; 2], [2 * SECOND; 2]));
+    }
+
+    #[test]
     fn a_device_that_never_says_the_time_is_heard_again_from_the_press() {
         // Its place in the recording is where its last sound ended, which can be long ago: it says nothing of when it was said.
         let (mut recorder, clock, ears, _dir) = by_hand();

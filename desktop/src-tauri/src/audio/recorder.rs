@@ -170,6 +170,8 @@ impl Recorder {
         let was_quiet = std::mem::replace(&mut self.quiet[channel.index()], quiet);
         if was_quiet && !quiet {
             let written = self.mic_tl.cursor().max(self.sys_tl.cursor());
+            // Never later than now: a time of another clock would keep the side silent to the end.
+            let pressed_ns = pressed_ns.min(self.sleep_clock.read().awake_ns);
             let pressed = self.moments.place(pressed_ns, TARGET_RATE).filter(|pressed| *pressed > written + NOT_LATE);
             self.heard_from[channel.index()] = pressed.unwrap_or(written);
         }
