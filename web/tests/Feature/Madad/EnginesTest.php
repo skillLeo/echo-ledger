@@ -326,6 +326,15 @@ describe('the real rows', function (): void {
         expect($this->engines->missing('assemblyai-sync'))->toBe(['opted_out'])->and($ears())->toBe([]);
     });
 
+    it('of AssemblyAI wait for its own sentence on our privacy page too', function (): void {
+        $page = preg_replace('/\s+/', ' ', (string) $this->get('/privacy')->assertOk()->getContent());
+        $says = str_contains($page, '<li><strong>AssemblyAI</strong> keeps no live sound and no live text, and does not train its models on them.');
+        $waits = array_filter(Engines::toDo('assemblyai'), fn (string $point): bool => str_starts_with($point, 'Our privacy page has to say'));
+
+        // The sentence is true only from the day training is off. It comes in the release that takes this point out.
+        expect($waits)->toHaveCount($says ? 0 : 1);
+    });
+
     it('say for each closed company what is still to do', function (): void {
         foreach (config('madad.MA-04d.engines_not_allowed') as $company) {
             expect(Engines::toDo($company))->not->toBe([], $company);
