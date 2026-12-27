@@ -2,10 +2,12 @@
 // and the microphone, in one private device. No sound is kept, only counted. tap-mac.mjs starts it and reads what it says.
 //   TapLook <orders file> <seconds> <kind>     one line of JSON four times a second, and one for each order
 //   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
+//   TapLook --tone <device's name> <seconds>   a steady tone into that sound card, whatever the default one is
 // kind: "app" as the app does it; "heals" the same, and it makes a new tap and device by itself a tenth of a second after the last
-// jump of 30 ms or more in the blocks' own clock, at most once in 2 s; "beside" as "heals", and the new ones run before the old ones go; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
+// jump of 20 ms or more in the blocks' own clock, at most once in 2 s; "beside" as the app does it (src-tauri/src/audio/sound_stops.rs):
+// the new ones, which wait for no sound, run beside the old ones for 350 ms before those go; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
 // Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device;
-// "beside" the same, but the old ones are closed only when the first block of the new ones has come.
+// "beside" the same, as the app does it.
 import AudioToolbox
 import CoreAudio
 import Foundation
@@ -30,13 +32,36 @@ if words.count > 3, words[1] == "--stop" {
     exit(0)
 }
 
+if words.count > 3, words[1] == "--tone" {
+    var (place, size) = (AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), UInt32(0))
+    AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &place, 0, nil, &size)
+    var all = [AudioObjectID](repeating: 0, count: Int(size) / 4)
+    AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &place, 0, nil, &size, &all)
+    guard let card = all.first(where: { text($0, kAudioObjectPropertyName) == words[2] }) else { say(["error": "no \(words[2])"]); exit(1) }
+    let rate = read(card, kAudioDevicePropertyNominalSampleRate, 48_000.0)
+    var io: AudioDeviceIOProcID?
+    // Quieter than the other tone, which the tap hears together with this one: they never put each other out.
+    // By the card's own count of frames, so that the tone goes on where it belongs after a stop.
+    let made = AudioDeviceCreateIOProcIDWithBlock(&io, card, DispatchQueue(label: "tone")) { _, _, _, output, time in
+        for one in UnsafeMutableAudioBufferListPointer(output) {
+            guard let data = one.mData?.assumingMemoryBound(to: Float.self) else { continue }
+            let sides = max(1, Int(one.mNumberChannels))
+            for at in 0..<Int(one.mDataByteSize) / 4 { data[at] = Float(0.2 * sin(2 * .pi * 440 * (time.pointee.mSampleTime + Double(at / sides)) / rate)) }
+        }
+    }
+    say(["tone": made == 0 && AudioDeviceStart(card, io) == 0, "rate": rate])
+    sleep(UInt32(words[3])!)
+    exit(0)
+}
+
 func address(_ what: AudioObjectPropertySelector) -> AudioObjectPropertyAddress { AudioObjectPropertyAddress(mSelector: what, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain) }
 func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ what: AudioObjectPropertySelector, _ none: T) -> T {
     var (place, value, size) = (address(what), none, UInt32(MemoryLayout<T>.size))
     return withUnsafeMutablePointer(to: &value) { AudioObjectGetPropertyData(object, &place, 0, nil, &size, $0) } == 0 ? value : none
 }
-func uid(_ device: AudioObjectID) -> String {
-    var (place, value, size) = (address(kAudioDevicePropertyDeviceUID), nil as Unmanaged<CFString>?, UInt32(MemoryLayout<CFString?>.size))
+func uid(_ device: AudioObjectID) -> String { text(device, kAudioDevicePropertyDeviceUID) }
+func text(_ device: AudioObjectID, _ what: AudioObjectPropertySelector) -> String {
+    var (place, value, size) = (address(what), nil as Unmanaged<CFString>?, UInt32(MemoryLayout<CFString?>.size))
     return AudioObjectGetPropertyData(device, &place, 0, nil, &size, &value) == 0 ? (value?.takeRetainedValue() as String? ?? "") : ""
 }
 let system = AudioObjectID(kAudioObjectSystemObject)
@@ -52,8 +77,9 @@ struct Look {
 }
 let queue = DispatchQueue(label: "com.echoledger.audio.io")
 var look = Look(), lastSample = -1.0, lastFrames = 0, lastAt = 0.0, jumpedAt = 0.0, healedAt = 0.0
-/// Whose blocks are counted. A device that starts beside another one takes over with its first block.
-var counted = 0, waiting = 0, tookOver = 0.0
+/// Whose blocks are counted. A device that starts beside another one takes over so long after its first block.
+var counted = 0, waiting = 0, cameAt = 0.0
+let overlap = 350.0
 let quiet: Float = 1.0 / 65_536
 
 final class Capture {
@@ -88,10 +114,13 @@ final class Capture {
              "block": Int(read(device, kAudioDevicePropertyBufferFrameSize, UInt32(0))), "oursLeftOut": ourselves() != nil])
     }
     func start(beside: Bool = false) {
-        queue.sync { if beside { waiting = number } else { counted = number; lastSample = -1 } }
+        queue.sync { if beside { (waiting, cameAt) = (number, 0) } else { counted = number; lastSample = -1 } }
         let mine = number
         check(AudioDeviceCreateIOProcIDWithBlock(&io, device, queue) { _, input, time, _, _ in
-            if mine == waiting { (counted, waiting, lastSample, tookOver) = (mine, 0, -1, clock()) }
+            if mine == waiting {
+                if cameAt == 0 { cameAt = clock() }
+                if clock() >= cameAt + overlap { (counted, waiting, lastSample) = (mine, 0, -1) }
+            }
             guard mine == counted else { return }
             let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             guard let last = list.last, let first = list.first else { return }
@@ -117,7 +146,7 @@ final class Capture {
             if lastSample >= 0, abs(sample - lastSample - Double(lastFrames)) > 0.5 {
                 let jump = sample - lastSample - Double(lastFrames)
                 look.jumps += 1; look.jumped += jump
-                if abs(jump) >= 1440 { jumpedAt = now }
+                if abs(jump) >= 960 { jumpedAt = now }
             }
             (lastSample, lastFrames, lastAt) = (sample, micAll, now)
         }, "sound")
@@ -139,12 +168,13 @@ final class Capture {
 
 guard words.count > 3, let seconds = Double(words[2]) else { say(["error": "what for?"]); exit(2) }
 var capture = Capture(words[3], 1)
-/// A new tap and device beside the running ones. They have two seconds for their first block, else all stays as it was.
+/// A new tap and device beside the running ones. They have two seconds, else all stays as it was.
 func beside() {
     let from = clock()
-    let new = Capture(words[3], capture.number + 1)
+    let new = Capture("noauto", capture.number + 1)
     new.makeTap(); new.makeDevice(); new.start(beside: true)
-    while queue.sync(execute: { waiting }) != 0, clock() < from + 2000 { usleep(1000) }
+    let open = clock()
+    while queue.sync(execute: { waiting }) != 0, clock() < open + 2000 { usleep(1000) }
     let came = queue.sync { () -> Bool in let came = waiting == 0; waiting = 0; return came }
     let old = came ? capture : new
     old.stop(); old.dropDevice(); old.dropTap()

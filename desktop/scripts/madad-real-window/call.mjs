@@ -11,6 +11,7 @@
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - stops    only when it is asked for, on a Mac: a steady tone is recorded while the Mac's sound service stands still some times, for
 //            60 ms to 4 s and twice within a second; the other side has to be back within a second, and the microphone loses no more than the stop
+// - apart    the same with two sound cards: one plays, the other one is the microphone
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
@@ -130,7 +131,17 @@ async function measured() {
 }
 
 /** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
-const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null };
+const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null };
+/** The app waits 2 s from one new tap to the next, and longer when it did not help: with more time between them each stop has its own. */
+const halting = [
+  ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
+  [240, "the sound is read", ({ recording }) => { halts.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]
+];
+function stopper() {
+  if (!mac) throw new Error("only on a Mac");
+  run("swiftc", ["-O", join(here, "tap-mac.swift"), "-o", halts.program]);
+  Object.assign(halts, { done: [], from: null, files: null });
+}
 async function halt(times, recording) {
   const pids = [["-x", "coreaudiod"], ["-f", "Core-Audio-Driver-Service"]].flatMap((which) => run("pgrep", which).split("\n")).join(",");
   // The moment and the length of the file belong together: they say where in the files a stop is.
@@ -143,27 +154,26 @@ async function halt(times, recording) {
   }
   halts.done.push({ at, ms: Date.now() - at, stood, times: times.length });
 }
-function halted(summary) {
+function halted(name, summary) {
   if (!halts.files) return { result: "not measured", words: "the recording could not be read while it ran" };
   const stops = halts.done.map((one) => ({ ...one, at: (halts.from.bytes - 44) / 2 + (one.at - halts.from.at) * 16 }));
-  const log = readFileSync(join(out, "stops", "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|opening the stream again/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
+  const log = readFileSync(join(out, name, "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|opening the stream again|second stream/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
   const [mic, system] = halts.files;
   const where = (side) => places(side, stops[0].at - 16_000, side.length);
-  writeFileSync(join(out, "stops-counted.json"), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), log }));
+  writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), log }));
   return afterStops({ mic, system, stops, log, failures: summary ? summary.failures : ["its own script ended without a summary"] });
 }
 
 const tests = {
-  stops: {
+  stops: { minutes: 5, steady: true, signedIn: stopper, events: halting, verdict: (summary) => halted("stops", summary) },
+  apart: {
     minutes: 5,
     steady: true,
-    signedIn: () => { if (!mac) throw new Error("only on a Mac"); run("swiftc", ["-O", join(here, "tap-mac.swift"), "-o", halts.program]); },
-    // The app waits 2, 2, 10 and then 30 s from one new tap to the next: with more time between them each stop has its own.
-    events: [
-      ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
-      [240, "the sound is read", ({ recording }) => { halts.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]
-    ],
-    verdict: halted
+    // As on most Macs: the microphone is another device than the one that plays. It hears a tone of its own.
+    signedIn: () => { stopper(); halts.tone = spawn(halts.program, ["--tone", SECOND, "420"], { stdio: ["ignore", "inherit", "inherit"] }); microphone(SECOND); },
+    events: halting,
+    verdict: (summary) => halted("apart", summary),
+    over: () => halts.tone?.kill("SIGKILL")
   },
   full: {
     minutes: 4,
