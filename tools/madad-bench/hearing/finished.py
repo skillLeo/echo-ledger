@@ -78,8 +78,8 @@ class ScribeV2(ScribeV3):
 
 
 class Whisper(Finished):
-    """Today's first engine for finished calls in Urdu and English."""
-    key, usd, url, model = "GROQ_API_KEY", 0.111, "https://api.groq.com", "whisper-large-v3"
+    """Today's first engine for finished calls in Urdu and English. The free plan takes 30 minutes of sound in an hour, 2 hours and 100 calls in a day."""
+    key, usd, url, model, pace = "GROQ_API_KEY", 0.111, "https://api.groq.com", "whisper-large-v3", 2.05
 
     def ask(self, url: str, key: str, wav: Path) -> list[list]:
         about, body = form([("model", self.model), ("response_format", "verbose_json"), ("temperature", "0"), ("timestamp_granularities[]", "segment"), ("timestamp_granularities[]", "word"), ("language", self.lang)], ("file", wav))

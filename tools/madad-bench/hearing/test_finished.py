@@ -164,6 +164,11 @@ class FinishedCalls(unittest.TestCase):
         self.assertEqual(server.seen[-1][0], "DELETE")
         server.close()
 
+    def test_the_free_plan_of_groq_is_never_asked_for_more_than_30_minutes_an_hour(self):
+        self.assertGreaterEqual(live.before_the_next("whisper", finished.Whisper, {"ms": 120_000}), 240)
+        self.assertEqual(live.before_the_next("scribe-v3", finished.ScribeV3, {"ms": 120_000}), 1.0)
+        self.assertEqual(live.before_the_next("assemblyai", live.AssemblyAI, {"ms": 120_000}), 21.0)
+
     def test_a_refusal_is_one_word_and_leaves_no_answer(self):
         for engine in finished.ENGINES:
             server = Pretend(status=401)

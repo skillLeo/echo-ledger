@@ -84,8 +84,8 @@ class Engine:
     """How one engine is spoken to. begin() is sent first, sound() makes a message of a piece of sound, told() says that a sentence is over, end() says
     that nothing more comes. read() takes one message and gives the words in it: (text, start_ms, end_ms, final). A word that carries no time gives the
     number of its sentence in place of start_ms and None as end_ms; when that is not known either, it gives CLOCK: the sentence that was spoken when the
-    message came. over() is true for the engine's last message; one that has none is over when it has been quiet for so many seconds."""
-    key, rate, usd, talks, wants_ends, quiet = "", 16000, 0.0, None, False, 0
+    message came. over() is true for the engine's last message; one that has none is over when it has been quiet for so many seconds. pace: how long to wait for each second of sound before the next call goes out."""
+    key, rate, usd, talks, wants_ends, quiet, pace = "", 16000, 0.0, None, False, 0, 0.0
 
     def __init__(self, talk: str, choice: str = ""):
         self.talk, self.lang, self.choice = talk, talk.split("-")[0], choice
@@ -480,6 +480,11 @@ def by_sentence(e: Engine, kept: list[list], lines: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- a run
+def before_the_next(name: str, e: type[Engine], call: dict) -> float:
+    """Seconds between the beginning of this call and of the next one."""
+    return max(SLOWLY.get(name, 1.0), e.pace * call["ms"] / 1000)
+
+
 def cost(e: type[Engine], call: dict) -> float:
     """The whole time a stream is open: the pauses, the silence at the end and 5 seconds for the beginning and the closing."""
     return e.usd * (call["ms"] + 5000) / 3_600_000
@@ -529,7 +534,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
                     return "not asked"
                 state["aside"] += cost(kind, call)
                 wait = max(0.0, state["next"] - time.monotonic())
-                state["next"] = time.monotonic() + wait + (0 if a.url else SLOWLY.get(a.engine, 1.0))
+                state["next"] = time.monotonic() + wait + (0 if a.url else before_the_next(a.engine, kind, call))
             time.sleep(wait)
             e = kind(call["talk"], a.choice)
             try:

@@ -1,0 +1,53 @@
+# Which engine hears best, each language alone
+
+The same calls for every engine, at the speed of speech, one table for each kind of talk: Arabic, Urdu, English, Urdu with English, Arabic with English.
+Only measuring: nothing here is part of the app. Words, facts and the rule for a switch are those of the bench one folder up.
+
+```sh
+export MADAD_STARTER=<folder with key_facts.py>  MADAD_BENCH_WORK=<the bench's folder, with its rounds and its sound>
+export MADAD_RULES=$(python3 ../rules.py <commit>)          # the rules of the app read the facts
+python3 tapes.py $DIR/calls                                   # 80 calls, 175 minutes, 1750 different sentences of rounds 5 and 6, clean / phone / street / two voices at once
+python3 live.py soniox $DIR/calls $DIR/answers --plan         # asks nobody: how many calls, minutes, dollars
+el-secret --env SONIOX_API_KEY=soniox-test-api-key -- python3 live.py soniox $DIR/calls $DIR/answers --usd 0.38
+python3 count.py $DIR/calls $DIR/answers --out table.md
+python3 finished.py whisper $DIR/calls $DIR/finished --plan   # the engines for finished calls: the same calls, each sent whole
+python3 -m unittest test_live test_finished test_tables       # pretend engines: no key, no internet, no money
+```
+
+- **Many sentences in one stream**, about 22 with pauses of 1.3 to 2.1 seconds, never one stream for one sentence: so it is in a call, some accounts may open only a few
+  streams a minute, and a list of names is paid again in each of them.
+- **Settings are the app's.** `assemblyai-now` is exactly what the captions of a customer ask for today. Where an engine has more than one good setting, it is chosen on
+  other calls (round 4), never on those of the table.
+- **Switch** only with at least 10% fewer wrong words, not more wrong facts, not fewer facts that are right, and in 95 of 100 draws of the sentences.
+- A person reads a sample of the mistakes of each engine (`--look`) before a table counts: a way to write that our reader does not know is no mistake of the engine.
+
+## What was heard before
+
+Rounds 5 and 6 are open: our rules for numbers, dates and names were repaired with what **Soniox v6** and **Whisper** wrote for them. No other engine here has heard them.
+So our reader knows the spelling of Soniox and Whisper best, and any doubt goes against the new engines, not for them. The voices are computer voices: **not yet checked with
+real people.** Locked sentences are never taken.
+
+## The engines, from their makers' own pages, read on 27 December 2026
+
+Live. All of them name Arabic and Urdu, but none of the general ones says anything about Gulf Arabic. Prices without tax, for one hour.
+
+| Engine (exact name) | Price | Mixed with English | Limits | Does it keep or learn from the sound? | Pages |
+|---|---|---|---|---|---|
+| Soniox `stt-rt-v6` | $0.12, with translation $0.18; a list of names is paid again in every stream | yes, with language hints | 10 streams at once, 300 minutes each | keeps nothing of live sound, never learns from it | soniox.com/pricing · docs.soniox.com/stt/rt/limits-and-quotas · /security-and-privacy |
+| AssemblyAI `assemblyai-stt-3-7-realtime` | $0.30 while the stream is open | yes, without naming a language | free account: 5 new streams a minute; paid: 200 | learns from it, unless it goes to its European servers or a paid account switches that off (Data Controls); then it keeps nothing | assemblyai.com/docs/streaming · /docs/data-retention-and-model-training |
+| AssemblyAI `universal-3-6-pro` | $0.45 | yes | the same | the same | the same |
+| OpenAI `gpt-live-transcribe` | $1.02 | yes, with a list of languages | not on the free tier | does not learn; may keep it 30 days to look for misuse | developers.openai.com/api/docs/models/gpt-live-transcribe · /guides/your-data |
+| OpenAI `gpt-realtime-whisper` | $1.02 | one language | the same | the same | the same |
+| Microsoft `MAI-Transcribe-2-Streaming` (preview, not for customers yet) | $0.54 until 31 December 2026 | yes, without naming a language | one hour a stream; Central US, Sweden Central, Southeast Asia | keeps no live sound | ai.azure.com/catalog/models/MAI-Transcribe-2-Streaming · learn.microsoft.com, mai-transcribe-2-streaming-realtime |
+| ElevenLabs `scribe_v3_live` | $0.22 | yes, `multilang_mode` | 6 to 45 streams at once, by plan | learns from it, unless switched off (Terms and Privacy, Data use); keeping nothing is for large customers only | elevenlabs.io/docs/overview/models · /pricing/api · /privacy-policy |
+| Munsit `munsit`, `munsit-en-ar` (Arabic only; made for the dialects) | $0.30 by its documentation, ten times that by its price page | `munsit-en-ar` | 5 streams for a key, at the speed of speech | its page does not say: computer voices only | docs.munsit.com/speech-to-text/streaming · munsit.com/pricing |
+
+Finished calls.
+
+| Engine | Price | Good to know | Pages |
+|---|---|---|---|
+| ElevenLabs `scribe_v3`, `scribe_v2` | $0.20 | the language is always named: left alone it wrote Urdu in Hindi letters in a public test | elevenlabs.io/docs/api-reference/speech-to-text/convert |
+| Groq `whisper-large-v3` | $0.111 | keeps nothing by default; free plan: 100 calls and 2 hours of sound a day, 30 minutes an hour | console.groq.com/docs/speech-to-text · /docs/rate-limits · /docs/your-data |
+| AssemblyAI `assemblyai-stt-3-7` | $0.21 | in Europe `api.eu.assemblyai.com`, where sound is not used to learn from | assemblyai.com/docs/pre-recorded-audio/select-the-speech-model · /select-the-region |
+| AssemblyAI `universal-3-5-pro` | $0.21 | **its maker switches it off on 1 March 2027** | the same |
+| Microsoft `MAI-Transcribe-2.5` | not looked up: the plan takes $0.54, the price of the live one | 65 languages, 9 regions | learn.microsoft.com, mai-transcribe |
