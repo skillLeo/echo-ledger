@@ -41,6 +41,12 @@ const MIC_IS_THERE: u64 = RATE / 10;
 /// stopped: its device was pulled out, or its program was closed.
 const MOST_LATE: u64 = RATE * 5 / 2;
 
+/// Digital silence: no sample louder than this. The faintest room is louder, and so is whoever speaks in it.
+const NOTHING: f32 = 3.0 / 32_768.0;
+
+/// So much of it stays of every pause, in frames (0.5 s): a pause between two words is none that gives something back.
+const PAUSE: u64 = RATE / 2;
+
 /// What is known of both sides (index [`Channel::index`]).
 #[derive(Debug, Default)]
 pub struct QuietSides {
@@ -50,6 +56,8 @@ pub struct QuietSides {
     looked_ns: Option<u64>,
     mic_came_ns: u64,
     held_up: Option<HeldUp>,
+    /// How much digital silence each side has sent since its last sound, in frames.
+    nothing: [u64; 2],
 }
 
 /// The sound was held up, and the recorder waits for what may still come.
@@ -73,6 +81,14 @@ impl QuietSides {
         if side == Channel::Mic.index() {
             self.mic_came_ns = self.looked_ns.unwrap_or(0);
         }
+    }
+
+    /// How much of the beginning of this packet stays away, because its stream was given `too_much` silence before: only
+    /// digital silence, and only in a long pause. Asked once for each packet.
+    pub fn stays_away(&mut self, side: usize, packet: &[f32], too_much: u64) -> usize {
+        let long = packet.len() as u64;
+        self.nothing[side] = if packet.iter().all(|sample| sample.abs() <= NOTHING) { self.nothing[side] + long } else { 0 };
+        if self.nothing[side] > PAUSE { too_much.min(long) as usize } else { 0 }
     }
 
     /// Whether a side that sends all the time can still send what it has not sent yet.

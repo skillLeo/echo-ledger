@@ -6,7 +6,8 @@
 //! does. A side that is quiet can send nothing at all (Windows, while nothing plays). Its silence is filled in as time
 //! passes, never in one piece at the end of a pause: a speech engine that gets a long piece at once falls behind for
 //! minutes, and it closes a sentence only when it hears the silence after it. Sound that a busy computer holds up is no
-//! silence (`quiet_side`): what comes for a moment that was filled in already is cut.
+//! silence (`quiet_side`). What comes for a moment that was filled in already goes behind the silence, as in a recording's
+//! captions (`live_feed`): no sound is ever cut because it is late.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -133,6 +134,10 @@ impl Link {
 #[derive(Debug, Default)]
 pub struct BothSides {
     given: [u64; 2],
+    /// Where each side's newest sound ended in the call's time. The next one begins there or later.
+    said: [u64; 2],
+    /// How far its stream is ahead of the call's time, because sound had to go behind silence.
+    ahead: [u64; 2],
     /// The devices' time at frame 0, from the first packet that has a time.
     t0_ns: Option<u64>,
     /// Where the side that is furthest stood, and when (time awake).
@@ -172,7 +177,9 @@ impl BothSides {
         let version = link.version.load(Ordering::SeqCst);
         if version != self.version {
             self.version = version;
-            self.given = [self.given[0].max(self.given[1]); 2];
+            self.given = [(self.given[0] - self.ahead[0]).max(self.given[1] - self.ahead[1]); 2];
+            self.said = self.given;
+            self.ahead = [0; 2];
         }
     }
 
@@ -182,6 +189,7 @@ impl BothSides {
             link.send(side, frame - self.given[side], &[]);
             link.set_level(side, 0.0);
             self.given[side] = frame;
+            self.ahead[side] = 0;
         }
     }
 
@@ -195,31 +203,38 @@ impl BothSides {
         }
         let side = chunk.channel.index();
         let given = self.given[side];
+        // Where this side stands in the call's time.
+        let stands = given - self.ahead[side];
         // It was captured just now: it ends about now.
         let arrived = self.now(awake_ns).saturating_sub(len as u64);
         let target = match chunk.ts_ns {
-            None => given,
+            None => stands,
             Some(ts) => {
-                let t0 = *self.t0_ns.get_or_insert_with(|| ts.saturating_sub(frames_to_nanos(arrived.max(given), TARGET_RATE)));
+                let t0 = *self.t0_ns.get_or_insert_with(|| ts.saturating_sub(frames_to_nanos(arrived.max(stands), TARGET_RATE)));
                 let target = nanos_to_frames(ts.saturating_sub(t0), TARGET_RATE);
-                if target > arrived.max(given) + JUMP {
-                    self.t0_ns = Some(t0 + frames_to_nanos(target - arrived.max(given), TARGET_RATE));
-                    arrived.max(given)
+                if target > arrived.max(stands) + JUMP {
+                    self.t0_ns = Some(t0 + frames_to_nanos(target - arrived.max(stands), TARGET_RATE));
+                    arrived.max(stands)
                 } else {
                     target
                 }
             }
         };
-        let place = place_packet(given, target, len, TOLERANCE);
+        // Only what this side has sent already is cut, never what comes for a moment that was filled in.
+        let place = place_packet(self.said[side], target, len, TOLERANCE);
         let sound = &chunk.samples[place.skip..place.skip + place.take];
-        link.send(side, place.pad as u64, sound);
+        let start = self.said[side] + place.pad as u64;
+        let away = self.quiet.stays_away(side, sound, given.saturating_sub(start));
+        link.send(side, start.saturating_sub(given), &sound[away..]);
         let level = health::rms(sound);
         link.set_level(side, level);
         link.were().push(chunk.channel, crate::stt::now_ms(), level);
-        self.given[side] = given + (place.pad + place.take) as u64;
-        self.quiet.sound(side, given + place.pad as u64, self.given[side]);
-        if self.given[side] >= self.front {
-            self.front = self.given[side];
+        self.given[side] = given.max(start) + (place.take - away) as u64;
+        self.said[side] = start + place.take as u64;
+        self.ahead[side] = self.given[side] - self.said[side];
+        self.quiet.sound(side, start, self.said[side]);
+        if self.said[side] >= self.front {
+            self.front = self.said[side];
             self.front_at_ns = awake_ns;
         }
         self.fill_quiet(awake_ns, link);
@@ -473,6 +488,60 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_side_whose_sound_alone_is_late_loses_no_word_and_stands_right_again() {
+        // A word of 0.4 s every 2 s on both sides. The computer sends its quiet too (a Mac), or only its words (Windows).
+        let says = |side: usize, at: u64| if (at + 1_000 * side as u64) % 2_000 < 400 { 0.2 } else { 0.0 };
+        for (from, ms, on_windows) in [700, 1_200, 2_200, 9_100].into_iter().flat_map(|from| [500, 1_000, 2_000].map(|ms| (from, ms))).flat_map(|(from, ms)| [false, true].map(|w| (from, ms, w))) {
+            let link = Link::default();
+            let mut heard = streams(&link);
+            let mut sides = BothSides::new(0);
+            let mut waiting = Vec::new();
+            for at in (0..20_000).step_by(20) {
+                let now = (at + 20) * MS;
+                sides.push(&chunk(Channel::Mic, at, 20, says(MIC, at)), now, &link);
+                if !on_windows || says(COMPUTER, at) > 0.0 {
+                    waiting.push(chunk(Channel::System, at, 20, says(COMPUTER, at)));
+                }
+                if !(from..from + ms).contains(&at) {
+                    waiting.drain(..).for_each(|chunk| sides.push(&chunk, now, &link));
+                }
+            }
+            for (side, heard) in heard.iter_mut().enumerate() {
+                heard.read();
+                let what = format!("side {side}, late by {ms} ms at {from} ms, on Windows: {on_windows}: {:?}", heard.sound);
+                let sound: u64 = heard.sound.iter().map(|(from, to)| to - from).sum();
+                assert_eq!(sound, 10 * RATE * 4 / 10, "no sound is missing, {what}");
+                for (n, (began, _)) in heard.sound.iter().rev().take(3).enumerate() {
+                    let said = 18_000 + 1_000 * side as u64 - n as u64 * 2_000;
+                    assert!(off_ms(*began, said) <= 100, "the word said at {said} ms, {what}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn new_streams_after_late_sound_begin_at_the_time_that_is_now() {
+        let link = Link::default();
+        let _first = streams(&link);
+        let mut sides = BothSides::new(0);
+        // The computer hums all the time, so nothing of it can be given back; its first second comes late.
+        let mut both = |from: u64, to: u64, link: &Link| {
+            for at in (from..to).step_by(20) {
+                sides.push(&chunk(Channel::Mic, at, 20, 0.1), (at + 20) * MS, link);
+                if at >= 1_200 {
+                    let first = if at == 1_200 { 200 } else { at };
+                    (first..=at).step_by(20).for_each(|late| sides.push(&chunk(Channel::System, late, 20, 0.2), (at + 20) * MS, link));
+                }
+            }
+        };
+        both(0, 4_000, &link);
+        let [mut me, mut other] = streams(&link);
+        both(4_000, 6_000, &link);
+        assert_eq!((me.read(), other.read()), (RATE * 2, RATE * 2), "both have what was said since");
+        assert_eq!((me.sound.len(), other.sound.len()), (1, 1), "in one piece");
     }
 
     #[test]

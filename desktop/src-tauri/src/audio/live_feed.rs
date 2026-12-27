@@ -26,12 +26,6 @@ use super::types::{Channel, TARGET_RATE};
 /// sentence and the usual wait before the next stream; more would leave the captions behind the call for too long.
 pub const KEPT: u64 = TARGET_RATE as u64 * 15;
 
-/// Digital silence: no sample louder than this. The faintest room is louder, and so is whoever speaks in it.
-const NOTHING: f32 = 3.0 / 32_768.0;
-
-/// So much of it stays of every pause, in frames (0.5 s): a pause between two words is none that gives something back.
-const PAUSE: u64 = TARGET_RATE as u64 / 2;
-
 /// What is kept goes to the next stream in pieces of this many frames (0.1 s).
 const PIECE: usize = TARGET_RATE as usize / 10;
 
@@ -104,8 +98,6 @@ pub struct LiveFeed {
     front: u64,
     front_at_ns: Option<u64>,
     quiet: QuietSides,
-    /// How much digital silence each side has sent since its last sound, in frames.
-    nothing: [u64; 2],
 }
 
 impl LiveFeed {
@@ -190,11 +182,9 @@ impl LiveFeed {
     pub fn sound(&mut self, channel: Channel, start: u64, sound: &[f32]) {
         let side = channel.index();
         self.quiet.sound(side, start, start + sound.len() as u64);
-        let long = sound.len() as u64;
-        self.nothing[side] = if sound.iter().all(|sample| sample.abs() <= NOTHING) { self.nothing[side] + long } else { 0 };
         let given = self.streams[side].as_ref().map_or(start, |s| s.given);
-        let back = if self.nothing[side] > PAUSE { given.saturating_sub(start).min(long) } else { 0 };
-        self.send(side, start.saturating_sub(given), &sound[back as usize..]);
+        let away = self.quiet.stays_away(side, sound, given.saturating_sub(start));
+        self.send(side, start.saturating_sub(given), &sound[away..]);
     }
 
     /// The recording stands at frame `front` now: a side that sent nothing for a while is given its silence.
