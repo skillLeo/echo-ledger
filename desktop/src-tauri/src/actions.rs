@@ -883,11 +883,15 @@ fn keep_capture_notes(state: &crate::AppState, done: &crate::audio::FinishedReco
 /// A bookmark with its length wherever the computer's sound was missing for a second or more, so that nobody reads it as a
 /// silence (`audio::missing_sound`). Only with Madad's switch: there the call window tells of the same holes.
 fn mark_missing_sound(state: &crate::AppState, done: &mut crate::audio::FinishedRecording) {
-    let holes = crate::audio::missing_sound::of(&done.info.client_ref);
-    if holes.is_empty() || !crate::ui_flags::cached(state).is_on(crate::madad::FLAG) {
-        return;
+    done.markers = with_missing_sound(&crate::ui_flags::cached(state), std::mem::take(&mut done.markers), &done.info.client_ref, &crate::words::language());
+}
+
+/// The bookmarks of a recording as they are kept with these switches (pure but for the list of holes).
+fn with_missing_sound(flags: &crate::ui_flags::UiFlags, markers: Vec<crate::net::models::MarkerDto>, recording: &str, language: &str) -> Vec<crate::net::models::MarkerDto> {
+    if !flags.is_on(crate::madad::FLAG) {
+        return markers;
     }
-    done.markers = crate::audio::missing_sound::bookmarked(std::mem::take(&mut done.markers), &holes, &crate::words::language());
+    crate::audio::missing_sound::bookmarked(markers, &crate::audio::missing_sound::of(recording), language)
 }
 
 /// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that recording, with no
@@ -5489,6 +5493,28 @@ mod upload_round_tests {
         assert!(at(reached, "if now.number != asked.number {") < at(reached, "crate::owner::hold_discard(&state.data_dir, &owner, &session)"));
         // A stored copy keeps the owner a hand-over stamped on it meanwhile.
         assert!(body(code, "fn store_item(").contains("if queue.replace(item) {"));
+    }
+}
+
+#[cfg(test)]
+mod missing_sound_tests {
+    use super::*;
+    use crate::audio::missing_sound::{Missing, keep};
+    use crate::net::models::MarkerDto;
+    use crate::ui_flags::UiFlags;
+
+    #[test]
+    fn a_bookmark_for_missing_sound_comes_only_with_madads_switch_and_only_in_its_own_recording() {
+        let flags = |on: bool| UiFlags::read_with(Some(&serde_json::json!({ crate::madad::FLAG: on, "live_assist": true })), false, false);
+        let own = vec![MarkerDto { at_ms: 1_000, tag: None, note: Some("Price".into()) }];
+        let of = "missing-sound-with-the-switch";
+        keep(of, Missing { from_ms: 5_000, to_ms: 13_000 });
+        assert_eq!(with_missing_sound(&flags(false), own.clone(), of, "en"), own, "off: as before");
+        assert_eq!(with_missing_sound(&UiFlags::default(), own.clone(), of, "en"), own, "before the first answer of the server: as before");
+        let marked = with_missing_sound(&flags(true), own.clone(), of, "en");
+        assert_eq!(marked.iter().map(|marker| marker.at_ms).collect::<Vec<_>>(), [1_000, 5_000]);
+        assert_eq!(marked[1].note.as_deref(), Some("The computer’s sound was missing for 8 seconds"));
+        assert_eq!(with_missing_sound(&flags(true), own.clone(), "another-recording-without-holes", "en"), own);
     }
 }
 
