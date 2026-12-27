@@ -8,7 +8,8 @@
 #
 # GATE_EVERY=20      only each 20th row: a small run before the big one
 # GATE_LIVE=yes      an answer takes as long as it really took, as in a call
-# GATE_WRITES=yes    with the sentences to say, and "Help me" behind the last line
+# GATE_WRITES=cards  with the sentence to say at each card. yes: and with "Help me" behind the last line, which people do not have today
+# GATE_ROWS="a b"    only these rows, in this order
 # GATE_LANES=4       so many talks at the same moment
 #
 # The key comes in MADAD_CLAUDE_TEST_KEY. It is taken out of the environment before anything else starts and goes to the program
