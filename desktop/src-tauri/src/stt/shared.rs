@@ -65,6 +65,9 @@ pub trait Carrier {
     fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
         self.terminate(end);
     }
+    /// The next run waits for an engine with room, also when none ever ran: up to a minute of what is said is kept for it.
+    /// After [`Carrier::terminate_and_keep`].
+    fn wait_for_room(&self) {}
     /// Nobody waits for the next run any more: what was kept for it goes, and nothing more is kept. A run that has its
     /// sound already goes on.
     fn forget_sound(&self) {}
@@ -316,7 +319,7 @@ impl SharedStream {
 
     /// The token of the run the stream is on came: whether the server has another engine should this one refuse the
     /// stream. Asked under the sockets' lock, so never with this stream's order lock, which an end takes before that one.
-    pub fn other_engine(&self, can_take_over: bool) {
+    pub fn other_engine(&self, can_take_over: Option<bool>) {
         self.plan().other_engine(can_take_over);
     }
 
@@ -724,7 +727,8 @@ impl SharedStream {
             }
             let was_live = matches!(plan.phase(), Phase::Open);
             let steps = plan.ended_on(how, provider, Instant::now());
-            if was_live && records && plan.due().is_some() {
+            // Refused by a server that changes engines: also the first start's sound goes to the engine that takes over.
+            if (was_live || plan.refused_by().is_some()) && records && plan.due().is_some() {
                 self.broke.store(true, Ordering::SeqCst);
             }
             steps
@@ -741,6 +745,7 @@ impl SharedStream {
     pub fn open_failed(&self, app: &impl Carrier, generation: u64, failed: impl Into<OpenFailed>) {
         let OpenFailed { error: e, practice } = failed.into();
         let mut practice_stop = None;
+        let records = app.recording().is_some();
         let current = self.change_for(app, generation, |plan| {
             eprintln!("[echoledger] live stream: run {generation} did not open ({})", e.code().unwrap_or("error"));
             let now = Instant::now();
@@ -757,7 +762,13 @@ impl SharedStream {
             match open_failure(&e) {
                 // Spread a little, so the devices the server queued together don't all ask again at once.
                 OpenFailure::Queued(wait) => plan.queued(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),
-                OpenFailure::Full(wait) => plan.no_room(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),
+                OpenFailure::Full(wait) => {
+                    let steps = plan.no_room(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128()));
+                    if records && plan.waits_for_room() {
+                        self.broke.store(true, Ordering::SeqCst);
+                    }
+                    steps
+                }
                 OpenFailure::Throttled(wait) => plan.throttled(now, wait),
                 OpenFailure::Dropped => plan.ended(Ended::Dropped, now),
                 OpenFailure::Note(note) => {
@@ -882,6 +893,9 @@ impl SharedStream {
                 Step::Terminate => {
                     let end = || self.generation.fetch_add(1, Ordering::SeqCst);
                     if self.resumes() { app.terminate_and_keep(&end) } else { app.terminate(&end) }
+                    if self.resumes() && self.plan().waits_for_room() {
+                        app.wait_for_room();
+                    }
                     // A change of practice's language keeps its microphone (the gap's audio goes to the new run);
                     // any other end stops it.
                     if self.practice_keep_mic.swap(false, Ordering::SeqCst) {
@@ -975,6 +989,14 @@ impl Carrier for AppHandle {
         if !kept {
             state.capture.keep_live_sound();
         }
+    }
+
+    fn wait_for_room(&self) {
+        let state = self.state::<crate::AppState>();
+        let Some(info) = state.capture.info() else { return };
+        let since = |channel| (channel, state.stream.heard_until(&info.client_ref, channel));
+        let sides: Vec<_> = sides(info.mode, &state.server_caption_channels()).into_iter().map(since).collect();
+        state.live.keep_for_room(self, &info.client_ref, state.capture.elapsed_ms(), &sides);
     }
 
     fn forget_sound(&self) {

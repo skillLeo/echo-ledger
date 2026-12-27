@@ -223,6 +223,12 @@ final class LanguageRouter
         return new RouteDecision($default, $wanted, $language, $default !== $wanted);
     }
 
+    /** Whether [$key] can stream [$language] (null: Auto) here now: it hears it and has its key. */
+    public function streamsNow(SttProviderKey $key, ?string $language): bool
+    {
+        return $this->supportsLive($key, LanguageChoice::normalize($language)) && $this->configured($key);
+    }
+
     /**
      * Whether the plan's engines [$allowed] let live captions use [$key] (since 2.0.0-ch): an engine on the list, or one
      * the server pays nothing for.

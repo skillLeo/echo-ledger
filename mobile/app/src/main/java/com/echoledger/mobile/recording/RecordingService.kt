@@ -2027,7 +2027,7 @@ class RecordingService : LifecycleService() {
             session.reportUnopened(token)
             return
         }
-        session.capacity.granted(token.provider, token.otherEngine == true)
+        session.capacity.granted(token.provider, token.otherEngine)
         session.provider = token.provider
         val set = ++session.streamSet
         val grants = token.grants.filter { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }

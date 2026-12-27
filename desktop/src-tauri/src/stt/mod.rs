@@ -307,8 +307,8 @@ struct Granted {
     sign_in: crate::owner::SignIn,
     /// Its streams translate what they hear ([`RunSpec::translated_grants`]).
     translated: bool,
-    /// The server has another engine should this one refuse the stream as full.
-    other_engine: bool,
+    /// The server has another engine should this one refuse the stream as full; none: it never changes engines.
+    other_engine: Option<bool>,
 }
 
 impl Granted {
@@ -630,7 +630,7 @@ impl RunSpec {
             let channel = run.sockets[index].channel;
             let probe = probing.then(latency::Probe::new_registered);
             let mut options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
-            if first && let Some(waiting) = self.waiting.as_ref().filter(|_| granted.other_engine || granted.provider.is_none()) {
+            if first && let Some(waiting) = self.waiting.as_ref().filter(|_| granted.other_engine.is_some() || granted.provider.is_none()) {
                 waiting.moves_on();
                 options = options.with_audio_gate(waiting.gate()).with_another(self.another_engine(&run, index, &granted, &usage, waiting));
             }
@@ -814,7 +814,7 @@ impl RunSpec {
     fn no_engine_yet(&self) -> Granted {
         let grants = self.channels.iter().map(|channel| (*channel, crate::net::models::Grant { channel: channel.grant_name().into(), ..Default::default() })).collect();
         let sign_in = self.app.state::<crate::AppState>().signed_in_now();
-        Granted { provider: None, grants, grant_id: None, sign_in, translated: false, other_engine: true }
+        Granted { provider: None, grants, grant_id: None, sign_in, translated: false, other_engine: Some(true) }
     }
 
     /// One line in this run's own windows (a dictation's box).
@@ -1180,6 +1180,13 @@ impl LiveCaptions {
     /// the capture has for it: those of its stream before, or new ones from `at_ms` on.
     fn kept_call(&self, app: &AppHandle, spec: &mut RunSpec, recording: &str, at_ms: u64) -> Option<[UnboundedSender<Vec<u8>>; 2]> {
         let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        // Captions that waited for an engine with room ([`Self::keep_for_room`]) go on with what was kept.
+        if spec.heard.is_none()
+            && let Some(waited) = call.as_ref().filter(|call| call.kept.recording() == recording)
+        {
+            spec.kept = Some(waited.kept.clone());
+            return Some(waited.inputs.clone());
+        }
         let Some(heard) = spec.heard.as_ref().filter(|_| sound_waits(recording)) else {
             *call = None;
             return None;
@@ -1210,6 +1217,27 @@ impl LiveCaptions {
         }
         call.iter().for_each(|call| call.kept.park());
         call.is_some()
+    }
+
+    /// No engine has room for the captions of `recording`: from now on (`at_ms`) up to a minute of what `sides` say is
+    /// kept for the one that has, behind what the capture still has of each (since its last finished line, `ms`). A call
+    /// whose words are kept has its sound already.
+    pub fn keep_for_room(&self, app: &AppHandle, recording: &str, at_ms: u64, sides: &[(Channel, u64)]) {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        if !sound_waits(recording) || call.as_ref().is_some_and(|call| call.kept.recording() == recording) {
+            return;
+        }
+        // The plan may be carried out on a thread of its own; the sound goes through a task.
+        let _within = tauri::async_runtime::handle().inner().enter();
+        let kept = Arc::new(kept::Kept::new(recording, at_ms).at_most(kept::FOR_ROOM));
+        let inputs = [Channel::Mic, Channel::System].map(|channel| {
+            let app = app.clone();
+            kept.feed(channel, move || app.state::<crate::AppState>().stream.call_wants())
+        });
+        for (channel, since) in sides {
+            app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink_since(*channel, inputs[channel.index()].clone(), *since)));
+        }
+        *call = Some(KeptCall { kept, inputs });
     }
 
     /// `to` as the capture takes it, when it is `channel`'s sender of the kept call.
@@ -1808,7 +1836,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false, other_engine: false };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -1827,7 +1855,7 @@ mod tests {
             "grants": [{"channel": "client", "transport": "websocket", "protocol": "assemblyai_v3", "ws_url": "wss://example.test/ws"}]
         }))
         .unwrap();
-        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false, other_engine: false };
+        let on = |channels: &[Channel]| Granted { provider: token.provider.clone(), grants: grants_on(token.grants.clone(), channels), grant_id: token.grant_id.clone(), sign_in: crate::owner::SignIn::default(), translated: false, other_engine: None };
         let call = on(&[Channel::Mic, Channel::System]);
         assert_eq!((call.grants.len(), call.grants[0].0, unusable(&call)), (1, Channel::System, None), "a call hears the client");
 
@@ -1927,7 +1955,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path();
         b.save(dir).unwrap();
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false, other_engine: false };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), sign_in: at(1, &a), translated: false, other_engine: None };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
         let (owner, switched) = crate::owner::whose(&granted.sign_in, &at(2, &b), None);
         crate::net::uploader::finish_report(dir, report, owner.as_ref(), Some(&b), switched).unwrap();

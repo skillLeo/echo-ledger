@@ -103,12 +103,7 @@ final class EngineRoom
         if (! $this->on()) {
             return self::NOT_COUNTED;
         }
-        $limit = $this->limit($provider);
-        $most = match (true) {
-            $limit === null => null,
-            $goesOn => $limit,
-            default => max(self::MIN, $limit - $this->reserve()),
-        };
+        $most = $this->most($provider, $goesOn);
 
         try {
             return Cache::lock(self::lockKey($provider), 10)->block(StreamingStarts::LOCK_WAIT_SECONDS, function () use ($provider, $streams, $most): ?string {
@@ -128,6 +123,26 @@ final class EngineRoom
 
             return self::NOT_COUNTED;
         }
+    }
+
+    /** Whether [$streams] more of [$provider] would have room now. Holds nothing: a forecast for an app that asks what is next. */
+    public function hasRoom(string $provider, int $streams, bool $goesOn = false): bool
+    {
+        $most = $this->most($provider, $goesOn);
+
+        return $most === null || $this->open($provider) + $streams <= $most;
+    }
+
+    /** The most streams of [$provider] a start may see open; only one of a call that is on ([$goesOn]) sees the reserve. */
+    private function most(string $provider, bool $goesOn): ?int
+    {
+        $limit = $this->limit($provider);
+
+        return match (true) {
+            $limit === null => null,
+            $goesOn => $limit,
+            default => max(self::MIN, $limit - $this->reserve()),
+        };
     }
 
     /** The start of [$place] has its grant, which counts from here on, or it failed. */

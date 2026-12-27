@@ -311,7 +311,7 @@ class SttCapacityTest {
         plan.granted("assemblyai", otherEngine = true)
         val third = plan.ended(SttCapacity.End.Busy).waitMs!!
         assertTrue("never round and round: $third", third >= 2_000)
-        assertEquals(null, plan.takeRefused())
+        assertEquals("the server hears that this one is full too", "assemblyai", plan.takeRefused())
 
         now += SttCapacity.CHANGE_WINDOW_MS
         plan.granted("assemblyai", otherEngine = true)
@@ -324,6 +324,11 @@ class SttCapacityTest {
         alone.granted("assemblyai")
         assertEquals(2_000L, alone.ended(SttCapacity.End.Busy).waitMs)
         assertEquals(null, alone.takeRefused())
+
+        val nobodyElse = plan()
+        nobodyElse.granted("soniox", otherEngine = false)
+        assertEquals("nobody takes over right now", 2_000L, nobodyElse.ended(SttCapacity.End.Busy).waitMs)
+        assertEquals("but the server hears who refused", "soniox", nobodyElse.takeRefused())
 
         val dropped = plan()
         dropped.granted("assemblyai", otherEngine = true)

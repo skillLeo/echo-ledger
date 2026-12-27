@@ -167,18 +167,18 @@ object SttCapacity {
 
         /** The engine of the last token, and whether the server has another one should it refuse the stream as full. */
         private var engine: String? = null
-        private var otherEngine = false
+        private var otherEngine: Boolean? = null
 
         /** The engine that refused last, named to the server once, and when an engine was left for another one. */
         private var refusedBy: String? = null
         private val changes = ArrayDeque<Long>()
 
         /**
-         * A token came ([provider] its engine, [otherEngine]: the server has another one should this one be full): an
-         * AssemblyAI start is the one the server's Soniox counts its 2 minutes from.
+         * A token came ([provider] its engine, [otherEngine]: the server has another one should this one be full, null
+         * from one that never changes engines): an AssemblyAI start is the one the server's Soniox counts its 2 minutes from.
          */
         @Synchronized
-        fun granted(provider: String?, otherEngine: Boolean = false) {
+        fun granted(provider: String?, otherEngine: Boolean? = null) {
             if (provider == "assemblyai") startAt = clock()
             engine = provider
             this.otherEngine = otherEngine
@@ -219,20 +219,22 @@ object SttCapacity {
         /**
          * A stream of the set ended without being stopped ([end] how): when to start again, and what to say meanwhile. An
          * engine that is full is left at once when the server has another one, at most [CHANGES_PER_WINDOW] times in any
-         * [CHANGE_WINDOW_MS]; after that the waits are as always.
+         * [CHANGE_WINDOW_MS]; after that the waits are as always. A server that changes engines is told in any case who
+         * refused: it knows then that this one is full.
          */
         @Synchronized
         fun ended(end: End): Next {
             val other = otherEngine
-            otherEngine = false
+            otherEngine = null
             val next = after(end)
             val full = engine
-            if (end != End.Busy || !other || full == null || next.waitMs == null) return next
+            if (end != End.Busy || other == null || full == null || next.waitMs == null) return next
+            refusedBy = full
+            if (!other) return next
             val now = clock()
             while (changes.firstOrNull()?.let { now - it >= CHANGE_WINDOW_MS } == true) changes.removeFirstOrNull()
             if (changes.size >= CHANGES_PER_WINDOW) return next
             changes.addLast(now)
-            refusedBy = full
             return next.copy(waitMs = 0)
         }
 

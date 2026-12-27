@@ -353,7 +353,7 @@ class DictationSession(
         val earlierUsage: LiveUsage.Run?
         synchronized(streams) {
             if (set != streamSet) return false
-            capacity.granted(token.provider, token.otherEngine == true)
+            capacity.granted(token.provider, token.otherEngine)
             val mine = ++streamSet
             capacity.opened(mine, 1)
             saysItsEnd = grant.protocol != "elevenlabs_realtime"
@@ -507,10 +507,10 @@ class DictationSession(
 
     /**
      * Stops without inserting anything (the keyboard was closed). One that was finished already, and only waits for its
-     * words, goes on: they are copied then, never typed where the person is now.
+     * last words, goes on: they are copied then, never typed where the person is now.
      */
     fun cancel() {
-        if (late) {
+        if (_ui.value.phase == DictationPhase.Finishing) {
             closedMeanwhile = true
             return
         }
@@ -578,16 +578,20 @@ class DictationSession(
             settings.dictationReplacements,
             settings.dictationSnippets
         )
-        // Long after the finger has left, or with the keyboard closed, another app may be in front: copied, never typed.
-        val copied = closedMeanwhile || SystemClock.elapsedRealtime() - finishedAt > typedWithinMs
+        var copied = false
         if (insert && text.isNotBlank()) {
             DictationHistory.of(context).add(Instant.now().toString(), text)
-            withContext(Dispatchers.Main) { if (copied) copy(text) else onText(text) }
+            withContext(Dispatchers.Main) {
+                // Long after the finger has left, or with the keyboard closed (also on the main thread, so never in
+                // between), another app or field may be in front: copied, never typed.
+                copied = closedMeanwhile || SystemClock.elapsedRealtime() - finishedAt > typedWithinMs
+                if (copied) copy(text) else onText(text)
+            }
         }
         val said = when {
             !insert -> null
             problem != null -> problem
-            copied && text.isNotBlank() -> DictationTokens.COPIED
+            copied -> DictationTokens.COPIED
             else -> null
         }
         if (said != null) fail(said) else idle()

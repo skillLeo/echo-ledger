@@ -233,7 +233,7 @@ class PracticeMic(
             trouble(Trouble.NotSetUp)
             return null
         }
-        capacity.granted(token.provider, token.otherEngine == true)
+        capacity.granted(token.provider, token.otherEngine)
         val mine = generation.incrementAndGet()
         capacity.opened(mine, 1)
         val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event, mine) }, { end -> ended(end, mine) })

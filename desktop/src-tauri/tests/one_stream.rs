@@ -323,16 +323,37 @@ fn an_engine_that_refuses_is_left_at_once_when_the_server_has_another_one() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     assert_eq!(plan.want(Feature::Captions, t0), vec![Step::Open]);
-    plan.other_engine(true);
+    plan.other_engine(Some(true));
     assert_eq!(plan.refused_by(), None);
     assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(1)), vec![Step::Terminate, Step::Open]);
     assert_eq!(plan.refused_by(), Some("assemblyai"));
     assert_eq!(plan.shown(Feature::Captions), Shown::Starting);
     // The next token came, from an engine nobody can take over from: it waits as always, and names nobody.
-    plan.other_engine(false);
+    plan.other_engine(None);
     assert_eq!(plan.refused_by(), None);
     assert_eq!(plan.ended_on(Ended::TooManySessions, Some("soniox"), t0 + secs(2)), vec![Step::Terminate]);
     assert!(matches!(plan.phase(), Phase::Waiting { until } if until > t0 + secs(2)));
+    assert_eq!(plan.refused_by(), None);
+}
+
+#[test]
+fn a_server_without_another_engine_right_now_hears_once_who_refused() {
+    // It would send the app to the same full engine again and again, for it only counts what it knows of.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.other_engine(Some(false));
+    assert_eq!(plan.ended_on(Ended::TooManySessions, Some("soniox"), t0 + secs(1)), vec![Step::Terminate], "nobody to go to at once");
+    assert_eq!(plan.refused_by(), Some("soniox"));
+    assert!(plan.waits_for_room());
+    plan.tick(t0 + secs(30));
+    // It was told: asked again and again, naming it each time would keep that engine out for ever.
+    plan.no_room(t0 + secs(31), secs(5));
+    assert_eq!(plan.refused_by(), None);
+    assert!(plan.waits_for_room(), "still nobody has room");
+    plan.tick(t0 + secs(40));
+    plan.started(t0 + secs(41));
+    assert!(!plan.waits_for_room());
 }
 
 #[test]
@@ -340,7 +361,7 @@ fn captions_that_were_live_go_to_the_other_engine_at_once_too_and_say_reconnecti
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Captions, t0);
-    plan.other_engine(true);
+    plan.other_engine(Some(true));
     plan.started(t0 + secs(1));
     // Its next stream (a longer call, a new language) is refused.
     assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(900)), vec![Step::Terminate, Step::Open]);
@@ -355,7 +376,7 @@ fn two_engines_that_both_refuse_never_make_the_app_jump_between_them() {
     plan.want(Feature::Captions, t0);
     let (mut now, mut opens) = (t0, 0);
     while now < t0 + secs(60) {
-        plan.other_engine(true);
+        plan.other_engine(Some(true));
         let steps = if plan.running() { plan.ended_on(Ended::TooManySessions, AAI, now) } else { plan.tick(now) };
         opens += steps.iter().filter(|step| **step == Step::Open).count();
         now += Duration::from_millis(100);
@@ -369,7 +390,7 @@ fn a_lost_connection_or_a_refused_key_is_no_full_engine() {
         let t0 = Instant::now();
         let mut plan = StreamPlan::default();
         plan.want(Feature::Captions, t0);
-        plan.other_engine(true);
+        plan.other_engine(Some(true));
         assert_eq!(plan.ended_on(how, AAI, t0 + secs(1)), vec![Step::Terminate], "{how:?}");
         assert_eq!(plan.refused_by(), None);
     }
@@ -906,7 +927,7 @@ struct Recorder {
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
     /// The last run's audio gate.
     gate: Mutex<Option<Arc<AtomicBool>>>,
-    /// What the recording was told about the sound between two runs: "keep", "forget".
+    /// What the recording was told about the sound between two runs: "keep", "room", "forget".
     sound: Mutex<Vec<&'static str>>,
 }
 
@@ -957,6 +978,10 @@ impl Carrier for Recorder {
     fn terminate_and_keep(&self, end: &dyn Fn() -> u64) {
         self.sound.lock().unwrap().push("keep");
         self.terminate(end);
+    }
+
+    fn wait_for_room(&self) {
+        self.sound.lock().unwrap().push("room");
     }
 
     fn forget_sound(&self) {
@@ -1062,6 +1087,52 @@ fn a_run_that_ends_before_it_starts_leaves_the_sound_to_the_next() {
         stream.session_ended(&app, app.last_open(), AAI, Err(DROPPED.into()));
         assert!(stream.resumes(), "the other side never started: {ended:?}");
     }
+}
+
+fn no_engine_has_room() -> desktop_lib::error::AppError {
+    desktop_lib::error::AppError::Server { status: 429, message: "server words".into(), code: Some("engines_full".into()), retry_after_secs: Some(5) }
+}
+
+#[test]
+fn the_first_start_keeps_what_is_said_while_no_engine_has_room() {
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    let start = Instant::now();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), no_engine_has_room());
+    assert!(stream.resumes(), "the next run begins with the sound of the wait");
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "room"]);
+    assert_eq!(app.shown.lock().unwrap().last(), Some(&Shown::NoRoom));
+    stream.tick(&app, start + Duration::from_secs(90), false);
+    assert_eq!(app.opens(), 2);
+    stream.started(&app, app.last_open());
+    assert!(!stream.resumes());
+
+    // Captions off while they wait: nobody needs the sound any more.
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), no_engine_has_room());
+    stream.release(&app, Feature::Captions);
+    assert_eq!(app.sound.lock().unwrap().last(), Some(&"forget"));
+}
+
+#[test]
+fn a_first_start_its_engine_refuses_gives_its_sound_to_the_engine_that_takes_over() {
+    let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.other_engine(Some(true));
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(app.opens(), 2, "at once");
+    assert!(stream.resumes());
+    assert_eq!(*app.sound.lock().unwrap(), ["keep", "room"]);
+
+    // A server that never changes engines: as it always was.
+    let (app, stream) = (Recorder::recording("rec-1"), SharedStream::default());
+    stream.want(&app, Feature::Captions);
+    stream.other_engine(None);
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(app.opens(), 1);
+    assert!(!stream.resumes() && app.sound.lock().unwrap().is_empty());
 }
 
 #[test]

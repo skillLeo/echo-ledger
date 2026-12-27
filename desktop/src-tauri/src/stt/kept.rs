@@ -24,6 +24,9 @@ use crate::audio::types::Channel;
 /// engine that is sent more takes minutes to catch up. The newest is kept.
 pub const KEPT_MAX: Duration = Duration::from_secs(120);
 
+/// The same for captions that wait for an engine with room ([`Kept::at_most`]).
+pub const FOR_ROOM: Duration = Duration::from_secs(60);
+
 /// Of a side that is quiet: enough for the first sound of a word.
 const BEFORE_A_WORD: Duration = Duration::from_millis(500);
 
@@ -60,11 +63,11 @@ impl Side {
         self.from + self.bytes
     }
 
-    fn keep(&mut self, chunk: Vec<u8>) {
+    fn keep(&mut self, chunk: Vec<u8>, longest: Duration) {
         self.bytes += chunk.len();
         self.voiced += usize::from(voiced(&chunk));
         self.sound.push_back(chunk);
-        let most = if self.voiced == 0 { BEFORE_A_WORD } else { KEPT_MAX };
+        let most = if self.voiced == 0 { BEFORE_A_WORD } else { longest };
         while self.bytes > bytes_of(most) && self.sound.len() > 1 {
             self.forget_one();
         }
@@ -101,18 +104,25 @@ pub struct Kept {
     recording: String,
     sides: Mutex<[Side; 2]>,
     sounds: Option<Arc<LineSounds>>,
+    /// The most kept of a side.
+    longest: Duration,
 }
 
 impl Kept {
     /// For `recording`, `at_ms` into it.
     pub fn new(recording: &str, at_ms: u64) -> Self {
         let side = || Side { from: bytes_of(Duration::from_millis(at_ms)), ..Side::default() };
-        Self { recording: recording.to_string(), sides: Mutex::new([side(), side()]), sounds: None }
+        Self { recording: recording.to_string(), sides: Mutex::new([side(), side()]), sounds: None, longest: KEPT_MAX }
     }
 
     /// The same, and all sound that passes is measured for the lines of the recording.
     pub fn measured_by(self, sounds: Arc<LineSounds>) -> Self {
         Self { sounds: Some(sounds), ..self }
+    }
+
+    /// The same, keeping no more than `longest` of a side.
+    pub fn at_most(self, longest: Duration) -> Self {
+        Self { longest, ..self }
     }
 
     pub fn recording(&self) -> &str {
@@ -172,7 +182,7 @@ impl Kept {
             // Its stream is over: what comes now waits for the next one.
             side.to = None;
         }
-        side.keep(chunk);
+        side.keep(chunk, self.longest);
         if !listening {
             let end = side.end();
             side.forget_before(end);
@@ -238,6 +248,11 @@ impl Kept {
         if let Some(pause) = pause {
             side.forget_before(pause);
         }
+    }
+
+    /// [`Self::sink`] for a side the capture kept some sound of itself, since `ms` of the recording: that comes first.
+    pub fn sink_since(self: &Arc<Self>, channel: Channel, input: UnboundedSender<Vec<u8>>, ms: u64) -> LiveSink {
+        LiveSink { since: Some(ms), ..self.sink(channel, input) }
     }
 
     /// How much of `channel` is kept now.
@@ -395,5 +410,17 @@ mod tests {
         let (to, mut heard) = unbounded_channel();
         kept.hand(Channel::Mic, to);
         assert_eq!(all(&mut heard), [voice(1), voice(2), voice(3)]);
+    }
+
+    #[test]
+    fn captions_that_wait_for_room_keep_the_newest_minute() {
+        let kept = Kept::new("call", 0).at_most(FOR_ROOM);
+        for n in 0..700 {
+            kept.push(Channel::System, voice((n % 200) as u8), true);
+        }
+        assert_eq!(kept.kept(Channel::System), Duration::from_secs(60));
+        let (to, mut from) = unbounded_channel();
+        assert_eq!(kept.hand(Channel::System, to), 10_000, "the oldest ten seconds gave way, and the times know it");
+        assert_eq!(all(&mut from).first(), Some(&voice(100)));
     }
 }

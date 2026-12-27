@@ -459,6 +459,22 @@ class DictationCapacityTest : AppTest() {
         assertTrue("not shown in the clipboard's preview", clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
     }
 
+    /** Its last turn is still on its way, as in every dictation, when the person leaves the field. */
+    @Test
+    fun `a dictation whose keyboard is closed while its last words come is copied, never typed elsewhere`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val sound = AtomicInteger()
+        val session = dictate(listOf(hearing(sound, "Hello there.")), wait = 50, typed)
+        pumpUntil("the engine to hear") { sound.get() > 0 }
+        session.finish()
+        pumpUntil("the finger to have left") { session.ui.value.phase == DictationPhase.Finishing }
+        session.cancel()
+
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(emptyList<String>(), typed)
+        assertEquals(DictationTokens.COPIED, session.ui.value.message)
+    }
+
     @Test
     fun `a dictation no engine ever had room for says that it is busy, never silence`() {
         val typed = CopyOnWriteArrayList<String>()

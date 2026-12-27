@@ -13,7 +13,7 @@ use desktop_lib::audio::{RecorderLink, pause_marker, recorder_loop, resume_marke
 use desktop_lib::stt::handover::Timeline;
 use desktop_lib::stt::captions::CaptionEvent;
 use desktop_lib::stt::heard::{Became, Ears};
-use desktop_lib::stt::kept::Kept;
+use desktop_lib::stt::kept::{FOR_ROOM, Kept};
 use desktop_lib::stt::seam::Treat;
 use madad_record::Input;
 use madad_record::record::Sound;
@@ -149,6 +149,45 @@ async fn the_words_stand_right_when_the_recorder_begins_later_than_it_was_asked(
             assert!(stands_at.abs_diff(said_at_ms) <= 1, "{side:?}, run first: {run_is_first}: at {stands_at} ms, from {from_ms} ms on");
         }
     }
+}
+
+/// Captions were live, their stream broke, and no engine has room for the next: what the capture still had since the last
+/// finished line goes first, then what was said while they waited. Each moment once, and each at its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sound_that_waits_for_an_engine_with_room_begins_where_the_last_line_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut recorder = Recorder::create(dir.path(), false).unwrap();
+    let say = |recorder: &mut Recorder, from_ms: u64, to_ms: u64| {
+        for at_ms in (from_ms..to_ms).step_by(10) {
+            // Each second has its own loudness.
+            recorder.push(packet(Channel::Mic, at_ms, 0.1 + (at_ms / 1_000) as f32 / 100.0)).unwrap();
+        }
+    };
+    let (first, mut heard_first) = unbounded_channel();
+    recorder.attach_live(Channel::Mic, Some(first.into()));
+    say(&mut recorder, 0, 5_000);
+    assert_eq!(heard(&mut heard_first, 5_000 * SAMPLES_PER_MS).await.len(), 5_000 * SAMPLES_PER_MS);
+
+    // The last line ended at 3 s; the engine is full.
+    let kept = Arc::new(Kept::new("call", 5_000).at_most(FOR_ROOM));
+    recorder.attach_live(Channel::Mic, Some(kept.sink_since(Channel::Mic, kept.feed(Channel::Mic, || true), 3_000)));
+    say(&mut recorder, 5_000, 9_000);
+    let until = Instant::now() + Duration::from_secs(20);
+    while kept.kept(Channel::Mic) < Duration::from_secs(6) && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Another one has room.
+    let (next, mut words) = unbounded_channel();
+    let clock = Timeline::new(77_777, Instant::now());
+    assert_eq!(kept.hand(Channel::Mic, next), 3_000);
+    kept.timed_by(Channel::Mic, clock.clone());
+    say(&mut recorder, 9_000, 10_000);
+    let sound = heard(&mut words, 7_000 * SAMPLES_PER_MS).await;
+    assert_eq!(clock.get().0, 3_000);
+    let output = recorder.finish().unwrap();
+    let file = read_mono_i16(&output.mic_wav).unwrap();
+    assert!(sound[..] == file[3_000 * SAMPLES_PER_MS..], "{} of {} samples", sound.len(), file.len() - 3_000 * SAMPLES_PER_MS);
 }
 
 /// From the recorder to the finished line: good, too quiet and clipped sound, a piece the device never sent, a pause of the
