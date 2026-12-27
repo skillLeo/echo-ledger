@@ -1,0 +1,49 @@
+# FLEURS: sentences that native speakers read aloud
+
+Source: FLEURS, Google, CC BY 4.0 (huggingface.co/datasets/google/fleurs). Name it wherever a number from here is shown.
+The sound and the sentences never go into git. This page was written before an engine was heard. If a rule changes later, say so beside the table.
+
+**What it is good for: to compare engines. What it is not: proof.** It is calm read speech from encyclopedias and news, not talk, and the engines may have learned from it.
+A low number here says nothing about a call. The only real proof is people who talk.
+
+| | Urdu (`ur_pk`) | Arabic (`ar_eg`) | English (`en_us`) |
+|---|---|---|---|
+| Sentences in the test part, recordings | 230, 299 | 283, 428 | 350, 647 |
+| Readers | only women | only women, from Egypt, reading written Arabic: **not the Gulf and no dialect** | women and men, American |
+| Sentences with a number in digits | 39 | 44 | 69 |
+
+## What we saw in the texts, and the rule for each
+
+The first four rules change only how something is written (`even` in `fleurs.py`). They count for the sentence and in the same way for what an engine wrote.
+
+1. **Numbers** stand mostly as digits (1990, 34) and sometimes as words (تیرہ, سو). Both are right: the ruler reads "انیس سو نوے" and "1990" as the same number.
+   A number with an Urdu comma (19،500) becomes 19,500. Arabic digits with spaces (٢ ٠ ١ ١) become one number.
+2. **A number that sticks to a word** (1920کے, 15اگست) gets a space. An ordinal stays as it is (11ویں).
+3. **The small sign behind a year** (1990ء, "AD") goes away. Nobody says it, and our reader stops at it.
+4. **Signs that nobody sees**, such as marks for the direction of writing, go away. Points, commas, quotation marks and brackets never count.
+5. **A sentence is left out** when a sign or a number in it can be read aloud in two ways (3:2, 1000–1300, 29¾ × 24½, km/h), when it has Latin letters in Urdu or Arabic,
+   when a number stands there twice, or when it has a name with a year in brackets. The list with the reasons is in `about.json`, beside the sound.
+6. **English words** stand in Urdu letters (کمپیوٹر, ویب سائٹ). An engine that writes them in English letters is right too, and so is "ہوگی" for "ہو گی". Both are in the ruler already.
+7. **Names** are foreign ones, and there are several good ways to write them in Urdu or Arabic. A name is right when one of the spellings stands on the screen that a person
+   wrote down before, or when the consonants are the same (`name_stands`). Names are counted beside the ruler, because its own list has only our names.
+8. **Mistakes in the texts stay.** Some Urdu sentences are bad translations or have a wrong letter, and nobody knows if the reader read what is written or what is meant.
+   All engines pay the same for it. So a number here is too high for every engine, and only the difference between two engines means something.
+9. **What is counted is what stands on the screen:** Hindi letters go through the app's own `devanagari.ts` first, as in the table of the computer voices.
+10. **A fact** is a number, price, per cent, time, date, month or day of the week. The ruler's reader finds it, and a person looked at each one ("سو جانا" is to sleep, not a hundred).
+
+## How
+
+```sh
+python3 -IB fleurs.py spoken <fleurs> $DIR/ur --lang ur --about about.json --most 200        # the same for ar
+python3 tapes.py $DIR/calls --spoken $DIR/ur --talks ur --each 20 --sounds clean,phone      # calls of 20 sentences, clean and like a phone line
+python3 live.py soniox $DIR/calls $DIR/answers --plan                                       # the engines, as in README.md
+python3 fleurs_count.py $DIR/calls $DIR/answers --rows $DIR/ur/rows.jsonl                   # the frozen ruler, after rules 1 to 4 and 9, and the names
+python3 -IB fleurs.py auto <fleurs> $DIR/auto --about about.json --kinds ur,ar,en,sides,changes      # the calls for "Auto": two sides, nobody named a language
+```
+
+**Why 200 sentences for each language.** They have about 4,500 words. When one engine has 10 wrong words in 100 and another 7.5, the difference is about 110 words, four times
+what chance does with so many sentences. With 4 against 3 it is still more than twice.
+
+**The calls for "Auto".** Five of each kind: only Urdu, only Arabic, only English, one side Urdu and the other English, and one person who changes the language at least three times,
+every second time in one breath. Two files for each call, one for each side, on one clock. No sentence is said twice, and of an Urdu sentence and its English twin only one is there.
+FLEURS names no reader. "One person who changes the language" is in truth an Urdu woman and an American woman, equally loud. So the English there has no accent from Pakistan.
