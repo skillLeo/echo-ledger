@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CALLS, readCall, TEST_CALL } from './call.mjs';
 import { checksOf, table, timeTable } from './checks.mjs';
-import { earsAway, FAULTS } from './faults.mjs';
+import { ALL_FAULTS, earsAway, FAULTS } from './faults.mjs';
 import { build, Machine, timesIn } from './machine.mjs';
 import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
@@ -58,7 +58,7 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud
   --call     which of them, with a comma between (all when left out)
   --fault    what goes wrong in the call "${CALLS[0]}", or in a short "changes": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
-             more than one with a comma between them, or "all": they are played at the same time
+             more than one with a comma between them, or "all" (without change-three-hours): they are played at the same time
   --folder   where everything of the run stands (a new folder when left out)
   --built    the two Rust programs are built already
   --real     the call goes out to these companies, and that COSTS MONEY. Then --call is the folder of one call of "voices", and
@@ -79,7 +79,7 @@ async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, 
   const calls = names.split(',');
   const strange = calls.filter((one) => ![...CALLS, TEST_CALL].includes(one));
   if (strange.length) throw new Error(`there is no call ${strange.join(', ')}; there are ${CALLS.join(', ')}, ${TEST_CALL}`);
-  const faults = fault === 'all' ? Object.keys(FAULTS) : fault.split(',');
+  const faults = fault === 'all' ? ALL_FAULTS : fault.split(',');
   const unknown = faults.filter((one) => !Object.hasOwn(FAULTS, one));
   if (unknown.length) throw new Error(`there is no fault ${unknown.join(', ')}; there are ${Object.keys(FAULTS).join(', ')}`);
   const place = folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-whole-call-'));
