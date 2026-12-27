@@ -352,11 +352,7 @@ fn start(signer: &CallSigner, calls: u64) -> (Relay, SocketAddr, u64) {
         std::process::id()
     ));
     std::fs::write(&settings, file).unwrap();
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .unwrap()
-        .port();
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let addr = common::address_for_a_program();
     let mut child = Command::new(env!("CARGO_BIN_EXE_assist-relay"))
         .env_remove("RELAY_SERVER_URL")
         .env_remove("RELAY_PACK_DIR")

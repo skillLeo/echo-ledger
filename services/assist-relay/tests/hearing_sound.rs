@@ -2320,11 +2320,7 @@ impl Service {
         );
         assert!(RelayConfig::parse(&file).expect("settings").calls.enabled);
         std::fs::write(&settings, file).unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|l| l.local_addr())
-            .unwrap()
-            .port();
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let addr = common::address_for_a_program();
         let mut child = Command::new("sh")
             .args([
                 "-c",
