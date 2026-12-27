@@ -1,10 +1,12 @@
-"""Three questions that the table of count.py leaves open, small and cheap, for finished calls:
+"""Four questions that the table of count.py leaves open, small and cheap, for finished calls:
 
   years      years, long numbers and amounts over 100,000: 44 new sentences for each language. A year that is wrong by four is still a good word
   speakers   two and three voices in one call: as two channels, as the app sends a call, and mixed into one, as it sends a recording of a room
   names      sentences with names, once without and once with the list of names that a customer wrote down
+  money      English prices in riyals and dirhams, once without and once with a list of these words, because an engine writes "reals". One sentence in three has
+             another currency or none: the list must not put riyals there
 
-    python3 gaps.py make <folder> [--what years,speakers,names]                        the calls, in <folder>/<what>
+    python3 gaps.py make <folder> [--what years,speakers,names,money]                        the calls, in <folder>/<what>
     python3 finished.py assemblyai-3.7 <folder>/years <folder>/years-heard --usd ..     asks for them, as for all other calls
     python3 gaps.py count <folder> [--out table.md]
 
@@ -215,6 +217,37 @@ def names(folder: Path) -> list[dict]:
     return calls
 
 
+# ---------------------------------------------------------------- riyals
+GULF = ("riyal", "dirham", "dinar")
+MONEY = [w for c in GULF for w in (c, c + "s")]
+REALS = re.compile(r"((?:\d|hundred|thousand|million|ty|teen|ten|eleven|twelve|one|two|three|four|five|six|seven|eight|nine) )(?:reals|reels|reais|reales|riles)\b|(\d-)(?:real|reel|rile)\b", re.I)
+
+
+def in_the_gulf(facts: list) -> bool:
+    return any(f[0] in ("amount", "coin") and f[2] in GULF for f in facts)
+
+
+def money(folder: Path) -> list[dict]:
+    rows, dice, calls = tapes.open_rows(["002", "003", "004"], "en"), random.Random("money"), []
+    dice.shuffle(rows)
+    trap = [r for r in rows if re.search(r"\b(real|reel|dinner)", r["text"], re.I)]
+    other = trap + [r for r in rows if not in_the_gulf(r["facts"]) and r not in trap]
+    some = [r for r in rows if in_the_gulf(r["facts"])][:88] + other[:44]
+    dice.shuffle(some)
+    for k, sound in enumerate(("clean", "phone", "street", "overlap", "clean", "phone")):
+        x, lines = tapes.one_call(some[k * 22: (k + 1) * 22], some, sound, dice)
+        x = tapes.with_noise("street", x, f"money-{k}") if sound == "street" else x
+        for way, ask in (("without", {}), ("with", {"list": MONEY})):
+            calls.append(keep(folder, f"en-{k:02}-{way}", "en", sound, [x], lines, ask))
+    return calls
+
+
+def our_rule(text: str) -> str:
+    """What our own code could do after the engine, without a list: behind a number, "reals" is meant to be riyals. Wrong for a customer from Brazil, and for
+    somebody who sells reels."""
+    return REALS.sub(lambda m: f"{m[1]}riyals" if m[1] else f"{m[2]}riyal", text)
+
+
 # ---------------------------------------------------------------- the count
 def right(rules, row: dict, fact: list) -> bool:
     """Does the number stand there? Written with spaces or dashes it is still the same long number."""
@@ -235,7 +268,7 @@ def who_said_it(call: dict, words: list[tuple[int, str]]) -> dict:
 
 def tables(folder: Path) -> str:
     rules, out = count.match.Rules(), []
-    for what in ("years", "speakers", "names"):
+    for what in ("years", "speakers", "names", "money"):
         if not (folder / f"{what}-heard").is_dir():
             continue
         known, heard = count.load(folder / what, folder / f"{what}-heard", None)
@@ -244,6 +277,8 @@ def tables(folder: Path) -> str:
             out += ["| language | engine | years right | long numbers right | amounts over 100,000 right | wrong words in 100 |", "|---|---|---|---|---|---|"]
         elif what == "speakers":
             out += ["| language | engine | call | speakers found | words with the right speaker | wrong words in 100 |", "|---|---|---|---|---|---|"]
+        elif what == "money":
+            out += ["| language | engine | how | prices in riyals and dirhams right | the number is right, the currency is lost | other prices right | riyals or dirhams that nobody said | other wrong facts | wrong words in 100 |", "|---|---|---|---|---|---|---|---|---|"]
         else:
             out += ["| language | engine | list | names on it right | other names right | names that nobody said | other wrong facts | wrong words in 100 |", "|---|---|---|---|---|---|---|---|"]
         for lang in LANGS:
@@ -263,6 +298,16 @@ def tables(folder: Path) -> str:
                         a = json.loads((folder / f"{what}-heard" / e / f"{c}.json").read_text(encoding="utf-8"))["said"][0][1]
                         s = who_said_it(known[c], [((w["start"] + w["end"]) // 2, str(w.get("channel") if known[c]["ask"].get("channels") else w.get("speaker"))) for w in a.get("words") or []])
                         out.append(f"| {lang} | {e} | {c.split('-', 2)[2]} | {s['found']} of {s['people']} | {100 * s['right'] / max(1, s['words']):.1f}% | {wrong(count.rows_of(known[c], mine[c]))} |")
+                elif what == "money" and mine:
+                    for way, name, mend in (("without", "no list", str), ("without", "no list, our own rule after it", our_rule), ("with", "with the list", str)):
+                        rows = [{**r, "heard": mend(r["heard"])} for c in sorted(mine) if c.endswith(f"-{way}") for r in count.rows_of(known[c], mine[c])]
+                        facts = [v for r in rows for v in rules.judge(r).facts]
+                        price = [v for v in facts if v.said is not None and v.kind in ("amount", "coin")]
+                        gulf, rest = [v for v in price if v.said.unit in GULF], [v for v in price if v.said.unit not in GULF]
+                        invented = sum(bool(re.search(r"riyal|dirham|dinar|\b(?:SAR|AED|QAR|OMR|BHD|KWD)\b", r["heard"], re.I)) and not in_the_gulf(r["truth_facts"]) for r in rows)
+                        if rows:
+                            out.append(f"| {lang} | {e} | {name} | {sum(v.verdict == 'right' for v in gulf)} of {len(gulf)} | {sum(v.verdict == 'part lost' for v in gulf)} | {sum(v.verdict == 'right' for v in rest)} of {len(rest)} | {invented} | "
+                                       f"{sum(v.verdict in count.SILENT for v in facts if v not in gulf)} | {wrong(rows)} |")
                 elif what == "names":
                     for way in ("without", "with"):
                         rows = [r for c in sorted(mine) if c.endswith(f"-{way}") for r in count.rows_of(known[c], mine[c])]
@@ -283,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.do == "make":
         for what in a.what:
-            calls = {"years": years, "speakers": speakers, "names": names}[what](a.folder / what)
+            calls = {"years": years, "speakers": speakers, "names": names, "money": money}[what](a.folder / what)
             print(f"{what}: {len(calls)} calls, {sum(c['ms'] for c in calls) / 60000:.1f} minutes")
         return 0
     text = tables(a.folder)

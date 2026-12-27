@@ -55,6 +55,15 @@ class Gaps(unittest.TestCase):
         self.assertEqual((without[:2], with_[:2]), (["without", "0 of 1"], ["with", "1 of 1"]))
         self.assertEqual((without[3], with_[3]), ("0", "1"))
 
+    def test_the_currency_is_lost_won_back_or_invented(self):
+        rows = [("The rent is three thousand riyals a year.", ["amount", 3000, "riyal"], "", 0), ("He paid me forty dollars for the design.", ["amount", 40, "dollar"], "", 0)]
+        self.heard("money", ["The rent is 3,000 reals a year.", "He paid me $40 for the design."], rows=rows, name="en-00-without")
+        plain, ours, listed = self.heard("money", ["The rent is 3,000 riyals a year.", "He paid me 40 riyals for the design."], rows=rows, name="en-00-with")
+        self.assertEqual(plain[:5], ["no list", "0 of 1", "1", "1 of 1", "0"])
+        self.assertEqual(ours[:5], ["no list, our own rule after it", "1 of 1", "0", "1 of 1", "0"])
+        self.assertEqual(listed[:5], ["with the list", "1 of 1", "0", "0 of 1", "1"])
+        self.assertEqual(gaps.our_rule("It looks really good, a 60-reel repair, 40 real people, two hundred reais, 1,600 Reels."), "It looks really good, a 60-riyal repair, 40 real people, two hundred riyals, 1,600 riyals.")
+
     def test_every_new_sentence_has_one_fact_that_our_reader_finds_and_no_real_phone(self):
         for lang in gaps.LANGS:
             rows = gaps.new_rows(lang)
