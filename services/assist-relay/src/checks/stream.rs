@@ -77,7 +77,10 @@ async fn read(http: &reqwest::Client, url: &str, key: HeaderValue, body: Bytes, 
             let read = stream.event(&event.data);
             if let Some(used) = stream.so_far() {
                 sent.so_far(used);
-                begun.0.store(true, Ordering::Relaxed);
+                if !begun.0.swap(true, Ordering::Relaxed) {
+                    // Whoever waited only for this lets it go here, before the next event of the same piece says that it thinks and not yet how much.
+                    tokio::task::yield_now().await;
+                }
             }
             read.map_err(|why| (why, false))?;
             if !stream.text.is_empty() {

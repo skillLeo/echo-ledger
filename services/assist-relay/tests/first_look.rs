@@ -45,6 +45,8 @@ enum Mood {
     Never,
     /// It says what it has read, and then nothing more.
     Begins,
+    /// The same, and in the same piece that it begins to think.
+    Thinks,
     /// A 200 whose answer stops in the middle.
     Broken,
     /// Words that nobody asked for in place of the answer.
@@ -148,7 +150,7 @@ async fn reply(Of(inside): Of<Arc<Inside>>, ConnectInfo(from): ConnectInfo<Socke
         Mood::Refuses => (String::new(), "refusal"),
         Mood::Nonsense => ("The price is 9,000 riyals.".to_owned(), "end_turn"),
         Mood::CutOff => ("{\"act\":\"offer\",\"use\":\"now\",\"fac".to_owned(), "max_tokens"),
-        Mood::Well | Mood::Slow | Mood::Broken | Mood::Begins => ((inside.knows)(&blocks(&body).1).to_string(), "end_turn"),
+        Mood::Well | Mood::Slow | Mood::Broken | Mood::Begins | Mood::Thinks => ((inside.knows)(&blocks(&body).1).to_string(), "end_turn"),
     };
     sleep(if mood == Mood::Slow { Duration::from_secs(5) } else { takes }).await;
     let is_new = inside.kept.lock().unwrap().insert(before_the_mark(&raw).to_owned());
@@ -159,11 +161,12 @@ async fn reply(Of(inside): Of<Arc<Inside>>, ConnectInfo(from): ConnectInfo<Socke
     match mood {
         Mood::Broken => events.truncate(events.len() / 2 + 1),
         Mood::Begins => events.truncate(1),
+        Mood::Thinks => events.truncate(3),
         _ => return pieces::answer(&message),
     }
     let start = stream::iter([Ok::<_, Infallible>(pieces::written(&events))]);
     // The connection stands, and nobody says anything more.
-    let silence = stream::once(async move { if mood == Mood::Begins { std::future::pending::<()>().await } }).filter_map(|()| async { None });
+    let silence = stream::once(async move { if mood != Mood::Broken { std::future::pending::<()>().await } }).filter_map(|()| async { None });
     // It works for as long as somebody reads.
     let sent = start.chain(silence).map(move |part| (&running, part).1);
     ([("content-type", "text/event-stream; charset=utf-8")], Body::from_stream(sent)).into_response()
@@ -744,11 +747,12 @@ async fn the_three_stories_are_the_same_as_with_answers_put_in_by_hand() {
 #[tokio::test]
 async fn every_fault_leaves_the_call_as_it_is_without_a_model() {
     type Count = fn(&LookCounts) -> u32;
-    let faults: [(Mood, Count, &str, bool); 11] = [
+    let faults: [(Mood, Count, &str, bool); 12] = [
         (Mood::Never, |counts| counts.late, "estimated", true),
         (Mood::Slow, |counts| counts.late, "estimated", true),
         (Mood::Broken, |counts| counts.down, "estimated", true),
         (Mood::Begins, |counts| counts.late, "estimated", true),
+        (Mood::Thinks, |counts| counts.late, "estimated", true),
         (Mood::Nonsense, |counts| counts.unreadable, "measured", true),
         (Mood::CutOff, |counts| counts.unreadable, "measured", true),
         (Mood::Refuses, |counts| counts.refused, "measured", true),
@@ -1050,8 +1054,8 @@ async fn a_stopped_question_is_paid_with_what_the_company_counted() {
         assert_eq!((line.how, line.input, line.written + line.cached, line.output), ("estimated", 310, 2_400, 100));
     }
 
-    // Stopped with the checks: the same.
-    claude.mood(Mood::Begins);
+    // Stopped with the checks: the same, also when its first thoughts come together with the counts.
+    claude.mood(Mood::Thinks);
     claude.takes(300);
     call.say(&price(10, 7_000));
     call.until_it_works_on(&claude, 1).await;

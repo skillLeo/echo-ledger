@@ -4,7 +4,7 @@
 //! How a call uses it:
 //! 1. `Checks::line` says `Step::Look(id)`, or `Checks::ask_again` names a line, after everything the checks were told: [`Looks::ask`].
 //! 2. [`Looks::next`] waits for the next answer, or for the word why there is none; [`Answered::tell`] gives it to the checks.
-//! 3. After everything the checks were told: [`Looks::keep_needed`] stops the questions nobody needs any more.
+//! 3. After everything the checks were told: [`Looks::keep_needed`] stops the questions nobody needs any more. [`Looks::next`] settles them too.
 //! 4. The checks were switched off, or are not wanted now: [`Looks::stop`]. The call is over: drop it.
 //!
 //! **The time.** From [`Looks::ask`], all together: the wait for one of the four places of the call, the connection, the answer.
@@ -13,7 +13,9 @@
 //! of it is no news any more. Then the request is dropped. There is no second try.
 //!
 //! **The money.** Before a question leaves, [`super::used`] says whether it may: the switch of the server, the room at the
-//! company, and the money of the call. It also writes the line about what the question cost.
+//! company, and the money of the call. It also writes the line about what the question cost. The answer comes in pieces, and the first one
+//! says what the company has read. So a question that nobody needs any more stays open until then, for no line and in no line's place, and is
+//! paid with these counts. Closed before that, it would be paid with the most that it can cost.
 //!
 //! **What is no answer, and what is a wrong one.** Late, busy, down, refused, unreadable, no key or no money: `no_look`, and the checks
 //! decide from the line and the file alone. An answer that can be read but has another shape than [`form`] goes to the checks
