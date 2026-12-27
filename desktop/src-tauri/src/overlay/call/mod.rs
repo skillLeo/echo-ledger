@@ -143,9 +143,11 @@ struct Inner {
     /// Forgotten as a page says it is there, which knows nothing yet.
     set: (LastSet, LastSet),
     said: Option<state::BarNews>,
-    /// When the bar's page was gone last, and from when on the bar is built again ([`crash::bar_again`]).
+    /// When the bar's page was gone last, and from when on it is there again ([`crash::bar_again`]).
     bar_fell: Option<Instant>,
     bar_from: Option<Instant>,
+    /// The bar stands without its page, which was not loaded again yet.
+    bar_gone: bool,
     /// How many pages the window has had (the smoke test's count of loads).
     pages: u64,
     /// A load asked for here is under way: its start is no crash.
@@ -180,6 +182,7 @@ static INNER: Mutex<Inner> = Mutex::new(Inner {
     said: None,
     bar_fell: None,
     bar_from: None,
+    bar_gone: false,
     pages: 0,
     loading: false,
     places: Vec::new(),
@@ -480,6 +483,7 @@ fn take_down<R: Runtime>(built: &WebviewWindow<R>) {
             (inner.before, inner.side) = (None, None);
         } else {
             (inner.drawn.1, inner.set.1, inner.said) = (false, None, None);
+            inner.bar_gone = false;
         }
     }
     // A window that is gone has no keyboard to take.
@@ -706,19 +710,35 @@ fn process_failed() -> (Option<crash::Fault>, Option<crash::Fault>) {
     (None, None)
 }
 
-/// The small bar's page is gone: the bar goes, before it is an empty strip that takes clicks, and is built anew.
+/// The small bar's page is gone: it counts as not drawn, before it is an empty strip that takes clicks, and its page is
+/// loaded again. It is built anew only when nothing is left that could load it: to build a window holds the app's main
+/// thread until WebView2 answers.
 fn look_at_bar<R: Runtime>(app: &AppHandle<R>, failed: Option<crash::Fault>) {
-    {
+    let (step, load) = {
         let mut inner = inner();
-        if !crash::bar_goes(failed, inner.watch.is_none()) {
-            return;
-        }
         let now = Instant::now();
-        inner.bar_from = Some(crash::bar_again(inner.bar_fell.replace(now), now));
+        let step = crash::bar_step(failed, inner.watch.is_none());
+        if step != Step::Wait {
+            inner.bar_from = Some(crash::bar_again(inner.bar_fell.replace(now), now));
+            inner.bar_gone = true;
+            inner.drawn.1 = false;
+        }
+        let load = inner.bar_gone && step != Step::Build && inner.bar_from.is_none_or(|from| now >= from);
+        if load {
+            inner.bar_gone = false;
+        }
+        (step, load)
+    };
+    if step == Step::Wait && !load {
+        return;
     }
-    if let Some(bar) = app.get_webview_window(BAR) {
-        eprintln!("[echoledger] the small bar's page is gone: it is built anew, the recording goes on");
+    let Some(bar) = app.get_webview_window(BAR) else { return };
+    if step == Step::Build {
         take_down(&bar);
+        eprintln!("[echoledger] the web view's browser process ended: the small bar is built anew, the recording goes on");
+    } else if load {
+        eprintln!("[echoledger] the small bar's page is gone: it loads again, the recording goes on");
+        let _ = bar.reload();
     }
 }
 
@@ -1393,6 +1413,14 @@ mod tests {
         assert!(body("fn build<").contains("    #[cfg(windows)]\n    watch_process(&window);"), "for both windows");
         let look = body("fn look_at_page<");
         assert!(look.find("look_at_bar(app, bar_failed);").unwrap() < look.find("None => return,").unwrap());
+        // A bar whose page is gone counts as not drawn before anything else, so it is see-through and takes no clicks, and
+        // it is taken down only when the browser process ended: a page that is gone is loaded again in the same window.
+        let bar = body("fn look_at_bar<");
+        assert!(bar.find("inner.drawn.1 = false;").unwrap() < bar.find("bar.reload()").unwrap(), "{bar}");
+        assert_eq!(bar.matches("take_down(").count(), 1, "{bar}");
+        assert!(bar.contains("if step == Step::Build {\n        take_down(&bar);"), "{bar}");
+        assert!(body("fn take_down<").contains("inner.bar_gone = false;"), "a bar built later has its page");
+        assert!(look.find("look_at_bar(app, bar_failed);").unwrap() < look.find("let step = {").unwrap());
     }
 
     #[test]
