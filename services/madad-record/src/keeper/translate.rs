@@ -41,12 +41,22 @@ pub enum Trust {
     /// It is whole, and it says what the line says.
     #[default]
     Right,
-    /// The time was over, or something does not fit: a finished translation that comes later is better.
+    /// The time was over: a finished translation that comes later is better.
     Replaceable,
+    /// A finished one in which something does not fit. One that comes later is better, but see `Trust::keeps_mark`.
+    Marked,
     /// The same, but a second engine wrote it: only what is marked in it does not fit.
     Seconded,
-    /// A model wrote something nobody can believe, so all of the translation that stays carries the mark.
+    /// All of it carries the mark: a model wrote something nobody can believe, or two engines were asked about a line with two prices.
     Doubted,
+}
+
+impl Trust {
+    /// A finished translation of the line has got a mark. In a line with two prices no other engine takes it away: it can have both prices
+    /// right and the door and the gate in each other's place, and nobody sees that here.
+    fn keeps_mark(self) -> bool {
+        matches!(self, Trust::Marked | Trust::Seconded | Trust::Doubted)
+    }
 }
 
 /// What is still open about the translation of one line.
@@ -64,6 +74,8 @@ pub struct Translating {
     keep: Vec<String>,
     is_last: bool,
     first: Option<First>,
+    /// A finished translation of these words got a mark, or would have got one.
+    was_marked: bool,
     /// What the engine that was asked first has answered.
     answered: Option<String>,
     /// When it has to be settled with what is there.
@@ -91,6 +103,12 @@ pub struct Pending {
     pub until: u64,
 }
 
+/// Whether two numbers, two percents, two days or two times stand in the line: then the things beside them can change places.
+fn has_two_of_a_kind(line: &Line) -> bool {
+    const KINDS: [&[&str]; 5] = [&["amount", "number"], &["percent"], &["date", "weekday", "month", "day"], &["time"], &["duration"]];
+    KINDS.iter().any(|kinds| line.facts.iter().filter(|fact| kinds.contains(&fact.kind.as_str())).count() > 1)
+}
+
 impl Translating {
     pub fn due(&self, line: &Line) -> Option<u64> {
         let is_moving = line.translation.as_ref().is_some_and(|translation| translation.state == TranslationState::Moving);
@@ -110,7 +128,7 @@ impl Translating {
 
     /// Another text has to be translated: what was tried for the old one says nothing about it.
     fn start_again(&mut self) {
-        (self.first, self.answered, self.own, self.keep, self.is_last) = (None, None, None, Vec::new(), false);
+        (self.first, self.answered, self.own, self.keep, self.is_last, self.was_marked) = (None, None, None, Vec::new(), false, false);
     }
 
     /// Whose answer this is. The relay says it; one that does not yet gives the same words twice only when the same engine wrote
@@ -135,6 +153,7 @@ impl Translating {
     /// Remembers a try that does not fit everywhere.
     fn miss(&mut self, text: &str, by: Translator, fit: &Fit) {
         self.keep.clone_from(&fit.keep);
+        self.was_marked |= !fit.doubts.is_empty() || matches!(fit.words, Words::Possible | Words::Wrong);
         let mistakes = fit.mistakes();
         if self.first.as_ref().is_none_or(|first| mistakes < first.mistakes) {
             self.first = Some(First { text: text.to_string(), by, mistakes });
@@ -598,24 +617,35 @@ impl Keeper {
             Words::Wrong => false,
         };
         let is_right = is_believed && fit.doubts.is_empty();
+        let keeps_mark = (translating.was_marked || self.lines[i].trust.keeps_mark()) && has_two_of_a_kind(&plain);
         if !is_right && is_worth_another {
             if let Some(work) = &mut self.lines[i].work {
                 work.translating.miss(text, by, &fit);
             }
             return false;
         }
-        let (text, fit, trust) = if is_right {
-            (text.to_string(), fit, Trust::Right)
-        } else if by != Translator::Ear1 && fit.words == Words::Wrong {
+        let is_unbelievable = by != Translator::Ear1 && fit.words == Words::Wrong;
+        let (text, fit, trust) = if is_unbelievable {
             let (text, fit) = self.doubted(i, &plain, &before.lang);
             (text, fit, Trust::Doubted)
+        } else if keeps_mark {
+            // The one with fewer mistakes stands there, marked as a whole. When both have as many, the first one stays: another one is no better,
+            // and nobody has to read it again.
+            let first = translating.first.as_ref().filter(|first| first.mistakes <= fit.mistakes());
+            let (text, fit) = match first {
+                Some(first) => (first.text.clone(), self.compare_new(i, &plain, &first.text, &before.lang, first.by)),
+                None => (text.to_string(), fit),
+            };
+            (text, Fit { is_doubted: true, ..fit }, Trust::Doubted)
+        } else if is_right {
+            (text.to_string(), fit, Trust::Right)
         } else {
             let first = translating.first.as_ref().filter(|first| first.mistakes < fit.mistakes());
             let (text, fit, by) = match first {
                 Some(first) => (first.text.clone(), self.compare_new(i, &plain, &first.text, &before.lang, first.by), first.by),
                 None => (text.to_string(), fit, by),
             };
-            (text, fit, if by == Translator::Second { Trust::Seconded } else { Trust::Replaceable })
+            (text, fit, if by == Translator::Second { Trust::Seconded } else { Trust::Marked })
         };
         let entry = &mut self.lines[i];
         entry.plain = Self::write_translation(line, asked, &text, fit, TranslationState::Settled, true);
@@ -624,7 +654,7 @@ impl Keeper {
             if trust == Trust::Right {
                 translating.asked.take_if(|(asked, _)| asked.text == plain.shown.text);
             }
-            if trust != Trust::Doubted || translating.own.is_some() {
+            if !is_unbelievable || translating.own.is_some() {
                 translating.changed.clear();
             }
         }
@@ -823,7 +853,11 @@ impl Keeper {
             }
             return;
         }
-        let trust = if fit.is_doubted { Trust::Doubted } else { Trust::Replaceable };
+        let trust = match fit.is_doubted {
+            true => Trust::Doubted,
+            false if work.translating.was_marked => Trust::Marked,
+            false => Trust::Replaceable,
+        };
         let mut line = entry.line.clone();
         let asked = entry.asked.clone();
         let entry = &mut self.lines[i];
@@ -864,7 +898,7 @@ impl Keeper {
             now.doubt.extend(gone);
             let ended_at = self.passed(line.end_ms.unwrap_or(self.at_ms));
             let words = Entry::plain_line(&line, &asked).shown.text;
-            self.lines[i].trust = Trust::Replaceable;
+            self.lines[i].trust = Trust::Marked;
             self.lines[i].work_from(ended_at).translating.start_again();
             self.send_line(i, "line.translation", line, About::default());
             self.ask_model(i, words);
@@ -912,7 +946,7 @@ impl Keeper {
         let entry = &mut self.lines[i];
         entry.plain = Self::write_translation(line, asked, &text, fit, state, is_new);
         if is_new || (!is_right && matches!(entry.trust, Trust::Right | Trust::Seconded)) {
-            entry.trust = Trust::Replaceable;
+            entry.trust = if entry.trust.keeps_mark() { Trust::Marked } else { Trust::Replaceable };
         }
         let changed = &mut entry.work_from(ended_at).translating.changed;
         if is_new {
