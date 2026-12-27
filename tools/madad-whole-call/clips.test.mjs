@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { readCall } from './call.mjs';
-import { withoutPieces } from './checks.mjs';
+import { startsOf, withoutPieces } from './checks.mjs';
 import { ALL_FAULTS, FAULTS } from './faults.mjs';
 
 const [first, third, fifth] = [
@@ -39,4 +39,9 @@ test('three hours are played only by hand, and have a change of streams every qu
   for (const every_s of [880, 890]) assert.equal(1 + Math.floor(duration_ms / 1000 / every_s), starts);
   assert.ok(duration_ms > 175 * 60_000 && duration_ms < 180 * 60_000, `${duration_ms / 60_000} minutes`);
   assert.equal(lines.at(-1).n, lines.length);
+  assert.equal(startsOf(duration_ms), starts);
+});
+
+test('a call with the usual grants has a stream for every quarter of an hour, and no more', () => {
+  assert.deepEqual([46_000, 870_000, 1_208_000, 4_190_000, 10_814_000].map(startsOf), [1, 1, 2, 5, 13]);
 });
