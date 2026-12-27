@@ -110,6 +110,8 @@ pub(crate) struct Words {
     pub groups: Vec<Group>,
     /// Two and two: "before" and "after", "more" and "less".
     pub opposites: Vec<[Group; 2]>,
+    /// "First", "second", "third", "last"
+    pub ordinals: Vec<Group>,
     /// "If" and "because".
     pub reason: [Group; 2],
     /// "not" in the first step: word by word.
@@ -389,6 +391,7 @@ impl Words {
                     [two.next().expect("the first"), two.next().expect("the second")]
                 })
                 .collect(),
+            ordinals: d["ordinals"].as_object().expect("ordinals").iter().filter(|(name, _)| *name != "about").map(|(name, g)| group(name, g)).collect(),
             reason: ["if", "because"].map(|name| group(name, &d["reason"][name])),
             wide: LANGS.map(|lang| table(&d["groups"]["not"], lang, &wide, true, true)),
             start: one(&d["groups"]["order"]["en"]["start"], Lang::En),

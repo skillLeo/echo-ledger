@@ -100,6 +100,13 @@ answer changes nothing. Without the field (an older relay) the same text as the 
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا.", "again": false}}
 ```
 
+A translation can have every number and every name and still say something else: "500 for the gate and 900 for the door", "the
+warehouse, not the shop", "Fahad pays Khalid". `src/facts/order.rs` looks where the things stand. A word it knows on both sides
+(`data/order.json`: "now", "small", "the rest"), a fact or a name that sounds alike proves that all is in its place, or marks the two
+numbers. Where it knows no word it cannot tell, and a second engine is asked. The two translations are in one language, so they can be
+held against each other; the mark goes only when they put the things in the same places. Two engines that make the same swap are not
+caught, and two right ones with other words for a thing can keep a mark that nobody needs.
+
 Of a line in a language without word lists (French, Hindi) only the digits can be compared. Every price, number, day and "not" of its
 translation that the line does not show has a mark at its place, and never the whole text.
 

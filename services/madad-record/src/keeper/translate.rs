@@ -11,7 +11,7 @@ use super::doubts::{Asked, Change};
 use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
-use crate::facts::{self, InTranslation};
+use crate::facts::{self, InTranslation, OpenPlaces};
 use crate::input::{OwnTranslation, Relay, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
@@ -175,6 +175,8 @@ struct Fit {
     is_doubted: bool,
     /// Its words are only possible, and no second engine wrote it. When nobody else does, all of it carries the mark.
     is_alone: bool,
+    /// Two things may have changed places: a second engine has to say the same about them.
+    open: OpenPlaces,
 }
 
 impl Fit {
@@ -355,6 +357,8 @@ impl Keeper {
             false if madad_translate::says("", &from).is_none() || (live.is_some() && trusts(0, None)) => Words::Unproven,
             false => Words::Possible,
         });
+        let open = if is_ready { OpenPlaces::default() } else { found.open };
+        let words = if open.is_any() && matches!(words, Words::Certain | Words::Unproven) { Words::Possible } else { words };
         let places: Vec<_> = (0..plain.facts.len()).map(|k| found.places.get(k).copied().flatten().filter(|place| fits(text, *place))).collect();
         let whole = [0, units(text)];
         let doubts = found.doubt.into_iter().map(|(k, place)| TranslationDoubt {
@@ -367,14 +371,17 @@ impl Keeper {
             let nots = plain.facts.iter().zip(&places).filter(|(fact, place)| fact.kind == "not" && is_said(fact) && place.is_none());
             found.keep.extend(nots.filter_map(|(fact, _)| at(&plain.shown.text, fact.in_shown)).map(str::to_string));
         }
-        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false, is_alone: false }
+        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false, is_alone: false, open }
     }
 
     /// What this engine wrote about the words of the line.
     fn compare_new(&self, i: usize, plain: &Line, text: &str, to: &str, by: Translator) -> Fit {
-        let live = self.lines[i].work.as_ref().and_then(|work| work.translating.live_for(by));
+        let translating = self.lines[i].work.as_ref().map(|work| &work.translating);
+        let live = translating.and_then(|translating| translating.live_for(by));
         let fit = self.compare(plain, text, to, live);
-        Fit { is_alone: fit.words == Words::Possible && by != Translator::Second, ..fit }
+        let before = || live.or_else(|| translating.and_then(|translating| Some(translating.first.as_ref()?.text.as_str())));
+        let is_other = || fit.open.is_any() && !before().is_some_and(|before| facts::things_agree(before, text, to, &self.names, fit.open));
+        Fit { is_alone: fit.words == Words::Possible && (by != Translator::Second || is_other()), ..fit }
     }
 
     /// The translation that stands there against the line as it is now: also what was found out about it since it was made.
@@ -616,7 +623,8 @@ impl Keeper {
                 Some(first) => (first.text.clone(), self.compare_new(i, &plain, &first.text, &before.lang, first.by), first.by),
                 None => (text.to_string(), fit, by),
             };
-            (text, fit, if by == Translator::Second { Trust::Seconded } else { Trust::Replaceable })
+            let trust = if by == Translator::Second && !fit.is_alone { Trust::Seconded } else { Trust::Replaceable };
+            (text, fit, trust)
         };
         let entry = &mut self.lines[i];
         entry.plain = Self::write_translation(line, asked, &text, fit, TranslationState::Settled, true);

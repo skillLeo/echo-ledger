@@ -8,10 +8,11 @@ use madad_core::names::NameList;
 use madad_core::value::py_mod;
 use serde_json::Value;
 
+use super::order::{self, Order};
 use super::read::{Piece, Span, counts_nothing, overlap, read, soft_facts};
 use super::text::{Text, has_lists};
 use super::words::{Phrases, lists};
-use super::{InTranslation, ears, say, value};
+use super::{InTranslation, OpenPlaces, ears, say, value};
 use crate::record::{Fact, Place, Reading, State};
 
 /// What a line says by itself, read when it is asked for. All its translations share it.
@@ -73,7 +74,7 @@ impl Beside {
         let line = Text::new(&self.line.text, &self.line.lang);
         let mut check = Check {
             spare: vec![true; self.said.len()],
-            out: InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new() },
+            out: InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new(), open: OpenPlaces::default() },
             soft: self.soft_places(&line, facts),
             clock: Vec::new(),
             other: Text::new(&self.other, &self.to),
@@ -90,6 +91,7 @@ impl Beside {
         check.listed_names();
         check.nobody_said();
         check.limits();
+        check.things();
         check.done()
     }
 
@@ -545,6 +547,50 @@ impl Check<'_> {
             self.out.keep.push(self.line.slice(self.line.whole(*here)));
             self.nobody(self.other.whole(*there));
         }
+    }
+
+    /// The things that two numbers of one kind belong to: see [`order`].
+    fn things(&mut self) {
+        if !has_lists(self.line.lang) || !has_lists(self.other.lang) {
+            return;
+        }
+        let both = |k: usize| {
+            let fact = &self.facts[k];
+            let is_open = fact.state == State::Ask || is_null(fact.value.as_ref()) || self.out.doubt.iter().any(|(of, _)| *of == Some(k));
+            if is_open {
+                return None;
+            }
+            Some((k, self.line.span(fact.in_shown)?, self.other.span(self.out.places[k]?)?))
+        };
+        let known: Vec<(usize, Span, Span)> = (0..self.facts.len()).filter_map(both).collect();
+        for kind in order::KINDS {
+            let (numbers, others): (Vec<_>, Vec<_>) = known.iter().partition(|(k, ..)| self.facts[*k].kind == kind);
+            if numbers.len() < 2 {
+                continue;
+            }
+            let places = |list: &[(usize, Span, Span)]| list.iter().map(|(_, here, there)| (*here, *there)).collect::<Vec<_>>();
+            for (a, b, order) in order::beside(&self.line, &self.other, &places(&numbers), &places(&others)) {
+                let (a, b) = (numbers[a], numbers[b]);
+                match order {
+                    _ if value::same(&self.facts[a.0], &self.facts[b.0]) => {}
+                    Order::Kept => {}
+                    Order::Open => self.out.open.numbers = true,
+                    Order::Turned => [a, b].iter().for_each(|(k, _, there)| self.differs(*k, *there)),
+                }
+            }
+        }
+        let places: Vec<(Span, Span)> = known.iter().map(|(_, here, there)| (*here, *there)).collect();
+        match order::denied(&self.line, &self.other, &places) {
+            Some(Order::Turned) => self.nobody((0, self.other.chars.len())),
+            Some(Order::Open) => self.out.open.denied = true,
+            _ => {}
+        }
+        // A name that stands there two times can be a giver and a taker.
+        let is_name = |k: usize| self.facts[k].kind == "name" && self.facts[k].name_id.is_some();
+        let is_once = |k: usize| self.facts.iter().filter(|fact| fact.kind == "name" && fact.name_id == self.facts[k].name_id).count() == 1;
+        let names: Vec<(Span, Span)> = known.iter().filter(|(k, ..)| is_name(*k) && is_once(*k)).map(|(_, here, there)| (*here, *there)).collect();
+        let is_kept = |two: &[(Span, Span)]| order::people(&self.line, &self.other, two[0], two[1], self.names) == Order::Kept;
+        self.out.open.people = !names.windows(2).all(is_kept);
     }
 
     fn done(self) -> InTranslation {

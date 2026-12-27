@@ -87,3 +87,9 @@ pub(crate) fn kept(live: &Text, answer: &Text) -> (usize, usize) {
     let (live, answer) = (CONTENT.roots(live), CONTENT.roots(answer));
     (live.len(), live.iter().filter(|a| answer.iter().any(|b| CONTENT.alike(a, b))).count())
 }
+
+/// Whether a word says nothing by itself: "the", "of", "we". `false` in a language without a list.
+pub fn is_small(word: &str, lang: &str) -> bool {
+    let Some(lang) = LANGS.into_iter().find(|one| one.tag() == lang) else { return false };
+    CONTENT.stop[lang as usize].contains(&madad_core::text::fold(word, lang.tag()))
+}
