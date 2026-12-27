@@ -22,6 +22,8 @@ use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\PopplerTool;
+use App\Services\Documents\SheetText;
+use App\Services\Documents\WordText;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\Pack\BeforeCall;
@@ -31,6 +33,7 @@ use App\Services\Madad\Pack\SentencePoint;
 use App\Services\Madad\Pack\Sentences;
 use App\Services\Madad\Pack\SentenceWriter;
 use App\Services\Madad\Reading\ClaudeFactModel;
+use App\Services\Madad\Reading\DocumentLines;
 use App\Services\Madad\Reading\PageNumbers;
 use App\Services\Madad\Reading\PageWords;
 use App\Services\Madad\Reading\PaperPrice;
@@ -270,7 +273,7 @@ if ($what === 'before') {
 
 // ---- Papers ---------------------------------------------------------------------------------------------------------
 
-const KINDS = ['pdf' => 'application/pdf', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => ClientWorkspace::XLSX];
+const KINDS = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'pdf' => 'application/pdf', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => ClientWorkspace::XLSX];
 
 require "{$root}/web/tests/Feature/Madad/Support/paper_world.php";
 require_once "{$root}/web/tests/Unit/Madad/Support/office_files.php";
@@ -300,11 +303,28 @@ function excelOf(string $csv, string $name): string
     return workbookFile([$name => "<sheetData>{$rows}</sheetData>"], '<cellXfs><xf numFmtId="0"/></cellXfs>', $words);
 }
 
+/** As how many pages the product counts a paper before anything of it is asked (PaperReader). */
+function pagesOf(string $bytes, string $kind): int
+{
+    $lines = match (true) {
+        $kind === KINDS['pdf'] => null,
+        $kind === KINDS['docx'] => DocumentLines::ofWord(WordText::read($bytes)),
+        $kind === KINDS['xlsx'] => DocumentLines::ofSheet(SheetText::read($bytes)),
+        default => [],
+    };
+
+    return match ($lines) {
+        null => app(PaperPrice::class)->ofPdf($bytes)['count'],
+        [] => 1,
+        default => PaperPrice::pagesFor($lines, PaperReader::questions($lines)),
+    };
+}
+
 readingOn();
 app(CredentialVault::class)->put('anthropic', 'api_key', KeptAnswers::NO_KEY);
 $parts = ['model' => new ClaudeFactModel(app(CredentialVault::class), app(AiSteps::class), new Http(['handler' => $kept])),
     'numbers' => new RealNumbers(app(PopplerTool::class), app(CredentialVault::class)), 'words' => new RealWords(app(PopplerTool::class), app(CredentialVault::class))];
-$out = ['facts' => [], 'notRead' => [], 'pages' => [], 'notes' => []];
+$out = ['facts' => [], 'notRead' => [], 'pages' => [], 'says' => [], 'notes' => []];
 foreach (glob("{$folder}/open/*.json") ?: [] as $at) {
     $sheet = json_decode((string) file_get_contents($at), true, flags: JSON_THROW_ON_ERROR);
     if ($sheet['source'] !== 'document' || ! $isWanted($sheet['id'])) {
@@ -330,8 +350,8 @@ foreach (glob("{$folder}/open/*.json") ?: [] as $at) {
         $isLate = $kept->isOnlyLate($why);
     }
     $state = paperState($paper);
-    $out['pages'][$sheet['id']] = $sheet['recording'] === 'pdf' || $sheet['recording'] === 'scan' ? app(PaperPrice::class)->ofPdf($bytes)['count']
-        : max(1, (int) ceil(array_sum(array_map(static fn (array $line): int => mb_strlen($line['text']), $sheet['lines'])) / 3000));
+    $out['pages'][$sheet['id']] = pagesOf($bytes, KINDS[pathinfo($sheet['file'], PATHINFO_EXTENSION)]);
+    $out['says'][$sheet['id']] = PaperPrice::usd($out['pages'][$sheet['id']]);
     if ($why !== null || $state['state'] !== 'read') {
         $out['notRead'][$sheet['id']] = $kept->why ?? $why ?? "{$state['state']} {$state['reason']}";
 

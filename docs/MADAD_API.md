@@ -567,21 +567,46 @@ After the call the server adds `final_checked` and `final_same` (what the best e
 
 ### When a paper is read for facts
 
-A PDF, a Word file, an Excel file, a text file and pasted text of a project give facts too, with the page, the cell or the line
+A PDF, a photo of a paper, a Word file, an Excel file, a text file and pasted text of a project give facts too, with the page, the cell or the line
 as their place. Nothing from a paper is ever "agreed": at most it was offered, and a number that only one of two readers saw
-waits for the person's look (`check`). No address starts it; the server does, for the person who made the project:
+waits for the person's look (`check`).
+
+- **Words that a model read** (a scan, a photo, a PDF in Arabic or Urdu) are read a second time, from the two halves of the page,
+  drawn larger. When one line is not the same in both, letter by letter and in the same place, everything that was read with it (up to
+  five pages) gives only facts that wait (`proof_state` `waiting`), also a name, a condition or a day: a misread name can stand far
+  over its price. The same without a second reading. A line in which a stamp or a stain hides something gives nothing, and the reading
+  ends with the reason `pages`.
+- **Tables:** each number is looked at with the head of its column. A row says "Item: Care | Price SAR: 750", a column of days
+  says of what ("Date (Painting): 15/01/2027"). Where nobody can tell which head belongs to a cell, there is none. From the first
+  row on that does not fit its columns (words, or days, in a column of prices; words in every cell; another number of cells; a line
+  between two rows), every number under these heads waits: that row can be the title or the heads of another table (`UnderHeads`).
+- **A number that only its head explains always waits:** "14" under "Price SAR". "14 SAR", "14 days" and "15 January" say themselves what they
+  are. "Delivery time in days | 14" can stand under "Price SAR" too, and nobody can see that for certain.
+  So does every `price` and `payment` in a row with columns, also one with its own currency: "Price per word", "Estimated price" or "Price
+  per m2" can stand over it, and nobody can know all such heads. Only a price in a sentence can be sure.
+- **Two kinds always wait** for the person's look: `quantity` ("4 visits": the "a month" can stand somewhere else) and `scope` ("not included"
+  can stand over a list). That their words were read right does not say what they belong to.
+- **A share of a price** ("30 percent more") is a `condition` with its words, never a `price`.
+
+No address starts it; the server does, for the person who made the project:
 
 - **By itself:** a paper of at most 10 pages that came in the last 7 days, when it fits into what is left of the project's month.
 - **After a yes to its price:** a longer one and every older one. Its pages are counted for nothing (those with a word or a
   picture on them; 3,000 letters of a file without pages count as one). Until the yes its `state` in the list of sources
   (MM-15) is `null`. The addresses for the price and the yes come with their page.
-- **Once:** the very same paper twice in one project is read once. A picture is not read for facts yet.
+- **Its price:** 15 US cents for each question of up to five pages and 5 for each page, several papers added up one by one: more than was paid for
+  the first 13, never less. Many short lines without pages count as the pages that cost as much as their questions.
+- **In time:** a second reading that is not there after 100 seconds is not waited for. The paper is read all the same, and its lines wait.
+- **Once:** the very same paper twice in one project is read once.
+- **A switch of its own:** `MADAD_PAPERS=false` (then `php artisan config:cache` and `php artisan queue:restart`) stops papers and
+  nothing else: none is read, counted or paid for, one that waits or is in the middle keeps its place with the reason `off`, and calls are
+  read as before. The list of papers says `ai_unavailable`. What was found in papers already stays. On again, what waited goes on.
 - A paper that is deleted takes along what it said, also what the person answered. One that moves to another project is
   forgotten in the old one and counts as new there, or as old when it came more than 7 days ago.
 
 ### `GET /api/madad/projects/{project}/files/{file}/pages/{page}`
 
-One page of a PDF as a picture, for "Check this": the person looks at the page a fact came from. App token, right
+One page of a PDF, or a photo of a paper as its page 1, as a picture, for "Check this": the person looks at the page a fact came from. App token, right
 `library:read`, flag `md_people`. `page` counts from 1; it is the number in a fact's place (`P2:L14` is line 14 of page 2).
 
 Answers `200` with `image/png`, at most 1568 pixels on the long side, and `Cache-Control: no-store, private`. The server makes

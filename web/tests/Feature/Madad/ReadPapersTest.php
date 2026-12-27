@@ -88,10 +88,10 @@ function papersPaste(array $w, string $text = PAPER_SAYS): ClientFile
     return app(ClientWorkspace::class)->addInstructions($w['client']->refresh(), $text, 'Offer', $w['user']->id);
 }
 
-/** Words that count as this many pages, with one price at the end. */
+/** Words that count as this many pages, in lines as long as those of a letter, with one price at the end. */
 function papersOfPages(int $pages, string $end = PAPER_SAYS): string
 {
-    return str_repeat("Nothing of money.\n", intdiv(($pages - 1) * 3000, 17) + 1).$end;
+    return str_repeat(str_repeat('Nothing of money. ', 5)."\n", intdiv(($pages - 1) * 3000, 89) + 1).$end;
 }
 
 /** One that came [$days] days ago, before anybody could read it. */
@@ -157,7 +157,7 @@ describe('a new paper', function (): void {
         papersRun();
         $door = ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id);
         expect(paperState($paper, 'pages'))->toBe(['state' => 'waiting', 'reason' => 'long', 'pages' => 11])->and($door->sourceStates()['files'])->toBe([])
-            ->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => 11, 'usd' => 0.33, 'counting' => 0]);
+            ->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => 11, 'usd' => 1.0, 'counting' => 0]);
         $this->papers->nightly();
         $this->travel(2)->days();
         papersRun();
@@ -165,7 +165,7 @@ describe('a new paper', function (): void {
 
         expect($this->papers->readOld($this->w['client'], $this->w['user'], 0.32))->toBeNull();
         papersRun();
-        expect($this->model->asked)->toBe([])->and($this->papers->readOld($this->w['client'], $this->w['user'], 0.33))->toBe(1)->and($door->sourceStates()['files'])->toBe([$paper->id => 'waiting']);
+        expect($this->model->asked)->toBe([])->and($this->papers->readOld($this->w['client'], $this->w['user'], 1.0))->toBe(1)->and($door->sourceStates()['files'])->toBe([$paper->id => 'waiting']);
         papersRun();
 
         expect(paperState($paper))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($paper))->toHaveCount(1)
@@ -175,7 +175,7 @@ describe('a new paper', function (): void {
     it('goes on with the yes it had when the provider was busy', function () {
         $paper = papersPaste($this->w, papersOfPages(11));
         papersRun();
-        $this->papers->readOld($this->w['client'], $this->w['user'], 0.33);
+        $this->papers->readOld($this->w['client'], $this->w['user'], 1.0);
         $this->model->during = static fn (int $asked) => $asked === 1 ? throw new NotRead('busy', later: true) : null;
         papersRun();
         expect(paperState($paper))->toBe(['state' => 'waiting', 'reason' => 'busy']);
@@ -269,11 +269,11 @@ describe('a new paper', function (): void {
         $photo = $photo($this->w);
         $this->papers->nightly();
         papersRun();
-        expect($this->papers->priceOf($this->w['client'], $this->w['user'])['usd'])->toBeIn([0.0, 0.03]);
+        expect($this->papers->priceOf($this->w['client'], $this->w['user'])['usd'])->toBeIn([0.0, 0.2]);
         papersRun();
-        expect($this->model->asked)->toBe([])->and(paperPaid())->toBe([])->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => 1, 'usd' => 0.03, 'counting' => 0]);
+        expect($this->model->asked)->toBe([])->and(paperPaid())->toBe([])->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => 1, 'usd' => 0.2, 'counting' => 0]);
 
-        expect($this->papers->readOld($this->w['client'], $this->w['user'], 0.03))->toBe(1);
+        expect($this->papers->readOld($this->w['client'], $this->w['user'], 0.2))->toBe(1);
         papersRun();
         expect(paperFacts($photo))->toBe(['P1:L1 website-price 5000 waiting']);
     })->with([
@@ -344,6 +344,61 @@ describe('a new paper', function (): void {
     });
 });
 
+describe('the switch of the papers', function (): void {
+    it('lets no paper be read, counted or paid for while it is off, and calls as before; on again, what waited is read', function () {
+        $waited = papersPaste($this->w);
+        config(['madad.MX-20.papers' => false]);
+        $this->travel(20)->minutes();
+        $new = papersPaste($this->w, 'The app is 3,000 riyals.');
+        $old = papersOld($this->w, papersOfPages(11));
+        $session = CaptureSession::factory()->create(['user_id' => $this->w['user']->id, 'client_id' => $this->w['client']->id, 'workspace_id' => $this->w['client']->workspace_id, 'started_at' => now()->subMinutes(12), 'ended_at' => now()->subMinutes(2)]);
+        $words = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'en', 'text' => 'x',
+            'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 4000, 'text' => PAPER_SAYS]]]);
+        ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id)->waits(CallReader::source($session, $words));
+        $price = $this->papers->priceOf($this->w['client'], $this->w['user']);
+        ReadForFacts::start($this->w['client']);
+        papersRun();
+
+        // The paper is the older one of the two: the call behind it is read all the same.
+        expect($this->model->sources)->toBe(['call'])->and(paperState($waited, 'tries'))->toBe(['state' => 'waiting', 'reason' => 'off', 'tries' => 0])
+            ->and([paperState($new), paperState($old)])->toBe([null, null])->and($price)->toBe(['papers' => 0, 'pages' => 0, 'usd' => 0.0, 'counting' => 0])
+            ->and(ClientFact::query()->withoutGlobalScopes()->whereNotNull('client_file_id')->count())->toBe(0);
+
+        config(['madad.MX-20.papers' => true]);
+        $this->travel(11)->minutes();
+        ReadForFacts::start($this->w['client']);
+        papersRun();
+        expect(paperFacts($waited))->toBe(['L1 website-price 5000 ok'])->and($this->model->sources)->toBe(['call', 'document']);
+    });
+
+    it('keeps what a paper gave already, and stops a long one in the middle, which goes on from there', function () {
+        $paper = papersPaste($this->w, "The app is 3,000 riyals.\n".papersOfPages(10));
+        $parts = 0;
+        $this->model->during = function () use (&$parts): void {
+            $parts++ === 0 ? config(['madad.MX-20.papers' => false]) : null;
+        };
+        papersRun();
+        $asked = count($this->model->asked);
+        expect($asked)->toBe(1)->and(paperState($paper, 'parts'))->toBe(['state' => 'waiting', 'reason' => 'off', 'parts' => 1])->and(paperFacts($paper))->toBe(['L1 app-price 3000 ok']);
+
+        config(['madad.MX-20.papers' => true]);
+        $this->travel(11)->minutes();
+        ReadForFacts::start($this->w['client']);
+        papersRun();
+        expect(paperState($paper))->toBe(['state' => 'read', 'reason' => null])->and(paperFacts($paper))->toHaveCount(2)
+            ->and(array_unique(array_map(static fn (array $lines): string => $lines[0], $this->model->asked)))->toHaveCount(count($this->model->asked));
+    });
+
+    it('is on without a word, and only a clear no turns it off', function (?string $says, bool $isOn) {
+        $says === null ? putenv('MADAD_PAPERS') : putenv("MADAD_PAPERS={$says}");
+        try {
+            expect((require config_path('madad.php'))['MX-20']['papers'])->toBe($isOn);
+        } finally {
+            putenv('MADAD_PAPERS');
+        }
+    })->with([[null, true], ['true', true], ['perhaps', true], ['false', false], ['0', false], ['off', false]]);
+});
+
 describe('a paper that came through a request link', function (): void {
     it('costs its owner nothing before their yes, however short it is', function (int $pages) {
         $paper = papersFromStranger($this->w, papersOfPages($pages));
@@ -378,15 +433,15 @@ describe('an old paper', function (): void {
         papersRun();
         expect(paperState($papers[0]))->toBeNull()->and($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 0, 'pages' => 0, 'usd' => 0.0, 'counting' => 2]);
         papersRun();
-        expect($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 2, 'pages' => 5, 'usd' => 0.15, 'counting' => 0])->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([])
-            ->and($this->papers->priceOf($this->w['client'], $this->w['user'], $papers[0]->id))->toBe(['papers' => 1, 'pages' => 1, 'usd' => 0.03, 'counting' => 0]);
+        expect($this->papers->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 2, 'pages' => 5, 'usd' => 0.55, 'counting' => 0])->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([])
+            ->and($this->papers->priceOf($this->w['client'], $this->w['user'], $papers[0]->id))->toBe(['papers' => 1, 'pages' => 1, 'usd' => 0.2, 'counting' => 0]);
 
-        expect($this->papers->readOld($this->w['client'], $this->w['user'], 0.03, $papers[0]->id))->toBe(1);
+        expect($this->papers->readOld($this->w['client'], $this->w['user'], 0.2, $papers[0]->id))->toBe(1);
         papersRun();
         expect(paperState($papers[0])['state'])->toBe('read')->and(paperState($papers[1]))->toBe(['state' => 'waiting', 'reason' => 'long'])
-            ->and($this->papers->readOld($this->w['client'], $this->w['user'], 0.12))->toBe(1);
+            ->and($this->papers->readOld($this->w['client'], $this->w['user'], 0.35))->toBe(1);
         papersRun();
-        expect(paperState($papers[1])['state'])->toBe('read')->and($this->model->asked)->toHaveCount(4); // the second one has three parts
+        expect(paperState($papers[1])['state'])->toBe('read')->and($this->model->asked)->toHaveCount(2);
     });
 
     it('is only counted when it comes to another project', function () {
