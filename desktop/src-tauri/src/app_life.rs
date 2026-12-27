@@ -127,7 +127,13 @@ const STORED_WITHIN: Duration = Duration::from_secs(3);
 /// middle of finishing its files can leave some that no later start can read.
 pub async fn keep(app: &tauri::AppHandle) {
     use tauri::Manager;
-    let state = app.state::<crate::AppState>();
+    // Still starting: nothing records yet. A keeping that another quit began is waited for all the same.
+    let Some(state) = app.try_state::<crate::AppState>() else {
+        if quit_save().saving() {
+            crate::actions::save_before_quit(app).await;
+        }
+        return;
+    };
     let runs = state.capture.info().map(|info| info.client_ref);
     // Somebody stopped it already, and its last words may still be waited for.
     let stopped = being_stopped(&state).or_else(|| runs.clone().filter(|runs| state.stream.ended(runs)));
@@ -1057,10 +1063,14 @@ mod tests {
         let all = code("app_life.rs");
         let keep = &all[all.find("pub async fn keep(").unwrap()..];
         let keep = &keep[..keep.find("\n}\n").unwrap()];
+        // Still starting: only a keeping that runs already is waited for.
+        let (starting, keep) = keep.split_once("\n    };\n").expect("no state yet");
+        assert!(starting.contains("app.try_state::<crate::AppState>() else {\n        if quit_save().saving() {\n            crate::actions::save_before_quit(app).await;"), "{starting}");
         let order = ["state.capture.info()", "being_stopped(&state).or_else(|| runs.clone().filter(|runs| state.stream.ended(runs)))", "crate::actions::save_before_quit(app).await;", "rest(&state, stopped, runs).await;"];
         let at: Vec<usize> = order.iter().map(|step| keep.find(step).unwrap_or_else(|| panic!("{step}: {keep}"))).collect();
         assert!(at.is_sorted(), "{keep}");
-        assert_eq!(all.matches("save_before_quit(").count(), 1, "no quit goes past it");
+        assert!(!starting.contains("app.state::") && !keep.contains("app.state::"), "a log-out while the app starts must not panic: {keep}");
+        assert_eq!(all.matches("save_before_quit(").count(), 2, "no quit goes past it");
         assert_eq!(all.matches("being_stopped(state).is_some()").count() + all.matches("being_stopped(&s).is_some()").count(), 2, "a log-out and the Dock's Quit wait for it too");
         // The Dock's Quit and the system's: kept in a task of its own under the time limit, a timer on the main queue
         // besides, and one answer.

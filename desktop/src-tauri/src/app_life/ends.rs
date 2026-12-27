@@ -9,6 +9,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use windows::Win32::Foundation::{FILETIME, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DispatchMessageW, EnumWindows, GUI_INMENUMODE, GUITHREADINFO, GetGUIThreadInfo,
     GetWindowThreadProcessId, MF_STRING, MSG, PM_REMOVE, PeekMessageW, SMTO_NORMAL, SendMessageTimeoutW, TPM_RETURNCMD, TrackPopupMenu,
-    TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WM_QUERYENDSESSION, WS_POPUP, WS_VISIBLE,
+    TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WM_QUERYENDSESSION, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 use windows::Win32::System::Threading::{DETACHED_PROCESS, GetCurrentThreadId, GetProcessTimes};
 use windows::core::{BOOL, w};
@@ -106,7 +107,7 @@ fn the_app_that_is_ended() {
         RunEvent::Ready => {
             // As the app has one: Restart Manager takes a program without a window for something else.
             // SAFETY: a window of this thread's own.
-            let _ = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("EchoLedger"), WS_POPUP | WS_VISIBLE, 0, 0, 10, 10, None, None, None, None) };
+            let _ = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("EchoLedger"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 200, 100, None, None, None, None) };
             let (scene, handle) = (scene.clone(), handle.clone());
             std::thread::spawn(move || {
                 if scene == "called off" {
@@ -213,6 +214,40 @@ mod restart_manager {
     }
 }
 
+/// This program once more, as one with windows: the app is one, and the tests are built as a console program, which Restart
+/// Manager ends another way. Beside the first, where it finds what it needs, until the test is over.
+struct WithWindows(PathBuf);
+
+impl WithWindows {
+    fn new() -> Self {
+        let own = std::env::current_exe().unwrap();
+        let mut program = std::fs::read(&own).unwrap();
+        // `IMAGE_NT_HEADERS`: the signature, the file header of 20 bytes, and 68 bytes into the optional one its `Subsystem`.
+        let headers = u32::from_le_bytes(program[0x3c..0x40].try_into().unwrap()) as usize;
+        assert_eq!(&program[headers..headers + 4], b"PE\0\0");
+        let subsystem = headers + 4 + 20 + 68;
+        assert_eq!(program[subsystem..subsystem + 2], [3, 0], "a console program");
+        program[subsystem] = 2;
+        let copy = own.with_file_name(format!("ends-with-windows-{}.exe", std::process::id()));
+        std::fs::write(&copy, program).unwrap();
+        Self(copy)
+    }
+}
+
+impl Drop for WithWindows {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// A test that fails leaves no app behind.
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 struct App {
     child: Child,
     out: BufReader<ChildStdout>,
@@ -221,12 +256,16 @@ struct App {
 
 impl App {
     fn start(scene: &str) -> Self {
+        Self::start_as(&std::env::current_exe().unwrap(), scene)
+    }
+
+    fn start_as(program: &Path, scene: &str) -> Self {
         let data = tempfile::tempdir().unwrap();
-        let mut child = Command::new(std::env::current_exe().unwrap())
+        let mut child = Command::new(program)
             .args(["app_life::ends::the_app_that_is_ended", "--exact", "--ignored", "--nocapture", "--test-threads=1"])
             .env(SCENE, scene)
             .env(DATA, data.path())
-            // As the app, which has no console: Restart Manager would take it for a console program, and end that console.
+            // As the app, which has no console.
             .creation_flags(DETACHED_PROCESS.0)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -335,8 +374,9 @@ fn close(app: &App) {
 
 #[test]
 fn restart_manager_ends_the_app_within_seconds_and_what_is_being_kept_is_kept_first() {
+    let program = WithWindows::new();
     for scene in ["idle", "busy", "keeping", "stopping", "idle", "stopping"] {
-        let app = App::start(scene);
+        let app = App::start_as(&program.0, scene);
         let took = app.restart_manager();
         let said = app.ended_well(scene);
         let keeps = scene == "keeping" || scene == "stopping";

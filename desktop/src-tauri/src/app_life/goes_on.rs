@@ -90,7 +90,8 @@ impl Asked {
         let Some(now) = now else {
             // Nothing that may go on. What an earlier question stopped is not brought back for it either, unless nothing
             // began since: then this is that question once more.
-            let begun = app.state::<crate::AppState>().recording_sign_ins.begun();
+            let Some(state) = app.try_state::<crate::AppState>() else { return };
+            let begun = state.recording_sign_ins.begun();
             was.take_if(|was| was.begun != begun);
             return;
         };
