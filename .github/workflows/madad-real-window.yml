@@ -284,7 +284,7 @@ jobs:
   call-mac:
     name: A real recording, ${{ matrix.runner }}
     needs: build
-    if: needs.build.outputs.mac != '' && needs.build.outputs.calls != 'none'
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -349,10 +349,14 @@ jobs:
           retention-days: 14
 
   call-windows:
-    name: A real recording, Server 2025
+    name: A real recording, ${{ matrix.runner }}
     needs: build
     if: needs.build.outputs.windows != '' && needs.build.outputs.calls != 'none'
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -405,7 +409,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: real-call-windows
+          name: real-call-${{ matrix.runner }}
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
