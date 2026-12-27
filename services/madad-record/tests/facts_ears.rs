@@ -1198,3 +1198,27 @@ fn a_name_that_is_not_sure_belongs_to_nobody() {
     // only near: what was heard, and no person
     assert_eq!(name("Khalid Al Mansour will pay it", &two("Khalid Al Mansoori", "Sara")), (Some("Khalid Al Mansour".into()), None));
 }
+
+/// Ear 1 wrote the "not" and the name behind it as one word. Two facts with one id: nobody could reach the second one again, and it
+/// stayed "checking" until the call was over.
+#[test]
+fn two_facts_of_one_word_do_not_share_an_id() {
+    let one = |id: &str, forms: [&str; 2]| NameIn { id: id.into(), kind: None, forms: forms.map(String::from).to_vec() };
+    let names = NameList::new(&[one("david", ["David", "ديفيد"]), one("omar", ["Omar", "عمر"])]);
+    let first = "سوي كول مع عمر موديفيد.";
+    let job = job(first, "ar", words(first, &[]), &names);
+    assert!(job.facts.iter().any(|f| f.kind == "not"), "the line has its not");
+    let mut both = 0;
+    for second in ["سوي كول مع عمر مديفيد.", "سوي كول مع عمر مو ديفيد.", "سوي كول مع عمر موديفيد.", "سوي كول مع عمر.", "سوي كول مع عمر مو سارة."] {
+        for settled in [with_ear2(&job, &ear2(second), &names), with_late_ear2(&job, &ear2(second), &names)] {
+            let ids: Vec<&str> = settled.facts.iter().map(|f| f.id.as_str()).filter(|id| !id.is_empty()).collect();
+            for old in &job.facts {
+                assert_eq!(ids.iter().filter(|id| **id == old.id).count(), 1, "{second}: {} of {ids:?}", old.id);
+                let now = settled.facts.iter().find(|f| f.id == old.id).unwrap();
+                assert_eq!(now.kind, old.kind, "{second}: {} is still what it was", old.id);
+            }
+            both += usize::from(["not", "name"].iter().all(|kind| settled.facts.iter().any(|f| f.kind == *kind && at(&settled.shown.text, f.in_shown) != "عمر")));
+        }
+    }
+    assert!(both > 0, "no line had both facts in one word, so this proves nothing");
+}

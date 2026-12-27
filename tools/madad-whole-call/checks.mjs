@@ -136,8 +136,11 @@ function cardsOf({ call, times: { messages, said }, file }) {
   return { faults: [...strange, ...faults], good: `${came.length} card, at ${seconds(first?.at_ms)} s, from the earlier call, and gone when they said the agreed price` };
 }
 
+/** So many live streams a call needs when nothing goes wrong: the app asks for the next one 880 s after one has opened (`stt/handover.rs`). */
+export const startsOf = (duration_ms) => 1 + Math.floor(duration_ms / 880_000);
+
 /** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
-export function everywhere({ call, bytes, report, server, folder, secrets, starts = 1, asleep, heard = [], own = [] }) {
+export function everywhere({ call, bytes, report, server, folder, secrets, starts = startsOf(call.duration_ms), asleep, heard = [], own = [] }) {
   const checks = [];
   const add = (name, faults, good) => checks.push({ name, state: faults.length ? 'wrong' : 'ok', says: faults.length ? faults.join('; ') : good });
   const { errors, messages } = checkCall(bytes, { asleep });
