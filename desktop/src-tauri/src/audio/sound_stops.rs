@@ -69,8 +69,7 @@ const DEAF_MS: u64 = 500;
 const IN_STORE: u32 = 4;
 const ONE_MORE: Duration = Duration::from_secs(30);
 /// How long after an opening the next one may come: after a new stop, when one did not help, and from then on. Each costs the
-/// microphone a moment. The same for one bad listener after the other, and from the second time on when it brings nothing. When no
-/// opening may come yet, a bad one has the last of these times.
+/// microphone a moment. The same for one bad listener after the other, and from the second time on when it brings nothing.
 const APART: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
 /// A side may also break again and again without a stop, each time soon after it was opened. Openings that follow one another within
 /// this time are one row, also when the side was whole in between, and in a row they come ever more seldom.
@@ -477,7 +476,7 @@ impl Mending {
         match &mut self.state {
             // The same for the listener: it stays, and what was counted before the jump is forgotten.
             State::Listening(listening) if listening.answered.is_none_or(|at| now.saturating_duration_since(at) < OWN_BEGINNING) => {
-                *listening = Listening { ours: counted, theirs: None, heard_at: None, sound: None, doubtful: true, ..*listening };
+                *listening = Listening { ours: counted, theirs: None, heard_at: None, doubtful: true, ..*listening };
             }
             state => {
                 *state = State::Watching { begins: now + SETTLED_AFTER, from: None, always: true };
@@ -573,8 +572,7 @@ impl Mending {
         let both = hears.zip(listening.theirs);
         let stopped = both.is_some_and(|(theirs, then)| theirs.stops != then.stops);
         // A stream that has not brought one block yet is not broken: the devices' own watch looks after it.
-        let is_too_early = self.is_too_early(now);
-        let too_early = counted.first_ns == 0 || is_too_early;
+        let too_early = counted.first_ns == 0 || self.is_too_early(now);
         // Beside pieces all counts that the listener has, and for the recording the time before it as well.
         if is_broken && !stopped && !too_early {
             listening.theirs = listening.theirs.or(hears.map(|_| Counted::default()));
@@ -608,7 +606,7 @@ impl Mending {
         // One that brings nothing, or is bad itself, makes room for another one. The recording goes on as it is.
         let has_had = match listening.answered {
             None => since(listening.opened) >= APART[(self.listeners + 1).min(2)],
-            Some(at) => listening.doubtful && since(at) >= APART[if is_too_early { 2 } else { self.listeners.min(2) }],
+            Some(at) => listening.doubtful && since(at) >= APART[self.listeners.min(2)],
         };
         if self.heard_ms < WHOLE_MS && has_had && self.has_one_more(now) {
             self.listeners += 1;
@@ -1239,6 +1237,138 @@ mod tests {
         assert_eq!(numbers, [1, 2]);
     }
 
+    /// A call in tenths of a second in which they speak without a pause, or not at all.
+    struct Table<'a> {
+        speaks: &'a dyn Fn(u64) -> bool,
+        /// The recording's tap at this tenth, and the one of the listener with this number.
+        ours: &'a dyn Fn(u64) -> Tap,
+        theirs: &'a dyn Fn(u64, u64) -> Tap,
+        /// When the sound stands still for all, when for the first listener alone, from when on that one brings no more blocks, and when
+        /// another device is there.
+        stop: u64,
+        alone: u64,
+        dies: u64,
+        device: u64,
+    }
+
+    const NEVER: u64 = u64::MAX;
+    const ALL_WHOLE: Table = Table { speaks: &|_| true, ours: &|_| Whole, theirs: &|_, _| Whole, stop: NEVER, alone: NEVER, dies: NEVER, device: NEVER };
+
+    impl Table<'_> {
+        /// From when to when each listener was there, and when the stream was opened anew.
+        fn plays(&self, tenths: u64) -> (Vec<(u64, u64)>, Vec<u64>) {
+            let (mut mending, t0) = (Mending::default(), Instant::now());
+            mending.new_stream(false, t0);
+            let (mut ours, mut beside) = (Counted::default(), None::<(u64, Counted)>);
+            let (mut there, mut opened) = (Vec::<(u64, u64)>::new(), Vec::new());
+            let brings = |counted: &mut Counted, tap: Tap, tenth: u64, stops: bool| {
+                (counted.first_ns, counted.last_ns) = (counted.first_ns.max(1), tenth * 100_000_000);
+                counted.brought_ms += 100;
+                if stops {
+                    (counted.stops, counted.stop_ms) = (counted.stops + 1, 40);
+                }
+                match tap {
+                    _ if !(self.speaks)(tenth) => {}
+                    Whole => [&mut counted.clear_ms, &mut counted.lasting_ms, &mut counted.sure_ms, &mut counted.since_pieces_ms].into_iter().for_each(|ms| *ms += 100),
+                    Pieces => (counted.in_pieces_ms, counted.since_pieces_ms, counted.broken_to_ns) = (counted.in_pieces_ms + 100, 0, counted.last_ns),
+                    Zeros => {}
+                }
+            };
+            for tenth in 1..=tenths {
+                let now = after(t0, tenth * 100);
+                if tenth == self.device {
+                    mending.new_stream(false, now);
+                    ours = Counted::default();
+                }
+                brings(&mut ours, (self.ours)(tenth), tenth, tenth == self.stop);
+                if let Some((number, theirs)) = beside.as_mut().filter(|(number, _)| *number > 1 || tenth < self.dies) {
+                    brings(theirs, (self.theirs)(*number, tenth), tenth, tenth == self.stop || tenth == self.alone && *number == 1);
+                }
+                if let Some(broken) = mending.look(ours, beside.map(|(_, theirs)| theirs), now) {
+                    opened.push(tenth);
+                    mending.opens_anew(broken, ours);
+                    mending.new_stream(true, now);
+                    ours = Counted::default();
+                }
+                if beside.map(|(number, _)| number) != mending.listener() {
+                    beside = mending.listener().map(|number| (number, Counted::default()));
+                    there.extend(beside.map(|_| (tenth, tenth)));
+                }
+                if let Some((_, to)) = there.last_mut().filter(|_| beside.is_some()) {
+                    *to = tenth;
+                }
+            }
+            (there, opened)
+        }
+    }
+
+    #[test]
+    fn beside_a_whole_side_a_bad_listener_goes_at_once_and_no_new_one_comes() {
+        // Three tenths in pieces, too few for an opening. The listener goes bad two seconds later, also in the middle of a quiet minute.
+        let ours = |tenth: u64| if (200..203).contains(&tenth) { Pieces } else { Whole };
+        for quiet in [230..230, 210..800] {
+            let table = Table { speaks: &|tenth| !quiet.contains(&tenth), ours: &ours, ..ALL_WHOLE };
+            for (at, table) in [(225, Table { alone: 225, ..table }), (400, Table { alone: 400, ..table }), (225, Table { theirs: &|_, tenth| if tenth >= 225 { Pieces } else { Whole }, ..table })] {
+                // A listener that comes in pieces shows it when they speak.
+                let (there, opened) = table.plays(950);
+                let shows = there[0].1;
+                assert!(there.len() == 1 && opened.is_empty() && (shows <= at || quiet.contains(&at) && shows <= 510), "{there:?}, {opened:?}");
+            }
+        }
+        // One that brings no more blocks is known after a second, also when nobody speaks.
+        let (there, opened) = Table { speaks: &|tenth| !(210..800).contains(&tenth), ours: &ours, dies: 300, ..ALL_WHOLE }.plays(950);
+        assert!(there.len() == 1 && opened.is_empty() && (308..=309).contains(&there[0].1), "{there:?}, {opened:?}");
+        // The next pieces get another one in the same moment.
+        let (there, _) = Table { ours: &|tenth| if (200..203).contains(&tenth) || tenth == 228 { Pieces } else { Whole }, alone: 225, ..ALL_WHOLE }.plays(300);
+        assert_eq!((there.len(), there[0].0, there[1].0), (2, 200, 228), "{there:?}");
+    }
+
+    #[test]
+    fn bad_listeners_come_ever_more_seldom_until_something_new_happens() {
+        let apart = |there: &[(u64, u64)]| there.windows(2).map(|two| two[1].0 - two[0].0).collect::<Vec<_>>();
+        // Everything is in pieces.
+        let all = Table { ours: &|tenth| if tenth >= 200 { Pieces } else { Whole }, theirs: &|_, _| Pieces, ..ALL_WHOLE };
+        let (there, opened) = all.plays(1_600);
+        assert!(opened.is_empty() && matches!(apart(&there)[..], [30..=32, 100..=102, 300..=302, 300..=302, ..]), "{there:?}");
+        // The side was whole for a minute; a stop.
+        let from = |there: &[(u64, u64)], tenth: u64| apart(&there.iter().filter(|(from, _)| *from >= tenth).copied().collect::<Vec<_>>());
+        let (there, _) = Table { ours: &|tenth| if tenth >= 200 && !(1_000..1_600).contains(&tenth) { Pieces } else { Whole }, ..all }.plays(1_800);
+        assert!(matches!(from(&there, 1_600)[..], [30..=32, 100..=102, ..]), "{there:?}");
+        let (there, _) = Table { stop: 1_500, ..all }.plays(1_700);
+        assert!(matches!(from(&there, 1_501)[..], [30..=32, 100..=102, ..]), "{there:?}");
+        // An opening that a good one brought, and that did not help.
+        let (there, opened) = Table { theirs: &|number, _| if number == 4 { Whole } else { Pieces }, ..all }.plays(900);
+        assert!(opened.len() == 1 && matches!(from(&there, opened[0])[..], [30..=32, 100..=102, ..]), "{there:?}, {opened:?}");
+    }
+
+    #[test]
+    fn when_no_listener_is_left_a_side_that_turns_to_nothing_waits_for_the_next_one_and_another_device_does_not() {
+        // Each listener goes bad, and the next pieces want another one: after the new stream's own one and four more none is left.
+        let pieces = |tenth: u64| if tenth < 400 && tenth % 20 < 5 { Pieces } else { Whole };
+        let bad = |_: u64, tenth: u64| if tenth < 402 { Pieces } else { Whole };
+        let (there, _) = Table { ours: &pieces, theirs: &bad, ..ALL_WHOLE }.plays(400);
+        assert_eq!(there.iter().map(|(from, _)| *from).collect::<Vec<_>>(), [1, 20, 40, 60, 80, 320]);
+        // Three tenths in pieces that turn to nothing. One comes back each half a minute.
+        for turns in [130, 200, 280] {
+            let ours = |tenth: u64| if tenth < turns { pieces(tenth) } else if tenth < turns + 3 { Pieces } else { Zeros };
+            let (there, opened) = Table { ours: &ours, theirs: &|_, tenth| if tenth < 130 { Pieces } else { Whole }, ..ALL_WHOLE }.plays(700);
+            assert!((turns..turns + 320).contains(&opened[0]), "{turns}: {there:?}, {opened:?}");
+        }
+        // The other device's first tap is broken, and its listener is there as soon as ever.
+        let ours = |tenth: u64| if tenth < 150 { pieces(tenth) } else { Zeros };
+        let (there, opened) = Table { ours: &ours, theirs: &|_, tenth| if tenth < 150 { Pieces } else { Whole }, device: 150, ..ALL_WHOLE }.plays(300);
+        // Openings have three seconds between them, and a new device's first sound has two.
+        assert!(there.iter().any(|(from, _)| (150..155).contains(from)) && opened[0] == 200, "{there:?}, {opened:?}");
+    }
+
+    #[test]
+    fn a_listener_that_came_for_a_new_stream_goes_when_the_side_is_heard() {
+        // Pieces, and a second later another device that is silent at first, because nobody speaks.
+        let table = Table { speaks: &|tenth| !(210..250).contains(&tenth), ours: &|tenth| if (200..203).contains(&tenth) { Pieces } else { Whole }, device: 210, ..ALL_WHOLE };
+        let (there, opened) = table.plays(400);
+        assert!(opened.is_empty() && there.len() == 2 && there[1].1 < 256, "{there:?}, {opened:?}");
+    }
+
     #[test]
     fn a_listener_does_not_stay_for_an_hour_of_quiet() {
         let (mut mending, t0) = (Mending::default(), Instant::now());
@@ -1814,7 +1944,7 @@ mod tests {
             let (ms, now) = (look * 100, after(t0, look * 100));
             if ms >= fault && script.is_empty() && stops.is_empty() {
                 let heals = dice.one_in(3).then(|| dice.between(200, 20_000));
-                match dice.below(8) {
+                match dice.below(9) {
                     0 => stops.push_back((ms, None)),
                     1 | 2 => stops.push_back((ms, Some(dice.breaks()))),
                     3 => {
@@ -1826,6 +1956,13 @@ mod tests {
                     }
                     4 | 5 => script.push_back((ms, Pieces)),
                     6 => script.extend([(ms, Pieces), (ms + dice.between(200, 3_000), Zeros)]),
+                    7 => {
+                        // Another device, and its first tap may be broken. It has two seconds more for its first sound.
+                        ours = Side::new(if dice.one_in(2) { dice.breaks() } else { Whole }, ms + dice.between(60, 900), ours_late);
+                        tell(ms, format!("another device: {:?}", ours.tap));
+                        mending.new_stream(false, now);
+                        (heard, calm, known, bad, broken_to, excuse) = (0, None, true, 0, 0, excuse + 3_000);
+                    }
                     _ => {
                         let (mut at, pieces, whole) = (ms, dice.between(200, 1_500), dice.between(100, 6_000));
                         for _ in 0..dice.between(2, 30) {
