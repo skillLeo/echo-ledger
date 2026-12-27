@@ -60,7 +60,7 @@
 
         <h2>Transcription and translation</h2>
         <p>A transcript is made by sending the recording's audio to a speech-recognition engine; the readable versions in Roman Urdu, Urdu and English, the titles, the notes and the summaries are made by sending the transcript's text to a language engine. These engines are the only ones that receive your recordings, and only for the task you asked for. Any speech engine may also receive the words you added to your vocabulary.</p>
-        <p><strong>Live audio.</strong> Live captions, dictation and {{ $assist }} usually send live audio straight from your app to AssemblyAI, or to Soniox when AssemblyAI is busy, with a key that works for a few minutes. When we choose another engine, live captions can go to ElevenLabs, and live captions and dictation to Microsoft Azure Speech. Live Translate for games and videos sends the sound your phone plays straight from your phone to Soniox in the same way. Soniox does not store live audio or the words it hears, and does not use them to train its models.</p>
+        <p><strong>Live audio.</strong> Live captions, dictation and {{ $assist }} usually send live audio straight from your app to AssemblyAI, or to Soniox when AssemblyAI is busy, with a key that works for a few minutes. When we choose another engine, live captions can go to ElevenLabs, and live captions and dictation to Microsoft Azure Speech. Live Translate for games and videos sends the sound your phone plays straight from your phone to Soniox in the same way. Soniox does not store live audio or the words it hears, and does not use them to train its models. AssemblyAI handles live audio under its own <a href="https://www.assemblyai.com/docs/data-retention-and-model-training" rel="noopener">data retention and model training policy</a>.</p>
         @if (($free = \App\Support\SitePricing::minutesThenOwnKey(\App\Models\Plan::free())) !== null)
             <p><strong>Free plan:</strong> {{ $free }}.</p>
         @endif
@@ -95,7 +95,6 @@
         {{-- One line a company, each added with its own approved sentence. --}}
         <h3 id="how-long-companies">How long these companies keep it</h3>
         <ul>
-            <li><strong>AssemblyAI</strong> keeps no live sound and no live text, and does not train its models on them. We delete its copy of a recording as soon as the transcript is back.</li>
             <li><strong>Groq</strong> normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.</li>
             <li><strong>Soniox</strong> keeps no live sound and no live text. We delete its copy of a recording as soon as the transcript is back. It never trains on it.</li>
             <li><strong>Microsoft Azure Speech</strong> keeps nothing after it has sent the transcript.</li>
