@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Madad\Agreed\LockState;
 use App\Services\Madad\Agreed\PageLook;
+use App\Services\Madad\Agreed\PageNews;
 use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
@@ -67,7 +68,10 @@ final class AgreementSignController extends Controller
             return $this->sheet($request, $token, $signs, 'codes_many', 429);
         } catch (Refused $no) {
             // The page that is there now says what became of it: another version, taken back, signed already, too old.
-            if (in_array($no->reason, [Reason::OldVersion, Reason::TooOld, Reason::AlreadyAgreed, Reason::NotPossibleNow, Reason::TakenBack, Reason::Closed], true)) {
+            if ($no->reason === Reason::OldVersion) {
+                return $this->toPage($request, $token, seen: self::seen($signs->on->page->fingerprint()));
+            }
+            if (in_array($no->reason, [Reason::TooOld, Reason::AlreadyAgreed, Reason::NotPossibleNow, Reason::TakenBack, Reason::Closed], true)) {
                 return $this->toPage($request, $token);
             }
 
@@ -77,22 +81,44 @@ final class AgreementSignController extends Controller
         return $this->toPage($request, $token, 'done')->withCookie($this->pages->known($signs->link));
     }
 
-    /** What they sign, when the switch is on for its owner; to the page with its lock, or with what stands there, when there is nothing to sign. */
+    /**
+     * What they sign, when the switch is on for its owner; to the page with its lock, or with what stands there, when there is nothing
+     * to sign. The text that they had open is compared before anything else is looked at, for every press and for the sheet itself:
+     * when it is another one now, they read on the page what changed, and nobody signs what they were not told.
+     */
     private function opened(Request $request, string $token): OtherSigns|RedirectResponse
     {
         $signs = OtherSigns::behind($token) ?? abort(404);
         if ($this->pages->lock($signs->link, $request) !== LockState::Open) {
             return $this->toPage($request, $token);
         }
+        $page = $signs->on->page;
+        $open = $request->isMethod('POST') ? self::text($request, 'fingerprint') : $request->query('seen');
+        $isRead = match (true) {
+            $request->isMethod('POST') => $open === $page->fingerprint(),
+            // The bare address, typed or kept: fine for whoever has nothing new to read.
+            $open === null => PageNews::of($page, $signs->person, 'en') === null,
+            default => $open === self::seen($page->fingerprint()),
+        };
+        if (! $isRead) {
+            return $this->toPage($request, $token, seen: $open === null ? null : (is_string($open) && $open !== '' ? self::seen($open) : 'none'));
+        }
 
         return $signs->may() ? $signs : $this->toPage($request, $token, 'done');
     }
 
-    private function toPage(Request $request, string $token, ?string $step = null): RedirectResponse
+    /** So much of a fingerprint the addresses of a page carry (AgreementPageController). */
+    private static function seen(string $fingerprint): string
+    {
+        return substr($fingerprint, 0, 16);
+    }
+
+    /** @param  string|null  $seen  the text they had open, for the page to say that it is another one now, and what changed */
+    private function toPage(Request $request, string $token, ?string $step = null, ?string $seen = null): RedirectResponse
     {
         $lang = $request->query('lang');
 
-        return redirect()->to("/m/a/{$token}?".http_build_query(array_filter(['step' => $step, 'lang' => is_string($lang) && in_array($lang, SignWords::LANGUAGES, true) ? $lang : null])), 303);
+        return redirect()->to("/m/a/{$token}?".http_build_query(array_filter(['step' => $step, 'seen' => $seen, 'lang' => is_string($lang) && in_array($lang, SignWords::LANGUAGES, true) ? $lang : null])), 303);
     }
 
     private function sheet(Request $request, string $token, OtherSigns $signs, ?string $note = null, int $status = 200, bool $isSent = false, ?string $field = null): Response

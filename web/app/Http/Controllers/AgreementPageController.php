@@ -535,7 +535,7 @@ final class AgreementPageController extends Controller
         // On the page to read a question stays where it stands, with their answer in it. The sheets show what the yes would be for.
         $look = new PageLook($now, $person, $view['language'], $step === 'ask' ? [] : $picks);
         $words = self::words($view['language']);
-        $news = $step === 'ask' && $answers && $answer === null && ! $isLate ? PageNews::of($now, $person, $view['language']) : null;
+        $news = $step === 'ask' && $answers && $answer === null && ! $isLate ? PageNews::of($now, $person, $view['language'], self::textOpen($request)) : null;
         $sent = $answers ? PageChanges::sent($now, $person) : PageChanges::none($now);
         $list = match (true) {
             in_array($step, ['change', 'line', 'question'], true) => $list ?? self::listToGoOn($request, $now, $sent, $picks),
@@ -599,6 +599,14 @@ final class AgreementPageController extends Controller
             },
             'letters' => self::LETTERS,
         ], $status);
+    }
+
+    /** How the fingerprint of the text begins that this browser had open. */
+    private static function textOpen(Request $request): string
+    {
+        $open = $request->isMethod('POST') ? $request->post('fingerprint') : $request->query('seen');
+
+        return is_string($open) ? substr($open, 0, self::SEEN) : '';
     }
 
     /**

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 
 require_once __DIR__.'/answer_world.php';
+require_once __DIR__.'/page_browser.php';
 
 /*
 | An agreement to sign (docs/MADAD_API.md, AG-11): Khalid makes it from the page that James said yes to, signs it and sends it, and
@@ -85,10 +86,36 @@ function signSent(array $w, array $typed = []): array
     return ['agreement' => $id, 'token' => pageLink(['page' => $id] + $w)];
 }
 
-/** What James's form sends. */
+/** Khalid changes the agreement, signs the new version and sends it. The link of James stays the same. */
+function signNewVersion(array $w, string $id, Closure $change): void
+{
+    $w['door']->press($id, function (Page $page, int $at) use ($change): void {
+        $page->sendNewVersion($change($page->body()), $page->standing(), $at);
+    });
+    signPost($w, ['do' => 'sign', ...signForm(signGet($w, $id)->assertOk()), 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    $w['door']->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    auth()->forgetGuards();
+}
+
+/** The price is another one now, and there is one more task. */
+function signDearer(array $body): array
+{
+    foreach ($body['points'] as $n => $line) {
+        if (($line['value']['money'] ?? null) === 500_000) {
+            $body['points'][$n]['value']['money'] = 900_000;
+        }
+    }
+    $body['points'][] = ['id' => 'talk', 'group' => 'tasks', 'who' => 'james', 'text' => ['en' => 'James writes all the texts.']];
+
+    return $body;
+}
+
+/** What James's form sends. He comes to it as everybody does: with the button of the page that he has read. */
 function signSheet(string $token): array
 {
-    return pageForm(pageGet($token, '/sign')->assertOk());
+    $button = pageDocument(pageGet($token)->assertOk())->querySelector('#go a.main')?->getAttribute('href') ?? throw new RuntimeException('There is no button to sign.');
+
+    return pageForm(test()->get($button)->assertOk());
 }
 
 function signOther(string $token, array $with, array $server = []): TestResponse

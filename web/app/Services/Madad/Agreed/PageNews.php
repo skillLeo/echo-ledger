@@ -18,6 +18,9 @@ namespace App\Services\Madad\Agreed;
  */
 final readonly class PageNews
 {
+    /** So many letters of a fingerprint name one version. */
+    private const ENOUGH = 16;
+
     /**
      * @param  list<News>  $lines
      * @param  bool  $isAnswer  the owner answered what this person asked for
@@ -26,10 +29,15 @@ final readonly class PageNews
      */
     private function __construct(public array $lines, public bool $isAnswer, public bool $hasNew, public string $note) {}
 
-    /** The news of [$page] for [$person] in [$lang]; null when they never saw an earlier version. */
-    public static function of(Page $page, string $person, string $lang): ?self
+    /**
+     * The news of [$page] for [$person] in [$lang]; null when they never saw an earlier version.
+     *
+     * @param  string  $read  how the fingerprint of the text begins that this browser had open, when it was another one: they saw that too
+     */
+    public static function of(Page $page, string $person, string $lang, string $read = ''): ?self
     {
-        $seen = 0;
+        $seen = strlen($read) < self::ENOUGH ? 0 : 1 + (int) (array_find_key(array_slice($page->versions(), 0, -1),
+            static fn (array $body): bool => str_starts_with(Page::draft($body, $page->owner, $page->others, $page->kind)->fingerprint(), $read)) ?? -1);
         foreach ($page->events() as $event) {
             if ($event['who'] === $person && $event['version'] < $page->version()) {
                 $seen = max($seen, $event['version']);

@@ -38,7 +38,7 @@
             @if ($answers)
                 <form class="bar" id="go" method="get" action="{{ $address }}">
                     @if ($maySign)
-                        <a class="btn main" href="{{ $address.'/sign?'.http_build_query(['lang' => $language]) }}">@include('agreement.after.icon', ['icon' => 'pen'])<span>{{ App\Services\Madad\Signing\SignWords::say($language, 'sign') }}</span></a>
+                        <a class="btn main" href="{{ $address.'/sign?'.http_build_query(['lang' => $language, 'seen' => $seen]) }}">@include('agreement.after.icon', ['icon' => 'pen'])<span>{{ App\Services\Madad\Signing\SignWords::say($language, 'sign') }}</span></a>
                     @endif
                     @if ($mayYes)
                         <button class="btn main" name="step" value="yes">@include('agreement.after.icon', ['icon' => 'checks'])<span>{{ $say('yes') }}</span></button>

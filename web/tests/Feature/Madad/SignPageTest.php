@@ -93,7 +93,7 @@ it('leads James from the page to the sheet, and only while there is something to
         return $page->querySelector('#go a.main')?->getAttribute('href');
     };
     foreach (['en', 'ar'] as $language) {
-        expect($button("?lang={$language}"))->toEndWith("/m/a/{$token}/sign?lang={$language}");
+        expect($button("?lang={$language}"))->toMatch("~/m/a/{$token}/sign\\?lang={$language}&seen=[0-9a-f]{16}$~");
     }
     pageGet($token, '/sign?lang=ar')->assertOk()->assertSee('dir="rtl"', false);
 
@@ -336,6 +336,51 @@ it('signs nothing that changed, ended or got too old while James was reading', f
         $this->travel(31)->days();
     },
 ]);
+
+// Somebody signs a changed text without being told: the worst a signature can do. So the text they read is compared before anything else.
+it('leads James back to the page when the text changed, whatever he presses on the old sheet', function (array $with, array $server = []) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $old = signPress($token, signCode($token));
+    signNewVersion($w, $id, signDearer(...));
+    $this->travel(61)->seconds();
+    $mails = Mail::sent(SignCodeMail::class)->count();
+
+    $answer = signOther($token, [...$old, ...$with], $server)->assertStatus(303);
+    expect($answer->headers->get('Location'))->toContain('seen='.substr($old['fingerprint'], 0, 16))
+        ->and(Mail::sent(SignCodeMail::class)->count())->toBe($mails)
+        ->and(signEvents($w, $id))->not->toContain('james signed')
+        ->and(ClientAgreementSignature::acrossPeople()->where('person', 'james')->count())->toBe(0);
+    // He reads that it changed and what: the old price, the new one, and the task that came to it.
+    $page = $this->get((string) $answer->headers->get('Location'))->assertOk()->assertSee('This has changed since you opened it.');
+    $news = implode(' ', array_map(static fn ($one): string => (string) $one->textContent, iterator_to_array(pageDocument($page)->querySelectorAll('.marks li'))));
+    expect($news)->toContain('5,000')->toContain('9,000')->toContain('James writes all the texts.');
+})->with([
+    'a code' => [['do' => 'code']],
+    'a signature' => [[]],
+    'without the tick' => [['tick' => '']],
+    'without a name' => [['name' => '']],
+    'without a signature' => [['way' => 'draw', 'drawn' => '']],
+    'a wrong code' => [['digits' => '000000']],
+    'from another website' => [[], ['HTTP_SEC_FETCH_SITE' => 'cross-site']],
+]);
+
+it('opens the sheet only for the text that James has read', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $button = static fn (string $token): string => (string) pageDocument(pageGet($token)->assertOk())->querySelector('#go a.main')?->getAttribute('href');
+    $first = $button($token);
+    $this->get($first)->assertOk()->assertSee('Sign here');
+    pagePress($token, ['answer' => 'opened']);
+    signNewVersion($w, $id, signDearer(...));
+    // The button of the page he read before, and the bare address: both lead to what is new.
+    foreach ([$first, "/m/a/{$token}/sign", "/m/a/{$token}/sign?seen=x"] as $address) {
+        $to = $this->get($address)->assertStatus(303)->headers->get('Location');
+        $this->get((string) $to)->assertOk()->assertSee('9,000')->assertSee('James writes all the texts.');
+    }
+    // Now he has read it.
+    $this->get($button($token))->assertOk()->assertSee('Sign here')->assertSee('9,000');
+});
 
 it('counts a signature only for exactly this text', function () {
     $w = signWorld();
