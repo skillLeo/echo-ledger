@@ -16,7 +16,7 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::{Act, Is, Looked, Use, Wish};
+use crate::look::{Act, Is, Looked, Pointed, Use, Wish};
 use crate::value;
 use crate::words::{self, List};
 
@@ -132,7 +132,7 @@ fn is_same(a: Option<&Worth>, b: Option<&Worth>) -> bool {
 /// "Could it be six weeks?", "What if we take a hundred?": nobody says that it was agreed. The value is said when our side answers
 /// with a yes, or when "Agreed in the call" says so.
 pub(crate) fn is_only_asked(known: &Known, at: usize, finding: &Finding) -> bool {
-    is_asked_for(known, &known.lines[at], finding) && !has_our_yes(known, at, finding) && !values(finding).1.is_some_and(|now| known.came_true(at, finding, now))
+    is_asked_for(known, &known.lines[at], finding) && our_yes(known, at, finding).is_none() && !values(finding).1.is_some_and(|now| known.came_true(at, finding, now))
 }
 
 /// A value of checks 1 and 2 in a question that wants it. "So it is six weeks, right?" only hangs a question on, and "wasn't it six
@@ -279,62 +279,52 @@ fn hangs_on(seen: &Seen, sentence: &Sentence, number: &Range<usize>) -> bool {
 }
 
 /// We asked something back between their line `from` and our "okay" in line `at`, and that "okay" may be one to the answer: "can it be 4,000?" ·
-/// "without the hosting?" · "yes, without" · "okay". Behind it a mere "okay" is no yes to the wish by itself, see [`has_our_yes`].
+/// "without the hosting?" · "yes, without" · "okay". Behind it a mere "okay" is no yes to the wish by itself, see [`our_yes`].
 fn we_asked_back(known: &Known, from: usize, at: usize) -> bool {
     let between = || known.lines[from + 1..at].iter().filter(|line| line.is_spoken());
     between().count() >= ANSWERED_WITHIN && between().any(|line| line.line.side == Side::Me && line.questions().next().is_some())
 }
 
-/// Our side says yes to it within two lines, or later when it names the number again. Their next number ends it, because a yes is one
-/// to the newest number only, and behind another question of theirs a plain yes is an answer to that. Behind a step back of theirs only a yes
-/// counts that the first look has read, and behind another thing none.
-fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
-    let later = || (at + 1..known.lines.len()).map(|n| (n, &known.lines[n])).filter(|(_, seen)| seen.is_spoken());
-    let is_read_yes = |n: usize, seen: &Seen| is_read_as_a_yes_to(known, seen, finding) && !is_taken_back(known, seen, finding) && !ends_a_wish(known, at, n, finding);
-    if later().take(READ_WITHIN).any(|(n, seen)| is_read_yes(n, seen)) {
-        return true;
-    }
-    let mut is_near = true;
-    for (count, (n, seen)) in later().enumerate() {
-        is_near &= count < ANSWERED_WITHIN;
-        let has_number = seen.numbers().next().is_some();
-        if seen.line.side == Side::Me {
-            if (is_near || has_number) && is_our_yes(known, seen, finding) && !is_taken_back(known, seen, finding) {
-                return true;
-            }
-        } else if has_number || steps_back(known, n) || means_another_thing(known, seen, finding) {
-            return false;
-        } else {
-            is_near &= !seen.asks_anew();
+/// Our side says yes to it: the last line that does.
+///
+/// Right behind their wish the words of our lists are enough, within two lines, or later when they name the number again. As soon as THEY
+/// have said anything in between, no list can tell what an "okay" is a yes to: "not the website, the app", "for the app too" and "I mean
+/// the budget is tight" look the same to it. Then only the first look decides, which has seen their line as well, and without its answer
+/// there is no yes.
+pub(crate) fn our_yes(known: &Known, at: usize, finding: &Finding) -> Option<usize> {
+    let (mut yes, mut is_right_behind) = (None, true);
+    let later = known.lines.iter().enumerate().skip(at + 1).filter(|(_, seen)| seen.is_spoken());
+    for (count, (n, seen)) in later.enumerate() {
+        is_right_behind &= seen.line.side == Side::Me;
+        if !is_right_behind && count >= READ_WITHIN {
+            break;
+        }
+        let is_near = || count < ANSWERED_WITHIN || seen.numbers().next().is_some();
+        let is_one = seen.line.side == Side::Me && (is_read_as_a_yes_to(known, seen, finding) || is_right_behind && is_near() && is_our_yes(known, seen, finding));
+        if is_one && !is_taken_back(known, seen, finding) {
+            yes = Some(n);
         }
     }
-    false
+    yes
 }
 
-/// Between their line `at` and our yes in line `yes` they meant another thing. Our user may still name the
-/// first one: "I need it for the app too" · "okay, 4,000 for the website".
-pub(crate) fn ends_a_wish(known: &Known, at: usize, yes: usize, finding: &Finding) -> bool {
-    let names_it = |seen: &Seen| known.named(seen).iter().any(|named| finding.is_about(&named.topic.id));
-    !names_it(&known.lines[yes]) && known.lines[at + 1..yes].iter().any(|seen| seen.is_spoken() && means_another_thing(known, seen, finding))
-}
-
-/// The same, and nobody can take it for a yes to something else: it says the number, or the first look has read what it answers.
+/// Nobody can take it for a yes to something else: it says the number, or the first look has read what it answers.
 pub(crate) fn is_a_sure_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    is_a_yes_to(known, seen, finding) && (seen.numbers().next().is_some() || is_read_as_a_yes_to(known, seen, finding))
-}
-
-/// Our line says yes to the value of this card: in the words of our lists, or because the first look has read that it agrees to this very
-/// value. That it calls the line an `accept` is not enough: a yes is one to something, and nobody knows to what ("send me the contract. And
-/// can it be 4,000?" · "Sure, I will send it today").
-pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    seen.line.side == Side::Me && (is_our_yes(known, seen, finding) || is_read_as_a_yes_to(known, seen, finding))
+    seen.numbers().next().is_some() || is_read_as_a_yes_to(known, seen, finding)
 }
 
 /// The first look was given this number as something that they asked for, and says that our line agrees to it. Not when their line was
-/// heard again and says another number now, when ours names another value for the same thing, or when it is a refusal all the same.
-pub(crate) fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+/// heard again and says another number now, when ours names another value for the same thing, or when it is a refusal all the same. That it
+/// calls the line an `accept` is not enough: a yes is one to something, and nobody knows to what ("send me the contract. And can it be
+/// 4,000?" · "Sure, I will send it today").
+fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let Some(answer) = seen.reading().filter(|answer| !answer.yes_to.is_empty()) else { return false };
-    let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| theirs.line.facts[fact].value == wish.value);
+    // They were still talking while our user answered, and that line was finished later: whoever read our yes has not seen it.
+    let has_seen_all = |theirs: &Seen, wish: &Wish| match (known.position(&theirs.line.id), known.position(&seen.line.id)) {
+        (Some(from), Some(at)) => theirs_between(known, from, at).all(|line| wish.between.contains(&line.line.id)),
+        _ => false,
+    };
+    let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| theirs.line.facts[fact].value == wish.value && has_seen_all(theirs, wish));
     let now = values(finding).1;
     let is_another = |fact: usize| !now.is_some_and(|now| is_the_number(&seen.line.facts[fact], now));
     let names_another = answer.facts.iter().any(|pointed| {
@@ -344,6 +334,16 @@ pub(crate) fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding)
     seen.counts() && answer.act != Act::Refuse && answer.yes_to.iter().any(|at| is_it(&seen.wishes[*at])) && !names_another
 }
 
+/// What they have said between line `from` and line `at`.
+fn theirs_between(known: &Known, from: usize, at: usize) -> impl Iterator<Item = &Seen> {
+    known.lines.get(from + 1..at).into_iter().flatten().filter(|seen| seen.is_spoken() && seen.line.side == Side::Them)
+}
+
+/// Our lines that may be an answer to what stands before line `at`.
+pub(crate) fn ours_behind(known: &Known, at: usize) -> Vec<usize> {
+    known.lines.iter().enumerate().skip(at + 1).filter(|(_, seen)| seen.is_spoken()).take(READ_WITHIN).filter(|(_, seen)| seen.line.side == Side::Me).map(|(n, _)| n).collect()
+}
+
 /// The values that they asked for in the last few lines, when line `at` is ours and may be the answer. Of a line that was read already
 /// only those that no card has come of because they are only asked for (`only_asked`): nothing else waits for our yes. Before that a
 /// question with a number in it is enough.
@@ -351,41 +351,53 @@ pub(crate) fn wishes(known: &Known, at: usize, only_asked: &'static str) -> Vec<
     if known.lines[at].line.side != Side::Me {
         return Vec::new();
     }
-    let before: Vec<&Seen> = known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(READ_WITHIN).collect();
+    let before: Vec<(usize, &Seen)> = known.lines[..at].iter().enumerate().rev().filter(|(_, line)| line.is_spoken()).take(READ_WITHIN).collect();
     let asked = |theirs: &Seen, fact: usize| match theirs.answer() {
         Some(answer) => theirs.kept_quiet.contains(&only_asked) && answer.facts.iter().any(|pointed| pointed.fact == fact && pointed.when == Use::Now && matches!(pointed.is, Is::Total | Is::Unit)),
         // While its answer is on its way, a word of asking is enough: "make it 4,000 for me" has no question mark.
         None => theirs.is_asked(&theirs.places[fact], false) || theirs.holds_a_question() || (matches!(theirs.look, Looked::Waiting | Looked::Slow) && theirs.holds(List::AsksFor)),
     };
-    let of_line = |theirs: &Seen| -> Vec<Wish> {
+    let of_line = |(from, theirs): (usize, &Seen)| -> Vec<Wish> {
+        let between: Vec<String> = theirs_between(known, from, at).map(|line| line.line.id.clone()).collect();
         let wanted = theirs.numbers().filter(|(fact, _)| !theirs.places[*fact].is_empty() && asked(theirs, *fact));
-        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: fact.value.clone(), text: theirs.written(&theirs.places[at]) }).collect()
+        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: fact.value.clone(), text: theirs.written(&theirs.places[at]), between: between.clone() }).collect()
     };
-    let mut wishes: Vec<Wish> = before.into_iter().rev().filter(|line| line.line.side == Side::Them).flat_map(of_line).collect();
+    let mut wishes: Vec<Wish> = before.into_iter().rev().filter(|(_, line)| line.line.side == Side::Them).flat_map(of_line).collect();
     // The newest ones are what our line answers.
     wishes.drain(..wishes.len().saturating_sub(MOST_WISHES));
     wishes
 }
 
-/// Whether the first look has to read this line of ours only because of what they asked for: it says something, and our lists do not know
-/// it as a yes already.
+/// Whether the first look has to read this line of ours only because of what they asked for: it says something, and it is no yes that our
+/// lists know and that stands right behind the wish, see [`our_yes`].
 pub(crate) fn may_answer(known: &Known, at: usize, wishes: &[Wish]) -> bool {
     let seen = &known.lines[at];
     let is_wished = |fact: &Fact| wishes.iter().any(|wish| wish.value == fact.value);
     let named_before = |topic: &str| known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(READ_WITHIN).any(|line| known.named(line).iter().any(|named| named.topic.id == topic));
-    let from = wishes.last().and_then(|wish| known.fact(&wish.fact_id)).and_then(|(theirs, _)| known.position(&theirs.line.id));
-    let is_open = || from.is_some_and(|from| we_asked_back(known, from, at));
-    // Behind their step back a plain "okay" counts only when it was read. Behind another number of theirs it is one to that.
-    let is_behind_a_step_back = || from.is_some_and(|from| (from + 1..at).any(|n| steps_back(known, n)));
-    let is_known = || !is_open() && !is_behind_a_step_back() && is_yes_in_words(known, seen, seen.numbers().all(|(_, fact)| is_wished(fact)), named_before);
+    let is_open = |wish: &Wish| known.fact(&wish.fact_id).and_then(|(theirs, fact)| Some((known.position(&theirs.line.id)?, fact))).is_some_and(|(from, fact)| {
+        (theirs_between(known, from, at).next().is_some() && !has_a_newer_wish(known, from, fact, at)) || we_asked_back(known, from, at)
+    });
+    let is_known = || !wishes.iter().any(is_open) && is_yes_in_words(known, seen, seen.numbers().all(|(_, fact)| is_wished(fact)), named_before);
     // "Hmm", "my friend": nothing is said yet.
     let says_something = || !words::are_all_in(0..seen.words.len(), &words::places(&[List::Filler, List::CallsYou], &seen.words, seen.lang).collect::<Vec<_>>());
     !wishes.is_empty() && seen.counts() && says_something() && !is_known()
 }
 
+/// Between line `from` and line `at` they have named another value for the thing that this number is about. A yes is one to the newest, and
+/// no card about the older one would come.
+fn has_a_newer_wish(known: &Known, from: usize, fact: usize, at: usize) -> bool {
+    let values = |seen: &Seen| -> Vec<(usize, String)> {
+        let is_a_value = |pointed: &&Pointed| pointed.when == Use::Now && matches!(pointed.is, Is::Total | Is::Unit);
+        let read = seen.answer().into_iter().flat_map(|answer| answer.facts.iter().filter(is_a_value));
+        read.filter_map(|pointed| Some((pointed.fact, pointed.topic.clone()?))).collect()
+    };
+    let Some((_, topic)) = values(&known.lines[from]).into_iter().find(|(number, _)| *number == fact) else { return false };
+    theirs_between(known, from, at).any(|seen| values(seen).iter().any(|(_, other)| *other == topic))
+}
+
 /// "Anything else?" is what our user said right before line `at`: a question with no number, and about nothing that the file knows. "Are
 /// you sure?" is none: a "no" to that takes the price back.
-fn answers_another_question(known: &Known, at: usize) -> bool {
+pub(crate) fn answers_another_question(known: &Known, at: usize) -> bool {
     let before = known.lines[..at].iter().rev().find(|line| line.is_spoken());
     before.is_some_and(|ours| ours.line.side == Side::Me && ours.holds(List::SomethingElse) && ours.questions().next().is_some() && ours.numbers().next().is_none() && known.named(ours).is_empty())
 }
@@ -394,7 +406,9 @@ fn answers_another_question(known: &Known, at: usize) -> bool {
 /// there yet does not come behind it. Nobody can list all such words, so in doubt it stays away: behind a "no" of theirs, and behind an
 /// "alright" that names something from before ("alright, then we keep the old price"). `answers_a_question`: our user has just asked for
 /// something else, and the "no" is the answer to that.
-fn goes_back(seen: &Seen, answers_a_question: bool) -> bool {
+pub(crate) fn goes_back(seen: &Seen, answers_a_question: bool) -> bool {
+    let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
+    let says_sorry = || words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start]);
     let small = words::marks(seen.words.len(), words::places(&[List::Filler, List::CallsYou], &seen.words, seen.lang));
     // At the front نہیں is a "no", and no "…, right?".
     let yes = words::marks(seen.words.len(), words::places(&[List::YesWeak, List::YesStrong], &seen.words, seen.lang));
@@ -402,28 +416,8 @@ fn goes_back(seen: &Seen, answers_a_question: bool) -> bool {
     let says_no = || first.is_some_and(|first| !yes[first] && words::find(List::No, &seen.words, seen.lang).iter().any(|(at, _)| at.start == first));
     // «طيب» alone is no yes, but a small word at the front all the same.
     let keeps_the_old = || first.is_none_or(|first| first > 0 || yes[first]) && seen.holds(List::Elsewhere);
-    let is_settled = || seen.holds(List::Rejected) || seen.holds(List::Agreed) || puts_it_right(seen) || !answers_a_question && says_no() || keeps_the_old();
+    let is_settled = || seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry() || !answers_a_question && says_no() || keeps_the_old();
     seen.line.side == Side::Them && seen.numbers().next().is_none() && is_settled()
-}
-
-/// "Sorry, I meant the app."
-fn puts_it_right(seen: &Seen) -> bool {
-    let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
-    words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start])
-}
-
-/// Their line `n` steps back from what they said, see [`goes_back`].
-pub(crate) fn steps_back(known: &Known, n: usize) -> bool {
-    known.lines[n].is_spoken() && goes_back(&known.lines[n], answers_another_question(known, n))
-}
-
-/// "Sorry, I meant the logo", "no, that is for the app": they speak of another thing, and not of this one. "Forget it then" and "sorry, the line
-/// is bad" do not.
-fn means_another_thing(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    let named = known.named(seen);
-    let is_about_it = named.iter().any(|named| finding.is_about(&named.topic.id));
-    let meant = || words::places(&[List::IMeant], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start));
-    seen.line.side == Side::Them && !is_about_it && (!named.is_empty() || meant())
 }
 
 /// It holds no number but the one that was asked for, whole or as people shorten it: "seventeen" for 17,000.
@@ -454,7 +448,7 @@ fn is_taken_back(known: &Known, yes: &Seen, finding: &Finding) -> bool {
 
 /// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
 /// no list can name all that may stand behind an "okay".
-fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+pub(crate) fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     is_yes_in_words(known, seen, names_no_other(seen, finding), |topic| finding.is_about(topic))
 }
 

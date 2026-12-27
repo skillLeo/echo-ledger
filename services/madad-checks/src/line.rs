@@ -430,15 +430,6 @@ impl Seen {
         self.sentences.iter().filter(move |sentence| sentence.has_question_mark() || begins.get(sentence.words.start) == Some(&true))
     }
 
-    /// It asks something of its own. "Right?" and "can you do that?" only point back at what was asked before.
-    pub fn asks_anew(&self) -> bool {
-        const POINTS_BACK: [List; 7] = [List::Tags, List::AsksFor, List::Asks, List::WithYes, List::BesideAYes, List::YesWeak, List::CallsYou];
-        let known = words::marks(self.words.len(), words::places(&POINTS_BACK, &self.words, self.lang));
-        let points = words::marks(self.words.len(), words::places(&POINTS_BACK[..2], &self.words, self.lang).map(|at| at.start..at.start + 1));
-        let is_back = |sentence: &Sentence| known[sentence.words.clone()].iter().all(|is| *is) && points[sentence.words.clone()].contains(&true);
-        self.questions().any(|sentence| !is_back(sentence))
-    }
-
     /// The number is said, and only what stands behind it is asked: "4,500 riyals, when can you start?", "4,500 riyals, can you do that?".
     /// "Can you do 4,500, because …?" asks about the number itself. In doubt it is said.
     pub fn asks_behind(&self, number: &Range<usize>) -> bool {

@@ -306,15 +306,17 @@ impl Checks {
     /// Every message with a finished line in it, also when only its state changed.
     pub fn line(&mut self, line: &Line) -> (Step, Vec<Out>) {
         let mut out = Vec::new();
-        let step = match self.take_line(line, &mut out) {
-            Some(at) => {
-                self.check_the_question_before(at);
-                self.check_the_soft_yes(at);
-                self.ask(at)
-            }
-            None => Step::Quiet,
-        };
+        let at = self.take_line(line, &mut out);
+        let mut step = Step::Quiet;
+        if let Some(at) = at {
+            self.check_the_question_before(at);
+            self.check_the_soft_yes(at);
+            step = self.ask(at);
+        }
         self.go_on(&mut out);
+        if let Some(at) = at.filter(|_| step == Step::Quiet) {
+            step = self.ask_about_ours_behind(at);
+        }
         (step, self.one_for_a_number(out))
     }
 
@@ -454,6 +456,22 @@ impl Checks {
         let seen = &mut self.known.lines[at];
         (seen.look, seen.wishes) = (Looked::Waiting, wishes);
         Step::Look(LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick, again: seen.again })
+    }
+
+    /// They were still talking when our user said "okay", and that line of theirs is finished only now. It stands between their wish and our
+    /// "okay", so nobody can tell any more what that is a yes to, see [`quiet::our_yes`]: the first look has to read it after all.
+    fn ask_about_ours_behind(&mut self, at: usize) -> Step {
+        if self.known.lines[at].line.side != Side::Them {
+            return Step::Quiet;
+        }
+        for ours in quiet::ours_behind(&self.known, at) {
+            let step = self.ask(ours);
+            if step != Step::Quiet {
+                self.known.lines[ours].is_checked = false;
+                return step;
+            }
+        }
+        Step::Quiet
     }
 
     // ---- the first look
@@ -699,17 +717,18 @@ impl Checks {
         if self.cards.iter().any(is_it) || self.quiet.is_away(seen, finding) {
             return None;
         }
-        // Our yes to it stands behind what our user said before it: "With ten? No." and then "ten it is, because it's you". What they said in between
-        // stays newer. When the first look has read our yes, it has seen their line too: then only another thing or another number counts.
-        let is_our_yes = |later: &Seen| later.is_spoken() && quiet::is_a_sure_yes_to(&self.known, later, finding);
-        let yes = self.known.lines.iter().rposition(is_our_yes).unwrap_or(at);
-        let is_read = yes > at && quiet::is_read_as_a_yes_to(&self.known, &self.known.lines[yes], finding);
-        let later = || (at + 1..self.known.lines.len()).filter(|n| *n > yes || self.known.lines[*n].line.side == Side::Them);
+        // Our yes to it stands behind what was said before it: "With ten? No." and then "ten it is, because it's you". A mere "okay" that nobody has
+        // read does not: it is one to the newest thing.
+        let is_sure = |yes: &usize| quiet::is_a_sure_yes_to(&self.known, &self.known.lines[*yes], finding);
+        let since = quiet::our_yes(&self.known, at, finding).filter(is_sure).unwrap_or(at) + 1;
+        // Our "okay, so 4,000" once more says nothing newer.
+        let is_it_again = |later: &Seen| later.line.side == Side::Me && quiet::is_our_yes(&self.known, later, finding);
+        let mut later = self.known.lines.iter().enumerate().skip(since).filter(|(_, later)| later.is_spoken() && !is_it_again(later));
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
-        let is_about_it = |later: &Seen| later.is_spoken() && (later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later));
-        let is_newer = |n: usize| (n > yes || !is_read) && (is_about_it(&self.known.lines[n]) || quiet::steps_back(&self.known, n));
-        let is_newer = later().any(is_newer) || yes > at && quiet::ends_a_wish(&self.known, at, yes, finding);
-        let number = newer::number(&self.known, at, later(), finding, newer::Card::Late).filter(|_| !is_newer);
+        let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
+        let goes_back = |n: usize, later: &Seen| quiet::goes_back(later, quiet::answers_another_question(&self.known, n));
+        let is_newer = later.any(|(n, later)| is_newer(later) || goes_back(n, later));
+        let number = newer::number(&self.known, at, since..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)
     }

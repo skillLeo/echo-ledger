@@ -150,7 +150,7 @@ Never anything of `private`, never the file's name. Nothing that a line changes 
 | `facts[].covers` | the topics this one number pays for, when the line says so ("for everything"); otherwise empty |
 | `includes` | topics that the line puts inside the price or gives for free ("and the app is included, right?") |
 | `open` | topics whose thing was promised and is still to come, by what the line says ("my designer is ill"). Missing: none |
-| `yes_to` | the ids of those `wishes` that our user agrees to with this line, in any words. Empty when that yes is one to something else that they asked for. An id that was not in the question makes the whole answer invalid. Missing: none |
+| `yes_to` | the ids of those `wishes` that our user agrees to with this line, in any words. Empty when that yes is one to something else that they asked for, or to what they have said since: that they meant another thing, or that they take the wish back. An id that was not in the question makes the whole answer invalid. Missing: none |
 | `new_topics` | `[{"key": "n1", "kind": "price", "names": {"en": "Logo"}}]`, at most 2, named only in the language that was spoken. On a card this name stands for all three languages |
 | `asks_me` | they wait for an answer from our user |
 | `answer_from` | `file`, `web`, `user`, `none` |

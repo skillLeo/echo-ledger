@@ -128,12 +128,10 @@ pub(crate) enum List {
     Filler,
     /// "anything else", شي ثاني, اور کچھ: in a question of ours, the "no" behind it is about nothing that was said before.
     SomethingElse,
-    /// "I meant", قصدي, میرا مطلب: what stands behind it was meant, and not what was said before.
-    IMeant,
 }
 
 impl List {
-    pub const ALL: [List; 57] = [
+    pub const ALL: [List; 56] = [
         List::Included,
         List::ForFree,
         List::Part,
@@ -190,7 +188,6 @@ impl List {
         List::TakesBack,
         List::Filler,
         List::SomethingElse,
-        List::IMeant,
     ];
 
     fn key(self) -> &'static str {
@@ -251,7 +248,6 @@ impl List {
             List::TakesBack => "takes_back",
             List::Filler => "filler",
             List::SomethingElse => "something_else",
-            List::IMeant => "i_meant",
         }
     }
 }

@@ -169,6 +169,8 @@ pub(crate) struct Wish {
     /// Their line may be heard again and say something else: then nobody has agreed to that.
     pub value: Option<Value>,
     pub text: String,
+    /// The ids of what they had said between it and our line by then: all that the answer has seen.
+    pub between: Vec<String>,
 }
 
 /// The id of a wish in the question and in its answer.
