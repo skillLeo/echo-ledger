@@ -151,9 +151,9 @@ function useCatchingUp(store: LineStore, call: CallView): boolean {
 
 /** The middle of the window during and after a call. It is drawn again for a choice of its own, not for all that changes
  *  around it. */
-export const CallLines = memo(function CallLines(props: LinesProps) {
+export const CallLines = memo(function CallLines(props: LinesProps & { /** Left out: the recording goes on. */ isRecorded?: boolean }) {
   const lines = useMemo(() => <Lines {...props} />, [props]);
-  return <Guard of={useCall()} instead={<p className="mdf-notice" role="status">{word("window.crashedOften", props.lang)}</p>}>{lines}</Guard>;
+  return <Guard of={useCall()} instead={<p className="mdf-notice" role="status">{word(props.isRecorded === false ? "window.openForCaptions" : "window.crashedOften", props.lang)}</p>}>{lines}</Guard>;
 });
 
 /** A mistake in one part of the call takes only that part away; the bars stay, and with them the way to close the window.
