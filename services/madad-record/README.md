@@ -102,10 +102,11 @@ answer changes nothing. Without the field (an older relay) the same text as the 
 
 A translation can have every number and every name and still say something else: "40% now and 60% later", "the big one, not the small one".
 `src/facts/order.rs` looks where the things stand: every two numbers of one kind, and what a "not" denies. Only what is known in both
-languages is held against each other (`data/order.json`: "now", "small", "the rest", "visa"), another fact, a name, or a word that sounds
-alike. When it stands at the other number now, both numbers have a mark, whoever wrote it.
+languages is held against each other (`data/order.json`: "now", "small", "the rest"), another fact, a name, or a word that sounds alike.
+When both things stand at the other number now, both numbers have a mark, whoever wrote it. One alone is no swap: "tomorrow" stands at the
+other end of many a right translation. Only a "not" between two numbers counts alone: "15, not 50".
 
-Not caught, because no list has the words for every thing: "500 for the door and 900 for the gate", "the shop, not the warehouse", "Fahad
+Not caught, because no list has the words for every thing: "500 for the door and 900 for the gate", "900 for the visa and 700 for the ticket", "the shop, not the warehouse", "Fahad
 pays Khalid". To ask a second engine about each of those was built and measured on 27 December: in an hour of a test call 38 of 383
 translations from English to Arabic got a new red mark when nobody answered. How much is caught of which is counted in `tests/things_beside_numbers.rs` and `tests/six_ways.rs`.
 

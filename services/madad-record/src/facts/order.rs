@@ -1,7 +1,7 @@
 //! What belongs to what in a line: "60% now and 40% later", "700 for the small one and 900 for the big one", "the paint, not the glue". A
-//! translation can have all its numbers and its "not", and the things in each other's place. Only a word that is known here in both languages
-//! (`data/order.json`), another fact or a name that sounds alike says it, and only a sure one marks: what no list knows ("the door and the
-//! gate") changes places without a mark.
+//! translation can have all its numbers and its "not", and the things in each other's place. Only words that are known here in both languages
+//! (`data/order.json`), other facts and names that sound alike say it, and only when both things stand at the other number now. What no list
+//! knows ("the door and the gate", "the visa and the ticket") changes places without a mark.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
@@ -24,6 +24,8 @@ pub(super) const KINDS: [&str; 9] = ["amount", "number", "percent", "date", "tim
 struct Known {
     rows: HashMap<String, Vec<usize>>,
     weak: Vec<usize>,
+    /// The row of the "not".
+    not: usize,
     joins: HashSet<String>,
     or: HashSet<String>,
     but: HashSet<String>,
@@ -40,6 +42,7 @@ fn known(lang: &str) -> Option<&'static Known> {
             let mut known = Known {
                 rows: HashMap::new(),
                 weak: Vec::new(),
+                not: usize::MAX,
                 joins: list("joins"),
                 or: list("or"),
                 but: list("but"),
@@ -50,6 +53,9 @@ fn known(lang: &str) -> Option<&'static Known> {
             for (row, (name, words)) in own["words"].as_object().into_iter().flatten().enumerate() {
                 if weak.contains(name) {
                     known.weak.push(row);
+                }
+                if name == "not" {
+                    known.not = row;
                 }
                 for word in strings(&words[lang]) {
                     known.rows.entry(fold(&word, lang)).or_default().push(row);
@@ -83,6 +89,7 @@ enum Sign {
     Row(usize),
     /// A row of words that can stand between the two and belong to neither: "Saturday comes before Sunday"
     Weak(usize),
+    Not,
     /// Another fact that stands in both.
     Fact(usize),
     /// "Gate" and "گیٹ"
@@ -104,6 +111,8 @@ impl Sign {
 #[derive(Default)]
 struct Part {
     signs: BTreeSet<Sign>,
+    /// Where each of them stands.
+    places: Vec<(Sign, usize)>,
 }
 
 /// A text with its numbers of one kind.
@@ -162,18 +171,23 @@ impl Side<'_> {
     fn add(&self, k: usize, part: &mut Part, known: &Known) {
         let word = &self.text.words[k];
         let at = (word.start, word.end);
-        if let Some((fact, _)) = self.facts.iter().find(|(_, place)| overlap(*place, at)) {
-            part.signs.insert(Sign::Fact(*fact));
-            return;
-        }
+        let fact = || self.facts.iter().find(|(_, place)| overlap(*place, at));
         let rows = known.rows(&word.word, self.text.lang);
-        if !rows.is_empty() {
-            part.signs.extend(rows.into_iter().map(|row| if known.weak.contains(&row) { Sign::Weak(row) } else { Sign::Row(row) }));
+        let signs: Vec<Sign> = if rows.contains(&known.not) {
+            vec![Sign::Not]
+        } else if let Some((fact, _)) = fact() {
+            vec![Sign::Fact(*fact)]
+        } else if !rows.is_empty() {
+            rows.into_iter().map(|row| if known.weak.contains(&row) { Sign::Weak(row) } else { Sign::Row(row) }).collect()
         } else if self.is_thing(word, known) {
             // السباك is والسباك too, and لخالد is خالد.
             let bare = arabic_prefixes(&word.word).into_iter().filter(|_| self.text.lang == "ar").map(|(_, rest)| rest.to_string());
-            part.signs.extend(bare.map(|rest| sounds(&rest)).chain([sounds(&word.text)]).map(Sign::Sound));
-        }
+            bare.map(|rest| sounds(&rest)).chain([sounds(&word.text)]).map(Sign::Sound).collect()
+        } else {
+            Vec::new()
+        };
+        part.places.extend(signs.iter().map(|sign| (sign.clone(), at.0)));
+        part.signs.extend(signs);
     }
 
     /// "The shop, not the warehouse", "not the shop but the warehouse": what is denied, and what stands beside it. Only where one of the two
@@ -218,6 +232,15 @@ impl Side<'_> {
         parts.iter().all(|part| !part.signs.is_empty()).then_some(parts)
     }
 
+    fn is_between(&self, a: usize, b: usize, at: usize) -> bool {
+        self.numbers[a].min(self.numbers[b]).1 <= at && at < self.numbers[a].max(self.numbers[b]).0
+    }
+
+    /// "500 not 900", "not 500 but 900"
+    fn has_not(&self, a: usize, b: usize, known: &Known) -> bool {
+        self.between(a, b).iter().any(|word| known.nots.contains(&word.word) || known.but.contains(&word.word))
+    }
+
     /// What stands between two of its numbers.
     fn between(&self, a: usize, b: usize) -> &[Token] {
         let (a, b) = (self.numbers[a].min(self.numbers[b]), self.numbers[a].max(self.numbers[b]));
@@ -241,14 +264,34 @@ impl Side<'_> {
     }
 }
 
-/// Two parts of a line, and the two that should be the same in the other text: whether a sure sign stands at the other one now, and none
-/// where it was.
-fn is_turned([x, y]: [&Part; 2], [u, v]: [&Part; 2]) -> bool {
-    let only = |one: &Part, two: &Part, sign: &Sign| one.signs.contains(sign) && !two.signs.contains(sign);
-    let kept = |s: &Sign| (only(x, y, s) && only(u, v, s)) || (only(y, x, s) && only(v, u, s));
-    let crossed = |s: &Sign| (only(x, y, s) && only(v, u, s)) || (only(y, x, s) && only(u, v, s));
-    let sure = || x.signs.iter().chain(&y.signs).filter(|sign| sign.is_sure());
-    sure().any(crossed) && !sure().any(kept)
+/// Two parts of a line beside the two that should be the same in the other text.
+struct Beside<'a> {
+    /// What stood at the first one and stands at the second one now.
+    there: Vec<&'a Sign>,
+    /// What stood at the second one and stands at the first one now.
+    back: Vec<&'a Sign>,
+    /// A sure sign stayed.
+    is_kept: bool,
+}
+
+impl<'a> Beside<'a> {
+    fn new([x, y]: [&'a Part; 2], [u, v]: [&Part; 2]) -> Self {
+        let only = |one: &Part, two: &Part, sign: &Sign| one.signs.contains(sign) && !two.signs.contains(sign);
+        let there = x.signs.iter().filter(|s| only(x, y, s) && only(v, u, s)).collect();
+        let back = y.signs.iter().filter(|s| only(y, x, s) && only(u, v, s)).collect();
+        let is_kept = x.signs.iter().any(|s| s.is_sure() && only(x, y, s) && only(u, v, s)) || y.signs.iter().any(|s| s.is_sure() && only(y, x, s) && only(v, u, s));
+        Self { there, back, is_kept }
+    }
+
+    fn all(&self) -> impl Iterator<Item = &'a Sign> {
+        self.there.iter().chain(&self.back).copied()
+    }
+
+    /// Whether two things have changed places. Each has to stand at the other one now: "today" alone goes to the other end of a sentence in
+    /// many a right translation. What stayed does not count: "now" and "later" are where they were when Khalid and Fahad have changed places.
+    fn is_turned(&self) -> bool {
+        !self.there.is_empty() && !self.back.is_empty() && self.all().any(Sign::is_sure)
+    }
 }
 
 fn side<'a>(text: &'a Text<'a>, numbers: Vec<Span>, facts: Vec<Span>) -> Side<'a> {
@@ -269,7 +312,18 @@ pub(super) fn turned(line: &Text, other: &Text, numbers: &[(Span, Span)], facts:
     let (mine, theirs) = (line.parts(here), other.parts(there));
     let is_open = |a: usize, b: usize| !line.is_one_thing(a, b, here) && !other.is_choice(a, b, there);
     let pairs = (1..numbers.len()).flat_map(|b| (0..b).map(move |a| (a, b)));
-    pairs.filter(|(a, b)| is_open(*a, *b) && is_turned([&mine[*a], &mine[*b]], [&theirs[*a], &theirs[*b]])).collect()
+    let is_turned = |a: usize, b: usize| {
+        let beside = Beside::new([&mine[a], &mine[b]], [&theirs[a], &theirs[b]]);
+        // "Today we need 5 chairs and 3 tables for Khalid": two that stand outside can both go to the other end. One has to stand between.
+        let is_between = |side: &Side, parts: &[Part]| {
+            let is_there = |sign: &Sign| [a, b].iter().any(|n| parts[*n].places.iter().any(|(of, at)| of == sign && side.is_between(a, b, *at)));
+            beside.all().any(is_there)
+        };
+        // "15, not 50": the "not" has nobody who comes back for it. It has to stand between the two, or a "but" does.
+        let is_other_not = || !beside.is_kept && beside.all().any(|sign| *sign == Sign::Not) && (line.has_not(a, b, here) || other.has_not(a, b, there));
+        (beside.is_turned() && is_between(&line, &mine) && is_between(&other, &theirs)) || is_other_not()
+    };
+    pairs.filter(|(a, b)| is_open(*a, *b) && is_turned(*a, *b)).collect()
 }
 
 /// Whether the "not" of "the paint, not the glue" stands at the paint now.
@@ -277,5 +331,5 @@ pub(super) fn is_other_denied(line: &Text, other: &Text, facts: &[(Span, Span)])
     let (Some(here), Some(there)) = (known(line.lang), known(other.lang)) else { return false };
     let (a, b) = two(facts);
     let both = side(line, Vec::new(), a).denied(here, true).zip(side(other, Vec::new(), b).denied(there, false));
-    both.is_some_and(|([x, y], [u, v])| is_turned([&x, &y], [&u, &v]))
+    both.is_some_and(|([x, y], [u, v])| Beside::new([&x, &y], [&u, &v]).is_turned())
 }

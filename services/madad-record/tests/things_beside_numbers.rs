@@ -1,5 +1,5 @@
 //! "60% now and 40% later", "700 for the small one and 900 for the big one", "the paint, not the glue": the numbers of a translation are right
-//! and in their order, and the things have changed places. Where a word is known in both languages (data/order.json) the swap has a mark,
+//! and in their order, and the things have changed places. Where both things are known in both languages (data/order.json) the swap has a mark,
 //! whoever says it. Nothing else has one: no code knows the words for a door, and a mark that is wrong one time in ten is worse than none. How
 //! much is caught stands in `what_no_list_knows_is_not_caught`. All sentences are invented.
 
@@ -120,6 +120,18 @@ const IN_FRONT: [([&str; 3], [&str; 3]); 8] = [
     ),
 ];
 
+/// One of the two is known here, and the other one is not. Alone it proves nothing: it can stand at the other end of a right translation.
+const ONE_KNOWN: [Pair; 2] = [
+    (
+        ["The visa is 900 riyals and the ticket is 700 riyals.", "التأشيرة 900 ريال والتذكرة 700 ريال.", "ویزا 900 ریال اور ٹکٹ 700 ریال کا ہے۔"],
+        ["The ticket is 900 riyals and the visa is 700 riyals.", "التذكرة 900 ريال والتأشيرة 700 ريال.", "ٹکٹ 900 ریال اور ویزا 700 ریال کا ہے۔"],
+    ),
+    (
+        ["Khalid gets 500 riyals and the driver gets 900 riyals.", "خالد له 500 ريال والسواق له 900 ريال.", "خالد کو 500 ریال اور ڈرائیور کو 900 ریال ملیں گے۔"],
+        ["The driver gets 500 riyals and Khalid gets 900 riyals.", "السواق له 500 ريال وخالد له 900 ريال.", "ڈرائیور کو 500 ریال اور خالد کو 900 ریال ملیں گے۔"],
+    ),
+];
+
 /// The first and the last one change places, and the one between them stays. It can be one that is known here, and then it proves nothing
 /// about the other two.
 const THREE: [([&str; 3], [&str; 3]); 3] = [
@@ -218,7 +230,7 @@ fn with_a_mark(rights: &[[&str; 3]]) -> Vec<String> {
 /// Where the code knows the words, two engines with the same mistake do not get through either.
 #[test]
 fn a_known_word_beside_the_other_number_is_marked_whoever_says_it() {
-    let pairs: [Pair; 7] = [
+    let pairs: [Pair; 8] = [
         (PROVEN[0], ["You pay 60% after the delivery and 40% now.", "تدفعون 60% بعد التسليم و40% الحين.", "آپ 60% ڈیلیوری کے بعد دیں گے اور 40% ابھی۔"]),
         (PROVEN[1], ["The big one is 700 riyals and the small one is 900 riyals.", "الكبير سعره 700 ريال والصغير سعره 900 ريال.", "بڑا والا 700 ریال کا ہے اور چھوٹا والا 900 ریال کا ہے۔"]),
         // Another one stands between the two.
@@ -226,14 +238,27 @@ fn a_known_word_beside_the_other_number_is_marked_whoever_says_it() {
             ["The small one is 700 riyals, the door is 300 riyals and the big one is 900 riyals.", "الصغير بـ 700 ريال، الباب بـ 300 ريال والكبير بـ 900 ريال.", "چھوٹا والا 700 ریال، دروازہ 300 ریال اور بڑا والا 900 ریال کا ہے۔"],
             ["The big one is 700 riyals, the door is 300 riyals and the small one is 900 riyals.", "الكبير بـ 700 ريال، الباب بـ 300 ريال والصغير بـ 900 ريال.", "بڑا والا 700 ریال، دروازہ 300 ریال اور چھوٹا والا 900 ریال کا ہے۔"],
         ),
+        // "Now" and "later", Monday and Friday are where they were.
+        (
+            ["Khalid pays 500 riyals now and Fahad pays 900 riyals later.", "خالد يدفع 500 ريال الحين وفهد يدفع 900 ريال بعدين.", "خالد ابھی 500 ریال دیں گے اور فہد بعد میں 900 ریال دیں گے۔"],
+            ["Fahad pays 500 riyals now and Khalid pays 900 riyals later.", "فهد يدفع 500 ريال الحين وخالد يدفع 900 ريال بعدين.", "فہد ابھی 500 ریال دیں گے اور خالد بعد میں 900 ریال دیں گے۔"],
+        ),
+        (
+            [
+                "The small one is 700 riyals on Monday and the big one is 900 riyals on Friday.",
+                "الصغير بـ 700 ريال يوم الاثنين والكبير بـ 900 ريال يوم الجمعة.",
+                "چھوٹا والا پیر کو 700 ریال کا ہے اور بڑا والا جمعے کو 900 ریال کا ہے۔",
+            ],
+            [
+                "The big one is 700 riyals on Monday and the small one is 900 riyals on Friday.",
+                "الكبير بـ 700 ريال يوم الاثنين والصغير بـ 900 ريال يوم الجمعة.",
+                "بڑا والا پیر کو 700 ریال کا ہے اور چھوٹا والا جمعے کو 900 ریال کا ہے۔",
+            ],
+        ),
         // A name is known too.
         (
             ["Khalid gets 500 riyals and Fahad gets 900 riyals.", "خالد له 500 ريال وفهد له 900 ريال.", "خالد کو 500 ریال اور فہد کو 900 ریال ملیں گے۔"],
             ["Fahad gets 500 riyals and Khalid gets 900 riyals.", "فهد له 500 ريال وخالد له 900 ريال.", "فہد کو 500 ریال اور خالد کو 900 ریال ملیں گے۔"],
-        ),
-        (
-            ["The visa is 900 riyals and the ticket is 700 riyals.", "التأشيرة 900 ريال والتذكرة 700 ريال.", "ویزا 900 ریال اور ٹکٹ 700 ریال کا ہے۔"],
-            ["The ticket is 900 riyals and the visa is 700 riyals.", "التذكرة 900 ريال والتأشيرة 700 ريال.", "ٹکٹ 900 ریال اور ویزا 700 ریال کا ہے۔"],
         ),
         (
             ["We want the small one, not the big one.", "نبغى الصغير، مو الكبير.", "ہمیں چھوٹا والا چاہیے، بڑا والا نہیں۔"],
@@ -263,12 +288,46 @@ const NO_SWAP: [[&str; 3]; 6] = [
     ["Khalid pays 60% now and 40% after the delivery.", "60% الحين و40% بعد التسليم يدفعها خالد.", "60% ابھی اور 40% ڈیلیوری کے بعد خالد دیں گے۔"],
 ];
 
+/// Right translations in which one known word, or one at each end of the sentence, stands at the other number: nothing has changed places.
+const MOVED: [[&str; 3]; 14] = [
+    ["We need 5 chairs and 3 tables today.", "اليوم نحتاج 5 كراسي و3 طاولات.", "آج ہمیں 5 کرسیاں اور 3 میزیں چاہئیں۔"],
+    ["We pay 500 riyals for the door and 900 riyals for the gate tomorrow.", "بكرة ندفع 500 ريال للباب و900 ريال للبوابة.", "کل ہم دروازے کے لیے 500 ریال اور گیٹ کے لیے 900 ریال دیں گے۔"],
+    ["3 trucks and 8 workers are coming on Monday.", "يوم الاثنين تجي 3 شاحنات و8 عمال.", "پیر کو 3 ٹرک اور 8 مزدور آ رہے ہیں۔"],
+    ["The shop is not open on Friday and Saturday.", "المحل مو فاتح يوم الجمعة والسبت.", "دکان جمعہ اور ہفتے کو کھلی نہیں ہے۔"],
+    ["We do not work on Friday and Saturday.", "ما نشتغل يوم الجمعة والسبت.", "ہم جمعہ اور ہفتے کو کام نہیں کرتے۔"],
+    ["Khalid needs 5 chairs and 3 tables.", "نحتاج 5 كراسي و3 طاولات لخالد.", "خالد کو 5 کرسیاں اور 3 میزیں چاہئیں۔"],
+    ["We pay 500 riyals for the door and 900 riyals for the gate in cash.", "كاش ندفع 500 ريال للباب و900 ريال للبوابة.", "ہم نقد دروازے کے لیے 500 ریال اور گیٹ کے لیے 900 ریال دیں گے۔"],
+    ["Every month we pay 500 riyals for water and 900 riyals for power.", "ندفع 500 ريال للماء و900 ريال للكهرباء كل شهر.", "ہم ہر مہینے پانی کے 500 ریال اور بجلی کے 900 ریال دیتے ہیں۔"],
+    ["Today we need 5 chairs and 3 tables for Khalid.", "نحتاج لخالد 5 كراسي و3 طاولات اليوم.", "خالد کے لیے 5 کرسیاں اور 3 میزیں آج چاہئیں۔"],
+    ["Send the invoice, not the contract to Khalid.", "أرسل لخالد الفاتورة، مو العقد.", "خالد کو انوائس بھیجیں، معاہدہ نہیں۔"],
+    ["Today we want the paint, not the glue.", "نبغى الدهان، مو الصمغ اليوم.", "ہمیں آج رنگ چاہیے، گوند نہیں۔"],
+    ["It went from 900 riyals last month to 500 riyals.", "نزل الشهر الماضي من 900 ريال إلى 500 ريال.", "پچھلے مہینے یہ 900 ریال سے 500 ریال ہو گیا۔"],
+    // In these two the numbers themselves stand in another order: an older check marks that where it sees it, and this one adds nothing.
+    ["We need 3 big tables for 8 people.", "نحتاج 3 طاولات كبيرة لـ 8 أشخاص.", "ہمیں 8 لوگوں کے لیے 3 بڑی میزیں چاہئیں۔"],
+    ["The visa for 2 people takes 5 days.", "تاخذ التأشيرة 5 أيام لشخصين.", "2 لوگوں کے ویزے میں 5 دن لگتے ہیں۔"],
+];
+
+/// Ear 1 is right. Nobody else is asked about it, so no other engine can put a swap in its place without a mark.
+#[test]
+fn a_word_that_moves_alone_marks_nothing_and_no_swap_takes_the_place_of_a_right_one() {
+    let mut bad = with_a_mark(&MOVED[..12]);
+    assert_eq!(with_a_mark(&MOVED[12..]).len(), 8, "as before");
+    let turned = ["We pay 500 riyals for the gate and 900 riyals for the door tomorrow.", "ندفع 500 ريال للبوابة و900 ريال للباب بكرة.", "ہم گیٹ کے لیے 500 ریال اور دروازے کے لیے 900 ریال کل دیں گے۔"];
+    for (from, to) in ways() {
+        let call = play(LANGS[from], LANGS[to], MOVED[1][from], MOVED[1][to], Some(turned[to]));
+        if !is_marked(call.now()) && call.now()["translation"]["text"] != MOVED[1][to] {
+            bad.push(format!("{}-{} the right one is gone: {}", LANGS[from], LANGS[to], call.now()["translation"]["text"]));
+        }
+    }
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
+}
+
 /// No mark when a second engine is right too, and where the line has no "not" to prove, nobody is even asked.
 #[test]
 fn a_right_translation_has_no_mark_and_nobody_is_asked_about_the_places() {
     let of = |pairs: &[Pair<'static>]| pairs.iter().map(|(right, _)| *right).collect::<Vec<_>>();
     let with_nots = [of(&NOT_THAT_ONE), of(&DENIED), of(&IN_FRONT[5..]), NO_SWAP[2..3].to_vec()].concat();
-    let others = [PROVEN.to_vec(), NO_SWAP[..2].to_vec(), NO_SWAP[3..].to_vec(), of(&OPEN), of(&PEOPLE), of(&IN_FRONT[..5]), of(&THREE)].concat();
+    let others = [PROVEN.to_vec(), NO_SWAP[..2].to_vec(), NO_SWAP[3..].to_vec(), of(&OPEN), of(&PEOPLE), of(&IN_FRONT[..5]), of(&THREE), of(&ONE_KNOWN)].concat();
     let mut bad = Vec::new();
     for (n, right) in others.iter().chain(&with_nots).enumerate() {
         for (from, to) in ways() {
@@ -283,19 +342,23 @@ fn a_right_translation_has_no_mark_and_nobody_is_asked_about_the_places() {
 }
 
 /// A limit, written down: these swaps have no mark when nobody answers. The eight of "not" and "in front" are lines from Urdu whose "not" nobody
-/// can prove: they have the mark also when they are right. The two of three are the ticket, which is "ٹکٹ" in Urdu. When one of these numbers
-/// grows, something is caught that was not; it must not shrink.
+/// can prove: they have the mark also when they are right. When one of these numbers grows, something is caught that was not; it must not
+/// shrink.
 #[test]
 fn what_no_list_knows_is_not_caught() {
-    let mut found = Vec::new();
-    for (what, pairs) in [("two numbers", &OPEN[..]), ("not", &DENIED), ("giver and taker", &PEOPLE), ("a known word in front", &IN_FRONT), ("the first and the last of three", &THREE)] {
-        for (from, to) in ways() {
-            let caught = pairs.iter().filter(|(right, turned)| is_marked(play(LANGS[from], LANGS[to], right[from], turned[to], None).now())).count();
-            println!("{what} {}-{}: {caught} of {}", LANGS[from], LANGS[to], pairs.len());
-            found.push((what, caught));
-        }
-    }
-    let of = |name: &str| found.iter().filter(|(what, _)| *what == name).map(|(_, caught)| caught).sum::<usize>();
-    let all: Vec<usize> = ["two numbers", "not", "giver and taker", "a known word in front", "the first and the last of three"].map(of).to_vec();
-    assert_eq!(all, [0, 2, 0, 6, 2], "of 36, 18, 12, 48 and 18");
+    let groups: [(&str, &[Pair]); 6] = [
+        ("two numbers", &OPEN),
+        ("one of the two is known", &ONE_KNOWN),
+        ("not", &DENIED),
+        ("giver and taker", &PEOPLE),
+        ("a known word in front", &IN_FRONT),
+        ("the first and the last of three", &THREE),
+    ];
+    let count = |(what, pairs): &(&str, &[Pair])| {
+        let caught = |(from, to): (usize, usize)| pairs.iter().filter(|(right, turned)| is_marked(play(LANGS[from], LANGS[to], right[from], turned[to], None).now())).count();
+        let all: Vec<usize> = ways().map(caught).collect();
+        println!("{what}: {all:?} of {} each, en-ar en-ur ar-en ar-ur ur-en ur-ar", pairs.len());
+        all.iter().sum::<usize>()
+    };
+    assert_eq!(groups.each_ref().map(count), [0, 0, 2, 0, 6, 0], "of 36, 12, 18, 12, 48 and 18");
 }
