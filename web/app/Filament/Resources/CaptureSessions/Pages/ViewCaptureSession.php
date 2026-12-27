@@ -312,10 +312,11 @@ class ViewCaptureSession extends ViewRecord
         }
         // For a client's recording, the words changed are offered as a rule for that client (as the apps do).
         $client = $this->session()->client;
-        $learn = $client === null ? [] : array_map(
-            fn (array $rule): array => $rule + ['client_name' => $client->name],
-            TranscriptEditor::learnable($before, [$index => TranscriptEditor::cleanText($text)], TextReplacements::rules($client->replacements)),
-        );
+        $learn = $client === null ? [] : TranscriptEditor::learnable($before, [$index => TranscriptEditor::cleanText($text)], TextReplacements::rules($client->replacements));
+        if ($client !== null && PlaceNames::isNew()) {
+            $learn = app(RememberedNames::class)->offered($client, $learn);
+        }
+        $learn = array_map(fn (array $rule): array => $rule + ['client_name' => $client?->name], $learn);
 
         // Otherwise, as the apps: the new names and numbers the edit brought in, offered for the vocabulary it can go to.
         $vocab = ConsoleV2::library() && $learn === [] && $this->vocabularyTarget() !== false
@@ -397,10 +398,9 @@ class ViewCaptureSession extends ViewRecord
         if (NumberWords::changedBy($rule[0]['from'], $rule[0]['to'])) {
             return ['error' => __('A number, a date or a time is right in that line only, so it cannot be a rule.')];
         }
-        $client->update(['replacements' => TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)])]);
+        // Madad: the name also goes to the person's own words, so the next call hears it right.
+        $isFull = app(RememberedNames::class)->learn($client, $rule[0], PlaceNames::isNew() && $this->vocabularyTarget() instanceof Client) === RememberedNames::FULL;
         if (PlaceNames::isNew()) {
-            // Madad: the name also goes to the person's own words, so the next call hears it right.
-            $isFull = $this->vocabularyTarget() instanceof Client && app(RememberedNames::class)->put($client, $rule[0]['to']) === RememberedNames::FULL;
             $said = Notification::make()->url(ClientResource::getUrl('edit', ['record' => $client]));
             ($isFull ? $said->title(__('“:to” is written from now on. The word list of :project is full, so a live call may still get it wrong.', ['to' => $rule[0]['to'], 'project' => $client->name]))->warning()
                 : $said->title(__('“:term” is remembered for :project', ['term' => $rule[0]['to'], 'project' => $client->name]))->success())->send();

@@ -581,12 +581,13 @@ final class ProjectFacts
      *
      * @param  string  $text  what the person typed
      * @param  array<string, mixed>|null  $value  what the number reader found in it
+     * @param  bool  $byAnother  somebody else may do it by now: then it is nobody's promise (Correction::isOnlyDayOrNumber)
      * @return string|null the id of the new fact; null when it is too late, and nothing changed: another correction was
      *                     there before, or the proof does not open now
      */
-    public function fix(string $factId, string $text, ?array $value = null, ?string $language = null, ?string $reader = null): ?string
+    public function fix(string $factId, string $text, ?array $value = null, ?string $language = null, ?string $reader = null, bool $byAnother = false): ?string
     {
-        return $this->saving(function () use ($factId, $text, $value, $language, $reader): ?string {
+        return $this->saving(function () use ($factId, $text, $value, $language, $reader, $byAnother): ?string {
             $old = $this->asked($factId);
             if ($old === null) {
                 // The same button pressed twice is one correction.
@@ -602,7 +603,7 @@ final class ProjectFacts
             $other = $old->proof_state === 'changed' ? $this->besides($old, $value) : null;
             $waits = $other !== null && ($other->status === 'agreed' || $this->isAnswered($other));
             // Nobody said yes to the number they typed, so beside a deal it is only what was offered.
-            $new = $this->ownEntry($old, $this->saidYes($old) ? ($waits ? 'offered' : 'agreed') : $old->status, ['quote' => $text, 'value' => $value, 'language' => $language, 'reader' => $reader, 'proof_state' => $waits ? 'changed' : 'ok']);
+            $new = $this->ownEntry($old, $this->saidYes($old) ? ($waits ? 'offered' : 'agreed') : $old->status, ['quote' => $text, 'value' => $value, 'language' => $language, 'reader' => $reader, 'proof_state' => $waits ? 'changed' : 'ok', ...($byAnother ? ['said_by' => null] : [])]);
             $old->update(['verdict' => 'fixed', 'confirmed_at' => now(), 'replaced_at' => $old->replaced_at ?? now(), 'replaced_by' => $new->id, 'proof_state' => 'ok']);
             $waits ?: $other?->update(['proof_state' => 'changed']);
             $this->settle($new);
@@ -736,11 +737,11 @@ final class ProjectFacts
     /**
      * What the person says themselves, about the same thing as [$of], of the same moment and from the same call or paper.
      *
-     * @param  array<string, mixed>  $words  quote, value, language and reader
+     * @param  array<string, mixed>  $words  quote, value, language and reader; and said_by when it is not the one of [$of]
      */
     private function ownEntry(ClientFact $of, string $status, array $words): ClientFact
     {
-        return ClientFact::query()->create([...$words, ...$of->only(['topic_id', 'kind', 'said_by', 'happened_at', 'capture_session_id', 'client_file_id']), ...$this->keys(), 'status' => $status,
+        return ClientFact::query()->create([...$of->only(['said_by']), ...$words, ...$of->only(['topic_id', 'kind', 'happened_at', 'capture_session_id', 'client_file_id']), ...$this->keys(), 'status' => $status,
             'closed_by' => $status === 'agreed' ? 'user' : null, 'source_type' => 'user', 'made_by' => 'user', 'confirmed_at' => now()]);
     }
 
