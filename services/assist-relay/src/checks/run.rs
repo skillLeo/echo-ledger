@@ -58,7 +58,7 @@ use crate::provider::anthropic;
 /// screen (27 December 2026), and after the other presses nothing happened. `false`: nobody is asked and nothing is paid. The window has
 /// the same switch (HELP_ME, desktop/src/madad/strip/actions.tsx). The sentences at cards and what our user asks in words do not go by
 /// it. Everything behind it stays and is tested ([`Kit::with_help_me`]). Only a build with MADAD_ALL_ON has it: the owner's own trial.
-const HELP_ME: bool = option_env!("MADAD_ALL_ON").is_some();
+const HELP_ME: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 /// The newest ends of cards and sentences that a new connection is told again.
 const MOST_GONE: usize = 64;
 /// A command that comes a second time counts once, while it is among the newest.
