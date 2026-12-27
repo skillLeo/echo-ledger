@@ -25,6 +25,8 @@
 // hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
 // --light yes: nothing looks into the app while it records, neither vmmap nor lsof: both can hold it still for a moment. Its memory is then
 // what ps says of it.
+// --question own: the app was never allowed anything, so macOS asks the person at its first recording. --question other: macOS asks about
+// another program at that moment. Nobody answers for a while, and then somebody says yes: startBehind() says what has to happen.
 // --app-env NAME=VALUE: the app starts with it (a pretended fault that only EchoLedger Test knows).
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -34,7 +36,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allow } from "./madad-real-window/permissions-mac.mjs";
-import { whereItStands } from "./madad-real-window/tap-look.mjs";
+import { makeTapLook, opened, questions, sayYes as allowIt, whereItStands } from "./madad-real-window/tap-look.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { minutes: "60", warmup: "10", "app-growth-mb": "48", "webview-growth-mb": "96", "file-growth": "300", "length-tolerance-s": "10", calls: "1", "call-seconds": "20" };
@@ -221,6 +223,82 @@ async function start() {
   return null;
 }
 
+/** What the app wrote so far of recordings that did not begin. */
+const refusals = () => (existsSync(appErr) ? readFileSync(appErr, "utf8").split("\n").filter((line) => line.includes("did not start:")) : []);
+
+/** One press for a recording, and "Everybody said yes" where the call window asks for that. */
+async function press() {
+  if (sayYes() === "pressed") return;
+  const asked = waitsForYes();
+  pressShortcut();
+  for (let waited = 0; waited < 10_000 && !(waitsForYes() > asked && sayYes() === "pressed"); waited += 500) await sleep(500);
+}
+
+/**
+ * The first recording while a question of macOS stands on the screen. What was seen goes into `facts.question`, and verdict.mjs, `question`,
+ * judges it. The recording's folder, when one began by itself; null: it has to be started like any other.
+ */
+async function startBehind(kind) {
+  const found = { kind, stands: 0, looks: 0, silent: 0, slowest: 0, told: [], began: null, yes: [], after: null };
+  facts.question = found;
+  const before = new Set(recordings());
+  const fresh = () => recordings().find((name) => !before.has(name) && existsSync(join(recordingsDir, name, "mic.wav")));
+  /** Looks for `long` whether the app still answers: one whose main thread waits for the sound lists no windows. */
+  const watch = async (long, until = () => false) => {
+    const from = Date.now();
+    while (Date.now() - from < long && alive() && !until()) {
+      const at = Date.now();
+      const said = spawnSync("osascript", ["-e", `tell application "System Events" to count windows of (first process whose unix id is ${appPid})`], { timeout: 15_000 });
+      found.looks += 1;
+      if (said.status !== 0) found.silent += 1;
+      found.slowest = Math.max(found.slowest, Date.now() - at);
+      found.stands = Math.max(found.stands, questions());
+      if (found.began === null && fresh()) found.began = at - pressedAt;
+      await sleep(500);
+    }
+    return Date.now() - from;
+  };
+  let pressedAt = Date.now();
+  let asks = null;
+  if (kind === "other") {
+    const none = join(work, "no-orders.txt");
+    writeFileSync(none, "");
+    asks = opened(makeTapLook(work, { allowed: false, name: "TapAsks" }).app, [none, "900", "app"], join(out, "asks.jsonl"), () => {});
+    await watch(8_000);
+    if (!found.stands) { asks.end(); return null; }
+    // Two presses: the second one must not hang behind the first.
+    for (let i = 0; i < 2 && found.began === null; i += 1) {
+      const told = refusals().length;
+      await press();
+      pressedAt = Date.now();
+      await watch(30_000, () => refusals().length > told || Boolean(fresh()));
+      if (refusals().length > told) found.told.push({ after: Date.now() - pressedAt, words: refusals().at(-1).replace(/^.*did not start: /, "") });
+    }
+    whereItStands(join(out, "question"), [appPid]);
+    found.yes.push(allowIt());
+    await sleep(5_000);
+    asks.end();
+    return found.began === null ? null : join(recordingsDir, fresh());
+  }
+  await press();
+  pressedAt = Date.now();
+  let answeredAt = 0;
+  // One for the microphone and one for the computer's sound. Each waits for twenty seconds.
+  for (let i = 0; i < 3; i += 1) {
+    await watch(i ? 8_000 : 15_000, () => questions() > 0);
+    if (!questions()) break;
+    await watch(20_000);
+    found.yes.push(allowIt());
+    answeredAt = Date.now();
+    await sleep(1_000);
+  }
+  whereItStands(join(out, "question"), [appPid]);
+  await watch(15_000, () => Boolean(fresh()));
+  found.told = refusals().map((line) => ({ words: line.replace(/^.*did not start: /, "") }));
+  if (fresh()) found.after = Math.max(0, Date.now() - answeredAt);
+  return fresh() ? join(recordingsDir, fresh()) : null;
+}
+
 let server = null;
 let player = null;
 let keychainsBefore = [];
@@ -244,8 +322,11 @@ try {
   if (!requirement) throw new Error("The app has no designated requirement (codesign -d -r-).");
   const blob = join(work, "requirement.bin");
   run("csreq", ["-r-", "-b", blob], { input: requirement, stdio: ["pipe", "pipe", "pipe"] });
-  allow(identifier, readFileSync(blob).toString("hex"));
-  say(`Permissions written for ${identifier} (${requirement.slice(0, 80)}…): microphone, system audio.`);
+  if (options.question === "own") say(`No permission is written for ${identifier}: macOS asks for it.`);
+  else {
+    allow(identifier, readFileSync(blob).toString("hex"));
+    say(`Permissions written for ${identifier} (${requirement.slice(0, 80)}…): microphone, system audio.`);
+  }
 
   // ---- The stand-in server and the signed-in device ---------------------------------------------------------------------
   const token = randomBytes(24).toString("hex");
@@ -328,7 +409,7 @@ try {
   }
 
   const already = sent().length;
-  const folder = await start();
+  const folder = (options.question ? await startBehind(options.question) : null) ?? (await start());
   const startedAt = Date.now();
   if (!folder) throw new Error(`No recording started. The app said: ${tryRun("tail", ["-15", appErr]).split("\n").join(" | ")}`);
   await sleep(2000);

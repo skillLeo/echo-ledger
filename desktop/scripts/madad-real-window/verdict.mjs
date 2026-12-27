@@ -984,6 +984,41 @@ export function call({ summary, seen, done, startedAt, endedAt }, { words, expec
   return passed(`${words}; the window stood all ${during.length} times it was looked for`);
 }
 
+/** So long the app may take to say that nothing is recorded: one opening with the computer's sound and one without, 5 s each, and a look at them. */
+const TOLD_IN = 15_000;
+/** After the yes the recording begins by itself. macOS needs a moment for it, and the second opening too. */
+const BEGINS_IN = 12_000;
+/** To list a program's windows takes a script about a second on a full machine. Whoever stands still does not answer at all. */
+const ANSWERS_IN = 6_000;
+const inSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
+/**
+ * The first recording while a question of macOS stands on the screen (soak-mac.mjs, `startBehind`): `own` is about the app, `other` about another
+ * program. That the recording itself was whole is `call`'s to say.
+ */
+export function question(found) {
+  if (!found) return unmeasured("the recording's own script never came to the question");
+  const { kind, stands, looks, silent, slowest, told, began, yes, after } = found;
+  if (!stands) return unmeasured("macOS asked nothing");
+  if (!looks) return unmeasured("nobody looked whether the app went on");
+  if (silent) return failed(`the app stood still behind the question: it did not answer ${silent} of ${looks} times`);
+  if (slowest > ANSWERS_IN) return failed(`the app stood still behind the question for up to ${inSeconds(slowest)}`);
+  const unanswered = yes.find((one) => one !== "pressed yes");
+  if (!yes.length || unanswered !== undefined) return unmeasured(`the question could not be answered: ${unanswered || "no yes was pressed"}`);
+  const went = `the app went on behind macOS's question (${looks} looks, the slowest ${inSeconds(slowest)})`;
+  if (kind === "own") {
+    if (told.length) return failed(`the app gave up while its own question stood: ${told[0].words}`);
+    if (after === null) return failed("no recording began by itself after the yes");
+    if (after > BEGINS_IN) return failed(`the recording began only ${inSeconds(after)} after the yes`);
+    return passed(`${went}, and the recording began by itself ${inSeconds(after)} after the last of ${yes.length} answers`);
+  }
+  if (began !== null) return began > TOLD_IN ? failed(`the recording began only ${inSeconds(began)} after the press`) : passed(`${went}, and it recorded what it could ${inSeconds(began)} after the press`);
+  if (told.length < 2) return failed(`${told.length} of 2 presses were told that nothing is recorded, within half a minute each`);
+  const late = told.find((one) => one.after > TOLD_IN);
+  if (late) return failed(`that nothing is recorded was told only ${inSeconds(late.after)} after the press`);
+  return passed(`${went}; both presses were told after ${told.map((one) => inSeconds(one.after)).join(" and ")}: ${told[0].words}`);
+}
+
 /** In each of many calls the window has this long to come. From then on it stands until the call is nearly over. */
 const COMES_IN = 10_000;
 const NEARLY_OVER = 5_000;

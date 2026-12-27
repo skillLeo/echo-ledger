@@ -32,6 +32,20 @@ export function makeTapLook(out, { allowed, name = "TapLook" }) {
   return { app, program };
 }
 
+const attempt = (file, args) => { try { return run(file, args); } catch { return ""; } };
+/** How many questions of macOS about a permission stand on the screen. */
+export const questions = () => Number(attempt("osascript", ["-e", 'tell application "System Events" to count windows of process "UserNotificationCenter"'])) || 0;
+/** Presses yes in macOS's own question about a permission, as a person does. What it could press, when it found no yes. */
+export const sayYes = () => attempt("osascript", ["-l", "JavaScript", "-e", `
+  const env = (name) => $.NSProcessInfo.processInfo.environment.objectForKey(name).js;
+  if (env("GITHUB_ACTIONS") !== "true" || env("RUNNER_ENVIRONMENT") !== "github-hosted") throw new Error("This answers a question of macOS: on a machine of GitHub's only.");
+  const asks = Application("System Events").processes.whose({ name: "UserNotificationCenter" })[0];
+  const inside = (of, deep) => { let all = []; try { all = of.uiElements(); } catch (gone) { return []; } return all.flatMap((one) => [one, ...(deep ? inside(one, deep - 1) : [])]); };
+  const buttons = asks.windows().flatMap((window) => inside(window, 8)).filter((one) => { try { return one.role() === "AXButton"; } catch (gone) { return false; } });
+  const yes = buttons.find((button) => ["Allow", "OK"].includes(button.name()));
+  if (yes) yes.click();
+  yes ? "pressed " + "yes" : "no yes among: " + buttons.map((button) => button.name()).join(", ");`]);
+
 /** Where programs stand that do not go on, which windows are open, and what macOS's permission and sound services said: `<place>-*.txt`. Only on
  *  a machine of GitHub's: on a person's own Mac nobody reads that. */
 export function whereItStands(place, pids) {

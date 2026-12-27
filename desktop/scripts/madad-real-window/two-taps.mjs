@@ -9,7 +9,7 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sleep } from "./smoke.mjs";
-import { makeTapLook, opened, whereItStands } from "./tap-look.mjs";
+import { makeTapLook, opened, sayYes, whereItStands } from "./tap-look.mjs";
 import { openings } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -55,14 +55,6 @@ function opening(what, app, name, args) {
 const steady = (app, said) => opened(app, [none, "900", "app"], join(out, said), (line) => { if (line.opened || line.error || line.sizes?.length) seen.set(said, { ...seen.get(said), ...line }); });
 const seen = new Map();
 const windows = () => attempt("osascript", ["-e", 'tell application "System Events" to get {name, name of windows} of (every process whose (count of windows) > 0)']);
-/** Presses yes in macOS's own question about a permission, as a person does. What it could press, when it found no yes. */
-const sayYes = () => attempt("osascript", ["-l", "JavaScript", "-e", `
-  const asks = Application("System Events").processes.whose({ name: "UserNotificationCenter" })[0];
-  const inside = (of, deep) => { let all = []; try { all = of.uiElements(); } catch (gone) { return []; } return all.flatMap((one) => [one, ...(deep ? inside(one, deep - 1) : [])]); };
-  const buttons = asks.windows().flatMap((window) => inside(window, 8)).filter((one) => { try { return one.role() === "AXButton"; } catch (gone) { return false; } });
-  const yes = buttons.find((button) => ["Allow", "OK"].includes(button.name()));
-  if (yes) yes.click();
-  yes ? "pressed " + "yes" : "no yes among: " + buttons.map((button) => button.name()).join(", ");`]);
 /**
  * One program opens the sound without a permission, so macOS asks and waits. Then one that has its permissions opens three times. When it
  * hangs, `then` is done some time later: the asking program ends, or the question gets its answer.

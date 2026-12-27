@@ -24,6 +24,11 @@
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - person   somebody is picked in the call window before "Everybody said yes": the live captions are asked for with that person,
 //            so that they know the names that were corrected for them. On a Mac only
+// - asked    only when it is asked for, on a Mac, and before any other: the app was never allowed anything. macOS asks at the first
+//            recording, for the microphone and for the computer's sound, and nobody answers for twenty seconds each time. The app goes on
+//            meanwhile, says nothing wrong, and the recording begins by itself after the yes
+// - behind   the same moment, and the question is about another program: while it stands, no program can open the sound. The app says so
+//            within fifteen seconds, at each press, and records as ever once somebody answered
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute. Both
 //            sides hear the same voice, so whatever only one of the two files has is missing in the other
 // - clean    the same, and this test does not look into the app: its memory was measured every minute, which holds it still for a moment,
@@ -47,7 +52,7 @@ import { promisify } from "node:util";
 import { answer, now, sleep } from "./smoke.mjs";
 import { heardForPerson, rowsOf } from "./person.mjs";
 import { makeTapLook, opened } from "./tap-look.mjs";
-import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, missedBeside, oneSided, places, pressedInside, processor, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, missedBeside, oneSided, places, pressedInside, processor, question, worse } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -494,6 +499,8 @@ const tests = {
     ]
   },
   person: { minutes: 2, words: "somebody was picked before the yes", captions: true, person: "Nova Clinics", events: [] },
+  asked: { minutes: 2, words: "it recorded after the yes", question: "own", events: [] },
+  behind: { minutes: 2, words: "it recorded after the yes", question: "other", events: [] },
   long: hours(false),
   clean: hours(false, true),
   pair: hours(true, true),
@@ -538,11 +545,12 @@ async function record(name, built = NEW, kept = name) {
   // The app for people takes its captions another way than the stand-in gives them.
   const test = isToday && name !== "processor" ? { ...tests[name], captions: false } : tests[name];
   if (test.person && !mac) return { result: "not measured", words: "nothing presses the list of people on Windows yet" };
+  if (test.question && !mac) return { result: "not measured", words: "only macOS asks" };
   const folder = join(out, kept);
   // What takes a while is done before anything runs.
   test.before?.();
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.light ? ["--light", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : []), ...(test.person ? ["--person", test.person] : [])])
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.light ? ["--light", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : []), ...(test.person ? ["--person", test.person] : []), ...(test.question ? ["--question", test.question] : [])])
     : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : []), ...(test.steady ? ["-Steady", "-AppPriority", load.app] : [])]);
   const seen = [];
   const done = [];
@@ -634,6 +642,7 @@ async function record(name, built = NEW, kept = name) {
     try { result.words += `; ${test.more(folder)}`; } catch (error) { Object.assign(result, { result: "not measured", words: `${result.words}; its sound could not be read: ${error.message}` }); }
   }
   if (test.both) Object.assign(result, worse(result, compared(name)));
+  if (test.question) Object.assign(result, worse(question(summary?.question), result));
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
   return { ...result, heard, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }

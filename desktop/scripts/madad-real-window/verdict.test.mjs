@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, question, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -1152,6 +1152,23 @@ test("every answer of the Windows tools is one that can be read", () => {
   const framework = (form, ...values) => form.replaceAll(/\{\{|\{(\d):((?:[^}]|\}\})*)\}|\}\}/g, (found, i, how) => (i === undefined ? found[0] : /^F\d$/.test(how) ? values[i].toFixed(how[1]) : how.replaceAll("}}", "}")));
   assert.deepEqual(answer(framework(memory, 68.72, 12.3)), { app: 68.7, page: 12.3 });
   assert.equal(framework('{{"app":{0:F1},"page":{1:F1}}}', 68.72, 12.3), '{"app":68.7,"page":F1}', "as it was measured on Windows 11");
+});
+
+test("a question of macOS: the app goes on, says what is, and records after the yes", () => {
+  const words = "Nothing is recorded: this computer did not open its sound.";
+  const other = { kind: "other", stands: 1, looks: 40, silent: 0, slowest: 900, told: [{ after: 10_400, words }, { after: 10_200, words }], began: null, yes: ["pressed yes"], after: null };
+  const own = { ...other, kind: "own", told: [], yes: ["pressed yes", "pressed yes"], after: 1_500 };
+  assert.deepEqual([other, own].map((found) => question(found).result), ["passed", "passed"]);
+  assert.match(question(other).words, /told after 10\.4 s and 10\.2 s: Nothing is recorded/);
+  // Nothing was seen: no result.
+  for (const found of [undefined, { ...other, stands: 0 }, { ...own, looks: 0 }, { ...own, yes: [] }, { ...own, yes: ["pressed yes", "no yes among: Deny"] }]) assert.equal(question(found).result, "not measured");
+  // Whoever stands still, whichever question it is.
+  for (const found of [other, own]) for (const still of [{ silent: 1 }, { slowest: 6_500 }]) assert.match(question({ ...found, ...still }).words, /^the app stood still behind the question/);
+  // Another program's question: told each time, and in time. One that records its microphone meanwhile is right too.
+  for (const told of [[], other.told.slice(1), [other.told[0], { after: 15_100, words }]]) assert.equal(question({ ...other, told }).result, "FAILED");
+  assert.deepEqual([5_200, 15_100].map((began) => question({ ...other, told: [], began }).result), ["passed", "FAILED"]);
+  // Its own question: never given up, and no second press.
+  for (const wrong of [{ told: [{ words }] }, { after: null }, { after: 12_100 }]) assert.equal(question({ ...own, ...wrong }).result, "FAILED");
 });
 
 test("which tests a run makes: by hand, else as build.txt says, else the usual ones", here, () => {
