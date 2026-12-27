@@ -72,13 +72,13 @@ final class AgreedGate
 
     /**
      * The yes closes the deal and is for this day, or, when a weak one is enough, says the day again: "If we start on the first …"
-     * – "The first. Okay, good." But "the shop opened on the sixteenth" – "the sixteenth, okay" agrees to nothing.
+     * – "The first. Okay, good."
      */
-    public static function isForDay(Span $yes, Offer $offer, bool $mustBeNamed): bool
+    public static function isForDay(Span $yes, Offer $offer, bool $mayBeWeak): bool
     {
         $answer = new Answer($yes->line->text, $yes->line->lang(), $offer, [$yes->from, $yes->to]);
 
-        return $mustBeNamed ? $answer->isNamed() : $answer->isStrong();
+        return $mayBeWeak ? $answer->isNamed() : $answer->isStrong();
     }
 
     /** The same offer where [$line] says its value again, and does not turn it down, look back at it or make it depend on something. */

@@ -7,7 +7,6 @@ namespace App\Services\Madad\Facts;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
-use App\Services\Madad\KeyFacts\Token;
 use Illuminate\Support\Carbon;
 
 /**
@@ -177,7 +176,7 @@ final class Gates
     {
         $says = array_filter($between, static fn (Line $line): bool => ! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'links', 'thanks', 'friends'], $line->text, $line->lang()));
 
-        return $says !== [] && ! self::isSlip($next, $fact->value);
+        return $fact->kind === 'price' && $says !== [] && ! self::isSlip($next, $fact->value);
     }
 
     /** "It is included. No wait, it is not.", "I will send it." – "Actually, forget that.": said next by the same side. */
@@ -297,9 +296,6 @@ final class Gates
         // "From the sixteenth, that is better." – "Agreed, the sixteenth.": what the day is for need not be said then.
         $needsYes = $hasYes && $source === 'call' && $claim->kind === 'date' && in_array($value, [Refusal::Use, Refusal::Range, Refusal::Condition], true) ? $value : null;
         $value = $needsYes === null ? $value : ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, before: $before, agreed: true);
-        // "Forty five." – "Forty five, fine.": a small number is a price when both sides say it.
-        $both = $value === Refusal::Bare && $hasYes && $source === 'call' && $claim->kind === 'price' ? ShortPrice::saidByBoth($quote, $lines, $claim->topic, $prices, $claim->topicWords) : null;
-        [$value, $needsYes] = $both === null ? [$value, $needsYes] : [ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: $isQuestion, on: $on, short: $both, before: $before), $value];
         $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
         $kind = $claim->kind;
         if ($value === Refusal::NoValue && in_array($kind, self::MONEY, true)) {
@@ -322,7 +318,7 @@ final class Gates
                 isset($ordered[$claim->yesRef]) => Refusal::Order,
                 default => AgreedGate::find($lines, $offer, $claim->yesRef, $claim->yesQuote),
             };
-            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mustBeNamed: (in_array($needsYes, [Refusal::Condition, Refusal::Bare], true) && ! $isQuestion) || $value?->kind === 'duration'))) {
+            if ($needsYes !== null && ! ($yes instanceof Span && AgreedGate::isForDay($yes, $offer, mayBeWeak: $needsYes === Refusal::Condition && ! $isQuestion))) {
                 return $needsYes;
             }
         }
@@ -334,7 +330,6 @@ final class Gates
         if ($value === null && ! in_array($kind, ['person', 'place'], true) && self::isLost($quote, $shown)) {
             return Refusal::Cut;
         }
-        $shown = $value === null && $yes instanceof Span ? self::agreed($shown, $offer, $yes) : $shown;
 
         // "Frames are in the price" is true of the frames: it stays, but not as something about the topic it was claimed for.
         $isOfTopic = $kind !== 'scope' || ScopeGate::isOfTopic($quote, $claim->topicWords);
@@ -358,23 +353,6 @@ final class Gates
         $sentence = $quote->sentence();
 
         return QuoteGate::isSure($sentence) ? $sentence : $quote;
-    }
-
-    /**
-     * "Payment is at the end of the month, by transfer." – "By transfer is good.": the yes names one half, so only that half is shown as
-     * agreed. A yes to all of it keeps the sentence, and so does an "if", an "only" or a "not" that would be lost.
-     */
-    private static function agreed(Span $shown, Offer $offer, Span $yes): Span
-    {
-        $half = $offer->quote->clause();
-        $line = $half->line;
-        if (($half->from <= $shown->from && $half->to >= $shown->to) || ! AgreedGate::isForDay($yes, $offer, mustBeNamed: true) || ! QuoteGate::isSure($half)) {
-            return $shown;
-        }
-        $rest = array_filter(Offer::names($line->text, $line->lang()), static fn (Token $token): bool => $shown->holds($token->start, $token->end) && ! $half->touches($token->start, $token->end));
-        $isAll = Words::places(array_map(static fn (Token $token): string => $token->text, array_values($rest)), $yes->line->text, $yes->line->lang()) !== [];
-
-        return $isAll || self::isLost($half, $half) || Nearby::nots($shown) !== [] ? $shown : $half;
     }
 
     /**

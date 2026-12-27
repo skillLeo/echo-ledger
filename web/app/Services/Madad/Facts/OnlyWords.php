@@ -16,7 +16,7 @@ final class OnlyWords
     /** Why no value came, by the kind that was claimed. Every other reason speaks against the words too. */
     private const WHY = [
         'payment' => [Refusal::NoValue],
-        'quantity' => [Refusal::NoValue, Refusal::Range],
+        'quantity' => [Refusal::NoValue],
         'date' => [Refusal::Many, Refusal::Range, Refusal::Doubt],
     ];
 
@@ -56,8 +56,7 @@ final class OnlyWords
             // "Transfer", said when they talk of paying, is enough. "Half the team is paid monthly" is about no payment of theirs.
             'payment' => Words::has('pay_ways', $quote->text(), $lang) ? Days::isAboutMoney($line, $before) : $isEnough && Words::has('pay_words', $quote->sentence(PHP_INT_MAX)->text(), $lang),
             'date' => $isEnough && self::isHours($quote),
-            'quantity' => $isEnough && ($why === Refusal::Range ? self::isCeiling($quote) : $has('for_one') || ($has(...self::ONE) && $has(...self::EACH))),
-            default => false,
+            default => $isEnough && ($has('for_one') || ($has(...self::ONE) && $has(...self::EACH))),
         };
 
         return $isOfKind && ! array_any(self::AGAINST, static fn (array $rule): bool => Nearby::stands($rule[0], $quote, $rule[1]));
@@ -79,18 +78,6 @@ final class OnlyWords
             && ! array_any(self::AGAINST, static fn (array $rule): bool => Nearby::stands($rule[0], $quote, $rule[1]))
             // "You can cancel the hosting." – "Okay.": they have heard it, and nothing is agreed.
             && ! array_any(['may_do', 'may_do_behind'], static fn (string $list): bool => Words::has($list, $quote->clause()->text(), $quote->line->lang()));
-    }
-
-    /** "Up to three hours of waiting": a rule with its number in it. "Up to ninety" does not say of what, "three to four pages" is no rule. */
-    private static function isCeiling(Span $quote): bool
-    {
-        [$line, $lang] = [$quote->line, $quote->line->lang()];
-        $numbers = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => $quote->holds($fact->start, $fact->end) && in_array($fact->kind, ['number', 'duration', 'amount', 'percent'], true)
-            // "A month" says how often.
-            && ! ($fact->kind === 'duration' && $fact->soft && $fact->value === 1)));
-
-        return count($numbers) === 1 && ($numbers[0]->kind === 'duration' || Nearby::words($line, $numbers[0]->end, $quote->to) > 0)
-            && array_any(Words::spans('ceiling', $line->text, $lang), static fn (array $span): bool => $quote->holds($span[0], $span[1]) && $span[1] <= $numbers[0]->start && Nearby::words($line, $span[1], $numbers[0]->start) === 0);
     }
 
     /** "From ten to one", "from 15:00". A day that nobody can read is no rule, and "those twelve" can be people. */

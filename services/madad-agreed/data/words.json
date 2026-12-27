@@ -2,7 +2,7 @@
  "version": 1,
  "about": "Words the gates and the checks look for around a value. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. A word is never written into the code.",
  "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
- "not_in": {"ar": ["کم", "کل", "کاش", "میں", "لیں", "فی", "سنیں", "ہم", "ان"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة", "لين", "يا", "في", "فكر", "حوالي", "زيادة", "إلا", "لو"], "ur-Latn": ["is", "are", "do", "to"], "en": ["are", "main"]},
+ "not_in": {"ar": ["کم", "کل", "کاش", "میں", "لیں", "فی", "سنیں", "ہم", "ان"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة", "لين", "يا", "في", "فكر", "حوالي", "زيادة", "إلا"], "ur-Latn": ["is", "are", "do", "to"], "en": ["are", "main"]},
  "weekdays": {"before": ["يوم", "نهار", "ليوم", "بيوم", "ويوم"], "names": {"الاثنين": "monday", "الاتنين": "monday", "ثنين": "monday", "اتنين": "monday", "تنين": "monday", "الثلاث": "tuesday", "التلات": "tuesday", "الأربع": "wednesday", "الربوع": "wednesday", "الحد": "sunday"}},
  "lists": {
   "included": {
@@ -1919,6 +1919,12 @@
    "ur": ["دے گا", "دے گی", "دیں گے", "دیتا", "دیتی", "دیتے", "دے رہا", "دے رہی", "دے رہے", "دیے", "دیئے", "دے چکا", "دے چکی", "دے چکے", "ادا کرے گا", "ادا کرے گی", "ادا کریں گے", "ادا کرتا", "ادا کرتی", "ادا کرتے"],
    "ur-Latn": ["dega", "degi", "denge", "dein ge", "deta", "deti", "dete", "de raha", "de rahi", "de rahe", "diye", "de chuka", "de chuki", "de chuke", "ada karega", "ada karegi", "ada karenge", "ada karta", "ada karti", "ada karte", "pay karega", "pay karegi", "pay karenge", "pay karta", "pay karti", "pay karte"]
   },
+  "ceiling": {
+   "en": ["up to", "at most", "maximum", "max", "no more than", "not more than"],
+   "ar": ["كحد أقصى", "بحد أقصى", "لا يزيد عن", "ما يزيد عن", "ما تزيد عن"],
+   "ur": ["زیادہ سے زیادہ"],
+   "ur-Latn": ["zyada se zyada", "ziyada se ziyada"]
+  },
   "no_piece": {
    "en": ["lot", "bit", "little", "few", "total", "couple", "while", "discount", "deal", "bargain", "steal", "joke", "must", "good", "fair", "great", "nice", "big", "small", "maximum", "minimum", "fixed", "flat", "final", "special"],
    "ar": [],
@@ -1942,24 +1948,6 @@
    "ar": ["ليلتين", "ليالي", "ليال", "يومين", "أيام"],
    "ur": [],
    "ur-Latn": []
-  },
-  "asks_when": {
-   "en": ["when", "when's", "which day", "what day", "which date", "what date", "how soon"],
-   "ar": ["متى", "أي يوم", "أي تاريخ"],
-   "ur": ["کب", "کس دن", "کس تاریخ", "کون سی تاریخ", "تاریخ کیا", "کیا تاریخ"],
-   "ur-Latn": ["kab", "kis din", "kis tareekh", "tareekh kya"]
-  },
-  "asks_past": {
-   "en": ["did", "was", "were", "have", "has", "had"],
-   "ar": ["كان", "كانت", "كنت", "كنتوا", "كنتم"],
-   "ur": ["تھا", "تھی", "تھے", "تھیں", "ہوا", "ہوئی", "ہوئے"],
-   "ur-Latn": ["tha", "thi", "thay", "thin", "hua", "hui", "huay"]
-  },
-  "ceiling": {
-   "en": ["up to", "at most", "maximum", "max", "no more than", "not more than"],
-   "ar": ["كحد أقصى", "بحد أقصى", "لا يزيد عن", "ما يزيد عن", "ما تزيد عن"],
-   "ur": ["زیادہ سے زیادہ"],
-   "ur-Latn": ["zyada se zyada", "ziyada se ziyada"]
   }
  }
 }

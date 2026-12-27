@@ -8,7 +8,6 @@ use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Text;
-use App\Services\Madad\KeyFacts\Token;
 
 /**
  * What belongs to a price without being a part of the number: "per month", "per piece", "plus VAT". People say it in the
@@ -16,10 +15,10 @@ use App\Services\Madad\KeyFacts\Token;
  */
 final class Belongs
 {
-    /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
     /** Right behind a week or a month: the first, the fifth, the last one. */
     private const RANK = '/^\s+ال(?:[أا]ول[ىي]?|ثاني|ثالث|رابع|خامس|سادس|سابع|ثامن|تاسع|عاشر|[أا]خير)ة?(?!\p{L})/u';
 
+    /** Words that say how often, for the reader's own words see KeyFacts ("per month", "ماہانہ"). */
     private const OFTEN = ['per_month' => 'month', 'per_year' => 'year', 'per_week' => 'week', 'per_day' => 'day', 'per_hour' => 'hour'];
 
     /** The same with "the", as the number reader writes them. */
@@ -48,11 +47,8 @@ final class Belongs
         $per = self::perHere($here, $fact, $kind, $before);
         $more = $kind === 'price' && ! $per instanceof Refusal ? self::inNextPart($here) : [];
 
-        return match (true) {
-            $more === [] => $per,
-            in_array(null, $more, true), count(array_unique($more)) > 1, $per !== null && $per !== $more[0] => Refusal::Doubt,
-            default => $more[0],
-        };
+        // "Seventy riyals, every month": whether the seventy is for each of them, or only the work is done so often, nobody can tell.
+        return $more === [] || ($per !== null && array_unique($more) === [$per]) ? $per : Refusal::Doubt;
     }
 
     /**
@@ -89,7 +85,7 @@ final class Belongs
         $clause = $here->clause();
         $numbers = array_filter($line->facts(), static fn (Fact $f): bool => $clause->holds($f->start, $f->end) && ($f->start === $fact->start || in_array($f->kind, ['amount', 'number', 'percent'], true)));
         $mine = $open = [];
-        foreach (self::pers($clause, $before) as [$from, , $what]) {
+        foreach (self::pers($clause) as [$from, , $what]) {
             $owner = array_filter($numbers, static fn (Fact $f): bool => $f->end <= $from && Nearby::words($line, $f->end, $from) === 0);
             if ($owner === []) {
                 $open[] = $what;
@@ -108,12 +104,12 @@ final class Belongs
     /**
      * «بتسعين ريال الساعة»: right behind the money and at the end of its part this is for each hour. With more behind it, it is when:
      * «بتسعين ريال الساعة خمسة». «اليوم» and «الليلة» are today and tonight as well, so they say it only when nights or days are
-     * counted: «ليلتين بتسعين الليلة», or "how much is the night?" right before it.
+     * counted: «ليلتين بتسعين الليلة», or "how much is the night?" right before it. Then it is asked: it can be tonight all the same.
      * Only behind a price: an instalment of a thousand «الشهر» may be the one of this month.
      *
      * @param  list<Line>  $before
      */
-    private static function perBehind(Span $here, Fact $fact, array $before): ?string
+    private static function perBehind(Span $here, Fact $fact, array $before): string|Refusal|null
     {
         if ($here->line->lang() !== 'ar') {
             return null;
@@ -121,7 +117,7 @@ final class Belongs
         $behind = Text::tokens(mb_substr($here->line->text, $here->to, max(0, $here->sentence(PHP_INT_MAX)->to - $here->to), 'UTF-8'), $here->line->lang());
 
         if (count($behind) === 2 && $behind[0]->word === 'ال' && $behind[1]->latin && $fact->kind === 'amount') {
-            return self::ofNoun($behind[1]->word);
+            return self::isEach($behind[1]->word) ? Refusal::Doubt : null;
         }
         if (count($behind) !== 1) {
             return null;
@@ -131,7 +127,7 @@ final class Belongs
             $asked = $last !== false && $last->side !== $here->line->side && Words::has('how_much', $last->text, 'ar') ? array_column(Text::tokens($last->text, 'ar'), 'word') : [];
 
             // «بكم الليلة؟» asks for the night. «بكم الطماطم اليوم؟» asks what they cost today.
-            return ($behind[0]->word === self::NIGHT[0] && self::isHowMuch($asked, $behind[0]->word)) || Words::has('nights', mb_substr($here->line->text, $here->clause()->from, $here->from - $here->clause()->from, 'UTF-8'), 'ar') ? 'day' : null;
+            return ($behind[0]->word === self::NIGHT[0] && self::isHowMuch($asked, $behind[0]->word)) || Words::has('nights', mb_substr($here->line->text, $here->clause()->from, $here->from - $here->clause()->from, 'UTF-8'), 'ar') ? Refusal::Doubt : null;
         }
 
         return $fact->kind === 'amount' ? self::WITH_THE[$behind[0]->word] ?? null : null;
@@ -182,7 +178,7 @@ final class Belongs
      *
      * @return list<array{0: int, 1: int, 2: string|null}>
      */
-    private static function pers(Span $area, array $before = []): array
+    private static function pers(Span $area): array
     {
         $line = $area->line;
         $lang = $line->lang();
@@ -198,7 +194,7 @@ final class Belongs
                 $found[] = [$from, $to, Nearby::isInside($from, $to, $times) && ! self::isHowOften($line, $from) ? '' : $per];
             }
         }
-        array_push($found, ...self::ofOne($area, $before), ...self::byName($line));
+        array_push($found, ...self::ofOne($area), ...self::byName($line));
         foreach (['piece' => true, 'piece_of' => false] as $list => $isWhole) {
             foreach (Nearby::free($list, $line) as [$from, $to]) {
                 $found[] = [$from, $to, $isWhole && ! Nearby::isOnly(['piece_of'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
@@ -220,9 +216,9 @@ final class Belongs
             if (in_array([$per[0], $per[1]], $single, true) && array_any($found, static fn (array $other): bool => $other[1] <= $per[0] && Nearby::words($line, $other[1], $per[0]) === 0)) {
                 continue;
             }
-            // «في الأسبوع الخامس» is one week, not each week.
+            // «في الأسبوع الخامس» is one week, not each week: what else it says of the price nobody can tell.
             if ($lang === 'ar' && preg_match(self::RANK, mb_substr($line->text, $per[1], null, 'UTF-8')) === 1) {
-                continue;
+                $per[2] = null;
             }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $denied, touching: true) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
                 $known[] = $per;
@@ -263,10 +259,10 @@ final class Belongs
     }
 
     /**
-     * "two hundred درهم للـ piece", «الشهر بثمانمية درهم», «ایک page کے دو سو روپے»: the name of a month or a piece beside the price says
-     * "each" too, also when the name is English. Only names that can be nothing else: «الـ design بألف» is the price of this design.
+     * "two hundred درهم للـ piece", «الشهر بثمانمية درهم», «ایک page کے دو سو روپے»: the name of a month or a piece beside the price can
+     * say "each", or it is this one: «للـ month هذا». So the price is asked. «الـ design بألف» is the price of this design.
      *
-     * @return list<array{int, int, string}>
+     * @return list<array{int, int, null}>
      */
     private static function byName(Line $line): array
     {
@@ -283,11 +279,10 @@ final class Belongs
             $front = $tokens[$n - 1] ?? null;
             $next = $tokens[$n + 1] ?? null;
             $isJoined = $lang === 'ar' && $token->latin && $front !== null && $isTouching($front->end, $token->start);
-            $per = $token->latin ? self::ofNoun($token->word) : null;
-            $isMonth = $token->word === 'الشهر' || ($isJoined && $front->word === 'ال' && ! in_array($per, [null, 'piece'], true));
-            // «للـ month الجاي» is for the next month.
-            if ($isJoined && $front->word === 'لل' && $per !== null && ! ($per !== 'piece' && $next !== null && str_starts_with($next->word, 'ال') && $isTouching($token->end, $next->start))) {
-                $found[] = [$front->start, $token->end, $per];
+            $isEach = $token->latin && self::isEach($token->word);
+            $isMonth = $token->word === 'الشهر' || ($isJoined && $front->word === 'ال' && self::isEach($token->word, self::HOW_OFTEN));
+            if ($isJoined && $front->word === 'لل' && $isEach) {
+                $found[] = [$front->start, $token->end, null];
             } elseif ($lang === 'ar' && $isMonth) {
                 // It begins what is said: «أول الشهر بثمانمية» is a day to pay.
                 $from = $token->latin ? $front->start : $token->start;
@@ -295,40 +290,25 @@ final class Belongs
                 $sum = array_find($sums, static fn (Fact $sum): bool => (mb_substr($sum->text, 0, 1, 'UTF-8') === 'ب' && $isTouching($token->end, $sum->start))
                     || ($next?->word === 'ب' && $isTouching($token->end, $next->start) && $isTouching($next->end, $sum->start)));
                 if ($isFirst && $sum !== null) {
-                    $found[] = [$from, $token->end, $per ?? 'month'];
+                    $found[] = [$from, $token->end, null];
                 }
-            } elseif ($lang === 'ur' && $per !== null && $front !== null && Words::spans('for_one', $front->text, $lang) !== [] && in_array($next?->text, ['کا', 'کی', 'کے'], true)
+            } elseif ($lang === 'ur' && $isEach && $front !== null && Words::spans('for_one', $front->text, $lang) !== [] && in_array($next?->text, ['کا', 'کی', 'کے'], true)
                 && array_any($sums, static fn (Fact $sum): bool => $isTouching($next->end, $sum->start))) {
-                $found[] = [$front->start, $token->end, $per];
+                $found[] = [$front->start, $token->end, null];
             }
         }
 
         return $found;
     }
 
-    /** The English name of a time or a piece, by what the lists say with "per" in front; null when they do not know the whole of it. */
-    private static function ofNoun(string $noun): ?string
-    {
-        foreach ([...self::OFTEN, 'piece' => 'piece'] as $list => $per) {
-            if (Words::spans($list, "per {$noun}", 'en') === [[0, mb_strlen("per {$noun}", 'UTF-8')]]) {
-                return $per;
-            }
-        }
-
-        return null;
-    }
-
     /**
-     * This thing was named before, in the line or by one of them.
+     * It is the English name of a time or a piece: the lists know the whole of it with "per" in front.
      *
-     * @param  list<Line>  $before
+     * @param  list<string>  $lists
      */
-    private static function isTalkedOf(string $noun, Line $line, int $at, array $before): bool
+    private static function isEach(string $noun, array $lists = [...self::HOW_OFTEN, 'piece']): bool
     {
-        $texts = [mb_substr($line->text, 0, $at, 'UTF-8'), ...array_map(static fn (Line $one): string => $one->text, $before)];
-        $word = Text::tokens($noun, 'en')[0]->word ?? '';
-
-        return $word !== '' && array_any($texts, static fn (string $text): bool => array_any(Text::tokens($text, 'en'), static fn (Token $token): bool => $token->word === $word || in_array($token->word, Words::oneAndMany($word, 'en'), true)));
+        return array_any($lists, static fn (string $list): bool => Words::spans($list, "per {$noun}", 'en') === [[0, mb_strlen("per {$noun}", 'UTF-8')]]);
     }
 
     /**
@@ -337,7 +317,7 @@ final class Belongs
      *
      * @return list<array{0: int, 1: int, 2: string|null}>
      */
-    private static function ofOne(Span $area, array $before): array
+    private static function ofOne(Span $area): array
     {
         $line = $area->line;
         $lang = $line->lang();
@@ -350,7 +330,7 @@ final class Belongs
                 $found[] = [$from, $end[1], self::each($area, $to)];
             }
         }
-        // "Seventy riyals a lamp", when they talk of lamps. "A gift", "a favour", "a lot": nobody can tell what it counts.
+        // "Seventy riyals a lamp", "a gift", "a full day", "a dozen": nobody can tell whether that counts, so it is asked.
         foreach ($lang === 'en' ? $line->facts() : [] as $fact) {
             $rest = mb_substr($line->text, $fact->end, max(0, $area->to - $fact->end), 'UTF-8');
             if (in_array($fact->kind, ['amount', 'number'], true) && $area->holds($fact->start, $fact->end) && preg_match('/^\s+an?\s+(?=\p{L})/ui', $rest, $article) === 1) {
@@ -359,14 +339,12 @@ final class Belongs
                 $next = Nearby::wordAfter($area, $end);
                 $timeAt = static fn (?int $at): ?string => $at === null ? null : Book::for($lang)->at('duration', Text::tokens(mb_substr($line->text, $at, max(0, $area->to - $at), 'UTF-8'), $lang), 0)[0] ?? null;
                 $known = Words::known($line->text, $lang);
-                // "A full day" is a day. Of "a very good price" nobody knows what it counts.
-                $time = $timeAt($noun) === null && $next !== null && Nearby::words($line, $end, $next[0]) === 0 ? $timeAt($next[0]) : null;
+                // "A full day", but not "a very good price".
+                $isTime = $timeAt($noun) === null && $next !== null && Nearby::words($line, $end, $next[0]) === 0 && $timeAt($next[0]) !== null;
                 $isNumber = array_any($line->facts(), static fn (Fact $one): bool => $one->kind === 'number' && $one->start <= $noun && $one->end > $noun);
                 $isWhole = $timeAt($noun) !== null || $isNumber || (! Nearby::isInside($noun, $end, $known) && ($next === null || Nearby::isInside($next[0], $next[1], $known)));
-                if ($time !== null) {
-                    $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $next[1], $time];
-                } elseif ($isWhole && ! array_any([$noun, $next[0] ?? $noun], static fn (int $at): bool => Words::startsWith('no_piece', mb_substr($line->text, $at, null, 'UTF-8'), $lang))) {
-                    $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $end, $timeAt($noun) !== null || self::isTalkedOf(mb_substr($line->text, $noun, $end - $noun, 'UTF-8'), $line, $noun, $before) ? self::each($area, $noun) : null];
+                if ($isTime || ($isWhole && ! array_any([$noun, $next[0] ?? $noun], static fn (int $at): bool => Words::startsWith('no_piece', mb_substr($line->text, $at, null, 'UTF-8'), $lang)))) {
+                    $found[] = [$noun - mb_strlen(ltrim($article[0]), 'UTF-8'), $isTime ? $next[1] : $end, null];
                 }
             }
         }

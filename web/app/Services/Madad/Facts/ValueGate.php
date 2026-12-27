@@ -80,12 +80,6 @@ final class ValueGate
         ['ago_after', [null, 0], Refusal::Use, null, ['duration']],
     ];
 
-    /** What is said about a price or the money is no remark about a thing. */
-    private const NO_THING_BESIDE = ['rate_words', 'own_money', 'no_price', 'pay_words', 'fee'];
-
-    /** "Its cloth", «اس کا کپڑا», "is ka kapra": what stands in front of a part of the thing. */
-    private const ITS = ['en' => '/(?<!\p{L})its\s+$/ui', 'ur' => '/(?<!\p{L})(?:اس|ان) (?:کا|کی|کے)\s+$/u', 'ur-Latn' => '/(?<!\p{L})(?:is ?|un ?|in ?)(?:ka|ki|ke)\s+$/ui'];
-
     /**
      * Urdu has one word for the day before and the day after: the verb tells which one. "Parson" is one day further. A day
      * that is over is nobody's date.
@@ -150,58 +144,20 @@ final class ValueGate
             return $fact;
         }
         $here = self::withWeekday($quote->line, $fact);
-        $agreed = $agreed && $kind === 'date' && in_array($fact->kind, [...self::DAYS, 'duration'], true) && ! Days::isNone($here);
+        $agreed = $agreed && $kind === 'date' && in_array($fact->kind, self::DAYS, true) && ! Days::isNone($here);
         $begins = $kind === 'date' && in_array($fact->kind, self::DAYS, true) && (Days::begins($here, $before) || ($agreed && Days::isFrom($here)));
-        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed, isPrice: $short !== null && ShortPrice::isHaggled($short));
+        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords, $begins, $before, $agreed);
         $isUsed = match (true) {
-            $value instanceof Refusal => true,
-            // "The warranty is two years." – "Two years, okay.": so long something else lasts.
-            $agreed => $fact->kind !== 'duration' || Days::lasts($here) || Days::isWithin($here) || Days::isAlone($quote->line),
-            $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here)) || Days::answers($here, $before)
-                || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords))
-                || ($fact->kind === 'time' && self::isHourOfAnswer($here, $before)),
+            $value instanceof Refusal, $agreed => true,
+            $kind === 'date' => $begins || Days::counts($here, $fact, $topicWords) || Days::goesOn($here) || ($fact->kind === 'duration' && Days::lasts($here))
+                || array_any(OtherValues::before($quote->line, $fact), static fn (Fact $first): bool => Days::counts(self::withWeekday($quote->line, $first), $first, $topicWords)),
             $kind === 'payment' && in_array($fact->kind, self::DAYS, true) => Days::isPaidOn($here, $before),
-            // "It takes half an hour to pay": so long the paying takes, it is no time to pay in. "I take two months in advance" is.
-            $kind === 'payment' && $value->kind === 'duration' && $value->fact?->unit !== 'installment' => ! Days::lasts($here) || Nearby::stands('part', $here, [null, 1]),
+            // "It takes half an hour to pay": so long the paying takes, it is no time to pay in.
+            $kind === 'payment' && $value->kind === 'duration' && $value->fact?->unit !== 'installment' => ! Days::lasts($here),
             default => true,
         };
 
         return $isUsed ? $value : Refusal::Use;
-    }
-
-    /**
-     * "The curtain is ninety riyals, its cloth is heavy", «قماشها ثقيل», «اس کا کپڑا بھاری ہے»: who names their own price says something
-     * about a part of that thing. Only with "its": "the number is wrong" and "the market is expensive" can be about the price. The other
-     * side has not named this value before, and nothing says that somebody was wrong.
-     *
-     * @param  list<Line>  $before
-     */
-    private static function isRemark(Span $here, Fact $fact, array $before): bool
-    {
-        $line = $here->line;
-        $lang = $line->lang();
-        if ($line->side === null || Nearby::asksAnything($here->sentence(PHP_INT_MAX)->text(), $lang)
-            || array_any($before, static fn (Line $one): bool => $one->side !== $line->side && array_any($one->facts(), static fn (Fact $said): bool => $said->value === $fact->value))) {
-            return false;
-        }
-        $end = $here->clause()->to;
-        $next = array_find(Sentences::parts($line->text), static fn (array $part): bool => $part[0] >= $end);
-        $text = $next === null ? '' : mb_substr($line->text, $next[0], $next[1] - $next[0], 'UTF-8');
-        $words = Words::spans('rejected', $text, $lang);
-        if ($words === [] || Words::has('slip', $text, $lang) || Words::has('take_back', $text, $lang)) {
-            return false;
-        }
-        $no = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), self::NO_THING_BESIDE));
-        $parts = array_filter(Text::tokens($text, $lang), static function ($token) use ($text, $lang, $no): bool {
-            $said = mb_substr($text, $token->start, $token->end - $token->start, 'UTF-8');
-
-            return ! Nearby::isInside($token->start, $token->end, $no) && ($lang === 'ar'
-                ? preg_match('/^(?!ال)(\p{L}{3,}?)(?:ها|ه)$/u', $said, $of) === 1 && ! array_any(self::NO_THING_BESIDE, static fn (string $list): bool => Words::has($list, $of[1], $lang))
-                : preg_match(self::ITS[$lang] ?? '/$^/', mb_substr($text, 0, $token->start, 'UTF-8')) === 1);
-        });
-
-        return array_all($words, static fn (array $word): bool => array_any($parts, static fn ($part): bool => $part->end <= $word[0]
-            && Nearby::isOnly(['is_words', 'with_yes', 'links', 'filler'], mb_substr($text, $part->end, $word[0] - $part->end, 'UTF-8'), $lang)));
     }
 
     /** "Thursday the seventeenth" is one day: what stands before or behind it stands beside both words. */
@@ -375,19 +331,6 @@ final class ValueGate
         return $isParts ? new Fact('duration', $fact->value, 'installment', $fact->text, $fact->start, $fact->end) : $fact;
     }
 
-    /**
-     * "Wednesday?" – "Wednesday the seventh, at eight, before the crowd": the hour belongs to the day that answers.
-     *
-     * @param  list<Line>  $before
-     */
-    private static function isHourOfAnswer(Span $time, array $before): bool
-    {
-        $sentence = $time->sentence(PHP_INT_MAX);
-
-        return array_any($time->line->facts(), static fn (Fact $day): bool => $day->end <= $time->from && in_array($day->kind, ['date', 'day', 'weekday'], true)
-            && $sentence->holds($day->start, $day->end) && Days::answers(self::withWeekday($time->line, $day), $before));
-    }
-
     /** The fact itself when its words have one meaning only, or when code can tell which one is meant. */
     private static function sure(Fact $fact, Line $line): Fact|Refusal
     {
@@ -417,9 +360,9 @@ final class ValueGate
         if ($fact->also === []) {
             return $fact;
         }
-        // "At six forty five" for a day: the number 645 is no time.
+        // "At six forty five" for a day, or 645 of something: it is asked, and its words alone say no more.
         if ($fact->kind === 'time' && array_all($fact->also, static fn (array $other): bool => $other[0] === 'number')) {
-            return new Fact($fact->kind, $fact->value, $fact->unit, $fact->text, $fact->start, $fact->end, soft: $fact->soft);
+            return Refusal::Use;
         }
         if (count($fact->also) === 1 && in_array($fact->unit, self::THREE_PLACES, true) && preg_match('/(?<!\p{Nd})\p{Nd}{1,3}[.٫]\p{Nd}{3}(?!\p{Nd})/u', $fact->text) === 1) {
             return new Fact($fact->kind, $fact->also[0][1], $fact->unit, $fact->text, $fact->start, $fact->end, soft: $fact->soft);
@@ -443,9 +386,8 @@ final class ValueGate
      * @param  list<string>  $topicWords
      * @param  bool  $begins  something begins on this day
      * @param  list<Line>  $before  what was said before this line
-     * @param  bool  $isPrice  what was said before proves that a mere number is a price
      */
-    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false, array $before = [], bool $agreed = false, bool $isPrice = false): Value|Refusal
+    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = [], bool $begins = false, array $before = [], bool $agreed = false): Value|Refusal
     {
         $line = $quote->line;
         $lang = $line->lang();
@@ -478,7 +420,7 @@ final class ValueGate
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact)) && ! self::isRemark($here, $fact, $before)) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact))) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {
@@ -494,7 +436,7 @@ final class ValueGate
         if ($line->second !== null && ! self::isHeardTwice($line->second, $fact, $lang)) {
             return Refusal::Unclear;
         }
-        if ($money && ! $isPrice && $fact->kind === 'number' && self::isBare($here, $fact, $kind) && ! ($kind === 'payment' && self::isRest($here, $fact, $before))) {
+        if ($money && $fact->kind === 'number' && self::isBare($here, $fact, $kind) && ! ($kind === 'payment' && self::isRest($here, $fact, $before))) {
             return Refusal::Bare;
         }
         $per = in_array($fact->kind, ['amount', 'number', 'percent'], true) || ($kind === 'quantity' && $fact->kind === 'duration') ? Belongs::per($here, $fact, $kind, $before) : null;
@@ -548,7 +490,7 @@ final class ValueGate
         $more = array_values(array_filter(Words::spans('than_this', $text, $lang), static fn (array $span): bool => $span[1] <= $here->from));
         // "الصفحة الزيادة" is the name of the thing.
         $change = [...$more, ...array_values(array_filter(Words::spans('change', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics)))];
-        $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : Conditions::ofNextThing($here);
+        $condition = Conditions::isOption($here, $topicWords) ? Nearby::free('condition', $here->line) : [];
         $heSays = self::heSays($here->line);
         $isTold = Words::has('told', $clause, $lang) || (Words::has('rate_words', $clause, $lang) && Words::has('gave_rate', $clause, $lang));
 
@@ -689,10 +631,7 @@ final class ValueGate
             return false;
         }
 
-        // "I told them 145,000": Urdu says it behind the sum.
-        return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word)) && ! Words::startsWith('told', $after, $lang)
-            // "I came down to 135,000": the "to" stands behind the sum as well, and counts nothing.
-            && ! ($lang === 'ur' && Words::startsWith('spent_on', $after, $lang))
+        return $next !== null && ! ($lang === 'ar' && PlainWords::hasArticle($next->word))
             && ! array_filter(Words::spans('after_price', $after, $lang), static fn (array $span): bool => $span[0] === $next->start);
     }
 

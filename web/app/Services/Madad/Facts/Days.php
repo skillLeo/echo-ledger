@@ -14,9 +14,6 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class Days
 {
-    /** «متى فتحتوا المحل؟»: behind "when" a word that ends like "you did" and does not begin like "you do". */
-    private const PAST_AR = '/متى\s+(?!ال|[تيناأ])\p{L}+(?:توا|تم|تو|ت)(?!\p{L})/u';
-
     /** So many lines back the talk was about the same thing. */
     private const LINES = 3;
 
@@ -85,19 +82,6 @@ final class Days
         return Nearby::stands('money_day', $here, 'sentence') || (self::isOnlyDay($here->clause(), ['make_it', 'of_the_month', 'every_month']) && self::isAboutMoney($here->line, $before));
     }
 
-    /** «بارہ دن میں کر دیتا ہوں»: in twelve days. */
-    public static function isWithin(Span $here): bool
-    {
-        return in_array($here->line->lang(), ['ur', 'ur-Latn'], true) && preg_match('/^\s*(?:میں|mein|me)(?!\p{L})/ui', mb_substr($here->line->text, $here->to, null, 'UTF-8')) === 1
-            && ! array_any(['past', 'has_done', 'elsewhere'], static fn (string $list): bool => Nearby::stands($list, $here, 'sentence'));
-    }
-
-    /** The line says a day or how long, and nothing else. */
-    public static function isAlone(Line $line): bool
-    {
-        return self::isOnlyDay(new Span($line, 0, mb_strlen($line->text, 'UTF-8')));
-    }
-
     /** "The binding takes a week", "ہفتہ لگے گا": the words beside it say that this long is needed. */
     public static function lasts(Span $here): bool
     {
@@ -117,35 +101,6 @@ final class Days
 
         return Nearby::stands('happens', $last, 'sentence') && ! Nearby::isDenied($last) && ! $last->isAsked()
             && array_any($line->facts(), static fn (Fact $fact): bool => $last->sentence(PHP_INT_MAX)->holds($fact->start, $fact->end) && in_array($fact->kind, ['month', 'date', 'weekday', 'day'], true));
-    }
-
-    /**
-     * "When can you deliver it?" – "On the ninth of May.": the other side has just asked for the day, so it is the day of what they asked
-     * about. "Can you come on Monday?" – "Monday, I am travelling.": with anything more in the line it can be a no, and so can
-     * "the ninth of May, that is too early". "Sunday is bad. Monday?" asks for one too. "When did you open?" asks for a day that is over.
-     *
-     * @param  list<Line>  $before
-     */
-    public static function answers(Span $here, array $before): bool
-    {
-        [$line, $last] = [$here->line, end($before)];
-        if ($last === false || $last->side === null || $line->side === null || $last->side === $line->side || self::isNone($here) || ! self::isOnlyDay($here->clause())
-            || ! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'thanks'], mb_substr($line->text, 0, $here->clause()->from, 'UTF-8'), $line->lang())) {
-            return false;
-        }
-        [$text, $lang] = [$last->text, $last->lang()];
-        if (! self::isAlone($line)) {
-            return false;
-        }
-
-        return array_any(Sentences::parts($text), static function (array $part) use ($last, $text, $lang): bool {
-            $asked = new Span($last, $part[0], $part[1]);
-            $isAsked = preg_match('/^\s*[?؟]/u', mb_substr($text, $part[1], null, 'UTF-8')) === 1 || Nearby::asks($asked);
-            $isDay = Words::has('asks_when', $asked->text(), $lang) || array_any($last->facts(), static fn (Fact $fact): bool => $asked->holds($fact->start, $fact->end) && in_array($fact->kind, ['date', 'day', 'weekday', 'month'], true));
-
-            return $isAsked && $isDay && ! array_any(['asks_past', 'past', 'has_done'], static fn (string $list): bool => Words::has($list, $asked->text(), $lang)) && preg_match(self::PAST_AR, $asked->text()) !== 1
-                && Nearby::free('elsewhere', $last) === [];
-        });
     }
 
     /**

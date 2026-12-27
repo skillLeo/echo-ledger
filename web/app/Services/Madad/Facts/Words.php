@@ -23,9 +23,6 @@ final class Words
     /** Taking an Arabic ending off can leave another word by chance: "تمرين" is no two of "تمر". */
     private const LONG_STEM = 4;
 
-    /** «إذاً» is "so", as «إذن» is. Without its ending it looks like «إذا», "if". */
-    private const SO = '/^[إا]ذ(?:اً|ًا)$/u';
-
     /** «لج», «عشانج»: the Gulf says ج for the ك of "you" to a woman. */
     private const TO_HER = '/^(\p{L}+)ج$/u';
 
@@ -115,9 +112,8 @@ final class Words
         $tokens = Text::tokens($text, $lang);
         $spans = [];
         for ($i = 0, $count = count($tokens); $i < $count; $i++) {
-            $word = $lang === 'ar' && preg_match(self::SO, $tokens[$i]->text) === 1 ? 'اذن' : $tokens[$i]->word;
             $best = 0;
-            foreach (self::forms($word, $lang) as $n => $first) {
+            foreach (self::forms($tokens[$i]->word, $lang) as $n => $first) {
                 foreach (($n === 0 ? $all : $arabic)[$first] ?? [] as $phrase) {
                     $length = count($phrase);
                     // With "the" on the first word the next one has it too: "الشركة الثانية" is "شركة ثانية". No phrase goes on behind a
