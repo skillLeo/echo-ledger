@@ -189,6 +189,15 @@ def gone_and_twice(truth: str, heard: str) -> tuple[int, int]:
     return row[-1][1], row[-1][2]
 
 
+def paid(x: dict, ms: int) -> float:
+    """US$ for this side. With a change the first engine is paid until its line is closed: when the new one has its first word, or at the end."""
+    if x["engine"] != "changed":
+        return live.ENGINES[x["engine"]].usd * ms / 3_600_000
+    ch = x["change"]
+    until = ms if ch is None else min(ms, ch["first_new_word"] or ms)
+    return live.AssemblyAINow.usd * until / 3_600_000 + (live.Soniox.usd * (ms - min(ch["sentence"], ch["heard_from"])) / 3_600_000 if ch else 0)
+
+
 def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
     rules, known, heard = match.Rules(), {c["call"]: c for c in calls_of(calls)}, {}
     raw = {w: {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((answers / w).glob("*.json")) if p.stem in known} for w in ways}
@@ -202,14 +211,14 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
         l["text"] = text
     kind = lambda c: known[c].get("kind", known[c]["talk"])
     out = [f"{len(everywhere)} sides of calls, {sum(known[c]['ms'] for c in everywhere) / 60000:.0f} minutes. Hindi letters are counted as the app shows them, in Urdu letters.", "",
-           "| call | spoken | way | wrong words in 100 | wrong numbers | numbers gone | names wrong or gone | first word s, middle / 95 of 100 |", "|---|---|---|---|---|---|---|---|"]
+           "| call | spoken | way | wrong words in 100 | wrong numbers | numbers gone | names wrong or gone | first word s, middle / 95 of 100 | US$ an hour, both sides |", "|---|---|---|---|---|---|---|---|---|"]
     for k in dict.fromkeys(map(kind, everywhere)):
+        mine = [c for c in everywhere if kind(c) == k]
+        usd = {w: 2 * sum(paid(raw[w][c], known[c]["ms"]) for c in mine) / sum(known[c]["ms"] for c in mine) * 3_600_000 for w in ways}
         for lang in ("en", "ur", "ar"):
             for w in ways:
                 n, seconds = Counter(), []
-                for c in everywhere:
-                    if kind(c) != k:
-                        continue
+                for c in mine:
                     for l, h in zip(known[c]["lines"], heard[w, c], strict=True):
                         if l["lang"] != lang:
                             continue
@@ -221,7 +230,7 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
                         seconds += [h["first_ms"] / 1000] if h["first_ms"] is not None else []
                 if n["words"]:
                     s = sorted(seconds) or [0.0]
-                    out.append(f"| {k} | {lang} | {w} | {100 * n['wrong'] / n['words']:.1f} ({n['wrong']} of {n['words']}) | {n['silent']} of {n['numbers']} | {n['gone']} | {n['lost']} of {n['names']} | {median(s):.1f} / {s[min(len(s) - 1, int(0.95 * len(s)))]:.1f} |")
+                    out.append(f"| {k} | {lang} | {w} | {100 * n['wrong'] / n['words']:.1f} ({n['wrong']} of {n['words']}) | {n['silent']} of {n['numbers']} | {n['gone']} | {n['lost']} of {n['names']} | {median(s):.1f} / {s[min(len(s) - 1, int(0.95 * len(s)))]:.1f} | {usd[w]:.2f} |")
     for w in ways:
         if not w.startswith("changed-"):
             continue

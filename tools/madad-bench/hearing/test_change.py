@@ -154,6 +154,10 @@ class Change(unittest.TestCase):
             self.assertEqual(len(server.seen), 1)                                              # the English call costs nothing
             self.assertIn("| letters2 | 1 of 1 | 1.2 / 1.2 | 0 | 0 of 1 |", text)
             self.assertIn("| changes | ur | changed-letters2-turn | 0.0 (0 of 12) | 0 of 0 | 0 | 1 of 2 |", text)
+            price = {tuple(r.split(" | ")[1:3]) + (r.split(" ")[1],): float(r.split(" | ")[-1].strip(" |")) for r in text.splitlines() if r.startswith(("| changes |", "| en |"))}
+            self.assertEqual([price["en", w, k] for w in ("assemblyai-now-notice", "soniox-auto") for k in ("en", "changes")], [0.9, 0.9, 0.24, 0.24])          # two streams for a call
+            self.assertEqual(price["en", "changed-letters2-turn", "en"], 0.9)                    # no change, so the whole call at the first engine
+            self.assertTrue(0.24 < price["en", "changed-letters2-turn", "changes"] < 0.9, price)
             self.assertIn("changed in 1 sides with Urdu, never noticed in 0, changed by mistake in 0", text)
             self.assertIn("0 words gone and 0 too many. soniox-auto alone in the same sentences: 0 and 0.", text)
 
