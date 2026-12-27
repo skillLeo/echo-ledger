@@ -100,8 +100,9 @@ final class SaidValue
         [[$first, $isInside, $isClear], [$second, $isInsideToo, $isClearToo]] = $both;
         $value->isMoved = $part === 'date' && (self::isMoved($ears->line, $places, $free[0], $old, $today) || self::isMoved($ears->other, $ears->besideAll($places), $free[1], $old, $today));
         $value->isUnread = [$first === [] && $isInside && $part === 'date', $second === [] && $isInsideToo && $part === 'date'];
-        // "40% on Friday the 18th", and the 18th is a Monday: the day of the page beside his 40% would be one that he did not say.
-        $value->isMoved = $value->isMoved || ($old !== '' && $value->isUnread[0] && self::factsAt($ears->line, $places, ['date']) !== []);
+        // "40% on Friday the 18th", and the 18th is a Monday, or "on Friday or Monday": the day of the page beside his 40% would be
+        // one that he did not say.
+        $value->isMoved = $value->isMoved || ($old !== '' && $value->isUnread[0] && self::factsAt($ears->line, $places, ['date', 'weekday', 'event']) !== []);
         if ($first === []) {
             $value->onlySecond = $second;
 

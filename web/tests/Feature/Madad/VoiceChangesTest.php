@@ -819,6 +819,12 @@ it('puts the day of the page on no button when he said a date with it that does 
         expect($said->list->isSame($had))->toBeTrue()->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toBe([])->and($said->asks[0]->said)->toBe($first);
     }
 })->with([
+    'a weekday that nobody can count' => ['The first payment should be 40% on the last Friday of January.', voicePoint('1', 'The first payment should be 40% on the last Friday of January')],
+    'two weekdays' => ['The first payment should be 40% on Friday or Monday.', voicePoint('1', 'The first payment should be 40% on Friday or Monday')],
+    'two weekdays, and the share is there already' => ['The first payment should be 50% on Friday or Monday.', voicePoint('1', 'The first payment should be 50% on Friday or Monday')],
+    'two weekdays in Arabic' => ['الدفعة الأولى 40% يوم الجمعة أو الاثنين.', voicePoint('1', 'الدفعة الأولى 40% يوم الجمعة أو الاثنين')],
+    'two weekdays in Urdu' => ['پہلی ادائیگی 40 فیصد جمعہ یا پیر کو ہو۔', voicePoint('1', 'پہلی ادائیگی 40 فیصد جمعہ یا پیر کو ہو')],
+    'two weekdays in Latin letters' => ['Pehli payment 40% jumma ya peer ko ho.', voicePoint('1', 'Pehli payment 40% jumma ya peer ko ho')],
     'the second one heard a good day' => ['The first payment should be 50% on Friday the 18th.', voicePoint('1', 'The first payment should be 50% on Friday the 18th'), 'The first payment should be 50% on 18 January.'],
     'a share' => ['The first payment should be 40% on Friday the 18th.', voicePoint('1', 'The first payment should be 40% on Friday the 18th')],
     'the share that is there already' => ['The first payment should be 50% on Friday the 18th.', voicePoint('1', 'The first payment should be 50% on Friday the 18th')],
