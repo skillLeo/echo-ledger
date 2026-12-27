@@ -1,0 +1,23 @@
+name: Draft page check
+on:
+  push:
+    branches: ['ci/draft-look']
+jobs:
+  look:
+    name: A build finds the draft page of a tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh --version | head -1
+          gh release view v2.3.1 --json isDraft,tagName
+          echo "a check" > page-check.txt
+          gh release upload v2.3.1 page-check.txt --clobber
+          gh release view v2.3.1 --json isDraft,assets -q '"draft: \(.isDraft), files: \([.assets[].name])"'
+          gh release delete-asset v2.3.1 page-check.txt --yes
+          gh release view v2.3.1 --json isDraft,assets -q '"draft: \(.isDraft), files: \([.assets[].name])"'
