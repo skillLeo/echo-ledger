@@ -2,7 +2,8 @@
 // and the microphone, in one private device. No sound is kept, only counted. tap-mac.mjs starts it and reads what it says.
 //   TapLook <orders file> <seconds> <kind>     one line of JSON four times a second, and one for each order
 //   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
-// kind: "app" as the app does it; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
+// kind: "app" as the app does it; "heals" the same, and it makes a new tap and device by itself a tenth of a second after the last
+// jump of 30 ms or more in the blocks' own clock, at most once in 2 s; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
 // Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device.
 import AudioToolbox
 import CoreAudio
@@ -49,7 +50,7 @@ struct Look {
     var jumped = 0.0, longest = 0.0, sound: [Int] = [], sizes = Set<Int>()
 }
 let queue = DispatchQueue(label: "com.echoledger.audio.io")
-var look = Look(), lastSample = -1.0, lastFrames = 0, lastAt = 0.0
+var look = Look(), lastSample = -1.0, lastFrames = 0, lastAt = 0.0, jumpedAt = 0.0, healedAt = 0.0
 let quiet: Float = 1.0 / 65_536
 
 final class Capture {
@@ -107,7 +108,11 @@ final class Capture {
             if silent >= 8 { if silent == all { look.whole += 1 } else { look.partly += 1; look.sound = [from, to] } }
             if lastAt > 0 { look.longest = max(look.longest, now - lastAt) }
             let sample = time.pointee.mSampleTime
-            if lastSample >= 0, abs(sample - lastSample - Double(lastFrames)) > 0.5 { look.jumps += 1; look.jumped += sample - lastSample - Double(lastFrames) }
+            if lastSample >= 0, abs(sample - lastSample - Double(lastFrames)) > 0.5 {
+                let jump = sample - lastSample - Double(lastFrames)
+                look.jumps += 1; look.jumped += jump
+                if abs(jump) >= 1440 { jumpedAt = now }
+            }
             (lastSample, lastFrames, lastAt) = (sample, micAll, now)
         }, "sound")
         check(AudioDeviceStart(device, io), "start")
@@ -136,6 +141,10 @@ while clock() < begun + seconds * 1000 {
     usleep(10_000)
     let orders = ((try? String(contentsOfFile: words[1], encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     while done < orders.count { if orders[done] == "end" { capture.stop(); capture.dropDevice(); capture.dropTap(); exit(0) }; capture.obey(orders[done]); done += 1 }
+    if words[3] == "heals" {
+        let jumped = queue.sync { jumpedAt }
+        if jumped > 0, clock() >= jumped + 100, clock() >= healedAt + 2000 { queue.sync { jumpedAt = 0 }; capture.obey("all"); healedAt = clock() }
+    }
     if clock() >= next {
         next = clock() + 250
         let one = queue.sync { let kept = look; look = Look(); return kept }

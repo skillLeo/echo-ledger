@@ -3,7 +3,7 @@
 // plays, and programs are held still for 20 ms to 4 s: the taker itself ("us"), the Mac's sound service with its drivers ("sound"),
 // or both. When the tap is broken: does it heal by itself in 5 s, by a new start, by a new device, or only by a new tap and device?
 //
-//   node tap-mac.mjs --out <folder> [--plan app:3,nodrift:2,noauto:2,app:2]     kind and rounds
+//   node tap-mac.mjs --out <folder> [--plan app:3,nodrift:2,heals:2] [--heal io,device,all]     kind and rounds, and what is tried
 //   node tap-mac.mjs --out <folder> --here yes                                  on a person's own Mac: only with their yes
 //
 // No sound is kept, only counted. On a person's own Mac nothing is changed or installed: no password is asked for, only this
@@ -17,7 +17,7 @@ import { sleep } from "./smoke.mjs";
 import { throughTap } from "./verdict.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const options = { plan: "app:3,nodrift:2,noauto:2,app:2" };
+const options = { plan: "app:3,heals:2", heal: "io,device,all" };
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
 const github = process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted";
 const run = (file, args, more = {}) => execFileSync(file, args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], ...more }).trim();
@@ -72,6 +72,8 @@ function play() {
 
 const heard = () => (existsSync(said) ? readFileSync(said, "utf8") : "").split("\n").slice(0, -1).map((line) => JSON.parse(line));
 const looks = () => heard().filter((one) => one.blocks !== undefined);
+/** The longest time without a block after each new device that was made: that is what the healing costs. */
+const costs = () => heard().flatMap((one, at, all) => (one.done ? [Math.max(0, ...all.slice(at + 1, at + 4).filter(({ longest }) => longest !== undefined).slice(0, 2).map(({ longest }) => longest))] : [])).sort((a, b) => a - b);
 /** The next `many` looks from now on. */
 async function next(many) {
   const from = looks().length + 1;
@@ -126,7 +128,7 @@ try {
               Object.assign(one, { sound: seen.at(-1)?.sound, sizes: seen.at(-1)?.sizes, partly: seen.at(-1)?.partly, whole: seen.at(-1)?.whole });
               const later = how((await next(20)).slice(-4));
               one.heals = later === "whole" ? "by itself" : null;
-              for (const what of ["io", "device", "all"]) {
+              for (const what of options.heal.split(",")) {
                 if (one.heals) break;
                 const took = await order(what);
                 await sleep(1_500);
@@ -145,11 +147,12 @@ try {
     if (us) attempt("kill", ["-9", String(us)]);
     writeFileSync(join(out, `said-${results.length + 1}-${kind}.jsonl`), readFileSync(said));
     const broke = tries.filter(({ is }) => is === "chopped" || is === "silent");
+    const cost = costs();
     const count = (some, what) => Object.entries(some.reduce((all, one) => ({ ...all, [what(one)]: (all[what(one)] ?? 0) + 1 }), {})).map(([name, many]) => `${name} ${many}`).join(", ");
     results.push({
       name: `tap, ${kind}`,
       result: before !== "whole" || !tries.length ? "not measured" : broke.length ? "FAILED" : "passed",
-      words: before !== "whole" ? `before any stop the computer's sound was: ${before}` : `${broke.length} of ${tries.length} stops broke it${broke.length ? ` (${count(broke, ({ is }) => is)}; stopped ${count(broke, ({ whom, ms }) => `${whom} for ${ms} ms`)}); healed ${count(broke, ({ heals }) => heals ?? "by nothing")}` : ""}${tries.some(({ is }) => is.startsWith("no ")) ? `; not to judge: ${tries.filter(({ is }) => is.startsWith("no ")).length}` : ""}`
+      words: before !== "whole" ? `before any stop the computer's sound was: ${before}` : `${broke.length} of ${tries.length} stops broke it${broke.length ? ` (${count(broke, ({ is }) => is)}; stopped ${count(broke, ({ whom, ms }) => `${whom} for ${ms} ms`)}); healed ${count(broke, ({ heals }) => heals ?? "by nothing")}` : ""}${tries.some(({ is }) => is.startsWith("no ")) ? `; not to judge: ${tries.filter(({ is }) => is.startsWith("no ")).length}` : ""}${cost.length ? `; opened anew ${cost.length} times, each time without a block for ${cost[0]} to ${cost.at(-1)} ms, usually ${cost[Math.floor(cost.length / 2)]}` : ""}`
     });
     console.log("::endgroup::");
     console.log(`${results.at(-1).name}: ${results.at(-1).result}: ${results.at(-1).words}`);
