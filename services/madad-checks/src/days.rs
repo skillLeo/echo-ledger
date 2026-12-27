@@ -22,7 +22,7 @@ use crate::card::{CityTime, Clock, Day, DayOff, Finding, Proofs, What};
 use crate::checks::{Case, Found};
 use crate::known::Known;
 use crate::line::Seen;
-use crate::look::{Act, Use};
+use crate::look::{Act, Looked, Use};
 use crate::pack::{Topic, TopicKind};
 use crate::words::{Phrases, WRITINGS};
 
@@ -430,6 +430,9 @@ fn card(sides: &[calendar::Side<'_>], day: Date, places: &Places) -> Option<(Day
 
 // ---- check 8
 
+/// The rule that lets an explanation wait until the first look has answered about its line.
+pub(crate) const EXPLAINED_LATER: &str = "explained_later";
+
 impl Days {
     /// Each word once in a call.
     fn other_words(&mut self, case: &Case, places: &Places, found: &mut Found) {
@@ -438,6 +441,11 @@ impl Days {
         let mut tell = |days: &mut Days, word: &str, fact: Option<usize>, said: String, clock: Option<Clock>, number: Option<Value>| {
             if days.told.iter().any(|(known, _)| known == word) {
                 found.kept_quiet.push("word_told_before");
+                return;
+            }
+            // The app shows one card at a time. The answer about this very line may bring one that matters more.
+            if matches!(seen.look, Looked::Slow) {
+                found.kept_quiet.push(EXPLAINED_LATER);
                 return;
             }
             days.told.push((word.into(), seen.line.id.clone()));

@@ -9,6 +9,7 @@ use madad_core::text::{Token, tokens};
 use madad_record::record::{Fact, Line, Proof, Side, State};
 use serde_json::Value;
 
+use crate::days::EXPLAINED_LATER;
 use crate::look::{Act, Answer, Looked, Stance, Use, Wish};
 use crate::said::Said;
 use crate::soft_yes::NoDay;
@@ -395,7 +396,20 @@ impl Seen {
     /// Whether this number is only asked for: by the signs and words of the line, or because the first look says that it is only a wish. People
     /// wish without a question mark: "the shop, make it 5,000 for me. And could Urdu come first?".
     pub fn is_wanted(&self, fact: usize, is_question: bool) -> bool {
-        self.is_asked(&self.places[fact], is_question) || self.stance(fact) == Some(Stance::Wish)
+        self.is_asked(&self.places[fact], is_question) || self.is_wished(fact)
+    }
+
+    /// The first look says that they only wish for this number. A line that it calls a statement asks for nothing: "I told my family to come, in
+    /// eight days it is all painted".
+    pub fn is_wished(&self, fact: usize) -> bool {
+        self.stance(fact) == Some(Stance::Wish) && self.reading().is_some_and(|answer| answer.act != Act::Statement)
+    }
+
+    /// No answer comes any more. An explanation that waited for one has its turn.
+    pub fn explains_now(&mut self) {
+        if self.kept_quiet.contains(&EXPLAINED_LATER) {
+            self.is_checked = false;
+        }
     }
 
     /// What the speaker does with this number, by the first look.

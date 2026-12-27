@@ -487,6 +487,7 @@ impl Checks {
                 None => Looked::Lies,
             };
             seen.is_compared = false;
+            seen.explains_now();
             if is_late && matches!(seen.look, Looked::Fits(_)) {
                 (seen.is_late, seen.is_checked) = (true, false);
                 self.known.check_all_after(at);
@@ -516,6 +517,7 @@ impl Checks {
         let mut out = Vec::new();
         if let Some(at) = self.waiting(id) {
             (self.known.lines[at].look, self.known.lines[at].is_compared) = (Looked::Late, false);
+            self.known.lines[at].explains_now();
             self.go_on(&mut out);
         }
         self.one_for_a_number(out)
@@ -697,13 +699,15 @@ impl Checks {
         if self.cards.iter().any(is_it) || self.quiet.is_away(seen, finding) {
             return None;
         }
-        let mut later = self.known.lines.iter().enumerate().skip(at + 1).filter(|(_, later)| later.is_spoken());
+        // Our yes to it stands behind what was said before it: "With ten? No." and then "ten it is, because it's you".
+        let is_our_yes = |later: &Seen| later.is_spoken() && quiet::is_a_yes_to(&self.known, later, finding);
+        let since = self.known.lines.iter().rposition(is_our_yes).map_or(at, |yes| yes.max(at)) + 1;
+        let mut later = self.known.lines.iter().enumerate().skip(since).filter(|(_, later)| later.is_spoken());
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
-        // Our yes names the same number once more, and that is no newer one.
         let goes_back = |n: usize, later: &Seen| quiet::goes_back(later, quiet::answers_another_question(&self.known, n));
-        let is_newer = later.any(|(n, later)| (is_newer(later) && !quiet::is_a_yes_to(&self.known, later, finding)) || goes_back(n, later));
-        let number = newer::number(&self.known, at, at + 1..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
+        let is_newer = later.any(|(n, later)| is_newer(later) || goes_back(n, later));
+        let number = newer::number(&self.known, at, since..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)
     }

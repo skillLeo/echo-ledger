@@ -5,7 +5,7 @@ mod talk;
 use madad_checks::{Checks, Look, LookId, Out, Step, Tap};
 use madad_record::record::State;
 use serde_json::{Value, json};
-use talk::{answer, asked, call, json as sent, later, line, open_call, pack, say, state};
+use talk::{answer, asked, call, give_pack, json as sent, later, line, open_call, pack, say, state};
 
 const LESS: &str = "The website is 4,000 riyals.";
 
@@ -302,6 +302,78 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
             came.extend(cards(&comes(&mut checks, &first, website("offer"))));
             assert_eq!(came, [""; 0], "{what}, read: {is_read}: {text}");
         }
+    }
+}
+
+/// "One lakh" is a word to explain, and a price that our user never wanted to take. The app shows the first card and lets the second wait, so the
+/// explanation waits for the answer about its own line. Without an answer it comes all the same, and never twice.
+#[test]
+fn an_explanation_waits_for_the_answer_about_its_line() {
+    let mut file = pack();
+    file["topics"][0]["deal"]["value"]["value"] = json!(200_000);
+    file["private"] = json!({"rules": [{"id": "r_low", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 150_000, "unit": "SAR"}, "text": "Never under 150,000"}]});
+    let checks_of = |out: &[Value]| -> Vec<u64> { out.iter().filter_map(|one| one["card"]["item"]["check"].as_u64()).collect() };
+    let mut wish = website("question");
+    wish["facts"][0]["stance"] = json!("wish");
+    let ends: [(&str, Option<Value>, &[u64]); 3] = [("answered", Some(wish), &[6, 8]), ("no answer", None, &[8]), ("an answer that does not fit", Some(answer("offer", &[("f9", "t-website")])), &[8])];
+    for (name, look, wanted) in ends {
+        let mut checks = Checks::new();
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &file);
+        let (id, out) = slow(&mut checks, "them-1", 1_000, "Could you do the website for one lakh riyals?");
+        assert_eq!(checks_of(&out), [0; 0], "{name}");
+        let out = match look {
+            Some(look) => comes(&mut checks, &id, look),
+            None => sent(checks.no_look(&id)),
+        };
+        assert_eq!(checks_of(&out), wanted, "{name}: {:?}, {} lies", checks.counts().quiet, checks.counts().lies);
+        let (id, out) = slow(&mut checks, "them-2", 9_000, "One lakh riyals for the website, think about it.");
+        assert_eq!(checks_of(&out), [0; 0], "{name}");
+        assert!(!checks_of(&sent(checks.no_look(&id))).contains(&8), "{name}");
+    }
+}
+
+/// "With 4,000? No." and a moment later "4,000 it is, because it's you": what our user said before the yes is older than the yes, however
+/// late the answers come. What anybody says about it behind the yes is newer.
+#[test]
+fn our_yes_counts_behind_our_own_no() {
+    let after = [
+        ("", true),
+        ("Wonderful, the office will be happy.", true),
+        ("No, let's stay with the 5,000 riyals for the website.", false),
+    ];
+    for (behind, comes_in) in after {
+        let mut checks = open_call();
+        let mut turn = |id: &str, at: u64, text: &str, look: Value| {
+            let (step, mut out) = checks.line(&line(id, at, text));
+            if let Step::Look(asked) = step {
+                out.extend(checks.not_yet(&asked));
+                out.extend(checks.look(&asked, Look::new(look)));
+            }
+            cards(&sent(out))
+        };
+        let mut wish = website("question");
+        wish["facts"][0]["stance"] = json!("wish");
+        assert_eq!(turn("them-1", 1_000, "Could you do the website for 4,000 riyals?", wish), [""; 0]);
+        let mut no = website("refuse");
+        no["facts"][0]["stance"] = json!("against");
+        assert_eq!(turn("me-1", 4_000, "With 4,000? No, my costs are never that low.", no), [""; 0]);
+        assert_eq!(turn("them-2", 8_000, "Please, help me a little.", answer("question", &[])), [""; 0]);
+        let mut yes = answer("accept", &[("f2", "t-website")]);
+        yes["facts"][0]["stance"] = json!("gives");
+        yes["yes_to"] = json!(["w1"]);
+        if behind.is_empty() || comes_in {
+            assert_eq!(turn("me-2", 12_000, "You never stop, do you. 4,000 it is, because it's you.", yes), ["card card-them-1-1"], "{behind}");
+            assert_eq!(turn("them-3", 16_000, behind, answer("small_talk", &[])), [""; 0], "{behind}");
+            continue;
+        }
+        // They go back before anybody has read our yes.
+        let (ours, _) = slow(&mut checks, "me-2", 12_000, "You never stop, do you. 4,000 it is, because it's you.");
+        let (step, _) = checks.line(&line("them-3", 13_500, behind));
+        if let Step::Look(asked) = step {
+            checks.look(&asked, Look::new(answer("refuse", &[("f1", "t-website")])));
+        }
+        assert_eq!(cards(&comes(&mut checks, &ours, yes)), [""; 0], "{behind}");
     }
 }
 

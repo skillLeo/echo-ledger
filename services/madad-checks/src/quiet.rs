@@ -16,7 +16,7 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::{Act, Is, Looked, Stance, Use, Wish};
+use crate::look::{Act, Is, Looked, Use, Wish};
 use crate::value;
 use crate::words::{self, List};
 
@@ -142,7 +142,9 @@ pub(crate) fn is_asked_for(known: &Known, seen: &Seen, finding: &Finding) -> boo
     let Some(fact) = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref()).filter(|_| is_value) else { return false };
     let number = &seen.places[fact];
     let is_question = seen.answer().is_some_and(|answer| answer.act == Act::Question) && !is_told(seen, number);
-    (seen.is_asked(number, is_question) || seen.stance(fact) == Some(Stance::Wish)) && !is_about_what_was_said(seen, fact) && !was_given(known, seen, fact)
+    // "So write it down, the gate for thirty-eight thousand" is a wish as well. But they said 45,000 before, and that is the news.
+    let is_wished = matches!(finding.what, What::Deal { .. }) && seen.is_wished(fact);
+    (seen.is_asked(number, is_question) || is_wished) && !is_about_what_was_said(seen, fact) && !was_given(known, seen, fact)
 }
 
 /// "Your email says 4,000 for the website." The first look may call it a question, but the ear wrote a full stop behind it, a word in

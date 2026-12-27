@@ -3081,7 +3081,7 @@ impl<'a> Reader<'a> {
         (i + 1..self.toks.len().min(i + 7)).take_while(free).any(|k| self.b.only.contains(self.word(k)))
     }
 
-    /// Arabic hides a number in the word ending: أسبوعين = two weeks, ريالين = two riyals.
+    /// Arabic hides a number in the word ending: أسبوعين = two weeks, ريالين = two riyals. And سنة كاملة, "a full year", is one.
     fn dual_word(&self, i: usize) -> Got {
         if !matches!(self.lang, "ar" | "en") {
             return None;

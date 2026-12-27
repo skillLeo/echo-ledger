@@ -154,7 +154,7 @@ impl<'a> Price<'a> {
         // looks like it: that question hangs on, and says the price.
         let is_no_wish = || match seen.stance(self.number.fact) {
             Some(Stance::Against) => true,
-            Some(Stance::Other) => self.is_asked(act),
+            Some(Stance::Other) => act == Act::Question || self.is_asked(act),
             _ => false,
         };
         if found.stays_quiet("not_wished", !is_ours && is_no_wish()) {

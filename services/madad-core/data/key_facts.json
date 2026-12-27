@@ -22293,6 +22293,130 @@
     false
    ],
    "note": "Monday stays Monday"
+  },
+  {
+   "id": "R1670",
+   "lang": "ar",
+   "text": "شو رأيك نعمل العقد سنة كاملة؟",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a full year is one year"
+  },
+  {
+   "id": "R1671",
+   "lang": "ar",
+   "text": "بدل الست أشهر نخليها سنة كاملة",
+   "facts": [
+    [
+     "duration",
+     6,
+     "month"
+    ],
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "six months, and one year"
+  },
+  {
+   "id": "R1672",
+   "lang": "ar",
+   "text": "أحتاج شهر كامل للدهان",
+   "facts": [
+    [
+     "duration",
+     1,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a full month"
+  },
+  {
+   "id": "R1673",
+   "lang": "ar",
+   "text": "ألفين ريال لمدة شهر كامل",
+   "facts": [
+    [
+     "amount",
+     2000,
+     "riyal"
+    ],
+    [
+     "duration",
+     1,
+     "month"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the price and how long"
+  },
+  {
+   "id": "R1674",
+   "lang": "ar",
+   "text": "العقد عام كامل ونص",
+   "facts": [
+    [
+     "duration",
+     1.5,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a full year and a half"
+  },
+  {
+   "id": "R1675",
+   "lang": "ar",
+   "text": "اشتغلنا عشرين سنة كاملة",
+   "facts": [
+    [
+     "duration",
+     20,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the number stands before it: twenty, not one"
+  },
+  {
+   "id": "R1676",
+   "lang": "ar",
+   "text": "سنتين كاملة",
+   "facts": [
+    [
+     "duration",
+     2,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "two years stay two"
   }
  ],
  "compare": [
