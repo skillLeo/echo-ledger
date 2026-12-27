@@ -547,7 +547,7 @@ impl Unplay<'_> {
             return;
         };
         let after = if kind == "line.translation" { 0 } else { TRANSLATES_MS };
-        self.push(at + after, Input::Translation(Translated { line_id: line.id.clone(), made_from: line.shown.text.clone(), text, again: None, by: None, every_line: false }));
+        self.push(at + after, Input::Translation(Translated { line_id: line.id.clone(), made_from: line.shown.text.clone(), text, again: None, by: None, every_line: false, stands_in: false, more: false }));
     }
 }
 

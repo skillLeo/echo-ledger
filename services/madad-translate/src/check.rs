@@ -37,6 +37,35 @@ pub fn suspicion(line: &str, live: Option<&str>, answer: &str, from: &str, to: &
     pair.fault(live, names).or_else(|| pair.looks_different(live))
 }
 
+/// Whether an answer is no translation of the line at all, so that nobody may read it, also not with a mark: nothing, the line itself,
+/// another language, less than half of it, or a model that explains or thinks aloud.
+pub fn is_no_translation(line: &str, answer: &str, from: &str, to: &str) -> bool {
+    let pair = Pair::new(line, answer, from, to);
+    !answer.chars().any(char::is_alphanumeric) || pair.wrong_letters() || pair.too_long() || pair.says_more(None) || pair.thinks_aloud() || is_half(line, answer, from, to)
+}
+
+/// Whether two translations of a line say the same numbers in the same order, with the same things and the same "not" beside them. Then the
+/// numbers of one of them have not changed places. A number in words is another one for this: it says no when it does not know.
+pub fn is_in_same_places(one: &str, other: &str, lang: &str) -> bool {
+    let Some(lang) = Lang::of(lang) else { return false };
+    let [one, other] = [one, other].map(|text| WORDS.read(text, lang));
+    let numbers = |text: &Text| -> Vec<(usize, String)> {
+        let digits = |t: &Token| t.word.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect::<String>().trim_matches('.').to_string();
+        text.toks.iter().enumerate().map(|(k, t)| (k, digits(t))).filter(|(_, digits)| !digits.is_empty()).collect()
+    };
+    let order = |text: &Text, numbers: &[(usize, String)]| {
+        let mut all: Vec<(usize, String)> = group("not").hits(text).iter().map(|hit| (hit.at, "not".to_string())).chain(numbers.iter().cloned()).collect();
+        all.sort();
+        all.into_iter().map(|(_, what)| what).collect::<Vec<_>>()
+    };
+    let (in_one, in_other) = (numbers(&one), numbers(&other));
+    if in_one.len() < 2 || order(&one, &in_one) != order(&other, &in_other) {
+        return false;
+    }
+    let [at_one, at_other] = [&in_one, &in_other].map(|all| all.iter().map(|(k, _)| *k).collect::<Vec<_>>());
+    content::are_beside_the_same((&one, &at_one, &WORDS.of_money(&one)), (&other, &at_other, &WORDS.of_money(&other)))
+}
+
 /// Whether a translation of a line of some length has less than half of the letters that one between these two languages has: then
 /// something was left out, also when no fact is missing. English needs the most letters for the same words, Arabic the fewest. Of 3,700
 /// whole translations by four models one was as short as that.
@@ -222,6 +251,15 @@ impl<'a> Pair<'a> {
         let (Some(said), Some(shown)) = (&self.said, &self.shown) else { return false };
         let plain = |text: &str, lang: &str| madad_core::text::tokens(text, lang).into_iter().map(|t| t.word).collect::<Vec<_>>();
         said.lang != shown.lang && shown.toks.len() >= 4 && plain(self.line, "ar") == plain(self.answer, "ar")
+    }
+
+    /// "Wait, the instruction says" in front of a line in Arabic or Urdu: so many Latin words, one after the other, that nobody said.
+    fn thinks_aloud(&self) -> bool {
+        const MOST: usize = 4;
+        let is_new = |word: &str| word.chars().any(|c| c.is_ascii_alphabetic()) && !self.line.contains(word.trim_matches(|c: char| !c.is_alphanumeric()));
+        let is_theirs = matches!(Lang::of(self.to), Some(Lang::Ar | Lang::Ur));
+        let words: Vec<bool> = self.answer.split_whitespace().map(is_new).collect();
+        is_theirs && words.split(|is_new| !is_new).any(|row| row.len() > MOST)
     }
 
     /// A model that explains instead of translating.

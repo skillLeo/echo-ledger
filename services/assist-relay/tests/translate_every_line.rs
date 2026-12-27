@@ -17,7 +17,7 @@ use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::money::Money;
 use assist_relay::hearing::ticket::CallClaims;
-use assist_relay::hearing::translate::{AT_ONCE, Done, Translations, Translator, Used};
+use assist_relay::hearing::translate::{AT_ONCE, Done, LATE, Translations, Translator, Used};
 use assist_relay::provider::Usage;
 use axum::extract::{Path, State as Of};
 use axum::http::{HeaderMap, StatusCode};
@@ -57,6 +57,9 @@ struct Inside {
     asked: Mutex<Vec<(HeaderMap, Value)>>,
     /// The other company: what it was asked for.
     doubtful: Mutex<Vec<Value>>,
+    /// How long that one takes, and the error it answers with. 0: none.
+    other_takes_ms: AtomicU64,
+    other_fails: AtomicU64,
     /// What it answers, whatever it was asked.
     says: Mutex<Option<String>>,
     /// Connections that were opened before a line needed one, by the model's name.
@@ -123,6 +126,11 @@ async fn the_other(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: String)
     assert_eq!((headers["x-api-key"].to_str().unwrap(), headers.get("authorization")), (OTHER_KEY, None));
     let body: Value = serde_json::from_str(&raw).expect("JSON");
     inside.doubtful.lock().unwrap().push(body.clone());
+    sleep(Duration::from_millis(inside.other_takes_ms.load(Ordering::SeqCst))).await;
+    let status = u16::try_from(inside.other_fails.load(Ordering::SeqCst)).unwrap();
+    if status > 0 {
+        return (StatusCode::from_u16(status).unwrap(), "{}").into_response();
+    }
     let text = in_english(line_of(body["messages"][0]["content"][0]["text"].as_str().expect("a text")));
     json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": {"input_tokens": 300, "cache_read_input_tokens": 700, "cache_creation_input_tokens": null, "output_tokens": 25}}).to_string().into_response()
 }
@@ -143,6 +151,8 @@ impl Companies {
             takes_ms: AtomicU64::new(5),
             asked: Mutex::default(),
             doubtful: Mutex::default(),
+            other_takes_ms: AtomicU64::new(0),
+            other_fails: AtomicU64::new(0),
             says: Mutex::default(),
             opened: Mutex::default(),
             running: AtomicUsize::new(0),
@@ -265,7 +275,7 @@ impl Call {
     }
 
     async fn next(&mut self) -> Done {
-        timeout(Duration::from_secs(5), self.lines.next()).await.expect("no line waits for ever")
+        timeout(Duration::from_secs(8), self.lines.next()).await.expect("no line waits for ever")
     }
 
     /// Until so many of its questions are with the company. They go on only while the call waits for the next end, as it always does.
@@ -314,10 +324,10 @@ async fn it_gets_the_line_the_way_it_was_measured_and_the_call_pays_for_it() {
     assert_eq!((call.money.used(), call.used.every_line_so_far(), call.used.so_far()), (cost(), (1, cost()), (0, 0)));
 }
 
-/// The server names the model of the other company: it gets the same question over the way of that company, with its key, and the line
+/// The server names the model of the other company: it gets its own question over the way of that company, with its key, and the line
 /// has the same bill and the same count.
 #[tokio::test]
-async fn a_model_of_the_other_company_is_asked_the_same_over_its_own_way() {
+async fn a_model_of_the_other_company_is_asked_over_its_own_way() {
     let companies = Companies::start().await;
     let mut call = Call::new(&companies);
     let by_the_other = |rows: &mut Value| rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]);
@@ -335,7 +345,9 @@ async fn a_model_of_the_other_company_is_asked_the_same_over_its_own_way() {
     fields.sort();
     assert_eq!(fields, ["max_tokens", "messages", "model", "output_config", "system"]);
     assert_eq!((&body["model"], &body["output_config"]), (&json!(DOUBTFUL), &json!({"effort": "low"})));
-    let input = "<before>\nthe other person: سلام\nour user: جی بتائیں\n</before>\n<speaker>the other person</speaker>\n";
+    // Its question also says who is spoken to, and has examples behind it.
+    let input = "<before>\nthe other person: سلام\nour user: جی بتائیں\n</before>\n<speaker>the other person, not known</speaker>\n<to>our user, not known</to>\n";
+    assert!(body["system"][0]["text"].as_str().unwrap().contains("Examples of good translations"));
     assert_eq!(body["messages"], json!([{"role": "user", "content": [{"type": "text", "text": format!("{input}<line>\n{LINE}\n</line>")}]}]));
     assert!(body["system"][0]["text"].as_str().unwrap().starts_with("Translate one line of a live business phone call from Urdu to English."));
     // Behind the fixed part the company may keep it: every line reads it again, for a twentieth of its price.
@@ -441,20 +453,129 @@ async fn what_is_no_whole_answer_is_none() {
     }
 }
 
+/// How long the line waits is the app's thing. An answer that comes later may still take the place of a mark, but nobody waits for ever.
 #[tokio::test]
-async fn it_waits_as_long_as_the_server_says_and_never_longer_than_for_a_doubtful_line() {
+async fn an_answer_may_come_later_than_the_line_waits_and_not_for_ever() {
     let companies = Companies::start().await;
-    companies.mood(Mood::Never);
     let mut call = Call::new(&companies);
-    for (says_ms, waits_ms) in [(150, 150), (60_000, 3_000)] {
-        call.switch(|rows| rows["asks"]["every_line"]["timeout_ms"] = json!(says_ms));
-        let from = Instant::now();
-        assert_eq!(call.answer(every(1, LINE)).await, Err(WhyNot::Late));
-        let took = from.elapsed().as_millis();
-        // A busy machine is later, and never so late as the usual 2 seconds for the first of them.
-        assert!((waits_ms..waits_ms + 1_500).contains(&took), "{took} ms and not {waits_ms}");
-    }
+    call.switch(|rows| rows["asks"]["every_line"]["timeout_ms"] = json!(150));
+    companies.inside.takes_ms.store(3_300, Ordering::SeqCst);
+    assert_eq!(call.answer(every(1, LINE)).await, Ok(TEXT.to_owned()));
+    companies.mood(Mood::Never);
+    let from = Instant::now();
+    assert_eq!(call.answer(every(2, LINE)).await, Err(WhyNot::Late));
+    let took = from.elapsed();
+    // A busy machine is later.
+    assert!((LATE..LATE + Duration::from_millis(1_500)).contains(&took), "{took:?}");
     until("nobody waits for it any more", || companies.running() == 0).await;
+}
+
+/// The server names two: the second one stands in for the first.
+fn two(rows: &mut Value) {
+    rows["asks"]["every_line"]["models"] = json!([DOUBTFUL, MODEL]);
+}
+
+/// Who answered, as which of the two, and whether the other one may still come.
+fn told(done: &Done) -> (Option<&'static str>, bool, bool) {
+    (done.by, done.stands_in, done.more)
+}
+
+#[tokio::test]
+async fn two_models_get_the_line_at_the_same_moment() {
+    let companies = Companies::start().await;
+    for (first_ms, second_ms) in [(0, 400), (400, 0)] {
+        let mut call = Call::new(&companies);
+        call.switch(two);
+        companies.inside.other_takes_ms.store(first_ms, Ordering::SeqCst);
+        companies.inside.takes_ms.store(second_ms, Ordering::SeqCst);
+        let before = (companies.times(), companies.doubtful());
+        call.ask(every(1, LINE));
+        // The same words again are no new question.
+        call.ask(every(1, LINE));
+        let ended = [call.next().await, call.next().await];
+        let (named, stand_in) = (Some(DOUBTFUL), Some(MODEL));
+        let wanted = if first_ms < second_ms { [(named, false, true), (stand_in, true, false)] } else { [(stand_in, true, true), (named, false, false)] };
+        assert_eq!(ended.each_ref().map(told), wanted);
+        assert!(ended.iter().all(|done| done.answer == Ok(TEXT.to_owned())));
+        assert_eq!((companies.times() - before.0, companies.doubtful() - before.1), (1, 1));
+        // Each has its bill, and both are paid by the same purse.
+        let bills = call.bills.all();
+        assert_eq!(bills.iter().map(|bill| bill.kind).collect::<Vec<_>>(), ["every_line", "every_line"]);
+        let cost: u64 = bills.iter().map(|bill| bill.micro_usd).sum();
+        assert_eq!((call.used.every_line_so_far(), call.money.used()), ((2, cost), cost));
+
+        // The app lost its connection, and asks again: it gets both, and nobody is asked a second time.
+        call.ask(every(1, LINE));
+        assert_eq!([call.next().await, call.next().await].each_ref().map(told), wanted);
+        assert_eq!((companies.times() - before.0, companies.doubtful() - before.1), (1, 1));
+        assert!(timeout(A_MOMENT, call.lines.next()).await.is_err(), "nothing more comes");
+    }
+}
+
+/// One of them is down, is not there or has no room: the other one goes on, and only the last word on a line is a no.
+#[tokio::test]
+async fn the_trouble_of_one_model_is_not_that_of_the_one_that_stands_in() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(two);
+    companies.inside.takes_ms.store(100, Ordering::SeqCst);
+    companies.inside.other_fails.store(500, Ordering::SeqCst);
+    for n in 1..=FAULTS_IN_A_ROW {
+        call.ask(every(n, LINE));
+        let ended = [call.next().await, call.next().await];
+        assert_eq!(ended.each_ref().map(told), [(None, false, true), (Some(MODEL), true, false)]);
+        assert_eq!((&ended[0].answer, &ended[1].answer), (&Err(WhyNot::Down), &Ok(TEXT.to_owned())));
+    }
+    // The first one is left alone now, and the second is asked as before.
+    let seen = companies.doubtful();
+    call.ask(every(20, LINE));
+    let ended = [call.next().await, call.next().await];
+    assert_eq!((&ended[0].answer, ended.each_ref().map(told)), (&Err(WhyNot::Paused), [(None, false, true), (Some(MODEL), true, false)]));
+    assert_eq!(companies.doubtful(), seen);
+
+    // Without the key or the room of its company the first one is not asked, and the other way round.
+    let mut call = Call::new(&companies);
+    call.switch(two);
+    call.translator.take_key(None);
+    call.ask(every(21, LINE));
+    assert_eq!([call.next().await, call.next().await].each_ref().map(told), [(None, false, true), (Some(MODEL), true, false)]);
+    call.switch(|rows| {
+        two(rows);
+        rows["companies"].as_object_mut().unwrap().remove("anthropic");
+    });
+    call.ask(every(22, LINE));
+    assert_eq!(told(&call.next().await), (Some(MODEL), true, false));
+    call.switch(|rows| {
+        two(rows);
+        rows["companies"].as_object_mut().unwrap().remove("openai");
+    });
+    call.translator.take_key(Some(Secret::new(OTHER_KEY)));
+    companies.inside.other_fails.store(0, Ordering::SeqCst);
+    call.ask(every(23, LINE));
+    assert_eq!(told(&call.next().await), (Some(DOUBTFUL), false, false));
+
+    // Named two times it is one model, and a third one is nobody.
+    call.switch(|rows| rows["asks"]["every_line"]["models"] = json!([MODEL, MODEL, DOUBTFUL]));
+    let seen = (companies.times(), companies.doubtful());
+    call.ask(every(24, LINE));
+    assert_eq!(told(&call.next().await), (Some(MODEL), false, false));
+    assert!(timeout(A_MOMENT, call.lines.next()).await.is_err());
+    assert_eq!((companies.times(), companies.doubtful()), (seen.0 + 1, seen.1));
+}
+
+/// The money for every line is one purse for both. When the dear one has no room in it any more, the cheap one goes on.
+#[tokio::test]
+async fn the_cheap_one_goes_on_when_the_money_for_the_dear_one_is_over() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(|rows| {
+        two(rows);
+        rows["asks"]["every_line"]["most_cents"] = json!(1);
+    });
+    call.ask(every(1, LINE));
+    let ended = [call.next().await, call.next().await];
+    assert_eq!((&ended[0].answer, told(&ended[1])), (&Err(WhyNot::NoMoney), (Some(MODEL), true, false)));
+    assert_eq!((companies.times(), companies.doubtful()), (1, 0));
 }
 
 #[tokio::test]
@@ -660,6 +781,47 @@ async fn the_app_asks_for_a_line_and_hears_which_question_it_answers() {
     assert_eq!(app.next().await, nobody);
     let kinds: Vec<&str> = world.bills.all().iter().map(|bill| bill.kind).collect();
     assert_eq!(kinds, ["every_line", "every_line"]);
+}
+
+/// The app hears of each answer, as which of the two, and whether the other one may still come. A failure it hears only at the end.
+#[tokio::test]
+async fn the_app_hears_which_of_two_models_answered() {
+    let world = World::new().await;
+    let mut rows = switches();
+    two(&mut rows);
+    world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+    world.companies.inside.takes_ms.store(150, Ordering::SeqCst);
+    let (mut app, _) = world.call(&with_rights(Some(RIGHTS))).await;
+    until("both connections", || world.companies.inside.opened.lock().unwrap().len() == 2).await;
+    app.say("line.final", finished("them", 1, LINE)).await;
+    let result = |data: Value| json!({"type": "result", "call": "c_1", "line_id": "them-1", "text": LINE, "of": "translation", "data": data});
+    let of_first = result(json!({"text": TEXT, "again": false, "by": DOUBTFUL, "every_line": true, "more": true}));
+    let of_second = |data: Value| {
+        let mut all = json!({"text": TEXT, "again": false, "by": MODEL, "every_line": true, "stands_in": true});
+        all.as_object_mut().unwrap().extend(data.as_object().unwrap().clone());
+        result(all)
+    };
+    app.job("translate", asked_for("them-1", LINE)).await;
+    assert_eq!([app.next().await, app.next().await], [of_first, of_second(json!({}))]);
+
+    // The first one fails before the other one answers, and after it.
+    world.companies.inside.other_fails.store(500, Ordering::SeqCst);
+    let nobody = |text: &str| json!({"type": "not_here", "call": "c_1", "do": "translate", "line_id": "them-1", "every_line": true, "text": text});
+    let other = format!("{LINE} جی");
+    app.job("translate", asked_for("them-1", &other)).await;
+    let told = app.next().await;
+    assert_eq!((&told["data"]["by"], &told["data"]["stands_in"], told["data"].get("more")), (&json!(MODEL), &json!(true), None));
+    world.companies.inside.other_takes_ms.store(400, Ordering::SeqCst);
+    let third = format!("{LINE} ہاں");
+    app.job("translate", asked_for("them-1", &third)).await;
+    let told = app.next().await;
+    assert_eq!((&told["data"]["by"], &told["data"]["more"]), (&json!(MODEL), &json!(true)));
+    assert_eq!(app.next().await, nobody(&third));
+    // Neither can.
+    world.companies.mood(Mood::Refuses);
+    app.job("translate", asked_for("them-1", &format!("{LINE} نہیں"))).await;
+    assert_eq!(app.next().await, nobody(&format!("{LINE} نہیں")));
+    assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
 }
 
 /// Without the right, and in a relay that is not built for it, a call is as it was: no word of the right, and a doubtful line goes the

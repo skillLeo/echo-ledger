@@ -604,10 +604,16 @@ pub struct EveryLine {
     pub asked: u64,
     /// Its text stands there.
     pub taken: u64,
+    /// The same, with a mark: our own check does not like something in it.
+    pub marked: u64,
     /// No answer in the time.
     pub late: u64,
-    /// Our own check says no.
+    /// It was no translation, or a right one of ear 1 stayed.
     pub refused: u64,
+    /// Of `taken` and `marked`: the second model stood in for the first.
+    pub stood_in: u64,
+    /// An answer after the time that took the place of a line with a mark.
+    pub after: u64,
     /// The relay said that nothing comes, or it went away. Why, the relay counts.
     pub nobody: u64,
 }

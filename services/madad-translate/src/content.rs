@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use serde_json::Value as J;
 
+use madad_core::text::Token;
+
 use crate::lang::{LANGS, Lang};
 use crate::words::Text;
 
@@ -80,6 +82,29 @@ impl Content {
             || (long && (a.starts_with(b) || b.starts_with(a)))
             || self.same.get(a).is_some_and(|x| self.same.get(b).is_some_and(|y| x.iter().any(|row| y.contains(row))))
     }
+}
+
+/// What stands between the numbers of a text: for each content word its part, 0 in front of the first number.
+fn in_parts(text: &Text, numbers: &[usize], of_money: &HashSet<usize>) -> Vec<(usize, String)> {
+    let lang = text.lang as usize;
+    let is_content = |(k, t): &(usize, &Token)| !CONTENT.stop[lang].contains(&t.word) && !numbers.contains(k) && !of_money.contains(k);
+    let part = |k: usize| numbers.iter().filter(|at| **at < k).count();
+    text.toks.iter().enumerate().filter(is_content).map(|(k, t)| (part(k), root(&t.word, text.lang, &CONTENT.forms[lang]))).collect()
+}
+
+/// Whether the same things stand beside the numbers of two texts that have the same numbers in the same order. Only a word that has one
+/// place in each of them says something about that, and one has to: nobody knows it of two texts that share none. Without any
+/// word beside the numbers nothing can have changed places. `of_money`: the words that say nothing here, "riyals" and "cost".
+pub(crate) fn are_beside_the_same(one: (&Text, &[usize], &HashSet<usize>), other: (&Text, &[usize], &HashSet<usize>)) -> bool {
+    let [one, other] = [one, other].map(|(text, numbers, of_money)| in_parts(text, numbers, of_money));
+    let place = |words: &[(usize, String)], word: &str| {
+        let mut parts = words.iter().filter(|(_, w)| CONTENT.alike(w, word)).map(|(part, _)| *part);
+        let first = parts.next()?;
+        parts.all(|part| part == first).then_some(first)
+    };
+    let mut places = one.iter().filter_map(|(_, word)| Some((place(&one, word)?, place(&other, word)?))).peekable();
+    let is_known = places.peek().is_some() || (one.is_empty() && other.is_empty());
+    is_known && places.all(|(a, b)| a == b)
 }
 
 /// How many content words `live` has, and how many of them are in `answer`.

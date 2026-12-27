@@ -6,6 +6,9 @@
 //!
 //! OpenAI gets a line through its Responses API with `store: false`, so the answer is not kept there for us to read again. Anthropic
 //! gets it like a doubtful line, with the same key.
+//!
+//! The server may name two of them. Then both get the line at the same moment, and the second one stands in for the first where that one is
+//! late, down, or not right. Each gets the question that was measured with it.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -17,6 +20,7 @@ use madad_translate::tidy;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::translate::To;
 use crate::checks::used::{COMPANY, Row, WhyNot};
 use crate::domain::ProviderKind;
 use crate::provider::Usage;
@@ -29,6 +33,9 @@ pub const OPENAI: &str = "openai";
 /// Everything behind it stays and is tested ([`super::translate::Translator::with_every_line`]). Only a build with MADAD_ALL_ON
 /// has it: the owner's own trial.
 pub(super) const TRANSLATES_EVERY_LINE: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
+
+/// One for every line, and one that stands in for it.
+pub(super) const MOST_MODELS: usize = 2;
 
 /// The companies that translate a line here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,22 +76,44 @@ pub(super) struct Named {
     pub(super) way: Way,
     pub(super) model: &'static str,
     pub(super) row: Row,
+    /// It stands in for the other one.
+    stands_in: bool,
     question: Question,
 }
 
 impl Named {
-    /// `company`: whose model it is, by our list of the models. `None`: off, unknown, of a company without a way here, or with a question
-    /// that is none.
-    pub(super) fn of(row: &Row, company: impl Fn(&str) -> Option<ProviderKind>) -> Option<Self> {
-        let name = row.models.first()?;
-        let question = row.question.as_ref().map_or_else(|| Some(Question::default()), Question::read)?;
-        Some(Named { way: Way::to(company(name)?)?, model: lasting(name), row: row.clone(), question })
+    /// The one or two that the server names. `company`: whose model it is, by our list of the models. Left out: one that is unknown, of a
+    /// company without a way here, or with a question that is none. The server's own question is for the first one.
+    pub(super) fn all(row: &Row, company: impl Fn(&str) -> Option<ProviderKind>) -> Vec<Self> {
+        let of = |(place, name): (usize, &String)| {
+            let way = Way::to(company(name)?)?;
+            let ours = || match way {
+                Way::Anthropic => Question::long(),
+                Way::Openai => Question::short(),
+            };
+            let question = match row.question.as_ref().filter(|_| place == 0) {
+                Some(question) => Question::read(question)?,
+                None => ours(),
+            };
+            Some(Named { way, model: lasting(name), row: row.clone(), stands_in: place > 0, question })
+        };
+        let is_first = |(place, name): &(usize, &String)| !row.models[..*place].contains(name);
+        row.models.iter().enumerate().take(MOST_MODELS).filter(is_first).filter_map(of).collect()
+    }
+
+    pub(super) fn to(&self) -> To {
+        if self.stands_in { To::StandIn } else { To::EveryLine }
     }
 
     /// What the model is told, and the line with what stands around it. `side`: who said the line, when this relay knows it.
     pub(super) fn asks(&self, job: &Translate, from: &str, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) -> (String, String) {
         let before: Vec<Said<'_>> = before.iter().map(|(side, text)| Said { by: by(Some(*side)), text }).collect();
-        (self.question.instruction(from, &job.to), text(Said { by: by(side), text: &job.text }, &before, names))
+        let to_whom = self.question.asks_to_whom().then(|| match side {
+            Some(Side::Me) => by(Some(Side::Them)),
+            Some(Side::Them) => by(Some(Side::Me)),
+            None => "the other one",
+        });
+        (self.question.instruction(from, &job.to), text(Said { by: by(side), text: &job.text }, to_whom, &before, names))
     }
 }
 

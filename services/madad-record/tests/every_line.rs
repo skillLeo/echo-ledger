@@ -34,6 +34,15 @@ fn says(call: &mut Call, at: u64, made_from: &str, text: &str) {
     call.put(at, "translation", json!({"line_id": "them-1", "made_from": made_from, "text": text, "again": false, "by": "gpt-6-luna", "every_line": true}));
 }
 
+/// The two models that were asked at the same moment. `more`: the other one may still answer.
+fn first(call: &mut Call, at: u64, text: &str, more: bool) {
+    call.put(at, "translation", json!({"line_id": "them-1", "made_from": LINE, "text": text, "again": false, "by": "claude-sonnet-5-6", "every_line": true, "more": more}));
+}
+
+fn stand_in(call: &mut Call, at: u64, text: &str, more: bool) {
+    call.put(at, "translation", json!({"line_id": "them-1", "made_from": LINE, "text": text, "again": false, "by": "gpt-6-luna", "every_line": true, "stands_in": true, "more": more}));
+}
+
 fn nobody(call: &mut Call, at: u64, made_from: &str) {
     call.put(at, "not_translated", json!({"line_id": "them-1", "every_line": true, "made_from": made_from}));
 }
@@ -326,16 +335,15 @@ fn too_late_down_or_gone_leaves_the_words_of_ear_1_without_a_mark() {
     }
 }
 
+/// What is no translation at all. Nobody reads a word of it, and ear 1's stands there without a mark.
 #[test]
-fn what_our_own_check_refuses_nobody_reads() {
+fn what_is_no_translation_nobody_reads() {
     let refused = [
-        ("another number", WRONG),
-        ("another day", "السعر 4000 ريال، والتسليم يوم الثلاثاء."),
-        ("a not that nobody said", "السعر ليس 4000 ريال، والتسليم يوم الاثنين."),
         ("another language", "قیمت 4000 ریال ہے اور ہم پیر کو پہنچا دیں گے۔"),
         ("the line itself", LINE),
         ("half of it", "السعر 4000"),
         ("a remark in front", "بالتأكيد! إليك الترجمة المطلوبة للسطر من المكالمة كما طلبت مني بالضبط: السعر 4000 ريال، والتسليم يوم الاثنين. هل تريد أن أترجم شيئا آخر؟"),
+        ("its own thoughts", "Wait, the instruction says to translate this line: السعر 4000 ريال، والتسليم يوم الاثنين."),
         ("nothing", " "),
     ];
     for (what, text) in refused {
@@ -352,6 +360,150 @@ fn what_our_own_check_refuses_nobody_reads() {
             assert_eq!((call.asked.len(), call.keeper.counts().every_line.refused), (1, 1), "{what}");
             only(&mut call, OWN);
         }
+    }
+}
+
+/// What our check does not like stays there with the mark. Of 800 hard lines it did not like 221, and 151 to 191 of those were right:
+/// what ear 1 had for them was wrong more often (28 December 2026).
+#[test]
+fn what_our_own_check_does_not_like_stands_there_with_the_mark() {
+    let doubted = [
+        ("another number", WRONG),
+        ("another day", "السعر 4000 ريال، والتسليم يوم الثلاثاء."),
+        ("a not that nobody said", "السعر ليس 4000 ريال، والتسليم يوم الاثنين."),
+        ("a day too few", "السعر 4000 ريال وسوف نقوم بالتسليم لكم."),
+    ];
+    for (what, text) in doubted {
+        for at in [2_500, 3_300] {
+            let mut call = ended();
+            if at < 2_900 {
+                says(&mut call, at, LINE, text);
+                assert_eq!(stands(&call), (OWN, false), "{what}: before the line is settled nothing jumps");
+                call.heard(2_900, LINE);
+            } else {
+                call.heard(2_900, LINE);
+                says(&mut call, at, LINE, text);
+            }
+            // Ear 1's own one may come once more: it never takes its place.
+            call.own(at + 900, OWN);
+            call.until(20_000);
+            assert_eq!((stands(&call), read(&call)), ((text, true), vec![text]), "{what}");
+            assert!(is_marked(call.now()) && !came_through(&call, text), "{what}");
+            let counts = call.keeper.counts().every_line;
+            assert_eq!((call.asked.len(), counts.marked, counts.taken, counts.refused), (1, 1, 0, 0), "{what}");
+        }
+    }
+}
+
+/// Two models are asked at the same moment, and the second one stands in for the first.
+#[test]
+fn the_second_model_stands_in_when_the_first_is_late_down_or_doubted() {
+    const OTHER: &str = "السعر 4000 ريال ونقوم بالتسليم يوم الاثنين.";
+    // In time and right: the first one, whichever comes first. Nobody hears of the other one.
+    for (one, two) in [(2_300, 2_600), (2_600, 2_300), (3_100, 2_500), (3_100, 3_300), (3_300, 3_100)] {
+        let mut call = ended();
+        let mut moves = [(one, 0), (two, 1), (2_900, 2)];
+        moves.sort_unstable();
+        for (at, what) in moves {
+            match what {
+                0 => first(&mut call, at, BETTER, two > one),
+                1 => stand_in(&mut call, at, OTHER, one > two),
+                _ => call.heard(at, LINE),
+            }
+        }
+        only(&mut call, BETTER);
+        let counts = call.keeper.counts().every_line;
+        assert_eq!((counts.taken, counts.stood_in), (1, 0), "{one} {two}");
+    }
+    // The first one is late, and never comes, is down, or our check does not like it: before the line is settled and after it.
+    for at in [2_400, 3_100] {
+        for what in ["late", "down", "doubted", "doubted first", "no translation"] {
+            let mut call = ended();
+            if at > 2_900 {
+                call.heard(2_900, LINE);
+            }
+            match what {
+                "late" => stand_in(&mut call, at, OTHER, true),
+                "down" => {
+                    stand_in(&mut call, at, OTHER, true);
+                    nobody(&mut call, at + 100, LINE);
+                }
+                "doubted" => {
+                    stand_in(&mut call, at, OTHER, true);
+                    first(&mut call, at + 100, WRONG, false);
+                }
+                "doubted first" => {
+                    first(&mut call, at, WRONG, true);
+                    assert_ne!(stands(&call).0, WRONG, "the other one may be right");
+                    stand_in(&mut call, at + 100, OTHER, false);
+                }
+                _ => {
+                    first(&mut call, at, LINE, true);
+                    stand_in(&mut call, at + 100, OTHER, false);
+                }
+            }
+            if at < 2_900 {
+                call.heard(2_900, LINE);
+            }
+            if what == "late" {
+                call.until(OVER - 1);
+                assert_eq!(stands(&call), (OWN, false), "{what} {at}");
+                call.until(OVER);
+            }
+            assert_eq!(stands(&call), (OTHER, true), "{what} {at}");
+            only(&mut call, OTHER);
+            let counts = call.keeper.counts().every_line;
+            assert_eq!((call.asked.len(), counts.taken, counts.stood_in, counts.late), (1, 1, 1, 0), "{what} {at}");
+        }
+    }
+    // Our check likes neither: the first one stands there with the mark, and a third one is not asked.
+    for own in [OWN, WRONG] {
+        let mut call = call();
+        call.live(LINE, Some(own));
+        call.end_with(LINE, "en", Some(own));
+        call.heard(2_900, LINE);
+        stand_in(&mut call, 3_000, "السعر 7000 ريال، والتسليم يوم الاثنين.", true);
+        first(&mut call, 3_100, "السعر 6000 ريال، والتسليم يوم الاثنين.", false);
+        call.until(20_000);
+        assert_eq!((stands(&call), is_marked(call.now())), (("السعر 6000 ريال، والتسليم يوم الاثنين.", true), true));
+        assert_eq!((call.asked.len(), call.keeper.counts().every_line.marked), (1, 1));
+    }
+}
+
+/// A right one that comes when the time is over takes the place of a line with a mark, and of no other: two that are both right for our
+/// check say the same numbers, days, names and "not". Six seconds after the line it is too late for that too.
+#[test]
+fn a_late_one_takes_only_the_place_of_a_line_with_a_mark() {
+    for (own, spare, at, wanted) in [
+        (OWN, None, 4_800, (OWN, false)),
+        (OWN, Some(WRONG), 4_800, (BETTER, false)),
+        (OWN, Some("السعر 4000 ريال ونقوم بالتسليم يوم الاثنين."), 4_800, ("السعر 4000 ريال ونقوم بالتسليم يوم الاثنين.", false)),
+        (WRONG, None, 4_800, (BETTER, false)),
+        (OWN, Some(WRONG), 7_900, (BETTER, false)),
+        (OWN, Some(WRONG), 8_100, (WRONG, true)),
+    ] {
+        let mut call = call();
+        call.live(LINE, Some(own));
+        call.end_with(LINE, "en", Some(own));
+        call.heard(2_900, LINE);
+        if let Some(spare) = spare {
+            stand_in(&mut call, 3_000, spare, true);
+        }
+        call.until(OVER + 10);
+        assert!(stands(&call).1);
+        first(&mut call, at, BETTER, false);
+        call.until(20_000);
+        assert_eq!((stands(&call), is_marked(call.now())), ((wanted.0, true), wanted.1), "{own} {spare:?} {at}");
+    }
+    // Neither does one that our check does not like, or one for words that the line has no more.
+    for (text, made_from) in [("السعر 6000 ريال، والتسليم يوم الاثنين.", LINE), (BETTER, "The price is 4000 riyals.")] {
+        let mut call = ended();
+        call.heard(2_900, LINE);
+        stand_in(&mut call, 3_000, WRONG, true);
+        call.until(OVER + 10);
+        says(&mut call, 4_800, made_from, text);
+        call.until(20_000);
+        assert_eq!((stands(&call), is_marked(call.now())), ((WRONG, true), true));
     }
 }
 
@@ -376,9 +528,11 @@ fn the_model_repairs_what_ear_1_got_wrong_and_nobody_else_is_asked() {
     }
 }
 
-/// Neither of the two is right, or nobody answers for a wrong one: from here on all goes as it does without the switch.
+/// Neither of the two is right, or nobody answers for a wrong one: the second engine is asked, as it is without the switch. Until it says
+/// something the model's text stands there, or ear 1's when there is none, and each has its mark.
 #[test]
 fn when_both_are_wrong_the_second_engine_is_asked_as_today() {
+    const NOT_RIGHT: &str = "السعر 6000 ريال، والتسليم يوم الاثنين.";
     let wrong = |call: &mut Call| {
         call.end_with(LINE, "en", Some(WRONG));
         call.heard(2_900, LINE);
@@ -386,7 +540,7 @@ fn when_both_are_wrong_the_second_engine_is_asked_as_today() {
     let (sent, asked) = as_today(wrong);
     let mark = &sent.last().unwrap()["data"]["line"]["translation"];
     assert!(is_marked(&sent.last().unwrap()["data"]["line"]));
-    for (at, answer) in [(2_500, Some("السعر 6000 ريال، والتسليم يوم الاثنين.")), (3_300, Some("السعر 6000 ريال، والتسليم يوم الاثنين.")), (3_300, None), (9_999, None)] {
+    for (at, answer) in [(2_500, Some(NOT_RIGHT)), (3_300, Some(NOT_RIGHT)), (3_300, None), (9_999, None)] {
         let mut call = call();
         call.end_with(LINE, "en", Some(WRONG));
         let then = |call: &mut Call| match answer {
@@ -404,10 +558,16 @@ fn when_both_are_wrong_the_second_engine_is_asked_as_today() {
         call.until(OVER + 1);
         assert_eq!(call.asked.len(), 2, "{at}");
         assert_eq!(serde_json::to_value(&call.asked[1]).unwrap(), asked[0], "{at}");
-        assert_eq!(&call.now()["translation"], mark, "{at}");
-        // The second one is right: then it stands there as today.
-        call.answer(OVER + 500, LINE, BETTER);
-        assert_eq!(stands(&call), (BETTER, true), "{at}");
+        match answer {
+            Some(text) => assert_eq!((stands(&call), is_marked(call.now())), ((text, true), true), "{at}"),
+            None => assert_eq!(&call.now()["translation"], mark, "{at}"),
+        }
+        // Another wrong one changes nothing. A right one stands there as today.
+        call.answer(OVER + 500, LINE, if at == 2_500 { "السعر 8000 ريال، والتسليم يوم الاثنين." } else { BETTER });
+        match at {
+            2_500 => assert_eq!((stands(&call), is_marked(call.now())), ((NOT_RIGHT, true), true)),
+            _ => assert_eq!((stands(&call), is_marked(call.now())), ((BETTER, true), false), "{at}"),
+        }
     }
 }
 

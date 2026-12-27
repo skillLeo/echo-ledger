@@ -18,7 +18,7 @@ struct Hard {
     /// What the live engine wrote, when it was there.
     live: Option<String>,
     model: String,
-    /// "model" or "live", or "nobody": the model's text is refused, and the live engine has none.
+    /// "model" or "live". What our check does not like of the model stands there with a mark (28 December 2026).
     stands: String,
     #[serde(default)]
     marked: bool,

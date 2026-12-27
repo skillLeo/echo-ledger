@@ -1279,21 +1279,28 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
 ```
 
 - It is no kind of Admin › AI in calls and has no row there. Without the setting it is nowhere: no row, no right, no kind.
-- One model, the one that is named: `gpt-6-luna` or `claude-sonnet-5-6`. For a model of a third company the relay needs a way first, and
+- One model, the one that is named: `gpt-6-luna` or `claude-sonnet-5-6`. Or two with a comma, `claude-sonnet-5-6,gpt-6-luna`: then
+  `models` has both. They get each line at the same moment, and the second one stands in where the first one is late, down or not right.
+  When only one of the two is open, that one is asked alone. For a model of a third company the relay needs a way first, and
   then the company stands in `MA-04d.rights.every_line`; one that nothing else in a call asks also needs its facts in `MX-59` and its
   price in `config/assist.php`.
 - `timeout_ms` is `MADAD_TRANSLATES_MS` (2000 when it is not set). So long a line waits, in the relay and in the app, which hears it from
   the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays. The app counts from the last word
-  that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000.
+  that was spoken, and the engine that hears needs about 0.9 s until it calls the line finished: of 2000 the model has 1000. An answer
+  that comes later, until 6 s after that word, takes the place of a line with a mark only.
+- `most_asks` counts the questions of each model: two models have twice as many, 5000 at the most.
 - `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
-  about 110, and both are part of what the call may cost all together. A number that is none, or out of its range, shuts the model.
+  about 110, and both are part of what the call may cost all together. Two models are paid by one purse. A number that is none, or out of its range, shuts the model.
 - What one call may cost all together is 150 cents. `MADAD_CALL_CENTS` (1 to 1000) makes it more on a server for our own trial, so
   that `claude-sonnet-5-6` for every line leaves something for the checks. It counts for everybody on that server: never on the live one.
-- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text without building anything:
-  `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
+- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text for the first model without building
+  anything: `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
   languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say
-  what `<line>` is. The relay's own one has the same shape (`services/madad-translate/data/every_line_question.json`). A file that is
-  none shuts the model.
+  what `<line>` is. It may also have `text_into_english` (another text for a translation into English), `to_whom: true` (it also wants to
+  know who is spoken to) and `examples` (`about`, and `rows` with `en`, `ar_said`, `ar`, `ur` and perhaps `who`), which stand behind it.
+  All together have 6,000 letters at the most. The relay's own two have the same shape
+  (`services/madad-translate/data/every_line_question.json` for OpenAI, `every_line_question_long.json` for Anthropic). A file that is
+  none shuts the models.
 - `gpt-6-luna` is shut for customers twice: OpenAI is in `engines_not_allowed`, and our privacy page does not name it.
 - A relay that is not built for the trial (MADAD_ALL_ON) passes the right to nobody.
 

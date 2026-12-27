@@ -1197,7 +1197,7 @@ the call has used of its limits stays used. A connection may name 20 records; on
 | `listen_again` | `line_id`, `fact_id`, `round`, `side`, `lang`, `sound`, `shown`, `fact`: our user wants it heard again. For a line older than 90 seconds also `start_ms`, `end_ms`, `heard`, `ear1` and `piece` ("An older line", below) | `result`s of `fact` with this `round` |
 | `stop_listening` | `line_id`, `fact_id`, `round`: the doubt is closed in the app | Nothing. No further clip leaves for it |
 | `command` | a command of the contract (section 7): `card.close`, `card.not_important`, `card.wrong` with `card_id`, and `card.day` with `date` too; `say.another` and `say.close` with `id`, `say.ask` with a `text` or an empty one, and `say.missed`; `agreed.read_back`, `agreed.i_said_it`, `agreed.they_said_yes`, `agreed.stop`, and `agreed.remove` with `item_id`. A `command_id` counts once. The others are left alone | For `card.day` the same card with that day, when it can be, and its sentence. For `say.another` a sentence, when there is one. For an empty `say.ask` nothing: it is switched off (`HELP_ME`, `src/checks/run.rs`). For a `say.ask` with a `text`, with the right `checks`, always one answer, unless a newer question or another file comes first: a `note`, or a sentence when our user asks how to say something. For `say.missed` the points of the last minute, when there are any. For `agreed.*` the deal, when it changed. For the rest nothing: the app has taken the card away itself |
-| `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try. Or `every_line: true` for a finished line that nobody doubts | A `result` of `translation`, or `not_here`, at most 3.0 s later ("Translating a line" and "Every line", below) |
+| `translate` | `line_id`, `text`, `from`, `to`, `keep`; and `again: true` for the second try. Or `every_line: true` for a finished line that nobody doubts | A `result` of `translation`, or `not_here`, at most 3.0 s later, with `every_line` 5.0 s and perhaps two of them ("Translating a line" and "Every line", below) |
 
 A line of the other side may have its `result` right after the job: when they stop speaking for 0.3 s, an engine starts with
 what they have said since their last line. If the line turns out to be just that, in the language of the line before it,
@@ -1269,24 +1269,31 @@ Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinki
 **Every line.** The server may name a model that translates each finished line, and not only a doubtful one: `every_line` in `asks`
 (docs/MADAD_API.md, "Every line"). That is a model of OpenAI or of Anthropic, and a model of another company is asked nothing until its
 way is built (`src/hearing/every_line.rs`). `ready` and `ticket` name the right `every_line` to the app, with `every_line_ms`: so long the
-server lets a line wait, from its last word, 3000 at the most. Only then the app sends the job `translate` with `every_line: true`, as soon as a line is finished. What the live engine wrote stands there meanwhile, and stays when
-nothing better comes in time.
+server lets a line wait, from its last word, 3000 at the most. Only then the app sends the job `translate` with `every_line: true`, as
+soon as a line is finished. What the live engine wrote stands there meanwhile, and stays when nothing comes in time.
 
-- The question is ours (services/madad-translate/data/every_line_question.json), or the `question` that the server names in `asks`.
-  Its fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five minutes
-  (`cache_control`). It does so from 512 tokens on: ours has about 220, so today nothing is kept, and a longer one is read again for a
-  twentieth of its price. What was written and read stands in the line about its money.
+- The server may name two models. Then both get the line at the same moment, and each answer is a `result` of its own: `stands_in: true`
+  in `data` says that it is the one of the second model, and `more: true` that the other one may still answer. When one of them fails,
+  the app hears nothing of it while the other one may still come; a `not_here` says that nothing more comes. Which one stands there the
+  app decides: the first one that its check calls right, or else the first one of all, with a mark.
+- The relay waits 5 s for an answer, longer than `every_line_ms`: a right one that comes late still takes the place of a line with a mark.
+- The question is ours, or the `question` that the server names in `asks` for the first model. A model of OpenAI gets the short one
+  (services/madad-translate/data/every_line_question.json), one of Anthropic the long one with examples (every_line_question_long.json):
+  so each was measured. The fixed part stands first and is the same for every line of a direction, so Anthropic may keep it for five
+  minutes (`cache_control`), from 512 tokens on: ours has about 1,000 to 1,300, and is read again for a twentieth of its price. What was
+  written and read stands in the line about its money.
 - What the model gets: the line, the six lines before it as this relay has them, for each whether our user or the other person said it,
-  and the names that are said in these seven. Never whose call it is, a real name for a speaker, a brief, a fact or a rule. The request
+  and the names that are said in these seven. The long question also says who is spoken to, and that nobody knows whether the two are men
+  or women. Never whose call it is, a real name for a speaker, a brief, a fact or a rule. The request
   to OpenAI says `store: false`.
-- It has a switch, four places, faults and limits of its own. So a company that is down or slow does not hold up the doubtful lines, and
-  the other way round. Only the key and the room are those of its company: a model of Anthropic shares them with the doubtful lines. The
+- Each model has four places and faults of its own, and both together one switch and one set of limits. So a company that is down or slow
+  holds up neither the doubtful lines nor the other model, and the other way round. Only the key and the room are those of its company: a model of Anthropic shares them with the doubtful lines. The
   money comes out of the same purse: the `cents` of the ticket.
-- When the ticket of a call has the right, the relay opens its connection to the company at once, with a question about the model
+- When the ticket of a call has the right, the relay opens its connection to each company at once, with a question about the model
   that costs nothing and says nothing of the call: the first one on a new connection takes 2 to 4 seconds.
 - How often an answer has a word of one region in Arabic, or a familiar "you" in Urdu, is a number in the relay's log at the end of the
   call (`off_style`), never the word. Such an answer goes to the app like any other.
-- The answer has `every_line: true` in `data`. A `not_here` for such a job has it too, with the `text` of the job: by then the app may
+- Each answer has `every_line: true` in `data`. A `not_here` for such a job has it too, with the `text` of the job: by then the app may
   have asked for other words of the same line.
 - Without the right, without the row of the server or in a relay that is not built for it, such a job is `not_here`, and every other
   message and question is as it was.
@@ -1581,7 +1588,7 @@ the number for lost. A message without a number, as a job, never goes to a page.
 | Facts listened to again | 4 at a time, 40 for all calls (`[again]`), at most 8 of one line | the question comes at once |
 | Money for everything but the captions | the ticket's `cents`, counted for the call and not for each ticket; a ticket without `cents` gives none. With less than a fifth left, only lines with a fact are heard again | nothing leaves that is not paid for; the checks pause with `no_money`, once; the recording and the captions go on |
 | Money for listening again, inside that | 0.30 US dollars for a call, 2 for a person and 20 for all calls in 24 hours (`[again]`) | no clip leaves; the question comes at once |
-| Lines translated at a time | 4 of one call, and 4 more of those with `every_line`; 20 with those that wait | `not_here`; the live translation stays |
+| Lines translated at a time | 4 of one call, and 4 more of those with `every_line` for each model; 20 questions with those that wait | `not_here`; the live translation stays |
 | Early starts | 1 at a time, 2 for a line; their clips count as clips cut | the line is heard when it is finished |
 | An older line | 1 at a time, 20 s of sound, gone 10 s after its first message; its clip counts as a clip cut | `busy`, `too_long`; the question comes at once |
 | Web pages | 5 of one call, 1,000 in all | the oldest of the call goes; 503 |

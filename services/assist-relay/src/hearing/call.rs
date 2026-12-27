@@ -1681,9 +1681,12 @@ impl Call {
     /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
     /// after a break the first job can be answered twice, and that is one opinion and not two. So are two answers `by` one model.
     async fn on_translated(&mut self, done: Done) {
-        let Done { job, answer, by } = done;
-        let Ok(text) = answer else {
-            return self.not_translated(job).await;
+        let Done { job, answer, by, stands_in, more } = done;
+        let text = match answer {
+            Ok(text) => text,
+            // The other model may still answer: the app hears of it when nothing more comes.
+            Err(_) if more => return,
+            Err(_) => return self.not_translated(job).await,
         };
         if job.every_line {
             self.counts.every_line += 1;
@@ -1697,6 +1700,11 @@ impl Call {
         }
         if job.every_line {
             data[EVERY_LINE] = json!(true);
+        }
+        for (name, is_so) in [("stands_in", stands_in), ("more", more)] {
+            if is_so {
+                data[name] = json!(true);
+            }
         }
         let result = Reply::Result {
             call: self.record.as_deref(),

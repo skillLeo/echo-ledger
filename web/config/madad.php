@@ -264,7 +264,8 @@ return [
     // Who translates each finished line of a call (App\Services\Madad\EveryLine).
     'MX-59' => [
         // `soniox`: the engine that hears, and a model only where our own check finds a doubt. Or the name of a model, which is
-        // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. A model of a third company also needs a way in the relay
+        // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. Or both, with a comma: `claude-sonnet-5-6,gpt-6-luna`. Then
+        // both get each line at the same moment, and the second one stands in where the first is late, down or not right. A model of a third company also needs a way in the relay
         // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
         // trial: not for customers before the owner says yes and our privacy page names the company.
         'translates' => env('MADAD_TRANSLATES', 'soniox'),
@@ -276,13 +277,15 @@ return [
         // So long a line waits for the model, in the relay and in the app: 3000 at the most. The app counts from the last word, and
         // the engine that hears calls a line finished about 0.9 s after it. Of 1,780 answers of gpt-6-luna nearly all came within
         // 2000, of 1,097 of claude-sonnet-5-6 only 55 of 100, and within 3000 then 94 (27 December 2026).
-        // And the most US cents of one call. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12.
+        // Of the two at once at least one is there within 2500 for nearly every line. What comes later, until 6 s, takes the place of a
+        // line with a mark only.
+        // The most questions are for each model that is named. And the most US cents of one call, for both together. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12.
         // One of claude-sonnet-5-6 costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half
         // of what a call may cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a
         // line keeps the translation of the engine that hears.
         'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000, 'most_cents' => (int) env('MADAD_TRANSLATES_CENTS', 20),
-        // A file with another question than the relay's own one, to try a text without building anything. Its shape is that of
-        // services/madad-translate/data/every_line_question.json.
+        // A file with another question for the first model than the relay's own one, to try a text without building anything. Its shape
+        // is that of services/madad-translate/data/every_line_question.json (or …_long.json).
         'question' => env('MADAD_TRANSLATES_QUESTION'),
     ],
 

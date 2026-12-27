@@ -10,7 +10,8 @@ namespace App\Services\Madad;
  * no row on Engines for calls, no right in a ticket, no question the relay may ask.
  *
  * A named model is asked only while its row in Engines is open like any other: our page names the company, its key is there, an
- * admin switched it on. When it is late or down, the translation of the engine that hears stays.
+ * admin switched it on. When it is late or down, the translation of the engine that hears stays. The setting may name a second model
+ * behind a comma: both get each line at the same moment, and the second one stands in where the first is late, down or not right.
  */
 final class EveryLine
 {
@@ -20,40 +21,44 @@ final class EveryLine
     /** Nobody is asked: the engine that hears translates while it writes. */
     public const EAR = 'soniox';
 
-    /** The model that the setting names, or null. */
-    public static function model(): ?string
+    /** One for every line, and one that stands in for it. */
+    private const MOST_MODELS = 2;
+
+    /** @return list<string> the models that the setting names, the first one first */
+    public static function models(): array
     {
         $named = config('madad.MX-59.translates');
-        $named = is_string($named) ? trim($named) : '';
+        $names = array_map(trim(...), is_string($named) ? explode(',', $named) : []);
 
-        return in_array($named, ['', self::EAR], true) ? null : $named;
+        return array_slice(array_values(array_unique(array_diff($names, ['', self::EAR]))), 0, self::MOST_MODELS);
     }
 
     /**
-     * What Engines has to know about the named model when it asks nothing else in a call.
+     * What Engines has to know about a named model that is asked nothing else in a call.
      *
      * @return array<string, array<string, mixed>>
      */
     public static function facts(): array
     {
-        $model = self::model();
-        $facts = $model === null ? null : ((array) config('madad.MX-59.models'))[$model] ?? null;
-
-        return is_array($facts) ? [$model => $facts] : [];
+        return array_filter(array_intersect_key((array) config('madad.MX-59.models'), array_flip(self::models())), is_array(...));
     }
 
     /** Its text, with these three places in it, and `<line>`, where the line stands. */
     private const PLACES = ['{from}', '{to}', '{into}', '<line>'];
+
+    /** What an example has: the sentence in each language, and in Arabic as it is said and as it is written. */
+    private const EXAMPLE = ['en', 'ar_said', 'ar', 'ur'];
 
     /** The most letters of a question, all its parts together. */
     private const MOST_LETTERS = 6_000;
 
     /**
      * What the model is told, when a file is named for it (MADAD_TRANSLATES_QUESTION): the same shape as the question that the relay has
-     * itself (services/madad-translate/data/every_line_question.json). null: no file is named, so the relay's own one is asked. false:
-     * the file is none, and then no model is asked: nobody shall believe that he tries another question than he does.
+     * itself (services/madad-translate/data/every_line_question.json and every_line_question_long.json). It is for the first model.
+     * null: no file is named, so the relay's own one is asked. false: the file is none, and then no model is asked: nobody shall believe
+     * that he tries another question than he does.
      *
-     * @return array{text: string, into: array<string, string>}|false|null
+     * @return array{text: string, into: array<string, string>, text_into_english?: string, to_whom?: bool, examples?: array{about: string, rows: list<array<string, string>>}}|false|null
      */
     public static function question(): array|false|null
     {
@@ -62,21 +67,44 @@ final class EveryLine
             return null;
         }
         $read = is_string($file) && is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
-        $text = $read['text'] ?? null;
-        $into = $read['into'] ?? null;
-        if (! is_string($text) || ! is_array($into) || $into === [] || array_filter($into, static fn (mixed $one): bool => ! is_string($one) || trim($one) === '') !== []) {
+        $is_text = static fn (mixed $one): bool => is_string($one) && trim($one) !== '';
+        $is_whole = static fn (mixed $text): bool => $is_text($text) && array_filter(self::PLACES, static fn (string $place): bool => ! str_contains($text, $place)) === [];
+        $is_example = static fn (mixed $row): bool => is_array($row) && array_filter(self::EXAMPLE, static fn (string $key): bool => ! $is_text($row[$key] ?? null)) === []
+            && (! array_key_exists('who', $row) || $is_text($row['who']));
+        $has = [
+            'text' => $is_whole,
+            'into' => static fn (mixed $into): bool => is_array($into) && $into !== [] && array_filter($into, $is_text) === $into,
+            'text_into_english' => $is_whole,
+            'to_whom' => is_bool(...),
+            'examples' => static fn (mixed $all): bool => is_array($all) && $is_text($all['about'] ?? null) && is_array($all['rows'] ?? null) && array_is_list($all['rows'])
+                && array_filter($all['rows'], $is_example) === $all['rows'],
+        ];
+        if (! is_array($read) || ! isset($read['text'], $read['into'])) {
             return false;
         }
-        $missing = array_filter(self::PLACES, static fn (string $place): bool => ! str_contains($text, $place));
+        $question = array_filter(array_intersect_key($read, $has), static fn (mixed $part): bool => $part !== null);
+        $wrong = array_filter($question, static fn (mixed $part, string $name): bool => ! $has[$name]($part), ARRAY_FILTER_USE_BOTH);
+        $letters = 0;
+        array_walk_recursive($question, static function (mixed $part) use (&$letters): void {
+            $letters += is_string($part) ? mb_strlen($part) : 0;
+        });
 
-        return $missing === [] && mb_strlen($text.implode('', $into)) <= self::MOST_LETTERS ? ['text' => $text, 'into' => $into] : false;
+        return $wrong === [] && $letters <= self::MOST_LETTERS ? $question : false;
     }
 
-    /** @return array{timeout_ms: mixed, most_asks: mixed, most_cents: mixed} the wait for a line, and the most of one call */
-    public static function limits(): array
+    /**
+     * The wait for a line, and the most of one call. Each of [$models] models is one question for a line, and all are paid by one purse.
+     *
+     * @return array{timeout_ms: mixed, most_asks: mixed, most_cents: mixed}
+     */
+    public static function limits(int $models = 1): array
     {
         $all = (array) config('madad.MX-59');
+        $asks = $all['most_asks'] ?? null;
 
-        return ['timeout_ms' => $all['timeout_ms'] ?? null, 'most_asks' => $all['most_asks'] ?? null, 'most_cents' => $all['most_cents'] ?? null];
+        // No kind may ask more than MAX_ASKS, and three hours of talk are 2,250 lines: two models have enough with that.
+        $asks = is_int($asks) && $models > 1 ? max($asks, min($asks * $models, AiSteps::MAX_ASKS)) : $asks;
+
+        return ['timeout_ms' => $all['timeout_ms'] ?? null, 'most_asks' => $asks, 'most_cents' => $all['most_cents'] ?? null];
     }
 }

@@ -357,6 +357,12 @@ pub struct Translated {
     /// The `every_line` of the job.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub every_line: bool,
+    /// Two models may be asked for every line at the same moment. This is the answer of the one that stands in for the other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stands_in: bool,
+    /// The other one is still at work. Without it nothing more comes for this job.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 /// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear

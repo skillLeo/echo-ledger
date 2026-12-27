@@ -476,6 +476,47 @@ impl Others {
     }
 }
 
+impl Others {
+    /// One model, or two that were asked at the same moment. Whoever answers first says that the other one may still come. Now and then
+    /// one of them says nothing, says something else, or fails, and of a failure the app hears only when nothing more comes.
+    fn every_line(&mut self, job: &madad_record::output::Translate) -> Vec<(u64, Input)> {
+        let random = &mut self.every_line;
+        let mut ends = Vec::new();
+        for stands_in in [false, true].into_iter().take(1 + usize::from(random.chance(60))) {
+            let text = match random.from(0, 19) {
+                0 => None,
+                2 => Some(None),
+                1 => Some(Some(random.one_of(&self.translations.values().collect::<Vec<_>>()).to_string())),
+                _ => Some(Some(self.translations.get(&job.text).cloned().unwrap_or_else(|| job.text.clone()))),
+            };
+            let slowest = if random.chance(80) { 1_200 } else { 7_000 };
+            ends.push((random.from(150, slowest), stands_in, text));
+        }
+        ends.sort_by_key(|(after, ..)| *after);
+        let last = ends.len() - 1;
+        let (line_id, made_from) = (&job.line_id, &job.text);
+        let answer = |(k, (after, stands_in, text)): (usize, (u64, bool, Option<Option<String>>))| {
+            let more = k < last;
+            let input = match text? {
+                Some(text) => Input::Translation(madad_record::input::Translated {
+                    line_id: line_id.clone(),
+                    made_from: made_from.clone(),
+                    text,
+                    again: Some(false),
+                    by: Some(if stands_in { "two" } else { "one" }.to_string()),
+                    every_line: true,
+                    stands_in,
+                    more,
+                }),
+                None if more => return None,
+                None => Input::NotTranslated(NotTranslated { line_id: line_id.clone(), every_line: true, made_from: Some(made_from.clone()) }),
+            };
+            Some((after, input))
+        };
+        ends.into_iter().enumerate().filter_map(answer).collect()
+    }
+}
+
 impl Relay for Others {
     fn see(&mut self, message: &Envelope) {
         self.ids.see(message);
@@ -491,18 +532,18 @@ impl Relay for Others {
         match job {
             // No engine for its language, or its sound is gone. What ear 2 says to it may still come.
             Job::SecondEar(job) if random.chance(5) => vec![(random.from(20, 7_000), not_again(&job.line_id, None, WhyNot::NoEar))],
+            Job::Translate(job) if job.every_line => self.every_line(job),
             Job::Translate(job) => {
-                let random = if job.every_line { &mut self.every_line } else { random };
                 // Now and then nobody answers or nobody can do it, or the translation says something else.
                 let text = match random.from(0, 19) {
                     0 => return Vec::new(),
-                    2 => return vec![(random.from(20, 1_200), Input::NotTranslated(NotTranslated { line_id: job.line_id.clone(), every_line: job.every_line, made_from: job.every_line.then(|| job.text.clone()) }))],
+                    2 => return vec![(random.from(20, 1_200), Input::NotTranslated(NotTranslated { line_id: job.line_id.clone(), every_line: false, made_from: None }))],
                     1 => random.one_of(&self.translations.values().collect::<Vec<_>>()).to_string(),
                     _ => self.translations.get(&job.text).cloned().unwrap_or_else(|| job.text.clone()),
                 };
                 let slowest = if random.chance(80) { 1_200 } else { 4_000 };
                 let after = random.from(150, slowest);
-                let input = madad_record::input::Translated { line_id: job.line_id.clone(), made_from: job.text.clone(), text, again: Some(job.again), by: None, every_line: job.every_line };
+                let input = madad_record::input::Translated { line_id: job.line_id.clone(), made_from: job.text.clone(), text, again: Some(job.again), by: None, every_line: false, stands_in: false, more: false };
                 vec![(after, Input::Translation(input))]
             }
             Job::ListenAgain(job) if !job.fact.readings.is_empty() && random.chance(80) => {

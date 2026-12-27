@@ -95,22 +95,52 @@ it('takes a model of another company by its name, when the relay has a way to it
     expect(($this->asks)())->toBe($before[0])->and(($this->rights)())->toBe($before[1]);
 });
 
+it('names two models, and the second one stands in for the first', function (): void {
+    $before = [($this->asks)(), ($this->rights)()];
+    everyLineBy('gpt-6-luna');
+    app(Engines::class)->set('claude-sonnet-5-6', true, 4000, 1);
+    $asks = function (string $setting): array {
+        config(['madad.MX-59.translates' => $setting]);
+        app()->forgetInstance(Engines::class);
+
+        return ($this->asks)()['every_line'] ?? [];
+    };
+    // Each asks for itself, as often as any kind may, and both are paid by one purse.
+    $both = ['models' => ['claude-sonnet-5-6', 'gpt-6-luna'], 'timeout_ms' => 2000, 'most_asks' => AiSteps::MAX_ASKS, 'most_cents' => 20];
+    expect($asks('claude-sonnet-5-6,gpt-6-luna'))->toBe($both)->and(($this->rights)())->toContain('every_line');
+    expect($asks(' claude-sonnet-5-6 , gpt-6-luna ,'))->toBe($both);
+
+    // One of them is shut, or a slip: the other one is there alone, also when it is the second.
+    $only = fn (string $model): array => ['models' => [$model], 'timeout_ms' => 2000, 'most_asks' => 3000, 'most_cents' => 20];
+    expect($asks('claude-sonnet-5-6,gpt-6-lunar'))->toBe($only('claude-sonnet-5-6'))
+        ->and($asks('gpt-6-luna,gpt-6-luna'))->toBe($only('gpt-6-luna'))
+        ->and($asks('soniox,gpt-6-luna'))->toBe($only('gpt-6-luna'));
+    app(EngineKeys::class)->takeAway('openai');
+    expect($asks('claude-sonnet-5-6,gpt-6-luna'))->toBe($only('claude-sonnet-5-6'));
+
+    expect($asks(' , '))->toBe([])->and(($this->asks)())->toBe($before[0])->and(($this->rights)())->toBe($before[1]);
+});
+
 it('gives the relay another question from a file, letter for letter', function (): void {
     $file = tempnam(sys_get_temp_dir(), 'question');
-    $own = json_decode((string) file_get_contents(base_path('../services/madad-translate/data/every_line_question.json')), true);
+    $ours = fn (string $name): array => json_decode((string) file_get_contents(base_path("../services/madad-translate/data/{$name}.json")), true);
+    $long = $ours('every_line_question_long');
     $other = ['text' => "Say it in {into}, from {from} to {to}.\n<line> is the line.", 'into' => ['ar' => 'Arabic, polite', 'ur' => 'Urdu with آپ']];
     everyLineBy('gpt-6-luna');
     config(['madad.MX-59.question' => $file]);
     try {
-        foreach ([$own, $other] as $question) {
-            file_put_contents($file, json_encode($question));
-            expect(($this->asks)()['every_line']['question'])->toBe(['text' => $question['text'], 'into' => $question['into']]);
+        foreach ([$ours('every_line_question'), $long, $other] as $question) {
+            // What the relay does not know stays here.
+            file_put_contents($file, json_encode([...$question, 'note' => 'ours']));
+            expect(($this->asks)()['every_line']['question'])->toBe($question);
         }
         // One that nobody can use is no question, and then no model is asked.
         $wrong = [
             '', '[]', 'no JSON', json_encode(['text' => $other['text']]), json_encode(['text' => $other['text'], 'into' => []]), json_encode(['text' => $other['text'], 'into' => ['ar' => ' ']]),
             json_encode(['text' => 7, 'into' => $other['into']]), json_encode(['text' => str_replace('<line>', '', $other['text']), 'into' => $other['into']]),
             json_encode(['text' => str_replace('{into}', '', $other['text']), 'into' => $other['into']]), json_encode(['text' => $other['text'].str_repeat('a', 6_000), 'into' => $other['into']]),
+            json_encode([...$other, 'text_into_english' => 'Say it.']), json_encode([...$other, 'to_whom' => 'yes']), json_encode([...$other, 'examples' => ['about' => 'Some.', 'rows' => [['en' => 'Yes.']]]]),
+            json_encode([...$other, 'examples' => ['about' => str_repeat('a', 6_000), 'rows' => []]]),
         ];
         foreach ($wrong as $n => $text) {
             file_put_contents($file, $text);
