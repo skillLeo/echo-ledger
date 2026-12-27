@@ -1656,7 +1656,7 @@ impl<'a> Reader<'a> {
                     let gap = strip(&self.toks[j].gap);
                     let only_space = gap.is_empty() || (gap == "-" && k.v > 12.0 && cur.is_some_and(|c| c < 20.0)); // two-fifty; not "five-ten", "fifty-fifty"
                     let english = j > 0 && self.english_number(j - 1) && self.english_number(j);
-                    if let Some(new) = self.join(cur, k.v, has_and, total, only_space, english, self.toks[j].latin) {
+                    if let Some(new) = self.join(cur, k.v, has_and, total, only_space, (english, self.toks[j].latin)) {
                         if let Some(c) = cur
                             && c < 100.0
                             && new >= 100.0
@@ -2070,8 +2070,8 @@ impl<'a> Reader<'a> {
         (0..self.toks.len()).filter(|j| two(*j)).map(|j| (self.toks[j].start, self.toks[j + 1].end)).collect()
     }
 
-    /// Can v follow cur inside one number? (`Reader.join`) `english`: both are English words in other letters.
-    fn join(&self, cur: Option<f64>, v: f64, has_and: bool, total: f64, only_space: bool, english: bool, latin: bool) -> Option<f64> {
+    /// Can v follow cur inside one number? (`Reader.join`) `english`: both are English words in other letters. `latin`: v stands in Latin letters.
+    fn join(&self, cur: Option<f64>, v: f64, has_and: bool, total: f64, only_space: bool, (english, latin): (bool, bool)) -> Option<f64> {
         let Some(cur) = cur else { return Some(v) };
         if !is_int(v) || !is_int(cur) {
             return None;
@@ -3103,7 +3103,7 @@ impl<'a> Reader<'a> {
                 let mut nxt = i + n;
                 // في الأسبوع واحد وعشرين ألف is 21,000 in the week, and no "one week"
                 let tens = |k: Look| k.and && k.kind == K::Value && (20.0..=90.0).contains(&k.v);
-                if n > 1 && self.one_number(nxt - 1) == Some(1.0) && strip(&self.toks.get(nxt).map_or("", |t| t.gap.as_str())).is_empty() && self.look(nxt).is_some_and(tens) {
+                if n > 1 && self.one_number(nxt - 1) == Some(1.0) && strip(self.toks.get(nxt).map_or("", |t| t.gap.as_str())).is_empty() && self.look(nxt).is_some_and(tens) {
                     continue;
                 }
                 if let Some(extra) = self.and_a_part(nxt) {
