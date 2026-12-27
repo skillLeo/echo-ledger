@@ -847,6 +847,25 @@ AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free
   same AssemblyAI key, count only at AssemblyAI.
 - The server log keeps the counts only, never anything said.
 
+**Move on before a speech engine is full.** Settings → Storage → Monthly limit → **Move on before a speech engine is
+full**, off by default. An engine takes only so many live sessions at the same time; one more is refused there, and the
+person waits without captions or loses a dictation.
+
+- On, this server counts the live sessions that are open (captions, dictation, practice, Live Translate and Madad, for
+  everyone together), and a new one goes to the next engine before the first is full. The next engine is AssemblyAI or
+  Soniox, whichever was not first, and only where the plan has it and it takes the language. Which one is first stays
+  your engine setting.
+- **Soniox: live sessions at the same time** and **AssemblyAI: live sessions at the same time**: what your account
+  there allows. Change the number on the day the account changes. Empty for AssemblyAI means no such limit.
+- A call uses one session for each side, a dictation or a practice one. **Kept for calls that are on** holds some back
+  for calls that already run, 2 by default. So 10 at Soniox are four calls at the same time; the fifth goes to
+  AssemblyAI.
+- No engine has room: the newer apps keep up to a minute of what is said, in memory only, and show "Captions come back
+  as soon as there is room. Your recording goes on and will have every word." Older apps show "Starting…". The recording
+  is never touched.
+- Sessions started with the same key outside this server (a test, another server) are not counted. Lower the number while
+  such a test runs.
+
 ### When AssemblyAI refuses live sessions (since 2.1)
 
 Live captions, dictation, Call Assistant and the phone's live sessions all run on the AssemblyAI account. When it has no
