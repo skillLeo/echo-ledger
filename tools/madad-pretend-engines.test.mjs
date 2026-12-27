@@ -735,6 +735,60 @@ describe('the pretend engines', () => {
     });
   });
 
+  describe('GPT-6 Luna, which translates a line', () => {
+    const LINE = 'السعر 9000 ريال.';
+    const asks = { model: 'gpt-6-luna', instructions: 'Translate one line.', input: '<line>\nThe price is 9,000 riyals.\n</line>', reasoning: { effort: 'none' }, max_output_tokens: 240, store: false };
+    beforeEach(() => engines.answers([{ engine: 'gpt-6-luna', asks: '9,000 riyals', writes: LINE }, { engine: 'gpt-6.3-astra', hears: 'nine' }]));
+    const send = (changes = {}, options) => call('POST', '/v1/responses', { ...asks, ...changes }, options);
+    const said = ({ json }) => json.output.at(-1).content[0];
+
+    test('answers in one piece, without thinking when it is asked for none', async () => {
+      const answer = await send();
+      assert.deepEqual([answer.status, answer.json.status, answer.json.model, answer.json.store], [200, 'completed', 'gpt-6-luna', false]);
+      assert.deepEqual([answer.json.output.length, said(answer).type, said(answer).text], [1, 'output_text', LINE]);
+      assert.ok(answer.json.usage.input_tokens > 0 && answer.json.usage.output_tokens > 0);
+      assert.equal((await send({ reasoning: undefined })).json.output[0].type, 'reasoning');
+      assert.deepEqual([(await call('GET', '/v1/models/gpt-6-luna')).json.id, (await call('GET', '/v1/models/gpt-6-luna', undefined, { key: null })).status], ['gpt-6-luna', 401]);
+    });
+
+    test('shares its address with the judge, and each breaks alone', async () => {
+      engines.fail('gpt-6-luna', 'down');
+      assert.deepEqual([(await send()).status, (await astra(wav(1))).status], [503, 200]);
+      engines.mend();
+      engines.fail('gpt-6.3-astra', 'down');
+      assert.deepEqual([(await send()).status, (await astra(wav(1))).status], [200, 503]);
+      assert.deepEqual(engines.requests().map(({ engine }) => engine), ['gpt-6-luna', 'gpt-6.3-astra', 'gpt-6-luna', 'gpt-6.3-astra']);
+    });
+
+    test('refuses, is cut off, writes nothing, and comes late', async () => {
+      engines.fail('gpt-6-luna', 'refuses', { times: 1 });
+      assert.deepEqual([said(await send()).type, engines.requests().at(-1).fault], ['refusal', 'refuses']);
+      engines.fail('gpt-6-luna', 'empty', { times: 1 });
+      assert.equal(said(await send()).text, '');
+      engines.fail('gpt-6-luna', 'slow', { times: 1, ms: 120 });
+      const from = performance.now();
+      assert.equal(said(await send()).text, LINE);
+      assert.ok(performance.now() - from >= 115);
+      engines.answers([{ writes: 'السعر', finish: 'max_output_tokens' }]);
+      const { json } = await send();
+      assert.deepEqual([json.status, json.incomplete_details.reason], ['incomplete', 'max_output_tokens']);
+    });
+
+    test('its errors, and what it does not take', async () => {
+      const why = async (changes, options) => { const { status, json } = await send(changes, options); return [status, json.error.code]; };
+      for (const [fault, status, code] of [['no-key', 401, 'invalid_api_key'], ['no-money', 429, 'credit_balance_exhausted'], ['busy', 429, 'slow_down'], ['down', 503, 'server_is_overloaded']]) {
+        engines.fail('gpt-6-luna', fault);
+        assert.deepEqual(await why(), [status, code]);
+      }
+      engines.mend();
+      assert.deepEqual(await why({}, { key: null }), [401, 'invalid_api_key']);
+      assert.deepEqual(await why({ reasoning: { effort: 'most' } }), [400, 'unsupported_value']);
+      assert.deepEqual(await why({ max_output_tokens: 5 }), [400, 'integer_below_min_value']);
+      assert.equal((await send({ stream: true })).status, 500, 'nobody here streams it');
+      assert.equal((await send({ input: 'no such line' })).status, 500, 'no row fits');
+    });
+  });
+
   describe('Claude\'s messages', () => {
     const LINE = 'Le prix est 9 000 riyals.';
     const say = { model: 'claude-haiku-5-5', max_tokens: 200, stream: true, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: 'Translate: the price is nine thousand' }] };
