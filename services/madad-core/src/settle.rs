@@ -336,7 +336,7 @@ fn maybe_not(own: &Parted, (start, end): (usize, usize)) -> Fact {
 
 /// One ear only: such a "not" waits like every other one, and so does each ولا.
 fn with_maybe(mut facts: Vec<Fact>, own: &Parted, lang: &str) -> Vec<Fact> {
-    facts.extend(every_nor(&tokens(&own.text, lang), &facts, lang));
+    every_nor(&tokens(&own.text, lang), &mut facts, lang);
     facts.extend(own.maybe.iter().map(|place| maybe_not(own, *place)));
     facts.sort_by_key(|f| f.start);
     facts

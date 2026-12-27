@@ -4394,16 +4394,20 @@ pub(crate) struct Line {
     pub answer: Option<(&'static str, usize, usize)>,
 }
 
-/// Each ولا of an Arabic line that is no "not" for [`read`], because the line seems to say "or". Between two ears it is one that waits,
-/// always: when only one ear has the word, one of them heard a "not" that the other did not.
-pub(crate) fn every_nor(toks: &[Token], facts: &[Fact], lang: &str) -> Vec<Fact> {
-    let read = |t: &Token| facts.iter().any(|f| f.kind == "not" && f.start <= t.start as i64 && f.end >= t.end as i64);
-    let not = |t: &Token| {
+/// Between two ears each ولا of an Arabic line is a "not" that waits, always: also where the line seems to say "or", which is no "not" for
+/// [`read`], and beside a plain لا of the other ear ("500 or less", "500, no less"). When only one ear has the word, it is a question.
+pub(crate) fn every_nor(toks: &[Token], facts: &mut Vec<Fact>, lang: &str) {
+    for t in toks.iter().filter(|t| lang == "ar" && t.word == "ولا") {
+        let (start, end) = (t.start as i64, t.end as i64);
+        if let Some(f) = facts.iter_mut().find(|f| f.kind == "not" && f.start <= start && f.end >= end) {
+            f.odd |= f.late;
+            continue;
+        }
         let mut f = Fact::new("not", "not", None);
-        (f.soft, f.late, f.start, f.end, f.text) = (true, true, t.start as i64, t.end as i64, t.text.clone());
-        f
-    };
-    toks.iter().filter(|t| lang == "ar" && t.word == "ولا" && !read(t)).map(not).collect()
+        (f.soft, f.odd, f.start, f.end, f.text) = (true, true, start, end, t.text.clone());
+        facts.push(f);
+    }
+    facts.sort_by_key(|f| f.start);
 }
 
 pub(crate) fn line(text: &str, lang: &str) -> Line {

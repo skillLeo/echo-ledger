@@ -473,9 +473,7 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
     for l in [&mut la, &mut lb] {
-        let more = every_nor(&l.toks, &l.every, lang);
-        l.every.extend(more);
-        l.every.sort_by_key(|f| f.start);
+        every_nor(&l.toks, &mut l.every, lang);
     }
     delay_or_daily(&mut la, &mut lb, lang);
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
@@ -522,14 +520,16 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     out
 }
 
-/// 500 روپے ڈیلے is "500 a day", or "500, delayed". When the other ear wrote no ڈیلے, the two heard two things: a question, and the price is
-/// not "a day" before it has its answer.
+/// 500 روپے ڈیلے is "500 a day", or "500, delayed". When the other ear did not write ڈیلے at the same ones, the two heard two things: a
+/// question, and no "a day" of the line is clear before it has its answer.
 fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
     let is_delay = |f: &Fact| book(lang).is_delay(f);
-    if la.every.iter().any(is_delay) == lb.every.iter().any(is_delay) {
+    let delays = |l: &Line| l.every.iter().filter(|f| f.kind == "per").map(is_delay).collect::<Vec<bool>>();
+    if delays(la) == delays(lb) {
         return;
     }
     for l in [la, lb] {
+        l.every.iter_mut().filter(|f| f.kind == "per" && (is_delay(f) || f.value.as_str() == Some("day"))).for_each(|f| f.odd = true);
         for k in (0..l.every.len()).filter(|k| is_delay(&l.every[*k])).collect::<Vec<usize>>() {
             let per = std::mem::replace(&mut l.every[k].value, "delay".into());
             l.every.iter_mut().filter(|f| f.per.as_deref() == per.as_str()).for_each(|f| f.per = None);
