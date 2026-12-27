@@ -505,8 +505,9 @@ impl Keeper {
             speaking = self.said_anew(speaking, end.start_ms, &all);
         }
         let own = end.translation.take();
-        let before = speaking.before.len();
-        if before == 0 {
+        // It may have fewer words than stand here, in a line on which a person chose.
+        let before = speaking.before.len().min(all.len());
+        if speaking.before.is_empty() {
             end.translation = own;
             self.close(&speaking, end.end_ms, None);
             return self.finish(speaking, end);
@@ -962,9 +963,13 @@ mod tests {
             ("We pay fifty percent first", None),
             ("We will pay fifteen percent first today", Some("today")),
             ("We only pay fifty percent", None),
+            // Fewer words than stand there.
+            ("We pay fifty", None),
+            ("Fifty percent", None),
+            ("", None),
             ("We pay fifteen percent first today", Some("today")),
         ];
-        for is_goes_on in [false, true] {
+        for (is_goes_on, has_times) in [(false, false), (true, false), (false, true), (true, true)] {
             for (text, rest) in rows {
                 let mut call = Call::new();
                 words(&mut call, 1_800, 1, 1_000, FIRST);
@@ -982,7 +987,8 @@ mod tests {
                 if is_goes_on {
                     words(&mut call, 8_500, 1, 1_000, text);
                 }
-                end(&mut call, 9_000, 1, [1_000, 8_900], text);
+                let times: Vec<_> = text.split_whitespace().filter(|_| has_times).map(|word| json!({"text": word, "start_ms": 1_000, "end_ms": 1_100})).collect();
+                call.put(9_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 8_900, "text": text, "words": times}));
                 call.until(12_000);
                 let mut all = vec![("final", FIRST)];
                 all.extend(rest.map(|rest| ("final", rest)));
@@ -990,6 +996,65 @@ mod tests {
                 let of_his = call.sent.iter().rev().map(|message| &message["data"]["line"]).find(|line| line["id"] == "them-1").expect("his line");
                 assert_eq!((&of_his["facts"][0]["value"], &of_his["facts"][0]["state"]), (&json!(15), &json!("clear")), "{text}");
             }
+        }
+    }
+
+    const CHOSEN: &str = "We pay fifteen percent first";
+
+    /// A break has cut a line, and our user has tapped 15 in it.
+    fn chosen() -> Call {
+        let mut call = Call::new();
+        words(&mut call, 1_800, 1, 1_000, CHOSEN);
+        call.put(2_000, "break", json!({"side": "them"}));
+        call.until(3_600);
+        let fact = json!({"id": "them-1/f1", "kind": "percent", "value": 15, "state": "checking", "ears": 1, "tries": 1, "in_heard": [7, 22], "in_shown": [7, 22], "sound": [1_300, 1_600],
+            "readings": [{"value": 15, "text": "fifteen percent", "ears": 1}, {"value": 50, "text": "fifty percent", "ears": 1}]});
+        call.put(3_700, "settled", json!({"line_id": "them-1", "made_from": CHOSEN, "shown": {"text": CHOSEN, "from": "ear1"}, "ears": 2, "facts": [fact]}));
+        call.put(4_000, "command", json!({"command": "fact.pick", "command_id": "k-1", "call": "c_1", "data": {"line_id": "them-1", "fact_id": "them-1/f1", "reading": 0}}));
+        assert_eq!(call.newest("fact.clear")["by"], "tap");
+        call
+    }
+
+    /// Whatever ear 1 says of such a line, and however many words: his choice stands, nothing stays open, and nothing breaks.
+    #[test]
+    fn a_line_on_which_our_user_chose_takes_every_number_of_words() {
+        // Every row of up to `most` of these two words.
+        let rows = |most: u32| (0..=most).flat_map(|len| (0..1_u32 << len).map(move |bits| (0..len).map(|k| ["first", "today"][(bits >> k & 1) as usize]).collect::<Vec<_>>().join(" ")));
+        for text in rows(7) {
+            for guess in rows(3).chain([format!("{CHOSEN} today"), "We pay fifty percent first today and".to_string()]) {
+                let mut call = chosen();
+                words(&mut call, 5_000, 1, 1_000, &guess);
+                call.until(5_500);
+                end(&mut call, 6_000, 1, [1_000, 5_900], &text);
+                call.until(9_000);
+                let of_his = call.sent.iter().rev().map(|message| &message["data"]["line"]).find(|line| line["id"] == "them-1").expect("his line");
+                assert_eq!((&of_his["facts"][0]["value"], &of_his["facts"][0]["state"]), (&json!(15), &json!("clear")), "{guess} -> {text}");
+                let of = |kind: &str| call.sent.iter().filter(|message| message["type"] == kind).filter_map(|message| message["data"]["line"]["id"].as_str().or(message["data"]["line_id"].as_str())).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+                let over: std::collections::BTreeSet<_> = of("line.final").union(&of("line.gone")).cloned().collect();
+                assert!(of("line.words").is_subset(&over), "{guess} -> {text}: a line stays open");
+            }
+        }
+    }
+
+    /// The same line goes on, and what it goes on with is only a guess: its end has other words, or none behind those that stand here.
+    #[test]
+    fn what_goes_on_behind_a_line_on_which_our_user_chose_ends_as_ear_1_says() {
+        for (guess, text, rest) in [
+            ("We pay fifty percent first today", "We pay fifty percent first tomorrow", Some("tomorrow")),
+            ("We pay fifty percent first today", "We pay fifty percent first", None),
+            ("We pay fifty percent first today", "We pay fifty", None),
+            ("We pay fifty percent first today", "", None),
+            ("We pay fifteen percent first today", "We pay fifteen", None),
+        ] {
+            let mut call = chosen();
+            words(&mut call, 5_000, 1, 1_000, guess);
+            call.until(5_500);
+            assert_eq!(call.newest("line.words")["line"]["shown"]["text"], "today");
+            end(&mut call, 6_000, 1, [1_000, 5_900], text);
+            call.until(9_000);
+            let mut all = vec![("final", CHOSEN)];
+            all.push(rest.map_or(("gone", "them-2"), |rest| ("final", rest)));
+            assert_eq!(told(&call), pairs(&all), "{guess} -> {text}");
         }
     }
 
