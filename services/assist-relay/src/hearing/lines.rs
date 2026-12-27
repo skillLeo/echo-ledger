@@ -955,6 +955,9 @@ pub(super) enum Reply<'a> {
         call: Option<&'a str>,
         resumed: bool,
         rights: Vec<&'static str>,
+        /// How long a line may wait for the model that translates every line, when this ticket has that right and there is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        every_line_ms: Option<u64>,
         sound: bool,
         /// The app may hand over an older line for a job to listen again.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1025,6 +1028,9 @@ pub(super) enum Reply<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<&'a str>,
         rights: Vec<&'static str>,
+        /// How long a line may wait for the model that translates every line, when this ticket has that right and there is one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        every_line_ms: Option<u64>,
         sound: bool,
     },
     /// The checks of this call pause or go on.

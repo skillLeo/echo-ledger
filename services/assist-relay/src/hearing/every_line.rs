@@ -1,22 +1,23 @@
 //! Who translates every finished line of a call, when the server names a model for it (`every_line` in its `asks`), and how that
 //! company is asked. The questions go the way of all others ([`super::translate`]): their time, their money, their bills.
 //!
-//! Today that is a model of OpenAI. A model of another company is asked nothing until its way is built here: the app hears
+//! That is a model of OpenAI or of Anthropic. A model of another company is asked nothing until its way is built here: the app hears
 //! `not_here` and keeps the translation of the live engine.
 //!
-//! OpenAI gets a line through its Responses API with `store: false`, so the answer is not kept there for us to read again.
+//! OpenAI gets a line through its Responses API with `store: false`, so the answer is not kept there for us to read again. Anthropic
+//! gets it like a doubtful line, with the same key.
 
 use std::sync::{Mutex, PoisonError};
 
 use madad_core::names::NameIn;
 use madad_record::output::Translate;
 use madad_sound::Side;
-use madad_translate::every_line::{Person, Said, Who, instruction, text};
+use madad_translate::every_line::{Question, Said, text};
 use madad_translate::tidy;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::checks::used::{Row, WhyNot};
+use crate::checks::used::{COMPANY, Row, WhyNot};
 use crate::domain::ProviderKind;
 use crate::provider::Usage;
 
@@ -29,18 +30,61 @@ pub const OPENAI: &str = "openai";
 /// has it: the owner's own trial.
 pub(super) const TRANSLATES_EVERY_LINE: bool = matches!(option_env!("MADAD_ALL_ON"), Some(on) if !on.is_empty());
 
+/// The companies that translate a line here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Way {
+    Anthropic,
+    Openai,
+}
+
+impl Way {
+    /// `None`: nobody has built one.
+    fn to(company: ProviderKind) -> Option<Self> {
+        match company {
+            ProviderKind::Anthropic => Some(Way::Anthropic),
+            ProviderKind::Openai => Some(Way::Openai),
+            ProviderKind::Gemini | ProviderKind::Groq => None,
+        }
+    }
+
+    pub(super) fn provider(self) -> ProviderKind {
+        match self {
+            Way::Anthropic => ProviderKind::Anthropic,
+            Way::Openai => ProviderKind::Openai,
+        }
+    }
+
+    /// The server's name for it.
+    pub(super) fn company(self) -> &'static str {
+        match self {
+            Way::Anthropic => COMPANY,
+            Way::Openai => OPENAI,
+        }
+    }
+}
+
 /// The model that the server names, with its limits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Named {
+    pub(super) way: Way,
     pub(super) model: &'static str,
     pub(super) row: Row,
+    question: Question,
 }
 
 impl Named {
-    /// `company`: whose model it is, by our list of the models. `None`: off, unknown, or of a company without a way here.
+    /// `company`: whose model it is, by our list of the models. `None`: off, unknown, of a company without a way here, or with a question
+    /// that is none.
     pub(super) fn of(row: &Row, company: impl Fn(&str) -> Option<ProviderKind>) -> Option<Self> {
         let name = row.models.first()?;
-        (company(name)? == ProviderKind::Openai).then(|| Named { model: lasting(name), row: row.clone() })
+        let question = row.question.as_ref().map_or_else(|| Some(Question::default()), Question::read)?;
+        Some(Named { way: Way::to(company(name)?)?, model: lasting(name), row: row.clone(), question })
+    }
+
+    /// What the model is told, and the line with what stands around it. `side`: who said the line, when this relay knows it.
+    pub(super) fn asks(&self, job: &Translate, from: &str, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn]) -> (String, String) {
+        let before: Vec<Said<'_>> = before.iter().map(|(side, text)| Said { by: by(Some(*side)), text }).collect();
+        (self.question.instruction(from, &job.to), text(Said { by: by(side), text: &job.text }, &before, names))
     }
 }
 
@@ -65,25 +109,12 @@ fn by(side: Option<Side>) -> &'static str {
     }
 }
 
-/// Nothing in a call says yet whether somebody is a man or a woman, so the wording has to fit both.
-fn who(side: Option<Side>) -> Who<'static> {
-    Who { by: by(side), person: Person::NotKnown }
-}
-
-fn other(side: Side) -> Side {
-    match side {
-        Side::Me => Side::Them,
-        Side::Them => Side::Me,
-    }
-}
-
-/// The whole question. `side`: who said the line, when this relay knows it.
-pub(super) fn body(model: &str, job: &Translate, from: &str, side: Option<Side>, before: &[(Side, &str)], names: &[NameIn], most_tokens: u32) -> String {
-    let before: Vec<Said<'_>> = before.iter().map(|(side, text)| Said { by: by(Some(*side)), text }).collect();
+/// The question for OpenAI.
+pub(super) fn body(model: &str, (told, asked): &(String, String), most_tokens: u32) -> String {
     json!({
         "model": model,
-        "instructions": instruction(from, &job.to),
-        "input": text(&job.text, who(side), side.map(|side| who(Some(other(side)))), &before, names),
+        "instructions": told,
+        "input": asked,
         "reasoning": {"effort": "none"},
         "max_output_tokens": most_tokens,
         "store": false,

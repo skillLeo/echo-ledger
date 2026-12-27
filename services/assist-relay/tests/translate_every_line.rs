@@ -55,8 +55,10 @@ struct Inside {
     mood: Mutex<Mood>,
     takes_ms: AtomicU64,
     asked: Mutex<Vec<(HeaderMap, Value)>>,
-    /// The other company: how many lines it was asked for.
-    doubtful: AtomicUsize,
+    /// The other company: what it was asked for.
+    doubtful: Mutex<Vec<Value>>,
+    /// What it answers, whatever it was asked.
+    says: Mutex<Option<String>>,
     /// Connections that were opened before a line needed one, by the model's name.
     opened: Mutex<Vec<String>>,
     running: AtomicUsize,
@@ -96,7 +98,8 @@ async fn openai(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: String) ->
         return error(401);
     }
     let said = |text: &str| json!([{"type": "reasoning", "summary": []}, {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]}]);
-    let text = format!("\"{}\"", in_english(line_of(body["input"].as_str().expect("a text"))));
+    let answer = inside.says.lock().unwrap().clone().unwrap_or_else(|| in_english(line_of(body["input"].as_str().expect("a text"))));
+    let text = format!("\"{answer}\"");
     let mood = *inside.mood.lock().unwrap();
     let (output, status) = match mood {
         Mood::Never => std::future::pending().await,
@@ -116,15 +119,19 @@ async fn openai(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: String) ->
     answer.into_response()
 }
 
-async fn the_other(Of(inside): Of<Arc<Inside>>, raw: String) -> Response {
-    inside.doubtful.fetch_add(1, Ordering::SeqCst);
+async fn the_other(Of(inside): Of<Arc<Inside>>, headers: HeaderMap, raw: String) -> Response {
+    assert_eq!((headers["x-api-key"].to_str().unwrap(), headers.get("authorization")), (OTHER_KEY, None));
     let body: Value = serde_json::from_str(&raw).expect("JSON");
+    inside.doubtful.lock().unwrap().push(body.clone());
     let text = in_english(line_of(body["messages"][0]["content"][0]["text"].as_str().expect("a text")));
     json!({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": {"input_tokens": 300, "output_tokens": 25}}).to_string().into_response()
 }
 
 async fn about(Of(inside): Of<Arc<Inside>>, Path(model): Path<String>, headers: HeaderMap) -> Response {
-    assert_eq!(headers["authorization"], format!("Bearer {KEY}"));
+    match model.as_str() {
+        DOUBTFUL => assert_eq!((headers["x-api-key"].to_str().unwrap(), headers.get("authorization")), (OTHER_KEY, None)),
+        _ => assert_eq!((headers["authorization"].to_str().unwrap(), headers.get("x-api-key")), (format!("Bearer {KEY}").as_str(), None)),
+    }
     inside.opened.lock().unwrap().push(model);
     "{}".into_response()
 }
@@ -135,7 +142,8 @@ impl Companies {
             mood: Mutex::new(Mood::Well),
             takes_ms: AtomicU64::new(5),
             asked: Mutex::default(),
-            doubtful: AtomicUsize::new(0),
+            doubtful: Mutex::default(),
+            says: Mutex::default(),
             opened: Mutex::default(),
             running: AtomicUsize::new(0),
         });
@@ -167,7 +175,7 @@ impl Companies {
     }
 
     fn doubtful(&self) -> usize {
-        self.inside.doubtful.load(Ordering::SeqCst)
+        self.inside.doubtful.lock().unwrap().len()
     }
 
     /// A relay that is built for it, with both keys and the server's switches.
@@ -194,6 +202,9 @@ impl Bills {
         self.0.lock().unwrap().clone()
     }
 }
+
+/// What a test does to the server's rows.
+type Change = fn(&mut Value);
 
 fn switches() -> Value {
     let room = json!({"at_once": null, "a_minute": null, "a_day": null, "wait_seconds": 0});
@@ -288,7 +299,7 @@ async fn it_gets_the_line_the_way_it_was_measured_and_the_call_pays_for_it() {
     fields.sort();
     assert_eq!(fields, ["input", "instructions", "max_output_tokens", "model", "reasoning", "store"]);
     assert_eq!((&body["model"], &body["reasoning"], &body["store"]), (&json!(MODEL), &json!({"effort": "none"}), &json!(false)));
-    let input = "<before>\nthe other person: سلام\nour user: جی بتائیں\n</before>\n<names>\nKamran = کامران\n</names>\n<speaker>the other person, not known</speaker>\n<to>our user, not known</to>\n";
+    let input = "<before>\nthe other person: سلام\nour user: جی بتائیں\n</before>\n<names>\nKamran = کامران\n</names>\n<speaker>the other person</speaker>\n";
     assert_eq!(body["input"], format!("{input}<line>\n{LINE}\n</line>"));
     assert!(body["instructions"].as_str().unwrap().starts_with("Translate one line of a live business phone call from Urdu to English."));
     let most = body["max_output_tokens"].as_u64().unwrap();
@@ -301,6 +312,84 @@ async fn it_gets_the_line_the_way_it_was_measured_and_the_call_pays_for_it() {
     assert!(cost() > 0);
     // It is a part of the money of the call, and has a count of its own beside the doubtful lines.
     assert_eq!((call.money.used(), call.used.every_line_so_far(), call.used.so_far()), (cost(), (1, cost()), (0, 0)));
+}
+
+/// The server names the model of the other company: it gets the same question over the way of that company, with its key, and the line
+/// has the same bill and the same count.
+#[tokio::test]
+async fn a_model_of_the_other_company_is_asked_the_same_over_its_own_way() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    let by_the_other = |rows: &mut Value| rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]);
+    call.switch(by_the_other);
+    // It needs nothing of the first company.
+    call.translator.take_key_of_openai(None);
+    let before = [(Side::Them, "سلام"), (Side::Me, "جی بتائیں")];
+    call.lines.ask_every_line(every(3, LINE), Some(Side::Them), &before, &[]);
+    let done = call.next().await;
+    assert_eq!((done.answer, done.by), (Ok(TEXT.to_owned()), Some(DOUBTFUL)));
+    assert_eq!((companies.times(), companies.doubtful()), (0, 1));
+
+    let body = companies.inside.doubtful.lock().unwrap()[0].clone();
+    let mut fields: Vec<&String> = body.as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(fields, ["max_tokens", "messages", "model", "output_config", "system"]);
+    assert_eq!((&body["model"], &body["output_config"]), (&json!(DOUBTFUL), &json!({"effort": "low"})));
+    let input = "<before>\nthe other person: سلام\nour user: جی بتائیں\n</before>\n<speaker>the other person</speaker>\n";
+    assert_eq!(body["messages"], json!([{"role": "user", "content": [{"type": "text", "text": format!("{input}<line>\n{LINE}\n</line>")}]}]));
+    assert!(body["system"][0]["text"].as_str().unwrap().starts_with("Translate one line of a live business phone call from Urdu to English."));
+    // It always thinks before it writes, and that needs room too.
+    let most = body["max_tokens"].as_u64().unwrap();
+    assert!((1_200..1_600).contains(&most), "{most}");
+
+    let bills = call.bills.all();
+    let [bill] = bills.as_slice() else { panic!("one line, one bill: {bills:?}") };
+    let one = cost_micros(RelayConfig::built_in().model(DOUBTFUL).expect("a price"), &Usage { input_tokens: 300, output_tokens: 25, ..Usage::default() });
+    assert_eq!((bill.kind, bill.model, bill.how, bill.micro_usd), ("every_line", DOUBTFUL, "measured", one));
+    assert_eq!((call.money.used(), call.used.every_line_so_far(), call.used.so_far()), (one, (1, one), (0, 0)));
+
+    // Its connection is opened there, and again when the server names another model.
+    call.lines.open_every_line();
+    until("the connection", || companies.inside.opened.lock().unwrap().len() == 1).await;
+    call.lines.open_every_line();
+    call.translator.take_key_of_openai(Some(Secret::new(KEY)));
+    call.switch(|_| {});
+    call.lines.open_every_line();
+    until("the other connection", || companies.inside.opened.lock().unwrap().len() == 2).await;
+    assert_eq!((*companies.inside.opened.lock().unwrap()).as_slice(), [DOUBTFUL, MODEL]);
+
+    // Without the key or the room of its company it is asked nothing, whatever the other one has.
+    call.switch(|rows| {
+        by_the_other(rows);
+        rows["companies"].as_object_mut().unwrap().remove("anthropic");
+    });
+    assert_eq!(call.answer(every(4, LINE)).await, Err(WhyNot::Off));
+    call.switch(by_the_other);
+    call.translator.take_key(None);
+    assert_eq!(call.answer(every(5, LINE)).await, Err(WhyNot::NoKey));
+    assert_eq!((companies.times(), companies.doubtful()), (0, 1));
+}
+
+/// The server may give another text for the question. One that is no question is not asked, and nobody asks ours in its place.
+#[tokio::test]
+async fn the_question_may_be_another_text_of_the_server() {
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    let text = "Say it in {into}, from {from} to {to}.\n<line> is the line.";
+    for model in [MODEL, DOUBTFUL] {
+        call.switch(|rows| {
+            rows["asks"]["every_line"]["models"] = json!([model]);
+            rows["asks"]["every_line"]["question"] = json!({"text": text, "into": {"en": "polite English"}});
+        });
+        assert!(call.answer(every(1, &format!("{LINE} {}", model.len()))).await.is_ok(), "{model}");
+    }
+    let wanted = json!("Say it in polite English, from Urdu to English.\n<line> is the line.");
+    assert_eq!(companies.asked()[0]["instructions"], wanted);
+    assert_eq!(companies.inside.doubtful.lock().unwrap()[0]["system"][0]["text"], wanted);
+
+    call.switch(|rows| rows["asks"]["every_line"]["question"] = json!({"text": "Say it.", "into": {"en": "English"}}));
+    assert_eq!(call.answer(every(2, LINE)).await, Err(WhyNot::Off));
+    assert_eq!((companies.times(), companies.doubtful()), (1, 1));
 }
 
 /// The app has a translation already. So nobody asks a second time, and each line that left has its bill.
@@ -347,12 +436,11 @@ async fn it_waits_as_long_as_the_server_says_and_never_longer_than_for_a_doubtfu
 async fn nobody_is_asked_without_the_row_the_key_the_room_the_money_or_a_way_to_the_company() {
     let companies = Companies::start().await;
     let mut call = Call::new(&companies);
-    let shut: [(&str, fn(&mut Value)); 7] = [
+    let shut: [(&str, Change); 6] = [
         ("no row", |rows| rows["asks"]["every_line"] = Value::Null),
         ("no model", |rows| rows["asks"]["every_line"]["models"] = json!([])),
         ("nobody knows this model", |rows| rows["asks"]["every_line"]["models"] = json!(["gpt-6-lunar"])),
         ("a company without a way here", |rows| rows["asks"]["every_line"]["models"] = json!(["gemini-3.8-flash"])),
-        ("the company of the other way", |rows| rows["asks"]["every_line"]["models"] = json!([DOUBTFUL])),
         ("no word on the room", |rows| rows["companies"]["openai"] = Value::Null),
         ("no money for it", |rows| rows["asks"]["every_line"]["most_cents"] = json!(0)),
     ];
@@ -473,6 +561,7 @@ const A_MOMENT: Duration = Duration::from_millis(250);
 
 struct World {
     relay: Relay,
+    translator: Arc<Translator>,
     companies: Companies,
     bills: Arc<Bills>,
 }
@@ -492,8 +581,8 @@ impl World {
         let config = Arc::new(Shared::new(config));
         let (engine, bills) = (Arc::new(Engine::default()), Arc::new(Bills::default()));
         let translator = Arc::new(translator(&companies, config.clone(), bills.clone()));
-        let calls = Calls::with_translator(config.clone(), "echoledger", engine.clone(), translator);
-        World { relay: Relay { calls, config, engine }, companies, bills }
+        let calls = Calls::with_translator(config.clone(), "echoledger", engine.clone(), translator.clone());
+        World { relay: Relay { calls, config, engine }, translator, companies, bills }
     }
 
     /// The call, and what the relay says first.
@@ -520,6 +609,8 @@ async fn the_app_asks_for_a_line_and_hears_which_question_it_answers() {
     let world = World::new().await;
     let (mut app, ready) = world.call(&with_rights(Some(RIGHTS))).await;
     assert_eq!(ready["rights"], json!(RIGHTS));
+    // So long the server lets a line wait: the app has to know it too.
+    assert_eq!(ready["every_line_ms"], json!(2_000));
     // The connection is there before the first line, and nothing of the call went along.
     until("the connection", || !world.companies.inside.opened.lock().unwrap().is_empty()).await;
     assert_eq!((*world.companies.inside.opened.lock().unwrap()).as_slice(), [MODEL]);
@@ -535,7 +626,7 @@ async fn the_app_asks_for_a_line_and_hears_which_question_it_answers() {
     let before: Vec<&str> = input.lines().filter(|line| line.contains("یہ بات نمبر")).collect();
     let wanted: Vec<String> = (3..=8).map(|n| format!("{}: یہ بات نمبر {n} ہے", if n % 2 == 0 { "our user" } else { "the other person" })).collect();
     assert_eq!(before, wanted, "the last six, the oldest first, each with who said it");
-    assert!(input.contains("<speaker>the other person, not known</speaker>\n<to>our user, not known</to>"), "{input}");
+    assert!(input.contains("<speaker>the other person</speaker>\n"), "{input}");
 
     // Nothing comes of it: the app hears for which words, because by then the line may have others.
     world.companies.mood(Mood::Refuses);
@@ -568,6 +659,7 @@ async fn without_the_right_or_the_build_nothing_of_it_is_there() {
         let (mut app, ready) = world.call(&with_rights(Some(rights))).await;
         let without: Vec<&str> = rights.iter().copied().filter(|right| *right != "every_line").collect();
         assert_eq!(ready["rights"], json!(without));
+        assert_eq!(ready.get("every_line_ms"), None);
         app.job("translate", asked_for("them-1", LINE)).await;
         assert_eq!(app.next().await["type"], "not_here");
         if rights.contains(&"translate") {
@@ -616,9 +708,78 @@ async fn a_newer_ticket_without_the_right_ends_it() {
     let (mut app, _) = world.call(&with_rights(Some(RIGHTS))).await;
     let newer = hearing::number(2, with_rights(Some(&["translate"])));
     app.say("ticket", json!({"token": hearing::signed(&newer)})).await;
-    assert_eq!(app.next().await["rights"], json!(["translate"]));
+    let told = app.next().await;
+    assert_eq!((&told["rights"], told.get("every_line_ms")), (&json!(["translate"]), None));
     app.job("translate", asked_for("them-1", LINE)).await;
     assert_eq!(app.next().await["type"], "not_here");
     assert_eq!(world.companies.times(), 0);
     assert_eq!(app.stay(A_MOMENT).await, Vec::<Value>::new());
+}
+
+/// The server gives a slower model more time in the middle of a call: the next ticket tells the app. Never more than a line may wait here.
+#[tokio::test]
+async fn the_app_hears_how_long_a_line_may_wait() {
+    let world = World::new().await;
+    let (mut app, ready) = world.call(&with_rights(Some(RIGHTS))).await;
+    assert_eq!(ready["every_line_ms"], json!(2_000));
+    for (n, (says_ms, told_ms)) in (2..).zip([(2_600, 2_600), (9_000, 3_000)]) {
+        let mut rows = switches();
+        rows["asks"]["every_line"]["timeout_ms"] = json!(says_ms);
+        world.translator.take_rows(&serde_json::from_value(rows).expect("rows"));
+        app.say("ticket", json!({"token": hearing::signed(&hearing::number(n, with_rights(Some(RIGHTS))))})).await;
+        assert_eq!(app.next().await["every_line_ms"], json!(told_ms));
+    }
+    // Nobody is named any more: the right is there, and no time.
+    world.translator.take_rows(&serde_json::from_value(json!({"engines": {}, "companies": {}, "asks": {}})).expect("rows"));
+    app.say("ticket", json!({"token": hearing::signed(&hearing::number(4, with_rights(Some(RIGHTS))))})).await;
+    let told = app.next().await;
+    assert_eq!((&told["rights"], told.get("every_line_ms")), (&json!(RIGHTS), None));
+}
+
+#[derive(Clone, Default)]
+struct Paper(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Paper {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Paper {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+/// How often an answer has a word of one region: a number in the log at the end of the call, and never the word. The answer goes to the app.
+#[tokio::test]
+async fn an_answer_that_is_not_polite_is_counted_without_its_words() {
+    let paper = Paper::default();
+    let writer = paper.clone();
+    // Why there are two of them: tests/first_look.rs.
+    let _second = tracing::Dispatch::new(assist_relay::logging::subscriber("trace", std::io::sink));
+    let _log = tracing::subscriber::set_default(assist_relay::logging::subscriber("trace", move || writer.clone()));
+    let world = World::new().await;
+    let (mut app, _) = world.call(&with_rights(Some(RIGHTS))).await;
+    app.say("names", json!({"names": [{"id": "n-1", "kind": "company", "forms": ["Zain", "زين"]}]})).await;
+    let lines = ["وقعنا العقد مع زين أمس.", "السعر وايد مرتفع.", "السعر مرتفع."];
+    for (n, text) in (1..).zip(lines) {
+        app.say("line.final", finished("them", n, LINE)).await;
+        *world.companies.inside.says.lock().unwrap() = Some(text.to_owned());
+        let mut job = asked_for(&format!("them-{n}"), LINE);
+        job["to"] = json!("ar");
+        app.job("translate", job).await;
+        assert_eq!(app.next().await["data"]["text"], json!(text));
+    }
+    app.state("ended", "off").await;
+    until("the last line of the log", || paper.text().contains("\"call_ended\"")).await;
+    let log = paper.text();
+    let ended: Value = serde_json::from_str(log.lines().find(|line| line.contains("\"call_ended\"")).unwrap()).unwrap();
+    assert_eq!((&ended["every_line"], &ended["off_style"], &ended["no_every_line"]), (&json!(3), &json!(1), &json!(0)));
+    assert!(!log.contains("وايد") && !log.contains("زين") && !log.contains("مرتفع") && !log.contains(KEY));
 }

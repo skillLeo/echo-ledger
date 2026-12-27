@@ -16,7 +16,7 @@ use madad_record::input::Name;
 use madad_record::output::Translate;
 use madad_sound::{Clip, Format, Side, Sound, frame};
 use madad_translate::LINES_BEFORE;
-use madad_translate::every_line::EVERY_LINE_BEFORE;
+use madad_translate::every_line::{EVERY_LINE_BEFORE, is_off_style};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -231,6 +231,8 @@ struct Counts {
     /// The same for the model that translates every line.
     every_line: u64,
     no_every_line: u64,
+    /// Of the first ones: how many have a word of one region or a familiar "you".
+    off_style: u64,
     /// Older lines whose sound was handed over, and pieces of sound that came for no job.
     older: u64,
     unasked: u64,
@@ -478,6 +480,7 @@ impl Call {
             not_translated = self.counts.not_translated,
             every_line = self.counts.every_line,
             no_every_line = self.counts.no_every_line,
+            off_style = self.counts.off_style,
             older = self.counts.older,
             unasked = self.counts.unasked,
             forgot = self.counts.forgot,
@@ -620,6 +623,7 @@ impl Call {
                 call: self.record.as_deref(),
                 resumed,
                 rights,
+                every_line_ms: self.every_line_ms(),
                 sound,
                 piece: self.config.again.enabled,
                 sentences,
@@ -1270,6 +1274,7 @@ impl Call {
             Reply::Ticket {
                 call: self.record.as_deref(),
                 rights,
+                every_line_ms: self.every_line_ms(),
                 sound,
             }
             .text(),
@@ -1659,6 +1664,11 @@ impl Call {
             && self.place.calls.translator.has_every_line()
     }
 
+    /// How long a line may wait for that model, in ms.
+    fn every_line_ms(&self) -> Option<u64> {
+        self.place.calls.translator.every_line_ms().filter(|_| self.translates_every_line())
+    }
+
     /// The rights that count here, by name.
     fn rights(&self) -> Vec<&'static str> {
         let mut rights = self.claims.allowed();
@@ -1677,6 +1687,7 @@ impl Call {
         };
         if job.every_line {
             self.counts.every_line += 1;
+            self.counts.off_style += u64::from(is_off_style(&text, &job.to, self.names.list()));
         } else {
             self.counts.translated += 1;
         }

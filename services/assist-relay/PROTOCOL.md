@@ -1267,18 +1267,22 @@ Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinki
   place of the one before, `line.gone` ends it, and nothing more is said of either.
 
 **Every line.** The server may name a model that translates each finished line, and not only a doubtful one: `every_line` in `asks`
-(docs/MADAD_API.md, "Every line"). Today that is a model of OpenAI, and a model of another company is asked nothing until its way is
-built (`src/hearing/every_line.rs`). `ready` and `ticket` name the right `every_line` to the app, and only then the app sends the job
-`translate` with `every_line: true`, as soon as a line is finished. What the live engine wrote stands there meanwhile, and stays when
+(docs/MADAD_API.md, "Every line"). That is a model of OpenAI or of Anthropic, and a model of another company is asked nothing until its
+way is built (`src/hearing/every_line.rs`). `ready` and `ticket` name the right `every_line` to the app, with `every_line_ms`: so long the
+server lets a line wait, 3000 at the most. Only then the app sends the job `translate` with `every_line: true`, as soon as a line is finished. What the live engine wrote stands there meanwhile, and stays when
 nothing better comes in time.
 
+- The question is ours (services/madad-translate/data/every_line_question.json), or the `question` that the server names in `asks`.
 - What the model gets: the line, the six lines before it as this relay has them, for each whether our user or the other person said it,
-  who speaks to whom, and the names that are said in these seven. It says "not known" for man or woman: nothing on the server knows that yet. Never whose call it is, a real name for a speaker, a brief, a fact or a rule. The request
-  says `store: false`.
-- It has a switch, a key, a room, four places, faults and limits of its own. So a company that is down or slow does not hold up the
-  doubtful lines, and the other way round. The money comes out of the same purse: the `cents` of the ticket.
+  and the names that are said in these seven. Never whose call it is, a real name for a speaker, a brief, a fact or a rule. The request
+  to OpenAI says `store: false`.
+- It has a switch, four places, faults and limits of its own. So a company that is down or slow does not hold up the doubtful lines, and
+  the other way round. Only the key and the room are those of its company: a model of Anthropic shares them with the doubtful lines. The
+  money comes out of the same purse: the `cents` of the ticket.
 - When the ticket of a call has the right, the relay opens its connection to the company at once, with a question about the model
   that costs nothing and says nothing of the call: the first one on a new connection takes 2 to 4 seconds.
+- How often an answer has a word of one region in Arabic, or a familiar "you" in Urdu, is a number in the relay's log at the end of the
+  call (`off_style`), never the word. Such an answer goes to the app like any other.
 - The answer has `every_line: true` in `data`. A `not_here` for such a job has it too, with the `text` of the job: by then the app may
   have asked for other words of the same line.
 - Without the right, without the row of the server or in a relay that is not built for it, such a job is `not_here`, and every other

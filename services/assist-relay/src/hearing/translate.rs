@@ -45,13 +45,13 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, timeout_at};
 
-use super::every_line::{self, EVERY_LINE, Named, OPENAI, TRANSLATES_EVERY_LINE};
+use super::every_line::{self, EVERY_LINE, Named, TRANSLATES_EVERY_LINE, Way};
 use super::lines::MAX_LINES_BYTES;
 use super::money::{Held, Money};
 use super::numbers::{Job, Row as CountsIn, row_of};
 use super::room::{Pass, Rooms, Rows};
 use crate::checks::look::{FAULTS_IN_A_ROW, PAUSE};
-use crate::checks::used::{Books, COMPANY, CostLine, Costs, LogCosts, Row, WhyNot};
+use crate::checks::used::{Books, CostLine, Costs, LogCosts, Row, WhyNot};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::domain::ProviderKind;
 use crate::provider::anthropic::{API_VERSION, BASE_URL};
@@ -162,16 +162,18 @@ impl Choice {
         MODELS.into_iter().find(|model| *model == self.model)
     }
 
-    fn body(&self, request: &Request, most_tokens: u32) -> String {
-        json!({
-            "model": self.model,
-            "output_config": {"effort": self.effort},
-            "system": [{"type": "text", "text": request.instruction()}],
-            "messages": [{"role": "user", "content": [{"type": "text", "text": request.text()}]}],
-            "max_tokens": most_tokens,
-        })
-        .to_string()
-    }
+}
+
+/// The question for Anthropic: what the model is told, and what it is asked.
+fn body(model: &str, effort: &str, (told, asked): &(String, String), most_tokens: u32) -> String {
+    json!({
+        "model": model,
+        "output_config": {"effort": effort},
+        "system": [{"type": "text", "text": told}],
+        "messages": [{"role": "user", "content": [{"type": "text", "text": asked}]}],
+        "max_tokens": most_tokens,
+    })
+    .to_string()
 }
 
 // ---- what comes back
@@ -223,7 +225,8 @@ impl Reply {
     }
 }
 
-/// Which model a line goes to. Each of the two has its own switch, key, room, places, faults and money.
+/// Which model a line goes to. Each of the two has its own switch, places, faults and money. Two of the same company share its key and
+/// its room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum To {
     /// The one for a doubtful line: `first` or `again` of relay.toml.
@@ -245,31 +248,18 @@ impl To {
         }
     }
 
-    fn company(self) -> &'static str {
-        match self {
-            To::Doubtful => COMPANY,
-            To::EveryLine => OPENAI,
-        }
-    }
+}
 
-    fn provider(self) -> ProviderKind {
-        match self {
-            To::Doubtful => ProviderKind::Anthropic,
-            To::EveryLine => ProviderKind::Openai,
+/// What the company used, and its translation. `None`: nobody can read this answer.
+fn read(way: Way, answer: &[u8]) -> Option<(Option<Usage>, Result<String, WhyNot>)> {
+    match way {
+        Way::Anthropic => {
+            let reply: Reply = serde_json::from_slice(answer).ok()?;
+            Some((reply.used(), reply.text()))
         }
-    }
-
-    /// What it used, and its translation. `None`: nobody can read this answer.
-    fn read(self, answer: &[u8]) -> Option<(Option<Usage>, Result<String, WhyNot>)> {
-        match self {
-            To::Doubtful => {
-                let reply: Reply = serde_json::from_slice(answer).ok()?;
-                Some((reply.used(), reply.text()))
-            }
-            To::EveryLine => {
-                let reply: every_line::Response = serde_json::from_slice(answer).ok()?;
-                Some((reply.used(), reply.text()))
-            }
+        Way::Openai => {
+            let reply: every_line::Response = serde_json::from_slice(answer).ok()?;
+            Some((reply.used(), reply.text()))
         }
     }
 }
@@ -302,7 +292,7 @@ fn word(why: WhyNot) -> &'static str {
 /// The way to the models. The key is Madad's own, never the one of the live answers, and so are the connections.
 #[derive(Debug)]
 pub struct Translator {
-    url: String,
+    base: String,
     config: Arc<Shared<RelayConfig>>,
     key: Shared<Option<Secret>>,
     /// The server's switch with its limits. `None`: off.
@@ -319,12 +309,13 @@ pub struct Translator {
 struct EveryLine {
     /// Whether this build asks it at all.
     is_built: bool,
+    /// OpenAI's address and key, for a model of theirs.
     base: String,
     key: Shared<Option<Secret>>,
     named: Shared<Option<Named>>,
     http: reqwest::Client,
-    /// When its connection was opened before a call needed it.
-    opened: Mutex<Option<Instant>>,
+    /// When the connection for this model was opened before a call needed it.
+    opened: Mutex<Option<(&'static str, Instant)>>,
 }
 
 /// So long nobody opens the connection again: the relay keeps it a little longer when nobody uses it ([`http::STAYS`]).
@@ -339,7 +330,7 @@ impl Translator {
     /// The same with the models at another address.
     pub fn at(base: &str, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         Translator {
-            url: format!("{}/v1/messages", base.trim_end_matches('/')),
+            base: base.trim_end_matches('/').to_owned(),
             key: Shared::new(None),
             row: Shared::new(None),
             rooms: Arc::default(),
@@ -383,26 +374,28 @@ impl Translator {
     /// The switch and the room as the server has them now. Without a word on the room at the company nothing is asked: the
     /// transcripts of our customers run in the same account.
     pub fn take_rows(&self, rows: &Rows) {
-        let share = rows.share(COMPANY);
-        if let Some(share) = share {
-            self.rooms.told(COMPANY, share.for_translations());
+        for company in [Way::Anthropic, Way::Openai].map(Way::company) {
+            if let Some(share) = rows.share(company) {
+                self.rooms.told(company, share.for_translations());
+            }
         }
-        self.row
-            .set(share.and_then(|_| rows.asks.get(TRANSLATION).cloned()));
-        let share = rows.share(OPENAI);
-        if let Some(share) = share {
-            self.rooms.told(OPENAI, share.for_translations());
-        }
-        let row = share.and_then(|_| rows.asks.get(EVERY_LINE));
-        self.every_line
-            .named
-            .set(row.and_then(|row| Named::of(row, |model| self.provider(model))));
+        let has_room = |way: Way| rows.share(way.company()).is_some();
+        let row = rows.asks.get(TRANSLATION).cloned();
+        self.row.set(row.filter(|_| has_room(Way::Anthropic)));
+        let named = rows.asks.get(EVERY_LINE).and_then(|row| Named::of(row, |model| self.provider(model)));
+        self.every_line.named.set(named.filter(|named| has_room(named.way)));
     }
 
     /// Whose model this is. The server's list of models may leave it out.
     fn provider(&self, model: &str) -> Option<ProviderKind> {
         let known = self.config.get().model(model).map(|spec| spec.provider);
         known.or_else(|| Some(RelayConfig::built_in().model(model)?.provider))
+    }
+
+    /// How long a line may wait for the model that the server names, in ms. The app waits as long. `None`: it names none.
+    pub(super) fn every_line_ms(&self) -> Option<u64> {
+        let most = u64::try_from(IN_TIME.as_millis()).unwrap_or(u64::MAX);
+        self.named().map(|named| named.row.timeout_ms.min(most))
     }
 
     fn named(&self) -> Option<Named> {
@@ -414,20 +407,18 @@ impl Translator {
     /// new one took 2 to 4 seconds (27 December 2026), and by then the line has its translation. Nothing of the call goes along, it
     /// costs nothing, and whether it works nobody waits to hear.
     fn open_every_line(self: &Arc<Self>) {
-        let (Some(Named { model, .. }), Some(key)) = (self.named(), self.key(To::EveryLine)) else {
-            return;
-        };
+        let Some(Named { way, model, .. }) = self.named() else { return };
+        let Some(key) = self.key(way) else { return };
         {
             let opened = self.every_line.opened.lock();
             let mut opened = opened.unwrap_or_else(PoisonError::into_inner);
-            if opened.is_some_and(|at| at.elapsed() < OPENED_FOR) {
+            if opened.is_some_and(|(of, at)| of == model && at.elapsed() < OPENED_FOR) {
                 return;
             }
-            *opened = Some(Instant::now());
+            *opened = Some((model, Instant::now()));
         }
-        let url = format!("{}/v1/models/{model}", self.every_line.base);
-        let get = self.every_line.http.get(url);
-        let get = get.header(AUTHORIZATION, key).timeout(IN_TIME * 2);
+        let get = self.every_line.http.get(format!("{}/v1/models/{model}", self.base(way)));
+        let get = signed(way, get, key).timeout(IN_TIME * 2);
         tokio::spawn(async move {
             // To its end: only then the connection is free for the first line.
             if let Ok(answer) = get.send().await {
@@ -444,39 +435,45 @@ impl Translator {
         row.filter(|row| row.models.iter().any(|name| name == model))
     }
 
-    fn key(&self, to: To) -> Option<HeaderValue> {
-        let key = match to {
-            To::Doubtful => self.key.get(),
-            To::EveryLine => self.every_line.key.get(),
+    fn base(&self, way: Way) -> &str {
+        match way {
+            Way::Anthropic => &self.base,
+            Way::Openai => &self.every_line.base,
+        }
+    }
+
+    fn key(&self, way: Way) -> Option<HeaderValue> {
+        let key = match way {
+            Way::Anthropic => self.key.get(),
+            Way::Openai => self.every_line.key.get(),
         };
         let key = (*key).as_ref()?.expose();
-        let value = match to {
+        let value = match way {
             _ if key.is_empty() => return None,
-            To::Doubtful => HeaderValue::from_bytes(key),
-            To::EveryLine => HeaderValue::from_bytes(&[b"Bearer ".as_slice(), key].concat()),
+            Way::Anthropic => HeaderValue::from_bytes(key),
+            Way::Openai => HeaderValue::from_bytes(&[b"Bearer ".as_slice(), key].concat()),
         };
         let mut value = value.ok()?;
         value.set_sensitive(true);
         Some(value)
     }
 
-    fn post(&self, to: To, key: HeaderValue) -> reqwest::RequestBuilder {
-        let post = match to {
-            To::Doubtful => {
-                let post = self.http.post(&self.url).header("x-api-key", key);
-                post.header("anthropic-version", API_VERSION)
-            }
-            To::EveryLine => {
-                let url = format!("{}/v1/responses", self.every_line.base);
-                self.every_line.http.post(url).header(AUTHORIZATION, key)
-            }
+    fn post(&self, to: To, way: Way, key: HeaderValue) -> reqwest::RequestBuilder {
+        let http = match to {
+            To::Doubtful => &self.http,
+            To::EveryLine => &self.every_line.http,
         };
-        post.header(CONTENT_TYPE, "application/json")
+        let path = match way {
+            Way::Anthropic => "/v1/messages",
+            Way::Openai => "/v1/responses",
+        };
+        let post = http.post(format!("{}{path}", self.base(way)));
+        signed(way, post, key).header(CONTENT_TYPE, "application/json")
     }
 
     async fn ask(self: Arc<Self>, asker: Asker, question: Question) -> End {
-        let to = question.to;
-        let Some(key) = self.key(to) else {
+        let (to, way) = (question.to, question.way);
+        let Some(key) = self.key(way) else {
             return End::NotAsked(WhyNot::NoKey);
         };
         let body = question.body.clone();
@@ -484,8 +481,8 @@ impl Translator {
             Ok(sent) => sent,
             Err(why) => return End::NotAsked(why),
         };
-        let build = || self.post(to, key.clone()).body(body.clone());
-        let response = match http::send(to.provider(), NO_RETRY, build).await {
+        let build = || self.post(to, way, key.clone()).body(body.clone());
+        let response = match http::send(way.provider(), NO_RETRY, build).await {
             Ok(response) => response,
             Err(error) => {
                 // It said no, so it did nothing. When it is down or the line broke, nobody knows how far it came.
@@ -501,7 +498,7 @@ impl Translator {
             sent.ended(None, Some(WhyNot::Down));
             return End::Fault(WhyNot::Down);
         };
-        let Some((used, text)) = to.read(&answer) else {
+        let Some((used, text)) = read(way, &answer) else {
             sent.ended(None, Some(WhyNot::Unreadable));
             return End::Fault(WhyNot::Unreadable);
         };
@@ -520,7 +517,7 @@ impl Translator {
         if price == 0 {
             return Err(WhyNot::Off);
         }
-        let pass = self.rooms.one(question.to.company()).map_err(|_| WhyNot::Busy)?;
+        let pass = self.rooms.one(question.way.company()).map_err(|_| WhyNot::Busy)?;
         let counts_in = CountsIn {
             language: question.language,
             engine: question.model,
@@ -543,6 +540,14 @@ impl Translator {
             first: None,
             end: None,
         })
+    }
+}
+
+/// The key where the company looks for it.
+fn signed(way: Way, request: reqwest::RequestBuilder, key: HeaderValue) -> reqwest::RequestBuilder {
+    match way {
+        Way::Anthropic => request.header("x-api-key", key).header("anthropic-version", API_VERSION),
+        Way::Openai => request.header(AUTHORIZATION, key),
     }
 }
 
@@ -604,6 +609,7 @@ struct Asker {
 
 struct Question {
     to: To,
+    way: Way,
     model: &'static str,
     /// The row of the line's language in the server's numbers.
     language: &'static str,
@@ -871,9 +877,9 @@ impl Translations {
             .names(names)
             .keep(&keep);
         let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
-        let body = choice.body(&request, output_tokens);
+        let body = body(model, &choice.effort, &(request.instruction(), request.text()), output_tokens);
         let in_time = settings.in_time_ms.min(row.timeout_ms);
-        self.leave(To::Doubtful, model, from, body, output_tokens, in_time)
+        self.leave((To::Doubtful, Way::Anthropic), model, from, body, output_tokens, in_time)
     }
 
     fn start_every_line(
@@ -884,16 +890,26 @@ impl Translations {
         before: &[(Side, &str)],
         names: &[NameIn],
     ) -> Result<Started, WhyNot> {
-        let Named { model, row } = self.translator.named().ok_or(WhyNot::Off)?;
-        let output_tokens = room_for(&job.text);
-        let body = every_line::body(model, job, from, side, before, names, output_tokens);
-        self.leave(To::EveryLine, model, from, body, output_tokens, row.timeout_ms)
+        let named = self.translator.named().ok_or(WhyNot::Off)?;
+        let question = named.asks(job, from, side, before, names);
+        let Named { way, model, row, .. } = named;
+        let (body, output_tokens) = match way {
+            Way::Anthropic => {
+                let output_tokens = room_for(&job.text).saturating_add(THINKING_TOKENS);
+                (body(model, EFFORTS[0], &question, output_tokens), output_tokens)
+            }
+            Way::Openai => {
+                let output_tokens = room_for(&job.text);
+                (every_line::body(model, &question, output_tokens), output_tokens)
+            }
+        };
+        self.leave((To::EveryLine, way), model, from, body, output_tokens, row.timeout_ms)
     }
 
     /// Puts a question in the row of those that go to this model.
     fn leave(
         &self,
-        to: To,
+        (to, way): (To, Way),
         model: &'static str,
         from: &str,
         body: String,
@@ -920,6 +936,7 @@ impl Translations {
         let until = Instant::now() + Duration::from_millis(in_time_ms).min(IN_TIME);
         let question = Question {
             to,
+            way,
             model,
             language: row_of(from, false),
             most: used(upper_tokens(&body)),
