@@ -93,7 +93,7 @@ final class OwnerWords
     public function inBoth(array $typed, array $was, array $languages, array $people, ?string $form, ?Closure $pay): array
     {
         [$both, $ask] = [[], []];
-        foreach (count($languages) === 2 ? self::changed($typed, $was) : [] as $field => $new) {
+        foreach (count($languages) === 2 ? self::changed($typed, $was) + self::alone($typed, $was) : [] as $field => $new) {
             $from = array_key_first($new);
             if (count($new) !== 1 || ! in_array($from, $languages, true)) {
                 continue;
@@ -164,6 +164,21 @@ final class OwnerWords
         }
 
         return $new;
+    }
+
+    /**
+     * Words that stand in one language only, because nobody could write the other one the last time: saved once more, they get it.
+     *
+     * @param  Typed  $typed
+     * @param  Was  $was
+     * @return array<string, array<string, string>>
+     */
+    private static function alone(array $typed, array $was): array
+    {
+        $alone = array_filter($was, static fn (array $in, string $field): bool => count($in) === 1 && is_array($typed[$field] ?? null)
+            && array_keys(array_filter($typed[$field], static fn (mixed $text): bool => is_string($text) && trim($text) !== '')) === array_keys($in), ARRAY_FILTER_USE_BOTH);
+
+        return array_diff_key($alone, self::changed($typed, $was));
     }
 
     /** Whether a page takes these words at all: nobody pays for others. */

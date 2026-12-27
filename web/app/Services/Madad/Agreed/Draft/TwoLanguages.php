@@ -24,8 +24,26 @@ final class TwoLanguages
     /** "Before" in the Gulf: قبل لا يبدأ, قبل ما يبدأ. Neither says "not". */
     private const BEFORE = '/(?<!\p{L})(قبل)\s+(?:لا|ما)(?!\p{L})/u';
 
-    /** عدم إرسال الصور, من دون استضافة and عدم ادائیگی turn round what follows, and the reader does not know them. "دون 5,000" is below it. */
-    private const NOT = ['ar' => ['/(?<!\p{L})([وفبل]?)عدم(?!\p{L})/u' => '$1لا', '/(?<!\p{L})(?:من\s+)?(و?)دون(?!\p{L})(?!\s*\p{Nd})/u' => '$1بدون'], 'ur' => ['/(?<!\p{L})عدم(?!\p{L})/u' => 'نہیں']];
+    /**
+     * Words that turn round what follows and that the reader does not know as a "not" (عدم إرسال, من دون استضافة, "unlimited", غیر محدود),
+     * and a "no" that only makes a limit ("no later than", لا يقل عن): Bounds looks at that one. "دون 5,000" is below it.
+     */
+    private const NOT = [
+        'en' => [
+            '/\bno later than\b/ui' => 'by', '/\b(?:no|not) more than\b/ui' => 'at most', '/\b(?:no|not) (?:less|fewer) than\b/ui' => 'at least',
+            '/\bun(?!ited\b|loaded\b|packed\b|locked\b|veiled\b|der)(?=\p{L}{2,}(?:ed|able|ible)\b|paid\b|sold\b|known\b|safe\b|clear\b)/ui' => 'not ',
+            '/\b(?:forbidden|prohibited)\b/ui' => 'not', '/\bnon-?(?=(?:refundable|returnable|transferable|binding|smoking|working)\b)/ui' => 'not ', '/\bin(?=(?:complete|active|valid|correct)\b)/ui' => 'not ',
+        ],
+        'ar' => [
+            '/(?<!\p{L})(?:ما\s+)?(?:لا|ما)\s+(?:[يت]زيد\s+(?:عن|على)|[يت]تجاوز)(?!\p{L})/u' => 'حتى', '/(?<!\p{L})(?:ما\s+)?(?:لا|ما)\s+[يت]قل\s+عن(?!\p{L})/u' => 'على الأقل',
+            '/(?<!\p{L})(?:في\s+)?موعد\s+[أا]قصاه(?!\p{L})/u' => 'حتى', '/(?<!\p{L})(?:بلا|بدون)\s+حدود?(?!\p{L})|(?<!\p{L})لامحدود/u' => 'لا محدود',
+            '/(?<!\p{L})([وفبل]?)(?:عدم|ممنوعة?)(?!\p{L})/u' => '$1لا', '/(?<!\p{L})(?:من\s+)?(و?)دون(?!\p{L})(?!\s*\p{Nd})/u' => '$1بدون',
+        ],
+        'ur' => [
+            '/(?<!\p{L})سے\s+زیادہ\s+نہیں(?!\p{L})/u' => 'زیادہ سے زیادہ', '/(?<!\p{L})سے\s+کم\s+نہیں(?!\p{L})/u' => 'کم از کم',
+            '/(?<!\p{L})(?:لا(?=محدود)|(?:عدم|ممنوع|منع)(?!\p{L})|غیر(?!\p{L}|\s+ملکی)|ان\s?(?=لی?می?ٹڈ))/u' => 'نہیں ',
+        ],
+    ];
 
     private const ONLY = ['en' => '/\b(?:only|solely)\b/i', 'ar' => '/(?<!\p{L})(?:فقط|حصرًا|حصرا)(?!\p{L})/u', 'ur' => '/(?<!\p{L})(?:صرف|فقط|محض)(?!\p{L})/u'];
 
@@ -135,6 +153,12 @@ final class TwoLanguages
                 $different[] = $word;
             }
         }
+        if (Bounds::differ($first, $firstLang, $second, $secondLang)) {
+            $different[] = 'limit';
+        }
+        if (self::isTurnedPair($first, $firstLang, $second, $secondLang)) {
+            $different[] = 'number';
+        }
         if (! in_array(null, $only = [self::isOnly($first, $firstLang), self::isOnly($second, $secondLang)], true) && $only[0] !== $only[1]) {
             $different[] = 'only';
         }
@@ -180,6 +204,29 @@ final class TwoLanguages
 
             return $of;
         }, $halves);
+    }
+
+    /**
+     * "3 pages in 2 languages" is not "صفحتان في 3 لغات". Arabic hides a two in the end of a word, so the reader lets it pass there; but it
+     * must stand on the same side of the other number.
+     */
+    private static function isTurnedPair(string $first, string $firstLang, string $second, string $secondLang): bool
+    {
+        if ($firstLang !== 'ar' && $secondLang !== 'ar') {
+            return false;
+        }
+        [$arabic, $other, $lang] = $firstLang === 'ar' ? [$first, $second, $secondLang] : [$second, $first, $firstLang];
+        $numbers = static fn (string $text, string $lang): array => array_values(array_filter(KeyFacts::read($text, $lang), static fn (Fact $fact): bool => $fact->kind === 'number'));
+        [$there, $here] = [$numbers($other, $lang), $numbers($arabic, 'ar')];
+        $two = array_find_key($there, static fn (Fact $fact): bool => $fact->value === 2);
+        if ($two === null || count($there) !== 2 || count($here) !== 1 || $here[0]->value === 2) {
+            return false;
+        }
+        $pairs = array_values(array_filter(Text::tokens($arabic, 'ar'), static fn (Token $word): bool => preg_match('/\p{L}{3}(?:تان|تين)$/u', $word->text) === 1));
+        $pairs = $pairs ?: array_values(array_filter(Text::tokens($arabic, 'ar'), static fn (Token $word): bool => preg_match('/\p{L}{3}(?:ان|ين)$/u', $word->text) === 1));
+
+        // Where the two is not found for sure, nobody knows what it counts.
+        return count($pairs) !== 1 || ($pairs[0]->start < $here[0]->start) !== ($two === 0);
     }
 
     /** How often a text turns something round. "No logo and no hosting" that became "no logo, and hosting" lost one of two. */

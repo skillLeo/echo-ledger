@@ -15,7 +15,7 @@ require_once __DIR__.'/Support/two_language_lines.php';
 
 it('finds every planted difference in 500 lines and holds back no right one', function (string $first, string $second) {
     $dice = new Randomizer(new Xoshiro256StarStar(20270105));
-    $kinds = ['money', 'money', 'percent', 'date', 'time', 'count', 'count', 'person', 'not', 'if', 'limit'];
+    $kinds = ['money', 'money', 'percent', 'date', 'time', 'count', 'count', 'person', 'not', 'if', 'limit', 'until', 'unlimited'];
     [$held, $missed, $planted] = [[], [], array_fill_keys(PLANTED, 0)];
     for ($i = 0; $i < 500; $i++) {
         $line = lineOfPage($dice, $kinds[$i % count($kinds)]);
@@ -79,6 +79,32 @@ it('sees a "not" and an "only" that one language lost, in whatever word it stood
     'only, Arabic' => ['Only the logo', 'ar', 'الشعار فقط', 'الشعار', 'only'],
     'only, as it is spoken' => ['Only the logo', 'ar', 'بس الشعار', 'الشعار', 'only'],
     'only, Urdu' => ['Only the logo', 'ur', 'صرف لوگو', 'لوگو', 'only'],
+]);
+
+it('knows a limit from the number, the hour and the day beside it', function (string $en, string $lang, string $same, string $other) {
+    expect(TwoLanguages::differ($en, 'en', $same, $lang))->toBe([])->and(TwoLanguages::differ($same, $lang, $en, 'en'))->toBe([])
+        ->and(TwoLanguages::differ($en, 'en', $other, $lang))->not->toBe([])->and(TwoLanguages::differ($other, $lang, $en, 'en'))->not->toBe([]);
+})->with([
+    'until, and from' => ['Open until 5 pm', 'ar', 'مفتوح حتى الساعة 5 مساءً', 'مفتوح من الساعة 5 مساءً'],
+    'until, and at' => ['Open until 5 pm', 'ar', 'مفتوح لين الساعة 5 مساءً', 'مفتوح الساعة 5 مساءً'],
+    'from, and until' => ['Open from 5 pm', 'ur', 'شام 5 بجے سے کھلا', 'شام 5 بجے تک کھلا'],
+    'before, and after' => ['Before 5 pm', 'ur', 'شام 5 بجے سے پہلے', 'شام 5 بجے کے بعد'],
+    'by Friday, and on Friday' => ['The photos by Friday', 'ar', 'الصور بحلول يوم الجمعة', 'الصور يوم الجمعة'],
+    'from one to the other' => ['Open from 9 am to 11 pm', 'ur', 'صبح 9 بجے سے رات 11 بجے تک کھلا', 'صبح 9 بجے سے رات 10 بجے تک کھلا'],
+    'no later than' => ['No later than 5 pm', 'ar', 'في موعد أقصاه الساعة 5 مساءً', 'بعد الساعة 5 مساءً'],
+    'at least, and nothing' => ['At least 5 changes', 'ar', '5 تعديلات على الأقل', '5 تعديلات'],
+    'at least, and at most' => ['At least 5 changes', 'ur', 'کم از کم 5 تبدیلیاں', 'زیادہ سے زیادہ 5 تبدیلیاں'],
+    'up to, and nothing' => ['Up to 5 changes', 'ar', 'حتى 5 تعديلات', '5 تعديلات'],
+    'no more than' => ['No more than 5 changes', 'ar', 'ما لا يزيد عن 5 تعديلات', 'ما لا يقل عن 5 تعديلات'],
+    'unlimited, and limited' => ['Unlimited changes', 'ar', 'تعديلات غير محدودة', 'تعديلات محدودة'],
+    'unlimited, in Urdu' => ['Unlimited changes', 'ur', 'لامحدود تبدیلیاں', 'محدود تبدیلیاں'],
+    'without limits' => ['Unlimited changes', 'ar', 'تعديلات بلا حدود', 'تعديلات محدودة'],
+    'not paid' => ['Unpaid invoice', 'ar', 'فاتورة غير مدفوعة', 'فاتورة مدفوعة'],
+    'not allowed' => ['No smoking in the shop', 'ar', 'ممنوع التدخين في المحل', 'التدخين في المحل'],
+    'two that Arabic hides in the word' => ['2 pages in 3 languages', 'ar', 'صفحتان في 3 لغات', '3 صفحات بلغتين'],
+    'the same, turned round' => ['3 pages in 2 languages', 'ar', '3 صفحات بلغتين', 'صفحتان في 3 لغات'],
+    'a name at the beginning' => ['Sanjay sends the photos', 'ar', 'سانجاي يرسل الصور', 'إرسال الصور'],
+    'a place on the map' => ['Google Maps listing', 'ar', 'إدراج في خرائط جوجل', 'إدراج في الموقع'],
 ]);
 
 it('knows a person of the page whatever their name looks like', function () {

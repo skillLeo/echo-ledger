@@ -19,14 +19,14 @@ final class HeOrShe
 
     private const EN = ['she' => self::HER, 'her' => self::HER, 'hers' => self::HER, 'herself' => self::HER, 'he' => self::HIM, 'him' => self::HIM, 'his' => self::HIM, 'himself' => self::HIM];
 
-    /** "You send" to a woman: ترسلين, ستدفعين. A noun with the same ends has a ي in it (تصميمين, two designs) or fewer letters (تأمين). */
-    private const AR_HER = '/^[وف]?س?ت(?!\p{L}*ي\p{L}?ين$)\p{L}{3,5}ين$/u';
+    /** "You send" to a woman: ترسلين, ستدفعين. A noun with the same ends is two of something (تذكرتين), has a ي in it (تصميمين) or fewer letters (تأمين). */
+    private const AR_HER = '/^[وف]?س?ت(?!\p{L}*ي\p{L}?ين$|\p{L}*تين$|مارين$)\p{L}{3,5}ين$/u';
 
     /** With its mark: أنتِ, أنتَ. */
     private const AR = ['أنتِ' => self::HER, 'انتِ' => self::HER, 'إنتِ' => self::HER, 'أنتي' => self::HER, 'انتي' => self::HER, 'أنتَ' => self::HIM, 'انتَ' => self::HIM];
 
-    /** Behind آپ the end of the verb says it. "آپ کے سامنے" is only "in front of you". */
-    private const UR = '/(?<!\p{L})آپ(?!\p{L})(?!\s+(?:کا|کے|کی|کو|سے|نے|پر|میں|تک)(?!\p{L}))[^.۔!?؟،,؛;:]*?(?<!\p{L})(?:(گی|سکتی|کرتی|رہی)|(گے|سکتے|کرتے|رہے))(?!\p{L})/u';
+    /** Behind آپ the end of the verb says it. "آپ کے سامنے" is only "in front of you", and "آپ اور ہم" are both. */
+    private const UR = '/(?<!\p{L})(?<!اور )آپ(?!\p{L})(?!\s+(?:کا|کے|کی|کو|سے|نے|پر|میں|تک|اور)(?!\p{L}))[^.۔!?؟،,؛;:]*?(?<!\p{L})(?:(گی|سکتی|کرتی|رہی)|(گے|سکتے|کرتے|رہے))(?!\p{L})/u';
 
     /** @return self::HER|self::HIM|null null: they fit both, or say both */
     public static function in(string $text, string $lang): ?string

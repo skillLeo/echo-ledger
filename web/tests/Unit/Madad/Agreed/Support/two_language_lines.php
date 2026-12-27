@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\Madad\Agreed\PageDay;
 use App\Services\Madad\Agreed\PageMoney;
+use Random\Randomizer;
 
 /*
 | Lines of a page in two languages, made by a program: the kinds and the values come from the points of the shared cases of a page
@@ -12,7 +13,7 @@ use App\Services\Madad\Agreed\PageMoney;
 */
 
 /** The other money, day, number and name that a planted line gets. */
-const PLANTED = ['number', 'five and fifty', 'three and thirty', 'money', 'other money', 'percent', 'day', 'month', 'time', 'name', 'name left out', 'not', 'not added', 'if', 'maybe', 'limit', 'turned digits'];
+const PLANTED = ['number', 'five and fifty', 'three and thirty', 'money', 'other money', 'percent', 'day', 'month', 'time', 'name', 'name left out', 'not', 'not added', 'if', 'maybe', 'limit', 'limit left out', 'from and until', 'until left out', 'limited', 'turned digits'];
 
 const PEOPLE_OF_LINES = [
     ['en' => 'Khalid', 'ar' => 'خالد', 'ur' => 'خالد'], ['en' => 'Hamdan', 'ar' => 'حمدان', 'ur' => 'حمدان'], ['en' => 'Fatima', 'ar' => 'فاطمة', 'ur' => 'فاطمہ'],
@@ -54,7 +55,7 @@ function valueInWords(array $value, string $lang): string
 /**
  * @return array{words: array<string, string>, value: array<string, int|string>, n: int|null, person: int|null, kind: string}
  */
-function lineOfPage(Random\Randomizer $dice, string $kind): array
+function lineOfPage(Randomizer $dice, string $kind): array
 {
     static $table = null, $values = null;
     $table ??= json_decode((string) file_get_contents(dirname(__DIR__, 5).'/resources/madad/words/two_languages.json'), true, flags: JSON_THROW_ON_ERROR);
@@ -81,6 +82,11 @@ function lineOfPage(Random\Randomizer $dice, string $kind): array
     } elseif ($kind === 'limit') {
         $n = $pick([3, 5, 20, 50]);
         $words = ['en' => "{$words['en']}. At least {$n} pieces", 'ar' => "{$words['ar']}. {$n} قطعة على الأقل", 'ur' => "{$words['ur']}. کم از کم {$n} عدد"];
+    } elseif ($kind === 'until') {
+        $hour = $dice->getInt(1, 11);
+        $words = ['en' => "{$words['en']}. Open until {$hour} pm", 'ar' => "{$words['ar']}. مفتوح حتى الساعة {$hour} مساءً", 'ur' => "{$words['ur']}. شام {$hour} بجے تک کھلا"];
+    } elseif ($kind === 'unlimited') {
+        $words = ['en' => "{$words['en']}. Unlimited changes", 'ar' => "{$words['ar']}. تعديلات غير محدودة", 'ur' => "{$words['ur']}. لامحدود تبدیلیاں"];
     } else {
         $value = $pick(array_values(array_filter($values, static fn (array $one): bool => isset($one[$kind]))));
     }
@@ -126,6 +132,10 @@ function plantedLine(array $line, string $what, string $lang): ?string
         'if' => $line['kind'] === 'if' ? $swap(['en' => ['Only if both agree' => 'Both agree'], 'ar' => ['فقط إذا وافق' => 'وافق'], 'ur' => ['صرف اگر دونوں متفق ہوں' => 'دونوں متفق ہیں']]) : null,
         'maybe' => $line['kind'] === 'count' ? ['en' => 'Maybe: ', 'ar' => 'ربما: ', 'ur' => 'شاید: '][$lang].shownLine($line, $lang) : null,
         'limit' => $line['kind'] === 'limit' ? $swap(['en' => ['At least' => 'At most'], 'ar' => ['على الأقل' => 'على الأكثر'], 'ur' => ['کم از کم' => 'زیادہ سے زیادہ']]) : null,
+        'limit left out' => $line['kind'] === 'limit' ? $swap(['en' => ['At least ' => ''], 'ar' => [' على الأقل' => ''], 'ur' => ['کم از کم ' => '']]) : null,
+        'from and until' => $line['kind'] === 'until' ? $swap(['en' => ['until' => 'from'], 'ar' => ['حتى' => 'من'], 'ur' => ['بجے تک' => 'بجے سے']]) : null,
+        'until left out' => $line['kind'] === 'until' ? $swap(['en' => ['until' => 'at'], 'ar' => ['حتى ' => ''], 'ur' => ['بجے تک' => 'بجے']]) : null,
+        'limited' => $line['kind'] === 'unlimited' ? $swap(['en' => ['Unlimited' => 'Limited'], 'ar' => ['غير محدودة' => 'محدودة'], 'ur' => ['لامحدود' => 'محدود']]) : null,
         // Right to left signs around the digits written the other way: "50" for the eye, 05 for every computer.
         'turned digits' => $line['n'] !== null && $line['n'] >= 10 ? str_replace((string) $line['n'], "\u{202E}".strrev((string) $line['n'])."\u{202C}", shownLine($line, $lang)) : null,
         default => throw new LogicException($what),

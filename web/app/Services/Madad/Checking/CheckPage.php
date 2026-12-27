@@ -33,6 +33,7 @@ use App\Services\SettingsRepository;
 use App\Services\Titles\GenericTitles;
 use Closure;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * "Check" of a page after a call: the lines that were made from it (PageDrafts), what its owner did with them (OwnerWork), and the
@@ -67,6 +68,9 @@ final class CheckPage
     private const ADDED = 'added after the call';
 
     private const MOST_ADDED = 20;
+
+    /** Longer than two questions for the other language can take. */
+    private const WRITING_SECONDS = 60;
 
     /** What a tap on an offered answer says; of the rest of the line nothing is settled by it. */
     private const PICKS = [
@@ -178,7 +182,8 @@ final class CheckPage
         // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
         foreach ($lines as &$line) {
             if (! $line['out'] && ($this->saysTwoThings($line) !== null || (self::isReady($line) && $this->tried($line) instanceof Refused))) {
-                [$line['asked'], $line['open']] = [[...$line['asked'], self::BROKEN], [self::BROKEN]];
+                // What was asked before stays open: other words say nothing about the price or the day.
+                [$line['asked'], $line['open']] = [[...$line['asked'], self::BROKEN], [...$line['open'], self::BROKEN]];
             }
         }
         unset($line);
@@ -537,7 +542,7 @@ final class CheckPage
         }
         $isOwn = $line['mine'] || isset($this->work['lines'][$line['id']][$field]);
 
-        return ! $isOwn && array_any([...self::spoken($line['label']), ...self::spoken($line['text'])], fn (string $form): bool => $form !== SpeakTo::of($this->file)) ? new CannotCheck('ask_broken', $field) : null;
+        return ! $isOwn && array_any([...self::spoken($line['label']), ...self::spoken($line['text'])], fn (string $form): bool => $form !== SpeakTo::of($this->file, $this->them())) ? new CannotCheck('ask_broken', $field) : null;
     }
 
     /**
@@ -552,7 +557,7 @@ final class CheckPage
     /** Whether the owner is to be asked, once for this person, if a page speaks to them as to a woman or as to a man. [press] `speak` answers it. */
     public function asksHowToSpeak(): bool
     {
-        return $this->file->spoken_to_as === null && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
+        return ! SpeakTo::isAnswered($this->file, $this->them()) && array_any($this->lines(), static fn (array $line): bool => [...self::spoken($line['label']), ...self::spoken($line['text'])] !== []);
     }
 
     /** @return list<array<string, string>> the two people of the page, by language */
@@ -632,8 +637,17 @@ final class CheckPage
             $this->work = $before;
             $this->again();
         }
-        $may = app(PageDrafts::class)->mayMake($this->file, $this->owner);
-        $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
+        if ($line !== null && ! $line['mine'] && ! in_array($typed['why'] ?? null, ['said', 'want'], true)) {
+            return [$typed, []]; // Nothing was changed, or it was refused above.
+        }
+        // One question at a time for a page: what may be spent is counted from what is booked, and a second tap would pay for the same words.
+        $turn = Cache::lock('madad-page-words:'.$this->draft['id'], self::WRITING_SECONDS);
+        $may = app(PageDrafts::class)->mayMake($this->file, $this->owner) && $turn->get();
+        try {
+            $both = app(OwnerWords::class)->inBoth(array_intersect_key($typed, $words), $was, $this->languages(), $this->names(), SpeakTo::of($this->file, $this->them()), $may ? app(Paying::class)->of($this->file, ClaudePageWriter::PURPOSE, $this->call->id) : null);
+        } finally {
+            $may ? $turn->release() : null;
+        }
 
         return [[...$typed, ...$both], array_keys($both)];
     }
@@ -644,7 +658,10 @@ final class CheckPage
         if ($this->draft === null || ! in_array($as, SpeakTo::ANSWERS, true)) {
             throw new CannotCheck('not_now');
         }
-        SpeakTo::say($this->file, $as);
+        if (! $this->isPersonKnown()) {
+            throw new CannotCheck('who_is_it');
+        }
+        SpeakTo::say($this->file, $this->them(), $as);
         $this->again();
     }
 

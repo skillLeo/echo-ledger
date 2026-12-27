@@ -7,7 +7,8 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * How a page after a call speaks to the person of a file: her, him or both (App\Services\Madad\SpeakTo). Empty: nobody was asked yet.
+ * How a page after a call speaks to each person of a file, by name: her, him or both (App\Services\Madad\SpeakTo). Who is not there was
+ * not asked about yet.
  *
  * Only a new column that may be empty: an older app does not know it, and nothing else reads it.
  */
@@ -16,7 +17,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('clients', function (Blueprint $table): void {
-            $table->string('spoken_to_as', 8)->nullable();
+            $table->json('spoken_to_as')->nullable();
         });
     }
 

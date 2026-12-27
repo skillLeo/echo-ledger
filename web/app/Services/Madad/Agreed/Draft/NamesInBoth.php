@@ -27,6 +27,12 @@ final class NamesInBoth
     /** @var array{latin: array<string, true>, arabic: array<string, true>, ordinary: array<string, true>, called: list<array<string, list<string>>>, no_urdu: array<string, true>}|null */
     private static ?array $lists = null;
 
+    /** What only people do. */
+    private const DOES = '/^(?:sends|pays|brings|delivers|gives|signs|calls|comes|buys|picks|collects|prepares|writes|designs|installs)$/';
+
+    /** Who does it without a name. */
+    private const SOMEBODY = ['he', 'she', 'it', 'who', 'client', 'customer', 'buyer', 'seller', 'supplier', 'owner', 'tenant', 'landlord', 'worker', 'driver', 'technician', 'designer', 'developer', 'manager', 'accountant', 'lawyer', 'doctor', 'teacher', 'team', 'company', 'firm', 'shop', 'store', 'office', 'factory', 'bank', 'everybody', 'everyone', 'somebody', 'someone', 'nobody', 'each', 'one', 'brother', 'sister', 'father', 'mother', 'son', 'daughter', 'wife', 'husband', 'friend', 'partner'];
+
     /** @param  list<array<string, string>>  $people  the names of the people of the page, each by language */
     public static function differ(string $first, string $firstLang, string $second, string $secondLang, array $people = []): bool
     {
@@ -94,10 +100,13 @@ final class NamesInBoth
                 continue;
             }
             $isFirst = $at === 0 || preg_match('/[.!?:;،۔؟؛\n]/u', $word->gap) === 1;
+            // "Sanjay sends the photos": who does something is somebody, also at the beginning.
+            $isWho = $lang === 'en' && preg_match(self::DOES, $words[$at + 1]->text ?? '') === 1 && preg_match('/^\p{Lu}\p{Ll}/u', $word->text) === 1 && ! isset(self::lists()['ordinary'][$word->word]) && ! in_array($word->word, self::SOMEBODY, true);
             $isShort = preg_match(self::SHORT, $word->text) === 1;
             $isName = match (true) {
                 preg_match('/^\p{L}/u', $word->text) !== 1 || in_array($word->word, self::NO_NAME, true) => false,
                 isset(self::lists()['latin'][$word->word]) && preg_match('/^\p{Lu}/u', $word->text) === 1 => true,
+                $isWho => true,
                 $isShort => $lang !== 'en' || preg_match('/\p{Lu}{2}/u', $other) === 1,
                 preg_match('/^\p{Ll}+\p{Lu}|^\p{Lu}\p{Ll}+\p{Lu}/u', $word->text) === 1 => mb_strlen($word->text) > 3, // iPhone, WhatsApp, and not kW
                 default => ! $isFirst && preg_match('/^\p{Lu}\p{Ll}/u', $word->text) === 1 && ! isset(self::lists()['ordinary'][$word->word]) && ! self::isHeading($words, $at),

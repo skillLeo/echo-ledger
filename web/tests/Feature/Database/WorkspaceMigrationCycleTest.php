@@ -3134,7 +3134,8 @@ it('adds how a person is spoken to, empty for each project there is, and takes i
 
     cycleArtisan('migrate');
     expect($db->table('clients')->value('spoken_to_as'))->toBeNull();
-    $db->table('clients')->update(['spoken_to_as' => 'both']);
+    $db->table('clients')->update(['spoken_to_as' => json_encode(['sara' => 'her'])]);
+    expect(json_decode((string) $db->table('clients')->value('spoken_to_as'), true))->toBe(['sara' => 'her']);
 
     cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SPOKEN_TO)]);
     expect($schema->hasColumn('clients', 'spoken_to_as'))->toBeFalse()->and($db->table('clients')->pluck('name')->all())->toBe(['Ahmed']);

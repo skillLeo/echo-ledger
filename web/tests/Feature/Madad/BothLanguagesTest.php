@@ -24,6 +24,7 @@ use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Shown\ValueWords;
 use App\Services\Madad\SpeakTo;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 
 require_once __DIR__.'/Support/check_world.php';
@@ -127,6 +128,21 @@ it('lets only the words of the owner stand when the other language says somethin
     'nobody answers' => [[], [new NotRead('busy', later: true)], 1],
 ]);
 
+it('asks one question at a time for a page, and writes the other language when the line is saved once more', function () {
+    $w = twoLanguagesWorld();
+    $this->other->says = ['Sends 12 photos of the shop' => ['إرسال 12 صورة للمحل']];
+    $save = fn () => checkPress($w, 'edit', 'l1', ['why' => 'said', 'text' => ['en' => 'Sends 12 photos of the shop', 'ar' => ''], 'date' => '2027-01-05'])->assertStatus(303);
+    $turn = Cache::lock('madad-page-words:'.$w['draft']->id, 60);
+    expect($turn->get())->toBeTrue(); // another tab waits for its answer
+    $save();
+    expect($this->other->asked)->toBe(0)->and(checkDid($w)['lines']['l1']['text'])->toBe(['en' => 'Sends 12 photos of the shop']);
+
+    $turn->release();
+    $save();
+    expect($this->other->asked)->toBe(1)->and(checkDid($w)['lines']['l1']['text'])->toEqual(['en' => 'Sends 12 photos of the shop', 'ar' => 'إرسال 12 صورة للمحل'])
+        ->and(Cache::lock('madad-page-words:'.$w['draft']->id, 1)->get())->toBeTrue(); // it is free again
+});
+
 it('writes a line that the owner adds in both languages', function () {
     $w = twoLanguagesWorld(['asks' => ['ask the words are not sure']]);
     $this->other->says = ['Shows the first design' => ['عرض التصميم الأول']];
@@ -185,6 +201,16 @@ it('keeps a line off the page while its two languages differ, and shows both to 
     expect(array_column(checkMade($w)['points'], 'id'))->toBe(['l1', 'l2']);
 })->with(['another number' => 'إرسال 20 صورة', 'a "not"' => 'عدم إرسال 12 صورة', 'a day' => 'إرسال 12 صورة يوم الخميس']);
 
+it('leaves the question about the price open when the owner writes other words', function (array $line, string $ask) {
+    $w = checkWorld([checkLine('l1', ['label' => ['en' => '8 pages', 'ar' => '80 صفحة'], ...$line])], row: ['languages' => 'en,ar']);
+    checkPress($w, 'edit', 'l1', ['why' => 'said', 'label' => ['en' => '8 pages', 'ar' => '8 صفحات']])->assertStatus(303);
+
+    expect(twoLanguagesCheck($w)->line('l1')['open'])->toBe([$ask])->and(twoLanguagesCheck($w)->page())->toBeNull();
+})->with([
+    'two readings of the amount' => [['asks' => ['ask two readings of the amount'], 'options' => [['money' => 500000, 'unit' => 'SAR'], ['money' => 550000, 'unit' => 'SAR']]], 'ask two readings of the amount'],
+    'two days' => [['asks' => ['ask two days are possible'], 'options' => [['date' => '2027-01-07'], ['date' => '2027-01-14']]], 'ask two days are possible'],
+]);
+
 it('holds a part of a price back while its price has a question', function () {
     $lines = [checkLine('price', ['asks' => ['ask which money was meant']]), checkLine('part', ['label' => ['en' => 'First payment'], 'value' => ['percent' => 50, 'of' => 'price']]), checkLine('later', ['label' => ['en' => 'Later'], 'value' => ['percent' => 10, 'of' => 'part']]), checkTask('task')];
     $w = checkWorld($lines);
@@ -208,7 +234,7 @@ it('has a line written once more when its two languages differ', function () {
 it('asks once how to speak to a person, keeps it for them, and holds a line that speaks in another way', function () {
     $line = ['text' => ['en' => 'You send the photos', 'ur' => 'آپ تصاویر بھیجیں گی'], 'who' => 'them'];
     $w = twoLanguagesWorld($line, 'en,ur');
-    expect(twoLanguagesCheck($w)->asksHowToSpeak())->toBeTrue()->and(SpeakTo::of($w['client']))->toBeNull();
+    expect(twoLanguagesCheck($w)->asksHowToSpeak())->toBeTrue()->and(SpeakTo::of($w['client'], 'James Miller'))->toBeNull();
     checkOpen($w)->assertSee('This line cannot go on the page like this. Please write it again.');
 
     checkPress($w, 'speak', '', ['as' => HeOrShe::HIM])->assertStatus(303);
@@ -222,7 +248,10 @@ it('asks once how to speak to a person, keeps it for them, and holds a line that
     $next['draft'] = $w['draft']->replicate()->forceFill(['capture_session_id' => $next['session']->id, 'work' => null]);
     $next['draft']->save();
     expect(twoLanguagesCheck($next)->asksHowToSpeak())->toBeFalse()->and(twoLanguagesCheck($next)->page())->not->toBeNull()
-        ->and($w['client']->spoken_to_as)->toBe('her');
+        ->and($w['client']->spoken_to_as)->toBe(['james miller' => 'her']);
+    // Somebody else in the same file is asked about by themselves, and so is a person of another file.
+    $next['session']->forceFill(['caller_name' => 'Sara Khan'])->save();
+    expect(twoLanguagesCheck($next)->asksHowToSpeak())->toBeTrue()->and(twoLanguagesCheck($next)->page())->toBeNull();
     $another = twoLanguagesWorld($line, 'en,ur');
     $this->actingAs($another['user']);
     expect(twoLanguagesCheck($another)->asksHowToSpeak())->toBeTrue();
@@ -233,7 +262,7 @@ it('does not ask when the words fit both, and never again after "both"', functio
     expect(twoLanguagesCheck($w)->asksHowToSpeak())->toBeFalse();
     checkPress($w, 'speak', '', ['as' => SpeakTo::BOTH])->assertStatus(303);
 
-    expect(SpeakTo::of($w['client']->refresh()))->toBeNull()->and($w['client']->spoken_to_as)->toBe('both');
+    expect(SpeakTo::of($w['client']->refresh(), 'James Miller'))->toBeNull()->and($w['client']->spoken_to_as)->toBe(['james miller' => 'both']);
 });
 
 it('takes the owner\'s own words for the person, and tells the writer the form', function () {

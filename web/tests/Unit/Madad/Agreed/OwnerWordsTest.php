@@ -165,6 +165,14 @@ it('tells the model what was different the last time', function () {
     expect($writer->asked[0]['again'])->toBe([])->and($writer->asked[1]['again']['text'])->not->toBe([])->and($writer->asked[1]['words'])->toBe(['text' => 'Sends 12 photos']);
 });
 
+it('writes the other language of a line that has only one, when it is saved once more', function () {
+    $writer = new OwnersPretendWriter([['text' => 'إرسال 12 صورة']]);
+
+    expect(ownerTypes($writer, ['en' => 'Sends 12 photos', 'ar' => ''], ['en' => 'Sends 12 photos']))->toBe(['text' => ['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة']])
+        // Who takes one language away wants the other one alone.
+        ->and(ownerTypes($writer, ['en' => 'Sends 12 photos', 'ar' => ''], ['en' => 'Sends 12 photos', 'ar' => 'إرسال 12 صورة']))->toBe([])->and($writer->asked)->toHaveCount(1);
+});
+
 it('asks nobody when there is nothing to write', function (array $typed, array $languages, bool $mayPay) {
     $writer = new OwnersPretendWriter([['text' => 'x']]);
 
@@ -186,6 +194,9 @@ it('finds words that speak to a woman only, or to a man only', function (string 
     'you send, to a woman' => ['ترسلين الصور', 'ar', HeOrShe::HER],
     'you will pay, to a woman' => ['ستدفعين الإيجار', 'ar', HeOrShe::HER],
     'two designs' => ['تصميمين للشعار', 'ar', null],
+    'two tickets' => ['تذكرتين إلى جدة', 'ar', null],
+    'exercises' => ['تمارين كل أسبوع', 'ar', null],
+    'you and we' => ['آپ اور ہم مل کر کام کریں گے', 'ur', null],
     'an insurance' => ['تأمين السيارة', 'ar', null],
     'both, Urdu' => ['تصاویر بھیجنا', 'ur', null],
     'you will send, to a woman' => ['آپ تصاویر بھیجیں گی', 'ur', HeOrShe::HER],
