@@ -26,6 +26,8 @@ const WAIT: Duration = Duration::from_secs(2);
 const WAITS: [Duration; 3] = [WAIT, Duration::from_secs(5), Duration::from_secs(10)];
 /// After this many tries in a row whose device opened and brought nothing beside the running one, the old way is left.
 const NEVER_BESIDE: u32 = 3;
+/// The person is told that the other side is lost when it was, for so much longer than it was heard.
+const TOLD_AFTER: Duration = Duration::from_secs(10);
 /// How long the second device may take from its opening to its first sound.
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(2);
 /// A new device is silent at its beginning: its microphone for up to 77 ms, its tap for up to 230 ms (37 of them).
@@ -323,6 +325,11 @@ impl Renewal {
         }
     }
 
+    /// The running stream went through a stop, and no new one has taken over since.
+    pub fn unanswered(&self) -> bool {
+        self.stopped.is_some()
+    }
+
     /// This computer lets no second device run beside the first one: only closing and opening is left. Once.
     pub fn never_beside(&mut self) -> bool {
         let never = self.never_beside >= NEVER_BESIDE;
@@ -330,6 +337,39 @@ impl Renewal {
             (self.seen, self.stopped, self.never_beside) = (0, None, 0);
         }
         never
+    }
+}
+
+/// Whether the other side is lost for so much of the time that the person has to know. A short loss that a new stream ends is not
+/// told; one that goes on, or comes back again and again, is told once.
+#[derive(Debug, Default)]
+pub struct Loss {
+    /// Grows while the other side is lost and shrinks while it is heard, from nothing to [`TOLD_AFTER`].
+    lost_for: Duration,
+    looked: Option<(Instant, Heard)>,
+    told: bool,
+}
+
+impl Loss {
+    /// A look at the running stream, about ten times a second. `unanswered`: [`Renewal::unanswered`]. Without such a stop a
+    /// silent other side is a person who says nothing.
+    pub fn look(&mut self, unanswered: bool, other: Heard, now: Instant) {
+        let Some((then, before)) = self.looked.replace((now, other)) else { return };
+        let brought = other.since(before);
+        if brought.frames == 0 {
+            return; // nothing came at all: another matter, and told as such
+        }
+        let past = now.saturating_duration_since(then).min(Duration::from_secs(1));
+        if unanswered && !brought.whole() {
+            self.lost_for = (self.lost_for + past).min(TOLD_AFTER);
+        } else {
+            self.lost_for = self.lost_for.saturating_sub(past);
+        }
+        self.told = if self.told { !self.lost_for.is_zero() } else { self.lost_for == TOLD_AFTER };
+    }
+
+    pub fn is_told(&self) -> bool {
+        self.told
     }
 }
 
@@ -451,12 +491,14 @@ mod tests {
     }
 
     /// A Mac whose sound stops every `every_ms` for `minutes`: for how much of the time the other side is lost, in percent, and the
-    /// longest time in seconds. Each stop breaks the tap; a try takes 600 ms, and a stop within it breaks the new tap too.
-    fn lost(every_ms: u64, minutes: u64) -> (f64, f64) {
+    /// longest time in seconds; and what the person was told, in order (lost: true). Each stop breaks the tap; a try takes 600 ms,
+    /// and a stop within it breaks the new tap too. The last `calm` minutes have no stop.
+    fn lost(every_ms: u64, minutes: u64, calm: u64) -> (f64, f64, Vec<bool>) {
         let (mut renewal, t0, all) = (Renewal::default(), Instant::now(), minutes * 600);
         let (mut count, mut broken, mut trying, mut lost, mut longest, mut row) = (0, false, None, 0, 0, 0);
-        for tenth in 1..=all {
-            let (now, stopped) = (after(t0, tenth * 100), tenth % (every_ms / 100) == 0);
+        let (mut loss, mut other, mut told) = (Loss::default(), Heard::default(), Vec::new());
+        for tenth in 1..=all + calm * 600 {
+            let (now, stopped) = (after(t0, tenth * 100), tenth <= all && tenth % (every_ms / 100) == 0);
             count += u64::from(stopped);
             broken |= stopped;
             match trying {
@@ -470,22 +512,59 @@ mod tests {
             }
             row = if broken { row + 1 } else { 0 };
             (lost, longest) = (lost + u64::from(broken), longest.max(row));
+            other.frames += 4_800;
+            other.sounding += if broken { 0 } else { 4_800 };
+            loss.look(renewal.unanswered(), other, now);
+            if loss.is_told() != told.last().copied().unwrap_or(false) {
+                told.push(loss.is_told());
+            }
         }
-        (lost as f64 * 100.0 / all as f64, longest as f64 / 10.0)
+        (lost as f64 * 100.0 / all as f64, longest as f64 / 10.0, told)
     }
 
     #[test]
     fn a_mac_that_stops_often_has_its_other_side_back_after_each_stop() {
         // Before, with 2, 2, 10 and 30 s between two tries: 81 % and 25 s for a stop every 5 s, 45 % and 20 s for one every 20 s.
         for (every, percent, seconds) in [(60_000, 2.0, 1.0), (20_000, 4.0, 1.0), (5_000, 15.0, 1.0), (3_000, 30.0, 1.0)] {
-            let (share, longest) = lost(every, 30);
+            let (share, longest, told) = lost(every, 30, 1);
             println!("a stop every {every} ms: the other side is lost for {share:.1} % of the time, at most for {longest} s");
             assert!(share <= percent && longest <= seconds, "every {every} ms: {share} %, {longest} s");
+            assert!(told.is_empty(), "every {every} ms: a second that comes back by itself is not told");
         }
         for every in [2_000, 1_000, 500, 100] {
-            let (share, longest) = lost(every, 30);
+            let (share, longest, told) = lost(every, 30, 1);
             println!("a stop every {every} ms: the other side is lost for {share:.1} % of the time, at most for {longest} s");
+            assert_eq!(told, [true, false], "every {every} ms: told once, and once that it is over");
         }
+    }
+
+    #[test]
+    fn a_silent_other_side_is_only_lost_after_a_stop_and_never_while_it_is_heard() {
+        let t0 = Instant::now();
+        // For each second: whether a stop has no answer, and how many of its 48,000 frames sounded.
+        let told = |seconds: &[(u64, bool, u64)]| {
+            let (mut loss, mut other, mut now) = (Loss::default(), Heard::default(), 0);
+            for &(long, unanswered, sounding) in seconds {
+                for _ in 0..long {
+                    now += 1;
+                    (other.frames, other.sounding) = (other.frames + 48_000, other.sounding + sounding);
+                    loss.look(unanswered, other, after(t0, now * 1_000));
+                }
+            }
+            loss.is_told()
+        };
+        assert!(!told(&[(3_600, false, 0)]), "an hour in which nobody says anything");
+        assert!(!told(&[(3_600, true, 48_000)]), "the stop broke nothing");
+        assert!(!told(&[(10, true, 0)]) && told(&[(11, true, 0)]), "from the second look on");
+        assert!(told(&[(11, true, 24_000)]), "in pieces");
+        assert!(told(&[(11, true, 0), (9, false, 48_000)]) && !told(&[(11, true, 0), (10, false, 48_000)]), "until it was heard as long");
+        // A stream that brings nothing at all says neither: that is told as such.
+        let (mut loss, still) = (Loss::default(), Heard { frames: 48_000, ..Heard::default() });
+        (0..60).for_each(|second| loss.look(true, still, after(t0, second * 1_000)));
+        assert!(!loss.is_told(), "not lost");
+        (1..12).for_each(|second| loss.look(true, Heard { frames: 48_000 + second * 48_000, ..still }, after(t0, 60_000 + second * 1_000)));
+        (0..60).for_each(|second| loss.look(true, Heard { frames: 12 * 48_000, ..still }, after(t0, 72_000 + second * 1_000)));
+        assert!(loss.is_told(), "and not heard again");
     }
 
     #[test]

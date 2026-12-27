@@ -469,6 +469,10 @@ impl CaptureHost for MacHost {
         look.stops
     }
 
+    fn other_side(&self, stream: &Stream) -> Heard {
+        stream.look().other
+    }
+
     fn begin_beside(&mut self, route: &Route, running: &Stream) {
         let (tell, opening) = channel();
         let (route, streams, tap_empty, since) = (route.clone(), self.streams, self.tap_empty.clone(), Instant::now());

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::sound_stops::{Renewal, Step, Why};
+use super::sound_stops::{Heard, Loss, Renewal, Step, Why};
 use super::types::Channel;
 
 /// The first wait before opening again, and the longest one.
@@ -101,6 +101,10 @@ pub enum DeviceNotice {
         #[serde(skip)]
         device_kind: super::sound_route::DeviceKind,
     },
+    /// The computer's sound stands still again and again, and no new stream gets the other side back for long.
+    OtherSideLost,
+    /// It is heard again. No device changed, so there is no news to tell, only nothing lost any more.
+    OtherSideHeard,
 }
 
 impl DeviceNotice {
@@ -111,6 +115,8 @@ impl DeviceNotice {
             DeviceNotice::Lost { channel } => format!("{channel:?} capture has no device; the recording goes on without it"),
             DeviceNotice::Back { channel, .. } => format!("{channel:?} capture has a device again"),
             DeviceNotice::Followed { device_kind, .. } => format!("System capture moved to the device the call app plays on ({device_kind}); the recording goes on"),
+            DeviceNotice::OtherSideLost => "the system's sound stands still again and again and the other side is lost most of the time; the recording goes on, and so do the tries".to_string(),
+            DeviceNotice::OtherSideHeard => "the other side is heard again".to_string(),
         }
     }
 }
@@ -297,6 +303,10 @@ pub trait CaptureHost {
     fn stops(&mut self, _stream: &Self::Stream, _now: Instant) -> u64 {
         0
     }
+    /// What the other side of the stream brought so far.
+    fn other_side(&self, _stream: &Self::Stream) -> Heard {
+        Heard::default()
+    }
     /// Begins to open a second stream on the same devices, beside the running one, and does not wait for it. It keeps
     /// what it takes to itself until it takes over.
     fn begin_beside(&mut self, _route: &Route, _running: &Self::Stream) {}
@@ -332,6 +342,8 @@ pub struct Supervisor<S> {
     renewal: Renewal,
     /// A second stream opens or runs beside this one ([`Supervisor::renew`]).
     beside: bool,
+    loss: Loss,
+    said_loss: bool,
 }
 
 impl<S> Supervisor<S> {
@@ -340,7 +352,7 @@ impl<S> Supervisor<S> {
         let (mut mic, mut system) = (Reopener::new(Channel::Mic), Reopener::new(Channel::System));
         mic.opened(now, None);
         system.opened(now, None);
-        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false, renewal: Renewal::default(), beside: false }
+        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false, renewal: Renewal::default(), beside: false, loss: Loss::default(), said_loss: false }
     }
 
     pub fn is_open(&self) -> bool {
@@ -371,12 +383,14 @@ impl<S> Supervisor<S> {
     /// After the system's sound stood still, a new stream takes over from the running one on the same devices, because
     /// the running one may have lost its other side for good (`sound_stops`). The running one goes on until the new one
     /// hears as much, so the microphone misses nothing; it stays when no new one can be had, and that is tried again
-    /// later. Call it about ten times a second: it waits for nothing. Nobody is told, because no device changed.
+    /// later. Call it about ten times a second: it waits for nothing. Nobody is told, because no device changed;
+    /// only when the other side is lost for most of the time, the next [`Supervisor::tick`] says so.
     /// Whether a new one took over just now.
     pub fn renew<H: CaptureHost<Stream = S>>(&mut self, host: &mut H, now: Instant) -> bool {
         // A recording of the microphone alone has no other side to lose.
         let Some(running) = self.stream.as_ref().filter(|_| self.wants_system) else { return false };
         let stops = host.stops(running, now);
+        self.loss.look(self.renewal.unanswered(), host.other_side(running), now);
         if !self.beside {
             // Another device, another rate, no sound at all: the next tick opens a stream for that, a new one too.
             if self.renewal.due(stops, now) && self.change(host, &host.want(), now).is_none() {
@@ -456,12 +470,21 @@ impl<S> Supervisor<S> {
                 }
             }
         }
+        if self.loss.is_told() != self.said_loss {
+            self.said_loss = !self.said_loss;
+            notices.push(if self.said_loss { DeviceNotice::OtherSideLost } else { DeviceNotice::OtherSideHeard });
+        }
         // A microphone that is simply absent stays lost while the other side records on.
         if self.stream.is_some() && self.wants_mic && self.route.mic.is_none() {
             notices.extend(self.mic.failed(now).1);
         }
         if let Some(change) = self.change(host, &want, now) {
             eprintln!("[echoledger] capture: {}; opening the stream again", change.says());
+            // Whatever is told from here on is about the new stream.
+            self.loss = Loss::default();
+            if std::mem::take(&mut self.said_loss) {
+                notices.push(DeviceNotice::OtherSideHeard);
+            }
             if change == Change::Stalled {
                 // A stream that keeps delivering nothing is the same as no device: said once, until audio arrives.
                 let since = *self.stalled_since.get_or_insert(now);
@@ -604,6 +627,11 @@ impl DeviceStatus {
                     self.tell(Channel::System, news);
                 }
             }
+            DeviceNotice::OtherSideLost => {
+                self.lost[Channel::System.index()] = true;
+                self.news = None;
+            }
+            DeviceNotice::OtherSideHeard => self.lost[Channel::System.index()] = false,
         }
     }
 
@@ -961,6 +989,7 @@ mod tests {
         did: Vec<String>,
         /// How the second stream does; `None`: this computer has none.
         second: Option<Step>,
+        other: Heard,
     }
 
     impl FakeHost {
@@ -975,6 +1004,7 @@ mod tests {
                 stops: 0,
                 did: Vec::new(),
                 second: None,
+                other: Heard::default(),
             }
         }
     }
@@ -1005,6 +1035,9 @@ mod tests {
         }
         fn stops(&mut self, _stream: &u32, _now: Instant) -> u64 {
             self.stops
+        }
+        fn other_side(&self, _stream: &u32) -> Heard {
+            self.other
         }
         fn begin_beside(&mut self, route: &Route, running: &u32) {
             assert_eq!(route, &self.want);
@@ -1112,6 +1145,43 @@ mod tests {
             }
             assert_eq!((host.closed, host.opened.len() as u32, s.is_open()), (closed, closed, true), "{why:?}");
         }
+    }
+
+    #[test]
+    fn an_other_side_that_stays_lost_is_said_once_with_the_words_for_no_computer_sound() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let (mut s, mut status) = (start(&host, t0), DeviceStatus::default());
+        // As the Mac's watcher does it: ten looks and one tick a second. `sounding` of the 4,800 frames in each look.
+        let mut seconds = |host: &mut FakeHost, from: u64, to: u64, sounding: u64| {
+            let mut said = Vec::new();
+            for second in from..to {
+                for n in 0..10 {
+                    (host.packets, host.other.frames, host.other.sounding) = (host.packets + 9, host.other.frames + 4_800, host.other.sounding + sounding);
+                    s.renew(host, tenth(t0, second * 10 + n));
+                }
+                for notice in s.tick(host, at(t0, second + 1)) {
+                    status.apply(&notice, at(t0, second + 1));
+                    said.push(notice);
+                }
+            }
+            (said, status.note(at(t0, to)).map(|note| (note.text, note.warning)))
+        };
+        let words = || Some((crate::words::tr(NO_COMPUTER_SOUND), true));
+        assert_eq!(seconds(&mut host, 0, 60, 0), (vec![], None), "nobody speaks");
+        // No second stream can be had, and the other side comes in pieces.
+        host.stops = 1;
+        assert_eq!(seconds(&mut host, 60, 69, 2_000), (vec![], None), "not yet");
+        assert_eq!(seconds(&mut host, 69, 300, 2_000), (vec![DeviceNotice::OtherSideLost], words()), "once");
+        host.second = Some(TAKEN);
+        assert_eq!(seconds(&mut host, 300, 400, 4_800), (vec![DeviceNotice::OtherSideHeard], None), "and no news of a device that never changed");
+        // Lost again, and then the person takes another device: that one is told, and nothing is lost any more.
+        (host.stops, host.second) = (1, None);
+        assert_eq!(seconds(&mut host, 400, 420, 0), (vec![DeviceNotice::OtherSideLost], words()));
+        (host.want.output, host.stops) = (Some("airpods".into()), 0);
+        let (said, note) = seconds(&mut host, 420, 422, 0);
+        assert_eq!(said, [DeviceNotice::OtherSideHeard, DeviceNotice::Moved { channel: Channel::System, name: Some("name of airpods".into()) }]);
+        assert_eq!(note, Some(("Sound output changed to name of airpods. Still recording.".into(), false)));
     }
 
     #[test]
