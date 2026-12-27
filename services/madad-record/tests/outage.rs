@@ -17,7 +17,7 @@ const WORD_MS: u64 = 450;
 /// The words of ear 1 end about where they were said. More than this is not the end of the last word.
 const NEAR_MS: u64 = 2_000;
 
-/// Every sentence with where it begins. The first one is the one the outage came into.
+/// Every sentence with where it begins. With its words ear 1 says where the last one of them ended (`until_ms`). The first one is the one the outage came into.
 const SAID: [(u64, &str); 4] = [
     (69_200, "We pay 4,500 dollars for the first machines in March and nothing before."),
     (76_000, "The second part comes later."),
@@ -95,15 +95,15 @@ fn call(sides: &[&str], seen_at: u64) -> Call {
             inputs.push((at + k, name.to_string(), data));
         };
         put(68_700, "end", json!({"ear_line": 1, "start_ms": 66_000 + k, "end_ms": 68_300 + k, "text": "Good morning to you all.", "lang": "en"}));
-        put(69_950, "words", json!({"ear_line": 2, "start_ms": SAID[0].0 + k, "fixed": ["We"], "lang": "en"}));
+        put(69_950, "words", json!({"ear_line": 2, "start_ms": SAID[0].0 + k, "until_ms": SAID[0].0 + WORD_MS + k, "fixed": ["We"], "lang": "en"}));
         put(seen_at, "break", json!({}));
         // Its words come again: what stood there of them goes.
         put(comes(SAID[0].0 + WORD_MS), "gone", json!({"ear_line": 2, "reason": "empty"}));
         for (n, (from, text)) in SAID.iter().enumerate() {
             let (n, words) = (n as u64 + 3, text.split(' ').collect::<Vec<_>>());
             for so_far in 1..=words.len() {
-                let at = comes(from + so_far as u64 * WORD_MS);
-                put(at, "words", json!({"ear_line": n, "start_ms": from + k, "fixed": words[..so_far], "lang": "en"}));
+                let until = from + so_far as u64 * WORD_MS;
+                put(comes(until), "words", json!({"ear_line": n, "start_ms": from + k, "until_ms": until + k, "fixed": words[..so_far], "lang": "en"}));
             }
             let to = from + words.len() as u64 * WORD_MS;
             put(comes(to + 500), "end", json!({"ear_line": n, "start_ms": from + k, "end_ms": to + k, "text": text, "lang": "en"}));
