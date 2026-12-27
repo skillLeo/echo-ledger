@@ -427,7 +427,8 @@ impl Checks {
     fn ask(&mut self, at: usize) -> Step {
         let seen = &self.known.lines[at];
         let is_new = matches!(seen.look, Looked::NotAsked) && seen.may_be_asked() && !self.known.is_off();
-        if !is_new || !(said::matters(&self.known, seen) || self.days.asks(&self.known, seen) || self.promises.asks(&self.known, seen)) {
+        let is_an_answer = || quiet::may_be_our_yes(&self.known, at, ONLY_ASKED);
+        if !is_new || !(said::matters(&self.known, seen) || self.days.asks(&self.known, seen) || self.promises.asks(&self.known, seen) || is_an_answer()) {
             return Step::Quiet;
         }
         self.counts.looks += 1;
@@ -468,6 +469,8 @@ impl Checks {
                 (seen.is_late, seen.is_checked) = (true, false);
                 self.known.check_all_after(at);
             }
+            // It may be our yes to what they asked for.
+            self.check_the_question_before(at);
             self.go_on(&mut out);
         }
         self.one_for_a_number(out)
@@ -671,7 +674,8 @@ impl Checks {
         let mut later = self.known.lines[at + 1..].iter().filter(|later| later.is_spoken());
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
-        let is_newer = later.any(is_newer);
+        // Our yes names the same number once more, and that is no newer one.
+        let is_newer = later.any(|later| is_newer(later) && !quiet::is_a_yes_to(&self.known, later, finding));
         let number = newer::number(&self.known, at, at + 1..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)

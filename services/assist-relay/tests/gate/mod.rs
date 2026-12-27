@@ -11,7 +11,7 @@ use crate::cases::{self, Rows, text};
 use crate::phone::digits;
 
 pub const LANGS: [&str; 4] = ["en", "ar", "ur", "mx"];
-pub const KINDS: [&str; 5] = ["price", "own_yes", "promise", "claim", "private"];
+pub const KINDS: [&str; 7] = ["price", "own_yes", "promise", "claim", "private", "changed", "extra"];
 /// So many lines after the one that needs it a card still belongs to it.
 const LINES_LATER: u64 = 1;
 

@@ -143,7 +143,7 @@ impl<'a> Price<'a> {
             return false;
         }
         // The first look may take somebody else's price for this one. "You told me last time" is about ours.
-        if found.stays_quiet("somebody_elses_price", !is_ours && quiet::is_elsewhere(seen) && !seen.holds(List::Agreed)) {
+        if found.stays_quiet("somebody_elses_price", !is_ours && self.is_somebody_elses(act) && !seen.holds(List::Agreed)) {
             return false;
         }
         let is_more = stands == Stands::More;
@@ -211,6 +211,15 @@ impl<'a> Price<'a> {
         all.is_some_and(|all| is_it(&all))
     }
 
+    /// "Another agency takes 4,000". In "the market is slow, can't you give it to us for 9,000?" they offer it themselves, and the word
+    /// stands in another part of the sentence.
+    fn is_somebody_elses(&self, act: Act) -> bool {
+        let seen = self.case.seen;
+        let clause = seen.clause(&seen.places[self.number.fact]);
+        let is_here = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
+        quiet::is_elsewhere(seen) && (act != Act::Offer || is_here())
+    }
+
     // ---- check 2
 
     /// `true`: they moved on to a value that needs no card.
@@ -236,7 +245,9 @@ impl<'a> Price<'a> {
             return true;
         }
         let is_good = self.is_good(stands);
-        if found.stays_quiet("maybe_bargaining", is_good.is_none() && matches!(act, Act::Offer | Act::Question | Act::Condition)) {
+        // About money people bargain. Another day, time or count comes without a word, and that is what our user has to see.
+        let is_money = matches!(self.number.topic.kind, TopicKind::Price | TopicKind::Payment);
+        if found.stays_quiet("maybe_bargaining", is_good.is_none() && (matches!(act, Act::Question | Act::Condition) || (act == Act::Offer && is_money))) {
             return false;
         }
         if found.stays_quiet("corrects_himself", !has_card && earlier.is_some_and(|earlier| self.is_corrected(earlier.at))) {
@@ -276,10 +287,14 @@ impl<'a> Price<'a> {
         None
     }
 
-    /// The same person says it again within two lines, and our side said nothing about it in between.
+    /// The same person says it again within two lines, and our side did not speak in between, or it sounds like a correction.
     fn is_corrected(&self, from: usize) -> bool {
         let lines = &self.case.known.lines;
-        let is_about_it = |seen: &Seen| seen.line.side == Side::Me && (seen.said.iter().any(|said| said.topic.id == self.number.topic.id) || is_unread(seen));
+        // "Fifteen, all confirmed." · "Great." · "So all twenty of them": nobody corrects anything there. "Sorry, twenty" does.
+        let now = self.case.seen;
+        let number = now.places[self.number.fact].start;
+        let sounds_like_it = words::places(&[List::TakesBack, List::No], &now.words, now.lang).any(|at| now.begins_a_part(at.start) && at.end <= number && now.sentence_of(number).is_some_and(|sentence| sentence.words.contains(&at.start)));
+        let is_about_it = |seen: &Seen| seen.line.side == Side::Me && seen.is_spoken() && (!sounds_like_it || seen.said.iter().any(|said| said.topic.id == self.number.topic.id) || is_unread(seen));
         lines[from + 1..=self.case.at].iter().filter(|seen| seen.is_spoken()).count() <= CORRECTED_WITHIN && !lines[from + 1..self.case.at].iter().any(is_about_it)
     }
 }

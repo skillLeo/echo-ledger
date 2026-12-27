@@ -15,7 +15,7 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::Act;
+use crate::look::{Act, Use};
 use crate::value;
 use crate::words::{self, List};
 
@@ -277,7 +277,7 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
         is_near &= n < ANSWERED_WITHIN;
         let has_number = seen.numbers().next().is_some();
         if seen.line.side == Side::Me {
-            if (is_near || has_number) && is_our_yes(known, seen, finding) && !is_taken_back(known, seen, finding) {
+            if (is_near || has_number) && is_a_yes_to(known, seen, finding) && !is_taken_back(known, seen, finding) {
                 return true;
             }
         } else if has_number {
@@ -289,10 +289,37 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
     false
 }
 
-/// It holds no number but the one that was asked for.
+/// Our line says yes to the value of this card: in the words of our lists, or as the first look has read it.
+pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    seen.line.side == Side::Me && (is_our_yes(known, seen, finding) || is_read_as_a_yes(seen, finding))
+}
+
+/// "Consider it done", «ولا يهمك، بمشيها هيك», "نہیں یار ناراض کیوں، کر دیں": no list holds every yes, so what the first look calls one
+/// is one. Not when it names another number, asks at its end, or waits for something.
+fn is_read_as_a_yes(seen: &Seen, finding: &Finding) -> bool {
+    let is_read = matches!(seen.act(), Some((Act::Accept, Use::Now)));
+    let asks = seen.sentences.last().is_some_and(Sentence::has_question_mark);
+    is_read && !asks && seen.words.len() > 1 && seen.counts() && names_no_other(seen, finding) && ![List::Hesitates, List::Condition].iter().any(|list| seen.holds(*list))
+}
+
+/// Whether this line of ours may be the yes to a value that they only asked for a moment ago, and our lists cannot say it: then the
+/// first look has to read it. Before their line was read itself, a question in it is enough.
+pub(crate) fn may_be_our_yes(known: &Known, at: usize, only_asked: &'static str) -> bool {
+    let seen = &known.lines[at];
+    let before = known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(ANSWERED_WITHIN);
+    let Some(theirs) = before.filter(|line| line.line.side == Side::Them).find(|line| line.numbers().next().is_some()) else { return false };
+    let is_asked = theirs.kept_quiet.contains(&only_asked) || (theirs.answer().is_none() && theirs.holds_a_question());
+    let is_theirs = |fact: &Fact| theirs.numbers().any(|(_, other)| other.value == fact.value);
+    let is_about = |topic: &str| known.named(theirs).iter().any(|named| named.topic.id == topic);
+    let is_known = || is_yes_in_words(known, seen, seen.numbers().all(|(_, fact)| is_theirs(fact)), is_about);
+    seen.line.side == Side::Me && seen.counts() && is_asked && !is_known()
+}
+
+/// It holds no number but the one that was asked for, whole or as people shorten it: "seventeen" for 17,000.
 fn names_no_other(seen: &Seen, finding: &Finding) -> bool {
     let now = values(finding).1;
-    seen.numbers().all(|(_, fact)| now.is_some_and(|now| fact.value == now.value))
+    let is_it = |fact: &Fact, now: &Worth| fact.value == now.value || (fact.kind == "number" && now.kind == "amount" && value::is_short_for(fact.value.as_ref(), now));
+    seen.numbers().all(|(_, fact)| now.is_some_and(|now| is_it(fact, now)))
 }
 
 /// "Okay." · "I will ask my boss.": who goes on like this at once has not said yes.
@@ -306,6 +333,11 @@ fn is_taken_back(known: &Known, yes: &Seen, finding: &Finding) -> bool {
 /// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
 /// no list can name all that may stand behind an "okay".
 fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    is_yes_in_words(known, seen, names_no_other(seen, finding), |topic| finding.is_about(topic))
+}
+
+/// `names_no_other`: every number in it is the one that was asked for. `is_about`: these topics may be named in a yes.
+fn is_yes_in_words(known: &Known, seen: &Seen, names_no_other: bool, is_about: impl Fn(&str) -> bool) -> bool {
     const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
     const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
     // "Okay, can you give me that": the ear lost its question mark.
@@ -333,7 +365,7 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let phrases: Vec<Range<usize>> = words::places(&BESIDE, &seen.words, seen.lang).filter(|at| at.len() > 1).collect();
     let is_open_price = |at: Range<usize>| !phrases.iter().any(|phrase| phrase.start <= at.start && at.end <= phrase.end);
     let is_a_price = seen.numbers().next().is_none() && words::places(&[List::Fee], &seen.words, seen.lang).any(is_open_price);
-    if !seen.counts() || is_asking || !names_no_other(seen, finding) || is_never || is_a_price {
+    if !seen.counts() || is_asking || !names_no_other || is_never || is_a_price {
         return false;
     }
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
@@ -347,7 +379,7 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
         places.extend(words::places(&[List::BesideOurNumber], &seen.words, seen.lang));
     }
     places.extend(seen.numbers().map(|(fact, _)| seen.places[fact].clone()));
-    places.extend(known.named(seen).into_iter().filter(|named| finding.is_about(&named.topic.id)).map(|named| named.words));
+    places.extend(known.named(seen).into_iter().filter(|named| is_about(&named.topic.id)).map(|named| named.words));
     places.extend(with_its_object(seen, &[&YES[..], &BESIDE[..]].concat()));
     has_a_yes && words::are_all_in(0..seen.words.len(), &places)
 }
