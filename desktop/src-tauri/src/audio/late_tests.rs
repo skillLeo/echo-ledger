@@ -502,7 +502,9 @@ fn a_call_that_begins_while_a_note_still_opens_records_in_its_place() {
     for note in [RecordingMode::MicNote, RecordingMode::VoiceNote] {
         let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Hangs, Does::Hangs));
         // The question of the computer stands: without a call the note would wait for its answer.
-        let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
+        // Nobody waits for ever, so that a mistake here is seen as one.
+        let begun = Instant::now();
+        let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| begun.elapsed() < Duration::from_secs(20), |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
         let (noted, called) = std::thread::scope(|scope| {
             let noted = scope.spawn(|| (start(note), Instant::now()));
             soon("the note opens", || capture.is_opening());
@@ -530,7 +532,8 @@ fn a_call_that_begins_while_a_note_still_opens_records_in_its_place() {
 #[test]
 fn a_call_is_told_of_a_note_that_was_faster_and_never_waits_behind_a_second_one() {
     let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
-    let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| true, |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
+    let begun = Instant::now();
+    let start = |mode| capture.begin_on(dir.path(), mode, "test", None, &|| begun.elapsed() < Duration::from_secs(20), |streams, tx, goes_on| computer.start(streams, tx, &|| true, goes_on));
     let note = start(RecordingMode::MicNote).unwrap().unwrap();
     let (runs, is_new) = start(RecordingMode::Call).unwrap().unwrap();
     assert!(note.1 && !is_new && runs.mode == RecordingMode::MicNote);
