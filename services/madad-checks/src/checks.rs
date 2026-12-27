@@ -18,7 +18,7 @@ use crate::count::Counts;
 use crate::days::Days;
 use crate::known::{Known, ROOM};
 use crate::line::Seen;
-use crate::look::{self, Look, LookId, LookQuestion, Looked};
+use crate::look::{Act, Look, LookId, LookQuestion, Looked, self};
 use crate::newer;
 use crate::pack::{Deal, Pack};
 use crate::promises::Promises;
@@ -699,8 +699,9 @@ impl Checks {
         if self.cards.iter().any(is_it) || self.quiet.is_away(seen, finding) {
             return None;
         }
-        // Our yes to it stands behind what was said before it: "With ten? No." and then "ten it is, because it's you".
-        let is_our_yes = |later: &Seen| later.is_spoken() && quiet::is_a_yes_to(&self.known, later, finding);
+        // Our yes to it stands behind what was said before it: "With ten? No." and then "ten it is, because it's you". A mere "okay" does not: it is one
+        // to the newest thing, and that may be their "forget it".
+        let is_our_yes = |later: &Seen| later.is_spoken() && quiet::is_a_sure_yes_to(&self.known, later, finding);
         let since = self.known.lines.iter().rposition(is_our_yes).map_or(at, |yes| yes.max(at)) + 1;
         let mut later = self.known.lines.iter().enumerate().skip(since).filter(|(_, later)| later.is_spoken());
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
@@ -770,8 +771,10 @@ impl Checks {
         };
         let Some(card) = finding.card(&id, seen, &self.known) else { return };
         if is_hidden {
-            // It was said, so the card about the value before it speaks of nothing any more.
-            self.close(Reason::Answered, Some(at), |open| quiet::is_about_the_same(&open.finding, &finding), out);
+            // It was said, so the card about the value before it speaks of nothing any more. "Can the app be included?" says nothing yet.
+            if !matches!(seen.act(), Some((Act::Question, _))) {
+                self.close(Reason::Answered, Some(at), |open| quiet::is_about_the_same(&open.finding, &finding), out);
+            }
             return;
         }
         self.cards.retain(|open| open.id != id);

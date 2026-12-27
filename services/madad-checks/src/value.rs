@@ -174,6 +174,14 @@ fn minutes(unit: &str) -> Option<f64> {
     })
 }
 
+/// "monday" for a day whose year is known.
+pub(crate) fn weekday_of(date: &Worth) -> Option<&'static str> {
+    const NAMES: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    let [year, month, day] = day_of(date).filter(|_| date.kind == "date")?;
+    let date = Date::new(i32::try_from(year).ok()?, u32::try_from(month).ok()?, u32::try_from(day).ok()?)?;
+    NAMES.get(date.weekday() as usize).copied()
+}
+
 /// Year, month and day, when all three are known as numbers.
 fn day_of(date: &Worth) -> Option<[i64; 3]> {
     let part = |name: &str| date.value.as_ref()?.get(name)?.as_i64();

@@ -186,7 +186,9 @@ pub fn right_look(set: &Set, row: &Value, asked: &Value, is_literal: bool) -> Va
         Some(json!({"f": fact["f"], "topic": topic, "is": is, "use": of("use", whole), "stance": stance, "better": "unknown", "covers": list(&number["covers"])}))
     };
     let facts: Vec<Value> = list(&line["facts"]).iter().filter_map(fact).collect();
-    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "open": [], "yes_to": yes_to(row, asked), "new_topics": [], "asks_me": false, "answer_from": "none"})
+    // Who wishes for something waits for an answer.
+    let asks_me = text(line, "side") == "them" && facts.iter().any(|fact| fact["stance"] == "wish");
+    json!({"act": means["act"], "use": whole, "facts": facts, "includes": list(&means["includes"]), "open": [], "yes_to": yes_to(row, asked), "new_topics": [], "asks_me": asks_me, "answer_from": "none"})
 }
 
 /// Which line of the row this is.

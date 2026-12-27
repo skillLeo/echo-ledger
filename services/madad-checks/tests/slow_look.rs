@@ -305,6 +305,51 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
     }
 }
 
+/// They take it back, our user only says "okay" to that, and then the answer about the first line comes. An "okay" is one to the newest thing.
+#[test]
+fn our_okay_to_a_step_back_brings_nothing() {
+    let talks: [&[(&str, &str)]; 5] = [
+        &[("them-2", "Forget it."), ("me-1", "Okay.")],
+        &[("them-2", "Sorry, I meant the app."), ("me-1", "Okay.")],
+        &[("them-2", "Alright, then we keep the old price."), ("me-1", "Okay.")],
+        &[("them-2", "خلاص انسى الموضوع."), ("me-1", "تمام.")],
+        &[("me-1", "The website stays at 5,000 riyals."), ("them-2", "Okay, fine."), ("me-2", "Okay.")],
+    ];
+    for talk in talks {
+        let mut checks = open_call();
+        let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+        for (n, (id, text)) in talk.iter().enumerate() {
+            if let Step::Look(asked) = checks.line(&line(id, 3_000 + n as u64 * 1_000, text)).0 {
+                checks.no_look(&asked);
+            }
+        }
+        assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), [""; 0], "{talk:?}");
+    }
+}
+
+/// "The twenty-first, it's a Thursday." · "Thursday suits me": the weekday is the same day, and another weekday is none.
+#[test]
+fn our_yes_may_name_the_weekday_of_their_day() {
+    for (day, comes_in) in [("Thursday", true), ("Friday", false)] {
+        let mut file = pack();
+        let proof = file["topics"][0]["deal"]["proof"].clone();
+        file["topics"].as_array_mut().expect("topics").push(json!({"id": "t-launch", "kind": "date", "names": {"en": "Launch"}, "words": {"en": ["launch"]},
+            "deal": {"value": {"kind": "date", "value": {"day": 15, "month": 1, "year": 2027}}, "proof": proof}}));
+        let mut checks = Checks::new();
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &file);
+        let mut wish = answer("question", &[("f1", "t-launch")]);
+        wish["facts"][0]["stance"] = json!("wish");
+        assert_eq!(cards(&say(&mut checks, &line("them-1", 1_000, "Could the launch be on 21 January 2027? It's a Thursday."), wish)), [""; 0]);
+        let ours = line("me-1", 4_000, &format!("My team likes {day}, tell him to get some sleep."));
+        let f = ours.facts.iter().position(|fact| fact.kind == "weekday").map(|at| format!("f{}", at + 1)).expect("a weekday");
+        let mut yes = answer("accept", &[(&f, "t-launch")]);
+        yes["yes_to"] = json!(["w1"]);
+        let came = cards(&say(&mut checks, &ours, yes));
+        assert_eq!(came.len(), usize::from(comes_in), "{day}: {came:?}");
+    }
+}
+
 /// "One lakh" is a word to explain, and a price that our user never wanted to take. The app shows the first card and lets the second wait, so the
 /// explanation waits for the answer about its own line. Without an answer it comes all the same, and never twice.
 #[test]

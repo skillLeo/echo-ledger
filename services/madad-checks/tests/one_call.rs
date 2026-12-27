@@ -232,6 +232,23 @@ fn a_card_that_is_switched_off_still_ends_the_one_before_it() {
     }
 }
 
+/// They only ask whether the app can be included, and nobody is shown a card about that: the one about its price stays.
+#[test]
+fn a_question_ends_no_card_when_its_own_is_not_shown() {
+    let mut pack = pack();
+    pack["topics"][1]["deal"] = pack["topics"][0]["deal"].clone();
+    pack["topics"][1]["deal"]["value"]["value"] = json!(2_000);
+    let mut checks = Checks::new();
+    state(&mut checks, &call(Some("p_test")), 0);
+    give_pack(&mut checks, &pack);
+    let first = say(&mut checks, &line("them-1", 1_000, "The app is 1,500 riyals."), answer("offer", &[("f1", "t-app")]));
+    assert!(first.iter().any(|out| out.get("card").is_some()));
+    let mut look = answer("question", &[]);
+    look["includes"] = json!(["t-app"]);
+    let out = say(&mut checks, &line("them-2", 9_000, "Can the app be included?"), look);
+    assert!(out.iter().all(|out| out.get("card").is_none() && out.get("gone").is_none()), "{out:?}");
+}
+
 /// Our user's own rule is "No discount over 700". With a topic of that name "discount" is only a name, and its number counts. For
 /// every other topic it is still the word for a change.
 #[test]

@@ -22417,6 +22417,188 @@
     false
    ],
    "note": "two years stay two"
+  },
+  {
+   "id": "R1677",
+   "lang": "ar",
+   "text": "ينفع تخليها مية صورة بدل اللي كاتبينه؟",
+   "facts": [
+    [
+     "number",
+     100,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a hundred photos, and no water"
+  },
+  {
+   "id": "R1678",
+   "lang": "ar",
+   "text": "أبشري، مية صورة",
+   "facts": [
+    [
+     "number",
+     100,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same behind a comma"
+  },
+  {
+   "id": "R1679",
+   "lang": "ar",
+   "text": "أبي مية باردة",
+   "facts": [],
+   "never_clear": [],
+   "note": "cold water is no hundred"
+  },
+  {
+   "id": "R1680",
+   "lang": "ar",
+   "text": "نكتب الضمان سنة وحدة بس",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "one year, with its number behind it"
+  },
+  {
+   "id": "R1681",
+   "lang": "ar",
+   "text": "العقد سنة واحدة",
+   "facts": [
+    [
+     "duration",
+     1,
+     "year"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same, as it is written"
+  },
+  {
+   "id": "R1682",
+   "lang": "ar",
+   "text": "الساعة وحدة",
+   "facts": [
+    [
+     "time",
+     60,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "one o'clock is no hour long"
+  },
+  {
+   "id": "R1683",
+   "lang": "ar",
+   "text": "أدفع خمسين ريال في اليوم الواحد وعشرين ريال للتوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "per",
+     "day",
+     null
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "fifty a day, and 20 for the delivery: never 21"
+  },
+  {
+   "id": "R1684",
+   "lang": "ar",
+   "text": "خمسين ريال بس الواحد وعشرين ريال التوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "a small word between changes nothing"
+  },
+  {
+   "id": "R1685",
+   "lang": "ar",
+   "text": "خمسة آلاف بس الواحد وعشرين ألف التركيب",
+   "facts": [
+    [
+     "number",
+     5000,
+     null
+    ],
+    [
+     "number",
+     20000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same in thousands"
+  },
+  {
+   "id": "R1686",
+   "lang": "ar",
+   "text": "خمسين ريال الواحد والعشرين ريال للتوصيل",
+   "facts": [
+    [
+     "amount",
+     50,
+     "riyal"
+    ],
+    [
+     "amount",
+     20,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "fifty each, and the twenty"
   }
  ],
  "compare": [

@@ -278,6 +278,13 @@ fn hangs_on(seen: &Seen, sentence: &Sentence, number: &Range<usize>) -> bool {
     seen.tail(sentence, number.end).is_some_and(|tail| tail.len() <= HANGS_ON && !is_open(&tail) && !words::are_all_in(tail, &calls))
 }
 
+/// We asked something back between their line `from` and our "okay" in line `at`, and that "okay" may be one to the answer: "can it be 4,000?" ·
+/// "without the hosting?" · "yes, without" · "okay". Behind it a mere "okay" is no yes to the wish by itself, see [`has_our_yes`].
+fn we_asked_back(known: &Known, from: usize, at: usize) -> bool {
+    let between = || known.lines[from + 1..at].iter().filter(|line| line.is_spoken());
+    between().count() >= ANSWERED_WITHIN && between().any(|line| line.line.side == Side::Me && line.questions().next().is_some())
+}
+
 /// Our side says yes to it within two lines, or later when it names the number again. Their next number ends it, because a yes is one
 /// to the newest number only, and behind another question of theirs a plain yes is an answer to that.
 fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
@@ -300,6 +307,11 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
         }
     }
     false
+}
+
+/// The same, and nobody can take it for a yes to something else: it says the number, or the first look has read what it answers.
+pub(crate) fn is_a_sure_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    is_a_yes_to(known, seen, finding) && (seen.numbers().next().is_some() || is_read_as_a_yes_to(known, seen, finding))
 }
 
 /// Our line says yes to the value of this card: in the words of our lists, or because the first look has read that it agrees to this very
@@ -352,7 +364,8 @@ pub(crate) fn may_answer(known: &Known, at: usize, wishes: &[Wish]) -> bool {
     let seen = &known.lines[at];
     let is_wished = |fact: &Fact| wishes.iter().any(|wish| wish.value == fact.value);
     let named_before = |topic: &str| known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(READ_WITHIN).any(|line| known.named(line).iter().any(|named| named.topic.id == topic));
-    let is_known = || is_yes_in_words(known, seen, seen.numbers().all(|(_, fact)| is_wished(fact)), named_before);
+    let is_open = || wishes.last().and_then(|wish| known.fact(&wish.fact_id)).and_then(|(theirs, _)| known.position(&theirs.line.id)).is_some_and(|from| we_asked_back(known, from, at));
+    let is_known = || !is_open() && is_yes_in_words(known, seen, seen.numbers().all(|(_, fact)| is_wished(fact)), named_before);
     // "Hmm", "my friend": nothing is said yet.
     let says_something = || !words::are_all_in(0..seen.words.len(), &words::places(&[List::Filler, List::CallsYou], &seen.words, seen.lang).collect::<Vec<_>>());
     !wishes.is_empty() && seen.counts() && says_something() && !is_known()
@@ -396,7 +409,9 @@ fn is_the_number(fact: &Fact, now: &Worth) -> bool {
         (Some(said), Some(whole)) => fact.kind == now.kind && !said.is_empty() && said.iter().all(|(part, value)| whole.get(part) == Some(value)),
         _ => false,
     };
-    fact.value == now.value || is_short() || is_the_day()
+    // "The thirty-first, a Thursday." · "Thursday's fine."
+    let is_its_weekday = || fact.kind == "weekday" && value::weekday_of(now) == fact.value.as_ref().and_then(Value::as_str);
+    fact.value == now.value || is_short() || is_the_day() || is_its_weekday()
 }
 
 /// "Okay." · "I will ask my boss.": who goes on like this at once has not said yes.

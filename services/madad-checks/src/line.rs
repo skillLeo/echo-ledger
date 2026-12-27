@@ -399,10 +399,10 @@ impl Seen {
         self.is_asked(&self.places[fact], is_question) || self.is_wished(fact)
     }
 
-    /// The first look says that they only wish for this number. A line that it calls a statement asks for nothing: "I told my family to come, in
-    /// eight days it is all painted".
+    /// The first look says that they only wish for this number. A line that it calls a statement asks for nothing, "I told my family to come, in
+    /// eight days it is all painted", unless they wait for an answer.
     pub fn is_wished(&self, fact: usize) -> bool {
-        self.stance(fact) == Some(Stance::Wish) && self.reading().is_some_and(|answer| answer.act != Act::Statement)
+        self.stance(fact) == Some(Stance::Wish) && self.reading().is_some_and(|answer| answer.act != Act::Statement || answer.asks_me)
     }
 
     /// No answer comes any more. An explanation that waited for one has its turn.

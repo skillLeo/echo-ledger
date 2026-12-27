@@ -290,24 +290,29 @@ final class Reader
             && array_any(Text::arabicPrefixes($this->word($i)), static fn (array $form): bool => in_array($form[0], ['و', 'وال'], true) && $tens($form[1]));
     }
 
-    /** خمسين ريال الواحد, للمكيف الواحد: the word before is a price or a thing, and "the one" is each of them. */
+    /**
+     * خمسين ريال الواحد, للمكيف الواحد: a price stands before it, or a thing, and "the one" is each of them. Anywhere before it in the same part:
+     * خمسين ريال بس الواحد, خمسين ريال في اليوم الواحد.
+     */
     private function hasItsPriceOrName(int $i, Words $l): bool
     {
         if ($i < 1 || ! $this->joined($i)) {
             return false;
         }
-        $word = $this->word($i - 1);
-        // Monday the 21st, today the 21st: الاثنين is no two
-        if ($word === 'اليوم' || $this->at('weekday', $i - 1) !== null) {
-            return false;
+        // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals"
+        if ($this->word($i - 1) === 'اليوم' || $this->at('weekday', $i - 1) !== null) {
+            return $this->at('currency', $i + 2) !== null || $this->isSize($i + 2);
         }
-        $money = fn (int $n): bool => $i >= $n && ($this->at('currency', $i - $n)[1] ?? 0) === $n;
-        $forms = Text::arabicPrefixes($word);
         $number = static fn (string $w): bool => isset($l->value[$w]) || isset($l->scale[$w]) || isset($l->hundred[$w]);
-        $theThing = array_any($forms, static fn (array $form): bool => str_ends_with($form[0], 'ال') || str_ends_with($form[0], 'لل'));
+        $aPrice = fn (int $k): bool => $this->at('currency', $k) !== null || Text::startsWithDigit($this->word($k)) || $number($this->word($k))
+            || array_any(Text::arabicPrefixes($this->word($k)), static fn (array $form): bool => $number($form[1]));
+        $from = $i;
+        while ($from > 0 && $this->joined($from)) {
+            $from--;
+        }
+        $theThing = array_any(Text::arabicPrefixes($this->word($i - 1)), static fn (array $form): bool => str_ends_with($form[0], 'ال') || str_ends_with($form[0], 'لل'));
 
-        return $this->afterNumber($i, $l) || $number($word) || array_any($forms, static fn (array $form): bool => $number($form[1]))
-            || $money(1) || $money(2) || $theThing;
+        return $this->afterNumber($i, $l) || array_any(range($from, $i - 1), $aPrice) || $theThing;
     }
 
     /**

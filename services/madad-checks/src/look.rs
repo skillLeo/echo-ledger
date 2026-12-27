@@ -267,6 +267,8 @@ pub(crate) struct Answer {
     pub open: Vec<String>,
     /// The wishes of its line that our user agrees to with it: their places in `Seen::wishes`.
     pub yes_to: Vec<usize>,
+    /// They wait for an answer from our user.
+    pub asks_me: bool,
 }
 
 pub(crate) struct Pointed {
@@ -340,6 +342,7 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
         includes: topics(answer, "includes")?,
         open: topics(answer, "open")?,
         yes_to: wishes(answer, seen)?,
+        asks_me: answer.get("asks_me") == Some(&Value::Bool(true)),
     };
     (is_flag && is_source).then_some(Fitting { answer, new_topics })
 }

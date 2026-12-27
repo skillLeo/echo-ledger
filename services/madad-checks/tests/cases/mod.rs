@@ -300,5 +300,5 @@ pub fn answer_for(numbers: &[&str], said: &str, look: &Value) -> Value {
     let list = |field: &str| look.get(field).cloned().unwrap_or(json!([]));
     let new = look["new"].as_str().map(|name| json!({"key": "new", "kind": look["kind"].as_str().unwrap_or("price"), "names": {"en": name}}));
     json!({"act": text(look, "act"), "use": look["use"].as_str().unwrap_or("now"), "facts": facts, "includes": list("includes"), "open": list("open"), "yes_to": list("yes_to"), "new_topics": new.into_iter().collect::<Vec<_>>(),
-           "asks_me": false, "answer_from": "none"})
+           "asks_me": look["asks_me"] == true, "answer_from": "none"})
 }

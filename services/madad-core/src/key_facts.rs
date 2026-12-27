@@ -1375,19 +1375,19 @@ impl<'a> Reader<'a> {
         i < self.toks.len() && strip(&self.toks[i].gap).is_empty() && arabic_prefixes(self.word(i)).iter().any(|(p, w)| matches!(*p, "و" | "وال") && is_tens(w))
     }
 
-    /// خمسين ريال الواحد, للمكيف الواحد: the word before is a price or a thing, and "the one" is each of them.
+    /// خمسين ريال الواحد, للمكيف الواحد: a price stands before it, or a thing, and "the one" is each of them. Anywhere before it in the same part:
+    /// خمسين ريال بس الواحد, خمسين ريال في اليوم الواحد.
     fn has_its_price_or_name(&self, i: usize, l: &Words) -> bool {
         let Some(p) = i.checked_sub(1).filter(|_| strip(&self.toks[i].gap).is_empty()) else { return false };
-        let word = self.word(p);
-        let is_money = || (1..=2.min(i)).any(|n| self.b.currency.at(&self.toks, i - n, false).is_some_and(|(_, long)| long == n));
-        // Monday the 21st, today the 21st: الاثنين is no two
-        if word == "اليوم" || self.b.weekday.at(&self.toks, p, false).is_some() {
-            return false;
+        // Monday the 21st, today the 21st: الاثنين is no two. But "in one day, and 20 riyals"
+        if self.word(p) == "اليوم" || self.b.weekday.at(&self.toks, p, false).is_some() {
+            return self.b.currency.at(&self.toks, i + 2, false).is_some() || self.is_size(i + 2);
         }
-        let forms = arabic_prefixes(word);
         let is_a_number = |w: &str| l.value.contains_key(w) || l.scale.contains_key(w) || l.hundred.contains(w);
-        let is_the_thing = || forms.iter().any(|(front, _)| front.ends_with("ال") || front.ends_with("لل"));
-        self.after_number(i, l) || is_a_number(word) || forms.iter().any(|(_, w)| is_a_number(w)) || is_money() || is_the_thing()
+        let is_a_price = |k: usize| self.b.currency.at(&self.toks, k, false).is_some() || first_is_digit(self.word(k)) || is_a_number(self.word(k)) || arabic_prefixes(self.word(k)).iter().any(|(_, w)| is_a_number(w));
+        let from = (1..=i).rev().find(|k| !strip(&self.toks[*k].gap).is_empty()).unwrap_or(0);
+        let is_the_thing = || arabic_prefixes(self.word(p)).iter().any(|(front, _)| front.ends_with("ال") || front.ends_with("لل"));
+        self.after_number(i, l) || (from..i).any(is_a_price) || is_the_thing()
     }
 
     /// One form of word `i` in one list. `joined`: what Arabic wrote in front of it.
