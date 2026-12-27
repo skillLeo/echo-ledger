@@ -12,7 +12,12 @@ import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.live.CallCardScreen
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -488,6 +493,27 @@ class PostCallPromptTest : AppTest() {
         assertTrue(undoLines().isEmpty())
         assertEquals("pending_decision", app.peekRecording("call-1")?.state)
         assertFalse("the Undo took the delete back: an ordinary question again", app.peekRecording("call-1")!!.restoredDelete)
+        assertTrue(app.graph.recordings.encryptedFile("call-1").exists())
+    }
+
+    @Test
+    fun `an Undo tapped while the delete is not stored yet brings the call back`() {
+        call()
+        // "Deleted · Undo" shows a moment before the store is written. The tap comes just then, and has a second to be done.
+        val undo = CoroutineScope(Dispatchers.IO).async(start = CoroutineStart.LAZY) {
+            Decisions.undoDiscard(app, "call-1", widget = false)
+        }
+        Decisions.afterUndoPosted = { runBlocking { withTimeoutOrNull(1_000) { undo.join() } } }
+        runBlocking {
+            Decisions.discardWithNotification(app, "call-1")
+            assertEquals("the Undo found the call", "pending_decision", undo.await()?.state)
+        }
+
+        val back = app.peekRecording("call-1")!!
+        assertEquals("the delete was not written over the Undo", "pending_decision", back.state)
+        assertNull("nothing deletes it later", back.discardAt)
+        assertFalse(back.restoredDelete)
+        assertTrue("its delete is called off", discardWork("call-1").all { it.state == WorkInfo.State.CANCELLED })
         assertTrue(app.graph.recordings.encryptedFile("call-1").exists())
     }
 

@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -284,21 +286,29 @@ object Decisions {
         channel: String = Notifications.CHANNEL_DECISIONS
     ): LocalRecording? {
         val graph = (context.applicationContext as EchoLedgerApp).graph
-        val rec = graph.recordings.get(recordingId)?.takeIf { it.state in DISCARDABLE } ?: return null
-        if (rec.state == WAITING) chooseAgain(context, recordingId)
-        val posted = Notifications.discardedWithUndo(context, rec, lineMs, channel)
-        afterUndoPosted()
-        val discarding = discardLater(
-            context,
-            recordingId,
-            afterMs = lineMs + DISCARD_GRACE_MS,
-            undoHere = !posted,
-            widget = false,
-            keepNotification = posted
-        )
-        if (discarding == null && posted) Notifications.cancelDecision(context, recordingId)
-        return discarding
+        return undoBeforeStore.withLock {
+            val rec = graph.recordings.get(recordingId)?.takeIf { it.state in DISCARDABLE } ?: return null
+            if (rec.state == WAITING) chooseAgain(context, recordingId)
+            val posted = Notifications.discardedWithUndo(context, rec, lineMs, channel)
+            afterUndoPosted()
+            val discarding = discardLater(
+                context,
+                recordingId,
+                afterMs = lineMs + DISCARD_GRACE_MS,
+                undoHere = !posted,
+                widget = false,
+                keepNotification = posted
+            )
+            if (discarding == null && posted) Notifications.cancelDecision(context, recordingId)
+            discarding
+        }
     }
+
+    /**
+     * Held while a Delete already shows its Undo and is not stored yet ([discardWithNotification]). An Undo tapped just then
+     * waits for it: stored before the delete, it would be written over, and the call deleted all the same.
+     */
+    private val undoBeforeStore = Mutex()
 
     /**
      * A waiting call left to the person ([LocalRecording.restoredDelete], "Choose again"), never kept or sent by itself:
@@ -340,7 +350,7 @@ object Decisions {
         notDeletedYet: Boolean = true
     ): LocalRecording? {
         val graph = (context.applicationContext as EchoLedgerApp).graph
-        DiscardLaterWorker.cancel(context, recordingId)
+        undoBeforeStore.withLock { DiscardLaterWorker.cancel(context, recordingId) }
         val serverCopy = graph.recordings.get(recordingId)?.serverCopy
         // A server copy an upload reached meanwhile: on an Undo its delete is stopped if it has not run, else the next
         // upload restores it first ([com.echoledger.mobile.net.UploadWorker]); left to the person, it goes ahead.
