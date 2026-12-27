@@ -1075,6 +1075,10 @@ impl CallChecks {
             self.ask_for(say::Reason::Card { card_id, command_id: command_id.clone() });
         }
         self.ask_for_a_day();
+        // More is known now of what one of our lines may be a yes to.
+        for id in self.checks.ask_again() {
+            self.look_at(&id);
+        }
     }
 
     fn goes(&mut self, id: String, reason: Reason) {
@@ -1280,6 +1284,35 @@ mod tests {
                           "new_topics": [], "asks_me": false, "answer_from": "none"});
         let out = checks.checks.look(&id, madad_checks::Look::new(look));
         checks.take(out);
+    }
+
+    /// They were still talking when our user said yes, and that line is finished only behind it. Nobody has seen it when that yes was read, so our
+    /// line is asked about once more.
+    #[test]
+    fn our_yes_is_asked_about_again_behind_a_line_that_is_finished_later() {
+        let mut checks = with_james();
+        let line = |id: &str, n: u32, start_ms: u32, text: &str| {
+            let (side, facts) = (id.split_once('-').expect("a side").0, text.find("6,000 riyals"));
+            let facts: Vec<Value> = facts.into_iter().map(|from| json!({"id": format!("{id}/f1"), "kind": "amount", "value": 6_000, "unit": "riyal", "state": "clear", "in_shown": [from, from + 12]})).collect();
+            json!({"id": id, "side": side, "n": n, "rev": 1, "state": "clear", "start_ms": start_ms, "end_ms": start_ms + 1_000, "lang": "en", "ears": 2,
+                   "heard": {"text": text}, "shown": {"text": text, "from": "ear1"}, "facts": facts})
+        };
+        let read = |checks: &mut CallChecks, line: Value, act: &str, stance: &str, yes_to: Value| {
+            let (step, out) = checks.checks.line(&serde_json::from_value(line).expect("a line"));
+            checks.take(out);
+            let Step::Look(id) = step else { panic!("it is asked about") };
+            let facts = json!([{"f": "f1", "topic": "t-website", "is": "total", "use": "now", "stance": stance, "better": "unknown", "covers": []}]);
+            let look = json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": yes_to, "new_topics": [], "asks_me": false, "answer_from": "none"});
+            let out = checks.checks.look(&id, madad_checks::Look::new(look));
+            checks.take(out);
+        };
+        let asked = |checks: &CallChecks| checks.looks.as_ref().map_or(0, |looks| looks.counts().no_key);
+        read(&mut checks, line("them-1", 1, 1_000, "Can you do the website for 6,000 riyals?"), "question", "wish", json!([]));
+        read(&mut checks, line("me-1", 1, 5_000, "Okay, 6,000 riyals."), "accept", "gives", json!(["w1"]));
+        assert_eq!((checks.open.len(), asked(&checks)), (1, 0));
+        let late = json!({"type": "line.settled", "data": {"line": line("them-2", 2, 3_000, "Hmm.")}});
+        checks.message(late.to_string().as_bytes(), 7_000, Instant::now());
+        assert_eq!((checks.open.len(), asked(&checks)), (0, 1), "nobody can be asked here, so there is no yes and no card");
     }
 
     fn price(n: u32, riyals: u32) -> Value {

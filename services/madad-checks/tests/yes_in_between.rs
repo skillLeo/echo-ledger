@@ -3,10 +3,10 @@
 
 mod talk;
 
-use madad_checks::{Checks, Look, LookId, Out, Step};
-use madad_record::record::State;
+use madad_checks::{Look, LookId, Out, Step, Tap};
+use madad_record::record::Line;
 use serde_json::{Value, json};
-use talk::{answer, asked, json as sent, later, line, open_call};
+use talk::{answer, asked, json as sent, line, open_call};
 
 const ASKS: &str = "Can you do 4,000 riyals for the website?";
 const CARD: &str = "card-them-1-1";
@@ -31,43 +31,74 @@ fn yes_to(wishes: &[&str]) -> Option<Value> {
     Some(yes)
 }
 
-/// The cards that stand at the end, and whether there ever was one.
+/// A line as it is finished, or as it is heard again (`rev`). `looks`: what the first look answers when its question holds these words, the first
+/// that fits. Lines come in the order in which they are finished, and that is not always the order in which they began.
+struct Heard {
+    id: &'static str,
+    start_ms: u64,
+    rev: u32,
+    text: &'static str,
+    looks: Vec<(&'static str, Option<Value>)>,
+}
+
+fn in_turn(talk: &[Turn]) -> Vec<Heard> {
+    let heard = |(n, (id, text, look)): (usize, &Turn)| Heard { id, start_ms: 1_000 + 2_000 * n as u64, rev: 1, text, looks: vec![("", look.clone())] };
+    talk.iter().enumerate().map(heard).collect()
+}
+
+/// The cards that stand at the end, whether there ever was one, and how often anybody was asked.
 struct End {
     open: Vec<String>,
     had_one: bool,
+    asked: usize,
 }
 
 /// `comes[i]`: behind which line the answer about line i comes. Its own line: within 1.2 seconds. The number of lines: when all has been said.
-fn play(talk: &[Turn], comes: &[usize]) -> End {
+fn play(talk: &[Heard], comes: &[usize]) -> End {
     let mut checks = open_call();
-    let mut out: Vec<Out> = Vec::new();
-    let mut waiting: Vec<Option<LookId>> = vec![None; talk.len()];
+    let (mut out, mut asked): (Vec<Out>, usize) = (Vec::new(), 0);
+    let mut waiting: Vec<(usize, LookId)> = Vec::new();
     for now in 0..=talk.len() {
-        if let Some((id, text, _)) = talk.get(now) {
-            let (step, more) = checks.line(&line(id, 1_000 + 2_000 * now as u64, text));
+        if let Some(Heard { id, start_ms, rev, text, .. }) = talk.get(now) {
+            let (step, more) = checks.line(&Line { rev: *rev, ..line(id, *start_ms, text) });
             out.extend(more);
-            if let Step::Look(asked) = step {
+            if let Step::Look(look) = step {
+                waiting.push((now, look));
+                asked += 1;
                 if comes[now] > now {
-                    out.extend(checks.not_yet(&asked));
+                    out.extend(checks.not_yet(&waiting[waiting.len() - 1].1));
                 }
-                waiting[now] = Some(asked);
             }
         }
-        for at in 0..talk.len() {
-            let Some(asked) = waiting[at].take_if(|_| comes[at] == now) else { continue };
-            // A model names no wish that it was not given: one that has its card already is in no question.
-            let question = checks.question(&asked).expect("it waits for its answer").call();
-            out.extend(match talk[at].2.clone() {
-                Some(mut look) => {
-                    look["yes_to"].as_array_mut().expect("a list").retain(|wish| question.contains(&format!("\"w\":{wish}")));
-                    checks.look(&asked, Look::new(look))
+        loop {
+            for look in checks.ask_again() {
+                let at = talk.iter().take(now + 1).rposition(|heard| heard.id == look.line_id).expect("a line that was said");
+                asked += 1;
+                if comes[at] > now {
+                    out.extend(checks.not_yet(&look));
                 }
-                None => checks.no_look(&asked),
+                waiting.push((at, look));
+            }
+            waiting.sort_by_key(|(at, _)| *at);
+            let Some(next) = waiting.iter().position(|(at, _)| comes[*at] <= now) else { break };
+            let (at, look) = waiting.remove(next);
+            // Its line has other words now, or another question.
+            let Some(question) = checks.question(&look).map(|question| question.call()) else { continue };
+            let (_, answer) = talk[at].looks.iter().find(|(words, _)| question.contains(words)).expect("an answer");
+            out.extend(match answer.clone() {
+                Some(mut answer) => {
+                    // A model names no wish that it was not given: one that has its card already is in no question.
+                    answer["yes_to"].as_array_mut().expect("a list").retain(|wish| question.contains(&format!("\"w\":{wish}")));
+                    checks.look(&look, Look::new(answer))
+                }
+                None => checks.no_look(&look),
             });
         }
     }
-    assert_eq!(checks.counts().lies, 0, "{talk:?}");
-    let mut end = End { open: Vec::new(), had_one: false };
+    let words = || talk.iter().map(|heard| heard.text).collect::<Vec<_>>();
+    assert_eq!(checks.counts().lies, 0, "{:?}", words());
+    assert!(asked <= 2 * talk.len(), "{asked} questions: {:?}", words());
+    let mut end = End { open: Vec::new(), had_one: false, asked };
     for one in sent(out) {
         let id = |of: &Value| of["id"].as_str().expect("an id").to_owned();
         if let Some(card) = one.get("card") {
@@ -89,13 +120,33 @@ fn orders(lines: usize) -> Vec<Vec<usize>> {
 
 /// The talk ends the same way in every order. The answer: what is wrong with it.
 fn wrong(talk: &[Turn], has_the_card: bool) -> Option<String> {
-    let is_right = |end: &End| if has_the_card { end.open == [CARD] } else { !end.had_one };
+    wrong_as_heard(&in_turn(talk), if has_the_card { Card::Comes } else { Card::Never })
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Card {
+    Comes,
+    /// It may have stood there for a moment.
+    IsGone,
+    Never,
+}
+
+fn wrong_as_heard(talk: &[Heard], card: Card) -> Option<String> {
+    let is_right = |end: &End| match card {
+        Card::Comes => end.open == [CARD],
+        Card::IsGone => end.open.is_empty(),
+        Card::Never => !end.had_one,
+    };
     let orders = orders(talk.len());
     let bad: Vec<&Vec<usize>> = orders.iter().filter(|order| !is_right(&play(talk, order))).collect();
-    let words: Vec<&str> = talk.iter().map(|(_, text, _)| *text).collect();
-    let read = talk.last().and_then(|(_, _, look)| look.as_ref()).map(|look| look["yes_to"].to_string());
-    let missing = if has_the_card { "the card is missing" } else { "a wrong card" };
-    (!bad.is_empty()).then(|| format!("{missing} in {} of {} orders, such as {:?}: {words:?}, read as {read:?}", bad.len(), orders.len(), bad[0]))
+    let words: Vec<(&str, &str)> = talk.iter().map(|heard| (heard.id, heard.text)).collect();
+    (!bad.is_empty()).then(|| format!("not {card:?} in {} of {} orders, such as {:?}: {words:?}, read as {:?}", bad.len(), orders.len(), bad[0], yeses(talk)))
+}
+
+/// What our last line is read as, for the message.
+fn yeses(talk: &[Heard]) -> Vec<String> {
+    let ours = talk.iter().rfind(|heard| heard.id.starts_with("me"));
+    ours.into_iter().flat_map(|heard| &heard.looks).map(|(_, look)| look.as_ref().map_or("nothing".into(), |look| look["yes_to"].to_string())).collect()
 }
 
 /// They want it for another thing.
@@ -255,50 +306,118 @@ fn a_no_or_a_question_of_ours_before_the_yes_changes_nothing() {
     assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
 }
 
-/// Their wish has been read, our user has answered, and only now a line is finished that they began before our answer.
-fn they_were_still_talking(ours: &str, read: Option<Value>, theirs: &str) -> (Checks, Vec<Value>, Step) {
-    let mut checks = open_call();
-    let first = asked(checks.line(&line("them-1", 1_000, ASKS)).0);
-    let mut out = checks.look(&first, Look::new(wish("t-website").expect("a wish")));
-    let (step, more) = checks.line(&line("me-1", 5_000, ours));
-    out.extend(more);
-    if let Step::Look(asked) = step {
-        out.extend(checks.look(&asked, Look::new(read.expect("an answer"))));
-    }
-    assert_eq!(sent(out).iter().filter(|one| one.get("card").is_some()).count(), 1, "right behind the wish it is a yes");
-    let (step, out) = checks.line(&line("them-2", 3_000, theirs));
-    (checks, sent(out), step)
-}
-
-fn ids(out: &[Value], what: &str) -> Vec<String> {
-    let id = |one: &Value| one.get(what).map(|one| one.get("item").unwrap_or(one)["id"].as_str().expect("an id").to_owned());
-    out.iter().filter_map(id).collect()
-}
-
-/// Then something stands between the two after all: the card goes, and our plain "okay", which nobody has read, is asked about now.
+/// They were still talking when our user answered, and that line is finished only behind our yes. It stands between the two all the same. The first
+/// reading of our yes has not seen it, so our line is asked about once more, whatever it says and whoever has read it.
 #[test]
 fn a_line_that_is_finished_later_stands_in_between_too() {
-    for (read, comes, theirs, is_read_itself) in [(yes_to(&["w1"]), 1, "Please, my budget is small.", false), (yes_to(&[]), 0, "Not the website, the app.", true)] {
-        let (mut checks, out, mut step) = they_were_still_talking("Okay.", None, theirs);
-        assert_eq!(ids(&out, "gone"), [CARD]);
-        if is_read_itself {
-            // One line, one question: ours has its turn when their line has its next state.
-            assert!(checks.look(&asked(step), Look::new(said().expect("an answer"))).is_empty());
-            step = checks.line(&later(&line("them-2", 3_000, theirs), 2, State::Clear)).0;
+    let mut all = Vec::new();
+    let late = ["Hmm.", "Yes.", "Please, my friend.", "My budget is small.", "And the app is ready?", "And can the app be ready in March?", "Not the website, the app.", "لا، مو للموقع، للتطبيق.", "ہیلو؟"];
+    for theirs in late {
+        for ours in ["Okay.", "Okay, 4,000.", "Alright my friend, for you I will do it."] {
+            for (read, card) in [(yes_to(&["w1"]), Card::Comes), (yes_to(&[]), Card::IsGone), (None, Card::IsGone)] {
+                let talk = [
+                    Heard { id: "them-1", start_ms: 1_000, rev: 1, text: ASKS, looks: vec![("", wish("t-website"))] },
+                    Heard { id: "me-1", start_ms: 5_000, rev: 1, text: ours, looks: vec![(theirs, read), ("", yes_to(&["w1"]))] },
+                    Heard { id: "them-2", start_ms: 3_000, rev: 1, text: theirs, looks: vec![("", said())] },
+                ];
+                all.extend(wrong_as_heard(&talk, card));
+            }
         }
-        let ours = asked(step);
-        assert_eq!(ours.line_id, "me-1");
-        assert!(checks.question(&ours).expect("a question").call().contains(theirs), "it sees their line");
-        let out = sent(checks.look(&ours, Look::new(read.expect("an answer"))));
-        assert_eq!(ids(&out, "card").len(), comes);
-        // Its state changes: nobody asks a second time.
-        assert_eq!(checks.line(&later(&line("me-1", 5_000, "Okay."), 2, State::Clear)).0, Step::Quiet);
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
+}
+
+/// Their line in between is heard again, and it says something else now.
+#[test]
+fn a_line_that_is_heard_again_has_to_be_seen_again() {
+    let mut all = Vec::new();
+    let (first, now) = ("Now the website, please.", "Not the website, the app.");
+    for ours in ["Okay.", "Okay, 4,000."] {
+        for (before, after, is_no) in [(first, now, true), (now, first, false)] {
+            let (no, yes) = (yes_to(&[]), yes_to(&["w1"]));
+            let talk = [
+                Heard { id: "them-1", start_ms: 1_000, rev: 1, text: ASKS, looks: vec![("", wish("t-website"))] },
+                Heard { id: "them-2", start_ms: 3_000, rev: 1, text: before, looks: vec![("", said())] },
+                Heard { id: "me-1", start_ms: 5_000, rev: 1, text: ours, looks: vec![(now, no), (first, yes)] },
+                Heard { id: "them-2", start_ms: 3_000, rev: 2, text: after, looks: vec![("", said())] },
+            ];
+            all.extend(wrong_as_heard(&talk, if is_no { Card::IsGone } else { Card::Comes }));
+        }
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
+}
+
+/// Only the first look can tell that they wish for it: no question mark, and no word of our lists. Its answer may come after our "okay".
+#[test]
+fn a_wish_that_only_the_first_look_knows_is_one_in_every_order() {
+    let mut all = Vec::new();
+    let mut asks = wish("t-website").expect("a wish");
+    asks["act"] = json!("offer");
+    for wishes in ["My budget for the website is 4,000 riyals.", "Give me the website for 4,000 riyals.", "ميزانيتي للموقع 4,000 ريال.", "میرا بجٹ ویب سائٹ کے لیے 4,000 ریال ہے۔"] {
+        for ours in ["Okay.", "Okay, 4,000."] {
+            for (read, has_the_card) in [(yes_to(&["w1"]), true), (yes_to(&[]), false), (None, false)] {
+                all.extend(wrong(&[("them-1", wishes, Some(asks.clone())), ("them-2", "Please, my friend.", said()), ("me-1", ours, read)], has_the_card));
+            }
+        }
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
+}
+
+/// "5,000 is too much for me": the agreed price that they refuse is no newer wish, so our "okay" still has to be read.
+#[test]
+fn a_price_that_they_refuse_ends_no_wish() {
+    let mut all = Vec::new();
+    for (between, fact) in [("5,000 is too much for me.", "f1"), ("5,000 riyals is too much for the website.", "f1"), ("خمسة آلاف كثير علي.", "f1"), ("5,000 bohat zyada hai.", "f1")] {
+        let mut refuses = answer("statement", &[(fact, "t-website")]);
+        refuses["facts"][0]["stance"] = json!("against");
+        for ours in ["Okay.", "Okay, 4,000."] {
+            for (read, has_the_card) in [(yes_to(&["w1"]), true), (yes_to(&[]), false), (None, false)] {
+                all.extend(wrong(&[("them-1", ASKS, wish("t-website")), ("them-2", between, Some(refuses.clone())), ("me-1", ours, read)], has_the_card));
+            }
+        }
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
+}
+
+/// Nobody is asked twice when nothing has changed: their state goes from "checking" to "clear", and the talk goes on.
+#[test]
+fn a_question_that_is_still_right_is_asked_once() {
+    let talk = [
+        Heard { id: "them-1", start_ms: 1_000, rev: 1, text: ASKS, looks: vec![("", wish("t-website"))] },
+        Heard { id: "them-2", start_ms: 3_000, rev: 1, text: "Please, my friend.", looks: vec![("", said())] },
+        Heard { id: "me-1", start_ms: 5_000, rev: 1, text: "Okay, 4,000.", looks: vec![("", yes_to(&["w1"]))] },
+        Heard { id: "them-2", start_ms: 3_000, rev: 2, text: "Please, my friend.", looks: vec![("", said())] },
+        Heard { id: "me-1", start_ms: 5_000, rev: 2, text: "Okay, 4,000.", looks: vec![("", yes_to(&["w1"]))] },
+        Heard { id: "them-3", start_ms: 7_000, rev: 1, text: "Wonderful, see you.", looks: vec![("", said())] },
+    ];
+    for comes in [[0, 1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6], [2, 2, 4, 4, 5, 6]] {
+        let end = play(&talk, &comes);
+        assert_eq!((end.open, end.asked), (vec![CARD.to_owned()], 2), "{comes:?}");
     }
 }
 
-/// An answer that has not seen that line makes no yes behind it.
+/// Our user has closed the card. That their "hmm" is finished behind it brings no other one.
 #[test]
-fn a_yes_read_without_their_last_line_counts_no_more() {
-    let (_, out, _) = they_were_still_talking("Okay, 4,000.", yes_to(&["w1"]), "Not the website, the app.");
-    assert_eq!(ids(&out, "gone"), [CARD]);
+fn a_card_that_our_user_closed_does_not_come_back() {
+    for tap in [Tap::Close, Tap::NotImportant, Tap::Wrong] {
+        for theirs in ["Hmm.", "Please, my friend."] {
+            let mut checks = open_call();
+            let (step, _) = checks.line(&line("them-1", 1_000, ASKS));
+            checks.look(&asked(step), Look::new(wish("t-website").expect("a wish")));
+            let (step, mut out) = checks.line(&line("me-1", 5_000, "Okay, 4,000."));
+            out.extend(checks.look(&asked(step), Look::new(yes_to(&["w1"]).expect("a yes"))));
+            assert_eq!(cards(out), [CARD]);
+            checks.shown(CARD);
+            assert!(cards(checks.tap(CARD, tap)).is_empty());
+            assert!(cards(checks.line(&line("them-2", 3_000, theirs)).1).is_empty());
+            // Nothing waits for that yes any more, so nobody is asked.
+            assert!(checks.ask_again().is_empty(), "{tap:?} {theirs}");
+            assert!(cards(checks.line(&line("them-3", 7_000, "Wonderful, see you.")).1).is_empty());
+            assert!(checks.ask_again().is_empty(), "{tap:?} {theirs}");
+        }
+    }
+}
+
+fn cards(out: Vec<Out>) -> Vec<String> {
+    sent(out).iter().filter_map(|one| one.get("card")).map(|card| card["item"]["id"].as_str().expect("an id").to_owned()).collect()
 }

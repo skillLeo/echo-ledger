@@ -18,7 +18,7 @@ use crate::count::Counts;
 use crate::days::Days;
 use crate::known::{Known, ROOM};
 use crate::line::Seen;
-use crate::look::{Act, Look, LookId, LookQuestion, Looked, self};
+use crate::look::{Act, Look, LookId, LookQuestion, Looked, OurYes, Wish, self};
 use crate::newer;
 use crate::pack::{Deal, Pack};
 use crate::promises::Promises;
@@ -154,6 +154,9 @@ const CLOSED_BEFORE: &str = "closed_before";
 const BEFORE_THE_PACK_MS: u64 = 120_000;
 const MOST_ASKED_AGAIN: usize = 10;
 
+/// A yes to what they wished for in one of the last lines may be read once more. What changes farther back was said minutes ago.
+const LISTENED_BACK: usize = 24;
+
 /// Whether check 3 shows its cards. In 168 talks that were never seen before, three of six wrong cards were its own (27 December 2026). It
 /// is still looked for, and what they said about the parts of a price still counts. [`Checks::with_extra_work`] has the cards whatever
 /// this says. Only a build with MADAD_ALL_ON shows them: the owner's own trial.
@@ -269,6 +272,7 @@ impl Checks {
                 break;
             }
             (seen.is_checked, seen.look, seen.again, seen.is_late) = (false, Looked::NotAsked, true, false);
+            seen.yes = OurYes::default();
             if let Step::Look(id) = self.ask(at) {
                 looks.push(id);
             }
@@ -314,9 +318,6 @@ impl Checks {
             step = self.ask(at);
         }
         self.go_on(&mut out);
-        if let Some(at) = at.filter(|_| step == Step::Quiet) {
-            step = self.ask_about_ours_behind(at);
-        }
         (step, self.one_for_a_number(out))
     }
 
@@ -390,7 +391,7 @@ impl Checks {
         if is_same {
             // An answer belongs to words. It is still good when only a state changed or a translation came.
             seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
-            seen.wishes = std::mem::take(&mut old.wishes);
+            seen.yes = std::mem::take(&mut old.yes);
             seen.again = old.again;
             seen.is_late = old.is_late;
             seen.closed = std::mem::take(&mut old.closed);
@@ -454,24 +455,55 @@ impl Checks {
         }
         self.counts.looks += 1;
         let seen = &mut self.known.lines[at];
-        (seen.look, seen.wishes) = (Looked::Waiting, wishes);
-        Step::Look(LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick, again: seen.again })
+        (seen.look, seen.yes) = (Looked::Waiting, OurYes::default());
+        seen.yes.ask(wishes, false);
+        Step::Look(self.look_id(at))
     }
 
-    /// They were still talking when our user said "okay", and that line of theirs is finished only now. It stands between their wish and our
-    /// "okay", so nobody can tell any more what that is a yes to, see [`quiet::our_yes`]: the first look has to read it after all.
-    fn ask_about_ours_behind(&mut self, at: usize) -> Step {
-        if self.known.lines[at].line.side != Side::Them {
-            return Step::Quiet;
+    /// Our lines that the first look has to read once more, or now after all. An answer is one to what it has seen, and more may be known since:
+    /// they were still talking when our user said "okay", and that line is finished only now · it is heard as something else · only the first
+    /// look could tell that they wished for it, and its answer came after our "okay". Until the new answer is there, the old one is no yes to
+    /// that wish ([`quiet::our_yes`]). Whoever asks takes these after everything that he has told the checks.
+    pub fn ask_again(&mut self) -> Vec<LookId> {
+        let waits_for_a_yes = |at: &usize| self.known.lines[*at].kept_quiet.contains(&ONLY_ASKED);
+        let last = self.known.lines.len().saturating_sub(LISTENED_BACK)..self.known.lines.len();
+        let mut ours: Vec<usize> = last.filter(waits_for_a_yes).flat_map(|at| quiet::ours_behind(&self.known, at)).collect();
+        ours.sort_unstable();
+        ours.dedup();
+        ours.into_iter().filter_map(|at| self.ask_once_more(at)).collect()
+    }
+
+    fn ask_once_more(&mut self, at: usize) -> Option<LookId> {
+        let seen = &self.known.lines[at];
+        if !seen.may_be_asked() || self.known.is_off() {
+            return None;
         }
-        for ours in quiet::ours_behind(&self.known, at) {
-            let step = self.ask(ours);
-            if step != Step::Quiet {
-                self.known.lines[ours].is_checked = false;
-                return step;
-            }
+        let wishes = quiet::wishes(&self.known, at, ONLY_ASKED);
+        let is_new = |wish: &Wish| !seen.yes.wishes.iter().any(|asked| asked.is_same(wish));
+        if !wishes.iter().any(is_new) || !quiet::may_answer(&self.known, at, &wishes) {
+            return None;
         }
-        Step::Quiet
+        let new: Vec<Wish> = wishes.into_iter().filter(is_new).collect();
+        let seen = &mut self.known.lines[at];
+        let is_open = seen.yes.is_asked_again || matches!(seen.look, Looked::Waiting | Looked::Slow);
+        match seen.look {
+            // The new question stands in the place of the old one.
+            Looked::Waiting | Looked::Slow => {}
+            Looked::NotAsked => (seen.look, seen.is_checked) = (Looked::Waiting, false),
+            // The line has gone the way without the model. It may still have its answer.
+            Looked::Late => seen.look = Looked::Slow,
+            Looked::Fits(_) | Looked::Answer(_) => seen.yes.is_asked_again = true,
+            // Nothing in such a line is believed.
+            Looked::Lies => return None,
+        }
+        seen.yes.ask(new, is_open);
+        self.counts.looks += 1;
+        Some(self.look_id(at))
+    }
+
+    fn look_id(&self, at: usize) -> LookId {
+        let seen = &self.known.lines[at];
+        LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick, again: seen.again, wishes: seen.yes.hash() }
     }
 
     // ---- the first look
@@ -494,24 +526,28 @@ impl Checks {
             let fitting = look::read(&answer, &self.known, &self.known.lines[at]);
             *(if fitting.is_some() { &mut self.counts.answers } else { &mut self.counts.lies }) += 1;
             let seen = &mut self.known.lines[at];
-            let is_late = matches!(seen.look, Looked::Slow);
-            seen.look = match fitting {
-                Some(fitting) => {
-                    seen.bytes += fitting.bytes();
-                    Looked::Fits(Box::new(fitting))
+            seen.yes.answered(fitting.as_ref().map_or(&[], |fitting| &fitting.yes_to));
+            // The line itself was read before.
+            if !std::mem::take(&mut seen.yes.is_asked_again) {
+                let is_late = matches!(seen.look, Looked::Slow);
+                seen.look = match fitting {
+                    Some(fitting) => {
+                        seen.bytes += fitting.bytes();
+                        Looked::Fits(Box::new(fitting))
+                    }
+                    // What the line said without a model does not hang on the answer.
+                    None if is_late => Looked::Late,
+                    None => Looked::Lies,
+                };
+                seen.is_compared = false;
+                seen.explains_now();
+                if is_late && matches!(seen.look, Looked::Fits(_)) {
+                    (seen.is_late, seen.is_checked) = (true, false);
+                    self.known.check_all_after(at);
                 }
-                // What the line said without a model does not hang on the answer.
-                None if is_late => Looked::Late,
-                None => Looked::Lies,
-            };
-            seen.is_compared = false;
-            seen.explains_now();
-            if is_late && matches!(seen.look, Looked::Fits(_)) {
-                (seen.is_late, seen.is_checked) = (true, false);
-                self.known.check_all_after(at);
             }
             // It may be our yes to what they asked for.
-            if !self.known.lines[at].wishes.is_empty() {
+            if !self.known.lines[at].yes.in_question().is_empty() {
                 self.check_the_question_before(at);
             }
             self.go_on(&mut out);
@@ -533,7 +569,8 @@ impl Checks {
     /// No answer: too late, down, refused, or no JSON. What comes later for it is dropped.
     pub fn no_look(&mut self, id: &LookId) -> Vec<Out> {
         let mut out = Vec::new();
-        if let Some(at) = self.waiting(id) {
+        // Only the yes was asked about once more: nobody has read it, and the line stays as it is.
+        if let Some(at) = self.waiting(id).filter(|at| !std::mem::take(&mut self.known.lines[*at].yes.is_asked_again)) {
             (self.known.lines[at].look, self.known.lines[at].is_compared) = (Looked::Late, false);
             self.known.lines[at].explains_now();
             self.go_on(&mut out);
@@ -544,7 +581,8 @@ impl Checks {
     fn waiting(&self, id: &LookId) -> Option<usize> {
         let at = self.known.position(&id.line_id).filter(|_| id.pick == self.pick)?;
         let seen = &self.known.lines[at];
-        (seen.hash == id.words && seen.again == id.again && matches!(seen.look, Looked::Waiting | Looked::Slow)).then_some(at)
+        let is_open = seen.yes.is_asked_again || matches!(seen.look, Looked::Waiting | Looked::Slow);
+        (is_open && seen.hash == id.words && seen.again == id.again && seen.yes.hash() == id.wishes).then_some(at)
     }
 
     // ---- our user

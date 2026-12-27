@@ -5,6 +5,7 @@
 //! is closed, also with "not important", only a value still farther away from the deal is worth another one. And a value is no
 //! news while it is only asked for: our user is about to answer, and his yes makes it one.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
 use madad_core::text::Token;
@@ -16,7 +17,7 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::{Act, Is, Looked, Pointed, Use, Wish};
+use crate::look::{Act, Is, Looked, Pointed, Stance, Use, Wish};
 use crate::value;
 use crate::words::{self, List};
 
@@ -318,25 +319,32 @@ pub(crate) fn is_a_sure_yes_to(known: &Known, seen: &Seen, finding: &Finding) ->
 /// calls the line an `accept` is not enough: a yes is one to something, and nobody knows to what ("send me the contract. And can it be
 /// 4,000?" · "Sure, I will send it today").
 fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    let Some(answer) = seen.reading().filter(|answer| !answer.yes_to.is_empty()) else { return false };
-    // They were still talking while our user answered, and that line was finished later: whoever read our yes has not seen it.
+    // They were still talking while our user answered, and that line was finished later, or it is heard as something else now: whoever read
+    // our yes has not seen that.
     let has_seen_all = |theirs: &Seen, wish: &Wish| match (known.position(&theirs.line.id), known.position(&seen.line.id)) {
-        (Some(from), Some(at)) => theirs_between(known, from, at).all(|line| wish.between.contains(&line.line.id)),
+        (Some(from), Some(at)) => wish.between == said_between(known, from, at),
         _ => false,
     };
     let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| theirs.line.facts[fact].value == wish.value && has_seen_all(theirs, wish));
     let now = values(finding).1;
     let is_another = |fact: usize| !now.is_some_and(|now| is_the_number(&seen.line.facts[fact], now));
-    let names_another = answer.facts.iter().any(|pointed| {
+    let names_another = || seen.reading().into_iter().flat_map(|answer| &answer.facts).any(|pointed| {
         let is_a_value = matches!(pointed.is, Is::Total | Is::Unit | Is::Limit) && pointed.when == Use::Now;
         is_a_value && pointed.topic.as_ref().is_some_and(|topic| finding.is_about(topic)) && is_another(pointed.fact)
     });
-    seen.counts() && answer.act != Act::Refuse && answer.yes_to.iter().any(|at| is_it(&seen.wishes[*at])) && !names_another
+    seen.counts() && seen.yes.wishes.iter().any(|wish| wish.is_agreed && is_it(wish)) && !names_another()
 }
 
 /// What they have said between line `from` and line `at`.
 fn theirs_between(known: &Known, from: usize, at: usize) -> impl Iterator<Item = &Seen> {
     known.lines.get(from + 1..at).into_iter().flatten().filter(|seen| seen.is_spoken() && seen.line.side == Side::Them)
+}
+
+/// The same as a hash: which lines, and their words.
+fn said_between(known: &Known, from: usize, at: usize) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    theirs_between(known, from, at).for_each(|seen| (&seen.line.id, &seen.line.shown.text).hash(&mut hasher));
+    hasher.finish()
 }
 
 /// Our lines that may be an answer to what stands before line `at`.
@@ -358,9 +366,9 @@ pub(crate) fn wishes(known: &Known, at: usize, only_asked: &'static str) -> Vec<
         None => theirs.is_asked(&theirs.places[fact], false) || theirs.holds_a_question() || (matches!(theirs.look, Looked::Waiting | Looked::Slow) && theirs.holds(List::AsksFor)),
     };
     let of_line = |(from, theirs): (usize, &Seen)| -> Vec<Wish> {
-        let between: Vec<String> = theirs_between(known, from, at).map(|line| line.line.id.clone()).collect();
+        let between = said_between(known, from, at);
         let wanted = theirs.numbers().filter(|(fact, _)| !theirs.places[*fact].is_empty() && asked(theirs, *fact));
-        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: fact.value.clone(), text: theirs.written(&theirs.places[at]), between: between.clone() }).collect()
+        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: fact.value.clone(), text: theirs.written(&theirs.places[at]), between, is_agreed: false }).collect()
     };
     let mut wishes: Vec<Wish> = before.into_iter().rev().filter(|(_, line)| line.line.side == Side::Them).flat_map(of_line).collect();
     // The newest ones are what our line answers.
@@ -384,10 +392,10 @@ pub(crate) fn may_answer(known: &Known, at: usize, wishes: &[Wish]) -> bool {
 }
 
 /// Between line `from` and line `at` they have named another value for the thing that this number is about. A yes is one to the newest, and
-/// no card about the older one would come.
+/// no card about the older one would come. A value that they refuse is none: "5,000 is too much for me".
 fn has_a_newer_wish(known: &Known, from: usize, fact: usize, at: usize) -> bool {
     let values = |seen: &Seen| -> Vec<(usize, String)> {
-        let is_a_value = |pointed: &&Pointed| pointed.when == Use::Now && matches!(pointed.is, Is::Total | Is::Unit);
+        let is_a_value = |pointed: &&Pointed| pointed.when == Use::Now && matches!(pointed.is, Is::Total | Is::Unit) && pointed.stance != Some(Stance::Against);
         let read = seen.answer().into_iter().flat_map(|answer| answer.facts.iter().filter(is_a_value));
         read.filter_map(|pointed| Some((pointed.fact, pointed.topic.clone()?))).collect()
     };

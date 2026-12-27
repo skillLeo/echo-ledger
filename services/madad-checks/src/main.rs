@@ -90,6 +90,7 @@ impl Call {
             }
             _ => Vec::new(),
         };
+        looks.extend(self.checks.ask_again());
         let mut told: Vec<Value> = out.iter().map(|out: &Out| serde_json::to_value(out).ok()).collect::<Option<_>>()?;
         for id in looks {
             let Some(asked) = self.checks.question(&id) else { continue };

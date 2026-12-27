@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use madad_core::key_facts::said_numbers;
 use madad_core::text::{is_mark, tokens};
@@ -25,6 +26,8 @@ pub struct LookId {
     pub pick: u32,
     /// Asked once more, because the pack of the file came after the line: the first time the model knew no topic of the file.
     pub again: bool,
+    /// The hash of the wishes in it, and of what had been said behind them by then. Our line can be asked about once more, see `Checks::ask_again`.
+    pub wishes: u64,
 }
 
 /// The hash comes from what somebody said, so it is not printed.
@@ -169,8 +172,59 @@ pub(crate) struct Wish {
     /// Their line may be heard again and say something else: then nobody has agreed to that.
     pub value: Option<Value>,
     pub text: String,
-    /// The ids of what they had said between it and our line by then: all that the answer has seen.
-    pub between: Vec<String>,
+    /// What they had said between it and our line by then, as a hash: all that the answer has seen.
+    pub between: u64,
+    /// The first look has read our line as a yes to it.
+    pub is_agreed: bool,
+}
+
+impl Wish {
+    /// The same number, and nothing else stands behind it.
+    pub fn is_same(&self, other: &Wish) -> bool {
+        (&self.fact_id, &self.value, self.between) == (&other.fact_id, &other.value, other.between)
+    }
+}
+
+/// What our line may be a yes to. The line can be asked about once more because of it, when more is known of what stands before it. Then only this
+/// changes: everything else in the answer belongs to the words of the line, and they are the same.
+#[derive(Default)]
+pub(crate) struct OurYes {
+    /// Every wish that the first look was given with this line, each once, as it stood the last time.
+    pub wishes: Vec<Wish>,
+    /// So many at the end of them are in the newest question.
+    in_question: usize,
+    /// They are asked about, and the line itself has been read before.
+    pub is_asked_again: bool,
+}
+
+impl OurYes {
+    pub fn in_question(&self) -> &[Wish] {
+        &self.wishes[self.wishes.len() - self.in_question..]
+    }
+
+    /// `is_open`: nobody has answered the last question yet. The new one stands in its place, so it holds the same wishes and these.
+    pub fn ask(&mut self, new: Vec<Wish>, is_open: bool) {
+        let open = if is_open { self.wishes.split_off(self.wishes.len() - self.in_question) } else { Vec::new() };
+        let is_old = |wish: &Wish| new.iter().any(|new| new.fact_id == wish.fact_id);
+        self.wishes.retain(|wish| !is_old(wish));
+        let before = self.wishes.len();
+        self.wishes.extend(open.into_iter().filter(|wish| !is_old(wish)));
+        self.wishes.extend(new);
+        self.in_question = self.wishes.len() - before;
+    }
+
+    /// `yes_to`: their places in the question.
+    pub fn answered(&mut self, yes_to: &[usize]) {
+        let first = self.wishes.len() - self.in_question;
+        self.wishes[first..].iter_mut().enumerate().for_each(|(at, wish)| wish.is_agreed = yes_to.contains(&at));
+    }
+
+    /// It tells one question about the line from the next.
+    pub fn hash(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.in_question().iter().for_each(|wish| (&wish.fact_id, wish.value.as_ref().map(ToString::to_string), wish.between).hash(&mut hasher));
+        hasher.finish()
+    }
 }
 
 /// The id of a wish in the question and in its answer.
@@ -202,7 +256,7 @@ pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
             in_this_call: changed.chain(new).collect(),
             lines,
             line: NewLine { side: seen.line.side, lang: seen.lang.into(), text: seen.line.shown.text.clone(), facts: facts.collect() },
-            wishes: seen.wishes.iter().enumerate().map(|(at, wish)| AskedWish { w: wish_id(at), text: wish.text.clone() }).collect(),
+            wishes: seen.yes.in_question().iter().enumerate().map(|(at, wish)| AskedWish { w: wish_id(at), text: wish.text.clone() }).collect(),
         },
     })
 }
@@ -267,8 +321,6 @@ pub(crate) struct Answer {
     pub includes: Vec<String>,
     /// Topics whose thing was promised and is still to come, by what the line says.
     pub open: Vec<String>,
-    /// The wishes of its line that our user agrees to with it: their places in `Seen::wishes`.
-    pub yes_to: Vec<usize>,
     /// They wait for an answer from our user.
     pub asks_me: bool,
 }
@@ -299,6 +351,8 @@ pub(crate) struct NewTopic {
 pub(crate) struct Fitting {
     pub answer: Answer,
     pub new_topics: Vec<NewTopic>,
+    /// The wishes in its question that our user agrees to with the line: their places there. With a refusal it is none.
+    pub yes_to: Vec<usize>,
 }
 
 /// `None`: it names a fact, a topic or a word it was not given, says one fact twice, or a field has another type.
@@ -343,10 +397,11 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
         facts,
         includes: topics(answer, "includes")?,
         open: topics(answer, "open")?,
-        yes_to: wishes(answer, seen)?,
         asks_me: answer.get("asks_me") == Some(&Value::Bool(true)),
     };
-    (is_flag && is_source).then_some(Fitting { answer, new_topics })
+    let yes_to = wishes(look.0.as_object()?, seen)?;
+    let yes_to = if answer.act == Act::Refuse { Vec::new() } else { yes_to };
+    (is_flag && is_source).then_some(Fitting { answer, new_topics, yes_to })
 }
 
 /// A list that is missing is empty; anything else in its place is a lie.
@@ -356,7 +411,7 @@ fn list<'a>(part: &'a Map<String, Value>, field: &str) -> Option<&'a [Value]> {
 
 /// `None`: one that it was not given.
 fn wishes(answer: &Map<String, Value>, seen: &Seen) -> Option<Vec<usize>> {
-    let place = |id: &Value| (0..seen.wishes.len()).find(|at| id.as_str() == Some(wish_id(*at).as_str()));
+    let place = |id: &Value| (0..seen.yes.in_question().len()).find(|at| id.as_str() == Some(wish_id(*at).as_str()));
     list(answer, "yes_to")?.iter().map(place).collect()
 }
 
@@ -401,7 +456,7 @@ impl Fitting {
     pub fn bytes(&self) -> usize {
         let names = |names: &[String]| names.iter().map(|name| size_of::<String>() + name.len()).sum::<usize>();
         let facts = self.answer.facts.iter().map(|fact| size_of::<Pointed>() + fact.topic.as_ref().map_or(0, String::len) + names(&fact.covers));
-        size_of::<Self>() + facts.sum::<usize>() + names(&self.answer.includes) + names(&self.answer.open) + self.answer.yes_to.len() * size_of::<usize>()
+        size_of::<Self>() + facts.sum::<usize>() + names(&self.answer.includes) + names(&self.answer.open) + self.yes_to.len() * size_of::<usize>()
     }
 
     /// The answer with the ids of this call in place of the keys. A topic without a name counts as none.

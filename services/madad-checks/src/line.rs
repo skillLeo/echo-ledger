@@ -10,7 +10,7 @@ use madad_record::record::{Fact, Line, Proof, Side, State};
 use serde_json::Value;
 
 use crate::days::EXPLAINED_LATER;
-use crate::look::{Act, Answer, Looked, Stance, Use, Wish};
+use crate::look::{Act, Answer, Looked, OurYes, Stance, Use};
 use crate::said::Said;
 use crate::soft_yes::NoDay;
 use crate::value::{self, is_day, is_number};
@@ -29,8 +29,8 @@ pub(crate) struct Seen {
     /// Of its text and the values of its facts. A question to the first look belongs to these words, whatever the states are.
     pub hash: u64,
     pub look: Looked,
-    /// What they had asked for when the first look was asked about this line of ours.
-    pub wishes: Vec<Wish>,
+    /// What they had asked for when the first look was asked about this line of ours, and what it said to that.
+    pub yes: OurYes,
     /// The pack of its file came later, so the first look sees it once more.
     pub again: bool,
     /// The answer of the first look came when the line had gone the way without it already.
@@ -150,7 +150,7 @@ impl Seen {
             words,
             line,
             look: Looked::NotAsked,
-            wishes: Vec::new(),
+            yes: OurYes::default(),
             again: false,
             is_late: false,
             closed: Vec::new(),

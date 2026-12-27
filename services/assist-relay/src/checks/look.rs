@@ -2,7 +2,7 @@
 //! request, its clock and what it cost. What is asked about a line, and what an answer is worth, `madad-checks` decides.
 //!
 //! How a call uses it:
-//! 1. `Checks::line` says `Step::Look(id)`: [`Looks::ask`].
+//! 1. `Checks::line` says `Step::Look(id)`, or `Checks::ask_again` names a line, after everything the checks were told: [`Looks::ask`].
 //! 2. [`Looks::next`] waits for the next answer, or for the word why there is none; [`Answered::tell`] gives it to the checks.
 //! 3. After everything the checks were told: [`Looks::keep_needed`] stops the questions nobody needs any more.
 //! 4. The checks were switched off, or are not wanted now: [`Looks::stop`]. The call is over: drop it.
