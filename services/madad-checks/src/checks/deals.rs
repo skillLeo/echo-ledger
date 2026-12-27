@@ -213,13 +213,14 @@ impl<'a> Price<'a> {
         all.is_some_and(|all| is_it(&all))
     }
 
-    /// "Another agency takes 4,000". In "the market is slow, can't you give it to us for 9,000?" they offer it themselves, and the word
-    /// stands in another part of the sentence.
+    /// "Another agency takes 4,000", "another agency came to us, 4,000 for the website". In "the market is slow, can't you give it to us for
+    /// 9,000?" they ask our user for it, and the word stands in another part of the sentence.
     fn is_somebody_elses(&self, act: Act) -> bool {
         let seen = self.case.seen;
         let clause = seen.clause(&seen.places[self.number.fact]);
         let is_here = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
-        quiet::is_elsewhere(seen) && (act != Act::Offer || is_here())
+        let is_asked_of_us = || act == Act::Offer && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
+        quiet::is_elsewhere(seen) && (!is_asked_of_us() || is_here())
     }
 
     // ---- check 2
@@ -235,7 +236,10 @@ impl<'a> Price<'a> {
         let has_card = open.is_some();
         let earlier = self.earlier(found);
         let Some((before, proof)) = open.or_else(|| earlier.as_ref().map(|earlier| (earlier.value.clone(), earlier.proof.clone()))) else { return false };
-        let Some(stands) = value::stands(known, &before, &self.number.value) else {
+        // "A box is 35", "so the two boxes are 65": the price of one and the price of several.
+        let is_of_one = |value: &Worth| value.per.as_deref() == Some(said::PIECE);
+        let is_one_and_several = is_of_one(&before) != is_of_one(&self.number.value);
+        let Some(stands) = value::stands(known, &before, &self.number.value).filter(|_| !is_one_and_several) else {
             found.kept_quiet.push("not_to_be_compared");
             return false;
         };
@@ -250,6 +254,12 @@ impl<'a> Price<'a> {
         // About money people bargain. Another day, time or count comes without a word, and that is what our user has to see.
         let is_money = matches!(self.number.topic.kind, TopicKind::Price | TopicKind::Payment);
         if found.stays_quiet("maybe_bargaining", is_good.is_none() && (matches!(act, Act::Question | Act::Condition) || (act == Act::Offer && is_money))) {
+            return false;
+        }
+        // "It can be on the 18th." · "Or we do it on the 20th.": they look for a day together.
+        let clause = seen.clause(&seen.places[self.number.fact]);
+        let is_a_choice = || words::places(&[List::Or], &seen.words, seen.lang).any(|or| clause.contains(&or.start) && or.end <= seen.places[self.number.fact].start);
+        if found.stays_quiet("this_or_that", is_a_choice()) {
             return false;
         }
         if found.stays_quiet("corrects_himself", !has_card && earlier.is_some_and(|earlier| self.is_corrected(earlier.at))) {

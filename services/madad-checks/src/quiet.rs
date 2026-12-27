@@ -5,6 +5,7 @@
 //! is closed, also with "not important", only a value still farther away from the deal is worth another one. And a value is no
 //! news while it is only asked for: our user is about to answer, and his yes makes it one.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use madad_core::text::Token;
@@ -291,15 +292,43 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
 
 /// Our line says yes to the value of this card: in the words of our lists, or as the first look has read it.
 pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    seen.line.side == Side::Me && (is_our_yes(known, seen, finding) || is_read_as_a_yes(seen, finding))
+    seen.line.side == Side::Me && (is_our_yes(known, seen, finding) || is_read_as_a_yes(known, seen, finding))
 }
 
 /// "Consider it done", «ولا يهمك، بمشيها هيك», "نہیں یار ناراض کیوں، کر دیں": no list holds every yes, so what the first look calls one
-/// is one. Not when it names another number, asks at its end, or waits for something.
-fn is_read_as_a_yes(seen: &Seen, finding: &Finding) -> bool {
+/// is one. Not when it names another number, asks at its end, waits for something, or may be the answer to something else.
+fn is_read_as_a_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let is_read = matches!(seen.act(), Some((Act::Accept, Use::Now)));
     let asks = seen.sentences.last().is_some_and(Sentence::has_question_mark);
-    is_read && !asks && seen.words.len() > 1 && seen.counts() && names_no_other(seen, finding) && ![List::Hesitates, List::Condition].iter().any(|list| seen.holds(*list))
+    is_read && !asks && seen.words.len() > 1 && seen.counts() && names_no_other(seen, finding) && ![List::Hesitates, List::Condition].iter().any(|list| seen.holds(*list)) && is_about_it(known, seen, finding)
+}
+
+/// Whether our line answers this number. A yes that only a model has read says yes to something, and nobody knows to what: "Can the
+/// website be 4,000? And please send me the contract." · "Sure, I will send it tonight." So it has to name the thing or its number, or
+/// they said nothing behind the number that it may answer. A reason is nothing to answer: "Could we load on the 31st? It's a Thursday."
+fn is_about_it(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    let named = known.named(seen);
+    if seen.numbers().next().is_some() || named.iter().any(|named| finding.is_about(&named.topic.id)) {
+        return true;
+    }
+    let Some((asked, fact)) = finding.fact_id.as_deref().and_then(|id| known.fact(id)) else { return false };
+    let between = known.lines.iter().skip_while(|line| line.line.id != asked.line.id).skip(1).take_while(|line| line.line.id != seen.line.id);
+    let is_silent = between.filter(|line| line.is_spoken()).all(|line| line.line.side == Side::Me);
+    named.is_empty() && is_silent && !asks_more_behind(asked, asked.places[fact].start, seen)
+}
+
+/// Behind the sentence of this word they ask for something else too: with a question, with a word like "please" or "can", or our answer
+/// takes up a word of it ("… the contract by email." · "Sure, I will send the contract tonight.").
+fn asks_more_behind(asked: &Seen, number: usize, answer: &Seen) -> bool {
+    const SMALL: [List; 11] = [List::Plain, List::Links, List::Filler, List::WithYes, List::BesideAYes, List::BesideOurYes, List::OurYes, List::YesWeak, List::YesStrong, List::YesToAWish, List::CallsYou];
+    let Some(from) = asked.sentence_of(number).map(|sentence| sentence.words.end) else { return true };
+    let is_a_question = asked.sentences.iter().any(|sentence| sentence.words.start >= from && sentence.has_question_mark());
+    let asks_for = words::places(&[List::AsksFor], &asked.words, asked.lang).any(|at| at.start >= from);
+    // A number or a day that both say is the value they talk about.
+    let small = |seen: &Seen| words::marks(seen.words.len(), words::places(&SMALL, &seen.words, seen.lang).chain(seen.places.iter().filter(|place| !place.is_empty()).cloned()));
+    let (theirs, ours) = (small(asked), small(answer));
+    let said: HashSet<&str> = (from..asked.words.len()).filter(|at| !theirs[*at]).map(|at| asked.words[at].word.as_str()).collect();
+    is_a_question || asks_for || answer.words.iter().zip(&ours).any(|(word, is_small)| !is_small && said.contains(word.word.as_str()))
 }
 
 /// Whether this line of ours may be the yes to a value that they only asked for a moment ago, and our lists cannot say it: then the

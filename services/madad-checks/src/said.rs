@@ -58,7 +58,7 @@ struct Open<'a> {
 }
 
 /// "Per" of a price for one of many.
-const PIECE: &str = "piece";
+pub(crate) const PIECE: &str = "piece";
 
 /// The rules of `unclear`.
 const UNCLEAR: [&str; 3] = ["range", "roughly", "two_meanings"];
@@ -157,6 +157,9 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
     let has_a_piece = || known.deal(topic, at).map_or(topic.kind == TopicKind::Price, |deal| deal.value.per.as_deref() == Some(PIECE));
     matches!(pointed.is, Is::Total | Is::Limit) || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
 }
+
+/// So many words may stand between "send" and what is sent: "send you the 2,000".
+const SENT_WITHIN: usize = 2;
 
 /// "Two trips are 3,800, 1,900 a trip as always": the agreed price stands beside it as the price of one, so this is what several cost.
 fn is_a_sum(known: &Known, at: usize, pointed: &Pointed, topic: &Topic) -> bool {
@@ -321,18 +324,22 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     };
     // "5,000 riyals, 50 percent now and the rest on Thursday": they only say how they pay it. With "is too much" behind it they say no yes.
     let (is_agreed, shares) = (LazyCell::new(is_agreed), LazyCell::new(|| if seen.holds(List::Rejected) || seen.holds(List::RefusedBehind) { vec![false; seen.words.len()] } else { seen.shares_of(at) }));
-    // "I'm putting in the second day at 2,700 and sending the order up": an offer of all of it, and something else is sent.
-    let sends_it = |list: List| list != List::Sends || !seen.act().is_some_and(|(act, _)| matches!(act, Act::Offer | Act::Accept));
+    // "I'm putting in the second day at 2,700 and sending the order up": an offer of all of it, and something else is sent. "I can send
+    // 2,000 today" sends the money, whatever the first look makes of the line: the word stands right before the number, in Urdu behind it.
+    let is_offered = seen.act().is_some_and(|(act, _)| matches!(act, Act::Offer | Act::Accept));
+    let is_beside = |word: &Range<usize>| (word.end <= place.start && place.start - word.end <= SENT_WITHIN) || (seen.lang == "ur" && word.start == place.end);
+    let sends_it = |list: List, word: &Range<usize>| list != List::Sends || !is_offered || is_beside(word);
     let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && *is_agreed && ((list == List::Part && is_of_a_percent(word)) || shares[word.start]);
     // The first look has called the number the whole value. A word takes that back only in the same part of the sentence: "I put six
     // thousand on it, you just sign it and send it back" sends no money.
-    let clause = seen.clause(place);
+    // "Give us a discount on the website, 1,000 riyals": a part that holds nothing but the number belongs to the words around it.
+    let clause = Some(seen.clause(place)).filter(|clause| clause != place).or_else(|| seen.sentence_of(place.start).map(|sentence| sentence.words.clone())).unwrap_or_default();
     let is_here = |at: &Range<usize>| seen.answer().is_none() || (clause.start <= at.start && at.end <= clause.end);
     // How it is paid in parts may stand anywhere in the line. That something is sent ("I'll send it. And do the website for 4,000")
     // may be about anything, so it has to stand beside the number.
     let sent = LazyCell::new(|| words::marks(seen.words.len(), words::places(&[List::Sends], &seen.words, seen.lang)));
     let is_of_parts = |list: List, at: &Range<usize>| list == List::Part && !sent[at.clone()].contains(&true);
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list) && (is_of_parts(list, at) || is_here(at)) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list, at) && (is_of_parts(list, at) || is_here(at)) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [
         ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),
@@ -412,7 +419,8 @@ pub(crate) fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -
         let names_a_time = |name: &Range<usize>| said.per.as_deref().is_some_and(|per| seen.words[name.clone()].iter().any(|word| time(per).contains(&word.word.as_str())));
         let is_beside = |name: &Range<usize>| name.start < place.end && place.start <= name.end + 1 && names_a_time(name);
         let is_its_name = || known.named(seen).iter().any(|named| named.topic.id == topic.id && is_beside(&named.words));
-        let said = if said.per.is_some() && is_its_name() { Worth { per: None, ..said } } else { said };
+        let has_a_time = || deal.or_else(|| known.said_before(topic, at)).is_some_and(|like| like.per.is_some());
+        let said = if said.per.is_some() && !has_a_time() && is_its_name() { Worth { per: None, ..said } } else { said };
         return Some(Worth { unit: said.unit.as_deref().map(|unit| known.money(unit).to_string()), ..said });
     }
     if fact.kind == "date" {
