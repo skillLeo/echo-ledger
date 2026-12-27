@@ -15,6 +15,7 @@ use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
+use App\Services\Madad\KeyFacts\Reader;
 use App\Stt\WordAlign;
 
 /**
@@ -239,6 +240,19 @@ final class BothEars
         $word = $this->mine[$at ?? 0] ?? ['from' => 0, 'to' => 0];
 
         return [$word['from'], $word['to']];
+    }
+
+    /**
+     * The months that only the second one heard and that can be another word too: "March", "May". They are in no doubt.
+     *
+     * @return list<Fact>
+     */
+    public function monthsOfSecond(): array
+    {
+        $months = static fn (Line $line): array => array_filter((new Reader($line->text, $line->lang()))->factsAndWeak()[1], static fn (Fact $fact): bool => $fact->kind === 'month');
+        $mine = array_map(static fn (Fact $fact): string => (string) $fact->value, $months($this->line));
+
+        return array_values(array_filter($months($this->other), static fn (Fact $fact): bool => ! in_array((string) $fact->value, $mine, true)));
     }
 
     /** The sentence of the second one that holds [$fact]. */

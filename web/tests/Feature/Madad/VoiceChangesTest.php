@@ -750,3 +750,44 @@ it('shows an hour that a new line has no place for', function (): void {
         expect(implode(' ', voiceSaid($message, ['p0' => $typed])->left))->toContain('at five');
     }
 });
+
+it('shows what the second one heard of a change that nobody asks about any more', function (string $first, string $second, array $points, string $shown): void {
+    $message = voiceHeard($first, $points, $second);
+    expect(implode(' ', voiceSaid($message, ['p0' => SaidChanges::STAYS])->left))->toContain($shown);
+})->with([
+    'a price that hung on the day' => ['If you go live on 18 January, I pay 4,500.', 'If you go live on 18 January, I pay 4,800.', [voicePoint('2', 'go live on 18 January'), voicePoint('0', 'I pay 4,500', needs: [0])], '4,800'],
+    'a share that hung on the day' => ['If you go live on 18 January, the first payment is 40%.', 'If you go live on 18 January, the first payment is 14%.', [voicePoint('2', 'go live on 18 January'), voicePoint('1', 'the first payment is 40%', needs: [0])], '14%'],
+    'in Arabic' => ['إذا كان الإطلاق يوم 18 يناير، أدفع 4500.', 'إذا كان الإطلاق يوم 18 يناير، أدفع 4800.', [voicePoint('2', 'الإطلاق يوم 18 يناير'), voicePoint('0', 'أدفع 4500', needs: [0])], '4800'],
+    'in Urdu' => ['اگر لانچ 18 جنوری کو ہو تو میں 4500 دوں گا۔', 'اگر لانچ 18 جنوری کو ہو تو میں 4800 دوں گا۔', [voicePoint('2', 'لانچ 18 جنوری کو'), voicePoint('0', 'میں 4500 دوں گا', needs: [0])], '4800'],
+    'in Latin letters' => ['Agar launch 18 January ko ho to main 4,500 dunga.', 'Agar launch 18 January ko ho to main 4,800 dunga.', [voicePoint('2', 'launch 18 January ko'), voicePoint('0', 'main 4,500 dunga', needs: [0])], '4,800'],
+    'a thing that he only agrees to' => ['The price should be 4,500 and I agree Khalid sends 3 designs.', 'The price should be 4,500 and I agree Khalid sends 8 designs.', [voicePoint('0', 'The price should be 4,500'), voicePoint('', 'sends 3 designs', 'add', group: 'tasks', who: 'khalid')], '8 designs'],
+]);
+
+it('shows a month that only the second one heard, also one that can be another word', function (string $first, string $second, string $words, string $shown): void {
+    $message = voiceHeard($first, [voicePoint('2', $words)], $second);
+    $said = voiceSaid($message);
+    expect($said->asks)->toHaveCount(1);
+    foreach ([[], ['p0' => SaidChanges::STAYS], ...array_map(static fn (array $typed): array => ['p0' => $typed], array_column($said->asks[0]->choices, 'typed'))] as $answers) {
+        expect(voiceSaid($message, $answers)->left)->toContain($shown);
+    }
+})->with([
+    'no month in the first' => ['Launch 18 January ko ho. Photos jaldi aayengi.', 'Launch 18 January ko ho. Photos March mein aayengi.', 'Launch 18 January ko ho', 'Photos March mein aayengi.'],
+    'another month, and another day before it' => ['Launch 20 January ko ho. Photos February mein aayengi.', 'Launch Monday 18 ko ho. Photos March mein aayengi.', 'Launch 20 January ko ho', 'Photos March mein aayengi.'],
+    'in English' => ['Go live on 14 January. No, on February.', 'Go live on Monday the 18th. No, on March.', 'Go live on 14 January', 'No, on March.'],
+]);
+
+it('puts no day on a button when he goes on to a weekday with its date: that is one day, and not two', function (string $first, string $words, array $buttons): void {
+    $message = voiceHeard($first, [voicePoint('2', $words)]);
+    $said = voiceSaid($message);
+    expect(array_column(array_column($said->asks[0]->choices, 'typed'), 'date'))->toBe($buttons)->and($said->asks[0]->said)->toBe($first);
+    foreach ([SaidChanges::STAYS, ['date' => '2027-01-20']] as $answer) {
+        expect($buttons !== [] || in_array($first, voiceSaid($message, ['p0' => $answer])->left, true))->toBeTrue();
+    }
+})->with([
+    'a day that does not exist' => ['Go live on 20 January, no wait, Friday the 18th.', 'Go live on 20 January', []],
+    'the same date with another weekday' => ['Go live on 18 January, no wait, Friday the 18th.', 'Go live on 18 January', []],
+    'in Arabic' => ['الإطلاق يوم 18 يناير، لا، يوم الجمعة 18 يناير.', 'الإطلاق يوم 18 يناير', []],
+    'in Urdu' => ['لانچ 18 جنوری کو ہو، نہیں، جمعہ 18 جنوری کو۔', 'لانچ 18 جنوری کو', []],
+    'in Latin letters' => ['Launch 18 January ko ho, nahi, jumma 18 January ko.', 'Launch 18 January ko', []],
+    'the same day again' => ['Go live on 18 January, so on Monday the 18th.', 'Go live on 18 January', ['2027-01-18']],
+]);

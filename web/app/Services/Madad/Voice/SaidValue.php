@@ -229,9 +229,13 @@ final class SaidValue
         $each = array_map(static fn (Span $place): array => $read($place->text()), array_values($said));
         $free = array_values(array_filter($free, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)));
         $isInside = array_filter($each) !== [] || self::factsAt($line, $places, [...self::DAYS, 'duration']) !== [];
-        $beside = $isInside ? array_map(static fn (Fact $fact): string => $fact->text, $free) : self::together($line, $free);
+        [$alone, $pairs] = $isInside ? self::apart($line, $free) : [self::together($line, $free), []];
+        // "20 January, no wait, Friday the 18th": he gives a whole other day, or one that does not exist. He writes it.
+        if (array_any($pairs, static fn (string $words): bool => array_diff($read($words) ?: [''], ...$each) !== [])) {
+            return [[], true, false];
+        }
 
-        $each = array_values(array_filter([...$each, ...array_map($read, $beside)]));
+        $each = array_values(array_filter([...$each, ...array_map($read, $alone)]));
 
         return [array_values(array_unique(array_merge([], ...$each))), $isInside, $isClear];
     }
@@ -284,6 +288,30 @@ final class SaidValue
         }
 
         return $words;
+    }
+
+    /**
+     * The words of each day, and apart from them those of a weekday with its date: "Friday the 18th" is one day, and none when
+     * the 18th is a Monday.
+     *
+     * @param  list<Fact>  $days
+     * @return array{0: list<string>, 1: list<string>}
+     */
+    private static function apart(Line $line, array $days): array
+    {
+        $alone = $pairs = [];
+        for ($n = 0; $n < count($days); $n++) {
+            [$one, $next] = [$days[$n], $days[$n + 1] ?? null];
+            $between = $next === null ? '' : mb_substr($line->text, $one->end, max(0, $next->start - $one->end), 'UTF-8');
+            if ($next !== null && ($one->kind === 'weekday') !== ($next->kind === 'weekday') && preg_match('/^[\s,،]*(\p{L}+[\s,،]+)?$/u', $between) === 1) {
+                $pairs[] = (new Span($line, $one->start, $next->end))->text();
+                $n++;
+            } else {
+                $alone[] = $one->text;
+            }
+        }
+
+        return [$alone, $pairs];
     }
 
     /** @return array{0: list<string>, 1: bool} "five" is five in the morning or in the afternoon, "five in the afternoon" is one of them */

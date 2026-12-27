@@ -815,12 +815,19 @@ final class SaidChanges
         $this->left = [...$this->left, ...array_values(array_filter($pieces, static fn (string $piece): bool => $piece !== ''))];
     }
 
-    /** @param  Wish  $wish */
+    /**
+     * Nobody asks about this one: his sentence is shown, and what the second one heard there with another number, day or "not".
+     *
+     * @param  Wish  $wish
+     */
     private function leave(int $n, array $wish): void
     {
         $this->gone[$n] = true;
         foreach ($wish['places'] as $place) {
-            $this->left[] = $place->sentence(PHP_INT_MAX)->text();
+            $this->show([$place->sentence(PHP_INT_MAX)->text()]);
+        }
+        foreach (array_filter([...$wish['places'], $wish['about']]) as $place) {
+            $this->show([$this->ears->doubtsAt($place) === [] ? '' : (string) $this->ears->sentenceBeside($place->sentence(PHP_INT_MAX))?->text()]);
         }
     }
 
@@ -865,6 +872,7 @@ final class SaidChanges
                 $this->left[] = $this->ears->sentenceOfSecond($fact)->text();
             }
         }
+        $this->show(array_map(fn (Fact $month): string => $this->ears->sentenceOfSecond($month)->text(), $this->ears->monthsOfSecond()));
         $this->question = $isOnlyAsked ? implode(' ', $questions) : '';
         $this->show($isOnlyAsked ? [] : $questions);
         // In the order he said it. What only the second one heard stands at the end.
