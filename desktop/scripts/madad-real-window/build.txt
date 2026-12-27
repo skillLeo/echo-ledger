@@ -1,4 +1,1 @@
-ci/madad-83
-only: none
-calls: clean
-minutes: 60
+ci/madad-39
