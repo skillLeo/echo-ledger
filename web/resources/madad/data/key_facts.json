@@ -21354,6 +21354,45 @@
     ]
    ],
    "note": "in the dollar, and half of it upfront: that is a half of the payment"
+  },
+  {
+   "id": "R1622",
+   "lang": "ar",
+   "text": "ينزل يوم twenty seventh of January",
+   "facts": [
+    [
+     "date",
+     "27-1",
+     null
+    ]
+   ],
+   "note": "twenty seventh is one day, not the 20th and the 7th of January"
+  },
+  {
+   "id": "R1623",
+   "lang": "ar",
+   "text": "التسليم يوم twenty first",
+   "facts": [
+    [
+     "date",
+     "21",
+     null
+    ]
+   ],
+   "note": "twenty first is one day"
+  },
+  {
+   "id": "R1624",
+   "lang": "ar",
+   "text": "التسليم تاريخ twenty five January",
+   "facts": [
+    [
+     "date",
+     "25-1",
+     null
+    ]
+   ],
+   "note": "a plain number behind the word for the day stays"
   }
  ],
  "compare": [
