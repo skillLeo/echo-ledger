@@ -128,6 +128,8 @@ struct Entry {
     /// Ear 1's own number of it.
     ear_line: u64,
     phase: Phase,
+    /// When its words came, on the steady clock, if a break held them up until it had to be settled already. Else 0.
+    held_up: u64,
     /// The highest number a fact of this line has had.
     highest: u32,
     /// Where each word of `heard.text` is in the recording, and how sure ear 1 was of it.
@@ -439,6 +441,13 @@ impl Keeper {
     fn passed(&self, place: u64) -> u64 {
         let waited: u64 = self.pauses.iter().filter(|(at, _)| *at >= place).map(|(_, ms)| *ms).sum();
         self.now.steady_ms.saturating_sub(self.now.rec_ms.saturating_sub(place) + waited)
+    }
+
+    /// The steady clock at the end of a line, from which its times count. Words that a break held up count from the moment in which they
+    /// came: the other ear hears them like any others, and until then no price among them is sure.
+    fn ended(&self, i: usize) -> u64 {
+        let entry = &self.lines[i];
+        self.passed(entry.line.end_ms.unwrap_or(self.at_ms)).max(entry.held_up)
     }
 
     fn send<T: Serialize>(&mut self, kind: &'static str, data: &T) {
@@ -754,7 +763,10 @@ mod tests {
             call.stands = stands;
             call.put(at, "settled", settled());
             assert_eq!(call.newest("line.settled")["line"]["id"], "them-1");
-            assert!(!call.kinds(0).contains(&"fact.checking"), "{first} first: no ear opens a doubt {SLEEP} ms after the end of a line");
+            assert_eq!(call.keeper.passed(2_000), START + 2_000, "{first} first: it ended before the sleep");
+            // Its words came only after the sleep: then two ears hear them like any others, and the one that heard 50% is not passed over.
+            let is_late = first != "settled";
+            assert_eq!(call.kinds(0).contains(&"fact.checking"), is_late, "{first} first: a doubt {SLEEP} ms after the end of a line whose words were there before");
         }
     }
 

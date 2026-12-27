@@ -22,6 +22,51 @@
    "english"
   ]
  },
+ "perhaps_another": {
+  "about": "words that an engine writes in the same way for two things, so what stands beside them is never clear, or is no fact. `to`: 'quarter to 6' is 5:45, and in other letters 'quarter two, 6'. `after`: 'after tomorrow' is the day after tomorrow, or any later one. `seventy`: 70 and 77 are one sound for an engine. `delay`: written so, exactly, it is 'delay' and only right behind a price 'daily'. `most`: 'the most that' or 'more we do not'. `nor`: 'neither 550 nor 73,000', and 'is it not' where no number follows. `not`: موب, 'not', in English letters before an English word. `change`: 'change the booking', or 'not for the booking'. `coming`: 'the coming hour'; behind another word 'wale' is a person who does something",
+  "to": [
+   "to",
+   "ٹو",
+   "تو"
+  ],
+  "after": [
+   "after",
+   "آفٹر",
+   "افٹر",
+   "آفتر",
+   "افتر"
+  ],
+  "seventy": [
+   "ستر",
+   "70"
+  ],
+  "delay": [
+   "ڈیلے"
+  ],
+  "most": [
+   "أكثر",
+   "أقل",
+   "أقصى"
+  ],
+  "not": [
+   "move",
+   "mob",
+   "moub"
+  ],
+  "nor": [
+   "نہ",
+   "na"
+  ],
+  "coming": [
+   "آنے",
+   "aane",
+   "anay"
+  ],
+  "wale": [
+   "والے",
+   "wale"
+  ]
+ },
  "other_words": {
   "about": "ordinary words that would become a listed word when the letters are made equal. As they are written here they are another word: اسے is 'him' and اسی can be 80, منڈی the market and منڈے Monday, غداء lunch and غدا tomorrow, ماء water and ما not, الفن art and إلفن eleven. With a vowel sign only this very spelling counts (اِسی), without one the word in any vowel signs",
   "ar": [
@@ -1044,6 +1089,7 @@
     "فرست": 1,
     "ثيرد": 3,
     "فورث": 4,
+    "فورت": 4,
     "فيفث": 5,
     "ففث": 5,
     "سكسث": 6,
@@ -1135,6 +1181,10 @@
     "ساوزند",
     "تاوزاند",
     "بوينت"
+   ],
+   "english_and": [
+    "آند",
+    "أند"
    ],
    "english_beside": {
     "ون": 1,
@@ -1932,6 +1982,9 @@
     "پوینٹ",
     "ٹویل",
     "ٹوئل"
+   ],
+   "english_and": [
+    "اینڈ"
    ],
    "english_beside": {
     "ون": 1
@@ -6601,6 +6654,29 @@
    "ur": [
     "ہے نہ",
     "ہیں نہ",
+    "بلا لیں",
+    "بلا لو",
+    "بلا لیا",
+    "بلا لے",
+    "بلا لوں",
+    "بلا لیتے",
+    "بلا لیتا",
+    "بلا لیتی",
+    "بلا لینا",
+    "بلا لائیں",
+    "بلا کر",
+    "بلا کے",
+    "بلا رہا",
+    "بلا رہے",
+    "بلا رہی",
+    "بلا سکتا",
+    "بلا سکتے",
+    "بلا سکتی",
+    "بلا دیں",
+    "بلا دو",
+    "بلا دیا",
+    "بلا دے",
+    "بلا دینا",
     "بنا ہے",
     "بنا ہوا",
     "بنا تھا",
@@ -7675,6 +7751,8 @@
       "ملزم",
       "ملزمين",
       "مسؤول",
+      "مسؤولة",
+      "قبل",
       "مسؤولين",
       "مضمون",
       "مضمونة",
@@ -7686,6 +7764,9 @@
       "ملتزمين",
       "مستلم",
       "مستلمين",
+      "شغال",
+      "شغالة",
+      "شغالين",
       "صحيح",
       "صحيحة",
       "واضح",
@@ -7816,7 +7897,10 @@
       "ملتزم",
       "ملتزمين",
       "مستلم",
-      "مستلمين"
+      "مستلمين",
+      "شغال",
+      "شغالة",
+      "شغالين"
      ],
      "rough": true
     },
@@ -7951,7 +8035,10 @@
       "ملتزم",
       "ملتزمين",
       "مستلم",
-      "مستلمين"
+      "مستلمين",
+      "شغال",
+      "شغالة",
+      "شغالين"
      ],
      "apart": true
     },

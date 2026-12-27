@@ -21,6 +21,8 @@ pub struct Speaking {
     /// Ear 1's own number of it.
     ear_line: u64,
     start_ms: u64,
+    /// Where its last word so far ends, when ear 1 knows it.
+    until_ms: Option<u64>,
     /// Where the recording was when its last words came.
     heard_ms: u64,
     /// Its place in `lines`, from its first message on.
@@ -54,12 +56,16 @@ struct Ends {
     end_ms: u64,
     /// Words that still come do not change it: the contract gives a line 2 s after a pause.
     for_sure: bool,
+    /// Its words came while the captions come back. When they are on again, ear 1 hears it like any other line.
+    comes_back: bool,
 }
 
 /// The last line of a side that is over.
 pub struct Over {
     ear_line: u64,
     end_ms: u64,
+    /// Where the recording was when its last words came.
+    heard_ms: u64,
     /// It ended here. Ear 1 does not know that and may go on with all its words from the start of that line. `None`: ear 1 ended
     /// it, or took it back.
     skip: Option<Skip>,
@@ -109,6 +115,7 @@ impl Keeper {
             return;
         }
         speaking.said = fixed.iter().chain(&moving).cloned().collect();
+        speaking.until_ms = words.until_ms.map(|until| until.min(self.at_ms).max(speaking.start_ms + 1));
         speaking.heard_ms = self.at_ms.max(speaking.heard_ms);
         speaking.words.take(&fixed, &moving, now);
         if let Some(live) = words.translation {
@@ -119,7 +126,8 @@ impl Keeper {
         speaking.lang = words.lang.filter(|lang| is_lang(lang)).or(speaking.lang);
         speaking.dialect = words.dialect.or(speaking.dialect);
         speaking.speaker = words.speaker.filter(|name| is_speaker(name)).or(speaking.speaker);
-        speaking.ends = speaking.ends.filter(|ends| ends.for_sure);
+        // While the captions come back its words may come before the news that they are on.
+        speaking.ends = speaking.ends.filter(|ends| ends.for_sure).or_else(|| (!self.is_heard()).then(|| Ends { comes_back: true, ..self.ends(false) }));
         self.speaking[side] = Some(speaking);
     }
 
@@ -129,13 +137,17 @@ impl Keeper {
         let k = place_of(side);
         let newest = match (&self.speaking[k], &self.over[k]) {
             (Some(open), _) => Some((open.ear_line, open.heard_ms)),
-            (None, Some(over)) => Some((over.ear_line, over.end_ms)),
+            (None, Some(over)) => Some((over.ear_line, over.heard_ms)),
             (None, None) => None,
         };
+        // An engine may move the beginning of its guess. While nothing broke, a line is the same as long as its number is.
+        if let Some(open) = self.speaking[k].take_if(|open| open.ear_line == ear_line && open.ends.is_none_or(|ends| ends.comes_back)) {
+            return Some(open);
+        }
         // Its numbers may begin again after a break. So a line behind everything that was heard is new, whatever its number is.
         if newest.is_none_or(|(number, until)| ear_line > number || start_ms >= until) {
             if let Some(open) = self.speaking[k].take() {
-                let end_ms = open.heard_ms.min(start_ms);
+                let end_ms = open.until_ms.unwrap_or(open.heard_ms).min(start_ms);
                 self.end_here(open, end_ms);
             }
             return Some(self.start(side, ear_line, start_ms, Skip::default()));
@@ -157,6 +169,7 @@ impl Keeper {
             ear_line,
             // While the recording stands still, a line begins just before that place: it cannot end after it.
             start_ms: from.min(self.at_ms.saturating_sub(1)),
+            until_ms: None,
             heard_ms: self.at_ms.max(from.saturating_add(1)),
             line: None,
             words: Row::default(),
@@ -170,7 +183,7 @@ impl Keeper {
             skip,
             is_new: false,
             firm_since: None,
-            ends: (!self.is_heard()).then(|| self.ends(true)),
+            ends: (!self.is_heard()).then(|| Ends { comes_back: self.comes_back(), ..self.ends(!self.comes_back()) }),
         }
     }
 
@@ -179,31 +192,44 @@ impl Keeper {
         self.state.captions == Captions::On && matches!(self.state.state, Moment::Before | Moment::Live)
     }
 
+    /// Whether ear 1 does not hear the call now, and is being connected again.
+    pub(super) fn comes_back(&self) -> bool {
+        self.state.captions == Captions::Reconnecting && matches!(self.state.state, Moment::Before | Moment::Live)
+    }
+
     fn ends(&self, for_sure: bool) -> Ends {
         // In a pause the time counts from its beginning, also for words that come a moment later.
-        Ends { at: self.passed(self.at_ms) + limit::CUT, end_ms: self.at_ms, for_sure }
+        Ends { at: self.passed(self.at_ms) + limit::CUT, end_ms: self.at_ms, for_sure, comes_back: false }
     }
 
     /// Ear 1 lost its connection on this side.
     pub(super) fn broken(&mut self, side: Side) {
         let ends = self.ends(false);
         if let Some(speaking) = &mut self.speaking[place_of(side)] {
-            speaking.ends.get_or_insert(ends);
+            // Also one whose words came while the captions came back: this stream says no more of it.
+            speaking.ends.get_or_insert(ends).comes_back = false;
         }
     }
 
-    /// The call was paused or is over, or the captions stopped: no line may stay open.
-    pub(super) fn all_broken(&mut self) {
-        let ends = self.ends(true);
+    /// The call was paused or is over, or the captions stopped: no line may stay open. `for_sure`: also when more words of it come.
+    pub(super) fn all_broken(&mut self, for_sure: bool) {
+        let ends = self.ends(for_sure);
         for speaking in self.speaking.iter_mut().flatten() {
-            speaking.ends = Some(speaking.ends.map_or(ends, |before| Ends { for_sure: true, ..before }));
+            speaking.ends = Some(speaking.ends.map_or(ends, |before| Ends { for_sure: for_sure || before.for_sure, ..before }));
+        }
+    }
+
+    /// The captions are on again: a line whose words came in the meantime ends when ear 1 says so. One that the break cut still ends here.
+    pub(super) fn back(&mut self) {
+        for speaking in self.speaking.iter_mut().flatten() {
+            speaking.ends = speaking.ends.filter(|ends| ends.for_sure || !ends.comes_back);
         }
     }
 
     /// Ends the line of one side now, with the words that are there.
     pub(super) fn end_speaking(&mut self, side: usize) {
         if let Some(speaking) = self.speaking[side].take() {
-            let end_ms = speaking.ends.map_or(self.at_ms, |ends| ends.end_ms);
+            let end_ms = speaking.until_ms.unwrap_or_else(|| speaking.ends.map_or(self.at_ms, |ends| ends.end_ms));
             self.end_here(speaking, end_ms);
         }
     }
@@ -225,7 +251,10 @@ impl Keeper {
             self.send_words(&mut speaking);
         }
         match speaking.ends {
-            Some(ends) if ends.at <= now => self.end_here(speaking, ends.end_ms),
+            Some(ends) if ends.at <= now => {
+                let end_ms = speaking.until_ms.unwrap_or(ends.end_ms);
+                self.end_here(speaking, end_ms);
+            }
             _ => self.speaking[side] = Some(speaking),
         }
     }
@@ -291,6 +320,7 @@ impl Keeper {
             side_lang: speaking.side_lang.clone(),
             ear_line: speaking.ear_line,
             phase: Phase::Speaking,
+            held_up: 0,
             highest: 0,
             sounds: Vec::new(),
             rounds: Vec::new(),
@@ -346,8 +376,8 @@ impl Keeper {
 
     /// Remembers that this line is over.
     fn close(&mut self, speaking: &Speaking, end_ms: u64, skip: Option<Skip>) {
-        let end_ms = end_ms.min(self.at_ms).max(speaking.heard_ms);
-        self.over[place_of(speaking.side)] = Some(Over { ear_line: speaking.ear_line, end_ms, skip });
+        let heard_ms = end_ms.min(self.at_ms).max(speaking.heard_ms);
+        self.over[place_of(speaking.side)] = Some(Over { ear_line: speaking.ear_line, end_ms: speaking.until_ms.unwrap_or(heard_ms), heard_ms, skip });
     }
 
     /// Ear 1 did not end the line in time.
@@ -424,11 +454,14 @@ impl Keeper {
         line.facts = self.with_ids(i, in_order(found));
 
         let sounds = sounds_of(&text, &words, line.start_ms, end_ms);
-        let translating = self.translate_final(&mut line, speaking.live.text(), end.translation.as_deref());
-        let ended_at = self.passed(end_ms);
+        let now = self.now.steady_ms;
+        let held_up = if now >= self.passed(end_ms) + limit::SETTLED { now } else { 0 };
+        let ended_at = self.passed(end_ms).max(held_up);
+        let translating = self.translate_final(&mut line, ended_at, speaking.live.text(), end.translation.as_deref());
         let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), asked: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
         entry.phase = Phase::Final;
+        entry.held_up = held_up;
         entry.was_cut = line.cut;
         entry.sounds = sounds;
         entry.work = Some(Box::new(work));
@@ -627,6 +660,7 @@ mod tests {
     use super::in_line;
     use crate::input::HeardWord;
     use crate::keeper::testing::Call;
+    use crate::output::Job;
 
     /// All words of line number `n` so far.
     fn words(call: &mut Call, at: u64, n: u64, start: u64, fixed: &str) {
@@ -763,6 +797,120 @@ mod tests {
             // Only a line that was cut has the field.
             assert!(call.sent.iter().all(|message| message["data"]["line"].get("cut").is_none()), "{cause:?}");
         }
+    }
+
+    /// After an outage ear 1 hears up to two minutes of kept sound at once: what it says now was said long ago.
+    #[test]
+    fn a_line_of_kept_sound_ends_with_its_last_word_and_not_where_the_recording_is() {
+        let spoken = |call: &mut Call, at: u64, n: u64, [start, until]: [u64; 2], fixed: &str| {
+            let fixed: Vec<&str> = fixed.split(' ').collect();
+            call.put(at, "words", json!({"side": "them", "ear_line": n, "start_ms": start, "until_ms": until, "fixed": fixed, "lang": "en"}));
+        };
+        let causes = [
+            ("break", json!({"side": "them"})),
+            ("call", json!({"captions": "reconnecting"})),
+            ("call", json!({"captions": "off"})),
+            ("call", json!({"state": "paused"})),
+            ("call", json!({"state": "after"})),
+            ("call", json!({"state": "ended"})),
+            ("words", json!({"side": "them", "ear_line": 2, "start_ms": 6_000, "until_ms": 6_400, "fixed": ["Next"], "lang": "en"})),
+        ];
+        for (name, data) in causes {
+            let mut call = Call::new();
+            spoken(&mut call, 122_000, 1, [2_000, 3_400], "We pay 4000 dirhams");
+            call.put(122_100, name, data.clone());
+            if data["state"].is_string() {
+                call.stands = Some(122_100);
+            }
+            call.until(123_600);
+            assert_eq!(finished(&call)[0], rows(&[("We pay 4000 dirhams", 2_000, 3_400)])[0], "{data}");
+            if name == "break" {
+                // The other ear gets the sound of its words, and not two minutes.
+                let asked = call.jobs.iter().filter_map(|job| if let Job::SecondEar(job) = job { Some([job.start_ms, job.end_ms]) } else { None });
+                assert_eq!(asked.collect::<Vec<_>>(), [[2_000, 3_400]]);
+                spoken(&mut call, 124_000, 1, [2_000, 5_000], "We pay 4000 dirhams on Monday");
+                end(&mut call, 124_500, 1, [2_000, 5_200], "We pay 4000 dirhams on Monday.");
+                assert_eq!(finished(&call)[1], rows(&[("on Monday.", 3_400, 5_200)])[0], "the rest begins where it was cut");
+            }
+        }
+        // A time that cannot be: before its line, or later than the recording.
+        for (until, end_ms) in [(500, 2_001), (900_000, 122_000)] {
+            let mut call = Call::new();
+            spoken(&mut call, 122_000, 1, [2_000, until], "We pay");
+            call.put(122_000, "break", json!({"side": "them"}));
+            call.until(124_000);
+            assert_eq!(finished(&call), rows(&[("We pay", 2_000, end_ms)]), "{until}");
+        }
+    }
+
+    /// The new stream's first words and "the captions are on again" come in the same moment, in any order.
+    #[test]
+    fn a_line_whose_words_still_come_is_not_cut_because_the_captions_come_back_a_moment_later() {
+        for back in [Some(2_050), Some(4_500), None] {
+            let mut call = Call::new();
+            call.put(1_000, "call", json!({"captions": "reconnecting"}));
+            let said = ["We", "pay", "4000", "dirhams", "on", "Monday"];
+            for n in 1..=said.len() {
+                let at = 2_000 + n as u64 * 600;
+                if let Some(back) = back.filter(|back| (at - 600..at).contains(back)) {
+                    call.put(back, "call", json!({"captions": "on"}));
+                }
+                words(&mut call, at, 1, 1_500, &said[..n].join(" "));
+            }
+            assert_eq!(finished(&call), rows(&[]), "{back:?}: its words still come");
+            call.until(9_000);
+            // Nothing hears the call and nothing more comes: then it may not stay open.
+            let left = if back.is_none() { rows(&[("We pay 4000 dirhams on Monday", 1_500, 5_600)]) } else { vec![] };
+            assert_eq!(finished(&call), left, "{back:?}");
+        }
+    }
+
+    /// What ear 1 guesses first may move: "Fifty" from 1.0 to 1.2 s was "If we" from 1.3 s on. An engine that gives a guess no time says that
+    /// it begins now. It is the same line as long as its number is the same.
+    #[test]
+    fn an_open_line_stays_one_line_wherever_its_ear_says_that_it_begins() {
+        for with_until in [true, false] {
+            let mut call = Call::new();
+            for (at, start, until, moving) in [(1_400, 1_000, 1_200, "Fifty"), (1_700, 1_300, 1_600, "If we"), (2_300, 2_250, 2_290, "If we pay")] {
+                let moving: Vec<&str> = moving.split(' ').collect();
+                call.put(at, "words", json!({"side": "them", "ear_line": 1, "start_ms": start, "until_ms": with_until.then_some(until), "fixed": [], "moving": moving, "lang": "en"}));
+            }
+            end(&mut call, 2_900, 1, [1_300, 2_400], "If we pay.");
+            call.until(8_000);
+            assert_eq!(lines(&call), [row("If we pay.", false, "clear")], "{with_until}");
+        }
+    }
+
+    /// The captions are on again, and then somebody thinks for a moment in the middle of the sentence.
+    #[test]
+    fn a_pause_in_a_sentence_after_the_captions_came_back_cuts_nothing() {
+        for on in [2_050, 2_900] {
+            let mut call = Call::new();
+            words(&mut call, 900, 1, 500, "Good morning");
+            call.put(1_000, "call", json!({"captions": "reconnecting"}));
+            call.put(2_000, "gone", json!({"side": "them", "ear_line": 1, "reason": "empty"}));
+            words(&mut call, 2_000, 2, 1_500, "We pay");
+            call.put(on, "call", json!({"captions": "on"}));
+            words(&mut call, 5_000, 2, 1_500, "We pay 5,000 riyals");
+            end(&mut call, 5_600, 2, [1_500, 5_000], "We pay 5,000 riyals.");
+            assert_eq!(finished(&call), rows(&[("We pay 5,000 riyals.", 1_500, 5_000)]), "{on}");
+        }
+        // So does one whose stream broke too, before the captions were on.
+        let mut call = Call::new();
+        call.put(1_000, "call", json!({"captions": "reconnecting"}));
+        words(&mut call, 2_000, 2, 1_500, "We pay");
+        call.put(2_500, "break", json!({"side": "them"}));
+        call.put(3_000, "call", json!({"captions": "on"}));
+        call.until(8_000);
+        assert_eq!(finished(&call).len(), 1, "{:?}", finished(&call));
+        // A line that the break itself cut still ends, also when the captions are on again and nobody speaks.
+        let mut call = Call::new();
+        words(&mut call, 900, 1, 500, "Good morning");
+        call.put(1_000, "break", json!({"side": "them"}));
+        call.put(1_010, "call", json!({"captions": "reconnecting"}));
+        call.put(1_500, "call", json!({"captions": "on"}));
+        call.until(6_000);
+        assert_eq!(finished(&call), rows(&[("Good morning", 500, 1_000)]));
     }
 
     /// "We do not agree to this price.", cut behind "not": the second part alone would be a yes.

@@ -7,14 +7,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CALLS, readCall, TEST_CALL } from './call.mjs';
-import { checksOf, MISSING, table, timeTable } from './checks.mjs';
+import { checksOf, table, timeTable } from './checks.mjs';
 import { earsAway, FAULTS } from './faults.mjs';
 import { build, Machine, timesIn } from './machine.mjs';
 import { groqSays, MOST_OF_A_PLAY } from './groq-day.mjs';
 import { count, realChecks, realTable, rulesOfThisBuild } from './measure.mjs';
 import { REAL_CALLS, readFolder, speak } from './real.mjs';
 import { addresses, keep, play as playInto, start, stop, whoSpeaks } from './stand.mjs';
-import { companiesOf } from './way-out.mjs';
+import { companiesOf, mostUsdOf } from './way-out.mjs';
 
 const PRETENDS = [
   'Soniox, Groq, OpenAI, Microsoft and Anthropic: tools/madad-pretend-engines answers for them, and the sound is tones',
@@ -46,7 +46,7 @@ const MOST_USD = '0.50';
 
 const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CALLS.join()},${TEST_CALL}] [--fault none] [--folder <folder>] [--built] [--real soniox,assemblyai,groq]
   build      builds the two Rust programs, and plays nothing
-  run        plays the calls and says what came of them; exit code 0 when only what is known to be missing is missing
+  run        plays the calls and says what came of them; exit code 0 when all of it is right
   start      starts the server, the relay and the companies in --folder, and leaves them standing, for an app or for "play". With
              --real soniox,groq,anthropic the keys come on standard input, a line for each company: soniox=<key>. Without
              "anthropic" the checking model pretends. AssemblyAI (soniox,assemblyai,groq,anthropic) hears a line again only with
@@ -57,7 +57,7 @@ const USAGE = `usage: node tools/madad-whole-call/cli.mjs <command> [--call ${CA
   stop       ends what stands in --folder, and looks that nothing is left
   voices     lets the voices of --voices say the calls ${REAL_CALLS.join()}, each into a folder of --folder; nothing is played aloud
   --call     which of them, with a comma between (all when left out)
-  --fault    what goes wrong in the call "${CALLS[0]}": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
+  --fault    what goes wrong in the call "${CALLS[0]}", or in a short "changes": ${Object.entries(FAULTS).map(([name, { says }]) => `${name}: ${says}`).join('\n             ')}
              more than one with a comma between them, or "all": they are played at the same time
   --folder   where everything of the run stands (a new folder when left out)
   --built    the two Rust programs are built already
@@ -84,17 +84,22 @@ async function run({ call: names = [...CALLS, TEST_CALL].join(), fault, folder, 
   if (unknown.length) throw new Error(`there is no fault ${unknown.join(', ')}; there are ${Object.keys(FAULTS).join(', ')}`);
   const place = folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-whole-call-'));
   if (!built) await build();
-  // The faults say which lines of the first call they hit. Every other call is played as it is.
-  const games = calls.flatMap((name) => (name === CALLS[0] ? faults.map((one) => ({ name, fault: one, as: one })) : [{ name, fault: 'none', as: name }]));
-  const waiting = [...games];
+  // The faults say which lines of their call they hit. Every other call is played as it is.
+  const callOf = (one) => FAULTS[one].of ?? CALLS[0];
+  const games = calls.flatMap((name) => [
+    ...(name === CALLS[0] ? [] : [{ name, fault: 'none', as: name }]),
+    ...faults.filter((one) => callOf(one) === name).map((one) => ({ name, fault: one, as: one })),
+  ]);
+  const [alone, waiting] = [true, false].map((which) => games.filter((one) => Boolean(FAULTS[one.fault].alone) === which));
   const wrong = [];
-  const player = async () => {
-    for (let one = waiting.shift(); one; one = waiting.shift()) {
-      const is_wrong = await (one.name === TEST_CALL ? playTwice(join(place, one.as)) : play(readCall(one.name), one.fault, join(place, one.as))).catch((error) => { console.log(`\n=== ${one.as}\nwrong: it did not come to its end: ${error.message}`); return true; });
+  const player = async (list) => {
+    for (let one = list.shift(); one; one = list.shift()) {
+      const is_wrong = await (one.name === TEST_CALL ? playTwice(join(place, one.as)) : play(readCall(one.name, FAULTS[one.fault]), one.fault, join(place, one.as))).catch((error) => { console.log(`\n=== ${one.as}\nwrong: it did not come to its end: ${error.message}`); return true; });
       if (is_wrong) wrong.push(one);
     }
   };
-  await Promise.all(Array.from({ length: AT_ONCE }, player));
+  await Promise.all(Array.from({ length: AT_ONCE }, () => player(waiting)));
+  await player(alone);
   for (const one of PRETENDS) console.log(`only pretends: ${one}`);
   // Only the test call has a sentence of "What to say".
   for (const one of [...(calls.includes(TEST_CALL) ? [] : ['a sentence of "What to say"']), ...NOT_PLAYED]) console.log(`not played: ${one}`);
@@ -149,7 +154,6 @@ async function play(call, fault, place) {
     console.log([
       `\n=== ${call.name}, ${fault}: ${says}`, `${call.title}: ${call.lines.length} lines, ${(call.duration_ms / 1000).toFixed(0)} s, in ${place}`,
       timeTable(times), '', table([['', 'what', 'says'], ...checks.map((check) => [check.state, check.name, check.says])]), '',
-      ...checks.filter(({ state }) => state === 'missing').map(({ name }) => `missing: ${name}: ${MISSING[name]}`),
     ].join('\n'));
     return checks.some(({ state }) => state === 'wrong');
   } finally {
@@ -172,11 +176,11 @@ async function runReal({ name, folder, built, real, practice, most = MOST_USD, g
   const companies = companiesOf(real);
   const keys = keysOf(companies, practice);
   const most_usd = Number(most);
-  if (!(most_usd > 0 && most_usd <= 2)) throw new Error('--most-usd is more than 0 and at most 2 for one call');
   if (practice ? !CALLS.includes(name) : !existsSync(join(name ?? '', 'call.json'))) throw new Error(practice ? `a practice plays one of ${CALLS.join(', ')}` : 'say with --call the folder of one call that "voices" wrote');
   process.env.MADAD_RULES ??= await rulesOfThisBuild();
   await count([]); // before any money is spent: without the bench there would be no table
   const call = practice ? readCall(name) : readFolder(name);
+  if (!(most_usd > 0 && most_usd <= mostUsdOf(call))) throw new Error(`--most-usd is more than 0 and at most ${mostUsdOf(call).toFixed(2)} for this call`);
   const place = join(folder ? resolve(folder) : mkdtempSync(join(tmpdir(), 'madad-real-call-')), `${call.name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   if (!built) await build();
   mkdirSync(place, { recursive: true });

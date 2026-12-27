@@ -1357,6 +1357,184 @@ async fn every_sort_of_fact_is_found_again_and_the_right_words_stand_there() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Gulf Arabic for "not" in a line that the engine calls English: the loop reads the line in one language and cannot find the word again.
+/// Then nobody votes, and our user is asked, with both readings.
+#[tokio::test(start_paused = true)]
+async fn a_not_in_another_language_than_its_line_is_asked_and_never_voted_on() {
+    let (with, without) = (
+        "The breakfast مو included this week.",
+        "The breakfast included this week.",
+    );
+    for (one, two) in [(with, without), (without, with)] {
+        for right in [with, without] {
+            let relay = relay();
+            relay
+                .stage
+                .does_first("mai-2.5", &[says(600, two), says(700, right)]);
+            relay.stage.does("groq-whisper", says(900, right));
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, "en", "").await;
+            app.pass(10_000).await;
+            let line = app.now_shown();
+            let facts = line["facts"].as_array().unwrap();
+            let [fact] = &facts[..] else {
+                panic!("{one} / {two}: {facts:?}")
+            };
+            let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+            assert_eq!(fact["state"], "ask", "{one} / {two}, right: {right}: {fact}");
+            assert_eq!(ears, [1, 1], "{one} / {two}, right: {right}: {fact}");
+        }
+    }
+}
+
+/// ولا is "or" and "and not", so the shared rules have no "not" there, and the line has another one. Whoever hears that one again has said
+/// nothing about ولا.
+#[tokio::test(start_paused = true)]
+async fn another_not_of_the_line_is_no_answer_for_the_one_that_is_asked() {
+    for (right, wrong, judged) in [
+        ("ما نوافق على السعر وندفع مقدم.", "ما نوافق على السعر ولا ندفع مقدم.", "ما نوافق"),
+        ("السعر مو ثابت والدفع كامل.", "السعر مو ثابت ولا الدفع كامل.", "مو"),
+        ("ما نقدر اليوم ونرسل العقد بكرة.", "ما نقدر اليوم ولا نرسل العقد بكرة.", "ما نقدر"),
+        ("ندفع مقدم وما نرسل.", "ولا ندفع مقدم وما نرسل.", "ما نرسل"),
+    ] {
+        for (one, two) in [(right, wrong), (wrong, right)] {
+            for judge in [Some(judged), None] {
+                let relay = relay();
+                relay.stage.does_first("mai-2.5", &[says(600, two), says(700, right)]);
+                for engine in ["groq-whisper", "scribe-v3", "gpt-transcribe"] {
+                    relay.stage.does(engine, says(900, right));
+                }
+                if let Some(word) = judge {
+                    relay.stage.judge_says(400, Says::Reading(word));
+                }
+                let mut app = App::new(&relay, AGAIN).await;
+                app.line(one, "ar", "").await;
+                app.pass(15_000).await;
+                let line = app.now_shown();
+                let facts = line["facts"].as_array().unwrap();
+                let asked: Vec<&Value> = facts.iter().filter(|fact| fact["readings"].as_array().unwrap().iter().any(|reading| reading["text"].as_str().unwrap().contains("ولا"))).collect();
+                let [fact] = asked[..] else {
+                    panic!("{one} / {two}: {facts:?}")
+                };
+                let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+                assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{one} / {two}: {fact}");
+            }
+        }
+    }
+}
+
+/// The words of the "not" that is asked stand two times in what ear 2 wrote, once as a "not" that both ears heard. Nobody can say which of them
+/// was found again, so nobody votes.
+#[tokio::test(start_paused = true)]
+async fn a_not_whose_words_stand_two_times_in_the_line_stays_a_question() {
+    for (right, wrong, judged) in [
+        ("نوافق، ولا ندفع اليوم وندفع بكرة.", "نوافق، ولا ندفع اليوم ولا ندفع بكرة.", "ولا ندفع"),
+        ("السعر ثابت، ولا ندفع مقدم وندفع كامل.", "السعر ثابت، ولا ندفع مقدم ولا ندفع كامل.", "ولا ندفع"),
+        ("طيب، ولا نرسل العقد اليوم ونرسل العقد بكرة.", "طيب، ولا نرسل العقد اليوم ولا نرسل العقد بكرة.", "ولا نرسل"),
+        ("طيب، ولا نرسل العقد و ٥٠٠٠ درهم.", "طيب، ولا نرسل العقد ولا ٥٠٠٠ درهم.", "ولا"),
+    ] {
+        for (one, two) in [(right, wrong), (wrong, right)] {
+            for judge in [Some(judged), None] {
+                let relay = relay();
+                relay.stage.does_first("mai-2.5", &[says(600, two), says(700, right)]);
+                for engine in ["groq-whisper", "scribe-v3", "gpt-transcribe"] {
+                    relay.stage.does(engine, says(900, right));
+                }
+                if let Some(word) = judge {
+                    relay.stage.judge_says(400, Says::Reading(word));
+                }
+                let mut app = App::new(&relay, AGAIN).await;
+                app.line(one, "ar", "").await;
+                app.pass(15_000).await;
+                let line = app.now_shown();
+                let facts = line["facts"].as_array().unwrap();
+                let asked: Vec<&Value> = facts.iter().filter(|fact| fact["readings"].as_array().unwrap().len() > 1).collect();
+                assert!(!asked.is_empty(), "{one} / {two}: {line}");
+                for fact in asked {
+                    let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+                    assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{one} / {two}: {fact}");
+                }
+            }
+        }
+    }
+}
+
+/// The first engine is slow, so another one was ear 2 before it, and the words stand one time in what that one wrote: at the other place. It is
+/// no way out, and neither are two texts of ear 2 that have the "not" at two places.
+#[tokio::test(start_paused = true)]
+async fn an_older_text_of_ear_2_does_not_say_which_not_is_asked() {
+    for (lang, right, wrong, judged) in [
+        ("en", "We do not agree today and We do agree then.", "We do not agree today and We do not agree then.", "not agree"),
+        ("ar", "نوافق، ولا ندفع اليوم وندفع بكرة.", "نوافق، ولا ندفع اليوم ولا ندفع بكرة.", "ولا ندفع"),
+        ("ur", "قیمت شامل ہے اور رقم طے نہیں ہے۔", "قیمت شامل نہیں ہے اور رقم طے نہیں ہے۔", "نہیں ہے"),
+    ] {
+        for judge in [Some(judged), None] {
+            let relay = relay();
+            relay.stage.does_first("mai-2.5", &[says(2_500, wrong), says(700, right)]);
+            relay.stage.does("groq-whisper", says(250, right));
+            for engine in ["scribe-v3", "gpt-transcribe"] {
+                relay.stage.does(engine, says(900, right));
+            }
+            if let Some(word) = judge {
+                relay.stage.judge_says(400, Says::Reading(word));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(right, lang, "").await;
+            app.pass(20_000).await;
+            let line = app.now_shown();
+            let asked: Vec<&Value> = line["facts"].as_array().unwrap().iter().filter(|fact| fact["readings"].as_array().unwrap().len() > 1).collect();
+            let [fact] = asked[..] else { panic!("{right}: {line}") };
+            let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+            assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{right}: {fact}");
+        }
+    }
+    // Ear 1 has no "not", one text of ear 2 has it at the first place and the other one, which is right, at the second.
+    let (one, first, second) = ("We do agree today and We do agree then.", "We do not agree today and We do agree then.", "We do agree today and We do not agree then.");
+    for (early, late) in [(first, second), (second, first)] {
+        let relay = relay();
+        relay.stage.does_first("mai-2.5", &[says(2_500, late), says(700, second)]);
+        relay.stage.does_first("groq-whisper", &[says(250, early), says(700, second)]);
+        for engine in ["scribe-v3", "gpt-transcribe"] {
+            relay.stage.does(engine, says(900, second));
+        }
+        relay.stage.judge_says(400, Says::Reading("not agree"));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, "en", "").await;
+        app.pass(20_000).await;
+        let line = app.now_shown();
+        let is_wrong = |fact: &Value| fact["state"] == "clear" && fact["value"] == "not" && fact["in_heard"][0].as_u64().unwrap() < 20;
+        assert!(!line["facts"].as_array().unwrap().iter().any(is_wrong), "{early} / {late}: {line}");
+        // Nobody votes on the one whose place is not sure.
+        assert!(line["facts"].as_array().unwrap().iter().any(|fact| fact["state"] == "ask"), "{early} / {late}: {line}");
+    }
+}
+
+/// Ear 1 lost a "not", and it is repaired before the slow engine answers. What that one says is about the same place, and never about the same
+/// words further on in the line.
+#[tokio::test(start_paused = true)]
+async fn a_repaired_not_is_not_put_on_the_same_words_further_on() {
+    for (said, one) in [
+        ("نوافق ما ندفع العقد وندفع كامل.", "نوافق وندفع العقد وندفع كامل."),
+        ("السعر ثابت ما نرسل العقد ونرسل الصور.", "السعر ثابت ونرسل العقد ونرسل الصور."),
+    ] {
+        let not = if said.contains("ندفع") { "ما ندفع" } else { "ما نرسل" };
+        for late in [700, 1_400, 2_500] {
+            let relay = relay();
+            relay.stage.does_first("mai-2.5", &[says(late, said), says(700, said)]);
+            relay.stage.does("groq-whisper", says(250, said));
+            for engine in ["scribe-v3", "gpt-transcribe"] {
+                relay.stage.does(engine, says(900, said));
+            }
+            relay.stage.judge_says(400, Says::Reading(not));
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, "ar", "").await;
+            app.pass(20_000).await;
+            let line = app.now_shown();
+            assert_eq!((line["shown"]["text"].as_str().unwrap().matches(not).count(), &line["state"]), (1, &json!("clear")), "{late}: {line}");
+        }
+    }
+}
+
 // ---- Our user ----
 
 #[tokio::test(start_paused = true)]

@@ -235,6 +235,27 @@ fn a_question_says_every_word_of_its_place() {
         let asked = line["facts"].as_array().expect("facts").iter().find(|fact| fact["state"] == "ask").unwrap_or_else(|| panic!("no question: {line}"));
         let said: Vec<&str> = asked["readings"].as_array().expect("readings").iter().filter_map(|r| r["text"].as_str()).collect();
         assert_eq!((said.as_slice(), line["shown"]["text"].as_str()), (both.as_slice(), Some(screen)), "{line}");
+        assert_eq!(at(one, serde_json::from_value(asked["in_heard"].clone()).expect("a place")), both[0], "in what was heard it has the same words: {line}");
+    }
+}
+
+/// Words that a break held up come when all the time of their line is over. The other ear hears them as if they had just been said, and until
+/// it has answered, or did not in the same time as always, no price among them is sure.
+#[test]
+fn words_that_a_break_held_up_are_heard_by_two_ears_too() {
+    let one = "The first order is four thousand riyals.";
+    for (two, wanted) in [(Some(one), ("clear", 2)), (Some("The first order is forty thousand riyals."), ("ask", 1)), (None, ("not_checked", 1))] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.put(9_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": one, "lang": "en"}));
+        assert_eq!((call.lines("line.settled").count(), &call.now()["facts"][0]["state"]), (0, &json!("held")), "it waits for the other ear: {}", call.now());
+        match two {
+            Some(two) => call.heard(9_700, two),
+            None => call.until(10_500),
+        }
+        assert_eq!(call.lines("line.settled").count(), 1, "{two:?}: no longer than any other line");
+        call.until(30_000);
+        let fact = &call.now()["facts"][0];
+        assert_eq!((fact["state"].as_str(), fact["ears"].as_u64()), (Some(wanted.0), Some(wanted.1)), "{two:?}: {fact}");
     }
 }
 

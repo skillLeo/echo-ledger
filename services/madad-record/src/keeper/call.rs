@@ -6,7 +6,7 @@ use super::{Keeper, Phase};
 use crate::input::{By, CanLook, CanWrite, Command, HasPack, Reason, Relay};
 use crate::json;
 use crate::output::Job;
-use crate::record::{CallState, Checks, ChecksWhy, Level, Looks, Moment, Pack, PackState, Sentences, SentencesWhy};
+use crate::record::{CallState, Captions, Checks, ChecksWhy, Level, Looks, Moment, Pack, PackState, Sentences, SentencesWhy};
 
 impl Keeper {
     /// Something about the call changed: only the fields that are in `change`, and `null` takes one away.
@@ -75,7 +75,9 @@ impl Keeper {
             return;
         }
         if !self.is_heard() {
-            self.all_broken();
+            self.all_broken(!self.comes_back());
+        } else if before.captions == Captions::Reconnecting {
+            self.back();
         }
         if state.state == Moment::After && before.state != Moment::After {
             self.forget_help(Reason::CallEnded, true);
@@ -89,7 +91,7 @@ impl Keeper {
     fn end_all(&mut self) {
         // Nobody is asked for anything any more.
         self.relay = Relay::Away;
-        self.all_broken();
+        self.all_broken(true);
         for side in 0..3 {
             self.end_speaking(side);
         }

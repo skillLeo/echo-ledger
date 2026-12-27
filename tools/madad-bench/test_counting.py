@@ -1,9 +1,13 @@
 """Tests of the count itself:  MADAD_STARTER=... python3 -m unittest test_counting   (from this folder)
 First single lines that once were counted wrong. Then whole engines whose result is known before: a perfect one must get everything right, and
 the terrible ones must never pass the gate."""
+import json
 import random
+import subprocess
+import sys
 import unittest
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import bench_score
 import new_sentences as ns
@@ -25,6 +29,24 @@ def line(lang, truth, facts, heard, red=()):
 FIVE = ("amount", 5000, "riyal", "five thousand riyals")
 FIFTY = ("percent", 50, None, "fifty percent")
 NOT = lambda w="can't": ("not", "not", None, w)
+
+
+class WholeCall(unittest.TestCase):
+    """The count of a call with voices (tools/madad-whole-call/words.py): the script says the words of each fact."""
+
+    def verdicts(self, *rows):
+        asked = "".join(json.dumps({"lang": lang, "truth": truth, "facts": facts, "heard": heard, "marked": []}) + "\n" for lang, truth, facts, heard in rows)
+        words = Path(__file__).resolve().parents[1] / "madad-whole-call/words.py"
+        done = subprocess.run([sys.executable, str(words)], input=asked, capture_output=True, text=True, check=True)
+        return [json.loads(row)["facts"] for row in done.stdout.splitlines()]
+
+    def test_a_no_is_looked_for_as_a_word_and_not_inside_another_one(self):
+        no = lambda w: ["not", "not", None, w]  # noqa: E731
+        right, wrong = [["not", "right"]], [["not", "wrong"]]
+        said = "ماجد قال ما نقدر"
+        self.assertEqual(self.verdicts(("ar", said, [no("ما")], said), ("ar", said, [no("ما")], "ماجد قال نقدر"), ("ar", "إلا والله لا أقدر", [no("لا")], "إلا والله لا أقدر")), [right, wrong, right])
+        twice = "لا والله لا"
+        self.assertEqual(self.verdicts(("ar", twice, [no("لا"), no("لا")], twice)), [right * 2])
 
 
 class Lines(unittest.TestCase):

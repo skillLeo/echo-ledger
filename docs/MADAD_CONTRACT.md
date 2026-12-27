@@ -262,7 +262,7 @@ fact:  held ─► clear
 | `checking` | the ears do not agree, listen again runs | red word, red wavy line, "Listening again" |
 | `ask` | still open after the last try, any kind except `word` | both readings, red wavy line, the question |
 | `unsure` | a `word` that stayed open. No question | red word, red wavy line; "Not heard clearly" only when pointed at |
-| `not_checked` | one ear is not enough for this fact, and no second one answered, or its line was cut off. Never used | grey, "Not checked"; white while `checks` is `paused` or `off`, but never in a line with `cut` |
+| `not_checked` | one ear is not enough for this fact, and no second one answered; or its quiet check had begun and did not say yes; or its line was cut off. Never used | grey, "Not checked"; white while `checks` is `paused` or `off`, but never in a line with `cut` |
 
 - **Only facts are painted by their state.** The words around them are grey after `stable` while the person speaks and white from `line.final` on, so no
   line goes white, grey and white again. The state of the line is there for the parts that use it.
@@ -287,14 +287,19 @@ fact:  held ─► clear
   it, or when our user taps one. The other side saying a reading closes nothing. In a line that was cut only the tap does, and
   so it is when one reading says that nothing was said ("Did you say 15%?"): a number in a later line does not tell that it was in this one too.
 - **In `ask` both readings stand in the texts**: `shown.text` and `translation.text` hold "15% or 50%?" in their language, and `in_shown` and
-  `in_translation` cover it. No reader builds this sentence.
+  `in_translation` cover it. No reader builds this sentence. Only a "not" keeps its own word in the translation, marked at `in_translation`:
+  what the other ear heard instead of it has no translation.
 - **A late answer** never changes the words of a settled line. But until 6.0 s after the end of the line, an ear that hears another value, another name or a
   "not" still opens a doubt (`fact.checking`, `by: "ears"`), also on a `clear` fact or as a new one. After that only our user's Listen again does.
 - **When nobody can hear a line again** (`not_heard_again`, section 9), nothing waits for it. A fact for which one ear is enough is `clear`. Every other
   fact of the line becomes `not_checked` at once, not only after 6.0 s: grey, never red, and never clear by itself. Only our user's Listen again opens it.
 - **An open `held` ends,** at its limit, when the call ends or when nobody can hear it again, by what was heard so far. With two or more readings it is
   `clear` when the quiet check found the right one, otherwise `unsure`. With one reading it is `clear` when two ears heard it or
-  one ear is enough for it, otherwise `not_checked`, also when no answer came in time.
+  one ear is enough for it, otherwise `not_checked`, also when no answer came in time. But once its quiet check has begun, only a yes of that check
+  makes it `clear`: two ears that agree on a word that was hard to hear may both be wrong. Without that yes it is `not_checked`, also with `ears: 2`.
+- **Two `held` facts may be one number.** Ear 1 wrote "5000 and 600", and ear 2 heard 5,600. Then all but one of the pieces go from `facts`: at
+  `line.settled`, or in the message about the one that stays. That one keeps its id, and its `in_heard` covers the words of all of them. Only a `number`
+  or an `amount`, and only while every piece is `held`, so nobody has used one. Every other fact of a finished line stays in it.
 - **A value that the rules cannot read for sure is never `clear` by hearing the same again.** "8-1000 riyals", written so by both ears, ends as
   `not_checked`, like a number without a value, unless a later listening hears one that can be read.
 - From `checking` a fact may also become `not_checked`, but only with exactly one reading: our user tapped Listen again, and again no other ear heard it.
@@ -311,6 +316,9 @@ fact:  held ─► clear
 | `checking` | `clear`, `ask` or `unsure` | 2.5 s for half of them, 6.0 s at most |
 | the fact is clear | its card | 0.3 s; the sentence to say 3.0 s |
 | both said yes | the green card | 1.0 s |
+
+Words that a break held up, so that their `line.final` comes 1.45 s after the end of the line or later, are heard by the other ear like any others.
+So all times of such a line, also the 6.0 s for a late answer, count from its `line.final` and not from its end.
 
 When a limit is over, the computer wakes up, or the relay comes back without this call, the recording app itself ends what is open: `checking`
 becomes `ask`, or `unsure` for a `word`; `held` ends as said above; an open card goes.

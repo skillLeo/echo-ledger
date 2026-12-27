@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { withoutPieces } from './checks.mjs';
+
+const [first, third, fifth] = [
+  { n: 3, loudness: 3_000, start_ms: 9_200, end_ms: 11_700 },
+  { n: 13, loudness: 3_000, start_ms: 40_500, end_ms: 43_000 },
+  { n: 15, loudness: 5_000, start_ms: 48_100, end_ms: 49_900 },
+];
+const lines = [first, third, fifth];
+const left = (clips, pieces) => withoutPieces(clips.map(([line, ms]) => ({ line, ms })), pieces, lines).map(({ ms }) => ms);
+
+test('of a line that a break cut the piece and the rest are asked for', () => {
+  assert.deepEqual(left([[third, 2_700], [third, 1_020]], [{ start_ms: 40_500, ms: 2_100 }]), []);
+  assert.deepEqual(left([[fifth, 1_200]], [{ start_ms: 48_100, ms: 600 }]), []);
+  assert.deepEqual(left([[first, 1_020]], [{ start_ms: 40_500, ms: 2_100 }]), [], 'the clip only knows how loud its line is');
+});
+
+test('each of the two once, with its own length and of its own line', () => {
+  const piece = [{ start_ms: 40_500, ms: 2_100 }];
+  assert.deepEqual(left([[third, 1_020], [third, 1_020]], piece), [1_020], 'a second time');
+  assert.deepEqual(left([[third, 300], [third, 1_500]], piece), [300, 1_500], 'neither the piece nor the rest');
+  assert.deepEqual(left([[fifth, 1_020], [undefined, 1_020]], piece), [1_020, 1_020], 'another line, and none at all');
+  assert.deepEqual(left([[third, 1_020]], []), [1_020], 'nothing broke');
+});
+
+test('a line that was whole when it broke has no rest', () => {
+  assert.deepEqual(left([[third, 400]], [{ start_ms: 40_500, ms: 2_500 }]), [400]);
+});

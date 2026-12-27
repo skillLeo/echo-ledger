@@ -2,7 +2,7 @@
 //! the pretend companies run beside it on 127.0.0.1; `node tools/madad-whole-call/cli.mjs run` starts them, says where
 //! they are in the file `MADAD_WHOLE_CALL`, and checks what is written here. Without that file there is nothing to do.
 //!
-//! What is the app's own: the recorder, the speech streams, the captions' hand-over and echo filter, the ears, the desk with
+//! What is the app's own: the recorder, the speech streams, their plan, their change and the sound kept between them, the captions' echo filter, the ears, the desk with
 //! the record of the call, and everything between a call and the relay: its ticket, its connection, its sound, its messages
 //! and jobs, and the way back. What only stands in here, because the app has no code for it without a window, is marked
 //! STAND-IN.
@@ -11,13 +11,13 @@ mod common;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc as blocking};
 use std::time::{Duration, Instant};
 
 use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Recorder, RecordingOutput};
-use desktop_lib::audio::sleep::Reading;
+use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::{RecorderLink, quiet_marker, recorder_loop};
 use desktop_lib::hearing::app::{ticket, Choice};
@@ -31,10 +31,13 @@ use desktop_lib::net::models::{Grant, OpenSessionRequest, UsageReport};
 use desktop_lib::stt::caption_event;
 use desktop_lib::stt::captions::{CaptionBuffer, CaptionEvent, FinalTurn, Heard};
 use desktop_lib::stt::echo::PartialShow;
-use desktop_lib::stt::heard::{Became, Ears, Recording};
-use desktop_lib::stt::one_stream::BACKOFF;
+use desktop_lib::stt::handover::{self, Chain, Opener, Run, Socket, StartNews, Timeline};
+use desktop_lib::stt::heard::{Became, Ear, Ears, Recording};
+use desktop_lib::stt::kept::{KEPT_MAX, Kept};
+use desktop_lib::stt::one_stream::{Ended, Feature, HandoverTiming, Phase, Shown, Step, StreamPlan, classify};
 use desktop_lib::stt::protocol::SttEvent;
-use desktop_lib::stt::seam::{Said, Seams, Words};
+use desktop_lib::stt::resume::ResumeTiming;
+use desktop_lib::stt::seam::{Said, Words};
 use desktop_lib::stt::stream::{SessionOptions, SessionUsage, run_session_into};
 use futures_util::future::BoxFuture;
 use madad_record::input::{Command, Name};
@@ -44,7 +47,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{Notify, oneshot, watch};
-use tokio::task::JoinSet;
+use tokio::task::{JoinHandle, JoinSet};
 
 /// One packet of a sound device.
 const PACKET_MS: u64 = 20;
@@ -85,6 +88,8 @@ struct Plan {
     report: PathBuf,
     /// What our user does in the middle of the call.
     mutes: Vec<Mute>,
+    /// The grants of the live streams last so long, in seconds, when the call has its own length for them: a change of streams then comes soon.
+    grant_s: Option<u64>,
 }
 
 /// Our user is muted between two moments of the recording.
@@ -162,7 +167,7 @@ async fn a_whole_call() {
         }
     });
 
-    // ---- ear 1, wired as `RunSpec::spawn_run` does it for the app's windows
+    // ---- ear 1
     let ears = Arc::new(Ears::default());
     let mut told = ears.listen();
     let to_desk = door.clone();
@@ -173,14 +178,13 @@ async fn a_whole_call() {
     });
     let plan = Arc::new(plan);
     let (stop, stopped) = watch::channel(false);
-    let (started, mut starts) = mpsc::unbounded_channel();
+    let (first, has_started) = oneshot::channel();
     let listening = tokio::spawn({
-        let ear1 = Ear1 { plan: plan.clone(), api, session: session.clone(), app: app.clone(), ears, link: link.clone(), door: door.clone() };
-        async move { ear1.listen(stopped, started).await }
+        let (news, told) = mpsc::unbounded_channel();
+        let ear1 = Ear1 { plan: plan.clone(), api, session: session.clone(), app: app.clone(), ears, link: link.clone(), door: door.clone(), captions: Arc::default(), news, live: Mutex::default(), runs: Mutex::default() };
+        Arc::new(ear1).listen(told, stopped, first)
     });
-    for _ in CHANNELS {
-        tokio::time::timeout(Duration::from_secs(10), starts.recv()).await.expect("a speech stream that starts").unwrap().unwrap();
-    }
+    tokio::time::timeout(Duration::from_secs(10), has_started).await.expect("speech streams that start").unwrap().unwrap();
 
     // ---- the call, in its own time: its clock starts with the first sample
     let sound = Tapes { me: samples(&plan.tapes.me), them: samples(&plan.tapes.them) };
@@ -197,10 +201,10 @@ async fn a_whole_call() {
         }
     });
     let (playing, muting, mutes) = (app.clone(), calls.clone(), plan.clone());
-    let (recorded, recording_differs) = tokio::task::spawn_blocking(move || {
+    let (recorded, sound) = tokio::task::spawn_blocking(move || {
         let (device, packets) = blocking::channel();
         *here.line.lock().unwrap() = Some(device.clone());
-        let recorder = Recorder::create(&dir, false).unwrap();
+        let recorder = Recorder::create(&dir, false).unwrap().with_sleep_clock(Box::new(ItsClock(playing.clone())));
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
         sound.play(&device, |at_ms| {
             playing.clock();
@@ -212,9 +216,7 @@ async fn a_whole_call() {
         });
         here.line.lock().unwrap().take();
         drop(device);
-        let recorded = writing.join().unwrap();
-        let differs = differ(&recorded, &sound.with_all_off(&dir.with_file_name("recording-all-off")));
-        (recorded, differs)
+        (writing.join().unwrap(), sound)
     })
     .await
     .unwrap();
@@ -234,6 +236,9 @@ async fn a_whole_call() {
 
     // The way to the relay ends by itself, within a second. It says in the app's log how much went out and came back.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
+    // The second recording is written when nobody waits any more: for a long call it takes minutes.
+    let all_off = plan.recording.with_file_name("recording-all-off");
+    let (recording_ms, recording_differs) = tokio::task::spawn_blocking(move || (recorded.duration_ms, differ(&recorded, &sound.with_all_off(&all_off)))).await.unwrap();
     let sides = json!({"me": {"lang": plan.sides.me.reads}, "them": {"lang": plan.sides.them.speaks}});
     let head = json!({"madad_call": madad_record::CONTRACT, "name": plan.name, "title": plan.title, "duration_ms": duration_ms, "sides": sides, "invented": true});
     let messages = std::fs::read_to_string(&plan.messages).unwrap();
@@ -241,7 +246,7 @@ async fn a_whole_call() {
     let report = json!({
         "session": session,
         "streams": streams,
-        "recording_ms": recorded.duration_ms,
+        "recording_ms": recording_ms,
         "recording_differs": recording_differs,
     });
     std::fs::write(&plan.report, report.to_string()).unwrap();
@@ -249,12 +254,12 @@ async fn a_whole_call() {
 
 impl Plan {
     /// STAND-IN: the app asks for its two live streams inside `stt`, which needs its window.
-    async fn ask(&self, path: &str, body: Value) -> Value {
+    async fn ask(&self, path: &str, body: Value) -> Result<Value, String> {
         let request = reqwest::Client::new().post(format!("{}/api/madad/{path}", self.server)).bearer_auth(&self.token);
-        let answer = request.header("Accept", "application/json").json(&body).send().await.unwrap();
-        let (status, text) = (answer.status(), answer.text().await.unwrap());
-        assert!(status.is_success(), "{path}: {status} {text}");
-        serde_json::from_str(&text).unwrap()
+        let answer = request.header("Accept", "application/json").json(&body).send().await.map_err(|error| error.to_string())?;
+        let status = answer.status();
+        let text = answer.text().await.map_err(|error| error.to_string())?;
+        if status.is_success() { serde_json::from_str(&text).map_err(|error| error.to_string()) } else { Err(format!("{path}: {status}")) }
     }
 }
 
@@ -340,8 +345,9 @@ fn without_its_path(mut ogg: Vec<u8>) -> Vec<u8> {
 
 // ---- ear 1 -----------------------------------------------------------------------------------------------------------
 
-/// STAND-IN for the app's one stream (`stt::shared`), which needs its window: both sides are asked for and opened, and when
-/// one of them breaks, both start again after the waits of `stt::one_stream`. What is said meanwhile goes to no stream.
+/// STAND-IN for the hands of the app's one stream (`stt::shared` and `RunSpec`, `AppOpener`, `LiveCaptions`), which need its
+/// window. What they carry out is the app's own: its plan says when a stream opens again (`stt::one_stream`), a grant that ends
+/// hands over to the next stream (`stt::handover`), and what is said while no stream hears waits for the next (`stt::kept`).
 struct Ear1 {
     plan: Arc<Plan>,
     api: ApiClient,
@@ -350,68 +356,149 @@ struct Ear1 {
     ears: Arc<Ears>,
     link: RecorderLink,
     door: Door,
+    captions: Arc<Mutex<CaptionBuffer>>,
+    news: UnboundedSender<(u64, News)>,
+    /// The start that hears now, for a stop.
+    live: Mutex<Option<Live>>,
+    /// Every run since the beginning; each ends with what it came to.
+    runs: Mutex<Vec<JoinHandle<Value>>>,
 }
 
-impl Ear1 {
-    /// Until the call ends. Gives what each start came to.
-    async fn listen(self, mut call_ends: watch::Receiver<bool>, started: UnboundedSender<Result<(), String>>) -> Vec<Value> {
-        let sides = &self.plan.sides;
-        let side = |speaks: &Person, reads: &Person| json!({"language": speaks.speaks, "into": reads.reads});
-        let wanted = json!({"sides": {"me": side(&sides.me, &sides.them), "client": side(&sides.them, &sides.me)},
-            "file_id": self.plan.project, "sample_rate": TARGET_RATE, "reports_all": true});
-        let kept = Arc::new(Mutex::new(CaptionBuffer::default()));
-        let mut runs = Vec::new();
-        let mut waits = BACKOFF.into_iter();
-        loop {
-            let asked = self.plan.ask(&format!("calls/{}/ear1", self.session), wanted.clone()).await;
-            let captions = Arc::new(Captions::new(self.ears.start(&self.app.recording, false), kept.clone(), self.app.clone()));
-            let (stop, stopped) = watch::channel(false);
-            let mut sockets = JoinSet::new();
-            for grant in serde_json::from_value::<Vec<Grant>>(asked["grants"].clone()).unwrap() {
-                let channel = CHANNELS.into_iter().find(|channel| channel.grant_name() == grant.channel).unwrap();
-                let grant = Grant { ws_url: Some(format!("ws://{}/transcribe-websocket", self.plan.companies)), ..grant };
-                let (pcm, sound) = mpsc::unbounded_channel();
-                self.link.live.lock().unwrap()[channel.index()] = Some(pcm.into());
-                sockets.spawn(listen(grant, sound, stopped.clone(), captions.clone(), channel, started.clone()));
-            }
-            self.link.live_version.fetch_add(1, Ordering::SeqCst);
-            self.app.captions_are(HowCaptionsAre::On, &self.door);
+/// What a run tells the plan.
+enum News {
+    Started { all: bool },
+    Ended(Result<(), String>),
+}
 
-            // Until the call ends, or the first of the two breaks.
-            let broke = tokio::select! {
-                _ = call_ends.wait_for(|ends| *ends) => None,
-                ended = sockets.join_next() => ended,
+/// The runs of a start that a stop has to reach (`stt::Live`).
+struct Live {
+    chain: Arc<Chain>,
+    runs: Vec<Arc<Run>>,
+}
+
+/// What every run of one start shares (`stt::RunSpec`).
+#[derive(Clone)]
+struct Start {
+    ear1: Arc<Ear1>,
+    /// Its number: what an older one still says is nothing for the plan.
+    n: u64,
+    heard: Recording,
+    kept: Arc<Kept>,
+}
+
+/// Both sides' tokens, and the grant they are counted under.
+struct Granted {
+    id: Option<String>,
+    grants: Vec<(Channel, Grant)>,
+}
+
+/// A new start waits so long for the last words of the one before it (`stt::LAST_WORDS`).
+const LAST_WORDS: Duration = Duration::from_millis(3_500);
+
+impl Ear1 {
+    /// Until the call ends. Gives what each run came to. `first` hears how the first start went.
+    async fn listen(self: Arc<Self>, mut news: UnboundedReceiver<(u64, News)>, mut call_ends: watch::Receiver<bool>, first: oneshot::Sender<Result<(), String>>) -> Vec<Value> {
+        let recording = self.app.recording.clone();
+        let kept = Arc::new(Kept::new(&recording, 0).measured_by(self.ears.start(&recording, false).sounds().clone()));
+        // The recorder gives its sound here as long as it runs, whatever becomes of the streams.
+        for channel in CHANNELS {
+            self.link.live.lock().unwrap()[channel.index()] = Some(kept.sink(channel, kept.feed(channel, || true)));
+        }
+        self.link.live_version.fetch_add(1, Ordering::SeqCst);
+
+        let mut first = Some(first);
+        let mut plan = StreamPlan::default();
+        let mut steps = plan.want(Feature::Captions, Instant::now());
+        let (mut n, mut broke, mut shown) = (0, false, HowCaptionsAre::On);
+        loop {
+            for step in steps {
+                match step {
+                    Step::Open => {
+                        n += 1;
+                        let start = Start { ear1: self.clone(), n, heard: self.ears.start(&recording, false), kept: kept.clone() };
+                        if let Err(error) = start.open(broke).await {
+                            let _ = self.news.send((n, News::Ended(Err(error))));
+                        }
+                    }
+                    Step::Terminate => self.terminate(&kept),
+                    Step::Audio(_) => {}
+                }
+            }
+            let now = if plan.shown(Feature::Captions) == Shown::Live { HowCaptionsAre::On } else { HowCaptionsAre::Reconnecting };
+            if first.is_none() && now != shown {
+                shown = now;
+                self.app.captions_are(now, &self.door);
+            }
+            let due = plan.due();
+            steps = tokio::select! {
+                _ = call_ends.wait_for(|ends| *ends) => break,
+                Some((of, news)) = news.recv() => {
+                    if of == n && let Some(first) = first.take() {
+                        let _ = first.send(match &news {
+                            News::Started { .. } => Ok(()),
+                            News::Ended(how) => Err(format!("{how:?}")),
+                        });
+                    }
+                    let now = Instant::now();
+                    match news {
+                        _ if of != n => Vec::new(),
+                        News::Started { all } => {
+                            broke = false;
+                            if all { plan.started(now) } else { plan.started_some(now) }
+                        }
+                        News::Ended(how) => {
+                            let was_live = plan.phase() == Phase::Open;
+                            let steps = plan.ended(how.map_or_else(|error| classify(&error), |()| Ended::Dropped), now);
+                            broke |= was_live && plan.due().is_some();
+                            steps
+                        }
+                    }
+                }
+                () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now).into()), if due.is_some() => plan.tick(Instant::now()),
             };
-            *self.link.live.lock().unwrap() = [None, None];
-            self.link.live_version.fetch_add(1, Ordering::SeqCst);
-            let _ = stop.send(true);
-            let mut ended: Vec<_> = broke.into_iter().collect();
-            while let Some(one) = sockets.join_next().await {
-                ended.push(one);
-            }
-            runs.push(self.report(asked["grant_id"].as_str(), ended.into_iter().map(Result::unwrap).collect()).await);
-            if *call_ends.borrow() {
-                return runs;
-            }
-            self.app.captions_are(HowCaptionsAre::Reconnecting, &self.door);
-            let wait = waits.next().unwrap_or(BACKOFF[BACKOFF.len() - 1]);
-            if tokio::time::timeout(wait, call_ends.wait_for(|ends| *ends)).await.is_ok() {
-                return runs;
-            }
+        }
+        self.terminate(&kept);
+        let runs = std::mem::take(&mut *self.runs.lock().unwrap());
+        let mut ended = Vec::new();
+        for run in runs {
+            ended.push(run.await.unwrap());
+        }
+        ended
+    }
+
+    /// The streams end, and what is said from here on waits for the next ones.
+    fn terminate(&self, kept: &Kept) {
+        kept.park();
+        if let Some(live) = self.live.lock().unwrap().take() {
+            live.runs.iter().for_each(|run| run.stop());
         }
     }
 
-    /// One start is one report to the server, sent again as when no answer came: it must count once.
-    async fn report(&self, grant_id: Option<&str>, sockets: Vec<(SessionUsage, Option<String>)>) -> Value {
+    async fn wait_closed(&self) {
+        let until = Instant::now() + LAST_WORDS;
+        while Instant::now() < until && self.runs.lock().unwrap().iter().any(|run| !run.is_finished()) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// `f` on the start that hears, when it is still `chain`'s.
+    fn with_live(&self, chain: &Arc<Chain>, f: impl FnOnce(&mut Live)) -> bool {
+        let mut live = self.live.lock().unwrap();
+        live.as_mut().filter(|live| Arc::ptr_eq(&live.chain, chain)).map(f).is_some()
+    }
+
+    /// One run is one report to the server, sent again as when no answer came: it must count once.
+    async fn report(&self, grant_id: Option<String>, sockets: Vec<(SessionUsage, Option<String>)>) -> Value {
+        let opened = sockets.iter().filter(|(usage, _)| usage.opened()).count();
         let usage = UsageReport {
             report_id: uuid::Uuid::new_v4().to_string(),
             use_case: "live_captions".into(),
             provider: "soniox".into(),
             session_id: Some(self.session.clone()),
             streamed_ms: sockets.iter().map(|(usage, _)| usage.streamed_ms()).max().unwrap_or(0),
-            channels: sockets.len() as u8,
+            channels: if opened == 0 { sockets.len() } else { opened } as u8,
             ended_at: chrono::Utc::now().to_rfc3339(),
-            grant_id: grant_id.map(str::to_owned),
+            grant_id,
         };
         let mut duplicate = Vec::new();
         for _ in 0..2 {
@@ -422,101 +509,182 @@ impl Ear1 {
     }
 }
 
-/// The caption path of the app without its windows (`on_caption`, `keep_cut_half`).
-struct Captions {
-    heard: Recording,
-    seams: Arc<Seams>,
-    kept: Arc<Mutex<CaptionBuffer>>,
-    app: Arc<TheApp>,
+impl Start {
+    async fn grants(&self) -> Result<Granted, String> {
+        let plan = &self.ear1.plan;
+        let side = |speaks: &Person, reads: &Person| json!({"language": speaks.speaks, "into": reads.reads});
+        let wanted = json!({"sides": {"me": side(&plan.sides.me, &plan.sides.them), "client": side(&plan.sides.them, &plan.sides.me)},
+            "file_id": plan.project, "sample_rate": TARGET_RATE, "reports_all": true});
+        let asked = plan.ask(&format!("calls/{}/ear1", self.ear1.session), wanted).await?;
+        let grants = serde_json::from_value::<Vec<Grant>>(asked["grants"].clone()).unwrap().into_iter().map(|grant| {
+            let channel = CHANNELS.into_iter().find(|channel| channel.grant_name() == grant.channel).unwrap();
+            let ws_url = Some(format!("ws://{}/transcribe-websocket", plan.companies));
+            (channel, Grant { ws_url, max_session_seconds: plan.grant_s.or(grant.max_session_seconds), ..grant })
+        });
+        Ok(Granted { id: asked["grant_id"].as_str().map(str::to_owned), grants: grants.collect() })
+    }
+
+    /// The first run of a chain, with what was kept for it (`RunSpec::open_first`, `LiveCaptions::start_shared`). `broke`: it goes
+    /// on for a stream that broke.
+    async fn open(&self, broke: bool) -> Result<(), String> {
+        let asked_at = Instant::now();
+        let granted = self.grants().await?;
+        self.ear1.wait_closed().await;
+        let chain = Chain::new();
+        let (captions, heard) = (self.ear1.captions.clone(), self.heard.clone());
+        chain.seams.keep_with(Arc::new(move |channel, words: Words| {
+            let became = keep(&mut captions.lock().unwrap(), channel, &words);
+            heard.kept(channel, &words, &became);
+        }));
+        let run = self.run(granted, chain.clone(), Some(broke), asked_at);
+        let mut relays = Vec::new();
+        for socket in &run.sockets {
+            let (input, relay) = handover::relay(socket.take_input().unwrap(), socket.timeline.clone());
+            relays.push((socket.channel, relay));
+            self.kept.hand(socket.channel, input);
+            self.kept.timed_by(socket.channel, socket.timeline.clone());
+        }
+        chain.set_relays(relays);
+        *self.ear1.live.lock().unwrap() = Some(Live { chain, runs: vec![run.clone()] });
+        handover::spawn_hand_over(Arc::new(self.clone()), run, HandoverTiming::GRANTS, true);
+        Ok(())
+    }
+
+    /// Opens both sides as one run (`RunSpec::spawn_run`): the first of its chain, or one that may take over.
+    fn run(&self, granted: Granted, chain: Arc<Chain>, first: Option<bool>, asked_at: Instant) -> Arc<Run> {
+        let options = if first == Some(true) { SessionOptions::LIVE.resumed() } else { SessionOptions::LIVE };
+        let options = options.with_words(true).with_resume(Some(ResumeTiming::SONIOX)).with_pre_begin(KEPT_MAX);
+        let (mut sockets, mut ends) = (Vec::new(), Vec::new());
+        for (channel, grant) in granted.grants {
+            let (socket, sound, stop) = Socket::new(channel, grant.max_session_seconds, Timeline::new(0, Instant::now()));
+            sockets.push(socket);
+            ends.push((grant, sound, stop));
+        }
+        let make = if first.is_some() { Run::first } else { Run::next };
+        let run = make(chain, sockets, "soniox".into(), asked_at);
+        run.translates.store(true, Ordering::SeqCst);
+        let mut tasks = JoinSet::new();
+        for (index, (grant, sound, stop)) in ends.into_iter().enumerate() {
+            let options = options.clone().with_clock(run.sockets[index].clock.clone());
+            tasks.spawn(self.clone().socket(run.clone(), index, grant, (sound, stop), options));
+        }
+        let ear1 = self.ear1.clone();
+        self.ear1.runs.lock().unwrap().push(tokio::spawn(async move { ear1.report(granted.id, tasks.join_all().await).await }));
+        run
+    }
+
+    /// One stream from its start to its end. Gives its usage, and what went wrong.
+    async fn socket(self, run: Arc<Run>, index: usize, grant: Grant, (sound, stop): (UnboundedReceiver<Vec<u8>>, watch::Receiver<bool>), options: SessionOptions) -> (SessionUsage, Option<String>) {
+        let (channel, serial) = (run.sockets[index].channel, run.serial);
+        let ear = Arc::new(self.heard.ear(channel, serial));
+        let hear = {
+            let (start, run, ear, has_started) = (self.clone(), run.clone(), ear.clone(), AtomicBool::new(false));
+            move |event: SttEvent| start.hears(&run, index, &ear, &has_started, event)
+        };
+        let mut usage = SessionUsage::default();
+        let ended = run_session_into(grant, sound, stop, hear, options, &mut usage).await;
+        let is_the_streams = run.socket_ended();
+        run.chain.seams.ended(channel, serial);
+        // What it had not finished goes to the next stream, and what it had is a turn of its own.
+        if run.chain.is_current(serial)
+            && let Some(half) = ear.heard_again()
+        {
+            keep(&mut self.ear1.captions.lock().unwrap(), channel, &half);
+        }
+        ear.ended(is_the_streams && (ended.is_err() || usage.unheard));
+        if is_the_streams {
+            let _ = self.ear1.news.send((self.n, News::Ended(ended.clone())));
+        }
+        (usage, ended.err())
+    }
+
+    /// What a stream says, on its way to the captions and to the record of the call.
+    fn hears(&self, run: &Run, index: usize, ear: &Ear, has_started: &AtomicBool, event: SttEvent) {
+        let socket = &run.sockets[index];
+        let channel = socket.channel;
+        match &event {
+            SttEvent::Started => {
+                let all = (!has_started.swap(true, Ordering::SeqCst)).then(|| run.socket_started()).and_then(|news| match news {
+                    StartNews::All => Some(true),
+                    StartNews::Some => Some(false),
+                    StartNews::Quiet => None,
+                });
+                if let Some(all) = all {
+                    let _ = self.ear1.news.send((self.n, News::Started { all }));
+                }
+            }
+            SttEvent::Error(_) => return,
+            SttEvent::Line(_) | SttEvent::Translated { .. } => return ear.words(event, socket.timeline.get().0, socket.moved_on(), Instant::now()),
+            SttEvent::Partial { .. } if socket.moved_on() => return,
+            _ => {}
+        }
+        let (base_ms, since) = socket.timeline.get();
+        let caption = caption_event(channel, (base_ms, since), &event);
+        let part = ear.part(caption.as_ref(), base_ms + since.elapsed().as_millis() as u64);
+        let said = caption.as_ref().and_then(Said::of).map(|said| said.with(part.as_ref()));
+        run.chain.seams.hear(channel, run.serial, said, Instant::now(), |treat| {
+            let Some(caption) = caption else { return };
+            let became = became(&mut self.ear1.captions.lock().unwrap(), channel, &caption, treat.kept(&caption));
+            if let Some(part) = part {
+                ear.became(part, &treat, &became, socket.moved_on(), Instant::now());
+            }
+        });
+        // What is finished is never heard again.
+        match &event {
+            SttEvent::Final { end_ms: Some(end), .. } => self.kept.finished(channel, base_ms + end),
+            SttEvent::Final { .. } => self.kept.finished_before_the_pause(channel),
+            _ => {}
+        }
+        if let Some(to) = ear.finished_to() {
+            self.kept.finished(channel, to);
+        }
+    }
 }
 
+/// What the change of streams asks of the app (`stt::AppOpener`).
+impl Opener for Start {
+    fn open_next(&self, run: &Arc<Run>) -> BoxFuture<'static, Result<Arc<Run>, String>> {
+        let (start, chain) = (self.clone(), run.chain.clone());
+        Box::pin(async move {
+            let asked_at = Instant::now();
+            Ok(start.run(start.grants().await?, chain, None, asked_at))
+        })
+    }
+
+    fn list(&self, run: &Run, next: &Arc<Run>) -> bool {
+        self.ear1.with_live(&run.chain, |live| live.runs.push(next.clone()))
+    }
+
+    fn unlist(&self, run: &Run) {
+        self.ear1.with_live(&run.chain, |live| live.runs.retain(|listed| listed.serial != run.serial));
+    }
+}
+
+/// The caption path of the app without its windows (`on_caption`, `keep_cut_half`).
 fn keep(captions: &mut CaptionBuffer, channel: Channel, words: &Words) -> Heard {
     let turn = FinalTurn { wall_ms: words.end_ms, channel, text: words.text.clone(), start_ms: words.start_ms, end_ms: words.end_ms };
     captions.push_heard("call", turn, |_| [None, None])
 }
 
-impl Captions {
-    fn new(heard: Recording, kept: Arc<Mutex<CaptionBuffer>>, app: Arc<TheApp>) -> Self {
-        let seams = Arc::new(Seams::default());
-        let (keeping, of) = (kept.clone(), heard.clone());
-        seams.keep_with(Arc::new(move |channel, words: Words| {
-            let became = keep(&mut keeping.lock().unwrap(), channel, &words);
-            of.kept(channel, &words, &became);
-        }));
-        Self { heard, seams, kept, app }
-    }
-
-    fn caption(&self, channel: Channel, caption: &CaptionEvent, said: Option<Said>) -> Became {
-        let mut captions = self.kept.lock().unwrap();
-        let (mut heard, mut partial) = (Heard::Kept, None);
-        match caption {
-            CaptionEvent::Partial { text, .. } => partial = Some(captions.gate.partial(channel, text)),
-            CaptionEvent::Final { text, .. } => {
-                if let Some(Said::Final(words)) = &said {
-                    heard = keep(&mut captions, channel, words);
-                }
-                partial = Some(match &heard {
-                    Heard::Echo { .. } => captions.gate.echo(channel, text),
-                    _ => {
-                        captions.gate.kept(channel);
-                        PartialShow::Nothing
-                    }
-                });
+fn became(captions: &mut CaptionBuffer, channel: Channel, caption: &CaptionEvent, said: Option<Said>) -> Became {
+    let (mut heard, mut partial) = (Heard::Kept, None);
+    match caption {
+        CaptionEvent::Partial { text, .. } => partial = Some(captions.gate.partial(channel, text)),
+        CaptionEvent::Final { text, .. } => {
+            if let Some(Said::Final(words)) = &said {
+                heard = keep(captions, channel, words);
             }
-            _ => {}
-        }
-        Became { heard, partial }
-    }
-}
-
-/// One speech stream from its start to its end. Gives its usage, and what went wrong.
-async fn listen(
-    grant: Grant,
-    sound: UnboundedReceiver<Vec<u8>>,
-    stop: watch::Receiver<bool>,
-    captions: Arc<Captions>,
-    channel: Channel,
-    started: UnboundedSender<Result<(), String>>,
-) -> (SessionUsage, Option<String>) {
-    let ear = Arc::new(captions.heard.ear(channel, 0));
-    // Where the stream begins in the recording: at its start, or here when it starts again.
-    let base_ms = captions.app.elapsed_ms();
-    let opened = Instant::now();
-    let hear = {
-        let (captions, ear, started) = (captions.clone(), ear.clone(), started.clone());
-        move |event: SttEvent| {
-            let now = Instant::now();
-            // The first streams open a moment before the first sample.
-            let since = if base_ms == 0 { captions.app.began.get().copied().unwrap_or(now) } else { opened };
-            match event {
-                SttEvent::Started => {
-                    let _ = started.send(Ok(()));
+            partial = Some(match &heard {
+                Heard::Echo { .. } => captions.gate.echo(channel, text),
+                _ => {
+                    captions.gate.kept(channel);
+                    PartialShow::Nothing
                 }
-                SttEvent::Line(_) | SttEvent::Translated { .. } => ear.words(event, base_ms, false, now),
-                event => {
-                    let caption = caption_event(channel, (base_ms, since), &event);
-                    let part = ear.part(caption.as_ref(), base_ms + (now - since).as_millis() as u64);
-                    let said = caption.as_ref().and_then(Said::of).map(|said| said.with(part.as_ref()));
-                    captions.seams.hear(channel, 0, said, now, |treat| {
-                        let Some(caption) = caption else { return };
-                        let became = captions.caption(channel, &caption, treat.kept(&caption));
-                        if let Some(part) = part {
-                            ear.became(part, &treat, &became, false, now);
-                        }
-                    });
-                }
-            }
+            });
         }
-    };
-    let mut usage = SessionUsage::default();
-    let ended = run_session_into(grant, sound, stop, hear, SessionOptions::LIVE.with_words(true), &mut usage).await;
-    captions.seams.ended(channel, 0);
-    ear.ended(ended.is_err());
-    // Before the call begins, one that never started says why.
-    if let Err(error) = &ended {
-        let _ = started.send(Err(error.clone()));
+        _ => {}
     }
-    (usage, ended.err())
+    Became { heard, partial }
 }
 
 // ---- what the app knows of its recording -----------------------------------------------------------------------------
@@ -579,6 +747,16 @@ impl TheApp {
             with: None,
             keeps_nothing: false,
         })
+    }
+}
+
+/// The recorder's clock. The computer only seems to sleep (see [`TheApp::clock`]): by its own clock it was awake, and the recorder
+/// would give the captions a minute of silence that never was, when it looks before the next packet comes.
+struct ItsClock(Arc<TheApp>);
+
+impl SleepClock for ItsClock {
+    fn read(&self) -> Reading {
+        self.0.clock()
     }
 }
 
