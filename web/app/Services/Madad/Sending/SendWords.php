@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Sending;
 
-/** The sentences of "Send" in the three languages of a page (resources/views/madad/send/words.php). */
+use App\Services\Madad\Agreed\Kind;
+
+/** The sentences of "Send" in the three languages of a page (resources/views/madad/send/words.php, and words-sign.php for an agreement to sign). */
 final class SendWords
 {
     public const LANGUAGES = ['en', 'ar', 'ur'];
@@ -15,10 +17,22 @@ final class SendWords
     /** @param  array<string, string>  $with  the values of its `:names` */
     public static function say(string $language, string $key, array $with = []): string
     {
-        self::$all ??= require resource_path('views/madad/send/words.php');
-        $words = (self::$all[$language] ?? self::$all['en'])[$key];
+        $all = self::all();
+        $words = ($all[$language] ?? $all['en'])[$key];
 
         return $with === [] ? $words : strtr($words, array_combine(array_map(static fn (string $name): string => ':'.$name, array_keys($with)), array_values($with)));
+    }
+
+    /** The word [$key] for a page of this kind: an agreement is signed, and has words of its own where that makes a difference. */
+    public static function of(Kind $kind, string $key): string
+    {
+        return $kind === Kind::Agreement && isset(self::all()['en'][$key.'_sign']) ? $key.'_sign' : $key;
+    }
+
+    /** @return array<string, array<string, string>> */
+    private static function all(): array
+    {
+        return self::$all ??= array_merge_recursive(require resource_path('views/madad/send/words.php'), require resource_path('views/madad/send/words-sign.php'));
     }
 
     /**

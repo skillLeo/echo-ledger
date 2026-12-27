@@ -13,6 +13,7 @@ use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Signing\SignSwitch;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -24,11 +25,11 @@ use Throwable;
  * An answer came through a client's link (docs/MADAD_API.md, MM-13b): the bell of the person who sent the agreement rings
  * for each one, and at most one email an hour goes out for an agreement. Neither has a name, a
  * price, a topic or anything the client wrote: they are read on lock screens and in mailboxes. For an agreement both say only that an
- * answer came, and not whether it was a yes; for a page after a call the bell says which answer, the email does not.
+ * answer came, and not whether it was a yes or a signature; for a page after a call the bell says which answer, the email does not.
  */
 final class AgreementNotices
 {
-    public function __construct(private readonly ActivityFeed $feed) {}
+    public function __construct(private readonly ActivityFeed $feed, private readonly SignSwitch $signs) {}
 
     /** Tells it once the answer is saved for good: an answer that is rolled back rings nothing. */
     public function answered(ClientAgreementAnswer $answer): void
@@ -73,7 +74,7 @@ final class AgreementNotices
                 if ($link === null || $person === null) {
                     return;
                 }
-                $says = $press === null ? null : self::sayings($link, $press);
+                $says = $press === null ? null : $this->sayings($link, $press, $person);
                 $url = $says === null ? ClientResource::getUrl('view', ['record' => $link->client_id], panel: 'app') : route('madad.pages.answer', ['page' => $link->agreement_id]);
                 $rang = $this->feed->once($person, ActivityFeed::AGREEMENT_ANSWERED, ActivityFeed::AGREEMENT_ANSWERED.':'.$key,
                     $says ?? ActivityFeed::line('An answer came to your agreement'),
@@ -95,20 +96,22 @@ final class AgreementNotices
      *
      * @return array{key: string, params: array<string, mixed>, count?: int}|null
      */
-    private static function sayings(ClientAgreementLink $link, string $press): ?array
+    private function sayings(ClientAgreementLink $link, string $press, User $person): ?array
     {
         try {
             $page = Route::has('madad.pages.answer') ? ProjectFacts::ofAgreement($link->agreement_id, $link->workspace_id, $link->user_id)?->page($link->agreement_id) : null;
         } catch (LogicException) {
             return null; // Whoever pressed is signed in to an account of their own: the facts of somebody else stay closed there.
         }
-        $event = $page?->kind !== Kind::Confirm ? null : array_find($page->events(), static fn (array $one): bool => $one['hash'] === $press);
+        // The page of an agreement opens only while its switch is on; without it the bell leads to the project.
+        $event = $page === null || ($page->kind === Kind::Agreement && ! $this->signs->isOn($person, $link->workspace_id)) ? null : array_find($page->events(), static fn (array $one): bool => $one['hash'] === $press);
         if ($event === null) {
             return null;
         }
 
         return match ($event['what']) {
             'yes' => ActivityFeed::line('An answer to your page: yes'),
+            'signed' => ActivityFeed::line('An answer came to your agreement'),
             'no' => ActivityFeed::line('An answer to your page: no'),
             'answer taken back' => ActivityFeed::line('An answer to your page was taken back'),
             // How many, only while it is the answer that counts: an older one is not opened for a bell.

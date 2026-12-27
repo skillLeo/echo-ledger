@@ -11,6 +11,8 @@ use App\Models\ClientAgreementAnswer;
 use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
+use App\Models\ClientAgreementSignature;
+use App\Models\ClientAgreementSigning;
 use App\Models\ClientAgreementVoice;
 use App\Models\ClientFact;
 use App\Models\ClientRule;
@@ -43,10 +45,11 @@ final class KnownForExport
         $agreements = $known->agreements();
         $links = $known->links();
         $presses = $known->presses();
+        $signings = $known->signings();
         $files = array_filter([
             'facts.json' => $topics === [] && $facts === [] ? [] : ['topics' => $topics, 'facts' => $facts],
             'rules.json' => $known->rules(),
-            'agreements.json' => $agreements === [] && $links === [] ? [] : ['agreements' => $agreements, 'links' => $links, ...($presses === [] ? [] : ['presses' => $presses])],
+            'agreements.json' => $agreements === [] && $links === [] ? [] : ['agreements' => $agreements, 'links' => $links, ...($presses === [] ? [] : ['presses' => $presses]), ...($signings === [] ? [] : ['to_sign' => $signings])],
         ]);
 
         return ['files' => $files, 'closed' => array_keys($known->closed)];
@@ -218,6 +221,33 @@ final class KnownForExport
                 'created_at' => $row->created_at->toAtomString(),
             ];
         });
+    }
+
+    /**
+     * What was typed for each agreement to sign, and its signatures. The internet address of who signed is not in it: it is kept only
+     * for the page of proof.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function signings(): array
+    {
+        $rows = ClientAgreementSigning::acrossPeople()->where('client_id', $this->project->id)->where('user_id', $this->project->user_id)->orderBy('created_at')->orderBy('id')->get();
+        $signatures = ClientAgreementSignature::acrossPeople()->where('client_id', $this->project->id)->where('user_id', $this->project->user_id)->orderBy('created_at')->orderBy('id')->get()->groupBy('agreement_id');
+
+        return $this->open('agreements.json', $rows, fn (ClientAgreementSigning $signing): array => [
+            'first_version_id' => $signing->agreement_id,
+            'made_from' => $signing->source_id,
+            'made_from_version' => $signing->source_version,
+            'people' => $signing->details['people'],
+            'standard_sentences' => $signing->details['sentences'],
+            'code_goes_to' => $signing->mail,
+            'created_at' => $signing->created_at->toAtomString(),
+            'signatures' => $this->open('agreements.json', $signatures->get($signing->agreement_id, []), static function (ClientAgreementSignature $row): array {
+                $seal = json_decode($row->seal, true, flags: JSON_THROW_ON_ERROR);
+
+                return ['version' => $row->version, 'who' => $row->person, 'name' => $seal['name'], 'signed_with' => $seal['hand'], 'known_by' => $seal['how'], 'code_sent_to' => $seal['to'], 'created_at' => $row->created_at->toAtomString()];
+            }),
+        ]);
     }
 
     /**

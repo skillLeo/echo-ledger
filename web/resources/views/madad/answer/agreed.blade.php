@@ -12,7 +12,12 @@
             <h2>{{ $say('you_do') }}</h2>
             <ul class="todo">@foreach ($steps as $step)<li><b>{{ $step['says'] }}</b>@if ($step['day'] !== '')<small>{{ $step['day'] }}</small>@endif</li>@endforeach</ul>
         @endif
-        <h2 @class(['gap' => $steps !== []])>{{ $say('next_call') }}</h2>
+        @if ($sign !== null)
+            <h2 @class(['gap' => $steps !== []])>{{ $say('sign') }}</h2>
+            <p>{{ $say('sign_text') }}</p>
+            <div class="acts to-sign"><a class="btn" href="{{ $sign['to'] }}">@include('madad.answer.icon', ['icon' => 'pen'])<span>{{ $say($sign['isMade'] ? 'sign_open' : 'sign_make') }}</span></a></div>
+        @endif
+        <h2 @class(['gap' => $steps !== [] || $sign !== null])>{{ $say('next_call') }}</h2>
         <p>{{ $say('next_call_text') }}</p>
         <h2 class="gap">{{ $say('happened') }}</h2>
         @include('madad.answer.happened')

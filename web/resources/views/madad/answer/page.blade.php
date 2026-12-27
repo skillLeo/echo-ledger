@@ -7,7 +7,6 @@
 @php
     $isAlone = count($people) === 1;
     $their = $isAlone ? array_values($people)[0] : '';
-    $at = $screen === 'agreed' ? 4 : 3;
     $hasBar = in_array($screen, ['changes', 'change', 'line'], true);
 @endphp
 <!doctype html>

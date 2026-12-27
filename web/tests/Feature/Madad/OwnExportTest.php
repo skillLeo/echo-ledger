@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
+use App\Models\ClientAgreementSigning;
 use App\Models\ClientAgreementVoice;
 use App\Models\ClientBrief;
 use App\Models\ClientPageDraft;
@@ -21,6 +22,10 @@ use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Signing\AgreementMaker;
+use App\Services\Madad\Signing\Handwriting;
+use App\Services\Madad\Signing\Signatures;
+use App\Services\Madad\Signing\Wishes;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -203,6 +208,9 @@ const OWN_EXPORT_HAS = [
     // That they spoke, and never the words: those are theirs until they send them.
     'client_agreement_voices' => ['projects/*/agreements.json', '"said_at"'],
     'client_agreement_papers' => ['projects/*/agreed/agreed-page-v1-*.pdf', '%PDF-'],
+    'client_agreement_signed_papers' => ['projects/*/agreed/signed-agreement-v1-*.pdf', '%PDF-'],
+    'client_agreement_signings' => ['projects/*/agreements.json', 'Harbor Foods Ltd'],
+    'client_agreement_signatures' => ['projects/*/agreements.json', '"known_by": "signed in"'],
     'assist_preps' => ['live-assist/preps.json', 'Interview'],
     'assist_prep_documents' => ['live-assist/preps.json', 'notes.pdf'],
     'assist_prep_items' => ['live-assist/get-ready.json', 'The job'],
@@ -230,7 +238,7 @@ const OWN_EXPORT_SHOWN_IN = [
 const OWN_EXPORT_NOT = [
     // What opens an account: keys and marks of a sign-in, nothing the person wrote.
     'signing in' => ['devices', 'device_pairing_codes', 'device_sign_in_codes', 'email_codes', 'password_reset_tokens', 'sessions', 'known_browsers', 'passkeys',
-        'personal_access_tokens', 'connected_apps', 'oauth_access_tokens', 'oauth_auth_codes', 'oauth_clients', 'oauth_refresh_tokens'],
+        'personal_access_tokens', 'client_agreement_codes', 'connected_apps', 'oauth_access_tokens', 'oauth_auth_codes', 'oauth_clients', 'oauth_refresh_tokens'],
     // Counts and orders, on the person's own pages about the plan.
     'plans, minutes and money' => ['usage_ledger', 'stt_grants', 'assist_uncharged', 'assist_prep_voice_counts', 'practice_speech_grants', 'madad_calls', 'trial_claims', 'upgrade_requests',
         'upgrade_request_proofs', 'freemius_licenses', 'promo_codes', 'promo_code_uses', 'user_addons', 'storage_addons', 'storage_bonuses'],
@@ -278,6 +286,16 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     $door->press($pageId, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
     $door->press($pageId, fn (Page $page, int $at) => $page->yes('james', $page->fingerprint(), 'James Carter', 'p1', $at));
     app(AgreedPapers::class)->make($pageId, $w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
+    // An agreement to sign that was made from that page.
+    $maker = AgreementMaker::of($pageId, (int) $w->project->workspace_id, $w->person);
+    $wishes = Wishes::of(['p' => ['khalid' => ['name' => 'Khalid Al Amri', 'city' => 'Riyadh'], 'james' => ['name' => 'James Carter', 'company' => 'Harbor Foods Ltd', 'city' => 'London']], 'mail' => 'james@harbor.example', 'std' => ['proof']], $maker->source, (string) $w->person->email, 'en');
+    $signedId = $maker->sign($wishes, $maker->draft($wishes)->fingerprint(), Handwriting::typed('Khalid Al Amri'), str_repeat('a', 32), '203.0.113.7');
+    // Both signed it, so its PDF is kept too.
+    $door->press($signedId, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $seal = Signatures::seal($signedId, $door->page($signedId), 'james', 'James Carter', Handwriting::typed('James Carter'), 'code', 'j•••@h•••.example', '203.0.113.7', str_repeat('b', 32));
+    $door->press($signedId, fn (Page $page, int $at) => $page->sign('james', $page->fingerprint(), 'James Carter', Signatures::press($seal), $at, codeOk: true));
+    Signatures::keep(ClientAgreementSigning::acrossPeople()->where('agreement_id', $signedId)->sole(), $seal);
+    app(AgreedPapers::class)->make($signedId, $w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
     $w->prep->forceFill(['client_id' => $w->project->id])->save();
     $w->prep->documents()->attach($w->file->id);
     // A file that the other person added to their changes on that page.
@@ -300,6 +318,7 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     }
     // What the other person said is theirs until they send it: that they spoke is there, the words are not.
     expect(implode("\n", $files))->not->toContain('Between us, I would pay more');
+    expect(implode("\n", $files))->not->toContain('203.0.113.7');
     foreach (OWN_EXPORT_SHOWN_IN as $test) {
         expect(File::get(dirname(__DIR__).'/'.$test))->toContain('AccountExporter');
     }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Answering;
 
+use App\Services\Madad\Agreed\Kind;
+
 /** The sentences of the owner's answer in the three languages of a page (resources/views/madad/answer/words.php). */
 final class AnswerWords
 {
@@ -19,6 +21,14 @@ final class AnswerWords
         $words = (self::$all[$language] ?? self::$all['en'])[$key];
 
         return $with === [] ? $words : strtr($words, array_combine(array_map(static fn (string $name): string => ':'.$name, array_keys($with)), array_values($with)));
+    }
+
+    /** The word [$key] for a page of this kind: an agreement is signed, and has words of its own where that makes a difference. */
+    public static function of(Kind $kind, string $key): string
+    {
+        self::$all ??= require resource_path('views/madad/answer/words.php');
+
+        return $kind === Kind::Agreement && isset(self::$all['en'][$key.'_sign']) ? $key.'_sign' : $key;
     }
 
     /**

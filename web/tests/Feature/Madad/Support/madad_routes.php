@@ -512,7 +512,10 @@ function madadLinkFaults(TestCase $test, Closure $api, string $name, array $case
     $open = static function (string $token) use ($test, $api, $case, $address): TestResponse {
         $api();
 
-        return $test->call($case['method'], str_replace('{token}', $token, $address), $case['body'] ?? [], [], [],
+        // What is sent can name the thing behind the links, which is there only after they were made. It is the same for every link.
+        $body = $case['body'] ?? [];
+
+        return $test->call($case['method'], str_replace('{token}', $token, $address), $body instanceof Closure ? $body() : $body, [], [],
             ['REMOTE_ADDR' => sprintf('2001:db8:%x:%x::1', random_int(1, 65535), random_int(1, 65535))]);
     };
     // As a reader sees it: without the clock and this answer's own nonce.
