@@ -176,8 +176,8 @@ async fn a_clip_the_vendor_never_took_leaves_nothing() {
     ] {
         assert_eq!(after("POST /files", Reply::status(status)).await, (Some(error), vec![], 0), "{status}");
     }
-    let nobody = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
-    let engine = PretendVendor::at(nobody).engine_of(&KEEPER, KEY, &patient());
+    let nobody = PretendVendor::nobody();
+    let engine = nobody.engine_of(&KEEPER, KEY, &patient());
     assert_eq!(engine.hear(&clip(500), &Ask::new("en", &[])).await.err(), Some(EngineError::Network));
     assert!(engine.copies_gone(SOON).await);
     assert_eq!(engine.copies_left(), 0, "nobody was there to keep it");

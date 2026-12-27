@@ -8,6 +8,7 @@ pub mod mock_http;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use assist_relay::auth::{AUDIENCE, BudgetClaim, Claims, TokenSigner};
@@ -31,6 +32,16 @@ use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 pub const SECRET: &str = "relay-secret-for-tests-only-0123456789-abcdef";
+
+/// An address for a program that a test starts: nobody listens there. Its port is below those that a system gives to who asks
+/// for any (from 32768 on Linux, from 49152 on a Mac): one of those can be another test's before the program has come to it.
+pub fn address_for_a_program() -> SocketAddr {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = 20_000 + (std::process::id() % 10_000) as u16;
+    let mut ports = std::iter::repeat_with(|| first + NEXT.fetch_add(1, Ordering::Relaxed));
+    let free = ports.by_ref().take(2_000).find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok());
+    free.and_then(|listener| listener.local_addr().ok()).expect("a free port")
+}
 
 pub const ALL_MODELS: [&str; 4] = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "openai/gpt-oss-120b"];
 

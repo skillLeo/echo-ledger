@@ -1061,10 +1061,9 @@ async fn a_question_that_is_cut_off_is_never_paid_below_the_bill() {
 
 #[tokio::test]
 async fn without_a_connection_nothing_is_paid() {
-    // Nobody listens there any more.
-    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("a port").local_addr().expect("its number").port();
+    // Nobody listens on port 1, and no other test is given it.
     let (config, purse) = (Arc::new(Shared::new(RelayConfig::built_in())), Arc::new(Purse::default()));
-    let look = FirstLook::new(&format!("http://127.0.0.1:{port}"), Arc::new(Shared::new(Some(Secret::new(KEY)))), config, purse.clone());
+    let look = FirstLook::new("http://127.0.0.1:1", Arc::new(Shared::new(Some(Secret::new(KEY)))), config, purse.clone());
     let (money, limits) = (Money::of(50), json!({"timeout_ms": 1_200, "most_asks": 9, "most_cents": 9}));
     let mut call = Call::behind(door(money.clone(), limits), look, purse);
     assert_eq!(call.ask(&price(1, 4_000)).await.0, Some(WhyNot::Down));

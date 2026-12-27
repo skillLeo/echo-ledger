@@ -2,9 +2,12 @@
 //! invented.
 #![allow(clippy::unwrap_used)]
 
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use madad_engines::testing::{Contract, PretendVendor, Reply, check_engine, clip, option, patient, terms};
+use madad_engines::testing::{Contract, PretendVendor, Reply, check_engine, clip, engine_at, option, patient, terms};
 use madad_engines::{Ask, EngineError, Heard, Settings, Word, registry};
 use serde_json::json;
 
@@ -66,6 +69,16 @@ async fn sending_the_file_keeps_to_the_contract() {
 #[tokio::test]
 async fn starting_the_transcription_keeps_to_the_contract() {
     check(&[(FILES, FILE)], JOBS, QUEUED).await;
+}
+
+/// The mistake behind a red run of the test above on GitHub: a test beside it had asked for a port that nobody listens on,
+/// this vendor got the same one, and its only answer for a file went to a question that was not for it.
+#[tokio::test]
+async fn where_nobody_listens_no_vendor_of_another_test_comes_to_stand() {
+    let nobody = PretendVendor::nobody();
+    assert!(nobody.port() < 1_024, "port {}: a vendor that asks for any free one could get it", nobody.port());
+    let heard = nobody.engine(ENGINE).hear(&clip(500), &Ask::new("en", &[])).await;
+    assert_eq!(heard.err(), Some(EngineError::Network), "and still nobody answers there");
 }
 
 #[tokio::test]
@@ -328,6 +341,50 @@ async fn a_list_without_an_end_is_not_read_for_ever() {
     let lines = vendor.lines();
     assert_eq!((lines.len(), lines.last().map(String::as_str)), (201, Some("GET /v1/files?limit=100")));
     assert_eq!(lines[199], "GET /v1/transcriptions?limit=100&cursor=again");
+}
+
+/// A pretend vendor of its own, for what [`PretendVendor`] cannot do: it reads a new transcription to its end and hangs up
+/// without a word. Gives its port and the lines of every request it got.
+fn hangs_up_on_a_new_transcription() -> (u16, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (port, got) = (listener.local_addr().unwrap().port(), Arc::new(Mutex::new(Vec::new())));
+    let lines = Arc::clone(&got);
+    std::thread::spawn(move || {
+        for connection in listener.incoming().map_while(Result::ok) {
+            let lines = Arc::clone(&lines);
+            std::thread::spawn(move || {
+                let mut requests = BufReader::new(connection);
+                loop {
+                    let mut head = String::new();
+                    while !head.ends_with("\r\n\r\n") {
+                        if requests.read_line(&mut head).unwrap_or(0) == 0 {
+                            return;
+                        }
+                    }
+                    let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length: ")?.parse().ok());
+                    requests.read_exact(&mut vec![0; length.unwrap_or(0)]).unwrap();
+                    let line = head.split(" HTTP/").next().unwrap().to_owned();
+                    lines.lock().unwrap().push(line.clone());
+                    let answer = match line.as_str() {
+                        FILES => format!("200 OK\r\ncontent-length: {}\r\n\r\n{FILE}", FILE.len()),
+                        JOBS => return,
+                        _ => "204 No Content\r\n\r\n".to_owned(),
+                    };
+                    requests.get_mut().write_all(format!("HTTP/1.1 {answer}").as_bytes()).unwrap();
+                }
+            });
+        }
+    });
+    (port, got)
+}
+
+#[tokio::test]
+async fn a_question_that_costs_money_goes_out_once_also_when_its_connection_breaks() {
+    let (port, got) = hangs_up_on_a_new_transcription();
+    let engine = engine_at(port, ENGINE, &patient());
+    assert_eq!(engine.hear(&clip(500), &Ask::new("en", &[])).await.err(), Some(EngineError::Network));
+    assert!(!engine.copies_gone(SOON).await, "the vendor had the question: its transcription may be there");
+    assert_eq!(*got.lock().unwrap(), [FILES, JOBS, DELETE_FILE], "the connection had carried the file before, and nothing is sent again on a new one");
 }
 
 /// The time limit passes while `route` takes its time.

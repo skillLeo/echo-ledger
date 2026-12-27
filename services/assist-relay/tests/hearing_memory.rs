@@ -197,9 +197,7 @@ impl Drop for Program {
 }
 
 fn program() -> (Program, SocketAddr) {
-    let addr = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free port");
+    let addr = common::address_for_a_program();
     let mut command = Command::new(env!("CARGO_BIN_EXE_assist-relay"));
     for name in ["RELAY_SERVER_URL", "RELAY_CONFIG", "RELAY_PACK_DIR"] {
         command.env_remove(name);

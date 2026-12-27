@@ -1161,6 +1161,12 @@ mod tests {
     }
 
     async fn scene(next: Result<u16, String>, ends_after: Option<Duration>, speak_after: Duration) -> Scene {
+        scene_until(next, ends_after, speak_after, Duration::from_millis(20), |_| true).await
+    }
+
+    /// As [`scene`], with 20 ms of speech at `every`, and somebody who speaks on until `enough` was heard: on Windows and on a
+    /// busy machine 20 ms of speech take longer than that, so a time alone does not say how much of it the engines got.
+    async fn scene_until(next: Result<u16, String>, ends_after: Option<Duration>, speak_after: Duration, every: Duration, enough: impl Fn(&Told) -> bool + Send + 'static) -> Scene {
         let (old_port, old) = assemblyai(Some(Duration::from_millis(50)), ends_after).await;
         let steps = Arc::new(Mutex::new(Vec::new()));
         let kept = steps.clone();
@@ -1173,15 +1179,16 @@ mod tests {
         let run = open_run(chain.clone(), true, old_port, 2, "G-OLD", &told, &sink);
         let (input, link) = relay(run.sockets[0].take_input().unwrap(), run.sockets[0].timeline.clone());
         chain.set_relays(vec![(Channel::Mic, link)]);
+        let heard = told.clone();
         let speaking = tokio::spawn(async move {
             let mut n: i16 = 0;
-            let until = tokio::time::Instant::now() + speak_after;
-            while tokio::time::Instant::now() < until {
+            let began = tokio::time::Instant::now();
+            while began.elapsed() < speak_after || (!enough(&lock(&heard)) && began.elapsed() < Duration::from_secs(10)) {
                 n += 1;
                 if input.send(chunk(1_000 + n, 320)).is_err() {
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(20)).await;
+                tokio::time::sleep(every).await;
             }
             n
         });
@@ -1273,8 +1280,10 @@ mod tests {
             last_turn: false,
         };
         let (new_port, _new) = assemblyai_saying(Some(Duration::from_millis(300)), None, says).await;
-        // The audio moves at about 1.7 s; the next run hears a second of it.
-        let scene = scene(Ok(new_port), None, Duration::from_millis(2_800)).await;
+        // The audio moves at about 1.7 s; the next run hears the rest of it, to the end of the turn, though the speech comes
+        // half as fast as it was said.
+        let rest = |told: &Told| told.keeper.shown.iter().any(|c| matches!(c, crate::stt::captions::CaptionEvent::Final { text, .. } if text == "notice period?"));
+        let scene = scene_until(Ok(new_port), None, Duration::from_millis(2_300), Duration::from_millis(40), rest).await;
         assert!(matches!(scene.outcome, Outcome::HandedOver(_)), "{:?}", scene.outcome);
         let told = lock(&scene.told);
         let keeper = &told.keeper;

@@ -2199,9 +2199,8 @@ async fn every_question_has_its_line_about_the_money() {
         };
         assert!(is_right, "{mood:?}: {}", costs[0].micro_usd);
     }
-    // Nobody listens there any more: nothing left this computer.
-    let port = std::net::TcpListener::bind("127.0.0.1:0").expect("a port").local_addr().expect("its number").port();
-    let mut call = Call::new(&Claude { base: format!("http://127.0.0.1:{port}"), inside: Claude::says(KEEP).await.inside });
+    // Nobody listens on port 1, and no other test is given it: nothing left this computer.
+    let mut call = Call::new(&Claude { base: "http://127.0.0.1:1".into(), inside: Claude::says(KEEP).await.inside });
     call.price(4_000);
     call.ask_card("card-1");
     assert_eq!(call.next().await.why_not(), Some(WhyNot::Model(NoAnswer::Down)));

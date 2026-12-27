@@ -157,7 +157,9 @@ mod tests {
     fn a_report_keeps_no_person_request_host_breadcrumbs_or_extra_data() {
         let kept = Arc::new(Kept::default());
         let hub = hub(&kept);
-        let mut event = Event { message: Some("message words".to_owned()), ..Event::default() };
+        // The id of a report is chance and may hold any three digits: here it always holds the code.
+        let event_id = "5035035035034503a503503503503503".parse().unwrap();
+        let mut event = Event { event_id, message: Some("message words".to_owned()), ..Event::default() };
         let fields = [("event", "provider_failed".into()), ("reason", "reason words".into()), ("code", 503.into())];
         let fields = fields.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
         event.contexts.insert(FIELDS.to_owned(), Context::Other(fields));
@@ -181,7 +183,8 @@ mod tests {
             assert!(!events[0].contains(secret), "{secret} was sent: {}", events[0]);
         }
         assert!(events[0].contains("\"message\":\"provider_failed\""));
-        assert!(!events[0].contains(FIELDS) && !events[0].contains("503"));
+        // The code as a value, a number or a text.
+        assert!(!events[0].contains(FIELDS) && !events[0].contains(":503") && !events[0].contains("\"503\""));
     }
 
     #[test]
