@@ -63,7 +63,9 @@ pub fn is_said(fact: &Fact) -> bool {
 
 /// The fact with the value of one of its readings.
 fn as_reading(fact: &Fact, reading: &Reading) -> Fact {
-    Fact { kind: reading.kind.clone().unwrap_or_else(|| fact.kind.clone()), value: reading.value.clone(), unit: reading.unit.clone(), ..fact.clone() }
+    // The person is the one of the fact's own value: another name is another person, or nobody knows whose it is.
+    let name_id = fact.name_id.clone().filter(|_| reading.value == fact.value);
+    Fact { kind: reading.kind.clone().unwrap_or_else(|| fact.kind.clone()), value: reading.value.clone(), unit: reading.unit.clone(), name_id, ..fact.clone() }
 }
 
 fn is_same_reading(fact: &Fact, a: &Reading, b: &Reading) -> bool {

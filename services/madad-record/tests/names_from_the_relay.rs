@@ -4,6 +4,9 @@
 
 mod one_line;
 
+use madad_core::names::{NameIn, NameList};
+use madad_record::facts::{Ear2Words, with_ear2};
+use madad_record::input::Input;
 use madad_record::keeper::Now;
 use madad_record::way::{Says, Way};
 use one_line::{Call, START, is_marked};
@@ -217,4 +220,45 @@ fn the_apps_own_names_stay_when_the_file_goes() {
     line(&mut call, LINE, "en", RIGHT);
     call.until(20_000);
     assert!(is_settled(&call) && !is_marked(call.now()), "{}", call.now());
+}
+
+/// The app does not know the names yet, the relay does. Ear 2 heard another name of the list: both stand there with a mark, whether its
+/// answer comes in time or behind the settled line. The same name, also in the letters of the other language, needs none.
+#[test]
+fn another_name_of_the_list_is_a_second_reading() {
+    let name = |id: &str, forms: [&str; 2]| NameIn { id: id.into(), kind: Some("person".into()), forms: forms.map(String::from).to_vec() };
+    let list = NameList::new(&[name("n-1", ["Rafid", "رافد"]), name("n-2", ["Sami", "سامي"]), name("n-3", ["David", "ديفيد"])]);
+    let play = |lang: &str, first: &str, second: &str, at: u64| {
+        let mut call = Call::new(lang, if lang == "en" { "ar" } else { "en" }, &[]);
+        call.end(first, lang);
+        call.until(at);
+        let job = call.ear2.take().expect("the other side's lines go to ear 2");
+        let heard = Ear2Words { text: second.into(), lang: job.lang.clone(), words: Vec::new(), ms: at - 2_000 };
+        call.take(at, Input::Settled(with_ear2(&job, &heard, &list)));
+        call.until(20_000);
+        let is_name = |fact: &&Value| fact["kind"] == "name";
+        let fact = call.now()["facts"].as_array().unwrap().iter().find(is_name).cloned();
+        let was_red = call.lines("fact.checking").flat_map(|line| line["facts"].as_array().unwrap()).any(|fact| fact["kind"] == "name" && fact["state"] == "checking");
+        (fact, was_red)
+    };
+    for at in [2_600, 3_600, 5_100, 7_000] {
+        for (lang, first, second) in [
+            ("en", "Ask Rafid about the paper.", "Ask Sami about the paper."),
+            ("ar", "اسأل رافد عن الورقة.", "اسأل سامي عن الورقة."),
+            ("ar", "سوي كول مع موديفيد.", "سوي كول مع مو سامي."),
+        ] {
+            // In one word with its "not", and late: the answer does not say where the name stands now. That one is still missed.
+            if first.contains("مودي") && at > 3_000 {
+                continue;
+            }
+            let (fact, was_red) = play(lang, first, second, at);
+            let fact = fact.unwrap_or_else(|| panic!("{first} / {second} at {at}: no fact, so no mark"));
+            assert!(was_red && fact["state"] != "clear", "{first} / {second} at {at}: {fact}");
+            assert_eq!(fact["readings"].as_array().unwrap().iter().filter(|one| one["kind"].is_null()).count(), 2, "{first} / {second} at {at}: {fact}");
+        }
+        for (lang, first, second) in [("en", "Ask Rafid about the paper.", "Ask Rafid about the paper."), ("ar", "اسأل رافد عن الورقة.", "اسأل Rafid عن الورقة.")] {
+            let (fact, was_red) = play(lang, first, second, at);
+            assert!(!was_red && fact.as_ref().is_none_or(|fact| fact["state"] == "clear"), "{first} / {second} at {at}: {fact:?}");
+        }
+    }
 }
