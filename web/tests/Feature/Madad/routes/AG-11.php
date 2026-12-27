@@ -7,12 +7,14 @@ use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\PageLinks;
 use App\Services\Madad\Signing\SignSwitch;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Facades\Mail;
 
 require_once dirname(__DIR__).'/Support/sign_world.php';
 
 // A page that James said yes to; and an agreement to sign from it that Khalid signed and sent. Both switches are on: the door shuts
 // for each of them alone (SignPageTest).
 $world = static function (Device $owner): array {
+    Mail::fake();
     app(SettingsRepository::class)->set('mail.host', 'smtp.example.test');
     pageSwitch(true);
 
@@ -40,6 +42,6 @@ return [
     // The step before the signature: it shows the paper, and nothing is saved.
     'madad.pages.sign.press' => ['method' => 'POST', ...$page, 'make' => fn (Device $owner): array => ['uri' => '/madad/pages/'.$world($owner)['page'].'/sign', 'body' => ['do' => 'read', ...signTyped()]]],
     'public.madad.sign' => ['method' => 'GET', ...$page, 'links' => $links],
-    // Without a word in it: nothing is signed, and the sheet says what is missing.
-    'public.madad.sign.press' => ['method' => 'POST', 'flag' => SignSwitch::FLAG, 'answer' => 422, 'links' => $links],
+    // The step before the signature: it asks for the code, which goes to the address that the owner gave.
+    'public.madad.sign.press' => ['method' => 'POST', ...$page, 'body' => ['do' => 'code'], 'links' => $links],
 ];

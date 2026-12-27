@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
 use App\Services\Madad\Agreed\LockState;
 use App\Services\Madad\Agreed\PageLook;
 use App\Services\Madad\Agreed\PageText;
@@ -16,7 +15,6 @@ use App\Services\Madad\Sending\Preview;
 use App\Services\Madad\Signing\CannotSign;
 use App\Services\Madad\Signing\Handwriting;
 use App\Services\Madad\Signing\OtherSigns;
-use App\Services\Madad\Signing\SignSwitch;
 use App\Services\Madad\Signing\SignWords;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\RedirectResponse;
@@ -29,7 +27,7 @@ use Illuminate\Http\Response;
  */
 final class AgreementSignController extends Controller
 {
-    public function __construct(private readonly PageLinks $pages, private readonly AgreementLinks $links, private readonly SignSwitch $switch) {}
+    public function __construct(private readonly PageLinks $pages, private readonly AgreementLinks $links) {}
 
     public function show(Request $request, string $token): Response|RedirectResponse
     {
@@ -82,11 +80,8 @@ final class AgreementSignController extends Controller
     /** What they sign, when the switch is on for its owner; to the page with its lock, or with what stands there, when there is nothing to sign. */
     private function opened(Request $request, string $token): OtherSigns|RedirectResponse
     {
-        ['link' => $link, 'page' => $page] = (PageLinks::isOne($token) ? $this->pages->open($token) : null) ?? abort(404);
-        $owner = User::query()->find($link->user_id);
-        $signs = $owner !== null && $this->switch->isOn($owner, $link->workspace_id) ? OtherSigns::of($link, $page) : null;
-        abort_if($signs === null, 404);
-        if ($this->pages->lock($link, $request) !== LockState::Open) {
+        $signs = OtherSigns::behind($token) ?? abort(404);
+        if ($this->pages->lock($signs->link, $request) !== LockState::Open) {
             return $this->toPage($request, $token);
         }
 

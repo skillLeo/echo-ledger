@@ -25,7 +25,7 @@ const ONE_DOOR_ANSWER = 'app/Services/Madad/Answering/AnswerPage.php';
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement|ClientAgreementEvent|ClientSentences)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements|agreement_events|sentences)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
-    'app/Models/ClientAgreement.php', 'app/Models/ClientAgreementEvent.php', 'app/Models/ClientAgreementPaper.php', 'app/Models/ClientSentences.php',
+    'app/Models/ClientAgreement.php', 'app/Models/ClientAgreementCode.php', 'app/Models/ClientAgreementEvent.php', 'app/Models/ClientAgreementPaper.php', 'app/Models/ClientAgreementSignature.php', 'app/Models/ClientAgreementSigning.php', 'app/Models/ClientSentences.php',
     // A page after a call as its rows, for the door only (see ONE_DOOR_PAGE_ROWS).
     'app/Services/Madad/Agreed/PageRows.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
     // "Export my data": every row of the project's own maker at once, where the door gives one project's. Its test counts the rows.

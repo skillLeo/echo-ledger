@@ -10,6 +10,8 @@
     $now = ['seen' => $seen] + ($pick === [] ? [] : ['pick' => $pick]);
     $turn = fn (string $to): string => $here(['lang' => $to] + $now + ($step === 'ask' ? [] : ['step' => $step]));
     $back = $here(['lang' => $language] + $now);
+    // An agreement is signed on a sheet of its own (Signing\OtherSigns), and never with a yes.
+    $maySign = $toSign && $answers && $step === 'ask' && App\Services\Madad\Signing\OtherSigns::behind(basename($address))?->may() === true;
     $isSheet = in_array($step, ['yes', 'no', 'line', 'question'], true);
 @endphp
 <!doctype html>
@@ -35,6 +37,9 @@
             </main>
             @if ($answers)
                 <form class="bar" id="go" method="get" action="{{ $address }}">
+                    @if ($maySign)
+                        <a class="btn main" href="{{ $address.'/sign?'.http_build_query(['lang' => $language]) }}">@include('agreement.after.icon', ['icon' => 'pen'])<span>{{ App\Services\Madad\Signing\SignWords::say($language, 'sign') }}</span></a>
+                    @endif
                     @if ($mayYes)
                         <button class="btn main" name="step" value="yes">@include('agreement.after.icon', ['icon' => 'checks'])<span>{{ $say('yes') }}</span></button>
                     @endif

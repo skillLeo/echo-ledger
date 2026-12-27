@@ -81,6 +81,36 @@ it('needs the code: without one, with a wrong one and with a yes nothing is sign
     expect(signEvents($w, $id))->toBe(['khalid signed', 'khalid sent'])->and(ClientAgreementSignature::acrossPeople()->count())->toBe(1);
 });
 
+it('leads James from the page to the sheet, and only while there is something to sign', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $button = static function (string $query = '') use ($token): ?string {
+        auth()->forgetGuards();
+        $page = pageDocument(pageGet($token, $query)->assertOk());
+        expect($page->querySelectorAll('button[value="yes"]')->length)->toBe(0);
+
+        return $page->querySelector('#go a.main')?->getAttribute('href');
+    };
+    foreach (['en', 'ar'] as $language) {
+        expect($button("?lang={$language}"))->toEndWith("/m/a/{$token}/sign?lang={$language}");
+    }
+    pageGet($token, '/sign?lang=ar')->assertOk()->assertSee('dir="rtl"', false);
+
+    madadFlag(InterfaceFlags::MD_SIGN, false);
+    expect($button())->toBeNull();
+    madadFlag(InterfaceFlags::MD_SIGN, true);
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    expect($button())->toBeNull();
+});
+
+it('shows no button to sign once the agreement is too old', function () {
+    $w = signWorld();
+    ['token' => $token] = signSent($w);
+    $this->travel(31)->days();
+    $page = pageGet($token);
+    expect($page->status())->toBe(200)->and((string) $page->getContent())->not->toContain('/sign?');
+});
+
 // ---- P30: a change, and both sign again -------------------------------------------------------------------------------
 
 it('needs both signatures again after a change', function () {

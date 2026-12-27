@@ -6,6 +6,7 @@ namespace App\Services\Madad\Signing;
 
 use App\Models\ClientAgreementLink;
 use App\Models\ClientAgreementSigning;
+use App\Models\User;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageOnLink;
@@ -24,13 +25,22 @@ final class OtherSigns
     private function __construct(public readonly ClientAgreementLink $link, public readonly PageOnLink $on, public readonly ClientAgreementSigning $signing, public readonly string $person, private readonly PageLinks $links, private readonly SignCodes $codes) {}
 
     /** Null when there is nothing to sign for whoever has [$link]. */
-    public static function of(ClientAgreementLink $link, PageOnLink $on): ?self
+    private static function of(ClientAgreementLink $link, PageOnLink $on): ?self
     {
         $person = (string) $link->person;
         $signing = $on->page->kind !== Kind::Agreement || ! in_array($person, $on->page->others, true) ? null
             : ClientAgreementSigning::acrossPeople()->where(['agreement_id' => $link->agreement_id, 'client_id' => $link->client_id, 'user_id' => $link->user_id])->first();
 
         return $signing === null ? null : new self($link, $on, $signing, $person, app(PageLinks::class), app(SignCodes::class));
+    }
+
+    /** The same for the address [$token], for the page that shows the button; null too while a switch of its owner is off. */
+    public static function behind(string $token): ?self
+    {
+        ['link' => $link, 'page' => $page] = (PageLinks::isOne($token) ? app(PageLinks::class)->open($token) : null) ?? ['link' => null, 'page' => null];
+        $owner = $link === null ? null : User::query()->find($link->user_id);
+
+        return $owner !== null && app(SignSwitch::class)->isOn($owner, $link->workspace_id) ? self::of($link, $page) : null;
     }
 
     /** Where the code goes, with most of its letters covered. */
@@ -74,11 +84,15 @@ final class OtherSigns
             throw new Refused($this->isLate() ? Reason::TooOld : Reason::NotPossibleNow);
         }
         if (! $this->codes->isRight($this->signing, $page, $this->person, $digits)) {
-            throw new CannotSign('code_wrong', 'digits');
+            // A code stops working in the same second in which they sign on another phone, or the text becomes another one.
+            throw $this->isStill($seen) ? new CannotSign('code_wrong', 'digits') : new Refused(Reason::NotPossibleNow);
         }
 
         return $this->links->answer($this->link, $this->on, $form, function (Page $page, string $person, string $id, int $at) use ($press, $seen, $name, $hand, $digits, $ip): void {
-            if (Signatures::has($page, $person) && $page->fingerprint() === $seen) {
+            if ($page->fingerprint() !== $seen) {
+                throw new Refused(Reason::OldVersion);
+            }
+            if (Signatures::has($page, $person)) {
                 return; // The same press came twice, or from two phones: the first one is the signature.
             }
             $to = $this->codes->spend($this->signing, $page, $person, $digits);
@@ -86,6 +100,14 @@ final class OtherSigns
             $page->sign($person, $seen, $name, Signatures::press($seal), $at, codeOk: true);
             Signatures::keep($this->signing, $seal);
         });
+    }
+
+    /** Whether the text that they read still waits for them, looked at again. */
+    private function isStill(string $seen): bool
+    {
+        $page = $this->links->open((string) $this->link->secret)['page']->page ?? null;
+
+        return $page !== null && $page->fingerprint() === $seen && $page->state()->isOut() && ! Signatures::has($page, $this->person);
     }
 
     private function isLate(): bool

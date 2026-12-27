@@ -272,7 +272,7 @@ final class InterfaceFlags
         'md_people' => 'Madad: People & projects, a file for each person, company or project with its facts and their proof',
         'md_agreed' => 'Madad: an agreement read back for both sides to say yes, then a card and a page where the other side confirms it',
         'md_page' => 'Madad: a page after a call that the other person opens with a link, reads, and answers with yes, no or a change',
-        'md_sign' => 'Madad: an agreement made from a confirmed page, which both sides sign. Keep it off until a lawyer has read its sentences. It needs md_page too',
+        'md_sign' => 'Madad: an agreement made from a confirmed page, which both sides sign. Keep it off until a lawyer has read its sentences. It also needs the page after a call',
         'gt_numbers' => 'Madad: numbers, dates and names in summaries, Ask and reports are checked against the recording and marked (verify) when nobody said them',
     ];
 

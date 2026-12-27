@@ -714,7 +714,7 @@ describe('the eleven Madad flags, which only the server reads (gt_ and md_)', fu
         }
     });
 
-    it('never sends one to the apps, not even with all ten on for everyone', function () use ($eleven) {
+    it('never sends one to the apps, not even with all eleven on for everyone', function () use ($eleven) {
         $person = Fx::user();
         $api = $this->api(Fx::token(Fx::device($person, ['workspace_id' => $person->current_workspace_id])));
         $expectNone = function () use ($api, $eleven): void {
