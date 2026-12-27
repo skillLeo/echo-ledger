@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import wave
 from array import array
@@ -207,6 +208,27 @@ class Live(unittest.TestCase):
         for e in ("assemblyai", "assemblyai-now", "assemblyai-agent"):
             self.assertGreaterEqual(live.SLOWLY[e], 20)
             self.assertLessEqual(live.AT_ONCE.get(e, live.USUAL), 6)
+
+    def test_a_run_opens_no_more_streams_at_once_than_it_may(self):
+        """Another test may need the rest of what the account allows."""
+        now, most, was = [0], [0], live.hear
+
+        def hear(*_):
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+            time.sleep(0.05)
+            now[0] -= 1
+            return []
+        live.hear = hear
+        self.addCleanup(setattr, live, "hear", was)
+        for k in range(6):
+            self.call(name=f"ar-{k:02}-clean")
+        for more, expected in ((["--streams", "2"], 2), ([], live.AT_ONCE["soniox"]), (["--streams", "9"], live.AT_ONCE["soniox"])):
+            most[0] = 0
+            code, said = self.run_("soniox", type("S", (), {"url": "ws://127.0.0.1:1"}), *more)
+            self.assertEqual((code, most[0]), (0, expected), said)
+            for p in (self.answers / "soniox").iterdir():
+                p.unlink()
 
     def test_a_word_is_never_glued_to_the_one_before_the_end_of_a_line(self):
         e = live.Soniox("en")

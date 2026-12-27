@@ -595,6 +595,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
     ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs and Microsoft: see their settings above")
     ap.add_argument("--each-talk", type=int, default=0, help="only the first so many calls of each kind of talk: four have the four sounds")
     ap.add_argument("--most", type=int, default=0, help="only so many calls, and then stop: the first look at the vendor's own count of the money")
+    ap.add_argument("--streams", type=int, default=0, help="at most so many calls side by side, when somebody else needs the rest of the account; never more than usual")
     ap.add_argument("--speed", type=float, default=1.0, help="for a pretend engine only")
     ap.add_argument("--usd", type=float, default=0.0, help="what this run may cost at most")
     ap.add_argument("--plan", action="store_true", help="asks nobody")
@@ -655,7 +656,8 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
             return "heard"
         return "failed"
 
-    with ThreadPoolExecutor(AT_ONCE.get(a.engine, USUAL)) as pool:
+    usual = AT_ONCE.get(a.engine, USUAL)
+    with ThreadPoolExecutor(min(usual, a.streams or usual)) as pool:
         how = list(pool.map(one, calls))
     print(", ".join(f"{how.count(w)} {w}" for w in dict.fromkeys(how)) + f", at most US${state['aside']:.2f}", flush=True)
     return 0 if set(how) == {"heard"} else 1
