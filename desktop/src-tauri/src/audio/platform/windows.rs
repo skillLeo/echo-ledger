@@ -16,6 +16,7 @@ use wasapi::{AudioClient, DeviceEnumerator, Direction, Role, SampleType, StreamM
 use super::{CaptureBackend, Streams, supports_process_loopback};
 use crate::audio::device_look::DeviceLook;
 use crate::audio::devices::{DeviceLog, DeviceNotice, Reopener, fall_back_to_endpoint, packet_limit};
+use crate::audio::in_time::{CLOSES_WITHIN, WayIn, ends_within};
 pub(crate) use crate::audio::sound_route::descends_from;
 use crate::audio::sound_route::{self, Defaults, DeviceKind, Following, Listen, Looker, PlayDevice, Session, SoundRoutes, Step};
 use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
@@ -48,6 +49,7 @@ pub fn fell_back() -> bool {
 pub struct WindowsBackend {
     kind: BackendKind,
     stop: Arc<AtomicBool>,
+    way: WayIn,
     threads: Vec<JoinHandle<()>>,
     log: DeviceLog,
 }
@@ -69,19 +71,20 @@ impl WindowsBackend {
     fn open(streams: Streams, tx: Sender<AudioChunk>, process_loopback: bool) -> Result<Self, CaptureError> {
         let stop = Arc::new(AtomicBool::new(false));
         let kind = if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback };
+        let way = WayIn::new(tx);
         let mut threads = Vec::new();
         let log = DeviceLog::default();
 
         if streams.system {
             FELL_BACK.store(false, Ordering::SeqCst); // this recording tries process loopback afresh
-            let (stop, tx, log) = (stop.clone(), tx.clone(), log.clone());
-            threads.push(spawn_named("el-audio-system", move || capture_loop(Channel::System, process_loopback, &stop, &tx, &log)));
+            let (stop, way, log) = (stop.clone(), way.clone(), log.clone());
+            threads.push(spawn_named("el-audio-system", move || capture_loop(Channel::System, process_loopback, &stop, &way, &log)));
         }
         if streams.mic {
-            let (stop, tx, log) = (stop.clone(), tx.clone(), log.clone());
-            threads.push(spawn_named("el-audio-mic", move || capture_loop(Channel::Mic, false, &stop, &tx, &log)));
+            let (stop, way, log) = (stop.clone(), way.clone(), log.clone());
+            threads.push(spawn_named("el-audio-mic", move || capture_loop(Channel::Mic, false, &stop, &way, &log)));
         }
-        Ok(Self { kind, stop, threads, log })
+        Ok(Self { kind, stop, way, threads, log })
     }
 }
 
@@ -93,7 +96,8 @@ impl CaptureBackend for WindowsBackend {
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // A driver that hangs in its opening never ends its thread: the recording is finished without it.
-        crate::audio::in_time::ends_within(self.threads.drain(..), crate::audio::in_time::CLOSES_WITHIN);
+        ends_within(self.threads.drain(..), CLOSES_WITHIN);
+        self.way.close();
     }
 
     fn take_notices(&mut self) -> Vec<DeviceNotice> {
@@ -113,7 +117,7 @@ fn spawn_named(name: &str, f: impl FnOnce() + Send + 'static) -> JoinHandle<()> 
 
 /// Opens the stream, captures until `stop`, and transparently reopens after device loss or default-device change
 /// (each reopen leaves a gap the timeline fills with silence; `devices.rs` decides the waits and what is said).
-fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx: &Sender<AudioChunk>, log: &DeviceLog) {
+fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, way: &WayIn, log: &DeviceLog) {
     let _first = SoundFirst::take(channel);
     if initialize_mta().is_err() {
         // Already initialized on this thread is fine; anything else surfaces on the first call below.
@@ -128,7 +132,7 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
         if let Some(following) = following.as_mut() {
             following.prepare(sound_route::call_app(), sound_route::allowed(), Instant::now());
         }
-        let result = run_stream(channel, use_process_loopback, &mut room, following.as_mut(), stop, tx, &mut |news: StreamNews| {
+        let result = run_stream(channel, use_process_loopback, &mut room, following.as_mut(), stop, way, &mut |news: StreamNews| {
             let notice = match news {
                 StreamNews::Opened { id, name, followed: Some(kind) } => reopener.followed_to(Instant::now(), id, name, kind),
                 StreamNews::Opened { id, name, followed: None } => reopener.opened_on(Instant::now(), id, name),
@@ -274,7 +278,7 @@ const FOLLOWING_THE_CALL: &str = "the call plays on another device";
 /// One stream until `stop` (`Ok`) or until its device goes or should change (`Err`). `news` is told once it runs and when
 /// its first packet arrives. `following` (Windows 10's their voice) says which device it opens on, and its looks may
 /// move it.
-fn run_stream(channel: Channel, process_loopback: bool, room: &mut i64, mut following: Option<&mut Following<WasapiRoutes>>, stop: &AtomicBool, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
+fn run_stream(channel: Channel, process_loopback: bool, room: &mut i64, mut following: Option<&mut Following<WasapiRoutes>>, stop: &AtomicBool, way: &WayIn, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
     let format = WaveFormat::new(32, 32, &SampleType::Float, TARGET_RATE as usize, 1, None);
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let mut follow_default = true;
@@ -368,7 +372,7 @@ fn run_stream(channel: Channel, process_loopback: bool, room: &mut i64, mut foll
             // that was removed calls no more either, and asking for the next packet is what reports it.
             let called = event.wait_for_event(200).is_ok();
             let had = taken.last;
-            match take_packets(channel, &capture, &mut taken, tx, news, &|| stop.load(Ordering::SeqCst)) {
+            match take_packets(channel, &capture, &mut taken, way, news, &|| stop.load(Ordering::SeqCst)) {
                 Ok(true) => {}
                 Ok(false) => return Ok(()), // recorder gone
                 Err(err) => {
@@ -394,7 +398,7 @@ fn run_stream(channel: Channel, process_loopback: bool, room: &mut i64, mut foll
     }
     // What still waits belongs to the recording, however the stream ended. A moment is enough for all of it.
     let until = Instant::now() + LAST_PACKETS_WITHIN;
-    let _ = take_packets(channel, &capture, &mut taken, tx, news, &|| Instant::now() >= until);
+    let _ = take_packets(channel, &capture, &mut taken, way, news, &|| Instant::now() >= until);
     let _ = client.stop_stream();
     result
 }
@@ -409,7 +413,7 @@ struct Taken {
 }
 
 /// Hands over every packet that waits, until there is none or `enough`. False: nobody takes them any more.
-fn take_packets(channel: Channel, capture: &wasapi::AudioCaptureClient, taken: &mut Taken, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews), enough: &dyn Fn() -> bool) -> Result<bool, wasapi::WasapiError> {
+fn take_packets(channel: Channel, capture: &wasapi::AudioCaptureClient, taken: &mut Taken, way: &WayIn, news: &mut dyn FnMut(StreamNews), enough: &dyn Fn() -> bool) -> Result<bool, wasapi::WasapiError> {
     while !enough() {
         let Some((samples, info)) = next_packet(capture)? else { break };
         taken.last = Instant::now();
@@ -418,7 +422,7 @@ fn take_packets(channel: Channel, capture: &wasapi::AudioCaptureClient, taken: &
             news(StreamNews::Delivering);
         }
         let ts_ns = if info.flags.timestamp_error { None } else { Some(info.timestamp.saturating_mul(100)) };
-        if tx.send(AudioChunk { channel, samples, ts_ns, discontinuity: info.flags.data_discontinuity }).is_err() {
+        if !way.send(AudioChunk { channel, samples, ts_ns, discontinuity: info.flags.data_discontinuity }) {
             return Ok(false);
         }
     }
@@ -774,12 +778,12 @@ pub fn sound_check(tone_pid: Option<u32>, listen: Duration) -> Vec<(&'static str
     let stream = |channel: Channel, process_loopback: bool| -> Result<f32, String> {
         let stop = AtomicBool::new(false);
         let (tx, rx) = std::sync::mpsc::channel();
+        let way = WayIn::new(tx);
         let log = DeviceLog::default();
         std::thread::scope(|scope| {
             scope.spawn(|| stop_after(&stop));
-            capture_loop(channel, process_loopback, &stop, &tx, &log);
+            capture_loop(channel, process_loopback, &stop, &way, &log);
         });
-        drop(tx);
         let samples: Vec<f32> = rx.try_iter().filter(|chunk: &AudioChunk| chunk.channel == channel).flat_map(|chunk| chunk.samples).collect();
         level(&samples).map_err(|e| format!("{e} ({:?})", log.take()))
     };

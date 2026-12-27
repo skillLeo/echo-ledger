@@ -3,7 +3,7 @@
 
 use super::devices::{CaptureHost, DeviceLog, Route, Supervisor, watch};
 use super::health::{SystemProblem, SystemSide, SystemVerdict, SystemWatch};
-use super::in_time::{Asked, CLOSES_WITHIN, Came, Door, Openings, ends_within};
+use super::in_time::{Asked, CLOSES_WITHIN, Came, Door, Openings, WayIn, ends_within};
 use super::types::{AudioChunk, BackendKind, CaptureError, NOT_YET};
 use super::*;
 use std::sync::OnceLock;
@@ -500,7 +500,8 @@ fn a_resume_that_hangs_can_be_paused_again_or_stopped() {
             assert!(capture.is_paused() && !resume.is_finished());
             if pauses {
                 quick("the pause", AT_ONCE, || capture.pause().unwrap());
-                assert!(resume.join().unwrap().is_err());
+                let said = resume.join().unwrap().unwrap_err().to_string();
+                assert_eq!(said, "Nothing is paused.", "they pressed it themselves: no word of a computer that does not answer");
                 assert!(capture.is_paused());
                 computer.now(Does::Opens, Does::Opens);
                 soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
@@ -600,4 +601,62 @@ fn a_computer_that_has_not_answered_is_no_missing_permission_and_the_line_goes_w
     watch.look(&waits);
     assert!(matches!(watch.look(&SystemSide { failure: Some("told no".into()), ..waits }), SystemVerdict::Missing(SystemProblem::Failed(_))));
     assert_eq!(watch.warning().unwrap().0, crate::permissions::OtherSide::Permission);
+}
+
+#[test]
+fn a_driver_that_comes_back_after_the_pause_brings_nothing_of_the_pause_into_the_recording() {
+    /// It delivers until it is stopped. Then it hangs, and what it had kept comes when it is let go.
+    struct Hangs {
+        way: WayIn,
+        stop: Arc<AtomicBool>,
+        thread: Vec<JoinHandle<()>>,
+    }
+    impl CaptureBackend for Hangs {
+        fn kind(&self) -> BackendKind {
+            BackendKind::ProcessLoopback
+        }
+        fn stop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            ends_within(self.thread.drain(..), Duration::from_millis(100));
+            self.way.close();
+        }
+    }
+    let begun = Instant::now();
+    let opens = |tx: Sender<AudioChunk>, level: f32, lets_go: Arc<AtomicBool>| {
+        let (way, stop) = (WayIn::new(tx), Arc::new(AtomicBool::new(false)));
+        let sound = move |at: Instant| AudioChunk { channel: Channel::Mic, samples: vec![level; 160], ts_ns: Some((at - begun).as_nanos() as u64), discontinuity: false };
+        let thread = std::thread::spawn({
+            let (way, stop, lets_go) = (way.clone(), stop.clone(), lets_go.clone());
+            move || {
+                while !stop.load(Ordering::SeqCst) {
+                    way.send(sound(Instant::now()));
+                    wait_ms(10);
+                }
+                let kept = Instant::now();
+                while !lets_go.load(Ordering::SeqCst) {
+                    wait_ms(1);
+                }
+                for packet in 0..5 {
+                    way.send(sound(kept + Duration::from_millis(packet * 10)));
+                }
+            }
+        });
+        Ok(Box::new(Hangs { way, stop, thread: vec![thread] }) as Box<dyn CaptureBackend>)
+    };
+    let (dir, capture, lets_go) = (tempfile::tempdir().unwrap(), CaptureController::default(), Arc::new(AtomicBool::new(false)));
+    capture.start_on(dir.path(), RecordingMode::MicNote, "test", None, |_, tx| opens(tx, 0.5, lets_go.clone())).unwrap();
+    wait_ms(200);
+    capture.pause().unwrap();
+    wait_ms(1_500);
+    capture
+        .resume_on(|_, tx| {
+            // The old one comes back in the very moment in which the recording goes on.
+            lets_go.store(true, Ordering::SeqCst);
+            wait_ms(50);
+            opens(tx, 0.25, Arc::new(AtomicBool::new(true)))
+        })
+        .unwrap();
+    wait_ms(200);
+    let done = capture.stop().unwrap().unwrap();
+    assert!((300..900).contains(&done.output.duration_ms), "{} ms: its old clock would have put 1.5 s of silence into the file", done.output.duration_ms);
 }

@@ -183,6 +183,44 @@ test("stops: a hole before any stop is the machine's own only when the recorder 
   assert.equal(judged([[30, 700]], [[30, 700]]).result, "FAILED");
 });
 
+test("stops: a later hole of the other side is the machine's own only when the microphone and the recorder beside it have it too", () => {
+  const RATE = 16_000;
+  const begins = -15 * RATE;
+  const tone = (seconds, without) => {
+    const side = Int16Array.from({ length: Math.round(seconds * RATE) }, (_, at) => 8_000 * Math.sin((2 * Math.PI * 440 * at) / RATE));
+    for (const [second, ms] of without) side.fill(0, Math.round(second * RATE), Math.round(second * RATE) + ms * 16);
+    return side;
+  };
+  const stops = [[25.2, 300], [55.2, 300]];
+  // As on macOS 27 on 27 December: one right before the next stop, and a group of them half a minute after one.
+  const small = [[54.49, 17], [83, 96], [83.1, 21], [83.4, 15]];
+  const judged = ({ mic = small, system = small, recorder = small, both = true } = {}) => afterStops({
+    mic: tone(90, [...stops, ...mic]), system: tone(90, [...stops, ...system]),
+    stops: [25, 55].map((second) => ({ at: second * RATE, ms: 301, stood: 301 })),
+    beside: recorder && { sound: tone(105, [...stops, ...recorder].map(([second, ms]) => [second + 15.14, ms])), begins, both }
+  });
+  const good = judged();
+  assert.equal(good.result, "passed", good.words);
+  assert.match(good.words, /^301 ms: the other side back 0 ms after the stop, the microphone lost 310 ms, and 1 later holes the microphone and the recorder beside it have too; 301 ms: the other side back 0 ms after the stop, the microphone lost 439 ms, and 3 later/);
+  for (const [how, why] of [
+    [{ recorder: [] }, "the recorder has none: the app lost them on both sides"],
+    [{ recorder: null }, "no recorder stood beside it"],
+    [{ both: false }, "the recorder hears only the microphone's card"],
+    [{ mic: [] }, "the microphone has none"],
+    [{ mic: [], recorder: [] }, "only the other side has them"],
+    [{ recorder: small.map(([second, ms]) => [second - 2, ms]) }, "the recorder has them at another moment"],
+    // The other side is really away, though the machine has holes at the same time.
+    [{ system: [[54, 700], ...small.slice(1)] }, "away until the next stop, over the machine's hole"],
+    [{ system: [small[0], [83, 7_000]] }, "away to the end, from the machine's holes on"],
+    [{ system: [small[0], [60, 23_500]] }, "away for 23 s until the machine's holes"],
+    [{ system: [...small, [70, 40]] }, "one of its own among them"]
+  ]) assert.equal(judged(how).result, "FAILED", why);
+  // As on macOS 26 and 27: one hole in both sides at once that the recorder does not have. It is the app's, and the other side was not away.
+  const lost = judged({ mic: [[70, 21]], system: [[70, 21]], recorder: [] });
+  assert.equal(lost.result, "FAILED");
+  assert.match(lost.words, /; 301 ms: the other side back 0 ms after the stop, the microphone lost 321 ms, and later the app lost 21 ms on both sides at once, in 1 holes, which no recorder beside it has\. /);
+});
+
 test("slow and hangs: a second tap that needs five seconds, and one that never answers", () => {
   const RATE = 16_000;
   const judged = (listener, { mic = [], system = [], log = [`listener 1: its test asks: ${listener}`], seconds = 50, ...more } = {}) => afterStops({

@@ -196,6 +196,8 @@ const BACK_MS = 2_000;
 const OPENS_MS = 400;
 /** A moment by the clock and its place in a growing file differ by less than this. */
 const PLACE_MS = 500;
+/** What two files miss together stands this near, when they have one clock. */
+const SAME_MS = 60;
 /** The microphone may lose what a stop took, and this: a block at each end of it. */
 const STOP_ENDS_MS = 60;
 
@@ -205,7 +207,8 @@ const STOP_ENDS_MS = 60;
  * lose the stop itself. Then the other side has to be whole soon after the microphone has come through it (BACK_MS), and stay it, and the microphone
  * may miss no more than the stop and one opening. `failures`: what the recording's own script found, its length above all. `log`: the
  * app's new taps. `beside`: another recorder's sound, where its first sample stands in the app's files (`begins`), and whether it
- * hears `both` sides or the microphone's card only. A hole before any stop is the machine's own when that recorder has it too.
+ * hears `both` sides or the microphone's card only. A hole before any stop is the machine's own when that recorder has it too. One of
+ * the other side long after a stop is the machine's own when that recorder and the microphone have it, as long and at the same moment.
  * `listener`: how the app's second tap was held up on purpose. "slow": it needs five seconds, and the other side has so much more to
  * be back. "hangs": it never answers. Then the recording has to be left alone, and the other side may stay away.
  */
@@ -218,33 +221,51 @@ export function afterStops({ mic, system, stops, beside = null, log = [], failur
   const before = [mic, system].map((side) => holes(side, ...first));
   if (before.some(({ heard }) => !heard)) return unmeasured("there was no tone to record before the first stop");
   const peaks = [mic, system].map((side) => part(side, ...first).reduce((most, one) => Math.max(most, Math.abs(one)), 0));
+  const near = (some, { at, long }, within = PLACE_MS) => some.filter((one) => one.at < at + long + samples(within) && one.at + one.long > at - samples(within)).reduce((sum, one) => sum + one.long, 0);
+  const has = (some, one, ours, within) => near(some, one, within) > 0 && near(ours, one, within) <= near(some, one, within) + samples(STOP_ENDS_MS);
+  // The holes of the recorder beside it, with their places as `part` of our own files counts them. One that did not hear the tone says nothing.
+  const besides = (start, end) => {
+    const [from, to] = [start - samples(PLACE_MS), end + samples(PLACE_MS)].map((at) => at - beside.begins);
+    const heard = part(beside.sound, from, to);
+    if (!holes(beside.sound, from, to).heard) return [];
+    return gaps(heard, heard.reduce((most, one) => Math.max(most, Math.abs(one)), 0)).map((one) => ({ ...one, at: one.at + Math.max(0, from) + beside.begins - Math.max(0, start) }));
+  };
   const early = [mic, system].map((side, which) => {
     const ours = gaps(part(side, ...first), peaks[which]);
     if (!ours.length || !beside || (which && !beside.both)) return { all: ours.length, own: ours.length };
-    const [from, to] = [first[0] - samples(PLACE_MS), first[1] + samples(PLACE_MS)].map((at) => at - beside.begins);
-    const heard = part(beside.sound, from, to);
-    // Its places as those of `ours`; one that did not hear the tone says nothing.
-    const theirs = holes(beside.sound, from, to).heard ? gaps(heard, heard.reduce((most, one) => Math.max(most, Math.abs(one)), 0)).map((one) => ({ ...one, at: one.at + Math.max(0, from) + beside.begins - Math.max(0, first[0]) })) : [];
-    const near = (some, { at, long }) => some.filter((one) => one.at < at + long + samples(PLACE_MS) && one.at + one.long > at - samples(PLACE_MS)).reduce((sum, one) => sum + one.long, 0);
-    return { all: ours.length, own: ours.filter((one) => !near(theirs, one) || near(ours, one) > near(theirs, one) + samples(STOP_ENDS_MS)).length };
+    const theirs = besides(...first);
+    return { all: ours.length, own: ours.filter((one) => !has(theirs, one, ours)).length };
   });
+  const limit = BACK_MS + (listener === "slow" ? 5_000 : 0);
   const seen = stops.map(({ at, ms: took, stood, times = 1 }, i) => {
     const from = at - samples(PLACE_MS);
     const to = i + 1 < stops.length ? stops[i + 1].at - samples(PLACE_MS) : Math.min(mic.length, system.length);
-    const [ours, theirs] = [mic, system].map((side, which) => gaps(part(side, from, to), peaks[which]));
+    const [ours, all] = [mic, system].map((side, which) => gaps(part(side, from, to), peaks[which]));
     const end = (some) => (some.length ? some.at(-1).at + some.at(-1).long : 0);
     // The microphone's holes of the stop itself. A later one is the app's opening, and to count from that would hide a late one.
     const stop = ours.filter((one) => one.at < samples(2 * PLACE_MS + took));
+    // The recorder beside it missed the same stop: that says exactly how its clock and ours stand to each other.
+    const recorder = beside?.both ? besides(from, to) : [];
+    const apart = end(stop) - end(recorder.filter((one) => one.at < end(stop) + samples(PLACE_MS)));
+    const besideIt = stop.length && Math.abs(apart) <= samples(PLACE_MS) ? recorder.map((one) => ({ ...one, at: one.at + apart })) : [];
+    // Long after the stop the microphone has the same hole: the machine's own if that recorder has it too, else the app lost it on both sides.
+    const shared = all.filter((one) => one.at >= samples(2 * PLACE_MS + took) && has(ours, one, all, SAME_MS));
+    const machines = shared.filter((one) => has(besideIt, one, all, SAME_MS));
+    const both = shared.filter((one) => !machines.includes(one) && one.at + one.long - end(stop) > samples(limit));
+    const theirs = all.filter((one) => !machines.includes(one) && !both.includes(one));
     return {
       stood: Math.round(stood),
       lost: ms(ours.reduce((sum, { long }) => sum + long, 0)),
       may: stood + times * STOP_ENDS_MS + (listener === "hangs" ? 0 : OPENS_MS),
       back: Math.max(0, ms(end(theirs) - end(stop))),
       never: theirs.length > 0 && end(theirs) >= to - from - samples(50),
+      machines: machines.length,
+      both: both.length,
+      bothMs: ms(both.reduce((sum, { long }) => sum + long, 0)),
       reached: ours.some(({ long }) => long >= samples(20))
     };
   });
-  const words = `${seen.map((one) => `${one.stood} ms: the other side ${one.never ? "never came back" : `back ${one.back} ms after the stop`}, the microphone lost ${one.lost} ms`).join("; ")}. Before the stops: ${early.map(({ all, own }, which) => `${which ? "the other side" : "microphone"} ${all} holes${all && all > own ? `, ${all - own} of them the recorder beside it has too` : ""}`).join(", ")}${beside ? "" : " (no recorder stood beside it)"}. The app's log: ${log.length ? log.join(" / ") : "no line about a new tap"}${failures.length ? `. The recording: ${failures.join(" · ")}` : ""}`;
+  const words = `${seen.map((one) => `${one.stood} ms: the other side ${one.never ? "never came back" : `back ${one.back} ms after the stop`}, the microphone lost ${one.lost} ms${one.machines ? `, and ${one.machines} later holes the microphone and the recorder beside it have too` : ""}${one.both ? `, and later the app lost ${one.bothMs} ms on both sides at once, in ${one.both} holes, which no recorder beside it has` : ""}`).join("; ")}. Before the stops: ${early.map(({ all, own }, which) => `${which ? "the other side" : "microphone"} ${all} holes${all && all > own ? `, ${all - own} of them the recorder beside it has too` : ""}`).join(", ")}${beside ? "" : " (no recorder stood beside it)"}. The app's log: ${log.length ? log.join(" / ") : "no line about a new tap"}${failures.length ? `. The recording: ${failures.join(" · ")}` : ""}`;
   if (listener && !log.some((line) => line.includes(`its test asks: ${listener}`))) return unmeasured(`the app's second tap was not held up: ${words}`);
   if (listener === "hangs") {
     if (seen.some(({ lost, may }) => lost > may) || log.some((line) => /opened anew|opening the stream again/.test(line)) || early.some(({ own }) => own)) return failed(`the recording was touched without an answer: ${words}`);
@@ -257,7 +278,7 @@ export function afterStops({ mic, system, stops, beside = null, log = [], failur
     if (silent >= 40_000 && !log.some((line) => line.includes("the person is told"))) return failed(`the other side was silent for ${Math.round(silent / 1000)} s, and the person was not told: ${words}`);
     return seen.every(({ reached }) => reached) ? passed(words) : unmeasured(`not every stop reached the recording: ${words}`);
   }
-  if (seen.some(({ never, back, lost, may }) => never || back > BACK_MS + (listener === "slow" ? 5_000 : 0) || lost > may) || early.some(({ own }) => own) || failures.length) return failed(words);
+  if (seen.some(({ never, back, lost, may, both }) => never || both || back > limit || lost > may) || early.some(({ own }) => own) || failures.length) return failed(words);
   // A stop that is in no file proves nothing about the app.
   return seen.every(({ reached }) => reached) ? passed(words) : unmeasured(`not every stop reached the recording: ${words}`);
 }

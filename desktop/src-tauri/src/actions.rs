@@ -331,6 +331,22 @@ pub async fn start_call_recording(app: &AppHandle, source_app: &str, auto: bool)
     start_call_recording_with(app, source_app, auto, captions).await
 }
 
+/// An automatic start that waits for the computer to open its sound, for as long as this is kept.
+struct OpensByItself<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl<'a> OpensByItself<'a> {
+    fn now(count: &'a std::sync::atomic::AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
+
+impl Drop for OpensByItself<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Starts a two-channel recording from a clean slate; `captions` decides whether live captions open with it.
 pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: bool, captions: bool) -> AppResult<()> {
     // A call that is read only is not recorded: the call window asks whether it is to be (`read_only`).
@@ -368,6 +384,8 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     if note.is_none() {
         clear_captions(app); // a new recording never inherits the previous one's lines (a note still being kept keeps its own)
     }
+    // While the computer asks the person, the call can end: then its start ends as well.
+    let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));
     let info = match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id) {
         Ok(info) => info,
         Err(e) => {
@@ -403,6 +421,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(auto, Ordering::SeqCst);
+    drop(opening);
     if crate::call_guard::by_hand(RecordingMode::Call, source_app, auto) {
         crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
     }
@@ -1007,10 +1026,12 @@ fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), joined: c
 /// manual recording.
 pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if from_auto && !state.auto_started.load(Ordering::SeqCst) {
+    // The call may be over before its own start had an answer from the computer: a yes that comes later records nothing.
+    let opens = state.opening_by_itself.load(Ordering::SeqCst) > 0;
+    if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {
         return Ok(());
     }
-    let auto = state.auto_started.load(Ordering::SeqCst);
+    let auto = opens || state.auto_started.load(Ordering::SeqCst);
     let running = state.capture.info().map(|i| i.client_ref);
     let ended = match end_capture(app).await {
         Ok(Some((finished, session, provider))) => decide_finished(app, finished, session, provider, auto, true, None).map(drop),
@@ -1036,6 +1057,8 @@ pub async fn save_before_quit(app: &AppHandle) {
         .run(|| async {
             let started = Instant::now();
             crate::read_only::app::end(app);
+            // Before the look: a start that still waits for the computer either records already or never does.
+            app.state::<crate::AppState>().capture.end_opening();
             if app.state::<crate::AppState>().capture.is_recording() {
                 let _ = stop_recording_for_quit(app).await;
             }
@@ -2597,7 +2620,7 @@ pub async fn pause_recording(app: &AppHandle) -> AppResult<()> {
         return Err(AppError::msg("Nothing is recording."));
     }
     if state.capture.is_paused() {
-        return Ok(());
+        return state.capture.pause(); // a resume that still opens the devices ends with it
     }
     let captions = state.stream.captions_on();
     if captions {
@@ -4574,6 +4597,28 @@ mod pill_tests {
         assert!(forgot < finish.find("start_captions_or_on_resume(&app)").unwrap(), "the call's captions start without them");
         // Stop is the same two steps, one after the other.
         assert!(include_str!("audio/mod.rs").contains("self.detach().map(Stopping::finish).transpose()"));
+    }
+
+    #[test]
+    fn the_end_of_a_call_ends_its_start_while_that_still_waits_for_the_computer() {
+        // The first call on a fresh Mac: its question stands on the screen, the call ends, and somebody allows it an hour later.
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        let [opens, asks, known, over] = ["let opening = auto.then(|| OpensByItself::now(&state.opening_by_itself));", "state.capture.start(", "state.auto_started.store(auto, Ordering::SeqCst);", "drop(opening);"]
+            .map(|step| start.find(step).unwrap_or_else(|| panic!("{step}")));
+        assert!(opens < asks && asks < known && known < over, "never a moment in which the end of the call does not know whose recording it is");
+        let stop = body(code(), "pub async fn stop_recording(");
+        assert!(stop.contains("if from_auto && !opens && !state.auto_started.load(Ordering::SeqCst) {\n        return Ok(());"), "one that the person started goes on");
+        // Two can wait at a time (the watchdog's second try): the end of one is not the end of both.
+        let count = std::sync::atomic::AtomicUsize::new(0);
+        let first = super::OpensByItself::now(&count);
+        drop(super::OpensByItself::now(&count));
+        assert_eq!(count.load(super::Ordering::SeqCst), 1);
+        drop(first);
+        assert_eq!(count.load(super::Ordering::SeqCst), 0);
+        // Quit ends one before it looks whether something records, and Pause ends a resume that still opens.
+        let quit = body(code(), "pub async fn save_before_quit(");
+        assert!(quit.find("capture.end_opening();").unwrap() < quit.find("capture.is_recording()").unwrap());
+        assert!(body(code(), "pub async fn pause_recording(").contains("if state.capture.is_paused() {\n        return state.capture.pause();"));
     }
 
     #[test]

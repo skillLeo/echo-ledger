@@ -6,13 +6,15 @@
 //! can still be taken, and is closed when nobody wants it any more. While one hangs, no other one is put on top of it ([`Openings`]).
 //! [`Door`] decides what is recorded meanwhile: the microphone alone, and both sides as soon as the computer answers.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::devices::Route;
 use super::platform::{Streams, open_keeping_mic};
-use super::types::{CaptureError, NOT_YET};
+use super::types::{AudioChunk, CaptureError, NOT_YET};
 
 /// So long an opening is waited for. Usual ones take less than a second, a headset up to three.
 pub const OPENS_WITHIN: Duration = Duration::from_secs(5);
@@ -321,6 +323,30 @@ impl<S: Send + 'static> Door<S> {
     }
 }
 
+/// The way of one opened device to the recorder. The recorder outlives a pause, and a driver may come back long after its stop was over:
+/// what it brings then is sound of the pause, by the clock of the pause, and reaches nobody.
+#[derive(Clone)]
+pub struct WayIn {
+    tx: Sender<AudioChunk>,
+    over: Arc<AtomicBool>,
+}
+
+impl WayIn {
+    pub fn new(tx: Sender<AudioChunk>) -> Self {
+        Self { tx, over: Arc::default() }
+    }
+
+    /// False: nobody takes it any more.
+    pub fn send(&self, chunk: AudioChunk) -> bool {
+        !self.over.load(Ordering::SeqCst) && self.tx.send(chunk).is_ok()
+    }
+
+    /// Its stop is over.
+    pub fn close(&self) {
+        self.over.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Waits for `threads` up to `within`. One that hangs is left behind: it ends by itself when its device comes back.
 pub fn ends_within(threads: impl IntoIterator<Item = JoinHandle<()>>, within: Duration) {
     let until = Instant::now() + within;
@@ -339,8 +365,8 @@ pub fn ends_within(threads: impl IntoIterator<Item = JoinHandle<()>>, within: Du
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::atomic::AtomicU32;
+    use std::sync::mpsc::{Receiver, channel};
 
     const SHORT: Duration = Duration::from_millis(30);
     const LONG: Duration = Duration::from_secs(60);
