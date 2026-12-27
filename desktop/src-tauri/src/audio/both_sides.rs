@@ -7,13 +7,15 @@
 //! passes, never in one piece at the end of a pause: a speech engine that gets a long piece at once falls behind for
 //! minutes, and it closes a sentence only when it hears the silence after it. Sound that a busy computer holds up is no
 //! silence (`quiet_side`). What comes for a moment that was filled in already goes behind the silence, as in a recording's
-//! captions (`live_feed`): no sound is ever cut because it is late.
+//! captions (`live_feed`); only when the captions connect again meanwhile, what is older than the new streams is gone. What
+//! was said while its side was switched off goes to nobody, however late it comes.
 
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -53,9 +55,15 @@ pub struct Link {
     were: Mutex<LevelHistory>,
     /// The sides the person switched off, index [`Channel::index`]: their streams get silence in place of their sound.
     quiet: [AtomicBool; 2],
+    /// When a side that was off was switched on again. What was said before that goes to nobody, however late it comes.
+    again: Mutex<[Option<Instant>; 2]>,
 }
 
 impl Link {
+    fn again(&self) -> MutexGuard<'_, [Option<Instant>; 2]> {
+        self.again.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     fn sinks(&self) -> MutexGuard<'_, Sinks> {
         self.sinks.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -79,7 +87,9 @@ impl Link {
     /// after a pause and when the captions connect again. When this is back, nothing more of a side that is off goes out.
     pub fn keep_quiet(&self, channel: Channel, quiet: bool) {
         let _sending = self.sinks();
-        self.quiet[channel.index()].store(quiet, Ordering::SeqCst);
+        if self.quiet[channel.index()].swap(quiet, Ordering::SeqCst) && !quiet {
+            self.again()[channel.index()] = Some(Instant::now());
+        }
     }
 
     /// Another call begins: it has both sides.
@@ -143,7 +153,12 @@ pub struct BothSides {
     /// Where the side that is furthest stood, and when (time awake).
     front: u64,
     front_at_ns: u64,
+    /// The same for the packet that was the least late: by it the time never runs back when others come late.
+    latest: (u64, u64),
     quiet: QuietSides,
+    /// When each side was switched on again ([`Link::again`]), and the frame that was then: it is heard from there.
+    again: [Option<Instant>; 2],
+    heard_from: [u64; 2],
     /// The streams it gives to ([`Link::version`]).
     version: u64,
 }
@@ -151,7 +166,7 @@ pub struct BothSides {
 impl BothSides {
     /// The sound opens now (time awake).
     pub fn new(awake_ns: u64) -> Self {
-        Self { front_at_ns: awake_ns, ..Self::default() }
+        Self { front_at_ns: awake_ns, latest: (0, awake_ns), ..Self::default() }
     }
 
     /// The frame that is now.
@@ -160,9 +175,18 @@ impl BothSides {
     }
 
     /// Its thread runs at this moment: said before anything else, so that a moment in which it stood still is seen.
-    fn runs(&mut self, awake_ns: u64) {
+    fn runs(&mut self, awake_ns: u64, link: &Link) {
         let (front, at_ns) = (self.front, self.front_at_ns);
         self.quiet.look(awake_ns, |then| now(front, at_ns, then));
+        let again = *link.again();
+        for (side, again) in again.into_iter().enumerate() {
+            if again == self.again[side] {
+                continue;
+            }
+            self.again[side] = again;
+            let ago = again.map_or(0, |at| u64::try_from(at.elapsed().as_nanos()).unwrap_or(u64::MAX));
+            self.heard_from[side] = now(self.latest.0, self.latest.1, awake_ns).saturating_sub(nanos_to_frames(ago, TARGET_RATE));
+        }
     }
 
     /// Silence for the sides that send nothing, as far as they are silent.
@@ -196,7 +220,7 @@ impl BothSides {
     /// A packet from a device: to its side's stream, at its time; and silence for a side that has fallen behind.
     pub fn push(&mut self, chunk: &AudioChunk, awake_ns: u64, link: &Link) {
         self.same_start(link);
-        self.runs(awake_ns);
+        self.runs(awake_ns, link);
         let len = chunk.samples.len();
         if len == 0 {
             return;
@@ -206,7 +230,7 @@ impl BothSides {
         // Where this side stands in the call's time.
         let stands = given - self.ahead[side];
         // It was captured just now: it ends about now.
-        let arrived = self.now(awake_ns).saturating_sub(len as u64);
+        let arrived = now(self.latest.0, self.latest.1, awake_ns).saturating_sub(len as u64);
         let target = match chunk.ts_ns {
             None => stands,
             Some(ts) => {
@@ -222,11 +246,15 @@ impl BothSides {
         };
         // Only what this side has sent already is cut, never what comes for a moment that was filled in.
         let place = place_packet(self.said[side], target, len, TOLERANCE);
-        let sound = &chunk.samples[place.skip..place.skip + place.take];
         let start = self.said[side] + place.pad as u64;
-        let away = self.quiet.stays_away(side, sound, given.saturating_sub(start));
+        let mut sound = Cow::from(&chunk.samples[place.skip..place.skip + place.take]);
+        if self.heard_from[side] > start {
+            let off = (self.heard_from[side] - start).min(place.take as u64) as usize;
+            sound.to_mut()[..off].fill(0.0);
+        }
+        let away = self.quiet.stays_away(side, &sound, given.saturating_sub(start));
         link.send(side, start.saturating_sub(given), &sound[away..]);
-        let level = health::rms(sound);
+        let level = health::rms(&sound);
         link.set_level(side, level);
         link.were().push(chunk.channel, crate::stt::now_ms(), level);
         self.given[side] = given.max(start) + (place.take - away) as u64;
@@ -237,13 +265,16 @@ impl BothSides {
             self.front = self.said[side];
             self.front_at_ns = awake_ns;
         }
+        if self.said[side] >= now(self.latest.0, self.latest.1, awake_ns) {
+            self.latest = (self.said[side], awake_ns);
+        }
         self.fill_quiet(awake_ns, link);
     }
 
     /// Neither side sent anything for a moment: the call goes on, in silence.
     pub fn look(&mut self, awake_ns: u64, link: &Link) {
         self.same_start(link);
-        self.runs(awake_ns);
+        self.runs(awake_ns, link);
         self.fill_quiet(awake_ns, link);
     }
 
@@ -518,6 +549,94 @@ mod tests {
                     let said = 18_000 + 1_000 * side as u64 - n as u64 * 2_000;
                     assert!(off_ms(*began, said) <= 100, "the word said at {said} ms, {what}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn what_was_said_while_a_side_was_off_goes_to_nobody_however_late_it_comes() {
+        // The side is off from 10 s to 12.5 s. It says a word at 12.0 s, and one at 14.0 s when it is on again. Its sound is
+        // late over the moment in which it is switched on, alone or together with the other side's.
+        let says = |at: u64| if (12_000..12_400).contains(&at) || (14_000..14_400).contains(&at) { 0.2 } else { 0.0 };
+        for (side, together, ms, on_windows) in [MIC, COMPUTER].into_iter().flat_map(|side| [false, true].map(|t| (side, t))).flat_map(|(side, t)| [700, 1_000, 2_000].map(|ms| (side, t, ms))).flat_map(|(side, t, ms)| [false, true].map(|w| (side, t, ms, w))) {
+            let channels = [Channel::Mic, Channel::System];
+            let link = Link::default();
+            let mut heard = streams(&link);
+            let mut sides = BothSides::new(0);
+            let mut waiting: [Vec<AudioChunk>; 2] = Default::default();
+            for at in (0..16_000).step_by(20) {
+                if at == 10_000 || at == 12_500 {
+                    link.keep_quiet(channels[side], at == 10_000);
+                }
+                let now = (at + 20) * MS;
+                sides.look(now, &link);
+                for one in [MIC, COMPUTER] {
+                    let sound = if one == side { says(at) } else { 0.0 };
+                    if !on_windows || one == MIC || sound > 0.0 {
+                        waiting[one].push(chunk(channels[one], at, 20, sound));
+                    }
+                    if !((one == side || together) && (11_900..11_900 + ms).contains(&at)) {
+                        waiting[one].drain(..).for_each(|chunk| sides.push(&chunk, now, &link));
+                    }
+                }
+            }
+            heard[side].read();
+            let what = format!("side {side}, late by {ms} ms, both: {together}, on Windows: {on_windows}: {:?}", heard[side].sound);
+            assert_eq!(heard[side].sound.len(), 1, "only what was said when it was on again, {what}");
+            let (from, to) = heard[side].sound[0];
+            assert_eq!(to - from, RATE * 4 / 10, "and all of it, {what}");
+        }
+    }
+
+    #[test]
+    fn a_side_that_was_switched_on_while_the_app_stood_still_is_heard_from_that_moment() {
+        let link = Link::default();
+        let [mut me, _other] = streams(&link);
+        let mut sides = BothSides::new(0);
+        link.keep_quiet(Channel::Mic, true);
+        for at in (0..4_000).step_by(20) {
+            sides.push(&chunk(Channel::Mic, at, 20, 0.2), (at + 20) * MS, &link);
+        }
+        // The app stands still from 4 s to 6 s, and the person switched it on at 5 s: a second ago when it runs again.
+        link.keep_quiet(Channel::Mic, false);
+        link.again()[MIC] = Instant::now().checked_sub(Duration::from_secs(1));
+        for at in (4_000..6_000).step_by(20) {
+            sides.push(&chunk(Channel::Mic, at, 20, 0.2), 6_000 * MS, &link);
+        }
+        me.read();
+        assert_eq!(me.sound.len(), 1, "{:?}", me.sound);
+        assert!(off_ms(me.sound[0].0, 5_000) <= 40 && off_ms(me.sound[0].1, 6_000) <= 40, "{:?}", me.sound);
+    }
+
+    #[test]
+    fn late_sound_does_not_turn_the_time_back_so_the_next_word_is_no_sleep() {
+        // Both sides are late from 9.1 s, the computer comes first, the microphone after it. On Windows the computer sends only
+        // its words.
+        let says = |side: usize, at: u64| if (at + 1_000 * side as u64) % 2_000 < 400 { 0.2 } else { 0.0 };
+        for (ms, more) in [1_000, 1_500, 2_000].into_iter().flat_map(|ms| [0, 500].map(|more| (ms, more))) {
+            let link = Link::default();
+            let mut heard = streams(&link);
+            let mut sides = BothSides::new(0);
+            let mut waiting: [Vec<AudioChunk>; 2] = Default::default();
+            for at in (0..20_000).step_by(20) {
+                let now = (at + 20) * MS;
+                sides.look(now, &link);
+                for (side, channel, late) in [(COMPUTER, Channel::System, ms), (MIC, Channel::Mic, ms + more)] {
+                    if side == MIC || says(side, at) > 0.0 {
+                        waiting[side].push(chunk(channel, at, 20, says(side, at)));
+                    }
+                    if !(9_100..9_100 + late).contains(&at) {
+                        waiting[side].drain(..).for_each(|chunk| sides.push(&chunk, now, &link));
+                    }
+                }
+            }
+            for (side, heard) in heard.iter_mut().enumerate() {
+                heard.read();
+                let what = format!("side {side}, late by {ms} ms, the microphone {more} ms more: {:?}", heard.sound);
+                let sound: u64 = heard.sound.iter().map(|(from, to)| to - from).sum();
+                assert_eq!(sound, 10 * RATE * 4 / 10, "no sound is missing, {what}");
+                let said = 18_000 + 1_000 * side as u64;
+                assert!(off_ms(heard.sound.last().unwrap().0, said) <= 100, "the last word was said at {said} ms, {what}");
             }
         }
     }
