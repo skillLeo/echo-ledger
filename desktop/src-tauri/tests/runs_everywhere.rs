@@ -310,6 +310,9 @@ fn the_thread_that_takes_the_sound_on_windows_goes_first_never_waits_and_leaves_
     for asks in ["input_devices_with(", "get_default_device", "get_device("] {
         assert!(!running.contains(asks), "{asks} waits for another program");
     }
+    // The library's own way into a queue ends the app when the device is pulled out while it reads.
+    assert!(!source.contains("read_from_device_to_deque"));
+    assert_eq!(source.matches(".read_from_device(").count(), 1, "one place reads a packet, for the recording and for Live Translate");
     let last = running.rfind("take_packets(").unwrap();
     assert!(running.find("take_packets(").unwrap() < last && last < running.find("client.stop_stream()").unwrap(), "once more before it stops");
 }
