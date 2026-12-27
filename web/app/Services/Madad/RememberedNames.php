@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad;
 
+use App\Exceptions\ApiError;
 use App\Http\Controllers\Api\VocabularyController;
 use App\Models\Client;
 use App\Models\User;
@@ -72,6 +73,7 @@ final class RememberedNames
      * The newest correction of [$person] counts for the older ones too. They run after it on the same text, so one that writes what
      * is wrong by now would bring it back: after "Khalid > Khaled" and then "Khaled > Khalid" every Khalid became Khaled. An older
      * one finds and writes what is right now, or goes when that is the same; and the wrong word it had put among the words goes.
+     * One that would change what the newest one writes goes too: after "Khalid > Khaled" and then "Halid > Khalid" Khalid is right.
      */
     private function settleOlder(Client $person, string $words): void
     {
@@ -90,7 +92,8 @@ final class RememberedNames
             if ($now['to'] !== $rule['to']) {
                 $wrong[] = mb_strtolower($rule['to']);
             }
-            if ($now['from'] !== $now['to']) {
+            $changesIt = ! str_contains($now['to'], $newest['to']) && preg_match(TranscriptEditor::pattern($now['from'], $now['match_case'], $now['whole_word']), $newest['to']) === 1;
+            if ($now['from'] !== $now['to'] && ! $changesIt) {
                 $left[] = $now;
             }
         }
@@ -99,6 +102,23 @@ final class RememberedNames
         }
         $person->update(['replacements' => TextReplacements::rules($left)]);
         $person->keyterms()->get()->filter(static fn ($term): bool => in_array(mb_strtolower((string) $term->term), $wrong, true))->each->delete();
+    }
+
+    /**
+     * Saves [$rule] of [$person] in front of the older ones, for the app and for the website. Two at the same moment follow each
+     * other: the second one is added to the first. [$isHeard]: what it writes also goes among the person's own words.
+     *
+     * @param  array{from: string, to: string, match_case: bool, whole_word: bool}  $rule
+     * @return string|null what put() says; null too when it isn't heard
+     */
+    public function learn(Client $person, array $rule, bool $isHeard): ?string
+    {
+        return DB::transaction(function () use ($person, $rule, $isHeard): ?string {
+            $now = Client::query()->whereKey($person->getKey())->lockForUpdate()->first() ?? throw new ApiError(404, 'client_not_found', 'Project not found.');
+            $now->update(['replacements' => TextReplacements::rules([$rule, ...TextReplacements::rules($now->replacements)])]);
+
+            return $isHeard ? $this->put($now, $rule['to']) : null;
+        });
     }
 
     /**

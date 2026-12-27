@@ -6,6 +6,7 @@ use App\Enums\SessionStatus;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Enums\WorkspaceRole;
+use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Resources\Clients\Pages\EditClient;
 use App\Filament\Resources\Clients\RelationManagers\KeytermsRelationManager;
 use App\Models\CaptureSession;
@@ -383,6 +384,34 @@ it('W01: still offers to take a wrong rule back, also when both names are known'
     expect($learn)->toHaveCount(1)->and($learn[0])->toMatchArray(['from' => 'Khaled', 'to' => 'Khalid']);
     thirtyRemembers($me, 'Khaled', 'Khalid')->assertCreated();
     expect(thirtyNext($me, 'Khalid will call you.', 'en')['text'])->toBe('Khalid will call you.');
+});
+
+it('W01: does not offer it on the page of the recording either, and keeps two corrections of the same moment there', function (): void {
+    $me = $this->me;
+    $me['file']->contacts()->createMany([['name' => 'Bilal', 'phone' => null, 'language' => 'en'], ['name' => 'Hamza', 'phone' => null, 'language' => 'en']]);
+    $call = thirtyCall($me, 'Bilal will call you about Centrics.', 'en');
+    $this->actingAs($me['user']);
+    Filament::setCurrentPanel('app');
+    $page = Livewire::test(ViewCaptureSession::class, ['record' => $call->id]);
+    $learn = fn (string $text): array => array_map(static fn (array $rule): string => $rule['from'].' > '.$rule['to'], $page->call('saveSegment', 0, $text)->effects['returns'][0]['learn']);
+    expect($learn('Hamza will call you about Centrics.'))->toBe([])->and($learn('Hamza will call you about Zentrix.'))->toBe(['Centrics > Zentrix']);
+
+    packMeanwhile(fn (QueryExecuted $query): bool => str_starts_with($query->sql, 'select') && (str_contains($query->sql, 'from "clients"') || str_contains($query->sql, 'from `clients`')),
+        fn () => Client::query()->whereKey($me['file']->id)->update(['replacements' => json_encode([['from' => 'Nadine', 'to' => 'Nadeen', 'match_case' => false, 'whole_word' => true]])]));
+    $page->call('learnRule', 'Centrics', 'Zentrix')->assertReturned(['ok' => true]);
+    expect(thirtyKept($me['file']))->toBe([['Zentrix'], ['Centrics > Zentrix', 'Nadine > Nadeen']]);
+});
+
+it('drops an older correction that would change what the newest one writes', function (): void {
+    $me = $this->me;
+    thirtyRemembers($me, 'Khalid', 'Khaled')->assertCreated();
+    thirtyRemembers($me, 'Yusuf', 'Yusuf Haddad')->assertCreated();
+    thirtyRemembers($me, 'Halid', 'Khalid')->assertCreated();
+    // This one still writes what the newest one writes, only more of it.
+    thirtyRemembers($me, 'Yusif', 'Yusuf')->assertCreated();
+    expect(thirtyNext($me, 'Halid called, and Khalid and Yusif.', 'en')['text'])->toBe('Khalid called, and Khalid and Yusuf Haddad.')
+        // Nobody said that Khaled is wrong: there may be one, and the word stays.
+        ->and(thirtyKept($me['file']))->toBe([['Khaled', 'Yusuf Haddad', 'Khalid', 'Yusuf'], ['Yusif > Yusuf', 'Halid > Khalid', 'Yusuf > Yusuf Haddad']]);
 });
 
 it('W02: never makes a rule or a hint of a number inside a name', function (): void {

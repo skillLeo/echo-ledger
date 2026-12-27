@@ -15,7 +15,6 @@ use App\Stt\KeytermPolicy;
 use App\Support\NumberWords;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 /**
  * docs/API.md "Vocabulary" (since v1.1): global and per-client keyterms and text replacements, and "Add to
@@ -108,16 +107,10 @@ final class VocabularyController extends Controller
             /** @var Device $device */
             $device = $request->user();
             $isOn = $this->names->isOn($device->user, (int) $client->workspace_id);
-            $remembered = DB::transaction(function () use ($client, $rule, $isOn): array {
-                // Two corrections at the same moment follow each other: the second one is added to the first.
-                $now = Client::query()->whereKey($client->id)->lockForUpdate()->first() ?? throw new ApiError(404, 'client_not_found', 'Project not found.');
-                $now->update(['replacements' => TextReplacements::rules([...$rule, ...TextReplacements::rules($now->replacements)])]);
+            // Madad: a corrected name is also heard right in the next call. While md_people is off nothing is added or said.
+            $said = $this->names->learn($client, $rule[0], $isOn);
 
-                // Madad: a corrected name is also heard right in the next call. While md_people is off nothing is added or said.
-                return $isOn ? ['remembered' => $this->names->put($now, $rule[0]['to'])] : [];
-            });
-
-            return response()->json(['replacements' => TextReplacements::rules($client->refresh()->replacements)] + $remembered, 201);
+            return response()->json(['replacements' => TextReplacements::rules($client->refresh()->replacements)] + ($isOn ? ['remembered' => $said] : []), 201);
         }
         $this->assertServerVocabularyWriter($request);
         $rules = TextReplacements::rules([...$rule, ...$this->settings->globalReplacements()]);
