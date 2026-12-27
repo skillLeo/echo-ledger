@@ -50,7 +50,7 @@ enum Writes {
     Nothing,
     /// The ready ones of the code, as people have them in the first version: at each card, and more with "Say it another way".
     Ready,
-    /// The one at each card, as people have it.
+    /// The one of the model at each card.
     AtCards,
     /// And our user presses "Help me" behind the last line, which people cannot today.
     AndHelp,
@@ -350,6 +350,8 @@ async fn play_the_set() {
     let every: usize = of("GATE_EVERY", "1").parse().expect("each how many rows one is played");
     let only = of("GATE_ROWS", "");
     let wanted: Vec<&str> = only.split_whitespace().collect();
+    let unknown: Vec<&&str> = wanted.iter().filter(|id| !set.rows.iter().any(|row| text(row, "id") == **id)).collect();
+    assert!(unknown.is_empty(), "GATE_ROWS names rows that the set does not have: {unknown:?}");
     let mut rows: Vec<Value> = set.rows.iter().filter(|row| wanted.is_empty() || wanted.contains(&text(row, "id"))).step_by(every.max(1)).cloned().collect();
     // In the order in which they are named: a run that ends at its highest cost has then played the first ones.
     rows.sort_by_key(|row| wanted.iter().position(|id| *id == text(row, "id")));
