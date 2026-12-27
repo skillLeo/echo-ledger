@@ -279,12 +279,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # A real recording needs a sound card, which no machine of GitHub's has: the ones of the hour-long run.
+  # A real recording needs a sound card, which no machine of GitHub's has: the ones of the hour-long run. On two systems, also
+  # because GitHub gives a Mac job up after 15 minutes when it has no machine for it: on 27 December 2026 that took every result.
   call-mac:
-    name: A real recording, macOS 15
+    name: A real recording, ${{ matrix.runner }}
     needs: build
     if: needs.build.outputs.mac != '' && needs.build.outputs.calls != 'none'
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -335,7 +340,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: real-call-mac
+          name: real-call-${{ matrix.runner }}
           path: ${{ runner.temp }}/real-call
           if-no-files-found: warn
           retention-days: 14
