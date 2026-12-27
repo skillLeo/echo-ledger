@@ -124,7 +124,10 @@ class Change(unittest.TestCase):
         self.assertEqual(change.on_the_screen(["आप", "hello"]), ["آپ", "hello"])
 
     def test_the_urdu_sign_behind_a_year_is_no_mistake(self):
-        self.assertEqual([change.YEAR_SIGN.sub("", t) for t in ("1966\u0621 \u0633\u06d2", "\u06f1\u06f9\u06f6\u06f6\u0621", "\u0621 1966")], ["1966 \u0633\u06d2", "\u06f1\u06f9\u06f6\u06f6", "\u0621 1966"])
+        for heard, plain in (("1966\u0621 \u0633\u06d2", "1966 \u0633\u06d2"), ("\u06f1\u06f9\u06f6\u06f6 \u0621 \u0645\u06cc\u06ba", "\u06f1\u06f9\u06f6\u06f6  \u0645\u06cc\u06ba"), ("1966\u200c \u0633\u06d2", "1966 \u0633\u06d2"), ("\u0621", "")):
+            self.assertEqual(change.UNSPOKEN.sub("", heard), plain)
+        for word in ("\u0645\u0627\u0621", "\u0634\u064a\u0621\u064c", "\u0621\u0627\u0645", "\u0645\u064f\u0651\u062f", "\u0634\u064a\u0651\u0621"):
+            self.assertEqual(change.UNSPOKEN.sub("", word), word)                               # inside a word it is a letter
 
     def test_a_whole_run_and_its_table(self):
         with tempfile.TemporaryDirectory() as t:

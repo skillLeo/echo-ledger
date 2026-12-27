@@ -34,7 +34,9 @@ from count import match  # noqa: E402
 
 CONVERT = HERE.parents[2] / "desktop/src/lib/devanagari.ts"           # the app's own file: Hindi letters never stand on a customer's screen
 HINDI, URDU = re.compile("[\u0900-\u097f]"), re.compile("[\u0679\u0688\u0691\u06ba\u06d2\u06d3\u06c1\u06be\u06af\u0686\u067e\u06a9\u06cc]")           # letters that Arabic does not have
-YEAR_SIGN = re.compile("(?<=[0-9\u0660-\u0669\u06f0-\u06f9])\u0621")       # Urdu writes it behind a year. It is not spoken, and the ruler's older reader stops at it: left out on both sides
+MARKS = "\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c"
+UNSPOKEN = re.compile(f"(?<![^\\W\\d_])(?<![{MARKS}])[\u0621{MARKS}]+(?![^\\W\\d_])(?![{MARKS}])")      # the small sign that Urdu writes behind a year, or a mark without a letter. Nobody says it, and the
+# ruler's older reader stops at it: left out of what was said and of what was heard
 BACK_MS, LONGEST_MS, AFTER_MS = 300, 30000, 3000
 
 
@@ -223,7 +225,7 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
                     for l, h in zip(known[c]["lines"], heard[w, c], strict=True):
                         if l["lang"] != lang:
                             continue
-                        plain = lambda t: YEAR_SIGN.sub("", t)
+                        plain = lambda t: UNSPOKEN.sub("", t)
                         j = rules.judge({"clip": l["id"], "lang": lang, "truth": plain(l["text"]), "truth_facts": l["facts"], "words": l["words"] and [plain(t) for t in l["words"]], "heard": plain(h["text"]), "marked": [], "names": True})
                         numbers = [f for f in j.facts if f.kind not in ("name", "new name", "not")]
                         n.update(words=j.words, wrong=j.wrong_words, numbers=sum(f.said is not None for f in numbers), silent=sum(f.verdict in count.SILENT for f in numbers), gone=sum(f.verdict in count.GONE for f in numbers))
