@@ -41,6 +41,8 @@ fn by_person(by: StartedBy, auto: bool) -> bool {
         StartedBy::Auto | StartedBy::Backup => false,
         // `auto` alone does not say it: Record on the chip starts as the app's own starts do.
         StartedBy::Unnamed => !auto,
+        // Nobody pressed it, but the call recorded with everybody's yes a moment ago: the question comes back at once.
+        StartedBy::CalledOff => true,
         StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::Chip | StartedBy::LiveAssist => true,
     }
 }
@@ -304,7 +306,7 @@ pub async fn call_yes(window: WebviewWindow, press: Option<Press>) -> AppResult<
 mod tests {
     use super::*;
 
-    const EVERY_START: [StartedBy; 9] = [
+    const EVERY_START: [StartedBy; 10] = [
         StartedBy::Press,
         StartedBy::Menu,
         StartedBy::Shortcut,
@@ -313,6 +315,7 @@ mod tests {
         StartedBy::Auto,
         StartedBy::Backup,
         StartedBy::LiveAssist,
+        StartedBy::CalledOff,
         StartedBy::Unnamed,
     ];
     const NO_WANTS: Wants = Wants { captions: true, project: None };
@@ -323,7 +326,7 @@ mod tests {
             // A start that is added later needs its answer here too: who opens the window, and how often.
             let auto = match by {
                 StartedBy::Auto | StartedBy::Backup | StartedBy::Chip => true,
-                StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::LiveAssist | StartedBy::Unnamed => false,
+                StartedBy::Press | StartedBy::Menu | StartedBy::Shortcut | StartedBy::JumpList | StartedBy::LiveAssist | StartedBy::CalledOff | StartedBy::Unnamed => false,
             };
             let mut held = Held::default();
             assert!(!held.may_start(true, Kind::Recording, None), "{by:?}");

@@ -23,6 +23,8 @@ const SCENE: &str = "ECHOLEDGER_ENDS_SCENE";
 const READY: &str = "[ends] ready";
 const KEPT: &str = "[ends] kept";
 const ENDED: &str = "[ends] ended";
+const AGAIN: &str = "[ends] ready to keep again";
+const NEVER: &str = "[ends] never ready again";
 /// `ENDSESSION_CLOSEAPP`: Restart Manager ends the app, not the session.
 const CLOSE_APP: isize = 1;
 /// How long its handler runs messages, and how long its keeping takes.
@@ -68,6 +70,17 @@ fn open_menu() {
     }
 }
 
+/// Quits again and again until one of them keeps, as the next quit has to after a log-out that was called off.
+fn keeps_again() {
+    let since = Instant::now();
+    let mut kept = false;
+    while !kept && since.elapsed() < PATIENCE / 3 {
+        tauri::async_runtime::block_on(super::quit_save().run(|| async { kept = true }));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("{}", if kept { AGAIN } else { NEVER });
+}
+
 /// The app that is ended: started by the tests below as a process of its own, with a scene.
 #[test]
 #[ignore = "the process that the tests beside it start and end"]
@@ -81,6 +94,22 @@ fn the_app_that_is_ended() {
         RunEvent::Ready => {
             let (scene, handle) = (scene.clone(), handle.clone());
             std::thread::spawn(move || {
+                if scene == "called off" {
+                    tauri::async_runtime::block_on(super::quit_save().run(|| async { println!("{KEPT}") }));
+                    println!("{READY}");
+                    return keeps_again();
+                }
+                if scene == "called off late" {
+                    tauri::async_runtime::spawn(super::quit_save().run(|| async {
+                        tokio::time::sleep(KEEPING).await;
+                        println!("{KEPT}");
+                    }));
+                    while !super::quit_save().saving() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    println!("{READY}");
+                    return keeps_again();
+                }
                 if scene == "keeping" || scene == "stuck" {
                     let takes = if scene == "stuck" { PATIENCE } else { KEEPING };
                     tauri::async_runtime::spawn(super::quit_save().run(move || async move {
@@ -155,6 +184,17 @@ impl App {
             unsafe { SendMessageTimeoutW(HWND(window as *mut _), message, WPARAM(wparam), LPARAM(lparam), SMTO_NORMAL, 30_000, None) };
         }
         found.1.len()
+    }
+
+    /// Its next words up to `word`, or up to the end of what it says.
+    fn says(&mut self, word: &str) -> String {
+        let mut said = String::new();
+        while !said.contains(word) && !said.contains(NEVER) {
+            if self.out.read_line(&mut said).unwrap() == 0 {
+                break;
+            }
+        }
+        said
     }
 
     fn running(&mut self) -> bool {
@@ -254,4 +294,31 @@ fn an_end_said_twice_ends_once_and_a_log_out_that_was_called_off_ends_nothing() 
     assert!(app.running(), "someone called the log-out off: the app goes on");
     close(&app);
     app.ended_well("called off, then ended");
+}
+
+#[test]
+fn after_a_log_out_that_was_called_off_the_next_quit_keeps_again() {
+    let mut app = App::start("called off");
+    app.send(WM_QUERYENDSESSION, 0, 0);
+    app.send(WM_ENDSESSION, 0, 0);
+    let said = app.says(AGAIN);
+    assert!(said.contains(AGAIN), "{said}");
+    close(&app);
+    app.ended_well("called off, then ended");
+}
+
+#[test]
+fn a_log_out_that_is_called_off_while_the_recording_is_still_being_kept_waits_for_it() {
+    let mut app = App::start("called off late");
+    std::thread::scope(|scope| {
+        // The question waits for the keeping; Windows takes it back meanwhile.
+        scope.spawn(|| app.send(WM_QUERYENDSESSION, 0, 0));
+        std::thread::sleep(KEEPING / 4);
+        app.send(WM_ENDSESSION, 0, 0);
+    });
+    let said = app.says(AGAIN);
+    let (kept, again) = (said.find(KEPT), said.find(AGAIN));
+    assert!(kept.is_some() && kept < again, "{said}");
+    close(&app);
+    app.ended_well("called off late, then ended");
 }

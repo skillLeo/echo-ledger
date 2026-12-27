@@ -286,6 +286,27 @@ impl CallTracker {
         }
     }
 
+    /// The call `root_pid` that was recorded goes on: it is still followed, or its recording was stopped and it holds the
+    /// microphone yet.
+    pub fn goes_on(&self, root_pid: u32) -> bool {
+        self.recorded().is_some_and(|(pid, _)| pid == root_pid) || self.left.iter().any(|l| l.root_pid == root_pid)
+    }
+
+    /// A log-out stopped the recording of this call, and a new one starts: the call is followed again, so its end stops that
+    /// one too. No other call that was stopped by hand is.
+    pub fn follow_again(&mut self, root_pid: u32) {
+        if let Some(at) = self.left.iter().position(|l| l.root_pid == root_pid).filter(|_| self.recorded().is_none()) {
+            let Left { app, .. } = self.left.remove(at);
+            self.machine.record(app);
+            self.candidate_pid = Some(root_pid);
+            self.recorded = Some((root_pid, app));
+        }
+        // Its start is under way: a look meanwhile sees nothing recorded, and that is no stop by hand.
+        if self.recorded().is_some_and(|(pid, _)| pid == root_pid) {
+            self.running = false;
+        }
+    }
+
     /// Whether it is known which call a recording is of that begins now. Not when one was stopped by hand and another app holds
     /// the microphone too: a start may mean either, so only the person ends it, and never the end of the wrong one.
     pub fn knows_which(&self) -> bool {

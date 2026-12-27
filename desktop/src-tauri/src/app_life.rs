@@ -9,14 +9,16 @@
 //! Every quit really quits, and none loses a recording: the menu bar icon's and the app menu's Quit (⌘Q) stop and keep a
 //! running recording first (`actions::save_before_quit`), then exit; on a Mac, so do the Dock's Quit and logging out,
 //! restarting or shutting down, which macOS asks through `applicationShouldTerminate:` (`mac`). One keeping serves every
-//! quit ([`QuitSave`]): a second Quit while it runs waits for it, and macOS is told to wait while it runs.
+//! quit ([`QuitSave`]): a second Quit while it runs waits for it, and macOS is told to wait while it runs. When Windows says
+//! that its log-out was called off, the recording goes on ([`goes_on`]).
 
 use std::future::Future;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tokio::sync::watch;
+
+pub mod goes_on;
 
 /// What the run loop does with an exit request (pure): the last window closing (no code) keeps EchoLedger running, in
 /// the notification area or the menu bar and on a Mac the Dock; an explicit quit (`AppHandle::exit`: the menu bar icon's
@@ -34,42 +36,68 @@ pub fn takes_focus_at_launch(autostart: bool, smoke: bool) -> bool {
 
 /// The keeping of a running recording before a quit, one for every quit: the first quit runs it, a quit that comes while
 /// it runs (⌘Q twice, the Dock's Quit during the menu's) waits for it, and a quit after it goes on at once. Its end is
-/// sent even when the keeping panics, so nobody waits for ever.
+/// sent even when the keeping panics, so nobody waits for ever. A quit that came to nothing makes it ready for the next
+/// one ([`QuitSave::again`]).
 pub struct QuitSave {
-    started: AtomicBool,
-    done: watch::Sender<bool>,
+    at: watch::Sender<Kept>,
+}
+
+/// Where the keeping stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kept {
+    NotYet,
+    Runs,
+    Done,
 }
 
 impl Default for QuitSave {
     fn default() -> Self {
-        Self { started: AtomicBool::new(false), done: watch::Sender::new(false) }
+        Self { at: watch::Sender::new(Kept::NotYet) }
     }
 }
 
 /// Sends the end of the keeping when it is dropped: after the save, or while a panic unwinds through it.
-struct Finished<'a>(&'a watch::Sender<bool>);
+struct Finished<'a>(&'a watch::Sender<Kept>);
 
 impl Drop for Finished<'_> {
     fn drop(&mut self) {
-        self.0.send_replace(true);
+        self.0.send_replace(Kept::Done);
     }
 }
 
 impl QuitSave {
     /// A quit is keeping the recording now.
     pub fn saving(&self) -> bool {
-        self.started.load(Ordering::SeqCst) && !*self.done.borrow()
+        *self.at.borrow() == Kept::Runs
     }
 
     /// Runs `save` for the first quit; any other waits until it ended.
     pub async fn run<F: Future<Output = ()>>(&self, save: impl FnOnce() -> F) {
-        if self.started.swap(true, Ordering::SeqCst) {
-            let mut ended = self.done.subscribe();
-            let _ = ended.wait_for(|done| *done).await;
+        let first = self.at.send_if_modified(|at| {
+            let first = *at == Kept::NotYet;
+            if first {
+                *at = Kept::Runs;
+            }
+            first
+        });
+        if !first {
+            let _ = self.at.subscribe().wait_for(|at| *at != Kept::Runs).await;
             return;
         }
-        let _finished = Finished(&self.done);
+        let _finished = Finished(&self.at);
         save().await;
+    }
+
+    /// The quit that was kept for did not come (a log-out was called off), or something records after it: the next quit keeps
+    /// again. A keeping that runs goes on, and whoever waits for it.
+    pub fn again(&self) {
+        self.at.send_if_modified(|at| {
+            let kept = *at == Kept::Done;
+            if kept {
+                *at = Kept::NotYet;
+            }
+            kept
+        });
     }
 }
 
@@ -93,6 +121,9 @@ pub fn quit_goes_on(recording: bool, saving: bool, answer: Option<bool>) -> bool
 pub async fn may_quit(app: &tauri::AppHandle) -> bool {
     use tauri::Manager;
     let recording = app.try_state::<crate::AppState>().is_some_and(|s| s.capture.is_recording());
+    if recording {
+        quit_save().again();
+    }
     if quit_goes_on(recording, quit_save().saving(), None) {
         return true;
     }
@@ -167,6 +198,9 @@ pub fn quit_answer(pressed: i32) -> bool {
 /// It panics there when the message comes in the middle of one of its handlers (a web view being made or closed, the
 /// tray icon: they run messages while they wait), and the app ended as after a crash. So [`win::ends`] stands in front
 /// of tao: it waits for a keeping that still runs, then EchoLedger quits as Quit does, once that handler is done.
+///
+/// A log-out that somebody calls off, or that another app holds up, sends `WM_ENDSESSION` too, with 0: the window that heard
+/// the question hears it, and the recording that the question stopped goes on ([`super::goes_on`]).
 #[cfg(windows)]
 pub mod win {
     use std::cell::{Cell, RefCell};
@@ -261,6 +295,9 @@ pub mod win {
             // Yes, the session may end: Windows then sends WM_ENDSESSION (`ends`).
             return LRESULT(1);
         }
+        if message == WM_ENDSESSION && wparam.0 == 0 && let Some(app) = APP.get() {
+            super::goes_on::called_off(app);
+        }
         // SAFETY: any other message, as Windows handles it.
         unsafe { DefWindowProcW(window, message, wparam, lparam) }
     }
@@ -336,6 +373,10 @@ pub mod win {
         if terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now {
             return;
         }
+        // It began after whatever was kept before.
+        if recording {
+            super::quit_save().again();
+        }
         // The end after a question that was not waited for to its end: only what is left. Restart Manager ends the app by
         // force 30 s after it asked.
         let since = KEEPING_SINCE.get().filter(|_| super::quit_save().saving()).unwrap_or_else(Instant::now);
@@ -345,10 +386,13 @@ pub mod win {
         let blocked = unsafe { ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr())) }.is_ok();
         let (done, ended) = mpsc::channel::<()>();
         let app = app.clone();
+        let asked = super::goes_on::asked();
         tauri::async_runtime::spawn(async move {
+            asked.remember(&app);
             // A task of its own: a panic in the keeping ends it like a finish.
             let keeping = tauri::async_runtime::spawn(async move { crate::actions::save_before_quit(&app).await });
             let _ = keeping.await;
+            drop(asked);
             let _ = done.send(());
         });
         wait_running_messages(SAVE_LIMIT.saturating_sub(since.elapsed()), &ended);
@@ -616,6 +660,7 @@ mod ends;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     /// The app's own code (test modules left out) of a file under src/.
     fn code(file: &str) -> String {
@@ -641,6 +686,8 @@ mod tests {
         let answer = &answer[..answer.find("\n    }\n").unwrap()];
         assert!(answer.contains("if message == WM_QUERYENDSESSION {\n            keep_before_session_end(window);"), "{answer}");
         assert!(answer.contains("return LRESULT(1);"), "the session may end once kept");
+        // Called off (`WM_ENDSESSION` with 0): what the question stopped goes on (MX-61).
+        assert!(answer.contains("if message == WM_ENDSESSION && wparam.0 == 0 && let Some(app) = APP.get() {\n            super::goes_on::called_off(app);"), "{answer}");
         assert!(!win.contains("ExitWindowsEx"), "nothing restarts a log-out");
         // The end itself never reaches tao, which would end the process in the middle of its own handler (MX-55): what still
         // is being kept is waited for, then the app quits as Quit does. A log-out that was called off is nobody's end.
@@ -655,6 +702,10 @@ mod tests {
         let keep = &win[win.find("fn keep_before_session_end(").unwrap()..];
         let keep = &keep[..keep.find("\n    }\n").unwrap()];
         assert!(keep.contains("terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now"));
+        // What records is remembered before it is stopped, and whoever hears of a log-out called off waits until it is kept.
+        let order = ["== TerminatePlan::Now {", "if recording {\n            super::quit_save().again();", "let asked = super::goes_on::asked();", "asked.remember(&app);", "save_before_quit(&app)", "keeping.await;", "drop(asked);"];
+        let at: Vec<usize> = order.iter().map(|step| keep.find(step).unwrap_or_else(|| panic!("{step}: {keep}"))).collect();
+        assert!(at.is_sorted(), "{keep}");
         let reason = keep.find("ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr()))").expect("a reason first");
         let saved = keep.find("crate::actions::save_before_quit(&app).await").expect("the keeping Quit uses");
         let waited = keep.find("wait_running_messages(SAVE_LIMIT.saturating_sub(since.elapsed()), &ended)").expect("within the quit's limit, the messages running");
@@ -847,6 +898,50 @@ mod tests {
         assert_eq!(runs.load(Ordering::SeqCst), 1, "kept once");
         // A quit after it goes on at once.
         tokio::time::timeout(Duration::from_millis(100), save.run(|| async { panic!("never kept twice") })).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn after_a_quit_that_came_to_nothing_the_next_one_keeps_again() {
+        let save = std::sync::Arc::new(QuitSave::default());
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let keep = |save: &std::sync::Arc<QuitSave>| {
+            let (save, runs) = (save.clone(), runs.clone());
+            async move { save.run(|| async move { runs.fetch_add(1, Ordering::SeqCst); }).await }
+        };
+        save.again();
+        keep(&save).await;
+        keep(&save).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        // The log-out was called off, two times over; the next quit keeps what records by then.
+        save.again();
+        save.again();
+        assert!(!save.saving());
+        keep(&save).await;
+        keep(&save).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 2, "kept again, and once");
+        // While a keeping runs nothing changes: no second one beside it, and whoever waits for it goes on waiting.
+        let save = std::sync::Arc::new(QuitSave::default());
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let first = {
+            let save = save.clone();
+            tokio::spawn(async move { save.run(|| async move { let _ = released.await; }).await })
+        };
+        while !save.saving() {
+            tokio::task::yield_now().await;
+        }
+        let second = tokio::spawn(keep(&save));
+        save.again();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(save.saving() && !second.is_finished());
+        release.send(()).unwrap();
+        first.await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), second).await.expect("it goes on once the keeping ended").unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+        // The person's own Quit asks whether something records, and that began after whatever was kept before.
+        let all = code("app_life.rs");
+        let may_quit = &all[all.find("pub async fn may_quit(").unwrap()..];
+        let may_quit = &may_quit[..may_quit.find("\n}\n").unwrap()];
+        assert!(may_quit.find("if recording {\n        quit_save().again();").unwrap() < may_quit.find("quit_goes_on(").unwrap(), "{may_quit}");
     }
 
     #[tokio::test]

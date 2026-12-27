@@ -1,10 +1,12 @@
 // The close trial, for desktop-close-trial.yml: the installed app is ended again and again the way a setup ends it
 // (Windows' Restart Manager, RmShutdown with force, as Tauri's installer calls it), above all when it is busy, and it must
-// never end in a crash nor lose a second of a recording. Three states, in turn:
+// never end in a crash nor lose a second of a recording. Four states, in turn:
 //
 //   just ended      the server is there; a recording is stopped, and up to 1.2 s later the app is ended
 //   upload waits    no server; a finished recording waits in the queue, another one runs, and the app is ended
 //   no internet     no server; a recording runs, and the app is ended
+//   called off      a log-out asks while a recording runs, and is called off: that recording is kept, a new one starts by
+//                   itself and says so, and then the app is ended as before
 //
 // Every tenth time the setup itself is run over the running app. After the last time the server is back, the app starts
 // once more, and every recording must be there once, whole and as long as it ran.
@@ -27,7 +29,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || !process.env.RUNNER_TEMP || process
   process.exit(2);
 }
 
-const STATES = ["just ended", "upload waits", "no internet"];
+const STATES = ["just ended", "upload waits", "no internet", "called off"];
 const RECORD_MS = 8000;
 /** What a recording may be shorter or longer than the time it ran: the key's way to the app and back. */
 const SLACK_MS = 2500;
@@ -69,12 +71,29 @@ Add-Type -Namespace El -Name Rm -MemberDefinition '
 [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] public static extern int RmRegisterResources(uint session, uint files, string[] names, uint apps, IntPtr processes, uint services, string[] serviceNames);
 [DllImport("rstrtmgr.dll")] public static extern int RmShutdown(uint session, uint flags, IntPtr progress);
 [DllImport("rstrtmgr.dll")] public static extern int RmEndSession(uint session);'
+Add-Type -Namespace El -Name Session -MemberDefinition '
+public delegate bool Each(IntPtr window, IntPtr data);
+[DllImport("user32.dll")] public static extern bool EnumWindows(Each each, IntPtr data);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint ms, out IntPtr result);
+public static int Tell(uint app, uint message) {
+  var windows = new System.Collections.Generic.List<IntPtr>();
+  EnumWindows((window, data) => { uint of; GetWindowThreadProcessId(window, out of); if (of == app) windows.Add(window); return true; }, IntPtr.Zero);
+  IntPtr result;
+  foreach (var window in windows) SendMessageTimeoutW(window, message, IntPtr.Zero, IntPtr.Zero, 0, 30000, out result);
+  return windows.Count;
+}'
 [Console]::Out.WriteLine('ready')
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ($line -eq 'shortcut') {
     foreach ($k in 0x11,0x12,0x10,0x52) { [El.Keys]::keybd_event($k,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
     foreach ($k in 0x52,0x10,0x12,0x11) { [El.Keys]::keybd_event($k,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
     [Console]::Out.WriteLine('0')
+  } elseif ($line -match '^called off (\\d+)$') {
+    # What a log-out sends: the question to every window of the app (WM_QUERYENDSESSION), then that it does not come (WM_ENDSESSION, 0).
+    $told = [El.Session]::Tell([uint32]$Matches[1], 0x11)
+    $null = [El.Session]::Tell([uint32]$Matches[1], 0x16)
+    [Console]::Out.WriteLine([string]$told)
   } else {
     $session = [uint32]0
     $key = [System.Text.StringBuilder]::new(64)
@@ -116,7 +135,7 @@ async function start() {
   const fd = openSync(said, "a");
   const child = spawn(exe, [], { stdio: ["ignore", fd, fd] });
   closeSync(fd);
-  app = { said, code: null, words: () => readFileSync(said, "utf8") };
+  app = { said, pid: child.pid, code: null, words: () => readFileSync(said, "utf8") };
   const mine = app;
   child.on("exit", (code, signal) => { mine.code = code ?? signal; });
   if (!(await until(90, () => app.code !== null || /main window ready/.test(app.words())))) throw new Error("The app's window was not ready within 90 s.");
@@ -142,12 +161,31 @@ async function record() {
   throw new Error("The shortcut started no recording.");
 }
 
+/** A log-out asks while a recording runs, and is called off: the recording it stopped, and the one that goes on. */
+async function calledOff(number) {
+  const stopped = await record();
+  await sleep(RECORD_MS / 2);
+  stopped.ran = Date.now() - stopped.at;
+  const known = begun().length;
+  const before = new Set(folders());
+  const windows = await ask(`called off ${app.pid}`);
+  if (!(Number(windows) > 0)) throw new Error(`The log-out reached ${windows} windows of the app.`);
+  if (!finished(stopped.folder)) fail(`${number} (called off): the recording was not kept before the log-out had its answer.`);
+  const id = await until(15, () => begun()[known]);
+  const at = Date.now();
+  if (!id) throw new Error(`${number} (called off): no recording goes on after the log-out was called off.`);
+  if (!new RegExp(`recording started: by log-out called off, .*recording ${id}`).test(app.words())) fail(`${number} (called off): something else began recording ${id}.`);
+  const folder = await until(15, () => folders().find((f) => !before.has(f)));
+  if (!folder) throw new Error(`Recording ${id} has no folder.`);
+  return [stopped, { id, folder, at, ran: null }];
+}
+
 // ---- One time ----------------------------------------------------------------------------------------------------------
 const recordings = [];
 async function round(number) {
   const state = STATES[number % STATES.length];
   const bySetup = number % 10 === 9;
-  if (state === "just ended") rmSync(awayFile, { force: true });
+  if (state === "just ended" || state === "called off") rmSync(awayFile, { force: true });
   else writeFileSync(awayFile, "");
   await start();
   const mine = [];
@@ -159,8 +197,9 @@ async function round(number) {
     if (!(await until(60, () => finished(waits.folder)))) fail(`${number} (${state}): the first recording was not finished within 60 s.`);
     mine.push(waits);
   }
-  const runs = await record();
-  mine.push(runs);
+  if (state === "called off") mine.push(...(await calledOff(number)));
+  else mine.push(await record());
+  const runs = mine.at(-1);
   await sleep(RECORD_MS);
   runs.ran = Date.now() - runs.at;
   if (state === "just ended") {
