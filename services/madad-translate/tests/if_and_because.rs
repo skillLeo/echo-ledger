@@ -30,6 +30,28 @@ const ROWS: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("en", "ar", "As Hassan agrees, we start.", "بما أن حسن موافق، نبدأ.", "إذا وافق حسن، نبدأ.", "if"),
     ("en", "ur", "Well, as the client agrees, we start.", "اچھا، چونکہ کلائنٹ راضی ہے، ہم شروع کرتے ہیں۔", "اچھا، اگر کلائنٹ راضی ہے تو ہم شروع کرتے ہیں۔", "if"),
     ("ar", "en", "إذا حسن موافق، بنبدأ.", "If Hassan agrees, we will start.", "As Hassan agrees, we will start.", "if"),
+    // "Tell me if" is a condition for somebody else, and "لو سمحت" without a pause behind it is "if she allowed".
+    ("en", "ar", "Tell me if the owner agrees.", "قل لي إذا وافق المالك.", "قل لي لأن المالك موافق.", "if"),
+    ("ar", "en", "لو سمحت البلدية، نفتح بكرة.", "If the city allows it, we open tomorrow.", "Since the city allowed it, we open tomorrow.", "if"),
+    ("ar", "ur", "لو سمحت البلدية، نفتح بكرة.", "اگر بلدیہ اجازت دے تو ہم کل کھولیں گے۔", "چونکہ بلدیہ نے اجازت دی ہے، ہم کل کھولیں گے۔", "if"),
+    ("ar", "en", "بما أن السعر ثابت، نوقع.", "Since the price is fixed, we sign.", "If the price is fixed, we sign.", "if"),
+    ("ur", "ar", "اگر دکان کھلی ہے تو ہم آئیں گے۔", "إذا المحل مفتوح، نجي.", "حيث أن المحل مفتوح، نجي.", "if"),
+    // "So", "then" and "that" are no "if".
+    ("ar", "en", "إذا هو موافق، نبدأ.", "If he agrees, we start.", "He agrees, so we start.", "if"),
+    ("ar", "en", "إذا هو موافق، نبدأ.", "If he agrees, we start.", "He agrees, then we start.", "if"),
+    ("ur", "en", "اگر وہ راضی ہیں تو ہم شروع کرتے ہیں۔", "If they agree, we start.", "They agree, so we start.", "if"),
+    ("en", "ur", "If he agrees, we start.", "اگر وہ راضی ہیں تو ہم شروع کرتے ہیں۔", "وہ راضی ہیں تو ہم شروع کرتے ہیں۔", "if"),
+    ("ar", "ur", "إذا هو موافق، نبدأ.", "اگر وہ راضی ہیں تو ہم شروع کرتے ہیں۔", "وہ راضی ہیں تو ہم شروع کرتے ہیں۔", "if"),
+    ("en", "ar", "If he agrees, we start.", "إذا وافق، نبدأ.", "قال أنه موافق أن نبدأ.", "if"),
+    ("ur", "ar", "اگر وہ راضی ہیں تو ہم شروع کرتے ہیں۔", "إذا وافقوا، نبدأ.", "اتفقنا أن نبدأ.", "if"),
+    // "At", "for", "کو" and "بعد" are no "until".
+    ("ar", "en", "المحل مفتوح لين الساعة 5.", "The shop is open until 5.", "The shop is open at 5.", "until"),
+    ("ur", "en", "دکان 5 بجے تک کھلی ہے۔", "The shop is open until 5.", "The shop is open at 5.", "until"),
+    ("en", "ur", "The offer is good until Friday.", "یہ پیشکش جمعہ تک ہے۔", "یہ پیشکش جمعہ کو ہے۔", "until"),
+    ("ar", "ur", "العرض ساري لين الجمعة.", "یہ پیشکش جمعہ تک ہے۔", "یہ پیشکش جمعہ کو ہے۔", "until"),
+    ("en", "ar", "The offer is good until Friday.", "العرض ساري لغاية الجمعة.", "العرض ساري بعد الجمعة.", "until"),
+    ("ur", "ar", "یہ پیشکش جمعہ تک ہے۔", "العرض ساري لغاية الجمعة.", "العرض ساري بعد الجمعة.", "until"),
+    ("ar", "en", "العرض ساري لين الجمعة.", "The offer is good until Friday.", "The offer is good for Friday.", "until"),
     // The zeros of a number, however many.
     ("ar", "en", "الرقم 1000، وما غيرناه.", "The number is one triple zero, and we didn't change it.", "The number is one triple zero, and we changed it.", "not"),
     ("ar", "en", "الرقم 1100، وما غيرناه.", "The number is eleven double zero, and we didn't change it.", "The number is eleven double zero, and we changed it.", "not"),
@@ -87,6 +109,16 @@ fn a_but_a_whether_and_a_real_zero_stay_right() {
         ("ar", "en", "لو سمحت، أنا هنا من 2015.", "Excuse me, I have been here since 2015."),
         ("ur", "en", "ہمیں 5 بجے کی بس۔", "The 5 o'clock bus for us."),
         ("en", "ar", "As you like, we can start.", "إذا تحب، نقدر نبدأ."),
+        ("en", "ur", "We stay for three days.", "ہم تین دن تک رہیں گے۔"),
+        ("ur", "en", "ہم دس مہینے تک ماہانہ دیں گے۔", "We will pay monthly for ten months."),
+        ("en", "ur", "Send it by Friday.", "جمعہ تک بھیج دیں۔"),
+        ("en", "ur", "Keep it for three or four days.", "تین سے چار دن تک رکھیں۔"),
+        // "So" and "then".
+        ("ar", "en", "إذاً نبدأ يوم الاثنين.", "So we start on Monday."),
+        ("ar", "en", "إذًا، نبدأ يوم الاثنين.", "We start on Monday, then."),
+        ("ar", "en", "مين المسؤول إذا؟", "Who is in charge then?"),
+        ("en", "ar", "Do you mind if I open the window?", "تمانع أن أفتح الشباك؟"),
+        ("ar", "en", "تمانع إذا فتحت الشباك؟", "Do you mind if I open the window?"),
         ("en", "ar", "As soon as he pays, we start.", "إذا دفع، نبدأ على طول."),
     ] {
         let is = fault(line, None, right, from, to, &names);

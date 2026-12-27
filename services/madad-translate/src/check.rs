@@ -238,7 +238,11 @@ impl<'a> Pair<'a> {
                 }
                 continue;
             }
-            let (a, b) = if group.name == "if" { (Found::of(group, said), Found::of(group, &without_did(shown))) } else { (Found::of(group, said), Found::of(group, shown)) };
+            let (a, b) = match group.name {
+                "if" => (Found::of(group, &without_false_ifs(said)), Found::of(group, &without_false_ifs(shown))),
+                "until" => (Found::of(group, &for_so_long(said)), Found::of(group, &for_so_long(shown))),
+                _ => (Found::of(group, said), Found::of(group, shown)),
+            };
             // "Okay" is no "agreed"
             let lost = (a.any == SURE && b.any.is_none()) || (a.told == SURE && b.any < MAYBE);
             // Asked is not said: "Do we agree?" does not make "We agree." right.
@@ -255,7 +259,8 @@ impl<'a> Pair<'a> {
             return Some("order");
         }
         let [condition, reason] = &WORDS.reason;
-        if turned(condition, reason, said, shown).or_else(|| turned(reason, condition, said, shown)).is_some() {
+        let (one, two) = (without_please(&without_so(said)), without_please(&without_so(shown)));
+        if turned(condition, reason, &one, &two).or_else(|| turned(reason, condition, &one, &two)).is_some() {
             return Some("if");
         }
         if WORDS.has_just_so_many(said) && Found::of(group("only"), shown).any.is_none() && !WORDS.holds(&WORDS.or_but, shown, false) {
@@ -320,10 +325,11 @@ impl<'a> Pair<'a> {
     /// only sounds nearly like it is another name; a word that fits two names of the list counts for both.
     fn name(&self, names: &NameList) -> Option<&'static str> {
         let (said, shown) = (names.find(self.line, self.from), names.find(self.answer, self.to));
-        // Names of two sounds: the list goes by their letters alone there, and "Alisha" would pass for Aisha.
+        // Names of two sounds: the list goes by their letters alone there, and "Alisha" would pass for Aisha. And where only "Ahmed" of
+        // "Ahmed Khan" is found, the other word is another one.
         let differs = |a: &Name, b: &Name| {
             let (a, b) = (sounds(&a.text).len(), sounds(&b.text).len());
-            a.min(b) <= 2 && a != b
+            (a.min(b) <= 2 && a != b) || a.min(b) * 4 < a.max(b) * 3
         };
         let partner = |name: &Name, other: &Name| (other.how == "same" || other.ids.len() > 1) && other.ids.contains(&name.ids[0]) && !differs(name, other);
         let missing = |a: &[Name], b: &[Name]| a.iter().filter(|name| name.how == "same").any(|name| !b.iter().any(|other| partner(name, other)));
@@ -421,18 +427,62 @@ fn without_what(text: &Text, other: &Text) -> Text {
     Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
 }
 
+/// `text` without each "إذا" that is a "so" or a "then": "إذاً نبدأ", "مين المسؤول إذا؟".
+fn without_so(text: &Text) -> Text {
+    const IF: [&str; 2] = ["إذا", "اذا"];
+    let mut toks = text.toks.clone();
+    for n in (0..toks.len()).filter(|_| text.lang == Lang::Ar) {
+        let asks = || text.marked.get(n) == Some(&true) && toks.get(n + 1).is_none_or(|next| next.gap.contains(['?', '؟']));
+        let is_so = toks[n].text.contains('\u{64b}') && IF.contains(&toks[n].text.replace('\u{64b}', "").as_str());
+        if is_so || (IF.contains(&toks[n].text.as_str()) && asks()) {
+            toks[n].word = "=so".to_string();
+        }
+    }
+    Text { lang: text.lang, toks, asks: text.asks.clone(), marked: text.marked.clone() }
+}
+
+/// "For three days" is "تین دن تک", as "by Friday" is "جمعہ تک". "For Friday" is no "until Friday".
+fn for_so_long(text: &Text) -> Text {
+    const UNITS: [&str; 14] = ["minute", "minutes", "hour", "hours", "day", "days", "night", "nights", "week", "weeks", "month", "months", "year", "years"];
+    let mut toks = text.toks.clone();
+    for n in 0..toks.len() {
+        let is_long = || toks[n + 1..].iter().take(5).any(|next| UNITS.contains(&next.word.as_str()));
+        if text.lang == Lang::En && toks[n].word == "for" && is_long() {
+            toks[n].word = "by".to_string();
+        }
+    }
+    Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
+}
+
+/// `text` without each "لو سمحت" that is a "please": a pause stands behind it. "لو سمحت البلدية" is "if the city allows it".
+fn without_please(text: &Text) -> Text {
+    const PLEASE: [&str; 6] = ["سمحت", "سمحتم", "سمحتي", "سمحتوا", "تكرمت", "تكرمتوا"];
+    let mut toks = text.toks.clone();
+    for n in 1..toks.len() {
+        let ends = toks.get(n + 1).is_none_or(|next| is_pause(&next.gap, false));
+        if text.lang == Lang::Ar && toks[n - 1].text == "لو" && PLEASE.contains(&toks[n].text.as_str()) && ends {
+            toks[n - 1].word = "=please".to_string();
+        }
+    }
+    Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
+}
+
 /// `text` without the words "کیا" that are a "did", and no "whether": those stand behind their noun, at the end of what is said or in
-/// front of its verb: "آپ نے آرڈر کیا", "آرڈر کیا ہے". Behind a verb it asks: "بتائیں وہ تیار ہے کیا".
-fn without_did(text: &Text) -> Text {
+/// front of its verb: "آپ نے آرڈر کیا", "آرڈر کیا ہے". Behind a verb it asks: "بتائیں وہ تیار ہے کیا". And without each "أن" (that),
+/// which the reader folds into "إن" (if), and all that [`without_so`] takes out.
+fn without_false_ifs(text: &Text) -> Text {
     const BEHIND: [&str; 10] = ["ہے", "ہیں", "تھا", "تھے", "گیا", "جائے", "جاتا", "ہوا", "ہو", "ہوگا"];
     const VERBS: [&str; 10] = ["ہے", "ہیں", "ہوں", "ہو", "تھا", "تھے", "تھی", "گا", "گے", "گی"];
-    let mut toks = text.toks.clone();
+    let mut toks = without_so(text).toks;
     for n in 1..toks.len() {
         let asks = VERBS.contains(&toks[n - 1].text.as_str());
         let ends = toks.get(n + 1).is_none_or(|next| is_pause(&next.gap, false) || BEHIND.contains(&next.text.as_str()));
         if text.lang == Lang::Ur && toks[n].text == "کیا" && !is_pause(&toks[n].gap, false) && ends && !asks {
             toks[n].word = "=did".to_string();
         }
+    }
+    for tok in toks.iter_mut().filter(|tok| text.lang == Lang::Ar && tok.text == "أن") {
+        tok.word = "=that".to_string();
     }
     Text { lang: text.lang, toks, asks: text.asks.clone(), marked: Vec::new() }
 }
