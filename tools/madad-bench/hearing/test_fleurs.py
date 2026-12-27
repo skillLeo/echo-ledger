@@ -74,6 +74,17 @@ class Counting(unittest.TestCase):
         self.assertTrue(fleurs_count.name_stands("یہ معرکہ امریکا میں تھا", ["America", "امریکہ", "امریکا"], "ur", truth))
         self.assertFalse(fleurs_count.name_stands("کینیڈی کے نوٹ", ["Canada", "کینیڈا"], "ur", "کینیڈا کے نوٹ"))
 
+    def test_the_milder_count_takes_only_the_same_number_at_the_same_place(self):
+        for truth, heard, want in (("وہ دو گھر ہیں", "وہ 2 گھر ہیں", "وہ دو گھر ہیں"), ("وہ گیارہواں مقام تھا۔", "وہ 11واں مقام تھا۔", "وہ گیارہواں مقام تھا۔"), ("یہ دوسری بات ہے", "یہ 2ری بات ہے", "یہ دوسری بات ہے"),
+                                   ("وہ دو گھر ہیں", "وہ 3 گھر ہیں", "وہ 3 گھر ہیں"), ("وہ گھر ہیں دو", "وہ 2 گھر ہیں", "وہ 2 گھر ہیں"), ("وہ گھر ہیں", "وہ 2 گھر ہیں", "وہ 2 گھر ہیں")):
+            self.assertEqual(fleurs_count.digits(truth, heard, "ur"), want)
+        self.assertEqual(fleurs_count.digits("دو دن میں سو فیصدی", "2 دن میں 100 فیصدی", "ur", ["سو فیصدی"]), "دو دن میں 100 فیصدی")
+
+    def test_the_clock_says_which_calls_were_heard_on_a_dead_line(self):
+        begin, end = (fleurs_count.datetime.fromisoformat(f"2026-01-01T10:{m}:00") for m in ("15", "17"))
+        for asked, ms, want in (("10:14:59", 180000, False), ("10:16:00", 180000, True), ("10:19:00", 180000, True), ("10:21:00", 180000, False)):
+            self.assertEqual(fleurs_count.heard_then({"asked": f"2026-01-01T{asked}+0500", "said": [[ms, {}]]}, begin, end), want)
+
     def test_the_ruler_says_whose_voices_they_are(self):
         self.assertIn(fleurs.SOURCE, fleurs_count.WE_SAY)
 
