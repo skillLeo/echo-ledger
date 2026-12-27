@@ -77,7 +77,8 @@ require "{$root}/web/vendor/autoload.php";
 $app = require "{$root}/web/bootstrap/app.php";
 $app->make(Kernel::class)->bootstrap();
 config('database.default') === 'sqlite' && config('database.connections.sqlite.database') === ':memory:' || exit("This is not the empty database.\n");
-config(['madad.open' => true, 'logging.default' => 'null']);
+// Papers ship switched off (config/madad.php): here they are measured.
+config(['madad.open' => true, 'madad.MX-20.papers' => true, 'logging.default' => 'null']);
 Artisan::call('migrate', ['--force' => true]);
 Queue::fake();
 Web::preventStrayRequests();
