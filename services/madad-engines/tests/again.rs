@@ -1250,6 +1250,14 @@ fn a_number_that_sounds_like_another_one_needs_somebody_who_writes_it_plainly() 
             assert_eq!((plainly.news.state, number(&plainly)), (State::Clear, Some(value)), "{line}, round {round}");
         }
     }
+    // A 70 sounds like 77 in Urdu, and nobody can write it more plainly: three who heard it are enough, as for every other number.
+    for line in ["قیمت 70 روپے ہے", "قیمت ستر روپے ہے", "قیمت 70,000 روپے ہے", "قیمت 270 روپے ہے"] {
+        for (quiet, round) in [(true, 1), (false, 2)] {
+            let bench = Bench::new().engine("gpt-transcribe", [(400, words(line))]).engine("scribe-v3", [(500, words(line))]);
+            let done = bench.listen(&Place { quiet, round, ..place("ur", line, line) }).0;
+            assert_eq!(done.news.state, State::Clear, "{line}, round {round}");
+        }
+    }
 }
 
 #[test]
