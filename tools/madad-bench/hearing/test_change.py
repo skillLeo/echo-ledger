@@ -129,6 +129,11 @@ class Change(unittest.TestCase):
         for word in ("\u0645\u0627\u0621", "\u0634\u064a\u0621\u064c", "\u0621\u0627\u0645", "\u0645\u064f\u0651\u062f", "\u0634\u064a\u0651\u0621"):
             self.assertEqual(change.UNSPOKEN.sub("", word), word)                               # inside a word it is a letter
 
+    def test_years_in_good_arabic_are_no_mistake(self):
+        for years in ("\u0639\u0627\u0645", "\u0639\u0627\u0645\u0627", "\u0639\u0627\u0645\u0627\u064b", "\u0639\u0627\u0645\u064b\u0627"):
+            self.assertEqual(change.plain(f"53 {years} \u0640 1966\u0621."), "53 \u0639\u0627\u0645  1966.")
+        self.assertEqual(change.plain("\u0627\u0644\u0639\u0627\u0645\u0644 \u0639\u0627\u0645\u0644\u0627"), "\u0627\u0644\u0639\u0627\u0645\u0644 \u0639\u0627\u0645\u0644\u0627")          # another word that begins the same
+
     def test_a_whole_run_and_its_table(self):
         with tempfile.TemporaryDirectory() as t:
             calls, answers = Path(t) / "calls", Path(t) / "answers"

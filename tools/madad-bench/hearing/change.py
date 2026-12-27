@@ -37,6 +37,7 @@ HINDI, URDU = re.compile("[\u0900-\u097f]"), re.compile("[\u0679\u0688\u0691\u06
 MARKS = "\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c"
 UNSPOKEN = re.compile(f"(?<![^\\W\\d_])(?<![{MARKS}])[\u0621{MARKS}]+(?![^\\W\\d_])(?![{MARKS}])")      # the small sign that Urdu writes behind a year, or a mark without a letter. Nobody says it, and the
 # ruler's older reader stops at it: left out of what was said and of what was heard
+YEARS = re.compile(r"(?<!\w)\u0639\u0627\u0645(?:\u0627\u064b?|\u064b\u0627)(?!\w)")                    # "53 years" in good Arabic: the ruler knows this word only without its ending
 BACK_MS, LONGEST_MS, AFTER_MS = 300, 30000, 3000
 
 
@@ -179,6 +180,11 @@ def on_the_screen(texts: list[str]) -> list[str]:
         return json.loads((Path(t) / "out.json").read_text(encoding="utf-8"))
 
 
+def plain(text: str) -> str:
+    """For the ruler, the same for what was said and for what was heard."""
+    return YEARS.sub("\u0639\u0627\u0645", UNSPOKEN.sub("", text))
+
+
 def gone_and_twice(truth: str, heard: str) -> tuple[int, int]:
     """Words of the truth that have no partner at all, and words too many. Another word in its place is neither."""
     a, b = ([w for w in map(live.bare, t.split()) if w] for t in (truth, heard))
@@ -225,7 +231,6 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
                     for l, h in zip(known[c]["lines"], heard[w, c], strict=True):
                         if l["lang"] != lang:
                             continue
-                        plain = lambda t: UNSPOKEN.sub("", t)
                         j = rules.judge({"clip": l["id"], "lang": lang, "truth": plain(l["text"]), "truth_facts": l["facts"], "words": l["words"] and [plain(t) for t in l["words"]], "heard": plain(h["text"]), "marked": [], "names": True})
                         numbers = [f for f in j.facts if f.kind not in ("name", "new name", "not")]
                         n.update(words=j.words, wrong=j.wrong_words, numbers=sum(f.said is not None for f in numbers), silent=sum(f.verdict in count.SILENT for f in numbers), gone=sum(f.verdict in count.GONE for f in numbers))
