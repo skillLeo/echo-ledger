@@ -37,6 +37,21 @@ pub fn suspicion(line: &str, live: Option<&str>, answer: &str, from: &str, to: &
     pair.fault(live, names).or_else(|| pair.looks_different(live))
 }
 
+/// Whether a translation of a line of some length has less than half of the letters that one between these two languages has: then
+/// something was left out, also when no fact is missing. English needs the most letters for the same words, Arabic the fewest. Of 3,700
+/// whole translations by four models one was as short as that.
+pub fn is_half(line: &str, answer: &str, from: &str, to: &str) -> bool {
+    const SHORT: usize = 20;
+    let weight = |lang: &str| match Lang::of(lang)? {
+        Lang::En | Lang::UrLatn => Some(100),
+        Lang::Ur => Some(90),
+        Lang::Ar => Some(73),
+    };
+    let (Some(from), Some(to)) = (weight(from), weight(to)) else { return false };
+    let (line, answer) = (line.chars().count(), answer.chars().count());
+    line >= SHORT && 2 * answer * from < line * to
+}
+
 /// The groups of data/words.json of which the text surely says a word ("yes", "agreed", "cancelled", "not", "if", "only",
 /// "until", "order"), a question too. `None`: a language without a table.
 pub fn says(text: &str, lang: &str) -> Option<Vec<&'static str>> {
