@@ -748,14 +748,6 @@ fn has_part(word: &str, part: &str, lang: Lang) -> bool {
     if lang == Lang::Ar { word.contains(part) } else { begins() }
 }
 
-impl Words {
-    /// The words of the text that only speak of money: "riyals", "price", "cost".
-    pub(crate) fn of_money(&self, text: &Text) -> HashSet<usize> {
-        let hits = self.dear.iter().filter(|(group, _)| group.name == "money").flat_map(|(group, _)| group.hits(text));
-        hits.flat_map(|hit| hit.at..hit.at + hit.len).collect()
-    }
-}
-
 /// "$5", "50%" and "4,000": a word of money may stand beside it in the answer.
 fn speaks_of_money(t: &Token) -> bool {
     let has_sign = [&t.gap, &t.text].iter().any(|text| text.contains(['$', '€', '£', '₹', '﷼', '%', '٪']));

@@ -6703,8 +6703,14 @@
    "id": "R1701",
    "lang": "ur",
    "text": "آپ کو کل کتنے جوڑے چاہییں؟",
-   "facts": [],
-   "note": "how many in total"
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how many in total, or how many tomorrow: nobody can read which, so it stays a day"
   },
   {
    "id": "R1702",
@@ -6723,8 +6729,14 @@
    "id": "R1703",
    "lang": "ur",
    "text": "تو پھر کل خرچہ کتنا آئے گا؟",
-   "facts": [],
-   "note": "the whole cost"
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "the whole cost, or the cost tomorrow: it stays a day"
   },
   {
    "id": "R1704",
@@ -6784,8 +6796,14 @@
    "id": "R1707",
    "lang": "ur-Latn",
    "text": "kal kitne log hain?",
-   "facts": [],
-   "note": "how many in total, or how many tomorrow: nobody says a day for sure"
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how many in total, or how many tomorrow: it stays a day"
   },
   {
    "id": "R1708",

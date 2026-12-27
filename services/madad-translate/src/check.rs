@@ -44,8 +44,8 @@ pub fn is_no_translation(line: &str, answer: &str, from: &str, to: &str) -> bool
     !answer.chars().any(char::is_alphanumeric) || pair.wrong_letters() || pair.too_long() || pair.says_more(None) || pair.thinks_aloud() || is_half(line, answer, from, to)
 }
 
-/// Whether two translations of a line say the same numbers in the same order, with the same things and the same "not" beside them. Then the
-/// numbers of one of them have not changed places. A number in words is another one for this: it says no when it does not know.
+/// Whether two translations of a line say the same numbers in the same order, with the same things, the same people and the same "not" beside
+/// them. Then nothing in one of them has changed places. A number in words is another one for this: it says no when it does not know.
 pub fn is_in_same_places(one: &str, other: &str, lang: &str) -> bool {
     let Some(lang) = Lang::of(lang) else { return false };
     let [one, other] = [one, other].map(|text| WORDS.read(text, lang));
@@ -63,7 +63,7 @@ pub fn is_in_same_places(one: &str, other: &str, lang: &str) -> bool {
         return false;
     }
     let [at_one, at_other] = [&in_one, &in_other].map(|all| all.iter().map(|(k, _)| *k).collect::<Vec<_>>());
-    content::are_beside_the_same((&one, &at_one, &WORDS.of_money(&one)), (&other, &at_other, &WORDS.of_money(&other)))
+    content::are_beside_the_same((&one, &at_one), (&other, &at_other))
 }
 
 /// Whether a translation of a line of some length has less than half of the letters that one between these two languages has: then

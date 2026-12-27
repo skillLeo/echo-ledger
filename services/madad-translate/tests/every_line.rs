@@ -172,7 +172,6 @@ fn numbers_that_stand_in_the_same_places_are_told_from_those_that_do_not() {
     let same = [
         ("You'll pay 30% with the order and 17% with delivery.", "You pay 30% with the order, and 17% on delivery.", "en"),
         ("Painting costs 3,000 dirhams, and wood costs 7,000 dirhams.", "The paint costs 3,000 dirhams, and the wood costs 7,000 dirhams.", "en"),
-        ("Okay, 120 pairs, 4 colors—is that settled?", "Okay, 120 sets. Have the 4 colors been decided?", "en"),
         ("No, 60000, not 16000.", "No, 60,000, not 16,000.", "en"),
         ("نہیں، 60000، 16000 نہیں۔", "نہیں، 60,000، 16,000 نہیں۔", "ur"),
         ("ستدفع 30% مع الطلب و17% مع التوصيل.", "تدفعون 30% مع الطلب و17% عند التوصيل.", "ar"),
@@ -183,10 +182,44 @@ fn numbers_that_stand_in_the_same_places_are_told_from_those_that_do_not() {
         ("The design costs 5000 riyals and the printing 3000 dollars.", "The printing costs 5000 riyals and the design 3000 dollars.", "en"),
         ("التصميم يكلف 5000 ريال والطباعة تكلف 3000 دولار.", "سعر الطباعة 5000 ريال وسعر التصميم 3000 دولار.", "ar"),
         ("2,000 dirhams in advance and the remaining 900 dollars", "The remaining 2,000 dirhams, and 900 dollars in advance", "en"),
+        // Who pays, and to whom.
+        ("You pay 5000 riyals and we pay 3000 riyals.", "We pay 5000 riyals and you pay 3000 riyals.", "en"),
+        ("We'll pay 5000 riyals and you'll pay 3000.", "You'll pay 5000 riyals and we'll pay 3000.", "en"),
+        ("تدفعون 5000 ريال وندفع 3000 ريال.", "ندفع 5000 ريال وتدفعون 3000 ريال.", "ar"),
+        ("عليكم 5000 ريال وعلينا 3000 ريال.", "علينا 5000 ريال وعليكم 3000 ريال.", "ar"),
+        ("دفعنا 5000 ريال ودفعتم 3000 ريال.", "دفعتم 5000 ريال ودفعنا 3000 ريال.", "ar"),
+        ("آپ 5000 ریال دیں گے اور ہم 3000 ریال دیں گے۔", "ہم 5000 ریال دیں گے اور آپ 3000 ریال دیں گے۔", "ur"),
+        ("5000 riyals from Khalid and 3000 riyals to Omar.", "5000 riyals to Khalid and 3000 riyals from Omar.", "en"),
+        // Before and after.
+        ("5000 riyals before the work and 3000 after it.", "5000 riyals after the work and 3000 before it.", "en"),
+        ("5000 ریال کام سے پہلے اور 3000 کام کے بعد۔", "5000 ریال کام کے بعد اور 3000 کام سے پہلے۔", "ur"),
+        ("5000 ريال قبل الشغل و3000 بعد الشغل.", "5000 ريال بعد الشغل و3000 قبل الشغل.", "ar"),
+        // Words of money are things too, and so is the money itself.
+        ("The deposit is 5000 and the rent is 3000.", "The rent is 5000 and the deposit is 3000.", "en"),
+        ("Send 5000 riyals and 3000 dollars.", "Send 5000 dollars and 3000 riyals.", "en"),
+        // Between the two numbers only the order says it.
+        ("5000 for the design, the printing 3000.", "5000 for the printing, the design 3000.", "en"),
+        ("5000 from us, you pay 3000.", "5000 from you, we pay 3000.", "en"),
+        // Two things by other names, and one word that both texts have.
+        ("The cupboard costs 5000 on Monday and the lamp 3000.", "The light costs 5000 on Monday and the closet 3000.", "en"),
+        ("5000 for the cupboard, the printing 3000.", "5000 for the printing, the closet 3000.", "en"),
+        // Small words say it too, and one letter of a long one.
+        ("The employer pays 5000 and the employee pays 3000.", "The employee pays 5000 and the employer pays 3000.", "en"),
+        ("5000 was paid by Khalid and 3000 to Omar.", "5000 was paid to Khalid and 3000 by Omar.", "en"),
+        ("5000 in and 3000 out.", "5000 out and 3000 in.", "en"),
+        ("This one is 5000 and that one is 3000.", "That one is 5000 and this one is 3000.", "en"),
+        ("It was 5000 and it will be 3000.", "It will be 5000 and it was 3000.", "en"),
+        ("خالد نے 5000 دیے اور عمر کو 3000 دیے۔", "خالد کو 5000 دیے اور عمر نے 3000 دیے۔", "ur"),
+        ("لك 5000 وعليك 3000.", "عليك 5000 ولك 3000.", "ar"),
+        ("دفعت 5000 ودفعوا 3000.", "دفعوا 5000 ودفعت 3000.", "ar"),
+        ("أعطيتك 5000 وأعطيتني 3000.", "أعطيتني 5000 وأعطيتك 3000.", "ar"),
+        // At least and at most.
+        ("At least 5000 now and at most 3000 later.", "At most 5000 now and at least 3000 later.", "en"),
         // The "not".
         ("No, 60000, not 16000.", "No, not 60000, 16000.", "en"),
         ("60000، 16000 نہیں۔", "60000 نہیں، 16000۔", "ur"),
-        // Nobody knows: they share only words of money, a number is said in words, or there is nothing to change places.
+        // Nobody knows: two words are other ones, a number is said in words, or there is nothing to change places.
+        ("Okay, 120 pairs, 4 colors—is that settled?", "Okay, 120 sets. Have the 4 colors been decided?", "en"),
         ("The cupboard costs 5000 riyals and the lamp 3000 dollars.", "The light costs 5000 riyals and the closet 3000 dollars.", "en"),
         ("قیمت 1200000 روپے ہے اور 5 سال", "قیمت 12 لاکھ روپے ہے اور 5 سال", "ur"),
         ("The price is 5000.", "The price is 5000.", "en"),

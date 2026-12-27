@@ -78,6 +78,8 @@ pub struct Fact {
     pub also: Vec<(String, Value)>,
     /// Urdu "kal" = yesterday or tomorrow.
     pub two_meanings: Vec<String>,
+    /// Urdu "kal" that may be kul too, "in total": کل کتنے جوڑے چاہییں. Its translation may say either.
+    pub or_total: bool,
     /// "a week": never a reason for a red line when the other side leaves it out.
     pub soft: bool,
     /// The scale of the last part (1000 in "fifteen thousand"), for ranges; Python's `getattr(f, "size", 1)`.
@@ -140,6 +142,7 @@ impl Fact {
             end: -1,
             also: Vec::new(),
             two_meanings: Vec::new(),
+            or_total: false,
             soft: false,
             size: None,
             maybe: false,
@@ -170,7 +173,7 @@ impl Fact {
     }
 }
 
-/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`, `late`, `alike`),
+/// Equality of what was said: every field but the notes for the reader (`or_total`, `size`, `maybe`, `weak`, `bare`, `reply`, `late`, `alike`),
 /// what stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
 impl PartialEq for Fact {
     fn eq(&self, o: &Self) -> bool {
@@ -677,6 +680,8 @@ pub struct Book {
     never_one: HashSet<String>,
     day: Phrases,
     kal_total: [HashSet<String>; 7],
+    /// How this language says "in total".
+    pub(crate) total_said: HashSet<String>,
     event_near: [HashSet<String>; 3],
     /// Ramadan and the quarters of a year need no such word.
     event_always: HashSet<String>,
@@ -912,6 +917,7 @@ impl Book {
             never_one: folded(&w["never_one"][lang]),
             day: Phrases::new(&Ordered::flip(&w["day_word"]), lang),
             kal_total: ["always", "before_number", "how_many", "clock", "comes_to", "is", "will_be"].map(|k| folded(&w["kal_total"][k])),
+            total_said: folded(&w["kal_total"]["said"][lang]),
             event_near: ["after", "before", "not_before"].map(|k| folded(&w["event_near"][k])),
             event_always: strings(&w["event_near"]["always"]).into_iter().collect(),
             prayer: Phrases::new(&Ordered::flip(&w["prayer"]), lang),
@@ -3392,7 +3398,9 @@ impl<'a> Reader<'a> {
             let name = hit.name();
             let mut f = Fact::new("day", name.clone(), None);
             f.two_meanings = lists().two_meanings.get(&name).cloned().unwrap_or_default();
-            f.weak = name == "kal" && self.is_total(i + n);
+            if name == "kal" {
+                (f.weak, f.or_total) = (self.is_total(i + n), self.may_be_total(i + n));
+            }
             return Some((Some(f), i + n));
         }
         // كل جمعة: the day begins behind the "every"
@@ -3526,24 +3534,36 @@ impl<'a> Reader<'a> {
         !not_before.contains(self.word(i + n)) && (i > 0 && after.contains(self.word(i - 1)) || before.contains(self.word(i + n)))
     }
 
-    /// کل رقم ساڑھے چار لاکھ, کل کتنے جوڑے چاہییں, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. As soon as somebody does
-    /// something (کل کتنے پیسے دیں گے, کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں) it is a day, and so is کل کتنے بجے.
+    /// کل رقم ساڑھے چار لاکھ, کل رقم کتنی ہے, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. As soon as somebody does
+    /// something (کل کتنے پیسے دیں گے, کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں) it is a day.
     fn is_total(&self, j: usize) -> bool {
-        let [always, before_number, how_many, clock, comes_to, is, will_be] = &self.b.kal_total;
+        let [always, before_number, how_many, _, comes_to, is, _] = &self.b.kal_total;
         let has = |list: &HashSet<String>, n: usize| list.contains(self.word(n));
-        let in_this_part = |n: usize| n < self.toks.len() && !self.begins_part(n);
-        let is_done = |n: usize| ["future", "past", "done", "plan"].iter().any(|k| lists().kal[*k].contains(&fold(self.word(n), "ur")));
-        // The verb right behind it, or behind the one word that is counted: روپے, جوڑے.
-        let then = |n: usize, verb: &dyn Fn(usize) -> bool| {
-            in_this_part(n) && !has(clock, n) && (verb(n) || in_this_part(n + 1) && !is_done(n) && verb(n + 1))
-        };
         let sums_up = |n: usize| has(comes_to, n);
-        let is_all = |n: usize| has(is, n) || sums_up(n);
-        let will_be = |n: usize| has(will_be, n) || in_this_part(n + 1) && will_be.contains(&format!("{} {}", self.word(n), self.word(n + 1)));
         has(always, j)
-            || has(before_number, j) && (self.number(j + 1).is_some() || has(how_many, j + 1) && then(j + 2, &|n| is_all(n) || will_be(n)))
-            || has(how_many, j) && then(j + 1, &is_all)
-            || self.number(j).is_some_and(|sum| then(sum.next, &sums_up))
+            || has(before_number, j) && (self.number(j + 1).is_some() || has(how_many, j + 1) && self.is_then(j + 2, &|n| has(is, n) || sums_up(n)))
+            || has(how_many, j) && self.is_then(j + 1, &sums_up)
+            || self.number(j).is_some_and(|sum| self.is_then(sum.next, &sums_up))
+    }
+
+    /// کل کتنے جوڑے چاہییں, کل خرچہ کتنا آئے گا: "in total" or tomorrow, and nobody can read which. کل کتنے بجے is a day.
+    fn may_be_total(&self, j: usize) -> bool {
+        let [_, before_number, how_many, _, _, is, will_be] = &self.b.kal_total;
+        let has = |list: &HashSet<String>, n: usize| list.contains(self.word(n));
+        let will_be = |n: usize| has(will_be, n) || self.is_in_this_part(n + 1) && will_be.contains(&format!("{} {}", self.word(n), self.word(n + 1)));
+        !self.is_total(j)
+            && (has(how_many, j) && self.is_then(j + 1, &|n| has(is, n)) || has(before_number, j) && has(how_many, j + 1) && self.is_then(j + 2, &will_be))
+    }
+
+    fn is_in_this_part(&self, n: usize) -> bool {
+        n < self.toks.len() && !self.begins_part(n)
+    }
+
+    /// The verb right here, or behind the one word that is counted: روپے, جوڑے.
+    fn is_then(&self, n: usize, verb: &dyn Fn(usize) -> bool) -> bool {
+        let clock = &self.b.kal_total[3];
+        let is_done = |n: usize| ["future", "past", "done", "plan"].iter().any(|k| lists().kal[*k].contains(&fold(self.word(n), "ur")));
+        self.is_in_this_part(n) && !clock.contains(self.word(n)) && (verb(n) || self.is_in_this_part(n + 1) && !is_done(n) && verb(n + 1))
     }
 
     /// 15 January 2027: the year goes in `unit`.

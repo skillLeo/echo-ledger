@@ -696,7 +696,13 @@
   {"id": "W456", "lang": "en", "text": "Hosting for a year", "value": {"money": 500000, "unit": "SAR"}, "ok": true},
   {"id": "W457", "lang": "en", "text": "The website and the logo", "value": {"money": 500000, "unit": "SAR"}, "ok": true},
   {"id": "W458", "lang": "en", "text": "Website price without hosting", "value": {"money": 500000, "unit": "SAR"}, "field": "label", "ok": true},
-  {"id": "W459", "lang": "en", "text": "1000 cards", "value": {"money": 50000, "unit": "SAR"}, "field": "label", "ok": true}
+  {"id": "W459", "lang": "en", "text": "1000 cards", "value": {"money": 50000, "unit": "SAR"}, "field": "label", "ok": true},
+  {"id": "W460", "lang": "ur", "text": "ترسیل کل ہوگی", "value": {"money": 500000, "unit": "SAR"}, "ok": false},
+  {"id": "W461", "lang": "ur", "text": "ترسیل کل ہے", "value": {"money": 500000, "unit": "SAR"}, "ok": false},
+  {"id": "W462", "lang": "ur", "text": "کل بجے کی ترسیل", "value": {"money": 500000, "unit": "SAR"}, "ok": false},
+  {"id": "W463", "lang": "ur", "text": "کل کتنے جوڑے", "value": {"money": 500000, "unit": "SAR"}, "ok": false},
+  {"id": "W464", "lang": "ur", "text": "delivery kal hogi", "value": {"money": 500000, "unit": "SAR"}, "ok": false},
+  {"id": "W465", "lang": "ur", "text": "کل خرچہ", "value": {"money": 500000, "unit": "SAR"}, "ok": true}
  ],
  "words_made": [
   {"id": "M1", "name": "a no in front", "lang": "en", "value": {"money": 500000, "unit": "SAR"}, "parts": [["No", "Not", "Never", "Without", "Except", "Cancel", "If James wants,", "Maybe", "Unless"], ["", "deposit of", "extra", "website for"], ["5,000 SAR", "5000 riyals"]]},

@@ -18,6 +18,10 @@ struct Forms {
 
 struct Content {
     stop: [HashSet<String>; 4],
+    /// A word → what it says about a number beside it: "we", "from", "before".
+    roles: [HashMap<String, String>; 4],
+    cost: [HashSet<String>; 4],
+    empty: [HashSet<String>; 4],
     forms: [Forms; 4],
     /// An English word → the rows of `same` it stands in.
     same: HashMap<String, Vec<usize>>,
@@ -36,8 +40,13 @@ static CONTENT: LazyLock<Content> = LazyLock::new(|| {
             same.entry(root(&word, Lang::En, &forms[Lang::En as usize])).or_default().push(row);
         }
     }
-    let stop = LANGS.map(|lang| list(&d["stop"][lang.tag()]).iter().map(|w| madad_core::text::fold(w, lang.tag())).collect());
-    Content { stop, forms, same }
+    let folded = |words: &J, lang: Lang| list(words).iter().map(|w| madad_core::text::fold(w, lang.tag())).collect::<Vec<_>>();
+    let all = |name: &str| LANGS.map(|lang| folded(&d[name][lang.tag()], lang).into_iter().collect());
+    let roles = LANGS.map(|lang| {
+        let rows = d["roles"][lang.tag()].as_object().into_iter().flatten();
+        rows.flat_map(|(role, words)| folded(words, lang).into_iter().map(|w| (w, role.clone()))).collect()
+    });
+    Content { stop: all("stop"), roles, cost: all("cost"), empty: all("empty"), forms, same }
 });
 
 fn letters(word: &str) -> usize {
@@ -84,27 +93,95 @@ impl Content {
     }
 }
 
-/// What stands between the numbers of a text: for each content word its part, 0 in front of the first number.
-fn in_parts(text: &Text, numbers: &[usize], of_money: &HashSet<usize>) -> Vec<(usize, String)> {
-    let lang = text.lang as usize;
-    let is_content = |(k, t): &(usize, &Token)| !CONTENT.stop[lang].contains(&t.word) && !numbers.contains(k) && !of_money.contains(k);
-    let part = |k: usize| numbers.iter().filter(|at| **at < k).count();
-    text.toks.iter().enumerate().filter(is_content).map(|(k, t)| (part(k), root(&t.word, text.lang, &CONTENT.forms[lang]))).collect()
+/// What stands beside the numbers of a text, in its order.
+enum Beside {
+    Number,
+    /// Who, from whom, before or after.
+    Role(String),
+    /// A content word, and for an Arabic one whose deed it is: "ندفع" is ours and "تدفع" yours, and both have one root.
+    Word(String, Option<&'static str>),
 }
 
-/// Whether the same things stand beside the numbers of two texts that have the same numbers in the same order. Only a word that has one
-/// place in each of them says something about that, and one has to: nobody knows it of two texts that share none. Without any
-/// word beside the numbers nothing can have changed places. `of_money`: the words that say nothing here, "riyals" and "cost".
-pub(crate) fn are_beside_the_same(one: (&Text, &[usize], &HashSet<usize>), other: (&Text, &[usize], &HashSet<usize>)) -> bool {
-    let [one, other] = [one, other].map(|(text, numbers, of_money)| in_parts(text, numbers, of_money));
-    let place = |words: &[(usize, String)], word: &str| {
-        let mut parts = words.iter().filter(|(_, w)| CONTENT.alike(w, word)).map(|(part, _)| *part);
-        let first = parts.next()?;
-        parts.all(|part| part == first).then_some(first)
+/// Whose deed an Arabic word says, by its first letter or its end. A noun may look like one, and is the same in both texts then.
+fn whose(word: &str) -> Option<&'static str> {
+    if word.ends_with("نا") {
+        return Some("we");
+    }
+    if word.ends_with("كم") || word.ends_with("تم") {
+        return Some("you");
+    }
+    let long = |rest: &&str| letters(rest) >= 4;
+    let word = word.strip_prefix(['و', 'ف']).filter(long).unwrap_or(word);
+    if word.starts_with("ال") || word.starts_with("لل") {
+        return None;
+    }
+    let is_deed = |rest: &&str| long(rest) && rest.starts_with(['ن', 'ت', 'ي', 'ا']);
+    let word = word.strip_prefix(['س', 'ح', 'ب', 'ه']).filter(is_deed).unwrap_or(word);
+    match word.chars().next().filter(|_| long(&word))? {
+        'ن' => Some("we"),
+        'ت' => Some("you"),
+        'ي' => Some("he"),
+        'ا' => Some("I"),
+        _ => None,
+    }
+}
+
+fn beside(text: &Text, numbers: &[usize]) -> Vec<Beside> {
+    let lang = text.lang as usize;
+    let one = |(k, t): (usize, &Token)| {
+        if numbers.contains(&k) {
+            return Some(Beside::Number);
+        }
+        let short = t.word.split(['\'', '’']).next().unwrap_or(&t.word);
+        if let Some(role) = CONTENT.roles[lang].get(&t.word).or_else(|| CONTENT.roles[lang].get(short)) {
+            return Some(Beside::Role(role.clone()));
+        }
+        let says_nothing = CONTENT.stop[lang].contains(&t.word) || CONTENT.cost[lang].contains(&t.word);
+        let whose = if text.lang == Lang::Ar { whose(&t.word) } else { None };
+        (!says_nothing).then(|| Beside::Word(root(&t.word, text.lang, &CONTENT.forms[lang]), whose))
     };
-    let mut places = one.iter().filter_map(|(_, word)| Some((place(&one, word)?, place(&other, word)?))).peekable();
-    let is_known = places.peek().is_some() || (one.is_empty() && other.is_empty());
-    is_known && places.all(|(a, b)| a == b)
+    text.toks.iter().enumerate().filter_map(one).collect()
+}
+
+/// Whether the words that both texts have stand in one order in both, small ones too, with the numbers between them: whatever changes places
+/// moves at least one of them. One of the texts may have a word more often than the other.
+fn share_one_order(one: (&Text, &[usize]), other: (&Text, &[usize])) -> bool {
+    let [one, other] = [one, other].map(|(text, numbers)| {
+        let word = |(k, t): (usize, &Token)| {
+            if numbers.contains(&k) {
+                return Some("#".to_string());
+            }
+            // "and" is one piece with the next word in Arabic.
+            let word = if text.lang == Lang::Ar { t.word.strip_prefix('و').filter(|rest| letters(rest) >= 2).unwrap_or(&t.word) } else { &t.word };
+            (!CONTENT.empty[text.lang as usize].contains(word)).then(|| word.to_string())
+        };
+        text.toks.iter().enumerate().filter_map(word).collect::<Vec<_>>()
+    });
+    let shared = |own: &[String], there: &[String]| own.iter().filter(|word| there.contains(word)).cloned().collect::<Vec<_>>();
+    let (one, other) = (shared(&one, &other), shared(&other, &one));
+    let (short, long) = if one.len() <= other.len() { (one, other) } else { (other, one) };
+    let mut rest = long.iter();
+    short.iter().all(|word| rest.any(|next| next == word))
+}
+
+/// Whether the same words stand beside the numbers of two texts, in the same order. One word may be another one: when all the others are in
+/// their places it has nothing to change places with. It says no when it does not know.
+pub(crate) fn are_beside_the_same(one: (&Text, &[usize]), other: (&Text, &[usize])) -> bool {
+    if !share_one_order(one, other) {
+        return false;
+    }
+    let [one, other] = [one, other].map(|(text, numbers)| beside(text, numbers));
+    let mut others = 0;
+    let mut is_same = |pair: (&Beside, &Beside)| match pair {
+        (Beside::Number, Beside::Number) => true,
+        (Beside::Role(a), Beside::Role(b)) => a == b,
+        (Beside::Word(a, by), Beside::Word(b, by_other)) => {
+            others += usize::from(!CONTENT.alike(a, b));
+            by == by_other && others <= 1
+        }
+        _ => false,
+    };
+    one.len() == other.len() && one.iter().zip(&other).all(&mut is_same)
 }
 
 /// How many content words `live` has, and how many of them are in `answer`.

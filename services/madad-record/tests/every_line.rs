@@ -776,3 +776,74 @@ fn the_right_in_the_ticket_is_the_switch() {
     let today = json!({"type": "not_here", "call": "c_1", "do": "translate", "line_id": "them-1"});
     assert_eq!(one(today), json!({"line_id": "them-1"}));
 }
+
+/// A line with two amounts, and ear 1 has it right. The model has every number right and the wrong one pays, or it is before and not after:
+/// no number says so. Ear 1's text stays, whoever comes first, with one model and with two.
+#[test]
+fn who_pays_what_never_changes_places_without_a_mark() {
+    let turned = [
+        ("en-ar", "You pay 5000 riyals and we pay 3000 riyals.", "تدفعون 5000 ريال ونحن ندفع 3000 ريال.", "نحن ندفع 5000 ريال وتدفعون 3000 ريال."),
+        ("en-ur", "You pay 5000 riyals and we pay 3000 riyals.", "آپ 5000 ریال دیں گے اور ہم 3000 ریال دیں گے۔", "ہم 5000 ریال دیں گے اور آپ 3000 ریال دیں گے۔"),
+        ("ar-en", "تدفعون 5000 ريال ونحن ندفع 3000 ريال.", "You pay 5000 riyals and we pay 3000 riyals.", "We pay 5000 riyals and you pay 3000 riyals."),
+        ("ur-en", "آپ 5000 ریال دیں گے اور ہم 3000 ریال دیں گے۔", "You pay 5000 riyals and we pay 3000 riyals.", "We pay 5000 riyals and you pay 3000 riyals."),
+        ("en-ur", "5000 riyals before the work and 3000 riyals after it.", "کام سے پہلے 5000 ریال اور بعد میں 3000 ریال۔", "کام کے بعد 5000 ریال اور پہلے 3000 ریال۔"),
+    ];
+    let mut wrong = Vec::new();
+    for (way, line, right, swapped) in turned {
+        let (from, to) = way.split_once('-').unwrap();
+        for own_at in [2_100, 2_400, 3_400] {
+            for models in [&["claude-sonnet-5-6"][..], &["claude-sonnet-5-6", "gpt-6-luna"][..]] {
+                let mut call = Call::new(from, to, &[]);
+                call.put(0, "translates", json!({"every_line": true}));
+                call.end_with(line, from, (own_at == 2_100).then_some(right));
+                let answer = |n: usize| json!({"line_id": "them-1", "made_from": line, "text": swapped, "again": false, "by": models[n], "every_line": true, "stands_in": n > 0, "more": n + 1 < models.len()});
+                if own_at == 2_400 {
+                    call.own(own_at, right);
+                }
+                for n in 0..models.len() {
+                    call.put(2_700 + 100 * n as u64, "translation", answer(n));
+                }
+                if own_at == 3_400 {
+                    call.own(own_at, right);
+                }
+                call.until(20_000);
+                let now = call.now();
+                if now["translation"]["text"] != right && !is_marked(now) {
+                    wrong.push(format!("{way}, ear 1 at {own_at}, {} models: {}", models.len(), now["translation"]["text"]));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// "5,0600" is no number that anybody can read, and the other ear wrote 5,600. The fact has the only value there is, says that it stands in no
+/// text, and asks: it is never sure. With and without the model.
+#[test]
+fn a_number_that_one_ear_wrote_as_nobody_can_read_it_has_the_value_of_the_other() {
+    let (line, own) = ("السعر 5,0600 درهم بدون تركيب.", "The price is 5,0600 dirhams without installation.");
+    for every_line in [false, true] {
+        for (one, two) in [(line, "السعر 5,600 درهم بدون تركيب."), ("السعر 5,600 درهم بدون تركيب.", line)] {
+            let mut call = Call::new("ar", "en", &[]);
+            call.put(0, "translates", json!({"every_line": every_line}));
+            call.end_with(one, "ar", Some(own));
+            call.heard(2_600, two);
+            call.until(20_000);
+            let mut seen = 0;
+            for kind in ["line.final", "line.settled", "line.translation", "fact.checking", "fact.ask", "fact.not_checked"] {
+                for fact in call.lines(kind).flat_map(|line| line["facts"].as_array().into_iter().flatten()).filter(|fact| fact["kind"] == "amount") {
+                    let readings = fact["readings"].as_array().unwrap();
+                    let has_one = readings.iter().any(|reading| reading["value"] == 5_600);
+                    assert_eq!(fact["value"] == 5_600, has_one, "{kind}: {fact}");
+                    if readings.len() > 1 {
+                        seen += 1;
+                        assert_ne!(fact["state"], "clear", "{kind}: {fact}");
+                        let is_missing = one == line;
+                        assert_eq!(fact["missing"].as_array().is_some_and(|texts| texts.contains(&json!("heard"))), is_missing, "{kind}: {fact}");
+                    }
+                }
+            }
+            assert!(seen > 0 && call.now()["state"] != "clear", "{}", call.now());
+        }
+    }
+}

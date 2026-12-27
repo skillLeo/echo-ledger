@@ -5756,7 +5756,7 @@
    ]
   },
   "kal_total": {
-   "about": "the same letters as kul, 'in total': with these words after it, کل is no day for sure. before_number: only with a number or a 'how many' behind it. how_many: کل کتنے جوڑے چاہییں, only when nothing but one word and then is, need or comes_to stands behind it: کل کتنے پیسے دیں گے and کل کتنے بجے are a day. will_be: the same behind a word of before_number, کل خرچہ کتنا آئے گا. comes_to: behind a number and at most one word, کل ساٹھ لاکھ روپے بنتے ہیں",
+   "about": "the same letters as kul, 'in total': with these words after it, کل is no day. before_number: only with a number behind it, or with a 'how many' and then is or comes_to. comes_to: behind a number or a 'how many' and at most one word, کل ساٹھ لاکھ روپے بنتے ہیں. how_many and then is or need (کل کتنے جوڑے چاہییں), and will_be behind a word of before_number (کل خرچہ کتنا آئے گا): in total or tomorrow, nobody can read which. It stays a day, and a translation that says one of said is right too. کل کتنے پیسے دیں گے and کل کتنے بجے are a day",
    "always": [
     "ملا",
     "ملاکر",
@@ -5837,7 +5837,33 @@
     "hogi",
     "aayega",
     "ayega"
-   ]
+   ],
+   "said": {
+    "en": [
+     "total",
+     "totals",
+     "altogether",
+     "overall",
+     "sum",
+     "in all"
+    ],
+    "ar": [
+     "المجموع",
+     "مجموع",
+     "بالمجموع",
+     "مجموعهم",
+     "مجموعها",
+     "الإجمالي",
+     "إجمالي",
+     "بالإجمالي",
+     "إجمالا",
+     "المجمل",
+     "بالمجمل",
+     "الكلي",
+     "الكلية",
+     "كليا"
+    ]
+   }
   },
   "kal_verbs": {
    "about": "which day کل is. future and past decide alone; done (it happened) means yesterday, plan (can, must, let us, is) means tomorrow, when neither of the first two is there. After of (کی, کا, کے) and from (سے) the verb belongs to something else: ask",
@@ -6022,6 +6048,9 @@
     "جانا",
     "ملنا",
     "چاہیے",
+    "چاہئے",
+    "چاہییں",
+    "چاہئیں",
     "سکتا",
     "سکتے",
     "سکتی",
@@ -6052,6 +6081,7 @@
     "jana",
     "milna",
     "chahiye",
+    "chahiyen",
     "sakta",
     "sakte",
     "sakti"
