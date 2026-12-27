@@ -37,26 +37,33 @@ final class LiveEngines
     /**
      * The place of [$streams] new streams of [$device], at [$first] (the settings' engine) or at the next one with room.
      * [$allowed]: the engines of the person's plan (null: every one). [$soniox]: the app speaks Soniox's stream.
-     * [$recording]: the recording they belong to; one that had streams already may use the reserve. [$refused]: the engine
-     * the app says has just refused it as full.
+     * [$recording]: the recording they belong to; one that had streams already may use the reserve.
      *
      * @param  list<string>|null  $allowed
      */
-    public function seat(Device $device, SttProviderKey $first, int $streams, ?string $language, ?array $allowed, bool $soniox, ?string $recording = null, ?string $refused = null): LiveSeat
+    public function seat(Device $device, SttProviderKey $first, int $streams, ?string $language, ?array $allowed, bool $soniox, ?string $recording = null): LiveSeat
     {
         if (! $this->room->on() || ! in_array($first, self::CHANGES, true)) {
             return new LiveSeat($this->room, $device, $first, [], $streams, false);
         }
-        $named = SttProviderKey::tryFrom((string) $refused);
-        if ($named !== null && in_array($named, self::CHANGES, true)) {
-            $this->room->refused($device, $named->value);
-        }
-        $seat = new LiveSeat($this->room, $device, null, $this->inOrder($first, $language, $allowed, $soniox), $streams, $this->isOn($recording));
+        $seat = new LiveSeat($this->room, $device, null, $this->inOrder($first, $language, $allowed, $soniox), $streams, $this->isOn($recording), $recording !== null);
         $seat->takeFirst();
         // Its grant counts from here on by itself, or it got none.
         app()->terminating(static fn () => $seat->release());
 
         return $seat;
+    }
+
+    /**
+     * [$device] says that [$engine] has just refused it as full. Kept before anything else may turn its start away: the
+     * app says it once.
+     */
+    public function refused(Device $device, ?string $engine): void
+    {
+        $named = SttProviderKey::tryFrom((string) $engine);
+        if ($named !== null && in_array($named, self::CHANGES, true) && $this->room->on()) {
+            $this->room->refused($device, $named->value);
+        }
     }
 
     /**

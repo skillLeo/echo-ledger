@@ -14,7 +14,8 @@ final class LiveSeat
 
     /**
      * [$provider]: the engine that has the place; null when none has room. [$engines]: every engine that can hear this
-     * start, in order; none while starts are not counted.
+     * start, in order; none while starts are not counted. [$goesOn]: its call had streams already, so the reserve is
+     * open to it; [$ofCall]: it belongs to a call, which will have had some should it ask again.
      *
      * @param  list<SttProviderKey>  $engines
      */
@@ -25,6 +26,7 @@ final class LiveSeat
         private readonly array $engines,
         private readonly int $streams,
         private readonly bool $goesOn,
+        private readonly bool $ofCall = false,
     ) {}
 
     /** The first engine with room, in the settings' order. */
@@ -67,7 +69,7 @@ final class LiveSeat
         }
 
         return array_any($this->engines, fn (SttProviderKey $engine): bool => $engine !== $this->provider
-            && ! $this->room->refusedLately($this->device, $engine->value) && $this->room->hasRoom($engine->value, $this->streams, $this->goesOn));
+            && ! $this->room->refusedLately($this->device, $engine->value) && $this->room->hasRoom($engine->value, $this->streams, $this->goesOn || $this->ofCall));
     }
 
     /** Gives the place back: its grant is kept and counts by itself, or there is none. Again and again without harm. */

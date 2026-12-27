@@ -31,11 +31,13 @@ pub struct Waiting {
     finishing: AtomicBool,
     /// An engine has heard all of its sound, up to its end.
     heard_out: AtomicBool,
+    /// The refusal of the engine it is with has gone to the server.
+    told: AtomicBool,
 }
 
 impl Default for Waiting {
     fn default() -> Self {
-        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default(), moves_on: AtomicBool::new(false), finishing: AtomicBool::new(false), heard_out: AtomicBool::new(false) }
+        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default(), moves_on: AtomicBool::new(false), finishing: AtomicBool::new(false), heard_out: AtomicBool::new(false), told: AtomicBool::new(false) }
     }
 }
 
@@ -79,6 +81,7 @@ impl Waiting {
     /// No engine had room at `now`.
     pub fn no_room(&self, now: Instant) {
         self.since.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(now);
+        self.told.store(true, Ordering::SeqCst);
     }
 
     /// Whether it ever had to wait: its words may then come late.
@@ -91,10 +94,20 @@ impl Waiting {
         self.heard_out.store(true, Ordering::SeqCst);
     }
 
-    /// It waited, and no engine heard it to its end. Without a word of it the box then says why; one that was heard, and
-    /// in which nobody spoke, closes as always.
+    /// No engine heard it to its end, whether it waited for one or its only one was lost. Without a word of it the box then
+    /// says why; one that was heard, and in which nobody spoke, closes as always.
     pub fn says_why(&self) -> bool {
-        self.waited() && !self.heard_out.load(Ordering::SeqCst)
+        (self.waited() || self.moves_on.load(Ordering::SeqCst)) && !self.heard_out.load(Ordering::SeqCst)
+    }
+
+    /// Another engine takes it.
+    pub fn moved(&self) {
+        self.told.store(false, Ordering::SeqCst);
+    }
+
+    /// That its engine refused it was told to the server when another one was asked for: its end does not tell it again.
+    pub fn refusal_told(&self) -> bool {
+        self.told.load(Ordering::SeqCst)
     }
 
     /// How long until the server is asked again after it answered `error` at `now`. None: it is no use, or more sound
@@ -200,6 +213,22 @@ mod tests {
         assert!(waiting.says_why(), "nobody heard it, or its engine was lost");
         waiting.heard_out();
         assert!(!waiting.says_why(), "heard, and nobody had spoken: \"did not start\" would not be true");
+        // Its engine was not full, and was lost before it heard a word: the box says so too.
+        let waiting = Waiting::default();
+        waiting.moves_on();
+        assert!(waiting.says_why());
+        waiting.heard_out();
+        assert!(!waiting.says_why());
+    }
+
+    #[test]
+    fn an_engine_that_refused_is_reported_once_by_who_looks_for_another() {
+        let waiting = Waiting::default();
+        assert!(!waiting.refusal_told(), "nobody asked for another engine: its end tells it");
+        waiting.no_room(Instant::now());
+        assert!(waiting.refusal_told());
+        waiting.moved();
+        assert!(!waiting.refusal_told(), "the next engine's refusal is another one");
     }
 
     #[test]

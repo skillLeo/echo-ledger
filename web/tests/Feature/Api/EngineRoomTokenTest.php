@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\SttTokenController;
 use App\Models\Device;
 use App\Models\Plan;
+use App\Models\SttGrant;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Entitlements;
@@ -79,12 +80,13 @@ describe('while Admin counts the open streams', function () {
         expect(app(EngineRoom::class)->open('assemblyai'))->toBe(2, 'its place is counted once, by its grant');
     });
 
-    it('sends the start to the next engine before the first refuses', function (string $useCase) {
+    it('sends the start to the next engine before the first refuses', function (string $useCase, bool $reserve) {
         ertOthers('assemblyai', 2);
 
-        ertAsk($this, $useCase)->assertOk()->assertJsonPath('provider', 'soniox')->assertJsonPath('other_engine', false);
+        // Only the two places kept for calls that are on are left there: a call may take them later, a dictation never.
+        ertAsk($this, $useCase)->assertOk()->assertJsonPath('provider', 'soniox')->assertJsonPath('other_engine', $reserve);
         expect(ertAsked('assemblyai.com'))->toBe(0, 'the full engine is not even asked');
-    })->with(['live_captions', 'dictation']);
+    })->with([['live_captions', true], ['dictation', false]]);
 
     it('sends an older app there too, and tells it nothing new', function () {
         ertOthers('assemblyai', 2);
@@ -94,7 +96,7 @@ describe('while Admin counts the open streams', function () {
 
     it('goes the other way as well: Soniox first and full, AssemblyAI takes the start', function () {
         app(SettingsRepository::class)->set('routing.live', ['en' => ['soniox', 'assemblyai']]);
-        ertOthers('soniox', 2);
+        ertOthers('soniox', 3);
 
         ertAsk($this)->assertOk()->assertJsonPath('provider', 'assemblyai')->assertJsonPath('other_engine', false);
         expect(ertAsked('soniox.com'))->toBe(0);
@@ -185,6 +187,43 @@ describe('while Admin counts the open streams', function () {
 
         ertAsk($this, new: $new)->assertStatus(429)->assertJsonPath('code', $code);
     })->with([[true, 'engines_full'], [false, 'streaming_busy']]);
+
+    it('says that another engine has room when only its reserve is left: the call is on by then, and gets it', function () {
+        $session = $this->openSession();
+        ertOthers('soniox', 2);
+
+        ertAsk($this, session: $session)->assertJsonPath('provider', 'assemblyai')->assertJsonPath('other_engine', true);
+        ertAsk($this, session: $session, more: ['refused' => 'assemblyai'])->assertOk()->assertJsonPath('provider', 'soniox');
+    });
+
+    it('does not promise a dictation the places of calls that are on', function () {
+        ertOthers('soniox', 2);
+
+        ertAsk($this, 'dictation')->assertJsonPath('provider', 'assemblyai')->assertJsonPath('other_engine', false);
+    });
+
+    it('remembers which engine refused, also when the person has to wait for something else first', function () {
+        foreach (range(1, 3) as $one) {
+            app(SttGrants::class)->note($this->device, SttGrants::KIND_CAPTIONS, 'live_captions', 'assemblyai', 1, 10800, 10860, true);
+        }
+        app(SettingsRepository::class)->set(SttGrants::SETTING, 1);
+        ertAsk($this, more: ['refused' => 'assemblyai'])->assertStatus(429)->assertJsonPath('code', 'live_sessions_open');
+
+        SttGrant::query()->update(['reported_at' => now()]);
+        ertAsk($this)->assertOk()->assertJsonPath('provider', 'soniox');
+    });
+
+    it('keeps the places of a call for as long as its app asks the server anything, and frees them when it is gone', function () {
+        ertAsk($this)->assertOk()->assertJsonPath('provider', 'assemblyai');
+        foreach (range(1, 4) as $quarter) {
+            $this->travel(14)->minutes();
+            $this->getJson('/api/activity')->assertOk();
+        }
+        expect(app(EngineRoom::class)->open('assemblyai'))->toBe(2);
+
+        $this->travel(15)->minutes();
+        expect(app(EngineRoom::class)->open('assemblyai'))->toBe(0);
+    });
 
     it('gives the place back when the engine gives no key', function () {
         Http::swap(new Factory);

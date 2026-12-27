@@ -92,6 +92,13 @@ impl Sounds {
         }
     }
 
+    /// The person finished before the engine that is being opened has begun: once `over`, the sound that has come is the last.
+    pub fn ends_with(&mut self, over: watch::Receiver<bool>) {
+        if let Some(unheard) = &mut self.unheard {
+            unheard.over = Some(over);
+        }
+    }
+
     pub fn clock(&self) -> Arc<Mutex<EngineClock>> {
         self.clock.clone()
     }

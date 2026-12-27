@@ -614,9 +614,12 @@ class ApiClient(
             // once the app starts again), so the server may count a grant with no report.
             put("reports_all", true)
         }.toString().toRequestBody(jsonType)
-        val token = call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!
-        return token.copy(grants = token.grants.map { it.copy(longWait = token.otherEngine != null) }, account = account)
+        return waitsLong(call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!).copy(account = account)
     }
+
+    /** Where the server looks for an engine with room, the sound of a stream may wait for one long. */
+    private fun waitsLong(token: SttTokenResponse) =
+        token.copy(grants = token.grants.map { it.copy(longWait = token.otherEngine != null) })
 
     /** `POST /api/live-translate/token` (since v1.3, Phase B): a short-lived Soniox key for Live Translate. */
     suspend fun liveTranslateToken(
@@ -1797,10 +1800,12 @@ class ApiClient(
     }
 
     /** `POST /api/madad/calls/{session}/ear1` (docs/MADAD_API.md): this call's streams with their translation. */
-    suspend fun callEar(session: String, body: JsonObject): SttTokenResponse = call(
-        request("madad/calls/${segment(session)}/ear1").post(body.toString().toRequestBody(jsonType)).build(),
-        SttTokenResponse.serializer()
-    )!!
+    suspend fun callEar(session: String, body: JsonObject): SttTokenResponse = waitsLong(
+        call(
+            request("madad/calls/${segment(session)}/ear1").post(body.toString().toRequestBody(jsonType)).build(),
+            SttTokenResponse.serializer()
+        )!!
+    )
 
     /** `PUT /api/madad/calls/{session}/lines` (docs/MADAD_API.md): the last record of every line of a call that is over. */
     suspend fun callLines(session: String, body: String) {

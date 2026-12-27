@@ -9,6 +9,7 @@ use App\Models\SttGrant;
 use App\Services\SettingsRepository;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -46,8 +47,11 @@ final class EngineRoom
     public const PLACE_SECONDS = 60;
 
     /**
-     * A stream of an app that does not report every grant counts no longer than this: nobody says when it ends. Too low
-     * a count costs one refusal at the socket, too high a count would keep people without words for hours.
+     * A stream counts no longer than this after the last sign of its app: a computer that was closed in the middle of a
+     * call reports nothing, and its grant may run for hours. The sign is any request of the device (a computer sends one
+     * every minute, a phone about every 15); for an app that does not report every grant it is the grant itself, as
+     * nobody says when its stream ends. Too low a count costs one refusal at the socket, too high a count would keep
+     * people without words for hours.
      */
     public const SILENT_APP_SECONDS = SttGrants::MAX_SESSION_SECONDS;
 
@@ -178,18 +182,22 @@ final class EngineRoom
     }
 
     /**
-     * The streams of [$provider] whose grant says they may still run. A grant takes reports for GRACE_SECONDS after its
-     * stream has ended; that time is no open stream.
+     * The streams of [$provider] whose grant says they may still run, of apps that are still there. A grant takes reports
+     * for GRACE_SECONDS after its stream has ended; that time is no open stream. A device has one stream of Live Translate
+     * at a time, but may hold the key of its next one already: it counts once.
      */
     private function granted(string $provider): int
     {
         $silent = now()->subSeconds(self::SILENT_APP_SECONDS);
+        $open = SttGrant::query()->leftJoin('devices', 'devices.id', '=', 'stt_grants.device_id')
+            ->whereNull('stt_grants.charged_at')->whereNull('stt_grants.reported_at')
+            ->where('stt_grants.open_until', '>', now()->addSeconds(SttGrants::GRACE_SECONDS))
+            ->where('stt_grants.provider', $provider)
+            ->where(fn ($q) => $q->where('stt_grants.minted_at', '>', $silent)
+                ->orWhere(fn ($there) => $there->where('stt_grants.reports_all', true)->where('devices.last_seen_at', '>', $silent)));
 
-        return (int) SttGrant::query()->whereNull('charged_at')->whereNull('reported_at')
-            ->where('open_until', '>', now()->addSeconds(SttGrants::GRACE_SECONDS))
-            ->where('provider', $provider)
-            ->where(fn ($q) => $q->where('reports_all', true)->orWhere('minted_at', '>', $silent))
-            ->sum('channels');
+        return (int) $open->clone()->where('stt_grants.kind', '!=', SttGrants::KIND_TRANSLATE)->sum('stt_grants.channels')
+            + $open->clone()->where('stt_grants.kind', SttGrants::KIND_TRANSLATE)->distinct()->count(DB::raw('coalesce(stt_grants.device_id, stt_grants.id)'));
     }
 
     /** @return array<string, array{streams: int, until: int}> */

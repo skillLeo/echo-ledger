@@ -727,6 +727,7 @@ impl RunSpec {
                     (Some(hooks), result) => app.state::<crate::AppState>().stream.session_ended(&app, hooks.generation, provider.as_deref(), result),
                     (None, Err(e)) => {
                         if reports_refusals(provider.as_deref())
+                            && !spec.waiting.as_ref().is_some_and(|waiting| waiting.refusal_told())
                             && let (Some(kind), Some(source)) = (one_stream::refusal_kind(&e), refusal_source(&spec.use_case))
                         {
                             report_refusal(&app, kind, source);
@@ -877,6 +878,7 @@ impl RunSpec {
                     usage.provider = next.provider.clone().unwrap_or_default();
                     usage.sign_in = next.sign_in.clone();
                 }
+                waiting.moved();
                 run.sockets[index].set_limit(grant.max_session_seconds);
                 *has.lock().unwrap_or_else(|p| p.into_inner()) = next;
                 Some(grant)

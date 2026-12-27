@@ -223,6 +223,9 @@ final class SttTokenController extends Controller
 
         // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet (SttGrants).
         $kind = $practice !== null ? SttGrants::KIND_PRACTICE : ($useCase === SttUseCase::LiveCaptions ? SttGrants::KIND_CAPTIONS : SttGrants::KIND_DICTATION);
+        if ($changes) {
+            $engines->refused($device, $data['refused'] ?? null);
+        }
         if (UsageLedger::isBillable($provider)) {
             $sttGrants->assertRoom($device, $kind);
         }
@@ -231,7 +234,7 @@ final class SttTokenController extends Controller
         // Asked after what concerns only this person, so nobody waits for room and is then refused all the same.
         $soniox = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null);
         $recording = $useCase === SttUseCase::LiveCaptions ? ($data['session_id'] ?? null) : null;
-        $seat = $engines->seat($device, $provider, count($channels), $language, $allowed, $soniox, $recording, $changes ? ($data['refused'] ?? null) : null);
+        $seat = $engines->seat($device, $provider, count($channels), $language, $allowed, $soniox, $recording);
         $provider = $seat->provider ?? throw self::noRoom($useCase, $changes);
         $driver = $stt->driver($provider);
 

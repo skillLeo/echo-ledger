@@ -476,8 +476,17 @@ async fn run_grant(
         grant
     };
     let connect = connect_async_tls_with_config(request, None, true, Some(Connector::Rustls(public_tls_config())));
+    // A dictation that may move on to another engine is heard whole, also when it is let go while this one is being opened.
+    let late = (options.another.is_some() && !options.resumes).then(|| stop_late(stop.clone(), options.audio.clone()));
     // Stopped while it opens: nothing opened, nothing to close.
-    let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, &stop).await? else { return Ok(()) };
+    let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, late.as_ref().unwrap_or(&stop)).await? else { return Ok(()) };
+    let (stop, options) = match late {
+        Some(late) if *stop.borrow() => {
+            sounds.ends_with(stop);
+            (late, SessionOptions { resumes: true, ..options })
+        }
+        _ => (stop, options),
+    };
     let connected = std::time::Instant::now();
     if let Some(clock) = &options.clock {
         clock.opened_at(connected);
@@ -589,6 +598,10 @@ async fn stream_socket(
     let mut goes_on: Option<tokio::time::Instant> = None;
     // Its sound has ended (the next run has it), and some still waits for its pace: that is heard first.
     let mut no_more = false;
+    // A dictation that may move on to another engine: let go before this one has begun, it is heard once it has, and this is
+    // how long that may take.
+    let mut may_be_early = options.another.is_some() && !options.resumes;
+    let mut begins_by: Option<tokio::time::Instant> = None;
     // A provider that holds its turn open is made to end it (CAPTION_WAIT, backing off when that brings nothing back).
     let mut waits = CaptionWait::default();
     let mut terminating = false;
@@ -633,6 +646,12 @@ async fn stream_socket(
         tokio::select! {
             changed = stop.changed(), if !terminating => {
                 if changed.is_err() || *stop.borrow() {
+                    if !started && std::mem::take(&mut may_be_early) && options.audio_open() {
+                        sounds.ends_with(stop.clone());
+                        stop = stop_late(stop, options.audio.clone());
+                        catch_up.get_or_insert_with(|| CatchUp::new(tokio::time::Instant::now()));
+                        continue;
+                    }
                     terminating = true;
                     // What was said while the connection was gone is still on its way here.
                     if tx.goes_on() {
@@ -768,7 +787,7 @@ async fn stream_socket(
                 }
             }
             // While no feature listens the audio stays on this computer (KeepAlive keeps the session).
-            audio = sounds.recv(), if !terminating && !(no_more && goes_on.is_some()) => {
+            audio = sounds.recv(), if !terminating && !(no_more && (goes_on.is_some() || !started)) => {
                 match audio {
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
@@ -779,6 +798,12 @@ async fn stream_socket(
                             sounds.skip(pending.len(), excess);
                             pending.drain(..excess);
                         }
+                    }
+                    // All was said before its engine has begun: it waits here for that.
+                    None if !started && options.another.is_some() => {
+                        no_more = true;
+                        begins_by = Some(tokio::time::Instant::now() + super::one_stream::OPEN_TIMEOUT);
+                        catch_up.get_or_insert_with(|| CatchUp::new(tokio::time::Instant::now()));
                     }
                     // Sent at once it would be lost: an engine hears little faster than people speak, and gets
                     // TERMINATE_WAIT after its end. A stop still ends it.
@@ -796,6 +821,10 @@ async fn stream_socket(
                         terminate_deadline = Some(until);
                     }
                 }
+            }
+            _ = tokio::time::sleep_until(begins_by.unwrap_or_else(tokio::time::Instant::now)), if begins_by.is_some() && !started && !terminating => {
+                tx.close().await;
+                return Err(format!("connect: no answer in {:?}", super::one_stream::OPEN_TIMEOUT));
             }
             // Sound from before the stream opened: the next of it may leave now.
             _ = tokio::time::sleep_until(goes_on.unwrap_or_else(tokio::time::Instant::now)), if started && !terminating && goes_on.is_some() => {

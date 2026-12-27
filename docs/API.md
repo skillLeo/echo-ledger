@@ -1354,15 +1354,19 @@ language) and no key; before the cutoff nothing changes for it. The answer is th
   nothing in this paragraph happens and the two fields are ignored.
   - `changes_engine: true` (optional): the app keeps the sound while it waits and goes on at another engine by itself.
     Its grant then has `other_engine`: whether another engine has room now, should this one refuse the stream as full.
-    The field is missing while nothing is counted: the app then waits and tries again as it always did.
+    For a recording's captions the reserve counts as room: the call is on by then. The field is missing while nothing is counted: the app then waits and tries again as it always did.
   - `refused` (optional, with `changes_engine`): the `provider` of the last grant, when that engine refused the stream as
-    full. This device does not get it again for 60 seconds. Sent once for each refusal.
+    full. This device does not get it again for 60 seconds, also when this request is answered `429` for another reason.
+    Sent once for each refusal.
   - A translated call gets its streams at Madad's own address (docs/MADAD_API.md, MA-06a), whose answer has `other_engine`
     too: refused there, it asks here with `refused` like any other.
   - What concerns only the person comes first: a plan without live captions or dictation, or too many live sessions
     without a report, is answered as always, also while every engine is full.
   - No engine has room: `429 engines_full` (`Retry-After` and `retry_after_ms`: 5 seconds) for an app that sent
     `changes_engine`, else `429 streaming_busy`. A recording that had streams before may use the reserve; a new start may not.
+  - A stream is counted until its `grant_id` is reported or its time is over, and no longer than 15 minutes after the last
+    request of any kind from its device: an app that is gone frees its places by itself. An app without `reports_all` is
+    counted for 15 minutes from its grant. A device's Live Translate counts once, also while it holds its next key.
 - `session_id` **(since v1.1)**: required for `live_captions`, ignored for `dictation`. It must be a session created
   by the calling device (`POST /api/sessions` without artifacts), still in status `recording`, created less than
   4 hours ago. Missing → `422 session_required`; unknown, deleted or another device's → `404 session_not_found`;

@@ -863,6 +863,8 @@ person waits without captions or loses a dictation.
 - No engine has room: the newer apps keep up to a minute of what is said, in memory only, and show "Captions come back
   as soon as there is room. Your recording goes on and will have every word." Older apps show "Starting…". The recording
   is never touched.
+- A session counts until its app reports the end. An app that is gone (a closed laptop, no network) frees its places
+  about 15 minutes after its last sign.
 - Sessions started with the same key outside this server (a test, another server) are not counted. Lower the number while
   such a test runs.
 

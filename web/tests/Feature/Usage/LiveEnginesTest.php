@@ -35,9 +35,11 @@ function openStreams(string $provider, int $streams): void
     }
 }
 
-/** A start of [$streams] streams that AssemblyAI would take by the settings. */
-function seatFor(Device $device, int $streams = 2, mixed ...$more): LiveSeat
+/** A start of [$streams] streams that AssemblyAI would take by the settings; [$refused]: the engine its app names as full. */
+function seatFor(Device $device, int $streams = 2, ?string $refused = null, mixed ...$more): LiveSeat
 {
+    app(LiveEngines::class)->refused($device, $refused);
+
     return app(LiveEngines::class)->seat($device, SttProviderKey::AssemblyAi, $streams, ...[...['language' => 'en', 'allowed' => null, 'soniox' => true], ...$more]);
 }
 
