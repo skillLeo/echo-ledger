@@ -37,7 +37,7 @@ beforeEach(function (): void {
     $this->travelTo(now()->startOfMinute());
 });
 
-function relayAnswers(bool $up): void
+function malaysiaAnswers(bool $up): void
 {
     Http::swap(new HttpFactory);
     Http::fake(['relay.example.com/healthz' => $up ? Http::response(['status' => 'ok', 'version' => '1.0.3']) : Http::response('Bad gateway', 502)]);
@@ -305,7 +305,7 @@ describe('the watch on the Call Assistant\'s server', function (): void {
 
     it('sends one mail after three misses in a row, and one when it answers again', function (): void {
         $minute = function (bool $up): int {
-            relayAnswers($up);
+            malaysiaAnswers($up);
             $this->artisan('assist:relay-check')->assertSuccessful();
             $this->travel(1)->minutes();
 
@@ -329,7 +329,7 @@ describe('the watch on the Call Assistant\'s server', function (): void {
     });
 
     it('forgets the problem when the Call Assistant has no server any more', function (): void {
-        relayAnswers(false);
+        malaysiaAnswers(false);
         foreach (range(1, 3) as $_) {
             $this->artisan('assist:relay-check');
             $this->travel(1)->minutes();
