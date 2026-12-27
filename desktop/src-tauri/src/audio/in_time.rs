@@ -284,12 +284,13 @@ impl<S: Send + 'static> Door<S> {
     }
 
     /// The first opening of a recording: its error is the recording's. While the computer asks a question of our own app (`asks`)
-    /// the person has all the time to read it: what they allow records without another press.
-    pub fn open_first(&mut self, route: &Route, streams: Streams, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<(S, Option<String>), CaptureError> {
-        let mut asked_at = None;
+    /// the person has all the time to read it: what they allow records without another press. When it opens nothing and the devices
+    /// changed meanwhile (`want`: those of now), it opens on the new ones, once. Handed over with the devices it opened on.
+    pub fn open_first(&mut self, want: &dyn Fn() -> Route, streams: Streams, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<(Route, (S, Option<String>)), CaptureError> {
+        let (mut asked_at, mut route, mut has_moved) = (None, want(), false);
         loop {
-            let error = match self.open(route, streams, false, goes_on) {
-                Ok(opened) => return Ok(opened),
+            let error = match self.open(&route, streams, false, goes_on) {
+                Ok(opened) => return Ok((route, opened)),
                 Err(error) => error,
             };
             loop {
@@ -297,8 +298,17 @@ impl<S: Send + 'static> Door<S> {
                     asked_at = Some(Instant::now());
                 }
                 let is_waited_for = matches!(error, CaptureError::NoAnswer) || self.coming.iter().any(Option::is_some);
-                if !goes_on() || !is_waited_for {
+                if !goes_on() {
                     return Err(error);
+                }
+                if !is_waited_for {
+                    let now = want();
+                    if has_moved || now == route {
+                        return Err(error);
+                    }
+                    // What the devices of before answered says nothing about these.
+                    (route, has_moved, self.refused) = (now, true, false);
+                    break;
                 }
                 // What has come goes before any limit. An opening of another part of the app may have been in the way, too.
                 let was_in_the_way = !self.refused && self.coming[usize::from(streams.system)].is_none();
@@ -548,6 +558,8 @@ mod tests {
         does: Mutex<[Option<Does>; 2]>,
         began: Mutex<Vec<(bool, Option<String>)>>,
         closed: Mutex<Vec<u32>>,
+        /// Nothing opens on this output any more.
+        gone: Mutex<Option<String>>,
     }
 
     struct Pretend {
@@ -587,6 +599,7 @@ mod tests {
                 loop {
                     let does = self.does.lock().unwrap()[usize::from(asked.with_tap)];
                     match does {
+                        Some(Does::Opens) if asked.route.output == *self.gone.lock().unwrap() => return Err(CaptureError::Device("gone".into())),
                         Some(Does::Opens) => return Ok(Pretend { number, with_tap: asked.with_tap, devices: self }),
                         Some(Does::Fails) => return Err(CaptureError::Permission("told no".into())),
                         _ => std::thread::sleep(Duration::from_millis(1)),
@@ -727,12 +740,12 @@ mod tests {
         let devices = Devices::new(Does::Hangs, Does::Hangs);
         let mut door = devices.door();
         let since = Instant::now();
-        let refused = door.open_first(&on("speaker"), BOTH, &|| false, &always).err();
+        let refused = door.open_first(&|| on("speaker"), BOTH, &|| false, &always).err();
         assert!(matches!(refused, Some(CaptureError::NoAnswer)) && since.elapsed() < Duration::from_secs(5));
         assert_eq!(CaptureError::NoAnswer.to_string(), NOT_YET);
         // A device that says no is told at once, also while a question is open.
         let devices = Devices::new(Does::Fails, Does::Fails);
-        assert!(matches!(devices.door().open_first(&on("speaker"), BOTH, &always, &always).err(), Some(CaptureError::Permission(_))));
+        assert!(matches!(devices.door().open_first(&|| on("speaker"), BOTH, &always, &always).err(), Some(CaptureError::Permission(_))));
     }
 
     #[test]
@@ -741,7 +754,7 @@ mod tests {
         let mut door = devices.door();
         let since = Instant::now();
         let is_read = || since.elapsed() < SHORT * 20;
-        let opened = door.open_first(&on("speaker"), BOTH, &|| {
+        let opened = door.open_first(&|| on("speaker"), BOTH, &|| {
             if !is_read() {
                 devices.now(true, Does::Opens);
                 devices.now(false, Does::Opens);
@@ -749,15 +762,48 @@ mod tests {
             is_read()
         }, &always);
         assert!(since.elapsed() >= SHORT * 20);
-        let (stream, why) = opened.ok().unwrap();
+        let (_, (stream, why)) = opened.ok().unwrap();
         assert!(stream.with_tap && why.is_none(), "both sides");
         assert_eq!((devices.began(true), devices.began(false)), (1, 1), "each asked for once");
         assert!(soon(|| devices.closed.lock().unwrap().len() == 1), "the microphone alone is not needed any more");
         // The recording is given up while the question stands.
         let devices = Devices::new(Does::Hangs, Does::Hangs);
         let since = Instant::now();
-        assert!(devices.door().open_first(&on("speaker"), BOTH, &always, &|| since.elapsed() < SHORT * 6).is_err());
+        assert!(devices.door().open_first(&|| on("speaker"), BOTH, &always, &|| since.elapsed() < SHORT * 6).is_err());
         assert!(since.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn devices_that_change_while_the_first_question_stands_are_the_ones_that_record_after_the_yes() {
+        // The headset is taken off while the question stands; then the person says yes.
+        let answered = |now: &'static str| {
+            let devices = Devices::new(Does::Hangs, Does::Hangs);
+            let mut door = devices.door();
+            let (since, output) = (Instant::now(), Mutex::new("headset"));
+            let is_read = || since.elapsed() < SHORT * 20;
+            let opened = door.open_first(&|| on(*output.lock().unwrap()), BOTH, &|| {
+                if !is_read() {
+                    *output.lock().unwrap() = now;
+                    *devices.gone.lock().unwrap() = Some("headset".into());
+                    devices.now(true, Does::Opens);
+                    devices.now(false, Does::Opens);
+                }
+                is_read()
+            }, &always);
+            (devices, opened)
+        };
+        let (devices, opened) = answered("speaker");
+        let (route, (stream, why)) = opened.ok().expect("it records without another press");
+        assert!(stream.with_tap && why.is_none() && route == on("speaker"), "both sides, and the watcher knows on which devices");
+        assert_eq!(devices.began.lock().unwrap().last(), Some(&(true, Some("speaker".into()))));
+        // The same devices, or none that open: the reason is told, and nothing is tried again and again.
+        let (devices, opened) = answered("headset");
+        assert!(matches!(opened.err(), Some(CaptureError::Device(_))));
+        assert_eq!((devices.began(true), devices.began(false)), (1, 1));
+        let devices = Devices::new(Does::Fails, Does::Fails);
+        let looks = AtomicU32::new(0);
+        assert!(devices.door().open_first(&|| on(&looks.fetch_add(1, Ordering::SeqCst).to_string()), BOTH, &always, &always).is_err());
+        assert_eq!((devices.began(true), devices.began(false)), (2, 2), "once more, and only once");
     }
 
     #[test]
@@ -765,12 +811,12 @@ mod tests {
         let devices = Devices::new(Does::Hangs, Does::Fails);
         let since = Instant::now();
         let is_read = || since.elapsed() < SHORT * 20;
-        let opened = devices.door().open_first(&on("speaker"), BOTH, &|| {
+        let opened = devices.door().open_first(&|| on("speaker"), BOTH, &|| {
             if !is_read() {
                 devices.now(false, Does::Opens);
             }
             is_read()
-        }, &always);
+        }, &always).map(|(_, opened)| opened);
         assert_eq!(told(&opened), Some("permission denied for told no"));
         assert!(!opened.unwrap().0.with_tap && since.elapsed() >= SHORT * 20);
         assert!(devices.began(true) <= 2 && devices.began(false) == 1, "{} openings of the sound", devices.began(true));
@@ -786,7 +832,7 @@ mod tests {
             std::thread::sleep(SHORT * 5);
             drop(other);
         });
-        let (stream, why) = devices.door_of(openings).open_first(&on("speaker"), Streams { mic: false, system: true }, &always, &always).ok().unwrap();
+        let (_, (stream, why)) = devices.door_of(openings).open_first(&|| on("speaker"), Streams { mic: false, system: true }, &always, &always).ok().unwrap();
         assert!(stream.with_tap && why.is_none());
         ends.join().unwrap();
     }

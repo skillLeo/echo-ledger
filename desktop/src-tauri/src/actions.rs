@@ -1059,7 +1059,7 @@ fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool), joined: c
     let state = app.state::<crate::AppState>();
     let whole_system = crate::audio::platform::system_audio_note().is_some();
     // A side that was not there from the beginning is said first: why it is missing is known then.
-    let said = crate::call_guard::joined_late(joined)
+    let said = crate::call_guard::joined_late(joined, heard.0)
         .or_else(|| crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system).map(|said| said.in_words()));
     let Some(said) = said else {
         // Both sides heard (a call long enough to tell): an earlier call's "Only your voice was recorded" is over.

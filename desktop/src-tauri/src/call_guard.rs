@@ -212,9 +212,13 @@ pub const JOINED_LATE: (&str, &str, &str) = (
 pub const NEVER_JOINED: &str = "This computer did not open its sound during the call.";
 
 /// What a finished call says when its other side was not there from the beginning, in the window's language; none when it was, or came
-/// within the first second.
-pub fn joined_late(joined: crate::audio::Joined) -> Option<OneSidedWords> {
+/// within the first second. Without a sound from the microphone (`mic_heard`) nobody's voice was recorded meanwhile: that is said
+/// elsewhere ([`one_sided`]).
+pub fn joined_late(joined: crate::audio::Joined, mic_heard: bool) -> Option<OneSidedWords> {
     use crate::audio::Joined;
+    if !mic_heard {
+        return None;
+    }
     let (title, reason) = match joined {
         Joined::From(ms) if ms >= 1_000 => {
             let time = format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60);
@@ -503,13 +507,15 @@ mod tests {
     #[test]
     fn a_call_whose_other_side_joined_late_says_from_when() {
         use crate::audio::Joined;
-        assert_eq!(joined_late(Joined::InTime), None);
-        assert_eq!(joined_late(Joined::From(999)), None, "nobody misses that");
-        let late = joined_late(Joined::From(83_400)).unwrap();
+        assert_eq!(joined_late(Joined::InTime, true), None);
+        assert_eq!(joined_late(Joined::From(999), true), None, "nobody misses that");
+        let late = joined_late(Joined::From(83_400), true).unwrap();
         assert_eq!((late.title.as_str(), late.reason.as_str()), ("The other side was recorded from 1:23 on", JOINED_LATE.1));
-        let never = joined_late(Joined::NotYet).unwrap();
+        let never = joined_late(Joined::NotYet, true).unwrap();
         assert_eq!((never.title.as_str(), never.reason.as_str()), (ONLY_YOU, NEVER_JOINED));
         assert_eq!(never.for_recording("rec-1").client_ref.as_deref(), Some("rec-1"));
+        // The microphone was off as well: "only your voice was recorded" would not be true.
+        assert_eq!((joined_late(Joined::NotYet, false), joined_late(Joined::From(83_400), false)), (None, None));
     }
 
     #[test]

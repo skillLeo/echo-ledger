@@ -199,10 +199,11 @@ pub enum SystemVerdict {
 
 impl SystemWatch {
     /// Takes in one look at the system side (pure). A warning stays until the other side is heard: a resume or a try
-    /// again starts the counts afresh, and those first seconds (no problem known yet) never take it away.
+    /// again starts the counts afresh, and those first seconds (no problem known yet) never take it away. A side that is
+    /// not open now is missing now, however well it was heard before.
     pub fn look(&mut self, side: &SystemSide) -> SystemVerdict {
-        if side.signal {
-            self.heard = true;
+        self.heard |= side.signal;
+        if side.signal && side.failure.is_none() {
             let had = self.problem.take().is_some();
             (self.retried, self.after_retry) = (false, false);
             if had || !self.confirmed {

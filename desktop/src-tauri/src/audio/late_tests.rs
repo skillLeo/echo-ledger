@@ -69,6 +69,10 @@ impl Computer {
         *self.does.lock().unwrap() = [mic, both];
     }
 
+    fn route(&self) -> Route {
+        Route { mic: Some("mic".into()), output: Some(self.output.lock().unwrap().clone()) }
+    }
+
     fn open(&'static self, asked: &Asked, wanted: &dyn Fn() -> bool) -> Result<Playing, CaptureError> {
         let kind = usize::from(asked.with_tap);
         self.began.lock().unwrap()[kind] += 1;
@@ -116,8 +120,7 @@ impl Computer {
         let (stop, again, failure) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
         let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT).sounds_within(SOUND_LIMIT);
         let mut host = Host { computer: self, streams, tx, door, stop: stop.clone(), failure: failure.clone() };
-        let route = host.want();
-        let opened = host.door.open_first(&route, streams, asks, goes_on)?;
+        let (route, opened) = host.door.open_first(&|| self.route(), streams, asks, goes_on)?;
         let first = host.takes(opened);
         let supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let (stopping, trying) = (stop.clone(), again.clone());
@@ -146,7 +149,7 @@ impl Host {
 impl CaptureHost for Host {
     type Stream = Playing;
     fn want(&self) -> Route {
-        Route { mic: Some("mic".into()), output: Some(self.computer.output.lock().unwrap().clone()) }
+        self.computer.route()
     }
     fn open(&mut self, route: &Route) -> Result<Playing, String> {
         let stop = self.stop.clone();
@@ -395,17 +398,25 @@ fn a_call_that_had_both_sides_is_never_told_as_one_of_only_your_voice() {
         soon("both sides", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
         wait_ms(1_200);
         assert_eq!(failure(&capture), None);
+        let mut told = SystemWatch::default();
+        assert_eq!((told.look(&capture.system_side().unwrap()), told.warning()), (SystemVerdict::Recording, None), "the other person was heard");
         computer.now(Does::Opens, Does::Hangs);
         *computer.output.lock().unwrap() = "headset".into();
         soon("the other side is said to be missing", || failure(&capture).as_deref() == Some(NOT_YET));
-        wait_ms(1_100);
+        assert_eq!(told.look(&capture.system_side().unwrap()), SystemVerdict::Missing(SystemProblem::NotYet), "at once, though it was heard before");
+        for _ in 0..11 {
+            wait_ms(100);
+            assert_eq!(told.look(&capture.system_side().unwrap()), SystemVerdict::Same);
+            assert_eq!(told.warning(), Some((crate::permissions::OtherSide::NotYet, crate::permissions::SYSTEM_NOT_YET)), "it stays the whole time");
+        }
         if comes_back {
             computer.now(Does::Opens, Does::Opens);
             soon("the other side is back", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
+            assert_eq!((told.look(&capture.system_side().unwrap()), told.warning()), (SystemVerdict::Recording, None));
         }
         let done = capture.stop().unwrap().unwrap();
         assert_eq!(done.joined, Joined::InTime, "never \"Only your voice was recorded\", nor \"from here on\"");
-        assert_eq!(crate::call_guard::joined_late(done.joined), None);
+        assert_eq!(crate::call_guard::joined_late(done.joined, true), None);
         let missing: Vec<_> = done.capture_notes.iter().filter(|note| note.starts_with("The other side is missing from 0:0")).collect();
         assert_eq!(missing.len(), 1, "{:?}", done.capture_notes);
         assert_eq!(missing[0].contains(" to the end: "), !comes_back, "{missing:?}");
@@ -876,6 +887,14 @@ fn a_computer_that_has_not_answered_is_no_missing_permission_and_the_line_goes_w
     // It delivers, though nobody speaks there.
     assert_eq!(watch.look(&SystemSide { failure: None, frames: 160, ..waits.clone() }), SystemVerdict::Recording);
     assert_eq!(watch.warning(), None);
+    // One that was heard before is missing all the same, and a no after that never reads as "recorded".
+    let mut watch = SystemWatch::default();
+    let heard = SystemSide { running_ms: 60_000, frames: 960_000, signal: true, heard_before: true, mic_heard: true, ..SystemSide::default() };
+    assert_eq!(watch.look(&heard), SystemVerdict::Recording);
+    assert_eq!(watch.look(&SystemSide { failure: waits.failure.clone(), ..heard.clone() }), SystemVerdict::Missing(SystemProblem::NotYet));
+    assert!(matches!(watch.look(&SystemSide { failure: Some("told no".into()), ..heard.clone() }), SystemVerdict::Missing(SystemProblem::Failed(_))));
+    assert!(watch.warning().is_some());
+    assert_eq!((watch.look(&heard), watch.warning()), (SystemVerdict::Recording, None));
     // A no is said as one.
     let mut watch = SystemWatch::default();
     watch.look(&waits);
