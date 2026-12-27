@@ -80,7 +80,7 @@ class CallChecksPage extends Page implements HasTable
                 TextColumn::make('held')->label('Held back most by')->listWithLineBreaks()->placeholder('—'),
                 TextColumn::make('tried')->label('When tried')->placeholder('—')
                     ->state(fn (array $record): ?string => self::tried($record['tried'])),
-                TextColumn::make('state')->label('State')->badge()
+                TextColumn::make('state')->label('State')->badge()->wrap()
                     ->state(fn (array $record): string => match ($record['by']) {
                         CheckSwitches::BY_HAND => 'Off for everybody', CheckSwitches::BY_RULE => 'Off for new people', default => in_array($record['check'], CheckSwitches::ALWAYS_ON, true) ? 'Always on' : 'On',
                     })
@@ -88,7 +88,7 @@ class CallChecksPage extends Page implements HasTable
                         'On', 'Always on' => 'success', 'Off for new people' => 'warning', default => 'danger',
                     })
                     ->description(fn (array $record): ?string => match (true) {
-                        in_array($record['check'], CheckSwitches::ALWAYS_ON, true) => 'a number that was not heard for sure must never look sure',
+                        in_array($record['check'], CheckSwitches::ALWAYS_ON, true) => 'cannot be switched off',
                         $record['off'] !== null => 'since '.$record['off']->format('j F Y'),
                         $record['from'] !== null => 'counted again from '.$record['from']->format('j F Y'),
                         default => null,
