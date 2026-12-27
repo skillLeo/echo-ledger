@@ -166,9 +166,10 @@ pub struct FileNames {
 }
 
 /// `ear_line` is ear 1's own number of the line: the same in everything it says about this line, and a higher one for each new
-/// line of the side. One line of a side is open at a time. Ear 1 does lose an `end` when its connection breaks, so a new line
-/// ends the open one first, with the words it has. What comes later for a line that is over is dropped. Only when the keeper
-/// had to end a line itself, and ear 1 goes on with it, the words that are really new stand in a new line.
+/// line of the side. It is the only name of a line, and ear 1 alone decides where a line ends. One line of a side is open at a time.
+/// Ear 1 does lose an `end` when its connection breaks, so a new line ends the open one first, with the words it has. What comes later
+/// for a line that ear 1 ended is dropped. When the keeper had to end a line itself, ear 1 may still go on with it or end it: the words
+/// that are really new stand in a new line, and when the first ones are others now, the whole line is written again.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Words {
     pub side: Side,
@@ -259,8 +260,13 @@ pub struct Gone {
 pub struct OwnTranslation {
     pub side: Side,
     pub ear_line: u64,
+    /// The words of the line that it translates, as `End` said them. When the line has others here, nobody gets it.
+    pub made_from: String,
     /// The translation of the whole line.
     pub text: String,
+    /// Not all of it has come in time: this is a part, and nobody knows which words of the line are missing in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub part: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

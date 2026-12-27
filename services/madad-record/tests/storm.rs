@@ -791,11 +791,11 @@ impl Storm {
     fn own_translation(&mut self) {
         let all: Vec<String> = self.translations.values().cloned().collect();
         let percent = self.random.from(30, 100);
-        for (last, side, ear_line, text) in self.heard() {
+        for (last, side, ear_line, made_from) in self.heard() {
             if !self.random.chance(percent) {
                 continue;
             }
-            let mut own = self.translations.get(&text).cloned();
+            let mut own = self.translations.get(&made_from).cloned();
             for one in &mut self.moves {
                 if let What::In(Input::End(end)) = &mut one.what
                     && (end.side, end.ear_line) == (side, ear_line)
@@ -807,9 +807,10 @@ impl Storm {
                 own = (!all.is_empty()).then(|| self.random.one_of(&all).clone());
             }
             let Some(text) = own else { continue };
+            let part = self.random.chance(8);
             let at =
                 (last + *self.random.one_of(&[1, 100, 700, 1_800, 4_000, 9_000]) + self.random.from(0, 300)).saturating_sub(self.random.from(0, 250));
-            self.put(at, What::In(Input::OwnTranslation(OwnTranslation { side, ear_line, text })));
+            self.put(at, What::In(Input::OwnTranslation(OwnTranslation { side, ear_line, made_from, text, part })));
         }
     }
 

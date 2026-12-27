@@ -40,10 +40,12 @@ pub struct Told {
     pub input: Input,
 }
 
-/// One line of one stream: the start it belongs to, the run in it, and its number in the run's stream.
+/// One line of one stream: the start it belongs to, the side and the run in it, and its number in the run's stream. A run hears
+/// both sides, and each one's lines begin at the same number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
     start: u64,
+    channel: Channel,
     run: u64,
     line: u64,
 }
@@ -86,6 +88,8 @@ impl Default for Became {
 /// One finished line of a turn.
 struct Line {
     ear_line: u64,
+    /// Its words, as the record was told them.
+    said: String,
     /// Up to this word of its turn.
     to: usize,
     /// How much of its last part's translation lies before that word, once it was answered.
@@ -95,6 +99,13 @@ struct Line {
     whole: bool,
     /// When what has come of its translation goes on its own.
     due: Option<u64>,
+}
+
+/// What has come of a line's translation. `whole`: nothing more of it comes. `part`: and some of it never will.
+struct Ready {
+    text: String,
+    whole: bool,
+    part: bool,
 }
 
 /// So many translated words of this part lie before a place in it. What was answered once stays so: the line before the
@@ -156,6 +167,13 @@ impl Turn {
     /// Where the line being spoken begins.
     fn begins(&self) -> usize {
         self.lines.last().map_or(self.skip, |line| line.to)
+    }
+
+    /// `part` with the beginning that its line has here already. An engine that says no times is heard later with every message, and
+    /// the line is still the same one.
+    fn begun_as(&self, part: Part) -> Part {
+        let begins = self.parts().find(|known| known.key == part.key && part.line.words.first().is_none_or(|word| word.start_ms.is_none()));
+        Part { start_ms: begins.map_or(part.start_ms, |known| known.start_ms.min(part.start_ms)), ..part }
     }
 
     /// The turn is `closed` and `now` from here on. Its lines keep their places: words before a cut never change, or, with
@@ -243,11 +261,11 @@ impl Turn {
         }
     }
 
-    /// The translation of its finished line `at`: what has come of it, and whether that is all.
-    fn translation(&self, at: usize) -> (String, bool) {
+    /// The translation of its finished line `at`: what has come of it.
+    fn translation(&self, at: usize) -> Ready {
         let from = if at == 0 { self.skip } else { self.lines[at - 1].to };
         let to = self.lines[at].to;
-        let (mut text, mut whole, mut begins) = (String::new(), true, 0);
+        let (mut text, mut whole, mut is_part, mut begins) = (String::new(), true, false, 0);
         for part in self.parts() {
             let ends = begins + part.line.words.len();
             if from < ends
@@ -260,6 +278,7 @@ impl Turn {
                 let first = if from > begins { upto(from - begins).unwrap_or(settled.len()) } else { 0 };
                 let last = if to < ends { upto(to - begins) } else { ours.whole.then_some(settled.len()) };
                 whole &= last.is_some();
+                is_part |= ours.part;
                 text = seam::join(&text, &settled.get(first..last.unwrap_or(settled.len())).unwrap_or_default().join(" "));
             }
             begins = ends;
@@ -267,7 +286,7 @@ impl Turn {
         if at + 1 == self.lines.len() {
             text = seam::join(&text, &self.over);
         }
-        (text, whole)
+        Ready { text, whole, part: is_part }
     }
 
     /// The translation of the line being spoken, so far (none: its streams translate nothing). What follows a part whose
@@ -337,9 +356,9 @@ impl Turn {
         let cut = is_end_of_half || self.rests.iter().any(|place| (from..to).contains(place));
         let ear_line = self.ear_line.take().unwrap_or_else(|| next(numbers));
         let (start_ms, end_ms) = self.times(from, to);
-        self.lines.push(Line { ear_line, to, ours: None, told: String::new(), whole: false, due: None });
+        self.lines.push(Line { ear_line, said: String::new(), to, ours: None, told: String::new(), whole: false, due: None });
         self.keep_shares();
-        let (translation, whole) = self.translation(self.lines.len() - 1);
+        let Ready { text: translation, whole, part } = self.translation(self.lines.len() - 1);
         let line: Vec<&HeardWord> = self.words().skip(from).take(to - from).collect();
         let end = End {
             side: self.side,
@@ -355,11 +374,12 @@ impl Turn {
             echo: echo && line.len() < 3,
             cut,
             sound: self.sounds.of(self.channel, start_ms, end_ms),
-            translation: Some(translation).filter(|text| whole && !text.is_empty()),
+            translation: Some(translation).filter(|text| whole && !part && !text.is_empty()),
         };
         if let Some(line) = self.lines.last_mut() {
             (line.whole, line.due) = (whole, (!whole).then_some(now + TRANSLATION_WAIT));
             line.told = end.translation.clone().unwrap_or_default();
+            line.said.clone_from(&end.text);
         }
         Input::End(end)
     }
@@ -374,7 +394,7 @@ impl Turn {
             if self.lines[at].whole && (at + 1 < self.lines.len() || self.now.is_some()) {
                 continue;
             }
-            let (text, whole) = self.translation(at);
+            let Ready { text, whole, part } = self.translation(at);
             let (side, line) = (self.side, &mut self.lines[at]);
             if !whole && line.due.is_some_and(|due| due > now) {
                 continue;
@@ -382,7 +402,7 @@ impl Turn {
             (line.whole, line.due) = (whole, None);
             if !text.is_empty() && text != line.told {
                 line.told.clone_from(&text);
-                told.push(Input::OwnTranslation(OwnTranslation { side, ear_line: line.ear_line, text }));
+                told.push(Input::OwnTranslation(OwnTranslation { side, ear_line: line.ear_line, made_from: line.said.clone(), text, part: part || !whole }));
             }
         }
         told
@@ -480,6 +500,7 @@ pub struct Ears {
     /// The names of the call: a line is never cut inside one.
     names: Option<NameList>,
     open: HashMap<(u64, Channel), Turn>,
+    /// Also turns that the next words of their side overtook before their stream closed them ([`Ears::overtaken`]).
     ended: VecDeque<Turn>,
     /// The line a side was in the middle of when its stream broke, until its words come again.
     again: HashMap<Channel, Again>,
@@ -635,7 +656,7 @@ pub struct Ear {
 
 impl Ear {
     fn key(&self, line: u64) -> Key {
-        Key { start: self.of.start, run: self.run, line }
+        Key { start: self.of.start, channel: self.channel, run: self.run, line }
     }
 
     pub fn recording(&self) -> &Recording {
@@ -837,6 +858,18 @@ impl Ears {
         self.tell(&recording, told);
     }
 
+    /// Late words of an engine that says no times stand before the words of the streams after theirs: those were said later.
+    fn in_its_place(&self, part: Part) -> Part {
+        // The record moves a line that begins this very moment back by a little.
+        const BEFORE: u64 = 10;
+        if part.line.words.first().is_some_and(|word| word.start_ms.is_some()) {
+            return part;
+        }
+        let is_after = |other: &&Part| (other.key.start, other.key.channel) == (part.key.start, part.key.channel) && other.key.run > part.key.run;
+        let after = self.open.values().chain(&self.ended).flat_map(Turn::parts).filter(is_after).map(|other| other.start_ms).min();
+        Part { start_ms: after.map_or(part.start_ms, |after| part.start_ms.min(after.saturating_sub(BEFORE))), ..part }
+    }
+
     /// The words of a line its stream broke in come again with the next stream: the old ones go.
     fn comes_again(&mut self, of: &Recording, channel: Channel) {
         if let Some(line) = self.again.remove(&channel).filter(|line| line.recording == of.name) {
@@ -848,16 +881,34 @@ impl Ears {
         }
     }
 
+    /// Other words of this side go to the record now, and its stream never closed the turn being spoken. The record ends that
+    /// line with the words it has. The stream may still bring its last words, and what was cut from it its translation.
+    fn overtake(&mut self, at: (u64, Channel), now: u64) {
+        let was_told = |turn: &Turn| turn.ear_line.is_some() || !turn.lines.is_empty();
+        self.ended.extend(self.open.remove(&at).filter(was_told).map(|turn| Turn { at: now, ..turn }));
+    }
+
+    /// The turn being spoken, taken out, when it is such a one.
+    fn take_open(&mut self, at: (u64, Channel), is_it: impl FnOnce(&Turn) -> bool) -> Option<Turn> {
+        if self.open.get(&at).is_some_and(is_it) { self.open.remove(&at) } else { None }
+    }
+
+    /// The turn that the line `key` is in, when others overtook it: its last words are here now.
+    fn overtaken(&mut self, key: Key) -> Option<Turn> {
+        let at = self.ended.iter().rposition(|turn| turn.now.as_ref().is_some_and(|part| part.key == key))?;
+        self.ended.remove(at)
+    }
+
     /// The turn `part` is in now: the one it was in, the one the cut half before it began (`joins`), or a new one.
     fn hears(&mut self, of: &Recording, channel: Channel, part: Part, joins: bool, now: u64) {
         self.comes_again(of, channel);
         let at = (of.start, channel);
         if !self.open.get(&at).is_some_and(|turn| turn.has(part.key) || (joins && !turn.closed.is_empty())) {
-            let left = self.open.insert(at, Turn::new(of, channel, now));
-            // Its stream never closed it: what was cut from it may still get its translation.
-            self.ended.extend(left.filter(|turn| !turn.lines.is_empty()));
+            self.overtake(at, now);
+            self.open.insert(at, Turn::new(of, channel, now));
         }
         if let Some(turn) = self.open.get_mut(&at) {
+            let part = turn.begun_as(part);
             let closed = turn.closed.iter().filter(|half| half.key != part.key).cloned().collect();
             turn.becomes(closed, Some(part));
         }
@@ -909,6 +960,21 @@ impl Ears {
         if self.has_left(of) {
             return;
         }
+        let part = self.in_its_place(part);
+        let at = (of.start, channel);
+        let rest = self.take_open(at, |turn| turn.now.as_ref().is_some_and(|now| now.key.run > part.key.run));
+        if let Some(mut rest) = rest {
+            // It comes so late that the record has the first words of the rest as a line already. All of it is one turn: what
+            // was told of both goes, and the turn is told from its beginning.
+            let mut turn = self.overtaken(part.key).unwrap_or_else(|| Turn::new(of, channel, now));
+            let mut told = turn.gone(usize::MAX, GoneReason::Empty);
+            told.extend(rest.gone(0, GoneReason::Empty));
+            turn.becomes(vec![part], rest.now);
+            self.open.insert(at, turn);
+            self.tell(&of.name, told);
+            self.went_on(at, now);
+            return;
+        }
         self.hears(of, channel, part, false, now);
         if let Some(turn) = self.open.get_mut(&(of.start, channel)) {
             let half = turn.now.take();
@@ -922,8 +988,13 @@ impl Ears {
     /// them.
     fn taken_back(&mut self, channel: Channel, key: Key, reason: GoneReason) {
         let at = (key.start, channel);
-        let Self { open, ear_lines, begun, .. } = self;
-        begun.entry(at).or_default().finished(key.run);
+        self.begun.entry(at).or_default().finished(key.run);
+        if let Some(mut turn) = self.overtaken(key) {
+            let told = turn.gone(if turn.closed.is_empty() { 0 } else { usize::MAX }, reason);
+            self.tell(&turn.recording, told);
+            return;
+        }
+        let Self { open, ear_lines, .. } = self;
         let Some(turn) = open.get_mut(&at).filter(|turn| turn.now.as_ref().is_some_and(|now| now.key == key)) else { return };
         let half = turn.closed_words();
         let first = turn.lines.iter().position(|line| line.to > half);
@@ -953,8 +1024,11 @@ impl Ears {
         // Few words, and the other side was the loud one.
         let echo = of.asks_for(words).is_some_and(|(from, to)| other_side(channel, from, to));
         let at = (of.start, channel);
-        let is_open = self.open.get(&at).is_some_and(|turn| words.parts.iter().any(|part| turn.has(part.key)));
-        let mut turn = if is_open { self.open.remove(&at) } else { None }.unwrap_or_else(|| Turn::new(of, channel, now));
+        let open = self.take_open(at, |turn| words.parts.iter().any(|part| turn.has(part.key)));
+        // The last words of a stream, when the record has words of the next one already.
+        let late = if open.is_none() { words.parts.iter().find_map(|part| self.overtaken(part.key)) } else { None };
+        let is_late = late.is_some();
+        let mut turn = open.or(late).unwrap_or_else(|| Turn::new(of, channel, now));
         if let Heard::Echo { .. } = heard {
             let told = turn.gone(0, GoneReason::Echo);
             self.tell(&of.name, told);
@@ -963,8 +1037,18 @@ impl Ears {
         if let Heard::Replaced { echo } = heard {
             self.ended_was_an_echo(of, echo);
         }
+        // The words of an older stream wait no longer: these ones overtake them.
+        if self.open.get(&at).and_then(|open| open.now.as_ref()).is_some_and(|now| words.parts.iter().all(|part| part.key.run > now.key.run)) {
+            self.overtake(at, now);
+        }
+        let mut told = Vec::new();
+        if is_late {
+            // The record ended the line with what it had by then. All of its words come in one line now.
+            told = turn.gone(usize::MAX, GoneReason::Empty);
+        }
         // A half that waited for the rest of its turn may have got more of its translation meanwhile.
-        let parts: Vec<Part> = words.parts.iter().map(|part| Part { cut: part.cut, ..turn.closed.iter().find(|half| half.key == part.key).unwrap_or(part).clone() }).collect();
+        let known = |part: &Part| Part { cut: part.cut, ..turn.closed.iter().find(|half| half.key == part.key).unwrap_or(part).clone() };
+        let parts: Vec<Part> = words.parts.iter().map(|part| self.in_its_place(turn.begun_as(known(part)))).collect();
         // The words after them are another turn's: a second hand-over came, and this half is kept on its own.
         turn.keep_shares();
         let rest = turn.now.take_if(|now| parts.iter().all(|part| part.key != now.key));
@@ -986,7 +1070,6 @@ impl Ears {
         let Self { ear_lines, names, begun, .. } = self;
         let begun = begun.entry(at).or_default();
         turn.rests = begun.rests(&turn);
-        let mut told = Vec::new();
         while let Some(to) = turn.cut(true, names.as_ref()) {
             told.push(turn.ends(to, ear_lines, false, now));
         }

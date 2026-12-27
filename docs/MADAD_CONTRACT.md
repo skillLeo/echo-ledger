@@ -273,7 +273,12 @@ fact:  held ─► clear
   to it: a stream that sends nothing may only be slow. Or its last words had no room in the line (section 6). When ear 1 goes on with it later, the rest
   is a line of its own and is `cut` too: "We do not" and "agree to this price" are no whole sentences. So are the first words of the next stream, when the
   stream before never finished its own, or when they came less than 1.5 s behind a half that went alone. When ear 1's own end still comes in time, the
-  line is not cut.
+  line is not cut. When the last words of a stream come only after the next stream's words are a line already, they wait until the line that is being
+  spoken by then is over, however it ends. Then the cut line goes (`line.gone`) and all of its words come as a new line at the same `start_ms`, before
+  the next line starts. Or the line that is being spoken is joined to them, and both come as one line at once.
+  - Ear 1 may also end a cut line with other words, or say it again after a break. Then it goes, and all of it is said anew. When our user or an
+    answer had chosen a value in the old line, the new one is `cut` too, although it is whole: he has not read these words, so nothing in them is
+    ever `clear` without a new tap.
   - Hearing it again never makes a value in it `clear`, whoever hears it: every ear gets the same half, and "Yes, we agree" may go on with "but not
     now". With one reading it ends as `not_checked`, also when both ears heard the same (`ears: 2`). Two readings are a question, as everywhere. A line
     without facts becomes `not_checked` at `line.settled`.

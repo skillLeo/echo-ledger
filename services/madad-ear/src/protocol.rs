@@ -2,8 +2,6 @@
 //! docs/research/stt-assemblyai.md R3. ElevenLabs realtime: docs/research/stt-elevenlabs.md R8. Soniox: the same stream
 //! with and without a translation.
 
-use std::collections::VecDeque;
-
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,6 +55,8 @@ pub struct HeardTranslation {
     pub text: String,
     /// Nothing more of it is expected (nor was, for a line that is in the reader's language already).
     pub whole: bool,
+    /// And it is not all: the engine left something out, or nobody knows what belongs to it.
+    pub part: bool,
 }
 
 /// One line as a stream hears it: all its words so far.
@@ -313,7 +313,7 @@ impl SonioxLines {
                 continue;
             }
             if let Some(words) = &mut self.words {
-                words.heard(token, text);
+                words.heard(token, text, now);
             }
             if token.get("is_final").and_then(Value::as_bool).unwrap_or(false) {
                 self.settled.push_str(text);
@@ -332,7 +332,7 @@ impl SonioxLines {
         let partial = format!("{}{changing}", self.settled).trim().to_string();
         let shows = !partial.is_empty() && partial != self.shown;
         if let Some(words) = &mut self.words {
-            words.tell(&mut events, shows, finished, now);
+            words.tell(&mut events, shows, finished);
         }
         if shows {
             self.shown = partial.clone();
@@ -445,9 +445,11 @@ fn whole_words<'a>(pieces: impl Iterator<Item = &'a Piece>, closed: bool) -> (Ve
 
 /// How long after its end a line's translation is waited for, in ms (docs/MADAD_CONTRACT.md 5: settled 2 s after the end).
 pub const TRANSLATION_WAIT: u64 = 1_500;
-/// A line that has nothing of its translation yet is waited for this long once the next line speaks. Later than this
-/// the engine left it out, and what comes is the next line's.
-const TRANSLATION_LATEST: u64 = 3_000;
+/// When nothing was said and nothing was translated for this long, no translation is waited for any longer
+/// (docs/MADAD_CONTRACT.md 4.2: 6 s after the end of the line).
+const TRANSLATION_LATEST: u64 = 6_000;
+/// So many lines without a sure translation of their own are kept, for their translations may still all come.
+const MOST_UNSURE: usize = 8;
 
 /// The words of `pieces`, one space between them.
 fn text_of<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> String {
@@ -561,11 +563,66 @@ struct Owed {
 }
 
 impl Owed {
-    /// Whether a translation that comes now, while the next line speaks, is still this line's.
-    fn waits(&self, now: Moment) -> bool {
-        let limit = if self.ours.is_begun() { TRANSLATION_WAIT } else { TRANSLATION_LATEST };
-        !self.whole && now.since(self.closed_at) < limit
+    /// Whether what has come can be the translation of all of it. A full stop may be missing.
+    fn is_all(&self) -> bool {
+        let ours = self.ours.translated();
+        self.said.is_empty() || translates_all(&self.said, &ours) || letters(&ours) as f64 >= translated_letters(&self.said, &ours) * 0.85
     }
+
+    /// More of its translation, if anything new came.
+    fn news(&mut self) -> Option<SttEvent> {
+        let mut translation = self.ours.so_far(self.whole);
+        translation.part = self.whole && !self.is_all();
+        (translation != self.told).then(|| {
+            self.told = translation.clone();
+            SttEvent::Translated { line: self.n, translation }
+        })
+    }
+}
+
+/// Lines that were followed by the next one before their translation was all there. Soniox says of no piece which line it
+/// translates, and it may have left one out: what comes now is the late rest of one line or the beginning of another.
+/// Nobody gets it until as many translations are there as lines, each as long as its line lets expect ([`Self::shares`]).
+/// Lines that never get that far stay without a translation of their stream, and the relay translates them.
+struct Unsure {
+    lines: Vec<Owed>,
+    /// What was translated since, settled, in the order it came.
+    came: Vec<Piece>,
+    /// Something of it still changes.
+    moves: bool,
+    /// There were too many of them: nobody finds out any more, and nothing is kept.
+    lost: bool,
+    /// When the last line closed, or the last piece came.
+    last: Moment,
+}
+
+impl Unsure {
+    /// The translation of each line, when it is sure (pure).
+    fn shares(&self) -> Option<Vec<Vec<Piece>>> {
+        let mut came = self.came.iter().peekable();
+        let mut shares = Vec::new();
+        for line in &self.lines {
+            let wanted = sentences(&line.said);
+            let own = |share: &[Piece]| text_of(line.ours.fixed.iter().filter(|piece| !piece.stays).chain(share));
+            let mut share: Vec<Piece> = Vec::new();
+            // A new word begins behind its last sentence.
+            while sentences(&own(&share)) != wanted || came.peek().is_some_and(|next| !next.word.text.starts_with(|c: char| c.is_whitespace() || c.is_alphabetic())) {
+                share.push(came.next()?.clone());
+            }
+            if wanted == 0 || !is_as_long(&line.said, &own(&share)) {
+                return None;
+            }
+            shares.push(share);
+        }
+        (!self.moves && came.next().is_none() && !shares.is_empty()).then_some(shares)
+    }
+}
+
+/// Whether `translation` is about as long as one of `said` is (pure). In 742 lines of real calls in six directions it had
+/// 0.43 to 2.15 times the letters expected.
+fn is_as_long(said: &str, translation: &str) -> bool {
+    let (ours, expected) = (letters(translation) as f64, translated_letters(said, translation));
+    ours >= expected * 0.4 && ours <= expected * 2.2
 }
 
 /// The marks that end a sentence, in the languages of a call.
@@ -609,11 +666,11 @@ pub fn translated_letters(said: &str, translation: &str) -> f64 {
 /// Whether `translation` can be the translation of all of `said` (pure). Soniox says of no token which line it belongs
 /// to, so this decides whose the next one is. As many sentences ended, and it is not far too short ("Okay." alone is not
 /// all of a long line). Or fewer ended and it is as long as all of it: a translator joins two sentences now and then, but
-/// the first of two is not both.
+/// the first of two is not both. A line without a mark, broken off, has only its length.
 pub fn translates_all(said: &str, translation: &str) -> bool {
     let (wanted, ended) = (sentences(said), sentences(translation));
     let (ours, expected) = (letters(translation) as f64, translated_letters(said, translation));
-    !translation.is_empty() && (wanted == 0 || (ended >= wanted && ours >= expected * 0.2) || (ended > 0 && ours >= expected * 0.85))
+    !translation.is_empty() && ((wanted == 0 && ours >= expected * 0.4) || (wanted > 0 && ended >= wanted && ours >= expected * 0.2) || (ended > 0 && ours >= expected * 0.85))
 }
 
 /// The words behind [`SonioxLines`]' captions, told as [`SttEvent::Line`] and [`SttEvent::Translated`].
@@ -631,13 +688,17 @@ struct LineWords {
     told: HeardLine,
     /// An answer after it said the same, and that was told too.
     again: bool,
-    /// Closed lines whose translation may still come, the oldest first; the newest closed line is always among them.
-    owed: VecDeque<Owed>,
+    /// The newest closed line. Until the next one speaks, a translation is this one's.
+    owed: Option<Owed>,
+    /// The lines whose translations nobody can tell apart. While there are some, no line gets any.
+    unsure: Option<Unsure>,
+    /// Lines that get nothing more, to be told.
+    given_up: Vec<Owed>,
 }
 
 impl std::fmt::Debug for LineWords {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "LineWords({} closed, {} owed)", self.closed, self.owed.len())
+        write!(f, "LineWords({} closed, {} unsure)", self.closed, self.unsure.as_ref().map_or(0, |unsure| unsure.lines.len()))
     }
 }
 
@@ -646,12 +707,36 @@ impl LineWords {
     fn next_reply(&mut self) {
         self.moving.clear();
         self.ours.moving.clear();
-        for line in &mut self.owed {
+        if let Some(line) = &mut self.owed {
             line.ours.moving.clear();
+        }
+        if let Some(unsure) = &mut self.unsure {
+            unsure.moves = false;
         }
     }
 
-    fn heard(&mut self, token: &Value, text: &str) {
+    /// Something of the line now was heard.
+    fn speaks(&self) -> bool {
+        !(self.fixed.is_empty() && self.moving.is_empty() && self.told.words.is_empty())
+    }
+
+    /// The next line begins: is the translation of the one before all there?
+    fn begins(&mut self, now: Moment) {
+        if self.unsure.as_ref().is_some_and(|unsure| now.since(unsure.last) >= TRANSLATION_LATEST) {
+            self.given_up.extend(self.unsure.take().into_iter().flat_map(|unsure| unsure.lines));
+        }
+        let Some(before) = self.owed.take() else { return };
+        if before.whole || now.since(before.closed_at) >= TRANSLATION_LATEST {
+            self.given_up.push(before);
+        } else {
+            self.unsure = Some(Unsure { last: before.closed_at, lines: vec![before], came: Vec::new(), moves: false, lost: false });
+        }
+    }
+
+    fn heard(&mut self, token: &Value, text: &str, now: Moment) {
+        if !self.speaks() {
+            self.begins(now);
+        }
         if let Some(status) = token.get("translation_status").and_then(Value::as_str) {
             self.translates = true;
             self.wanted |= status == "original";
@@ -674,30 +759,25 @@ impl LineWords {
     }
 
     /// A piece of a translation, to the line it translates. Soniox sends it after the words it translates, sometimes only
-    /// once the line is closed: until the next line speaks it is the closed line's, and after that the oldest line's that
-    /// still waits for some of its own.
+    /// once the line is closed: until the next line speaks it is the closed line's. When that one was not all translated by
+    /// then, nobody can say whose it is ([`Unsure`]).
     fn translated(&mut self, token: &Value, text: &str, now: Moment) {
         self.translates = true;
-        let speaks = !(self.fixed.is_empty() && self.moving.is_empty());
-        let waiting = self.owed.iter().position(|line| line.waits(now));
-        let to = waiting.or_else(|| if speaks { None } else { self.owed.len().checked_sub(1) });
-        match to {
-            Some(at) => {
-                // The translations come in the order of the lines.
-                for line in self.owed.iter_mut().take(at) {
-                    line.whole = true;
-                }
-                let line = &mut self.owed[at];
-                line.ours.push(Piece::new(token, text, usize::MAX));
-                line.whole = !line.ours.still_moves() && translates_all(&line.said, &line.ours.translated());
+        let speaks = self.speaks();
+        if let Some(unsure) = &mut self.unsure {
+            let piece = Piece::new(token, text, usize::MAX);
+            unsure.last = now;
+            match piece.fixed {
+                _ if unsure.lost => {}
+                true => unsure.came.push(piece),
+                false => unsure.moves = true,
             }
-            None => {
-                let after = whole_words(self.fixed.iter().chain(&self.moving), true).0.len();
-                self.ours.push(Piece::new(token, text, after));
-                for line in &mut self.owed {
-                    line.whole = true;
-                }
-            }
+        } else if let (Some(line), false) = (&mut self.owed, speaks) {
+            line.ours.push(Piece::new(token, text, usize::MAX));
+            line.whole = !line.ours.still_moves() && translates_all(&line.said, &line.ours.translated());
+        } else {
+            let after = whole_words(self.fixed.iter().chain(&self.moving), true).0.len();
+            self.ours.push(Piece::new(token, text, after));
         }
     }
 
@@ -734,26 +814,57 @@ impl LineWords {
             return None;
         }
         self.closed += 1;
-        if let Some(translation) = &line.translation {
-            self.owed.push_back(Owed { n: line.n, said, closed_at: now, ours, whole, told: translation.clone() });
+        let Some(translation) = &line.translation else { return Some(line) };
+        let owed = Owed { n: line.n, said, closed_at: now, ours, whole, told: translation.clone() };
+        match &mut self.unsure {
+            // Words in the reader's language need no translation, so none of those that come is theirs.
+            Some(unsure) => {
+                unsure.last = now;
+                if !whole {
+                    unsure.lines.push(owed);
+                }
+            }
+            None => self.owed = Some(owed),
         }
         Some(line)
     }
 
-    /// What this reply changed: more of a closed line's translation, then the line now (its caption `shows`, or not).
-    fn tell(&mut self, events: &mut Vec<SttEvent>, shows: bool, finished: bool, now: Moment) {
-        let speaks = !(self.fixed.is_empty() && self.moving.is_empty());
-        for line in &mut self.owed {
-            // The last reply holds everything there will be.
-            line.whole |= finished || (speaks && now.since(line.closed_at) >= TRANSLATION_LATEST);
-            let translation = line.ours.so_far(line.whole);
-            if translation != line.told {
-                line.told = translation.clone();
-                events.push(SttEvent::Translated { line: line.n, translation });
+    /// All that was said is closed: each unsure line gets its translation if that is sure now.
+    fn share_out(&mut self) {
+        let Some(unsure) = &mut self.unsure else { return };
+        if let Some(shares) = unsure.shares() {
+            for (line, share) in unsure.lines.iter_mut().zip(shares) {
+                line.ours.fixed.extend(share);
+                line.whole = true;
             }
+            // Until somebody speaks again, what still comes is the last one's.
+            self.owed = unsure.lines.pop();
+            self.given_up.append(&mut unsure.lines);
+            self.unsure = None;
+        } else if unsure.lost || unsure.lines.len() > MOST_UNSURE {
+            unsure.lost = true;
+            unsure.came.clear();
+            self.given_up.append(&mut unsure.lines);
         }
-        while self.owed.len() > 1 && self.owed.front().is_some_and(|line| line.whole) {
-            self.owed.pop_front();
+    }
+
+    /// What this reply changed: more of a closed line's translation, then the line now (its caption `shows`, or not).
+    fn tell(&mut self, events: &mut Vec<SttEvent>, shows: bool, finished: bool) {
+        let speaks = !(self.fixed.is_empty() && self.moving.is_empty());
+        if !self.speaks() {
+            self.share_out();
+        }
+        // The last reply holds everything there will be.
+        if finished {
+            self.given_up.extend(self.unsure.take().into_iter().flat_map(|unsure| unsure.lines));
+        }
+        for mut line in self.given_up.drain(..) {
+            line.whole = true;
+            events.extend(line.news());
+        }
+        if let Some(line) = &mut self.owed {
+            line.whole |= finished;
+            events.extend(line.news());
         }
         let line = self.line(false);
         if shows || (speaks && line != self.told) {

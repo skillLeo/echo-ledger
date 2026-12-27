@@ -2,10 +2,12 @@
 //! invented call is played through the real relays, hand-over, seams and ears, with made-up engines behind them. An engine
 //! writes down the words of its own language; of any other it only hears that somebody spoke.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use desktop_lib::audio::types::Channel;
+use desktop_lib::error::AppError;
 use desktop_lib::madad::languages::{Around, By, Changes, No, Pair, Since};
 use desktop_lib::madad::recorded::{Recorded, changed};
 use desktop_lib::madad::speaks::Watch;
@@ -13,7 +15,7 @@ use desktop_lib::net::api::EarSide;
 use desktop_lib::stt::caption_event;
 use desktop_lib::stt::captions::Heard;
 use desktop_lib::stt::handover::{Chain, NowTiming, Opener, Outcome, Run, Socket, Timeline, hand_over, hand_over_now, relay};
-use desktop_lib::stt::heard::{Became, Ears, Languages, Recording, Told};
+use desktop_lib::stt::heard::{ASK_SOON, Became, Ears, Languages, Recording, Told, with_patience};
 use desktop_lib::stt::one_stream::HandoverTiming;
 use desktop_lib::stt::protocol::SttEvent;
 use desktop_lib::stt::seam::{Said, Words};
@@ -79,6 +81,29 @@ struct Engine {
     breaks: bool,
 }
 
+/// Who gives a call its translated streams (docs/MADAD_API.md, `ear1`): a side gets one beside the one it has, and the next one
+/// only when the app has reported that the one before has ended.
+struct Server {
+    /// How long after its end the report of a stream is there.
+    reports_after: Duration,
+    /// Those that still run as far as it has heard.
+    running: Mutex<usize>,
+    /// How often it said no.
+    refused: Mutex<usize>,
+}
+
+impl Server {
+    fn asked(&self) -> Result<(), AppError> {
+        let mut running = lock(&self.running);
+        if *running > 1 {
+            *lock(&self.refused) += 1;
+            return Err(AppError::Server { status: 503, message: "No room.".into(), code: Some("translation_unavailable".into()), retry_after_secs: Some(30) });
+        }
+        *running += 1;
+        Ok(())
+    }
+}
+
 /// The call: what the engines hear and say, and its record.
 struct Call {
     script: Script,
@@ -103,6 +128,10 @@ struct Call {
     since: Mutex<Vec<Option<u64>>>,
     /// Who said each of them.
     by: Mutex<Vec<By>>,
+    /// Without one, every stream that is asked for is given.
+    server: Mutex<Option<Arc<Server>>>,
+    /// Of each run after the first one: whether it translates.
+    translates: Mutex<Vec<bool>>,
     /// Hears which language they speak. Then each line says its own and how sure the engine was, as the real one's lines do.
     watch: Arc<OnceLock<Arc<Watch>>>,
 }
@@ -133,7 +162,7 @@ impl Call {
         let heard = recording.clone();
         chain.seams.keep_with(Arc::new(move |channel: Channel, words: Words| heard.kept(channel, &words, &Heard::Kept)));
         let recorded = Recorded { recording: CALL.into(), paused: false, elapsed_ms: 0, captions: Captions::On, app: None, reads: "en".into(), speaks: Some("en".into()), with: None, keeps_nothing: false };
-        let call = Self { script, recording, chain, runs: Mutex::default(), got: Mutex::default(), door, began, recorded: Mutex::new(recorded), next: Mutex::default(), most: Mutex::new(0), open_now: Mutex::default(), since: Mutex::default(), by: Mutex::default(), watch };
+        let call = Self { script, recording, chain, runs: Mutex::default(), got: Mutex::default(), door, began, recorded: Mutex::new(recorded), next: Mutex::default(), most: Mutex::new(0), open_now: Mutex::default(), since: Mutex::default(), by: Mutex::default(), server: Mutex::default(), translates: Mutex::default(), watch };
         (Arc::new(call), record)
     }
 
@@ -144,6 +173,7 @@ impl Call {
         let (socket, sound, stop) = Socket::new(Channel::System, Some(grant), Timeline::new(0, Instant::now()));
         let make = if first { Run::first } else { Run::next };
         let run = make(self.chain.clone(), vec![socket], "made up".into(), Instant::now());
+        run.translates.store(true, Ordering::SeqCst);
         {
             let (now, most) = &mut *lock(&self.open_now);
             *now += 1;
@@ -205,6 +235,11 @@ impl Call {
         run.socket_ended();
         run.chain.seams.ended(Channel::System, run.serial);
         ear.ended(false);
+        let server = lock(&self.server).clone().filter(|_| run.translates.load(Ordering::SeqCst));
+        if let Some(server) = server {
+            tokio::time::sleep(server.reports_after).await;
+            *lock(&server.running) -= 1;
+        }
     }
 
     /// `begins`: where the first word of the sentence lies in the sound of this engine. The real ones tell it with their words.
@@ -233,8 +268,19 @@ struct Opens(Arc<Call>);
 impl Opener for Opens {
     fn open_next(&self, _: &Arc<Run>) -> BoxFuture<'static, Result<Arc<Run>, String>> {
         let next = lock(&self.0.next).pop().expect("no more runs are asked for than there are engines");
-        let run = next.map(|engine| self.0.open(false, engine)).map_err(str::to_string);
-        Box::pin(std::future::ready(run))
+        let call = self.0.clone();
+        Box::pin(async move {
+            let server = lock(&call.server).clone();
+            // As the app (`RunSpec::translated_grants`): without a translated stream the call has ordinary captions.
+            let is_translated = match server {
+                Some(server) => with_patience(&QUICK_AGAIN, || std::future::ready(Some(server.asked()))).await.is_some_and(|answer| answer.is_ok()),
+                None => true,
+            };
+            let run = next.map(|engine| call.open(false, engine)).map_err(str::to_string)?;
+            run.translates.store(is_translated, Ordering::SeqCst);
+            lock(&call.translates).push(is_translated);
+            Ok(run)
+        })
     }
 
     fn list(&self, _: &Run, next: &Arc<Run>) -> bool {
@@ -252,6 +298,9 @@ impl Opener for Opens {
 
 /// Times a test can wait for.
 const QUICK: NowTiming = NowTiming { start: Duration::from_millis(700), pause: Duration::from_millis(1_500), last_words: Duration::from_secs(2) };
+
+/// It asks again so soon, as [`ASK_SOON`] does within [`NowTiming::LANGUAGE`].
+const QUICK_AGAIN: [Duration; 3] = [Duration::from_millis(60), Duration::from_millis(90), Duration::from_millis(120)];
 
 struct App(Arc<Call>);
 
@@ -299,6 +348,8 @@ struct Shown {
     /// Each other language of the other side than [`AT_FIRST`], and how many lines there were when it changed.
     theirs: Vec<(String, usize)>,
     gone: usize,
+    /// The names of the lines that went away.
+    away: Vec<Value>,
 }
 
 impl Shown {
@@ -327,7 +378,10 @@ impl Shown {
         for out in outs {
             let Out::Send(message) = out else { continue };
             let message: Value = serde_json::from_str(&message.json).unwrap();
-            self.gone += usize::from(message["type"] == "line.gone");
+            if message["type"] == "line.gone" {
+                self.gone += 1;
+                self.away.push(message["data"]["line_id"].clone());
+            }
             if let Some(lang) = message["data"]["sides"]["them"]["lang"].as_str()
                 && self.theirs.last().map_or(AT_FIRST, |(last, _)| last) != lang
             {
@@ -343,8 +397,19 @@ impl Shown {
     }
 
     fn texts(&self) -> Vec<&str> {
-        self.lines.iter().map(|line| line["heard"]["text"].as_str().or_else(|| line["shown"]["text"].as_str()).unwrap_or_default()).collect()
+        self.lines.iter().map(text_in).collect()
     }
+
+    /// The lines that stand in the end, in the order they were said, as every reader puts them.
+    fn as_said(&self) -> Vec<&str> {
+        let mut lines: Vec<&Value> = self.lines.iter().filter(|line| !self.away.contains(&line["id"])).collect();
+        lines.sort_by_key(|line| line["start_ms"].as_u64());
+        lines.into_iter().map(text_in).collect()
+    }
+}
+
+fn text_in(line: &Value) -> &str {
+    line["heard"]["text"].as_str().or_else(|| line["shown"]["text"].as_str()).unwrap_or_default()
 }
 
 /// The sound of `script` goes to the first run, in real time; `then` is told of every word before it is said.
@@ -592,7 +657,13 @@ const NEXT: Engine = Engine { lang: ANY, begins: Some(Duration::from_millis(60))
 /// The languages in `presses` are picked in the call `script`, each at its word, and `first` hears it at first. The call, what
 /// became of each press, and what the window shows.
 async fn pressed_in(script: Script, first: Engine, presses: &[(usize, &'static str)]) -> (Arc<Call>, Vec<Result<(), No>>, Shown) {
+    pressed_with(None, script, first, presses).await
+}
+
+/// The same, and `server` gives the streams.
+async fn pressed_with(server: Option<Server>, script: Script, first: Engine, presses: &[(usize, &'static str)]) -> (Arc<Call>, Vec<Result<(), No>>, Shown) {
     let (call, record) = Call::new(script);
+    *lock(&call.server) = server.map(Arc::new);
     *lock(&call.next) = vec![Ok(NEXT); presses.len()];
     let changes = Changes::new(Arc::new(App(call.clone())));
     let mut pressed = Vec::new();
@@ -608,6 +679,82 @@ async fn pressed_in(script: Script, first: Engine, presses: &[(usize, &'static s
         became.push(pressed.await.unwrap());
     }
     (call, became, Shown::of(record))
+}
+
+/// The second one asks for its stream at the moment the first ear has ended, and the server hears of that end a little later. When it
+/// hears nothing of it, the call goes on with ordinary captions, and nobody asks for ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_languages_picked_quickly_keep_the_translation_though_the_first_ear_s_report_is_on_its_way() {
+    for (reports_after, translates, refused) in [(Duration::ZERO, [true, true], 0..=1), (Duration::from_millis(150), [true, true], 1..=3), (Duration::from_secs(30), [true, false], 4..=4)] {
+        let server = Server { reports_after, running: Mutex::new(1), refused: Mutex::default() };
+        let (call, became, shown) = pressed_with(Some(server), LONG, FIRST, &[(5, "ar"), (6, "ur")]).await;
+        assert_eq!(became, [Ok(()), Ok(())], "reports after {reports_after:?}");
+        assert_eq!(*lock(&call.translates), translates, "reports after {reports_after:?}");
+        let server = lock(&call.server).clone().unwrap();
+        assert!(refused.contains(&*lock(&server.refused)), "reports after {reports_after:?}: {} times no", lock(&server.refused));
+        assert_eq!((lock(&call.open_now).1, *lock(&call.most)), (2, 2), "never a third ear beside the two");
+        assert_each_word_once(&call);
+        assert_eq!(shown.as_said(), sentences(LONG));
+    }
+}
+
+#[test]
+fn a_change_has_time_for_every_try_and_for_its_ear_to_open() {
+    // Each answer may take half a second, and an ear opens in less than three.
+    let asked = ASK_SOON.iter().sum::<Duration>() + Duration::from_millis(500) * (ASK_SOON.len() as u32 + 1);
+    assert!(asked + Duration::from_secs(3) < NowTiming::LANGUAGE.start, "{asked:?}");
+}
+
+#[tokio::test]
+async fn only_a_server_without_room_is_asked_again_and_only_a_few_times() {
+    let no = |status: u16, code: &str, retry_after_secs: Option<u64>| Some(Err(AppError::Server { status, message: "No.".into(), code: Some(code.into()), retry_after_secs }));
+    // What it answers, the last one again and again; how often it is asked, and whether a stream came.
+    let full = || no(503, "translation_unavailable", Some(30));
+    type Answer = Option<Result<(), AppError>>;
+    let rows: Vec<(&str, Vec<Answer>, usize, Option<bool>)> = vec![
+        ("at once", vec![Some(Ok(()))], 1, Some(true)),
+        ("the second time", vec![full(), Some(Ok(()))], 2, Some(true)),
+        ("the last time", vec![full(), full(), full(), Some(Ok(()))], 4, Some(true)),
+        ("never", vec![full()], 4, Some(false)),
+        ("too many streams in a quarter of an hour", vec![no(503, "translation_unavailable", Some(835))], 1, Some(false)),
+        ("not in the plan", vec![no(403, "feature_locked", None)], 1, Some(false)),
+        ("switched off", vec![full(), no(403, "turned_off", None)], 2, Some(false)),
+        ("no answer in time", vec![full(), None], 2, None),
+        ("no connection", vec![Some(Err(AppError::msg("no answer")))], 1, Some(false)),
+    ];
+    for (name, answers, asked, came) in rows {
+        let (answers, count, began) = (Mutex::new(answers), Mutex::new(0), Instant::now());
+        let answer = with_patience(&QUICK_AGAIN, || {
+            *lock(&count) += 1;
+            let mut answers = lock(&answers);
+            let answer = if answers.len() > 1 { answers.remove(0) } else { answers[0].as_ref().map(|last| last.as_ref().copied().map_err(again)) };
+            std::future::ready(answer)
+        })
+        .await;
+        assert_eq!((*lock(&count), answer.map(|answer| answer.is_ok())), (asked, came), "{name}");
+        assert!(began.elapsed() >= QUICK_AGAIN[..asked - 1].iter().sum::<Duration>(), "{name}: it waits before it asks again");
+    }
+}
+
+/// The same no once more.
+fn again(no: &AppError) -> AppError {
+    match no.status() {
+        Some(status) => AppError::Server { status, message: "No.".into(), code: no.code().map(str::to_string), retry_after_secs: no.retry_after_secs() },
+        None => AppError::msg("no answer"),
+    }
+}
+
+/// The new ear's sentences go into the record two seconds after the change. The old one may end its last sentence only then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_last_sentence_that_comes_late_stands_once_at_its_place_and_cuts_no_other() {
+    // While the next sentence is spoken, and between two of them.
+    for late in [400, 850] {
+        let slow = Engine { last_words: QUICK.last_words + Duration::from_millis(late), ..FIRST };
+        let (call, became, shown) = pressed_in(LONG, slow, &[(5, "ar")]).await;
+        assert_eq!(became, [Ok(())]);
+        assert_each_word_once(&call);
+        assert_eq!(shown.as_said(), sentences(LONG), "every sentence is there, once, {late} ms late");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

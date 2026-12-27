@@ -1466,7 +1466,7 @@ mod tests {
             let mut held = percent(15, "held", [1, 1]);
             (held["tries"], held["readings"]) = (json!(0), json!([{"value": 15, "text": "fifteen percent", "ears": 1}]));
             call.line(1_000, TEXT, json!([held]));
-            call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": "أستطيع الدفع أولًا."}));
+            call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": TEXT, "text": "أستطيع الدفع أولًا."}));
             call.until(5_000);
             assert_eq!(call.newest("line.translation")["line"]["translation"]["text"], "أستطيع الدفع أولًا.");
             // The line ended at 2,000, and nobody translates the new words.

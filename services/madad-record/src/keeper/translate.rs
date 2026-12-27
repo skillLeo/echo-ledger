@@ -337,13 +337,14 @@ impl Entry {
 }
 
 impl Keeper {
-    /// The language a line of this side is translated into. `None`: both sides speak the same one, so it has one row.
-    pub(super) fn needs_translation(&self, side: Side, lang: Option<&str>) -> Option<String> {
+    /// The language a line of this side is translated into, when the side spoke `side_lang` as it began. `None`: both sides speak
+    /// the same one, so it has one row.
+    pub(super) fn needs_translation(&self, side: Side, side_lang: &str, lang: Option<&str>) -> Option<String> {
         let target = match side {
             Side::Me => &self.state.sides.them.lang,
             Side::Them | Side::Both | Side::Unknown => &self.state.sides.me.lang,
         };
-        let differs = !is_same_language(self.side_lang(side), target) || lang.is_some_and(|lang| !is_same_language(lang, target));
+        let differs = !is_same_language(side_lang, target) || lang.is_some_and(|lang| !is_same_language(lang, target));
         differs.then(|| target.clone())
     }
 
@@ -682,17 +683,25 @@ impl Keeper {
         (text, Fit { is_doubted: true, ..fit })
     }
 
-    /// Ear 1's own translation came after the end of its line. When the line was cut here, it is about all the parts together, so
-    /// it fits none of them.
+    /// Ear 1's own translation came after the end of its line. It goes under the line that has the words it was made from, and nowhere
+    /// else: a line that was cut here has only some of them.
     pub(super) fn own_translation(&mut self, own: &OwnTranslation) {
-        let heard = match self.parts(own.side, own.ear_line)[..] {
-            [i] => self.lines[i].line.heard.as_ref().map(|heard| (i, heard.text.clone())),
-            _ => None,
-        };
-        match heard {
-            Some((i, heard)) => self.finished_translation(i, &own.text, &heard, Translator::Ear1),
-            None => self.counts.late += 1,
+        if self.waits_with_its_line(own) {
+            return;
         }
+        let Some((i, heard)) = self.with_words(own.side, own.ear_line, &own.made_from) else {
+            self.counts.late += 1;
+            return;
+        };
+        if own.part && self.relay == Relay::On {
+            // A part never stands there as the whole translation. The line is finished, so somebody translates all of it.
+            let entry = &self.lines[i];
+            if entry.line.translation.as_ref().is_some_and(|translation| translation.state == TranslationState::Moving) {
+                self.ask_model(i, Entry::plain_line(&entry.line, &entry.asked).shown.text);
+            }
+            return;
+        }
+        self.finished_translation(i, &own.text, &heard, Translator::Ear1);
     }
 
     /// The answer of a model came.
@@ -924,8 +933,12 @@ impl Keeper {
         if before.text.is_empty() && before.state == TranslationState::Settled {
             return;
         }
-        let until = self.now.steady_ms + limit::TRANSLATED_AGAIN;
         let ended_at = self.ended(i);
+        let mut until = self.now.steady_ms + limit::TRANSLATED_AGAIN;
+        if before.text.is_empty() {
+            // Without a single word yet nothing of it is old: it has its time from the end of the line, and no more.
+            until = until.min(ended_at + limit::HELD);
+        }
         let can_ask = self.relay == Relay::On;
         let plain = Entry::plain_line(line, asked);
         let ready = || self.ready(&plain, &before.lang).map(|text| (text, Translator::Ear1));
@@ -1072,7 +1085,7 @@ mod tests {
     }
 
     fn own(call: &mut Call, at: u64) {
-        call.put(at, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": SECOND}));
+        call.put(at, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": TEXT, "text": SECOND}));
     }
 
     /// The settled translation: its text, and whether all of it is marked.
@@ -1249,7 +1262,7 @@ mod tests {
         let shown = json!({"text": TEXT, "from": "ear2"});
         let ear2 = json!({"ms": 900, "agrees": false});
         call.put(2_900, "settled", json!({"line_id": "them-1", "made_from": "Good morning, let us bargain.", "shown": shown, "ears": 1, "ear2": ear2, "facts": []}));
-        own(&mut call, 3_000);
+        call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": "Good morning, let us bargain.", "text": SECOND}));
         assert_eq!((call.keeper.counts().old_text, call.kinds(0).contains(&"line.translation")), (1, false));
     }
 
@@ -1259,7 +1272,7 @@ mod tests {
     fn translated(text: &str, facts: Value, own: &str) -> Call {
         let mut call = Call::new();
         call.line(1_000, text, facts);
-        call.put(2_950, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": own}));
+        call.put(2_950, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": text, "text": own}));
         let line = &call.sent.last().expect("a message")["data"]["line"];
         assert_eq!((&line["translation"]["text"], &line["translation"]["state"], line["translation"].get("doubt")), (&json!(own), &json!("settled"), None));
         call
@@ -1348,6 +1361,21 @@ mod tests {
         assert_eq!((&translation["state"], job), (&json!("moving"), Some((words.to_string(), true))));
         let (translation, _) = say(4_300, right, true);
         assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(right), &json!("settled"), None));
+    }
+
+    /// A fact is corrected when the line has no translation yet. That is no new wait: 6.0 s after its end the line has one, or none.
+    #[test]
+    fn a_line_without_a_translation_waits_no_longer_because_a_fact_of_it_changed() {
+        for (at, settled) in [(3_500, 6_450), (5_200, 7_950), (6_500, 7_950)] {
+            let mut call = Call::new();
+            call.line(1_000, GLASS, json!([amount(5_000, "checking")]));
+            news(&mut call, at, GLASS, Some("9,000 riyals"), &amount(9_000, "clear"));
+            assert_eq!(now(&call)["translation"]["state"], "moving", "{at}");
+            call.until(settled - 1);
+            assert_eq!(now(&call)["translation"]["state"], "moving", "{at}");
+            call.until(7_950);
+            assert_eq!(now(&call)["translation"]["state"], "settled", "{at}");
+        }
     }
 
     const GLASS: &str = "The glass costs 5,000 riyals.";
