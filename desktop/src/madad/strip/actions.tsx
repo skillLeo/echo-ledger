@@ -27,6 +27,12 @@ export interface StripActions {
   /** What was said in the last minute, in a few points. */
   onMissed: (() => void) | null;
 }
+
+/** Whether the button "Help me answer" is there. It wants any good answer to their newest line, and 1 of 15 came (27 December 2026): after
+ *  the other presses nothing happened. The relay has the same switch (HELP_ME, services/assist-relay/src/checks/run.rs). The sentences at
+ *  cards, "What did I miss?" and what our user writes do not go by it. */
+export const HELP_ME: boolean = false;
+
 export const NO_ACTIONS: StripActions = { onNotImportant: null, onWrong: null, onPick: null, onDay: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null, onMissed: null };
 
 /** When nothing answers a press for so long, it can be pressed again. */

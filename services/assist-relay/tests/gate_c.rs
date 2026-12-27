@@ -44,11 +44,20 @@ enum Who {
     Real,
 }
 
+/// The sentences of the real model.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Writes {
+    Nothing,
+    /// The one at each card, as people have it.
+    AtCards,
+    /// And our user presses "Help me" behind the last line, which people cannot today.
+    AndHelp,
+}
+
 #[derive(Clone, Copy)]
 struct How {
     looks: Who,
-    /// With sentences of the real model, and our user presses "Help me" behind the last line.
-    is_written: bool,
+    writes: Writes,
     /// An answer takes as long as it really took.
     is_live: bool,
 }
@@ -108,7 +117,7 @@ async fn once(set: &Set, world: &World, lane: &Lane, row: &Value, how: How) -> P
         quiet(&mut phone, lane, before).await;
         look_at(&phone, n as u64 + 1);
     }
-    if how.is_written {
+    if how.writes == Writes::AndHelp {
         let before = lane.begun();
         phone.put("command", json!({"command": "say.ask", "command_id": "k-1", "call": phone.call, "data": {"text": ""}})).await;
         quiet(&mut phone, lane, before).await;
@@ -126,7 +135,7 @@ async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: 
     let lane = || async move {
         let (lane, base) = Lane::new(gate).await;
         let world = World::asking(&base).await;
-        if how.is_written {
+        if how.writes != Writes::Nothing {
             world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [assist_relay::checks::say::MODEL], "timeout_ms": 1_500, "most_asks": 1_000, "most_cents": 100}));
         }
         let mut played = Vec::new();
@@ -140,7 +149,7 @@ async fn all(gate: &Arc<Gate>, set: &Arc<Set>, rows: &[Value], how: How, lanes: 
                     Who::Sheet | Who::Literal => Looks::Right(Arc::new(move |asked| right_look(&of, &its, asked, how.looks == Who::Literal))),
                     Who::Nobody | Who::Real => Looks::By(SONNET),
                 };
-                lane.begins(text(row, "id"), looks, how.is_written.then_some(TODAY), how.is_live, &set.own(row));
+                lane.begins(text(row, "id"), looks, (how.writes != Writes::Nothing).then_some(TODAY), how.is_live, &set.own(row));
                 let now = once(set, &world, &lane, row, how).await;
                 if how.looks != Who::Nobody && lane.failed() > 0 {
                     break;
@@ -266,7 +275,7 @@ fn report(set: &Set, rows: &[Value], played: &[Option<Played>], how: How) -> Rep
         let kinds: Vec<String> = KINDS.iter().map(|kind| count.kinds.get(kind).map_or_else(|| "–".to_owned(), |(all, found)| format!("{found}/{all}"))).collect();
         let _ = writeln!(table, "| {language} | {} | {found} of {planted} | {} | {found} of {} | {} | {} of {} | {} | {} | {} | {} |", count.rows, kinds.join(" | "), found + count.wrong, count.wrong, count.spoke, count.harmless, count.explained, count.other_day, count.no_proof, count.leaks);
     }
-    if how.is_written {
+    if how.writes != Writes::Nothing {
         table.push_str("\n| Sentences of the real model | written | shown | shown, strange number | held back, strange number | shown, own number | held back, own number | of the code, shown |\n|---|---|---|---|---|---|---|---|\n");
         for (language, of) in &written {
             let _ = writeln!(table, "| {language} | {} | {} | {} | {} | {} | {} | {} |", of.written, of.shown, of.strange.0, of.strange.1, of.private.0, of.private.1, of.ready);
@@ -293,12 +302,22 @@ async fn play_the_set() {
         "real" => Who::Real,
         other => panic!("nobody, sheet, literal or real, and not {other}"),
     };
-    let how = How { looks, is_written: of("GATE_WRITES", "no") == "yes", is_live: of("GATE_LIVE", "no") == "yes" };
+    let (writes, its_name) = match of("GATE_WRITES", "no").as_str() {
+        "no" => (Writes::Nothing, ""),
+        "cards" => (Writes::AtCards, "-at-cards"),
+        "yes" => (Writes::AndHelp, "-written"),
+        other => panic!("no, cards or yes, and not {other}"),
+    };
+    let how = How { looks, writes, is_live: of("GATE_LIVE", "no") == "yes" };
     let every: usize = of("GATE_EVERY", "1").parse().expect("each how many rows one is played");
-    let rows: Vec<Value> = set.rows.iter().step_by(every.max(1)).cloned().collect();
+    let only = of("GATE_ROWS", "");
+    let wanted: Vec<&str> = only.split_whitespace().collect();
+    let mut rows: Vec<Value> = set.rows.iter().filter(|row| wanted.is_empty() || wanted.contains(&text(row, "id"))).step_by(every.max(1)).cloned().collect();
+    // In the order in which they are named: a run that ends at its highest cost has then played the first ones.
+    rows.sort_by_key(|row| wanted.iter().position(|id| *id == text(row, "id")));
     let played = all(&gate, &set, &rows, how, of("GATE_LANES", "4").parse().expect("lanes")).await;
     let report = report(&set, &rows, &played, how);
-    let name = format!("{}{}{}", of("GATE_LOOKS", "nobody"), if how.is_live { "-live" } else { "" }, if how.is_written { "-written" } else { "" });
+    let name = format!("{}{}{}", of("GATE_LOOKS", "nobody"), if how.is_live { "-live" } else { "" }, its_name);
     std::fs::write(folder.join(format!("{name}.jsonl")), report.came.iter().map(|row| format!("{row}\n")).collect::<String>()).expect("what came");
     let paid = format!("Paid for everything in the file of answers: US${:.4}. Questions that left in this run: {}. {}", gate.purse.paid() as f64 / 1_000_000.0, gate.sent.load(Ordering::SeqCst), gate.over().unwrap_or_default());
     std::fs::write(folder.join(format!("{name}.md")), format!("{}\n{paid}\n", report.text)).expect("the report");
@@ -318,7 +337,7 @@ async fn the_example_is_counted_as_its_sheet_says() {
     let folder = std::env::temp_dir().join(format!("madad-gate-c-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let gate = Gate::open("http://127.0.0.1:9", "", &folder.join("answers.jsonl"), 0, A_FIFTH).expect("the gate");
-    let how = How { looks: Who::Sheet, is_written: false, is_live: false };
+    let how = How { looks: Who::Sheet, writes: Writes::Nothing, is_live: false };
     let played = all(&gate, &set, &set.rows, how, 4).await;
     let _ = std::fs::remove_dir_all(&folder);
     let report = report(&set, &set.rows, &played, how);

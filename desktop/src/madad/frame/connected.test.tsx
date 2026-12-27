@@ -253,10 +253,11 @@ describe("the strip in the call", () => {
     if (first.type !== "call.state") throw new Error("a call says first how it stands");
     let seq = 0;
     const state = (call: string, more: object = {}) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", ...more } }]);
-    const field = () => screen.queryByRole("textbox", { name: /^Write in Arabic/ });
+    const field = () => screen.queryByRole<HTMLInputElement>("textbox", { name: /^Write in Arabic/ });
     await state("c_used");
     await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_used", seq: ++seq }]);
-    press("Help me answer");
+    fireEvent.change(field()!, { target: { value: "When can they start?" } });
+    fireEvent.submit(field()!.form!);
     await state("c_used", { sentences: "off", sentences_why: "used_up" });
     expect(cards().textContent).toContain("Suggested answers are used up for this call. Captions and checks go on.");
     expect([field(), screen.queryByRole("button", { name: "Help me answer" })]).toEqual([null, null]);
@@ -311,7 +312,10 @@ describe("the strip in the call", () => {
     // Help is asked for once somebody said something in the new call.
     await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_half_b", seq: ++seq }]);
     fireEvent.submit(field().form!);
-    expect(asked()).toMatchObject({ call: "c_half_b", data: { text: "" } });
+    expect(asked()).toBeUndefined();
+    write("What about the pages?");
+    fireEvent.submit(field().form!);
+    expect(asked()).toMatchObject({ call: "c_half_b", data: { text: "What about the pages?" } });
   });
 
   // D-25 of the security demands: every kind of window, every choice of the person, with and without a refused flag.

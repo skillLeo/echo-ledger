@@ -45,8 +45,12 @@ impl Set {
         Set { table, topics: all["topics"].clone(), files: all["files"].clone(), rows }
     }
 
+    /// The file of this talk. Its person is a contact, as the server marks one: the set was written without that mark.
     pub fn pack(&self, row: &Value) -> Value {
-        self.table.pack(text(row, "file"))
+        let mut pack = self.table.pack(text(row, "file"));
+        let person = pack["names"].as_array_mut().into_iter().flatten().find(|name| name["kind"] == "person");
+        person.expect("a person in the file")["contact"] = json!(true);
+        pack
     }
 
     /// Who is on the other side of this talk, as the file writes the name in the language they speak.

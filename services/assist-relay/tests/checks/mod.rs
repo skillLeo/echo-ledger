@@ -188,12 +188,17 @@ pub fn switches() -> Value {
 
 impl World {
     pub async fn with(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
+        World::knowing(knows, |kit| kit.with_help_me(true)).await
+    }
+
+    /// The same with nothing switched on that people do not have today. The others answer an empty "Help me".
+    pub async fn as_people_have_it(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
         World::knowing(knows, |kit| kit).await
     }
 
     /// The same with the cards of check 4, whether the product shows them or not.
     pub async fn with_days_off(knows: impl Fn(&Value) -> Value + Send + Sync + 'static) -> World {
-        World::knowing(knows, Kit::with_days_off).await
+        World::knowing(knows, |kit| kit.with_days_off().with_help_me(true)).await
     }
 
     async fn knowing(knows: impl Fn(&Value) -> Value + Send + Sync + 'static, kit: fn(Kit) -> Kit) -> World {
@@ -204,12 +209,12 @@ impl World {
 
     /// The same with somebody else in the place of the model: this one is asked nothing.
     pub async fn asking(model_at: &str) -> World {
-        World::at(model_at, Model::nobody(), |kit| kit).await
+        World::at(model_at, Model::nobody(), |kit| kit.with_help_me(true)).await
     }
 
     /// [`World::asking`] with the cards of check 4, whether the product shows them or not.
     pub async fn asking_with_days_off(model_at: &str) -> World {
-        World::at(model_at, Model::nobody(), Kit::with_days_off).await
+        World::at(model_at, Model::nobody(), |kit| kit.with_days_off().with_help_me(true)).await
     }
 
     async fn at(model_at: &str, model: Arc<Model>, kit: fn(Kit) -> Kit) -> World {

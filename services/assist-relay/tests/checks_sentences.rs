@@ -194,6 +194,39 @@ async fn help_me_brings_an_answer_to_their_newest_line() {
     assert_eq!(world.model.wrote_for().len(), 1);
 }
 
+/// The button "Help me answer" is off for people, and an app that still sends its empty press gets nothing for it, in every state of the
+/// call. The card and its sentence, another one, and what our user asks for in words come as before.
+#[tokio::test]
+async fn as_people_have_it_an_empty_press_is_not_answered_and_nothing_else_changes() {
+    let world = World::as_people_have_it(|_| total_of("t-website")).await;
+    world.files.has(&checks::pack("p_james", 5_000));
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    for (id, data) in [("k-1", json!({"text": ""})), ("k-2", json!({"text": "  "})), ("k-3", json!({}))] {
+        command(&mut app, "say.ask", id, data).await;
+    }
+    assert_eq!(results(&app.stay(A_MOMENT * 4).await), []);
+    assert_eq!(world.model.wrote_for().len(), 0, "nobody is asked, and nothing is paid");
+
+    // The press takes no place: a wish that is on its way still has its sentence.
+    command(&mut app, "say.ask", "k-4", json!({"text": LATER})).await;
+    command(&mut app, "say.ask", "k-5", json!({"text": ""})).await;
+    assert_eq!(answers(&until(&mut app, "say", 1).await), [("k-4".to_owned(), "I’m well, thank you. And you?".to_owned())]);
+    assert_eq!(world.model.wrote_for().len(), 1);
+
+    world.sentences(|_| Some(KEEP.into()));
+    say_price(&mut app, 2, 5_600).await;
+    let came = until(&mut app, "say", 1).await;
+    let [card, say] = [of(&came, "card"), of(&came, "say")].map(|items| items.last().expect("the card and its sentence").to_owned()["item"].clone());
+    assert_eq!((&say["card_id"], say["text"].as_str()), (&card["id"], KEEP.lines().next()));
+    // Beside a card an empty press brought its ready sentence.
+    command(&mut app, "say.ask", "k-6", json!({"text": ""})).await;
+    assert_eq!(results(&app.stay(A_MOMENT * 4).await), []);
+    command(&mut app, "say.another", "k-7", json!({"id": say["id"]})).await;
+    assert_eq!(answers(&until(&mut app, "say", 1).await)[0].0, "k-7");
+}
+
 const NOT_SURE: &str = "هذه النقطة تحتاج إلى تأكيد. قل إنك ستؤكدها كتابيًا.";
 const LATER: &str = "How do I tell them that the photos will be late?";
 

@@ -574,7 +574,7 @@ describe("a question of the user", () => {
 
   it("goes out whole, or empty for any good answer", () => {
     const actions = all();
-    draw({ actions });
+    draw({ actions, helps: true });
     expect(field().maxLength).toBe(ASK_LETTERS);
     fireEvent.change(field(), { target: { value: " ماذا عن الضريبة؟ " } });
     fireEvent.submit(field().form!);
@@ -591,6 +591,50 @@ describe("a question of the user", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     rerender(strip());
     expect(field().value).toBe("VAT");
+  });
+});
+
+describe("the button for help with an answer", () => {
+  const help = (lang: WindowLang) => screen.queryByRole("button", { name: word("L.helpMe", lang) });
+  const PLACES = ["cards", "row", "stack"] as const;
+
+  it("is not there, nor its hint, and Enter without words sends nothing: words of our user still go out", () => {
+    for (const lang of LANGS) for (const as of PLACES) {
+      const actions = all();
+      draw({ lang, as, actions });
+      if (as === "row") fireEvent.click(button(word("L.whatT", lang)));
+      expect([help(lang), text().includes(word("strip.sayIdle", lang))], `${lang} ${as}`).toEqual([null, false]);
+      expect(button(word("phone.missed", lang)).getAttribute("aria-disabled")).not.toBe("true");
+      const field = screen.getByRole<HTMLInputElement>("textbox");
+      for (const said of ["", "   ", " VAT? "]) {
+        fireEvent.change(field, { target: { value: said } });
+        fireEvent.submit(field.form!);
+      }
+      expect(actions.onAsk!.mock.calls, `${lang} ${as}`).toEqual([["VAT?"]]);
+      cleanup();
+    }
+  });
+
+  it("takes nothing of a card with it, nor of the sentence to say at it", () => {
+    for (const lang of LANGS) for (const as of PLACES) for (const card of cards) {
+      const pictures = [false, true].map((helps) => {
+        draw({ lang, as, helps, actions: all(), fact: open, call: { state, card, say } });
+        // The numbers that a page gives its parts count on over the whole test.
+        const picture = document.body.innerHTML.replace(/_r_\w+_|:r\w+:/g, "");
+        cleanup();
+        return picture;
+      });
+      expect(pictures[0], `${card.title_key} ${lang} ${as}`).toContain("mdc");
+      expect(pictures[0], `${card.title_key} ${lang} ${as}`).toBe(pictures[1]);
+    }
+  });
+
+  it("comes back with its switch", () => {
+    for (const lang of LANGS) {
+      draw({ lang, actions: all(), helps: true });
+      expect([!!help(lang), text().includes(word("strip.sayIdle", lang))], lang).toEqual([true, true]);
+      cleanup();
+    }
   });
 });
 
