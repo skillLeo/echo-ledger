@@ -42,9 +42,9 @@ final class Bounds
 
     /** Before, after and within, wherever they stand and whatever is counted: "after a week", "before delivery". An Urdu پہلے alone is also "first". */
     private const SIDES = [
-        'en' => ['/\b(?:before|prior to|ahead of)\b/ui', '/\bafter\b(?!\s+that\b)|\bnot\s+later\b(?!\s+than)|\b(?:hour|day|week|month|year)s?\s+later\b/ui', '/\b(?:within|during|inside of)\b|\bin\s+(?:the\s+next\s+)?(?:\p{Nd}+|an?|one|two|three|few)\s+(?:hour|day|week|month|year)s?\b/ui'],
-        'ar' => ['/(?<!\p{L})[وف]?قبل(?:ها?|هم)?(?!\p{L})/u', '/(?<!\p{L})(?<!عن )[وف]?بعد(?:ها?|هم)?(?!\p{L})(?!\s+ذلك)/u', '/(?<!\p{L})[وف]?(?:خلال|غضون|ظرف|ضمن|أثناء)(?!\p{L})|(?<!\p{L})في\s+(?:\p{Nd}+\s+(?:ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|شهور|[أا]شهر|سن)|(?:ساعة|[أا]سبوع|شهر|سنة|يومين|ساعتين|[أا]سبوعين|شهرين|سنتين)(?!\p{L}))/u'],
-        'ur' => ['/(?<!\p{L})(?:سے|دن|گھنٹے|ہفتے|ہفتہ|مہینے|مہینہ|ماہ|سال)\s+(?:پہلے|قبل)(?!\p{L})|(?<!\p{L})پہلے\s+اور\s+بعد(?!\p{L})/u', '/(?<!\p{L})(?<!اس کے )بعد(?!\p{L})/u', '/(?<!\p{L})(?:اندر|دوران)(?!\p{L})|(?<!\p{L})(?:\p{Nd}+|ایک|دو|تین)\s+(?:گھنٹ|دن|ہفت|مہین|ماہ|سال)\p{L}*\s+میں(?!\p{L})(?!\s+\p{Nd})/u'],
+        'en' => ['/\b(?:before|prior to|ahead of)\b/ui', '/\b(?:after|afterwards?|later)\b/ui', '/\b(?:within|during|inside of)\b|\bin\s+(?:the\s+next\s+)?(?:\p{Nd}+|an?|one|two|three|few)\s+(?:hour|day|week|month|year)s?\b/ui'],
+        'ar' => ['/(?<!\p{L})[وف]?قبل(?:ها?|هم)?(?!\p{L})/u', '/(?<!\p{L})(?<!عن )[وف]?بعد(?:ها?|هم|ين)?(?!\p{L})|(?<!\p{L})لاحق/u', '/(?<!\p{L})[وف]?(?:خلال|غضون|ظرف|ضمن|أثناء)(?!\p{L})|(?<!\p{L})في\s+(?:\p{Nd}+\s+(?:ساع|يوم|[أا]يام|[أا]سبوع|[أا]سابيع|شهر|شهور|[أا]شهر|سن)|(?:ساعة|[أا]سبوع|شهر|سنة|يومين|ساعتين|[أا]سبوعين|شهرين|سنتين)(?!\p{L}))/u'],
+        'ur' => ['/(?<!\p{L})(?:سے|دن|گھنٹے|ہفتے|ہفتہ|مہینے|مہینہ|ماہ|سال)\s+(?:پہلے|قبل)(?!\p{L})|(?<!\p{L})پہلے\s+اور\s+بعد(?!\p{L})/u', '/(?<!\p{L})بعد(?!\p{L})/u', '/(?<!\p{L})(?:اندر|دوران)(?!\p{L})|(?<!\p{L})(?:\p{Nd}+|ایک|دو|تین)\s+(?:گھنٹ|دن|ہفت|مہین|ماہ|سال)\p{L}*\s+میں(?!\p{L})(?!\s+\p{Nd})/u'],
     ];
 
     private const LEAST = ['en' => '/\b(?:at least|minimum|min|more than|over(?=\s*\p{Nd})|or more|(?:start(?:s|ing)?|from) (?:from|at)(?=\s*(?:\p{L}+\s*)?\p{Nd}))(?!\p{L})/ui',

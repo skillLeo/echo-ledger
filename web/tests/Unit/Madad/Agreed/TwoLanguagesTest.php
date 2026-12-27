@@ -61,6 +61,11 @@ it('tells every meaning of a group from every other one, in all three languages'
         'by' => ['en' => 'The photos by Friday', 'ar' => 'الصور بحلول يوم الجمعة', 'ur' => 'تصاویر جمعہ تک'],
         'after' => ['en' => 'The photos after Friday', 'ar' => 'الصور بعد يوم الجمعة', 'ur' => 'تصاویر جمعہ کے بعد'],
     ]],
+    'now and later' => [[
+        'now' => ['en' => 'Pay the rest now', 'ar' => 'دفع الباقي الآن', 'ur' => 'باقی ابھی ادا کرنا'],
+        'later' => ['en' => 'Pay the rest later', 'ar' => 'دفع الباقي لاحقًا', 'ur' => 'باقی بعد میں ادا کرنا'],
+        'before' => ['en' => 'Pay the rest before delivery', 'ar' => 'دفع الباقي قبل التسليم', 'ur' => 'باقی ڈیلیوری سے پہلے ادا کرنا'],
+    ]],
     'something that happens' => [[
         'on' => ['en' => 'Payment on delivery', 'ar' => 'الدفع عند التسليم', 'ur' => 'ڈیلیوری پر ادائیگی'],
         'before' => ['en' => 'Payment before delivery', 'ar' => 'الدفع قبل التسليم', 'ur' => 'ڈیلیوری سے پہلے ادائیگی'],
@@ -153,6 +158,8 @@ it('takes these lines for the same, though a word of them can mean something els
     'a "give" that is written like two' => ['Send the logo', 'ur', 'لوگو بھیج دو'],
     'from afar' => ['Online meeting', 'ar', 'اجتماع عن بعد'],
     'later' => ['Send the files later', 'ar', 'إرسال الملفات لاحقًا'],
+    'later, as many say it' => ['Send the files later', 'ar', 'إرسال الملفات فيما بعد'],
+    'later, in Urdu' => ['Send the files later', 'ur', 'فائلیں بعد میں بھیجنا'],
     'after that' => ['Send the files afterwards', 'ar', 'إرسال الملفات بعد ذلك'],
     'before and after' => ['Before and after photos', 'ur', 'پہلے اور بعد کی تصاویر'],
     'to you, from us' => ['We will send the files', 'ur', 'آپ کو فائلیں بھیجیں گے'],
