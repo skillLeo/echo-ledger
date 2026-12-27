@@ -134,12 +134,16 @@ impl Recorder {
             Channel::Mic => self.mic_tl.cursor(),
             Channel::System => self.sys_tl.cursor(),
         };
-        self.live.attach(channel, sink, written, self.sleep_clock.read().awake_ns);
+        let awake_ns = self.sleep_clock.read().awake_ns;
+        self.live.runs(awake_ns);
+        self.live.attach(channel, sink, written, awake_ns);
     }
 
     /// Time passed with no packet from either side: the caption streams go on, in silence.
     pub fn look(&mut self) {
-        self.live.look(self.sleep_clock.read().awake_ns);
+        let awake_ns = self.sleep_clock.read().awake_ns;
+        self.live.runs(awake_ns);
+        self.live.look(awake_ns);
     }
 
     /// The person switched the voice of a side off, or on again. Whoever gets the sound beside the file gets silence as long
@@ -174,6 +178,7 @@ impl Recorder {
             return Ok(());
         }
         let now = self.sleep_clock.read();
+        self.live.runs(now.awake_ns);
         // The computer slept since this side's last packet: on a device clock that runs through sleep, its packets
         // jump by the time asleep, which is not written as silence. Only the part of the gap the computer was not
         // awake for goes: a side that was quiet (no packets, e.g. the other person silent on Windows' loopback) keeps
