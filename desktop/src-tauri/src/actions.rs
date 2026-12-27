@@ -887,9 +887,7 @@ fn mark_missing_sound(state: &crate::AppState, done: &mut crate::audio::Finished
     if holes.is_empty() || !crate::ui_flags::cached(state).is_on(crate::madad::FLAG) {
         return;
     }
-    done.markers = crate::audio::missing_sound::bookmarked(std::mem::take(&mut done.markers), &holes, |seconds| {
-        (crate::words::tr("Sound missing"), crate::words::tr_count("The computer's sound was missing for :count second|The computer's sound was missing for :count seconds", seconds as usize))
-    });
+    done.markers = crate::audio::missing_sound::bookmarked(std::mem::take(&mut done.markers), &holes, &crate::words::language());
 }
 
 /// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that recording, with no

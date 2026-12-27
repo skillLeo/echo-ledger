@@ -158,7 +158,13 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
   }
 
   const rowsOf = (line: HTMLElement) => line.querySelectorAll<HTMLElement>(".mdw-small, .mdw-big");
-  const heightOf = (el: HTMLElement) => el.getBoundingClientRect().height;
+  const heightOf = (el: Element) => el.getBoundingClientRect().height;
+  /** The height of a line with the places without sound under it (MissingSound.tsx): they come and go with it. */
+  function withMissing(line: HTMLElement): number {
+    let px = heightOf(line);
+    for (let next = line.nextElementSibling; next?.matches(".mdb-missing"); next = next.nextElementSibling) px += heightOf(next) + gap;
+    return px;
+  }
   function spotOf(el: HTMLElement, away: number): Spot {
     const { top, bottom } = el.getBoundingClientRect();
     return { top: top - away, end: bottom - away };
@@ -412,12 +418,12 @@ export function stayPut(list: Pick<LineList, "ids" | "setHeight" | "forgetHeight
     // First everything is read, then written: the page is laid out once.
     const drawn = Array.from(fresh).flatMap((id) => {
       const el = lines.get(id)?.el;
-      return el ? [{ id, el, high: heightOf(el), rows: Array.from(rowsOf(el), (row) => [row, heightOf(row)] as const) }] : [];
+      return el ? [{ id, el, high: withMissing(el), rows: Array.from(rowsOf(el), (row) => [row, heightOf(row)] as const) }] : [];
     });
     fresh.clear();
     const kept = drawn.filter(({ rows }) => rows.filter(([row, height]) => keepRow(row, height)).length > 0);
     for (const { id, high } of drawn) list.setHeight(id, high + gap);
-    for (const { id, el } of kept) list.setHeight(id, heightOf(el) + gap);
+    for (const { id, el } of kept) list.setHeight(id, withMissing(el) + gap);
     if (way) {
       // Their way counts, not the talk's: every line goes as far as they have scrolled, and not one more.
       const shifted = ({ top, end }: Spot): Spot => ({ top: top - way, end: end - way });

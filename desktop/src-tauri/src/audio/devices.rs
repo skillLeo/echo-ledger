@@ -1071,7 +1071,7 @@ mod tests {
                 host.packets += 9;
                 if let Some(counted) = &mut host.counted {
                     counted.brought_ms += 100;
-                    counted.first_ns = 1;
+                    counted.first_ns = counted.first_ns.max(1);
                     counted.clear_ms += if tap == Tap::Whole { 100 } else { 0 };
                 }
             }

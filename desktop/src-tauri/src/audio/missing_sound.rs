@@ -207,13 +207,21 @@ pub fn keep(recording: &str, hole: Missing) {
     }
 }
 
-/// The bookmarks of a recording with one more at each of its holes, in time order. What `said` gives for the length in whole
-/// seconds is its tag and its note. The person's own go first when there are too many.
-pub fn bookmarked(mut markers: Vec<MarkerDto>, holes: &[Missing], said: impl Fn(u64) -> (String, String)) -> Vec<MarkerDto> {
+/// `missing.mark`, `missing.soundOne` and `missing.sound` of tokens/words/call.json, in the languages of the call window.
+const SAID: [(&str, [&str; 3]); 3] = [
+    ("en", ["Sound missing", "The computer’s sound was missing for 1 second", "The computer’s sound was missing for {n} seconds"]),
+    ("ar", ["صوت مفقود", "غاب صوت الكمبيوتر لمدة ثانية واحدة", "غاب صوت الكمبيوتر. عدد الثواني: {n}"]),
+    ("ur", ["آواز غائب", "کمپیوٹر کی آواز 1 سیکنڈ تک غائب رہی", "کمپیوٹر کی آواز {n} سیکنڈ تک غائب رہی"]),
+];
+
+/// The bookmarks of a recording with one more at each of its holes, in time order: what it is, and its length. The person's own
+/// go first when there are too many.
+pub fn bookmarked(mut markers: Vec<MarkerDto>, holes: &[Missing], language: &str) -> Vec<MarkerDto> {
+    let (_, [tag, one, many]) = SAID.iter().find(|(of, _)| *of == language).unwrap_or(&SAID[0]);
     let room = MAX_MARKERS.saturating_sub(markers.len());
     markers.extend(holes.iter().take(room).map(|hole| {
-        let (tag, note) = said(hole.seconds());
-        MarkerDto { at_ms: hole.from_ms, tag: clean(Some(&tag), MAX_TAG_CHARS), note: clean(Some(&note), MAX_NOTE_CHARS) }
+        let note = if hole.seconds() == 1 { one.to_string() } else { many.replace("{n}", &hole.seconds().to_string()) };
+        MarkerDto { at_ms: hole.from_ms, tag: clean(Some(tag), MAX_TAG_CHARS), note: clean(Some(&note), MAX_NOTE_CHARS) }
     }));
     markers.sort_by_key(|marker| marker.at_ms);
     markers
@@ -540,13 +548,28 @@ mod tests {
     fn a_hole_is_a_bookmark_with_its_length_and_never_takes_the_place_of_one_of_the_person() {
         let mark = |at_ms: u64| MarkerDto { at_ms, tag: Some("Budget".into()), note: None };
         let holes = [Missing { from_ms: 5_000, to_ms: 13_400 }, Missing { from_ms: 90_000, to_ms: 91_499 }];
-        let said = |seconds: u64| ("Sound missing".to_string(), format!("{seconds} s"));
-        let all = bookmarked(vec![mark(1_000), mark(20_000)], &holes, said);
-        assert_eq!(all.iter().map(|m| (m.at_ms, m.note.as_deref())).collect::<Vec<_>>(), [(1_000, None), (5_000, Some("8 s")), (20_000, None), (90_000, Some("1 s"))]);
-        assert_eq!(bookmarked(vec![mark(1_000)], &[], said), [mark(1_000)]);
+        let all = bookmarked(vec![mark(1_000), mark(20_000)], &holes, "en");
+        let (eight, one) = ("The computer’s sound was missing for 8 seconds", "The computer’s sound was missing for 1 second");
+        assert_eq!(all.iter().map(|m| (m.at_ms, m.note.as_deref())).collect::<Vec<_>>(), [(1_000, None), (5_000, Some(eight)), (20_000, None), (90_000, Some(one))]);
+        assert_eq!(all[1].tag.as_deref(), Some("Sound missing"));
+        assert_eq!(bookmarked(vec![mark(1_000)], &[], "en"), [mark(1_000)]);
         let many: Vec<_> = (0..MAX_MARKERS as u64 - 1).map(mark).collect();
-        let all = bookmarked(many.clone(), &holes, said);
+        let all = bookmarked(many.clone(), &holes, "en");
         assert_eq!((all.len(), all.iter().filter(|m| m.note.is_none()).count()), (MAX_MARKERS, many.len()));
+    }
+
+    #[test]
+    fn a_bookmark_says_what_the_call_window_says_in_its_three_languages() {
+        let words: serde_json::Value = serde_json::from_str(include_str!("../../../../tokens/words/call.json")).unwrap();
+        for (language, texts) in SAID {
+            assert_eq!(["missing.mark", "missing.soundOne", "missing.sound"].map(|key| words["words"][key][language].as_str().unwrap()), texts, "{language}");
+            assert!(texts[0].chars().count() <= MAX_TAG_CHARS && texts[2].chars().count() + 8 <= MAX_NOTE_CHARS);
+            let hole = Missing { from_ms: 0, to_ms: 12_000 };
+            let said = bookmarked(Vec::new(), &[hole], language)[0].note.clone().unwrap();
+            assert!(said.contains("12") && !said.contains('{'), "{said}");
+        }
+        let hole = [Missing { from_ms: 0, to_ms: 2_000 }];
+        assert_eq!(bookmarked(Vec::new(), &hole, "fr"), bookmarked(Vec::new(), &hole, "en"));
     }
 
     #[test]
