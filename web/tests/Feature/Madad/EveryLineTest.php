@@ -68,6 +68,7 @@ it('ships off, and with OpenAI shut twice', function (): void {
     $shipped = require config_path('madad.php');
 
     expect($shipped['MX-59']['translates'])->toBe('soniox')
+        ->and([$shipped['MX-59']['timeout_ms'], $shipped['MX-59']['most_cents'], $shipped['MX-59']['question']])->toBe([2000, 20, null])
         ->and($shipped['MX-59']['models']['gpt-6-luna']['privacy_page'])->toBeFalse()
         ->and($shipped['MA-04d']['engines_not_allowed'])->toContain('openai');
 });
@@ -81,15 +82,69 @@ it('gives the relay the named model with its limits, and the ticket the right', 
         ->and(($this->rights)())->toContain('translate', 'every_line');
 });
 
-it('takes a model of another company by its name, once the relay has a way to it', function (): void {
+it('takes a model of another company by its name, when the relay has a way to it', function (): void {
     $before = [($this->asks)(), ($this->rights)()];
     everyLineBy('claude-sonnet-5-6');
-    expect(($this->asks)())->toBe($before[0])->and(($this->rights)())->toBe($before[1]);
-
-    config(['madad.MA-04d.rights.every_line.engines' => ['openai', 'anthropic']]);
-    expect(($this->asks)()['every_line']['models'])->toBe(['claude-sonnet-5-6'])->and(($this->rights)())->toContain('every_line')
+    // Slower and dearer than the first one: how long a line waits and what a call may cost are settings too.
+    config(['madad.MX-59.timeout_ms' => 2600, 'madad.MX-59.most_cents' => 120]);
+    expect(($this->asks)())->toBe([...$before[0], 'every_line' => ['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 2600, 'most_asks' => 3000, 'most_cents' => 120]])
+        ->and(($this->rights)())->toContain('every_line')
         ->and(app(Engines::class)->ids())->not->toContain('gpt-6-luna');
+
+    config(['madad.MA-04d.rights.every_line.engines' => ['openai']]);
+    expect(($this->asks)())->toBe($before[0])->and(($this->rights)())->toBe($before[1]);
 });
+
+it('gives the relay another question from a file, letter for letter', function (): void {
+    $file = tempnam(sys_get_temp_dir(), 'question');
+    $own = json_decode((string) file_get_contents(base_path('../services/madad-translate/data/every_line_question.json')), true);
+    $other = ['text' => "Say it in {into}, from {from} to {to}.\n<line> is the line.", 'into' => ['ar' => 'Arabic, polite', 'ur' => 'Urdu with آپ']];
+    everyLineBy('gpt-6-luna');
+    config(['madad.MX-59.question' => $file]);
+    try {
+        foreach ([$own, $other] as $question) {
+            file_put_contents($file, json_encode($question));
+            expect(($this->asks)()['every_line']['question'])->toBe(['text' => $question['text'], 'into' => $question['into']]);
+        }
+        // One that nobody can use is no question, and then no model is asked.
+        $wrong = [
+            '', '[]', 'no JSON', json_encode(['text' => $other['text']]), json_encode(['text' => $other['text'], 'into' => []]), json_encode(['text' => $other['text'], 'into' => ['ar' => ' ']]),
+            json_encode(['text' => 7, 'into' => $other['into']]), json_encode(['text' => str_replace('<line>', '', $other['text']), 'into' => $other['into']]),
+            json_encode(['text' => str_replace('{into}', '', $other['text']), 'into' => $other['into']]), json_encode(['text' => $other['text'].str_repeat('a', 6_000), 'into' => $other['into']]),
+        ];
+        foreach ($wrong as $n => $text) {
+            file_put_contents($file, $text);
+            expect(($this->asks)())->not->toHaveKey('every_line', "file {$n}");
+        }
+    } finally {
+        unlink($file);
+    }
+    expect(($this->asks)())->not->toHaveKey('every_line')->and(($this->rights)())->not->toContain('every_line');
+    config(['madad.MX-59.question' => null]);
+    expect(($this->asks)()['every_line'])->not->toHaveKey('question');
+});
+
+it('reads the name, the time and the money from the settings of the server', function (array $set, array $read): void {
+    foreach ($set as $name => $value) {
+        putenv("{$name}={$value}");
+        $_ENV[$name] = $_SERVER[$name] = $value;
+    }
+    try {
+        $now = (require config_path('madad.php'))['MX-59'];
+    } finally {
+        foreach (array_keys($set) as $name) {
+            putenv($name);
+            unset($_ENV[$name], $_SERVER[$name]);
+        }
+    }
+
+    expect([$now['translates'], $now['timeout_ms'], $now['most_cents']])->toBe($read);
+})->with([
+    'all three' => [['MADAD_TRANSLATES' => 'claude-sonnet-5-6', 'MADAD_TRANSLATES_MS' => '2600', 'MADAD_TRANSLATES_CENTS' => '120'], ['claude-sonnet-5-6', 2600, 120]],
+    'only the name' => [['MADAD_TRANSLATES' => 'gpt-6-luna'], ['gpt-6-luna', 2000, 20]],
+    // No number is no time and no money, and then the model is off.
+    'a slip' => [['MADAD_TRANSLATES' => 'gpt-6-luna', 'MADAD_TRANSLATES_MS' => 'two', 'MADAD_TRANSLATES_CENTS' => ''], ['gpt-6-luna', 0, 0]],
+]);
 
 it('is shut when one thing is missing, and all else stays as it is', function (Closure $without): void {
     $before = [($this->asks)(), ($this->rights)()];

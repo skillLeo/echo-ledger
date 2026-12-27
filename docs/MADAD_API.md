@@ -1279,9 +1279,18 @@ trial only. Then, while the row of that model is open on Admin › Engines for c
 ```
 
 - It is no kind of Admin › AI in calls and has no row there. Without the setting it is nowhere: no row, no right, no kind.
-- One model, the one that is named, and today only one of OpenAI: the relay has no way to another company for this. With such a way
-  another model is another name in the setting and its company in `MA-04d.rights.every_line`; one that nothing else in a call asks
-  also needs its facts in `MX-59` and its price in `config/assist.php`.
+- One model, the one that is named: `gpt-6-luna` or `claude-sonnet-5-6`. For a model of a third company the relay needs a way first, and
+  then the company stands in `MA-04d.rights.every_line`; one that nothing else in a call asks also needs its facts in `MX-59` and its
+  price in `config/assist.php`.
+- `timeout_ms` is `MADAD_TRANSLATES_MS` (2000 when it is not set). So long a line waits, in the relay and in the app, which hears it from
+  the relay (`every_line_ms`): 3000 at the most. Then the translation of the engine that hears stays.
+- `most_cents` is `MADAD_TRANSLATES_CENTS` (20 when it is not set). `gpt-6-luna` takes about 4 for an hour of talk, `claude-sonnet-5-6`
+  about 110, and both are part of what the call may cost all together. A number that is none, or out of its range, shuts the model.
+- `question` is there only when `MADAD_TRANSLATES_QUESTION` names a file, to try another text without building anything:
+  `{"text": "…", "into": {"ar": "…", "ur": "…"}}`. `text` is what the model is told, with `{from}`, `{to}` and `{into}` where the two
+  languages and the words of `into` for the second one go; for a language that `into` does not have, its name goes there. It has to say
+  what `<line>` is. The relay's own one has the same shape (`services/madad-translate/data/every_line_question.json`). A file that is
+  none shuts the model.
 - `gpt-6-luna` is shut for customers twice: OpenAI is in `engines_not_allowed`, and our privacy page does not name it.
 - A relay that is not built for the trial (MADAD_ALL_ON) passes the right to nobody.
 

@@ -96,7 +96,7 @@ return [
             'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'translate' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one.
-            'every_line' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['openai'], 'kinds' => ['model']],
+            'every_line' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['openai', 'anthropic'], 'kinds' => ['model']],
         ],
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
         // switch in our account is not set. Take one out only when all of that is done.
@@ -263,7 +263,7 @@ return [
     // Who translates each finished line of a call (App\Services\Madad\EveryLine).
     'MX-59' => [
         // `soniox`: the engine that hears, and a model only where our own check finds a doubt. Or the name of a model, which is
-        // then asked for every line: `gpt-6-luna` today. A model of another company also needs a way in the relay
+        // then asked for every line: `gpt-6-luna` or `claude-sonnet-5-6`. A model of a third company also needs a way in the relay
         // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
         // trial: not for customers before the owner says yes and our privacy page names the company.
         'translates' => env('MADAD_TRANSLATES', 'soniox'),
@@ -272,9 +272,15 @@ return [
         'models' => [
             'gpt-6-luna' => ['company' => 'openai', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => false],
         ],
-        // So long a line waits for the model; the app waits 2 seconds from the end of the line, whatever stands here. A line of
-        // gpt-6-luna costs 0.005 US cents, so three hours of talk (2,250 lines) take 12 cents.
-        'timeout_ms' => 2000, 'most_asks' => 3000, 'most_cents' => 20,
+        // So long a line waits for the model from its end, in the relay and in the app: 3000 at the most. And the most US cents of
+        // one call. A line of gpt-6-luna costs 0.005 cents, so three hours of talk (2,250 lines) take 12. One of claude-sonnet-5-6
+        // costs 0.15, so 20 cents are over after about 10 minutes, and an hour takes 110: more than half of what a call may
+        // cost all together (MA-04d.ticket_cents), and then the checks have less. After its money is over a line keeps the
+        // translation of the engine that hears.
+        'timeout_ms' => (int) env('MADAD_TRANSLATES_MS', 2000), 'most_asks' => 3000, 'most_cents' => (int) env('MADAD_TRANSLATES_CENTS', 20),
+        // A file with another question than the relay's own one, to try a text without building anything. Its shape is that of
+        // services/madad-translate/data/every_line_question.json.
+        'question' => env('MADAD_TRANSLATES_QUESTION'),
     ],
 
     // Teach Madad: add, check, try.

@@ -160,15 +160,17 @@ final class AiSteps
      * The model that translates every finished line, when the setting names one (EveryLine) and it is open. It is no kind of the
      * page: who translates is one setting of the server. A model of a company that the relay has no way to is nothing here.
      *
-     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null}>
+     * @return array<string, array{models: list<string>, timeout_ms: int|null, most_asks: int|null, most_cents: int|null, question?: array{text: string, into: array<string, string>}}>
      */
     public function everyLine(): array
     {
         $asks = fn (string $model): bool => in_array($this->engines->row($model)['company'] ?? null, (array) config('madad.MA-04d.rights.'.EveryLine::ID.'.engines'), true);
         $models = array_values(array_filter($this->openModels(array_filter([EveryLine::model()])), $asks));
         $limits = self::limits(EveryLine::ID, EveryLine::limits());
+        $question = $models === [] ? null : EveryLine::question();
+        $is_shut = $models === [] || in_array(null, $limits, true) || $question === false || ! $this->calls->on();
 
-        return $models === [] || in_array(null, $limits, true) || ! $this->calls->on() ? [] : [EveryLine::ID => ['models' => $models, ...$limits]];
+        return $is_shut ? [] : [EveryLine::ID => ['models' => $models, ...$limits, ...($question === null ? [] : ['question' => $question])]];
     }
 
     /**
