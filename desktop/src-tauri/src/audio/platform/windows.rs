@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use wasapi::{AudioClient, DeviceEnumerator, Direction, Role, SampleType, StreamMode, WaveFormat, initialize_mta};
 
 use super::{CaptureBackend, Streams, supports_process_loopback};
+use crate::audio::device_look::DeviceLook;
 use crate::audio::devices::{DeviceLog, DeviceNotice, Reopener, fall_back_to_endpoint, packet_limit};
 pub(crate) use crate::audio::sound_route::descends_from;
 use crate::audio::sound_route::{self, Defaults, DeviceKind, Following, Listen, Looker, PlayDevice, Session, SoundRoutes, Step};
@@ -311,8 +312,21 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
         following.opened(id.clone());
     }
 
+    // Follow device changes (headset unplug / Bluetooth switch, a chosen microphone going or coming back) for endpoint
+    // streams, beside this thread.
+    let the_default = Arc::new(AtomicBool::new(follow_default));
+    let look = device_id.and_then(|id| {
+        let the_default = the_default.clone();
+        DeviceLook::start(LOOK_AT_DEVICES, move || {
+            let _ = initialize_mta();
+            let enumerator = DeviceEnumerator::new().ok();
+            move || enumerator.as_ref().map_or(Ok(()), |enumerator| still_right(enumerator, channel, &id, &the_default))
+        })
+        .inspect_err(|err| eprintln!("[echoledger] {channel:?}: nobody looks whether the device changes: {err}"))
+        .ok()
+    });
+
     let mut queue: VecDeque<u8> = VecDeque::new();
-    let mut last_device_check = Instant::now();
     let mut last_packet = Instant::now();
     let mut delivered = false;
     let result = (|| -> Result<(), String> {
@@ -321,34 +335,11 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
             match following.as_deref_mut().and_then(|following| following.poll(Instant::now())) {
                 Some(Step::Move(_)) => return Err(FOLLOWING_THE_CALL.into()),
                 // The same device by another answer: only whether a change of the default moves it changes.
-                Some(Step::Keep(listen)) => follow_default = listen == Listen::Default,
+                Some(Step::Keep(listen)) => the_default.store(listen == Listen::Default, Ordering::SeqCst),
                 None => {}
             }
-            // Follow device changes (headset unplug / Bluetooth switch, a chosen microphone going or coming back) for
-            // endpoint streams.
-            if let Some(id) = device_id.as_ref()
-                && last_device_check.elapsed() > Duration::from_secs(1)
-            {
-                last_device_check = Instant::now();
-                if channel == Channel::Mic {
-                    let chosen = super::preferred_mic().and_then(|preferred| super::choose_mic(&input_devices_with(&enumerator), Some(&preferred)));
-                    match chosen {
-                        Some(chosen) if chosen != *id => return Err("the chosen microphone changed".into()),
-                        None if !follow_default => return Err("the chosen microphone is gone".into()),
-                        _ => {}
-                    }
-                }
-                if follow_default {
-                    let current = match channel {
-                        Channel::Mic => enumerator.get_default_device_for_role(&Direction::Capture, &Role::Communications),
-                        Channel::System => enumerator.get_default_device(&Direction::Render),
-                    };
-                    if let Ok(device) = current
-                        && device.get_id().ok().as_ref() != Some(id)
-                    {
-                        return Err("default device changed".into());
-                    }
-                }
+            if let Some(why) = look.as_ref().and_then(DeviceLook::moved) {
+                return Err(why);
             }
             if event.wait_for_event(200).is_err() {
                 // Timeout: no packets (silence on endpoint loopback); the timeline fills the gap. A device that was
@@ -384,6 +375,35 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
     })();
     let _ = client.stop_stream();
     result
+}
+
+/// How often a stream's device is looked at.
+const LOOK_AT_DEVICES: Duration = Duration::from_secs(1);
+
+/// Whether a stream on the device `id` still records the right one (`Err`: why not). Each question here waits for
+/// Windows' own sound service, so never on the thread that takes the sound.
+fn still_right(enumerator: &DeviceEnumerator, channel: Channel, id: &str, the_default: &AtomicBool) -> Result<(), String> {
+    let follow_default = the_default.load(Ordering::SeqCst);
+    if channel == Channel::Mic {
+        let chosen = super::preferred_mic().and_then(|preferred| super::choose_mic(&input_devices_with(enumerator), Some(&preferred)));
+        match chosen {
+            Some(chosen) if chosen != id => return Err("the chosen microphone changed".into()),
+            None if !follow_default => return Err("the chosen microphone is gone".into()),
+            _ => {}
+        }
+    }
+    if follow_default {
+        let current = match channel {
+            Channel::Mic => enumerator.get_default_device_for_role(&Direction::Capture, &Role::Communications),
+            Channel::System => enumerator.get_default_device(&Direction::Render),
+        };
+        if let Ok(device) = current
+            && device.get_id().ok().as_deref() != Some(id)
+        {
+            return Err("default device changed".into());
+        }
+    }
+    Ok(())
 }
 
 /// The active capture endpoints with their friendly names; the default communications device is marked, and

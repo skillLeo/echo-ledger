@@ -7,6 +7,8 @@
 
 pub mod both_sides;
 pub mod clock;
+#[cfg(any(windows, test))]
+pub mod device_look;
 pub mod devices;
 pub mod dsp;
 pub mod health;
