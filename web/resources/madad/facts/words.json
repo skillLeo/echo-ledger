@@ -276,7 +276,7 @@
    "ur-Latn": ["to", "hai", "hain", "ho", "hoga", "hogi", "is mein", "bhi", "yeh", "ye", "ka", "ki", "ke", "hota", "hoti", "hote", "rehta", "rehti", "rahega", "rahegi", "honge", "wala", "wali", "wale", "hi", "sab", "yehi", "us ka", "is ka", "is ki", "is ke"]
   },
   "except": {
-   "en": ["except", "except for", "apart from", "other than", "but not", "all but", "everything but", "anything but", "everything bar", "save for", "with the exception of", "minus", "besides", "aside from"],
+   "en": ["except", "except for", "apart from", "other than", "but not", "all but", "all of it but", "all of them but", "all of that but", "everything but", "anything but", "everything bar", "save for", "with the exception of", "minus", "besides", "aside from"],
    "ar": ["إلا", "ما عدا", "عدا", "باستثناء", "غير عن", "سوى", "غير كذا"],
    "ur": ["سوائے", "سوا", "چھوڑ کر", "کے علاوہ سب", "کے سوا"],
    "ur-Latn": ["siwaye", "siwae", "chhor ke", "chhor kar", "chor ke", "chor kar", "ke siwa", "ke ilawa sab"]
@@ -730,6 +730,24 @@
    "ar": ["مو كذا", "مو كده", "مش كده", "مش كذا", "مو صح", "مش صح", "مو صحيح", "ولا لا", "ولا لأ", "أليس كذلك"],
    "ur": ["ہے نا", "ہے نہ", "نہیں کیا", "کیا نہیں"],
    "ur-Latn": ["hai na", "hai nah", "nahi kya", "kya nahi"]
+  },
+  "though": {
+   "en": ["though", "tho", "however", "unfortunately", "sadly"],
+   "ar": ["للأسف", "مع الأسف"],
+   "ur": ["البتہ", "افسوس", "بدقسمتی سے"],
+   "ur-Latn": ["albatta", "afsos"]
+  },
+  "goes_on": {
+   "en": ["that", "say", "saying", "said", "think", "thinking", "mean", "promise", "promised"],
+   "ar": ["إن", "أن", "إنه", "أقول", "قلت", "أظن", "أعتقد", "أتوقع", "أقصد"],
+   "ur": ["کہ"],
+   "ur-Latn": ["ke", "keh"]
+  },
+  "leaves_out": {
+   "en": ["without"],
+   "ar": ["بدون", "من دون", "بلا", "من غير"],
+   "ur": ["کے بغیر", "بغیر"],
+   "ur-Latn": ["ke baghair", "baghair", "ke bagair", "bagair", "ke bina", "bina"]
   },
   "un_sure": {
    "en": ["nowhere near", "almost", "nearly", "practically", "virtually", "partly", "partially", "half", "semi", "quasi", "mostly", "rarely", "seldom", "scarcely", "hardly", "barely", "sometimes", "supposedly", "supposed to be", "theoretically", "not even", "nor"],

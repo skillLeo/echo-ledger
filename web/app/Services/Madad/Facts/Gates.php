@@ -199,9 +199,14 @@ final class Gates
         $isAgreed = $isAnswered = false;
         foreach ($next as $other) {
             if (self::isOfSame($fact->quote->line, $other)) {
-                return TwoLines::leavesOut($other, 0, mb_strlen($other->text, 'UTF-8'), $names)
+                // "جی", "um": it goes on in the next line.
+                if (Nearby::isOnly(['filler', 'with_yes'], $other->text, $other->lang())) {
+                    continue;
+                }
+
+                return array_any(TwoLines::leftOut($other, $names), static fn (array $one): bool => ! $one['isInSentence'])
                     || (TwoLines::isRest($other) && (! $isAgreed || Words::has('is_words', $other->text, $other->lang())))
-                    || (! $isAnswered && (self::isTakenBack($fact, $other) || Nearby::isRefusal($other->text, $other->lang())));
+                    || (! $isAnswered && (ScopeGate::isUnsaid($other) || self::isTakenBack($fact, $other) || Nearby::isRefusal($other->text, $other->lang())));
             }
             if (! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'thanks', 'friends'], $other->text, $other->lang())) {
                 return false;
@@ -221,9 +226,23 @@ final class Gates
      */
     private static function isBegunOtherwise(Found $fact, array $before, array $names): bool
     {
-        $last = array_find(array_reverse($before), static fn (Line $other): bool => self::isOfSame($fact->quote->line, $other) || ! Nearby::isOnly(['filler'], $other->text, $other->lang()));
+        $begun = null;
+        foreach (array_reverse($before) as $other) {
+            if (Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong'], $other->text, $other->lang())) {
+                continue;
+            }
+            if (! self::isOfSame($fact->quote->line, $other)) {
+                break;
+            }
+            // "The delivery is" – "not" – "free, sorry".
+            $isWhole = $begun === null;
+            $begun = $isWhole ? $other : (TwoLines::isOpen($other) ? new Line(ref: '', text: rtrim($other->text).' '.$begun->text, side: $other->side, speaker: $other->speaker, language: $other->language) : $begun);
+            if (! $isWhole || ! TwoLines::isRest($other)) {
+                break;
+            }
+        }
 
-        return $last !== null && self::isOfSame($fact->quote->line, $last) && TwoLines::isBegunOtherwise($last, $fact->quote, $names);
+        return $begun !== null && TwoLines::isBegunOtherwise($begun, $fact->quote, $names);
     }
 
     private static function isOfSame(Line $line, Line $other): bool

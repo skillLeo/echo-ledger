@@ -105,7 +105,7 @@ final class ScopeGate
             return Refusal::Question;
         }
         // "Not included, no way" only says it again.
-        if ($says[0] === null || ($says[0] === 'included' && (Nearby::isTurnedDown($quote) || (! $isTag && (Nearby::isTurnedDown($words) || self::endsWithNo($quote, $words)))))) {
+        if ($says[0] === null || ($says[0] === 'included' && (Nearby::isTurnedDown($quote) || (! $isTag && (Nearby::isTurnedDown($words) || self::endsWithNo($quote, $words) || self::isUnsaidBehind($words)))))) {
             return Refusal::Not;
         }
         if ($says[0] === 'included' && self::isLeftOut($words, $topicWords)) {
@@ -500,36 +500,50 @@ final class ScopeGate
 
     /**
      * "Everything is free, not the delivery", "everything is free but the delivery", "ڈلیوری نہیں، باقی سب مفت ہے": it is said of all but
-     * the topic. "No delivery fee, it is free" is about the fee.
+     * the topic.
      *
      * @param  list<string>  $topicWords
      */
     private static function isLeftOut(Span $words, array $topicWords): bool
     {
-        [$line, $lang, $sentence] = [$words->line, $words->line->lang(), $words->sentence(PHP_INT_MAX)];
-        $isBetween = static fn (int $from, int $to): bool => $from <= $to && Nearby::isOnly(['before_thing'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang);
-        foreach (Thing::places($topicWords, $line) as [$from, $to]) {
-            $part = (new Span($line, $from, $to))->clause();
-            if (! $sentence->holds($from, $to)) {
-                // "Everything is free. Not the delivery."
-                if (TwoLines::leavesOut($line, $part->from, $part->to, $topicWords)) {
+        $sentence = $words->sentence(PHP_INT_MAX);
+
+        return array_any(TwoLines::leftOut($words->line, $topicWords), static fn (array $one): bool => (! $one['isAfterOnly'] || $one['from'] >= $words->to)
+            && (! $one['isInSentence'] || $sentence->holds($one['from'], $one['to'])));
+    }
+
+    /** "The delivery is free. Sorry, it's not.", "free, sorry, not free": the line goes on with nothing but a "not". */
+    private static function isUnsaidBehind(Span $words): bool
+    {
+        $line = $words->line;
+
+        return $line->once("unsaid {$words->to}", static function () use ($line, $words): bool {
+            $begins = null;
+            foreach (Sentences::parts($line->text) as [$from, $to]) {
+                if ($from < $words->to) {
+                    continue;
+                }
+                $begins ??= $from;
+                if (Sentences::isAsked($line->text, $to)) {
+                    return false;
+                }
+                if (self::isUnsaid(new Line(ref: '', text: mb_substr($line->text, $begins, $to - $begins, 'UTF-8'), language: $line->lang()))) {
                     return true;
                 }
-
-                continue;
+                if (! Nearby::isOnly(['filler', 'with_yes', 'take_back', 'thanks'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $line->lang())) {
+                    return false;
+                }
             }
-            $after = Nearby::wordAfter($part, $to);
-            $nots = Nearby::nots($part);
-            $isOfFee = $after !== null && Nearby::isInside($after[0], $after[1], Words::spans('fee', $line->text, $lang));
-            // A "but" only leaves it out where nothing more is said of it.
-            $before = [...$nots, ...Words::spans('un_sure', $line->text, $lang), ...($from >= $words->to && $after === null ? Words::spans('but', $line->text, $lang) : [])];
-            if ((! $isOfFee && array_any($before, static fn (array $one): bool => $isBetween($one[1], $from)))
-                || array_any($nots, static fn (array $not): bool => $isBetween($to, $not[0]) && Nearby::wordAfter($part, $not[1]) === null)) {
-                return true;
-            }
-        }
 
-        return false;
+            return false;
+        });
+    }
+
+    /** "It's not.", "sorry, not free": it only takes back that something is free or in the price. "No extra cost" says it again. */
+    public static function isUnsaid(Line $next): bool
+    {
+        return TwoLines::isRest($next, array_keys(self::SAYS, 'included', true))
+            && ! in_array('included', array_column(self::said(new Span($next, 0, mb_strlen($next->text, 'UTF-8'))), 0), true);
     }
 
     /** "The delivery is free, isn't it?", "مجاني، مو كذا؟", "مفت ہے، نہیں؟": the part behind the words only asks for a yes. */
