@@ -27,6 +27,10 @@
 #   pwsh -File desktop/scripts/soak-windows.ps1 -Exe <installed EchoLedger exe> [-Minutes 60] [-Out <folder>] [-Identifier com.echoledger.desktop]
 # -Identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
 # -Captions: with live captions, made up by the stand-in server (madad-window/captions.mjs).
+# -Steady: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
+# hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
+# -AppPriority: the app gets this priority as soon as it starts. GitHub's own programs may stand below the normal one, and
+# what they start stands there too, while a person's double-click gives the normal one.
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [string]$Out = '',
@@ -41,7 +45,9 @@ param(
   [ValidateRange(1, 200)][int]$Calls = 1,
   [ValidateRange(5, 300)][int]$CallSeconds = 20,
   [ValidatePattern('^[a-z.]+$')][string]$Identifier = 'com.echoledger.desktop',
-  [switch]$Captions
+  [switch]$Captions,
+  [switch]$Steady,
+  [ValidateSet('', 'Normal', 'BelowNormal', 'High')][string]$AppPriority = ''
 )
 # A GitHub Windows runner only, before anything else: it puts a throwaway sign-in in Credential Manager where the app
 # keeps its own (and deletes it afterwards), writes the app's settings and data, and sets the microphone, crash-dump
@@ -360,16 +366,24 @@ try {
 
   # ---- The call, played over and over --------------------------------------------------------------------------------
   $call = Join-Path $work 'call.wav'
-  & node (Join-Path $PSScriptRoot 'soak-audio.mjs') $call
+  if ($Steady) { & node (Join-Path $PSScriptRoot 'madad-real-window' 'steady.mjs') $call (($Minutes + 8) * 60) }
+  else { & node (Join-Path $PSScriptRoot 'soak-audio.mjs') $call }
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $call)) { throw 'The call sound could not be made.' }
   $playFor = ($Minutes + 30) * 60 + $Calls * ($CallSeconds + 70)
   $player = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-Command', "`$p = New-Object System.Media.SoundPlayer '$call'; `$p.PlayLooping(); Start-Sleep -Seconds $playFor" -PassThru -WindowStyle Hidden
   Start-Sleep -Seconds 2
   if ($player.HasExited) { throw 'The call sound stopped playing at once.' }
+  if ($Steady) { $player.PriorityClass = 'High' }
 
   # ---- The app, and the recording started as a person starts one ------------------------------------------------------
   $app = Start-Process -FilePath $Exe -PassThru -RedirectStandardOutput $appOut -RedirectStandardError $appErr
   $null = $app.Handle # keeps the exit code readable after it ended
+  if ($AppPriority) {
+    $given = $app.PriorityClass
+    $app.PriorityClass = $AppPriority
+    $app.Refresh()
+    Say "The app's priority: $($app.PriorityClass) (it was started with $given; this script has $((Get-Process -Id $PID).PriorityClass))."
+  }
   $deadline = (Get-Date).AddSeconds(120)
   while (-not (Requests | Where-Object { $_.path -eq '/api/config' -and $_.status -eq 200 })) {
     if ($app.HasExited) { throw "The app exited with $($app.ExitCode) before it asked the server anything." }
