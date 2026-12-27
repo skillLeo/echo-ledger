@@ -3254,8 +3254,8 @@ final class Reader
             return null;
         }
         $n = $this->number($i + 1);
-        if ($n === null || ! self::isDay($n['value'])) {
-            return null;
+        if ($n === null || ! self::isDay($n['value']) || ($this->ordinal($i + 1)[1] ?? 0) > $n['next']) {
+            return null; // يوم twenty seventh of January: the seventh belongs to the twenty
         }
         $next = $n['next'];
         $month = $this->monthBehind($next);

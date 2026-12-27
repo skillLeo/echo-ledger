@@ -3734,6 +3734,8 @@ impl<'a> Reader<'a> {
             && (1.0..=31.0).contains(&n.value)
             && t[i + 1].word != "واحد"
             && b.weekday.at(t, i + 1, false).is_none()
+            // يوم twenty seventh of January: the seventh belongs to the twenty
+            && self.ordinal(i + 1).is_none_or(|(_, next)| next <= n.next)
         {
             // يوم خمسة ثلاثة: the 5th of March
             let bare = |j: usize| {
