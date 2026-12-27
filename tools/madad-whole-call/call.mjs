@@ -31,7 +31,7 @@ const HERE = new URL('./calls/', import.meta.url);
 /** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
 export const TEST_CALL = 'harbour';
 /** Every call that is checked in all its parts, the one with the faults first. */
-export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
+export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur', 'all-of-me'];
 
 /**
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one

@@ -300,7 +300,7 @@ export class Machine {
       APP_ENV: 'production', APP_DEBUG: 'false', APP_URL: `http://127.0.0.1:${ports.server}`, APP_KEY: `base64:${randomBytes(32).toString('base64')}`,
       ...Object.fromEntries(['CONFIG', 'ROUTES', 'EVENTS', 'SERVICES', 'PACKAGES'].map((name) => [`APP_${name}_CACHE`, join(storage, `${name.toLowerCase()}.php`)])),
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
       // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.

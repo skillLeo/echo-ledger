@@ -23,8 +23,11 @@ const CARD_WITHIN_MS = 1_200 + 300;
 /** The number of the green card. */
 const BOTH_SAID_YES = 9;
 
-/** What Groq takes for a clip, in millionths of a dollar: 0.111 USD an hour, and at least 10 s (console.groq.com/docs/model/whisper-large-v3). */
-const priceOf = (ms) => (Math.max(ms, 10_000) * 111_000) / 3_600_000;
+/**
+ * What a company takes for a clip, in millionths of a dollar. Groq: 0.111 USD an hour, and at least 10 s
+ * (console.groq.com/docs/model/whisper-large-v3). OpenAI: 0.27 USD an hour (developers.openai.com/api/docs/models/gpt-transcribe).
+ */
+export const priceOf = ({ engine, ms }) => (engine === 'gpt-transcribe' ? ms * 270_000 : Math.max(ms, 10_000) * 111_000) / 3_600_000;
 
 const sumOf = (rows, name) => rows.reduce((sum, row) => sum + Number(row[name]), 0);
 const seconds = (ms) => (ms === undefined ? '-' : (ms / 1000).toFixed(2));
@@ -367,8 +370,8 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   }
   if (call.deal?.no_yes) add('"I will see" is no yes', noYesOf({ call, times, late: after_call, kept, server }), 'no green card, nothing saved, and the price is still only an offer');
 
-  // Of our user only what can hurt is heard again: a line with a fact.
-  const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n) && (line.side === 'them' || row.line?.facts.length));
+  // Of our user only what can hurt is heard again, a line with a fact, unless the server lets the second ear hear all of it.
+  const by_two = said.filter(({ line, row }) => row && !one_ear.includes(line.n) && (line.side === 'them' || call.all_of_me || row.line?.facts.length));
   add('two ears hear every line that counts', by_two.filter(({ row }) => !(row.line?.ears >= 2)).map(({ line, row }) => `line ${line.n} was heard by ${row.line?.ears ?? 'no'} ear`),
     one_ear.length ? `${by_two.length} lines, without ${one_ear.join()}` : `${by_two.length} lines`);
 
@@ -379,7 +382,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   const refused = requests.filter(({ status, hung_up }) => !hung_up && status !== null && !(status === 101 || (status >= 200 && status < 300))).map(({ engine, status }) => `${engine ?? 'an unknown address'} said ${status}`);
   if (!happens.length) add('every company answers', [...new Set(refused)], `${requests.length} requests`);
 
-  const clips = requests.filter(({ engine }) => call.ears.includes(engine)).map(({ clip }) => ({ ...clip, line: lineOf(call, clip.loudest) }));
+  const clips = requests.filter(({ engine }) => call.ears.includes(engine)).map(({ engine, clip }) => ({ ...clip, engine, line: lineOf(call, clip.loudest) }));
   // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
   const least = (line) => may_be_late.includes(line.n) || cut.includes(line.n) ? 0 : line.ms;
   const most = (line) => line.ms + (line.again || line.ends ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
@@ -406,7 +409,7 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   // The relay counts what its engines heard and the server books it; here it is counted once more, from what came to the company.
   const booked = sumOf(ledger('call_checks'), 'cost_usd') * 1_000_000;
   const counted = sumOf(server.madad_numbers, 'cost_micro_usd');
-  const price = clips.reduce((sum, { ms }) => sum + priceOf(ms), sumOf(byModel, 'cost_micro_usd'));
+  const price = clips.reduce((sum, clip) => sum + priceOf(clip), sumOf(byModel, 'cost_micro_usd'));
   add('the money of the checks', [
     !ledger('call_checks').length && 'no row',
     Math.abs(booked - counted) > 1 && `the ledger says ${Math.round(booked)} millionths of a dollar, and the table of the week ${counted}`,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { readCall } from './call.mjs';
-import { startsOf, withoutPieces } from './checks.mjs';
+import { priceOf, startsOf, withoutPieces } from './checks.mjs';
 import { ALL_FAULTS, FAULTS } from './faults.mjs';
 
 const [first, third, fifth] = [
@@ -44,4 +44,9 @@ test('three hours are played only by hand, and have a change of streams every qu
 
 test('a call with the usual grants has a stream for every quarter of an hour, and no more', () => {
   assert.deepEqual([46_000, 870_000, 1_208_000, 4_190_000, 10_814_000].map(startsOf), [1, 1, 2, 5, 13]);
+});
+
+test('each company has its own price for a clip', () => {
+  assert.equal(Math.round(priceOf({ engine: 'groq-whisper', ms: 3_000 })), 308, 'at least 10 s');
+  assert.equal(Math.round(priceOf({ engine: 'gpt-transcribe', ms: 3_000 })), 225);
 });
