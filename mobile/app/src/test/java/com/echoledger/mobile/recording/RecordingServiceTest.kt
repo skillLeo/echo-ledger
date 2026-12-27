@@ -2352,6 +2352,273 @@ class RecordingServiceTest : AppTest() {
     @Test
     fun `the wait for an engine is heard whole also when the server stops counting meanwhile`() = theWaitIsHeardWhole(otherEngine = false)
 
+    private fun whileBusy(busy: Boolean, body: () -> Unit) {
+        val over = java.util.concurrent.atomic.AtomicBoolean()
+        val load = if (busy) Runtime.getRuntime().availableProcessors() * 3 else 0
+        repeat(load) {
+            kotlin.concurrent.thread(isDaemon = true) {
+                while (!over.get()) Math.sqrt(System.nanoTime().toDouble())
+            }
+        }
+        try {
+            body()
+        } finally {
+            over.set(true)
+        }
+    }
+
+    /** The red test's own way: nothing holds the server back, and the engine's sound is counted when its first line shows. */
+    private fun probe(busy: Boolean, otherEngine: Boolean) = whileBusy(busy) {
+        val said = java.util.concurrent.atomic.AtomicLong()
+        val asks = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val heard = java.io.ByteArrayOutputStream()
+        val full = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":1000}"""
+        captionsOn(
+            listOf(hearsAll(java.util.concurrent.atomic.AtomicInteger(), heard)),
+            ::shortWaits,
+            instead = {
+                asks += said.get()
+                if (asks.size <= 2) com.echoledger.mobile.testsupport.FakeServer.json(429, full) else null
+            },
+            otherEngine = otherEngine,
+            microphone = { numberedMicrophone(said) }
+        ) { service, _, look ->
+            pumpUntil("the line") {
+                look()
+                RecordingService.captionFeed.value.lines.any { it.text == "Salaam" }
+            }
+            val atLine = heard.size() / 32
+            fun samples(): ShortArray = heard.toByteArray().let { Pcm.fromLittleEndianBytes(it, it.size) }
+            fun begins(got: ShortArray) = (got[0] - 3_000 + 1) * 160 - got.takeWhile { it == got[0] }.size
+            val started = System.nanoTime()
+            pumpUntil("all of the wait") {
+                look()
+                val got = samples()
+                got.isNotEmpty() && (begins(got) + got.size) * 3L >= asks[2]
+            }
+            val later = (System.nanoTime() - started) / 1_000_000
+            val got = samples()
+            val from = begins(got)
+            val wrong = got.indices.firstOrNull { got[it].toInt() != 3_000 + (from + it) / 160 }
+            println(
+                "PROBE busy=$busy other=$otherEngine at the line ${atLine}ms, the wait was ${(asks[2] / 3 - from) / 16}ms, " +
+                    "first no at ${asks[0] / 48}ms, heard from ${from / 16}ms, all there ${later}ms later, wrong sample: $wrong"
+            )
+            assertEquals(null, wrong)
+            stopRecording(service)
+        }
+    }
+
+    @Test
+    fun `probe 01`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 02`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 03`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 04`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 05`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 06`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 07`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 08`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 09`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 10`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 11`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 12`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 13`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 14`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 15`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 16`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 17`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 18`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 19`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 20`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 21`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 22`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 23`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 24`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 25`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 26`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 27`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 28`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 29`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 30`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 31`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 32`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 33`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 34`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 35`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 36`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `probe 37`() = probe(busy = false, otherEngine = false)
+
+    @Test
+    fun `probe 38`() = probe(busy = true, otherEngine = true)
+
+    @Test
+    fun `probe 39`() = probe(busy = false, otherEngine = true)
+
+    @Test
+    fun `probe 40`() = probe(busy = true, otherEngine = false)
+
+    @Test
+    fun `again 01`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 02`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 03`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 04`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 05`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 06`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 07`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 08`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 09`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 10`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 11`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 12`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 13`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 14`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 15`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 16`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 17`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 18`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 19`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 20`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 21`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 22`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 23`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 24`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 25`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 26`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 27`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = true) }
+
+    @Test
+    fun `again 28`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 29`() = whileBusy(false) { theWaitIsHeardWhole(otherEngine = false) }
+
+    @Test
+    fun `again 30`() = whileBusy(true) { theWaitIsHeardWhole(otherEngine = true) }
+
     /** Refused at the socket while the server has another engine: asked for at once, naming the one that refused. */
     @Test
     fun `captions refused by a full engine go on at another one at once`() {
