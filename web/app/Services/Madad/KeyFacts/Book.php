@@ -301,6 +301,8 @@ final class Book
             'total_how_many' => $folded($w['kal_total']['how_many']),
             'total_clock' => $folded($w['kal_total']['clock']),
             'total_comes_to' => $folded($w['kal_total']['comes_to']),
+            'total_is' => $folded($w['kal_total']['is']),
+            'total_will_be' => $folded($w['kal_total']['will_be']),
             'event_after' => $folded($w['event_near']['after']),
             'event_before' => $folded($w['event_near']['before']),
             'event_not_before' => $folded($w['event_near']['not_before']),

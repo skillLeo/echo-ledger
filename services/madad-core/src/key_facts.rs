@@ -676,7 +676,7 @@ pub struct Book {
     one_unit_after: HashSet<String>,
     never_one: HashSet<String>,
     day: Phrases,
-    kal_total: [HashSet<String>; 5],
+    kal_total: [HashSet<String>; 7],
     event_near: [HashSet<String>; 3],
     /// Ramadan and the quarters of a year need no such word.
     event_always: HashSet<String>,
@@ -911,7 +911,7 @@ impl Book {
             one_unit_after: folded(&w["one_unit_after"][lang]),
             never_one: folded(&w["never_one"][lang]),
             day: Phrases::new(&Ordered::flip(&w["day_word"]), lang),
-            kal_total: ["always", "before_number", "how_many", "clock", "comes_to"].map(|k| folded(&w["kal_total"][k])),
+            kal_total: ["always", "before_number", "how_many", "clock", "comes_to", "is", "will_be"].map(|k| folded(&w["kal_total"][k])),
             event_near: ["after", "before", "not_before"].map(|k| folded(&w["event_near"][k])),
             event_always: strings(&w["event_near"]["always"]).into_iter().collect(),
             prayer: Phrases::new(&Ordered::flip(&w["prayer"]), lang),
@@ -3526,16 +3526,24 @@ impl<'a> Reader<'a> {
         !not_before.contains(self.word(i + n)) && (i > 0 && after.contains(self.word(i - 1)) || before.contains(self.word(i + n)))
     }
 
-    /// کل رقم ساڑھے چار لاکھ, کل کتنے جوڑے, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. کل کتنے بجے is a day.
+    /// کل رقم ساڑھے چار لاکھ, کل کتنے جوڑے چاہییں, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. As soon as somebody does
+    /// something (کل کتنے پیسے دیں گے, کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں) it is a day, and so is کل کتنے بجے.
     fn is_total(&self, j: usize) -> bool {
-        let [always, before_number, how_many, clock, comes_to] = &self.b.kal_total;
+        let [always, before_number, how_many, clock, comes_to, is, will_be] = &self.b.kal_total;
         let has = |list: &HashSet<String>, n: usize| list.contains(self.word(n));
-        let asks = |n: usize| has(how_many, n) && !has(clock, n + 1);
-        let in_this_part = |from: usize| (from..self.toks.len()).take_while(|k| !self.begins_part(*k));
+        let in_this_part = |n: usize| n < self.toks.len() && !self.begins_part(n);
+        let is_done = |n: usize| ["future", "past", "done", "plan"].iter().any(|k| lists().kal[*k].contains(&fold(self.word(n), "ur")));
+        // The verb right behind it, or behind the one word that is counted: روپے, جوڑے.
+        let then = |n: usize, verb: &dyn Fn(usize) -> bool| {
+            in_this_part(n) && !has(clock, n) && (verb(n) || in_this_part(n + 1) && !is_done(n) && verb(n + 1))
+        };
+        let sums_up = |n: usize| has(comes_to, n);
+        let is_all = |n: usize| has(is, n) || sums_up(n);
+        let will_be = |n: usize| has(will_be, n) || in_this_part(n + 1) && will_be.contains(&format!("{} {}", self.word(n), self.word(n + 1)));
         has(always, j)
-            || has(before_number, j) && (self.number(j + 1).is_some() || asks(j + 1))
-            || asks(j)
-            || self.number(j).is_some_and(|sum| !has(clock, sum.next) && in_this_part(sum.next).any(|k| has(comes_to, k)))
+            || has(before_number, j) && (self.number(j + 1).is_some() || has(how_many, j + 1) && then(j + 2, &|n| is_all(n) || will_be(n)))
+            || has(how_many, j) && then(j + 1, &is_all)
+            || self.number(j).is_some_and(|sum| then(sum.next, &sums_up))
     }
 
     /// 15 January 2027: the year goes in `unit`.

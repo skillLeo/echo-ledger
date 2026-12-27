@@ -2,6 +2,8 @@
 
 namespace App\Services\Madad\KeyFacts;
 
+use Closure;
+
 /**
  * Reads the key facts of one line. The same rules as the reader of the relay and the desktop (services/madad-core); every
  * reader passes the shared table key_facts.json. It only reads: it never changes a word that was heard.
@@ -2793,25 +2795,31 @@ final class Reader
         return ! $this->b->has('event_not_before', $after) && ($this->b->has('event_after', $this->word($i - 1)) || $this->b->has('event_before', $after));
     }
 
-    /** کل رقم ساڑھے چار لاکھ, کل کتنے جوڑے, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. کل کتنے بجے is a day. */
+    /**
+     * کل رقم ساڑھے چار لاکھ, کل کتنے جوڑے چاہییں, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. As soon as somebody does
+     * something (کل کتنے پیسے دیں گے, کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں) it is a day, and so is کل کتنے بجے.
+     */
     private function isTotal(int $j): bool
     {
         $has = fn (string $list, int $n): bool => $this->b->has($list, $this->word($n));
-        $asks = static fn (int $n): bool => $has('total_how_many', $n) && ! $has('total_clock', $n + 1);
-        if ($has('total_always', $j) || $asks($j) || ($has('total_before_number', $j) && ($asks($j + 1) || $this->number($j + 1) !== null))) {
+        $inThisPart = fn (int $n): bool => $n < $this->n && ! $this->beginsPart($n);
+        $isDone = fn (int $n): bool => array_any(['future', 'past', 'done', 'plan'], fn (string $k): bool => isset(Lists::all()->kal[$k][Text::fold($this->word($n), 'ur')]));
+        // The verb right behind it, or behind the one word that is counted: روپے, جوڑے.
+        $then = static fn (int $n, Closure $verb): bool => $inThisPart($n) && ! $has('total_clock', $n)
+            && ($verb($n) || ($inThisPart($n + 1) && ! $isDone($n) && $verb($n + 1)));
+        $sumsUp = static fn (int $n): bool => $has('total_comes_to', $n);
+        $isAll = static fn (int $n): bool => $has('total_is', $n) || $sumsUp($n);
+        $willBe = fn (int $n): bool => $has('total_will_be', $n) || ($inThisPart($n + 1) && $this->b->has('total_will_be', $this->word($n).' '.$this->word($n + 1)));
+        if ($has('total_always', $j) || ($has('total_how_many', $j) && $then($j + 1, $isAll))) {
+            return true;
+        }
+        if ($has('total_before_number', $j)
+            && ($this->number($j + 1) !== null || ($has('total_how_many', $j + 1) && $then($j + 2, static fn (int $n): bool => $isAll($n) || $willBe($n))))) {
             return true;
         }
         $sum = $this->number($j);
-        if ($sum === null || $has('total_clock', $sum['next'])) {
-            return false;
-        }
-        for ($k = $sum['next']; $k < $this->n && ! $this->beginsPart($k); $k++) {
-            if ($has('total_comes_to', $k)) {
-                return true;
-            }
-        }
 
-        return false;
+        return $sum !== null && $then($sum['next'], $sumsUp);
     }
 
     /**

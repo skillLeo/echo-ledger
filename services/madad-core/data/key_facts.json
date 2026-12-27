@@ -6811,6 +6811,126 @@
    "note": "the verb belongs to another part of the line"
   },
   {
+   "id": "R1709",
+   "lang": "ur",
+   "text": "کل 5 لاکھ دیں گے تو 10 لاکھ بنتے ہیں",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "number",
+     500000,
+     null
+    ],
+    [
+     "number",
+     1000000,
+     null
+    ]
+   ],
+   "note": "tomorrow we give, and then it comes to so much"
+  },
+  {
+   "id": "R1710",
+   "lang": "ur",
+   "text": "کل کتنے پیسے دیں گے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much tomorrow: somebody gives it"
+  },
+  {
+   "id": "R1711",
+   "lang": "ur",
+   "text": "کل کتنے لوگ آئے تھے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how many came yesterday"
+  },
+  {
+   "id": "R1712",
+   "lang": "ur",
+   "text": "کل پیسے کتنے دیں گے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much money tomorrow"
+  },
+  {
+   "id": "R1713",
+   "lang": "ur",
+   "text": "کل کتنے پیسے بنتے ہیں؟",
+   "facts": [],
+   "note": "how much does it come to in total"
+  },
+  {
+   "id": "R1714",
+   "lang": "ur",
+   "text": "کل رقم کتنی ہے؟",
+   "facts": [],
+   "note": "how much is the whole sum"
+  },
+  {
+   "id": "R1715",
+   "lang": "ur-Latn",
+   "text": "kal kitne paise denge?",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much tomorrow"
+  },
+  {
+   "id": "R1716",
+   "lang": "ur",
+   "text": "کل پیسے کتنے آئے؟",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ]
+   ],
+   "note": "how much money came yesterday"
+  },
+  {
+   "id": "R1717",
+   "lang": "ur",
+   "text": "کل 5 لاکھ دینا بنتا ہے",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "number",
+     500000,
+     null
+    ]
+   ],
+   "note": "tomorrow it has to be given"
+  },
+  {
    "id": "R518",
    "lang": "ur",
    "text": "اس مہینے کے آخر تک پچاس فیصد پیمنٹ کر دیں",

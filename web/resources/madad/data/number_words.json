@@ -5756,7 +5756,7 @@
    ]
   },
   "kal_total": {
-   "about": "the same letters as kul, 'in total': with these words after it, کل is no day. before_number: only with a number or a 'how many' behind it. how_many: کل کتنے جوڑے, but کل کتنے بجے (clock) is a day. comes_to: behind a number, کل ساٹھ لاکھ بنتے ہیں",
+   "about": "the same letters as kul, 'in total': with these words after it, کل is no day for sure. before_number: only with a number or a 'how many' behind it. how_many: کل کتنے جوڑے چاہییں, only when nothing but one word and then is, need or comes_to stands behind it: کل کتنے پیسے دیں گے and کل کتنے بجے are a day. will_be: the same behind a word of before_number, کل خرچہ کتنا آئے گا. comes_to: behind a number and at most one word, کل ساٹھ لاکھ روپے بنتے ہیں",
    "always": [
     "ملا",
     "ملاکر",
@@ -5807,13 +5807,36 @@
     "بنتے",
     "بنتی",
     "بنتا",
-    "بنے",
-    "بنیں",
     "bante",
     "bantay",
     "banti",
-    "banta",
-    "bane"
+    "banta"
+   ],
+   "is": [
+    "ہے",
+    "ہیں",
+    "چاہیے",
+    "چاہئے",
+    "چاہییں",
+    "چاہئیں",
+    "hai",
+    "hain",
+    "chahiye",
+    "chahiyen"
+   ],
+   "will_be": [
+    "ہوگا",
+    "ہوگی",
+    "ہو گا",
+    "ہو گی",
+    "آئے گا",
+    "آئے گی",
+    "بنے گا",
+    "بنے گی",
+    "hoga",
+    "hogi",
+    "aayega",
+    "ayega"
    ]
   },
   "kal_verbs": {
