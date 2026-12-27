@@ -17,6 +17,7 @@ use App\Services\Madad\AgreementLinks;
 use App\Services\Madad\PageLinks;
 use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Signing\Signatures;
 use App\Services\MailSettings;
 use App\Services\Sharing\WhatsAppMessage;
 use App\Support\PhoneNumber;
@@ -251,7 +252,7 @@ final class SendPage
         $state = $this->page->state();
         match (true) {
             $state->isAgreed() => throw new CannotSend('over', 'page'),
-            $state === State::TakenBack, $state === State::Closed => throw new CannotSend('ended', 'page'),
+            $state === State::TakenBack, $state === State::Closed, ! Signatures::areWhole($this->page) => throw new CannotSend('ended', 'page'),
             $this->isLate() => throw new CannotSend('late', 'page'),
             ! hash_equals($this->page->fingerprint(), $order->seen) => throw new CannotSend('changed', 'page'),
             default => null,
@@ -370,7 +371,7 @@ final class SendPage
             throw new CannotSend('no_links', 'message');
         }
 
-        $text = $text !== '' ? $text : SendWords::say($order->language, $order->isReminder ? 'to_reminder' : 'to_message', ['name' => $this->ownerName($order->language)]);
+        $text = $text !== '' ? $text : SendWords::say($order->language, SendWords::of($this->page->kind, $order->isReminder ? 'to_reminder' : 'to_message'), ['name' => $this->ownerName($order->language)]);
         // The link stands at the end: a longer address would lose it on the way to the app.
         if ($order->how === How::WhatsApp && strlen(self::whatsApp($text, PageLinks::url(str_repeat('0', 22)), null)) > WhatsAppMessage::MAX_URL_CHARS - 16) {
             throw new CannotSend('long', 'message');
@@ -435,7 +436,7 @@ final class SendPage
     private function mail(Order $order, string $text, string $address, string $email, ClientAgreementLink $link): null
     {
         try {
-            Mail::to($email)->locale($order->language)->queue(new PageAfterCallMail($order->language, FirstName::plain($this->name($this->page->owner, $order->language)), (string) $this->owner->email, $text, $address, $link->id, $link->last_sent_at->getTimestamp()));
+            Mail::to($email)->locale($order->language)->queue(new PageAfterCallMail($order->language, FirstName::plain($this->name($this->page->owner, $order->language)), (string) $this->owner->email, $text, $address, $link->id, $link->last_sent_at->getTimestamp(), $this->page->kind));
         } catch (Throwable $e) {
             report($e);
             Cache::forget($this->pressKey($order));

@@ -130,7 +130,7 @@
                         <div class="from"><span class="face" aria-hidden="true">{{ $first($owner[$each]) }}</span><span><b>{{ $owner[$each] }}</b><small>{{ $in($each, 'whatsapp') }}</small></span></div>
                         <div class="paper"><div class="bubble">
                             <div class="card">
-                                <img src="{{ asset('images/page-preview-'.$each.'.png') }}" width="1200" height="630" alt="{{ $in($each, 'preview_kind') }}. {{ $in($each, 'preview_ask') }}">
+                                <img src="{{ $preview[$each]['image'] }}" width="1200" height="630" alt="{{ $in($each, 'preview_kind') }}. {{ $in($each, 'preview_ask') }}">
                                 <div><b>{{ $preview[$each]['title'] }}</b><small>{{ $preview[$each]['text'] }}</small><small dir="ltr">{{ $site }}</small></div>
                             </div>
                             <p class="said" data-said>{{ $message }}</p>

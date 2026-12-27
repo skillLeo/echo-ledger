@@ -12,6 +12,7 @@ use App\Models\RequestSend;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\Madad\PageFiles;
+use App\Services\Madad\Voice\PageVoices;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Carbon;
@@ -23,7 +24,7 @@ use Throwable;
  * Removes plaintext audio that a crashed request or worker left behind: decrypted and assembly copies in the temp
  * directory, half-written chunk files, and the upload parts of recordings that are gone or failed. Since v1.5 it also
  * ends uploads through request links that nobody finished, with what they left behind, and erases files that somebody picked on a
- * page after a call and never sent.
+ * page after a call and never sent, and what somebody said there before it is an hour old.
  * Runs as the last step of `stt:reconcile` and on its own every 10 minutes (`files:sweep-temp`, SW-14); one sweep at a
  * time (a lock), so the two never remove the same files at once.
  */
@@ -45,6 +46,7 @@ final class TempFileSweeper
             + $this->step(fn (): int => $this->sweepParts($cutoff, now()->subHours(self::ORPHANED_PARTS_HOURS)->getTimestamp()))
             + $this->step(fn (): int => $this->sweepRequestUploads($cutoffAt))
             + $this->step(fn (): int => app(PageFiles::class)->sweep())
+            + $this->step(fn (): int => app(PageVoices::class)->sweep())
             + $this->step(fn (): int => $this->sweepLivewireUploads($cutoff))
             + $this->step(fn (): int => app(RecordingFiles::class)->retryErasures()));
 

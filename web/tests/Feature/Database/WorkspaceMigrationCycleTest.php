@@ -2635,6 +2635,83 @@ it('adds the PDFs of agreed pages, one for each version, and takes only that awa
     expect($db->table('client_agreement_papers')->count())->toBe(0);
 });
 
+/** What an agreement to sign was made from, its codes and its signatures (Madad). */
+const CYCLE_SIGNATURES = '2027_03_21_000001_an_agreement_keeps_its_signatures';
+
+it('adds the signatures of an agreement, one of each person for each version, and takes only that away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
+    cycleArtisan('migrate:fresh');
+    $everything = $tables();
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $agreement = (string) Str::ulid();
+    $ours = ['client_id' => $project, 'agreement_id' => $agreement, ...$owner, 'created_at' => now()];
+    $page = ['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, 'created_at' => now(), 'updated_at' => now()];
+    $signing = [...$ours, 'source_id' => (string) Str::ulid(), 'source_version' => 2, 'details' => 'sealed', 'mail' => 'sealed'];
+    $code = [...$ours, 'person' => 'james', 'mark' => str_repeat('a', 64), 'meant_for' => str_repeat('b', 64), 'ends_at' => now()];
+    $signature = [...$ours, 'person' => 'james', 'version' => 1, 'press' => str_repeat('c', 64), 'seal' => str_repeat('sealed', 20_000)];
+    $add = fn (string $table, array $row) => $db->table($table)->insert(['id' => (string) Str::ulid(), ...$row]);
+    $all = function () use ($add, $signing, $code, $signature): void {
+        $add('client_agreement_signings', $signing);
+        $add('client_agreement_codes', $code);
+        $add('client_agreement_signatures', $signature);
+    };
+    $db->table('client_agreements')->insert($page);
+    $all();
+    // One agreement is made from one page; nobody signs a version twice, and no press has two signatures. Codes can be many.
+    expect(fn () => $add('client_agreement_signings', $signing))->toThrow(QueryException::class)
+        ->and(fn () => $add('client_agreement_signatures', [...$signature, 'press' => str_repeat('e', 64)]))->toThrow(QueryException::class)
+        ->and(fn () => $add('client_agreement_signatures', [...$signature, 'version' => 2]))->toThrow(QueryException::class);
+    $add('client_agreement_signatures', [...$signature, 'version' => 2, 'press' => str_repeat('e', 64)]);
+    $add('client_agreement_codes', $code);
+    expect((int) $db->table('client_agreement_codes')->max('tries'))->toBe(0)->and(strlen((string) $db->table('client_agreement_signatures')->where('version', 1)->value('seal')))->toBe(120_000);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SIGNATURES)]);
+    expect(array_values(array_diff($everything, $tables())))->toEqualCanonicalizing(['client_agreement_codes', 'client_agreement_signatures', 'client_agreement_signed_papers', 'client_agreement_signings'])->and($db->table('client_agreements')->count())->toBe(1);
+
+    // They go with their agreement.
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($everything);
+    $all();
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    foreach (['client_agreement_codes', 'client_agreement_signatures', 'client_agreement_signings'] as $table) {
+        expect($db->table($table)->count())->toBe(0);
+    }
+});
+
+/** The PDF of a signed agreement, beside the one that was made before there were signatures in it (Madad). */
+const CYCLE_SIGNED_PAPERS = '2027_03_22_000001_a_signed_agreement_keeps_its_pdf';
+
+it('adds the PDFs of signed agreements beside those that are there, and takes only them away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    $tables = fn (): array => array_column($schema->getTables($schema->getCurrentSchemaListing()), 'name');
+    cycleArtisan('migrate:fresh');
+    $everything = $tables();
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $agreement = (string) Str::ulid();
+    $db->table('client_agreements')->insert(['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, 'created_at' => now(), 'updated_at' => now()]);
+    $paper = ['client_id' => $project, 'agreement_id' => $agreement, 'version' => 1, 'sha256' => str_repeat('a', 64), 'mark_hash' => str_repeat('b', 64), 'file' => str_repeat('sealed', 20_000), ...$owner, 'created_at' => now()];
+    $add = fn (string $table, array $with = []) => $db->table($table)->insert(['id' => (string) Str::ulid(), ...$paper, ...$with]);
+    $add('client_agreement_papers');
+    $add('client_agreement_signed_papers');
+    // One version never has two signed files; the next version has its own.
+    expect(fn () => $add('client_agreement_signed_papers'))->toThrow(QueryException::class);
+    $add('client_agreement_signed_papers', ['version' => 2]);
+    expect(strlen((string) $db->table('client_agreement_signed_papers')->where('version', 1)->value('file')))->toBe(120_000);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SIGNED_PAPERS)]);
+    expect(array_values(array_diff($everything, $tables())))->toBe(['client_agreement_signed_papers'])->and($db->table('client_agreement_papers')->count())->toBe(1);
+
+    // They go with their agreement.
+    cycleArtisan('migrate');
+    expect($tables())->toEqualCanonicalizing($everything);
+    $add('client_agreement_signed_papers');
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    expect($db->table('client_agreement_signed_papers')->count())->toBe(0);
+});
+
 /** How the link of one person to a page after a call was sent (Madad). */
 const CYCLE_LINK_SENT = '2027_03_19_000001_a_link_knows_how_it_was_sent';
 
@@ -2714,6 +2791,40 @@ it('adds the files of a page and changes no link, and takes only them away again
     $db->table('client_agreements')->where('id', $agreement)->delete();
     $db->table('client_agreement_links')->where('id', $link)->delete();
     expect($db->table('client_agreement_files')->count())->toBe(0);
+});
+
+/** Madad: what the other person says about a page after a call. */
+const CYCLE_PAGE_VOICES = '2027_03_20_000002_a_page_hears_a_voice';
+
+it('adds the voices of a page and changes no link, and takes only them away again', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_VOICES)]);
+    expect($schema->hasTable('client_agreement_voices'))->toBeFalse();
+    [$owner, $project] = cycleProjectWithPaper($db);
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    [$agreement, $link] = [(string) Str::ulid(), (string) Str::ulid()];
+    $db->table('client_agreements')->insert(['id' => $agreement, 'client_id' => $project, 'version' => 1, 'languages' => 'en', 'text' => 'sealed', 'text_hash' => str_repeat('d', 64), 'status' => 'sent', ...$owner, ...$made]);
+    $db->table('client_agreement_links')->insert(['id' => $link, 'client_id' => $project, 'agreement_id' => $agreement, 'token_hash' => str_repeat('a', 64), ...$owner, ...$made]);
+    $old = (array) $db->table('client_agreement_links')->sole();
+
+    cycleArtisan('migrate');
+    // Two minutes of speech and what twenty changes point at, sealed: far more than a text column takes.
+    $voice = ['client_id' => $project, 'link_id' => $link, 'fingerprint' => str_repeat('e', 64), 'sha256' => str_repeat('f', 64), 'state' => 'heard', 'heard' => str_repeat('x', 100_000), ...$owner, ...$made];
+    $db->table('client_agreement_voices')->insert(['id' => (string) Str::ulid(), ...$voice]);
+    $row = $db->table('client_agreement_voices')->sole();
+    expect([$row->path, (int) $row->asked, strlen($row->heard)])->toBe([null, 0, 100_000])->and(array_intersect_key((array) $db->table('client_agreement_links')->sole(), $old))->toBe($old);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_PAGE_VOICES)]);
+    expect($schema->hasTable('client_agreement_voices'))->toBeFalse()->and((array) $db->table('client_agreement_links')->sole())->toBe($old);
+
+    // A voice goes with the link it came through, and so with the page and the project.
+    cycleArtisan('migrate');
+    $db->table('client_agreement_voices')->insert(['id' => (string) Str::ulid(), ...$voice]);
+    $db->table('client_agreements')->where('id', $agreement)->delete();
+    $db->table('client_agreement_links')->where('id', $link)->delete();
+    expect($db->table('client_agreement_voices')->count())->toBe(0);
 });
 
 /** People & projects: beside a paper's fact that waits, the numbers that only the page's second reader saw. */

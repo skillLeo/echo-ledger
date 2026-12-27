@@ -288,6 +288,14 @@ fn the_backend_and_the_sentence_use_the_same_gate() {
     assert!(endpoint[..endpoint.find('}').unwrap()].contains("Self::open(streams, tx, false)"));
 }
 
+/// The library's own way to read a packet into a queue ends the app when the device is pulled out while it reads.
+#[test]
+fn a_packet_on_windows_is_read_in_one_place_that_hands_an_error_back() {
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/audio/platform/windows.rs")).unwrap();
+    assert!(!source.contains("read_from_device_to_deque"));
+    assert_eq!(source.matches(".read_from_device(").count(), 1, "for the recording and for Live Translate");
+}
+
 // ---- a recording across a device change ----------------------------------------------------------------------------
 
 fn chunk(channel: Channel, at_seconds: f64, seconds: f64, level: f32) -> AudioChunk {

@@ -9,7 +9,9 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\User;
+use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\NotClear;
+use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageChanges;
 use App\Services\Madad\Agreed\PageFields;
 use App\Services\Madad\Agreed\PageLook;
@@ -20,6 +22,9 @@ use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Answering\AnswerPage;
 use App\Services\Madad\Answering\AnswerWords;
 use App\Services\Madad\Answering\CannotAnswer;
+use App\Services\Madad\Signing\AgreementMaker;
+use App\Services\Madad\Signing\Signatures;
+use App\Services\Madad\Signing\SignSwitch;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\ConsoleAccess;
@@ -39,6 +44,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * side wants to change, one by one, or why they said no, and what is true once both said yes. Opening it changes nothing; each POST
  * is one press, and a step of the owner's own changes comes back as a page of its own. Whole without a script.
  *
+ * An agreement to sign is answered here in the same way. Whatever needs its owner's signature, or has every signature, stands on
+ * the page "Sign" (SignPageController), so this one leads there.
+ *
  * @phpstan-import-type Typed from PageFields
  */
 final class AnswerPageController extends Controller
@@ -48,11 +56,25 @@ final class AnswerPageController extends Controller
     /** The steps of the owner's own changes: each one shows the next page and saves nothing. */
     private const STEPS = ['change', 'line', 'new', 'put', 'out', 'drop'];
 
-    public function __construct(private readonly Workspaces $workspaces, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly Workspaces $workspaces, private readonly SettingsRepository $settings, private readonly SignSwitch $signs) {}
 
-    public function show(Request $request, string $page): Response
+    public function show(Request $request, string $page): Response|RedirectResponse
     {
-        return $this->view($request, $this->answerPage($request, $page));
+        $answer = $this->answerPage($request, $page);
+
+        return self::standsWithSign($answer->page) && ! (self::isNotSentAgain($answer->page) && $request->query('show') === 'change') ? $this->toSignPage($request, $page) : $this->view($request, $answer);
+    }
+
+    /** An agreement that waits for its owner's signature, has all of them, or has one that is not whole. */
+    private static function standsWithSign(Page $page): bool
+    {
+        return $page->kind === Kind::Agreement && ($page->state() === State::Draft || $page->state()->isAgreed() || ! Signatures::areWhole($page));
+    }
+
+    /** Its next version waits for the signature of its owner, or to be sent: they can still change it, and that makes one more. */
+    private static function isNotSentAgain(Page $page): bool
+    {
+        return $page->kind === Kind::Agreement && $page->state() === State::Draft && $page->wasSent() && Signatures::areWhole($page);
     }
 
     public function press(Request $request, string $page): Response|RedirectResponse
@@ -61,6 +83,9 @@ final class AnswerPageController extends Controller
         // After that, so nobody else learns from a 403 that this page is there.
         abort_unless(ConsoleAccess::full(), 403);
         [$what, $which] = [...explode(':', self::text($request, 'do'), 2), ''];
+        if (self::standsWithSign($answer->page) && ! (self::isNotSentAgain($answer->page) && in_array($what, [...self::STEPS, 'send_new'], true))) {
+            return $this->toSignPage($request, $page);
+        }
         if (in_array($what, self::STEPS, true)) {
             return $this->step($request, $answer, $what, $which);
         }
@@ -82,6 +107,10 @@ final class AnswerPageController extends Controller
             return in_array($no->word, ['changed', 'over'], true) ? $this->view($request, $this->answerPage($request, $page), $no, status: 409) : $this->view($request, $answer, $no, $list !== null ? 'change' : '', $list, status: 422);
         } catch (Refused) {
             return $this->view($request, $this->answerPage($request, $page), new CannotAnswer('not_sent'), status: 422);
+        }
+
+        if (self::standsWithSign($after)) {
+            return $this->toSignPage($request, $page);
         }
 
         return $this->back($request, $answer, match (true) {
@@ -148,7 +177,45 @@ final class AnswerPageController extends Controller
     {
         $user = $this->user($request);
 
-        return AnswerPage::of($page, (int) ($this->workspaces->current($user)->id ?? throw new NotFoundHttpException), $user) ?? throw new NotFoundHttpException;
+        $workspaceId = $this->workspace($user);
+        $answer = AnswerPage::of($page, $workspaceId, $user) ?? throw new NotFoundHttpException;
+
+        // Its next version could not be signed.
+        return $answer->page->kind === Kind::Agreement && ! $this->signs->isOn($user, $workspaceId) ? throw new NotFoundHttpException : $answer;
+    }
+
+    private function workspace(User $user): int
+    {
+        return (int) ($this->workspaces->current($user)->id ?? throw new NotFoundHttpException);
+    }
+
+    private function toSignPage(Request $request, string $page): RedirectResponse
+    {
+        return redirect()->to($this->signAddress($request, $page), 303)->withHeaders(self::PRIVATE);
+    }
+
+    private function signAddress(Request $request, string $page): string
+    {
+        $asked = $request->query('lang');
+
+        return route('madad.pages.sign', ['page' => $page, ...(is_string($asked) && in_array($asked, AnswerWords::LANGUAGES, true) ? ['lang' => $asked] : [])], false);
+    }
+
+    /**
+     * Where an agreement to sign is made from this page, and whether there is one already; null where nobody can make one.
+     *
+     * @return array{to: string, isMade: bool}|null
+     */
+    private function toSign(Request $request, AnswerPage $answer): ?array
+    {
+        $user = $this->user($request);
+        $workspaceId = $this->workspace($user);
+        if (count($answer->page->others) !== 1 || ! Route::has('madad.pages.sign') || ! $this->signs->isOn($user, $workspaceId)) {
+            return null;
+        }
+        $maker = AgreementMaker::of($answer->pageId, $workspaceId, $user);
+
+        return $maker === null ? null : ['to' => $this->signAddress($request, $answer->pageId), 'isMade' => $maker->made() !== null];
     }
 
     private function user(Request $request): User
@@ -198,6 +265,7 @@ final class AnswerPageController extends Controller
             $state === State::No => 'no',
             $state === State::Changes => 'changes',
             $state->isOut() => 'waiting',
+            self::isNotSentAgain($page) => $step === 'line' ? 'line' : 'change',
             default => throw new NotFoundHttpException,
         };
         $list ??= PageChanges::none($page);
@@ -206,7 +274,7 @@ final class AnswerPageController extends Controller
         $screen = $screen === 'line' && $sheet === null ? 'change' : $screen;
         $asked = in_array($screen, ['changes', 'no'], true) ? $answer->asked($language) : [];
         $isolated = static fn (array $with): array => array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with);
-        $say = static fn (string $key, array $with = []): string => AnswerWords::say($language, $key, $isolated($with));
+        $say = static fn (string $key, array $with = []): string => AnswerWords::say($language, AnswerWords::of($page->kind, $key), $isolated($with));
         $people = array_combine($page->others, array_map(static fn (string $person): string => $answer->name($person, $language), $page->others));
         $flash = $request->session()->get('madad_answer', []);
         $recording = $answer->recordingId();
@@ -217,6 +285,12 @@ final class AnswerPageController extends Controller
             'say' => $say,
             'count' => static fn (string $key, int $count, array $with = []): string => AnswerWords::count($language, $key, $count, $isolated($with)),
             'screen' => $screen,
+            // Of the four steps on top. A version that is not sent stands where the page of the signature shows it.
+            'at' => match (true) {
+                $screen === 'agreed' => 4,
+                ! self::isNotSentAgain($page) => 3,
+                default => Signatures::has($page, $page->owner) ? 2 : 1,
+            },
             'answer' => $answer,
             'page' => $page,
             'people' => $people,
@@ -240,6 +314,7 @@ final class AnswerPageController extends Controller
             'flash' => is_array($flash) && is_string($flash[$answer->pageId] ?? null) ? $flash[$answer->pageId] : null,
             'when' => $this->clock($request, $language),
             'here' => fn (array $with = []): string => $this->address($request, $answer, $with),
+            'sign' => $screen === 'agreed' ? $this->toSign($request, $answer) : null,
             'project' => $answer->project(),
             'back' => ClientResource::getUrl('view', ['record' => $answer->projectId()], panel: 'app'),
             'send' => Route::has('madad.pages.send') ? route('madad.pages.send', ['page' => $answer->pageId], false) : null,

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Services\Madad\Agreed\Kind;
+use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Agreed\State;
@@ -19,7 +19,7 @@ use Livewire\Livewire;
 | people and words only.
 */
 
-require_once __DIR__.'/Support/page_world.php';
+require_once __DIR__.'/Support/sign_world.php';
 
 beforeEach(function (): void {
     Livewire::flushState();
@@ -272,12 +272,11 @@ it('offers no yes that would be refused: after 30 days, to a reader, and to a pa
     pageGet(pageLink($two, 'helen'))->assertOk()->assertSee('You can read this page. Nobody waits for your answer here.')->assertSee('5,000 SAR')->assertDontSee('name="step"', false);
     pageGet(pageLink($two, 'helen'), '?step=no')->assertOk()->assertDontSee('name="reason"', false);
 
-    $sign = factsWorld();
-    $door = ProjectFacts::of($sign['client']->id, (int) $sign['client']->workspace_id, (int) $sign['user']->id);
-    $page = $door->addPage(pageBody(), 'khalid', ['james'], Kind::Agreement, $sign['session']->id);
-    $door->press($page, fn (Page $now, int $at) => $now->sign('khalid', $now->fingerprint(), 'Khalid Al Amri', 'k1', $at, true));
-    $door->press($page, fn (Page $now, int $at) => $now->send($now->fingerprint(), $at));
-    pageGet(pageLink([...$sign, 'page' => $page]))->assertOk()->assertSee('5,000 SAR')->assertDontSee('value="yes"', false)->assertSee('name="step" value="no"', false);
+    // An agreement that Khalid signed; after that nobody can sign here, as today for every customer.
+    signOpen();
+    ['token' => $sign] = signSent(signWorld());
+    madadFlag(InterfaceFlags::MD_SIGN, false);
+    pageGet($sign)->assertOk()->assertSee('5,000 SAR')->assertDontSee('value="yes"', false)->assertSee('name="step" value="no"', false);
 });
 
 it('takes the day they pick among the offered ones with their yes', function () {

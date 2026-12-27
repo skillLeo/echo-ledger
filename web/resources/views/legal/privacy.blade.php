@@ -15,7 +15,7 @@
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-25')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-27')->format('F j, Y') }}</p>
 
         <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
 

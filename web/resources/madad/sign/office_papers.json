@@ -1,0 +1,312 @@
+{
+ "about": "Subjects of papers that need an official office: nobody is ever offered to sign one here. Each list has single words and phrases; an Arabic word is also found with its small words in front and its endings, an English one with an s. 'not' are everyday phrases that hold such a word. In doubt a paper is stopped, so a word is taken out only when it stops everyday work in many papers.",
+ "property": {
+  "en": [
+   "house",
+   "home",
+   "apartment",
+   "flat",
+   "villa",
+   "land",
+   "plot",
+   "property",
+   "real estate",
+   "condo",
+   "mortgage",
+   "title deed",
+   "deed"
+  ],
+  "ar": [
+   "بيت",
+   "بيوت",
+   "شقة",
+   "شقق",
+   "فيلا",
+   "فيلات",
+   "فلل",
+   "أرض",
+   "أراضي",
+   "أراض",
+   "عقار",
+   "عقاري",
+   "عقارية",
+   "منزل",
+   "منازل",
+   "عمارة",
+   "صك",
+   "صكوك",
+   "ملكية",
+   "رهن",
+   "رهن عقاري",
+   "نفرغ",
+   "إفراغ"
+  ],
+  "ur": [
+   "مکان",
+   "مکانات",
+   "گھر",
+   "گھروں",
+   "فلیٹ",
+   "فلیٹس",
+   "اپارٹمنٹ",
+   "پلاٹ",
+   "پلاٹس",
+   "زمین",
+   "زمینیں",
+   "جائیداد",
+   "جائداد",
+   "پراپرٹی",
+   "بنگلہ",
+   "کوٹھی",
+   "رجسٹری",
+   "فرد ملکیت",
+   "بیع نامہ",
+   "رہن"
+  ],
+  "ur-Latn": [
+   "makan",
+   "makaan",
+   "ghar",
+   "zameen",
+   "zamin",
+   "jaidad",
+   "jaedad",
+   "registry",
+   "bangla",
+   "kothi"
+  ]
+ },
+ "family": {
+  "en": [
+   "divorce",
+   "divorced",
+   "custody",
+   "alimony",
+   "child support",
+   "marriage",
+   "marry",
+   "prenup",
+   "prenuptial",
+   "dowry",
+   "guardianship",
+   "adopt a child",
+   "adopt the child",
+   "adoption of a child"
+  ],
+  "ar": [
+   "طلاق",
+   "خلع",
+   "حضانة",
+   "نفقة",
+   "زواج",
+   "عقد قران",
+   "عقد نكاح",
+   "نكاح",
+   "مهر",
+   "تبني طفل",
+   "كفالة طفل",
+   "كفالة يتيم"
+  ],
+  "ur": [
+   "طلاق",
+   "خلع",
+   "نکاح",
+   "نکاح نامہ",
+   "حق مہر",
+   "تحویل",
+   "نان نفقہ",
+   "جہیز",
+   "شادی کا معاہدہ",
+   "سرپرستی"
+  ],
+  "ur-Latn": [
+   "talaq",
+   "talaaq",
+   "khula",
+   "nikah",
+   "nikah nama",
+   "haq mehr",
+   "jahez"
+  ]
+ },
+ "will": {
+  "en": [
+   "last will",
+   "my will",
+   "a will",
+   "his will",
+   "her will",
+   "testament",
+   "inherit",
+   "inherits",
+   "inheritance",
+   "heir",
+   "when i die",
+   "if i die",
+   "after i die",
+   "my death",
+   "his death",
+   "her death",
+   "pass away",
+   "passes away"
+  ],
+  "ar": [
+   "وصية",
+   "وصايا",
+   "ميراث",
+   "إرث",
+   "ورثة",
+   "وريث",
+   "تركة المتوفى",
+   "قسمة التركة",
+   "وفاة",
+   "موت"
+  ],
+  "ur": [
+   "وصیت",
+   "وصیت نامہ",
+   "وراثت",
+   "وارث",
+   "ورثا",
+   "ورثاء",
+   "ترکہ",
+   "مرنے کے بعد",
+   "میرے مرنے",
+   "وفات",
+   "انتقال",
+   "موت"
+  ],
+  "ur-Latn": [
+   "wasiyat",
+   "wasiat",
+   "warasat",
+   "virasat",
+   "waris",
+   "marne ke baad",
+   "wafat",
+   "inteqal"
+  ]
+ },
+ "attorney": {
+  "en": [
+   "attorney",
+   "sign for me",
+   "sign on my behalf",
+   "signs for me",
+   "sign in my name",
+   "act on my behalf"
+  ],
+  "ar": [
+   "وكالة شرعية",
+   "وكالة عامة",
+   "وكالة خاصة",
+   "وكالة رسمية",
+   "توكيل",
+   "أوكل",
+   "وكلت",
+   "توقع عني",
+   "يوقع عني",
+   "التوقيع عني",
+   "توقع نيابة عني",
+   "يوقع نيابة عني",
+   "التوقيع نيابة عني"
+  ],
+  "ur": [
+   "مختار نامہ",
+   "مختارنامہ",
+   "مختار عام",
+   "مختار خاص",
+   "اٹارنی",
+   "وکالت نامہ",
+   "وکالت نامے",
+   "میری طرف سے دستخط",
+   "میری جگہ دستخط"
+  ],
+  "ur-Latn": [
+   "mukhtar nama",
+   "mukhtarnama",
+   "mukhtar e aam",
+   "wakalat nama"
+  ]
+ },
+ "cheque": {
+  "en": [
+   "cheque",
+   "by check",
+   "a check",
+   "the check",
+   "my check",
+   "your check",
+   "his check",
+   "her check",
+   "bank check",
+   "blank check",
+   "dated check",
+   "check for",
+   "checks for",
+   "checks of",
+   "two checks",
+   "three checks",
+   "check as a guarantee",
+   "promissory note",
+   "bill of exchange"
+  ],
+  "ar": [
+   "شيك",
+   "سند لأمر",
+   "سندات لأمر",
+   "كمبيالة",
+   "كمبيالات"
+  ],
+  "ur": [
+   "چیک",
+   "چیکس",
+   "چیکوں",
+   "پرونوٹ",
+   "پرامیسری نوٹ",
+   "ہنڈی"
+  ],
+  "ur-Latn": [
+   "cheque",
+   "chek",
+   "pro note"
+  ]
+ },
+ "not": {
+  "en": [
+   "home page",
+   "home screen",
+   "in house",
+   "flat rate",
+   "flat fee",
+   "flat design",
+   "flat price",
+   "intellectual property"
+  ],
+  "ar": [
+   "على أرض الواقع",
+   "أرض الواقع",
+   "ملكية فكرية",
+   "الملكية الفكرية",
+   "حقوق الملكية",
+   "على نفقة",
+   "بطلاقة",
+   "نسخة بيتا"
+  ],
+  "ur": [
+   "چیک کر",
+   "چیک کریں",
+   "چیک کرنا",
+   "چیک کرنے",
+   "چیک کرنی",
+   "چیک کرو",
+   "چیک کروں",
+   "چیک کرتے",
+   "چیک کرتا",
+   "چیک کرتی",
+   "چیک کرے",
+   "چیک کرکے"
+  ],
+  "ur-Latn": []
+ }
+}

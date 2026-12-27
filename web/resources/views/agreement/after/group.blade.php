@@ -1,11 +1,13 @@
 {{-- One group of lines. The price and the dates stand in the box that needs a yes. --}}
 <section class="group {{ $group['group'] }}">
+    @if ($group['title'] !== '')
     <div class="head">
         <{{ $h }} class="h2">{{ $group['title'] }}</{{ $h }}>
         @if ($group['group'] === 'price_dates' && ($isAgreed || $mayYes))
-            <span class="chip">{{ $say($isAgreed ? ($isForTwo ? 'both_yes' : 'all_yes_short') : 'needs_yes') }}</span>
+            <span class="chip">{{ $say(match (true) { $isAgreed && $toSign => 'signed', $isAgreed => $isForTwo ? 'both_yes' : 'all_yes_short', default => 'needs_yes' }) }}</span>
         @endif
     </div>
+    @endif
     <ul>
         @foreach ($group['lines'] as $row)
             <li{!! $isDrawn ? '' : ' id="line-'.e($row['id']).'"' !!}{!! $answers ? ' class="has-pen"' : '' !!}>

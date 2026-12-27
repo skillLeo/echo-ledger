@@ -2,8 +2,8 @@
 <article class="paper">
     @if ($look->title() !== '')<p class="h2">{{ $look->title() }}</p>@endif
     <p class="t2">{{ $look->call() }}</p>
-    @foreach ($look->groups() as $group)
-        <h3>{{ $group['title'] }}</h3>
+    @foreach (App\Services\Madad\Signing\Between::first($look->groups()) as $group)
+        @if ($group['title'] !== '')<h3>{{ $group['title'] }}</h3>@endif
         <ul>
             @foreach ($group['lines'] as $row)
                 <li>

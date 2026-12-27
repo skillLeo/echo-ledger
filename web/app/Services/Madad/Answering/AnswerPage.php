@@ -13,7 +13,6 @@ use App\Models\ClientAgreementLink;
 use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\Madad\Agreed\Body;
-use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\NotClear;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageChanges;
@@ -27,6 +26,7 @@ use App\Services\Madad\Agreed\Reason;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Voice\PageVoices;
 use App\Services\SettingsRepository;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -47,7 +47,7 @@ use Illuminate\Support\Collection;
  * @phpstan-import-type Says from OwnRules
  *
  * @phpstan-type Said array{part: string, quote: string, start_ms: int, sure: bool, lang: string|null, says: string}
- * @phpstan-type Asked array{id: string, person: string, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, now: array<string, string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
+ * @phpstan-type Asked array{id: string, person: string, isSpoken: bool, kind: string, which: string, about: string, old: string, new: string, why: string, needs: list<string>, does: list<string>, fields: list<string>, now: array<string, string>, unit: string, typed: array<string, mixed>, also: array<string, string>, isWords: bool}
  */
 final class AnswerPage
 {
@@ -61,15 +61,15 @@ final class AnswerPage
     private function __construct(private readonly ProjectFacts $door, public readonly string $pageId, public readonly Page $page, private readonly User $owner, private readonly int $workspaceId, private readonly ?string $recordingId) {}
 
     /**
-     * The page [$pageId] of [$owner] in this workspace; null when they have none with this id, when it was never sent, and for an
-     * agreement to sign: there every new version needs the owner's signature first.
+     * The page [$pageId] of [$owner] in this workspace; null when they have none with this id and when nothing ever happened to it. An
+     * agreement to sign is answered here too. Its next version waits for the signature of its owner (Signing\OwnerSigns).
      */
     public static function of(string $pageId, int $workspaceId, User $owner): ?self
     {
         $door = ProjectFacts::ofAgreement($pageId, $workspaceId, (int) $owner->id);
         $page = $door?->page($pageId);
 
-        return $page === null || $page->events() === [] || $page->kind !== Kind::Confirm ? null : new self($door, $pageId, $page, $owner, $workspaceId, $door->callOfPage($pageId));
+        return $page === null || $page->events() === [] ? null : new self($door, $pageId, $page, $owner, $workspaceId, $door->callOfPage($pageId));
     }
 
     public function projectId(): string
@@ -120,6 +120,8 @@ final class AnswerPage
         $all = [];
         foreach ($this->whoSaid('changes') as $person) {
             $sent = PageChanges::sent($this->page, $person);
+            $link = $this->link($person);
+            $spoken = $link === null ? [] : app(PageVoices::class)->saidByVoice($link, $this->page);
             foreach ((new PageMarks($sent, $this->page->owner, $lang))->all() as $mark) {
                 $change = $mark['kind'] === 'pick' ? null : $sent->find($mark['id']);
                 if ($change === null) {
@@ -127,7 +129,7 @@ final class AnswerPage
                 }
                 $line = $this->lineOf($change);
                 $fields = $this->fieldsOf($change, $line, $lang);
-                $all[] = [...$mark, 'person' => $person, 'does' => $this->does($change, $line, $lang), 'fields' => $fields, 'now' => $line === null ? [] : PageFields::of($line, $lang),
+                $all[] = [...$mark, 'person' => $person, 'isSpoken' => in_array($mark['id'], $spoken, true), 'does' => $this->does($change, $line, $lang), 'fields' => $fields, 'now' => $line === null ? [] : PageFields::of($line, $lang),
                     'unit' => (string) ($change['value']['unit'] ?? $change['line']['value']['unit'] ?? $line['value']['unit'] ?? ''),
                     'typed' => PageFields::typed($sent, $mark['which'], $lang), 'also' => self::alsoSays($change, $lang), 'isWords' => isset($change['text']) || (is_array($change['line']) && ! isset($change['line']['value']))];
             }
@@ -380,9 +382,9 @@ final class AnswerPage
         $all = [];
         foreach ($this->page->events() as $event) {
             // An answer of the owner is "sent" once more, right behind it.
-            $what = ['sent' => 'did_sent', 'opened' => 'did_opened', 'yes' => 'did_yes', 'signed' => 'did_yes', 'changes' => 'did_changes', 'no' => 'did_no', 'answer taken back' => 'did_back', 'page taken back' => 'did_take_back', 'closed' => 'did_close'][$event['what']] ?? null;
+            $what = ['sent' => 'did_sent', 'opened' => 'did_opened', 'yes' => 'did_yes', 'signed' => $event['who'] === $this->page->owner ? 'did_you_signed' : 'did_signed', 'changes' => 'did_changes', 'no' => 'did_no', 'answer taken back' => 'did_back', 'page taken back' => 'did_take_back', 'closed' => 'did_close'][$event['what']] ?? null;
             if ($what !== null) {
-                $all[] = ['what' => $what, 'with' => ['person' => $this->name($event['who'], $lang), 'version' => (string) $event['version']], 'at' => $event['at'], 'good' => $what === 'did_yes'];
+                $all[] = ['what' => $what, 'with' => ['person' => $this->name($event['who'], $lang), 'version' => (string) $event['version']], 'at' => $event['at'], 'good' => in_array($what, ['did_yes', 'did_signed', 'did_you_signed'], true)];
             }
         }
 
