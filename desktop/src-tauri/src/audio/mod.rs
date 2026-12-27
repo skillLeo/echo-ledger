@@ -17,6 +17,7 @@ pub mod notes;
 pub mod opus;
 pub mod platform;
 pub mod play;
+pub mod quiet_side;
 pub mod recorder;
 pub mod sleep;
 pub mod sound_route;

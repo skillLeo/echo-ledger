@@ -139,6 +139,9 @@ function cardsOf({ call, times: { messages, said }, file }) {
 /** So many live streams a call needs when nothing goes wrong: the app asks for the next one 880 s after one has opened (`stt/handover.rs`). */
 export const startsOf = (duration_ms) => 1 + Math.floor(duration_ms / 880_000);
 
+/** When a busy computer held the app up, `[from ms of the call, for ms]` each: it explains late lines, and excuses none. */
+export const stoodStill = (times = []) => (times.length ? `the app stood still ${times.map(([at_ms, ms]) => `for ${seconds(ms)} s at second ${seconds(at_ms)}`).join(', ')}` : 'the app never stood still');
+
 /** What must be true of every call, with tones or with voices: `{ checks, add, ledger }`, to go on with the others. `heard` has the words that came out of it, and `own` the folder of a call that was played into a machine that stands. */
 export function everywhere({ call, bytes, report, server, folder, secrets, starts = startsOf(call.duration_ms), asleep, heard = [], own = [] }) {
   const checks = [];
@@ -146,6 +149,7 @@ export function everywhere({ call, bytes, report, server, folder, secrets, start
   const { errors, messages } = checkCall(bytes, { asleep });
   add('the messages follow the contract', errors.slice(0, 5).map(({ line, rule, text }) => `row ${line}: ${rule}: ${text}`), `${messages} messages`);
   add('the recording is whole', Math.abs(report.recording_ms - call.duration_ms) > 100 ? [`${report.recording_ms} ms of ${call.duration_ms}`] : [], `${seconds(report.recording_ms)} s`);
+  checks.push({ name: 'the computer', state: 'info', says: stoodStill(report.stood_still) });
 
   const ledger = (useCase) => server.usage_ledger.filter((row) => row.use_case === useCase && row.capture_session_id === report.session);
   const captions = ledger('live_captions');
