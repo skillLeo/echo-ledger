@@ -862,6 +862,29 @@ async fn a_ticket_that_names_no_right_is_refused_with_one_clear_message() {
     assert!(relay.calls.is_empty());
 }
 
+/// Every line of our user for the second ear: the app hears of it in the first message and with each newer ticket, and the server can take it
+/// back in the middle of a call.
+#[tokio::test(start_paused = true)]
+async fn the_app_hears_whether_all_lines_of_our_user_go_to_the_second_ear() {
+    let relay = relay();
+    let with = |n: u64, rights: &[&str]| CallClaims {
+        rights: Some(rights.iter().map(|name| (*name).to_owned()).collect()),
+        ..number(n, ticket("user-1", "ws-1", "c-2"))
+    };
+    let mut app = relay.open(&with(1, &["ear2", "ear2_me"])).await.unwrap();
+    assert_eq!(app.next().await["rights"], json!(["ear2", "ear2_me"]));
+    for (n, rights) in [(2, vec!["ear2"]), (3, vec!["ear2", "ear2_me"])] {
+        app.say("ticket", json!({"token": signed(&with(n, &rights))})).await;
+        assert_eq!(app.next().await["rights"], json!(rights), "ticket {n}");
+    }
+    relay.calls.take_right("c-2", up_to(3), "ear2_me");
+    let told = app.next().await;
+    assert_eq!((&told["type"], &told["rights"], &told["sound"]), (&json!("ticket"), &json!(["ear2"]), &json!(true)));
+    // It was signed before that.
+    app.say("ticket", json!({"token": signed(&with(3, &["ear2", "ear2_me"]))})).await;
+    assert_eq!(app.next().await["rights"], json!(["ear2"]));
+}
+
 #[tokio::test(start_paused = true)]
 async fn each_right_that_is_missing_is_a_no_to_what_it_stands_for() {
     for missing in Right::ALL {

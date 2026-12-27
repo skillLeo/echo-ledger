@@ -513,6 +513,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: None,
+            spare: false,
             money: Money::of(50),
         })
     }
@@ -643,6 +644,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: None,
+            spare: false,
             money: Money::of(50),
         };
         let heard: Vec<_> = engines.row().hear(question, |_| true).collect().await;

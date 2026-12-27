@@ -49,10 +49,13 @@ pub enum Right {
     Agreed,
     /// A model translates a line that the live engine did not translate well.
     Translate,
+    /// The second engine hears every line of our user too, not only one with a fact, a name or an unsure word. It is for the app,
+    /// and stands for nothing there without [`Right::Ear2`].
+    Ear2Me,
 }
 
 impl Right {
-    pub const ALL: [Right; 7] = [
+    pub const ALL: [Right; 8] = [
         Right::Ear2,
         Right::Again,
         Right::Checks,
@@ -60,6 +63,7 @@ impl Right {
         Right::Web,
         Right::Agreed,
         Right::Translate,
+        Right::Ear2Me,
     ];
 
     /// Its name in the ticket.
@@ -72,6 +76,7 @@ impl Right {
             Right::Web => "web",
             Right::Agreed => "agreed",
             Right::Translate => "translate",
+            Right::Ear2Me => "ear2_me",
         }
     }
 }

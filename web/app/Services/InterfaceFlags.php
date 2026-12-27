@@ -171,6 +171,9 @@ final class InterfaceFlags
 
     public const MD_EAR2 = 'md_ear2';
 
+    /** The second ear also hears our user's lines without a number or a name (App\Services\Madad\CallRights, `ear2_me`). */
+    public const MD_EAR2_ME = 'md_ear2_me';
+
     public const MD_CHECK = 'md_check';
 
     public const MD_PEOPLE = 'md_people';
@@ -187,6 +190,7 @@ final class InterfaceFlags
     public const SERVER_ONLY = [
         self::CARD_PAYMENTS, self::GT_CAPTIONS, self::GT_DOUBT, self::GT_VOICE, self::GT_READ_ONLY,
         self::MD_WINDOW, self::MD_EAR2, self::MD_CHECK, self::MD_PEOPLE, self::MD_AGREED, self::MD_PAGE, self::GT_NUMBERS,
+        self::MD_EAR2_ME,
     ];
 
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
@@ -265,6 +269,7 @@ final class InterfaceFlags
         'gt_read_only' => 'Madad: the choice "Read only, keep nothing" at the start of a call: no recording, text or session is kept after it',
         'md_window' => 'Madad: the new call window',
         'md_ear2' => 'Madad: a second engine also hears every finished line, to catch wrong amounts, dates and names',
+        'md_ear2_me' => 'Madad: the second engine also hears every line of the user\'s own side, not only the ones with a number or a name. Only once the privacy page says so',
         'md_check' => 'Madad: Check (warnings with their proof) and What to say, in a strip in the call window',
         'md_people' => 'Madad: People & projects, a file for each person, company or project with its facts and their proof',
         'md_agreed' => 'Madad: an agreement read back for both sides to say yes, then a card and a page where the other side confirms it',

@@ -208,7 +208,7 @@ tests against the same file.
 | `sub`, `ws`, `sid`, `dev` | The person, the workspace, the recording and the device, as text |
 | `n`, `jti` | The number of this ticket among those of its call, from 1, and its own id |
 | `iat`, `exp` | Seconds, 900 apart |
-| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. What is not named is a no |
+| `rights` | Any of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`. What is not named is a no. `ear2_me`, never without `ear2`: the second ear hears every line of our user too, not only one with a fact, a name or an unsure word |
 | `langs` | As the app sent them |
 | `file_id`, `file_v` | The chosen project, and which choice it is |
 | `pack_v` | In every ticket with a file: when something of what this project knows was saved or taken away last, in milliseconds on the clock of the pack's `version`. A pack with a lower `version` can lack it, so the relay asks for the pack once more. It is a few seconds too high rather than too low |

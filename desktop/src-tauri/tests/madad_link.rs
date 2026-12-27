@@ -640,6 +640,43 @@ async fn a_line_the_relay_cannot_hear_again_is_done_at_once_and_its_fact_is_not_
     assert_eq!(stage.window.state()["checks"], "on", "the checks of the call go on");
 }
 
+/// The server decides whether the second ear hears every line of our user, and can take it back in the middle of a call. Without a word
+/// about it only a line in which something can hurt goes there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plain_line_of_our_user_is_heard_again_only_while_the_server_lets_it() {
+    let relay = Relay::start().await;
+    let app = App::new(&relay);
+    let stage = Stage::new(&app, quick());
+    stage.records(0, |_| {});
+    until("the checks", || stage.window.state()["checks"] == "on" && relay.line().takes).await;
+    let call = relay.line().messages[0]["call"].clone();
+    let mut asked = 0;
+    for (n, rights) in [None, Some(json!(["ear2", "ear2_me"])), Some(json!(["ear2"]))].into_iter().enumerate() {
+        let lets = rights.as_ref().is_some_and(|rights| rights.as_array().unwrap().len() == 2);
+        if let Some(rights) = rights {
+            relay.says(json!({"type": "ticket", "call": call, "rights": rights, "sound": true}));
+            // What the window shows of the next message tells that the record has read this one.
+            let state = if lets { "off" } else { "on" };
+            relay.says(json!({"type": "sentences", "call": call, "state": state}));
+            until("the ticket", || stage.window.state()["sentences"] == state).await;
+        }
+        let start = 1_000 * n as u64;
+        app.records(start, start + 1_000).await;
+        stage.passes(1_000);
+        let line = json!({"side": "me", "ear_line": n + 1, "start_ms": start, "end_ms": start + 900, "text": "That sounds good to me.", "lang": "en"});
+        stage.told(json!({"in": "end", "data": line}));
+        if lets {
+            asked += 1;
+            until("its job", || relay.line().jobs("second_ear").len() == asked).await;
+            let job = relay.line().jobs("second_ear")[asked - 1].clone();
+            relay.says(heard_the_same(&call, &job));
+        }
+        until("the line", || stage.window.of("line.settled").len() == n + 1).await;
+        a_moment().await;
+        assert_eq!(relay.line().jobs("second_ear").len(), asked, "line {n}");
+    }
+}
+
 /// In its first message the relay says that nobody can write a sentence, later that somebody can, and in the end that this call
 /// has had as many as it may. That stays so with a relay that has forgotten it, and the checks go on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

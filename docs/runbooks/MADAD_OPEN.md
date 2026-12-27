@@ -93,7 +93,9 @@ In this order. Each step is off again by its opposite.
 | 8 | The switches, **for this one account only: put its id into the list, "everyone" stays off and the percentage stays 0** | Admin › Interface flags: `gt_captions`, `gt_doubt`, `md_window`, `md_ear2`, `md_check`, `md_agreed`, `md_people` | the list holds one account |
 | 9 | Last: the one switch for all of Madad in calls | Admin › AI in calls, first row | on, with who did it and when |
 
-`md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off.
+`md_page` (the page after a call), `gt_voice` and `gt_read_only` stay off. `md_ear2_me` (the second ear hears every line of the user's
+own side) stays off until the owner has said yes to the text of the privacy page about it. Off again, a call that runs is back to
+today's way within a minute.
 
 **Then look with a second account that is in no list:** nothing of Madad is in its menu, its call is recorded with today's
 captions, and `/api/madad/projects` answers 404. If it sees anything of Madad, do step 9 backwards at once.
