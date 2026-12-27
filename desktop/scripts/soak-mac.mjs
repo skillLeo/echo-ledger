@@ -187,6 +187,16 @@ const pressShortcut = () => tryRun("osascript", ["-e", 'tell application "System
 const waitsForYes = () => (existsSync(appErr) ? readFileSync(appErr, "utf8").split("asks first whether everybody said yes").length - 1 : 0);
 const sayYes = () => tryRun("osascript", ["-l", "JavaScript", join(here, "madad-real-window", "say-yes-mac.js"), String(appPid)]).trim();
 
+/** Where the app stands when no recording starts, and what macOS asked or said meanwhile: `stood-*.txt` beside the app's log. */
+function whereItStands() {
+  if (process.env.GITHUB_ACTIONS !== "true") return;
+  tryRun("sudo", ["-n", "sample", String(appPid), "2", "-mayDie", "-file", join(out, "stood-app.txt")]);
+  tryRun("sudo", ["-n", "chmod", "a+r", join(out, "stood-app.txt")]);
+  writeFileSync(join(out, "stood-windows.txt"), tryRun("osascript", ["-e", 'tell application "System Events" to get {name, name of windows} of (every process whose (count of windows) > 0)']));
+  const said = tryRun("sudo", ["-n", "log", "show", "--last", "3m", "--style", "compact", "--predicate", '(process == "tccd" OR process == "coreaudiod") AND (eventMessage CONTAINS[c] "echoledger" OR eventMessage CONTAINS[c] "aggregate" OR eventMessage CONTAINS[c] "tap" OR messageType == error)'], { maxBuffer: 256 * 1024 * 1024 });
+  writeFileSync(join(out, "stood-system.txt"), said.split("\n").slice(-600).join("\n"));
+}
+
 /** Starts a recording as a person starts one: its folder, once its sound is being written, or null. */
 async function start() {
   const before = new Set(recordings());
@@ -204,6 +214,7 @@ async function start() {
       await sleep(250);
     }
     note(`Control+Option+Command+R (try ${attempt}) started no recording within 20 s.`);
+    if (attempt === 1) whereItStands();
   }
   return null;
 }

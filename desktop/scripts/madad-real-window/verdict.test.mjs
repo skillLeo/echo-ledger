@@ -557,6 +557,13 @@ test("held: it says whether the sound of that minute is in the file, and what th
   assert.match(says(quiet, whole), /^whether the sound of that minute is in the file was not measured: before it the microphone's side has only 0 s/);
 });
 
+test("call: a recording that never began is a failure, and what could not be done to it is said once", () => {
+  const never = { ...recorded, summary: { ...recorded.summary, failures: ["No recording started. The app said: so"] } };
+  const needs = Array(180).fill("both files were compared");
+  assert.deepEqual(call(never, { words: "so", needs }), { result: "FAILED", words: "No recording started. The app said: so" });
+  assert.equal(call({ ...recorded, done: [] }, { words: "so", needs }).words, "it was not done: both files were compared");
+});
+
 test("call: what was not done or not looked at is not a pass", () => {
   assert.equal(call(recorded, { words: "so", needs: ["headset out", "headset in"] }).result, "not measured");
   assert.equal(call({ ...recorded, seen: [] }, { words: "so" }).result, "not measured");

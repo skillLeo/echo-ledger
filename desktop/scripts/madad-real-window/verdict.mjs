@@ -880,8 +880,11 @@ export function heldSound(sides, { from, seconds }, log) {
  */
 export function call({ summary, seen, done, startedAt, endedAt }, { words, expected = null, needs = [], window = true }) {
   if (!summary) return unmeasured("the recording's own script ended without a summary");
-  const missing = needs.filter((what) => !done.some((one) => one.what === what));
-  if (missing.length) return unmeasured(`it was not done: ${missing.join(", ")}`);
+  // Nothing can be done to a recording that never began, and that is the finding.
+  const never = summary.failures.find((words) => words.startsWith("No recording started"));
+  if (never) return failed(never);
+  const missing = new Set(needs.filter((what) => !done.some((one) => one.what === what)));
+  if (missing.size) return unmeasured(`it was not done: ${[...missing].join(", ")}`);
   const wrong = summary.failures.filter((words) => !expected?.(words));
   if (wrong.length) return failed(wrong.join(" · "));
   // The app that people have today has no such window.
