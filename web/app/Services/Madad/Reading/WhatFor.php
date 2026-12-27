@@ -120,7 +120,7 @@ final class WhatFor
             $before = $roles[$n - 1] ?? null;
             $isIn = self::stands('in_thing', $line, $name->from, true) || self::stands('in_thing_behind', $line, $name->to, false);
             $isWith = self::stands('with_thing', $line, $name->from, true) || self::stands('with_thing_behind', $line, $name->to, false);
-            $isIncluded = self::stands('is_included', $line, $name->to, false) || ($isMoney && self::stands('is_free', $line, $name->to, false));
+            $isIncluded = self::isGiven($line, $name->to, $isMoney);
             $role = match (true) {
                 self::stands('not_thing', $line, $name->from, true) || self::stands('not_thing_behind', $line, $name->to, false) => Role::Not,
                 self::stands('when_thing', $line, $name->from, true) || self::stands('when_thing_behind', $line, $name->to, false) || ($kind !== 'date' && self::stands('goes_live', $line, $name->to, false)) => Role::When,
@@ -144,7 +144,7 @@ final class WhatFor
             // "The logo is included in the website", "with the suit the alterations are free": the value is for what holds the other.
             if ($isIncluded && $holds !== null) {
                 $roles[$holds][1] = Role::Head;
-            } elseif (($isIn || $isWith) && $before !== null && (self::stands('is_included', $line, $before[0]->to, false) || ($isMoney && self::stands('is_free', $line, $before[0]->to, false)))) {
+            } elseif (($isIn || $isWith) && $before !== null && self::isGiven($line, $before[0]->to, $isMoney)) {
                 $roles[$n][1] = Role::Head;
             }
             $holds = $isIn || $isWith ? $n : null;
@@ -447,6 +447,20 @@ final class WhatFor
 
         return array_any(Words::spans('piece', $line->text, $lang), static fn (array $span): bool => $span[0] < $name->to && $span[1] > $name->from)
             || Nearby::isOnly(['fee', 'before_thing'], $word, $lang);
+    }
+
+    /**
+     * Right behind the name it is told to be in the price or free. Urdu says its "not" only behind that: "ڈلیوری مفت نہیں، 500" is what the
+     * delivery costs.
+     */
+    private static function isGiven(Line $line, int $at, bool $isMoney): bool
+    {
+        $lang = $line->lang();
+        $isNot = static fn (array $said): bool => array_any([...Nearby::nots(new Span($line, ...$said)), ...Words::spans('un_behind', $line->text, $lang)],
+            static fn (array $not): bool => $not[0] >= $said[1] && Nearby::isOnly(['links', 'filler'], self::text($line, $said[1], $not[0]), $lang));
+
+        return array_any($isMoney ? ['is_included', 'is_free'] : ['is_included'], static fn (string $list): bool => array_any(Words::spans($list, $line->text, $lang),
+            static fn (array $said): bool => $said[0] >= $at && trim(self::text($line, $at, $said[0])) === '' && ! $isNot($said)));
     }
 
     /**
