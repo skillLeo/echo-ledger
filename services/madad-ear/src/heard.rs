@@ -40,10 +40,12 @@ pub struct Told {
     pub input: Input,
 }
 
-/// One line of one stream: the start it belongs to, the run in it, and its number in the run's stream.
+/// One line of one stream: the start it belongs to, the side and the run in it, and its number in the run's stream. A run hears
+/// both sides, and each one's lines begin at the same number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
     start: u64,
+    channel: Channel,
     run: u64,
     line: u64,
 }
@@ -636,7 +638,7 @@ pub struct Ear {
 
 impl Ear {
     fn key(&self, line: u64) -> Key {
-        Key { start: self.of.start, run: self.run, line }
+        Key { start: self.of.start, channel: self.channel, run: self.run, line }
     }
 
     pub fn recording(&self) -> &Recording {

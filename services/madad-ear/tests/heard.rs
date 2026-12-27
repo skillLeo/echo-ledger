@@ -1426,6 +1426,12 @@ fn as_said(call: &mut Call, moves: impl FnOnce(&mut Call) -> Vec<(u64, Vec<Input
     record.lines.iter().map(|line| (line["heard"]["text"].as_str().unwrap().to_string(), line["start_ms"].as_u64().unwrap(), line["cut"] == true)).collect()
 }
 
+/// Words from 1.1 s of their stream on that the engine still changes.
+fn guess(words: &str) -> String {
+    let tokens = words.split(' ').zip(0..).map(|(word, n)| json!({"text": format!(" {word}"), "start_ms": 1_100 + n * 250, "end_ms": 1_300 + n * 250, "is_final": false}));
+    json!({"tokens": tokens.collect::<Vec<_>>()}).to_string()
+}
+
 /// The sound moves to the next stream 2 s into the recording, in the middle of "We pay fifteen today.". The old stream ends that
 /// sentence when the words of the next one are in the record already. While these are spoken, it is one turn with them, as in the
 /// transcript of the call.
@@ -1435,8 +1441,6 @@ fn the_last_words_of_a_stream_that_come_late_stand_once_and_cut_no_other_line() 
     const SECOND: &str = "The second price is fixed.";
     const BOTH: &str = "We pay fifteen today. The second price is fixed.";
     const THIRD: &str = "That is all.";
-    // A guess that the engine still changes.
-    let guess = |words: &str| json!({"tokens": words.split(' ').zip(0..).map(|(word, n)| json!({"text": format!(" {word}"), "start_ms": 1_100 + n * 250, "end_ms": 1_300 + n * 250, "is_final": false})).collect::<Vec<_>>()}).to_string();
     // What each stream sends and when (0: the old one), and what stands in the end.
     type Row<'a> = (&'a str, Vec<(u64, usize, String)>, Vec<(&'a str, u64, bool)>);
     let second = || vec![(3_600, 1, says("The second", 1_000, false)), (4_600, 1, says("price is fixed.", 1_500, true))];
@@ -1483,6 +1487,50 @@ fn the_last_words_of_a_stream_that_come_late_stand_once_and_cut_no_other_line() 
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Both sides count their streams and their lines alike: what comes late on the one side never touches the other person's line.
+#[test]
+fn late_words_and_translations_go_to_the_line_of_their_own_side() {
+    for (late, other) in [(Channel::System, Channel::Mic), (Channel::Mic, Channel::System)] {
+        let mut call = Call::new();
+        let side = |channel: Channel| if channel == Channel::Mic { Side::Me } else { Side::Them };
+        let olds = [late, other].map(|channel| call.socket(channel, 0, 0));
+        let news = [late, other].map(|channel| call.socket(channel, 1, 2_000));
+        call.hear(&olds[0], 1_800, &guess("We pay"));
+        call.hear(&olds[1], 1_900, &guess("I ask"));
+        for (old, new) in olds.iter().zip(&news) {
+            call.moved(old, new, 2_000);
+        }
+        call.tick(3_600);
+        // Both are overtaken, and only the one side's last words come.
+        call.hear(&news[0], 3_700, &says("The second price is fixed.", 1_000, true));
+        call.hear(&news[1], 3_800, &says("The third one is not.", 1_000, true));
+        call.hear(&olds[0], 5_000, &says("We pay fifteen today.", 1_100, true));
+        call.tick(60_000);
+        let told = call.told();
+        let numbers = |of: Channel| so_far(&told).iter().filter(|words| words.side == side(of)).map(|words| words.ear_line).collect::<Vec<_>>();
+        let gone: Vec<(Side, u64)> = told.iter().filter_map(|input| if let Input::Gone(gone) = input { Some((gone.side, gone.ear_line)) } else { None }).collect();
+        assert_eq!(gone, [(side(late), numbers(late)[0])], "{late:?}: the other person's words stay");
+        let ends: Vec<(Side, String)> = Record::of(&told).ends.iter().filter(|end| end.start_ms == 1_100).map(|end| (end.side, end.text.clone())).collect();
+        assert_eq!(ends, [(side(late), "We pay fifteen today.".to_string())]);
+
+        // The same with a translation: the other person's line ended last.
+        let mut call = Call::new();
+        let [first, second] = [late, other].map(|channel| call.socket(channel, 0, 0));
+        let ours = |text: &str, is_last: bool| json!({"tokens": [{"text": text, "is_final": true, "translation_status": "translation"}], "finished": is_last}).to_string();
+        let original = |words: &str| {
+            let tokens = words.split(' ').zip(0..).map(|(word, n)| json!({"text": format!(" {word}"), "start_ms": 1_100 + n * 250, "end_ms": 1_300 + n * 250, "is_final": true, "translation_status": "original"}));
+            json!({"tokens": tokens.chain([json!({"text": "<end>", "is_final": true})]).collect::<Vec<_>>()}).to_string()
+        };
+        call.hear(&first, 2_000, &original("Wir zahlen heute."));
+        call.hear(&second, 2_100, &original("Ich frage nach."));
+        call.hear(&first, 2_300, &ours(" We pay today.", true));
+        call.tick(60_000);
+        let record = Record::of(&call.told());
+        let translated: Vec<(Side, &str)> = record.ends.iter().filter_map(|end| Some((end.side, record.translations.get(&end.ear_line)?.as_str()))).collect();
+        assert_eq!(translated, [(side(late), "We pay today.")], "{late:?}: never under the other person's words");
+    }
 }
 
 /// A long turn is cut into lines while it is said, and the sound moves in the middle of it. Its last words come late.
