@@ -169,7 +169,7 @@ object SttCapacity {
         private var engine: String? = null
         private var otherEngine: Boolean? = null
 
-        /** The engine that refused last, named to the server once, and when an engine was left for another one. */
+        /** The engine that refused last, until the server has heard it, and when an engine was left for another one. */
         private var refusedBy: String? = null
         private val changes = ArrayDeque<Long>()
 
@@ -185,9 +185,13 @@ object SttCapacity {
             refusedBy = null
         }
 
-        /** The engine that refused the last stream as full, for the next token's ask; said once. */
+        /**
+         * The engine that refused the last stream as full, for the next token's ask. An ask that nobody answered (no
+         * network) says it again; once the server has answered ([granted], [queued]) it is said no more, for each naming
+         * keeps this phone away from that engine for a minute.
+         */
         @Synchronized
-        fun takeRefused(): String? = refusedBy.also { refusedBy = null }
+        fun refused(): String? = refusedBy
 
         /** Set [set] of [streams] streams opens (one per channel of the token): none of them has started yet. */
         @Synchronized
@@ -303,7 +307,10 @@ object SttCapacity {
          * has room, which is said as it is.
          */
         @Synchronized
-        fun queued(full: Boolean = false): Shown = if (full) Shown.NoRoom else if (live) Shown.Connecting else beforeLive(firstBusyAt)
+        fun queued(full: Boolean = false): Shown {
+            refusedBy = null
+            return if (full) Shown.NoRoom else if (live) Shown.Connecting else beforeLive(firstBusyAt)
+        }
 
         /** The next token asks for Soniox: a refusal and its two retries were refused, the last start recent enough. */
         @Synchronized

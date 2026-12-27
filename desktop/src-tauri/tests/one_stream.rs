@@ -357,6 +357,34 @@ fn a_server_without_another_engine_right_now_hears_once_who_refused() {
 }
 
 #[test]
+fn an_engine_that_refused_is_named_again_when_the_first_question_found_no_network() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.other_engine(Some(true));
+    assert_eq!(plan.ended_on(Ended::TooManySessions, AAI, t0 + secs(1)), vec![Step::Terminate, Step::Open]);
+    // Nobody answered the question that named it.
+    assert_eq!(plan.ended(Ended::Dropped, t0 + secs(2)), vec![Step::Terminate]);
+    assert_eq!(plan.refused_by(), Some("assemblyai"));
+    // A token came: it was heard.
+    plan.tick(t0 + secs(30));
+    plan.other_engine(Some(true));
+    assert_eq!(plan.refused_by(), None);
+}
+
+#[test]
+fn a_dictation_s_box_hears_of_its_start_before_its_stream_runs_and_says_from_the_first_moment_that_it_waits() {
+    // Its stream says by itself that no engine has room, or that one hears now: the start's own line, said after that,
+    // took it away again, and the box said "Listening" while nobody heard.
+    let stt = include_str!("../src/stt/mod.rs").replace("\r\n", "\n");
+    let start = stt.split("    pub async fn start(\n").nth(1).unwrap().split("\n    }\n").next().unwrap();
+    let at = |what: &str| start.find(what).unwrap_or_else(|| panic!("{what} is not in {start}"));
+    assert!(at("let line = waits.then(|| one_stream::DICTATION_WAITS.to_string());") < at("CaptionEvent::Status { live: !waits,"));
+    assert!(at("CaptionEvent::Status { live: !waits,") < at("spec.open_first(granted,"));
+    assert_eq!(start.matches("CaptionEvent::").count(), 1, "nothing after it");
+}
+
+#[test]
 fn captions_that_were_live_go_to_the_other_engine_at_once_too_and_say_reconnecting() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();

@@ -256,14 +256,17 @@ class PracticeMic(
 
     /** A token in [language]; the server's queue is waited out as it says while not stopped. Null when refused. */
     private suspend fun token(language: String?): SttTokenResponse? {
+        // Named once: the server that queues the start has heard it.
+        var full = capacity.refused()
         while (true) {
             try {
                 val secondEngine = capacity.fallback()
-                return parts.token(language, secondEngine, capacity.takeRefused())
+                return parts.token(language, secondEngine, full)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
                 if ((e.code == "streaming_busy" || e.code == SttCapacity.ENGINES_FULL) && !stopped) {
+                    full = null
                     delay(SttCapacity.queueWaitMs(e) + Random.nextLong(0, SttCapacity.QUEUE_SPREAD_MS + 1))
                     if (stopped) return null
                     continue

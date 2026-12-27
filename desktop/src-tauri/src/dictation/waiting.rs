@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
-use crate::error::AppError;
+use crate::error::{AppError, AppResult};
 use crate::stt::sounds::UNHEARD_MAX;
 
 /// Words that come later than this after the person has finished are copied, never typed: another window may be in front
@@ -29,11 +29,13 @@ pub struct Waiting {
     moves_on: AtomicBool,
     /// The person has finished, and its last words are waited for.
     finishing: AtomicBool,
+    /// An engine has heard all of its sound, up to its end.
+    heard_out: AtomicBool,
 }
 
 impl Default for Waiting {
     fn default() -> Self {
-        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default(), moves_on: AtomicBool::new(false), finishing: AtomicBool::new(false) }
+        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default(), moves_on: AtomicBool::new(false), finishing: AtomicBool::new(false), heard_out: AtomicBool::new(false) }
     }
 }
 
@@ -84,6 +86,17 @@ impl Waiting {
         self.since.lock().unwrap_or_else(PoisonError::into_inner).is_some()
     }
 
+    /// Its stream ended well.
+    pub fn heard_out(&self) {
+        self.heard_out.store(true, Ordering::SeqCst);
+    }
+
+    /// It waited, and no engine heard it to its end. Without a word of it the box then says why; one that was heard, and
+    /// in which nobody spoke, closes as always.
+    pub fn says_why(&self) -> bool {
+        self.waited() && !self.heard_out.load(Ordering::SeqCst)
+    }
+
     /// How long until the server is asked again after it answered `error` at `now`. None: it is no use, or more sound
     /// than is kept would have to wait.
     pub fn ask_again(&self, error: &AppError, now: Instant) -> Option<Duration> {
@@ -105,6 +118,11 @@ impl Waiting {
             () = tokio::time::sleep(wait) => true,
         }
     }
+}
+
+/// The server has heard what it was `asked`: without network it may know nothing of it.
+pub fn server_heard<T>(asked: &AppResult<T>) -> bool {
+    !matches!(asked, Err(AppError::Network(_)))
 }
 
 /// Whether words that came `after` the person had finished are typed where they are now, or copied for them.
@@ -172,6 +190,23 @@ mod tests {
         assert!(!waiting.may_still_wait(true), "its engine took it");
         waiting.no_room(Instant::now());
         assert!(waiting.may_still_wait(true), "words of the wait may still follow");
+    }
+
+    #[test]
+    fn a_wait_says_why_no_word_came_only_when_no_engine_heard_it_to_its_end() {
+        let waiting = Waiting::default();
+        assert!(!waiting.says_why(), "it never waited: as always");
+        waiting.no_room(Instant::now());
+        assert!(waiting.says_why(), "nobody heard it, or its engine was lost");
+        waiting.heard_out();
+        assert!(!waiting.says_why(), "heard, and nobody had spoken: \"did not start\" would not be true");
+    }
+
+    #[test]
+    fn the_engine_that_refused_is_named_until_the_server_has_heard_it() {
+        assert!(!server_heard::<()>(&Err(AppError::Network("no network".into()))), "it may know nothing of it");
+        assert!(server_heard::<()>(&Err(full(None))));
+        assert!(server_heard(&Ok(())));
     }
 
     #[test]

@@ -407,7 +407,7 @@ class DictationSession(
                 settings.clientId,
                 fallback = secondEngine,
                 stillWanted = { wanted(set) && !waitedOut() },
-                refusedBy = capacity.takeRefused()
+                refusedBy = capacity.refused()
             ) { forgetClient() }
             goOn(outcome, set, settings)
         }

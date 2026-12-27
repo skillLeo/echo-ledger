@@ -738,7 +738,11 @@ impl RunSpec {
                         let line = one_stream::plain_end(&spec.use_case, &e).to_string();
                         app.state::<CaptionHub>().send(spec.targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false, plan: None });
                     }
-                    (None, Ok(())) => {}
+                    (None, Ok(())) => {
+                        if let Some(waiting) = &spec.waiting {
+                            waiting.heard_out();
+                        }
+                    }
                 }
             };
             let (running, idle, open) = (self.running.clone(), self.idle.clone(), open.clone());
@@ -845,7 +849,11 @@ impl RunSpec {
                     if !waiting.wanted() {
                         return None;
                     }
-                    let asked = grants_for(&spec.app, spec.person(), &spec.token_use_case, &spec.channels, spec.token_session.as_deref(), spec.language.clone(), false, refused.take()).await;
+                    let asked = grants_for(&spec.app, spec.person(), &spec.token_use_case, &spec.channels, spec.token_session.as_deref(), spec.language.clone(), false, refused.clone()).await;
+                    // Named once, but to a server that heard it: without network the next question names it again.
+                    if server_heard(&asked) {
+                        refused = None;
+                    }
                     match asked {
                         Ok(next) => break next,
                         Err(e) => {
@@ -1078,12 +1086,20 @@ impl LiveCaptions {
         // Before the token is asked for: whether a Call Assistant session's names may be built into it.
         let names = spec.names();
         let asked_at = Instant::now();
+        let mut waits = false;
         let granted = match spec.grants(false).await {
             // The person speaks already: the sound waits for the first engine that has room.
-            Err(e) if spec.waiting.is_some() && e.code() == Some("engines_full") => spec.no_engine_yet(),
+            Err(e) if spec.waiting.is_some() && e.code() == Some("engines_full") => {
+                waits = true;
+                spec.no_engine_yet()
+            }
             granted => granted.map_err(|e| token_error(use_case, e))?,
         };
         let (provider, sign_in) = (granted.provider.clone(), granted.sign_in.clone());
+        let state = app.state::<crate::AppState>();
+        // Before its stream runs, which says by itself how it goes on from here: after it, this line would wipe that out.
+        let line = waits.then(|| one_stream::DICTATION_WAITS.to_string());
+        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: !waits, recording: state.capture.is_recording(), provider, message: line, retry: false, plan: None });
         let senders = {
             let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
             let (senders, entry) = spec.open_first(granted, base_offset_ms, names, asked_at);
@@ -1094,8 +1110,6 @@ impl LiveCaptions {
             }
             senders
         };
-        let state = app.state::<crate::AppState>();
-        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider, message: None, retry: false, plan: None });
         Ok(senders)
     }
 
@@ -1298,8 +1312,9 @@ impl LiveCaptions {
         Finishing { waiting, closing: self.stop_run() }
     }
 
-    /// Whether the dictation that `ends` had to wait for an engine. Then its last words are waited for here, however long
-    /// all of its sound takes. `heard`: words of it have come; one without any may still be refused now.
+    /// The last words of the dictation that `ends`, when it had to wait for an engine: they are waited for here, however
+    /// long all of its sound takes. `heard`: words of it have come; one without any may still be refused now. Returned:
+    /// whether its box has to say why no word came ([`Waiting::says_why`]).
     pub async fn late_words(&self, ends: Finishing, heard: bool) -> bool {
         let Some(waiting) = ends.waiting else { return false };
         if waiting.may_still_wait(heard)
@@ -1310,7 +1325,7 @@ impl LiveCaptions {
                 _ = waiting.pause(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
             }
         }
-        let waited = waiting.waited();
+        let says_why = waiting.says_why();
         // Done: nothing more of it leaves this computer, and no word of it is taken for the next one's. Only this one's
         // place is given back, should a cancel and another start have come meanwhile.
         waiting.cancel();
@@ -1318,7 +1333,7 @@ impl LiveCaptions {
         if held.as_ref().is_some_and(|now| Arc::ptr_eq(now, &waiting)) {
             *held = None;
         }
-        waited
+        says_why
     }
 
     /// [`Self::stop`], returning the run that was live, to wait for its own last turns ([`Closing::wait`]).

@@ -2013,7 +2013,7 @@ class RecordingService : LifecycleService() {
         // Captions stopped while this start waited (Help on every call let go of them) start no stream.
         val run = session.captionsRun
         val secondEngine = session.capacity.fallback()
-        val given = captionTicket(session, clientId, secondEngine, refusedBy = session.capacity.takeRefused(), keepsSound = true) {
+        val given = captionTicket(session, clientId, secondEngine, refusedBy = session.capacity.refused(), keepsSound = true) {
             lifecycleScope.launch { startCaptions(session, clientId) }
             null
         } ?: return

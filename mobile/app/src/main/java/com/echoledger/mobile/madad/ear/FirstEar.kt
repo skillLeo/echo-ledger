@@ -252,7 +252,7 @@ internal class FirstEar(
 
     private fun ask(then: (Answer) -> Unit) {
         val secondEngine = plan.fallback()
-        val refusedBy = plan.takeRefused()
+        val refusedBy = plan.refused()
         answers++
         scope.launch {
             val asked = runCatching { tickets.ask(everybody, secondEngine, refusedBy) }

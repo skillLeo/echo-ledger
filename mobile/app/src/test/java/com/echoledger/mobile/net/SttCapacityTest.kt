@@ -299,19 +299,20 @@ class SttCapacityTest {
         plan.granted("assemblyai", otherEngine = true)
         assertEquals(0L, plan.ended(SttCapacity.End.Busy).waitMs)
         assertFalse("the server chooses, not the phone", plan.fallback())
-        assertEquals("assemblyai", plan.takeRefused())
-        assertEquals("said once", null, plan.takeRefused())
+        assertEquals("assemblyai", plan.refused())
+        assertEquals("nobody answered: it is said again", "assemblyai", plan.refused())
 
         now += 1_000
         plan.granted("soniox", otherEngine = true)
+        assertEquals("the server has heard it", null, plan.refused())
         assertEquals(0L, plan.ended(SttCapacity.End.Busy).waitMs)
-        assertEquals("soniox", plan.takeRefused())
+        assertEquals("soniox", plan.refused())
 
         now += 1_000
         plan.granted("assemblyai", otherEngine = true)
         val third = plan.ended(SttCapacity.End.Busy).waitMs!!
         assertTrue("never round and round: $third", third >= 2_000)
-        assertEquals("the server hears that this one is full too", "assemblyai", plan.takeRefused())
+        assertEquals("the server hears that this one is full too", "assemblyai", plan.refused())
 
         now += SttCapacity.CHANGE_WINDOW_MS
         plan.granted("assemblyai", otherEngine = true)
@@ -323,19 +324,33 @@ class SttCapacityTest {
         val alone = plan()
         alone.granted("assemblyai")
         assertEquals(2_000L, alone.ended(SttCapacity.End.Busy).waitMs)
-        assertEquals(null, alone.takeRefused())
+        assertEquals(null, alone.refused())
 
         val nobodyElse = plan()
         nobodyElse.granted("soniox", otherEngine = false)
         assertEquals("nobody takes over right now", 2_000L, nobodyElse.ended(SttCapacity.End.Busy).waitMs)
-        assertEquals("but the server hears who refused", "soniox", nobodyElse.takeRefused())
+        assertEquals("but the server hears who refused", "soniox", nobodyElse.refused())
 
         val dropped = plan()
         dropped.granted("assemblyai", otherEngine = true)
         assertTrue(dropped.ended(SttCapacity.End.Dropped).waitMs!! > 0)
-        assertEquals(null, dropped.takeRefused())
+        assertEquals(null, dropped.refused())
         // The answer of the token before says nothing about the next one.
         assertTrue(dropped.ended(SttCapacity.End.Busy).waitMs!! > 0)
+    }
+
+    @Test
+    fun `the engine that refused is named until the server has heard it, through a network that is away`() {
+        val plan = plan()
+        plan.granted("soniox", otherEngine = true)
+        plan.ended(SttCapacity.End.Busy)
+        assertEquals("soniox", plan.refused())
+        // The one question that named it found no network.
+        assertTrue(plan.ended(SttCapacity.End.Dropped).waitMs!! > 0)
+        assertEquals("soniox", plan.refused())
+        // The server heard it and has nobody with room: named again and again, that engine would be kept out for ever.
+        plan.queued(full = true)
+        assertEquals(null, plan.refused())
     }
 
     @Test

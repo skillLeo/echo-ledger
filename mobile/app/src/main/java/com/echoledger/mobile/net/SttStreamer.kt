@@ -55,7 +55,7 @@ class SttStreamer(
     /** Soniox's key, for the connection, and its first frames without it (MA-01). */
     private val sonioxOpening = if (soniox != null) SttCapacity.sonioxOpening(grant) else null
     private val frameBytes = 16_000 * 2 * (grant.audio?.frameMs ?: 50).coerceIn(50, 250) / 1000
-    private val pending = ByteArrayOutputStream()
+    private val pending = SoundQueue()
 
     private val keepFrames = ((if (longWait) WAITING_MS else KEEP_MS) * HeldSound.BYTES_PER_MS / frameBytes).toInt()
 
@@ -310,7 +310,7 @@ class SttStreamer(
     fun sendPcm(bytes: ByteArray): Boolean {
         if (handedOver) return false
         if (closed) return true
-        pending.write(bytes)
+        pending.add(bytes.copyOf())
         capPending()
         socket?.let { if (started) flush(it) }
         return true
@@ -318,11 +318,10 @@ class SttStreamer(
 
     /** Buffered audio before the start is capped (at [keepFrames]): the newest stays. */
     private fun capPending() {
-        if (pending.size() <= frameBytes * keepFrames) return
-        val all = pending.toByteArray()
-        pending.reset()
-        pending.write(all, all.size - frameBytes * keepFrames, frameBytes * keepFrames)
-        letGo += all.size - frameBytes * keepFrames
+        val over = pending.size - frameBytes * keepFrames
+        if (over <= 0) return
+        pending.drop(over)
+        letGo += over
     }
 
     /** A frame may leave now; else [flush] comes again by itself. */
@@ -349,23 +348,18 @@ class SttStreamer(
 
     @Synchronized
     private fun flush(ws: WebSocket) {
-        val data = pending.toByteArray()
-        var offset = 0
-        while (data.size - offset >= frameBytes && mayLeave()) {
-            val frame = data.copyOfRange(offset, offset + frameBytes)
+        while (pending.size >= frameBytes && mayLeave()) {
+            val frame = pending.oldest(frameBytes)
             val ok = if (elevenLabs) ws.send(SttProtocol.elevenLabsAudio(frame)) else ws.send(frame.toByteString())
             if (!ok) break
             if (soniox != null && !startTold.get()) unanswered.write(frame)
-            offset += frameBytes
+            pending.drop(frameBytes)
             lastSentAtMs = nowMs()
         }
-        pending.reset()
-        if (offset < data.size) pending.write(data, offset, data.size - offset)
-        if (stopsOnceSent && pending.size() < frameBytes) {
+        if (stopsOnceSent && pending.size < frameBytes) {
             // The last piece is shorter than a frame: silence makes it one, so no word's end is cut.
-            if (pending.size() > 0) {
-                val last = pending.toByteArray().copyOf(frameBytes)
-                pending.reset()
+            if (pending.size > 0) {
+                val last = pending.takeAll().copyOf(frameBytes)
                 if (elevenLabs) ws.send(SttProtocol.elevenLabsAudio(last)) else ws.send(last.toByteString())
             }
             stop()
@@ -374,7 +368,7 @@ class SttStreamer(
 
     /** All it was given has gone to a provider that has started: nothing waits any more. */
     @Synchronized
-    fun allSent(): Boolean = providerStarted() && pending.size() < frameBytes
+    fun allSent(): Boolean = providerStarted() && pending.size < frameBytes
 
     /** No more sound comes: it stops as [stop] does, once it has started and all of its sound has left. */
     @Synchronized
@@ -394,9 +388,8 @@ class SttStreamer(
         keepAliveCheck?.cancel(false)
         terms?.close()
         goesOn?.cancel(false)
-        val waiting = unanswered.toByteArray() + pending.toByteArray()
+        val waiting = unanswered.toByteArray() + pending.takeAll()
         unanswered.reset()
-        pending.reset()
         return waiting
     }
 
@@ -404,10 +397,7 @@ class SttStreamer(
     @Synchronized
     fun carry(audio: ByteArray) {
         if (closed || handedOver || audio.isEmpty()) return
-        val own = pending.toByteArray()
-        pending.reset()
-        pending.write(audio)
-        pending.write(own)
+        pending.addBefore(audio)
         capPending()
         socket?.let { if (started) flush(it) }
     }
