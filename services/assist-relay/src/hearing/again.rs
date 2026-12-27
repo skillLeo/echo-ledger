@@ -20,7 +20,6 @@ use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use madad_core::compare::{Doubt, same, two_ears};
 use madad_core::key_facts::{self, Fact as Core, guess_lang};
-use madad_core::months::{Usual, has_day_without};
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::again::{
@@ -563,39 +562,6 @@ struct Wanted<'a> {
 /// is right, because the readings of the record do not stand in what the ears wrote, or a number does not stand there one time and in one
 /// piece. Then with the number as it stands there in two pieces.
 pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
-    if !is_about_month(open, of) {
-        return place_in(open, of, names);
-    }
-    // The month may be a word that only sounds like it, "14th of Ogust": then the texts are read with its usual name.
-    let pairs: Vec<(&str, &str)> = of.known.ear2.iter().map(|wrote| (of.heard, wrote.text.as_str())).collect();
-    let heard = Usual::of(of.heard, of.lang(), &pairs);
-    let mut open = open.clone();
-    open.fact.in_heard = open.fact.in_heard.map(|at| in_units(&heard.text, heard.place(in_chars(of.heard, at))));
-    let mut known = of.known.clone();
-    for wrote in &mut known.ear2 {
-        wrote.text = Usual::of(&wrote.text, of.lang(), &pairs).text;
-    }
-    let of = Of { lang: Some(of.lang()), heard: &heard.text, known: &known, ..*of };
-    place_in(&open, &of, names)
-}
-
-/// Only one of the two ears has heard the month of the day. An ear that wrote it as "Ogust" has heard it too.
-fn is_about_month(open: &Open, of: &Of<'_>) -> bool {
-    let [one, two] = &open.fact.readings[..] else { return false };
-    if !facts::is_month_in_one(&open.fact.kind, one, two) {
-        return false;
-    }
-    let part = |reading: &Reading, name: &str| u8::try_from(reading.value.as_ref()?.get(name)?.as_u64()?).ok();
-    let date = |reading: &Reading| part(reading, "day").zip(part(reading, "month"));
-    let is_without = |text: &str, (day, month): (u8, u8), other: &str| has_day_without(text, of.lang(), day, month, other);
-    match (date(one), date(two)) {
-        (Some(date), _) => of.known.ear2.iter().any(|wrote| is_without(&wrote.text, date, of.heard)),
-        (None, Some(date)) => of.known.ear2.iter().any(|wrote| is_without(of.heard, date, &wrote.text)),
-        (None, None) => false,
-    }
-}
-
-fn place_in(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
     let lang = of.lang();
     let fact = &open.fact;
     let kind = |reading: &Reading| reading.kind.clone().unwrap_or_else(|| fact.kind.clone());
@@ -962,12 +928,6 @@ fn words_in(text: &str, words: &str, lang: &str, near: Near) -> Option<(usize, u
         .min_by_key(|at| near.far(*at, text.chars().count()))
 }
 
-/// The other way round: characters as UTF-16 units.
-fn in_units(text: &str, (from, to): (usize, usize)) -> [usize; 2] {
-    let units = |chars: usize| text.chars().take(chars).map(char::len_utf16).sum();
-    [units(from), units(to)]
-}
-
 /// The record counts UTF-16 units, the shared rules count characters.
 fn in_chars(text: &str, [from, to]: [usize; 2]) -> (usize, usize) {
     let chars = |units: usize| {
@@ -1005,7 +965,6 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
         tries: Some(news.tries),
         ..open.fact.clone()
     };
-    let is_about_other = facts::is_about_other(&open.fact.kind, &open.fact.readings);
     // Each value that was heard is one of the record's readings, or a new one behind them.
     let mut which: Vec<Option<usize>> = Vec::with_capacity(news.readings.len());
     for heard in &news.readings {
@@ -1024,8 +983,6 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
                         let kind = own.kind.as_deref().unwrap_or(&fact.kind);
                         reading.kind.as_deref().unwrap_or(&fact.kind) == kind
                             && is_same(own, &reading, kind)
-                            // "The 14th" and "14 August" can be one day, and only one of them says the month.
-                            && (is_about_other || !facts::is_month_in_one(kind, own, &reading))
                     });
                     known.unwrap_or_else(|| {
                         fact.readings.push(reading);

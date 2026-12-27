@@ -94,20 +94,16 @@ impl<'a> Line<'a> {
         match (kind, value.as_f64()) {
             (kind, Some(v)) if value::counts(kind) => self.says_number(kind, reading, v, scale),
             ("not", _) => self.says_not(reading),
-            ("time" | "date", _) => self.says_value(kind, reading, open) || self.says_part(kind, value, open),
-            _ => self.says_value(kind, reading, open),
+            ("time" | "date", _) => self.says_value(kind, reading) || self.says_part(kind, value, open),
+            _ => self.says_value(kind, reading),
         }
     }
 
     /// A clear fact of the same kind with the same value.
-    fn says_value(&self, kind: &str, reading: &Reading, open: &Fact) -> bool {
-        // "15 January or 16 January?" - "The 15th." is an answer. "The 14th or 14 August?" asks for the month, and only the same words answer it.
-        let asks_for_month = open.readings.iter().any(|other| value::is_month_in_one(&open.kind, reading, other));
+    fn says_value(&self, kind: &str, reading: &Reading) -> bool {
         self.facts.iter().filter(|f| f.kind == kind && sure(f)).any(|f| {
             let own = Reading { kind: None, value: f.value.clone(), unit: f.unit.clone(), text: String::new(), ears: 2 };
-            let wanted = Reading { kind: None, ..reading.clone() };
-            let is_other = asks_for_month && value::is_month_in_one(kind, &wanted, &own);
-            let same = f.value.is_some() && !is_other && value::same_reading(kind, &wanted, &own);
+            let same = f.value.is_some() && value::same_reading(kind, &Reading { kind: None, ..reading.clone() }, &own);
             same && self.part_of(f).is_some_and(|p| !p.asks_or_denies)
         })
     }

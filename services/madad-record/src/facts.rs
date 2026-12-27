@@ -13,7 +13,6 @@ use crate::record::{Fact, Place, Question, Reading, Shown, Worth};
 mod answer;
 mod ears;
 mod line;
-mod months;
 mod read;
 mod say;
 mod settle;
@@ -134,23 +133,6 @@ pub fn or_a_thousandth(fact: &Fact) -> bool {
 /// with one `ref` are one name.
 pub fn same(a: &Fact, b: &Fact) -> bool {
     value::same(a, b)
-}
-
-/// Whether only one of two readings of a fact says the month: "the 14th" and "14 August". See [`madad_core::months`].
-pub fn is_month_in_one(kind: &str, a: &Reading, b: &Reading) -> bool {
-    value::is_month_in_one(kind, a, b)
-}
-
-/// The question is open already and is about something else than a month, "15 January or 16 January?". Then somebody who says "the 15th" says one
-/// of the two, and no third thing.
-pub fn is_about_other(kind: &str, readings: &[Reading]) -> bool {
-    let has_pair = |(k, one): (usize, &Reading)| readings[k + 1..].iter().any(|two| is_month_in_one(kind, one, two));
-    readings.len() > 1 && !readings.iter().enumerate().any(has_pair)
-}
-
-/// The same, and the first one is the one that says it.
-pub(crate) fn says_more_than(kind: &str, now: &Reading, was: &Reading) -> bool {
-    is_month_in_one(kind, now, was) && now.value.as_ref().is_some_and(|value| value.get("month").is_some())
 }
 
 /// The same for two values of a card or of the deal.

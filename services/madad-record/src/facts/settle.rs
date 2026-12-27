@@ -9,7 +9,7 @@ use super::ears::{self, Differs, Heard, Said, Together};
 use super::line::{Screen, Sounds, alone, end_of, fact, finished, reading, usual, wait_for_partners};
 use super::read::{Piece, Span, overlap, read, read_beside};
 use super::text::Text;
-use super::{Ear2Words, HeardLine, months, value};
+use super::{Ear2Words, HeardLine, value};
 use crate::input::Settled;
 use crate::output::SecondEar;
 use crate::record::{Ear, Ear2, Fact, Reading, State};
@@ -71,7 +71,6 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
         add_doubted(&one, &mut ones, d.first.as_ref());
         add_doubted(&two, &mut twos, d.second.as_ref());
     }
-    let [first_months, second_months] = months::second_reading((&one, &mut ones), (&two, &mut twos));
     // A button has the usual words too, whichever ear its value is from.
     let (on_screen, other) = if heard.show_second { ((&mut two, &twos), (&mut one, &ones)) } else { ((&mut one, &ones), (&mut two, &twos)) };
     on_screen.0.usual = usual(&heard.written, on_screen.1);
@@ -79,10 +78,6 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
         // The comparison has these words already, unless one ear wrote Urdu in Latin letters.
         let words = Some(take(&mut heard.other)).filter(|words| is_one_way && !words.text.is_empty());
         other.0.usual = usual(&words.unwrap_or_else(|| ears::written(other.0, None, None)), other.1);
-    }
-    for (text, months) in [(&mut one, first_months), (&mut two, second_months)] {
-        text.usual.extend(months);
-        text.usual.sort_unstable();
     }
     let there = Together::new(&one, &two);
     let back = there.turned();
@@ -225,8 +220,7 @@ fn only_second(job: &SecondEar, ear2: &Ear2Words, pair: &Pair, written: Written)
         facts.push(one);
     }
     for old in &job.facts {
-        let is_other_month = |f: &Fact| old.readings.first().is_some_and(|own| value::is_month_in_one(&f.kind, &f.readings[0], own));
-        let same = facts.iter_mut().find(|f| f.id.is_empty() && value::same(f, old) && !is_other_month(f))?;
+        let same = facts.iter_mut().find(|f| f.id.is_empty() && value::same(f, old))?;
         same.id.clone_from(&old.id);
         same.in_heard = old.in_heard;
         same.missing.clear();
@@ -366,8 +360,6 @@ fn same_piece(a: (&Text, &Piece), b: (&Text, &Piece)) -> bool {
             _ => false,
         },
         ("yesno", "yesno") => a.1.value == b.1.value,
-        // "The 15th" and "15 January" can be one day, but only one ear has heard the month.
-        ("date", "date") if months::is_in_one(a, b) => false,
         _ => matches!((&a.1.core, &b.1.core), (Some(x), Some(y)) if ears::same(x, y)),
     }
 }

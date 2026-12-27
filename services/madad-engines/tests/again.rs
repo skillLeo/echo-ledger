@@ -1004,61 +1004,6 @@ fn riyals_and_dollars_are_two_readings_and_a_bare_number_is_a_vote_for_neither()
     assert_eq!((done.news.state, number(&done), done.news.fact.unwrap().unit), (State::Clear, Some(9_000.0), None), "one ear is not enough for riyals");
 }
 
-/// The day of a line, with the month when the line has one that the reader knows.
-fn day_place(lang: &str, one: &str, two: &str) -> Place {
-    let day = |text: &str| madad_core::key_facts::read(text, Some(lang)).into_iter().find(|fact| matches!(fact.kind.as_str(), "date" | "number"));
-    let line = place(lang, "We need 5 boxes", "We need 6 boxes");
-    let ear = |family: &str, text: &str| Ear { family: family.to_owned(), text: text.to_owned(), fact: None };
-    let line = Place { ear1: ear("soniox", one), ear2: Some(ear("microsoft", two)), ..line };
-    // Each test says itself whether the two sound alike.
-    Place { sounds_alike: false, ..line.at(&Doubt::new("date", day(one), day(two))) }
-}
-
-#[test]
-fn a_month_that_only_one_ear_heard_is_not_clear_before_a_third_one_says_so() {
-    let mut wrong = Vec::new();
-    for (lang, day, month, other_writing) in [
-        ("en", "The tenant leaves on the 14th", "The tenant leaves on the 14th of August", "The tenant leaves on the 14th of Ogust"),
-        ("en", "They come back on the 7th", "They come back on October 7th", "They come back on Oktober 7th"),
-        ("ar", "نسلمك الشقة يوم 9", "نسلمك الشقة يوم 9 أغسطس", "نسلمك الشقة يوم تسعة أقصطس"),
-        ("ar", "نسلمك الشقة قبل 9", "نسلمك الشقة قبل 9 أغسطس", "نسلمك الشقة قبل تسعة أقصطس"),
-        ("ur", "شادی 25 کو ہے", "شادی 25 دسمبر کو ہے", "شادی 25 Desember کو ہے"),
-        ("ar", "الـ launch يوم 3", "الـ launch يوم 3 نوفمبر", "الـ launch يوم 3 نوفمبل"),
-    ] {
-        for (one, two) in [(day, month), (month, day)] {
-            let value = |done: &Done| done.news.fact.as_ref().map(|fact| fact.value.py_str());
-            let run = |third: Option<&str>| {
-                let bench = Bench::new();
-                third.into_iter().fold(bench, |bench, third| bench.engine("gpt-transcribe", [(500, words(third))])).listen(&day_place(lang, one, two)).0
-            };
-            let wanted = madad_core::key_facts::read(month, Some(lang)).into_iter().find(|fact| fact.kind == "date").map(|fact| fact.value.py_str());
-            for third in [month, other_writing] {
-                let done = run(Some(third));
-                if done.news.state != State::Clear || value(&done) != wanted {
-                    wrong.push(format!("{one} / {two} / {third}: {:?} {:?}", done.news.state, value(&done)));
-                }
-            }
-            let done = run(None);
-            if done.news.state != State::Ask || done.news.readings.len() != 2 {
-                wrong.push(format!("{one} / {two} / nobody: {:?} {:?}, {} readings", done.news.state, value(&done), done.news.readings.len()));
-            }
-            let done = run(Some(day));
-            if done.news.state != State::Clear || value(&done).is_none_or(|value| value.contains('-')) {
-                wrong.push(format!("{one} / {two} / {day}: {:?} {:?}", done.news.state, value(&done)));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-/// Where the doubt is about the day, "the 15th" is still a yes for the 15th of January.
-#[test]
-fn a_day_alone_is_a_vote_for_that_day_of_any_month() {
-    let place = place("en", "We open on the 15th of January", "We open on the 16th of January");
-    let done = Bench::new().engine("mai-2.5", [(400, words("We open on the 15th"))]).listen(&place).0;
-    assert_eq!((done.news.state, done.news.fact.unwrap().value.py_str()), (State::Clear, "15".to_owned()));
-}
-
 #[test]
 fn the_words_of_the_neighbours_never_change_the_place() {
     let place = place("en", "I can give you fifteen percent", "I can give you fifty percent");

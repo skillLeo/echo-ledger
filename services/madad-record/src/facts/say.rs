@@ -170,7 +170,7 @@ impl Speech {
 pub(super) fn choice<'a>(kind: &str, readings: &'a [Reading]) -> Option<Pair<'a>> {
     let (first, others) = readings.split_first()?;
     let mut best: Option<&Reading> = None;
-    for other in others.iter().filter(|r| value::is_month_in_one(kind, first, r) || !value::same_reading(kind, first, r)) {
+    for other in others.iter().filter(|r| !value::same_reading(kind, first, r)) {
         if best.is_none_or(|b| other.ears > b.ears) {
             best = Some(other);
         }
@@ -244,10 +244,8 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
     if counts(kind) {
         return number(kind, value.as_f64()?, reading, lang, speech);
     }
-    // Its own words are better than any table, when they are of this language. Of "from 9 to 12 August" the 9 has its month from the other end:
-    // its own word alone would be "9 or 9?".
-    let has_month = value.get("month").is_none() || is_with_month(&reading.text, lang);
-    if has_month && fits(&reading.text, lang) && !reading.text.trim().is_empty() {
+    // Its own words are better than any table, when they are of this language.
+    if fits(&reading.text, lang) && !reading.text.trim().is_empty() {
         return Some(Said::only(latin_digits(reading.text.trim())));
     }
     let name = value.as_str();
@@ -266,11 +264,6 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
         "name" | "code" => name.filter(|n| fits(n, lang))?.to_string(),
         _ => return None,
     }))
-}
-
-/// Whether the words of a date say its month.
-fn is_with_month(words: &str, lang: &str) -> bool {
-    madad_core::key_facts::read(words, Some(lang)).iter().any(|fact| madad_core::months::day_and_month(fact).is_some())
 }
 
 /// The two pieces of a number as an ear wrote them, "9 to 7,000 rupees": never only its last piece. In another language both numbers.
@@ -362,11 +355,6 @@ fn month(value: &Value, speech: &Speech) -> Option<String> {
         Some("ramadan") => speech.table["ramadan"].as_str().map(str::to_string),
         _ => speech.table["month"].get(usize::try_from(value.as_u64()?).ok()?.checked_sub(1)?)?.as_str().map(str::to_string),
     }
-}
-
-/// The name of a month in the language of a line.
-pub(super) fn month_name(number: u8, lang: &str) -> Option<String> {
-    month(&Value::from(number), speech(lang).or_else(|| speech("en"))?)
 }
 
 fn date(value: &Value, lang: &str, speech: &Speech) -> Option<String> {
