@@ -736,6 +736,10 @@
   {"id": "BT3 less money is never good for our user, whatever the first look says", "file": "client", "lines": [["them", "The website is 4,000 riyals.", {"act": "offer", "facts": [[0, "website", "total", "now", [], "yes"]]}]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"]},
   {"id": "CC1 another number later in the call", "lines": [["them", "The course has fifteen people.", {"act": "statement", "new": "course", "facts": [[0, "new"]], "kind": "quantity"}], ["me", "Good."], ["them", "So all twenty people get a book.", "statement c-1"]], "cards": ["3: 2 c-1: 15 > 20"]},
   {"id": "CC2 another number, and he says sorry", "lines": [["them", "The course has fifteen people.", {"act": "statement", "new": "course", "facts": [[0, "new"]], "kind": "quantity"}], ["me", "Good."], ["them", "Sorry, twenty people.", "statement c-1"]], "rule": "corrects_himself"},
-  {"id": "CC3 the price of one, and of all", "lines": [["them", "A jacket is 40 riyals.", {"act": "offer", "new": "jacket", "facts": [[0, "new", "unit"]]}], ["me", "We take four.", "statement"], ["them", "So the jacket is 160 riyals.", "offer c-1"]]}
+  {"id": "CC3 the price of one, and of all", "lines": [["them", "A jacket is 40 riyals.", {"act": "offer", "new": "jacket", "facts": [[0, "new", "unit"]]}], ["me", "We take four.", "statement"], ["them", "So the jacket is 160 riyals.", "offer c-1"]]},
+  {"id": "SP1 what several cost, and the agreed price of one beside it", "file": "supplier", "lines": [["them", "Two websites are 10,000 riyals, 5,000 each.", {"act": "offer", "facts": [[0, "website", "total"], [1, "website", "unit"]]}]], "rule": "not_the_whole_value"},
+  {"id": "SP2 a new price, and what one page of it costs beside it", "file": "supplier", "lines": [["them", "The website is 6,000 riyals, 600 riyals a page.", {"act": "offer", "facts": [[0, "website", "total"], [1, "website", "unit"]]}]], "cards": ["1: 1 website: 5000 SAR > 6000 SAR"]},
+  {"id": "PC5 what is sent stands in another sentence", "file": "client", "lines": [["them", "بھیج دیتا ہوں۔ ویب سائٹ 4,000 ریال میں بنا دیں۔", "offer website"]], "cards": ["1: 1 website: 5000 SAR > 4000 SAR"]},
+  {"id": "PC6 the money is sent", "file": "client", "lines": [["them", "ویب سائٹ کے 4,000 ریال بھیج دیتا ہوں۔", "promise website"]], "rule": "part_or_change"}
  ]
 }

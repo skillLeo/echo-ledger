@@ -105,7 +105,7 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
         let is_other_topic = others.len() == 1 && !named.iter().any(|named| is_chosen(named.topic));
         let rules = [
             ("in_doubt", fact.state != State::Clear),
-            ("not_the_whole_value", !is_the_whole(known, at, pointed, topic)),
+            ("not_the_whole_value", !is_the_whole(known, at, pointed, topic) || is_a_sum(known, at, pointed, topic)),
             ("not_now", pointed.when != Use::Now),
             ("word_of_another_topic", is_other_topic),
             ("not", denied.contains(&pointed.fact) && side(pointed.fact).is_none()),
@@ -156,6 +156,14 @@ pub(crate) fn is_the_whole(known: &Known, at: usize, pointed: &Pointed, topic: &
     // Without a deal a price of one piece is only news of its own: later in the call they may name another one.
     let has_a_piece = || known.deal(topic, at).map_or(topic.kind == TopicKind::Price, |deal| deal.value.per.as_deref() == Some(PIECE));
     matches!(pointed.is, Is::Total | Is::Limit) || (pointed.is == Is::Unit && has_a_piece() && per.is_none_or(|per| per == PIECE))
+}
+
+/// "Two trips are 3,800, 1,900 a trip as always": the agreed price stands beside it as the price of one, so this is what several cost.
+fn is_a_sum(known: &Known, at: usize, pointed: &Pointed, topic: &Topic) -> bool {
+    let Some(deal) = known.deal(topic, at).map(|deal| known.in_code(&deal.value)) else { return false };
+    let is_the_deal = |fact: usize| stands_for(known, at, fact, topic).is_some_and(|value| value::same(&value, &deal));
+    let is_of_one = |other: &Pointed| other.fact != pointed.fact && other.is == Is::Unit && other.topic == pointed.topic && is_the_deal(other.fact);
+    pointed.is == Is::Total && known.lines[at].answer().is_some_and(|answer| answer.facts.iter().any(is_of_one))
 }
 
 /// So many words may stand between a "not" and its "forget": "don't you ever forget".
@@ -320,8 +328,11 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     // thousand on it, you just sign it and send it back" sends no money.
     let clause = seen.clause(place);
     let is_here = |at: &Range<usize>| seen.answer().is_none() || (clause.start <= at.start && at.end <= clause.end);
-    // How it is paid in parts may stand anywhere in the line.
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list) && (list == List::Part || is_here(at)) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
+    // How it is paid in parts may stand anywhere in the line. That something is sent ("I'll send it. And do the website for 4,000")
+    // may be about anything, so it has to stand beside the number.
+    let sent = LazyCell::new(|| words::marks(seen.words.len(), words::places(&[List::Sends], &seen.words, seen.lang)));
+    let is_of_parts = |list: List, at: &Range<usize>| list == List::Part && !sent[at.clone()].contains(&true);
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list) && (is_of_parts(list, at) || is_here(at)) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [
         ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),
