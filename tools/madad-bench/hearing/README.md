@@ -11,7 +11,9 @@ python3 live.py soniox $DIR/calls $DIR/answers --plan         # asks nobody: how
 el-secret --env SONIOX_API_KEY=soniox-test-api-key -- python3 live.py soniox $DIR/calls $DIR/answers --usd 0.38
 python3 count.py $DIR/calls $DIR/answers --out table.md
 python3 finished.py whisper $DIR/calls $DIR/finished --plan   # the engines for finished calls: the same calls, each sent whole
-python3 -m unittest test_live test_finished test_tables       # pretend engines: no key, no internet, no money
+python3 tapes.py $DIR/second --rounds 007,008,002 --talks ur --voice matcha      # Urdu: only the voice that learned from Urdu speakers, see below
+python3 gaps.py make $DIR/gaps                                # three small tests for finished calls: years and long numbers, speakers, a list of names
+python3 -m unittest test_live test_finished test_tables test_gaps                # pretend engines: no key, no internet, no money
 ```
 
 - **Many sentences in one stream**, about 22 with pauses of 1.3 to 2.1 seconds, never one stream for one sentence: so it is in a call, some accounts may open only a few
@@ -19,6 +21,12 @@ python3 -m unittest test_live test_finished test_tables       # pretend engines:
 - **Settings are the app's.** `assemblyai-now` is exactly what the captions of a customer ask for today. Where an engine has more than one good setting, it is chosen on
   other calls (round 4), never on those of the table.
 - **Switch** only with at least 10% fewer wrong words, not more wrong facts, not fewer facts that are right, and in 95 of 100 draws of the sentences.
+- **The cut between two sentences.** An answer has no sentences of ours, only words with a time, and `assemblyai-stt-3-7-realtime` spreads the words of a turn evenly over it,
+  so the clock alone gives a word to the wrong neighbour. `cuts` in `live.py` moves the cut, never a word, to where both sentences fit. Checked on 350 sentences of an engine
+  with real word times: 2 changed. With the even ones the wrong words went from 45 to 1. **This and count.py stay as they are.** If they have to change, the sound that showed
+  why may no longer decide between two engines: take sentences that nobody has heard.
+- **Urdu needs an Urdu voice.** `supertonic` reads Urdu from Hindi letters, as somebody from India would, and AssemblyAI and OpenAI then write Hindi letters. One such sentence can
+  turn the sentences around it. So Urdu calls are made with `--voice matcha`, and there is no fair test of Urdu with English until a voice from Pakistan speaks it.
 - A person reads a sample of the mistakes of each engine (`--look`) before a table counts: a way to write that our reader does not know is no mistake of the engine.
 
 ## What was heard before
@@ -49,6 +57,6 @@ Finished calls.
 | ElevenLabs `scribe_v3`, `scribe_v2` | $0.20 | the language is always named: left alone it wrote Urdu in Hindi letters in a public test | elevenlabs.io/docs/api-reference/speech-to-text/convert |
 | Groq `whisper-large-v3` | $0.111 | keeps nothing by default; free plan: 100 calls and 2 hours of sound a day, 30 minutes an hour | console.groq.com/docs/speech-to-text · /docs/rate-limits · /docs/your-data |
 | AssemblyAI `assemblyai-stt-3-7` | $0.21 | in Europe `api.eu.assemblyai.com`, where sound is not used to learn from | assemblyai.com/docs/pre-recorded-audio/select-the-speech-model · /select-the-region |
-| AssemblyAI `universal-3-5-pro` | $0.21 | **its maker switches it off on 1 March 2027** | the same |
-| AssemblyAI `universal-2` | $0.15 | what the app's server asks this maker for when a customer chose Arabic or Urdu, always together with English | the same |
+| AssemblyAI `universal-3-5-pro` | $0.21 | **its maker switches it off on 1 March 2027**, and then sends such a call to 3.7 by itself | assemblyai.com/docs/getting-started/model-versions-and-deprecations |
+| AssemblyAI `universal-2` | $0.15 | what the app's server asks this maker for when a customer chose Arabic or Urdu, always together with English; no end date | the same |
 | Microsoft `MAI-Transcribe-2.5` | not looked up: the plan takes $0.54, the price of the live one | 65 languages, 9 regions | learn.microsoft.com, mai-transcribe |
