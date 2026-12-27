@@ -107,6 +107,7 @@ use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
@@ -317,8 +318,10 @@ class AppServiceProvider extends ServiceProvider
         // the preflight do not say the scheduler or a worker stopped until its next beat (Uptime::holdBeats).
         Event::listen('cache:clearing', static fn () => Uptime::holdBeats());
         Event::listen('cache:cleared', static fn () => Uptime::putBackBeats());
-        // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts, when set).
+        // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts), one time: the error of each
+        // of its tries is the job's own, so it is no second problem.
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
+        Event::listen(JobExceptionOccurred::class, fn (JobExceptionOccurred $event) => ErrorAlerts::jobError($event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
         Event::listen(Login::class, [KnownBrowsers::class, 'handle']);
         // When and how this session signed in: the admin panel opens on a recent sign-in only.

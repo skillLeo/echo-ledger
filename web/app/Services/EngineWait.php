@@ -10,6 +10,8 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\ErrorAlerts;
 use App\Stt\LanguageRouter;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\Response;
@@ -49,6 +51,9 @@ final class EngineWait
 
     /** A scheduled run this late was lost from the queue: stt:reconcile queues it again. */
     public const LOST_AFTER_MINUTES = 10;
+
+    /** A transcript that waits for room this long is a problem of the server (ErrorAlerts). */
+    public const NO_ROOM_AFTER_MINUTES = 15;
 
     /** Why a transcript waits (docs/API.md `retry_reason`). */
     public const RATE_LIMITED = 'rate_limited';
@@ -175,6 +180,11 @@ final class EngineWait
             }
             $at = self::earlier($at, $deadline);
             $route['wait_started_at'] = $since->toAtomString();
+            // A few minutes are the engine's normal pace. Longer is no room, and the owner's to know.
+            $engine = $transcript->providerKey();
+            if ($engine !== null && $since->lte(now()->subMinutes(self::NO_ROOM_AFTER_MINUTES)) && ! (bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
+                ErrorAlerts::companyForTexts($engine->value, AlarmKind::NoRoom, 'A transcript waits for room since '.$since->toDateTimeString().' UTC.');
+            }
         }
         $this->schedule($transcript, $at, self::RATE_LIMITED, $route);
 

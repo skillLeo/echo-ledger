@@ -12,6 +12,7 @@ use App\Models\Device;
 use App\Models\SttGrant;
 use App\Models\User;
 use App\Services\Assist\AssistPlans;
+use App\Services\Health\AlarmKind;
 use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
@@ -432,7 +433,7 @@ final class SttGrants
     }
 
     /**
-     * Tells the owner (ErrorAlerts, at most once per its repeat time for the person) when [$device]'s person has started
+     * Tells the owner (ErrorAlerts, one mail for the person until it was quiet for a day) when [$device]'s person has started
      * ALERT_SHARE of their hourly grants: one person starting live sessions that fast is worth a look.
      */
     private function watch(Device $device): void
@@ -447,7 +448,7 @@ final class SttGrants
             "Person #{$device->user_id} started {$started} live sessions in the last hour; the limit is {$limit}.",
             "{$open} of them have no usage report yet.",
             'Look them up in Admin › Customers. Past the limit their apps wait until an hour has passed.',
-        ]);
+        ], AlarmKind::ManyStarts, now: false);
     }
 
     /**

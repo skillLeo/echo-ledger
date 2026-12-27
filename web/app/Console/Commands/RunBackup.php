@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\Backup\Backups;
+use App\Services\Health\AlarmKind;
 use App\Services\Health\ErrorAlerts;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -53,6 +54,7 @@ final class RunBackup extends Command
         }
         if ($report['ok']) {
             $this->info('Backup finished.');
+            ErrorAlerts::over('backup');
 
             return self::SUCCESS;
         }
@@ -60,7 +62,7 @@ final class RunBackup extends Command
             $this->error($error);
         }
         Log::critical('The backup did not finish: '.implode(' ', $report['errors']));
-        ErrorAlerts::problem('backup', 'The backup did not finish', $report['errors']);
+        ErrorAlerts::problem('backup', 'The backup did not finish', $report['errors'], AlarmKind::Backup);
 
         return self::FAILURE;
     }

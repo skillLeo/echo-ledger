@@ -7,6 +7,9 @@ namespace App\Services\Usage;
 use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\ErrorType;
 use App\Exceptions\ApiError;
+use App\Services\Health\AlarmKind;
+use App\Services\Health\Alarms;
+use App\Services\Health\ErrorAlerts;
 use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -160,6 +163,7 @@ final class AiRest
         Cache::put(self::PAUSED, true, self::PAUSE_SECONDS);
         Cache::forever(self::STATE, ['kind' => $kind, 'since' => self::open()['since'] ?? $now, 'last_at' => $now]);
         Cache::forget(self::TRYING);
+        ErrorAlerts::company('anthropic', $kind === self::NO_CREDIT ? AlarmKind::NoCredit : AlarmKind::SpendLimit);
     }
 
     /**
@@ -185,6 +189,9 @@ final class AiRest
     {
         foreach ([self::STATE, self::PAUSED, self::TRYING] as $key) {
             Cache::forget($key);
+        }
+        foreach ([AlarmKind::NoCredit, AlarmKind::SpendLimit] as $kind) {
+            ErrorAlerts::over(Alarms::companyKey('anthropic', $kind), now: false);
         }
     }
 

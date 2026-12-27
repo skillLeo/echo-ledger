@@ -2,24 +2,24 @@
 
 declare(strict_types=1);
 
-use App\Filament\Admin\Pages\CallNumbersPage;
-use App\Mail\CallAlarmMail;
 use App\Services\Madad\CallNumbers;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Exceptions;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Event;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
+require_once __DIR__.'/../../Support/alarm_mails.php';
+
 /*
-| calls:alarm: one mail to the super admins when more than 2 of 100 lines that were sent to be translated came back without
-| a translation, or when a clear fact was wrong and had no mark (App\Services\Madad\CallAlarms). Counts only.
+| calls:alarm: one mail to the super admins, in three lines, when more than 2 of 100 lines of a language that were sent to be
+| translated came back without a translation, or when a clear fact was wrong and had no mark, and one mail when it is over
+| (App\Services\Madad\CallAlarms). Counts only.
 */
 
 beforeEach(function (): void {
-    Mail::fake();
     $this->travelTo(Carbon::parse('2027-03-10 09:00:00', 'UTC'));
     config(['madad.open' => true]);
     $this->admin = Fx::superAdmin(['email' => 'boss@example.test']);
@@ -37,17 +37,17 @@ function unmarked(string $language, int $checked, int $wrong, ?Carbon $at = null
     CallNumbers::count([], [['language' => $language, 'clear_checked' => $checked, 'clear_wrong' => $wrong]], $at ?? now());
 }
 
-/** @return list<list<string>> the lines of each mail that went since the last look */
+/** @return list<string> what is broken, or over, in each mail that went since the last look */
 function alarms(object $test): array
 {
     static $seen = null;
     $seen ??= new WeakMap;
     $test->artisan('calls:alarm')->assertSuccessful();
-    $mails = Mail::queued(CallAlarmMail::class)->all();
-    $new = array_slice($mails, $seen[$test] ?? 0);
-    $seen[$test] = count($mails);
+    $new = array_slice(alarmMails(), $seen[$test] ?? 0);
+    $seen[$test] = count(alarmMails());
+    array_map(expectThreeLines(...), $new);
 
-    return array_values(array_map(fn (CallAlarmMail $mail): array => $mail->lines, $new));
+    return array_map(fn (array $mail): string => substr($mail['lines'][0], strlen('What is broken: ')), $new);
 }
 
 it('tells the super admins, and nobody else, of a language that loses translations', function (): void {
@@ -56,12 +56,9 @@ it('tells the super admins, and nobody else, of a language that loses translatio
     translated('ur', 40, ['no_bad_answer' => 1], engine: 'claude-sonnet-5-6');
     translated('ar-AE', 200, ['no_timeout' => 4]); // 2 of 100: as many as may be
 
-    expect(alarms($this))->toBe([['Urdu: 6 of 240 lines that were sent to be translated got no translation (2.5%). The most is 2 of 100. 4 of the 6 took longer than 3 seconds.']]);
-    $mail = Mail::queued(CallAlarmMail::class)->sole();
-    expect($mail->hasTo('boss@example.test'))->toBeTrue()->and($mail->hasTo('person@example.test'))->toBeFalse()->and($mail->hasTo($staff->email))->toBeFalse()
-        ->and($mail->url)->toBe(CallNumbersPage::getUrl(panel: 'admin'));
-    $html = $mail->render();
-    expect($html)->toContain('Urdu: 6 of 240 lines')->toContain('Interface flags')->toContain('call-numbers')->not->toContain('example.test');
+    expect(alarms($this))->toBe(['In calls in Urdu, 6 of 240 lines got no translation.']);
+    expect(array_column(alarmMails(), 'to'))->toBe(['boss@example.test'])->and($staff->email)->not->toBe('boss@example.test')
+        ->and(implode(' ', alarmMails()[0]['lines']))->toContain('Nothing was switched off.');
 });
 
 it('tells at once of one clear fact that was wrong without a mark, each language on its own', function (): void {
@@ -69,10 +66,10 @@ it('tells at once of one clear fact that was wrong without a mark, each language
     unmarked('en', 900, 0);
     unmarked('ur', 40, 3);
 
-    expect(alarms($this))->toBe([[
-        'Arabic, Emirates: 1 of 350 clear facts that were checked after the call was wrong and had no mark.',
-        'Urdu: 3 of 40 clear facts that were checked after the call were wrong and had no mark.',
-    ]]);
+    expect(alarms($this))->toBe([
+        'In calls in Arabic, Emirates, 1 of 350 clear facts were wrong and had no mark.',
+        'In calls in Urdu, 3 of 40 clear facts were wrong and had no mark.',
+    ]);
 });
 
 it('is quiet when nothing is wrong, or too little to say', function (Closure $count): void {
@@ -93,27 +90,23 @@ it('is quiet when nothing is wrong, or too little to say', function (Closure $co
 it('counts the lost ones of those that somebody waited for', function (): void {
     translated('ur', 100, ['no_other' => 60, 'no_auth' => 3]);
 
-    expect(alarms($this)[0][0])->toStartWith('Urdu: 3 of 40 lines')->toContain('(7.5%)')->not->toContain('longer than');
+    expect(alarms($this))->toBe(['In calls in Urdu, 3 of 40 lines got no translation.']);
 });
 
-it('says a thing once, and again a day later only when there is more of it', function (): void {
+it('says a thing one time, however much more of it comes, and each language on its own', function (): void {
     unmarked('ur', 100, 1);
     expect(alarms($this))->toHaveCount(1)->and(alarms($this))->toBe([]);
 
-    // More of it within the day waits for the day to be over; something new does not.
     unmarked('ur', 100, 1);
     $this->travel(1)->hours();
     expect(alarms($this))->toBe([]);
     unmarked('ar', 60, 2);
-    expect(alarms($this))->toBe([['Arabic: 2 of 60 clear facts that were checked after the call were wrong and had no mark.']]);
-
+    expect(alarms($this))->toBe(['In calls in Arabic, 2 of 60 clear facts were wrong and had no mark.']);
     $this->travel(23)->hours();
-    expect(alarms($this))->toBe([['Urdu: 2 of 200 clear facts that were checked after the call were wrong and had no mark.']]);
-    $this->travel(25)->hours();
     expect(alarms($this))->toBe([]);
 });
 
-it('hears of what is counted for last week only after it is over, and says which week that is', function (): void {
+it('hears of what is counted for last week only after it is over, and says that it is over when both weeks are clean', function (): void {
     $this->travelTo(Carbon::parse('2027-03-14 23:30:00', 'UTC'));
     unmarked('ur', 100, 1);
     expect(alarms($this))->toHaveCount(1);
@@ -121,21 +114,33 @@ it('hears of what is counted for last week only after it is over, and says which
     $this->travelTo(Carbon::parse('2027-03-15 08:00:00', 'UTC'));
     expect(alarms($this))->toBe([]);
     unmarked('en', 80, 1, Carbon::parse('2027-03-14 23:50:00', 'UTC')); // its call began on Sunday and was compared today
-    expect(alarms($this))->toBe([['English, the week before: 1 of 80 clear facts that were checked after the call was wrong and had no mark.']]);
+    expect(alarms($this))->toBe(['In calls in English, 1 of 80 clear facts were wrong and had no mark.']);
     // The week goes on where it was: what was told of Urdu as this week is not told once more as the week before.
-    $this->travel(2)->days();
-    expect(alarms($this))->toBe([]);
+    foreach (range(1, 6) as $_) {
+        $this->travel(1)->days();
+        expect(alarms($this))->toBe([]);
+    }
+
+    $this->travelTo(Carbon::parse('2027-03-22 08:00:00', 'UTC'));
+    expect(alarms($this))->toEqualCanonicalizing([
+        'Nothing any more. It was: In calls in Urdu, 1 of 100 clear facts were wrong and had no mark.',
+        'Nothing any more. It was: In calls in English, 1 of 80 clear facts were wrong and had no mark.',
+    ])->and(alarms($this))->toBe([]);
 });
 
-it('tries again in the next hour when the mail could not go', function (): void {
+it('says so when the mail could not go, and tries again', function (): void {
     unmarked('ur', 100, 1);
-    Exceptions::fake();
-    $real = Mail::getFacadeRoot();
-    Mail::shouldReceive('to')->once()->andThrow(new RuntimeException('no mail server'));
+    $down = true;
+    Event::listen(MessageSending::class, function () use (&$down): void {
+        if ($down) {
+            throw new RuntimeException('no mail server');
+        }
+    });
     $this->artisan('calls:alarm')->assertFailed();
-    Exceptions::assertReported(RuntimeException::class);
+    expect(alarmMails())->toBe([]);
 
-    Mail::swap($real);
+    $down = false;
+    $this->travel(1)->hours();
     expect(alarms($this))->toHaveCount(1);
 });
 
