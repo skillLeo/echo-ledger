@@ -28,7 +28,9 @@ const WAITS: [Duration; 3] = [WAIT, Duration::from_secs(5), Duration::from_secs(
 const NEVER_BESIDE: u32 = 3;
 /// The person is told that the other side is lost when it was, for so much longer than it was heard.
 const TOLD_AFTER: Duration = Duration::from_secs(10);
-/// How long the second device may take from its opening to its first sound.
+/// How long the second device may take to open: it took 58 to 105 ms (37 of them), and a Core Audio that hangs never answers.
+const OPENS_WITHIN: Duration = Duration::from_secs(15);
+/// How long it may take from its opening to its first sound.
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(2);
 /// A new device is silent at its beginning: its microphone for up to 77 ms, its tap for up to 230 ms (37 of them).
 const WARM_UP: Duration = Duration::from_millis(250);
@@ -202,6 +204,7 @@ pub enum Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     NotOpen,
+    NoAnswer,
     BroughtNothing,
     StoodStill,
     MicrophoneLess,
@@ -213,6 +216,7 @@ impl Why {
     pub fn says(self) -> &'static str {
         match self {
             Why::NotOpen => "it could not be opened",
+            Why::NoAnswer => "it did not open in time",
             Why::BroughtNothing => "it brought nothing",
             Why::StoodStill => "it stood still",
             Why::MicrophoneLess => "its microphone heard less",
@@ -227,6 +231,8 @@ impl Why {
 pub struct Trial {
     /// The running one when the second one began to open.
     start: Look,
+    /// The first look at it.
+    begun: Option<Instant>,
     opened_at: Option<Instant>,
     /// The second one's first sound.
     began: Option<Instant>,
@@ -236,7 +242,7 @@ pub struct Trial {
 
 impl Trial {
     pub fn new(running: Look) -> Self {
-        Self { start: running, opened_at: None, began: None, first: None }
+        Self { start: running, begun: None, opened_at: None, began: None, first: None }
     }
 
     /// The second one is no good. A running one that was heard whole all this time needs none.
@@ -247,7 +253,10 @@ impl Trial {
 
     /// `new` is `None` while it is not open yet.
     pub fn look(&mut self, running: Look, new: Option<Look>, now: Instant) -> Step {
-        let Some(new) = new else { return Step::Wait };
+        let begun = *self.begun.get_or_insert(now);
+        let Some(new) = new else {
+            return if now.saturating_duration_since(begun) >= OPENS_WITHIN { self.without(running, Why::NoAnswer) } else { Step::Wait };
+        };
         let late = |since: Instant| now.saturating_duration_since(since) >= FIRST_SOUND_WITHIN;
         let opened_at = *self.opened_at.get_or_insert(now);
         if new.blocks == 0 {
@@ -624,6 +633,9 @@ mod tests {
         assert!(ms < 3_000, "{ms}");
         let (mut slow, t0) = (Trial::new(look(0, 1, 100, 0)), Instant::now());
         assert!((0..100).all(|tenth| slow.look(look(tenth, 1, 100, 0), None, after(t0, tenth * 100)) == Step::Wait), "a slow Core Audio costs nothing");
+        let mut never = Trial::new(look(0, 1, 100, 0));
+        let ended = (0..300).find_map(|tenth| Some((tenth, never.look(look(tenth, 1, 100, 0), None, after(t0, tenth * 100)))).filter(|(_, step)| *step != Step::Wait));
+        assert_eq!(ended, Some((150, Step::Failed(Why::NoAnswer))), "one that never answers does not end the healing");
         assert_eq!(slow.look(look(100, 1, 100, 0), Some(look(0, 0, 0, 0)), after(t0, 10_000)), Step::Wait, "its time begins now");
     }
 

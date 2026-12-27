@@ -10,7 +10,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ use crate::audio::devices::{CaptureHost, DeviceLog, DeviceNotice, Route, Supervi
 use crate::audio::dsp::{Resampler, downmix_to_mono};
 use crate::audio::hand_on::{HandOn, RawPacket};
 use crate::audio::sound_stops::{self, BlockClock, Brought, Heard, Look, Meter, Step, Stops, Trial, Why};
-use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
+use crate::audio::types::{AudioChunk, BackendKind, CaptureError, TARGET_RATE};
 
 /// The name of our aggregate device: the prefix and the process id.
 const AGGREGATE_PREFIX: &str = "EchoLedger-";
@@ -69,13 +69,43 @@ impl Stream {
     }
 }
 
-/// A second stream beside the running one, from its opening on. Dropped, it closes, also when it opens only later.
+/// A second stream beside the running one, from its opening on. Dropped, it closes, also when it opens only later, and nobody
+/// waits for that.
 struct Beside {
-    opening: Receiver<Result<Stream, String>>,
+    /// Until it has answered.
+    opening: Option<Receiver<Result<Stream, String>>>,
     opened: Option<Stream>,
+    /// Nobody needs it any more: its microphone does not start.
+    over: Arc<AtomicBool>,
     trial: Trial,
     since: Instant,
+    apart: Arc<()>,
 }
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::SeqCst);
+        // The answer may be in the channel already: whoever drops that closes the stream too.
+        let rest = (self.opening.take(), self.opened.take());
+        if rest.0.is_some() || rest.1.is_some() {
+            close_apart(rest, &self.apart);
+        }
+    }
+}
+
+/// Closes a stream in a thread of its own: Core Audio may take its time, and the recording, Pause and Stop do not wait for it.
+/// `apart` counts the threads that still have to do with it.
+fn close_apart(what: impl Send + 'static, apart: &Arc<()>) {
+    let one = apart.clone();
+    // When no thread can be made, it closes here.
+    let _ = std::thread::Builder::new().name("el-audio-close".into()).spawn(move || {
+        drop(what);
+        drop(one);
+    });
+}
+
+/// More threads than this that still open or close a stream: Core Audio hangs, and another one would only hang too.
+const HANG_AT_MOST: usize = 2;
 
 /// The capture of one recording: keeps a [`Stream`] open on the right devices until it is stopped (`devices.rs`).
 pub struct MacBackend {
@@ -382,6 +412,8 @@ struct MacHost {
     /// Whether a stop of the system's sound breaks a tap on this macOS ([`sound_stops::breaks_taps`]).
     stops_break: bool,
     beside: Option<Beside>,
+    /// Held by each thread that opens or closes a second stream.
+    apart: Arc<()>,
     meter: Meter,
     /// The last change-over, until its line in the log is written: the line so far, the other side then, and when.
     changed: Option<(String, Heard, Instant)>,
@@ -397,7 +429,7 @@ impl MacHost {
         let opened_at = Instant::now();
         let (mut stream, failure) = super::open_keeping_mic(wanted, |with_tap| {
             let streams = if with_tap { wanted } else { Streams { mic: true, system: false } };
-            unsafe { open_stream(route, streams, with_tap, self.tap_empty.clone(), opened_at, false) }
+            unsafe { open_stream(route, streams, with_tap, self.tap_empty.clone(), opened_at, None) }
         })?;
         stream.hand_on.records_to(self.tx.clone());
         let failure = if self.tap_held_back { Some(super::TAP_GAVE_NOTHING.to_owned()) } else { failure };
@@ -474,23 +506,30 @@ impl CaptureHost for MacHost {
     }
 
     fn begin_beside(&mut self, route: &Route, running: &Stream) {
+        if Arc::strong_count(&self.apart) > HANG_AT_MOST + 1 {
+            eprintln!("[echoledger] capture: Core Audio still opens or closes earlier streams; no other one is opened now");
+            return;
+        }
         let (tell, opening) = channel();
         let (route, streams, tap_empty, since) = (route.clone(), self.streams, self.tap_empty.clone(), Instant::now());
+        let over = Arc::new(AtomicBool::new(false));
+        let (stopped, one) = (over.clone(), self.apart.clone());
         // In a thread of its own: Core Audio may take its time, and Pause, Stop and a changed device do not wait for it. When
         // the thread cannot be made, `opening` says so. When nobody waits any more, the stream closes in there.
         let _ = std::thread::Builder::new().name("el-audio-beside".into()).spawn(move || {
-            let _ = tell.send(unsafe { open_stream(&route, streams, true, tap_empty, since, true) }.map_err(|e| e.to_string()));
+            let _ = tell.send(unsafe { open_stream(&route, streams, true, tap_empty, since, Some(&stopped)) }.map_err(|e| e.to_string()));
+            drop(one);
         });
-        self.beside = Some(Beside { opening, opened: None, trial: Trial::new(running.look()), since });
+        self.beside = Some(Beside { opening: Some(opening), opened: None, over, trial: Trial::new(running.look()), since, apart: self.apart.clone() });
     }
 
     fn beside(&mut self, running: &Stream, now: Instant) -> Step {
         let Some(beside) = &mut self.beside else { return Step::Failed(Why::NotOpen) };
         // The running one first: a stop between the two looks is then seen in the new one.
         let old = running.look();
-        if beside.opened.is_none() {
-            match beside.opening.try_recv() {
-                Ok(Ok(stream)) => beside.opened = Some(stream),
+        if let Some(opening) = &beside.opening {
+            match opening.try_recv() {
+                Ok(Ok(stream)) => (beside.opened, beside.opening) = (Some(stream), None),
                 Ok(Err(why)) => {
                     eprintln!("[echoledger] capture: the second stream did not open: {why}");
                     return beside.trial.without(old, Why::NotOpen);
@@ -503,11 +542,10 @@ impl CaptureHost for MacHost {
     }
 
     fn take_over(&mut self, mut old: Stream, now: Instant) -> Stream {
-        let Some(Beside { opened: Some(mut new), since, .. }) = self.beside.take() else { return old };
+        let Some((mut new, since)) = self.beside.take().and_then(|mut beside| Some((beside.opened.take()?, beside.since))) else { return old };
         let stood = old.stops.longest_ms();
         old.hand_on.give_over(&mut new.hand_on, self.tx.clone());
-        // Closed in a thread of its own: while Core Audio takes its time, the new one records.
-        let _ = std::thread::Builder::new().name("el-audio-close".into()).spawn(move || drop(old));
+        close_apart(old, &self.apart);
         self.say_changed(None);
         let line = format!("the system's sound had stood still for {stood} ms; a new tap and device took over after {} ms; the other side in the second before the stop: {}", since.elapsed().as_millis(), self.meter.before().says());
         self.changed = Some((line, new.look().other, now));
@@ -532,6 +570,7 @@ impl MacBackend {
             tap_held_back: false,
             stops_break: sound_stops::breaks_taps(crate::mac_check::native::version().0),
             beside: None,
+            apart: Arc::new(()),
             meter: Meter::default(),
             changed: None,
         };
@@ -562,8 +601,8 @@ impl MacBackend {
                         notices.push(notice);
                     }
                 }
-                // This one first: what is said after the press on Pause or Stop is not recorded. A second one closes with
-                // `host`, or by itself when it opens only later.
+                // This one first: what is said after the press on Pause or Stop is not recorded. A second one closes in
+                // a thread of its own when `host` goes ([`Beside`]).
                 drop(supervisor.take_stream());
                 host.say_changed(None);
             })
@@ -576,8 +615,9 @@ impl MacBackend {
 /// open) the aggregate has the devices only and records the microphone.
 ///
 /// The stream keeps what it takes until [`HandOn::records_to`]. `beside`: another one runs on the same devices, so this
-/// one does not wait for a first sound of another program (tap auto start): that is no moment to wait in.
-unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Instant, beside: bool) -> Result<Stream, CaptureError> {
+/// one does not wait for a first sound of another program (tap auto start): that is no moment to wait in. When its flag is set
+/// nobody needs this one any more, and its microphone does not start.
+unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Instant, beside: Option<&AtomicBool>) -> Result<Stream, CaptureError> {
     let output_uid = route.output.clone().ok_or_else(|| CaptureError::Device("no default output device".into()))?;
     let input_uid = route.mic.clone().filter(|_| streams.mic);
     let same_device = input_uid.as_deref() == Some(output_uid.as_str());
@@ -631,7 +671,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty
     let name = CFString::from_str(&format!("{AGGREGATE_PREFIX}{}", std::process::id()));
     let uid_value = CFString::from_str(&aggregate_uid);
     let main_value = CFString::from_str(&output_uid);
-    let values: [&CFType; 8] = [&uid_value, &name, &main_value, yes, no, if with_tap && !beside { yes } else { no }, sub_array.as_ref(), tap_array.as_ref()];
+    let values: [&CFType; 8] = [&uid_value, &name, &main_value, yes, no, if with_tap && beside.is_none() { yes } else { no }, sub_array.as_ref(), tap_array.as_ref()];
     let dictionary = CFDictionary::<CFString, CFType>::from_slices(&keys, &values);
     let mut aggregate: AudioObjectID = 0;
     let status = unsafe { AudioHardwareCreateAggregateDevice(dictionary.as_opaque(), NonNull::from(&mut aggregate)) };
@@ -709,13 +749,16 @@ unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty
         return Err(CaptureError::Device(format!("IOProc (OSStatus {status})")));
     }
 
-    // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
-    let status = unsafe { AudioDeviceStart(aggregate, proc_id) };
     let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, hand_on, stops, heard, packets, device_rate, opened_at, _hears_us: hears_us };
+    // Where this returns an error, the stream closes with it.
+    let nobody_waits = || if beside.is_some_and(|over| over.load(Ordering::SeqCst)) { Err(CaptureError::Device("nobody waits for this stream any more".into())) } else { Ok(()) };
+    nobody_waits()?;
+    // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
+    let status = unsafe { AudioDeviceStart(stream.aggregate, stream.proc_id) };
     if status != 0 {
-        drop(stream);
         return Err(CaptureError::Permission(format!("start capture (OSStatus {status})")));
     }
+    nobody_waits()?;
     Ok(stream)
 }
 
@@ -725,6 +768,8 @@ unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty
 /// A `Drop`, so that a second stream which nobody needs any more closes wherever it is, also on its way between threads.
 impl Drop for Stream {
     fn drop(&mut self) {
+        // What a second stream still takes while its device closes is for nobody.
+        self.hand_on.keep_nothing();
         unsafe {
             AudioDeviceStop(self.aggregate, self.proc_id);
             AudioDeviceDestroyIOProcID(self.aggregate, self.proc_id);
