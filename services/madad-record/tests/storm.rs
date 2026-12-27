@@ -168,12 +168,14 @@ impl Storm {
         // that it was.
         let mut die = Random::new(seed ^ 0xe7e2_11e5);
         if die.chance(33) {
-            storm.put(0, What::In(Input::Translates(Translates { every_line: true })));
+            // A slower model gets more time, and most servers say nothing about it.
+            let within_ms = *die.one_of(&[None, None, Some(2_000), Some(3_000), Some(800)]);
+            storm.put(0, What::In(Input::Translates(Translates { every_line: true, within_ms })));
             if die.chance(30) {
                 let end = storm.moves.iter().map(|one| one.at).max().unwrap_or(0);
                 let off = die.from(0, end);
-                storm.put(off, What::In(Input::Translates(Translates { every_line: false })));
-                storm.put(die.from(off, end), What::In(Input::Translates(Translates { every_line: true })));
+                storm.put(off, What::In(Input::Translates(Translates { every_line: false, within_ms: None })));
+                storm.put(die.from(off, end), What::In(Input::Translates(Translates { every_line: true, within_ms })));
             }
             storm.sort();
             storm.came.push("every line");

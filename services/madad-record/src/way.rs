@@ -170,8 +170,8 @@ pub struct Way {
     takes_sound: bool,
     /// What the record was told last about our user's own lines.
     hears_all_of_me: bool,
-    /// And about the model that translates every line.
-    translates_every_line: bool,
+    /// And about the model that translates every line, with the time that a line has for it.
+    translates_every_line: (bool, Option<u64>),
     /// A web page follows the call. The relay says so on every connection anew.
     is_followed: bool,
     /// What still waits of the whole call for the pages, the newest lines first. Its first part stands in `texts`.
@@ -223,6 +223,7 @@ struct Said {
     round: Option<u32>,
     #[serde(default)]
     every_line: bool,
+    every_line_ms: Option<u64>,
 }
 
 impl Way {
@@ -236,7 +237,7 @@ impl Way {
             told: None,
             takes_sound: true,
             hears_all_of_me: false,
-            translates_every_line: false,
+            translates_every_line: (false, None),
             is_followed: false,
             whole: VecDeque::new(),
             names: Vec::new(),
@@ -401,19 +402,19 @@ impl Way {
             if !is_for_us {
                 return Vec::new();
             }
-            all.extend(self.rights(said.rights.as_ref()));
+            all.extend(self.rights(said.rights.as_ref(), said.every_line_ms));
             return all;
         }
         if said.kind == "ticket" {
             self.takes_sound = said.sound.unwrap_or(false);
-            return if is_for_us { self.rights(said.rights.as_ref()) } else { Vec::new() };
+            return if is_for_us { self.rights(said.rights.as_ref(), said.every_line_ms) } else { Vec::new() };
         }
         self.one(said, is_ours, is_for_us).into_iter().collect()
     }
 
     /// What the server lets a call do, as far as the record has to know it.
-    fn rights(&mut self, rights: Option<&Value>) -> Vec<Says> {
-        self.ears(rights).into_iter().chain(self.translates(rights)).collect()
+    fn rights(&mut self, rights: Option<&Value>, every_line_ms: Option<u64>) -> Vec<Says> {
+        self.ears(rights).into_iter().chain(self.translates(rights, every_line_ms)).collect()
     }
 
     fn one(&mut self, said: Said, is_ours: bool, is_for_us: bool) -> Option<Says> {
@@ -483,12 +484,20 @@ impl Way {
         (was != all).then(|| Says::Result(json!({"in": "ears", "data": {"mode": mode}}).to_string()))
     }
 
-    /// The same for the model that translates every line. It is nothing without the right to a translation.
-    fn translates(&mut self, rights: Option<&Value>) -> Option<Says> {
+    /// The same for the model that translates every line. It is nothing without the right to a translation. An older relay does not say
+    /// how long a line waits.
+    fn translates(&mut self, rights: Option<&Value>, within_ms: Option<u64>) -> Option<Says> {
         let has = |name: &str| rights.and_then(Value::as_array).is_some_and(|rights| rights.iter().any(|right| right == name));
         let every_line = has("translate") && has("every_line");
-        let was = std::mem::replace(&mut self.translates_every_line, every_line);
-        (was != every_line).then(|| Says::Result(json!({"in": "translates", "data": {"every_line": every_line}}).to_string()))
+        let now = (every_line, within_ms.filter(|_| every_line));
+        let was = std::mem::replace(&mut self.translates_every_line, now);
+        (was != now).then(|| {
+            let mut data = json!({"every_line": every_line});
+            if let Some(ms) = now.1 {
+                data["within_ms"] = ms.into();
+            }
+            Says::Result(json!({"in": "translates", "data": data}).to_string())
+        })
     }
 
     /// A newer ticket is there, and the relay is still connected with the old one.

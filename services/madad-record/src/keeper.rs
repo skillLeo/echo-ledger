@@ -71,8 +71,9 @@ pub struct Keeper {
     call: String,
     call_json: String,
     settings: Settings,
-    /// A model translates every finished line (`Input::Translates`).
+    /// A model translates every finished line (`Input::Translates`), and how long a line waits for it.
     every_line: bool,
+    every_line_ms: u64,
     /// What is looked for in every line and in its translation.
     names: NameList,
     /// The same as the app and the relay say it.
@@ -247,6 +248,7 @@ impl Keeper {
             call_json: json::write(call),
             settings,
             every_line: false,
+            every_line_ms: translate::EVERY_MS,
             names: NameList::new(&[]),
             listed: names::Listed::default(),
             now,
@@ -326,7 +328,10 @@ impl Keeper {
             Input::Pack(has) => self.has_pack(&has),
             Input::FileNames(said) => self.names_of_the_file(said),
             Input::Ears(said) => self.settings.hear_all_of_me = said.mode == EarsMode::All,
-            Input::Translates(said) => self.every_line = said.every_line,
+            Input::Translates(said) => {
+                self.every_line = said.every_line;
+                self.every_line_ms = said.within_ms.unwrap_or(translate::EVERY_MS).clamp(translate::LEAST_MS, translate::MOST_MS);
+            }
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }

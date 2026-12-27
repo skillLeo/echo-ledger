@@ -20,8 +20,13 @@ use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoub
 const MOST_UNITS: usize = 4000;
 /// A model that has not answered after this time will not do it any more.
 const ANSWER_MS: u64 = 6000;
-/// The same for the model that translates every line, when it is asked for words that have changed: the relay gives it 2 s.
-const EVERY_MS: u64 = 2500;
+/// How long a line waits for the model that translates every line, while the server says nothing else, and what it may say. The relay lets
+/// no question run longer than the last one.
+pub(super) const EVERY_MS: u64 = 2_000;
+pub(super) const LEAST_MS: u64 = 500;
+pub(super) const MOST_MS: u64 = 3_000;
+/// The way there and back, for a line whose words have changed: nobody counts from its end then.
+const ON_THE_WAY_MS: u64 = 500;
 
 /// Asks about a translation: the line, what ear 1 wrote when this one is a model's, the translation, from and to which language,
 /// the names.
@@ -537,7 +542,9 @@ impl Keeper {
         }
         let live_one = (!live.is_empty()).then(|| live.to_string());
         let is_extra = self.asks_for_every(line, &before.lang);
-        let mut translating = Translating { live: live_one, own: whole.clone(), until: Some(ended_at + limit::TRANSLATED), is_extra, ..Translating::default() };
+        // A timer comes late, never early.
+        let within = if is_extra { self.every_line_ms - 50 } else { limit::TRANSLATED };
+        let mut translating = Translating { live: live_one, own: whole.clone(), until: Some(ended_at + within), is_extra, ..Translating::default() };
         // The readers were told that this much of it does not change any more.
         let stable = at(&before.text, [0, before.stable.unwrap_or(0)]).unwrap_or_default();
         if is_extra {
@@ -598,7 +605,7 @@ impl Keeper {
         let job = Translate { line_id, text, from, to, keep, again: translating.is_last, every_line };
         let until = match every_line {
             true if translating.is_extra => translating.until.unwrap_or(until),
-            true => self.now.steady_ms + EVERY_MS,
+            true => self.now.steady_ms + self.every_line_ms + ON_THE_WAY_MS,
             false => until,
         };
         if every_line {
@@ -864,7 +871,7 @@ impl Keeper {
         let entry = &self.lines[i];
         let to = entry.line.translation.as_ref().map_or("", |translation| &translation.lang);
         let is_half = || madad_translate::is_half(&made_from, &text, &self.lang_of(&entry.line), to);
-        if text.is_empty() || units(&text) > MOST_UNITS || is_half() || madad_translate::every_line::is_off_style(&text, to, &self.names) {
+        if text.is_empty() || units(&text) > MOST_UNITS || is_half() {
             self.refuse_every(i);
             self.end_every(i);
             return;

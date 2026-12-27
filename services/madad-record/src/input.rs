@@ -154,6 +154,9 @@ pub enum EarsMode {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct Translates {
     pub every_line: bool,
+    /// How long a line waits for that model, from its end. Missing: 2 s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within_ms: Option<u64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

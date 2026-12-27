@@ -146,7 +146,7 @@ impl Call {
         };
         call.give(first);
         if every_line {
-            call.call(|keeper, now| keeper.take(now, Input::Translates(Translates { every_line })));
+            call.call(|keeper, now| keeper.take(now, Input::Translates(Translates { every_line, within_ms: None })));
         }
         call.moves();
         call

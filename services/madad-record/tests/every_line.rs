@@ -155,6 +155,64 @@ fn it_does_not_matter_which_of_the_two_comes_first() {
     }
 }
 
+/// A word of one region is no mistake in a number, a day or a name. The relay counts it, and the line is not left to ear 1 for it.
+#[test]
+fn a_word_of_one_region_is_no_reason_to_refuse_it() {
+    let text = "السعر 4000 ريال، والتسليم زين يوم الاثنين.";
+    let mut call = ended();
+    says(&mut call, 2_500, LINE, text);
+    call.heard(2_900, LINE);
+    only(&mut call, text);
+}
+
+/// The server says how long a line waits for the model. Without a word it is 2 s, and nobody waits for ever. What comes before the line
+/// is settled, at 2,900 here, holds nobody up, so it is never too late.
+#[test]
+fn a_line_waits_as_long_as_the_server_says() {
+    let times = [(json!({}), OVER), (json!({"within_ms": 2_000}), OVER), (json!({"within_ms": 3_000}), 4_950), (json!({"within_ms": 1_200}), 3_150), (json!({"within_ms": 60_000}), 4_950), (json!({"within_ms": 0}), 2_905)];
+    for (within, over) in times {
+        let ended = || {
+            let mut call = Call::new("en", "ar", &[]);
+            let mut data = within.clone();
+            data["every_line"] = json!(true);
+            call.put(0, "translates", data);
+            call.live(LINE, Some(OWN));
+            call.end_with(LINE, "en", Some(OWN));
+            call
+        };
+        // The last moment, and one after it.
+        for (at, text) in [(over - 10, BETTER), (over + 1, OWN)] {
+            let mut call = ended();
+            if at > 2_900 {
+                call.heard(2_900, LINE);
+            }
+            says(&mut call, at, LINE, BETTER);
+            if at < 2_900 {
+                call.heard(2_900, LINE);
+            }
+            only(&mut call, text);
+            assert_eq!(call.keeper.counts().every_line.late, u64::from(text == OWN), "{within}, {at}");
+        }
+    }
+}
+
+/// New words have the same time for their own answer, counted from their question, and the way there and back.
+#[test]
+fn new_words_wait_as_long_for_theirs() {
+    let (old, new, own) = ("Please send the paper to our office.", "Please send the papers to our office.", "من فضلك أرسل الورقة إلى مكتبنا.");
+    for (within_ms, over) in [(2_000, 2_900 + 2_500), (3_000, 2_900 + 3_500)] {
+        let mut call = Call::new("en", "ar", &[]);
+        call.put(0, "translates", json!({"every_line": true, "within_ms": within_ms}));
+        call.live(old, Some(own));
+        call.end_with(old, "en", Some(own));
+        call.put(2_900, "settled", json!({"line_id": "them-1", "made_from": old, "shown": {"text": new, "from": "ear2"}, "ears": 1, "ear2": {"ms": 900, "agrees": false}, "facts": []}));
+        call.until(over - 1);
+        assert_eq!((call.asked.len(), call.keeper.counts().every_line.late), (2, 0), "{within_ms}");
+        call.until(over);
+        assert_eq!(call.keeper.counts().every_line.late, 1, "{within_ms}");
+    }
+}
+
 #[test]
 fn too_late_down_or_gone_leaves_the_words_of_ear_1_without_a_mark() {
     // Never an answer, and one that comes when the time is over.
@@ -209,7 +267,6 @@ fn what_our_own_check_refuses_nobody_reads() {
         ("another language", "قیمت 4000 ریال ہے اور ہم پیر کو پہنچا دیں گے۔"),
         ("the line itself", LINE),
         ("half of it", "السعر 4000"),
-        ("a word of one region", "السعر 4000 ريال، والتسليم وايد زين يوم الاثنين."),
         ("a remark in front", "بالتأكيد! إليك الترجمة المطلوبة للسطر من المكالمة كما طلبت مني بالضبط: السعر 4000 ريال، والتسليم يوم الاثنين. هل تريد أن أترجم شيئا آخر؟"),
         ("nothing", " "),
     ];
@@ -447,6 +504,13 @@ fn the_right_in_the_ticket_is_the_switch() {
     assert_eq!(told(way.heard(&on)), Vec::<Value>::new());
     let ticket = json!({"type": "ticket", "call": "c_1", "rights": ["translate"], "sound": true}).to_string();
     assert_eq!(told(way.heard(&ticket)), [json!({"in": "translates", "data": {"every_line": false}})]);
+    // And how long a line waits, each time that it changes. Without the right it is nothing.
+    let timed = |rights: Value, ms: u64| json!({"type": "ticket", "call": "c_1", "rights": rights, "every_line_ms": ms, "sound": true}).to_string();
+    let both = json!(["translate", "every_line"]);
+    assert_eq!(told(way.heard(&timed(json!(["translate"]), 2_000))), Vec::<Value>::new());
+    assert_eq!(told(way.heard(&timed(both.clone(), 2_000))), [json!({"in": "translates", "data": {"every_line": true, "within_ms": 2_000}})]);
+    assert_eq!(told(way.heard(&timed(both.clone(), 2_000))), Vec::<Value>::new());
+    assert_eq!(told(way.heard(&timed(both, 2_600))), [json!({"in": "translates", "data": {"every_line": true, "within_ms": 2_600}})]);
 
     // What comes of a job says that it was one of these, and about which words.
     let one = |message: Value| match way.heard(&message.to_string()).pop() {

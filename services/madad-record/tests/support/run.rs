@@ -123,7 +123,7 @@ impl Fed {
                     format!("not_heard_again {about} round {:?}", one.round)
                 }
                 Input::NotTranslated(one) => format!("not_translated {}", one.line_id),
-                Input::Translates(one) => format!("translates {}", one.every_line),
+                Input::Translates(one) => format!("translates {} within {:?}", one.every_line, one.within_ms),
                 Input::Translation(one) => format!("translation {}", one.line_id),
                 Input::Card(one) => format!("card {} check {}", one.item.id, one.item.check),
                 Input::CardGone(one) => format!("card_gone {} {:?}", one.id, one.reason),

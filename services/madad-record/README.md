@@ -136,15 +136,14 @@ The server may let a model translate every finished line, and not only a doubtfu
 and every message is as it was:
 
 ```json
-{"in": "translates", "data": {"every_line": true}}
+{"in": "translates", "data": {"every_line": true, "within_ms": 2000}}
 ```
 
 Then each finished line goes out as a job to translate with `"every_line": true`, at once. What ear 1 wrote stands there meanwhile, as
-`moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most 1.95 s after the end of
-the line. Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
-share only a few words, the model's is taken. When the answer is late, refused, less than half as long as the line or does not fit, has a word
-that the style forbids (`madad_translate::every_line`), or when nobody can be asked, ear 1's translation goes on as without the model, with a
-mark only when it would have had one. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
+`moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most `within_ms` after the end of
+the line (2 s when it is missing, never more than 3 s). Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
+share only a few words, the model's is taken. When the answer is late, refused, less than half as long as the line or does not fit, or
+when nobody can be asked, ear 1's translation goes on as without the model, with a mark only when it would have had one. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
 for older words is dropped.
 
 ```json
