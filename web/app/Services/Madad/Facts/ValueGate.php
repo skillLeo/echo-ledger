@@ -80,6 +80,12 @@ final class ValueGate
         ['ago_after', [null, 0], Refusal::Use, null, ['duration']],
     ];
 
+    /** What is said about a price or the money is no remark about a thing. */
+    private const NO_THING_BESIDE = ['rate_words', 'own_money', 'no_price', 'pay_words', 'fee'];
+
+    /** "Its cloth", «اس کا کپڑا», "is ka kapra": what stands in front of a part of the thing. */
+    private const ITS = ['en' => '/(?<!\p{L})its\s+$/ui', 'ur' => '/(?<!\p{L})(?:اس|ان) (?:کا|کی|کے)\s+$/u', 'ur-Latn' => '/(?<!\p{L})(?:is ?|un ?|in ?)(?:ka|ki|ke)\s+$/ui'];
+
     /**
      * Urdu has one word for the day before and the day after: the verb tells which one. "Parson" is one day further. A day
      * that is over is nobody's date.
@@ -161,6 +167,41 @@ final class ValueGate
         };
 
         return $isUsed ? $value : Refusal::Use;
+    }
+
+    /**
+     * "The curtain is ninety riyals, its cloth is heavy", «قماشها ثقيل», «اس کا کپڑا بھاری ہے»: who names their own price says something
+     * about a part of that thing. Only with "its": "the number is wrong" and "the market is expensive" can be about the price. The other
+     * side has not named this value before, and nothing says that somebody was wrong.
+     *
+     * @param  list<Line>  $before
+     */
+    private static function isRemark(Span $here, Fact $fact, array $before): bool
+    {
+        $line = $here->line;
+        $lang = $line->lang();
+        if ($line->side === null || Nearby::asksAnything($here->sentence(PHP_INT_MAX)->text(), $lang)
+            || array_any($before, static fn (Line $one): bool => $one->side !== $line->side && array_any($one->facts(), static fn (Fact $said): bool => $said->value === $fact->value))) {
+            return false;
+        }
+        $end = $here->clause()->to;
+        $next = array_find(Sentences::parts($line->text), static fn (array $part): bool => $part[0] >= $end);
+        $text = $next === null ? '' : mb_substr($line->text, $next[0], $next[1] - $next[0], 'UTF-8');
+        $words = Words::spans('rejected', $text, $lang);
+        if ($words === [] || Words::has('slip', $text, $lang) || Words::has('take_back', $text, $lang)) {
+            return false;
+        }
+        $no = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $text, $lang), self::NO_THING_BESIDE));
+        $parts = array_filter(Text::tokens($text, $lang), static function ($token) use ($text, $lang, $no): bool {
+            $said = mb_substr($text, $token->start, $token->end - $token->start, 'UTF-8');
+
+            return ! Nearby::isInside($token->start, $token->end, $no) && ($lang === 'ar'
+                ? preg_match('/^(?!ال)(\p{L}{3,}?)(?:ها|ه)$/u', $said, $of) === 1 && ! array_any(self::NO_THING_BESIDE, static fn (string $list): bool => Words::has($list, $of[1], $lang))
+                : preg_match(self::ITS[$lang] ?? '/$^/', mb_substr($text, 0, $token->start, 'UTF-8')) === 1);
+        });
+
+        return array_all($words, static fn (array $word): bool => array_any($parts, static fn ($part): bool => $part->end <= $word[0]
+            && Nearby::isOnly(['is_words', 'with_yes', 'links', 'filler'], mb_substr($text, $part->end, $word[0] - $part->end, 'UTF-8'), $lang)));
     }
 
     /** "Thursday the seventeenth" is one day: what stands before or behind it stands beside both words. */
@@ -437,7 +478,7 @@ final class ValueGate
             }
         }
         $money = in_array($kind, self::MONEY, true);
-        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact))) {
+        if (Nearby::isTurnedDown($here) && ! (in_array($fact->kind, self::DAYS, true) && self::isLatest($here)) && ! ($kind === 'price' && Change::isBeside($line, $fact)) && ! self::isRemark($here, $fact, $before)) {
             return Refusal::Not;
         }
         if ($money && Nearby::isOnlyAtFirst($here)) {
