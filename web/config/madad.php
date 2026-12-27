@@ -95,6 +95,8 @@ return [
             'web' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'agreed' => ['flag' => 'md_agreed', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'translate' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
+            // Every finished line and not only a doubtful one, by the model that MX-59 names. In a ticket only while it names one.
+            'every_line' => ['flag' => 'gt_captions', 'feature' => 'call_translate', 'engines' => ['openai'], 'kinds' => ['model']],
         ],
         // No customer's sound or words go to these yet: an answer about keeping, training or deleting is missing, or a
         // switch in our account is not set. Take one out only when all of that is done.
@@ -156,6 +158,7 @@ return [
             'munsit-en-ar' => ['name' => 'Munsit, Arabic with English', 'provider' => 'munsit'],
             'gemini-3.8-flash' => ['name' => 'Gemini 3.8 Flash', 'provider' => 'gemini'],
             'gpt-6.3-astra' => ['name' => 'GPT-6.3', 'provider' => 'openai'],
+            'gpt-6-luna' => ['name' => 'GPT-6 Luna', 'provider' => 'openai'],
             'claude-haiku-5-5' => ['name' => 'Claude Haiku 5.5', 'provider' => 'anthropic'],
             'claude-sonnet-5-6' => ['name' => 'Claude Sonnet 5.6', 'provider' => 'anthropic'],
             'claude-opus-5-5' => ['name' => 'Claude Opus 5.5', 'provider' => 'anthropic'],
@@ -254,6 +257,23 @@ return [
             // One small question for each model whose cache is kept.
             'keep_warm' => ['models' => ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 60, 'most_cents' => 15],
         ],
+    ],
+
+    // Who translates each finished line of a call (App\Services\Madad\EveryLine).
+    'MX-59' => [
+        // `soniox`: the engine that hears, and a model only where our own check finds a doubt. Or the name of a model, which is
+        // then asked for every line: `gpt-6-luna` today. A model of another company also needs a way in the relay
+        // (services/assist-relay, hearing/every_line.rs), and then its company in MA-04d.rights.every_line. Only for our own
+        // trial: not for customers before the owner says yes and our privacy page names the company.
+        'translates' => env('MADAD_TRANSLATES', 'soniox'),
+        // Models that nothing else in a call asks. Read on 2026-12-27: it keeps what it got for up to 30 days and does not train
+        // on it (https://developers.openai.com/api/docs/guides/your-data).
+        'models' => [
+            'gpt-6-luna' => ['company' => 'openai', 'keeps' => ['days' => 30], 'deletes' => 'nothing', 'trains' => false, 'privacy_page' => false],
+        ],
+        // So long a line waits for the model; the app waits 2 seconds from the end of the line, whatever stands here. A line of
+        // gpt-6-luna costs 0.005 US cents, so three hours of talk (2,250 lines) take 12 cents.
+        'timeout_ms' => 2000, 'most_asks' => 3000, 'most_cents' => 20,
     ],
 
     // Teach Madad: add, check, try.
