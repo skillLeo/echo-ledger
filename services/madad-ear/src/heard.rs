@@ -88,6 +88,8 @@ impl Default for Became {
 /// One finished line of a turn.
 struct Line {
     ear_line: u64,
+    /// Its words, as the record was told them.
+    said: String,
     /// Up to this word of its turn.
     to: usize,
     /// How much of its last part's translation lies before that word, once it was answered.
@@ -339,7 +341,7 @@ impl Turn {
         let cut = is_end_of_half || self.rests.iter().any(|place| (from..to).contains(place));
         let ear_line = self.ear_line.take().unwrap_or_else(|| next(numbers));
         let (start_ms, end_ms) = self.times(from, to);
-        self.lines.push(Line { ear_line, to, ours: None, told: String::new(), whole: false, due: None });
+        self.lines.push(Line { ear_line, said: String::new(), to, ours: None, told: String::new(), whole: false, due: None });
         self.keep_shares();
         let (translation, whole) = self.translation(self.lines.len() - 1);
         let line: Vec<&HeardWord> = self.words().skip(from).take(to - from).collect();
@@ -362,6 +364,7 @@ impl Turn {
         if let Some(line) = self.lines.last_mut() {
             (line.whole, line.due) = (whole, (!whole).then_some(now + TRANSLATION_WAIT));
             line.told = end.translation.clone().unwrap_or_default();
+            line.said.clone_from(&end.text);
         }
         Input::End(end)
     }
@@ -384,7 +387,7 @@ impl Turn {
             (line.whole, line.due) = (whole, None);
             if !text.is_empty() && text != line.told {
                 line.told.clone_from(&text);
-                told.push(Input::OwnTranslation(OwnTranslation { side, ear_line: line.ear_line, text }));
+                told.push(Input::OwnTranslation(OwnTranslation { side, ear_line: line.ear_line, made_from: line.said.clone(), text }));
             }
         }
         told

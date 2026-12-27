@@ -683,15 +683,12 @@ impl Keeper {
         (text, Fit { is_doubted: true, ..fit })
     }
 
-    /// Ear 1's own translation came after the end of its line. When the line was cut here, it is about all the parts together, so
-    /// it fits none of them.
+    /// Ear 1's own translation came after the end of its line. It goes under the line that has the words it was made from, and nowhere
+    /// else: a line that was cut here has only some of them.
     pub(super) fn own_translation(&mut self, own: &OwnTranslation) {
-        let heard = match self.parts(own.side, own.ear_line)[..] {
-            [i] => self.lines[i].line.heard.as_ref().map(|heard| (i, heard.text.clone())),
-            _ => None,
-        };
-        match heard {
-            Some((i, heard)) => self.finished_translation(i, &own.text, &heard, Translator::Ear1),
+        let made_from = tidy(&own.made_from);
+        match self.with_words(own.side, own.ear_line, &made_from) {
+            Some(i) => self.finished_translation(i, &own.text, &made_from, Translator::Ear1),
             None => self.counts.late += 1,
         }
     }
@@ -1073,7 +1070,7 @@ mod tests {
     }
 
     fn own(call: &mut Call, at: u64) {
-        call.put(at, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": SECOND}));
+        call.put(at, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": TEXT, "text": SECOND}));
     }
 
     /// The settled translation: its text, and whether all of it is marked.
@@ -1250,7 +1247,7 @@ mod tests {
         let shown = json!({"text": TEXT, "from": "ear2"});
         let ear2 = json!({"ms": 900, "agrees": false});
         call.put(2_900, "settled", json!({"line_id": "them-1", "made_from": "Good morning, let us bargain.", "shown": shown, "ears": 1, "ear2": ear2, "facts": []}));
-        own(&mut call, 3_000);
+        call.put(3_000, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": "Good morning, let us bargain.", "text": SECOND}));
         assert_eq!((call.keeper.counts().old_text, call.kinds(0).contains(&"line.translation")), (1, false));
     }
 
@@ -1260,7 +1257,7 @@ mod tests {
     fn translated(text: &str, facts: Value, own: &str) -> Call {
         let mut call = Call::new();
         call.line(1_000, text, facts);
-        call.put(2_950, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": own}));
+        call.put(2_950, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": text, "text": own}));
         let line = &call.sent.last().expect("a message")["data"]["line"];
         assert_eq!((&line["translation"]["text"], &line["translation"]["state"], line["translation"].get("doubt")), (&json!(own), &json!("settled"), None));
         call
