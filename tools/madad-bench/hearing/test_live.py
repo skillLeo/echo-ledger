@@ -213,6 +213,36 @@ class Live(unittest.TestCase):
         self.assertEqual((code, list((self.answers / "soniox").iterdir())), (1, []), said)
         server.close()
 
+    def test_a_long_silence_in_a_call_is_no_broken_line(self):
+        far = [LINES[0], {"id": "z", "start_ms": 21000, "end_ms": 22000, "text": "until Monday"}]
+        x, was = array("h", [0] * (24000 * 16)), live.WAIT_S
+        live.WAIT_S = 0.5                                         # nothing is said for two seconds of this test, four times as long
+        try:
+            for engine in ("assemblyai-now", "soniox"):
+                with self.subTest(engine):
+                    server, e = Pretend(KIND[engine], far), live.ENGINES[engine]("ar")
+                    said = live.hear(e, server.url, "secret-key-of-the-test", x, far, 10.0)
+                    self.assertEqual([l["text"] for l in live.by_sentence(live.ENGINES[engine]("ar"), said, far)], [l["text"] for l in far])
+                    server.close()
+        finally:
+            live.WAIT_S = was
+
+    def test_an_engine_that_never_ends_is_given_up(self):
+        class Mute(Pretend):
+            def soniox(self, say, about):
+                while True:
+                    yield
+        server, was = Mute("soniox", LINES), live.WAIT_S
+        live.WAIT_S = 0.5
+        try:
+            begin = time.monotonic()
+            with self.assertRaises(live.Failed) as why:
+                live.hear(live.Soniox("ar"), server.url, "secret-key-of-the-test", array("h", [0] * (MS * 16)), LINES, FASTER)
+            self.assertEqual((str(why.exception), time.monotonic() - begin < 5), ("timeout", True))
+        finally:
+            live.WAIT_S = was
+            server.close()
+
     def test_only_a_pretend_engine_may_have_another_address_or_speed(self):
         self.call()
         for more in (["--url", "wss://example.com/"], ["--speed", "4"]):

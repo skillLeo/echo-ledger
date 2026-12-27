@@ -95,4 +95,7 @@ What was heard on 27 and 28 December 2026, with people who read aloud (FLEURS, G
 without it 17 in place of 7. The first new word came 2.9 s after Urdu was noticed. The Urdu numbers are too few to decide anything about numbers: 9 of 60 wrong with both.
 An English call with only a few Urdu words was not tried, and no app was: this program made the change.
 
-Known: an engine that sends nothing for 45 seconds (`WAIT_S` in `live.py`) is given up, and the program calls it "network". A silence that long in a call does the same.
+With the computer voices the same rule changed 1 of 16 Arabic calls by mistake.
+
+A long silence in a call is no broken line: only after the end of the sound an engine gets 45 seconds (`WAIT_S` in `live.py`) for its last answer. Until 28 December the 45 seconds counted in the
+middle of a call too, and one call with 46 seconds of silence was given up seven times.

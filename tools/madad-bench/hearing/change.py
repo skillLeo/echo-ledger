@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -122,10 +123,15 @@ def run(a) -> int:
         print("SONIOX_API_KEY is not set")
         return 2
     out.mkdir(parents=True, exist_ok=True)
+    lock, state = threading.Lock(), {"aside": 0.0}
 
     def one(c: dict) -> str:
         ask = lambda e, x, late, drop: live.hear(e, a.url or e.url, key, x, [], a.speed, late, drop)
         for go in range(2):
+            with lock:                              # a broken try is paid too, so the second one needs its own money
+                if state["aside"] + price(c) > a.usd + 1e-9:
+                    return "not asked"
+                state["aside"] += price(c)
             try:
                 got = change(c, before[c["call"]], a.rule, a.keep, live.samples(a.calls / f"{c['call']}.wav", 16000), ask, a.server_ms)
             except live.Failed as why:
@@ -139,7 +145,7 @@ def run(a) -> int:
         return "failed"
     with ThreadPoolExecutor(a.streams) as pool:
         how = list(pool.map(one, calls))
-    print(", ".join(f"{how.count(w)} {w}" for w in dict.fromkeys(how)), flush=True)
+    print(", ".join(f"{how.count(w)} {w}" for w in dict.fromkeys(how)) + f", at most US${state['aside']:.4f}", flush=True)
     return 0 if set(how) == {"heard"} else 1
 
 
@@ -294,8 +300,9 @@ def table(calls: Path, answers: Path, ways: list[str], today: str) -> str:
                         n.update(names=len(l.get("names", [])), lost=sum(not any(live.bare(s) in text for s in name) for name in l.get("names", [])))
                         seconds += [h["first_ms"] / 1000] if h["first_ms"] is not None and c not in disturbed else []
                 if n["words"]:
-                    s = sorted(seconds) or [0.0]
-                    out.append(f"| {k} | {lang} | {w} | {100 * n['wrong'] / n['words']:.1f} ({n['wrong']} of {n['words']}) | {n['silent']} of {n['numbers']} | {n['gone']} | {n['lost']} of {n['names']} | {median(s):.1f} / {s[min(len(s) - 1, int(0.95 * len(s)))]:.1f} | {usd[w]:.2f} |")
+                    s = sorted(seconds)
+                    first = f"{median(s):.1f} / {s[min(len(s) - 1, int(0.95 * len(s)))]:.1f}" if s else "– / –"          # no calm side: nothing is known, and 0.0 would be the best of all
+                    out.append(f"| {k} | {lang} | {w} | {100 * n['wrong'] / n['words']:.1f} ({n['wrong']} of {n['words']}) | {n['silent']} of {n['numbers']} | {n['gone']} | {n['lost']} of {n['names']} | {first} | {usd[w]:.2f} |")
     for w in ways:
         if not w.startswith("changed-"):
             continue

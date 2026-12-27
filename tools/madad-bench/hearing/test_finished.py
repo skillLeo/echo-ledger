@@ -26,9 +26,9 @@ WORDS = [(w, l["start_ms"] + 100 * i, l["start_ms"] + 100 * i + 90) for l in LIN
 class Pretend(ThreadingHTTPServer):
     """Every finished engine at one address. seen: (method, path, headers, body)."""
 
-    def __init__(self, status: int = 200, model: str = ""):
+    def __init__(self, status: int = 200, model: str = "", keeps: int = 0):
         super().__init__(("127.0.0.1", 0), Answers)
-        self.seen, self.status, self.model, self.asked = [], status, model, 0
+        self.seen, self.status, self.model, self.asked, self.keeps, self.deleted = [], status, model, 0, keeps, 0          # keeps: so many times it does not delete
         self.url = f"http://127.0.0.1:{self.server_address[1]}"
         threading.Thread(target=self.serve_forever, args=(0.01,), daemon=True).start()
 
@@ -56,7 +56,8 @@ class Answers(BaseHTTPRequestHandler):
             s.asked += 1
             return self.say(200, {"status": "processing"} if s.asked < 2 else {"status": "completed", "speech_model_used": s.model or s.wanted["speech_models"][0], "text": "all of it", "words": [{"text": w, "start": a, "end": b} for w, a, b in WORDS]})
         if path == "/v2/transcript/job1":
-            return self.say(200, {})
+            s.deleted += 1
+            return self.say(500 if s.deleted <= s.keeps else 200, {})
         if path == "/v1/speech-to-text":
             return self.say(200, {"words": [x for w, a, b in WORDS for x in ({"text": w, "start": a / 1000, "end": b / 1000, "type": "word"}, {"text": " ", "start": b / 1000, "end": b / 1000, "type": "spacing"})]})
         if path == "/openai/v1/audio/transcriptions":
@@ -162,6 +163,17 @@ class FinishedCalls(unittest.TestCase):
         self.run_("assemblyai-3.7", "en", server)
         self.assertEqual(server.seen[-1][:2], ("DELETE", "/v2/transcript/job1"))
         server.close()
+
+    def test_a_paid_answer_is_kept_when_the_copy_there_cannot_be_deleted(self):
+        for keeps, tries, warned in ((1, 2, False), (99, 3, True)):
+            with self.subTest(keeps):
+                server = Pretend(keeps=keeps)
+                code, said, heard = self.run_("assemblyai-3.7", "en", server)
+                self.assertEqual((code, [l["text"] for l in heard or []]), (0, SAID), said)
+                self.assertEqual([m for m, p, *_ in server.seen if p == "/v2/upload"], ["POST"])                    # asked and paid once
+                self.assertEqual((server.deleted, "still there: job1" in said), (tries, warned), said)
+                (self.answers / "assemblyai-3.7" / "en-00-clean.json").unlink()
+                server.close()
 
     def test_another_model_than_asked_is_no_answer(self):
         server = Pretend(model="universal-2")

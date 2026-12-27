@@ -9,6 +9,7 @@ All options are those of live.py. Each engine is asked as the server of the app 
 names. The language is always named. AssemblyAI is asked in Europe only, and what it kept of a call is deleted when the answer is here."""
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import time
@@ -106,12 +107,21 @@ class AssemblyAI37(Finished):
                     raise Failed("timeout")
                 time.sleep(EVERY_S)
         finally:
-            send("DELETE", f"{url}/v2/transcript/{job}", head)
+            self.forget(f"{url}/v2/transcript/{job}", head, job)
         if m["status"] == "error":
             raise Failed("vendor_error")
         if m.get("speech_model_used", self.model) != self.model:
             raise Failed("another_model")            # it may quietly take another one, and then the table would be wrong
         return [[None, {k: m.get(k) for k in ("speech_model_used", "language_code", "audio_duration", "words")}]]
+
+    def forget(self, url: str, head: dict[str, str], job: str) -> None:
+        """Nothing of a call stays there. A copy that cannot be deleted does not cost the answer, which is paid, but its number is shown, so that somebody deletes it."""
+        for go in range(3):
+            with contextlib.suppress(Failed):
+                send("DELETE", url, head)
+                return
+            time.sleep(EVERY_S)
+        print(f"still there: {job}", file=sys.stderr)
 
     def more(self) -> dict:
         """Channels, speakers and the list of names, in the words of the app's server."""

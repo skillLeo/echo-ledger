@@ -59,7 +59,9 @@ def both(lang: str) -> list[str]:
 
 
 class Stream(Socket):
-    """The bench's WebSocket. This one keeps what stands behind the "?" of an address, and two threads may send."""
+    """The bench's WebSocket. This one keeps what stands behind the "?" of an address, and two threads may send. An engine that has nothing to say in a long
+    silence is no broken line: whoever listens waits on, and hear() alone decides after the end of the sound that the last answer does not come."""
+    is_open = False
 
     def __init__(self, url: str, headers: dict[str, str]):
         u, self.lock = urlsplit(url), threading.Lock()
@@ -81,6 +83,15 @@ class Stream(Socket):
         if status != b"101":
             raise Failed(word_for(int(status)))
         self.s.settimeout(WAIT_S)
+        self.is_open = True
+
+    def more(self) -> None:
+        while True:
+            try:
+                return super().more()
+            except TimeoutError:
+                if not self.is_open:
+                    raise
 
     def send(self, data: bytes | str, kind: int | None = None) -> None:
         with self.lock:

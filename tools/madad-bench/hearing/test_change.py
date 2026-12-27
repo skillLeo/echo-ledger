@@ -155,6 +155,39 @@ class Change(unittest.TestCase):
         self.assertEqual(change.small("والولد في البيت", "ar"), set())
         self.assertEqual(change.small("everyone in 1908", "en"), set())
 
+    def test_every_try_is_paid_so_every_try_is_counted(self):
+        price = live.Soniox.usd * (CALL["ms"] + 5000) / 3_600_000
+        for tries, usd in ((1, price * 1.5), (2, price * 2.5)):
+            with self.subTest(tries), tempfile.TemporaryDirectory() as t:
+                calls, answers = Path(t) / "calls", Path(t) / "answers"
+                calls.mkdir(), (answers / "assemblyai-now-notice").mkdir(parents=True)
+                (calls / f"{CALL['call']}.json").write_text(json.dumps(CALL))
+                (answers / "assemblyai-now-notice" / f"{CALL['call']}.json").write_text(json.dumps(BEFORE))
+                with wave.open(str(calls / f"{CALL['call']}.wav"), "wb") as w:
+                    w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+                    w.writeframes(array("h", [0] * (CALL["ms"] * 16)).tobytes())
+                server, out, os.environ["SONIOX_API_KEY"] = Pretend("soniox", LINES, dies_after_ms=1000), io.StringIO(), "secret-key-of-the-test"
+                try:
+                    with redirect_stdout(out), redirect_stderr(out):
+                        self.assertEqual(change.main(["run", str(calls), str(answers), "--url", server.url, "--speed", "10", "--usd", str(usd)]), 1)
+                finally:
+                    os.environ.pop("SONIOX_API_KEY")
+                    server.close()
+                self.assertEqual(len(server.seen), tries, out.getvalue())
+                self.assertIn(f"at most US${price * tries:.4f}", out.getvalue().splitlines()[-1])
+
+    def test_no_calm_side_means_no_seconds_and_not_zero_seconds(self):
+        with tempfile.TemporaryDirectory() as t:
+            calls, answers = Path(t) / "calls", Path(t) / "answers"
+            calls.mkdir(), (answers / "soniox-auto").mkdir(parents=True)
+            (calls / f"{CALL['call']}.json").write_text(json.dumps(CALL))
+            late = [[when + 9000, m] for when, m in soniox(LINES, 0, 0)]
+            (answers / "soniox-auto" / f"{CALL['call']}.json").write_text(json.dumps({"call": CALL["call"], "engine": "soniox", "choice": "auto", "said": late}))
+            text = change.table(calls, answers, ["soniox-auto"], "soniox-auto")
+            self.assertIn("without 1 sides", text)
+            self.assertIn("| – / – | 0.24 |", text)
+            self.assertNotIn("0.0 / 0.0", text)
+
     def test_a_whole_run_and_its_table(self):
         with tempfile.TemporaryDirectory() as t:
             calls, answers = Path(t) / "calls", Path(t) / "answers"
