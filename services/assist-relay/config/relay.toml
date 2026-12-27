@@ -199,7 +199,7 @@ usd_per_day = 20.0
 # model may be asked. `first`: who does it. `again`: who does it when the app's own check of the numbers, the names, "not" and
 # "yes" says that the first one is not right. thinking = false: the model answers at once, which Claude Sonnet 5.6 cannot.
 [translate]
-first = { model = "claude-haiku-5-5", effort = "low", thinking = false }
+first = { model = "claude-sonnet-5-6", effort = "low" }
 again = { model = "claude-sonnet-5-6", effort = "low" }
 # The longest wait for the whole answer, at most 3000. The server may name less. Later the live translation stays.
 in_time_ms = 3000
