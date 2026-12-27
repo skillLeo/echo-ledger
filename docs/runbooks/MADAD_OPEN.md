@@ -54,12 +54,12 @@ What follows from it, for the person Madad is open for:
 | What | Where | How one sees it is done |
 |---|---|---|
 | The release commit is green: web, MariaDB, relay, crates | GitHub | all runs of that commit |
-| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` | written down; from b6ffbb7b6 (live since 26 December) to the joined version of 27 December there are 25 |
+| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` | written down; from b6ffbb7b6 (live since 26 December) to the joined version of 27 December there are 26 |
 | The person's account is on Pro, Business or the trial | Admin › Customers | the plan's name; the feature is `call_translate`, which the migration `2027_02_11_000001` gives to these plans |
 | A database backup, made on the day, and its size looked at | `services/assist-relay/DEPLOY.md`, step 2 of section 12 | the file with its size |
 | The relay's release now, for the way back | `readlink /opt/assist-relay/current` | written down |
 
-The 25 migrations make new tables, and add columns that may be empty to `clients`. One gives the plans their new feature.
+The 26 migrations make new tables, and add columns that may be empty to `clients`. One gives the plans their new feature.
 One takes a foreign key away, from a table that this same release makes. No recording, transcript or account changes.
 The site is down for the swap of the code and the migrations. Keep it under a minute, in a quiet hour: the relay asks the
 website every 15 seconds.
