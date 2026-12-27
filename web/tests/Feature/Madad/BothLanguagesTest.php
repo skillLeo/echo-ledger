@@ -374,6 +374,10 @@ it('gives the other person the words of the page in both languages and nothing o
         'the page as it is kept' => json_encode([$page->body(), PageCard::of($page->body(), 'me')], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
     ];
     expect($page->kind)->toBe(Kind::Confirm);
+    // The code of a form, the fingerprint (whole, and its first 16 signs) and the address are chance: one run in forty holds "8899" in one of
+    // them. Only these are left out, each whole and at its own place, never digits alone.
+    $chance = [$page->fingerprint(), substr($page->fingerprint(), 0, 16), $token];
+    $all = array_map(static fn (string $text): string => str_replace($chance, '(chance)', (string) preg_replace('/ name="code" value="\K[0-9a-f]{32}\.\d{10}\.[0-9a-f]{64}(?=")/', '(chance)', $text)), $all);
     foreach ($all as $where => $text) {
         foreach ([...CHECK_SECRETS, '987600', '9,876', '7766', '6677', '8899', 'client_page', 'spoken_to', 'the owner looks', 'write it again', 'the same way', 'ask_', 'maybe', 'not sure', 'recording_id'] as $secret) {
             expect(str_contains($text, $secret))->toBeFalse("{$secret} stands in {$where}");

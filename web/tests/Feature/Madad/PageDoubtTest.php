@@ -7,9 +7,10 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\SecondReader;
-use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\Reading\FactModel;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 
 require_once __DIR__.'/Support/check_world.php';
 
@@ -117,6 +118,20 @@ it('asks about a line that the second reader is not sure of, and one tap brings 
     expect(array_column(checkMade($w)['points'], 'id'))->toBe([$price['id'], $photos['id']]);
 });
 
+/** The one open question as it stands on "Check". */
+function doubtQuestion(TestResponse $page): string
+{
+    return Str::between((string) $page->getContent(), 'data-question', '</section>');
+}
+
+it('shows both languages in no other question, and writes them as words and never as a part of the page', function () {
+    $task = checkTask('l0000000000000001', ['label' => ['en' => 'Doors <i>', 'ar' => 'الأبواب'], 'text' => ['en' => 'Paint two doors', 'ar' => 'دهان باب واحد']]);
+    $asked = static fn (Problem $ask): string => doubtQuestion(checkOpen(checkWorld([[...$task, 'asks' => [$ask->value]]], row: ['languages' => 'en,ar']))->assertOk());
+
+    expect($asked(Problem::BothLanguages))->toContain('Doors &lt;i&gt;')->toContain('Paint two doors')->toContain('دهان باب واحد')->not->toContain('<i>')
+        ->and($asked(Problem::Agreed))->not->toContain('Paint two doors')->not->toContain('دهان باب واحد');
+});
+
 it('holds a line in two languages until its owner says that both are the same', function () {
     $this->second->apart = ['photos'];
     $w = doubtWorld([DRAFT_CALL[0], DRAFT_CALL[1], ['Me', 'I will send the photos.'], DRAFT_CALL[3]], ['en', 'ar']);
@@ -125,14 +140,15 @@ it('holds a line in two languages until its owner says that both are the same', 
 
     expect(array_keys($photos['label']))->toBe(['en', 'ar'])->and($photos['asks'])->toBe([$ask]);
     answerAllBut($w, array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['group'] === 'price_dates'), $ask);
-    checkOpen($w)->assertOk()->assertSee(Problem::BothLanguages->words()['en'], false);
-    // The page shows one language at a time, so the question names the button behind which both stand.
-    foreach (['en', 'ar', 'ur'] as $language) {
-        expect(Problem::BothLanguages->words()[$language])->toContain(CheckWords::say($language, 'change'));
-    }
-    $both = checkOpen($w, "?edit={$photos['id']}")->assertOk();
-    foreach ($photos['label'] as $language => $label) {
-        $both->assertSee("name=\"label[{$language}]\"", false)->assertSee($label);
+    // The page shows one language at a time, and one tap lets both out: so both stand in the question, whatever language is looked at.
+    foreach (['', '?see=en', '?see=ar'] as $see) {
+        $asked = doubtQuestion(checkOpen($w, $see)->assertOk());
+        expect($asked)->toContain(Problem::BothLanguages->words()['en']);
+        foreach (['label', 'text'] as $field) {
+            foreach (array_filter($photos[$field]) as $language => $words) {
+                expect($asked)->toMatch('/<p[^>]* lang="'.$language.'" dir="'.($language === 'en' ? 'ltr' : 'rtl').'"[^>]*>(?:(?!<\/p>).)*'.preg_quote($words, '/').'/su');
+            }
+        }
     }
     checkNext($w);
     expect(array_column(checkMade($w)['points'] ?? [], 'id'))->not->toContain($photos['id']);

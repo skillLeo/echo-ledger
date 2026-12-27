@@ -12,6 +12,12 @@
     <p class="count">{{ $say('count', ['n' => $question['n'], 'of' => $question['of']]) }}</p>
     <h4>{{ $asks($ask, $language) }}</h4>
     @if ($line['quote'] !== '')<p class="heard-as" dir="auto">“{{ $line['quote'] }}”</p>@endif
+    @if ($ask === \App\Services\Madad\Agreed\Draft\Problem::BothLanguages->value)
+        {{-- The page shows one language at a time, and the tap lets both out: so both are read here. --}}
+        @foreach (array_keys([...$line['label'], ...$line['text']]) as $one)
+            <p class="v" lang="{{ $one }}" dir="{{ $one === 'en' ? 'ltr' : 'rtl' }}"><span class="s">{{ ['en' => 'English', 'ar' => 'العربية', 'ur' => 'اردو'][$one] }}</span><br>@if (($line['label'][$one] ?? '') !== '')<b>{{ $line['label'][$one] }}{{ ($line['text'][$one] ?? '') === '' ? '' : ':' }}</b> @endif{{ $line['text'][$one] ?? '' }}</p>
+        @endforeach
+    @endif
     <div class="acts">
         @if ($isWho)
             @include('madad.check.press', ['do' => 'who', 'id' => $id, 'fields' => ['ask' => $ask, 'who' => 'me'], 'text' => $say('me')])
