@@ -60,8 +60,9 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
 
 ## 3. Which number counts
 
-1. Only a fact the first look calls `total` and `now`.
-2. **A topic word beats the first look.** When the line holds a word of exactly one other topic and none of the topic it chose, the number is not used.
+1. Only a fact the first look calls `total` or `limit`, and `now`. `unit` counts where the file has a price for one piece, and for a thing without any price in the file. When the agreed price stands in the line as
+   the price of one, the other number is what several cost ("two trips are 3,800, 1,900 a trip"), and it is not compared.
+2. **A topic word beats the first look.** When the line holds a word of exactly one other topic and none of the topic it chose, the number is not used. That word counts only when the number could be a value of its topic: a length of time is no price, and "Fifty. Can it be live on the 15th?" has a day of its own for "live".
 3. **"Not".** Arabic and English: "not", "مو", "ليس" take away the number after them when no other word stands between. "No", "لا" take away the number before them, never the one after: "No, four thousand" is a clear
    four thousand. But "لا" with another word and no comma between it and the number is a "do not" ("لا أدفع أربعة آلاف"): that number does not count. Urdu: "نہیں", "nahi" take away the number before them when no comma stands
    between.
@@ -70,6 +71,8 @@ A word that belongs to a fact in doubt does not count as a word of a topic.
    Only a "no" right before the last number takes the one before it back: "nine, no, ten thousand" is ten thousand; "nine, no more than ten thousand" stays quiet.
 5. **Not a price:** for a topic of the kind `price` the line stays quiet when it holds a word for a part or a change (less, off, discount, deposit, advance, rest, instalment, send, transfer), when the number is a bare
    1990 to 2099 (2000 is a price), or when a bare number stands beside a phone number.
+   A word for a part counts anywhere in the line; "less" and "send" only in the same part of the sentence as the number: "I'll send it. And do the website for 4,000" sends no money.
+   **Said short:** "four for the website" stands for 4,000 when the deal has its thousands (or its lakhs), nothing else in the sentence is a number, and the full number is near enough to be compared.
    **Too far away:** a value of less than a tenth of the deal or more than ten times as much is about something else. Zero is meant as it is said.
    **Another time:** the deal is a price a month and the line names a length of time or a word for a year, a week or a day without a "per" at its number ("350 riyals every two weeks"): nobody can compare the two.
    **Somebody else's price:** a line of the other side with a word of the list `elsewhere` ("another agency", "for example") gives no card of check 1, unless it tells what was agreed ("you told me").
@@ -106,8 +109,8 @@ The card: `agreed`, `now`; `agreed_for` and `now_for` only when they differ; `di
 
 Their side says another value for a topic without a deal than earlier in this call, the same `speaker` when both are known. Quiet when it is
 
-- **bargaining:** our side named a value for this topic in between, not counting a question ("fifteen or fifty?"); or `kind` is not known and they offer, ask or set a condition;
-- **a correction:** the same person says it again within two lines and our side said nothing about it in between;
+- **bargaining:** our side named a value for this topic in between, not counting a question ("fifteen or fifty?"); or `kind` is not known and they offer, ask or set a condition about money. A day, a number of people or a length of time is not bargained like a price;
+- **a correction:** the same person says it again within two lines, and our side said nothing in between or a word like "sorry" stands beside the new number;
 - **good for our user.**
 
 The card: `before`, `now`. Proof: the earlier line (`this_call`).
@@ -161,7 +164,8 @@ in the order of speech, and the lines behind it are checked once more. What it s
 7. **Only asked for.** "Can the website be 4,000?", "What if we take a hundred?" say of nothing that it was agreed: no card from checks 1 and 2, and an open card stays as it is. It is said, and the card comes,
    - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?"). A question that began with a question word does not hang on ("what do I get for 4,000, only the website?");
    - at once when it is no question at all, although the first look calls it one: a sentence with a full stop that tells what was said or written ("you wrote 4,000 for the website", list `tells`) and has no asking word. A full stop alone proves nothing, because the ear loses question marks;
-   - when our side answers with a yes (section 9) within two lines, and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
+   - when our side answers with a yes within two lines: one the word lists know (section 9), or a line of more than one word that the first look calls `accept` and `now`, that ends in no question, holds no "if" and no "maybe" and names no other number. For this our line is asked about when a question for another value is open and the lists do not know its words;
+   - and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
    - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
 
    What was said must be said, of this number and to us. "What if you gave us the website for 4,000?" and "I wish you offered it" only suppose it, and in "you said the website is nice, but could it be 4,000?" something new is asked behind it. "We never agreed on 4,000" says the opposite, "did we not agree on 4,000?" says it.
@@ -232,6 +236,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.10 | 2026-12-27 | More of what is really said is found, and no old row changed its cards. Our own yes in any words, read by the first look (section 8, point 7) · "four" for 4,000, and which words belong to which number (section 3) · days and counts that change in the same call (section 5) · promises: the first look may say that a thing is still to come (`open`), in words that no list knows; what was kept, what our user promised and says himself, and our own question stay quiet · our user tells his own least aloud (`limit`): the private card of his rule · `better` keeps a card away when sooner, later, more or less is good for our user |
 | 1.9 | 2026-12-27 | A sentence that tells what was written is no question, and what is only supposed or was given for something else is no claim (section 8, point 7) · our own yes may be built of more phrases (section 9) · "you offered me 4,000" is about our price, "a company offered me 4,000" is not · a year ago is no slip of ours · promises: who asks for it has not got it, "is still open", "to be paid" is not paid, but "is not unpaid", "the photos are outstanding", "hum photos bhejenge" (we will send them) and "you said we'd have them by now, and we do" open nothing · a rule `never` speaks when they ask to get the thing |
 | 1.8 | 2026-12-26 | The newest number wins, read or not, and a card that had to go for it stands again as the same one (section 7) · a number they refuse is no price · a price for one piece counts when the file has a price for one piece |
 | 1.7 | 2026-12-26 | Real answers of the first look take 1.1 to 2.9 seconds. After 1.2 the line goes the way without the model (`not_yet`), and an answer until 3.5 still counts (section 7) · no `Gone` for a card that nobody was told of |
