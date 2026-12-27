@@ -699,16 +699,19 @@ impl Checks {
         if self.cards.iter().any(is_it) || self.quiet.is_away(seen, finding) {
             return None;
         }
-        // Our yes to it stands behind what was said before it: "With ten? No." and then "ten it is, because it's you". A mere "okay" does not: it is one
-        // to the newest thing, and that may be their "forget it".
+        // Our yes to it stands behind what our user said before it: "With ten? No." and then "ten it is, because it's you". What they said in between
+        // stays newer, "sorry, I meant the app". A mere "okay" is one to the newest thing, and that may be their "forget it".
+        // When the first look has read our yes, it has seen their line too: then only another thing counts.
         let is_our_yes = |later: &Seen| later.is_spoken() && quiet::is_a_sure_yes_to(&self.known, later, finding);
-        let since = self.known.lines.iter().rposition(is_our_yes).map_or(at, |yes| yes.max(at)) + 1;
-        let mut later = self.known.lines.iter().enumerate().skip(since).filter(|(_, later)| later.is_spoken());
+        let yes = self.known.lines.iter().rposition(is_our_yes).unwrap_or(at);
+        let later = || (at + 1..self.known.lines.len()).filter(|n| *n > yes || self.known.lines[*n].line.side == Side::Them);
         let names_it = |later: &Seen| later.numbers().next().is_some() && self.known.named(later).iter().any(|named| finding.is_about(&named.topic.id));
         let is_newer = |later: &Seen| later.said.iter().any(|said| finding.is_about(&said.topic.id)) || names_it(later);
-        let goes_back = |n: usize, later: &Seen| quiet::goes_back(later, quiet::answers_another_question(&self.known, n));
-        let is_newer = later.any(|(n, later)| is_newer(later) || goes_back(n, later));
-        let number = newer::number(&self.known, at, since..self.known.lines.len(), finding, newer::Card::Late).filter(|_| !is_newer);
+        let is_read = yes > at && quiet::is_read_as_a_yes_to(&self.known, &self.known.lines[yes], finding);
+        let may_go_back = |n: usize, later: &Seen| n > yes || !is_read || quiet::means_another_thing(&self.known, later, finding);
+        let goes_back = |n: usize, later: &Seen| quiet::goes_back(later, quiet::answers_another_question(&self.known, n)) && may_go_back(n, later);
+        let is_newer = later().map(|n| (n, &self.known.lines[n])).filter(|(_, later)| later.is_spoken()).any(|(n, later)| is_newer(later) || goes_back(n, later));
+        let number = newer::number(&self.known, at, later(), finding, newer::Card::Late).filter(|_| !is_newer);
         *waits |= number == Some(true);
         quiet_when(NEWER_WAS_SAID, is_newer || number.is_some()).then_some(NEWER_WAS_SAID)
     }

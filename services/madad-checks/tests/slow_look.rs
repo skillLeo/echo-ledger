@@ -308,22 +308,59 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
 /// They take it back, our user only says "okay" to that, and then the answer about the first line comes. An "okay" is one to the newest thing.
 #[test]
 fn our_okay_to_a_step_back_brings_nothing() {
-    let talks: [&[(&str, &str)]; 5] = [
+    let talks: [&[(&str, &str)]; 7] = [
         &[("them-2", "Forget it."), ("me-1", "Okay.")],
         &[("them-2", "Sorry, I meant the app."), ("me-1", "Okay.")],
         &[("them-2", "Alright, then we keep the old price."), ("me-1", "Okay.")],
         &[("them-2", "خلاص انسى الموضوع."), ("me-1", "تمام.")],
         &[("me-1", "The website stays at 5,000 riyals."), ("them-2", "Okay, fine."), ("me-2", "Okay.")],
+        &[("them-2", "Sorry, I meant the app."), ("me-1", "Okay, 4,000.")],
+        &[("them-2", "معذرت، میرا مطلب ایپ تھا۔"), ("me-1", "Okay, 4,000 riyals.")],
     ];
     for talk in talks {
-        let mut checks = open_call();
-        let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
-        for (n, (id, text)) in talk.iter().enumerate() {
-            if let Step::Look(asked) = checks.line(&line(id, 3_000 + n as u64 * 1_000, text)).0 {
-                checks.no_look(&asked);
+        for (theirs, act) in [(NO_NAME, "offer"), ("Can you do 4,000 riyals for the website?", "question")] {
+            let mut checks = open_call();
+            let (first, _) = slow(&mut checks, "them-1", 1_000, theirs);
+            for (n, (id, text)) in talk.iter().enumerate() {
+                if let Step::Look(asked) = checks.line(&line(id, 3_000 + n as u64 * 1_000, text)).0 {
+                    checks.no_look(&asked);
+                }
             }
+            assert_eq!(cards(&comes(&mut checks, &first, website(act))), [""; 0], "{theirs} {talk:?}");
         }
-        assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), [""; 0], "{talk:?}");
+    }
+}
+
+/// The first look has read what our yes agrees to, and it has seen what they said in between. Only when they meant another thing the card stays
+/// away: "forget it then" is a step in the haggling that our user has ended with his yes, and "I told him already" is none at all.
+#[test]
+fn our_read_yes_stands_behind_their_haggling_and_not_behind_another_thing() {
+    let between = [
+        ("Sorry, I meant the app.", false),
+        ("No, I mean for the app.", false),
+        ("معذرت، میرا مطلب ایپ تھا۔", false),
+        ("Behind the building. I told him already.", true),
+        ("Forget it then.", true),
+        ("No no, my friend, please.", true),
+        ("انسى الموضوع يا رجل.", true),
+        // «خلاص» also stands in front of what somebody puts right. In doubt no card.
+        ("خلاص انسى الموضوع.", false),
+    ];
+    for (theirs, comes_in) in between {
+        let mut checks = open_call();
+        let (first, _) = slow(&mut checks, "them-1", 1_000, "Can you do 4,000 riyals for the website?");
+        if let Step::Look(asked) = checks.line(&line("them-2", 3_000, theirs)).0 {
+            checks.look(&asked, Look::new(answer("statement", &[])));
+        }
+        let Step::Look(ours) = checks.line(&line("me-1", 4_500, "Okay, 4,000.")).0 else { panic!("our line holds a number") };
+        let question = checks.question(&ours).expect("a question").call();
+        assert!(question.contains("w1") && question.contains("f2"), "{question}");
+        // "Okay" is its first fact.
+        let mut yes = answer("accept", &[("f2", "none")]);
+        yes["yes_to"] = json!(["w1"]);
+        let mut came = cards(&sent(checks.look(&ours, Look::new(yes))));
+        came.extend(cards(&comes(&mut checks, &first, website("question"))));
+        assert_eq!(!came.is_empty(), comes_in, "{theirs} {came:?}");
     }
 }
 

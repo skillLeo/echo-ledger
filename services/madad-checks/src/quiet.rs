@@ -323,7 +323,7 @@ pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool
 
 /// The first look was given this number as something that they asked for, and says that our line agrees to it. Not when their line was
 /// heard again and says another number now, when ours names another value for the same thing, or when it is a refusal all the same.
-fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+pub(crate) fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let Some(answer) = seen.reading().filter(|answer| !answer.yes_to.is_empty()) else { return false };
     let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| theirs.line.facts[fact].value == wish.value);
     let now = values(finding).1;
@@ -383,8 +383,6 @@ pub(crate) fn answers_another_question(known: &Known, at: usize) -> bool {
 /// "alright" that names something from before ("alright, then we keep the old price"). `answers_a_question`: our user has just asked for
 /// something else, and the "no" is the answer to that.
 pub(crate) fn goes_back(seen: &Seen, answers_a_question: bool) -> bool {
-    let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
-    let says_sorry = || words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start]);
     let small = words::marks(seen.words.len(), words::places(&[List::Filler, List::CallsYou], &seen.words, seen.lang));
     // At the front نہیں is a "no", and no "…, right?".
     let yes = words::marks(seen.words.len(), words::places(&[List::YesWeak, List::YesStrong], &seen.words, seen.lang));
@@ -392,8 +390,20 @@ pub(crate) fn goes_back(seen: &Seen, answers_a_question: bool) -> bool {
     let says_no = || first.is_some_and(|first| !yes[first] && words::find(List::No, &seen.words, seen.lang).iter().any(|(at, _)| at.start == first));
     // «طيب» alone is no yes, but a small word at the front all the same.
     let keeps_the_old = || first.is_none_or(|first| first > 0 || yes[first]) && seen.holds(List::Elsewhere);
-    let is_settled = || seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry() || !answers_a_question && says_no() || keeps_the_old();
+    let is_settled = || seen.holds(List::Rejected) || seen.holds(List::Agreed) || puts_it_right(seen) || !answers_a_question && says_no() || keeps_the_old();
     seen.line.side == Side::Them && seen.numbers().next().is_none() && is_settled()
+}
+
+/// "Sorry, I meant the app."
+fn puts_it_right(seen: &Seen) -> bool {
+    let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
+    words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start])
+}
+
+/// They step back and mean another thing: "sorry, I meant the app", "no, for the app". Behind any other step back our user may still say yes
+/// to what they wished for: "forget it then" · "okay, okay, 4,000".
+pub(crate) fn means_another_thing(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    puts_it_right(seen) || known.named(seen).iter().any(|named| !finding.is_about(&named.topic.id))
 }
 
 /// It holds no number but the one that was asked for, whole or as people shorten it: "seventeen" for 17,000.
