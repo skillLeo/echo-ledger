@@ -51,6 +51,9 @@ def parse(query: str) -> dict[str, str]:
     return dict(parse_qsl(query))
 
 
+AUTO = ["en", "ur", "ar"]      # what the server names to an engine when the customer's language is Auto (LanguageChoice.php, AUTO_DEFAULT)
+
+
 def both(lang: str) -> list[str]:
     return [lang] if lang == "en" else [lang, "en"]
 
@@ -119,10 +122,14 @@ class Engine:
 class Soniox(Engine):
     """The start message of the app (live_ear.py): the language and English, only these two. No list of names: Soniox takes money for it again in every
     stream (US$4 for a million tokens), and this test is not about names. Its price is made of the time a stream is open, silence too (US$0.06 an hour), and
-    of the text it writes (about US$0.06 for an hour of speech without a pause)."""
+    of the text it writes (about US$0.06 for an hour of speech without a pause). choice: "server" asks as our server does for captions (SonioxDriver.php: the
+    languages are only a hint, and the pause that ends a sentence is Soniox's own), "auto" the same for a customer whose language is Auto."""
     key, usd, url, model = "SONIOX_API_KEY", 0.12, "wss://stt-rt.soniox.com/transcribe-websocket", "stt-rt-v6"
 
     def begin(self) -> list[str]:
+        if self.choice in ("server", "auto"):
+            return [json.dumps({"model": self.model, "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": True,
+                                "language_hints": AUTO if self.choice == "auto" else both(self.lang)})]
         return [json.dumps({"model": self.model, "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1, "language_hints": both(self.lang), "language_hints_strict": True,
                             "enable_language_identification": True, "enable_endpoint_detection": True, "max_endpoint_delay_ms": 1000})]
 
@@ -196,12 +203,12 @@ class AssemblyAI(Engine):
 
 
 class AssemblyAINow(AssemblyAI):
-    """What the captions of our customers use today."""
+    """What the captions of our customers use today. choice: "auto" names no language, as our server does when the customer's language is Auto."""
     usd, model, quick = 0.45, "universal-3-6-pro", {"mode": "min_latency", "min_turn_silence": 80, "max_turn_silence": 640}
 
     def codes(self) -> list[str]:
         """A customer who chose Arabic or Urdu gets English with it, in every call (LanguageChoice.php)."""
-        return both(self.lang)
+        return [] if self.choice == "auto" else both(self.lang)
 
 
 class AssemblyAIAgent(AssemblyAI):
@@ -593,7 +600,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
     ap.add_argument("calls", type=Path)
     ap.add_argument("answers", type=Path)
     ap.add_argument("--talks", type=lambda s: s.split(","))
-    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate"], help="AssemblyAI, ElevenLabs, Microsoft and Munsit: see their settings above")
+    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate", "server", "auto"], help="Soniox, AssemblyAI, ElevenLabs, Microsoft and Munsit: see their settings above")
     ap.add_argument("--each-talk", type=int, default=0, help="only the first so many calls of each kind of talk: four have the four sounds")
     ap.add_argument("--most", type=int, default=0, help="only so many calls, and then stop: the first look at the vendor's own count of the money")
     ap.add_argument("--streams", type=int, default=0, help="at most so many calls side by side, when somebody else needs the rest of the account; never more than usual")

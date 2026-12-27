@@ -126,6 +126,14 @@ class Live(unittest.TestCase):
         self.assertEqual(server.seen[0]["texts"][-1], "")
         server.close()
 
+    def test_a_customer_on_auto_is_heard_as_our_server_asks(self):
+        first = {c: json.loads(live.Soniox("ur", c).begin()[0]) for c in ("server", "auto")}
+        self.assertEqual({k: v for k, v in first["server"].items() if k != "language_hints"}, {"model": "stt-rt-v6", "audio_format": "pcm_s16le", "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": True})
+        self.assertEqual((first["server"]["language_hints"], first["auto"]["language_hints"]), (["ur", "en"], ["en", "ur", "ar"]))
+        asked = [live.parse(live.AssemblyAINow("ur", c).query()) for c in ("", "auto")]
+        self.assertEqual(asked[0].pop("language_codes"), '["ur", "en"]')
+        self.assertEqual(asked[0], asked[1])
+
     def test_openai_gets_its_own_rate_and_is_told_where_a_sentence_ends(self):
         server = Pretend("openai", LINES)
         self.call("ar-en")
