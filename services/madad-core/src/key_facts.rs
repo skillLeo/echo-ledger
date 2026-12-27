@@ -809,6 +809,11 @@ const OTHER: char = '\u{200b}';
 
 impl Book {
     /// A verb that can have ما written into it: بيجي, نقدر.
+    /// ڈیلے, exactly as it is written: "delay", or "daily".
+    pub(crate) fn is_delay(&self, f: &Fact) -> bool {
+        f.kind == "per" && self.delay.contains(&f.text)
+    }
+
     pub(crate) fn takes_a_not(&self, w: &str) -> bool {
         let joined = format!("ما{w}");
         self.not_joined.contains(&joined) || self.not_in_verb.holds(&joined)
@@ -2468,7 +2473,7 @@ impl<'a> Reader<'a> {
             // ٹو ہنڈرڈ اینڈ ففٹی: a 200 and a 50, or 250
             f.late |= self.words_of(f).any(|k| self.lists(k)[0].english_and.contains(self.word(k)));
             // ستر and ستتر, 70 and 77, are one word for an engine: two ears wrote 70 for a 77 two times of six
-            f.late |= self.lang == "ur" && self.words_of(f).any(|k| self.says_seventy(k));
+            f.late |= self.lang.starts_with("ur") && self.says_seventy(f);
         }
         for n in 0..facts.len() {
             let Some(at) = self.token_at(facts[n].start).filter(|at| *at > 0) else { continue };
@@ -2508,10 +2513,10 @@ impl<'a> Reader<'a> {
         (self.token_at(f.start).unwrap_or(self.toks.len())..self.toks.len()).take_while(move |k| self.toks[*k].end as i64 <= end)
     }
 
-    /// ستر is said there, also inside a number: 70, 270, 70,000 and 1,70,000.
-    fn says_seventy(&self, k: usize) -> bool {
-        let in_digits = |v: f64| [1.0, 1e3, 1e5, 1e7].iter().any(|by| (v / by).floor() % 100.0 == 70.0);
-        self.b.perhaps[2].contains(self.word(k)) || first_is_digit(self.word(k)) && read_digits(self.word(k)).is_some_and(|(v, _)| in_digits(v))
+    /// ستر is said there, also inside a number: 70, 270, 70,000, 1,70,000 and 1.70 لاکھ. In words only where it is this word and no سیونٹی.
+    fn says_seventy(&self, f: &Fact) -> bool {
+        let inside = |v: f64| [1.0, 1e3, 1e5, 1e7].iter().any(|by| (v / by).floor() % 100.0 == 70.0);
+        self.words_of(f).any(|k| self.b.perhaps[2].contains(self.word(k)) || first_is_digit(self.word(k)) && f.value.num().is_some_and(inside))
     }
 
     /// The word in front makes another value of it, and an ear writes both in the same way. کے ساتھ لاکھ is "with a lakh" or سات لاکھ, seven.
@@ -2806,6 +2811,7 @@ impl<'a> Reader<'a> {
     /// "I do not accept less". So it is never clear. It is no "not" where it can only be "or": between two that are alike (اليوم ولا بكرة,
     /// الأول ولا الثاني) and in a question, and none of its own in ما ندفع ولا ريال, "we do not pay even a riyal". But a question mark behind ولا محل يعطيك هالسعر, "no shop gives you this price", tells nothing:
     /// one ear writes it and the other does not.
+    /// Between two ears none of this counts, see [`every_nor`].
     fn nor(&self, i: usize) -> Got {
         if self.lang != "ar" || self.word(i) != "ولا" || self.ends_part(i + 1) {
             return None;
@@ -2817,7 +2823,10 @@ impl<'a> Reader<'a> {
         let no_shop = || begins && !fact(i + 1) && verb(i + 2);
         let said = |k: usize| self.b.not.contains(self.word(k)) || self.not_inside(k, self.word(k));
         let even = || self.b.nobody[1].at(&self.toks, i, false).is_some() && (0..i).rev().take_while(|k| !self.begins_part(k + 1)).any(said);
-        let is_not = if self.whole().question { no_shop() } else { begins || !alike() && !even() };
+        // "…, do not give it to anyone. All right?": the question mark is that of another part
+        let end = (i + 1..self.toks.len()).find(|k| self.begins_part(*k));
+        let asked = end.map_or(self.whole().question, |k| self.toks[k].gap.contains(['?', '؟']));
+        let is_not = if asked { no_shop() } else { begins || !alike() && !even() };
         is_not.then(|| (Some(self.maybe_a_not()), i + 1))
     }
 
@@ -4383,6 +4392,18 @@ pub(crate) struct Line {
     pub broken: Option<(usize, usize)>,
     /// What [`answer_at`] says of it.
     pub answer: Option<(&'static str, usize, usize)>,
+}
+
+/// Each ولا of an Arabic line that is no "not" for [`read`], because the line seems to say "or". Between two ears it is one that waits,
+/// always: when only one ear has the word, one of them heard a "not" that the other did not.
+pub(crate) fn every_nor(toks: &[Token], facts: &[Fact], lang: &str) -> Vec<Fact> {
+    let read = |t: &Token| facts.iter().any(|f| f.kind == "not" && f.start <= t.start as i64 && f.end >= t.end as i64);
+    let not = |t: &Token| {
+        let mut f = Fact::new("not", "not", None);
+        (f.soft, f.late, f.start, f.end, f.text) = (true, true, t.start as i64, t.end as i64, t.text.clone());
+        f
+    };
+    toks.iter().filter(|t| lang == "ar" && t.word == "ولا" && !read(t)).map(not).collect()
 }
 
 pub(crate) fn line(text: &str, lang: &str) -> Line {

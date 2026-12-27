@@ -20291,6 +20291,70 @@
    "facts": [],
    "never_clear": [],
    "note": "\"will be delayed\": \"daily\" is only what the other ear may say"
+  },
+  {
+   "id": "R1562",
+   "lang": "ar",
+   "text": "السعر 500 ريال، ولا أقبل أقل. فهمت؟",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the question mark is that of another part"
+  },
+  {
+   "id": "R1563",
+   "lang": "ar",
+   "text": "لا تدفع 500 ولا تدفع 700، تمام؟",
+   "facts": [
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     500,
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ],
+    [
+     "number",
+     700,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    true,
+    false
+   ],
+   "note": "the same: nobody pays 700"
+  },
+  {
+   "id": "R1564",
+   "lang": "ar",
+   "text": "تجدد ولا تطلع؟ أخبرني.",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"renew or leave?\", and another part behind it"
   }
  ],
  "compare": [

@@ -32,7 +32,7 @@ use crate::compare::{self, Doubt, Places, TOO_DIFFERENT, nearly, two_ears_of};
 use crate::data::number_words;
 use crate::difflib::SequenceMatcher;
 use crate::glued::{Parted, part};
-use crate::key_facts::{Fact, answer_at, book, language, line, read, wrong_script};
+use crate::key_facts::{Fact, answer_at, book, every_nor, language, line, read, wrong_script};
 use crate::names::{self, Change, NameList, Written};
 use crate::text::{Token, fold, slice, tokens, tokens_of, usual_word};
 use crate::value::Value;
@@ -334,8 +334,9 @@ fn maybe_not(own: &Parted, (start, end): (usize, usize)) -> Fact {
     not
 }
 
-/// One ear only: such a "not" waits like every other one.
-fn with_maybe(mut facts: Vec<Fact>, own: &Parted) -> Vec<Fact> {
+/// One ear only: such a "not" waits like every other one, and so does each ولا.
+fn with_maybe(mut facts: Vec<Fact>, own: &Parted, lang: &str) -> Vec<Fact> {
+    facts.extend(every_nor(&tokens(&own.text, lang), &facts, lang));
     facts.extend(own.maybe.iter().map(|place| maybe_not(own, *place)));
     facts.sort_by_key(|f| f.start);
     facts
@@ -408,7 +409,7 @@ fn settle_parted(
         Some(e) if !bad2 && !tokens(e, lang).is_empty() => e,
         _ => {
             let first = read(ear1, Some(lang));
-            let facts = with_maybe(first.clone(), one);
+            let facts = with_maybe(first.clone(), one, lang);
             let nothing = ear2.is_some() && !bad2;
             let mut table = Table { shown: usual_words(write(ear1), ear1, lang, &facts, &[], &|_| false), from_ear2: false, places: None, scores: &scores, rows: Vec::new() };
             facts.iter().for_each(|f| table.add(State::Held, Some(f.clone()), None, None));
@@ -429,7 +430,7 @@ fn settle_parted(
     };
     if bad1 {
         let second = read(ear2, Some(lang));
-        let quiet = two.map_or_else(Vec::new, |two| with_maybe(second.clone(), two));
+        let quiet = two.map_or_else(Vec::new, |two| with_maybe(second.clone(), two, lang));
         let mut table = Table { shown: usual_words(write(ear2), ear2, lang, &quiet, &[], &|_| false), from_ear2: true, places: None, scores: &scores, rows: Vec::new() };
         quiet.iter().cloned().chain(yes_or_no(ear2, answer_at(ear2, Some(lang)))).for_each(|f| table.add(State::Held, None, Some(f), None));
         let (shown, facts) = table.done();

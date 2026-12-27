@@ -1868,7 +1868,9 @@ final class Reader
         }
         $begins = $this->beginsPart($i);
         $fact = fn (int $n): bool => $this->look($n) !== null || $this->known($n);
-        if ($this->whole()['question']) {
+        // "…, do not give it to anyone. All right?": the question mark is that of another part
+        for ($end = $i + 1; ! $this->endsPart($end); $end++);
+        if ($end < $this->n ? preg_match('/[?؟]/u', $this->toks[$end]->gap) === 1 : $this->whole()['question']) {
             return $begins && ! $fact($i + 1) && ! $this->endsPart($i + 2) && ! $this->toks[$i + 2]->latin
                 && preg_match('/^[تين]/u', $this->word($i + 2)) === 1 && $this->b->hasNotInside('ما'.$this->word($i + 2));
         }

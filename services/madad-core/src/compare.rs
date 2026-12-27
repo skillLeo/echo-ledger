@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
+use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, every_nor, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -472,6 +472,12 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
 pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> Compared {
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
+    for l in [&mut la, &mut lb] {
+        let more = every_nor(&l.toks, &l.every, lang);
+        l.every.extend(more);
+        l.every.sort_by_key(|f| f.start);
+    }
+    delay_or_daily(&mut la, &mut lb, lang);
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
@@ -514,6 +520,21 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     }
     (out.first, out.second, out.places.beside) = (listed(la), listed(lb), Some(beside));
     out
+}
+
+/// 500 روپے ڈیلے is "500 a day", or "500, delayed". When the other ear wrote no ڈیلے, the two heard two things: a question, and the price is
+/// not "a day" before it has its answer.
+fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
+    let is_delay = |f: &Fact| book(lang).is_delay(f);
+    if la.every.iter().any(is_delay) == lb.every.iter().any(is_delay) {
+        return;
+    }
+    for l in [la, lb] {
+        for k in (0..l.every.len()).filter(|k| is_delay(&l.every[*k])).collect::<Vec<usize>>() {
+            let per = std::mem::replace(&mut l.every[k].value, "delay".into());
+            l.every.iter_mut().filter(|f| f.per.as_deref() == per.as_str()).for_each(|f| f.per = None);
+        }
+    }
 }
 
 /// A number that an ear wrote in two pieces, and what the other ear has there.
