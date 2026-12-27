@@ -867,6 +867,10 @@ final class Reader
                     break;
                 case 'half':
                 case 'quarter':
+                    if ($cur !== null && $saidAnd && $this->isOfNextHour($j)) {
+                        $j -= ($this->look($j - 1)[0] ?? '') === 'small' ? 1 : 0; // and "a half" past
+                        break;
+                    }
                     if ($kind === 'quarter' && ! $and && in_array($cur, [1, 2, 3], false)) {
                         $cur *= 0.25; // three quarters
                         $step = 1;
@@ -947,6 +951,16 @@ final class Reader
             },
             'bare' => $first === 'scale' || $first === 'hundred',
         ];
+    }
+
+    /** "Between 5 and half past 6": the half at [$j] belongs to the hour behind it, and not to the five. */
+    private function isOfNextHour(int $j): bool
+    {
+        $has = fn (string $list, int $at): bool => $this->b->has($list, $this->word($at));
+        $hour = ($has('part_of_hour_half', $j) || $has('part_of_hour_quarter', $j)) && ($has('part_of_hour_past', $j + 1) || $has('perhaps_past', $j + 1))
+            ? $this->oneNumber($j + 2) : null;
+
+        return $hour !== null && $hour >= 1 && $hour <= 12 && ! $this->hasUnitAfter($j + 3) && ! $this->thingAfter($j + 2);
     }
 
     /** "ten fifteen", "thirty forty": two ends of a range, and not one number. */
@@ -1519,11 +1533,18 @@ final class Reader
             }
             // کے ساتھ 150, "with 150", is one sound with سات سو پچاس, 750. "With one hundred and fifty" can only be 150
             $f->late = $f->late || $this->perhapsSeven($at, $f);
+            if ($n > 0 && $this->hasItsUnit($facts[$n - 1], $f)) {
+                $facts[$n - 1]->late = true;
+            }
             if ($n > 0 && $this->monthInNot($at, $facts[$n - 1], $f)) {
                 $facts[$n - 1]->late = $f->late = true;
             }
             if ($this->saysAnother($at, $f)) {
                 $f->odd = true;
+                // "between 5 and quarter to 7": 5.25, or five and 6:45
+                if ($n > 0 && $at > 1 && $this->tokenAt($facts[$n - 1]->end - 1) === $at - 2 && $this->b->has('part_of_hour_quarter', $this->word($at - 2))) {
+                    $facts[$n - 1]->odd = true;
+                }
             } elseif ($this->lostTen($at)) {
                 $f->odd = true;
                 if ($n > 0 && $this->tokenAt($facts[$n - 1]->end - 1) === $at - 1) {
@@ -1554,12 +1575,20 @@ final class Reader
             && (($tens === '20' && $v >= 1 && $v < 10) || ($tens === '30' && $v == 1));
     }
 
+    /** "10 سے 15 منٹس": the first number has no word of its own, so it is as doubtful as the منٹس of the second. */
+    private function hasItsUnit(Fact $a, Fact $b): bool
+    {
+        return $a->kind === 'duration' && $b->kind === 'duration' && $a->unit === $b->unit
+            && array_any($this->wordsOf($b), fn (int $k): bool => $this->b->has('perhaps_minutes', $this->word($k)))
+            && array_all($this->wordsOf($a), fn (int $k): bool => $this->at('duration', $k) === null);
+    }
+
     /** کے ساتھ 150 and کے ساتھ سو پچاس: a hundred, a thousand or a lakh that nobody counted, behind a word that is "with" or سات, seven. */
     private function perhapsSeven(int $at, Fact $f): bool
     {
         $v = Text::number($f->value);
 
-        return in_array($f->kind, ['amount', 'number'], true) && $this->joined($at)
+        return in_array($f->kind, self::COUNTED, true) && $this->joined($at)
             && isset($this->lists($at - 1)[0]->withBeforeScale[$this->word($at - 1)])
             && (($this->look($at)[0] ?? null) === 'hundred'
                 || ($v !== null && Text::startsWithDigit($this->word($at)) && array_any([100, 1000, 100000, 10000000], fn (int $by): bool => floor($v / $by) == 1)));
@@ -2250,14 +2279,17 @@ final class Reader
                 return $this->timeFact($value, $this->afterMinutes($next), $i);
             }
         }
-        $is = fn (string $list, int $at): bool => $this->b->has($list, $this->word($at));
+        $own = $this->lang === 'ar' ? preg_replace('/^و/u', '', $this->word($i)) : null; // 5 وهاف باست 6
+        $own = $own !== null && ($this->b->has('part_of_hour_half', $own) || $this->b->has('part_of_hour_quarter', $own)) ? $own : $this->word($i);
+        $is = fn (string $list, int $at): bool => $this->b->has($list, $at === $i ? $own : $this->word($at));
         // ہاف پاس 6 has lost the t of "past": a time that is never clear
         $cut = $is('perhaps_half', $i) || $is('perhaps_past', $i + 1);
         $part = $is('part_of_hour_half', $i) || $is('perhaps_half', $i) ? 0.5 : ($is('part_of_hour_quarter', $i) ? 0.25 : null);
         $side = $is('part_of_hour_past', $i + 1) || $is('perhaps_past', $i + 1) ? 1 : ($is('part_of_hour_to', $i + 1) ? -1 : null);
         $n = $part !== null && $side !== null ? $this->number($i + 2) : null;
         $isHour = $n !== null && $n['value'] >= 1 && $n['value'] <= 12;
-        if ($isHour && (($this->toks[$i]->latin && ! $cut) || (! $this->hasUnitAfter($n['next']) && ! $this->thingAfter($n['next'] - 1)))) {
+        if ($isHour && (($this->toks[$i]->latin && ! $cut) || (! $this->hasUnitAfter($n['next']) && ! $this->thingAfter($n['next'] - 1)))
+            && (! $cut || $this->isHourAlone($i + 1, $n['next']))) {
             $got = $this->timeFact($n['value'] + $side * $part, $n['next'], $i);
             $got[0]->odd = $got[0]->odd || $cut;
 
@@ -2265,6 +2297,14 @@ final class Reader
         }
 
         return $this->halfEight($i);
+    }
+
+    /** An hour that lost its "past" counts only when nothing stands between its words and no month behind them: ہاف پاس 5 مئی is the fifth of May. */
+    private function isHourAlone(int $from, int $next): bool
+    {
+        $near = fn (int $n): bool => isset($this->toks[$n]) && in_array(Text::strip($this->toks[$n]->gap), ['', '-'], true);
+
+        return array_all(range($from, $next - 1), $near) && ! ($near($next) && $this->at('month', $next) !== null);
     }
 
     /**
@@ -2370,7 +2410,8 @@ final class Reader
         }
         $k = $this->afterMinutes($j);
         $near = fn (int $n): bool => isset($this->toks[$n]) && in_array(Text::strip($this->toks[$n]->gap), ['', '-'], true);
-        $otherLetters = isset($this->toks[$k]) && ! $this->toks[$k]->latin && $this->b->has('part_of_hour_past', $this->word($k)); // ٹین پاسٹ فائیو, "ten past five"
+        $otherLetters = isset($this->toks[$k]) && ! $this->toks[$k]->latin && ($this->b->has('part_of_hour_past', $this->word($k))
+            || ($this->b->has('perhaps_past', $this->word($k)) && $this->isEnglishWord($i) && $this->isEnglishWord($k + 1))); // ٹین پاسٹ فائیو, "ten past five"
         if ((! $otherLetters && ! ($this->toks[$k]->latin ?? false)) || ! $near($k) || ! $near($k + 1) || ! Text::isWhole($value) || $value < 1 || $value >= 60) {
             return null; // "(version 5) before 1 pm"
         }
@@ -2381,7 +2422,7 @@ final class Reader
         }
         $five = Text::mod($value, 5) == 0;
         if ($otherLetters) {
-            $got = $five ? $this->timeFact($hour['value'] + $value / 60, $hour['next'], $i) : null;
+            $got = $five && $this->isHourAlone($k, $hour['next']) ? $this->timeFact($hour['value'] + $value / 60, $hour['next'], $i) : null;
             if ($got !== null) {
                 $got[0]->odd = true;
             }
@@ -3457,7 +3498,8 @@ final class Reader
                 continue;
             }
             if ($b->kind === 'time') {
-                if ($joined && self::isHour($av) && (! $bare || Text::mod($av, 12) + 1 == floor($bv / 60))) {
+                // a doubtful time makes no hour of the number beside it
+                if (! $b->odd && $joined && self::isHour($av) && (! $bare || Text::mod($av, 12) + 1 == floor($bv / 60))) {
                     [$a->kind, $a->value, $a->also] = ['time', $av * 60, []]; // the half of the day is the other one's: 9 to 5 pm
                 }
 
