@@ -618,6 +618,7 @@ impl RunSpec {
             let probe = probing.then(latency::Probe::new_registered);
             let mut options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
             if first && let Some(waiting) = self.waiting.as_ref().filter(|_| granted.other_engine || granted.provider.is_none()) {
+                waiting.moves_on();
                 options = options.with_audio_gate(waiting.gate()).with_another(self.another_engine(&run, index, &granted, &usage, waiting));
             }
             let ear = self.heard.as_ref().map(|heard| Arc::new(heard.ear(channel, run.serial)));
@@ -641,9 +642,15 @@ impl RunSpec {
                             }
                         }
                     }
-                    // It had waited for this engine: the box says no more that it waits.
-                    if matches!(event, SttEvent::Started) && spec.waiting.as_ref().is_some_and(|waiting| waiting.waited() && waiting.wanted()) {
-                        spec.say(true, None);
+                    if let Some(waiting) = &spec.waiting {
+                        // Cancelled, or done: no word of it reaches the box or the text, which are the next dictation's.
+                        if !waiting.wanted() {
+                            return;
+                        }
+                        // It had waited for this engine: the box says no more that it waits.
+                        if matches!(event, SttEvent::Started) && waiting.waited() {
+                            spec.say(true, None);
+                        }
                     }
                     // The provider's words never reach a window: the one stream says what went wrong in its own
                     // words, and a run of its own (dictation) in plain ones, only while it is the one hearing.
@@ -1229,17 +1236,19 @@ impl LiveCaptions {
     }
 
     /// After a dictation's stop: whether it had to wait for an engine. Then its last words are waited for here, however
-    /// long all of its sound takes.
-    pub async fn late_words(&self) -> bool {
+    /// long all of its sound takes. `heard`: words of it have come; one without any may still be refused now.
+    pub async fn late_words(&self, heard: bool) -> bool {
         let Some(waiting) = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clone() else { return false };
-        let waited = waiting.waited();
-        if waited {
+        if waiting.may_still_wait(heard) {
             tokio::select! {
                 () = self.wait_closed(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
                 _ = waiting.pause(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
             }
         }
-        // Done: only this one's, should a cancel and another start have come meanwhile.
+        let waited = waiting.waited();
+        // Done: nothing more of it leaves this computer, and no word of it is taken for the next one's. Only this one's
+        // place is given back, should a cancel and another start have come meanwhile.
+        waiting.cancel();
         let mut held = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
         if held.as_ref().is_some_and(|now| Arc::ptr_eq(now, &waiting)) {
             *held = None;

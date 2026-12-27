@@ -2999,3 +2999,30 @@ async fn captions_keep_their_own_way_a_full_engine_ends_their_session() {
     let end = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap();
     assert_eq!(classify(&end.unwrap_err()), Ended::TooManySessions);
 }
+
+#[tokio::test]
+async fn a_dictation_cancelled_while_it_waits_sends_nothing_to_the_next_engine_and_ends_soon() {
+    let (refused, heard): (Log, Log) = Default::default();
+    let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
+    let (other, server) = serve({ let log = heard.clone(); move |ws| assemblyai_server(ws, log, Duration::from_millis(50), true, vec![]) }).await;
+    let gate = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let another = Fresh::new({
+        let gate = gate.clone();
+        move || {
+            let (gate, next) = (gate.clone(), grant("assemblyai_v3", other, 50, vec![]));
+            Box::pin(async move {
+                // The person cancels in the moment the other engine says yes.
+                gate.store(false, std::sync::atomic::Ordering::SeqCst);
+                Some(next)
+            })
+        }
+    });
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (_stop, stop_rx) = watch::channel(false);
+    let options = SessionOptions::DICTATION.with_audio_gate(gate).with_another(another);
+    let task = tokio::spawn(async move { run_session_into(grant("soniox_rt_header", full, 60, vec![json!({"model": "stt-rt-v6"})]), pcm_rx, stop_rx, |_| (), options, &mut SessionUsage::default()).await });
+    speech(4).into_iter().for_each(|piece| pcm.send(piece).unwrap());
+    let _ = tokio::time::timeout(Duration::from_secs(6), task).await.expect("it ends by itself, soon").unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(6), server).await;
+    assert_eq!(binaries(&heard).concat(), Vec::<u8>::new(), "what was said before the cancel stays on this computer");
+}

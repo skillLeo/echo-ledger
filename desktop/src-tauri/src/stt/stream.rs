@@ -382,7 +382,7 @@ pub async fn run_session_into(
             // The person may have finished by now. What they said is heard all the same: the sound ends there, and the
             // engine's session with it.
             sounds.again(stop.clone());
-            stop = stop_late(stop);
+            stop = stop_late(stop, options.audio.clone());
             started.store(false, std::sync::atomic::Ordering::SeqCst);
             // Its first sound was said before it opened: it leaves at the engine's pace, and none of the wait is cut.
             options.resumes = true;
@@ -413,16 +413,24 @@ pub async fn run_session_into(
 pub const NO_ENGINE_YET_ERROR: &str = "Too many concurrent sessions: no engine had room.";
 
 /// The stop of a session that hears the sound of a wait: `outer`'s, but only [`LATE_WORDS`] after it. The end of the
-/// sound ends it before that.
-fn stop_late(mut outer: watch::Receiver<bool>) -> watch::Receiver<bool> {
+/// sound ends it before that, and so does a cancel (its `gate` is closed) at once.
+fn stop_late(mut outer: watch::Receiver<bool>, gate: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> watch::Receiver<bool> {
     let (late, stop) = watch::channel(false);
     tokio::spawn(async move {
         let its_time = async {
             stopped(&mut outer).await;
             tokio::time::sleep(LATE_WORDS).await;
         };
+        let cancelled = async {
+            while gate.as_ref().is_none_or(|gate| gate.load(std::sync::atomic::Ordering::SeqCst)) {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
         tokio::select! {
             () = its_time => {
+                let _ = late.send(true);
+            }
+            () = cancelled => {
                 let _ = late.send(true);
             }
             () = late.closed() => {}

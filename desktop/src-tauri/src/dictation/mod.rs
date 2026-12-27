@@ -288,7 +288,8 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
     state.dictation_live.stop();
     tokio::time::sleep(Duration::from_millis(900)).await; // let the provider flush the last turn
     // It had to wait for an engine with room: its words are still on their way, and the box says so.
-    let waited = state.dictation_live.late_words().await;
+    let heard = !state.dictation_text.lock().unwrap().is_empty();
+    let waited = state.dictation_live.late_words(heard).await;
     if waited && state.dictation_cancels.since(seen) {
         return Ok(String::new()); // its × or Esc meanwhile: the box is gone, and may be another dictation's by now
     }

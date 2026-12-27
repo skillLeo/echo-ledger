@@ -25,11 +25,13 @@ pub struct Waiting {
     cancelled: watch::Sender<bool>,
     /// When no engine had room for the first time.
     since: Mutex<Option<Instant>>,
+    /// Should its engine refuse it, another one is asked for.
+    moves_on: AtomicBool,
 }
 
 impl Default for Waiting {
     fn default() -> Self {
-        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default() }
+        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default(), moves_on: AtomicBool::new(false) }
     }
 }
 
@@ -43,7 +45,17 @@ impl Waiting {
         self.wanted.load(Ordering::SeqCst)
     }
 
-    /// The person cancelled: what waits goes to nobody.
+    /// Its stream asks for another engine should this one have no room.
+    pub fn moves_on(&self) {
+        self.moves_on.store(true, Ordering::SeqCst);
+    }
+
+    /// The person has finished and no word has come: its engine may still refuse it, and its words come later then.
+    pub fn may_still_wait(&self, heard: bool) -> bool {
+        self.waited() || (!heard && self.moves_on.load(Ordering::SeqCst))
+    }
+
+    /// The person cancelled, or it is done: what waits goes to nobody, and no word of it is taken any more.
     pub fn cancel(&self) {
         self.wanted.store(false, Ordering::SeqCst);
         self.cancelled.send_replace(true);
@@ -136,6 +148,17 @@ mod tests {
         assert_eq!(waiting.ask_again(&full(Some(1)), Instant::now()), None);
         assert!(!waiting.pause(Duration::from_secs(30)).await, "nor after it");
         assert!(Waiting::default().pause(Duration::from_millis(1)).await);
+    }
+
+    #[test]
+    fn a_dictation_that_heard_nothing_yet_may_still_be_refused_after_it_was_finished() {
+        let waiting = Waiting::default();
+        assert!(!waiting.may_still_wait(false), "nobody asks another engine for it: done as always");
+        waiting.moves_on();
+        assert!(waiting.may_still_wait(false));
+        assert!(!waiting.may_still_wait(true), "its engine took it");
+        waiting.no_room(Instant::now());
+        assert!(waiting.may_still_wait(true), "words of the wait may still follow");
     }
 
     #[test]
