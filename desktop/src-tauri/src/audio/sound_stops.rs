@@ -16,13 +16,16 @@ use std::time::{Duration, Instant};
 
 /// A jump this long or longer counts as a stop: two blocks of 512 frames at 48 kHz are 21 ms.
 pub const STOP_MS: u64 = 20;
-/// One computer that struggles stops several times: the new device waits until the last stop is this old.
+/// One computer that struggles stops several times: the new device waits until the last stop is this old …
 const SETTLED_AFTER: Duration = Duration::from_millis(100);
-/// How long after the first, second, third … try in a row the next one may come: a computer that stops all the time is
-/// not made busier, and nobody is silent for longer than the last one. The last stop always gets its try.
-const WAITS: [Duration; 4] = [Duration::from_secs(2), Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
-/// After this long without a try the next one is the first of a new row.
-const CALM_AFTER: Duration = Duration::from_secs(60);
+/// … but no longer than this from the first one on.
+const AT_THE_LATEST: Duration = Duration::from_secs(1);
+/// How long after a try the next one may come: at once after 2 s when the last one helped, and after the first, second,
+/// third … one in a row that did not. The last stop always gets its try, and nobody waits longer than the last of these.
+const WAIT: Duration = Duration::from_secs(2);
+const WAITS: [Duration; 3] = [WAIT, Duration::from_secs(5), Duration::from_secs(10)];
+/// After this many tries in a row whose device opened and brought nothing beside the running one, the old way is left.
+const NEVER_BESIDE: u32 = 3;
 /// How long the second device may take from its opening to its first sound.
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(2);
 /// A new device is silent at its beginning: its microphone for up to 77 ms, its tap for up to 230 ms (37 of them).
@@ -191,14 +194,37 @@ pub enum Step {
     /// The running one hears all there is, and the new one does not: the stop broke nothing.
     Stay,
     /// The new one is no good; another one is tried later.
-    Failed(&'static str),
+    Failed(Why),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    NotOpen,
+    BroughtNothing,
+    StoodStill,
+    MicrophoneLess,
+    NoOtherSide,
+    OtherSideLess,
+}
+
+impl Why {
+    pub fn says(self) -> &'static str {
+        match self {
+            Why::NotOpen => "it could not be opened",
+            Why::BroughtNothing => "it brought nothing",
+            Why::StoodStill => "it stood still",
+            Why::MicrophoneLess => "its microphone heard less",
+            Why::NoOtherSide => "it had no other side",
+            Why::OtherSideLess => "its other side heard less",
+        }
+    }
 }
 
 /// The time in which a second stream runs beside the running one.
 #[derive(Debug)]
 pub struct Trial {
-    /// The running one's stops when the second one began to open.
-    stops: u64,
+    /// The running one when the second one began to open.
+    start: Look,
     opened_at: Option<Instant>,
     /// The second one's first sound.
     began: Option<Instant>,
@@ -207,8 +233,14 @@ pub struct Trial {
 }
 
 impl Trial {
-    pub fn new(stops: u64) -> Self {
-        Self { stops, opened_at: None, began: None, first: None }
+    pub fn new(running: Look) -> Self {
+        Self { start: running, opened_at: None, began: None, first: None }
+    }
+
+    /// The second one is no good. A running one that was heard whole all this time needs none.
+    pub fn without(&self, running: Look, why: Why) -> Step {
+        let heard = running.other.since(self.start.other);
+        if heard.sounding > 0 && heard.whole() { Step::Stay } else { Step::Failed(why) }
     }
 
     /// `new` is `None` while it is not open yet.
@@ -217,7 +249,7 @@ impl Trial {
         let late = |since: Instant| now.saturating_duration_since(since) >= FIRST_SOUND_WITHIN;
         let opened_at = *self.opened_at.get_or_insert(now);
         if new.blocks == 0 {
-            return if late(opened_at) { Step::Failed("it brought nothing") } else { Step::Wait };
+            return if late(opened_at) { self.without(running, Why::BroughtNothing) } else { Step::Wait };
         }
         let began = *self.began.get_or_insert(now);
         if now.saturating_duration_since(began) < WARM_UP {
@@ -225,25 +257,25 @@ impl Trial {
         }
         let (running_then, new_then, at) = *self.first.get_or_insert((running, new, now));
         if new.blocks == new_then.blocks {
-            return if late(at) { Step::Failed("it stood still") } else { Step::Wait };
+            return if late(at) { self.without(running, Why::StoodStill) } else { Step::Wait };
         }
         if now.saturating_duration_since(at) < COMPARED_FOR {
             return Step::Wait;
         }
         // The microphone first: it is whole in the running one, and nothing may be lost of it.
         if running.mic.since(running_then.mic).more_than(new.mic.since(new_then.mic)) {
-            return Step::Failed("its microphone heard less");
+            return Step::Failed(Why::MicrophoneLess);
         }
         let (old, fresh) = (running.other.since(running_then.other), new.other.since(new_then.other));
         if fresh.frames == 0 && old.frames > 0 {
-            return Step::Failed("it had no other side");
+            return self.without(running, Why::NoOtherSide);
         }
         if old.more_than(fresh) {
-            return if old.whole() { Step::Stay } else { Step::Failed("its other side heard less") };
+            return if old.whole() { Step::Stay } else { Step::Failed(Why::OtherSideLess) };
         }
         // A stop that only one of them has counted by now is one too, and so is a running one that brings nothing more.
         // What the new one counted while it warmed up is its own beginning: the running one would know of a stop.
-        let again = running.stops != self.stops || new.stops != new_then.stops || running.blocks == running_then.blocks;
+        let again = running.stops != self.start.stops || new.stops != new_then.stops || running.blocks == running_then.blocks;
         Step::TakeOver { stops: new.stops, again }
     }
 }
@@ -253,37 +285,51 @@ impl Trial {
 pub struct Renewal {
     /// The open stream's stops that were seen.
     seen: u64,
-    /// The last stop that has no answer yet.
-    stopped_at: Option<Instant>,
+    /// The first and the last stop that have no answer yet.
+    stopped: Option<(Instant, Instant)>,
     tried_at: Option<Instant>,
-    /// Tries in a row.
-    row: usize,
+    /// Tries in a row that did not help.
+    in_vain: usize,
+    /// Those whose device opened and brought nothing.
+    never_beside: u32,
 }
 
 impl Renewal {
     /// `count`: the open stream's stops so far ([`Stops::count`]; a new stream begins at 0).
     pub fn due(&mut self, count: u64, now: Instant) -> bool {
         if count != self.seen {
-            // Fewer: a stream that was opened for another reason, and what the last one went through is over with it.
-            self.stopped_at = (count > 0).then_some(now);
+            // None: a stream that was opened for another reason, and what the last one went through is over with it.
+            self.stopped = (count > 0).then(|| (self.stopped.map_or(now, |(first, _)| first), now));
             self.seen = count;
         }
-        let settled = self.stopped_at.is_some_and(|at| now.saturating_duration_since(at) >= SETTLED_AFTER);
-        let wait = WAITS[self.row.clamp(1, WAITS.len()) - 1];
-        settled && self.tried_at.is_none_or(|at| now.saturating_duration_since(at) >= wait)
+        let since = |at| now.saturating_duration_since(at);
+        let settled = self.stopped.is_some_and(|(first, last)| since(last) >= SETTLED_AFTER || since(first) >= AT_THE_LATEST);
+        let wait = WAITS[self.in_vain.clamp(1, WAITS.len()) - 1];
+        settled && self.tried_at.is_none_or(|at| since(at) >= wait)
     }
 
     /// A try is over at `now`, however it ended ([`Step`], not `Wait`).
     pub fn tried(&mut self, how: Step, now: Instant) {
-        let goes_on = self.tried_at.is_some_and(|at| now.saturating_duration_since(at) < CALM_AFTER);
-        self.row = if goes_on { self.row + 1 } else { 1 };
         self.tried_at = Some(now);
+        let nothing = matches!(how, Step::Failed(Why::BroughtNothing | Why::StoodStill));
+        self.never_beside = if nothing { self.never_beside + 1 } else { 0 };
+        let helped = matches!(how, Step::Stay | Step::TakeOver { again: false, .. });
+        self.in_vain = if helped { 0 } else { self.in_vain + 1 };
         match how {
-            Step::TakeOver { stops, again } => (self.seen, self.stopped_at) = (stops, again.then_some(now)),
-            Step::Stay => self.stopped_at = None,
+            Step::TakeOver { stops, again } => (self.seen, self.stopped) = (stops, again.then_some((now, now))),
+            Step::Stay => self.stopped = None,
             // The stop still waits for its answer.
             Step::Failed(_) | Step::Wait => {}
         }
+    }
+
+    /// This computer lets no second device run beside the first one: only closing and opening is left. Once.
+    pub fn never_beside(&mut self) -> bool {
+        let never = self.never_beside >= NEVER_BESIDE;
+        if never {
+            (self.seen, self.stopped, self.never_beside) = (0, None, 0);
+        }
+        never
     }
 }
 
@@ -371,7 +417,7 @@ mod tests {
         let (mut renewal, t0) = (Renewal::default(), Instant::now());
         assert!(!renewal.due(1, t0));
         assert!(renewal.due(1, after(t0, 100)));
-        renewal.tried(Step::Failed("no"), after(t0, 3_000));
+        renewal.tried(Step::Failed(Why::OtherSideLess), after(t0, 3_000));
         assert!(!renewal.due(1, after(t0, 4_900)), "two seconds from its end, however long it took");
         assert!(renewal.due(1, after(t0, 5_000)), "the stop still has no answer");
         renewal.tried(Step::Stay, after(t0, 5_500));
@@ -380,35 +426,66 @@ mod tests {
     }
 
     #[test]
-    fn a_computer_that_stops_all_the_time_is_answered_less_often_and_never_later_than_10_s() {
-        let (mut renewal, t0, mut tries, mut count) = (Renewal::default(), Instant::now(), Vec::new(), 0);
-        for tenth in 0..1_800_u64 {
-            // Two stops every second, for two minutes of the three.
-            count += u64::from(tenth % 5 == 0 && tenth < 1_200);
-            let now = after(t0, tenth * 100);
-            if renewal.due(count, now) {
-                renewal.tried(TAKEN, now);
-                (tries, count) = ([tries, vec![tenth * 100]].concat(), 0);
-            }
-        }
-        let waits: Vec<u64> = tries.windows(2).map(|two| two[1] - two[0]).collect();
-        assert!(waits[0] < 3_000 && waits[1] < 3_000 && (5_000..6_000).contains(&waits[2]), "{tries:?}");
-        assert!(waits[3..].iter().all(|wait| (10_000..11_000).contains(wait)), "{tries:?}");
-        assert!(*tries.last().unwrap() >= 119_500, "the last stop had its answer: {tries:?}");
-        assert!(tries.len() <= 16, "{tries:?}");
+    fn tries_that_do_not_help_come_less_often_and_one_that_helps_begins_anew() {
+        let (mut renewal, t0) = (Renewal::default(), Instant::now());
+        let mut waited = |how, at: u64| {
+            renewal.tried(how, after(t0, at));
+            (1..200).find(|tenth| renewal.due(1, after(t0, at + tenth * 100))).unwrap() * 100
+        };
+        let failed = Step::Failed(Why::MicrophoneLess);
+        assert_eq!([(failed, 0), (failed, 10_000), (failed, 30_000), (failed, 50_000)].map(|(how, at)| waited(how, at)), [2_000, 5_000, 10_000, 10_000]);
+        assert_eq!(waited(Step::TakeOver { stops: 0, again: true }, 70_000), 10_000, "hurt by the next stop: no help either");
+        // This one had no other stop, so it takes 100 ms more for the next one to settle.
+        assert_eq!(waited(TAKEN, 90_000), 2_000);
+        assert_eq!(waited(failed, 100_000), 2_000, "the first of a new row");
     }
 
     #[test]
-    fn after_a_calm_minute_the_next_stop_is_a_first_one_again() {
+    fn a_device_that_never_brings_anything_beside_the_first_one_leaves_the_old_way() {
         let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        for ms in [0, 2_000, 7_000, 17_000] {
-            renewal.tried(TAKEN, after(t0, ms));
+        let mut left = |hows: &[Step]| hows.iter().map(|&how| { renewal.tried(how, t0); renewal.never_beside() }).collect::<Vec<_>>();
+        let (nothing, still) = (Step::Failed(Why::BroughtNothing), Step::Failed(Why::StoodStill));
+        assert_eq!(left(&[nothing, still, nothing, nothing]), [false, false, true, false], "after three, once");
+        assert_eq!(left(&[Step::Stay, nothing, nothing, Step::Failed(Why::NotOpen), nothing]), [false; 5], "not when it cannot even be opened: then the first one might not open again either");
+        assert_eq!(left(&[Step::Failed(Why::MicrophoneLess); 5]), [false; 5], "and never for a device without the microphone");
+    }
+
+    /// A Mac whose sound stops every `every_ms` for `minutes`: for how much of the time the other side is lost, in percent, and the
+    /// longest time in seconds. Each stop breaks the tap; a try takes 600 ms, and a stop within it breaks the new tap too.
+    fn lost(every_ms: u64, minutes: u64) -> (f64, f64) {
+        let (mut renewal, t0, all) = (Renewal::default(), Instant::now(), minutes * 600);
+        let (mut count, mut broken, mut trying, mut lost, mut longest, mut row) = (0, false, None, 0, 0, 0);
+        for tenth in 1..=all {
+            let (now, stopped) = (after(t0, tenth * 100), tenth % (every_ms / 100) == 0);
+            count += u64::from(stopped);
+            broken |= stopped;
+            match trying {
+                Some((begun, before)) if tenth >= begun + 6 => {
+                    let again = count != before;
+                    renewal.tried(Step::TakeOver { stops: 0, again }, now);
+                    (count, broken, trying) = (0, again, None);
+                }
+                None if renewal.due(count, now) => trying = Some((tenth, count)),
+                _ => {}
+            }
+            row = if broken { row + 1 } else { 0 };
+            (lost, longest) = (lost + u64::from(broken), longest.max(row));
         }
-        assert!(!renewal.due(1, after(t0, 20_000)) && !renewal.due(1, after(t0, 26_900)), "10 s have not gone by");
-        assert!(renewal.due(1, after(t0, 27_000)));
-        renewal.tried(TAKEN, after(t0, 90_000));
-        assert!(!renewal.due(1, after(t0, 90_100)));
-        assert!(renewal.due(1, after(t0, 92_000)), "a new row: two seconds are enough");
+        (lost as f64 * 100.0 / all as f64, longest as f64 / 10.0)
+    }
+
+    #[test]
+    fn a_mac_that_stops_often_has_its_other_side_back_after_each_stop() {
+        // Before, with 2, 2, 10 and 30 s between two tries: 81 % and 25 s for a stop every 5 s, 45 % and 20 s for one every 20 s.
+        for (every, percent, seconds) in [(60_000, 2.0, 1.0), (20_000, 4.0, 1.0), (5_000, 15.0, 1.0), (3_000, 30.0, 1.0)] {
+            let (share, longest) = lost(every, 30);
+            println!("a stop every {every} ms: the other side is lost for {share:.1} % of the time, at most for {longest} s");
+            assert!(share <= percent && longest <= seconds, "every {every} ms: {share} %, {longest} s");
+        }
+        for every in [2_000, 1_000, 500, 100] {
+            let (share, longest) = lost(every, 30);
+            println!("a stop every {every} ms: the other side is lost for {share:.1} % of the time, at most for {longest} s");
+        }
     }
 
     #[test]
@@ -427,7 +504,7 @@ mod tests {
     /// Both streams for as long as it takes, looked at every 100 ms. Each has what it is given from block 0 on; the second one opens
     /// after 200 ms. What came out, and when.
     fn trial(running: impl Fn(u64) -> Look, new: impl Fn(u64) -> Look) -> (Step, u64) {
-        let (mut trial, t0) = (Trial::new(running(0).stops), Instant::now());
+        let (mut trial, t0) = (Trial::new(running(0)), Instant::now());
         for tenth in 0..100 {
             let how = trial.look(running(tenth * 10), (tenth >= 2).then(|| new((tenth - 2) * 10)), after(t0, tenth * 100));
             if how != Step::Wait {
@@ -452,20 +529,21 @@ mod tests {
 
     #[test]
     fn a_new_stream_that_hears_less_never_takes_over() {
-        assert_eq!(trial(|n| look(n, 1, 100, 0), |n| look(n, 0, 0, 100)).0, Step::Failed("its microphone heard less"), "nothing of the microphone may be lost");
+        assert_eq!(trial(|n| look(n, 1, 100, 0), |n| look(n, 0, 0, 100)).0, Step::Failed(Why::MicrophoneLess), "nothing of the microphone may be lost");
         assert_eq!(trial(|n| look(n, 1, 100, 100), |n| look(n, 0, 100, 0)).0, Step::Stay, "the stop broke nothing");
-        assert_eq!(trial(|n| look(n, 1, 100, 60), |n| look(n, 0, 100, 0)).0, Step::Failed("its other side heard less"), "words with rests between them");
+        assert_eq!(trial(|n| look(n, 1, 100, 60), |n| look(n, 0, 100, 0)).0, Step::Failed(Why::OtherSideLess), "words with rests between them");
         let no_tap = |n| Look { other: Heard::default(), ..look(n, 0, 100, 0) };
-        assert_eq!(trial(|n| look(n, 1, 100, 0), no_tap).0, Step::Failed("it had no other side"));
+        assert_eq!(trial(|n| look(n, 1, 100, 0), no_tap).0, Step::Failed(Why::NoOtherSide));
     }
 
     #[test]
     fn a_new_stream_without_sound_is_given_up_after_two_seconds_from_its_opening() {
-        assert_eq!(trial(|n| look(n, 1, 100, 0), |_| look(0, 0, 0, 0)), (Step::Failed("it brought nothing"), 2_200));
+        assert_eq!(trial(|n| look(n, 1, 100, 0), |_| look(0, 0, 0, 0)), (Step::Failed(Why::BroughtNothing), 2_200));
+        assert_eq!(trial(|n| look(n, 1, 100, 100), |_| look(0, 0, 0, 0)).0, Step::Stay, "nothing is broken, so nothing more is tried");
         let (how, ms) = trial(|n| look(n, 1, 100, 0), |n| look(n.min(20), 0, 100, 100));
-        assert_eq!(how, Step::Failed("it stood still"));
+        assert_eq!(how, Step::Failed(Why::StoodStill));
         assert!(ms < 3_000, "{ms}");
-        let (mut slow, t0) = (Trial::new(1), Instant::now());
+        let (mut slow, t0) = (Trial::new(look(0, 1, 100, 0)), Instant::now());
         assert!((0..100).all(|tenth| slow.look(look(tenth, 1, 100, 0), None, after(t0, tenth * 100)) == Step::Wait), "a slow Core Audio costs nothing");
         assert_eq!(slow.look(look(100, 1, 100, 0), Some(look(0, 0, 0, 0)), after(t0, 10_000)), Step::Wait, "its time begins now");
     }
