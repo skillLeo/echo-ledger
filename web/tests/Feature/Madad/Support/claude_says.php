@@ -6,6 +6,7 @@ use App\Services\CredentialVault;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\Reading\ClaudeFactModel;
 use App\Services\Madad\Reading\FactModel;
+use App\Services\Madad\Voice\ClaudeVoiceModel;
 use GuzzleHttp\Client as Http;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -33,6 +34,21 @@ function claudeSays(array $answers): ArrayObject
     app()->instance(FactModel::class, new ClaudeFactModel(app(CredentialVault::class), app(AiSteps::class), new Http(['handler' => $stack])));
 
     return $sent;
+}
+
+/**
+ * The same for the class behind "Say it": the real one with these answers, and what it sent.
+ *
+ * @param  list<ResponseInterface|Throwable|Closure>  $answers
+ * @return array{0: ClaudeVoiceModel, 1: ArrayObject<int, array{request: RequestInterface}>}
+ */
+function voiceClaude(array $answers): array
+{
+    $sent = new ArrayObject;
+    $stack = HandlerStack::create(new MockHandler($answers));
+    $stack->push(Middleware::history($sent));
+
+    return [new ClaudeVoiceModel(app(CredentialVault::class), app(AiSteps::class), new Http(['handler' => $stack])), $sent];
 }
 
 /** @param  array<string, mixed>  $event */

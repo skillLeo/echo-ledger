@@ -34,6 +34,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\CallLines;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Voice\VoicePrompt;
 use App\Services\Screens\MeetingPack;
 use App\Services\SettingsRepository;
 use App\Services\ShareLinks;
@@ -60,6 +61,7 @@ require_once __DIR__.'/../Connector/Support/connector_helpers.php';
 require_once __DIR__.'/../Api/Support/screen_helpers.php';
 require_once __DIR__.'/../Assist/Support/prep_helpers.php';
 require_once __DIR__.'/../Madad/Support/claude_says.php';
+require_once __DIR__.'/../Madad/Support/page_voice.php';
 require_once __DIR__.'/../Madad/Support/reading_on.php';
 
 /*
@@ -523,6 +525,8 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
     foreach (range(1, 2) as $job) {
         app(ReadForFacts::class)->next($c, (int) $b['client']->workspace_id, (int) $b['bob']->id);
     }
+    // The other person speaks about Bob's page after the call: the real class is asked where they want a change.
+    $spoken = privateDoorsSpokenAbout($b);
 
     $shown = [...PrivateDoorsWire::$sent, 'the start of the call, for the app' => (string) $call->getContent()];
     foreach ($live->requests as $n => $request) {
@@ -536,6 +540,9 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
         $questions["ClaudeFactModel::read {$n}"] = json_encode(json_decode((string) $request->getBody(), true), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
     $shown += $questions;
+    foreach ($spoken as $n => ['request' => $request]) {
+        $shown["ClaudeVoiceModel::point {$n}"] = json_encode(json_decode((string) $request->getBody(), true), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
 
     // Every method of every class that writes to the model was really asked: a new one gets a step above.
     $methods = [];
@@ -545,8 +552,9 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
         }
     }
     // What a request will cost is counted on these words before they are sent: the same words. And the version of a
-    // question is only its name (FactPrompt::VERSION): nothing is sent for it.
-    $methods = array_unique(array_filter($methods, fn (string $method): bool => ! str_ends_with($method, '::promptText') && $method !== 'ClaudeFactModel::version'));
+    // question is only its name (FactPrompt::VERSION): nothing is sent for it. Whether anybody may be asked about a spoken
+    // message (isOpen) is looked up here too: the page asked it several times above, and one request went out.
+    $methods = array_unique(array_filter($methods, fn (string $method): bool => ! str_ends_with($method, '::promptText') && ! in_array($method, ['ClaudeFactModel::version', 'ClaudeVoiceModel::isOpen'], true)));
     $asked = array_unique(array_map(fn (string $door): string => Str::before($door, ' '), array_keys($shown)));
     expect(array_values(array_diff($methods, $asked)))->toBe([], 'A new request to the writing model: add a step above that sends it for Bob\'s project, so its words are searched.')
         ->and(count($methods))->toBeGreaterThan(10);
@@ -559,6 +567,27 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
         expect($question)->not->toMatch('/4[,.]?321|never below|MARKASK/i');
     }
     expectLookedInto($shown, array_keys($questions));
+    // About a spoken message goes out: the fixed instruction, the page as this person sees it now, the two names, and their words.
+    // Nothing else, not one row: no version before, no press or answer, no phone number, no note, call or rule of its owner.
+    expect($spoken)->toHaveCount(1);
+    $body = json_decode((string) $spoken[0]['request']->getBody(), true);
+    expect(array_keys($body))->toBe(['max_tokens', 'messages', 'model', 'output_config', 'system', 'stream'])
+        ->and($body['system'])->toBe([['type' => 'text', 'text' => VoicePrompt::INSTRUCTION]])
+        ->and($body['output_config']['format']['schema'])->toBe(VoicePrompt::schema())
+        ->and($body['messages'])->toBe([['role' => 'user', 'content' => implode("\n", ['PAGE: [line, group, who, name, what it says]',
+            '["0","price_dates","","'.PRIVATE_DOORS_PLANT.' website","5,000 SAR"]',
+            '["1","price_dates","James Carter","James Carter · First payment, 50%","2,500 SAR, Tuesday 5 January 2027"]',
+            '["2","price_dates","","Go live","Thursday 14 January 2027"]',
+            '["3","tasks","Khalid Al Amri","Khalid Al Amri","Sends the price for the mobile app, Tuesday 5 January 2027"]',
+            '["4","tasks","Khalid Al Amri","Khalid Al Amri","Confirms the VAT in writing"]',
+            '["5","tasks","James Carter","James Carter","Sends the first payment, Tuesday 5 January 2027"]',
+            '["7","open","","","Logo, 800 SAR. Which day will you pay?"]',
+            '["6","not_included","","","The mobile app. It has its own price."]',
+            'PEOPLE: [id, names]',
+            '["khalid","خالد العمري","Khalid Al Amri"]',
+            '["james","جيمس كارتر","James Carter","this one speaks"]',
+            'SAID:',
+            '["'.PRIVATE_DOORS_PLANT.' the price should be 4,500."]'])]]);
     // A photo, a PDF or a screen goes out alone, with no word of the project beside it.
     expectLookedInto($shown, array_filter(array_keys(PrivateDoorsWire::$sent), fn (string $door): bool => preg_match('/::(pdfText|photoText|imageText|describe) /', $door) === 0));
     expectLookedInto($shown, ['AnthropicModels::stream 0']);

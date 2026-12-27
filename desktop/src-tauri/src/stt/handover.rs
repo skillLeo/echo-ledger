@@ -10,7 +10,8 @@
 //! limit as before (a dropped stream, reconnected). Each run tries once.
 //!
 //! A run also hands over when another language is picked ([`hand_over_now`]): at once, to a run that hears the new one, in
-//! the same steps. There both languages stay apart, and a next run that can't be opened leaves the old one as it is.
+//! the same steps. There both languages stay apart, and a next run that can't be opened leaves the old one as it is. It
+//! waits until the runs before have said their last words ([`Chain::until_closed`]): never a third one beside the two.
 //!
 //! The words of both runs keep the recording's timeline: the new run's are timed from where the old run's audio ended
 //! ([`Timeline`], [`next_base`]). The decisions are pure ([`moves_now`], [`Quiet`]); the relays and the chain of runs carry
@@ -279,6 +280,8 @@ pub struct Chain {
     pub seams: Arc<Seams>,
     /// One hand-over at a time: a grant that ends and a language that changes never open two next runs.
     turn: tokio::sync::Mutex<()>,
+    /// How many of its runs hear no more and have not ended yet.
+    closing: watch::Sender<usize>,
 }
 
 #[derive(Default)]
@@ -330,6 +333,30 @@ impl Chain {
 
     pub fn is_current(&self, serial: u64) -> bool {
         lock(&self.state).current == serial
+    }
+
+    /// `run` of it hears no more. `then` is done once it has ended, and only after that it counts no more.
+    fn closes(self: &Arc<Self>, run: &Arc<Run>, then: impl FnOnce() + Send + 'static) {
+        self.closing.send_modify(|n| *n += 1);
+        let (chain, run) = (self.clone(), run.clone());
+        tokio::spawn(async move {
+            run.until_all_ended().await;
+            then();
+            chain.closing.send_modify(|n| *n -= 1);
+        });
+    }
+
+    /// Its turn to hand over once no run of it is closing any more. None: one closes for longer than `limit`.
+    async fn until_closed(&self, limit: Duration) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let mut closing = self.closing.subscribe();
+        loop {
+            drop(tokio::time::timeout(limit, closing.wait_for(|n| *n == 0)).await.ok()?);
+            // Not waited for while it holds the turn: a grant that ends goes on. It may have had its turn meanwhile.
+            let turn = self.turn.lock().await;
+            if *self.closing.borrow() == 0 {
+                return Some(turn);
+            }
+        }
     }
 }
 
@@ -586,7 +613,8 @@ pub async fn hand_over(opener: Arc<dyn Opener>, run: Arc<Run>, timing: HandoverT
 /// How long [`hand_over_now`] waits at most.
 #[derive(Clone, Copy, Debug)]
 pub struct NowTiming {
-    /// For the next run to start, from when it is asked for.
+    /// For the next run to start, from when it is asked for; and before that for the runs before to end, which takes a
+    /// few seconds, longer only for one that still catches up with the call (`catch_up`).
     pub start: Duration,
     /// For a pause between words, once it started.
     pub pause: Duration,
@@ -600,10 +628,10 @@ impl NowTiming {
 
 /// Hands the run of `chain` that hears now over to one that hears another language ([`Opener::open_next`] knows which), at
 /// once. `current`: that run, looked up when no other hand-over is on its way. Answers when the old run has said its last
-/// words; what the new one hears waits until [`Changed`] is let go. Err: it could not be opened, and the old run goes on
-/// as if nobody had asked.
+/// words; what the new one hears waits until [`Changed`] is let go. Err: it could not be opened, or a run before that one
+/// did not end in time, and the old run goes on as if nobody had asked.
 pub async fn hand_over_now(opener: Arc<dyn Opener>, chain: Arc<Chain>, current: impl FnOnce() -> Option<Arc<Run>>, now: NowTiming, timing: HandoverTiming, measure: bool) -> Result<Changed, String> {
-    let turn = chain.turn.lock().await;
+    let turn = chain.until_closed(now.start).await.ok_or("the run before still has words to say")?;
     let run = current().filter(|run| chain.is_current(run.serial)).ok_or("nothing hears")?;
     let start = Instant::now() + now.start;
     let next = next_run(opener.as_ref(), &run, || start).await?;
@@ -646,6 +674,7 @@ async fn next_run(opener: &dyn Opener, run: &Arc<Run>, by: impl FnOnce() -> Inst
     let next = opener.open_next(run).await?;
     if next.channels() != run.channels() || !opener.list(run, &next) {
         next.stop();
+        run.chain.closes(&next, || {});
         return Err("it can't be used".into());
     }
     let by = by();
@@ -658,6 +687,7 @@ async fn next_run(opener: &dyn Opener, run: &Arc<Run>, by: impl FnOnce() -> Inst
     if !started || !run.chain.take_over(run.serial, next.serial) {
         next.stop();
         opener.unlist(&next);
+        run.chain.closes(&next, || {});
         return Err("the next run did not start in time".into());
     }
     opener.took_over(&next);
@@ -707,10 +737,7 @@ async fn audio_moves(run: &Arc<Run>, next: &Arc<Run>, by: Instant, turns: Turns)
 /// in its turn.
 fn moved_on(opener: &Arc<dyn Opener>, run: &Arc<Run>, next: &Arc<Run>, moved: Vec<Option<Moved>>, timing: HandoverTiming, measure: bool) {
     let (list, old) = (opener.clone(), run.clone());
-    tokio::spawn(async move {
-        old.until_all_ended().await;
-        list.unlist(&old);
-    });
+    run.chain.closes(run, move || list.unlist(&old));
     spawn_hand_over(opener.clone(), next.clone(), timing, measure);
     if measure {
         let (old, new) = (run.clone(), next.clone());

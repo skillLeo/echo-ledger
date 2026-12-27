@@ -98,8 +98,12 @@ const ONE_DOOR_CALLERS = [
  */
 const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
 
-/** The same for a page after a call, behind the link of one person of it: `pageOnLink`, that page and one press on it. */
-const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php'];
+/**
+ * The same for a page after a call, behind the link of one person of it: `pageOnLink`, that page and one press on it. What this
+ * person said about it by voice asks it too, when the words are erased: with the ids of the link's own row, and only which changes
+ * of this person came from them.
+ */
+const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php', 'app/Services/Madad/Voice/PageVoices.php'];
 
 /** Who may name the rows of these pages: the door, and the check of each night, which takes ids and no row. */
 const ONE_DOOR_PAGE_ROWS = ['app/Providers/MadadServiceProvider.php', 'app/Services/Madad/ProjectFacts.php'];
