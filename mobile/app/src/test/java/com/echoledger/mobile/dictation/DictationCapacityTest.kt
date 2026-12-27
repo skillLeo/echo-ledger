@@ -279,6 +279,8 @@ class DictationCapacityTest : AppTest() {
 
     private fun DictationSession.line() = keyboardStatus(ui.value, holdToTalk = true)
 
+    private fun DictationSession.saysWhileListening(words: String) = ui.value.phase == DictationPhase.Listening && line() == words
+
     /** Every line the keyboard showed until [condition]. */
     private fun DictationSession.linesUntil(what: String, condition: () -> Boolean): Set<String> {
         val lines = linkedSetOf<String>()
@@ -351,6 +353,20 @@ class DictationCapacityTest : AppTest() {
     }
 
     @Test
+    fun `a try that starts after letting go and never gives the words back says so`() {
+        val told = AtomicBoolean()
+        providerGives(busyAssemblyAi(told), hearingAssemblyAi("Send the invoice.", thinksMs = 6_000))
+        val session = dictation(waitMs = 1_000)
+
+        session.start()
+        pumpUntil("the refusal") { told.get() && session.ui.value.phase == DictationPhase.Listening }
+        session.letGo()
+
+        assertEquals(DictationTokens.UNAVAILABLE, session.line())
+        assertEquals(emptyList<String>(), typed)
+    }
+
+    @Test
     fun `a new try refused for good while its words wait says that reason`() {
         val told = AtomicBoolean()
         providerGives(busyAssemblyAi(told))
@@ -393,8 +409,7 @@ class DictationCapacityTest : AppTest() {
         val session = dictation(waitMs = 50)
 
         session.start()
-        val lines = session.linesUntil("the reason") { session.line() == DictationTokens.UNAVAILABLE }
-        assertEquals(DictationPhase.Listening, session.ui.value.phase)
+        val lines = session.linesUntil("the reason") { session.saysWhileListening(DictationTokens.UNAVAILABLE) }
         assertFalse("$lines", lines.any { it.startsWith("Listening") })
         session.letGo()
 
@@ -409,8 +424,7 @@ class DictationCapacityTest : AppTest() {
         val session = dictation(waitMs = 50)
 
         session.start()
-        pumpUntil("the reason") { session.line() == DictationTokens.UNAVAILABLE }
-        assertEquals(DictationPhase.Listening, session.ui.value.phase)
+        pumpUntil("the reason") { session.saysWhileListening(DictationTokens.UNAVAILABLE) }
         session.letGo()
 
         assertEquals(DictationTokens.UNAVAILABLE, session.line())
@@ -423,7 +437,7 @@ class DictationCapacityTest : AppTest() {
         val session = dictation(waitMs = 50)
 
         session.start()
-        pumpUntil("the reason") { session.line() == DictationTokens.UNAVAILABLE }
+        pumpUntil("the reason") { session.saysWhileListening(DictationTokens.UNAVAILABLE) }
         session.letGo()
 
         assertTrue("$typed", typed.single().contains("Send the invoice"))
@@ -451,7 +465,8 @@ class DictationCapacityTest : AppTest() {
     @Test
     fun `let go while the server's queue holds the start it says busy, and a closed keyboard says nothing`() {
         tone()
-        server.on("POST", "/api/stt/token", FakeServer.json(429, busyAnswer))
+        // Longer than this test waits for anything: letting go ends the wait.
+        server.on("POST", "/api/stt/token", FakeServer.json(429, busyAnswer.replace("1500", "60000")))
         val session = dictation(waitMs = 50)
 
         session.start()

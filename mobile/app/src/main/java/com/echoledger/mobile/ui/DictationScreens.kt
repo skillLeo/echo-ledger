@@ -61,12 +61,27 @@ import com.echoledger.mobile.dictation.Snippet
 import com.echoledger.mobile.ui.design.OutlinedTextField
 import com.echoledger.mobile.ui.design.TextButton
 
-/** The line above the microphone: the phrase so far, what is happening, or why dictation could not start. */
-fun keyboardStatus(ui: DictationUi, holdToTalk: Boolean): String = when (ui.phase) {
-    DictationPhase.Connecting -> "Connecting…"
-    DictationPhase.Listening -> ui.preview.ifBlank { if (holdToTalk) "Listening… let go to insert" else "Listening… tap again to insert" }
-    DictationPhase.Finishing -> "Inserting…"
-    DictationPhase.Idle -> ui.message ?: if (holdToTalk) "Hold the microphone while you speak" else "Tap the microphone and speak"
+/**
+ * The line above the microphone: the phrase so far, what is happening, or why dictation could not start or stopped. It
+ * says "Listening" only while a stream hears the person.
+ */
+fun keyboardStatus(ui: DictationUi, holdToTalk: Boolean): String = when {
+    // Nothing hears the person any more: said at once, and it stays after letting go.
+    ui.unheard && ui.message != null -> ui.message
+
+    ui.phase == DictationPhase.Connecting -> "Connecting…"
+
+    ui.phase == DictationPhase.Listening -> ui.preview.ifBlank {
+        when {
+            ui.unheard -> "Starting…"
+            holdToTalk -> "Listening… let go to insert"
+            else -> "Listening… tap again to insert"
+        }
+    }
+
+    ui.phase == DictationPhase.Finishing -> "Inserting…"
+
+    else -> ui.message ?: if (holdToTalk) "Hold the microphone while you speak" else "Tap the microphone and speak"
 }
 
 /** Keys the voice keyboard sends to the focused field. */
