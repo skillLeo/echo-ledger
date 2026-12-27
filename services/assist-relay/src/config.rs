@@ -382,8 +382,9 @@ pub struct CallsConfig {
     pub wait_secs: u64,
     /// How long the last sound is kept once the recording is paused or over: its last line still ends and is heard again.
     pub last_lines_secs: u64,
-    /// Sound one call may have heard again in all, in seconds of clips. After that its lines are "busy": a second engine
-    /// costs money for each second, and the app says how many jobs there are.
+    /// Sound one call may have heard again in all, in seconds of clips. With a fifth left early starts end, with a tenth lines
+    /// without a fact; after that its lines are "busy" and the app is told: a second engine costs money for each second, and the app
+    /// says how many jobs there are.
     pub clip_secs_per_call: u64,
     /// Clips cut at the same time, for all calls together: cutting decodes sound, and must not take every processor.
     pub cuts_at_once: usize,
@@ -406,7 +407,7 @@ impl Default for CallsConfig {
             pause_secs: 10,
             wait_secs: 120,
             last_lines_secs: 8,
-            clip_secs_per_call: 10_800,
+            clip_secs_per_call: 28_800,
             cuts_at_once: 2,
         }
     }

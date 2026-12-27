@@ -27,7 +27,7 @@ use super::calls::{Place, Refused};
 use super::early::Pausing;
 use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
 use super::file::CallFile;
-use super::limits::{Bucket, Full, Hold, Meter};
+use super::limits::{Bucket, ClipFor, Full, Hold, Meter};
 use super::lines::{
     Answer, Checks, Heard, Line, Lines, NotHere, Recording, Reply, SecondEar, Sent, Start, State,
     Unread, read,
@@ -136,6 +136,8 @@ enum Why {
     RelayFull,
     /// What the ticket gave is spent ([`super::money`]).
     NoMoney,
+    /// It has had as much heard again as one call may. Nothing brings more.
+    NoClips,
     /// Every engine was switched off ([`super::room`]).
     NoEngine,
 }
@@ -147,6 +149,7 @@ impl Why {
             Why::CallFull => "call_full",
             Why::RelayFull => "relay_full",
             Why::NoMoney => "no_money",
+            Why::NoClips => "no_clips",
             Why::NoEngine => "no_engine",
         }
     }
@@ -178,7 +181,7 @@ enum NoClip {
     Memory,
     /// The call has had its seconds of clips.
     Spent,
-    /// Little of its money is left, and no fact stands in the line.
+    /// Little of its money or of its seconds is left, and no fact stands in the line.
     Saving,
     /// Too many clips were being cut.
     Turn,
@@ -336,6 +339,8 @@ pub(super) struct Call {
     had_engine: bool,
     sides: [Bucket; 2],
     cutting: Bucket,
+    /// A clip did not fit any more into what one call may have heard again.
+    no_clips: bool,
     reading: Bucket,
     /// The app sent too much: nothing is read before this.
     read_after: Option<Instant>,
@@ -392,6 +397,7 @@ impl Call {
             sound: CallSound::new(&held, place.calls.cutter),
             sides: [side(), side()],
             cutting: Bucket::new(CUT_MS_PER_SECOND, CUT_MS_AT_ONCE, now),
+            no_clips: false,
             reading: Bucket::new(limits.read_bytes_per_second, limits.read_burst_bytes, now),
             place,
             orders,
@@ -1091,7 +1097,9 @@ impl Call {
     }
 
     async fn say_paused(&mut self, code: &'static str) {
-        let no_money = code == Why::NoMoney.code();
+        // The apps know one word for a call that has had its checks, whatever it was that ended.
+        let no_money = [Why::NoMoney.code(), Why::NoClips.code()].contains(&code);
+        let code = if no_money { Why::NoMoney.code() } else { code };
         self.send(
             Reply::Checks {
                 call: self.record.as_deref(),
@@ -1269,7 +1277,8 @@ impl Call {
 
     /// Puts a line in the row of those that a second engine hears. `bytes`: how long the job is.
     async fn second_ear(&mut self, asked: SecondEar, bytes: usize, now: Instant) {
-        if !self.checks_on() || !self.claims.allows(Right::Ear2) {
+        let no_clips = matches!(self.paused, Some((Why::NoClips, _)));
+        if !(self.checks_on() || no_clips) || !self.claims.allows(Right::Ear2) {
             return;
         }
         match self.lines.start(&asked.line, now) {
@@ -1286,7 +1295,13 @@ impl Call {
         if !self.claims.allows(Right::Ear2Me) && asked.is_spare() {
             return self.no_clip(&asked.line.id, NoClip::NotAllowed).await;
         }
-        if asked.facts.is_empty() && self.place.money.is_little() {
+        if no_clips {
+            return self.no_clip(&asked.line.id, NoClip::Spent).await;
+        }
+        let is_plain = ClipFor::of(&asked.facts) == ClipFor::Words;
+        if asked.facts.is_empty() && self.place.money.is_little()
+            || is_plain && !self.has_clips(ClipFor::Words)
+        {
             return self.no_clip(&asked.line.id, NoClip::Saving).await;
         }
         self.lines.ear1(&asked.line.id, asked.ear1.as_deref());
@@ -1492,6 +1507,9 @@ impl Call {
         now: Instant,
     ) -> Result<(), Box<Open>> {
         if !self.checks_on() || !self.claims.allows(Right::Again) {
+            return Err(open);
+        }
+        if open.fact.kind == "word" && !self.has_clips(ClipFor::Words) {
             return Err(open);
         }
         let names = self.names.clone();
@@ -1740,7 +1758,7 @@ impl Call {
             return;
         };
         // Nobody knows yet whether there is a fact in it.
-        if self.place.money.is_little() {
+        if self.place.money.is_little() || !self.has_clips(ClipFor::Pause) {
             return;
         }
         let mut held = Hold::none(&self.held);
@@ -1805,6 +1823,17 @@ impl Call {
         }
     }
 
+    /// Milliseconds of clips: what this call has had, and what one call may have.
+    fn clips_ms(&self) -> (u64, u64) {
+        let most_ms = self.limits().clip_secs_per_call.saturating_mul(1_000);
+        (self.place.clips_ms.load(Ordering::Relaxed), most_ms)
+    }
+
+    fn has_clips(&self, what: ClipFor) -> bool {
+        let (cut_ms, most_ms) = self.clips_ms();
+        what.goes_on(cut_ms, most_ms)
+    }
+
     /// The sound of one side between two places, with `around` ms before and after it. `held` counts the bytes of its
     /// `copies` too. `until`: how long it may wait for its turn.
     async fn clip(
@@ -1822,10 +1851,12 @@ impl Call {
         }
         let ms = line_ms + 2 * around;
         // What a call may cost is the relay's to say, however many jobs the app gives it.
-        let most_ms = self.limits().clip_secs_per_call.saturating_mul(1_000);
-        if self.place.clips_ms.load(Ordering::Relaxed) + ms > most_ms
-            || !self.cutting.take(ms as usize, now)
-        {
+        let (cut_ms, most_ms) = self.clips_ms();
+        if cut_ms + ms > most_ms {
+            self.no_clips = true;
+            return Err(NoClip::Spent);
+        }
+        if !self.cutting.take(ms as usize, now) {
             return Err(NoClip::Spent);
         }
         held.grow((ms * CLIP_BYTES_PER_MS * copies) as usize)
@@ -2036,11 +2067,21 @@ impl Call {
     /// The money is gone: the checks pause until a ticket brings more. What was asked before is paid for and may still answer,
     /// so nothing is forgotten; the sound that is here gets old by itself.
     async fn look_at_the_money(&mut self, now: Instant) {
-        let known = matches!(self.paused, Some((Why::NoMoney, _)));
+        let known = matches!(self.paused, Some((Why::NoMoney | Why::NoClips, _)));
         if known || !self.claims.allows_sound() || !self.place.money.is_used_up() {
             return;
         }
         self.pause_for_long(Why::NoMoney, now).await;
+    }
+
+    /// It has had as much heard again as one call may: the checks pause until it ends, and the app hears it once. A shorter pause
+    /// ends first.
+    async fn look_at_the_clips(&mut self, now: Instant) {
+        let is_told = |why| matches!(why, Why::NoMoney | Why::NoClips);
+        let waits = |(why, until): (Why, Instant)| is_told(why) || until > now;
+        if self.no_clips && self.claims.allows_sound() && !self.paused.is_some_and(waits) {
+            self.pause_for_long(Why::NoClips, now).await;
+        }
     }
 
     /// The last engine was switched off in the middle of the call: the checks pause until one is back. The app hears it once. A
@@ -2068,6 +2109,7 @@ impl Call {
         self.tell_of_viewers(now).await;
         self.pausing.age(now);
         self.look_at_the_money(now).await;
+        self.look_at_the_clips(now).await;
         self.look_at_the_engines(now).await;
         // Whatever it paused for, nothing else may stand in the way: the app hears that the checks are on when they are.
         let ears = &self.place.calls.ears;
@@ -2075,6 +2117,7 @@ impl Call {
             && until <= now
             && (why != Why::RelayFull || self.place.calls.held.has_room())
             && !self.place.money.is_used_up()
+            && !self.no_clips
             && (!self.had_engine || ears.anybody())
         {
             self.paused = None;
