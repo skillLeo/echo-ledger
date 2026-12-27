@@ -86,6 +86,17 @@ it('never gives the last places to two starts in the same second: a place counts
     expect($places)->toHaveCount(4)->and($room->open('soniox'))->toBe(8);
 });
 
+it('lets as many calls start at the same time as the number in Admin leaves: a call has two sides', function (int $limit, int $calls) {
+    app(SettingsRepository::class)->set(EngineRoom::setting('soniox'), $limit);
+    $room = app(EngineRoom::class);
+    $started = 0;
+    while ($started < 200 && $room->take('soniox', 2) !== null) {
+        $started++;
+    }
+
+    expect($started)->toBe($calls);
+})->with(['Soniox\'s first limit' => [10, 4], 'the limit asked for' => [100, 49]]);
+
 it('counts a stream once when its place has become a grant', function () {
     $room = app(EngineRoom::class);
     $place = $room->take('soniox', 2);

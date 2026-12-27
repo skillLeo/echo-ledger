@@ -417,8 +417,14 @@ pub const NO_ENGINE_YET_ERROR: &str = "Too many concurrent sessions: no engine h
 fn stop_late(mut outer: watch::Receiver<bool>) -> watch::Receiver<bool> {
     let (late, stop) = watch::channel(false);
     tokio::spawn(async move {
+        let its_time = async {
+            stopped(&mut outer).await;
+            tokio::time::sleep(LATE_WORDS).await;
+        };
         tokio::select! {
-            () = async { stopped(&mut outer).await; tokio::time::sleep(LATE_WORDS).await } => _ = late.send(true),
+            () = its_time => {
+                let _ = late.send(true);
+            }
             () = late.closed() => {}
         }
     });
