@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, arrival, full, grown, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldSound, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, besideSays, bothSides, full, grown, healthy, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldSound, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, oneSided, ownPart, pressedInside, processor, shared, smaller, standing, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -209,6 +209,113 @@ test("slow and hangs: a second tap that needs five seconds, and one that never a
   assert.match(judged("hangs", longer).words, /^the other side was silent for 50 s, and the person was not told: /);
   assert.equal(judged("hangs", { ...longer, log: ["listener 1: its test asks: hangs", "the other side was silent for 30 s while another app played: the person is told"] }).result, "passed");
   for (const how of ["slow", "hangs"]) assert.match(judged(how, { ...gone, log: [] }).words, /^the app's second tap was not held up: /, "an app that does not know the switch");
+});
+
+/** A voice: 0.6 s of sound, 0.4 s of nothing. What `without` names is missing: [second, seconds], and "pieces" keeps half of each block. */
+function voice(seconds, without = [], { late = 0, pieces = false } = {}) {
+  const RATE = 16_000;
+  const side = Int16Array.from({ length: seconds * RATE }, (_, at) => ((at - late) % RATE < 0.6 * RATE && at >= late ? 6_000 * Math.sin((2 * Math.PI * 440 * at) / RATE) + 7 : 0));
+  for (const [from, long] of without) for (let at = Math.round(from * RATE); at < (from + long) * RATE; at++) if (!pieces || at % 170 < 85) side[at] = 0;
+  return side;
+}
+
+test("healthy: a second tap beside a recording that is whole, and short words", () => {
+  const RATE = 16_000;
+  // 24 rounds of 6 s: the microphone is silent for the first second of each, and three words come after the third one.
+  const rounds = Array.from({ length: 24 }, (_, i) => ({ change: (20 + i * 6) * RATE, back: (20.6 + i * 6) * RATE, until: (26 + i * 6) * RATE }));
+  const spoken = rounds.flatMap(({ change }) => [3, 4, 5].map((after) => [change + after * RATE, 150]));
+  const step = (theirs) => [0, `listener 7: the recording hears the other side too, 150 ms of it, and the listener ${theirs} ms`];
+  const judged = ({ lines = rounds.map(() => step(140)), jumps = [], holes: cut = [], without = -1, cutTo = 0, failures = [], loud = 49, ...more } = {}) => {
+    const mic = Int16Array.from({ length: 170 * RATE }, (_, at) => Math.round(loud * Math.sin((2 * Math.PI * 660 * at) / RATE)));
+    // The tap hears that tone too.
+    const system = mic.map((one) => one);
+    for (const { change } of rounds) mic.fill(0, change, change + RATE);
+    for (const [second, ms] of cut) mic.fill(0, second * RATE, second * RATE + ms * 16);
+    spoken.forEach(([at, ms], i) => { for (let n = 0; n < (i === without ? cutTo : ms) * 16; n++) system[Math.round(at) + n] += Math.round(9_000 * Math.sin((2 * Math.PI * 440 * n) / RATE)); });
+    return healthy({ mic, system, rounds, words: spoken, lines, jumps: jumps.map(([second, ms]) => [second * RATE, ms]), failures, ...more });
+  };
+  const good = judged({ failures: ["The microphone side was silent in minute 2 (-59.6 dB over the last 10 s)."] });
+  assert.equal(good.result, "passed", good.words);
+  assert.match(good.words, /^24 of 24 times the microphone came back, and a second tap heard 24 times the same as the recording, out of step by 10 ms at most .*; 72 short words, 0 of them missing; the stream was opened anew 0 times; the microphone had 0 holes after its return; its card itself stood still 0 times/);
+  const wrong = {
+    "a whole recording is cut": { lines: [...rounds.map(() => step(140)), [0, "the system's sound had stood still for 0 ms, the other side came as nothing but silence, and a second tap heard it: opened anew"]] },
+    "the microphone has a hole as the second tap opens": { holes: [[22, 5]] },
+    "both are out of step": { lines: rounds.map((_, i) => step(i === 9 ? 350 : 140)) },
+    "a word is missing": { without: 30 },
+    "a word has only its beginning": { without: 30, cutTo: 60 },
+    "a wrong length": { failures: ["The recording says it is 199 s long; it recorded for 215 s."] },
+    "a microphone that is dead": { failures: ["The microphone side was silent in minute 2 (-120 dB over the last 10 s)."] },
+    "the card stands still for each second tap": { jumps: rounds.map(({ change }) => [change / RATE + 2, 12]) }
+  };
+  for (const [why, how] of Object.entries(wrong)) assert.equal(judged(how).result, "FAILED", why);
+  assert.equal(judged({ holes: [[22, 5]], jumps: [[22, 5]] }).result, "passed", "the card had that hole itself");
+  assert.equal(judged({ lines: [step(140)] }).result, "not measured", "there was hardly ever a second tap");
+  assert.equal(judged({ loud: 0 }).result, "not measured");
+  assert.equal(judged({ rounds: [] }).result, "not measured");
+});
+
+test("pressed: Stop inside a standstill of the sound service", () => {
+  const judged = (at, summary = {}) => pressedInside({ summary: summary && { failures: [], uploadedAfterSeconds: 4.1, declaredSeconds: 117.2, recordedSeconds: 120.1, ...summary }, stops: [{ ms: 4_480 }], at, log: [] });
+  assert.equal(judged(1_500).result, "passed");
+  assert.match(judged(1_500).words, /^Stop was pressed 1\.5 s after the first of the two stops began, and they were over after 4\.5 s; the recording was sent 4\.1 s after it, 117\.2 s long of 120\.1 s/);
+  assert.equal(judged(5_000).result, "not measured", "it was over by then");
+  assert.equal(judged(-200).result, "not measured");
+  assert.equal(judged(NaN).result, "not measured");
+  assert.equal(judged(1_500, { failures: ["No upload reached the stand-in within 15 minutes of the stop."] }).result, "FAILED");
+  assert.equal(judged(1_500, null).result, "not measured");
+  assert.equal(pressedInside({ summary: { failures: [] }, stops: [], at: 1, log: [] }).result, "not measured");
+});
+
+test("quiet: the microphone's tone is so faint that it is nobody for the app, and its holes are still seen", () => {
+  const RATE = 16_000;
+  const tone = (loud, hz) => Int16Array.from({ length: 80 * RATE }, (_, at) => Math.round(loud * Math.sin((2 * Math.PI * hz * at) / RATE)));
+  const rounds = [{ quiet: 20 * RATE, at: 25 * RATE, stood: 400, again: 40 * RATE, until: 50 * RATE }];
+  const judged = (cut) => {
+    const [mic, system] = [tone(49, 660), tone(9_800, 440)];
+    for (const [second, long] of [[25.2, 0.4], [40.5, 0.2], ...cut]) mic.fill(0, second * RATE, (second + long) * RATE);
+    system.fill(0, 20.1 * RATE, 40.8 * RATE);
+    return afterQuiet({ mic, system: system.map((one, at) => (at > 20.1 * RATE && at < 40.8 * RATE ? Math.round(65 * Math.sin(at)) : one)), rounds, failures: ["The microphone side was silent in minute 1 (-59.5 dB over the last 10 s)."] });
+  };
+  assert.equal(judged([]).result, "passed", judged([]).words);
+  assert.equal(judged([[30, 0.2]]).result, "FAILED", "it was cut while nobody spoke");
+});
+
+test("a long recording: what only one of its two files has is missing in the other", () => {
+  const judged = (mic, system, more = {}) => oneSided(bothSides(mic, system), { minutes: 1, ...more });
+  const good = judged(voice(60), voice(60, [], { late: 480 }));
+  assert.equal(good.result, "passed", good.words);
+  assert.equal(good.words, "60 s of both files compared: the other side was never missing; the microphone was never missing");
+  assert.match(bothSides(voice(2), voice(2)), /^a{6}\.{4}a{6}\.{4}$/);
+
+  // It was away between two looks of the hour-long run, which listens to the last ten seconds of each minute.
+  const gone = judged(voice(60), voice(60, [[20, 14]]));
+  assert.equal(gone.result, "FAILED");
+  assert.match(gone.words, /the other side was missing 1 times, together 13\.6 s, at 0\.3 min: 13\.6 s; the microphone was never missing$/);
+  assert.match(judged(voice(60, [[20, 14]]), voice(60)).words, /the other side was never missing; the microphone was missing 1 times, together 13\.6 s/);
+  assert.equal(judged(voice(60), voice(60, [[20, 14]], { pieces: true })).result, "FAILED", "half of each block is no voice");
+  const short = judged(voice(60), voice(60, [[20, 1.5], [40, 0.5]]));
+  assert.equal(short.result, "passed", "as soon back as after a stop");
+  assert.match(short.words, /missing 2 times, together 2\.0 s, at 0\.3 min: 1\.5 s; 0\.7 min: 0\.5 s;/, "and it is said");
+
+  assert.equal(judged(voice(50), voice(50)).result, "not measured", "a part of it was never read");
+  assert.equal(judged(voice(60), new Int16Array(60 * 16_000)).result, "not measured", "one side was never there");
+  assert.equal(judged(new Int16Array(60 * 16_000), new Int16Array(60 * 16_000)).result, "not measured");
+});
+
+test("witness: whether the sound had stood still before a hole, and whether a second tap had the voice", () => {
+  const heard = (one) => Array.from({ length: 240 }, (_, i) => [i / 4, i % 4 === 3 ? "." : one]);
+  const said = (beside) => oneSided(bothSides(voice(60), voice(60, [[20, 14]])), { minutes: 1, beside }).words;
+  assert.match(said({ jumps: [[5, 90], [19.6, 31]], heard: heard("a") }), /0\.3 min: 13\.6 s \(the sound had jumped by 31 ms; a second tap had the voice (\d+) of \1 times\); the microphone was never missing; beside it the sound jumped 2 times$/);
+  assert.match(said({ jumps: [[5, 90]], heard: heard("m") }), /\(WITHOUT a stop of the sound; a second tap had the voice 0 of \d+ times\)/);
+  assert.match(said({ jumps: [], heard: [[1, "a"]] }), /nobody listened beside it then/);
+  assert.deepEqual([[0, 0], [12_000, 0], [0, 12_000], [12_000, 12_000], [6_000, 0], [6_000, 6_000]].map(([silent, micSilent]) => besideSays({ frames: 12_000, silent, micSilent })), ["a", "m", "s", ".", "m", "a"]);
+});
+
+test("the app that people have today has no call window, and is judged by its recording", () => {
+  const seen = [{ at: 30_000, windows: [] }];
+  const judged = (more) => call({ summary: { failures: [] }, seen, done: [], startedAt: 0, endedAt: 60_000 }, { words: "it went on", ...more });
+  assert.equal(judged().words, "the call window never came");
+  assert.deepEqual(judged({ window: false }), { result: "passed", words: "it went on; this app has no call window" });
 });
 
 test("quiet: nothing is cut while nobody speaks, and the first words are there at once", () => {

@@ -51,6 +51,7 @@ jobs:
     outputs:
       mac: ${{ steps.find.outputs.mac }}
       windows: ${{ steps.find.outputs.windows }}
+      people: ${{ steps.find.outputs.people }}
       mac_today: ${{ steps.find.outputs.mac_today }}
       windows_today: ${{ steps.find.outputs.windows_today }}
       only: ${{ steps.which.outputs.only }}
@@ -85,9 +86,17 @@ jobs:
           FROM: ${{ inputs.build }}
           TODAY: ${{ inputs.today }}
           CALLS: ${{ steps.which.outputs.calls }}
+          ONLY: ${{ steps.which.outputs.only }}
         run: |
           [ -n "$FROM" ] || FROM=$(head -1 desktop/scripts/madad-real-window/build.txt)
-          case "$FROM" in ci/madad-desktop-*|ci/madad-[0-9]*) ;; *) echo "::error::$FROM is no test build"; exit 1 ;; esac
+          case "$FROM" in
+            ci/madad-desktop-*|ci/madad-[0-9]*) echo "people=" >> "$GITHUB_OUTPUT" ;;
+            # The app for people, EchoLedger itself. It has nothing in it that a test of the window could ask.
+            ci/train-[0-9]*)
+              [ "$ONLY" = none ] || { echo "::error::$FROM is the app for people: only recordings (only: none)"; exit 1; }
+              echo "people=yes" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::$FROM is no test build"; exit 1 ;;
+          esac
           case ",$CALLS," in
             *,processor,*)
               [ -n "$TODAY" ] || TODAY=$(sed -n 's/^today: *//p' desktop/scripts/madad-real-window/build.txt | tr -d '\r' | head -1)
@@ -327,7 +336,7 @@ jobs:
           CALLS: ${{ needs.build.outputs.calls }}
         run: |
           brew install --cask blackhole-2ch
-          case "$CALLS" in *second*|*apart*|*quiet*|*slow*|*hangs*) brew install --cask blackhole-16ch ;; esac
+          case "$CALLS" in *second*|*apart*|*quiet*|*slow*|*hangs*|*healthy*|*pressed*) brew install --cask blackhole-16ch ;; esac
           brew install switchaudio-osx
           sudo killall coreaudiod || true
           for _ in $(seq 1 30); do
@@ -339,9 +348,12 @@ jobs:
         env:
           CALLS: ${{ needs.build.outputs.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
+          PEOPLE: ${{ needs.build.outputs.people }}
         run: |
+          [ -n "$PEOPLE" ] && name=EchoLedger || name="EchoLedger Test"
           hdiutil attach "$(find downloaded -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-dmg
-          cp -R "/tmp/echoledger-dmg/EchoLedger Test.app" "$RUNNER_TEMP/EchoLedger Test.app"
+          mkdir -p "$RUNNER_TEMP/tested"
+          cp -R "/tmp/echoledger-dmg/$name.app" "$RUNNER_TEMP/tested/$name.app"
           hdiutil detach /tmp/echoledger-dmg
           if [ -d today ]; then
             hdiutil attach "$(find today -name '*.dmg' | head -1)" -nobrowse -readonly -mountpoint /tmp/echoledger-today
@@ -349,7 +361,7 @@ jobs:
             hdiutil detach /tmp/echoledger-today
             set -- --today "$RUNNER_TEMP/EchoLedger.app"
           fi
-          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/EchoLedger Test.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS" --minutes "$MINUTES" "$@"
+          node desktop/scripts/madad-real-window/call.mjs --app "$RUNNER_TEMP/tested/$name.app" --out "$RUNNER_TEMP/real-call" --only "$CALLS" --minutes "$MINUTES" "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -395,6 +407,7 @@ jobs:
           CALLS: ${{ needs.build.outputs.calls }}
           MINUTES: ${{ needs.build.outputs.minutes }}
           SOUND: ${{ steps.sound.outputs.sound }}
+          PEOPLE: ${{ needs.build.outputs.people }}
         run: |
           if ($env:SOUND -ne 'true') { throw 'VB-Cable did not install on this runner: nothing could be recorded.' }
           function Install([string]$folder, [string]$name, [string]$exe) {
@@ -407,7 +420,8 @@ jobs:
             $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
             Join-Path $entry.InstallLocation.Trim('"') $exe
           }
-          $app = Install 'installer' 'EchoLedger Test' 'echoledger-test.exe'
+          if ($env:PEOPLE) { $app = Install 'installer' 'EchoLedger' 'echoledger-desktop.exe' }
+          else { $app = Install 'installer' 'EchoLedger Test' 'echoledger-test.exe' }
           $more = @()
           if (Test-Path today) { $more = @('--today', (Install 'today' 'EchoLedger' 'echoledger-desktop.exe')) }
           node desktop/scripts/madad-real-window/call.mjs --app $app --out "$env:RUNNER_TEMP/real-call" --only $env:CALLS --minutes $env:MINUTES @more

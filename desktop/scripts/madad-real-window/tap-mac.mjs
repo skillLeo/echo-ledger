@@ -12,7 +12,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { allow } from "./permissions-mac.mjs";
+import { makeTapLook } from "./tap-look.mjs";
 import { sleep } from "./smoke.mjs";
 import { throughTap } from "./verdict.mjs";
 
@@ -32,27 +32,9 @@ if (!github && run("osascript", ["-e", "output muted of (get volume settings)"])
 }
 const out = resolve(options.out);
 mkdirSync(out, { recursive: true });
-const IDENTIFIER = "com.echoledger.taplook";
-const [app, orders, said, log] = [join(out, "TapLook.app"), join(out, "orders.txt"), join(out, "said.jsonl"), join(out, "tries.jsonl")];
-const program = join(app, "Contents", "MacOS", "TapLook");
-
-mkdirSync(dirname(program), { recursive: true });
-run("swiftc", ["-O", join(here, "tap-mac.swift"), "-o", program]);
-writeFileSync(join(app, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${IDENTIFIER}</string><key>CFBundleName</key><string>TapLook</string>
-<key>CFBundleExecutable</key><string>TapLook</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>A test counts whether sound arrives. Nothing is kept.</string>
-<key>NSAudioCaptureUsageDescription</key><string>A test counts whether the computer's sound arrives. Nothing is kept.</string></dict></plist>`);
-run("codesign", ["-f", "-s", "-", "-i", IDENTIFIER, app]);
-
-if (github) {
-  for (const kind of ["output", "system", "input"]) run("SwitchAudioSource", ["-t", kind, "-s", "BlackHole 2ch"]);
-  const requirement = run("sh", ["-c", 'codesign -d -r- "$1" 2>&1', "sh", app]).match(/designated => (.*)/)?.[1];
-  const blob = join(out, "requirement.bin");
-  run("csreq", ["-r-", "-b", blob], { input: requirement });
-  allow(IDENTIFIER, readFileSync(blob).toString("hex"));
-}
+const [orders, said, log] = [join(out, "orders.txt"), join(out, "said.jsonl"), join(out, "tries.jsonl")];
+if (github) for (const kind of ["output", "system", "input"]) run("SwitchAudioSource", ["-t", kind, "-s", "BlackHole 2ch"]);
+const { app, program } = makeTapLook(out, { allowed: github });
 
 const tone = join(out, "tone.wav");
 run(process.execPath, [join(here, "steady.mjs"), tone, "1800"]);

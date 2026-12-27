@@ -2,11 +2,14 @@
 // and the microphone, in one private device. No sound is kept, only counted. tap-mac.mjs starts it and reads what it says.
 //   TapLook <orders file> <seconds> <kind>     one line of JSON four times a second, and one for each order
 //   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
-//   TapLook --tone <device's name> <seconds>   a steady tone into that sound card, whatever the default one is
+//   TapLook --tone <device's name> <seconds> [loud]   a steady tone into that sound card, whatever the default one is (loud: 0.2 of all
+//                                              it can); it says each time when the card itself stood still: {"at": ms by the clock, "jump": ms}
+//   TapLook --words <device's name> <seconds> <orders file>   nothing into that card, and for each new line of the file, a number, a
+//                                              sound of so many ms: {"at": ms by the clock, "word": ms}
 // kind: "app" as the app records; "heals" the same, and it closes and makes a new tap and device by itself a tenth of a second after
 // the last jump of 20 ms or more in the blocks' own clock, at most once in 2 s. The app closes and opens in the same way, but only when
 // the sound came back broken, and not so often (src-tauri/src/audio/sound_stops.rs). "nodrift" the tap without drift compensation;
-// "noauto" the device does not wait for a sound; "beside" a way that the app does not take: the new ones, which wait for no sound, run
+// "nomic" the tap and the loudspeaker alone, as the app's second tap; "noauto" the device does not wait for a sound; "beside" a way that the app does not take: the new ones, which wait for no sound, run
 // beside the old ones for 350 ms before those go.
 // Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device;
 // "beside" the same, before the old ones go.
@@ -34,21 +37,70 @@ if words.count > 3, words[1] == "--stop" {
     exit(0)
 }
 
-if words.count > 3, words[1] == "--tone" {
+let date = { (Date().timeIntervalSince1970 * 1000).rounded() }
+/// The sound card of that name.
+func card(_ name: String) -> AudioObjectID {
     var (place, size) = (AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), UInt32(0))
     AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &place, 0, nil, &size)
     var all = [AudioObjectID](repeating: 0, count: Int(size) / 4)
     AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &place, 0, nil, &size, &all)
-    guard let card = all.first(where: { text($0, kAudioObjectPropertyName) == words[2] }) else { say(["error": "no \(words[2])"]); exit(1) }
+    guard let found = all.first(where: { text($0, kAudioObjectPropertyName) == name }) else { say(["error": "no \(name)"]); exit(1) }
+    return found
+}
+
+if words.count > 4, words[1] == "--words" {
+    let card = card(words[2])
     let rate = read(card, kAudioDevicePropertyNominalSampleRate, 48_000.0)
-    var io: AudioDeviceIOProcID?
+    let queue = DispatchQueue(label: "words")
+    var (io, waiting, long, gone) = (nil as AudioDeviceIOProcID?, [Int](), 0, 0)
+    // A program in a call plays silence while nobody speaks: the card runs all the time.
+    let made = AudioDeviceCreateIOProcIDWithBlock(&io, card, queue) { _, _, _, output, _ in
+        if gone >= long, !waiting.isEmpty {
+            (long, gone) = (Int(Double(waiting.removeFirst()) * rate / 1000), 0)
+            say(["at": date(), "word": (Double(long) * 1000 / rate).rounded()])
+        }
+        var most = 0
+        for one in UnsafeMutableAudioBufferListPointer(output) {
+            guard let data = one.mData?.assumingMemoryBound(to: Float.self) else { continue }
+            let sides = max(1, Int(one.mNumberChannels)), all = Int(one.mDataByteSize) / 4 / sides
+            most = max(most, all)
+            for frame in 0..<all {
+                // It comes and goes within 10 ms, as a voice does.
+                let edge = min(1, Double(min(gone + frame, long - gone - frame)) / (rate / 100))
+                let sound = gone + frame < long ? Float(0.3 * edge * sin(2 * .pi * 440 * Double(gone + frame) / rate)) : 0
+                for side in 0..<sides { data[frame * sides + side] = sound }
+            }
+        }
+        gone = min(long, gone + most)
+    }
+    say(["words": made == 0 && AudioDeviceStart(card, io) == 0, "rate": rate])
+    var done = 0
+    let until = clock() + Double(words[3])! * 1000
+    while clock() < until {
+        usleep(5_000)
+        let orders = ((try? String(contentsOfFile: words[4], encoding: .utf8)) ?? "").split(separator: "\n").compactMap { Int($0) }
+        let new = Array(orders.dropFirst(done))
+        done = orders.count
+        if !new.isEmpty { queue.sync { waiting += new } }
+    }
+    exit(0)
+}
+
+if words.count > 3, words[1] == "--tone" {
+    let card = card(words[2])
+    let rate = read(card, kAudioDevicePropertyNominalSampleRate, 48_000.0)
+    var (io, next) = (nil as AudioDeviceIOProcID?, -1.0)
+    let loud = words.count > 4 ? Double(words[4])! : 0.2
     // Quieter and higher than the other tone, which the tap hears together with this one: they never put each other out.
     // By the card's own count of frames, so that the tone goes on where it belongs after a stop.
     let made = AudioDeviceCreateIOProcIDWithBlock(&io, card, DispatchQueue(label: "tone")) { _, _, _, output, time in
+        let sample = time.pointee.mSampleTime
+        if next >= 0, abs(sample - next) * 1000 >= 3 * rate { say(["at": date(), "jump": ((sample - next) * 1000 / rate).rounded()]) }
         for one in UnsafeMutableAudioBufferListPointer(output) {
             guard let data = one.mData?.assumingMemoryBound(to: Float.self) else { continue }
             let sides = max(1, Int(one.mNumberChannels))
-            for at in 0..<Int(one.mDataByteSize) / 4 { data[at] = Float(0.2 * sin(2 * .pi * 660 * (time.pointee.mSampleTime + Double(at / sides)) / rate)) }
+            next = sample + Double(Int(one.mDataByteSize) / 4 / sides)
+            for at in 0..<Int(one.mDataByteSize) / 4 { data[at] = Float(loud * sin(2 * .pi * 660 * (time.pointee.mSampleTime + Double(at / sides)) / rate)) }
         }
     }
     say(["tone": made == 0 && AudioDeviceStart(card, io) == 0, "rate": rate])
@@ -101,7 +153,7 @@ final class Capture {
         let output = uid(read(system, kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(0)))
         let input = uid(read(system, kAudioHardwarePropertyDefaultInputDevice, AudioObjectID(0)))
         var parts: [[String: Any]] = [[kAudioSubDeviceUIDKey: output]]
-        if !input.isEmpty, input != output { parts.append([kAudioSubDeviceUIDKey: input, kAudioSubDeviceDriftCompensationKey: true]) }
+        if kind != "nomic", !input.isEmpty, input != output { parts.append([kAudioSubDeviceUIDKey: input, kAudioSubDeviceDriftCompensationKey: true]) }
         let about: [String: Any] = [
             kAudioAggregateDeviceUIDKey: UUID().uuidString, kAudioAggregateDeviceNameKey: "TapLook", kAudioAggregateDeviceMainSubDeviceKey: output,
             kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: kind != "noauto",

@@ -114,12 +114,12 @@ const HOLE_MS = 3;
  * What is missing in a steady tone between two samples. A hole is silence; a cut is a place where the tone jumps without any, which
  * is a piece shorter than the app fills. `heard`: whether there was a tone at all.
  */
-export function holes(samples, from, to, tone = 440) {
+export function holes(samples, from, to, tone = 440, least = 300) {
   const part = samples.subarray(Math.max(0, Math.round(from)), Math.max(0, Math.round(to)));
   const seconds = Math.round(part.length / RATE);
   const peak = part.reduce((most, one) => Math.max(most, Math.abs(one)), 0);
   const nothing = { heard: false, seconds, holes: 0, longestMs: 0, lostMs: 0, cuts: 0 };
-  if (peak < 300) return nothing;
+  if (peak < least) return nothing;
   const found = gaps(part, peak);
   // A tone goes on as its last two samples say. Where it does not, it was cut.
   const goes = 2 * Math.cos((2 * Math.PI * tone) / RATE);
@@ -271,13 +271,14 @@ const SPEAKS_MS = 1_500;
  * the tone came back (`again`) and the end (`until`), in samples. Nothing may be cut while nobody speaks, and then the first
  * words have to be there soon, all of them after those, for one opening of the microphone at most.
  */
-export function afterQuiet({ mic, system, rounds, log = [], failures = [] }) {
+export function afterQuiet({ mic, system, rounds, log = [], failures: all = [] }) {
+  const failures = withoutFaint(all);
   if (!rounds.length) return unmeasured("the sound service was never stopped while the other side was quiet");
   const samples = (ms) => (ms * RATE) / 1000;
   const ms = (long) => Math.round((long * 1000) / RATE);
   const part = (side, from, to) => side.subarray(Math.max(0, Math.round(from)), Math.max(0, Math.round(to)));
   const free = [rounds[0].quiet - samples(10_000), rounds[0].quiet - samples(PLACE_MS)];
-  if ([mic, system].some((side) => !holes(side, ...free).heard)) return unmeasured("there was no tone to record before the first stop");
+  if (!holes(system, ...free).heard || !holes(mic, ...free, 660, SEEN).heard) return unmeasured("there was no tone to record before the first stop");
   const [ourPeak, theirPeak] = [mic, system].map((side) => part(side, ...free).reduce((most, one) => Math.max(most, Math.abs(one)), 0));
   const lost = (from, to) => ms(gaps(part(mic, from, to), ourPeak).reduce((sum, { long }) => sum + long, 0));
   const seen = rounds.map(({ quiet, at, stood, again, until }) => {
@@ -456,6 +457,115 @@ export function killed(run, at, who = "", { all = false } = {}) {
 
 /** A run up to the moment `at`, with the words it ended with. */
 export const upTo = (run, at) => ({ ...run, lines: run.lines.filter((one) => one.at < at || !/\bstands \{/.test(one.text)) });
+/** Where the other side has to be silent, the microphone's tone is so faint that the recording's own script calls that side silent (call.mjs, FAINT). */
+const SEEN = 20;
+const withoutFaint = (failures) => failures.filter((one) => !/^The microphone side was silent in minute \d+ \(-[56]\d/.test(one));
+/**
+ * A recording that is whole, and a second tap that the app opens beside it again and again: the microphone changed (`rounds`: from
+ * `change` on to a silent one, at `back` to the one with a tone), the other side says nothing, and then short single words (`words`, `[place,
+ * ms]`). The app must not open its stream anew for them, no word may be missing, and the microphone may have no hole after the change. A hole
+ * that the microphone's own card had (`jumps`) is not the app's; but a card that stands still more often then is stopped by the second tap.
+ */
+export function healthy({ mic, system, rounds, words: spoken, lines, jumps, failures: all }) {
+  const failures = withoutFaint(all);
+  if (!rounds.length) return unmeasured("the microphone was never changed");
+  const samples = (ms) => (ms * RATE) / 1000;
+  const ms = (long) => Math.round((long * 1000) / RATE);
+  const calm = mic.subarray(Math.max(0, Math.round(rounds[0].change - samples(15_000))), Math.max(0, Math.round(rounds[0].change - samples(PLACE_MS))));
+  const peak = calm.reduce((most, one) => Math.max(most, Math.abs(one)), 0);
+  if (peak < SEEN) return unmeasured("the microphone heard no tone before the first change");
+  const seen = rounds.map(({ back, until }) => {
+    const part = mic.subarray(Math.round(back), Math.round(until - samples(PLACE_MS)));
+    const [first, ...later] = gaps(part, peak);
+    if (!first || first.at > samples(PLACE_MS) || first.long > part.length * 0.9) return null;
+    const from = back + first.at + first.long;
+    const own = later.map(({ at, long }) => ({ at: back + at, long }));
+    const shared = jumps.filter(([at]) => at >= from && at < until);
+    return { from, until, holes: own.filter(({ at, long }) => !shared.some(([jump]) => jump > at - samples(300) && jump < at + long + samples(300))), shared: shared.length };
+  });
+  const good = seen.filter(Boolean);
+  const steps = lines.map(([, line]) => line.match(/hears the other side too, (\d+) ms of it, and the listener (\d+) ms/)).filter(Boolean).map(([, ours, theirs]) => Math.abs(ours - theirs));
+  const anew = lines.filter(([, line]) => line.includes("opened anew")).length;
+  // A word is there when most of it is: its place by the clock is a little off.
+  const missing = spoken.filter(([at, long]) => {
+    const part = system.subarray(Math.max(0, Math.round(at - samples(PLACE_MS))), Math.round(at + samples(long + PLACE_MS)));
+    let loud = 0;
+    for (let from = 0; from + 160 <= part.length; from += 160) if (part.subarray(from, from + 160).some((one) => Math.abs(one) >= 1_000)) loud += 10;
+    return loud < long * 0.7;
+  });
+  const lost = good.flatMap(({ holes: some }) => some);
+  const inside = good.reduce((sum, { from, until }) => sum + (until - from) / RATE, 0);
+  const shared = good.reduce((sum, one) => sum + one.shared, 0);
+  const [begins, ends] = [rounds[0].change - samples(15_000), rounds.at(-1).until];
+  const elsewhere = [jumps.filter(([at]) => at >= begins && at < ends).length - shared, (ends - begins) / RATE - inside];
+  const words = `${good.length} of ${rounds.length} times the microphone came back, and a second tap heard ${steps.length} times the same as the recording, out of step by ${steps.length ? `${Math.max(...steps)} ms at most (${steps.join(", ")})` : "nothing that was said"}; ${spoken.length} short words, ${missing.length} of them missing; the stream was opened anew ${anew} times; the microphone had ${lost.length} holes after its return${lost.length ? ` (${lost.slice(0, 12).map(({ long }) => `${ms(long)} ms`).join(", ")})` : ""}; its card itself stood still ${shared} times in these ${Math.round(inside)} s, and ${elsewhere[0]} times in the other ${Math.round(elsewhere[1])} s${failures.length ? `. The recording: ${failures.join(" · ")}` : ""}`;
+  if (anew || lost.length || missing.length || steps.some((one) => one >= 200) || failures.length) return failed(words);
+  if (shared >= 3 && shared / inside > (2 * Math.max(1, elsewhere[0])) / elsewhere[1]) return failed(`the card stands still when a second tap opens: ${words}`);
+  // Without a second tap beside it nothing is shown.
+  return steps.length >= 20 && spoken.length >= 60 ? passed(words) : unmeasured(words);
+}
+
+/** Stop was pressed `at` ms after the first of two stops of the sound service had begun, the second one 4 s long. What the recording's own script says counts. */
+export function pressedInside({ summary, stops, at, log }) {
+  if (!stops.length) return unmeasured("the sound service was never stopped");
+  if (!summary) return unmeasured("the recording's own script ended without a summary");
+  const words = `Stop was pressed ${(at / 1000).toFixed(1)} s after the first of the two stops began, and they were over after ${(stops[0].ms / 1000).toFixed(1)} s; the recording was sent ${summary.uploadedAfterSeconds ?? "never"} s after it, ${summary.declaredSeconds ?? "?"} s long of ${summary.recordedSeconds ?? "?"} s. The app's log: ${log.length ? log.join(" / ") : "no line about a new tap"}`;
+  if (summary.failures.length) return failed(`${summary.failures.join(" · ")}: ${words}`);
+  return at > 400 && at < stops[0].ms ? passed(words) : unmeasured(`Stop was not pressed while the sound stood still: ${words}`);
+}
+
+/** As loud as somebody who speaks (src-tauri/src/audio/health.rs, HEARD_LEVEL), and how many more zeros make a side one in pieces. */
+const HEARD = 0.002 * 32_768;
+const PIECES = 0.25;
+const hasVoice = (one, other) => one.loud && one.zeros < other.zeros + PIECES;
+const letter = (mic, system) => { const [ours, theirs] = [hasVoice(mic, system), hasVoice(system, mic)]; return ours && theirs ? "a" : ours ? "m" : theirs ? "s" : "."; };
+/**
+ * Both sides of a recording that hear the same voice, a letter for each tenth of a second: "a" both have it, "m" only the microphone,
+ * "s" only the computer's sound, "." nobody speaks. A side in pieces, as a broken tap gives it, does not have it.
+ */
+export function bothSides(mic, system) {
+  const long = RATE / 10;
+  const letters = [];
+  for (let at = 0; at + long <= Math.min(mic.length, system.length); at += long) {
+    letters.push(letter(...[mic, system].map((side) => {
+      let [sum, zeros] = [0, 0];
+      for (let i = at; i < at + long; i++) { sum += side[i] ** 2; if (Math.abs(side[i]) <= 1) zeros += 1; }
+      return { loud: Math.sqrt(sum / long) >= HEARD, zeros: zeros / long };
+    })));
+  }
+  return letters.join("");
+}
+/** The same from a quarter of a second of TapLook (tap-mac.swift), which counts the silent frames of both. */
+export const besideSays = ({ frames, silent, micSilent }) => letter(...[micSilent, silent].map((none) => ({ loud: none < frames * 0.9, zeros: none / frames })));
+
+/** The times in which only `who` has the voice, for three tenths of a second or more: `{ at, long }` in seconds. */
+function alongside(letters, who) {
+  return [...letters.matchAll(new RegExp(`${who}[${who}.]*${who}`, "g"))].filter(([one]) => one.replaceAll(".", "").length >= 3).map((one) => ({ at: one.index / 10, long: one[0].length / 10 }));
+}
+/**
+ * A recording of `minutes` in which both sides hear the same voice (`letters`, from `bothSides`): what one of them has not. A side that
+ * is away for longer than the app may need to bring it back is a failure. `beside`: what a second program with a tap of its own had, as
+ * `{ jumps: [[second, ms]], heard: [[second, letter]] }`: was there a stop of the sound, and would a second tap have heard the voice?
+ */
+export function oneSided(letters, { minutes, beside = null }) {
+  const seconds = letters.length / 10;
+  if (seconds < minutes * 60 * 0.95) return unmeasured(`only ${Math.round(seconds)} s of both files were compared`);
+  if (letters.replace(/[^a]/g, "").length < letters.length / 10) return unmeasured("both sides hardly ever had the same voice");
+  const how = ({ at, long: lasts }) => {
+    const place = `${(at / 60).toFixed(1)} min: ${lasts.toFixed(1)} s`;
+    if (!beside) return place;
+    const stop = beside.jumps.filter(([second]) => second > at - 3 && second < at + 1).at(-1);
+    const heard = beside.heard.filter(([second, one]) => second > at + 0.5 && second < at + lasts && one !== ".");
+    const tap = heard.length ? `a second tap had the voice ${heard.filter(([, one]) => one === "a" || one === "s").length} of ${heard.length} times` : "nobody listened beside it then";
+    return `${place} (${stop ? `the sound had jumped by ${stop[1]} ms` : "WITHOUT a stop of the sound"}; ${tap})`;
+  };
+  const sides = [["the other side", "m"], ["the microphone", "s"]].map(([name, who]) => ({ name, holes: alongside(letters, who) }));
+  const words = `${Math.round(seconds)} s of both files compared: ${sides.map(({ name, holes: some }) => (some.length
+    ? `${name} was missing ${some.length} times, together ${some.reduce((sum, one) => sum + one.long, 0).toFixed(1)} s, at ${some.slice(0, 20).map(how).join("; ")}${some.length > 20 ? " and later" : ""}`
+    : `${name} was never missing`)).join("; ")}${beside ? `; beside it the sound jumped ${beside.jumps.length} times` : ""}`;
+  return sides.some(({ holes: some }) => some.some((one) => one.long * 1000 > BACK_MS)) ? failed(words) : passed(words);
+}
+
 /** Two results of one run: the worse one counts, and both say theirs. */
 export function worse(...all) {
   const result = ["FAILED", "not measured", "passed"].find((what) => all.some((one) => one.result === what));
@@ -768,12 +878,14 @@ export function heldSound(sides, { from, seconds }, log) {
  * script found (soak-*.mjs, .ps1), `seen` the app's windows every few seconds, `done` what was done and when it was over.
  * `expected`: whether that script had to say so because of it, so it is no failure here.
  */
-export function call({ summary, seen, done, startedAt, endedAt }, { words, expected = null, needs = [] }) {
+export function call({ summary, seen, done, startedAt, endedAt }, { words, expected = null, needs = [], window = true }) {
   if (!summary) return unmeasured("the recording's own script ended without a summary");
   const missing = needs.filter((what) => !done.some((one) => one.what === what));
   if (missing.length) return unmeasured(`it was not done: ${missing.join(", ")}`);
   const wrong = summary.failures.filter((words) => !expected?.(words));
   if (wrong.length) return failed(wrong.join(" · "));
+  // The app that people have today has no such window.
+  if (!window) return passed(`${words}; this app has no call window`);
   // The window may take its time to come. From then on it has to stand until the recording ends.
   const during = seen.filter(({ at }) => at >= startedAt + 20_000 && at <= endedAt - 5_000);
   if (!during.length) return unmeasured("nobody looked at the windows");
