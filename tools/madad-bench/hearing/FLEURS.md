@@ -72,3 +72,16 @@ every second time in one breath. Two files for each call, one for each side, on 
 - Numbers are not spread evenly: the Urdu calls were made first and have most of the Urdu ones. The calls `sides` 01 to 04 have none at all, and 00 only English ones: they say
   something about words and letters, nothing about numbers. In Arabic every second sentence has a number, as long as there are some.
 - While one side speaks, the other one is completely silent. A real line never is.
+
+**Finished recordings: which engine comes first for Arabic** (Hassam's order of 28 December, 01:06). Written on 28 December before Groq or Soniox had heard one of these calls as a
+finished recording. Read before: Whisper on our own Mac and AssemblyAI's Universal-2 on the read sentences, and both models of AssemblyAI on the computer voice.
+
+- Each engine is asked as our server asks it for a finished recording: Groq (`finished.py whisper`), AssemblyAI (`assemblyai-2`, what the server takes for Arabic, and `assemblyai-3.7`
+  beside it) and Soniox (`soniox_file.py ask soniox-file`). No list of names, one side in one file, no speakers told apart.
+- Two columns that are never added up: the 200 read Arabic sentences (women from Egypt, written Arabic), and the 16 calls of the computer voice in Gulf Arabic with English words
+  (`ar-en`, the second set of the bench). Neither of them is a person from the Gulf who talks. That stands beside every number.
+- An engine takes Groq's place only when the counting program says SWITCH in both columns, by the first rules: 10 of 100 wrong words fewer, not more wrong or lost facts, and no chance.
+- When several do: the one with fewer wrong words in both columns. When each wins one column, or when they are less than 10 of 100 apart: fewer wrong facts, then the lower price.
+- When the columns do not say the same, it is not decided, and the page says so. Then Groq stays first.
+- What our server does behind Whisper (WhisperGuards takes out invented text, a second question when an answer looks broken) is not in the test. So Groq may be a little better in the app.
+- Urdu and English in the same way, with the read sentences alone, and only to see: nobody ordered a change there.
