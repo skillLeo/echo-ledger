@@ -16,7 +16,7 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::{Act, Is, Stance, Use, Wish};
+use crate::look::{Act, Is, Looked, Stance, Use, Wish};
 use crate::value;
 use crate::words::{self, List};
 
@@ -331,7 +331,8 @@ pub(crate) fn wishes(known: &Known, at: usize, only_asked: &'static str) -> Vec<
     let before: Vec<&Seen> = known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(READ_WITHIN).collect();
     let asked = |theirs: &Seen, fact: usize| match theirs.answer() {
         Some(answer) => theirs.kept_quiet.contains(&only_asked) && answer.facts.iter().any(|pointed| pointed.fact == fact && pointed.when == Use::Now && matches!(pointed.is, Is::Total | Is::Unit)),
-        None => theirs.is_asked(&theirs.places[fact], false) || theirs.holds_a_question(),
+        // While its answer is on its way, a word of asking is enough: "make it 4,000 for me" has no question mark.
+        None => theirs.is_asked(&theirs.places[fact], false) || theirs.holds_a_question() || (matches!(theirs.look, Looked::Waiting | Looked::Slow) && theirs.holds(List::AsksFor)),
     };
     let of_line = |theirs: &Seen| -> Vec<Wish> {
         let wanted = theirs.numbers().filter(|(fact, _)| !theirs.places[*fact].is_empty() && asked(theirs, *fact));

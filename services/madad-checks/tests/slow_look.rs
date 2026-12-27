@@ -305,6 +305,28 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
     }
 }
 
+/// They wish without a question mark, and nobody has read that line yet when our user answers. What the number is stands in the question about
+/// his line all the same, and whichever answer comes first, the card comes with the second one.
+#[test]
+fn our_yes_finds_a_wish_that_nobody_has_read_yet() {
+    for ours_first in [true, false] {
+        let mut checks = open_call();
+        let (first, _) = slow(&mut checks, "them-1", 1_000, "The website, make it 4,000 riyals for me.");
+        let second = asked(checks.line(&line("me-1", 3_000, "I can never refuse you anything, you know that.")).0);
+        let mut wish = website("offer");
+        wish["facts"][0]["stance"] = json!("wish");
+        let mut yes = answer("accept", &[]);
+        yes["yes_to"] = json!(["w1"]);
+        let mut both = [(&first, wish), (&second, yes)];
+        if ours_first {
+            both.reverse();
+        }
+        let [(one, its), (other, others)] = both;
+        assert_eq!(cards(&sent(checks.look(one, Look::new(its)))), [""; 0], "ours first: {ours_first}");
+        assert_eq!(cards(&sent(checks.look(other, Look::new(others)))), ["card card-them-1-1"], "ours first: {ours_first}");
+    }
+}
+
 /// A card that is open stays open when somebody says something about it, late answer or not.
 #[test]
 fn an_open_card_stays_when_our_side_answers_before_the_model() {
