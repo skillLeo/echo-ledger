@@ -1451,14 +1451,8 @@ async fn a_not_whose_words_stand_two_times_in_the_line_stays_a_question() {
                 let asked: Vec<&Value> = facts.iter().filter(|fact| fact["readings"].as_array().unwrap().len() > 1).collect();
                 assert!(!asked.is_empty(), "{one} / {two}: {line}");
                 for fact in asked {
-                    let ears: Vec<u64> = fact["readings"].as_array().unwrap().iter().map(|reading| reading["ears"].as_u64().unwrap()).collect();
-                    assert_eq!(fact["state"], "ask", "{one} / {two}: {fact}");
-                    if one == right {
-                        assert_eq!(ears, [1, 1], "{one} / {two}: {fact}");
-                    } else {
-                        // Where ear 1 wrote them is known, so the judge may be asked about that place, and here it says the wrong ones too.
-                        assert!(ears[0] <= 1 + u64::from(judge.is_some()), "{one} / {two}: {fact}");
-                    }
+                    let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+                    assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{one} / {two}: {fact}");
                 }
             }
         }
@@ -1512,6 +1506,32 @@ async fn an_older_text_of_ear_2_does_not_say_which_not_is_asked() {
         assert!(!line["facts"].as_array().unwrap().iter().any(is_wrong), "{early} / {late}: {line}");
         // Nobody votes on the one whose place is not sure.
         assert!(line["facts"].as_array().unwrap().iter().any(|fact| fact["state"] == "ask"), "{early} / {late}: {line}");
+    }
+}
+
+/// Ear 1 lost a "not", and it is repaired before the slow engine answers. What that one says is about the same place, and never about the same
+/// words further on in the line.
+#[tokio::test(start_paused = true)]
+async fn a_repaired_not_is_not_put_on_the_same_words_further_on() {
+    for (said, one) in [
+        ("نوافق ما ندفع العقد وندفع كامل.", "نوافق وندفع العقد وندفع كامل."),
+        ("السعر ثابت ما نرسل العقد ونرسل الصور.", "السعر ثابت ونرسل العقد ونرسل الصور."),
+    ] {
+        let not = if said.contains("ندفع") { "ما ندفع" } else { "ما نرسل" };
+        for late in [700, 1_400, 2_500] {
+            let relay = relay();
+            relay.stage.does_first("mai-2.5", &[says(late, said), says(700, said)]);
+            relay.stage.does("groq-whisper", says(250, said));
+            for engine in ["scribe-v3", "gpt-transcribe"] {
+                relay.stage.does(engine, says(900, said));
+            }
+            relay.stage.judge_says(400, Says::Reading(not));
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, "ar", "").await;
+            app.pass(20_000).await;
+            let line = app.now_shown();
+            assert_eq!((line["shown"]["text"].as_str().unwrap().matches(not).count(), &line["state"]), (1, &json!("clear")), "{late}: {line}");
+        }
     }
 }
 

@@ -714,6 +714,11 @@ impl Keeper {
             self.counts.late += 1;
             return;
         }
+        // A fact of the line is about these words already. Repaired, it has other words now, and the same ones may stand further on.
+        if line.facts.iter().any(|other| other.in_heard.zip(fact.in_heard).is_some_and(|(known, new)| overlap(known, new))) {
+            self.counts.unreadable += 1;
+            return;
+        }
         let wanted = fact.state;
         let place = fact.in_heard.and_then(|place| in_shown(line, place));
         let Some(mut fact) = place.and_then(|in_shown| mend(Fact { in_shown, ..fact }, None, line, &line.shown.text, &self.lang_of(line))) else {
