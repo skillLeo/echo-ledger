@@ -102,7 +102,7 @@ if ($file !== null || ($asked['model'] ?? false)) {
     foreach ($kinds as $kind) {
         ['timeout_ms' => $time, 'most_asks' => $asks, 'most_cents' => $cents] = $steps->usual($kind);
         foreach ($steps->row($kind)['models'] as $model) {
-            $engines->set($model, true, $time, $user->id);
+            $engines->set($model, true, min($time, 6_000), $user->id); // the row of a model has a shorter end than a reading after a call
         }
         $steps->set($kind, true, $time, $asks, $cents, $user->id, in_array($kind, AiSteps::FAST, true));
     }
