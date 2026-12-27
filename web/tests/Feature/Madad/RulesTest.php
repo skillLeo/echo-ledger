@@ -293,3 +293,30 @@ it('says of a rule that no call can break that Madad will stay silent about it, 
     expect(array_column(rulesCall($w, 'GET')->json('data'), 'watched'))->toBe([false, true])
         ->and(array_column(packAsk($call->id, $w['client']->id)->assertOk()->json('private.rules'), 'id'))->toBe([$heard]);
 });
+
+it('tells the relay that there is a rule no code can compare, and nothing of the rule', function (string $text, string $op, string $kind) {
+    assistRelaySetUp();
+    packDoor();
+    $w = rulesFile();
+    $call = CaptureSession::factory()->open()->create(['user_id' => $w['user']->id, 'workspace_id' => $w['client']->workspace_id, 'client_id' => $w['client']->id]);
+    $pack = fn () => packAsk($call->id, $w['client']->id)->assertOk()->json();
+    rulesCall($w, 'POST', '', ['text' => 'At least 4,500 SAR', 'op' => 'at_least', 'kind' => 'price'])->assertCreated();
+    $without = $pack();
+    expect($without)->not->toHaveKey('silent_rule')->and($without['private']['rules'])->toHaveCount(1);
+
+    $id = rulesCall($w, 'POST', '', ['text' => $text, 'op' => $op, 'kind' => $kind])->assertCreated()->assertJsonPath('data.watched', false)->json('data.id');
+    // The flag is all that is new: not its words, its kind, its id or how many there are.
+    $with = $pack();
+    expect($with['silent_rule'])->toBeTrue()
+        ->and(Arr::except($with, ['silent_rule', 'version', 'made_at']))->toEqual(Arr::except($without, ['version', 'made_at']))
+        ->and(json_encode($with, JSON_UNESCAPED_UNICODE))->not->toContain($text)->not->toContain($id);
+
+    rulesCall($w, 'DELETE', "/{$id}")->assertNoContent();
+    expect($pack())->not->toHaveKey('silent_rule');
+})->with([
+    'two days' => ['Never on Friday or Saturday', 'never', 'date'],
+    'a short name' => ['never sat', 'never', 'date'],
+    'Urdu in Latin letters' => ['kabhi jume ko nahi', 'never', 'date'],
+    'Arabic' => ['ليس الجمعة أو السبت', 'never', 'date'],
+    'no day at all' => ['Never like last time', 'never', 'other'],
+]);

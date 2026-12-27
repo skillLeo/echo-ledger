@@ -13,6 +13,7 @@ import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { answersOf, looksOf, readCall, TEST_CALL } from './call.mjs';
 import { wayOf } from './checks.mjs';
+import { keepsHeard } from './machine.mjs';
 import { seenOf, seenTable } from './seen.mjs';
 import { keysIn, modelsIn, read, start, stop, whoSpeaks } from './stand.mjs';
 import { companiesOf } from './way-out.mjs';
@@ -33,12 +34,25 @@ const listen = (port = 0) => new Promise((ready, failed) => {
   const server = createServer((socket) => socket.end());
   server.once('error', failed).listen(port, '127.0.0.1', () => ready(server));
 });
-async function freePorts() {
-  const both = await Promise.all([listen(), listen()]);
-  const [server, relay] = both.map((one) => one.address().port);
-  await Promise.all(both.map((one) => new Promise((closed) => one.close(closed))));
-  return { server, relay };
+/**
+ * Two ports where nobody listens. They are below those that a system gives to who asks for any (from 32768 on Linux, from 49152
+ * on a Mac): one of those can be another program's before the pretended server of a test has come to it.
+ */
+let port = 20_000 + (process.pid % 10_000);
+async function freePort() {
+  for (;;) {
+    port += 1;
+    const one = await listen(port).catch(() => null);
+    if (one === null) continue;
+    await new Promise((closed) => one.close(closed));
+    return port;
+  }
 }
+const freePorts = async () => ({ server: await freePort(), relay: await freePort() });
+
+test('the ports of these tests are none that the system gives to somebody else meanwhile', async () => {
+  for (const port of Object.values(await freePorts())) assert.ok(port > 1_024 && port < 32_768, `${port}`);
+});
 
 /** Programs that do what `php` and the relay do as far as `start` looks: they answer on their port, and end when they are told. */
 function pretendPrograms({ broken = false, silent = false } = {}) {
@@ -291,8 +305,19 @@ test('AssemblyAI hears the voices of a computer first and Groq behind it, and no
   const { ears, has_password, may_hear, row } = madeOf(now);
   assert.deepEqual([ears, has_password, may_hear, now.sign_in], [['assemblyai-sync', 'groq-whisper'], false, '1', undefined]);
   for (const language of ['ar', '"ar+en"', 'ur', 'en', 'other']) assert.ok(row.includes(`\n${language} = ["assemblyai-sync", "groq-whisper"]\n`), row);
-  assert.match(readFileSync(join(now.place, 'relay.toml'), 'utf8'), /\[ears\.engines\."assemblyai-sync"\]\npatience_ms = 900\n/);
+  // Once, with or without the quotes: the relay does not start with the same row twice.
+  assert.deepEqual(readFileSync(join(now.place, 'relay.toml'), 'utf8').match(/^\[ears\.engines\."?assemblyai-sync"?\]\n.*$/gm)?.map((own) => own.split('\n')[1]), ['patience_ms = 900']);
   assert.deepEqual((await stop({ folder })).left, []);
+});
+
+test('what the second ear wrote is kept only of an invented call, never where a person may speak', () => {
+  const one = { company: 'assemblyai', said: 'words' };
+  for (const [stands, kept] of [[undefined, true], [{ speaks: 'computer' }, true], [{ speaks: 'person' }, false], [{ speaks: undefined }, false], [{}, false], [{ speaks: 'somebody' }, false]]) {
+    const folder = newFolder();
+    keepsHeard(folder, stands)?.(one);
+    assert.deepEqual(readdirSync(folder), kept ? ['ear2.jsonl'] : [], JSON.stringify(stands));
+    if (kept) assert.deepEqual(JSON.parse(readFileSync(join(folder, 'ear2.jsonl'), 'utf8')), one);
+  }
 });
 
 test('a person is heard by AssemblyAI only with the word for it, and without it all is as before', async () => {
@@ -406,7 +431,7 @@ function messagesOf(change = (rows) => rows) {
     add(end_ms + 1_000, 'line.settled', { line: line(n, { facts }) });
     if (n === 8) {
       add(end_ms + 1_010, 'check.card', { card: { id: 'card-1', check: 1, level: 'amber', title_key: 'check.price_changed', topic: { id: 'website' }, vars: { agreed: { value: 5000 }, now: { value: 4000 } }, proof: [{ kind: 'call', quote: call.file.agreed.quote, at: '2026-12-01T10:14:32+03:00' }], why: { line_id: 'l-8' } } });
-      add(end_ms + 1_020, 'say.text', { id: 'say-1', purpose: 'reply', text: lineOf(8).say.speak, card_id: 'card-1' });
+      add(end_ms + 1_020, 'say.text', { id: 'say-1', purpose: 'reply', text: lineOf(8).sees.card.ready_made, card_id: 'card-1' });
     }
     if (n === 18) add(end_ms + 1_010, 'agreed.changed', { state: 'draft', items: [{ topic: { id: 'mobile-app' }, deal: { value: { value: 2000, unit: 'SAR' } } }, { topic: { id: 'website' }, deal: { value: { value: 5000, unit: 'SAR' } } }] });
     if (n === 10) add(end_ms + 1_010, 'check.gone', { card_id: 'card-1', reason: 'answered' });
@@ -442,8 +467,8 @@ test('each thing that does not come, or comes wrong, is said', () => {
     [without(({ type }) => type === 'agreed.changed'), /the deal/], [agreed((item) => ({ ...item, deal: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: 4000, unit: 'SAR' } } })), /the deal/], [agreed((item) => ({ ...item, offer: { value: { value: { day: 1, month: 12 } } } })), /the deal/],
     [without(card), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, vars: { agreed: { value: 4000 }, now: { value: 5000 } } } })), /amber card/],
     [only(card, ({ card: one }) => ({ card: { ...one, level: 'red' } })), /amber card/], [only(card, ({ card: one }) => ({ card: { ...one, proof: [] } })), /its proof/],
-    [without(({ type }) => type === 'say.text'), /sentence to say/], [without(({ type }) => type === 'say.text'), /a model wrote it/],
-    [only(({ type }) => type === 'say.text', (data) => ({ ...data, text: lineOf(8).sees.card.ready_made })), /a model wrote it/],
+    [without(({ type }) => type === 'say.text'), /sentence to say/], [without(({ type }) => type === 'say.text'), /our own ready sentence/],
+    [only(({ type }) => type === 'say.text', (data) => ({ ...data, text: lineOf(8).say.speak })), /our own ready sentence/],
     [without(({ type, data }) => type === 'check.gone' && data.card_id === 'card-1'), /stays away/],
     [(rows) => [...rows, { ...rows.find(card), at_ms: 90_000 }], /stays away/],
     [strange(6), /no card$/], [strange(15), /no card$/], [strange(14), /nobody asked for/],

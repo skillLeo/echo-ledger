@@ -635,8 +635,10 @@ fn a_late_translation_of_the_line_before_and_the_same_words_again_are_told_each_
     let next = json!({"text": "طيب", "start_ms": 900, "end_ms": 1_000, "is_final": false, "translation_status": "original"});
     lines.take_at(&reply(&[token("تمام.", 0, 400, "original"), end(), next.clone()]), 1_000);
     let events = lines.take_at(&reply(&[english("Fine."), next.clone()]), 1_100);
-    assert_eq!((translations(&events), again(&events)), (vec![(1, "Fine.".into(), true)], vec!["طيب".to_string()]));
+    assert_eq!((translations(&events), again(&events)), (vec![], vec!["طيب".to_string()]), "whose it is, is not sure yet");
     assert_eq!(lines.take_at(&reply(&[next]), 1_200), []);
+    let events = lines.take_at(&reply(&[token("طيب.", 900, 1_000, "original"), english("Good."), end()]), 1_300);
+    assert_eq!(translations(&events), [(1, "Fine.".into(), true), (2, "Good.".into(), true)]);
 }
 
 #[test]
@@ -661,14 +663,14 @@ fn soniox_s_odd_fields_are_not_known_and_never_stop_a_line() {
 }
 
 #[test]
-fn a_translation_that_comes_after_its_line_ended_is_that_line_s_also_while_the_next_one_speaks() {
+fn a_translation_that_comes_while_the_next_line_speaks_goes_to_its_own_line_once_that_is_sure() {
     let mut lines = SonioxLines::new(true);
     let mut events = lines.take_at(&reply(&[token("نقدر", 0, 300, "original"), token(" ندفع.", 300, 700, "original"), english("We can"), end()]), 700);
     assert_eq!(translations(&events), [(1, "We can".into(), false)], "the rest of it is awaited");
     events.extend(lines.take_at(&reply(&[token("متى", 900, 1_100, "original")]), 1_100));
     events.extend(lines.take_at(&reply(&[english(" pay."), token(" يكون", 1_100, 1_300, "original")]), 1_300));
-    assert_eq!(translations(&events), [(1, "We can pay.".into(), true)]);
-    // It is whole: what comes now is the next line's.
+    assert_eq!(translations(&events), [(1, "We can".into(), false)], "it could be the beginning of the next one's as well");
+    // As many translations as lines: now each gets its own.
     events.extend(lines.take_at(&reply(&[english("When"), token(" جاهز؟", 1_300, 1_600, "original"), english(" is it ready?"), end()]), 1_600));
     assert_eq!(translations(&events), [(1, "We can pay.".into(), true), (2, "When is it ready?".into(), true)]);
     assert!(heard(&events).iter().filter(|line| line.n == 2 && !line.closed && line.words.len() < 3).all(|line| line.translation.as_ref().unwrap().words.is_empty()));
@@ -689,23 +691,99 @@ fn a_line_of_two_sentences_waits_for_the_translation_of_both() {
     let mut events = lines.take_at(&reply(&said), 1_300);
     events.extend(lines.take_at(&reply(&[token("متى", 1_500, 1_800, "original")]), 1_800));
     events.extend(lines.take_at(&reply(&[english("We can pay first."), english(" Okay?")]), 2_000));
-    assert_eq!(translations(&events), [(1, "We can pay first. Okay?".into(), true)], "the first sentence alone is not all of it");
+    assert_eq!(translations(&events), [(1, String::new(), false)]);
+    events.extend(lines.take_at(&reply(&[token(" يكون؟", 1_800, 2_000, "original"), english(" When is it?"), end()]), 2_100));
+    assert_eq!(translations(&events), [(1, "We can pay first. Okay?".into(), true), (2, "When is it?".into(), true)], "the first sentence alone is not all of it");
     // One sentence made of two: whole by its length.
     events.extend(lines.take_at(&reply(&[token(" نبدأ.", 1_800, 2_100, "original"), token(" بكرة؟", 2_200, 2_500, "original"), end(), english("When do we begin, tomorrow?")]), 2_500));
-    assert_eq!(translations(&events)[1], (2, "When do we begin, tomorrow?".into(), true));
+    assert_eq!(translations(&events)[2], (3, "When do we begin, tomorrow?".into(), true));
 }
 
 #[test]
 fn a_line_that_never_gets_its_translation_does_not_take_the_next_line_s() {
+    // What comes could be the late one of the line before: nobody gets it, also not when both are over.
     let mut lines = SonioxLines::new(true);
     let mut events = lines.take_at(&reply(&[token("آه.", 0, 400, "original"), end()]), 400);
     events.extend(lines.take_at(&reply(&[token("متى", 3_600, 3_900, "original"), token(" يكون", 3_900, 4_100, "original"), english("When")]), 4_100));
-    assert_eq!(translations(&events), [(1, String::new(), true)], "nothing came for it in three seconds");
-    let now = heard(&events);
-    assert_eq!(now.last().unwrap().translation.as_ref().unwrap().text, "When");
+    events.extend(lines.take_at(&reply(&[token(" جاهز؟", 4_100, 4_400, "original"), english(" is it ready?"), end()]), 4_400));
+    assert_eq!(translations(&events), [(1, String::new(), false), (2, String::new(), false)]);
+    // Then nothing is said for six seconds, and nothing is waited for any longer: the next line has its own again, as it speaks.
+    events.extend(lines.take_at(&reply(&[token("نبدأ", 10_400, 10_600, "original"), english("We begin")]), 10_600));
+    assert_eq!(translations(&events), [(1, String::new(), true), (2, String::new(), true)]);
+    assert_eq!(heard(&events).last().unwrap().translation.as_ref().unwrap().text, "We begin");
+    events.extend(lines.take_at(&reply(&[token(" غداً.", 10_600, 10_900, "original"), english(" tomorrow."), end()]), 10_900));
+    assert_eq!(translations(&events)[2], (3, "We begin tomorrow.".into(), true));
     // A line that is in the reader's language already waits for nothing.
-    let events = lines.take_at(&reply(&[token(" جاهز؟", 4_100, 4_400, "original"), english(" is it ready?"), end(), token("Okay.", 5_000, 5_200, "none"), end()]), 5_200);
-    assert_eq!(translations(&events), [(2, "When is it ready?".into(), true), (3, String::new(), true)]);
+    let events = lines.take_at(&reply(&[token("Okay.", 11_000, 11_200, "none"), end(), token("متى؟", 11_300, 11_500, "original"), english("When?"), end()]), 11_500);
+    assert_eq!(translations(&events), [(4, String::new(), true), (5, "When?".into(), true)]);
+}
+
+/// Two lines that follow each other, and what came of their translations, one row for each way.
+#[test]
+fn a_translation_is_never_under_a_line_that_it_may_not_belong_to() {
+    let (pay, when, oh) = (["نقدر", " ندفع."], ["متى يكون", " جاهز؟"], ["آه", "."]);
+    // (what is said first, what came of it by its end, how long until the next line, what comes while that one speaks and with
+    // its end and half a second later, and what both lines have then)
+    type Row = (&'static str, [&'static str; 2], &'static [&'static str], u64, [&'static [&'static str]; 3], [&'static str; 2]);
+    let rows: [Row; 11] = [
+        ("each in time", pay, &["We can", " pay."], 200, [&["When is"], &[" it ready?"], &[]], ["We can pay.", "When is it ready?"]),
+        ("the rest of the first a little late", pay, &["We can"], 200, [&[" pay."], &["When is it", " ready?"], &[]], ["We can pay.", "When is it ready?"]),
+        ("both late", pay, &[], 200, [&[], &["We can", " pay."], &["When is it", " ready?"]], ["We can pay.", "When is it ready?"]),
+        ("the first more than three seconds late", pay, &[], 3_200, [&["We can pay."], &["When is it ready?"], &[]], ["We can pay.", "When is it ready?"]),
+        ("the second never", pay, &[], 3_200, [&["We can pay."], &[], &[]], ["", ""]),
+        ("the first left out, the next at once", oh, &[], 200, [&["When is"], &[" it ready?"], &[]], ["", ""]),
+        ("the first left out, the next in two sentences", oh, &[], 200, [&["When is it?"], &[" Is it ready?"], &[]], ["", ""]),
+        ("the first without its mark, the next at once", pay, &["We can pay"], 200, [&["When is"], &[" it ready?"], &[]], ["We can pay", ""]),
+        ("broken off without a mark, the rest a little late", ["نقدر ندفع", " الباقي"], &["We"], 200, [&[" can pay the rest"], &["When is it ready?"], &[]], ["We", ""]),
+        ("three translations for two lines", pay, &[], 200, [&["We can pay."], &["When is it"], &[" ready?", " Tell me."]], ["", ""]),
+        ("a number and a title are no end", pay, &["We can"], 200, [&[" pay Mr", ".", " Lee", " 3", ".", "5", "."], &["When is it ready?"], &[]], ["We can pay Mr. Lee 3.5.", "When is it ready?"]),
+    ];
+    for (name, first, by_its_end, wait, comes, wanted) in rows {
+        let mut lines = SonioxLines::new(true);
+        let translated = |pieces: &[&str]| pieces.iter().map(|piece| english(piece)).collect::<Vec<_>>();
+        let said = [vec![token(first[0], 0, 300, "original"), token(first[1], 300, 700, "original")], translated(by_its_end), vec![end()]].concat();
+        let mut events = lines.take_at(&reply(&said), 700);
+        let next = 700 + wait;
+        events.extend(lines.take_at(&reply(&[vec![token(when[0], next, next + 200, "original")], translated(comes[0])].concat()), next + 200));
+        // Nothing that is not sure is seen meanwhile either.
+        if by_its_end != ["We can", " pay."] {
+            assert!(heard(&events).iter().filter(|line| line.n == 2).all(|line| line.translation.as_ref().unwrap().words.is_empty()), "{name}");
+            assert_eq!(translations(&events), [(1, by_its_end.concat(), false)], "{name}");
+        }
+        events.extend(lines.take_at(&reply(&[vec![token(when[1], next + 200, next + 500, "original")], translated(comes[1]), vec![end()]].concat()), next + 500));
+        events.extend(lines.take_at(&reply(&translated(comes[2])), next + 1_000));
+        let told: Vec<_> = translations(&events).into_iter().map(|(_, text, _)| text).collect();
+        assert_eq!(told, wanted, "{name}");
+    }
+}
+
+#[test]
+fn what_comes_after_the_unsure_lines_have_theirs_is_the_last_one_s_until_somebody_speaks() {
+    let mut lines = SonioxLines::new(true);
+    let mut events = lines.take_at(&reply(&[token("نقدر ندفع.", 0, 700, "original"), end(), token("متى؟", 900, 1_100, "original"), end()]), 1_100);
+    events.extend(lines.take_at(&reply(&[english("We can pay."), english(" When?")]), 1_500));
+    events.extend(lines.take_at(&reply(&[english(" Tell me.")]), 1_600));
+    events.extend(lines.take_at(&reply(&[token("نبدأ.", 1_700, 1_900, "original"), english("We begin."), end()]), 1_900));
+    assert_eq!(translations(&events), [(1, "We can pay.".into(), true), (2, "When? Tell me.".into(), true), (3, "We begin.".into(), true)]);
+}
+
+/// Lines that follow each other for an hour without a pause, while the engine leaves one out: nothing is kept for all of them,
+/// and with the first pause everything is as before.
+#[test]
+fn a_talk_without_a_pause_keeps_only_a_few_unsure_lines() {
+    let mut lines = SonioxLines::new(true);
+    lines.take_at(&reply(&[token("آه.", 0, 400, "original"), end()]), 400);
+    let mut events = Vec::new();
+    let mut at = 1_000;
+    for _ in 0..1_000 {
+        events = lines.take_at(&reply(&[token("متى يكون جاهز؟", at, at + 900, "original"), english("When is it ready?"), end()]), at + 900);
+        at += 3_600;
+    }
+    assert_eq!(translations(&events).last().unwrap().1, "", "whose it is, nobody knows any more");
+    assert_eq!(format!("{lines:?}").matches("0 unsure").count(), 1, "{lines:?}");
+    at += 6_000;
+    let events = lines.take_at(&reply(&[token("متى يكون جاهز؟", at, at + 900, "original"), english("When is it ready?"), end()]), at + 900);
+    assert_eq!(translations(&events).last().unwrap(), &(1_002, "When is it ready?".into(), true));
 }
 
 #[test]

@@ -51,6 +51,21 @@ class V2WordsTest {
         for (key in named) assertEquals(key, elsewhere.first(), ur[key])
     }
 
+    /** While the AI answers nothing for now, every place says the server's own sentence, in the website's Urdu. */
+    @Test
+    fun thePausedSentencesAreTheServersAndTheWebsitesUrdu() {
+        val en = strings("values")
+        val ur = strings("values-ur")
+        val server = File("../../web/app/Services/Usage/AiRest.php").readText()
+        for (key in listOf("v2_vm_ai_paused", "v2_vm_views_paused", "v2_assist_error_paused", "ca_err_paused", "ca_pr_paused")) {
+            val english = en.getValue(key)
+            assertTrue("$key: $english", server.contains("'$english'"))
+            assertEquals(key, urduElsewhere(english).distinct(), listOf(ur.getValue(key)))
+        }
+        assertTrue(com.echoledger.mobile.core.Problems.AI_PAUSED in VmMessages.known)
+        assertTrue(com.echoledger.mobile.core.Problems.VIEWS_PAUSED in VmMessages.known)
+    }
+
     /** JazzCash next to bank transfer (API 2.0.0-bw): the Pay screen's new words are the website's and the computer's Urdu. */
     @Test
     fun jazzCashPayWordsAreTheSameUrduAsTheWebsiteAndTheComputer() {

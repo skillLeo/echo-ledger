@@ -477,7 +477,7 @@ it('trusts a count that shows nothing only where it stands for its own level', f
     ];
 });
 
-it('reads a real letter of LibreOffice, with a logo, a page number, a dark head of a table and lists, and lets nothing in it wait', function () {
+it('reads a real letter of LibreOffice, with a logo, a page number, a dark head of a table and lists, and lets only the prices wait that the head of their column explains', function () {
     $letter = (string) base64_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/madad/office/libreoffice-letter.docx.base64'), true);
 
     $lines = DocumentLines::ofWord(WordText::read($letter));
@@ -486,8 +486,9 @@ it('reads a real letter of LibreOffice, with a logo, a page number, a dark head 
         ['Offer for the shop', []],
         ['The website is 5,000 riyals and the app is 3,000 riyals.', [5000, 3000]],
         ['Service | Price in riyals | Ready', []],
-        ['Service: Website | Price in riyals: 5,000 | Ready: 15 January 2027', [5000, '15-1']],
-        ['Service: Logo | Price in riyals: 750 | Ready: 1 February 2027', [750, '1-2']],
+        // The two prices wait: only the head says that they are riyals, and "Delivery time in days | 14" could stand under it too.
+        ['Service: Website | Price in riyals: 5,000 | Ready: 15 January 2027', ['15-1']],
+        ['Service: Logo | Price in riyals: 750 | Ready: 1 February 2027', ['1-2']],
         ['Delivery takes 30 days', [30]],
         ['Half is paid first: 2,500 riyals', [2500]],
     ]);

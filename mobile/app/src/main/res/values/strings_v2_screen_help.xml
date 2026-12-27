@@ -40,6 +40,7 @@
     <string name="sh_code_unavailable">Screen help isn\'t available yet.</string>
     <string name="sh_code_http">Screen help can\'t look at your screen on this connection.</string>
     <string name="sh_code_declined">Screen help couldn\'t help with this one.</string>
+    <string name="sh_code_paused">Screen help is paused for now. Your recording and captions go on.</string>
     <string name="sh_code_other">Screen help couldn\'t answer. Try again.</string>
     <plurals name="sh_looks_left">
         <item quantity="one">%1$d screen look left</item>

@@ -302,7 +302,9 @@ describe('AssemblyAI submission', function () {
 
         runFinalJob($transcript);
 
-        expect($transcript->refresh()->provider_job_id)->toBe('job_eu');
+        // `eu_` in front: which server has the job stays with it (AssemblyAiEuropeTest).
+        expect($transcript->refresh()->provider_job_id)->toBe('eu_job_eu');
+        Http::assertNotSent(fn (HttpRequest $request): bool => str_contains($request->url(), 'api.assemblyai.com'));
     });
 });
 

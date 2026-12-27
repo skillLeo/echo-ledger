@@ -45,6 +45,7 @@ mod limits;
 pub mod lines;
 pub mod money;
 mod must_stop;
+mod named;
 pub mod numbers;
 pub mod pause;
 mod piece;

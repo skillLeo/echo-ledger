@@ -81,6 +81,8 @@ export const CODES: Readonly<Record<string, WordKey>> = {
   screen_help_unavailable: "look.unavailable",
   bad_message: "look.unavailable",
   provider_not_configured: "look.unavailable",
+  // The AI answers nothing for now (docs/API_ASSIST.md 1.10.12).
+  turned_off: "look.paused",
   screen_http_unavailable: "look.connection",
   rate_limited: "look.busy",
   model_declined: "look.declined",

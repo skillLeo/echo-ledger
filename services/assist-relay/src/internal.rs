@@ -43,6 +43,7 @@ pub const SUGGESTIONS_PATH: &str = "/api/internal/assist/suggestions";
 pub const FACTS_PATH: &str = "/api/internal/assist/facts";
 pub const SUMMARY_PATH: &str = "/api/internal/assist/summary";
 pub const UNCHARGED_PATH: &str = "/api/internal/assist/uncharged";
+pub const REFUSED_PATH: &str = "/api/internal/assist/refused";
 pub const CALL_KEYS_PATH: &str = "/api/internal/madad/call-keys";
 pub const ENGINE_KEYS_PATH: &str = "/api/internal/madad/engine-keys";
 pub const ENGINE_ROWS_PATH: &str = "/api/internal/madad/engines";
@@ -411,6 +412,8 @@ pub enum Report {
     Facts(FactsReport),
     Summary(SummaryReport),
     Uncharged(UnchargedTime),
+    /// `POST /api/internal/assist/refused`: the provider takes no request of our account for now (provider/rest.rs).
+    Refused(crate::provider::Refusal),
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -437,6 +440,7 @@ impl Report {
             Report::Facts(_) => FACTS_PATH,
             Report::Summary(_) => SUMMARY_PATH,
             Report::Uncharged(_) => UNCHARGED_PATH,
+            Report::Refused(_) => REFUSED_PATH,
         }
     }
 
@@ -447,6 +451,7 @@ impl Report {
             Report::Facts(_) => "facts",
             Report::Summary(_) => "summary",
             Report::Uncharged(_) => "uncharged",
+            Report::Refused(_) => "refused",
         }
     }
 
@@ -457,6 +462,7 @@ impl Report {
             Report::Facts(facts) => serde_json::to_vec(facts),
             Report::Summary(summary) => serde_json::to_vec(summary),
             Report::Uncharged(time) => serde_json::to_vec(time),
+            Report::Refused(why) => serde_json::to_vec(&serde_json::json!({"kind": why.as_str()})),
         }
         .unwrap_or_default()
     }

@@ -1,0 +1,621 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Madad\Checking;
+
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\User;
+use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Madad\Agreed\Body;
+use App\Services\Madad\Agreed\Draft\PageLines;
+use App\Services\Madad\Agreed\Draft\Problem;
+use App\Services\Madad\Agreed\Kind;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageFields;
+use App\Services\Madad\Agreed\PageMoney;
+use App\Services\Madad\Agreed\PageText;
+use App\Services\Madad\Agreed\Reason;
+use App\Services\Madad\Agreed\Refused;
+use App\Services\Madad\Agreed\State;
+use App\Services\Madad\Pack\Known;
+use App\Services\Madad\PageDrafts;
+use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Where;
+use App\Services\SettingsRepository;
+use App\Services\Titles\GenericTitles;
+use Closure;
+use Illuminate\Support\Carbon;
+
+/**
+ * "Check" of a page after a call: the lines that were made from it (PageDrafts), what its owner did with them (OwnerWork), and the
+ * page that comes out. Only a line without an open question goes on the page, a part of a price only with its price, and only what
+ * PageLines::body lets through: no quote, no minute, no private number, no question of ours. Nothing is sent from here.
+ *
+ * @phpstan-import-type Seen from PageDrafts
+ * @phpstan-import-type Draft from PageLines
+ * @phpstan-import-type Work from OwnerWork
+ * @phpstan-import-type Added from OwnerWork
+ * @phpstan-import-type OnLine from OwnerWork
+ * @phpstan-import-type Value from \App\Services\Madad\Agreed\Draft\Point
+ *
+ * @phpstan-type Checked array{id: string, group: string, who: string|null, topic: string|null, label: array<string, string>, text: array<string, string>, value: Value, note: array<string, string>, options: list<Value>, asked: list<string>, open: list<string>, start_ms: int|null, end_ms: int|null, quote: string, mark: string, out: bool, waits: bool, mine: bool, tag: bool, asks: string|null}
+ * @phpstan-type Question array{id: string, ask: string, options: list<Value>, n: int, of: int}
+ */
+final class CheckPage
+{
+    /** Questions of ours that no line of the call brings along. */
+    public const PERSON = 'person';
+
+    public const LOOK = 'look';
+
+    public const CHANGED = 'changed';
+
+    /** A line that no page may say as it is. No answer settles it: it gets other words, or it stays here. */
+    public const BROKEN = 'broken';
+
+    /** The order of a page, as PageLook has it: the questions come in the same one. */
+    public const ORDER = ['price_dates', 'tasks', 'open', 'not_included', 'terms'];
+
+    private const ADDED = 'added after the call';
+
+    private const MOST_ADDED = 20;
+
+    /** What a tap on an offered answer says; of the rest of the line nothing is settled by it. */
+    private const PICKS = [
+        'ask two readings of the amount' => ['money', 'unit', 'percent'],
+        'ask which money was meant' => ['money', 'unit'],
+        'ask two days are possible' => ['date', 'time'],
+        'ask a part of which price' => ['of'],
+        'ask two answers in the call' => ['money', 'unit', 'percent', 'of', 'date', 'time'],
+    ];
+
+    /** Questions that "Yes, that is right" answers. To the others it says nothing: there the owner says that the line is right as it stands. */
+    private const YES = ['ask they said about', 'ask they said maybe', 'ask the words are not sure', 'ask only one side said it', self::LOOK, self::CHANGED];
+
+    /** @var list<Checked>|null */
+    private ?array $lines = null;
+
+    private Page|Refused|false|null $page = false;
+
+    /**
+     * @param  Seen|null  $draft
+     * @param  Work  $work
+     */
+    private function __construct(
+        public readonly CaptureSession $call,
+        public readonly Client $file,
+        private readonly User $owner,
+        public readonly ?array $draft,
+        private array $work,
+    ) {}
+
+    /** The page of the call [$callId], for the person whose call it is and for nobody else. */
+    public static function of(string $callId, User $owner, int $workspaceId): ?self
+    {
+        $call = CaptureSession::acrossPeople()->whereKey($callId)->where(['user_id' => $owner->id, 'workspace_id' => $workspaceId])->first();
+        $file = $call === null ? null : app(ClientWorkspace::class)->projectOf($call);
+        if ($call === null || $file === null) {
+            return null;
+        }
+        $draft = app(PageDrafts::class)->of($call, $owner);
+
+        return new self($call, $file, $owner, $draft, $draft === null ? [] : OwnerWork::of($draft['id']));
+    }
+
+    /**
+     * The languages a new page is made in: the owner's own, and the other person's when it is known and another one.
+     *
+     * @return non-empty-list<string>
+     */
+    public static function languagesFor(CaptureSession $call, Client $file, string $ownerLanguage): array
+    {
+        $contact = $file->contacts()->whereNotNull('language')->when(! GenericTitles::namesNobody((string) $call->caller_name), static fn ($all) => $all->orderByRaw('case when name = ? then 0 else 1 end', [(string) $call->caller_name]))->orderBy('id')->value('language');
+        $other = strtolower(substr((string) ($contact ?? $file->language), 0, 2));
+
+        return array_values(array_unique([CheckWords::language($ownerLanguage), ...(in_array($other, Body::LANGUAGES, true) ? [$other] : [])]));
+    }
+
+    /**
+     * The owner wants the page. One that is ready only opens, also when the AI notes are off by now: nothing is read or paid again, and
+     * it keeps its languages. False: none can be made for this call.
+     */
+    public function want(string $ownerLanguage): bool
+    {
+        return ($this->draft['state'] ?? null) === 'ready'
+            || app(PageDrafts::class)->want($this->call, $this->owner, $this->draft['languages'] ?? self::languagesFor($this->call, $this->file, $ownerLanguage)) !== null;
+    }
+
+    // ---- What is there ------------------------------------------------------------------------------------------------
+
+    /** Whether there are lines to check: also of a page that did not get ready, when code could write some. */
+    public function hasLines(): bool
+    {
+        return ($this->draft['page']['lines'] ?? []) !== [] || ($this->work['added'] ?? []) !== [];
+    }
+
+    /** @return list<string> */
+    public function languages(): array
+    {
+        return $this->draft['languages'] ?? ['en'];
+    }
+
+    /**
+     * Every line, with what its owner did: those of the call in their order, then what was added.
+     *
+     * @return list<Checked>
+     */
+    public function lines(): array
+    {
+        if ($this->lines !== null) {
+            return $this->lines;
+        }
+        $body = $this->draft['page'] ?? ['lines' => [], 'now' => ['none', ''], 'changed' => []];
+        $extra = $body['now'][0] === self::LOOK ? [self::LOOK] : [];
+        $lines = [];
+        foreach ($body['lines'] as $line) {
+            $mark = self::mark($line);
+            $did = $this->work['lines'][$line['id']] ?? [];
+            // Another amount under the same id is another line: what was tapped for the old one says nothing about it.
+            $did = ($did['mark'] ?? '') === $mark ? $did : array_intersect_key($did, ['out' => 0]);
+            $asked = array_values(array_unique([...$line['asks'], ...(in_array($line['id'], $body['changed'], true) ? [self::CHANGED] : []), ...$extra]));
+            $lines[] = [...array_intersect_key($line, array_flip(['id', 'group', 'who', 'topic', 'label', 'text', 'value', 'note', 'options', 'start_ms', 'end_ms'])),
+                ...array_intersect_key($did, array_flip(['who', 'label', 'text', 'value'])), ...(isset($did['label']) || isset($did['text']) ? ['note' => []] : []),
+                'asked' => $asked, 'open' => array_values(array_diff($asked, $did['done'] ?? [])), 'quote' => $line['proof'][0][1], 'mark' => $mark,
+                'out' => $did['out'] ?? false, 'waits' => false, 'mine' => false, 'tag' => $did['new'] ?? false, 'asks' => null];
+        }
+        foreach ($this->work['added'] ?? [] as $line) {
+            $lines[] = ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'] ?? null, 'topic' => null, 'label' => $line['label'] ?? [], 'text' => $line['text'] ?? [], 'value' => $line['value'] ?? [], 'note' => [], 'options' => [],
+                'asked' => [], 'open' => [], 'start_ms' => null, 'end_ms' => null, 'quote' => '', 'mark' => '', 'out' => false, 'waits' => false, 'mine' => true, 'tag' => true, 'asks' => $line['asks'] ?? null];
+        }
+        // A draft can be older than a rule of the page. Such a line is asked about by itself, or it would hold all the others back.
+        foreach ($lines as &$line) {
+            if (self::isReady($line) && $this->tried($line) instanceof Refused) {
+                [$line['asked'], $line['open']] = [[...$line['asked'], self::BROKEN], [self::BROKEN]];
+            }
+        }
+        unset($line);
+        // Half of a price that is not on the page is half of nothing.
+        do {
+            $on = array_column(array_filter($lines, static fn (array $line): bool => self::isReady($line)), 'id');
+            $isDone = true;
+            foreach ($lines as &$line) {
+                if (self::isReady($line) && isset($line['value']['of']) && ! in_array($line['value']['of'], $on, true)) {
+                    [$line['waits'], $isDone] = [true, false];
+                }
+            }
+            unset($line);
+        } while (! $isDone);
+
+        return $this->lines = $lines;
+    }
+
+    /** @param  Checked  $line */
+    public static function isReady(array $line): bool
+    {
+        return ! $line['out'] && ! $line['waits'] && $line['open'] === [];
+    }
+
+    /** @return Checked */
+    public function line(string $id): array
+    {
+        return array_find($this->lines(), static fn (array $line): bool => $line['id'] === $id) ?? throw new CannotCheck('changed', status: 404);
+    }
+
+    /** @return Value the value of a line as it came from the call, whatever its owner did with it */
+    public function heard(string $id): array
+    {
+        return array_find($this->draft['page']['lines'] ?? [], static fn (array $line): bool => $line['id'] === $id)['value'] ?? [];
+    }
+
+    /**
+     * The one question that is open, and how far they are; null: nothing to ask.
+     *
+     * @return Question|null
+     */
+    public function question(): ?array
+    {
+        $all = $this->isPersonKnown() && ! isset($this->work['them']) ? [] : [[self::PERSON, '', ! $this->isPersonKnown()]];
+        $lines = array_filter($this->lines(), static fn (array $line): bool => ! $line['out']);
+        usort($lines, static fn (array $one, array $other): int => array_search($one['group'], self::ORDER, true) <=> array_search($other['group'], self::ORDER, true));
+        foreach ($lines as $line) {
+            foreach ($line['asked'] as $ask) {
+                $all[] = [$ask, $line['id'], in_array($ask, $line['open'], true)];
+            }
+        }
+        $open = array_values(array_filter($all, static fn (array $one): bool => $one[2]));
+        if ($open === []) {
+            return null;
+        }
+        [$ask, $id] = $open[0];
+
+        return ['id' => $id, 'ask' => $ask, 'options' => $id === '' ? [] : $this->options($this->line($id), $ask), 'n' => count($all) - count($open) + 1, 'of' => count($all)];
+    }
+
+    /**
+     * The answers to tap: only what this question is about, each once. What the owner said meanwhile counts here too: their currency
+     * for each amount, and between two answers their own as one more.
+     *
+     * @param  Checked  $line
+     * @return list<Value>
+     */
+    public function options(array $line, string $ask): array
+    {
+        $fields = array_flip(self::PICKS[$ask] ?? []);
+        $of = static fn (array $values): array => array_values(array_unique(array_filter(array_map(static fn (array $value): array => array_intersect_key($value, $fields), $values)), SORT_REGULAR));
+        [$own, $offers] = [$line['value'], self::inUnit($line['options'], $line['value']['unit'] ?? null)];
+        if ($ask === Problem::TwoAnswers->value && $offers !== []) {
+            $between = array_flip(self::others($offers));
+            $is = array_intersect_key($own, $between);
+            $offers = $is === [] || array_any($offers, static fn (array $offer): bool => array_intersect_key($offer, $between) == $is) ? $offers : [...$offers, $own];
+        }
+
+        return $of($offers) ?: ($ask === Problem::TwoDays->value && ! isset($own['date']) ? [] : $of([$own]));
+    }
+
+    /**
+     * Amounts that all have one currency, in the one of the line: another one there is what its owner said. Where the answers differ in
+     * it, or an amount cannot be written in it, they stay as they were.
+     *
+     * @param  list<Value>  $offers
+     * @return list<Value>
+     */
+    private static function inUnit(array $offers, ?string $unit): array
+    {
+        $units = array_values(array_unique(array_column($offers, 'unit')));
+        if ($unit === null || count($units) !== 1 || $units[0] === $unit) {
+            return $offers;
+        }
+        try {
+            return array_map(static fn (array $offer): array => isset($offer['money'], $offer['unit']) ? [...$offer, 'money' => PageMoney::toCoins(PageFields::amount($offer['money'], $offer['unit']), $unit), 'unit' => $unit] : $offer, $offers);
+        } catch (Refused) {
+            return $offers;
+        }
+    }
+
+    /**
+     * The fields in which some values are not the same. An amount is what is written: 5,000 is the same number in each currency.
+     *
+     * @param  list<Value>  $values
+     * @return list<string>
+     */
+    public static function others(array $values): array
+    {
+        $is = static fn (array $value, string $field): string => $field === 'money' && isset($value['money'], $value['unit']) ? PageFields::amount($value['money'], $value['unit']) : (string) ($value[$field] ?? '');
+
+        return array_values(array_filter(['money', 'unit', 'percent', 'of', 'date', 'time'], static fn (string $field): bool => count(array_unique(array_map(static fn (array $value): string => $is($value, $field), $values))) > 1));
+    }
+
+    /** @param  Value  $value */
+    public static function sign(array $value): string
+    {
+        ksort($value);
+
+        return substr(hash('sha256', (string) json_encode($value)), 0, 12);
+    }
+
+    public static function isYes(string $ask): bool
+    {
+        return in_array($ask, self::YES, true);
+    }
+
+    /** Lines that stay here when it is sent now, because something about them is open. */
+    public function waiting(): int
+    {
+        return count(array_filter($this->lines(), static fn (array $line): bool => ! $line['out'] && ! self::isReady($line)));
+    }
+
+    /**
+     * What Madad left out, for its owner only. A private number is named and never shown, and it has no way onto the page.
+     *
+     * @return list<array{id: string, words: string|null, start_ms: int, why: string}>
+     */
+    public function leftOut(): array
+    {
+        $in = array_column($this->work['added'] ?? [], 'from');
+        $rows = array_map(static fn (array $row): array => ['id' => 'r'.substr(hash('sha256', $row['ref'].'|'.$row['words'].'|'.$row['start_ms']), 0, 16),
+            'words' => $row['why'] === Problem::Private->value ? null : $row['words'], 'start_ms' => $row['start_ms'], 'why' => $row['why']], $this->draft['page']['left_out'] ?? []);
+
+        return array_values(array_filter($rows, static fn (array $row): bool => ! in_array($row['id'], $in, true)));
+    }
+
+    /** @return list<array{id: string, en: string, ar: string, ur: string}> what such calls often have and this one had not */
+    public function notSaid(): array
+    {
+        $over = [...array_column($this->work['added'] ?? [], 'from'), ...($this->work['left'] ?? [])];
+
+        return array_values(array_filter($this->draft['page']['not_said'] ?? [], static fn (array $one): bool => ! in_array('not_said:'.$one['id'], $over, true)));
+    }
+
+    /**
+     * One thing the same person promised in an earlier call and that nobody spoke of in this one. Only while nothing else is asked.
+     *
+     * @return array{id: string, names: array<string, string>, quote: string, at: Carbon|null, call: string, start_ms: int, checked: bool}|null `checked`: the owner has looked at it, else the screen says that nobody has
+     */
+    public function oldPoint(): ?array
+    {
+        if ($this->draft === null || $this->draft['page'] === null || $this->isSent()) {
+            return null;
+        }
+        $known = Known::of($this->file);
+        $over = [...array_column($this->work['added'] ?? [], 'from'), ...($this->work['left'] ?? [])];
+        $here = array_filter([...array_column($this->door()->heardIn($this->call->id)['facts'], 'topic_id'), ...array_column($this->lines(), 'topic')]);
+        foreach ($known->points()->promises() as $promise) {
+            $fact = $promise['said'][0];
+            $names = array_intersect_key($known->topics[$fact['topic_id']]['names'] ?? [], array_flip(Body::LANGUAGES));
+            if ($promise['shaken'] === 0 && $fact['said_by'] === 'them' && $fact['source']['recording_id'] !== $this->call->id && $names !== [] && ! in_array($fact['topic_id'], $here, true)
+                && $fact['happened_at'] !== null && $fact['happened_at']->lessThan($this->call->started_at) && ! in_array('promise:'.$fact['id'], $over, true) && $this->isSamePerson($fact['source']['recording_id'])) {
+                return ['id' => 'promise:'.$fact['id'], 'names' => $names, 'quote' => $fact['quote'], 'at' => $fact['happened_at'], 'call' => (string) $fact['source']['recording_id'], 'start_ms' => (int) $fact['source']['start_ms'], 'checked' => $fact['checked']];
+            }
+        }
+
+        return null;
+    }
+
+    // ---- Who ----------------------------------------------------------------------------------------------------------
+
+    /** @return list<string> who the other person can be */
+    public function people(): array
+    {
+        $name = self::named($this->call);
+        if ($name !== null && ! in_array($this->call->caller_source, ['window_title', 'calendar'], true)) {
+            return [$name];
+        }
+        // What stands in a window or a calendar can be a person, a meeting or an app: it counts when it is a contact of the file, else it is asked.
+        $contacts = $this->contacts();
+        $same = $name === null ? null : array_find($contacts, static fn (string $contact): bool => mb_strtolower($contact) === mb_strtolower($name));
+
+        return $same !== null ? [$same] : array_values(array_unique([...($contacts ?: [trim($this->file->name)]), ...array_filter([$name])]));
+    }
+
+    /** The name that a call itself carries, wherever it is from; null: none, or what apps write when they know none. */
+    private static function named(CaptureSession $call): ?string
+    {
+        return GenericTitles::namesNobody((string) $call->caller_name) ? null : trim((string) $call->caller_name);
+    }
+
+    /** @return list<string> */
+    private function contacts(): array
+    {
+        return array_values($this->file->contacts()->orderBy('id')->limit(6)->pluck('name')->map(trim(...))->filter()->all());
+    }
+
+    /** Whether an earlier call was with the person of this one. A file can have more people, and nobody reads what another one said. */
+    private function isSamePerson(?string $callId): bool
+    {
+        $call = $callId === null || ! $this->isPersonKnown() ? null : CaptureSession::acrossPeople()->whereKey($callId)->where(['user_id' => $this->owner->id, 'workspace_id' => $this->call->workspace_id])->first();
+        $contacts = $this->contacts();
+        // The only contact of the file stands for a call without any name; a call with another one, wherever it is from, was not theirs.
+        $was = $call === null ? null : self::named($call) ?? (count($contacts) === 1 ? $contacts[0] : null);
+
+        return $was !== null && mb_strtolower($was) === mb_strtolower($this->them());
+    }
+
+    public function them(): string
+    {
+        return $this->work['them'] ?? $this->people()[0] ?? '';
+    }
+
+    /** One name, and not that of a file: a firm said nothing in a call. */
+    private function isPersonKnown(): bool
+    {
+        return isset($this->work['them']) || (count($this->people()) === 1 && $this->people() !== [trim($this->file->name)]);
+    }
+
+    // ---- The page that comes out --------------------------------------------------------------------------------------
+
+    /** The page as it would be made now; null: no line is ready, or the rules of a page refuse it ([refused]). */
+    public function page(): ?Page
+    {
+        if ($this->page === false) {
+            $ready = array_values(array_filter($this->lines(), self::isReady(...)));
+            try {
+                $this->page = $ready === [] ? null : Page::draft($this->body($ready), 'me', ['them']);
+            } catch (Refused $refused) {
+                $this->page = $refused;
+            }
+        }
+
+        return $this->page instanceof Page ? $this->page : null;
+    }
+
+    public function refused(): ?Reason
+    {
+        $this->page();
+
+        return $this->page instanceof Refused ? $this->page->reason : null;
+    }
+
+    /**
+     * One line as it would stand on the page, with its question still open: for its owner only. Null when it has no value yet that
+     * a page could show.
+     *
+     * @param  Checked  $line
+     */
+    public function alone(array $line): ?Page
+    {
+        $page = $this->tried($line);
+
+        return $page instanceof Page ? $page : null;
+    }
+
+    /** @param  Checked  $line */
+    private function tried(array $line): Page|Refused
+    {
+        $line['value'] = isset($line['value']['of']) ? array_diff_key($line['value'], ['of' => 0]) : $line['value'];
+        try {
+            return Page::draft($this->body([$line]), 'me', ['them']);
+        } catch (Refused $refused) {
+            return $refused;
+        }
+    }
+
+    /**
+     * @param  list<Checked>  $lines
+     * @return array<string, mixed>
+     */
+    private function body(array $lines): array
+    {
+        $own = array_column($lines, null, 'id');
+        $points = array_map(static function (array $line) use ($own): array {
+            $is = $own[$line['id']];
+
+            return [...$line, ...($is['tag'] ? ['tag' => self::ADDED] : []), ...($is['asks'] === null ? [] : ['asks' => $is['asks']])];
+        }, PageLines::body(array_map(self::forPage(...), $lines), array_column($lines, 'id'))['points']);
+        $zone = app(SettingsRepository::class)->timezoneFor($this->owner);
+        $at = $this->call->started_at->copy()->setTimezone($zone);
+        $other = Where::of($this->file)['tz'] ?? null;
+        $name = fn (string $name): array => array_fill_keys($this->languages(), $name);
+
+        return ['call' => ['day' => $at->format('Y-m-d'), 'time' => $at->format('H:i'), 'zone' => $zone, ...(is_string($other) && $other !== $zone ? ['other_zone' => $other] : [])],
+            'people' => [['id' => 'me', 'name' => $name(trim($this->owner->name))], ['id' => 'them', 'name' => $name($this->them())]], 'points' => $points];
+    }
+
+    /**
+     * A line as PageLines takes it: what was asked about it, its quote and its minute are left behind here already.
+     *
+     * @param  Checked  $line
+     * @return Draft
+     */
+    private static function forPage(array $line): array
+    {
+        return ['id' => $line['id'], 'group' => $line['group'], 'who' => $line['who'], 'topic' => $line['topic'], 'label' => $line['label'], 'text' => $line['text'], 'value' => $line['value'], 'note' => $line['note'],
+            'asks' => [], 'options' => [], 'proof' => [['', '']], 'start_ms' => 0, 'end_ms' => 0, 'fact' => null];
+    }
+
+    /** The page that was made from this and is out. While one is, nothing changes here: "Send" says how it goes on. */
+    public function isSent(): bool
+    {
+        $state = isset($this->work['page']) ? $this->door()->page($this->work['page']['id'])?->state() : null;
+
+        return $state !== null && ($state->isOut() || $state->isAgreed());
+    }
+
+    public function pageId(): ?string
+    {
+        return $this->work['page']['id'] ?? null;
+    }
+
+    /** @return array{what: string, typed: array<string, string|array<string, string>>}|null what was typed and not saved yet */
+    public function half(): ?array
+    {
+        return $this->work['open'] ?? null;
+    }
+
+    /** @return array<string, Refused> the lines that no page may say as they are, by id */
+    private function broken(): array
+    {
+        $broken = [];
+        foreach ($this->lines() as $line) {
+            $tried = in_array(self::BROKEN, $line['open'], true) ? $this->tried($line) : null;
+            if ($tried instanceof Refused) {
+                $broken[$line['id']] = $tried;
+            }
+        }
+
+        return $broken;
+    }
+
+    // ---- One press ----------------------------------------------------------------------------------------------------
+
+    /**
+     * One press of the owner. It is saved when this returns; what it throws changed nothing.
+     *
+     * @param  array<string, mixed>  $typed
+     */
+    public function press(string $do, string $id, array $typed): void
+    {
+        $this->change(function (array $work) use ($do, $id, $typed): array {
+            [$was, $wasBroken] = [$this->refused(), $this->broken()];
+            $new = Press::of($this, $work, $do, $id, $typed);
+            $this->work = $new;
+            $this->again();
+            $now = $this->refused();
+            if ($now !== null && $now !== $was) {
+                throw CannotCheck::by(new Refused($now));
+            }
+            // New words that no page may say are not taken, and what was fine is not broken by a press.
+            foreach ($this->broken() as $broken => $refused) {
+                if ($broken === $id && $do === 'edit' || ! isset($wasBroken[$broken])) {
+                    throw CannotCheck::by($refused);
+                }
+            }
+            if (count($new['added'] ?? []) > self::MOST_ADDED) {
+                throw new CannotCheck('long');
+            }
+
+            return $new;
+        });
+    }
+
+    /**
+     * "Next: send": the page is made, for its owner alone, and nothing goes out. Pressed twice it is one page.
+     *
+     * @param  string  $seen  the fingerprint of the page that was shown: nothing goes on that was not
+     * @return string its id
+     */
+    public function next(string $seen): string
+    {
+        $this->change(function (array $work) use ($seen): array {
+            if (! $this->isPersonKnown()) {
+                throw new CannotCheck('who_is_it');
+            }
+            $page = $this->page() ?? throw ($this->refused() === null ? new CannotCheck('empty') : CannotCheck::by(new Refused($this->refused())));
+            if (! hash_equals($page->fingerprint(), $seen)) {
+                throw new CannotCheck('changed');
+            }
+            $made = $work['page'] ?? null;
+            $isThere = $made !== null && $made['seen'] === $seen && $this->door()->page($made['id'])?->state() === State::Draft;
+            $id = $isThere ? $made['id'] : $this->door()->addPage($page->body(), 'me', ['them'], Kind::Confirm, $this->call->id);
+
+            return $this->work = [...$work, 'page' => ['id' => $id, 'seen' => $seen]];
+        });
+
+        return (string) $this->pageId();
+    }
+
+    /** @param  Closure(Work): Work  $change */
+    private function change(Closure $change): void
+    {
+        if ($this->draft === null) {
+            throw new CannotCheck('not_now');
+        }
+        $before = $this->work;
+        try {
+            OwnerWork::change($this->draft['id'], function (array $work) use ($change): array {
+                $this->work = $work;
+                $this->again();
+                if ($this->isSent()) {
+                    throw new CannotCheck('is_sent');
+                }
+
+                return $change($work);
+            });
+        } catch (CannotCheck $no) {
+            $this->work = $before;
+            $this->again();
+            throw $no;
+        }
+    }
+
+    private function again(): void
+    {
+        [$this->lines, $this->page] = [null, false];
+    }
+
+    private function door(): ProjectFacts
+    {
+        return ProjectFacts::of($this->file->id, (int) $this->file->workspace_id, (int) $this->owner->id);
+    }
+
+    /**
+     * What a line said when somebody answered for it.
+     *
+     * @param  array<string, mixed>  $line
+     */
+    private static function mark(array $line): string
+    {
+        return substr(PageText::fingerprint(array_map(static fn (mixed $is): string => json_encode($is, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), [$line['group'], $line['who'], $line['label'], $line['text'], $line['value'], $line['options']])), 0, 16);
+    }
+}

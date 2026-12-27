@@ -19,10 +19,13 @@ require_once __DIR__.'/Support/fact_world.php';
 | that forgets one of them would bring one customer's facts into another customer's call.
 */
 
+/** The owner's own answer to a page, which reads their own rules too: beside a wish that breaks one, and before anything is sent. */
+const ONE_DOOR_ANSWER = 'app/Services/Madad/Answering/AnswerPage.php';
+
 /** The models and tables behind the door, and the files that may name them: the door, the models, what builds the tables. */
 const ONE_DOOR_BEHIND = '/\b(ClientTopic|ClientFact|ClientFactSource|ClientRule|ClientAgreement|ClientAgreementEvent|ClientSentences)\b|\bclient_(topics|topic_covers|facts|fact_sources|rules|agreements|agreement_events|sentences)\b/';
 const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php', 'app/Models/ClientFactSource.php', 'app/Models/ClientRule.php',
-    'app/Models/ClientAgreement.php', 'app/Models/ClientAgreementEvent.php', 'app/Models/ClientAgreementPaper.php', 'app/Models/ClientSentences.php',
+    'app/Models/ClientAgreement.php', 'app/Models/ClientAgreementCode.php', 'app/Models/ClientAgreementEvent.php', 'app/Models/ClientAgreementPaper.php', 'app/Models/ClientAgreementSignature.php', 'app/Models/ClientAgreementSigning.php', 'app/Models/ClientSentences.php',
     // A page after a call as its rows, for the door only (see ONE_DOOR_PAGE_ROWS).
     'app/Services/Madad/Agreed/PageRows.php', 'app/Services/Madad/FactProof.php', 'app/Services/Madad/OpenPoints.php', 'app/Services/Madad/ProjectFacts.php',
     // "Export my data": every row of the project's own maker at once, where the door gives one project's. Its test counts the rows.
@@ -30,7 +33,7 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
     'database/migrations/2027_03_01_000001_create_client_facts_tables.php', 'database/migrations/2027_03_09_000001_topics_keep_when_they_were_answered.php',
     'database/migrations/2027_03_10_000001_add_second_to_client_facts.php', 'database/migrations/2027_03_12_000001_a_long_call_remembers_its_part.php', 'database/migrations/2027_03_13_000001_create_client_sentences_table.php',
     'database/migrations/2027_03_14_000001_a_paper_remembers_its_pages.php', 'database/migrations/2027_03_16_000001_a_page_keeps_every_press.php',
-    'database/migrations/2027_03_17_000001_an_agreed_page_keeps_its_pdf.php'];
+    'database/migrations/2027_03_17_000001_an_agreed_page_keeps_its_pdf.php', 'database/migrations/2027_03_21_000001_an_agreement_keeps_its_signatures.php', 'database/migrations/2027_03_22_000001_a_signed_agreement_keeps_its_pdf.php'];
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
@@ -46,8 +49,14 @@ const ONE_DOOR_CALLERS = [
     'app/Models/CaptureSession.php',
     // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
     'app/Services/Deletions/DeletedKinds.php',
-    // Their own page after a call, and what they typed in place of a value.
-    'app/Services/Madad/AfterCall.php', 'app/Services/Madad/Correction.php',
+    // Their own page after a call.
+    'app/Services/Madad/AfterCall.php',
+    // The draft of a page after a call, which only its owner sees: made from the facts of their own call.
+    'app/Services/Madad/Agreed/Draft/PageMaker.php',
+    // "Check": its owner makes the page of what they looked at, and sees what was heard in their own call while it is prepared.
+    'app/Services/Madad/Checking/CheckPage.php', 'app/Services/Madad/Checking/HeardSoFar.php',
+    // What they typed in place of a value.
+    'app/Services/Madad/Correction.php',
     // Old calls as a source: their price, how far the reading is, and which voice is the person's.
     'app/Services/Madad/OldCalls.php',
     // Papers that wait for a yes to their price: what each costs and how far its reading is; no fact's words.
@@ -58,6 +67,8 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Pack/LikelyNames.php', 'app/Services/Madad/Pack/NameForms.php',
     // The sentences before a call: what they are made from, the check of each one, and the one question for them.
     'app/Services/Madad/Pack/SentenceCheck.php', 'app/Services/Madad/Pack/SentencePoint.php', 'app/Services/Madad/Pack/Sentences.php',
+    // The same draft: which of the call's people its owner is.
+    'app/Services/Madad/PageDrafts.php',
     // The PDF of a page that everybody said yes to: the page of the ids it was asked with, and no other row.
     'app/Services/Madad/Papers/AgreedPapers.php',
     // The person's own list of people, and the page of one of them.
@@ -69,10 +80,16 @@ const ONE_DOOR_CALLERS = [
     'app/Services/Madad/Rules.php',
     // "Send" of a page after a call: the asking person's own page, and who must say yes with the press that sends it.
     'app/Services/Madad/Sending/SendPage.php',
+    // An agreement to sign: the asking person's own confirmed page, the agreement made from it with their signature, and where its lines come from.
+    'app/Services/Madad/Signing/AgreementMaker.php', 'app/Services/Madad/Signing/LineTags.php', 'app/Services/Madad/Signing/OwnerSigns.php',
     // "Teach Madad": how far each call and file of the person's own project is read; no fact's words.
     'app/Services/Madad/Teach.php',
     // The question before a call which of two values is right.
     'app/Services/Madad/TwoValues.php',
+    // The bell of a page's owner: who answered it, and with what. No price and no word of theirs.
+    'app/Services/Madad/AgreementNotices.php',
+    // The owner's own answer to a page that they sent: that page, the presses on it, and the rules only they may see.
+    ONE_DOOR_ANSWER, 'app/Services/Madad/Answering/OwnRules.php',
 ];
 
 /**
@@ -81,14 +98,18 @@ const ONE_DOOR_CALLERS = [
  */
 const ONE_DOOR_PAGE = ['app/Services/Madad/AgreementLinks.php'];
 
-/** The same for a page after a call, behind the link of one person of it: `pageOnLink`, that page and one press on it. */
-const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php'];
+/**
+ * The same for a page after a call, behind the link of one person of it: `pageOnLink`, that page and one press on it. What this
+ * person said about it by voice asks it too, when the words are erased: with the ids of the link's own row, and only which changes
+ * of this person came from them.
+ */
+const ONE_DOOR_PAGE_AFTER = ['app/Services/Madad/PageLinks.php', 'app/Services/Madad/Voice/PageVoices.php'];
 
 /** Who may name the rows of these pages: the door, and the check of each night, which takes ids and no row. */
 const ONE_DOOR_PAGE_ROWS = ['app/Providers/MadadServiceProvider.php', 'app/Services/Madad/ProjectFacts.php'];
 
-/** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, and the check that throws a sentence away before anybody sees it. */
-const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
+/** Who may read the person's own rules through it: their screen "Your rules", the checks of their own call, the check that throws a sentence away before anybody sees it, and the draft of a page, which takes only their numbers and only to stop a line (PageDraftTest). */
+const ONE_DOOR_RULE_READERS = ['app/Services/Madad/Agreed/Draft/PageMaker.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Sentences.php', 'app/Services/Madad/ProjectFacts.php', 'app/Services/Madad/Rules.php'];
 
 /** @return array<string, string> path => code of everything the server runs or shows */
 function oneDoorCode(): array
@@ -130,19 +151,21 @@ function oneDoorAll(ProjectFacts $door): string
 it('lets nothing in the application name the tables or models behind the door', function () {
     $code = oneDoorCode();
     $named = oneDoorNamedIn($code, ONE_DOOR_BEHIND);
-    $allowed = ONE_DOOR_FILES;
+    [$allowed, $callers, $readers] = [ONE_DOOR_FILES, ONE_DOOR_CALLERS, [ONE_DOOR_ANSWER, ...ONE_DOOR_RULE_READERS]];
     sort($allowed);
+    sort($callers);
+    sort($readers);
 
     // Everything of the door but the one method of each public page. The comments of the page's classes name it too.
     $more = array_map(fn (string $text): string => str_replace(['use App\Services\Madad\ProjectFacts;', 'ProjectFacts::onPage(', 'ProjectFacts::pageOnLink(', 'door of a project (ProjectFacts)'], '', $text), $code);
 
     // The search finds what is there: every allowed file names them, and no other file does.
     expect($named)->toBe($allowed)
-        ->and(oneDoorNamedIn($more, '/\bProjectFacts\b/'))->toBe(ONE_DOOR_CALLERS)
+        ->and(oneDoorNamedIn($more, '/\bProjectFacts\b/'))->toBe($callers)
         ->and(oneDoorNamedIn($code, '/ProjectFacts::onPage\(/'))->toBe(ONE_DOOR_PAGE)
         ->and(oneDoorNamedIn($code, '/ProjectFacts::pageOnLink\(/'))->toBe(ONE_DOOR_PAGE_AFTER)
         ->and(oneDoorNamedIn($code, '/\bPageRows::/'))->toBe(ONE_DOOR_PAGE_ROWS)
-        ->and(oneDoorNamedIn($code, '/\bprivateRules\b/'))->toBe(ONE_DOOR_RULE_READERS);
+        ->and(oneDoorNamedIn($code, '/\bprivateRules\b/'))->toBe($readers);
 });
 
 it('opens only with the project, its workspace and its person together, in 500 tries with swapped ids', function () {

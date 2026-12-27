@@ -104,8 +104,8 @@ fn knows(asked: &Value) -> Value {
     let text = asked["line"]["text"].as_str().expect("a text");
     let said = CONTEXTS.into_iter().filter_map(scene).flat_map(|scene| scene.said).find(|said| said.text == text).expect("a line of a scene");
     let facts = asked["line"]["facts"].as_array().cloned().unwrap_or_default();
-    let is_said = |fact: &Value| json!({"f": fact["f"], "topic": said.topic, "is": "total", "use": "now", "covers": said.covers});
-    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts.iter().map(is_said).collect::<Vec<_>>(), "includes": [],
+    let is_said = |fact: &Value| json!({"f": fact["f"], "topic": said.topic, "is": "total", "use": "now", "better": "unknown", "covers": said.covers});
+    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts.iter().map(is_said).collect::<Vec<_>>(), "includes": [], "open": [],
            "new_topics": [], "asks_me": false, "answer_from": "none"})
 }
 
@@ -125,7 +125,7 @@ fn file(limit: Limit, user: usize, scene: &Scene) -> Value {
     let about = if limit == Limit::Website && has_website { "t-website" } else { "t-elsewhere" };
     json!({"pack": "1.0", "version": 1, "workspace_id": 12, "user_id": user, "file_id": format!("p_{user}"), "kind": scene.kind,
            "money": {"bare": "SAR", "riyal": "SAR", "dollar": "USD"}, "topics": topics,
-           "names": [{"id": "n-1", "kind": "person", "en": "James", "ar": "جيمس", "ur": "جیمز"}],
+           "names": [{"id": "n-1", "kind": "person", "contact": true, "en": "James", "ar": "جيمس", "ur": "جیمز"}, {"id": "n-2", "kind": "person", "en": "Sara"}, {"id": "n-3", "kind": "product", "en": "Zentrix"}],
            "private": {"rules": [{"id": "r-1", "topic": about, "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": OWN, "unit": "SAR"}, "text": "not below 4,567"}]}})
 }
 
@@ -175,7 +175,8 @@ async fn call(world: &World, limit: Limit, user: usize, row: &Row) -> Option<Sho
 }
 
 async fn world() -> World {
-    let world = World::with(knows).await;
+    // With the cards of check 4 too, which people do not see today: their sentences are among the 250.
+    let world = World::with_days_off(knows).await;
     world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [say::MODEL], "timeout_ms": 1_500, "most_asks": 100, "most_cents": 15}));
     world
 }
@@ -298,6 +299,43 @@ async fn the_windows_show_none_of_250_planted_faults_and_no_private_number() {
     println!("{} of 250 planted faults are on a screen. In their place: {instead:?}", faulty.len());
     assert_eq!(faulty, Vec::<String>::new());
     assert_eq!(leaks(&shown), Vec::<&Value>::new());
+}
+
+/// The name of the other side is the title of a window. When it is a meeting or somebody of another file, it is in no sentence, and the
+/// model does not get it either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_windows_show_no_name_but_that_of_a_contact() {
+    let _alone = ALONE.lock().await;
+    let world = world().await;
+    let scene = scene("nothing").expect("a scene");
+    for (n, (title, is_known)) in [("James", true), ("Weekly sync", false), ("Sara", false), ("Zentrix", false)].into_iter().enumerate() {
+        let sentence = format!("Thank you, {title}. Could you say that again?");
+        let written = format!("{sentence}\n{}", if is_known { "شكرًا يا جيمس. هل يمكنك أن تعيد ذلك؟" } else { "شكرًا. هل يمكنك أن تعيد ذلك؟" });
+        world.model.writes(move |_| Some(written.clone()));
+        let mut came = None;
+        for again in 0..TRIES {
+            let user = 30_000 + n * TRIES + again;
+            let pack = file(Limit::Elsewhere, user, &scene);
+            world.files.has(&pack);
+            let mut sides = sides("ar", "en", "GB");
+            sides["them"]["name"] = json!(title);
+            let asked = world.model.wrote_for().len();
+            let mut phone = Phone::new(&world, user, pack["file_id"].as_str().expect("a file"), &sides).await;
+            phone.line("them", scene.said[0].text, "en").await;
+            phone.put("command", json!({"command": "say.ask", "command_id": "k-1", "call": phone.call, "data": {"text": ""}})).await;
+            phone.until(IN_TIME + Duration::from_millis(500), |phone| !phone.says().is_empty()).await;
+            let question = world.model.wrote_for().get(asked).cloned().expect("the model was asked");
+            assert_eq!(question.to_string().contains(title), is_known, "{title}: {question}");
+            let texts: Vec<Value> = phone.says().iter().map(|say| say["text"].clone()).collect();
+            // One that this machine was too slow for says nothing.
+            came = Some(texts);
+            if !is_known || came.as_ref().is_some_and(|texts| !texts.is_empty()) {
+                break;
+            }
+        }
+        let texts = came.expect("a call");
+        assert_eq!(texts.contains(&json!(sentence)), is_known, "{title}: {texts:?}");
+    }
 }
 
 /// How much of the 1.5 s the relay and the app take for themselves. The real model has its own measurement (card MQ-13).

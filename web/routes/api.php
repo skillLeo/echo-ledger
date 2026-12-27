@@ -491,4 +491,6 @@ Route::middleware(['throttle:assist-relay', VerifyAssistRelay::class])->prefix('
     Route::post('summary', [InternalAssistController::class, 'summary'])->name('api.internal.assist.summary');
     // Since V23-15: seconds lost to our own failures, which the month's time leaves out.
     Route::post('uncharged', [InternalAssistController::class, 'uncharged'])->name('api.internal.assist.uncharged');
+    // The AI company takes no request of our account (AiRest), as the relay heard it.
+    Route::post('refused', [InternalAssistController::class, 'refused'])->name('api.internal.assist.refused');
 });

@@ -69,7 +69,7 @@ final class Page
      */
     public static function draft(array $body, string $owner, array $others, Kind $kind = Kind::Confirm): self
     {
-        $body = Body::checked($body);
+        $body = Body::checked($body, isAgreement: $kind === Kind::Agreement);
         $others = array_values(array_unique($others));
         if ($others === [] || in_array($owner, $others, true) || array_diff([$owner, ...$others], Body::people($body)) !== []) {
             throw new Refused(Reason::WhoAnswers);
@@ -223,6 +223,19 @@ final class Page
     }
 
     /**
+     * The press number [$n] with what was said in it, also one to an earlier version: what the owner answered, and what it was an
+     * answer to. Null when there is none with this number; Refused when it is not the one that was saved. It only reads.
+     *
+     * @return Event|null
+     */
+    public function said(int $n): ?array
+    {
+        $event = $this->events[$n - 1] ?? null;
+
+        return isset($event['shut']) ? $this->opening($event) : $event;
+    }
+
+    /**
      * What stands there for the owner: this version and every answer to it. Their own answer sends it back, so nobody accepts
      * a price that was changed while they looked at another one.
      */
@@ -347,9 +360,17 @@ final class Page
         return $this->nextVersion($body, $at, 'changed by owner');
     }
 
+    /** Whether it went out once, in this version or in one before. */
+    public function wasSent(): bool
+    {
+        return $this->last(['sent']) !== null;
+    }
+
     public function takeBack(int $at): State
     {
-        $this->mustBeOut();
+        // An agreement that its owner signed and did not send: a wrong one must not have to go out before it can be taken back.
+        $isOnlySigned = $this->state() === State::Draft && $this->last(['signed'], $this->owner) !== null;
+        $isOnlySigned || $this->mustBeOut();
 
         return $this->add($this->owner, 'page taken back', $at);
     }

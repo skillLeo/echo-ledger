@@ -26,6 +26,7 @@ use App\Mail\SecurityChangeMail;
 use App\Mail\ServerHealthFixedMail;
 use App\Mail\ServerHealthMail;
 use App\Mail\ShareReceivedMail;
+use App\Mail\SignCodeMail;
 use App\Mail\SpendAlertMail;
 use App\Mail\StaffNoticeMail;
 use App\Mail\StorageAddonMail;
@@ -77,6 +78,7 @@ function mailLayoutEvery(string $language): array
         PlanChangeMovedMail::class => new PlanChangeMovedMail('Pro', 'Business', 'Feb 1, 2027', 'Mar 1, 2027', "$u/app"),
         PlanChangeRefundMail::class => new PlanChangeRefundMail('Nida', 'nida@example.test', 'Pro', 'EL-76CQYG', 'Rs 2,999', "$u/admin/customers/1"),
         PageAfterCallMail::class => new PageAfterCallMail($language, 'Khalid', 'khalid@example.test', 'Hello, this is Khalid.', "$u/m/a/1", '1', 0),
+        SignCodeMail::class => new SignCodeMail($language, '123456'),
         AgreementAnsweredMail::class => new AgreementAnsweredMail("$u/app/clients/1"),
         RequestReceivedMail::class => new RequestReceivedMail('Ahmed', 3, true, true, 'Acme', 'Here are the papers.', "$u/app/clients/1"),
         ResetPasswordMail::class => new ResetPasswordMail("$u/reset"),

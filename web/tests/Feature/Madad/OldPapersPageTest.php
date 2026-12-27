@@ -39,10 +39,10 @@ it('names the price of each file on its button, reads it after one press, and sa
     yesPaper($this->w, 'The old offer', 12);
     yesRun();
     $page = ($this->page)();
-    expect(yesWords($page->html()))->toContain('Read these files too?')->toContain('Read 2 files for $0.69')->toContain('The contract 11 pages · $0.33 Read for $0.33')->toContain('The old offer 12 pages · $0.36 Read for $0.36')
+    expect(yesWords($page->html()))->toContain('Read these files too?')->toContain('Read 2 files for $2.05')->toContain('The contract 11 pages · $1.00 Read for $1.00')->toContain('The old offer 12 pages · $1.05 Read for $1.05')
         ->and($page->html())->not->toContain('wire:poll');
 
-    $page->call('read', [$one->id], 0.33);
+    $page->call('read', [$one->id], 1.0);
     expect(yesWords($page->html()))->toContain('Reading 1 file. You can leave this page.')->not->toContain('The contract')->toContain('The old offer')->not->toContain('Read 2 files')->and($page->html())->toContain('wire:poll');
     yesRun();
     expect(yesWords($page->call('$refresh')->html()))->not->toContain('Reading 1 file')->toContain('The old offer')->and(paperState($one)['state'])->toBe('read')->and($page->html())->not->toContain('wire:poll');
@@ -61,13 +61,13 @@ it('sends with each button exactly what it names', function () {
     }, $presses);
     $both = [$one->id, $two->id];
     sort($both);
-    expect($sent)->toHaveCount(3)->toContain([...$both, 0.69])->toContain([$one->id, 0.33])->toContain([$two->id, 0.36]);
+    expect($sent)->toHaveCount(3)->toContain([...$both, 2.05])->toContain([$one->id, 1.0])->toContain([$two->id, 1.05]);
 });
 
 it('says at the end how many are read, and nothing to somebody who opens the page later', function () {
     $one = yesPaper($this->w, 'One', 11);
     yesRun();
-    $page = ($this->page)()->call('read', [$one->id], 0.33);
+    $page = ($this->page)()->call('read', [$one->id], 1.0);
     yesRun();
     expect(yesWords($page->call('$refresh')->html()))->toContain('1 file is read.')->and(yesWords(($this->page)()->html()))->toBe('');
 });
@@ -77,7 +77,7 @@ it('counts older files first, and shows their price without another press', func
     $page = ($this->page)();
     expect(yesWords($page->html()))->toContain('Counting the pages of 1 file. This costs nothing.')->and($page->html())->toContain('wire:poll');
     yesRun();
-    expect(yesWords($page->call('$refresh')->html()))->toContain('From last month 2 pages · $0.06 Read for $0.06')->not->toContain('Counting');
+    expect(yesWords($page->call('$refresh')->html()))->toContain('From last month 2 pages · $0.25 Read for $0.25')->not->toContain('Counting');
 });
 
 it('is quiet for a new short file that is read by itself, and looks again for a long one', function () {
@@ -91,7 +91,7 @@ it('is quiet for a new short file that is read by itself, and looks again for a 
     $page = ($this->page)();
     expect(yesWords($page->html()))->toBe('');
     yesRun();
-    expect(yesWords($page->call('$refresh')->html()))->toContain('Long 11 pages · $0.33');
+    expect(yesWords($page->call('$refresh')->html()))->toContain('Long 11 pages · $1.00');
 });
 
 it('says that the price changed or that the file went, and reads nothing', function () {
@@ -99,9 +99,9 @@ it('says that the price changed or that the file went, and reads nothing', funct
     yesRun();
     $page = ($this->page)();
     ClientFactSource::query()->where('client_file_id', $one->id)->update(['pages' => 20]);
-    expect(yesWords($page->call('read', [$one->id], 0.33)->html()))->toContain('The price changed, so nothing was read.')->toContain('Read for $0.60');
+    expect(yesWords($page->call('read', [$one->id], 1.0)->html()))->toContain('The price changed, so nothing was read.')->toContain('Read for $1.60');
     app(ClientWorkspace::class)->deleteFile($two);
-    expect(yesWords($page->call('read', [$two->id], 0.36)->html()))->toContain('This file is no longer in this project, so nothing was read.')->not->toContain('12 pages');
+    expect(yesWords($page->call('read', [$two->id], 1.05)->html()))->toContain('This file is no longer in this project, so nothing was read.')->not->toContain('12 pages');
     yesRun();
     expect($this->model->asked)->toBe([]);
 });
@@ -110,8 +110,8 @@ it('has no button for what the credits do not pay, and says why', function () {
     yesPaper($this->w, 'One', 11);
     yesPaper($this->w, 'Two', 12);
     yesRun();
-    app(SettingsRepository::class)->set('client_ai.monthly_usd', 0.35);
-    expect(yesWords(($this->page)()->html()))->toContain('Read for $0.33')->not->toContain('Read for $0.36')->not->toContain('Read 2 files')->toContain('You have $0.35 of AI credits left this month. That is not enough for every file here.');
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 1.02);
+    expect(yesWords(($this->page)()->html()))->toContain('Read for $1.00')->not->toContain('Read for $1.05')->not->toContain('Read 2 files')->toContain('You have $1.02 of AI credits left this month. That is not enough for every file here.');
     $this->w['client']->update(['ai_notes' => false]);
     expect(yesWords(($this->page)()->html()))->toContain('One 11 pages')->not->toContain('Read for')->toContain('AI notes are off for this project. Turn them on to read its files.');
 });
@@ -129,7 +129,7 @@ it('stands over the files of the project, in Urdu too', function () {
     Livewire::test(ViewClient::class, ['record' => $this->w['client']->id])->set('tab', 'files')->assertSeeLivewire(OldPapers::class);
     app()->setLocale('ur');
     $words = yesWords(($this->page)()->html());
-    expect($words)->toContain('$0.33 میں پڑھیں')->and(str_replace('Madad', '', $words))->not->toMatch('/[a-z]{4,}/');
+    expect($words)->toContain('$1.00 میں پڑھیں')->and(str_replace('Madad', '', $words))->not->toMatch('/[a-z]{4,}/');
 });
 
 it('is there for nobody else, and never while Madad is shut', function (Closure $but) {
@@ -138,7 +138,7 @@ it('is there for nobody else, and never while Madad is shut', function (Closure 
     $page = ($this->page)();
     $but($this->w);
     Livewire::test(OldPapers::class, ['clientId' => $this->w['client']->id])->assertNotFound();
-    $page->call('read', [$one->id], 0.33)->assertNotFound();
+    $page->call('read', [$one->id], 1.0)->assertNotFound();
     expect(ClientFactSource::query()->withoutGlobalScopes()->sole()->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => 'long']);
 })->with([
     'shut' => [fn () => config(['madad.open' => false])],

@@ -163,6 +163,7 @@ final class Book
         $u = $d['units'];
         $w = $d['when'];
         $m = $d['meaning'];
+        $perhaps = $d['perhaps_another'];
         $notIn = $d['not_in'];
         $true = static fn (array $list): array => array_fill_keys(array_map('strval', $list), true);
         $this->otherWords = $true($d['other_words'][$lang] ?? []);
@@ -276,7 +277,25 @@ final class Book
             'per_not_before' => $folded($w['per_after_amount']['not_before']),
             'per_not_after_word' => $folded($w['per_not']['after']),
             'per_not_before_word' => $folded($w['per_not']['before']),
+            // words that an engine writes in the same way for two things
+            'perhaps_to' => $folded($perhaps['to']),
+            // the first word of "كل ما", "whenever", and the others that end in ما and hold no "not"
+            'not_skip_ma' => $folded(array_map(static fn (string $x): string => explode(' ', $x)[0], array_values(array_filter($m['negation_skip']['ar'], static fn (string $x): bool => preg_match('/^\S+ ما$/u', $x) === 1)))),
+            'perhaps_after' => $folded($perhaps['after']),
+            'perhaps_not' => $folded($perhaps['not']),
+            'perhaps_most' => $folded($perhaps['most']),
+            'perhaps_nor' => $folded($perhaps['nor']),
+            'perhaps_coming' => $folded($perhaps['coming']),
+            'perhaps_wale' => $folded($perhaps['wale']),
+            'perhaps_works' => $folded($perhaps['works']),
+            'perhaps_fourth' => $folded($perhaps['fourth']),
+            'perhaps_half' => $folded($perhaps['half']),
+            'perhaps_past' => $folded($perhaps['past']),
+            'perhaps_may' => $folded($perhaps['may']),
+            'perhaps_minutes' => $folded($perhaps['minutes']),
+            'perhaps_delay' => array_fill_keys($perhaps['delay'], true), // exactly as it is written
             'one_unit_after' => $folded($w['one_unit_after'][$lang] ?? []),
+            'never_one' => $folded($w['never_one'][$lang] ?? []),
             'total_always' => $folded($w['kal_total']['always']),
             'total_before_number' => $folded($w['kal_total']['before_number']),
             'event_after' => $folded($w['event_near']['after']),

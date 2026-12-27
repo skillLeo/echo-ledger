@@ -13,6 +13,8 @@ public class Typist : Form {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     readonly TextBox field = new TextBox { Multiline = true, Dock = DockStyle.Fill, MaxLength = 0, Font = new Font("Consolas", 14) };
     readonly List<long> times = new List<long>(); readonly List<string> lost = new List<string>();
     readonly string outFile, ready, stop; IntPtr me; volatile bool done;
@@ -30,7 +32,11 @@ public class Typist : Form {
     }
     void Type() {
         // Windows gives the front to a program that was just used: an Alt press makes this one it.
-        for (int i = 0; i < 50 && GetForegroundWindow() != me; i++) { Press(0x12); SetForegroundWindow(me); Thread.Sleep(100); }
+        for (int i = 0; i < 50 && GetForegroundWindow() != me; i++) {
+            Press(0x12); SetForegroundWindow(me); Thread.Sleep(100);
+            // The search of Windows 11 keeps the front all the same. A person closes it with Esc and clicks into their own program.
+            if (i % 5 == 4 && GetForegroundWindow() != me) { Press(0x1B); Thread.Sleep(200); SetCursorPos(390, 240); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); }
+        }
         File.WriteAllText(ready, GetForegroundWindow() == me ? "in front" : "behind " + Front());
         new Thread(Watch) { IsBackground = true }.Start();
         while (!File.Exists(stop)) {

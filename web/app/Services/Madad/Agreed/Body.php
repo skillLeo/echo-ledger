@@ -16,6 +16,9 @@ namespace App\Services\Madad\Agreed;
  */
 final class Body
 {
+    /** The line that says who an agreement to sign is between: only names, companies and cities stand in it. */
+    public const BETWEEN = 'sign-between';
+
     public const GROUPS = ['price_dates', 'tasks', 'not_included', 'open', 'terms'];
 
     public const LANGUAGES = ['en', 'ar', 'ur'];
@@ -54,9 +57,11 @@ final class Body
      *
      * @param  array<string, mixed>  $body
      * @param  array<string, mixed>  $was  the page before, when there is one
+     * @param  bool  $isAgreement  its line BETWEEN is then what its owner typed as names, and a name may sound like a price: "Two
+     *                             Dollars Shop". It is not read, and no later version has another one
      * @return array<string, mixed>
      */
-    public static function checked(array $body, array $was = []): array
+    public static function checked(array $body, array $was = [], bool $isAgreement = false): array
     {
         if (! is_array($body['points'] ?? null) || $body['points'] === []) {
             throw new Refused(Reason::EmptyPage);
@@ -98,8 +103,13 @@ final class Body
             throw new Refused(Reason::WordsDiffer);
         }
 
+        if (isset($before[self::BETWEEN]) && ! self::saysTheSame($points[self::BETWEEN] ?? [], $before[self::BETWEEN])) {
+            throw new Refused(Reason::BadLine); // the signatures are of these two people: with a wrong name it is taken back and made again
+        }
+        $names = array_filter(array_intersect_key($isAgreement ? $points : $before, [self::BETWEEN => 0]), static fn (array $line): bool => ! isset($line['value']));
+
         // As its exact text says it, so a page that was saved and read again is the same one.
-        return json_decode(PageText::of(self::settledValues([...array_filter($page), 'points' => array_values($points)])), true, flags: JSON_THROW_ON_ERROR);
+        return json_decode(PageText::of(self::settledValues([...array_filter($page), 'points' => array_values($points)], $names)), true, flags: JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -246,6 +256,9 @@ final class Body
                 continue;
             }
             $at = self::at($body, $change['line']);
+            if ($change['line'] === self::BETWEEN) {
+                throw new Refused(Reason::BadLine);
+            }
             if ($change['kind'] === 'remove') {
                 if (array_any($body['points'], static fn (array $line, int $n): bool => $n !== $at && in_array($change['line'], array_intersect_key($line['value'] ?? [], array_flip(self::COUNTED)), true))) {
                     throw new Refused(Reason::PriceIsNeeded);

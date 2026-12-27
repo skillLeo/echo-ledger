@@ -40,7 +40,7 @@ final class Times
         $line = $sentence->line;
         $facts = array_filter($line->facts(), static fn (Fact $fact): bool => $sentence->holds($fact->start, $fact->end));
         $out = [];
-        foreach (array_filter($facts, static fn (Fact $fact): bool => $fact->kind === 'per') as $per) {
+        foreach (array_filter($facts, static fn (Fact $fact): bool => $fact->kind === 'per' && ! $fact->late) as $per) {
             $isForThe = str_starts_with(mb_substr($line->text, $per->start, $per->end - $per->start, 'UTF-8'), 'لل'); // للشهر is "for the month" as well
             if ($isForThe || preg_match(self::OVER, mb_substr($line->text, $per->end, null, 'UTF-8')) !== 1) {
                 continue;

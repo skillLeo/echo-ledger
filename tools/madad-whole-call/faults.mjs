@@ -1,4 +1,4 @@
-// One thing goes wrong in the call of ten lines. The captions go on in every one of them, and a number that only one ear has
+// One thing goes wrong in the call of ten lines, or in a short one with two changes of the live streams (`of`). The captions go on in every one of them, and a number that only one ear has
 // heard never looks like a checked one.
 //
 //   happens   [ms of the call, what is done to the machine then]
@@ -10,16 +10,36 @@
 //   asked     the only lines that the second ear may be asked about, as it says how long to wait. The others are counted as lines
 //             that the limit held back: nothing of them was sent, and they cost nothing
 //   asleep    where the computer sleeps, and how long: the recording stands still, the time of day does not
-//   lost      lines that were said while the live engine was away
-//   late      lines whose first words were said then
+//   late      lines that were said, or whose first words were said, while the live engine was away: the app keeps that sound, and the
+//             next stream hears it, so they come later
 //   open      lines that the live engine had not finished when it went away: they end there, up to a second later
 //   starts    so often the live streams start
+//   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
+//   grant_s   how long a grant of it lasts; null for as long as the server gives it
+//   ends_ms   how long it goes on after its last line
+//   alone     it is played when all others are over: it would disturb them
+//   by_hand   "all" leaves it out, because it is too long for every day: it is played only when somebody names it
+//
+// Where a list of lines depends on the call, it is a function of it.
 
 /** Before the first word is said. */
 const FROM_THE_START = 0;
 const SECOND_EAR = 'groq-whisper';
 const EVERY_LINE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const ASLEEP = { at_ms: 12_400, ms: 60_000 };
+
+/** The lines that are said between two moments of the call. */
+const said = (from_ms, until_ms) => ({ lines }) => lines.filter((line) => line.start_ms < until_ms && line.end_ms > from_ms).map(({ n }) => n);
+const everyLine = ({ lines }) => lines.map(({ n }) => n);
+
+/**
+ * A change of the live streams, with grants of a minute: 40 s after a stream has opened the next one is asked for, 55 s after it
+ * the sound has moved, and at 60 s it is over. The first two streams open less than a second before the first sample. When no next
+ * stream came, another start follows 5 s after the end, and it hears what was said meanwhile (`stt/kept.rs`). It opens at 62.8 s
+ * and asks for the next one at 102.8 s: the call goes on for 5 s after that, so there is always one.
+ */
+const TWO_CHANGES = { of: 'changes', rounds: 3, ends_ms: 14_000, starts: 3 };
+const LIVE_ENGINE = 'soniox-live';
 
 /** From the line `ears_away_from` on no company hears a line of the call again. */
 export const earsAway = ({ ears, ears_away_from, lines, pause_ms }) => (ears_away_from
@@ -50,8 +70,7 @@ export const FAULTS = {
   'soniox-away': {
     says: 'the live engine is away for 5 s, while line 3 is said',
     happens: [[8_300, ({ toSoniox }) => toSoniox.pull()], [13_200, ({ toSoniox }) => toSoniox.mend()]],
-    lost: [3],
-    late: [4],
+    late: [3, 4],
     open: [2],
     starts: 2,
   },
@@ -79,13 +98,74 @@ export const FAULTS = {
     says: 'the computer sleeps for 60 s between lines 3 and 4',
     happens: [[ASLEEP.at_ms, (machine) => machine.sleep(ASLEEP.ms)]],
     asleep: ASLEEP,
-    lost: [4],
-    late: [5],
-    // It ends when the computer is awake again, a minute after it was said. By our own rule no ear opens a doubt so late
-    // (services/madad-record/src/keeper.rs, `passed`): the line stands at once, and its number says that nobody checked it.
+    late: [4, 5],
+    // It is cut when the computer falls asleep, and grey. Awake again, the next stream hears the sound that the app has kept, and writes it
+    // whole: its times count from then on (docs/MADAD_CONTRACT.md, words that a break held up), so two ears hear it like any other line.
     open: [3],
-    one_ear: [3],
-    ends_as: { 3: ['not_checked'] },
     starts: 2,
   },
+  'change-late': {
+    ...TWO_CHANGES,
+    says: 'the next live stream needs 8 s to open, so the sound moves later',
+    happens: [[30_000, ({ toSoniox }) => toSoniox.slow(8_000)], [60_000, ({ toSoniox }) => toSoniox.slow(0)]],
+  },
+  'change-too-late': {
+    ...TWO_CHANGES,
+    says: 'the next live stream does not open before the grant of the old one is over',
+    happens: [[30_000, ({ toSoniox }) => toSoniox.slow(40_000)], [61_000, ({ toSoniox }) => toSoniox.slow(0)]],
+    late: said(57_000, 72_000),
+    starts: 4, // also the one that never opened
+  },
+  'change-refused': {
+    ...TWO_CHANGES,
+    says: 'the live engine refuses the next stream, once',
+    happens: [[30_000, ({ companies }) => companies.fail(LIVE_ENGINE, 'busy', { times: 1 })]],
+    late: said(57_000, 72_000),
+  },
+  'change-old-dies': {
+    ...TWO_CHANGES,
+    says: 'the old live stream breaks while the next one still opens',
+    happens: [[30_000, ({ toSoniox }) => toSoniox.slow(8_000)], [43_000, ({ toSoniox }) => { toSoniox.slow(0); toSoniox.cut(); }]],
+    late: said(41_000, 56_000),
+    starts: 4, // also the one that never opened
+  },
+  'change-long-away': {
+    of: 'changes',
+    rounds: 7,
+    grant_s: null,
+    says: 'the live engine is away for a minute and a half, from the middle of line 13, and nearly two minutes of kept sound come at once',
+    happens: [[48_900, ({ toSoniox }) => toSoniox.pull()], [140_000, ({ toSoniox }) => toSoniox.mend()]],
+    // The app tries again 5, 15, 30 and 60 s after each other: the last try, at 159 s, is the first one that finds the engine. The new
+    // stream needs more than a minute to hear all that was kept, so what is said meanwhile waits too.
+    late: said(48_000, Infinity),
+    // The relay keeps the last 80 s of the sound: what was said before that when its words come has only one ear.
+    one_ear: said(48_000, 90_000),
+    starts: 5, // also those that never opened
+  },
+  'change-usual': {
+    of: 'changes',
+    rounds: 31,
+    grant_s: null,
+    starts: 2,
+    says: 'nothing goes wrong, with the usual grants of 15 minutes, over their change',
+  },
+  'change-three-hours': {
+    of: 'changes',
+    rounds: 342,
+    grant_s: null,
+    starts: 13,
+    by_hand: true,
+    says: 'nothing goes wrong for three hours, with the usual grants of 15 minutes, over twelve changes',
+  },
+  'change-busy': {
+    ...TWO_CHANGES,
+    alone: true,
+    says: 'the computer is busy with something else, all through the call',
+    happens: [[FROM_THE_START, (machine) => machine.load()]],
+    late: everyLine,
+    one_ear: everyLine,
+  },
 };
+
+/** What "all" plays. */
+export const ALL_FAULTS = Object.keys(FAULTS).filter((one) => !FAULTS[one].by_hand);

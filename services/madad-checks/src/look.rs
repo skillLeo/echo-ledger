@@ -54,8 +54,10 @@ pub(crate) enum Looked {
     /// It does not fit the question: this line stays quiet.
     Lies,
     /// It fits. Its new topics get their ids when the words of the line are settled.
-    Fits(Fitting),
-    Answer(Answer),
+    ///
+    /// Most lines are never asked about, so what is known of the others stands outside of the line.
+    Fits(Box<Fitting>),
+    Answer(Box<Answer>),
 }
 
 // ---- the question
@@ -219,8 +221,8 @@ one_of!(
     Use { "now" => Now, "past" => Past, "example" => Example, "other_person" => OtherPerson, "not_this" => NotThis }
 );
 one_of!(
-    /// What a number is for its topic. Only a `Total` is ever compared.
-    Is { "total" => Total, "part" => Part, "change" => Change, "tax" => Tax, "unit" => Unit, "other" => Other }
+    /// What a number is for its topic. Only a `Total` is ever compared, and a `Limit`: how low or how high our user can go at most.
+    Is { "total" => Total, "part" => Part, "change" => Change, "tax" => Tax, "unit" => Unit, "limit" => Limit, "other" => Other }
 );
 
 pub(crate) struct Answer {
@@ -230,6 +232,8 @@ pub(crate) struct Answer {
     pub facts: Vec<Pointed>,
     /// Topics that the line puts inside the price or gives for free.
     pub includes: Vec<String>,
+    /// Topics whose thing was promised and is still to come, by what the line says.
+    pub open: Vec<String>,
 }
 
 pub(crate) struct Pointed {
@@ -238,6 +242,8 @@ pub(crate) struct Pointed {
     pub topic: Option<String>,
     pub is: Is,
     pub when: Use,
+    /// It is better for our user than the value before. It only ever keeps a card away.
+    pub is_better: bool,
     /// The topics this one number pays for.
     pub covers: Vec<String>,
 }
@@ -277,6 +283,11 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
             topic: if fact.get("topic")?.as_str()? == "none" { None } else { Some(topic(fact.get("topic")?)?) },
             is: Is::read(fact.get("is")?)?,
             when: Use::read(fact.get("use")?)?,
+            is_better: match fact.get("better").map(Value::as_str) {
+                None | Some(Some("no" | "unknown")) => false,
+                Some(Some("yes")) => true,
+                Some(_) => return None,
+            },
             covers: topics(fact, "covers")?,
         });
     }
@@ -288,6 +299,7 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
         when: Use::read(answer.get("use")?).filter(|when| *when != Use::NotThis)?,
         facts,
         includes: topics(answer, "includes")?,
+        open: topics(answer, "open")?,
     };
     (is_flag && is_source).then_some(Fitting { answer, new_topics })
 }
@@ -325,7 +337,7 @@ impl Answer {
     /// Some topics go by another id now.
     pub fn rename(&mut self, ids: &BTreeMap<String, String>) {
         let in_facts = self.facts.iter_mut().flat_map(|pointed| pointed.topic.iter_mut().chain(&mut pointed.covers));
-        for id in in_facts.chain(&mut self.includes) {
+        for id in in_facts.chain(&mut self.includes).chain(&mut self.open) {
             if let Some(new) = ids.get(id) {
                 id.clone_from(new);
             }
@@ -334,6 +346,13 @@ impl Answer {
 }
 
 impl Fitting {
+    /// What it adds to the memory of its call: each name takes room of its own.
+    pub fn bytes(&self) -> usize {
+        let names = |names: &[String]| names.iter().map(|name| size_of::<String>() + name.len()).sum::<usize>();
+        let facts = self.answer.facts.iter().map(|fact| size_of::<Pointed>() + fact.topic.as_ref().map_or(0, String::len) + names(&fact.covers));
+        size_of::<Self>() + facts.sum::<usize>() + names(&self.answer.includes) + names(&self.answer.open)
+    }
+
     /// The answer with the ids of this call in place of the keys. A topic without a name counts as none.
     pub fn with_ids(mut self, id_of: impl FnMut(&NewTopic) -> Option<String>) -> Answer {
         let keys: Vec<String> = self.new_topics.iter().map(|topic| topic.key.clone()).collect();
@@ -351,6 +370,7 @@ impl Fitting {
             pointed.covers = each_once(std::mem::take(&mut pointed.covers));
         }
         self.answer.includes = each_once(self.answer.includes);
+        self.answer.open = each_once(self.answer.open);
         self.answer
     }
 }

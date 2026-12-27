@@ -433,6 +433,15 @@ async function around(browser, engine) {
     ["read", end, "read", async () => {}, ".mdp-steps, .mdp-step"],
     ["nothing", end, "nothing", async () => {}, ".mdp"],
     ["gone", end, "gone", async () => {}, ".mdp"],
+    // What nobody has looked at: marked before and after a call, asked in its place, and without the mark once it is answered.
+    ["unchecked", null, "picked,unchecked", async () => {}, ".mdp-mark"],
+    ["uncheckedtwo", null, "picked,two,unchecked", async () => {}, ".mdp-which-one .mdp-mark"],
+    ["uncheckedread", end, "read,unchecked", async () => {}, "[data-unchecked] > .mdp-step .mdp-mark"],
+    ["uncheckedasked", end, "read,unchecked", async (page) => { await page.locator("[data-unchecked] > .mdp-step .mdp-mark").click(); }, ".mdp-side--me .mdp-learned-acts"],
+    ["uncheckedright", end, "read,unchecked", async (page) => {
+      await page.locator("[data-unchecked] > .mdp-step .mdp-mark").click();
+      await page.locator(".mdp-side--me .mdp-learned-acts button").first().click();
+    }, ".mdp-step:not([data-unchecked] > *)"],
   ];
   for (const [name, lang] of [["en", "en"], ["ar", "en"], ["ur", "ur"]]) {
     const messages = await story(name);

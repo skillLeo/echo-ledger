@@ -6,6 +6,7 @@ namespace App\Services\Assist\Http;
 
 use App\Models\AssistUsage;
 use App\Services\Assist\AssistModels;
+use App\Services\Assist\Http\Ai\ModelFailure;
 use App\Services\Assist\Http\Prompt\Prompt;
 
 /**
@@ -25,6 +26,9 @@ final class Run
 
     /** @var list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int, written_hour?: int}}>|null each attempt the provider's server-side fallback made */
     public ?array $attempts = null;
+
+    /** Why the first model gave no answer, while the fallback is asked: what is said when that fails too (ModelFailure::then). */
+    public ?ModelFailure $before = null;
 
     /** The category of a refusal on the way (the provider's server-side fallback answered, or ours did). */
     public ?string $refusal = null;

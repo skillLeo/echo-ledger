@@ -290,6 +290,7 @@ private fun Lines(ui: PracticeUi) {
         val line = when (code) {
             "no_answer" -> R.string.ca_pr_no_answer
             "budget_exhausted" -> R.string.ca_pr_budget
+            "turned_off" -> R.string.ca_pr_paused
             else -> R.string.ca_pr_failed
         }
         Problem(stringResource(line))

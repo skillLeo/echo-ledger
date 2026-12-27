@@ -14,6 +14,7 @@ use App\Services\Accounts\WebProof;
 use App\Services\Madad\CallNumbers;
 use App\Services\Madad\CallTicket;
 use App\Services\Madad\CheckSwitches;
+use App\Services\SettingsRepository;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Console\Scheduling\Schedule;
@@ -282,19 +283,39 @@ it('shows the nine checks with what was shown, what was wrong, how sure that is 
 });
 
 it('switches a check off and on again on the page, after the code only', function (): void {
-    $button = fn (string $name): TestAction => TestAction::make($name)->table('7');
+    $button = fn (string $name): TestAction => TestAction::make($name)->table('5');
     $admin = Fx::user(['is_super_admin' => true]);
     checksPage($admin)->assertActionHidden($button('on'))->callAction($button('off'))->assertHasActionErrors(['proof' => 'required']);
     expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([]);
 
     WebProof::remember(); // for the person who is signed in, so the page is opened again as the same one
-    $page = checksPage($admin)->callAction($button('off'))->assertHasNoActionErrors()->assertNotified('"Not sure I heard this" is off for everybody')
+    $page = checksPage($admin)->callAction($button('off'))->assertHasNoActionErrors()->assertNotified('"A promise that was not kept" is off for everybody')
         ->assertActionHidden($button('off'))->assertSee('Off for everybody');
-    expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([7])
-        ->and(AuditEvent::query()->where('event', 'settings_changed')->latest('id')->firstOrFail()->only(['user_id', 'summary']))->toBe(['user_id' => $admin->id, 'summary' => 'Check 7, Not sure I heard this, is off for everybody']);
+    expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([5])
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->latest('id')->firstOrFail()->only(['user_id', 'summary']))->toBe(['user_id' => $admin->id, 'summary' => 'Check 5, A promise that was not kept, is off for everybody']);
 
-    $page->callAction($button('on'))->assertHasNoActionErrors()->assertNotified('"Not sure I heard this" is on again')->assertActionHidden($button('on'))->assertDontSee('Off for everybody');
+    $page->callAction($button('on'))->assertHasNoActionErrors()->assertNotified('"A promise that was not kept" is on again')->assertActionHidden($button('on'))->assertDontSee('Off for everybody');
     expect(app(CheckSwitches::class)->offFor(Fx::user()))->toBe([]);
+});
+
+it('never switches off that a number was not heard for sure, by nobody and by no rule', function (): void {
+    // The recording app makes this card, and no ticket keeps it back: "off" would only be said.
+    $switches = app(CheckSwitches::class);
+    checkWeek(7, shown: 20, wrong: 20, calls: 20);
+    checkWeek(5, shown: 20, wrong: 20, calls: 20);
+    checksNight();
+    $switches->switchOff(7);
+    expect(quietIn(caller()))->toBe([5])->and($switches->report()[7]['off'])->toBeNull()
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->pluck('summary')->filter(fn (string $said): bool => str_contains($said, 'Check 7'))->all())->toBe([]);
+
+    // One that was switched off before this rule is on again, and says so.
+    app(SettingsRepository::class)->set(CheckSwitches::SETTING, [7 => ['off' => now()->toAtomString(), 'by' => CheckSwitches::BY_HAND]]);
+    expect(quietIn(caller()))->toBeNull()->and($switches->report()[7]['off'])->toBeNull();
+});
+
+it('has no button to switch that off, and says that it is always on', function (): void {
+    checksPage()->assertActionHidden(TestAction::make('off')->table('7'))->assertActionHidden(TestAction::make('on')->table('7'))
+        ->assertActionVisible(TestAction::make('off')->table('1'))->assertSee('Always on');
 });
 
 it('is for the super admin only, and only while the door is open', function (): void {

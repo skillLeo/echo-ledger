@@ -75,7 +75,7 @@ function pageTap(string $token, TestResponse $page, string $name, string $value,
         return pageGet($token, '?'.http_build_query($sent), $cookies);
     }
 
-    return test()->call('POST', "/m/a/{$token}?".parse_url($action, PHP_URL_QUERY), $sent, $cookies);
+    return test()->call('POST', parse_url($action, PHP_URL_PATH).'?'.parse_url($action, PHP_URL_QUERY), $sent, $cookies);
 }
 
 /** What a person reads of [$answer] from top to bottom, without what is only drawn behind a sheet and without unseen signs. */

@@ -49,6 +49,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.LibraryFilters
 import com.echoledger.mobile.core.LibraryQuery
 import com.echoledger.mobile.core.LibrarySort
+import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.data.CallNotesDto
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.FilingRuleDto
@@ -807,7 +808,10 @@ private fun FilesTab(vm: MainViewModel, project: ClientDto, w: WorkspaceDto, onC
                     meta = when (file.status) {
                         "extracting" -> stringResource(R.string.v2_ws_file_reading)
 
-                        "failed" -> stringResource(R.string.v2_ws_file_failed)
+                        // A PDF that came while the AI answers nothing: the file is fine.
+                        "failed" -> stringResource(
+                            if (file.error == Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_file_failed
+                        )
 
                         else -> listOfNotNull(
                             if (file.instructions) {
@@ -957,7 +961,12 @@ private fun MemoryTab(
         }
         EchoCard {
             if (w.brief.status == "failed") {
-                Text(stringResource(R.string.v2_ws_brief_failed), style = EchoV2.type.meta, color = c.danger)
+                val paused = w.brief.error == Problems.AI_PAUSED
+                Text(
+                    stringResource(if (paused) R.string.v2_vm_ai_paused else R.string.v2_ws_brief_failed),
+                    style = EchoV2.type.meta,
+                    color = c.danger
+                )
             }
             val edit = editing
             when {
@@ -1200,7 +1209,9 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
                     "pending" -> Text(stringResource(R.string.v2_ws_notes_writing), style = EchoV2.type.meta, color = c.textSecondary)
 
                     "failed", "skipped" -> Text(
-                        stringResource(R.string.v2_ws_notes_skipped),
+                        stringResource(
+                            if (note.error == Problems.AI_PAUSED) R.string.v2_vm_ai_paused else R.string.v2_ws_notes_skipped
+                        ),
                         style = EchoV2.type.meta,
                         color = c.textSecondary
                     )

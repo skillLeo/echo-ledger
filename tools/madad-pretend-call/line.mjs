@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { countSaid, isNumber, numbersIn, sameUnit, saysAnother, saysTheSame } from './numbers.mjs';
+import { countSaid, inPieces, isNumber, numbersIn, sameUnit, saysAnother, saysTheSame } from './numbers.mjs';
 
 /** Of the states of its facts a line has the first one here (section 5). */
 export const WORST_FIRST = ['ask', 'checking', 'unsure', 'not_checked', 'held', 'clear'];
@@ -97,7 +97,9 @@ function standing(text, place, fact) {
 function heardAt({ heard, shown }, fact) {
   const first = { ...fact, readings: fact.readings.slice(0, 1) };
   const there = standing(heard.text, fact.in_heard, first);
-  if (there || !shown.names) return there;
+  if (there) return there;
+  if (inPieces(readingsOf(first)[0], at(heard.text, fact.in_heard))) return readingsOf(first)[0];
+  if (!shown.names) return undefined;
   const apart = at(heard.text, fact.in_heard).replace(/م[وؤبش]|(?<=\p{L}{2})م[اى](?!\p{L})/gu, (not) => ` ${not.replace('ؤ', 'و')} `).trim();
   const [reading] = readingsOf(first);
   return whereIs(reading.text, apart) >= 0 || saysTheSame({ range: fact.range, ...reading }, apart) ? reading : undefined;
@@ -256,7 +258,7 @@ function checkTranslation({ id: lineId, shown, translation, facts }, doubts, ref
       : value === null ? readings.some((reading) => typeof reading.value === 'number' && numbers.includes(reading.value))
       : saysAnother({ ...fact, value: (standing(shown.text, fact.in_shown, fact) ?? fact).value }, words);
     if (wrong) refuse('translation', `${lineId}: in_translation ${written(place)} of ${id} says another number, and there is no doubt`);
-    if (settled && state === 'ask' && countSaid(readingsOf(fact), text) < 2) refuse('question', `${id} is an open question, and the translation does not hold two of its readings`);
+    if (settled && state === 'ask' && Math.max(...[text, words].map((all) => countSaid(readingsOf(fact), all))) < 2) refuse('question', `${id} is an open question, and the translation does not hold two of its readings`);
   }
 }
 
@@ -329,10 +331,11 @@ export function checkStep({ type, data, before, final, highest, sure = new Set()
   if (type === 'line.words' || type === 'line.final') return checkSpeaking(before, line, refuse);
 
   if (!isDeepStrictEqual(heard, before.heard)) refuse('heard', `${id}: heard changed after line.final`);
-  for (const old of before.facts) {
+  const pieces = before.facts.map((old) => [old, facts.some((one) => one.id === old.id) ? undefined : wholeOf(old, before, line)]);
+  for (const [old, whole] of pieces) {
     const now = facts.find((one) => one.id === old.id);
-    if (!now) refuse('fact-list', `${old.id} is gone from its line`);
-    else checkReadings(old, now, refuse);
+    if (now) pieces.some(([, one]) => one === now) || checkReadings(old, now, refuse);
+    else if (!whole || (type !== 'line.settled' && whole.id !== data.fact_id)) refuse('fact-list', `${old.id} is gone from its line`);
   }
   for (const now of facts) checkDoubt(before.facts.find((one) => one.id === now.id), now, refuse);
   if (type === 'line.settled') return checkSettled(data, before, refuse);
@@ -363,6 +366,19 @@ function checkFinal({ id, heard, shown, facts }, refuse) {
 }
 
 /** Every reading stays, in its place. */
+/**
+ * Ear 1 wrote one number in two pieces, "5000 and 600", and another ear heard it whole: then all but one of the pieces go, and the one that
+ * stays covers the words of all of them. Only while every piece is `held`, so nobody has used one. Gives the fact that `piece` went into.
+ */
+function wholeOf(piece, before, { facts }) {
+  const covers = ({ in_heard }, one) => in_heard && one.in_heard && in_heard[0] <= one.in_heard[0] && one.in_heard[1] <= in_heard[1];
+  const isPiece = (one) => one.state === 'held' && ['number', 'amount'].includes(one.kind);
+  return facts.find((now) => {
+    const own = before.facts.find((one) => one.id === now.id);
+    return own && own !== piece && [own, piece].every((one) => isPiece(one) && covers(now, one)) && (now.ears > 1 || now.readings.length > 1);
+  });
+}
+
 function checkReadings(old, now, refuse) {
   const readings = readingsOf(now);
   const lost = readingsOf(old).findIndex((reading, i) => !readings[i] || !same(reading, readings[i]) || readings[i].ears < reading.ears);
@@ -386,8 +402,13 @@ function checkDoubt(old, now, refuse) {
 function checkSettled({ line, changed }, before, refuse) {
   const { id, state, shown, facts } = line;
   if (changed !== (shown.text !== before.shown.text)) refuse('changed', `${id}: changed is ${changed}, and the text is ${changed ? 'the same' : 'another one'}`);
-  const places = (record) => record.facts.filter(({ id: known }) => before.facts.some((fact) => fact.id === known)).map((fact) => fact.in_shown);
-  const same = shown.names ? onlyFacts([before.shown.text, places(before)], [shown.text, places(line)]) : shown.text === before.shown.text;
+  const known = facts.filter((fact) => before.facts.some((old) => old.id === fact.id));
+  // Two pieces that are one number now have one place, with what stood between them.
+  const placeBefore = (fact) => {
+    const of_it = before.facts.filter((old) => old.id === fact.id || (!facts.some((one) => one.id === old.id) && wholeOf(old, before, line) === fact)).map((old) => old.in_shown);
+    return [Math.min(...of_it.map(([from]) => from)), Math.max(...of_it.map(([, to]) => to))];
+  };
+  const same = shown.names ? onlyFacts([before.shown.text, known.map(placeBefore)], [shown.text, known.map((fact) => fact.in_shown)]) : shown.text === before.shown.text;
   if (shown.from === 'ear1' && !same) refuse('words', `${id}: the words changed, and they are still the ones of ear 1`);
   if (shown.from === 'ear2' && facts.some((fact) => fact.state === 'checking')) refuse('words', `${id} has a doubt and does not keep the words of ear 1`);
   if (shown.corrected) refuse('words', `${id} is corrected before anybody listened again`);
@@ -435,9 +456,10 @@ function checkLater({ type, data, before, final, fact, sure }, refuse) {
     const old = before.facts.find((one) => one.id === fact.id);
     const tapped = final?.cut && isTap && old?.state === 'not_checked';
     if (old && !FROM[type].includes(old.state) && !tapped) refuse('fact-state', `${fact.id} goes from ${old.state} to ${fact.state}`);
-    // Nobody else heard it: not in time, or not when our user wanted it heard again. In a line that was cut it does not help that they did.
-    if (type === 'fact.not_checked' && (fact.readings.length > 1 || (fact.ears > 1 && !final?.cut))) {
-      refuse('fact-state', `${fact.id} is not_checked with ${fact.readings.length} readings and ears ${fact.ears}: another ear did answer`);
+    // Nobody else heard it: not in time, or not when our user wanted it heard again. With two ears it ends so when its quiet check had begun
+    // and did not say yes, and in a line that was cut. No message tells that such a check has begun, so only the readings can be looked at.
+    if (type === 'fact.not_checked' && fact.readings.length > 1) {
+      refuse('fact-state', `${fact.id} is not_checked with ${fact.readings.length} readings: another ear heard something else`);
     }
     if (type === 'fact.clear') {
       if (changed === same(fact, readingsOf(fact)[0])) refuse('changed', `${fact.id}: changed is ${changed}, and its value is ${changed ? 'the one' : 'not the one'} ear 1 wrote`);
@@ -462,6 +484,8 @@ function checkLater({ type, data, before, final, fact, sure }, refuse) {
   }
   // The old words of a fact never stand in a finished translation without a mark. A name or a word may look the same in both.
   if (translation?.state !== 'settled' || !translation.text || !fact.in_translation || ['name', 'word', 'code'].includes(fact.kind)) return;
+  // A "not" in question has only its own word there, and the state of the fact marks it at `in_translation`.
+  if (fact.kind === 'not' && fact.state === 'ask') return;
   const old = before.facts.find((one) => one.id === fact.id);
   const doubted = translation.doubt?.some((doubt) => doubt.fact_id === fact.id || overlap(doubt.at, fact.in_translation));
   if (!doubted && old.in_translation && at(before.translation.text, old.in_translation) === at(translation.text, fact.in_translation)) {

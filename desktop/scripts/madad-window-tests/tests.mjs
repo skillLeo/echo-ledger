@@ -55,8 +55,10 @@ async function compare(page, call) {
   }
   for (const { id } of knows.lines) if (!call.reader.lines.has(id)) problems.push(`${id} is not in the call any more`);
   let count = 0;
-  for (const [name, list] of [["me", drawn.me], ["them", drawn.them]]) {
-    const wanted = lines.filter(({ side }) => (side === "me" ? "me" : "them") === name).slice(-DRAWN);
+  // In a narrow window, or when the person wants it so, both sides stand in one column.
+  const columns = drawn.all ? [["all", drawn.all]] : [["me", drawn.me], ["them", drawn.them]];
+  for (const [name, list] of columns) {
+    const wanted = lines.filter(({ side }) => name === "all" || (side === "me" ? "me" : "them") === name).slice(-DRAWN);
     const ids = list.map(({ id }) => id);
     count += ids.length;
     for (const { id, shown } of wanted) {
@@ -345,6 +347,45 @@ export const TESTS = [
     },
   },
   {
+    number: 13,
+    name: "A new word after an hour: the browser has no more to do for it than in the first minutes",
+    async run({ open, make, engine }) {
+      const { page, call } = await open({ call: make("three-hours"), again: true });
+      const problems = [];
+      const counted = [];
+      for (const minute of [6, 60]) {
+        await call.play(minute * 60_000, 400);
+        // Two lines more as fast as people talk: what goes up at the top has gone, and the words come one by one.
+        await call.play(minute * 60_000 + 12_000, 2);
+        await caughtUp(page, call);
+        const sides = await page.evaluate(() => [...document.querySelectorAll(".mdb-box")].map((box) => {
+          const lines = [...box.querySelectorAll(".mdw-line")];
+          const { top, bottom } = box.getBoundingClientRect();
+          const isSeen = (line) => { const at = line.getBoundingClientRect(); return at.bottom > top && at.top < bottom; };
+          const list = getComputedStyle(box.querySelector(".mdw-lines"));
+          // A rule that hangs a line on the one before it, or on its place among them ("a + b", ":first-child").
+          const rules = (from) => [...from].flatMap((rule) => [...(rule.selectorText ? [rule.selectorText] : []), ...(rule.cssRules ? rules(rule.cssRules) : [])]);
+          const hangs = [...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)).filter((rule) => /[+~]|:(first|last|only|nth)-/.test(rule) && [...box.querySelectorAll(".mdw-lines > *")].some((line) => line.matches(rule)));
+          return { lines: lines.length, seen: lines.filter(isSeen).length, hangs, display: list.display, ownPicture: list.willChange !== "auto", whole: lines.filter((line) => line.querySelector(".mdg-again")?.checkVisibility({ contentVisibilityAuto: true })).length };
+        }));
+        counted.push({ minute, sides });
+      }
+      const [first, later] = counted.map(({ sides }) => sides);
+      need(first.length === 2 && later.every(({ lines }) => lines >= DRAWN), "two sides with more lines than are seen");
+      for (const [i, { lines, seen, whole, hangs, display, ownPicture }] of later.entries()) {
+        const side = i ? "them" : "me";
+        for (const rule of hangs) problems.push(`${side}: "${rule}" hangs a line on the one before it: for each that comes or goes Chromium takes several times as long to put the lines in their places`);
+        if (/flex|grid/.test(display)) problems.push(`${side}: the lines stand in a ${display} box, and the browser looks at each of them for every word`);
+        if (engine === "webkit" && ownPicture) problems.push(`${side}: the list has a picture of its own, as high as all its lines, and every word is drawn into it`);
+        if (whole < seen || whole === lines) problems.push(`${side}: ${whole} of the ${lines} lines of the page are drawn with all they have, ${seen} are seen`);
+        // A window may show a line or two more at one moment than at another.
+        if (whole > first[i].whole + 3) problems.push(`${side}: ${whole} lines are drawn with all they have after an hour, ${first[i].whole} after six minutes`);
+      }
+      await call.close();
+      return { problems, number: counted.map(({ minute, sides }) => `after ${minute} minutes ${sides.map(({ lines, seen, whole }) => `${whole} of ${lines} with all they have, ${seen} seen`).join(" and ")}`).join("; ") };
+    },
+  },
+  {
     number: 10,
     name: "Three hours: the memory stays flat after 10 minutes, no freeze over 0.05 s",
     alone: true,
@@ -370,6 +411,8 @@ export const TESTS = [
       const hours = (last.minute - start.minute) / 60;
       const perHour = (last.mb - start.mb) / hours;
       const most = LIMITS[engine];
+      // Another WebKit that starts or ends at that moment, and there is no number: then nothing was measured.
+      need(process.platform === "win32" || Number.isFinite(perHour), "the memory after 10 minutes and at the end");
       if (perHour > most.mbAnHour && (engine === "chromium" || process.platform === "darwin")) problems.push(`the memory grows by ${perHour.toFixed(1)} MB an hour, ${most.mbAnHour} are allowed`);
       for (const [held, what] of [["nodes", "pieces of a page"], ["listeners", "listeners"]]) if (last[held] > start[held] * 1.1) problems.push(`the page still holds ${last[held]} ${what} after a clean-up, ${start[held]} after 10 minutes`);
       if (last.elements > start.elements * 1.1) problems.push(`the page has ${last.elements} elements, ${start.elements} after 10 minutes`);

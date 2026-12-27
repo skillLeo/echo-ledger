@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::difflib::SequenceMatcher;
-use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
+use crate::key_facts::{Fact, Line, Mark, Or, Phrases, Pieces, book, every_nor, guess_lang, is_changed_by_a_letter, language, line, lists, or_a_thousandth, which_day};
 use crate::text::{Token, slice};
 use crate::value::{Value, py_mod};
 
@@ -472,6 +472,10 @@ pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
 pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> Compared {
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
+    for l in [&mut la, &mut lb] {
+        every_nor(&l.toks, &mut l.every, lang);
+    }
+    delay_or_daily(&mut la, &mut lb, lang);
     let listed = |l: Line| l.every.into_iter().filter(|f| !f.weak).collect();
     let ends = |l: &Line| l.toks.iter().map(|t| (t.start, t.end)).collect();
     let places = Places { first: ends(&la), second: ends(&lb), beside: None };
@@ -516,6 +520,23 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     out
 }
 
+/// 500 روپے ڈیلے is "500 a day", or "500, delayed". When the other ear did not write ڈیلے at the same ones, the two heard two things: a
+/// question, and no "a day" of the line is clear before it has its answer.
+fn delay_or_daily(la: &mut Line, lb: &mut Line, lang: &str) {
+    let is_delay = |f: &Fact| book(lang).is_delay(f);
+    let delays = |l: &Line| l.every.iter().filter(|f| f.kind == "per").map(is_delay).collect::<Vec<bool>>();
+    if delays(la) == delays(lb) || ![&*la, &*lb].iter().any(|l| delays(l).contains(&true)) {
+        return;
+    }
+    for l in [la, lb] {
+        l.every.iter_mut().filter(|f| f.kind == "per" && (is_delay(f) || f.value.as_str() == Some("day"))).for_each(|f| f.odd = true);
+        for k in (0..l.every.len()).filter(|k| is_delay(&l.every[*k])).collect::<Vec<usize>>() {
+            let per = std::mem::replace(&mut l.every[k].value, "delay".into());
+            l.every.iter_mut().filter(|f| f.per.as_deref() == per.as_str()).for_each(|f| f.per = None);
+        }
+    }
+}
+
 /// A number that an ear wrote in two pieces, and what the other ear has there.
 struct Broken {
     /// The second piece, in `Line::every`.
@@ -523,6 +544,9 @@ struct Broken {
     pieces: Pieces,
     /// The other ear wrote pieces of the same number: what else the two may be. `None`: it wrote the whole number.
     both: Option<Or>,
+    /// The other ear's number is not clear by itself, or it is one sound with another number.
+    late: bool,
+    alike: bool,
 }
 
 /// The numbers that an engine wrote in two pieces, "200 and 50 dirhams", "9 to 7,000": the other ear has 250 there, or two pieces as well.
@@ -535,11 +559,14 @@ fn in_pieces(own: &Line, other: &Line, touch: &dyn Fn(&Range<usize>, &Range<usiz
         let Some(p) = b.pieces.as_ref().filter(|p| is_free && a.start <= p.at.0 && a.end > p.at.0) else { continue };
         let r = span(&own.toks, a).start..span(&own.toks, b).end;
         let near = |g: &&Fact| COUNT.contains(&g.kind.as_str()) && touch(&r, &span(&other.toks, g));
-        let there = other.every.iter().filter(near).find_map(|g| match &g.pieces {
-            Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
-            _ => (g.value.num() == Some(p.value)).then_some(None),
+        let there = other.every.iter().filter(near).find_map(|g| {
+            let both = match &g.pieces {
+                Some(q) if q.value == p.value => (p.alone && q.alone).then_some(Some(or_of_two(p.or, q.or))),
+                _ => (g.value.num() == Some(p.value)).then_some(None),
+            };
+            both.map(|both| (both, g.late, g.alike))
         });
-        out.extend(there.map(|both| Broken { at, pieces: p.clone(), both }));
+        out.extend(there.map(|(both, late, alike)| Broken { at, pieces: p.clone(), both, late, alike }));
     }
     out
 }
@@ -550,16 +577,19 @@ fn or_of_two(a: Or, b: Or) -> Or {
     if a == b { a } else if a == Or::Said || b == Or::Said { Or::Said } else { Or::Two }
 }
 
-/// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number. When both wrote
+/// Makes one fact of the two pieces, on the words of both. When the other ear wrote the number in one, it is this number, and as sure as
+/// that ear's. When both wrote
 /// pieces, or when the pieces may be a range, one side says the number (`is_whole`) and the other one what stands there, with the value of
 /// the second piece: then the two are a doubt, and nobody takes one of them for sure.
 fn in_one(own: &mut Line, broken: Vec<Broken>, is_whole: impl Fn(Or) -> bool) {
     let Line { every, chars, .. } = own;
-    for Broken { at, pieces: p, both } in broken.into_iter().rev() {
+    for Broken { at, pieces: p, both, late, alike } in broken.into_iter().rev() {
         let first = every.remove(at - 1);
         let f = &mut every[at - 1];
         let whole = both.map_or(p.or != Or::Said, &is_whole);
         (f.start, f.with_one, f.range) = (first.start, None, None);
+        f.late |= late;
+        f.alike |= alike || first.alike; // the "with" stands before the first piece
         f.also.clear();
         f.text = slice(chars, f.start as usize, f.end as usize);
         if f.unit.is_none() && first.kind == "amount" {

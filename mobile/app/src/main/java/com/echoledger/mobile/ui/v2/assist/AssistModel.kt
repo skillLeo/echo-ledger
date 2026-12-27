@@ -307,6 +307,9 @@ enum class AssistProblem {
     BudgetOff,
     BudgetWait,
 
+    /** The AI answers nothing for now (`turned_off`): the recording and the captions go on. */
+    Paused,
+
     /** HTTP mode: another live session of this person answered; the message is not sent again by itself. */
     BusyTryAgain,
 
@@ -497,6 +500,8 @@ object AssistCard {
         "session_active" -> AssistProblem.BusyTryAgain
 
         "provider_not_configured" -> AssistProblem.NotSetUp
+
+        "turned_off" -> AssistProblem.Paused
 
         "provider_unavailable", "provider_timeout" -> AssistProblem.Slow
 

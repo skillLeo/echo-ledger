@@ -40,10 +40,16 @@ function ownRules(object $test): Testable
     return Livewire::test(OwnRules::class, ['projectId' => $test->file->id]);
 }
 
+/** [$page] without its checksums, ids and tokens: any four digits can stand in those, and no rule does. */
+function ownRulesReadable(string $page): string
+{
+    return (string) preg_replace('/[0-9A-Za-z]{20,}/', '', $page);
+}
+
 it('counts the rules and keeps their words out of the page and its state until Show is pressed', function (): void {
     $page = $this->get("/app/people/{$this->file->id}?tab=rules")->assertOk()->getContent();
     $part = ownRules($this);
-    $all = $page.$part->html().json_encode($part->snapshot);
+    $all = ownRulesReadable($page.$part->html().json_encode($part->snapshot));
 
     expect($all)->toContain('Private rule')->toContain('Only you see this')->not->toContain('4,321')->not->toContain('4321')->not->toContain('No discount over')
         // The page offers "Not more than" to pick; of which rule it is true, nothing says.

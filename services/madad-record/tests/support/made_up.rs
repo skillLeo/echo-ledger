@@ -278,6 +278,8 @@ impl Talk {
                 side,
                 ear_line: ear_line(&said.id),
                 start_ms,
+                // An ear that knows where its words end on one side, and one that does not on the other.
+                until_ms: (side == Side::Me).then_some(start_ms + word_ms * k as u64),
                 fixed: all[..firm].to_vec(),
                 moving,
                 lang: Some(lang.clone()),

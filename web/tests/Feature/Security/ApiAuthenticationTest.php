@@ -322,6 +322,7 @@ it('exposes exactly the documented public API routes and guards every other one'
         'POST api/auth/start',
         'POST api/devices/register',
         'POST api/internal/assist/facts',
+        'POST api/internal/assist/refused',
         'POST api/internal/assist/suggestions',
         'POST api/internal/assist/summary',
         'POST api/internal/assist/uncharged',

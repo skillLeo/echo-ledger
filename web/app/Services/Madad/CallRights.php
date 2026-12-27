@@ -17,7 +17,7 @@ use App\Support\FlagScope;
 final class CallRights
 {
     /** The rights by the names the relay reads (services/assist-relay), in the order a ticket lists them. */
-    public const ALL = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
+    public const ALL = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate', 'ear2_me'];
 
     public function __construct(private readonly InterfaceFlags $flags, private readonly Entitlements $entitlements, private readonly Engines $engines) {}
 
@@ -75,6 +75,9 @@ final class CallRights
     {
         $needs = (array) config('madad.MA-04d.rights');
 
-        return array_values(array_filter($rights, static fn (string $right): bool => $has((array) ($needs[$right] ?? []))));
+        $kept = array_values(array_filter($rights, static fn (string $right): bool => $has((array) ($needs[$right] ?? []))));
+
+        // More lines for the second ear are nothing without it.
+        return in_array('ear2', $kept, true) ? $kept : array_values(array_diff($kept, ['ear2_me']));
     }
 }

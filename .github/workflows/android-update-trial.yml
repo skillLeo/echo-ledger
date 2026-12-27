@@ -49,7 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          COMMIT: ${{ inputs.commit || '36b9b25c4dc344c63100a7ce641d53e673ad8f96' }}
+          COMMIT: ${{ inputs.commit || '651016f41c98e1c255afd24cbfa2d62d5dd9dfbc' }}
         run: |
           case "$COMMIT" in
             *[!0-9a-f]*|'') echo "::error::commit must be a full sha"; exit 1 ;;
@@ -81,7 +81,7 @@ jobs:
 
       - name: Tools (a sound device, names, the emulator's libraries)
         timeout-minutes: 10
-        run: bash .github/scripts/apt-install.sh dnsmasq-base pulseaudio pulseaudio-utils ffmpeg libpulse0 psmisc
+        run: bash .github/scripts/apt-install.sh dnsmasq-base pulseaudio pulseaudio-utils ffmpeg libpulse0 libxkbfile1 psmisc
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
@@ -193,13 +193,18 @@ jobs:
           timeout 6 parec --device=microphone --format=s16le --rate=16000 --channels=1 > "$RUNNER_TEMP/heard.raw" || true
           python3 -c 'import array, sys; heard = array.array("h", open(sys.argv[1], "rb").read()[:160000]); peak = max(map(abs, heard), default=0); print("The microphone hears a peak of", peak); sys.exit(peak < 500)' "$RUNNER_TEMP/heard.raw" \
             || { echo "::error::The made-up conversation is not heard."; exit 1; }
-          PULSE_SOURCE=microphone nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+          # Not -no-window: that starts a variant without a sound driver ("Could not init `pa' audio driver"), whose phone
+          # hears only silence. The full one, with its window hidden, hears.
+          QT_QPA_PLATFORM=offscreen PULSE_SOURCE=microphone QEMU_PA_SOURCE=microphone \
+            nohup "$ANDROID_HOME/emulator/emulator" -avd trial -qt-hide-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
             -allow-host-audio -dns-server 127.0.0.1 -memory 4096 -cores 4 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 300 adb wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; echo "::error::The virtual phone did not start in 5 minutes."; exit 1; }
           timeout 300 sh -c 'until [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+          if grep -F "Could not init" "$RUNNER_TEMP/emulator.log"; then echo "::error::The virtual phone has no sound."; exit 1; fi
           # The phone's microphone is the machine's from now on (the emulator starts with it off).
-          adb emu avd hostmicon || echo "::warning::The emulator does not know hostmicon."
+          adb emu avd hostmicon | tee "$RUNNER_TEMP/hostmicon.txt"
+          grep -q OK "$RUNNER_TEMP/hostmicon.txt" || { echo "::error::The virtual phone's microphone stays off."; exit 1; }
           adb root
           sleep 3
           adb wait-for-device

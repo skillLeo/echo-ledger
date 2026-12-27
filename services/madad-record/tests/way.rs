@@ -688,6 +688,25 @@ fn what_the_checks_have_of_the_file_reaches_the_record() {
     assert_eq!(heard(&READY.replace("c_1", "c_2")), [] as [Value; 0]);
 }
 
+/// The names stand in the person's file, and the relay has it. Without them here a name that a translation changed has no mark.
+#[test]
+fn the_names_that_the_relay_has_of_the_file_reach_the_record() {
+    let mut way = rig();
+    way.ready(READY);
+    way.told();
+    let mut heard = |message: &str| {
+        way.heard(message);
+        way.told()
+    };
+    let list = json!([{"id": "n-c1", "kind": "person", "forms": ["Rafid", "رافد"]}, {"id": "n-2", "forms": ["Zentrix"]}]);
+    let said = |call: &str, names: &Value| json!({"type": "names", "call": call, "file_id": "p_1", "names": names}).to_string();
+    assert_eq!(heard(&said("c_1", &list)), [json!({"in": "file_names", "data": {"file_id": "p_1", "names": list}})]);
+    assert_eq!(heard(r#"{"type":"names","call":"c_1","names":[]}"#), [json!({"in": "file_names", "data": {"names": []}})]);
+    for other in [said("c_2", &list), said("c_1", &json!("Rafid")), said("c_1", &json!([{"id": "n-1"}])), r#"{"type":"names","call":"c_1"}"#.into()] {
+        assert_eq!(heard(&other), [] as [Value; 0], "{other}");
+    }
+}
+
 #[test]
 fn whether_a_model_looks_at_the_lines_reaches_the_record() {
     let mut way = rig();

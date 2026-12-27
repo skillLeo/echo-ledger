@@ -15,12 +15,18 @@ use App\Models\AuditEvent;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallNote;
 use App\Models\ClientAgreementAnswer;
+use App\Models\ClientAgreementCode;
 use App\Models\ClientAgreementEvent;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementPaper;
+use App\Models\ClientAgreementSignature;
+use App\Models\ClientAgreementSignedPaper;
+use App\Models\ClientAgreementSigning;
+use App\Models\ClientAgreementVoice;
 use App\Models\ClientBrief;
 use App\Models\ClientFact;
 use App\Models\ClientFactSource;
+use App\Models\ClientPageCheck;
 use App\Models\ClientPageDraft;
 use App\Models\ClientRule;
 use App\Models\ClientSentences;
@@ -103,11 +109,17 @@ function modelsWithoutAKind(): array
         CallNote::class => $sameContent,
         ClientAgreementAnswer::class => $sameContent.' (what a client answered through a link)',
         ClientAgreementEvent::class => $sameContent.' (what was pressed on a page after a call; it is only added to)',
+        ClientAgreementCode::class => $sameContent.' (the mark of a code to sign, over after ten minutes)',
+        ClientAgreementSignature::class => $sameContent.' (a signature; it is only added to)',
+        ClientAgreementSigning::class => $sameContent.' (what an agreement to sign was made from)',
         ClientAgreementPaper::class => $sameContent.' (the PDF of an agreed page; it is made once and never changed)',
+        ClientAgreementSignedPaper::class => $sameContent.' (the PDF of a signed agreement; it is made once and never changed)',
         ClientBrief::class => $sameContent,
         ClientFactSource::class => $sameContent.' (that a call or a file was read for facts)',
         ClientAgreementFile::class => 'goes with the project of its page, which is erased again; one that was never sent is cleared by its date, in a restored copy too',
+        ClientAgreementVoice::class => 'goes with the project of its page, which is erased again; its sound is cleared within the hour and its words after two days, in a restored copy too',
         ClientPageDraft::class => $sameContent.' (a page after a call while it is prepared, made from the words of the call)',
+        ClientPageCheck::class => 'the same row as ClientPageDraft: the column that only its owner writes',
         ClientSentences::class => $sameContent.' (what to begin a call with, made from the facts of the project)',
         EngineRun::class => $sameContent.' (a run of “Compare engines”, beside its recording)',
         Recording::class => $sameContent.' (its audio alone is the kind `audio`)',

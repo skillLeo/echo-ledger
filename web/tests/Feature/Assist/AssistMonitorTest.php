@@ -69,14 +69,17 @@ function monitorSession(array $state = []): AssistSession
 describe('the 5-minute check', function () {
     it('asks the relay once, keeps ok, time and version, and nothing else of its answer', function () {
         Http::swap(new HttpFactory);
-        Http::fake(['relay.example.com/healthz' => Http::response(['status' => 'ok', 'version' => '1.0.3', 'sessions' => 42, 'note' => 'SECRET RELAY DETAIL'])]);
+        // So many sessions that no time, id or duration in the row can hold the number by chance.
+        Http::fake(['relay.example.com/healthz' => Http::response(['status' => 'ok', 'version' => '1.0.3', 'sessions' => 987_654_321, 'note' => 'SECRET RELAY DETAIL'])]);
 
         $this->artisan('assist:relay-check')->assertSuccessful();
 
         $check = AssistRelayCheck::query()->sole();
-        expect($check->only(['host', 'ok', 'version', 'error']))->toBe(['host' => 'relay.example.com', 'ok' => true, 'version' => '1.0.3', 'error' => null])
+        expect($check->only(['host', 'source', 'ok', 'version', 'error']))
+            ->toBe(['host' => 'relay.example.com', 'source' => 'scheduled', 'ok' => true, 'version' => '1.0.3', 'error' => null])
             ->and($check->ms)->toBeGreaterThanOrEqual(0)
-            ->and(json_encode($check->getAttributes()))->not->toContain('SECRET')->not->toContain('42');
+            ->and(array_keys($check->getAttributes()))->toEqualCanonicalizing(['id', 'host', 'checked_at', 'source', 'ok', 'ms', 'version', 'error'])
+            ->and(json_encode($check->getAttributes()))->not->toContain('SECRET')->not->toContain('987654321');
         Http::assertSentCount(1);
         Http::assertSent(fn (HttpRequest $r): bool => $r->url() === 'https://relay.example.com/healthz');
     });

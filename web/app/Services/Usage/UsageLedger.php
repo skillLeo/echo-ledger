@@ -394,6 +394,12 @@ final class UsageLedger
         return $this->recordPrepVoice($userId, $workspaceId, $deviceId, 'prep-voice-words/'.Str::ulid(), 'prep-voice-words', $provider, $billedMs);
     }
 
+    /** What somebody said about a page after a call, heard by one engine: `page-voice/{message}/{engine}`, paid by the page's owner, use case `voice_note`. */
+    public function recordPageVoice(int $userId, int $workspaceId, string $voiceId, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    {
+        return $this->recordPrepVoice($userId, $workspaceId, null, 'page-voice/'.$voiceId.'/'.$provider->value, 'page-voice', $provider, $billedMs);
+    }
+
     private function recordPrepVoice(int $userId, int $workspaceId, ?string $deviceId, string $reportId, string $model, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
     {
         if ($billedMs <= 0) {

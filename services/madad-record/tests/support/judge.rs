@@ -112,6 +112,8 @@ impl Setting {
 
 const LARGEST: usize = 64 * 1024;
 const SETTLED_MS: u64 = 1_500;
+/// Words that come so long after the end of their line were held up by a break: all its times count from then.
+const HELD_UP_MS: u64 = 1_450;
 const OPEN_MS: u64 = 6_000;
 const TRANSLATED_MS: u64 = 3_000;
 const ENDS_MS: u64 = 2_000;
@@ -135,6 +137,8 @@ struct Entry {
     finished: Option<String>,
     /// `cut` of `line.final`.
     was_cut: bool,
+    /// When its words came, if a break held them up. Else 0.
+    held_up: u64,
     /// The facts that were clear before.
     known: HashSet<String>,
     /// The highest number a fact of this line has had.
@@ -317,6 +321,19 @@ fn only_facts((before, places): (&str, &[[usize; 2]]), (now, their): (&str, &[[u
     let (before, now) = (Units::new(before).outside(places), Units::new(now).outside(their));
     let usual = |word: &str| settle(word, None, lang.unwrap_or_default(), &[], Some("ear1"), None).shown;
     before.len() == now.len() && before.iter().zip(&now).all(|(old, new)| old == new || usual(old) == *new)
+}
+
+/// Ear 1 wrote one number in two pieces, "5000 and 600", and another ear heard it whole: then all but one of the pieces go, and the one that
+/// stays covers the words of all of them. Only while every piece is `held`, so nobody has used one. The fact that `piece` went into.
+fn whole_of<'a>(piece: &Fact, line: &'a Line, old: &Line) -> Option<&'a Fact> {
+    let is_piece = |one: &Fact, now: &Fact| {
+        let covers = now.in_heard.zip(one.in_heard).is_some_and(|(all, part)| all[0] <= part[0] && part[1] <= all[1]);
+        one.state == State::Held && matches!(one.kind.as_str(), "number" | "amount") && covers
+    };
+    line.facts.iter().find(|now| {
+        let own = old.facts.iter().find(|one| one.id == now.id && one.id != piece.id);
+        own.is_some_and(|own| is_piece(own, now) && is_piece(piece, now)) && (now.ears.unwrap_or(1) > 1 || now.readings.len() > 1)
+    })
 }
 
 /// The place of a fact in what was heard. A "not" shares its place with the word it was written into, so only its own letters count.
@@ -634,7 +651,7 @@ impl Judge {
         if kind == "line.final" {
             self.final_words(&line);
         }
-        let new = || Entry { line: line.clone(), phase: Phase::Words, finished: None, was_cut: false, known: HashSet::new(), highest: 0, since: BTreeMap::new(), unseen: BTreeMap::new() };
+        let new = || Entry { line: line.clone(), phase: Phase::Words, finished: None, was_cut: false, held_up: 0, known: HashSet::new(), highest: 0, since: BTreeMap::new(), unseen: BTreeMap::new() };
         let mut entry = old.unwrap_or_else(new);
         entry.unseen = unseen;
         self.time(kind, &line, &mut entry);
@@ -1037,13 +1054,20 @@ impl Judge {
         }
     }
 
-    /// `cleared` is the fact that a `fact.clear` is about: with its value its kind may change.
-    fn kept(&mut self, line: &Line, old: &Line, cleared: Option<&str>) {
+    /// `cleared` is the fact that a `fact.clear` is about: with its value its kind may change. `about` is the one of any later message,
+    /// `None` at `line.settled`.
+    fn kept(&mut self, line: &Line, old: &Line, cleared: Option<&str>, about: Option<&str>) {
+        let went = |fact: &Fact| line.facts.iter().all(|now| now.id != fact.id);
         for before in &old.facts {
             let Some(now) = line.facts.iter().find(|fact| fact.id == before.id) else {
-                self.broke("fact-list", &before.id, "went away");
+                if !whole_of(before, line, old).is_some_and(|whole| about.is_none_or(|id| id == whole.id)) {
+                    self.broke("fact-list", &before.id, "went away");
+                }
                 continue;
             };
+            if old.facts.iter().any(|piece| went(piece) && whole_of(piece, line, old).is_some_and(|whole| whole.id == now.id)) {
+                continue; // it has another value now, on the words of both
+            }
             fn whole<'a>(fact: &'a Fact, reading: &'a Reading) -> Said<'a> {
                 Said { kind: Some(reading.kind.as_deref().unwrap_or(&fact.kind)), ..reads(reading) }
             }
@@ -1063,14 +1087,23 @@ impl Judge {
 
     fn settled(&mut self, line: &Line, old: &Line, changed: bool) {
         let id = &line.id;
-        self.kept(line, old, None);
+        self.kept(line, old, None, None);
         if changed != (line.shown.text != old.shown.text) {
             self.broke("changed", id, format!("changed is {changed}, and the text says otherwise"));
         }
         let places = |line: &Line| -> Vec<[usize; 2]> {
             line.facts.iter().filter(|fact| old.facts.iter().any(|one| one.id == fact.id)).map(|fact| fact.in_shown).collect()
         };
-        let same = || line.shown.names && only_facts((&old.shown.text, &places(old)), (&line.shown.text, &places(line)), line.lang.as_deref());
+        // Two pieces that are one number now have one place, with what stood between them.
+        let before = || -> Vec<[usize; 2]> {
+            let is_of = |piece: &Fact, now: &Fact| piece.id == now.id || line.facts.iter().all(|one| one.id != piece.id) && whole_of(piece, line, old).is_some_and(|whole| whole.id == now.id);
+            let place = |now: &Fact| {
+                let of_it = || old.facts.iter().filter(|piece| is_of(piece, now)).map(|piece| piece.in_shown);
+                Some([of_it().map(|at| at[0]).min()?, of_it().map(|at| at[1]).max()?])
+            };
+            line.facts.iter().filter_map(place).collect()
+        };
+        let same = || line.shown.names && only_facts((&old.shown.text, &before()), (&line.shown.text, &places(line)), line.lang.as_deref());
         if line.shown.from == Ear::Ear1 && line.shown.text != old.shown.text && !same() {
             self.broke("words", id, "the words changed, and they are still those of ear 1");
         }
@@ -1109,7 +1142,7 @@ impl Judge {
     fn later(&mut self, kind: &str, line: &Line, entry: &Entry, fact_id: Option<&str>, changed: Option<bool>, by: Option<&str>) {
         let old = &entry.line;
         let id = &line.id;
-        self.kept(line, old, fact_id.filter(|_| kind == "fact.clear"));
+        self.kept(line, old, fact_id.filter(|_| kind == "fact.clear"), Some(fact_id.unwrap_or_default()));
         let is_tap = kind == "fact.clear" && by == Some("tap");
         if line.cut != old.cut && (line.cut || !is_tap) || (line.cut && is_tap) {
             self.broke("cut", id, format!("cut was {}, and is {} in a {kind}", old.cut, line.cut));
@@ -1172,7 +1205,7 @@ impl Judge {
             self.broke("fact-state", id, format!("goes from {before:?} to {:?} in a {kind}", fact.state));
         }
         if kind == "fact.checking" && by == Some("ears") && !matches!(before, Some(State::Held | State::Checking)) {
-            let late = self.now.saturating_sub(self.setting.clock.steady(line.end_ms.unwrap_or(0)));
+            let late = self.now.saturating_sub(self.setting.clock.steady(line.end_ms.unwrap_or(0)).max(entry.held_up));
             if late > OPEN_MS {
                 self.broke("late-doubt", id, format!("is doubted by the ears {late} ms after the end of its line"));
             }
@@ -1242,8 +1275,12 @@ impl Judge {
             return;
         }
         self.done(&format!("{id} ends"));
-        let end = self.setting.clock.steady(line.end_ms.unwrap_or(0));
         let now = self.now;
+        let spoken = self.setting.clock.steady(line.end_ms.unwrap_or(0));
+        if kind == "line.final" && now >= spoken + HELD_UP_MS {
+            entry.held_up = now;
+        }
+        let end = spoken.max(entry.held_up);
         if kind == "line.final" {
             self.must(format!("{id} settled"), now.max(end + SETTLED_MS), "limit", "is not settled 1.5 s after its end");
             if line.translation.as_ref().is_some_and(|translation| translation.state == TranslationState::Moving) {

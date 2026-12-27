@@ -304,6 +304,8 @@ struct Active {
     provider: ProviderKind,
     fallback: Option<String>,
     fallback_used: bool,
+    /// Why the model before the fallback gave no answer (`ProviderError::then`).
+    before: Option<ProviderError>,
     attempt: u32,
     t0: Instant,
     requested_at: Instant,
@@ -1916,6 +1918,7 @@ impl Engine {
             provider,
             fallback,
             fallback_used: false,
+            before: None,
             attempt: 1,
             t0,
             requested_at: Instant::now(),
@@ -2055,7 +2058,7 @@ impl Engine {
                         };
                         // A request the provider turned away unprocessed costs nothing.
                         let unprocessed = |error: Option<ProviderError>| {
-                            matches!(error, Some(ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected))
+                            matches!(error, Some(ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_)))
                         };
                         match tokio::time::timeout(left, race).await {
                             Err(_) => {
@@ -2425,7 +2428,8 @@ impl Engine {
         // A timeout on a very large context may be the context's doing (a client can send a big one): not ours then.
         let small = active.context.tokens() <= self.config().budget.outage_timeout_max_tokens;
         let ours = match error {
-            ProviderError::Unavailable | ProviderError::Protocol => true,
+            // Resting: our account gets no answers, and no other company answered either.
+            ProviderError::Unavailable | ProviderError::Protocol | ProviderError::Resting(_) => true,
             ProviderError::Timeout => small,
             _ => false,
         };
@@ -2473,6 +2477,10 @@ impl Engine {
     }
 
     fn on_attempt_error(&mut self, id: &str, error: ProviderError) {
+        let error = match self.active.get_mut(id) {
+            Some(active) => *active.before.insert(active.before.map_or(error, |before| before.then(error))),
+            None => error,
+        };
         if error == ProviderError::Declined
             && let Some(active) = self.active.get_mut(id)
         {
@@ -2503,7 +2511,7 @@ impl Engine {
             // unprocessed (rate limited, or no key): that bills nothing.
             let config = self.config();
             let spent = match error {
-                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected => Vec::new(),
+                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_) => Vec::new(),
                 _ => active
                     .estimate(&config)
                     .into_iter()
@@ -3613,6 +3621,12 @@ impl Engine {
                     error: Some(error.code()),
                 });
                 match kind {
+                    // No try of this question: practice goes on where it stood once the AI answers again.
+                    TaskKind::PracticeQuestion { .. } | TaskKind::PracticeFeedback { .. } | TaskKind::PracticeEnglish { .. }
+                        if matches!(error, ProviderError::Resting(_)) =>
+                    {
+                        self.error(ErrorMessage::new(error.code(), PRACTICE_RESTS));
+                    }
                     TaskKind::PracticeQuestion { .. } => self.practice_failed(ErrorMessage::new(error.code(), plain_error(error)), retryable(error)),
                     TaskKind::PracticeFeedback { .. } | TaskKind::PracticeEnglish { .. } => {
                         let message = ErrorMessage::new(error.code(), plain_error(error));
@@ -3877,7 +3891,7 @@ impl Engine {
         self.retry_due = true;
         let (cost, error) = match result {
             Ok(usage) => (self.config().model(&model).map_or(0, |spec| cost_micros(spec, &usage)), None),
-            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected)) => {
+            Err(error @ (ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_))) => {
                 (0, Some(error.code()))
             }
             Err(error) => (estimate, Some(error.code())),
@@ -3975,6 +3989,9 @@ fn retryable(error: ProviderError) -> bool {
     matches!(error, ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Timeout | ProviderError::Protocol)
 }
 
+/// Practice while the AI company takes no request of our account (provider/rest.rs).
+const PRACTICE_RESTS: &str = "Practice is paused for now. Your recordings are safe: try again later.";
+
 /// The sentence the app may show for a failed suggestion.
 fn plain_error(error: ProviderError) -> String {
     match error {
@@ -3984,6 +4001,7 @@ fn plain_error(error: ProviderError) -> String {
         ProviderError::Declined => "The model declined to answer this one.".to_owned(),
         ProviderError::Invalid => "The model couldn't take this request.".to_owned(),
         ProviderError::ImageRejected => "The model couldn't read the screen picture. Take a new one.".to_owned(),
+        ProviderError::Resting(_) => "Suggestions are paused for now. Your recording and captions go on.".to_owned(),
         ProviderError::Unavailable | ProviderError::RateLimited | ProviderError::Protocol => {
             "The model is not available right now. Try again in a moment.".to_owned()
         }

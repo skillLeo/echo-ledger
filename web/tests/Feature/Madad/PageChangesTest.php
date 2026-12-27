@@ -168,7 +168,8 @@ it('never makes a change of a question, and sends it as a question when they wan
     $page = $w['door']->page($w['page']);
     expect($page->answerOf('james')['what'])->toBe('no')->and($page->answerOf('james')['data'])->toBe(['reason' => 'talk first', 'words' => $question])
         ->and($page->state()->isAgreed())->toBeFalse()->and(pagePresses($w))->toBe(['sent', 'no'])->and(pageVersions($w))->toHaveCount(1);
-})->with(['Is the app in the price?', 'هل التطبيق في السعر؟', 'کیا ایپ قیمت میں ہے؟', 'Is the app in it？', 'the app. Is it in? Thanks']);
+})->with(['Is the app in the price?', 'هل التطبيق في السعر؟', 'کیا ایپ قیمت میں ہے؟', 'Is the app in it？', 'the app. Is it in? Thanks',
+    'Is the app in the price❓', 'Is the app in the price❔', 'Is the app in the price⁇', 'Is the app in the price⁈', 'Is the app in the price⁉', '¿Is the app in the price', 'Is the app in the price‽']);
 
 it('takes a question from the list too, and asks for its words', function () {
     $w = pageWorld();
@@ -266,6 +267,31 @@ it('takes the changes that were only for one along when that one goes, and says 
     expect(pageText($list))->toContain('The changes that were only for this one went with it.')->toContain('Send 1 change')->toContain('Confirms the tax in writing')->not->toContain('4,500 SAR');
     $list = pageTap($token, $list, 'do', 'drop:'.changeId($list, 0))->assertOk();
     expect(pageText($list))->not->toContain('Your changes')->not->toContain('went with it');
+});
+
+it('says why a change stays that others lean on, and keeps the whole list', function () {
+    $w = pageWorld();
+    $token = pageLink($w);
+    $list = changeLine($token, changesPage($token), '0', ['why' => 'want', 'money' => '9,000'])->assertOk();
+    $list = changeLine($token, $list, '1', ['why' => 'want', 'money' => '8,000', 'percent' => ''])->assertOk();
+    $back = pageTap($token, $list, 'do', 'drop:'.changeId($list, 0))->assertStatus(422);
+
+    expect(pageText($back))->toContain('The parts together would be more than the price.')->toContain('Send 2 changes')->toContain('8,000 SAR')->not->toContain('This step did not work');
+    // The other way round it works: first the part, then the price.
+    $list = pageTap($token, $back, 'do', 'drop:'.changeId($back, 1))->assertOk();
+    expect(pageText(pageTap($token, $list, 'do', 'drop:'.changeId($list, 0))->assertOk()))->not->toContain('Your changes');
+});
+
+it('says why a picked answer stays that others lean on', function () {
+    // The day decides nothing here, the offered amount does: a part of 4,000 fits only while the higher price is picked.
+    $body = pageBody();
+    $body['points'][0] = [...$body['points'][0], 'group' => 'open', 'goes_to' => 'price_dates', 'asks' => 'james', 'text' => ['en' => 'Which price?', 'ar' => 'أي سعر؟'], 'offered' => [['money' => 900000, 'unit' => 'SAR'], ['money' => 500000, 'unit' => 'SAR']]];
+    $page = Page::draft($body, 'khalid', ['james']);
+    $list = PageFields::put(PageChanges::none($page), '0', ['offer' => '0'], 'en');
+    $list = PageFields::put($list, '1', ['why' => 'want', 'money' => '8,000', 'percent' => '', 'date' => '2027-01-05'], 'en');
+
+    expect(fn () => PageFields::unpicked($list, '0'))->toThrow(fn (NotClear $no) => expect($no->note)->toBe('parts_more'))
+        ->and(PageFields::unpicked(PageFields::put(PageChanges::none($page), '0', ['offer' => '0'], 'en'), '0')->picks)->toBe([]);
 });
 
 it('keeps every change when a sent list is opened again and one line of it is changed', function () {

@@ -66,13 +66,15 @@
             <h1>{{ $say('different') }}</h1>
         @endif
         <p class="t2">{{ $say('tap_line') }}</p>
-        @foreach ($marks->groups() as $group)
+        @include('agreement.after.say-it', ['which' => ''])
+        @foreach (App\Services\Madad\Signing\Between::first($marks->groups()) as $group)
+            @php($areNames = $group['group'] === App\Services\Madad\Signing\Between::GROUP)
             <section class="group {{ $group['group'] }}">
-                <div class="head"><h3 class="h2">{{ $group['title'] }}</h3></div>
+                @if ($group['title'] !== '')<div class="head"><h3 class="h2">{{ $group['title'] }}</h3></div>@endif
                 <ul>
                     @foreach ($group['lines'] as $row)
                         @php($line = $row['line'])
-                        <li class="has-pen">
+                        <li @class(['has-pen' => ! $areNames])>
                             @if ($group['group'] === 'tasks' && $line['who'] !== '')
                                 <span class="face" aria-hidden="true">{{ mb_strtoupper(mb_substr($line['who'], 0, 1)) }}</span>
                             @endif
@@ -98,7 +100,12 @@
                                 @endif
                                 @include('agreement.after.both', ['old' => $row['old'], 'new' => $row['new']])
                             @endif
-                            <button class="pen" form="edit" name="do" value="line:{{ $row['which'] }}" aria-label="{{ str_replace(':what', $row['about'] !== '' ? $row['about'] : $line['says'], $say('edit_line')) }}">@include('agreement.after.icon', ['icon' => 'pen'])</button>
+                            @if ($areNames)
+                                {{-- The signatures are of these two people, so nobody writes into this line. --}}
+                                <span class="s">{{ $say('names_stay') }}</span>
+                            @else
+                                <button class="pen" form="edit" name="do" value="line:{{ $row['which'] }}" aria-label="{{ str_replace(':what', $row['about'] !== '' ? $row['about'] : $line['says'], $say('edit_line')) }}">@include('agreement.after.icon', ['icon' => 'pen'])</button>
+                            @endif
                         </li>
                     @endforeach
                 </ul>

@@ -21,6 +21,9 @@
 // --calls 50: 49 short calls (--call-seconds, 20) come first, one after the other in the same run of the app. Each has to start,
 // end and be sent, and what the app and its windows hold every fifth call is measured with the same bounds.
 //   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
+// --steady yes: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
+// hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
+// --app-env NAME=VALUE: the app starts with it (a pretended fault that only EchoLedger Test knows).
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -28,6 +31,8 @@ import { appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSy
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { allow } from "./madad-real-window/permissions-mac.mjs";
+import { whereItStands } from "./madad-real-window/tap-look.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { minutes: "60", warmup: "10", "app-growth-mb": "48", "webview-growth-mb": "96", "file-growth": "300", "length-tolerance-s": "10", calls: "1", "call-seconds": "20" };
@@ -69,6 +74,8 @@ const uploadsLog = join(out, "uploads.jsonl");
 const csv = join(out, "soak.csv");
 // --captions yes: with live captions, made up by the stand-in server (madad-window/captions.mjs).
 const captionsLog = options.captions === "yes" ? join(out, "captions.jsonl") : null;
+// --person <name>: before the yes, this one of docs/api-samples/clients.json is picked in the call window.
+const person = options.person ?? null;
 const appOut = join(out, "app-out.txt");
 const appErr = join(out, "app-err.txt");
 // --identifier: another build of the app, EchoLedger Test, which keeps its sign-in and its data under a name of its own.
@@ -104,8 +111,10 @@ function level(path, secs = 10) {
     if (fd !== undefined) closeSync(fd);
   }
 }
-/** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. */
+/** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. vmmap holds the process still while it
+ *  looks: 4 s on a Mac whose processors are all full, and what is said then is missing. So never where the holes are counted. */
 function footprint(pid) {
+  if (options.steady === "yes") return null;
   const text = tryRun("sudo", ["-n", "vmmap", "--summary", String(pid)]);
   const m = text.match(/Physical footprint:\s+([\d.]+)([KMG])/);
   return m ? Number(m[1]) * { K: 1024, M: 1048576, G: 1073741824 }[m[2]] : null;
@@ -177,17 +186,35 @@ const recordings = () => (existsSync(recordingsDir) ? readdirSync(recordingsDir)
 const sent = () => (existsSync(uploadsLog) ? readFileSync(uploadsLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((u) => u.role === "primary");
 const pressShortcut = () => tryRun("osascript", ["-e", 'tell application "System Events" to key code 15 using {control down, option down, command down}']);
 
+/** How often the app said that a recording waits for everybody's yes: the call window came with its question (only where that window is on). */
+const waitsForYes = () => (existsSync(appErr) ? readFileSync(appErr, "utf8").split("asks first whether everybody said yes").length - 1 : 0);
+const pick = () => tryRun("osascript", ["-l", "JavaScript", join(here, "madad-real-window", "pick-mac.js"), String(appPid), person]).trim() || "the window could not be read";
+const sayYes = () => tryRun("osascript", ["-l", "JavaScript", join(here, "madad-real-window", "say-yes-mac.js"), String(appPid)]).trim();
+
 /** Starts a recording as a person starts one: its folder, once its sound is being written, or null. */
 async function start() {
   const before = new Set(recordings());
+  const asked = waitsForYes();
+  let answered = false;
   for (const attempt of [1, 2]) {
     pressShortcut();
     for (let waited = 0; waited < 20000; waited += 250) {
       const fresh = recordings().find((name) => !before.has(name) && existsSync(join(recordingsDir, name, "mic.wav")));
       if (fresh) return join(recordingsDir, fresh);
+      if (!answered && waited % 1000 === 0 && waitsForYes() > asked) {
+        // Whoever is not picked before the yes is not picked: the recording goes on and says so.
+        if (person && !facts.person) {
+          facts.person = pick();
+          say(`Who the call is with, ${person}: ${facts.person}.`);
+        }
+        answered = sayYes() === "pressed";
+        if (answered) say("The call window asked whether everybody said yes: pressed.");
+      }
       await sleep(250);
     }
     note(`Control+Option+Command+R (try ${attempt}) started no recording within 20 s.`);
+    // Beside the app's log: where it stands, and what macOS asked or said meanwhile.
+    if (attempt === 1) whereItStands(join(out, "stood"), [appPid]);
   }
   return null;
 }
@@ -215,16 +242,7 @@ try {
   if (!requirement) throw new Error("The app has no designated requirement (codesign -d -r-).");
   const blob = join(work, "requirement.bin");
   run("csreq", ["-r-", "-b", blob], { input: requirement, stdio: ["pipe", "pipe", "pipe"] });
-  const csreq = readFileSync(blob).toString("hex");
-  const userDb = join(homedir(), "Library", "Application Support", "com.apple.TCC", "TCC.db");
-  const systemDb = "/Library/Application Support/com.apple.TCC/TCC.db";
-  for (const service of ["kTCCServiceMicrophone", "kTCCServiceAudioCapture"]) {
-    const sql = `INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) VALUES ('${service}', '${identifier}', 0, 2, 2, 1, X'${csreq}', 0)`;
-    run("sqlite3", [userDb, sql]);
-    run("sudo", ["-n", "sqlite3", systemDb, sql]);
-  }
-  tryRun("killall", ["tccd"]);
-  tryRun("sudo", ["-n", "killall", "tccd"]);
+  allow(identifier, readFileSync(blob).toString("hex"));
   say(`Permissions written for ${identifier} (${requirement.slice(0, 80)}…): microphone, system audio.`);
 
   // ---- The stand-in server and the signed-in device ---------------------------------------------------------------------
@@ -266,13 +284,15 @@ try {
 
   // ---- The call, played over and over -----------------------------------------------------------------------------------
   const call = join(work, "call.wav");
-  run(process.execPath, [join(here, "soak-audio.mjs"), call]);
+  if (options.steady === "yes") run(process.execPath, [join(here, "madad-real-window", "steady.mjs"), call, String((minutes + 8) * 60)]);
+  else run(process.execPath, [join(here, "soak-audio.mjs"), call]);
   player = spawn("sh", ["-c", 'while :; do afplay "$1" || exit 1; done', "sh", call], { stdio: "ignore", detached: true });
   await sleep(2000);
   if (player.exitCode !== null) throw new Error("The call sound stopped playing at once.");
+  if (options.steady === "yes") run("sudo", ["-n", "renice", "-n", "-20", "-p", run("pgrep", ["-x", "afplay"]).trim()]);
 
   // ---- The app (opened as a person opens it, so the permissions are its own), and the recording ---------------------------
-  run("open", ["-n", "--stdout", appOut, "--stderr", appErr, app]);
+  run("open", ["-n", ...(options["app-env"] ? ["--env", options["app-env"]] : []), "--stdout", appOut, "--stderr", appErr, app]);
   for (let waited = 0; appPid === null; waited += 500) {
     const pid = tryRun("pgrep", ["-f", `${app}/Contents/MacOS/`]).split("\n").filter(Boolean)[0];
     if (pid) appPid = Number(pid);
@@ -407,7 +427,7 @@ try {
       const trend = slope(settled.map((r) => ({ x: r.minute, y: Number(r[m.column]) })));
       const peak = Math.max(...recorded.map((r) => Number(r[m.column]) || 0));
       facts.growth[m.name] = `${first[m.column]} -> ${end[m.column]} ${m.unit} (change ${change}, trend ${trend}/h, peak ${peak}${m.bound === null ? "" : `; bound ${m.bound}`})`;
-      if (m.bound !== null && change >= m.bound) fail(`${m.name} grew ${change} ${m.unit} from minute ${warmup} to minute ${end.minute} (bound ${m.bound}); trend ${trend} per hour.`);
+      if (m.bound !== null && change >= m.bound) fail(`${m.name} grew ${change} ${m.unit} from minute ${warmup} to minute ${end.minute} (bound ${m.bound}); trend ${trend} per hour.${m.column.startsWith("webview") ? ` WebKit processes on the whole machine, other programs' too: ${first.webview_processes} -> ${end.webview_processes}.` : ""}`);
     }
     const mean = (column) => {
       const known = recorded.filter((r) => r[column] !== "");

@@ -76,6 +76,8 @@ export const RULES = {
   agreed: 'a yes counts only inside a read back, for exactly the values that were read; theirs needs two ears, or our user while ear 2 is off (6.3)',
 };
 
+/** Words that come so long after the end of their line were held up by a break: all its times count from then. */
+const HELD_UP_MS = 1450;
 const LIMIT = { settled: 1500, held: 6000, checking: 6000, translation: 3000, untranslated: 6000, ends: 2000, doubt: 6000, wall: 1000 };
 const LARGEST = 64 * 1024;
 const WORDS_A_SECOND = 10;
@@ -305,14 +307,14 @@ class Check {
     if (!blind) checkStep({ type, data, before, final: entry.final, highest: entry.highest, sure: entry.sure }, refuse);
     if (before && phase === 'settled') this.cards.before(before, changedFacts(before, line), line);
     if (type.startsWith('fact.')) this.names(type, data, before);
-    if (type === 'fact.checking') this.lateDoubt(data, before);
+    if (type === 'fact.checking') this.lateDoubt(data, before, entry.came ?? 0);
     if (type === 'fact.clear' && data.by === 'answer') this.answered(data);
     if (type === 'line.words') this.pace(side);
     this.time(type, line, before, entry);
 
     const highest = Math.max(entry.highest, ...line.facts.map((fact) => Number(fact.id.split('/f')[1])));
     const sure = new Set([...entry.sure, ...line.facts.filter(({ state }) => state === 'clear').map((fact) => fact.id)]);
-    this.lines.set(id, { line, phase, highest, unseen, sure, seq: this.seq, final: type === 'line.final' ? line : entry.final });
+    this.lines.set(id, { line, phase, highest, unseen, sure, came: entry.came, seq: this.seq, final: type === 'line.final' ? line : entry.final });
     this.newest[side] = Math.max(this.newest[side], n);
   }
 
@@ -336,9 +338,9 @@ class Check {
     for (const { id, state } of line.facts) if (state !== 'checking') this.rounds.delete(id);
   }
 
-  lateDoubt({ line, fact_id, by }, before) {
+  lateDoubt({ line, fact_id, by }, before, came) {
     const old = before?.facts.find((fact) => fact.id === fact_id)?.state;
-    const late = this.now - this.passed(line.end_ms);
+    const late = this.now - Math.max(this.passed(line.end_ms), came);
     if (by === 'ears' && !['held', 'checking'].includes(old) && late > LIMIT.doubt) this.refuse('late-doubt', `${fact_id} is doubted by the ears ${late} ms after the end of its line`);
   }
 
@@ -359,13 +361,16 @@ class Check {
   /** The time limits of section 5: what is open now, and how long the rest took. */
   time(type, line, before, entry) {
     const { id, facts, translation } = line;
-    const end = line.end_ms === undefined ? undefined : this.passed(line.end_ms);
     if (type === 'line.words') return;
+    if (type === 'line.final') entry.came = this.now >= this.passed(line.end_ms) + HELD_UP_MS ? this.now : 0;
+    const end = line.end_ms === undefined ? undefined : Math.max(this.passed(line.end_ms), entry.came ?? 0);
     this.limits.delete(`${id} ends`);
     if (type === 'line.final') {
       this.must(`${id} settled`, LIMIT.settled, 'limit', `${id} is not settled 1.5 s after its end`, end);
       if (translation?.state === 'moving') this.must(`${id} translation`, LIMIT.untranslated, 'limit', `${id}: 6.0 s after its end nobody says whether it has a translation`, end);
     }
+    // A piece that went into the number beside it waits for nothing any more.
+    for (const { id: fact } of before?.facts ?? []) if (!facts.some((one) => one.id === fact)) this.limits.delete(fact);
     if (type === 'line.settled') {
       this.limits.delete(`${id} settled`);
       this.took.settled.push(this.now - end);

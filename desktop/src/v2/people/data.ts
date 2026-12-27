@@ -25,6 +25,8 @@ export interface PersonRow {
   /** Short lines the server makes from the topics, in the window's language; null: nothing. */
   agreedLine: string | null;
   openLine: string | null;
+  /** The same, each point by itself; `look`: the fact in it that nobody has looked at yet. Left out: the source only has the line. */
+  openPoints?: { text: string; look?: string }[];
   agreed: number;
   open: number;
   /** Only for the label Interview. */
@@ -62,10 +64,25 @@ export interface Proof {
 /** `unsure`: it was agreed, and something after it is not clear yet. `cancelled`: a deal that was called off. */
 export type TopicState = "agreed" | "document" | "changed" | "unsure" | "cancelled" | "open" | "said" | "noted";
 
+/** A program read it in a call or a paper, and nobody has looked at it yet: what its mark leads to. */
+export interface Look {
+  /** The fact that is answered. */
+  id: string;
+  name: string;
+  value: string;
+  exact?: string;
+  /** The first one opens the minute or the page. */
+  proofs: Proof[];
+}
+
 export interface Topic {
   id: string;
   name: string;
   value: string;
+  /** The value is not checked yet: it is never drawn without its mark. */
+  look?: Look;
+  /** What is still open about it and not checked yet, each with a mark of its own. */
+  unseen?: Look[];
   /** The value alone, to correct it; empty when none was said and `value` holds other words. */
   exact?: string;
   /** When it was said or agreed. */
@@ -171,7 +188,7 @@ export interface SourceRow {
 }
 
 /** A fact that waits for Right, Fix or Not important. */
-export interface FactToCheck { id: string; topic: string; value: string; proof: Proof }
+export interface FactToCheck { id: string; topic: string; value: string; proof: Proof; unchecked?: true }
 /** Two standing values of one topic. */
 export interface Choice { topicId: string; topic: string; about: "price" | "date" | "other"; options: { factId: string; value: string; proof: Proof }[] }
 

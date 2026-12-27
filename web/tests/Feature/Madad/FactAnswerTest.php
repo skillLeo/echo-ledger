@@ -227,14 +227,15 @@ it('leaves none of the words anywhere they can be read: activity, log, error rep
     $search = MarkerSearch::listen();
     $story = afterStory();
     $typed = 'MARKTYPED signs for us';
-    $secret = ['MARKNAME', 'MARKQUOTE', 'MARKTYPED', 'MARKOPEN', '7,654', '7654', '7,321', '7321'];
+    // Seven digits: four of them stand by chance in one of the many random ids of a run.
+    $secret = ['MARKNAME', 'MARKQUOTE', 'MARKTYPED', 'MARKOPEN', '7,654,321', '7654321', '7,321,654', '7321654'];
     $topic = packTopic($story['file'], 'secret', 'price', ['en' => 'MARKNAME']);
-    $price = packWaits($story['after'], $topic, 700_000, 'MARKQUOTE seven thousand six hundred and fifty four', 7654);
+    $price = packWaits($story['after'], $topic, 700_000, 'MARKQUOTE seven million, in words', 7654321);
     $person = packSaid($story['after'], packTopic($story['file'], 'who', 'person', ['en' => 'MARKNAME two']), 710_000, 'MARKQUOTE signs');
 
     afterAsk($story)->assertOk();
-    factAnswer($story, $price->id, ['answer' => 'fix', 'text' => 'MARKOPEN about 7,321'])->assertStatus(422);
-    factAnswer($story, $price->id, ['answer' => 'fix', 'text' => '7,321'])->assertOk();
+    factAnswer($story, $price->id, ['answer' => 'fix', 'text' => 'MARKOPEN about 7,321,654'])->assertStatus(422);
+    factAnswer($story, $price->id, ['answer' => 'fix', 'text' => '7,321,654'])->assertOk();
     factAnswer($story, $price->id, ['answer' => 'right'])->assertStatus(409);
     factAnswer($story, $person->id, ['answer' => 'fix', 'text' => $typed])->assertOk();
     topicAnswer($story, $topic->id, ['later' => true])->assertOk();

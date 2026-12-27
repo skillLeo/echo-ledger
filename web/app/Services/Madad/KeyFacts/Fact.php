@@ -38,6 +38,11 @@ final class Fact
          * Never clear, not even when both readings have it.
          */
         public bool $odd = false,
+        /**
+         * An engine writes two things so: ولا for "and not" and "or", 56,00 for 56 and 5,600, سارے 6,000 for 6,000 and 6,500. During the call it is clear
+         * only when the other ear wrote it plainly; after the call nothing is agreed on it. A text that says the same is still right.
+         */
+        public bool $late = false,
         /** "this one fifty riyals" is 50 riyals; this is the value if the "one" is a part of the number: 150. */
         public int|float|null $withOne = null,
         /** A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too. */

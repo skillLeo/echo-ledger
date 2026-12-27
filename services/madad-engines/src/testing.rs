@@ -243,6 +243,13 @@ impl PretendVendor {
         vendor
     }
 
+    /// Nobody answers here: a connection is refused. It is port 1, which the system gives to nobody who asks for any free
+    /// one. A port that was free a moment ago may go to the vendor of a test beside this one, and that vendor then answers
+    /// a question meant for nobody.
+    pub fn nobody() -> PretendVendor {
+        PretendVendor::at(1)
+    }
+
     /// Whoever listens on this port, or nobody.
     pub fn at(port: u16) -> PretendVendor {
         PretendVendor { port, script: Arc::default(), given: Arc::default(), places: Arc::default() }
@@ -717,8 +724,7 @@ impl Check<'_> {
     }
 
     async fn no_connection(&self) {
-        let nobody = PretendVendor::at(closed_port().await);
-        assert_eq!(self.ask(&nobody, &patient()).await, Err(EngineError::Network), "{}", self.id());
+        assert_eq!(self.ask(&PretendVendor::nobody(), &patient()).await, Err(EngineError::Network), "{}", self.id());
     }
 
     async fn nothing_is_sent(&self) {
@@ -774,11 +780,6 @@ impl Check<'_> {
             assert!(request.header(self.info.auth.header).ends_with(KEY), "{line}");
         }
     }
-}
-
-/// A port nobody listens on.
-async fn closed_port() -> u16 {
-    tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port()
 }
 
 /// An engine from the registry that sends to another program on this machine, such as `tools/madad-pretend-engines`.

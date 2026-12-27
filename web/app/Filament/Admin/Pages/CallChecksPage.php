@@ -80,14 +80,15 @@ class CallChecksPage extends Page implements HasTable
                 TextColumn::make('held')->label('Held back most by')->listWithLineBreaks()->placeholder('—'),
                 TextColumn::make('tried')->label('When tried')->placeholder('—')
                     ->state(fn (array $record): ?string => self::tried($record['tried'])),
-                TextColumn::make('state')->label('State')->badge()
+                TextColumn::make('state')->label('State')->badge()->wrap()
                     ->state(fn (array $record): string => match ($record['by']) {
-                        CheckSwitches::BY_HAND => 'Off for everybody', CheckSwitches::BY_RULE => 'Off for new people', default => 'On',
+                        CheckSwitches::BY_HAND => 'Off for everybody', CheckSwitches::BY_RULE => 'Off for new people', default => in_array($record['check'], CheckSwitches::ALWAYS_ON, true) ? 'Always on' : 'On',
                     })
                     ->color(fn (string $state): string => match ($state) {
-                        'On' => 'success', 'Off for new people' => 'warning', default => 'danger',
+                        'On', 'Always on' => 'success', 'Off for new people' => 'warning', default => 'danger',
                     })
                     ->description(fn (array $record): ?string => match (true) {
+                        in_array($record['check'], CheckSwitches::ALWAYS_ON, true) => 'cannot be switched off',
                         $record['off'] !== null => 'since '.$record['off']->format('j F Y'),
                         $record['from'] !== null => 'counted again from '.$record['from']->format('j F Y'),
                         default => null,
@@ -95,7 +96,7 @@ class CallChecksPage extends Page implements HasTable
             ])
             ->recordActions([
                 Action::make('off')->label('Switch off')->icon(Heroicon::OutlinedPause)->color('danger')
-                    ->visible(fn (array $record): bool => $record['by'] !== CheckSwitches::BY_HAND)
+                    ->visible(fn (array $record): bool => $record['by'] !== CheckSwitches::BY_HAND && ! in_array($record['check'], CheckSwitches::ALWAYS_ON, true))
                     ->authorize(fn (): bool => self::canAccess())
                     ->requiresConfirmation()->modalHeading(fn (array $record): string => "Switch off \"{$record['name']}\"?")
                     ->modalDescription('For everybody, also for people who have it now. A call that is going on hears of it with its next ticket, within 15 minutes.')

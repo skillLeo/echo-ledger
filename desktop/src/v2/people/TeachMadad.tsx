@@ -6,7 +6,7 @@ import { CHECK_AT_ONCE, shortName, type Choice, type FactToCheck, type Person, t
 import { HearIcon } from "./callIcons";
 import { useWords } from "./context";
 import { ChooseCalls, WriteWords } from "./dialogs";
-import { inOrder, proofWords, Quiet, ReadMark, Said, saidIn, useOnce } from "./parts";
+import { inOrder, NotCheckedYet, proofWords, Quiet, ReadMark, Said, saidIn, useOnce } from "./parts";
 import { OldCallsOffer, WhichOneIsYou } from "./OldCalls";
 import { useOldCalls, type OldCallsNow, type OldCallsWay } from "./useOldCalls";
 import { DropField, isHeard, type FileActions } from "./PersonPage";
@@ -109,9 +109,10 @@ function FactCard({ fact, open, onVerdict, onFailed }: { fact: FactToCheck; open
   const answer = (verdict: Verdict) => once(() => onVerdict(verdict).catch(onFailed));
   const hear = isHeard(fact.proof);
   return (
-    <li className="el-people-check">
+    <li className="el-people-check" data-unchecked={fact.unchecked}>
       <span className="el-caption" dir="auto">{inOrder(fact.topic)}</span>
       <b dir="auto">{inOrder(fact.value)}</b>
+      {fact.unchecked && <NotCheckedYet />}
       <span className="el-people-check__proof">
         <span className="el-caption">{proofWords(fact.proof, words, { weekday: false })}</span>
         {open && <Button size="sm" variant="quiet" icon={hear ? HearIcon : Icons.TranscriptIcon} aria-label={w(hear ? "hearOf" : "openOf", { what: fact.value })} onClick={open}>{w(hear ? "hear" : "open")}</Button>}

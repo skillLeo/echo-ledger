@@ -28,6 +28,8 @@ const AT_ONCE: usize = 2;
 /// Faults in a row, without an answer between them, before a company rests.
 const FAULTS: u8 = 2;
 const REST: Duration = Duration::from_secs(60);
+/// A company that takes fewer lines a minute than this has no room for the spare ones: a few calls are enough to fill it.
+const ROOM_A_MINUTE: u32 = 100;
 /// The row of every language that has none of its own.
 const OTHER: &str = "other";
 
@@ -54,6 +56,8 @@ pub struct Question {
     pub names: Vec<String>,
     /// Whose model the live engine is: one of the same family makes the same mistakes.
     pub not_family: Option<String>,
+    /// A line of our user in which nothing can hurt. A company that takes only a few lines a minute keeps them for the others.
+    pub spare: bool,
     /// What pays for it.
     pub money: Money,
 }
@@ -88,7 +92,8 @@ impl Row {
     /// Who may hear `question` now, the best first.
     fn who(&self, question: &Question) -> VecDeque<&(Seat, u32)> {
         let who = self.who_hears(&question.language, question.english_inside);
-        who.filter(|(seat, _)| question.not_family.as_deref() != Some(seat.engine.info().family))
+        let has_room = |seat: &Seat| !question.spare || seat.engine.info().quota.a_minute.is_none_or(|lines| lines >= ROOM_A_MINUTE);
+        who.filter(|(seat, _)| question.not_family.as_deref() != Some(seat.engine.info().family) && has_room(seat))
             .collect()
     }
 
@@ -496,6 +501,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: Some("soniox".to_owned()),
+            spare: false,
             money: Money::of(50),
         }
     }
@@ -651,6 +657,19 @@ mod tests {
             let mut heard = Box::pin(row.hear(line("ar"), |_| true));
             assert_eq!(heard.next().await.unwrap().engine, "sada");
             assert_eq!(from.elapsed(), Duration::from_millis(second_after));
+        }
+    }
+
+    #[test]
+    fn a_company_with_little_room_is_not_asked_for_a_spare_line() {
+        let stage = stage();
+        for language in ["ar", "ur", "en"] {
+            let who = |spare: bool| stage.who(&Question { spare, ..line(language) });
+            let small = |ids: &[&str]| ids.contains(&"groq-whisper");
+            let (all, spare) = (who(false), who(true));
+            assert_eq!(small(&all), language == "ur", "{all:?}");
+            let others: Vec<_> = all.iter().filter(|id| **id != "groq-whisper").copied().collect();
+            assert_eq!(spare, others, "{language}: everybody else is, in the same order");
         }
     }
 

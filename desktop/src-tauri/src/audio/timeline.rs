@@ -36,6 +36,43 @@ pub fn place_packet(cursor: u64, target: u64, len: usize, tolerance: u64) -> Pla
     }
 }
 
+/// Which place of the recording belongs to a moment, by the sound of the last minute that came with the least delay. Sound that
+/// comes late, at once or little by little, says nothing of it, so it does not turn the time back.
+#[derive(Clone, Debug, Default)]
+pub struct Moments {
+    /// How far the place is ahead of the time awake, in frames, at its most: in this half minute, and in the one before.
+    ahead: [Option<i64>; 2],
+    since_ns: u64,
+    /// The packet before. One alone with a wrong time counts for nothing.
+    last: Option<i64>,
+}
+
+impl Moments {
+    const HALF_A_MINUTE_NS: u64 = 30_000_000_000;
+
+    fn of(moment_ns: u64, rate: u32) -> i64 {
+        i64::try_from(nanos_to_frames(moment_ns, rate)).unwrap_or(i64::MAX)
+    }
+
+    /// Sound that ends at `frame` came now (time awake).
+    pub fn came(&mut self, frame: u64, awake_ns: u64, rate: u32) {
+        if awake_ns.saturating_sub(self.since_ns) >= Self::HALF_A_MINUTE_NS {
+            self.ahead = [None, self.ahead[0]];
+            self.since_ns = awake_ns;
+        }
+        let ahead = i64::try_from(frame).unwrap_or(i64::MAX).saturating_sub(Self::of(awake_ns, rate));
+        if let Some(last) = self.last.replace(ahead) {
+            self.ahead[0] = self.ahead[0].max(Some(ahead.min(last)));
+        }
+    }
+
+    /// The place of that moment (time awake); none while nothing has come.
+    pub fn place(&self, moment_ns: u64, rate: u32) -> Option<u64> {
+        let ahead = self.ahead[0].max(self.ahead[1])?;
+        Some(u64::try_from(Self::of(moment_ns, rate).saturating_add(ahead)).unwrap_or(0))
+    }
+}
+
 /// One channel's timeline: shared T0 (set by whichever channel speaks first) and a write cursor in frames.
 #[derive(Clone, Debug)]
 pub struct Timeline {

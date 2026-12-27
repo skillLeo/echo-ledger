@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\SecurityHeaders;
 use App\Models\Client;
 use App\Models\User;
+use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\Papers\PaperPdf;
@@ -21,6 +22,8 @@ use App\Services\Madad\Sending\Order;
 use App\Services\Madad\Sending\Preview;
 use App\Services\Madad\Sending\SendPage;
 use App\Services\Madad\Sending\SendWords;
+use App\Services\Madad\Signing\OwnerSigns;
+use App\Services\Madad\Signing\Signatures;
 use App\Services\MailSettings;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
@@ -30,6 +33,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use IntlDateFormatter;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -48,9 +52,13 @@ final class SendPageController extends Controller
 
     public function __construct(private readonly Workspaces $workspaces, private readonly SettingsRepository $settings, private readonly MailSettings $mail) {}
 
-    public function show(Request $request, string $page): Response
+    public function show(Request $request, string $page): Response|RedirectResponse
     {
-        return $this->view($request, $this->sendPage($request, $page));
+        $send = $this->sendPage($request, $page);
+        // An agreement that its owner has not signed yet, that both signed, or with a broken signature: there is nothing to send of it.
+        $isToSign = $send->page->kind === Kind::Agreement && ($send->page->state()->isAgreed() || OwnerSigns::isWanted($send->page) || ! Signatures::areWhole($send->page));
+
+        return $isToSign && Route::has('madad.pages.sign') ? redirect()->to(route('madad.pages.sign', ['page' => $send->pageId, ...(is_string($request->query('lang')) ? ['lang' => $request->query('lang')] : [])], false), 303)->withHeaders(self::PRIVATE) : $this->view($request, $send);
     }
 
     /** One press: to WhatsApp, or back to the page, which says what was done. A script gets the address for WhatsApp as `open`. */
@@ -99,14 +107,16 @@ final class SendPageController extends Controller
     {
         $send = $this->sendPage($request, $page);
         $userId = (int) $this->user($request)->id;
-        $isAgreed = $send->page->state()->isAgreed();
-        $kept = $type === 'pdf' && $isAgreed ? $papers->find($page, $send->page->version(), $send->projectId(), $userId)?->file : null;
+        $kept = $type === 'pdf' && PaperText::isAgreed($send->page) ? $papers->find($page, $send->page->version(), $send->projectId(), $userId, $send->page->kind)?->file : null;
+        if ($kept === null && $type === 'pdf' && $send->page->kind === Kind::Agreement) {
+            // The owner gets the file that is kept and can be checked, also when nobody asked for it yet. Null: it is not signed.
+            $kept = $papers->make($page, $send->projectId(), (int) $this->workspaces->current($this->user($request))?->id, $userId)?->file;
+        }
         $make = fn (): PaperText => PaperText::of($send->page, AgreedPapers::zone($userId));
         $bytes = $kept ?? ($type === 'pdf' ? PaperPdf::make($make()) : PaperWord::make($make()));
-        $name = ($isAgreed ? 'agreed-page' : 'page').'-v'.$send->page->version().'-'.PaperText::code($send->page->fingerprint()).($type === 'pdf' ? '.pdf' : '.docx');
 
         return response($bytes, 200, self::PRIVATE + ['Content-Type' => $type === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'Content-Length' => (string) strlen($bytes), 'X-Content-Type-Options' => 'nosniff', 'Content-Disposition' => 'attachment; filename="'.$name.'"']);
+            'Content-Length' => (string) strlen($bytes), 'X-Content-Type-Options' => 'nosniff', 'Content-Disposition' => 'attachment; filename="'.PaperText::fileName($send->page, $type === 'pdf' ? 'pdf' : 'docx').'"']);
     }
 
     /** The same for a press. Whoever may only look at the workspace sends nothing; a page that is not theirs is not there for anybody. */
@@ -175,8 +185,8 @@ final class SendPageController extends Controller
         return response()->view('madad.send.page', [
             'language' => $language,
             'dir' => SendWords::isRightToLeft($language) ? 'rtl' : 'ltr',
-            'say' => static fn (string $key, array $with = []): string => SendWords::say($language, $key, array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with)),
-            'in' => static fn (string $to, string $key, array $with = []): string => SendWords::say($to, $key, $with),
+            'say' => static fn (string $key, array $with = []): string => SendWords::say($language, SendWords::of($send->page->kind, $key), array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with)),
+            'in' => static fn (string $to, string $key, array $with = []): string => SendWords::say($to, SendWords::of($send->page->kind, $key), $with),
             'step' => $step,
             'people' => $step === 'send' && $state->isOut() ? array_values(array_filter($answering, static fn (array $one): bool => $one['answer'] !== 'yes' && (! is_string($only) || $only === '' || $only === $one['id']))) : $people,
             'waiting' => $answering,

@@ -16,8 +16,8 @@ const arg = (name, dflt) => process.argv.find((a) => a.startsWith(`--${name}=`))
 await mkdir(out, { recursive: true });
 
 const WORDS = {
-  en: { james: "James · Northwind", teach: /^Teach /, more: "More", all: "Everything in this project", shared: "Archived and shared", calls: /^Calls/, documents: /^Documents/, rules: /rules/i },
-  ur: { james: "James · Northwind", teach: /کو سکھائیں$/, more: "مزید", all: "اس پروجیکٹ میں سب کچھ", shared: "آرکائیو اور شیئر شدہ", calls: /^کالز/, documents: /^دستاویزات/, rules: /ہدایات/ },
+  en: { james: "James · Northwind", teach: /^Teach /, more: "More", all: "Everything in this project", shared: "Archived and shared", mark: /^Not checked yet/, right: "Right", calls: /^Calls/, documents: /^Documents/, rules: /rules/i },
+  ur: { james: "James · Northwind", teach: /کو سکھائیں$/, more: "مزید", all: "اس پروجیکٹ میں سب کچھ", shared: "آرکائیو اور شیئر شدہ", mark: /^ابھی چیک نہیں ہوا/, right: "درست", calls: /^کالز/, documents: /^دستاویزات/, rules: /ہدایات/ },
 };
 const [button, tab, item] = ["button", "tab", "menuitem"];
 /** [name, further query, what to press]. */
@@ -33,6 +33,12 @@ const walks = (w) => {
     ["7-shared", "", [[button, w.more], [item, w.shared]]],
     ["8-failed", "&people=failed", []],
     ["9-first", "&people=none", []],
+    // What nobody has looked at: marked in the list and on the page; the mark of the list opens its own answers there.
+    ["10-unchecked-list", "&people=unchecked", []],
+    ["11-unchecked-person", "&people=unchecked", person],
+    ["12-unchecked-asked", "&people=unchecked", [[button, w.mark]]],
+    ["13-unchecked-right", "&people=unchecked", [[button, w.mark], [item, w.right]]],
+    ["14-unchecked-teach", "&people=unchecked", [...person, [button, w.teach]]],
   ];
 };
 const SHOTS = [];

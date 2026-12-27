@@ -41,7 +41,7 @@ function yesWorld(): array
 function yesPaper(array $w, string $name, int $pages, int $days = 0): ClientFile
 {
     // Not the same words twice: a copy is left out.
-    $words = "This is $name.\n".str_repeat("Nothing of money.\n", intdiv(($pages - 1) * 3000, 17) + 1).'The website is 5,000 riyals.';
+    $words = "This is $name.\n".str_repeat(str_repeat('Nothing of money. ', 5)."\n", intdiv(($pages - 1) * 3000, 89) + 1).'The website is 5,000 riyals.';
     config(['madad.open' => $days === 0]);
     $paper = app(ClientWorkspace::class)->addInstructions($w['client']->refresh(), $words, $name, $w['user']->id);
     config(['madad.open' => true]);

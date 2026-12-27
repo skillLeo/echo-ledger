@@ -16,9 +16,11 @@ use App\Services\Madad\AiSteps;
 use App\Services\Madad\CompanyRoom;
 use App\Services\Madad\Facts\Claim;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Reading\DocumentLines;
 use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\PageNumbers;
+use App\Services\Madad\Reading\PageWords;
 use App\Services\Madad\Reading\PaperPrice;
 use App\Services\Madad\Reading\PaperReader;
 use App\Services\Madad\Reading\Paying;
@@ -78,7 +80,7 @@ describe('what it may cost', function (): void {
         expect(readPaper($this->w, $paper, $reader, allowed: 11))->toBeNull()->and(paperState($paper)['state'])->toBe('read')->and(paperFacts($paper))->not->toBe([]);
     })->with([
         'a PDF of eleven pages' => [fn (): string => pagePdf(array_fill(0, 11, paperSheet('The website is 5,000 riyals.'))), 'application/pdf'],
-        'as many words in a text' => [fn (): string => str_repeat("Nothing of money here.\n", 1400).'The website is 5,000 riyals.', null],
+        'as many words in a text' => [fn (): string => str_repeat(str_repeat('Nothing of money here. ', 5)."\n", 280).'The website is 5,000 riyals.', null],
         'as many in Word' => [fn (): string => wordFile(implode('', array_fill(0, 11, wordParagraph(wordRun(str_repeat('Nothing of money. ', 160))))).wordParagraph(wordRun('The website is 5,000 riyals.'))), PAPER_WORD],
     ]);
 
@@ -96,12 +98,13 @@ describe('what it may cost', function (): void {
         $picture = "0 0 0 rg 72 600 200 40 re f\n";
         $paper = paperOf($this->w, pagePdf([...array_fill(0, 12, ''), $sheet, '', $picture, ...array_fill(0, 12, ''), $sheet, $sheet, $sheet, $sheet, '']));
         $numbers = pageReader([[seenPage(13, ['5,000']), seenPage(28, ['5,000']), seenPage(29, ['5,000']), seenPage(30, ['5,000'])], [seenPage(31, ['5,000'])]]);
-        $words = wordReader([[wordsOfPage(15, 'The app is 7,000 riyals.')]]);
+        $words = wordReader([[wordsOfPage(15, 'The app is 7,000 riyals.')], [wordsOfPage(1, 'The app is 7,000 riyals.'), wordsOfPage(2, '')]]);
 
         readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => $numbers, 'words' => $words]), allowed: 6);
 
         $shown = static fn (array $sent): array => array_map(static fn (array $question): array => array_column(array_filter($question['messages'][0]['content'], static fn (array $block): bool => $block['type'] === 'text'), 'text'), $sent);
-        expect($shown($words->sent))->toBe([['Page 15:']])
+        // The second question is about the two halves of page 15.
+        expect($shown($words->sent))->toBe([['Page 15:'], ['Page 1:', 'Page 2:']])
             ->and($shown($numbers->sent))->toBe([['Page 13:', 'Page 28:', 'Page 29:', 'Page 30:'], ['Page 31:']])
             ->and(paperState($paper))->toBe(['state' => 'read', 'reason' => null])
             ->and(paperFacts($paper))->toBe(['P13:L2 website-price 5000 ok', 'P15:L1 app-price 7000 waiting', 'P28:L2 website-price 5000 ok', 'P29:L2 website-price 5000 ok', 'P30:L2 website-price 5000 ok', 'P31:L2 website-price 5000 ok'])
@@ -154,30 +157,40 @@ describe('what it may cost', function (): void {
         $budget = app(ClientWorkspace::class)->budget((int) $this->w['client']->workspace_id)['budget_usd'];
         UsageLedgerEntry::query()->create(['user_id' => $this->w['user']->id, 'workspace_id' => $this->w['client']->workspace_id, 'report_id' => 'x', 'source' => UsageLedgerEntry::SOURCE_SERVER, 'use_case' => 'client_ask',
             'provider' => 'claude', 'model' => 'x', 'duration_ms' => 0, 'channels' => 1, 'billed_ms' => 0, 'unit_price_usd' => 0, 'cost_usd' => $budget - $left, 'billable' => true, 'occurred_at' => now()]);
-        $paper = paperOf($this->w, str_repeat("Nothing of money here.\n", 1000).'The website is 5,000 riyals.', null);
+        $paper = paperOf($this->w, str_repeat(str_repeat('Nothing of money here. ', 5)."\n", 200).'The website is 5,000 riyals.', null);
 
         readPaper($this->w, $paper, paperReader($this->model));
 
         expect(paperState($paper))->toBe($state);
     })->with([
-        'eight pages, and money for seven' => [0.21, ['state' => 'waiting', 'reason' => 'money']],
-        'and money for them' => [0.25, ['state' => 'read', 'reason' => null]],
+        'eight pages, and money for seven' => [0.68, ['state' => 'waiting', 'reason' => 'money']],
+        'and money for them' => [0.71, ['state' => 'read', 'reason' => null]],
     ]);
 
     it('waits for the next month when Madad\'s own does not hold all of it, before anything of it is paid', function (int $left, array $state) {
         spendPlan($this->w['user'], (int) $this->w['client']->workspace_id, 'pro');
         spendBooked($this->w, 'client_call_facts', 1000 - $left);
-        $paper = paperOf($this->w, str_repeat("Nothing of money here.\n", 1000).'The website is 5,000 riyals.', null);
+        $paper = paperOf($this->w, str_repeat(str_repeat('Nothing of money here. ', 5)."\n", 200).'The website is 5,000 riyals.', null);
         readPaper($this->w, $paper, paperReader($this->model));
 
         expect(paperState($paper))->toBe($state)->and($this->model->asked === [])->toBe($state['state'] === 'waiting');
     })->with([
-        'eight pages, and money for seven' => [21, ['state' => 'waiting', 'reason' => 'money']],
-        'and money for them' => [25, ['state' => 'read', 'reason' => null]],
+        'eight pages, and money for seven' => [68, ['state' => 'waiting', 'reason' => 'money']],
+        'and money for them' => [71, ['state' => 'read', 'reason' => null]],
     ]);
 
+    it('counts many short lines as the pages that cost as much as their questions', function (int $lines, int $questions, int $pages) {
+        $of = DocumentLines::ofText(implode("\n", array_fill(0, $lines, 'Door 5 SAR.')));
+        $letters = (int) ceil($lines * 11 / 3000);
+
+        expect(PaperReader::questions($of))->toBe($questions)->and(PaperPrice::pagesFor($of, $questions))->toBe($pages)
+            ->and(PaperPrice::usd($pages))->toBeGreaterThanOrEqual(round($questions * 0.15 + $letters * 0.05, 2));
+    })->with([[100, 1, 1], [200, 1, 1], [201, 2, 4], [1000, 5, 11], [2000, 10, 23]]);
+
     it('rounds the price up to a cent', function () {
-        expect(array_map(PaperPrice::usd(...), [1, 10, 11]))->toBe([0.03, 0.3, 0.33]);
+        expect(array_map(PaperPrice::usd(...), [0, 1, 2, 5, 6, 10, 11]))->toBe([0.0, 0.2, 0.25, 0.4, 0.6, 0.8, 1.0])
+            // Three short papers ask three questions, one with as many pages asks one.
+            ->and([PaperPrice::usd(1, 1, 1), PaperPrice::usd(3), PaperPrice::usd()])->toBe([0.6, 0.3, 0.0]);
     });
 });
 
@@ -226,11 +239,138 @@ describe('a PDF', function (): void {
     it('has a scanned page read from its picture; its number waits for the person', function () {
         $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
 
-        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.")]]));
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.")], [wordsOfPage(1, "Offer\nThe website is 5,000 riyals."), wordsOfPage(2, '')]]));
 
         expect(paperFacts($paper))->toBe(['P1:L2 website-price 5000 waiting'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'look'])
-            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1]);
+            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 2]);
     });
+
+    it('lets everything wait that its two readings do not have the same, also what has no number', function (?array $again, array $states) {
+        $says = "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides about the website.\nNo work on the website without a deposit.";
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $this->model->says = static fn (): array => [new Claim('P1:L3', 'Mr. Aldous decides about the website', 'person', 'said'), new Claim('P1:L4', 'No work on the website without a deposit', 'condition', 'said')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $says)], ...($again === null ? [401] : [$again])]));
+
+        $found = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('id')->pluck('proof_state', 'kind')->all();
+        expect($found)->toBe($states)->and(paperState($paper)['state'])->toBe('read');
+    })->with([
+        'the same' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldous decides about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
+            ['person' => 'ok', 'condition' => 'ok']],
+        'another name, and the line under it can belong to it' => [fn (): array => [wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nMr. Aldons decides about the website."), wordsOfPage(2, 'No work on the website without a deposit.')],
+            ['person' => 'waiting', 'condition' => 'waiting']],
+        'nobody read it again' => [null, ['person' => 'waiting', 'condition' => 'waiting']],
+    ]);
+
+    it('is sure of nothing on a scan whose two readings differ anywhere, because a name can stand far over its price', function (string $first, string $second, string $quote, string $state) {
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $ref = 'P1:L'.(array_search($quote, explode("\n", $first), true) + 1);
+        $this->model->says = static fn (): array => [new Claim($ref, $quote, 'condition', 'said')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $first)], [wordsOfPage(1, $second), wordsOfPage(2, '')]]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe([$state]);
+    })->with([
+        'the name two lines up' => ["Website\nwith hosting\nNo work on the website without a deposit", "Webshop\nwith hosting\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
+        'the heading of the page' => ["Offer for the shop\nWebsite\nwith hosting\nand mail\nNo work on the website without a deposit", "Offer for the shops\nWebsite\nwith hosting\nand mail\nNo work on the website without a deposit", 'No work on the website without a deposit', 'waiting'],
+        'a line far below' => ["Website\nNo work on the website without a deposit\nwith hosting\nThe end", "Website\nNo work on the website without a deposit\nwith hosting\nThe and", 'No work on the website without a deposit', 'waiting'],
+        'in Arabic' => ["الموقع\nمع الاستضافة\nلا عمل بدون عربون", "المتجر\nمع الاستضافة\nلا عمل بدون عربون", 'لا عمل بدون عربون', 'waiting'],
+        'the same everywhere' => ["Website\nwith hosting\nNo work on the website without a deposit", "Website\nwith hosting\nNo work on the website without a deposit", 'No work on the website without a deposit', 'ok'],
+    ]);
+
+    it('takes nothing from a line in which a stamp hides a number, and says that something could not be read', function () {
+        $says = "Offer\nThe website is [?]00 riyals.\nThe app is 3,000 riyals.";
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', '00 riyals', 'price', 'offered', topic: 'Website'), new Claim('P1:L3', 'The app is 3,000 riyals', 'price', 'offered', topic: 'App')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [[wordsOfPage(1, $says)], [wordsOfPage(1, $says), wordsOfPage(2, '')]]));
+
+        expect(paperFacts($paper))->toHaveCount(1)->and(paperFacts($paper)[0])->toStartWith('P1:L3')->toEndWith('3000 waiting')->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'pages']);
+    });
+
+    it('is not read a second time when the first one took long, so that the paper is still read, and all of it waits', function () {
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $slow = function (): array {
+            $this->travel(61)->seconds();
+
+            return [wordsOfPage(1, "Offer\nNo work on the website without a deposit.")];
+        };
+        $this->model->says = static fn (): array => [new Claim('P1:L2', 'No work on the website without a deposit', 'condition', 'said')];
+
+        readPaper($this->w, $paper, paperReader($this->model, words: [$slow]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting'])
+            ->and(paperState($paper)['state'])->toBe('read')->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1]);
+    });
+
+    it('is read all the same when the second reading never came back: it was not waited for longer than there is time', function () {
+        $paper = paperOf($this->w, pagePdf(["0 0 0 rg 72 600 200 40 re f\n"]));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', 'No work on the website without a deposit', 'condition', 'said')];
+        $words = new class(app(PopplerTool::class), app(CredentialVault::class)) extends PageWords
+        {
+            /** @var list<float> how long each answer may take */
+            public array $seconds = [];
+
+            protected function ask(array $pictures, float $seconds = self::SECONDS): array
+            {
+                $this->seconds[] = $seconds;
+                // The first answer needs 50 seconds, the second one all that it is given.
+                test()->travel(count($this->seconds) === 1 ? 50 : (int) $seconds)->seconds();
+
+                return count($this->seconds) > 1 ? throw new RuntimeException('nobody there')
+                    : ['pages' => [1 => wordsOfPage(1, "Offer\nNo work on the website without a deposit.")], 'input_tokens' => 1, 'output_tokens' => 1, 'model' => self::MODEL];
+            }
+        };
+
+        readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => pageReader([]), 'words' => $words]));
+
+        expect($words->seconds)->toBe([120.0, 50.0])->and(paperState($paper)['state'])->toBe('read')
+            ->and(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting']);
+    });
+
+    it('is read all the same when its large pictures are slow to draw', function (int $answer, int $picture) {
+        $paper = paperOf($this->w, pagePdf(array_fill(0, 5, "0 0 0 rg 72 600 200 40 re f\n")));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', 'No work on the website without a deposit', 'condition', 'said')];
+        $words = new class(app(PopplerTool::class), app(CredentialVault::class)) extends PageWords
+        {
+            public int $answer = 0;
+
+            public int $picture = 0;
+
+            protected function pictures(string $pdf, array $pages, int $edge = 0): array
+            {
+                test()->travel($edge === self::LARGE ? $this->picture * count($pages) : 0)->seconds();
+
+                return array_fill_keys($pages, phonePhoto());
+            }
+
+            protected function ask(array $pictures, float $seconds = self::SECONDS): array
+            {
+                test()->travel($this->answer)->seconds();
+
+                return ['pages' => array_map(static fn (int $page): array => wordsOfPage($page, "Offer\nNo work on the website without a deposit."), array_combine(array_keys($pictures), array_keys($pictures))),
+                    'input_tokens' => 1, 'output_tokens' => 1, 'model' => self::MODEL];
+            }
+        };
+        [$words->answer, $words->picture] = [$answer, $picture];
+
+        readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => pageReader([]), 'words' => $words]));
+
+        expect(paperState($paper)['state'])->toBe('read')->and(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->pluck('proof_state')->all())->toBe(['waiting']);
+    })->with(['the first answer took 70 seconds, and each picture 9' => [70, 9], 'it took 101 seconds, and each picture 2' => [101, 2]]);
+
+    it('lets a rule wait whose number only one of the two readers saw', function (string $line, string $seen, string $state) {
+        $paper = paperOf($this->w, pagePdf([paperSheet($line)]));
+        $this->model->says = static fn (): array => [new Claim('P1:L2', rtrim($line, '.'), 'condition', 'offered')];
+
+        readPaper($this->w, $paper, paperReader($this->model, [[seenPage(1, [$seen])]]));
+
+        expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->get(['kind', 'value', 'proof_state'])->toArray())->toBe([['kind' => 'condition', 'value' => null, 'proof_state' => $state]]);
+    })->with([
+        'both saw it' => ['The guarantee holds for 5 years.', '5 years', 'ok'],
+        'the picture says another one' => ['The guarantee holds for 5 years.', '15 years', 'waiting'],
+        'a share' => ['Rush work costs 30 percent more.', '80 percent', 'waiting'],
+    ]);
 
     it('is read five pages at a time, with the lines before them, and nothing is found twice', function () {
         $paper = paperOf($this->w, pagePdf(array_map(static fn (int $n): string => paperSheet("The website is {$n},000 riyals."), range(1, 12))));
@@ -284,13 +424,13 @@ describe('a PDF', function (): void {
 describe('a photo of a paper', function (): void {
     it('is read as one page, upright and small, and each of its numbers waits for the person', function () {
         $paper = paperOf($this->w, phonePhoto(), 'image/jpeg');
-        $words = wordReader([[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nThe app is 3,000 riyals.")]]);
+        $words = wordReader([[wordsOfPage(1, "Offer\nThe website is 5,000 riyals.\nThe app is 3,000 riyals.")], [wordsOfPage(1, "Offer\nThe website is 5,000 riyals."), wordsOfPage(2, 'The app is 3,000 riyals.')]]);
 
         expect(readPaper($this->w, $paper, app()->make(PaperReader::class, ['model' => $this->model, 'numbers' => pageReader([]), 'words' => $words]), allowed: PaperPrice::BY_ITSELF))->toBeNull();
 
         expect(paperFacts($paper))->toBe(['P1:L2 website-price 5000 waiting', 'P1:L3 app-price 3000 waiting'])->and(paperState($paper))->toBe(['state' => 'read', 'reason' => 'look'])
             ->and(ClientFact::query()->withoutGlobalScopes()->pluck('page')->all())->toBe([1, 1])
-            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 1])->and($words->sent)->toHaveCount(1);
+            ->and(paperPaid())->toBe(['client_paper_facts' => 1, 'client_paper_pages' => 2])->and($words->sent)->toHaveCount(2);
         $sent = $words->sent[0]['messages'][0]['content'][1]['source'];
         $picture = imagecreatefromstring((string) base64_decode($sent['data']));
         // The note how to turn it is gone, and it stands upright: its red edge is on top.
@@ -367,6 +507,39 @@ it('says that a text with such a line is too large, and asks nobody', function (
     $paper = paperOf($this->w, str_repeat('Nothing of money. ', 460)."\nThe app is 3,000 riyals.", null);
 
     expect(readPaper($this->w, $paper, paperReader($this->model)))->toBe('large')->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'large'])->and($this->model->asked)->toBe([]);
+});
+
+it('is never sure of a price in a row with columns, because its head can say more than anybody understands', function (string $text, string $ref, string $quote, array $value, string $state = 'waiting', string $kind = 'price') {
+    $paper = paperOf($this->w, $text, 'text/plain');
+    $this->model->says = static fn (): array => [new Claim($ref, $quote, $kind, 'offered', topic: 'Logo')];
+
+    readPaper($this->w, $paper, paperReader($this->model));
+
+    $fact = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->sole();
+    expect($fact->proof_state)->toBe($state)->and($fact->value)->toMatchArray($value);
+})->with([
+    'the head says a month, behind an empty line' => ["Service\tPrice per month\nCare\t750 SAR\n\nLogo\t2,000 SAR", 'L4', '2,000 SAR', ['value' => 2000, 'per' => 'month']],
+    'one time, under a head that says a month' => ["Service\tKind\tPrice per month\nCare\talways\t750 SAR\nLogo\tone time\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000]],
+    'the head says the tax' => ["Service\tPrice plus VAT\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000]],
+    'for each word, which nobody counts' => ["Service\tPrice per word\nCare\t900 SAR\nLogo\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'for each square metre, whose number makes it no head' => ["Service\tPrice per m2\nCare\t900 SAR\nLogo\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'the same with columns of spaces' => ["Service    Price per m2\nCare    900 SAR\nLogo    5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'the same with semicolons' => ["Service;Price per m2\nCare;900 SAR\nLogo;5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'about so much' => ["Service\tEstimated price\nCare\t900 SAR\nLogo\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'in Arabic' => ["الخدمة\tالسعر للكلمة\nالعناية\t900 ريال\nLogo\t5 ريال", 'L3', '5 ريال', ['value' => 5]],
+    'in Urdu' => ["کام\tقیمت فی شخص\nدیکھ بھال\t900 روپے\nLogo\t5 روپے", 'L3', '5 روپے', ['value' => 5]],
+    'the head says only that it is a price' => ["Service\tPrice\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000]],
+    'a sentence says all of it' => ["Our offer\nThe logo care is 2,000 SAR per month.", 'L2', 'The logo care is 2,000 SAR per month', ['value' => 2000, 'per' => 'month'], 'ok'],
+]);
+
+it('lets the person look at every quantity of a paper and at all that is included or not, because what they belong to can stand somewhere else', function () {
+    $paper = paperOf($this->w, "Offer for one month\nCleaning: 4 visits.\nThe website is 5,000 riyals.\nHosting is not included.", 'text/plain');
+    $this->model->says = static fn (): array => [new Claim('L2', '4 visits', 'quantity', 'offered'), new Claim('L3', '5,000 riyals', 'price', 'offered'),
+        new Claim('L4', 'Hosting is not included', 'scope', 'offered', topic: 'Hosting')];
+
+    readPaper($this->w, $paper, paperReader($this->model));
+
+    expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->orderBy('id')->pluck('proof_state', 'kind')->all())->toBe(['quantity' => 'waiting', 'price' => 'ok', 'scope' => 'waiting']);
 });
 
 it('asks nobody about a file with more words than a paper has', function () {

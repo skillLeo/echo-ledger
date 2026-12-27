@@ -135,6 +135,17 @@
     .el-pp .pp-state:is([data-state="open"], [data-state="unsure"]) { color: var(--warning); }
     .el-pp .pp-state:is([data-state="document"], [data-state="said"], [data-state="noted"], [data-state="cancelled"]) { color: var(--text-muted); }
 
+    /* Nobody has looked at it yet: quiet words with a sign, under the value they speak of. */
+    .el-pp .pp-mark { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 1.75rem; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: .8125rem; font-weight: 400; text-align: start; cursor: pointer; }
+    .el-pp .pp-mark span { text-decoration: underline dotted; text-underline-offset: .3em; }
+    .el-pp .pp-mark:hover { color: var(--text); }
+    .el-pp .pp-mark svg { width: 1rem; height: 1rem; }
+    .el-pp .pp-look { display: flex; scroll-margin: 8rem; }
+    .el-pp .pp-fact[data-unchecked] .pp-state { color: var(--text-muted); }
+    .el-pp .pp-point { display: block; }
+    /* The whole card leads to the person; the mark leads to its own fact there. */
+    .el-pp .pp-point .pp-mark { position: relative; display: flex; width: fit-content; }
+
     .el-pp .pp-rules { display: flex; flex-direction: column; gap: var(--space-4); max-width: 60rem; }
     .el-pp .pp-add { display: flex; gap: var(--space-3); }
     .el-pp .pp-add .pp-field { flex: 1; min-width: 0; }
@@ -163,6 +174,7 @@
         .el-pp .pp-labels { flex-wrap: nowrap; overflow-x: auto; flex-basis: 100%; scrollbar-width: none; }
         .el-pp .pp-chip { flex: none; min-height: 2.75rem; }
         .el-pp .pp-small { min-height: 2.75rem; }
+        .el-pp .pp-mark { min-height: 2.75rem; }
         .el-pp .pp-where { gap: 0 var(--space-2); }
         .el-pp .pp-where .pp-plain { padding: 0 var(--space-1); }
         .el-pp .pp-row { flex-wrap: wrap; padding: var(--space-4); }

@@ -79,7 +79,7 @@ fn a_card_that_our_user_has_closed_does_not_come_back() {
 fn with_a_rule() -> Checks {
     let mut pack = pack();
     pack["private"] = json!({"rules": [{"id": "r-1", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}, "text": "Not below 4,500 for the website"}]});
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     talk::give_pack(&mut checks, &pack);
     checks
@@ -269,6 +269,36 @@ fn whoever_says_something_newer_about_it_keeps_the_card_away() {
     assert_eq!(cards(&comes(&mut checks, &first, website("offer"))), ["card card-them-1-1"]);
 }
 
+/// An answer may take five seconds. What they have taken back, put right or heard our answer to by then is no news any more, whether that
+/// line has been read or nobody reads it.
+#[test]
+fn what_is_settled_before_the_answer_comes_has_no_card() {
+    let settled = [
+        ("taken back", "them-2", "Forget what I said, we stay with the 5,000 riyals.", "f1", "accept"),
+        ("taken back", "them-2", "No, not 4,000 riyals, leave the website as agreed.", "f2", "refuse"),
+        ("put right", "them-2", "Sorry, 5,000 riyals for the website.", "f1", "statement"),
+        ("answered", "me-1", OURS, "f2", "refuse"),
+        ("taken back without a number", "them-2", "Okay okay, leave it as we agreed.", "", "accept"),
+        ("taken back without a number", "them-2", "Forget it.", "", "refuse"),
+        ("taken back without a number", "them-2", "Sorry, I meant the app.", "", "statement"),
+        ("taken back without a number", "them-2", "خلاص انسى الموضوع.", "", "refuse"),
+        ("taken back without a number", "them-2", "معذرت، میرا مطلب ایپ تھا۔", "", "statement"),
+    ];
+    for (what, id, text, fact, act) in settled {
+        for is_read in [true, false] {
+            let mut checks = open_call();
+            let (first, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
+            let (step, mut out) = checks.line(&line(id, 3_000, text));
+            if let Step::Look(second) = step {
+                out.extend(if is_read { checks.look(&second, Look::new(if fact.is_empty() { answer(act, &[]) } else { answer(act, &[(fact, "t-website")]) })) } else { checks.no_look(&second) });
+            }
+            let mut came = cards(&sent(out));
+            came.extend(cards(&comes(&mut checks, &first, website("offer"))));
+            assert_eq!(came, [""; 0], "{what}, read: {is_read}: {text}");
+        }
+    }
+}
+
 /// A card that is open stays open when somebody says something about it, late answer or not.
 #[test]
 fn an_open_card_stays_when_our_side_answers_before_the_model() {
@@ -341,7 +371,7 @@ fn a_slow_answer_ends_as_if_it_had_come_in_time() {
 /// The file comes while a line of before is still being looked at: that question is over, and the new one may be slow too.
 #[test]
 fn a_file_that_comes_late_asks_anew() {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     let (old, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
     assert!(checks.file_part().is_none());

@@ -9,6 +9,9 @@ use App\Models\ClientBrief;
 use App\Models\ClientMemoryItem;
 use App\Models\Plan;
 use App\Models\Workspace;
+use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\ProjectFacts;
+use App\Services\Madad\Voice\VoiceModel;
 use GuzzleHttp\Psr7\Response;
 use Http\Discovery\ClassDiscovery;
 use Http\Discovery\Psr18ClientDiscovery;
@@ -163,6 +166,34 @@ function privateDoorsWorld(): array
     app('auth')->forgetGuards();
 
     return $b;
+}
+
+/**
+ * James speaks about a page after a call of Bob's project, on the page itself ("Say it"). The page was sent two times: what only
+ * its first version said, and the name of the thing in Bob's own list, are marker words. Two pretend engines hear him, and the
+ * real class asks the writing model.
+ *
+ * @param  array<string, mixed>  $b  privateDoorsWorld()
+ * @return ArrayObject<int, array{request: RequestInterface}> what went out
+ */
+function privateDoorsSpokenAbout(array $b): ArrayObject
+{
+    madadOpen(base_path('routes/madad'));
+    pageSwitch(true);
+    $plant = PRIVATE_DOORS_PLANT;
+    voiceOn("{$plant} the price should be 4,500.");
+    [$model, $sent] = voiceClaude([claudeAnswer((string) json_encode(['changes' => [voiceAt('0', 'the price should be 4,500')], 'question' => '']))]);
+    app()->instance(VoiceModel::class, $model);
+    $w = ['client' => $b['client'], 'user' => $b['bob'], 'door' => ProjectFacts::of($b['client']->id, (int) $b['client']->workspace_id, (int) $b['bob']->id)];
+    $now = array_replace_recursive(pageBody(), ['points' => [['topic' => 'MARKTOPICBOB site', 'label' => ['en' => "{$plant} website"], 'value' => ['money' => 500_000]]]]);
+    $before = array_replace_recursive($now, ['points' => [['value' => ['money' => 390_000]]]]);
+    $before['points'][] = ['id' => 'gone', 'group' => 'not_included', 'topic' => 'MARKTOPICBOB shop', 'text' => ['en' => 'MARKFACTBOB the shop']];
+    $w['page'] = $w['door']->addPage($before, 'khalid', ['james'], recordingId: $b['session']->id);
+    $w['door']->press($w['page'], static fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $w['door']->press($w['page'], static fn (Page $page, int $at) => $page->sendNewVersion($now, $page->standing(), $at));
+    voiceSpoken(pageLink($w));
+
+    return $sent;
 }
 
 /**

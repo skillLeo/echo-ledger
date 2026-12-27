@@ -48,7 +48,17 @@
                         <p class="pp-when">@svg('heroicon-o-calendar', ['aria-hidden' => 'true'])<span>{{ $one['when'] }}</span></p>
                         <dl>
                             <div><dt>{{ $words->w($one['interview'] ? 'mustHave' : 'lastAgreed') }}</dt><dd>{{ $one['agreed'] }}</dd></div>
-                            <div><dt>{{ $words->w($one['interview'] ? 'toPrepare' : 'toSettle') }}</dt><dd>{{ $one['settle'] }}</dd></div>
+                            <div><dt>{{ $words->w($one['interview'] ? 'toPrepare' : 'toSettle') }}</dt><dd>
+                                @forelse ($one['settle'] as $point)
+                                    <span class="pp-point" @if ($point['look'] !== null) data-unchecked @endif>{{ $point['text'] }}
+                                        @if ($point['look'] !== null)
+                                            <a class="pp-mark" href="{{ \App\Filament\Support\PeoplePages::fileUrl($one['id']) }}#look-{{ $point['look']['id'] }}" aria-label="{{ $words->w('fact.notChecked') }}: {{ $point['look']['about'] }}">@svg('heroicon-o-eye', ['aria-hidden' => 'true'])<span>{{ $words->w('fact.notChecked') }}</span></a>
+                                        @endif
+                                    </span>
+                                @empty
+                                    {{ $words->w('nothing') }}
+                                @endforelse
+                            </dd></div>
                         </dl>
                         <div class="pp-foot">
                             <span class="{{ $one['has_agreed'] ? 'pp-good' : 'pp-calm' }}">@svg('heroicon-o-check-circle', ['aria-hidden' => 'true']){{ $one['agreed_count'] }}</span>

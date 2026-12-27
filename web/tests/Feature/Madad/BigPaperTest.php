@@ -99,7 +99,7 @@ beforeEach(function () {
     config(['madad.open' => true]);
     app(InterfaceFlags::class)->set(InterfaceFlags::MD_PEOPLE, true, 0, [], [], 'everyone');
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
-    app(SettingsRepository::class)->set('client_ai.monthly_usd', 20);
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 41);
     app()->instance(PopplerTool::class, bigPrograms());
     app()->instance(FactModel::class, $this->model = new PaperModel);
     // The second reader of the numbers, asked about four pages of all: the one with the order told it too what to write.
@@ -115,13 +115,13 @@ beforeEach(function () {
 it('waits with its price, costs nothing, and holds up no call', function () {
     expect(paperState($this->paper, 'pages'))->toBe(['state' => 'waiting', 'reason' => 'long', 'pages' => BIG_PAGES])
         ->and($this->model->asked)->toBe([])->and($this->numbers->sent)->toBe([])->and(paperPaid())->toBe([])
-        ->and(app(ReadPapers::class)->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => BIG_PAGES, 'usd' => 15.0, 'counting' => 0])
+        ->and(app(ReadPapers::class)->priceOf($this->w['client'], $this->w['user']))->toBe(['papers' => 1, 'pages' => BIG_PAGES, 'usd' => 40.0, 'counting' => 0])
         ->and(array_diff_key(bigPack($this->w), ['read' => 0]))->toEqual(array_diff_key($this->before, ['read' => 0]));
 
     // Less than it costs, and then more than the month has left: still nobody is asked.
-    expect(app(ReadPapers::class)->readOld($this->w['client'], $this->w['user'], 14.99))->toBeNull();
-    app(SettingsRepository::class)->set('client_ai.monthly_usd', 14);
-    expect(app(ReadPapers::class)->readOld($this->w['client'], $this->w['user'], 15.0))->toBe(1);
+    expect(app(ReadPapers::class)->readOld($this->w['client'], $this->w['user'], 39.99))->toBeNull();
+    app(SettingsRepository::class)->set('client_ai.monthly_usd', 39);
+    expect(app(ReadPapers::class)->readOld($this->w['client'], $this->w['user'], 40.0))->toBe(1);
     bigRun();
     expect(paperState($this->paper))->toBe(['state' => 'waiting', 'reason' => 'money'])->and($this->model->asked)->toBe([])->and(paperPaid())->toBe([]);
 });
@@ -143,7 +143,7 @@ it('is read to its last page after the yes, and an order in the middle of it mak
         return $claims;
     };
 
-    expect(app(ReadPapers::class)->readOld($this->w['client'], $this->w['user'], 15.0))->toBe(1);
+    expect(app(ReadPapers::class)->readOld($this->w['client'], $this->w['user'], 40.0))->toBe(1);
     bigRun();
 
     $places = array_merge(...array_map(static fn (int $page): array => ["P{$page}:L1", "P{$page}:L2"], range(1, BIG_PAGES)));

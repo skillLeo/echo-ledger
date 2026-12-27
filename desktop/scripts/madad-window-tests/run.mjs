@@ -80,22 +80,25 @@ function movableClock() {
 }
 
 async function runTest(test, engine, address, named = "") {
-  const others = webkitPages();
   const browser = await { chromium, webkit }[engine].launch(engine === "chromium" ? { args: ["--enable-precise-memory-info"] } : {});
   const errors = [];
   const looks = [];
   const opened = [];
   const clients = new Map();
+  /** The processes that came with the first page. Another program may open a page of WebKit too, and end it again. */
+  let own;
   let readerName = "";
   try {
-    const open = async ({ call: bytes, on, lang = "en", size: [width, height] = [1440, 900], zoom = 1, letters, layout = "split", still = false, slower, clock }) => {
+    const open = async ({ call: bytes, on, lang = "en", size: [width, height] = [1440, 900], zoom = 1, letters, layout = "split", still = false, slower, clock, again }) => {
       const call = on ?? (await startCall(bytes));
       if (!on) opened.push(call);
       const context = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round(height / zoom) }, deviceScaleFactor: zoom, colorScheme: "dark", reducedMotion: still ? "reduce" : "no-preference" });
+      const others = own ? [] : webkitPages();
       const page = await context.newPage();
+      own ??= webkitPages().filter((pid) => !others.includes(pid));
       page.on("pageerror", (error) => errors.push(error.message));
       if (clock) await page.addInitScript(movableClock);
-      const query = new URLSearchParams({ source: call.url, lang, layout, platform: engine === "webkit" ? "macos" : "windows", ...(letters && { letters }) });
+      const query = new URLSearchParams({ source: call.url, lang, layout, platform: engine === "webkit" ? "macos" : "windows", ...(letters && { letters }), ...(again && { again: 1 }) });
       await page.goto(`${address}?${query}`);
       await page.waitForFunction(() => window.madad);
       await page.evaluate(() => document.fonts.ready);
@@ -127,7 +130,7 @@ async function runTest(test, engine, address, named = "") {
         const { nodes, jsEventListeners: listeners } = await client.send("Memory.getDOMCounters");
         return { mb: (await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1_048_576, nodes, listeners };
       }
-      const own = webkitPages().filter((pid) => !others.includes(pid));
+      if (process.platform === "darwin" && own.length !== 1) throw new Error(`${own.length} pages of WebKit opened at the same moment: nobody knows which one is measured`);
       const before = processMb(own);
       let mb = before;
       for (let i = 0; i < 4; i++) {
@@ -193,7 +196,7 @@ if (options.mistakes) {
     const about = { test: `${test.number}`, name: `${test.name}. Mistake: ${mistake.what}`, problems: [], pictures: [] };
     await withPage(mistake, async (address) => {
       for (const engine of engines) {
-        if (test.not?.[engine]) continue;
+        if (test.not?.[engine] || (mistake.engine && mistake.engine !== engine)) continue;
         const good = sound.get(`${test.number} ${engine}`) ?? { result: "BROKEN", problems: ["it did not run"] };
         const found = await runTest(test, engine, address, `-mistake-${i + 1}`);
         say({ ...about, engine, ...verdict(good, found), pictures: found.pictures });

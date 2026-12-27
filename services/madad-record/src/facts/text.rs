@@ -15,6 +15,54 @@ pub(super) fn has_lists(lang: &str) -> bool {
     madad_core::key_facts::LANGS.contains(&lang)
 }
 
+/// The language of the Arabic or Urdu words in a line that is read as English. An engine gives a line in two languages the one of most of
+/// its words, and the English lists know no مو. The other lists do not know all that is said in English ("one fifty", "March"), so the
+/// line keeps its own, and only a "not" is looked for in both.
+fn beside_english(text: &str, lang: &str) -> Option<&'static str> {
+    if language(lang) != "en" || !text.chars().any(is_arabic) {
+        return None;
+    }
+    // Urdu writes these two in its own way, also in a word that has no other letter of its own: کل, کی.
+    let other = if text.contains(['ک', 'ی']) { "ur" } else { madad_core::key_facts::guess_lang(text) };
+    ["ar", "ur"].contains(&other).then_some(other)
+}
+
+/// Whether these words show by their letters that they are of the other one of the two languages. Many show nothing: مت is a "not" in Urdu,
+/// and مو one in Arabic. (Some write ك and ي also in Urdu, and چ in Arabic, so these say nothing.)
+fn is_surely_not(other: &str, words: &[char]) -> bool {
+    let letters = if other == "ar" { ['ٹ', 'ڈ', 'ڑ', 'ں', 'ے', 'ہ', 'ھ', 'ک', 'ی'].as_slice() } else { &['ة', 'ى', 'أ', 'إ'] };
+    words.iter().any(|c| letters.contains(c))
+}
+
+/// Where such a line has a "not" in an Arabic or Urdu word. It may have words of both, so each row of them is read in every language that it
+/// can be.
+fn nots_beside_english(text: &str, lang: &str) -> Vec<(usize, usize)> {
+    if beside_english(text, lang).is_none() {
+        return Vec::new();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut rows: Vec<(usize, usize)> = Vec::new();
+    for at in (0..chars.len()).filter(|at| is_arabic(chars[*at])) {
+        match rows.last_mut() {
+            Some((_, to)) if !chars[*to..at].iter().any(|c| c.is_alphabetic()) => *to = at + 1,
+            _ => rows.push((at, at + 1)),
+        }
+    }
+    let mut found = Vec::new();
+    for other in ["ar", "ur"] {
+        let own: Vec<(usize, usize)> = rows.iter().copied().filter(|(from, to)| !is_surely_not(other, &chars[*from..*to])).collect();
+        if own.is_empty() {
+            continue;
+        }
+        let nots = madad_core::key_facts::read(text, Some(other)).into_iter().filter(|fact| fact.kind == "not");
+        let places = nots.filter_map(|fact| Some((usize::try_from(fact.start).ok()?, usize::try_from(fact.end).ok()?)));
+        found.extend(places.filter(|(from, to)| own.iter().any(|row| *from < row.1 && row.0 < *to)));
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 /// Urdu in Latin letters is read with the words of Urdu in Latin letters, whatever the engine calls it, and the other way round.
 fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
     let letters = || text.chars().filter(|c| c.is_alphabetic());
@@ -24,6 +72,11 @@ fn as_written<'a>(text: &str, lang: &'a str) -> &'a str {
         "ur-Latn" if other * 2 > letters().count() => "ur",
         lang => lang,
     }
+}
+
+/// The letters of Arabic and Urdu. Their digits and marks alone say nothing about the language.
+fn is_arabic(c: char) -> bool {
+    c.is_alphabetic() && matches!(c, '\u{0600}'..='\u{06ff}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
 }
 
 /// Where each character begins, in UTF-16 units; one more for the end.
@@ -47,6 +100,8 @@ pub(super) struct Text<'a> {
     pub words: Vec<Token>,
     /// Words that may hold such a "not", مديفيد: nobody can tell.
     pub maybe: Vec<(usize, usize)>,
+    /// Each "not" of an Arabic or Urdu word in a line that is read as English.
+    pub nots: Vec<(usize, usize)>,
     /// Words of its facts that the screen writes in their usual form, "riyals" for "reals", and that form.
     pub usual: Vec<((usize, usize), String)>,
     /// Where each character begins in `raw`, in UTF-16 units; one more for the end. A space that only `read` has is empty there.
@@ -60,20 +115,22 @@ impl<'a> Text<'a> {
         let lang = as_written(raw, lang);
         let chars: Vec<char> = raw.chars().collect();
         let words = tokens_of(&chars, lang);
-        Text { raw, read: Cow::Borrowed(raw), lang, chars, words, maybe: Vec::new(), usual: Vec::new(), units: units(raw), joined: Vec::new() }
+        let nots = nots_beside_english(raw, lang);
+        Text { raw, read: Cow::Borrowed(raw), lang, chars, words, maybe: Vec::new(), nots, usual: Vec::new(), units: units(raw), joined: Vec::new() }
     }
 
     /// The words of an ear.
     pub fn heard(raw: &'a str, lang: &'a str, names: &NameList) -> Self {
         let lang = as_written(raw, lang);
-        let parted = part(raw, lang, Some(names));
+        let parted = part(raw, beside_english(raw, lang).unwrap_or(lang), Some(names));
         if parted.is_same() {
             return Text { maybe: parted.maybe, ..Self::new(raw, lang) };
         }
         let chars: Vec<char> = parted.text.chars().collect();
         let (words, own) = (tokens_of(&chars, lang), units(raw));
         let units = (0..=chars.len()).map(|at| own[parted.back(at).min(own.len() - 1)]).collect();
-        let mut text = Text { raw, read: Cow::Borrowed(""), lang, chars, words, maybe: Vec::new(), usual: Vec::new(), units, joined: Vec::new() };
+        let nots = nots_beside_english(&parted.text, lang);
+        let mut text = Text { raw, read: Cow::Borrowed(""), lang, chars, words, maybe: Vec::new(), nots, usual: Vec::new(), units, joined: Vec::new() };
         for space in (1..text.chars.len()).filter(|at| text.units[*at] == text.units[*at + 1]) {
             let (from, to) = (text.whole((space - 1, space)).0, text.whole((space + 1, space + 2)).1);
             match text.joined.last_mut() {
