@@ -129,9 +129,16 @@ describe('what the parts run', () => {
   const before = read('.github/workflows/desktop-windows.yml');
 
   test('a test file whose tests share something of their process runs whole', () => {
-    const shared = /static \w+: *(\w+::)*(Mutex|RwLock|Once|OnceCell|OnceLock|Atomic\w+)\b|env::(set|remove)_var|set_hook|global_allocator/;
+    // A static that can change, however its type wraps it, or something that belongs to the whole process.
+    const shared = /\bstatic mut \w+|\bstatic \w+:[^=;]*\b(Mutex|RwLock|Once|OnceCell|OnceLock|RefCell|Cell|Atomic\w+)\b|env::(set|remove)_var|set_hook|global_allocator/;
+    for (const line of ['static A: Mutex<()> =', 'static A: LazyLock<Mutex<u8>> =', 'static mut A: u8 =', 'static A: [AtomicU8; 2] =', 'static A: std::sync::Once =']) assert.match(line, shared);
+    assert.doesNotMatch('static A: LazyLock<Regex> = LazyLock::new(|| Mutex);', shared);
     const folder = join(root, 'desktop/src-tauri/tests');
     const found = readdirSync(folder).filter((name) => name.endsWith('.rs') && shared.test(readFileSync(join(folder, name), 'utf8'))).map((name) => name.slice(0, -3));
+    // A helper that shares something would make every file that uses it one of these: today none does.
+    const helpers = readdirSync(folder, { recursive: true }).map(String).filter((name) => name.endsWith('.rs') && /[\\/]/.test(name));
+    assert.ok(helpers.length > 0);
+    assert.deepEqual(helpers.filter((name) => shared.test(readFileSync(join(folder, name), 'utf8'))), []);
     // On Windows mac_appkit is an empty program.
     assert.deepEqual(found.filter((name) => name !== 'mac_appkit').sort(), [...SHARING].sort());
     assert.match(read('desktop/src-tauri/tests/mac_appkit.rs'), /#\[cfg\(not\(target_os = "macos"\)\)\]\nfn main\(\) \{\}/);
