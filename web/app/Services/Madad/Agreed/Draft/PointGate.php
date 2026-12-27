@@ -36,6 +36,9 @@ final class PointGate
 
     private const DAYS = ['date', 'weekday', 'day', 'month', 'event', 'prayer'];
 
+    /** How an Arabic word for two of something ends: "صورتين", "ملفين". Some other words end so too, and then the owner is asked once more. */
+    private const PAIR = '/^\p{L}{3,}(?:ين|تان)$/u';
+
     /**
      * `proof` begins with the words that say the point; a yes to it follows. `beside` are words of the call next to them, with
      * their language: the line may name a number or a day from there too ("8 pages"), and nothing else counts from them. Without
@@ -222,6 +225,9 @@ final class PointGate
             $how = self::saidOtherwise($fact, $facts, $itself);
             $out[] = $how ?? Problem::NoNumber;
         }
+        if (self::countsAnew($text, $lang, $here, $facts, $itself)) {
+            $out[] = Problem::Fits;
+        }
         if ($new(self::DAYS) !== []) {
             $out[] = Problem::NoDay;
         }
@@ -240,6 +246,32 @@ final class PointGate
         }
 
         return $out;
+    }
+
+    /** Whether a word can say two of something by its ending alone. */
+    public static function isPair(string $word, string $lang): bool
+    {
+        return $lang === 'ar' && preg_match(self::PAIR, $word) === 1;
+    }
+
+    /**
+     * Whether the words count something that nobody surely counted. "One" is a number like "1", also where the reader passes over it
+     * because it is an ordinary word too, and so is an Arabic pair, "صورتين", when that very word is not in the call. And the "8" of "8
+     * photos" can be the hour of "at 8". No rule knows whether it is right, so the owner is asked.
+     *
+     * @param  list<Fact>  $here  of the words
+     * @param  list<Fact>  $facts  of the quotes
+     * @param  non-empty-list<Quoted>  $itself
+     */
+    private static function countsAnew(string $text, string $lang, array $here, array $facts, array $itself): bool
+    {
+        $canBeAnHour = static fn (Fact $fact): bool => in_array('time', [$fact->kind, ...array_column($fact->also, 0)], true);
+        $isHour = static fn (Fact $fact): bool => $fact->kind === 'number' && ! $canBeAnHour($fact) && ($same = array_filter($facts, static fn (Fact $said): bool => KeyFacts::same($fact, $said))) !== [] && array_all($same, $canBeAnHour);
+        $said = array_merge(...array_map(static fn (array $one): array => array_column(Text::tokens($one['quote'], $one['lang']), 'word'), $itself));
+        $isPair = static fn (Token $token): bool => self::isPair($token->word, $lang) && ! in_array($token->word, $said, true);
+
+        return array_any($here, $isHour) || array_any(Text::tokens($text, $lang), static fn (Token $token): bool => ! array_any($here, static fn (Fact $fact): bool => $token->start >= $fact->start && $token->end <= $fact->end)
+            && (isset(Book::for($lang)->words->value[$token->word]) || $isPair($token)));
     }
 
     /**
