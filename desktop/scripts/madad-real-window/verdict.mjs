@@ -159,6 +159,41 @@ export function throughTap(looks, heard = true) {
   return silent <= 0.05 ? "whole" : silent < 0.98 ? "chopped" : "silent";
 }
 
+/**
+ * `minutes` of listening through a tap and the microphone while a tone plays (listen-mac.mjs), as TapLook's looks: what never came, for each
+ * side. A room is never without any sound, so frames of nothing but zeros are missing in the microphone too. Pieces with at most a
+ * second of sound between them are one hole, and what is missing in it is added up. A look takes a quarter of a second.
+ */
+export function listened(looks, { minutes }) {
+  const lasted = looks.length ? (looks.at(-1).at - looks[0].at) / 1000 : 0;
+  if (lasted < minutes * 60 * 0.95) return unmeasured(`it listened for ${Math.round(lasted)} s only`);
+  const part = (some, none) => some.reduce((sum, one) => sum + one[none], 0) / Math.max(1, some.reduce((sum, one) => sum + one.frames, 0));
+  if (part(looks.slice(0, 20), "silent") > 0.5) return unmeasured("the tone did not come through the tap from the start on");
+  const holes = (none) => {
+    const found = [];
+    for (const [i, { at, frames, [none]: silent, longest, rate }] of looks.entries()) {
+      // The first block after a time without any says how long that was. When none comes any more, the last look says it.
+      const since = i === looks.length - 1 && !frames ? at - (looks.findLast((one) => one.frames)?.at ?? looks[0].at) : 0;
+      const lost = (silent / (rate || 48_000)) * 1000 + (longest >= 100 ? longest : 0) + since;
+      if (lost < 20) continue;
+      const last = found.at(-1);
+      if (last && at - last.to <= 1_250) Object.assign(last, { to: at, lost: last.lost + lost });
+      else found.push({ from: at - 250, to: at, lost });
+    }
+    return found;
+  };
+  const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const sides = [["the computer's sound", "silent"], ["the microphone", "micSilent"]].map(([name, none]) => {
+    if (part(looks, none) > 0.9 && none === "micSilent") return { bad: false, words: `${name} gave no sound at all: not measured` };
+    const some = holes(none);
+    if (!some.length) return { bad: false, words: `${name} was never missing` };
+    const most = some.reduce((max, { lost }) => Math.max(max, lost), 0);
+    const each = some.slice(0, 20).map(({ from, to, lost }) => `${((from - looks[0].at + 250) / 60_000).toFixed(1)} min: ${(lost / 1000).toFixed(1)} of ${seconds(Math.max(lost, to - from))}`);
+    return { bad: most > BACK_MS, words: `${name} was missing ${some.length} times, together ${seconds(some.reduce((sum, { lost }) => sum + lost, 0))}, the longest ${seconds(most)}, at ${each.join("; ")}${some.length > 20 ? " and later" : ""}` };
+  });
+  return (sides.some(({ bad }) => bad) ? failed : passed)(`${Math.round(lasted)} s heard: ${sides.map(({ words }) => words).join("; ")}`);
+}
+
 /** When the holes of a part stand, for a person who compares two sides: [seconds from `from`, ms], the first 60 of them. */
 export function places(samples, from, to) {
   const part = samples.subarray(Math.max(0, Math.round(from)), Math.max(0, Math.round(to)));

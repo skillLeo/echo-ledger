@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, long, manyCalls, minutes, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -646,6 +646,36 @@ test("the computer's sound through a tap: whole, chopped as on macOS 26, silent,
   assert.equal(throughTap([look(12_000, 12_000)], false), "silent", "a Mac whose microphone cannot hear the tone");
   assert.equal(throughTap([look(0, 0, 0)]), "no blocks");
   assert.equal(throughTap([]), "no blocks");
+});
+
+test("half an hour of listening: what of a tone and of the microphone never came, each side for itself", () => {
+  // A quarter of a second each, at 48 kHz.
+  const look = (silent = 0, micSilent = 0, over = {}) => ({ frames: 12_000, silent, micSilent, longest: 12, rate: 48_000, ...over });
+  const looks = (...odd) => { const all = Array.from({ length: 240 }, () => look(40)); for (const [at, one] of odd) all[at] = one; return all.map((one, i) => ({ at: (i + 1) * 250, ...one })); };
+  const minute = (...odd) => listened(looks(...odd), { minutes: 1 });
+  assert.equal(minute().result, "passed", "a tone has a zero now and then");
+  assert.match(minute().words, /the computer's sound was never missing.*the microphone was never missing/);
+  // Three seconds in pieces: no single one is long, and together they are one stretch.
+  const pieces = minute(...[40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62].map((at) => [at, look(9_600)]));
+  assert.equal(pieces.result, "FAILED");
+  assert.match(pieces.words, /the computer's sound was missing 1 times, together 2\.4 s, the longest 2\.4 s, at 0\.2 min: 2\.4 of 5\.8 s/);
+  const short = minute([40, look(9_600)], [200, look(0, 4_800)]);
+  assert.equal(short.result, "passed", "shorter than the app may need, and still told");
+  assert.match(short.words, /the computer's sound was missing 1 times.*the microphone was missing 1 times/);
+  // No block at all came for four seconds: that is missing on both sides, and a program that stands still says so once, late.
+  assert.equal(minute([80, look(0, 0, { longest: 4_000 })]).result, "FAILED");
+  assert.match(minute([80, look(0, 0, { longest: 4_000 })]).words, /computer's sound was missing 1 times.*microphone was missing 1 times/);
+  assert.equal(listened(looks().slice(0, 100), { minutes: 1 }).result, "not measured", "it ended early");
+  assert.equal(listened(looks().map((one) => ({ ...one, silent: 12_000 })), { minutes: 1 }).result, "not measured", "a tone that never came says nothing");
+  const deaf = listened(looks().map((one) => ({ ...one, micSilent: 12_000 })), { minutes: 1 });
+  assert.equal(deaf.result, "passed");
+  assert.match(deaf.words, /the microphone gave no sound at all: not measured/);
+  // No block comes any more: nothing is counted then, and that is missing as well.
+  const gone = listened(looks().map((one, i) => (i < 200 ? one : { ...one, frames: 0, silent: 0, longest: 0 })), { minutes: 1 });
+  assert.equal(gone.result, "FAILED");
+  assert.match(gone.words, /computer's sound was missing 1 times, together 10\.0 s.*microphone was missing 1 times, together 10\.0 s/);
+  // It was whole at first, and then it went for good: that is the tap's fault.
+  assert.equal(listened(looks().map((one, i) => (i < 20 ? one : { ...one, silent: 12_000 })), { minutes: 1 }).result, "FAILED");
 });
 
 test("killed: the lines are back at once, late, or never", () => {
