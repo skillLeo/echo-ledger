@@ -20,7 +20,7 @@ fn both(lang: &str, one: &str, two: &str, hears: Hears) -> Vec<(State, Vec<Strin
 }
 
 /// Language, the ear with the day alone, the ear with the word beside it, the day, the month that the word sounds like.
-const A_MONTH: [(&str, &str, &str, u8, u8); 20] = [
+const A_MONTH: [(&str, &str, &str, u8, u8); 38] = [
     ("ar", "نسلمك الشقة قبل 9.", "نسلمك الشقة قبل تسعة أقصطس.", 9, 8),
     ("ar", "العقد يخلص يوم 12.", "العقد يخلص يوم 12 سبتمبل.", 12, 9),
     ("ar", "نبدأ يوم 3 إن شاء الله.", "نبدأ يوم 3 نوفمبل إن شاء الله.", 3, 11),
@@ -42,6 +42,26 @@ const A_MONTH: [(&str, &str, &str, u8, u8); 20] = [
     ("ur", "شادی 25 تاریخ کو ہے۔", "شادی 25 دسمبر کو ہے۔", 25, 12),
     ("ar", "الـ launch يوم 3.", "الـ launch يوم 3 يونيو.", 3, 6),
     ("en", "The payment is 11 ko.", "The payment is 11 Novembar ko.", 11, 11),
+    // A plain word beside the day has the sounds of the month: "me" and "my" are no May. Both ears have written it.
+    ("en", "You owe me by the 5th.", "You owe me by the 5th of May.", 5, 5),
+    ("en", "Call me on the 5th.", "Call me on the 5th of May.", 5, 5),
+    ("en", "My rent, the 5th.", "My rent, the 5th of May.", 5, 5),
+    ("en", "We join on the 7th.", "We join on the 7th of June.", 7, 6),
+    ("en", "You may pay on the 5th.", "You may pay on the 5th of May.", 5, 5),
+    ("en", "On the 9th apparel orders close.", "On the 9th of April apparel orders close.", 9, 4),
+    ("ar", "نبدأ يوم 5 مع أحمد.", "نبدأ يوم 5 مايو مع أحمد.", 5, 5),
+    ("ar", "يوم 5 ما أقدر أجي.", "يوم 5 مايو ما أقدر أجي.", 5, 5),
+    ("ar", "الـ meeting يوم 5 مع الـ team.", "الـ meeting يوم 5 مايو مع الـ team.", 5, 5),
+    ("ur", "میں 5 کو آؤں گا۔", "میں 5 مئی کو آؤں گا۔", 5, 5),
+    ("ur", "میری rent 5 کو ہے۔", "میری rent 5 مئی کو ہے۔", 5, 5),
+    ("en", "On the 9th apparel orders close.", "On the 9th of Abril apparel orders close.", 9, 4),
+    // The same month, or the same day, stands somewhere else in the line too.
+    ("en", "From 9 August to the 12th.", "From 9 August to the 12th of Ogust.", 12, 8),
+    ("en", "We start on the 3rd of August and end on the 9th.", "We start on the 3rd of August and end on the 9th of Ogust.", 9, 8),
+    ("en", "We start on the 9th and pay on the 9th.", "We start on the 9th and pay on the 9th of Ogust.", 9, 8),
+    ("en", "We start on the 9th of August and pay on the 9th.", "We start on the 9th of August and pay on the 9th of Ogust.", 9, 8),
+    ("ar", "من 3 أغسطس إلى 9.", "من 3 أغسطس إلى 9 أقصطس.", 9, 8),
+    ("ur", "3 اگست کو شروع اور 9 کو ختم۔", "3 اگست کو شروع اور 9 آگسٹ کو ختم۔", 9, 8),
 ];
 
 #[test]

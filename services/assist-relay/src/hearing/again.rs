@@ -567,12 +567,13 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
         return place_in(open, of, names);
     }
     // The month may be a word that only sounds like it, "14th of Ogust": then the texts are read with its usual name.
-    let heard = Usual::of(of.heard, of.lang());
+    let pairs: Vec<(&str, &str)> = of.known.ear2.iter().map(|wrote| (of.heard, wrote.text.as_str())).collect();
+    let heard = Usual::of(of.heard, of.lang(), &pairs);
     let mut open = open.clone();
     open.fact.in_heard = open.fact.in_heard.map(|at| in_units(&heard.text, heard.place(in_chars(of.heard, at))));
     let mut known = of.known.clone();
     for wrote in &mut known.ear2 {
-        wrote.text = Usual::of(&wrote.text, of.lang()).text;
+        wrote.text = Usual::of(&wrote.text, of.lang(), &pairs).text;
     }
     let of = Of { lang: Some(of.lang()), heard: &heard.text, known: &known, ..*of };
     place_in(&open, &of, names)
@@ -586,10 +587,10 @@ fn is_about_month(open: &Open, of: &Of<'_>) -> bool {
     }
     let part = |reading: &Reading, name: &str| u8::try_from(reading.value.as_ref()?.get(name)?.as_u64()?).ok();
     let date = |reading: &Reading| part(reading, "day").zip(part(reading, "month"));
-    let is_without = |text: &str, (day, month): (u8, u8)| has_day_without(text, of.lang(), day, month);
+    let is_without = |text: &str, (day, month): (u8, u8), other: &str| has_day_without(text, of.lang(), day, month, other);
     match (date(one), date(two)) {
-        (Some(date), _) => of.known.ear2.iter().any(|wrote| is_without(&wrote.text, date)),
-        (None, Some(date)) => is_without(of.heard, date),
+        (Some(date), _) => of.known.ear2.iter().any(|wrote| is_without(&wrote.text, date, of.heard)),
+        (None, Some(date)) => of.known.ear2.iter().any(|wrote| is_without(of.heard, date, &wrote.text)),
         (None, None) => false,
     }
 }

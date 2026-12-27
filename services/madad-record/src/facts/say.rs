@@ -244,8 +244,10 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
     if counts(kind) {
         return number(kind, value.as_f64()?, reading, lang, speech);
     }
-    // Its own words are better than any table, when they are of this language.
-    if fits(&reading.text, lang) && !reading.text.trim().is_empty() {
+    // Its own words are better than any table, when they are of this language. Of "from 9 to 12 August" the 9 has its month from the other end:
+    // its own word alone would be "9 or 9?".
+    let has_month = value.get("month").is_none() || is_with_month(&reading.text, lang);
+    if has_month && fits(&reading.text, lang) && !reading.text.trim().is_empty() {
         return Some(Said::only(latin_digits(reading.text.trim())));
     }
     let name = value.as_str();
@@ -264,6 +266,11 @@ fn written(kind: &str, reading: &Reading, lang: &str, speech: &Speech) -> Option
         "name" | "code" => name.filter(|n| fits(n, lang))?.to_string(),
         _ => return None,
     }))
+}
+
+/// Whether the words of a date say its month.
+fn is_with_month(words: &str, lang: &str) -> bool {
+    madad_core::key_facts::read(words, Some(lang)).iter().any(|fact| madad_core::months::day_and_month(fact).is_some())
 }
 
 /// The two pieces of a number as an ear wrote them, "9 to 7,000 rupees": never only its last piece. In another language both numbers.

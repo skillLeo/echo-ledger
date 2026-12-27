@@ -2,10 +2,12 @@
 //! month writes such words. Alone it says nothing for certain, so the reader leaves it out. It counts where one ear has the day alone and
 //! another one the same day with such a word: then the month is a second reading.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::data::{number_words, strings};
+use crate::difflib::SequenceMatcher;
 use crate::key_facts::{Fact, read};
 use crate::names::{apart, sound_masks};
 use crate::text::{Token, fold, slice, tokens};
@@ -77,16 +79,8 @@ pub fn is_in_one(one: &Fact, two: &Fact) -> bool {
     is(one, two) || is(two, one)
 }
 
-/// Whether this word sounds like this month, in whatever letters it is written, or is one of its names.
-pub fn sounds_like(word: &str, month: u8) -> bool {
-    let own = sound_masks(word);
-    let far = usize::from(own.len() >= SOUNDS_FOR_ANOTHER);
-    let is_it = |(sounds, m): &(Vec<u64>, u8)| *m == month && sounds.len() == own.len() && apart(&own, sounds) <= far;
-    !own.is_empty() && months().words.values().any(is_it)
-}
-
 /// Whether word `n` stands beside the words `[from, to)`.
-pub fn is_near(n: usize, (from, to): (usize, usize)) -> bool {
+fn is_near(n: usize, (from, to): (usize, usize)) -> bool {
     n + NEAR >= from && n < to + NEAR
 }
 
@@ -95,21 +89,55 @@ fn words_of(words: &[Token], fact: &Fact) -> (usize, usize) {
     (from, words.partition_point(|word| (word.start as i64) < fact.end).max(from))
 }
 
-/// Whether a word beside this day of the text sounds like the month: then this ear heard the month too and wrote it in its own way.
-pub fn is_said_beside(text: &str, lang: &str, day: &Fact, month: u8) -> bool {
-    let (words, chars) = (tokens(text, lang), text.chars().collect::<Vec<char>>());
-    let at = words_of(&words, day);
-    words.iter().enumerate().any(|(n, word)| is_near(n, at) && sounds_like(&slice(&chars, word.start, word.end), month))
+/// Whether the ear that wrote this text has heard the month of the day at `at` too, and wrote it in its own way. The reader has to make that
+/// date of the day when the word is the month, and `other`, the text of the ear that has the month, has not the same word there: "apparel" is
+/// no April in "on the 9th apparel orders close" when both ears wrote it.
+pub fn is_said_beside(text: &str, lang: &str, at: (usize, usize), month: u8, other: &str) -> bool {
+    let both = OnceCell::new();
+    let is_it = |n: usize, written: &str| (may_be(written, month) && !has(both.get_or_init(|| in_both(text, other, lang)), n)).then_some(month);
+    dates(text, lang, is_it).iter().any(|one| one.date.start < at.1 as i64 && (at.0 as i64) < one.date.end)
 }
 
-/// Whether the text has this day somewhere without the month, in whatever way that is written.
-pub fn has_day_without(text: &str, lang: &str, day: u8, month: u8) -> bool {
-    read(text, Some(lang)).iter().any(|fact| day_alone(fact) == Some(day) && !is_said_beside(text, lang, fact, month))
+/// Whether the text has this day somewhere without the month, in whatever way that is written. `other`: the text that has the month.
+pub fn has_day_without(text: &str, lang: &str, day: u8, month: u8, other: &str) -> bool {
+    let is_without = |fact: &Fact| day_alone(fact) == Some(day) && !is_said_beside(text, lang, (fact.start as usize, fact.end as usize), month, other);
+    read(text, Some(lang)).iter().any(is_without)
 }
 
 /// Every strange word of the text that sounds like one month and stands beside a day, so that the reader makes a date of the two when the
-/// month has its right name: "9th of Ogust" and "Ogust 9", and never "9 people, Ogust".
-pub fn strange(text: &str, lang: &str) -> Vec<Strange> {
+/// month has its right name: "9th of Ogust" and "Ogust 9", and never "9 people, Ogust". A word that `other`, the text of the other ear, has at
+/// the same place is none: about that one the two do not differ.
+pub fn strange(text: &str, lang: &str, other: &str) -> Vec<Strange> {
+    strange_but(text, lang, &[(text, other)])
+}
+
+/// The same for the text of any ear: without the words that both ears of one of these pairs have there.
+fn strange_but(text: &str, lang: &str, pairs: &[(&str, &str)]) -> Vec<Strange> {
+    let both = OnceCell::new();
+    let is_plain = |n: usize| {
+        let all = both.get_or_init(|| pairs.iter().map(|(one, two)| [one, two].map(|other| in_both(text, other, lang))).collect::<Vec<_>>());
+        all.iter().any(|[one, two]| has(one, n) && has(two, n))
+    };
+    dates(text, lang, |n, written| strange_month(written).filter(|_| !is_plain(n)))
+}
+
+/// For each word of `text` whether `other` has it too, at the same place of the line.
+fn in_both(text: &str, other: &str, lang: &str) -> Vec<bool> {
+    let [text, other] = [text, other].map(|text| tokens(text, lang).into_iter().map(|word| word.word).collect::<Vec<_>>());
+    let mut both = vec![false; text.len()];
+    for same in SequenceMatcher::new(&text, &other).get_matching_blocks() {
+        both.iter_mut().skip(same.a).take(same.size).for_each(|is_there| *is_there = true);
+    }
+    both
+}
+
+fn has(both: &[bool], n: usize) -> bool {
+    both.get(n).copied().unwrap_or(false)
+}
+
+/// The dates that the reader makes of a day and a word beside it when that word is the month that `month_of` says. It gets the number of the
+/// word in the text, and the word.
+fn dates(text: &str, lang: &str, month_of: impl Fn(usize, &str) -> Option<u8>) -> Vec<Strange> {
     let facts = read(text, Some(lang));
     let days: Vec<&Fact> = facts.iter().filter(|fact| day_alone(fact).is_some()).collect();
     if days.is_empty() {
@@ -124,7 +152,7 @@ pub fn strange(text: &str, lang: &str) -> Vec<Strange> {
         if !days.iter().any(|day| is_near(n, words_of(&words, day))) || facts.iter().any(|fact| is_at(fact, at)) {
             continue;
         }
-        let Some(month) = strange_month(&slice(&chars, at.0, at.1)) else { continue };
+        let Some(month) = month_of(n, &slice(&chars, at.0, at.1)) else { continue };
         let Some(names) = months().names.get(&month) else { continue };
         let name = &names[usize::from(!chars[at.0].is_ascii())];
         let changed = format!("{}{name}{}", slice(&chars, 0, at.0), slice(&chars, at.1, chars.len()));
@@ -151,11 +179,29 @@ pub fn strange(text: &str, lang: &str) -> Vec<Strange> {
     found
 }
 
+/// Whether this word, which is no month of the lists, may be this month: it sounds like it, or it is one of its names with the article,
+/// اليونيو. (A name of the lists is none here: the reader knows that one, and has made no date of it.)
+fn may_be(word: &str, month: u8) -> bool {
+    let (own, simple) = (sound_masks(word), fold(word, "ar"));
+    if is_known(&simple) {
+        return false;
+    }
+    let far = usize::from(own.len() >= SOUNDS_FOR_ANOTHER);
+    let is_it = |(sounds, m): &(Vec<u64>, u8)| *m == month && sounds.len() == own.len() && apart(&own, sounds) <= far;
+    let is_name = simple.strip_prefix("ال").and_then(|name| months().words.get(name)).is_some_and(|(_, m)| *m == month);
+    is_name || (own.len() >= SOUNDS && months().words.values().any(is_it))
+}
+
+/// The reader knows this word: a month, or a plain word that only sounds like one.
+fn is_known(simple: &str) -> bool {
+    months().words.contains_key(simple) || OTHER_WORDS.iter().any(|other| fold(other, "ar") == simple)
+}
+
 /// The one month that a word sounds like which is no month itself.
 fn strange_month(word: &str) -> Option<u8> {
     let own = sound_masks(word);
     let simple = fold(word, "ar");
-    if own.len() < SOUNDS || months().words.contains_key(&simple) || OTHER_WORDS.iter().any(|other| fold(other, "ar") == simple) {
+    if own.len() < SOUNDS || is_known(&simple) {
         return None;
     }
     let of = |far: usize| {
@@ -177,10 +223,12 @@ pub struct Usual {
 }
 
 impl Usual {
-    pub fn of(text: &str, lang: &str) -> Self {
+    /// `pairs`: what the two ears wrote that are compared, one pair for each second ear. A word that both have there is no month, however it
+    /// sounds.
+    pub fn of(text: &str, lang: &str, pairs: &[(&str, &str)]) -> Self {
         let chars: Vec<char> = text.chars().collect();
         let (mut out, mut at, mut changes) = (String::new(), 0, Vec::new());
-        for one in strange(text, lang) {
+        for one in strange_but(text, lang, pairs) {
             let Some(names) = months().names.get(&one.month) else { continue };
             let name = &names[usize::from(!chars[one.at.0].is_ascii())];
             out.push_str(&slice(&chars, at, one.at.0));
@@ -226,7 +274,7 @@ mod tests {
     use super::*;
 
     fn dates(text: &str, lang: &str) -> Vec<(String, String)> {
-        strange(text, lang).into_iter().map(|one| (one.date.value.py_str(), one.date.text)).collect()
+        strange(text, lang, "").into_iter().map(|one| (one.date.value.py_str(), one.date.text)).collect()
     }
 
     #[test]
@@ -257,7 +305,7 @@ mod tests {
     #[test]
     fn the_usual_name_keeps_every_other_place() {
         let old = "Oktober 7th and the 9th of Ogust, then 500 riyals.";
-        let new = Usual::of(old, "en");
+        let new = Usual::of(old, "en", &[]);
         assert_eq!(new.text, "October 7th and the 9th of August, then 500 riyals.");
         let (chars, now): (Vec<char>, Vec<char>) = (old.chars().collect(), new.text.chars().collect());
         for (words, same) in [("7th", "7th"), ("9th of Ogust", "9th of August"), ("500 riyals", "500 riyals"), ("Oktober 7th", "October 7th")] {
@@ -267,6 +315,25 @@ mod tests {
         }
         assert_eq!(slice(&chars, 0, 7), "Oktober");
         assert_eq!((new.word(old, "Ogust,"), new.word(old, "riyals.")), ("August,".to_owned(), "riyals.".to_owned()));
+    }
+
+    #[test]
+    fn a_word_of_both_ears_is_no_month() {
+        let (one, two) = ("On the 9th apparel orders close.", "On the 9th of April apparel orders close.");
+        assert!(!is_said_beside(one, "en", (7, 10), 4, two), "both have the apparel");
+        assert!(is_said_beside(one, "en", (7, 10), 4, "On the 9th of April orders close."), "one ear made it of April");
+        assert!(!is_said_beside("You owe me by the 5th.", "en", (18, 21), 5, "You owe by the 5th of May."), "too short to sound like a month");
+        assert!(has_day_without(one, "en", 9, 4, two) && !has_day_without("Pay on the 9th of Ogust.", "en", 9, 8, "Pay on the 9th of August."));
+        let usual = |text: &str, one: &str, two: &str| Usual::of(text, "en", &[(one, two)]).text;
+        assert_eq!([usual(one, one, two), usual(two, one, two)], [one, two]);
+        assert_eq!(usual("On the 9th of Abril apparel orders close.", one, two), two, "and a third ear");
+        // The month stands there one time more in one of them.
+        let (one, two) = ("From 9 Ogust to the 12th.", "From 9 Ogust to the 12th of Ogust.");
+        assert_eq!([usual(one, one, two), usual(two, one, two)], [one, "From 9 Ogust to the 12th of August."]);
+        // And beside another day in each of them.
+        let (one, two) = ("The 9th of Ogust and the 12th.", "The 9th and the 12th of Ogust.");
+        assert_eq!([usual(one, one, two), usual(two, one, two)], ["The 9th of August and the 12th.", "The 9th and the 12th of August."]);
+        assert!(is_said_beside("التسليم يوم 7 اليونيو.", "ar", (12, 13), 6, "التسليم يوم 7 يونيو."), "its name with the article");
     }
 
     #[test]

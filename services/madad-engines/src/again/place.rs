@@ -147,8 +147,11 @@ impl Place {
         let lang = language(&self.language);
         let mut facts = self.facts();
         facts.next().zip(facts.next()).is_some_and(|((ear1, one), (ear2, two))| {
-            let has_heard = |whole: &Fact, (ear, day): (&Ear, &Fact)| day_and_month(whole).is_some_and(|(_, month)| is_said_beside(&ear.text, lang, day, month));
-            is_in_one(one, two) && !has_heard(one, (ear2, two)) && !has_heard(two, (ear1, one))
+            let has_heard = |(with, whole): (&Ear, &Fact), (ear, day): (&Ear, &Fact)| {
+                let at = (day.start as usize, day.end as usize);
+                day_and_month(whole).is_some_and(|(_, month)| is_said_beside(&ear.text, lang, at, month, &with.text))
+            };
+            is_in_one(one, two) && !has_heard((ear1, one), (ear2, two)) && !has_heard((ear2, two), (ear1, one))
         })
     }
 
@@ -275,8 +278,9 @@ impl Written {
     }
 
     /// The same with the usual name of a month where a word only sounds like one: "14th of Ogust".
-    fn with_usual_months(&self, lang: &str) -> Self {
-        let usual = Usual::of(&self.text, lang);
+    fn with_usual_months(&self, lang: &str, place: &Place) -> Self {
+        let pair = place.ear2.as_ref().map(|ear2| (place.ear1.text.as_str(), ear2.text.as_str()));
+        let usual = Usual::of(&self.text, lang, pair.as_slice());
         let words = self.words.iter().map(|(word, start, end)| (usual.word(&self.text, word), *start, *end)).collect();
         Written { text: usual.text, words }
     }
@@ -345,7 +349,7 @@ pub(super) fn heard_at(place: &Place, written: &Written, next: Option<&str>) -> 
     }
     let plain = |vote: Option<Fact>| Heard { vote, is_only_a_no: false };
     let lang = language(&place.language);
-    let with_months = place.is_about_month().then(|| written.with_usual_months(lang));
+    let with_months = place.is_about_month().then(|| written.with_usual_months(lang, place));
     let written = with_months.as_ref().unwrap_or(written);
     let text = written.text.as_str();
     let all = tokens(text, lang);
