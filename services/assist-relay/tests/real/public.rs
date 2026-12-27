@@ -9,6 +9,7 @@
 //! The tests here are free: the company only pretends. The real run is `ask_the_web`, started by
 //! `tools/madad-real-answers/more.sh`.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -206,6 +207,7 @@ fn told(by: Claude, table: &Table, asked: &[Option<Asked>]) -> (String, String, 
         within(&mut waits, 50), within(&mut waits, 95), within(&mut times, 50), within(&mut times, 95), within(&mut times, 100), times.len(), within(&mut read, 50), within(&mut read, 100)
     );
     let mut notes = format!("\n### {}\n", by.name);
+    let mut refused: BTreeMap<String, usize> = BTreeMap::new();
     for (question, one) in table.rows.iter().zip(asked) {
         let Some(one) = one else {
             let _ = writeln!(notes, "- {}: not asked to its end", text(question, "asks"));
@@ -213,9 +215,13 @@ fn told(by: Claude, table: &Table, asked: &[Option<Asked>]) -> (String, String, 
         };
         if !matches!((&one.live, &one.at_last), (Came::Right { .. }, Came::Right { .. })) {
             let searched: u64 = one.got.iter().map(|saved| searches(&saved.answer)).sum();
+            for (_, rule) in one.got.iter().flat_map(|saved| madad_lookup::quoted(&serde_json::from_str(&saved.answer).unwrap_or_default(), &table.search(question))) {
+                *refused.entry(rule.map_or("good, but alone or against another".to_owned(), |rule| format!("{rule:?}"))).or_default() += 1;
+            }
             let _ = writeln!(notes, "- {} (true: {}): in 6 s {:?}; at last {:?}; {} requests of {:?} ms, {searched} searches", text(question, "asks"), question["right"], one.live, one.at_last, one.got.len(), one.got.iter().map(|saved| saved.ms).collect::<Vec<_>>());
         }
     }
+    let _ = writeln!(notes, "\nThe pages quoted for these questions, by the rule that refused them: {refused:?}");
     (row, notes, live, at_last)
 }
 
