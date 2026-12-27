@@ -73,6 +73,17 @@ it('puts what only the second reader found on the page after the owner wrote the
     expect(array_column(checkMade($w)['points'], 'id'))->toContain($logo['id'])->and($made)->not->toContain('ask ')->not->toContain('L5')->not->toContain('seven hundred')->not->toContain('second');
 });
 
+it('lets the owner answer in words what has no amount', function (string $said, string $label, string $text) {
+    $this->second->missing = [['line' => 'L5', 'quote' => $said, 'kind' => 'payment', 'agreed' => true, 'words' => ['label' => $label, 'text' => '']]];
+    $w = doubtWorld([...DRAFT_CALL, ['Me', "{$said}."], ['Client', 'Yes, agreed.']]);
+    $line = array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['label'] === ['en' => $label]);
+    checkPress($w, 'edit', $line['id'], ['why' => 'said', 'label' => ['en' => $label], 'text' => ['en' => $text], 'money' => '', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(checkDid($w)['lines'][$line['id']]['text'])->toBe(['en' => $text]);
+})->with([
+    'a half' => ['You pay half now', 'First part', 'Half now'], 'a part and an amount' => ['You pay 30 percent now and 500 riyals later', 'First part', '30 percent now'], 'parts' => ['You pay it in 3 parts', 'Payment', 'In 3 parts'],
+]);
+
 it('lets the owner write another amount on a price that has only its name', function () {
     $w = doubtWorld(DRAFT_CALL);
     [$price] = draftSeen($w)['page']['lines'];

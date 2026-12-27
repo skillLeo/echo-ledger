@@ -84,7 +84,7 @@ final class PointGate
         $isItself = static fn (array $one, int $n): bool => $one['answer'] !== 'yes' && ($n === 0 || ! ($point['both_yes'] ?? false) || $isNo($one));
         $itself = array_values(array_filter($said, $isItself, ARRAY_FILTER_USE_BOTH)) ?: [$said[0]];
         $beside = array_merge([], ...array_map(static fn (array $one): array => KeyFacts::read($one[0], Said::language($one[0], $one[1])), $point['beside'] ?? []));
-        $out = [...self::ofValue($value, $said, $facts, $call), ...$text === null ? [] : self::ofWords($text, $point['lang'], [...$facts, ...$beside], $itself)];
+        $out = [...self::ofValue($value, $said, $facts, $call), ...$text === null ? [] : self::ofWords($text, $point['lang'], [...$facts, ...$beside], $itself, $value)];
         if (in_array(Problem::LostNot, $out, true) && ! array_any(array_slice($itself, 1), static fn (array $one): bool => Said::isNot($one['quote'], $one['lang'])) && self::isNotElsewhere($itself[0], $value === [] ? $point['options'] ?? [] : [$value])) {
             $out[array_search(Problem::LostNot, $out, true)] = Problem::MoreSaid;
         }
@@ -99,8 +99,9 @@ final class PointGate
             }
         } elseif (isset($value['percent'])) {
             $isIt = static fn (Fact $fact): bool => in_array($fact->kind, ['percent', 'number'], true) && $fact->value == $value['percent'];
+            // "The discount is not 50 percent" can be about another thing, so this is a question and nothing goes.
             if (self::isTakenBack($itself[0], array_values(array_filter($itself[0]['facts'], $isIt)), $isIt, $call['lines'])) {
-                return [Problem::Replaced];
+                $out[] = Problem::MoreSaid;
             }
         }
         if (isset($money) && array_any($itself, static fn (array $one): bool => array_any($money($one), static fn (Fact $fact): bool => Said::isAbout(Said::around($one['line'], $fact->start, $fact->end), $one['lang'])))) {
@@ -220,9 +221,10 @@ final class PointGate
     /**
      * @param  list<Fact>  $facts  of the quotes
      * @param  non-empty-list<Quoted>  $itself  the quotes that are no yes
+     * @param  Value  $value
      * @return list<Problem>
      */
-    private static function ofWords(string $text, string $lang, array $facts, array $itself): array
+    private static function ofWords(string $text, string $lang, array $facts, array $itself, array $value): array
     {
         $out = [];
         $here = KeyFacts::read($text, $lang);
@@ -231,7 +233,7 @@ final class PointGate
             $how = self::saidOtherwise($fact, $facts, $itself);
             $out[] = $how ?? Problem::NoNumber;
         }
-        if (self::countsAnew($text, $lang, $here, $facts, $itself)) {
+        if (self::countsAnew($text, $lang, $here, $facts, $itself) || self::countsHalf($here, $itself, $value)) {
             $out[] = Problem::Fits;
         }
         if ($new(self::DAYS) !== []) {
@@ -278,6 +280,22 @@ final class PointGate
 
         return array_any($here, $isHour) || array_any(Text::tokens($text, $lang), static fn (Token $token): bool => ! array_any($here, static fn (Fact $fact): bool => $token->start >= $fact->start && $token->end <= $fact->end)
             && (isset(Book::for($lang)->words->value[$token->word]) || $isPair($token)));
+    }
+
+    /**
+     * Whether the words say one number of the quote and not the other: of "from 8 to 10" the 10 alone counts nothing, and "8 photos" is
+     * only half of "8 photos and 3 films".
+     *
+     * @param  list<Fact>  $here  of the words
+     * @param  non-empty-list<Quoted>  $itself
+     * @param  Value  $value  an amount without its money is no number that is missing
+     */
+    private static function countsHalf(array $here, array $itself, array $value): bool
+    {
+        $said = array_filter(array_merge(...array_column($itself, 'facts')), static fn (Fact $fact): bool => $fact->kind === 'number' && ! (isset($value['money'], $value['unit']) && self::isMoney($fact, $value['money'], $value['unit'])));
+        $isThere = static fn (Fact $fact): bool => array_any($here, static fn (Fact $one): bool => $one->kind === 'number' && KeyFacts::same($one, $fact));
+
+        return array_any($said, $isThere) && ! array_all($said, $isThere);
     }
 
     /**

@@ -241,7 +241,8 @@ final class PageLines
 
     /**
      * Whether a line says what stands in these words of the call. One about a price holds no day of the same words, and the other way
-     * round. A price without its amount is there as well, but "the logo is 700 and the flyer is 900" are two of them.
+     * round. A price without its amount is there only under the same name: "the deposit on Sunday and the rest on Thursday" are two, and
+     * a line too many is better than one that is lost.
      *
      * @param  Draft  $line
      * @param  string|null  $is  the kind of its point; null: not known
@@ -251,11 +252,10 @@ final class PageLines
     {
         $kind = $one['kind'] ?? '';
         $prints = array_merge(...[$line['value'], ...$line['options']]);
-        $isSame = static fn (): bool => in_array($one['words']['label'] ?? '', $line['label'], true)
-            || count(array_filter($quote->line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'percent', 'number'], true) && $quote->touches($fact->start, $fact->end))) <= 1;
+        $names = array_map(static fn (string $name): string => mb_strtolower(Said::squeezed($name)), [$one['words']['label'] ?? '', ...$line['label']]);
 
         return array_any($line['proof'], static fn (array $known): bool => $known[0] === $quote->line->ref && self::overlap($known[1], $quote->text())) && match ($kind) {
-            'price', 'payment' => isset($prints['money']) || isset($prints['percent']) || ($is === $kind && $isSame()),
+            'price', 'payment' => isset($prints['money']) || isset($prints['percent']) || ($is === $kind && in_array($names[0], array_slice($names, 1), true)),
             'date' => isset($prints['date']) || in_array(Problem::TwoDays->value, $line['asks'], true),
             default => true,
         };
@@ -286,12 +286,25 @@ final class PageLines
                 $id = 'l'.substr(hash('sha256', $seen), 0, 16);
                 $same = count(array_filter($ids, static fn (string $other): bool => str_starts_with($other, $id))); // the very same line twice
                 $ids[$line['id']] = $id.($same === 0 ? '' : "-{$same}");
-                // A name alone says it all: then there is no text, and nobody is asked to write one before they may change the amount.
-                $lines[$n] = [...$line, 'id' => $ids[$line['id']], 'text' => array_filter($line['text']) === [] ? [] : $line['text']];
+                $lines[$n] = [...$line, 'id' => $ids[$line['id']], 'text' => array_filter($line['text']) === [] && self::isOnlyAnAmount($line) ? [] : $line['text']];
             }
         }
 
         return [...$draft, 'lines' => $lines];
+    }
+
+    /**
+     * Whether the name and an amount say all of this line. Then it has no text, and nobody has to write one before they may change or
+     * write the amount. "Half now" and "in 3 parts" are answered in words, so they keep the place for them.
+     *
+     * @param  Draft  $line
+     */
+    private static function isOnlyAnAmount(array $line): bool
+    {
+        $quote = $line['proof'][0][1];
+        $said = array_column(KeyFacts::read($quote, Said::language($quote, 'en')), 'kind');
+
+        return $line['value'] !== [] || (in_array('amount', $said, true) && ! in_array('percent', $said, true));
     }
 
     /**

@@ -9,9 +9,11 @@ use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\ScopeGate;
+use App\Services\Madad\Facts\Sentences;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Thing;
 use App\Services\Madad\Facts\Value as SaidValue;
+use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\KeyFacts\Text;
@@ -176,28 +178,35 @@ final class Points
     }
 
     /**
-     * Somebody says the other of the same thing later: "hosting is not included". Or what one of the two says next takes it back
-     * without a name: "sorry, that is not in it".
+     * Somebody says the other later: "the hosting is not included", "no, that is not in it". Only a sentence that clearly names another
+     * thing says nothing about this one. In every other case it does not stand on the page again.
      */
     private function isTurnedRound(Span $quote, string $scope, string $label): bool
     {
-        $isNext = ['me' => true, 'them' => true];
+        [$in, $out] = [ScopeGate::listsOf(new SaidValue('scope', 'included')), ScopeGate::listsOf(new SaidValue('scope', 'not_included'))];
         foreach ($this->lines as $line) {
-            if ($line->index < $quote->line->index) {
-                continue;
-            }
-            $isOwn = $line === $quote->line;
-            $rest = new Span($line, $isOwn ? $quote->to : 0, mb_strlen($line->text, 'UTF-8'));
-            if (! $isOwn && ($isNext[$line->side] ?? false)) {
-                $isNext[$line->side] = false;
-                if (ScopeGate::isTakenBack($line, new SaidValue('scope', $scope), $quote)) {
+            $lang = $line->lang();
+            foreach ($line->index < $quote->line->index ? [] : Sentences::parts($line->text) as [$start, $end]) {
+                if ($line === $quote->line && $start < $quote->to) {
+                    continue;
+                }
+                $part = new Span($line, $start, $end);
+                $has = static fn (array $lists): bool => array_any($lists, static fn (string $list): bool => Words::has($list, $part->text(), $lang));
+                $isNot = Said::isNot($part->text(), $lang);
+                $said = ScopeGate::find($part, []);
+                $isOther = match (true) {
+                    $said instanceof SaidValue => $said->value !== $scope,
+                    $scope === 'included' => $has($out) || ($has($in) && $isNot),
+                    default => $has($in) && ! $isNot,
+                };
+                if (! $isOther) {
+                    continue;
+                }
+                $known = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $line->text, $lang), [...$in, ...$out, 'own_price', 'take_back']));
+                $isNamed = array_any(Text::tokens($label, $lang), static fn (Token $token): bool => array_any(Thing::places([$token->word], $line), static fn (array $place): bool => $part->holds(...$place)));
+                if ($isNamed || Said::language($label, $lang) !== $lang || Thing::unknown($part, $known) === []) {
                     return true;
                 }
-            }
-            $said = $rest->from >= $rest->to ? null : ScopeGate::find($rest, []);
-            if ($said instanceof SaidValue && $said->value !== $scope
-                && array_all(Text::tokens($label, $line->lang()), static fn (Token $token): bool => array_any(Thing::places([$token->word], $line), static fn (array $place): bool => $rest->holds(...$place)))) {
-                return true;
             }
         }
 
