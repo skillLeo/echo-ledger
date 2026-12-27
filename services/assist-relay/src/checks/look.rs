@@ -45,6 +45,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::{Instant, Sleep, sleep_until, timeout};
 
+use super::stream::{self, Begun, Came as Ended};
 pub use super::used::{CostLine, Costs, LogCosts, WhyNot};
 use super::used::{Asker, Books, Door, Kind, Leave, Question, Sent};
 use crate::config::{RelayConfig, Secret, Shared};
@@ -184,6 +185,8 @@ fn body(file: &str, call: &str, most_tokens: u32) -> Bytes {
             {"type": "text", "text": format!("{}\n\n{TASK}", block("call", call))},
         ]}],
         "max_tokens": most_tokens,
+        // Its first words say what was read. So a question that is stopped has its price too.
+        "stream": true,
     })
     .to_string()
     .into()
@@ -191,8 +194,16 @@ fn body(file: &str, call: &str, most_tokens: u32) -> Bytes {
 
 // ---- what comes back
 
+/// What a line gets: an answer that can be read but has another shape is an empty one.
+fn look_of(text: &str) -> Result<Look, WhyNot> {
+    let answer: Value = serde_json::from_str(text).map_err(|_| WhyNot::Unreadable)?;
+    let is_good = serde_json::from_str::<shape::Answer>(text).is_ok();
+    Ok(Look::new(if is_good { answer } else { Value::Null }))
+}
+
+/// The answer to a question of another kind, in one piece.
 #[derive(Deserialize)]
-struct Reply {
+struct Whole {
     #[serde(default)]
     content: Vec<Block>,
     stop_reason: Option<String>,
@@ -213,7 +224,7 @@ struct Tokens {
     cache_read_input_tokens: Option<u32>,
 }
 
-impl Reply {
+impl Whole {
     fn used(&self) -> Option<Usage> {
         self.usage.as_ref().map(|tokens| Usage {
             input_tokens: tokens.input_tokens,
@@ -233,13 +244,6 @@ impl Reply {
             // Cut off, or a reason that we do not know.
             _ => Err(WhyNot::Unreadable),
         }
-    }
-
-    fn look(&self) -> Result<Look, WhyNot> {
-        let text = self.text()?;
-        let answer: Value = serde_json::from_str(&text).map_err(|_| WhyNot::Unreadable)?;
-        let is_good = serde_json::from_str::<shape::Answer>(&text).is_ok();
-        Ok(Look::new(if is_good { answer } else { Value::Null }))
     }
 }
 
@@ -431,23 +435,20 @@ impl FirstLook {
         Some(value)
     }
 
-    async fn send(self: Arc<Self>, key: HeaderValue, body: Bytes, leave: Leave) -> Result<Reply, WhyNot> {
+    async fn send(self: Arc<Self>, key: HeaderValue, body: Bytes, most_tokens: u32, leave: Leave, begun: Begun) -> Reply {
         let is_read = leave.kind() == Kind::FirstLook;
         let mut sent = leave.sent();
-        match self.asked(&key, &body, &mut sent).await {
-            Ok(reply) => {
-                match reply.look() {
-                    // It cost money and helps nobody. The answer to the tiny question is always cut off, and nobody reads it.
-                    Err(why) if is_read => sent.failed(why, reply.used()),
-                    _ => sent.answered(reply.used()),
-                }
-                Ok(reply)
-            }
-            Err((why, used)) => {
-                sent.failed(why, used);
-                Err(why)
-            }
+        let Ended { text, used } = stream::ask(&self.http, &self.url, key, body, most_tokens, &mut sent, &begun).await;
+        let is_in_cache = used.is_some_and(|used| used.cached_input_tokens + used.cache_write_tokens > 0);
+        let answer = text.and_then(|text| look_of(&text));
+        match answer {
+            // The answer to the tiny question is always cut off, and nobody reads it.
+            Err(_) if !is_read && is_in_cache => sent.answered(used),
+            // It cost money and helps nobody.
+            Err(why) => sent.failed(why, used),
+            Ok(_) => sent.answered(used),
         }
+        Reply { answer, is_in_cache }
     }
 
     /// A question of another kind, asked on the same way: the text of its answer.
@@ -468,7 +469,7 @@ impl FirstLook {
     }
 
     /// An error comes with what it used, when that is known.
-    async fn asked(&self, key: &HeaderValue, body: &Bytes, sent: &mut Sent) -> Result<Reply, (WhyNot, Option<Usage>)> {
+    async fn asked(&self, key: &HeaderValue, body: &Bytes, sent: &mut Sent) -> Result<Whole, (WhyNot, Option<Usage>)> {
         let post = self.http.post(&self.url).header("x-api-key", key.clone()).header("anthropic-version", API_VERSION);
         let response = post.header(CONTENT_TYPE, "application/json").body(body.clone()).send().await.map_err(|error| {
             // Without a connection nothing left. When the line broke later, nobody knows how far the company came.
@@ -512,6 +513,8 @@ pub struct Looks {
     pick: u32,
     /// In the order in which they were asked.
     questions: Vec<Waiting>,
+    /// Those that nobody needs any more, until the company has said what they cost.
+    leaving: Vec<Leaving>,
     faults: u32,
     closed_until: Option<Instant>,
     kept: Option<Kept>,
@@ -532,12 +535,34 @@ struct Waiting {
     state: State,
 }
 
-type Asking = BoxFuture<'static, Result<Reply, WhyNot>>;
+/// A question on its way.
+struct Asking {
+    reply: BoxFuture<'static, Reply>,
+    begun: Begun,
+}
+
+struct Reply {
+    answer: Result<Look, WhyNot>,
+    /// The company keeps the file now.
+    is_in_cache: bool,
+}
+
+impl From<WhyNot> for Reply {
+    fn from(why: WhyNot) -> Self {
+        Reply { answer: Err(why), is_in_cache: false }
+    }
+}
+
+struct Leaving {
+    asking: Asking,
+    /// Its time is the one that it had.
+    over: Pin<Box<Sleep>>,
+}
 
 enum State {
     /// For one of the places.
     Waits(LookQuestion),
-    Sent { file: Arc<str>, language: &'static str, at: Instant, answer: Asking },
+    Sent { file: Arc<str>, language: &'static str, at: Instant, asking: Asking },
 }
 
 /// What the model has in its cache for this call.
@@ -549,7 +574,7 @@ struct Kept {
     /// How often it was only kept alive since the last question.
     times: u32,
     timer: Pin<Box<Sleep>>,
-    asking: Option<Asking>,
+    asking: Option<BoxFuture<'static, Reply>>,
 }
 
 impl Kept {
@@ -606,7 +631,7 @@ impl Looks {
     /// `door`: what this call may ask, and its money. `clock`: the moment when the clock of the call stood at 0.
     pub fn new(look: Arc<FirstLook>, door: Door, call: &str, clock: Instant) -> Self {
         let (asker, counts) = (Asker::new(door, look.books(), call, clock), LookCounts::default());
-        Looks { look, asker, pick: 0, questions: Vec::new(), faults: 0, closed_until: None, kept: None, counts }
+        Looks { look, asker, pick: 0, questions: Vec::new(), leaving: Vec::new(), faults: 0, closed_until: None, kept: None, counts }
     }
 
     pub fn counts(&self) -> LookCounts {
@@ -668,21 +693,28 @@ impl Looks {
             self.pick = checks.pick();
             self.kept = None;
         }
-        let before = self.questions.len();
-        self.questions.retain(|question| checks.question(&question.id).is_some());
-        self.count_stopped(before - self.questions.len());
+        let (needed, stopped) = std::mem::take(&mut self.questions).into_iter().partition(|question| checks.question(&question.id).is_some());
+        self.questions = needed;
+        self.leave(stopped);
     }
 
     /// Nothing is asked any more, and the lines do not wait: the checks were switched off, or are not wanted now.
     pub fn stop(&mut self, checks: &mut Checks) -> Vec<Out> {
         self.kept = None;
         let stopped = std::mem::take(&mut self.questions);
-        self.count_stopped(stopped.len());
-        stopped.iter().flat_map(|question| checks.no_look(&question.id)).collect()
+        let out = stopped.iter().flat_map(|question| checks.no_look(&question.id)).collect();
+        self.leave(stopped);
+        out
     }
 
-    fn count_stopped(&mut self, questions: usize) {
-        self.counts.stopped += u32::try_from(questions).unwrap_or(u32::MAX);
+    /// Nobody needs these any more. A connection that closes before the company has said what it read would be paid with the most that the question
+    /// can cost, ten times as much as it does. So it stays open until then, for no line and in no line's place.
+    fn leave(&mut self, stopped: Vec<Waiting>) {
+        self.counts.stopped += u32::try_from(stopped.len()).unwrap_or(u32::MAX);
+        self.leaving.extend(stopped.into_iter().filter_map(|Waiting { over, state, .. }| match state {
+            State::Sent { asking, .. } if !asking.begun.is_true() => Some(Leaving { asking, over }),
+            _ => None,
+        }));
     }
 
     /// The next question that ends. It may be dropped and called again at any time; without a question it waits for ever.
@@ -691,17 +723,18 @@ impl Looks {
     }
 
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Answered> {
+        self.leaving.retain_mut(|Leaving { asking, over }| over.as_mut().poll(cx).is_pending() && asking.reply.as_mut().poll(cx).is_pending() && !asking.begun.is_true());
         loop {
             for at in 0..self.questions.len() {
                 let Waiting { id, waits, over, state } = &mut self.questions[at];
                 // The clock first: an answer that lay here while the call was busy is late as well.
                 if over.as_mut().poll(cx).is_ready() {
-                    return Poll::Ready(self.end(at, Err(WhyNot::Late)));
+                    return Poll::Ready(self.end(at, WhyNot::Late.into()));
                 }
-                if let State::Sent { answer, .. } = state
-                    && let Poll::Ready(answer) = answer.as_mut().poll(cx)
+                if let State::Sent { asking, .. } = state
+                    && let Poll::Ready(reply) = asking.reply.as_mut().poll(cx)
                 {
-                    return Poll::Ready(self.end(at, answer));
+                    return Poll::Ready(self.end(at, reply));
                 }
                 if waits.as_mut().is_some_and(|waits| waits.as_mut().poll(cx).is_ready()) {
                     *waits = None;
@@ -710,14 +743,14 @@ impl Looks {
             }
             let Some(at) = self.questions.iter().position(|question| matches!(question.state, State::Waits(_))) else { break };
             if self.is_closed() {
-                return Poll::Ready(self.end(at, Err(WhyNot::Paused)));
+                return Poll::Ready(self.end(at, WhyNot::Paused.into()));
             }
             // They are sent in their order, so all before the first that waits are on their way.
             if at >= AT_ONCE {
                 break;
             }
             if let Err(why) = self.send(at) {
-                return Poll::Ready(self.end(at, Err(why)));
+                return Poll::Ready(self.end(at, why.into()));
             }
         }
         self.keep_alive(cx);
@@ -730,9 +763,9 @@ impl Looks {
         let State::Waits(question) = state else { return Ok(()) };
         let (file, call) = (Arc::from(question.file()), question.call());
         let language = serde_json::from_str::<Asked>(&call).map_or_else(|_| row_of("", false), |asked| row_of(&asked.line.lang, false));
-        let answer = self.request(Kind::FirstLook, language, &file, &call, MOST_TOKENS, over.deadline())?;
+        let asking = self.request(Kind::FirstLook, language, &file, &call, MOST_TOKENS, over.deadline())?;
         self.counts.sent += 1;
-        self.questions[at].state = State::Sent { file, language, at: Instant::now(), answer };
+        self.questions[at].state = State::Sent { file, language, at: Instant::now(), asking };
         Ok(())
     }
 
@@ -741,15 +774,14 @@ impl Looks {
         let body = body(file, call, most_tokens);
         let most = most_of(&body, most_tokens);
         let leave = self.asker.open(Question { kind, model: MODEL, language, most, until })?;
-        Ok(Box::pin(self.look.clone().send(key, body, leave)))
+        let begun = Begun::default();
+        Ok(Asking { reply: Box::pin(self.look.clone().send(key, body, most_tokens, leave, begun.clone())), begun })
     }
 
-    fn end(&mut self, at: usize, reply: Result<Reply, WhyNot>) -> Answered {
+    fn end(&mut self, at: usize, Reply { answer, is_in_cache }: Reply) -> Answered {
         let Waiting { id, state, .. } = self.questions.remove(at);
-        let used = reply.as_ref().ok().and_then(Reply::used).unwrap_or_default();
-        let answer = reply.and_then(|reply| reply.look());
         if let State::Sent { file, language, at, .. } = state {
-            if used.cached_input_tokens + used.cache_write_tokens > 0 {
+            if is_in_cache {
                 self.kept = Some(Kept::new(file, language, at, 0));
             }
             self.faults = if answer.is_ok() { 0 } else { self.faults + 1 };
@@ -782,9 +814,8 @@ impl Looks {
     fn keep_alive(&mut self, cx: &mut Context<'_>) {
         while let Some(kept) = &mut self.kept {
             if let Some(asking) = &mut kept.asking {
-                let Poll::Ready(answer) = asking.as_mut().poll(cx) else { return };
-                let is_kept = answer.is_ok();
-                self.kept = self.kept.take().filter(|_| is_kept).map(|kept| Kept::new(kept.file, kept.language, kept.since, kept.times));
+                let Poll::Ready(reply) = asking.as_mut().poll(cx) else { return };
+                self.kept = self.kept.take().filter(|_| reply.is_in_cache).map(|kept| Kept::new(kept.file, kept.language, kept.since, kept.times));
             } else if kept.times >= KEEP_MOST || kept.timer.as_mut().poll(cx).is_pending() {
                 return;
             } else {
@@ -799,7 +830,7 @@ impl Looks {
                     self.kept = None;
                     return;
                 };
-                let asking: Asking = Box::pin(async move { timeout(wait, asking).await.unwrap_or(Err(WhyNot::Late)) });
+                let asking: BoxFuture<'static, Reply> = Box::pin(async move { timeout(wait, asking.reply).await.unwrap_or(WhyNot::Late.into()) });
                 if let Some(kept) = &mut self.kept {
                     (kept.since, kept.times, kept.asking) = (Instant::now(), kept.times + 1, Some(asking));
                 }

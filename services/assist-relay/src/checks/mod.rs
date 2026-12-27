@@ -5,6 +5,7 @@
 //! - [`used`]: what every kind of question may use, asked before it leaves.
 //! - [`pack`]: what is known about the person, from the server.
 //! - [`say`]: the sentence that our user can say, from a model or from the table, and never one that was not checked.
+//! - `stream`: one question whose answer comes in pieces, for the first look and for the sentences.
 //! - [`web`]: a question about a public fact, on its way to the web.
 //! - [`run`]: one call, from its lines to its cards.
 //! - [`try_it`]: one sentence that our user typed, on the same way, without a call.
@@ -15,6 +16,7 @@ pub mod missed;
 pub mod pack;
 pub mod run;
 pub mod say;
+mod stream;
 pub mod try_it;
 pub mod used;
 pub mod web;

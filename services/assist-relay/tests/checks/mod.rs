@@ -2,9 +2,12 @@
 //! with a file open, and invented lines, prices and packs.
 #![allow(dead_code, reason = "each test file uses its own part")]
 
+#[path = "../pieces/mod.rs"]
+pub mod pieces;
 pub mod story;
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,10 +19,11 @@ use assist_relay::config::{RelayConfig, Secret, Shared};
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ticket::CallClaims;
 use assist_relay::internal::InternalApi;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::State as Of;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
 use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep};
@@ -76,18 +80,32 @@ pub fn block(body: &Value, at: usize, name: &str) -> Value {
 
 pub async fn answer(Of(model): Of<Arc<Model>>, body: String) -> Response {
     let asked: Value = serde_json::from_str(&body).expect("JSON");
-    if asked["stream"] == true {
+    // Both come in pieces. Only the first look has a form for its answer, and a file before it.
+    let is_look = asked["output_config"]["format"].is_object();
+    if asked["stream"] == true && !is_look {
         return write(&model, &asked).await;
     }
     model.asked.lock().unwrap().push(body);
     // "What did I miss?" has no block of a file: it takes the first thing it may choose.
     let is_missed = asked["messages"][0]["content"].as_array().is_some_and(|parts| parts.len() == 1);
     let text = if is_missed { json!({"points": [1]}) } else { (model.knows)(&block(&asked, 1, "call")) }.to_string();
-    sleep(Duration::from_millis(model.takes_ms.load(Ordering::SeqCst))).await;
+    // A stream begins with what was read, long before its end.
+    let half = Duration::from_millis(model.takes_ms.load(Ordering::SeqCst)) / 2;
+    sleep(half).await;
     let usage = json!({"input_tokens": 310, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 2_400, "output_tokens": 75});
-    json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": usage})
-        .to_string()
-        .into_response()
+    let message = json!({"id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "usage": usage});
+    if asked["stream"] != true {
+        sleep(half).await;
+        return message.to_string().into_response();
+    }
+    let events = pieces::events(&message);
+    let (start, rest) = (pieces::written(&events[..1]), pieces::written(&events[1..]));
+    let start = stream::iter([Ok::<_, Infallible>(start)]);
+    let sent = start.chain(stream::once(async move {
+        sleep(half).await;
+        Ok(rest)
+    }));
+    ([("content-type", "text/event-stream; charset=utf-8")], Body::from_stream(sent)).into_response()
 }
 
 /// A sentence, as the company streams it.
