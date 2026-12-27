@@ -25,7 +25,7 @@ const ANSWERS: readonly string[] = ["right", "fixed", "not_important"] satisfies
 
 /** `known`: what the window calls the other side; the file says it better. */
 export function afterFrom(answer: AfterAnswer, lang: WindowLang, known?: string): Pick<AfterData, "them" | "reading" | "keptNothing" | "steps" | "heard" | "open" | "learned"> {
-  const them = answer.file ? { name: calledName(answer.file) } : known ? { name: known } : null;
+  const them = answer.file ? { id: answer.file.id, name: calledName(answer.file) } : known ? { name: known } : null;
   const { open, learned } = entriesIn(lang, them?.name ?? word("before.they", lang));
   return {
     them,

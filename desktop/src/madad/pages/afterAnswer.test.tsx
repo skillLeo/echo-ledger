@@ -28,7 +28,7 @@ const learned = (...entries: AfterAnswer["learned"]) => afterFrom({ ...answer, l
 describe("the server's answer about a call that ended", () => {
   it("becomes what the page shows", () => {
     const page = afterFrom(answer, "en");
-    expect([page.them, page.reading, page.keptNothing]).toEqual([{ name: "James" }, false, undefined]);
+    expect([page.them, page.reading, page.keptNothing]).toEqual([{ id: "01", name: "James" }, false, undefined]);
     expect(page.steps).toEqual([{ id: "s1", text: "Contract: you promised it, by Monday 28 December", from: expect.stringContaining("minute 1:00"), done: false }]);
     expect(page.open.map(({ text }) => text)).toEqual(["Mobile app: James promised it, 2 times, by Sunday 27 December", "Website: you offered 50%. No answer yet"]);
     expect(page.learned.map(({ id, topic, text, answer: says }) => [id, topic, text, says])).toEqual([["l1", "Website: James said yes. Is that right?", "5,000 SAR plus VAT", undefined], ["l2", "Mobile app", "1,800 SAR", "fixed"]]);

@@ -113,7 +113,7 @@ export interface Filing {
 }
 
 export interface AfterData {
-  them: { name: string } | null;
+  them: { /** The file's. Left out: the call is in none yet. */ id?: string; name: string } | null;
   /** The call is still being read, for some minutes after it ended. What is there already is shown. */
   reading: boolean;
   /** "Read only, keep nothing": there is nothing to show and never will be. */

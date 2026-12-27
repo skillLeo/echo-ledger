@@ -337,17 +337,26 @@ describe("the page after a call", () => {
     expect(callsOf("madad_after"), "all is read: nobody asks any more").toHaveLength(3);
   });
 
-  it.each(["en", "ar", "ur"] as const)("leads from what was learned to the recording of this call, until it is answered, in %s", async (lang) => {
-    respondAll({ madad_after: { ...AFTER, learned: [{ ...AFTER.learned[0], checked: false }] }, madad_open_recording: undefined });
-    const { say } = open(lang);
-    await say({ state: "after" });
+  it.each(["en", "ar", "ur"] as const)("leads from everything that nobody has looked at to the person's page, and never to the recording of another call, in %s", async (lang) => {
+    const promise = { what: "promise", topic: topic("Contract"), by: "them", checked: false };
+    const paper = [{ kind: "document", file_id: "d-1", name: "Quotation-v2.pdf", page: 2, quote: "Hosting 1,200", quote_lang: "en" }];
+    const page = {
+      ...AFTER, file: PEOPLE[0], learned: [{ ...AFTER.learned[0], checked: false }], steps: [{ ...promise, id: "s-1", proof }],
+      // Promised in an earlier call, and offered in a paper: neither is in the recording of this one.
+      open: [{ ...promise, id: "o-1", topic: topic("Invoice"), proof: [{ ...proof[0], recording_id: "r-0", at: "2026-11-01T10:00:00+03:00" }] }, { what: "offer", id: "o-2", topic: topic("Hosting"), value: { kind: "amount", value: 1200, unit: "SAR" }, checked: false, proof: paper }],
+    };
+    respondAll({ madad_after: page, madad_open_recording: undefined, madad_open_file: undefined });
+    await over(lang);
+    for (const name of ["Contract", "Invoice", "Hosting"]) await press(new RegExp(`^${word("fact.notChecked", lang)}: .*${name}`));
+    const ways = screen.getAllByRole("button", { name: new RegExp(`^${word("L.openFile", lang)}: .+`) });
+    expect(ways, "one at each question").toHaveLength(4);
+    for (const way of ways) fireEvent.click(way);
     await pass();
-    const way = new RegExp(`^${word("bar.12", lang)}: .+`);
-    await press(way);
-    expect(callsOf("madad_open_recording")).toEqual([{ call: "c_1" }]);
-    await press(new RegExp(`^${word("L.right", lang)}`));
-    // What stands there now is what our user said.
-    expect(screen.queryByRole("button", { name: way })).toBeNull();
+    expect([callsOf("madad_open_file"), callsOf("madad_open_recording")]).toEqual([ways.map(() => ({ file: "p-james" })), []]);
+    // What stands there after the answer is what our user said.
+    fireEvent.click(screen.getAllByRole("button", { name: new RegExp(`^${word("L.right", lang)}: `) })[0]);
+    await pass();
+    expect(screen.getAllByRole("button", { name: new RegExp(`^${word("L.openFile", lang)}: .+`) })).toHaveLength(3);
   });
 
   it("never says that nothing was agreed beside a yes, and has a card only from a read back of this call", async () => {
