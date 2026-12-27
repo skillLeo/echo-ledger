@@ -75,12 +75,12 @@ final class Correction
         .'|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر'
         .'|جنوری|فروری|مارچ|اپریل|مئی|جون|جولائی|اگست|ستمبر|اکتوبر|نومبر|دسمبر';
 
-    /** The other words of a day, a time or a number. With one more word it is a sentence. */
+    /** The other words of a day, a time or a number. With one more word it is a sentence. Not میں: it is "in", and it is "I". */
     private const DAY_WORDS = 'on|the|of|by|at|in|until|before|after|next|this|end|start|beginning|middle|day|days|week|weeks|month|months|year|years|today|tomorrow|tonight|morning|noon|afternoon|evening|am|pm|st|nd|rd|th'
         .'|(?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tue|wed|thu|fri|sat|sun|sar|aed|pkr|usd|eur|gbp|riyals?|dirhams?|rupees?|dollars?|percent'
         .'|في|يوم|أيام|بعد|قبل|حتى|بحلول|الساعة|صباحا|صباحاً|مساء|مساءً|غدا|غداً|اليوم|القادم|القادمة|المقبل|المقبلة|نهاية|بداية|أسبوع|الأسبوع|أسبوعين|شهر|الشهر|شهرين|سنة|السنة|سنتين|ريال|درهم|من'
         .'|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت'
-        .'|کو|تک|کے|میں|بجے|آج|کل|پرسوں|صبح|شام|دن|ہفتے|ہفتہ|مہینے|مہینہ|سال|اگلے|اگلا|آخر|شروع|بعد|پہلے|روپے|ریال|درہم|پیر|منگل|بدھ|جمعرات|جمعہ|اتوار';
+        .'|کو|تک|کے|بجے|آج|کل|پرسوں|صبح|شام|دن|ہفتے|ہفتہ|مہینے|مہینہ|سال|اگلے|اگلا|آخر|شروع|بعد|پہلے|روپے|ریال|درہم|پیر|منگل|بدھ|جمعرات|جمعہ|اتوار';
 
     /**
      * Whether it is still the same promise of the same person after our user typed new words for it. A next call gets who promised,

@@ -134,6 +134,8 @@ it('says nobody when the new words may speak of somebody else, whoever that is',
     'سنرسل الرسومات للعميل في 3 يناير', 'نرسل الرسومات في 3 يناير', 'علينا إرسال الرسومات في 3 يناير', 'وہ نقشے میں 3 جنوری کو بھیجوں گا', 'ہم 3 جنوری کو نقشے بھیجیں گے', 'main 3 January ko drawings bhejunga',
     // June (جون) is also how John is written, and there are not two months in one day.
     'جون 3 جنوری', 'June 3 January',
+    // میں is "in", and it is "I".
+    'میں 3 جنوری کو', '3 جنوری کو میں', 'میں 3 جنوری', 'میں جمعہ کو', 'جنوری میں', 'I on 3 January',
     'I will send it. No, the client will', 'I will not send the drawings', "I'll never send it", 'I will be away, the client will send it', 'I will be away and the client will send it', 'I will send it or the client will', 'I will send it - the client pays',
     'سأكون مسافرا والعميل يرسل الرسومات', 'سوف أكون مسافرا، العميل يرسل', 'میں نقشے نہیں بھیجوں گا', 'میں باہر ہوں گا اور کلائنٹ نقشے بھیجے گا', 'کلائنٹ بھیجے، میں نہیں بھیجوں گا',
     // Only silence: it may well be ours.
