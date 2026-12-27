@@ -105,7 +105,7 @@ enum Problem: string
             self::Agreed => ['Madad is not sure here. Is this agreed?', 'مدد غير متأكد هنا. هل اتفقتما على هذا؟', 'مدد کو یہاں یقین نہیں۔ کیا یہ طے ہے؟'],
             self::Fits => ['Do these words say what was said?', 'هل تقول هذه الكلمات ما قيل فعلًا؟', 'کیا یہ الفاظ وہی کہتے ہیں جو کہا گیا؟'],
             self::Differs => ['A “not” or an “if” may be different here. Do these words say what was said?', 'قد يختلف النفي أو الشرط هنا. هل تقول هذه الكلمات ما قيل فعلًا؟', 'یہاں "نہیں" یا "اگر" مختلف ہو سکتا ہے۔ کیا یہ الفاظ وہی کہتے ہیں جو کہا گیا؟'],
-            self::BothLanguages => ['Do both languages say the same here?', 'هل تقول اللغتان الشيء نفسه هنا؟', 'کیا یہاں دونوں زبانوں میں ایک ہی بات لکھی ہے؟'],
+            self::BothLanguages => ['Do both languages say the same here? “Change it” shows both.', 'هل تقول اللغتان الشيء نفسه هنا؟ زر «تغييره» يعرضهما معًا.', 'کیا یہاں دونوں زبانوں میں ایک ہی بات لکھی ہے؟ "بدلیں" میں دونوں نظر آتی ہیں۔'],
             self::Who => ['Who does this?', 'من سيقوم بهذا؟', 'یہ کون کرے گا؟'],
         };
 

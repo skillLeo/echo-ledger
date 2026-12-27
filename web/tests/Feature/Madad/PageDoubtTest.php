@@ -7,6 +7,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Draft\PageWriter;
 use App\Services\Madad\Agreed\Draft\Problem;
 use App\Services\Madad\Agreed\Draft\SecondReader;
+use App\Services\Madad\Checking\CheckWords;
 use App\Services\Madad\Reading\FactModel;
 use Illuminate\Support\Facades\Queue;
 
@@ -84,6 +85,15 @@ it('lets the owner answer in words what has no amount', function (string $said, 
     'a half' => ['You pay half now', 'First part', 'Half now'], 'a part and an amount' => ['You pay 30 percent now and 500 riyals later', 'First part', '30 percent now'], 'parts' => ['You pay it in 3 parts', 'Payment', 'In 3 parts'],
 ]);
 
+it('lets the owner write nothing but the amount when the price was said without its money', function (string $said) {
+    $this->second->missing = [['line' => 'L5', 'quote' => $said, 'kind' => 'price', 'agreed' => true, 'words' => ['label' => 'Logo', 'text' => '']]];
+    $w = doubtWorld([...DRAFT_CALL, ['Me', "{$said}."], ['Client', 'Yes, agreed.']]);
+    $line = array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['label'] === ['en' => 'Logo']);
+    checkPress($w, 'edit', $line['id'], ['why' => 'said', 'label' => ['en' => 'Logo'], 'money' => '700', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(checkDid($w)['lines'][$line['id']]['value'])->toBe(['money' => 70000, 'unit' => 'SAR']);
+})->with(['a number' => 'The logo is 700', 'in words' => 'The logo is seven hundred', 'to pay now' => 'You pay 700 now', 'a small one' => 'The logo is 15', 'for several' => 'The logo is 700 for 3 sizes']);
+
 it('lets the owner write another amount on a price that has only its name', function () {
     $w = doubtWorld(DRAFT_CALL);
     [$price] = draftSeen($w)['page']['lines'];
@@ -116,6 +126,14 @@ it('holds a line in two languages until its owner says that both are the same', 
     expect(array_keys($photos['label']))->toBe(['en', 'ar'])->and($photos['asks'])->toBe([$ask]);
     answerAllBut($w, array_find(draftSeen($w)['page']['lines'], static fn (array $line): bool => $line['group'] === 'price_dates'), $ask);
     checkOpen($w)->assertOk()->assertSee(Problem::BothLanguages->words()['en'], false);
+    // The page shows one language at a time, so the question names the button behind which both stand.
+    foreach (['en', 'ar', 'ur'] as $language) {
+        expect(Problem::BothLanguages->words()[$language])->toContain(CheckWords::say($language, 'change'));
+    }
+    $both = checkOpen($w, "?edit={$photos['id']}")->assertOk();
+    foreach ($photos['label'] as $language => $label) {
+        $both->assertSee("name=\"label[{$language}]\"", false)->assertSee($label);
+    }
     checkNext($w);
     expect(array_column(checkMade($w)['points'] ?? [], 'id'))->not->toContain($photos['id']);
 

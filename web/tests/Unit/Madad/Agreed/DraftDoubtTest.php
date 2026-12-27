@@ -292,6 +292,12 @@ it('asks about a part of a price when somebody says "not" to that number later, 
     'a number of another thing' => ['I have not 50 photos, only 40.', [Problem::MoreSaid->value]], 'a part of another thing' => ['The discount is not 50 percent.', [Problem::MoreSaid->value]], 'nothing of it' => ['The photos come on Sunday.', []],
 ]);
 
+it('keeps what is in the price when its name stands in another language than the call and another thing is not in it', function (string $later) {
+    $draft = doubtDraft([...DOUBT_DEAL, ['me', 'Hosting is included.'], ['them', 'Okay, agreed.'], ['me', $later], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, 'Hosting is included', 'included', 'الاستضافة')]);
+
+    expect($draft['left_out'])->toBe([])->and($draft['lines'])->toHaveCount(2)->and($draft['lines'][1]['asks'])->toContain(Problem::MoreSaid->value);
+})->with(['another thing' => 'The photos are not included.', 'another thing is extra' => 'Delivery is extra.', 'said in a language that nothing can be compared with' => 'ڈیلیوری قیمت میں شامل نہیں']);
+
 it('still brings it when somebody says the other of another thing', function () {
     $draft = doubtDraft([...DOUBT_DEAL, ['me', 'Hosting is included.'], ['them', 'Okay, agreed.'], ['me', 'The photos are not included.'], ['them', 'Okay, agreed.']], DOUBT_READ, missing: [misses(7, 'Hosting is included', 'included', 'Hosting')]);
 
@@ -506,6 +512,16 @@ it('asks nothing about two languages on a line that has only one', function () {
 
     expect(array_column($draft['lines'], 'asks'))->toBe([[]])->and(goesOut($draft))->toBe(['Website']);
 });
+
+it('does not take a word for the name of somebody because they are called like it', function (string $name, string $said, string $english, string $arabic, int $languages) {
+    $words = ['en' => ['label' => 'Photos', 'text' => $english], 'ar' => ['label' => 'الصور', 'text' => $arabic]];
+    $draft = doubtDraft([['me', "{$said}."], ['them', 'Okay, agreed.']], [[1, $said, 'promise', 2, 'agreed']], ['photos' => $words], about: ['languages' => ['en', 'ar'], 'call' => ['people' => [['full' => $name]]]]);
+
+    expect(array_map(static fn (array $line): int => count($line['label']), $draft['lines']))->toBe([$languages]);
+})->with([
+    'will' => ['Will', 'I will send the photos', 'I will send them', 'سأرسلها', 2], 'a bill' => ['Bill', 'I will send the photos and the bill', 'Send them and the bill', 'إرسالها مع الفاتورة', 2],
+    'the person' => ['Bill', 'I will send the photos to Bill', 'Send them to Bill', 'إرسالها إلى المحل', 1],
+]);
 
 it('knows the people of the page in both languages', function (string $english, array $people, int $languages) {
     $words = ['en' => ['label' => 'Photos', 'text' => $english], 'ar' => ['label' => 'الصور', 'text' => 'إرسالها إلى نور']];

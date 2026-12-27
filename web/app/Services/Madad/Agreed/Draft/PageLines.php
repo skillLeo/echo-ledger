@@ -50,6 +50,9 @@ final class PageLines
     /** A weekday in the words of these is a day to tap, or stands for one: only a rule holds longer. */
     private const NO_RULES = ['price', 'payment', 'date', 'promise', 'place'];
 
+    /** Nobody pays in so many parts: such a number without its money is an amount. */
+    private const NO_PARTS = 20;
+
     /** The owner looks through no longer list. */
     private const LEFT_OUT = 30;
 
@@ -298,16 +301,37 @@ final class PageLines
 
     /**
      * Whether the name and an amount say all of this line. Then it has no text, and nobody has to write one before they may change or
-     * write the amount. "Half now" and "in 3 parts" are answered in words, so they keep the place for them.
+     * write the amount. "Half now" and "in 3 parts" are answered in words, so they keep the place for them. "The logo is 700" is an amount
+     * that was said without its money: nobody pays in so many parts, and behind a small one no word stands that it could count.
      *
      * @param  Draft  $line
      */
     private static function isOnlyAnAmount(array $line): bool
     {
         $quote = $line['proof'][0][1];
-        $said = array_column(KeyFacts::read($quote, Said::language($quote, 'en')), 'kind');
+        $said = KeyFacts::read($quote, Said::language($quote, 'en'));
+        $isAmount = static fn (Fact $fact): bool => $fact->kind === 'amount'
+            || ($fact->kind === 'number' && ($fact->value >= self::NO_PARTS || preg_match('/\p{L}/u', mb_substr($quote, $fact->end)) !== 1));
 
-        return $line['value'] !== [] || (in_array('amount', $said, true) && ! in_array('percent', $said, true));
+        return $line['value'] !== [] || (array_any($said, $isAmount) && ! in_array('percent', array_column($said, 'kind'), true));
+    }
+
+    /**
+     * Whether two languages of a line say something else, with the people of the page. "I will send it" names nobody, also when the
+     * other one is called Will: a name in Latin letters has its capital.
+     *
+     * @param  Call  $call
+     */
+    private static function differ(string $first, string $firstLang, string $second, string $secondLang, array $call): bool
+    {
+        $isNoName = static function (string $name) use ($first, $second): bool {
+            $count = preg_match_all('/(?<!\p{L})'.preg_quote($name, '/').'(?!\p{L})/iu', "{$first}\n{$second}", $found);
+
+            return $count > 0 && array_all($found[0], static fn (string $word): bool => preg_match('/^\p{Ll}/u', $word) === 1);
+        };
+        $people = array_map(static fn (array $names): array => array_filter($names, static fn (string $name): bool => ! $isNoName($name)), $call['people'] ?? []);
+
+        return TwoLanguages::differ($first, $firstLang, $second, $secondLang, $people) !== [];
     }
 
     /**
@@ -354,7 +378,7 @@ final class PageLines
         }
         $looks = array_combine($languages, array_map(static fn (string $language): array => self::looked($point, $words[$language] ?? null, $language, $call), $languages));
         $why = array_find(array_merge(...array_values($looks)), static fn (Problem $problem): bool => $problem->stops());
-        if ($why === null && count($languages) === 2 && TwoLanguages::differ(self::says($words[$languages[0]]), $languages[0], self::says($words[$languages[1]]), $languages[1], $call['people'] ?? []) !== []) {
+        if ($why === null && count($languages) === 2 && self::differ(self::says($words[$languages[0]]), $languages[0], self::says($words[$languages[1]]), $languages[1], $call)) {
             $why = Problem::Languages;
         }
         $fits = static fn (array $languages): bool => self::fitsAPage($point, array_intersect_key($words, array_flip($languages)), $languages, $lines);
@@ -382,7 +406,7 @@ final class PageLines
         if (! in_array($languages[0], $kept, true)) {
             return $why ?? Problem::NotWritten;
         }
-        $kept = count($kept) === 2 && TwoLanguages::differ(self::says($words[$kept[0]]), $kept[0], self::says($words[$kept[1]]), $kept[1], $call['people'] ?? []) !== [] ? [$kept[0]] : $kept;
+        $kept = count($kept) === 2 && self::differ(self::says($words[$kept[0]]), $kept[0], self::says($words[$kept[1]]), $kept[1], $call) ? [$kept[0]] : $kept;
         if (! $fits($kept)) {
             return $why ?? Problem::NotWritten;
         }
@@ -495,7 +519,7 @@ final class PageLines
         if (count($names) < count($languages) && ! $isMadeUp) {
             $names = array_filter(array_map(static fn (array $one): string => $one['label'], array_intersect_key($words, array_flip($languages))), $isName);
             // "Website without hosting" beside "الموقع مع الاستضافة": the owner would read only one of them.
-            if (count($names) === 2 && TwoLanguages::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1], $call['people'] ?? []) !== []) {
+            if (count($names) === 2 && self::differ($names[$languages[0]], $languages[0], $names[$languages[1]], $languages[1], $call)) {
                 return null;
             }
         }

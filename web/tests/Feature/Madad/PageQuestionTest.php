@@ -165,8 +165,8 @@ it('takes only a clear yes for two languages that say the same', function (array
     'another form' => [[['both' => true]], true], 'yes and no' => [[['both' => 'yes'], ['both' => 'no']], true], 'no and yes' => [[['both' => 'no'], ['both' => 'yes']], true],
 ]);
 
-it('knows who called, so a name that only one language has keeps nothing but the words of the owner', function (string $source, array $languages) {
-    $w = draftCall([['Me', 'I will send the photos to the shop.'], ['Client', 'Thank you.']], ['caller_name' => 'Noor', 'caller_source' => $source]);
+it('knows who called, so a name that only one language has keeps nothing but the words of the owner', function (string $name, string $source, array $languages) {
+    $w = draftCall([['Me', 'I will send the photos to the shop.'], ['Client', 'Thank you.']], ['caller_name' => $name, 'caller_source' => $source]);
     // نور is also "light", so nothing but the name of the person tells that somebody is named there.
     $this->does[ClaudePageWriter::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => [['id' => $ids[0], 'en' => ['label' => 'Photos', 'text' => 'Send them to the shop'], 'ar' => ['label' => 'الصور', 'text' => 'إرسالها إلى نور']]]]);
     $this->does[ClaudeSecondReader::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => array_map(static fn (string $id): array => ['id' => $id, 'is' => 'same', 'both' => 'yes'], $ids), 'missing' => [], 'work' => null, 'talked' => []]);
@@ -174,7 +174,23 @@ it('knows who called, so a name that only one language has keeps nothing but the
     draftRun();
 
     expect(array_map(static fn (array $line): array => array_keys($line['label']), draftSeen($w)['page']['lines']))->toBe([$languages]);
-})->with(['the name of a phone call' => ['phone', ['en']], 'the title of a window, which can be anything' => ['window_title', ['en', 'ar']]]);
+})->with([
+    'the name of a phone call' => ['Noor', 'phone', ['en']], 'a whole name' => ['Noor Khan', 'phone', ['en']], 'with a title' => ['Dr Noor Khan', 'phone', ['en']],
+    'the title of a window, which can be anything' => ['Noor', 'window_title', ['en', 'ar']],
+]);
+
+it('keeps both languages of a line that names the caller, however it is called there', function (string $name, string $said, string $english, string $arabic) {
+    $w = draftCall([['Me', $said], ['Client', 'Thank you.']], ['caller_name' => $name, 'caller_source' => 'phone']);
+    $this->does[ClaudePageWriter::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => [['id' => $ids[0], 'en' => ['label' => 'Photos', 'text' => $english], 'ar' => ['label' => 'الصور', 'text' => $arabic]]]]);
+    $this->does[ClaudeSecondReader::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => array_map(static fn (string $id): array => ['id' => $id, 'is' => 'same', 'both' => 'yes'], $ids), 'missing' => [], 'work' => null, 'talked' => []]);
+    draftWanted($w, ['en', 'ar']);
+    draftRun();
+
+    expect(array_map(static fn (array $line): array => array_keys($line['label']), draftSeen($w)['page']['lines']))->toBe([['en', 'ar']]);
+})->with([
+    'the first name' => ['Noor Khan', 'I will send the photos to Noor.', 'Send them to Noor', 'إرسالها إلى نور'], 'the whole name in one' => ['Noor Khan', 'I will send the photos to Noor Khan.', 'Send them to Noor Khan', 'إرسالها إلى نور'],
+    'not named' => ['Noor Khan', 'I will send the photos.', 'Send them', 'إرسالها'], 'a word that is a name too' => ['Will Smith', 'I will send the photos.', 'We will send them', 'سنرسلها'],
+]);
 
 it('lets no line out that the answer forgot, named twice, or gave in another form', function () {
     $w = draftCall();

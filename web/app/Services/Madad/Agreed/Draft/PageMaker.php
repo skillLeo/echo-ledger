@@ -13,7 +13,6 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\EngineWait;
-use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
@@ -25,6 +24,7 @@ use App\Services\Madad\Reading\CallReader;
 use App\Services\Madad\Reading\NotRead;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Sending\FirstName;
 use App\Services\Madad\Where;
 use App\Services\SettingsRepository;
 use App\Services\Titles\GenericTitles;
@@ -365,15 +365,17 @@ final class PageMaker
 
     /**
      * The two of the page as far as their names are known, so that a line names them in both of its languages. What stands in a window or a
-     * calendar can be a meeting or an app.
+     * calendar can be a meeting or an app. A line calls somebody by their first name as well, so both ways to say it are one person.
      *
-     * @return list<array<string, string>> by language
+     * @return list<array<string, string>> the ways to call each of them
      */
     private static function people(CaptureSession $session, User $owner): array
     {
         $caller = in_array($session->caller_source, ['window_title', 'calendar'], true) || GenericTitles::namesNobody((string) $session->caller_name) ? '' : trim((string) $session->caller_name);
 
-        return array_map(static fn (string $name): array => array_fill_keys(Body::LANGUAGES, $name), array_values(array_filter([trim((string) $owner->name), $caller])));
+        $names = array_values(array_filter([trim((string) $owner->name), $caller]));
+
+        return array_map(static fn (string $name): array => ['whole' => $name, 'first' => FirstName::of($name) ?? $name], $names);
     }
 
     /** @param  World  $world */

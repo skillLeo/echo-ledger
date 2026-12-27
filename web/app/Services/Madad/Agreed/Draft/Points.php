@@ -17,7 +17,6 @@ use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\KeyFacts\Text;
-use App\Services\Madad\KeyFacts\Token;
 use Closure;
 
 /**
@@ -179,11 +178,13 @@ final class Points
 
     /**
      * Somebody says the other later: "the hosting is not included", "no, that is not in it". Only a sentence that clearly names another
-     * thing says nothing about this one. In every other case it does not stand on the page again.
+     * thing says nothing about this one. In every other case it does not stand on the page again. The name of the line can stand in the
+     * language of the owner, which nobody spoke in the call: then the words of the quote say what it is about.
      */
     private function isTurnedRound(Span $quote, string $scope, string $label): bool
     {
         [$in, $out] = [ScopeGate::listsOf(new SaidValue('scope', 'included')), ScopeGate::listsOf(new SaidValue('scope', 'not_included'))];
+        $its = array_map(static fn (array $span): string => mb_substr($quote->line->text, $span[0], $span[1] - $span[0]), Thing::unknown($quote, self::scopeWords([...$in, ...$out], $quote->line)));
         foreach ($this->lines as $line) {
             $lang = $line->lang();
             foreach ($line->index < $quote->line->index ? [] : Sentences::parts($line->text) as [$start, $end]) {
@@ -202,15 +203,24 @@ final class Points
                 if (! $isOther) {
                     continue;
                 }
-                $known = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $line->text, $lang), [...$in, ...$out, 'own_price', 'take_back']));
-                $isNamed = array_any(Text::tokens($label, $lang), static fn (Token $token): bool => array_any(Thing::places([$token->word], $line), static fn (array $place): bool => $part->holds(...$place)));
-                if ($isNamed || Said::language($label, $lang) !== $lang || Thing::unknown($part, $known) === []) {
+                $names = Said::language($label, $lang) === $lang ? array_column(Text::tokens($label, $lang), 'word') : ($quote->line->lang() === $lang ? $its : []);
+                $isNamed = array_any($names, static fn (string $name): bool => array_any(Thing::places([$name], $line), static fn (array $place): bool => $part->holds(...$place)));
+                if ($isNamed || Thing::unknown($part, self::scopeWords([...$in, ...$out], $line)) === []) {
                     return true;
                 }
             }
         }
 
         return false;
+    }
+
+    /**
+     * @param  list<string>  $lists
+     * @return list<array{0: int, 1: int}> where the words stand that only say whether something is in the price
+     */
+    private static function scopeWords(array $lists, Line $line): array
+    {
+        return array_merge(...array_map(static fn (string $list): array => Words::spans($list, $line->text, $line->lang()), [...$lists, 'own_price', 'take_back']));
     }
 
     /**
