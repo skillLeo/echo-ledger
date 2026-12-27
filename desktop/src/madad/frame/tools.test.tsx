@@ -653,5 +653,7 @@ describe("the answer to a look", () => {
   it("tells a busy moment from time that is used up, and a code nobody knows from both", () => {
     const why = (code: string, retry: boolean) => hear({ ...looking }, { type: "screen_error", code, retry, suggestion_id: null })!.why;
     expect([why("budget_exhausted", true), why("budget_exhausted", false), why("something_new", false)]).toEqual(["look.later", "look.timeUsedUp", "look.noAnswer"]);
+    // While the AI answers nothing for now, another try would not help, so nobody is told to try again.
+    expect([why("turned_off", false), why("turned_off", true)]).toEqual(["look.paused", "look.paused"]);
   });
 });

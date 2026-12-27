@@ -3222,6 +3222,12 @@
       "ur": "اسسٹنٹ مصروف ہے۔ ایک لمحے بعد دوبارہ کوشش کریں۔",
       "note": "New text, not in the design: Look at screen"
     },
+    "look.paused": {
+      "en": "Look at screen is paused for now. This does not touch your recording or the captions.",
+      "ar": "«انظر للشاشة» متوقف مؤقتًا. لا يؤثر ذلك في التسجيل ولا في الترجمة.",
+      "ur": "”اسکرین دیکھیں“ ابھی عارضی طور پر بند ہے۔ اس سے ریکارڈنگ یا ترجمے پر کوئی اثر نہیں پڑتا۔",
+      "note": "New text, not in the design: Look at screen, while the AI answers nothing for now"
+    },
     "look.notInPlan": {
       "en": "Look at screen is not in your plan",
       "ar": "«انظر للشاشة» ليس ضمن خطتك",
