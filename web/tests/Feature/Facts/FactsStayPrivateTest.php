@@ -34,6 +34,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Madad\CallLines;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Madad\Voice\VoicePrompt;
 use App\Services\Screens\MeetingPack;
 use App\Services\SettingsRepository;
 use App\Services\ShareLinks;
@@ -566,9 +567,27 @@ it('sends the writing model none of it: notes, brief, fixes, every Ask, Get read
         expect($question)->not->toMatch('/4[,.]?321|never below|MARKASK/i');
     }
     expectLookedInto($shown, array_keys($questions));
-    // Of the page they speak about it gets what they see on it now, and what they said: no version before, no rule of its owner.
-    expect($spoken)->toHaveCount(1)->and($shown['ClaudeVoiceModel::point 0'])->toContain(PRIVATE_DOORS_PLANT.' website', PRIVATE_DOORS_PLANT.' the price should be 4,500')
-        ->not->toMatch('/4[,.]?321|never below|MARKASK|3[,.]?900/i');
+    // About a spoken message goes out: the fixed instruction, the page as this person sees it now, the two names, and their words.
+    // Nothing else, not one row: no version before, no press or answer, no phone number, no note, call or rule of its owner.
+    expect($spoken)->toHaveCount(1);
+    $body = json_decode((string) $spoken[0]['request']->getBody(), true);
+    expect(array_keys($body))->toBe(['max_tokens', 'messages', 'model', 'output_config', 'system', 'stream'])
+        ->and($body['system'])->toBe([['type' => 'text', 'text' => VoicePrompt::INSTRUCTION]])
+        ->and($body['output_config']['format']['schema'])->toBe(VoicePrompt::schema())
+        ->and($body['messages'])->toBe([['role' => 'user', 'content' => implode("\n", ['PAGE: [line, group, who, name, what it says]',
+            '["0","price_dates","","'.PRIVATE_DOORS_PLANT.' website","5,000 SAR"]',
+            '["1","price_dates","James Carter","James Carter · First payment, 50%","2,500 SAR, Tuesday 5 January 2027"]',
+            '["2","price_dates","","Go live","Thursday 14 January 2027"]',
+            '["3","tasks","Khalid Al Amri","Khalid Al Amri","Sends the price for the mobile app, Tuesday 5 January 2027"]',
+            '["4","tasks","Khalid Al Amri","Khalid Al Amri","Confirms the VAT in writing"]',
+            '["5","tasks","James Carter","James Carter","Sends the first payment, Tuesday 5 January 2027"]',
+            '["7","open","","","Logo, 800 SAR. Which day will you pay?"]',
+            '["6","not_included","","","The mobile app. It has its own price."]',
+            'PEOPLE: [id, names]',
+            '["khalid","خالد العمري","Khalid Al Amri"]',
+            '["james","جيمس كارتر","James Carter","this one speaks"]',
+            'SAID:',
+            '["'.PRIVATE_DOORS_PLANT.' the price should be 4,500."]'])]]);
     // A photo, a PDF or a screen goes out alone, with no word of the project beside it.
     expectLookedInto($shown, array_filter(array_keys(PrivateDoorsWire::$sent), fn (string $door): bool => preg_match('/::(pdfText|photoText|imageText|describe) /', $door) === 0));
     expectLookedInto($shown, ['AnthropicModels::stream 0']);
