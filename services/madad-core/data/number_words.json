@@ -5756,7 +5756,7 @@
    ]
   },
   "kal_total": {
-   "about": "the same letters as kul, 'in total': with these words after it, کل is no day",
+   "about": "the same letters as kul, 'in total': with these words after it, کل is no day. before_number: only with a number or a 'how many' behind it. how_many: کل کتنے جوڑے, but کل کتنے بجے (clock) is a day. comes_to: behind a number, کل ساٹھ لاکھ بنتے ہیں",
    "always": [
     "ملا",
     "ملاکر",
@@ -5785,6 +5785,35 @@
     "مدت",
     "پیمنٹ",
     "ٹوٹل"
+   ],
+   "how_many": [
+    "کتنے",
+    "کتنی",
+    "کتنا",
+    "کتنوں",
+    "kitne",
+    "kitni",
+    "kitna",
+    "kitnay"
+   ],
+   "clock": [
+    "بجے",
+    "بج",
+    "baje",
+    "bajay",
+    "bajey"
+   ],
+   "comes_to": [
+    "بنتے",
+    "بنتی",
+    "بنتا",
+    "بنے",
+    "بنیں",
+    "bante",
+    "bantay",
+    "banti",
+    "banta",
+    "bane"
    ]
   },
   "kal_verbs": {

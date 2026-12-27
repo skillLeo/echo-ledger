@@ -2974,6 +2974,44 @@
    "source": "We cannot deliver on Sunday",
    "translation": "ہم اتوار کو نہیں پہنچا سکتے",
    "doubts": []
+  },
+  {
+   "id": "T254",
+   "lang": "ur",
+   "to": "en",
+   "source": "آپ کو کل کتنے جوڑے چاہییں؟",
+   "translation": "How many sets do you need in total?",
+   "doubts": []
+  },
+  {
+   "id": "T255",
+   "lang": "ur",
+   "to": "en",
+   "source": "کل ساٹھ لاکھ روپے بنتے ہیں",
+   "translation": "It comes to 6 million rupees in total",
+   "doubts": []
+  },
+  {
+   "id": "T256",
+   "lang": "ur",
+   "to": "ar",
+   "source": "تو کل چوبیس بنتے ہیں",
+   "translation": "يعني المجموع 24",
+   "doubts": []
+  },
+  {
+   "id": "T257",
+   "lang": "ur",
+   "to": "en",
+   "source": "کل کتنے بجے ملیں گے؟",
+   "translation": "At what time shall we meet?",
+   "doubts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ]
   }
  ]
 }

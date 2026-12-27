@@ -2793,10 +2793,25 @@ final class Reader
         return ! $this->b->has('event_not_before', $after) && ($this->b->has('event_after', $this->word($i - 1)) || $this->b->has('event_before', $after));
     }
 
-    /** کل رقم ساڑھے چار لاکھ: kul, "in total", written like kal. */
+    /** کل رقم ساڑھے چار لاکھ, کل کتنے جوڑے, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. کل کتنے بجے is a day. */
     private function isTotal(int $j): bool
     {
-        return $this->b->has('total_always', $this->word($j)) || ($this->b->has('total_before_number', $this->word($j)) && $this->number($j + 1) !== null);
+        $has = fn (string $list, int $n): bool => $this->b->has($list, $this->word($n));
+        $asks = static fn (int $n): bool => $has('total_how_many', $n) && ! $has('total_clock', $n + 1);
+        if ($has('total_always', $j) || $asks($j) || ($has('total_before_number', $j) && ($asks($j + 1) || $this->number($j + 1) !== null))) {
+            return true;
+        }
+        $sum = $this->number($j);
+        if ($sum === null || $has('total_clock', $sum['next'])) {
+            return false;
+        }
+        for ($k = $sum['next']; $k < $this->n && ! $this->beginsPart($k); $k++) {
+            if ($has('total_comes_to', $k)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -676,7 +676,7 @@ pub struct Book {
     one_unit_after: HashSet<String>,
     never_one: HashSet<String>,
     day: Phrases,
-    kal_total: [HashSet<String>; 2],
+    kal_total: [HashSet<String>; 5],
     event_near: [HashSet<String>; 3],
     /// Ramadan and the quarters of a year need no such word.
     event_always: HashSet<String>,
@@ -911,7 +911,7 @@ impl Book {
             one_unit_after: folded(&w["one_unit_after"][lang]),
             never_one: folded(&w["never_one"][lang]),
             day: Phrases::new(&Ordered::flip(&w["day_word"]), lang),
-            kal_total: ["always", "before_number"].map(|k| folded(&w["kal_total"][k])),
+            kal_total: ["always", "before_number", "how_many", "clock", "comes_to"].map(|k| folded(&w["kal_total"][k])),
             event_near: ["after", "before", "not_before"].map(|k| folded(&w["event_near"][k])),
             event_always: strings(&w["event_near"]["always"]).into_iter().collect(),
             prayer: Phrases::new(&Ordered::flip(&w["prayer"]), lang),
@@ -3526,10 +3526,16 @@ impl<'a> Reader<'a> {
         !not_before.contains(self.word(i + n)) && (i > 0 && after.contains(self.word(i - 1)) || before.contains(self.word(i + n)))
     }
 
-    /// کل رقم ساڑھے چار لاکھ: kul, "in total", written like kal.
+    /// کل رقم ساڑھے چار لاکھ, کل کتنے جوڑے, کل ساٹھ لاکھ بنتے ہیں: kul, "in total", written like kal. کل کتنے بجے is a day.
     fn is_total(&self, j: usize) -> bool {
-        let [always, before_number] = &self.b.kal_total;
-        always.contains(self.word(j)) || (before_number.contains(self.word(j)) && self.number(j + 1).is_some())
+        let [always, before_number, how_many, clock, comes_to] = &self.b.kal_total;
+        let has = |list: &HashSet<String>, n: usize| list.contains(self.word(n));
+        let asks = |n: usize| has(how_many, n) && !has(clock, n + 1);
+        let in_this_part = |from: usize| (from..self.toks.len()).take_while(|k| !self.begins_part(*k));
+        has(always, j)
+            || has(before_number, j) && (self.number(j + 1).is_some() || asks(j + 1))
+            || asks(j)
+            || self.number(j).is_some_and(|sum| !has(clock, sum.next) && in_this_part(sum.next).any(|k| has(comes_to, k)))
     }
 
     /// 15 January 2027: the year goes in `unit`.
