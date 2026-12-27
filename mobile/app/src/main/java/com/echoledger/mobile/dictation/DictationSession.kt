@@ -650,15 +650,10 @@ class DictationSession(
         val missing = last.unheard || (late && !all) || (tellsEnd && finished != set)
         val why = when {
             closed -> null
-
             copied -> if (missing) DictationTokens.COPIED_IN_PART else DictationTokens.COPIED
-
             last.unheard -> last.message ?: if (busy) DictationTokens.BUSY else DictationTokens.UNAVAILABLE
-
             missing -> DictationTokens.UNAVAILABLE
-
             text.isNotBlank() -> null
-
             else -> last.message
         }
         if (why != null) return fail(why)
