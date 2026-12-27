@@ -744,7 +744,8 @@ it('puts on the button of each what that one heard: its words, its amount and it
 ]);
 
 it('shows an hour that a new line has no place for', function (): void {
-    $message = voiceHeard('Khalid calls on 18 January at five.', [voicePoint('', 'calls', 'add', group: 'tasks', who: 'khalid')]);
+    $message = voiceHeard('Khalid calls on 18 January at five.', [voicePoint('', 'calls on 18 January at five', 'add', group: 'tasks', who: 'khalid', about: 'calls')]);
+    expect(voiceSaid($message)->asks[0]->choices)->not->toBe([]);
     foreach (array_column(voiceSaid($message)->asks[0]->choices, 'typed') as $typed) {
         expect(implode(' ', voiceSaid($message, ['p0' => $typed])->left))->toContain('at five');
     }
