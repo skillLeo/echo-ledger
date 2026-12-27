@@ -627,3 +627,82 @@ it('keeps a change beside a question about the same line, and the question too',
 })->with([
     ['The price should be 4,500. Can I pay the price in two parts?', 'The price should be 4,500', 'Can I pay the price in two parts?'], ['السعر يكون 4500 ريال. ممكن أدفع السعر على دفعتين؟', 'السعر يكون 4500 ريال', 'ممكن أدفع السعر على دفعتين؟'],
 ]);
+
+it('keeps what the page says on a button when he had typed something else', function (string $line, string $first, array $typed, array $lists): void {
+    $id = pageBody()['points'][(int) $line]['id'];
+    $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => $id, 'value' => $typed]);
+    $message = voiceHeard($first, [voicePoint($line, mb_trim($first, '.۔'))]);
+    $said = voiceSaid($message, list: $before);
+    expect($said->list->isSame($before))->toBeTrue()->and($said->asks)->toHaveCount(1);
+
+    $offered = array_map(static fn (array $choice): array => voiceList(voiceSaid($message, ['p0' => $choice['typed']], $before)->list), array_values($said->asks[0]->choices));
+    expect($offered)->toBe($lists);
+})->with([
+    ['0', 'The price should be 5,000, not 4,500.', ['money' => 450000, 'unit' => 'SAR'], [[], ['price' => '4500 SAR']]],
+    ['0', 'Change the price from 4,500 to 5,000.', ['money' => 450000, 'unit' => 'SAR'], [['price' => '4500 SAR'], []]],
+    ['0', 'السعر 5000 ريال مو 4500 ريال.', ['money' => 450000, 'unit' => 'SAR'], [[], ['price' => '4500 SAR']]],
+    ['0', 'قیمت 5000 ریال ہو، 4500 نہیں۔', ['money' => 450000, 'unit' => 'SAR'], [[], ['price' => '4500 SAR']]],
+    ['0', 'Price 5,000 riyal ho, 4,500 nahi.', ['money' => 450000, 'unit' => 'SAR'], [[], ['price' => '4500 SAR']]],
+    ['1', 'The first payment should be 50%, not 40.', ['percent' => 40], [[], ['first' => '40%']]],
+]);
+
+it('gives no button when the two heard three values, also when one of them stands on the page', function (string $line, string $first, string $second): void {
+    $message = voiceHeard($first, [voicePoint($line, mb_trim($first, '.۔'))], $second);
+    $said = voiceSaid($message);
+
+    expect($said->list->changes)->toBe([])->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toBe([])->and($said->asks[0]->said)->toBe($first);
+    expect($said->left)->toContain($second)->and(voiceSaid($message, ['p0' => SaidChanges::STAYS])->left)->toContain($second);
+})->with([
+    ['0', 'The price should be 4,500, no wait, 4,800.', 'The price should be 4,500, no wait, 5,000.'], ['1', 'The first payment should be 40%, no wait, 30%.', 'The first payment should be 40%, no wait, 50%.'],
+    ['0', 'السعر 4500 ريال، لا، 4800 ريال.', 'السعر 4500 ريال، لا، 5000 ريال.'], ['0', 'قیمت 4500 ریال، نہیں، 4800 ریال ہو۔', 'قیمت 4500 ریال، نہیں، 5000 ریال ہو۔'],
+    ['0', 'Price 4,500 riyal, nahi, 4,800 riyal ho.', 'Price 4,500 riyal, nahi, 5,000 riyal ho.'],
+]);
+
+it('never puts a value of the one beside a value of the other, and shows what no button has before and after the tap', function (string $line, string $first, string $second, string $words, array $lists): void {
+    $message = voiceHeard($first, [voicePoint($line, $words)], $second);
+    $said = voiceSaid($message);
+    expect($said->list->changes)->toBe([])->and($said->asks)->toHaveCount(1)->and($said->left)->toContain($second);
+
+    $after = array_map(static fn (array $choice): SaidChanges => voiceSaid($message, ['p0' => $choice['typed']]), array_values($said->asks[0]->choices));
+    expect(array_map(static fn (SaidChanges $one): array => voiceList($one->list), $after))->toBe($lists);
+    foreach ([...$after, voiceSaid($message, ['p0' => SaidChanges::STAYS])] as $one) {
+        expect($one->left)->toContain($second);
+    }
+})->with([
+    ['1', 'The first payment should be 40% on Friday.', 'The first payment should be 30% in February.', 'The first payment should be 40% on Friday', [['first' => '40%|2027-01-08']]],
+    ['1', 'الدفعة الأولى تكون 40% يوم 18 يناير.', 'الدفعة الأولى تكون 30% في فبراير.', 'الدفعة الأولى تكون 40% يوم 18 يناير', [['first' => '40%|2027-01-18']]],
+    ['1', 'پہلی ادائیگی 40 فیصد 18 جنوری کو ہو۔', 'پہلی ادائیگی 30 فیصد فروری میں ہو۔', 'پہلی ادائیگی 40 فیصد 18 جنوری کو ہو', [['first' => '40%|2027-01-18']]],
+    ['1', 'Pehli payment 40% 18 January ko ho.', 'Pehli payment 30% February mein ho.', 'Pehli payment 40% 18 January ko ho', [['first' => '40%|2027-01-18']]],
+    'a day that can be two' => ['2', 'Go live on Tuesday.', 'Go live in February.', 'Go live on Tuesday', [['live' => '2027-01-05'], ['live' => '2027-01-12']]],
+    'the day stands beside the words' => ['1', 'The first payment should be 40% Monday 18 January.', 'The first payment should be 14% 18 January.', 'The first payment should be 40%', []],
+    'only the second has a day' => ['1', 'The first payment should be 40%.', 'The first payment should be 30% on 18 January.', 'The first payment should be 40%', [['first' => '40%']]],
+]);
+
+it('offers both whole readings and no other pair', function (): void {
+    $message = voiceHeard('The first payment should be 40% on 15 January.', [voicePoint('1', 'The first payment should be 40% on 15 January')], 'The first payment should be 14% on 18 January.');
+
+    expect(array_column(array_values(voiceSaid($message)->asks[0]->choices), 'typed'))->toBe([['percent' => '40', 'date' => '2027-01-15'], ['percent' => '14', 'date' => '2027-01-18']]);
+});
+
+it('offers a day of the page that stands beside the words when he had typed another one', function (string $first, string $words, string $day): void {
+    $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'first', 'value' => ['date' => '2027-01-10']]);
+    $of = static fn (array $answers): SaidChanges => SaidChanges::of($before, Heard::of($first, $first, [voicePoint('1', $words)]), $answers, 'james', 'en', '2027-01-04');
+    $offered = array_map(static fn (array $choice): array => voiceList($of(['p0' => $choice['typed']])->list), array_values($of([])->asks[0]->choices));
+
+    expect($offered)->toBe([['first' => '40%|2027-01-10'], ['first' => $day]]);
+})->with([
+    ['The first payment should be 40% on 5 January.', 'The first payment should be 40%', '40%'], ['الدفعة الأولى تكون 40% يوم 5 يناير.', 'الدفعة الأولى تكون 40%', '40%'],
+    ['پہلی ادائیگی 40 فیصد 5 جنوری کو ہو۔', 'پہلی ادائیگی 40 فیصد', '40%'], ['Pehli payment 40% 5 January ko ho.', 'Pehli payment 40%', '40%'],
+    'the day of another line' => ['The first payment should be 40% on 14 January.', 'The first payment should be 40%', '40%|2027-01-14'],
+]);
+
+it('takes no day without what it was for when he speaks on the day that the page has', function (string $first, array $points): void {
+    $of = static fn (string $today): SaidChanges => SaidChanges::of(PageChanges::none(voicePage()), Heard::of($first, $first, $points), [], 'james', 'en', $today);
+
+    foreach (['2027-01-04', '2027-01-05'] as $today) {
+        expect($of($today)->list->changes)->toBe([])->and($of($today)->asks)->toBe([])->and($of($today)->left)->toBe([$first]);
+    }
+})->with([
+    ['The first payment is 50% on 5 January if you go live on Monday the 18th.', [voicePoint('2', 'you go live on Monday the 18th'), voicePoint('1', 'The first payment is 50% on 5 January', needs: [0])]],
+    ['أدفع يوم 5 يناير إذا الإطلاق يوم الاثنين 18 يناير.', [voicePoint('2', 'الإطلاق يوم الاثنين 18 يناير'), voicePoint('1', 'أدفع يوم 5 يناير', needs: [0])]],
+]);
