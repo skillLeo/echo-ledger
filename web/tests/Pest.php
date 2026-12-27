@@ -202,3 +202,22 @@ function checkNumbers(): void
 {
     app(InterfaceFlags::class)->set(InterfaceFlags::GT_NUMBERS, true, 0, [], [], 'everyone');
 }
+
+/**
+ * ElevenLabs may hear customers (since MX-70 off, and on no list, until staff switch it on), and stands on the lists as it
+ * did before: for the tests of what happens with it while it is on. Without [$lists] only the switch.
+ */
+function elevenLabsHearsCustomers(bool $lists = true): void
+{
+    $settings = app(SettingsRepository::class);
+    $settings->set(SettingsRepository::ELEVENLABS_HEARS, true);
+    if ($lists) {
+        $settings->set('routing.final', [
+            'en' => ['groq', 'soniox', 'assemblyai', 'elevenlabs'],
+            'ur' => ['groq', 'soniox', 'elevenlabs', 'assemblyai'],
+            'ar' => ['elevenlabs', 'groq', 'soniox', 'assemblyai'],
+            'other' => ['groq', 'soniox', 'elevenlabs', 'assemblyai'],
+            'auto' => ['groq', 'soniox', 'assemblyai', 'elevenlabs'],
+        ]);
+    }
+}

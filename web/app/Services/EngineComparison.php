@@ -248,6 +248,7 @@ final class EngineComparison
 
         return match (true) {
             $engine === null => 'This server does not know the engine any more.',
+            ! $this->settings->mayHear($engine) => $engine->getLabel().' may not hear customers now, so it cannot be the first engine of a language.',
             $run->language === null => 'Choose a language to compare engines for; Automatic has no engine list.',
             ! $this->router->supportsFinal($engine, $run->language) => $engine->getLabel().' can only be compared in '.LanguageChoice::label($run->language).', so it cannot be its first engine.',
             default => EnginePick::of($engine, EnginePick::choiceOf($run))->notWhatRuns($this->settings),

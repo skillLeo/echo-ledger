@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Enums\SttProviderKey;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Admin\Support\OverridesForm;
 use App\Filament\Support\ConfirmItsYou;
@@ -22,6 +23,7 @@ use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Staff\Customers;
 use App\Services\Staff\StaffAccess;
+use App\Stt\LanguageRouter;
 use App\Support\Brand;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -610,8 +612,8 @@ class Plans extends Page implements HasTable
                         ->helperText('For people who never chose. 0 = Never delete. Empty: the server\'s retention (Settings › Storage).'),
                 ]),
             CheckboxList::make('engines')->label('Engines')->columns(2)
-                ->options(self::ENGINE_LABELS)
-                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature. Live captions and dictation need AssemblyAI, Soniox or Azure Speech. ElevenLabs is for recordings only.'),
+                ->options(fn (): array => self::engineLabels())
+                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature, and people read of them only while one is on. Live captions and dictation need AssemblyAI, Soniox or Azure Speech. ElevenLabs is for recordings only.'),
             ...array_map(fn (string $feature): Toggle => Toggle::make("feature_{$feature}")->label(Plan::featureLabel($feature))
                 ->helperText(Features::description($feature)), Plan::FEATURES),
         ];
@@ -622,6 +624,14 @@ class Plans extends Page implements HasTable
         'own_groq' => 'The person\'s own Groq key', 'on_device' => 'On the computer (desktop)', 'assemblyai' => 'AssemblyAI', 'groq' => 'Groq (the server\'s key)',
         'soniox' => 'Soniox', 'azure_mai' => 'Azure Speech', 'elevenlabs' => 'ElevenLabs (premium)', 'gemini' => 'Gemini (premium)',
     ];
+
+    /** @return array<string, string> ENGINE_LABELS, saying which premium engines are off: a plan does not name those to anybody */
+    private static function engineLabels(): array
+    {
+        $off = array_diff(Features::PREMIUM_ENGINES, array_map(fn (SttProviderKey $e): string => $e->value, app(LanguageRouter::class)->premiumOn()));
+
+        return [...self::ENGINE_LABELS, ...array_map(fn (string $label): string => $label.' · off now', array_intersect_key(self::ENGINE_LABELS, array_flip($off)))];
+    }
 
     /**
      * The plans card payments can be mapped for: the current ones with a price.

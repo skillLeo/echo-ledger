@@ -49,11 +49,14 @@ it('names every other service that gets data, says what screen help sends, and c
         ->not->toContain('certificate pinning');
 });
 
-it('names every engine that can get live audio in the Live audio paragraph', function () {
+it('names every engine that can get live audio in the Live audio paragraph, and none that cannot', function () {
     $page = (string) $this->get('/privacy')->getContent();
     preg_match('#<p><strong>Live audio\.</strong>(.*?)</p>#s', $page, $live);
 
-    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('ElevenLabs')->toContain('Microsoft Azure Speech');
+    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('Microsoft Azure Speech')
+        // Nothing live goes there (LiveNeverOnElevenLabsTest): the page does not say that it can.
+        ->not->toContain('ElevenLabs')
+        ->and($page)->not->toMatch('/<td>ElevenLabs<\/td><td>[^<]*live audio/');
 });
 
 it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {

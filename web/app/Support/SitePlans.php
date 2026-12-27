@@ -57,14 +57,15 @@ final class SitePlans
 
     /**
      * The plan's description from Admin › Plans, free text on a public page: left out when it names a provider, model
-     * or vendor (the plain-words rule), except the Free plan's own Groq key that people make themselves.
+     * or vendor (the plain-words rule), except the Free plan's own Groq key that people make themselves; without the premium
+     * engines while none is on (Features::sentence).
      */
     public static function description(Plan $plan): ?string
     {
-        if (blank($plan->description)) {
+        $text = Features::sentence($plan->description);
+        if ($text === null) {
             return null;
         }
-        $text = (string) $plan->description;
 
         return ProviderText::names((string) preg_replace(['/\bGroq key\b/', '/\bconsole\.groq\.com\b/'], '', $text)) ? null : $text;
     }

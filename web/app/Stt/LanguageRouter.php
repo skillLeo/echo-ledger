@@ -25,7 +25,8 @@ use App\Stt\Drivers\AssemblyAiDriver;
  * Support tables are from the providers' documentation (checked 2026-10-28):
  * - AssemblyAI pre-recorded: Urdu only on Universal-2 (Universal-3.5 Pro does not list it); code switching takes two
  *   codes, one of them English. Streaming: Universal-3.6 Pro lists Urdu, steered with `language_codes`.
- * - ElevenLabs Scribe v2: 90+ languages incl. Urdu (urd) and Arabic; one `language_code`, ISO 639-1 or 639-3.
+ * - ElevenLabs Scribe v2: 90+ languages incl. Urdu (urd) and Arabic; one `language_code`, ISO 639-1 or 639-3. In no
+ *   default list, and left out of a stored one while it may not hear customers (SettingsRepository::mayHear).
  * - Soniox: one model for all languages, `language_hints` (+ strict); final transcripts only here.
  */
 final class LanguageRouter
@@ -53,17 +54,15 @@ final class LanguageRouter
 
     /** @var array<string, list<string>> */
     public const DEFAULT_FINAL_ROUTES = [
-        // Since v1.5 (Phase 1C), cheapest first: Whisper large-v3 on Groq for every language but Arabic, where
-        // ElevenLabs Scribe v2 is far better on Gulf Arabic with English (13.2% WER against 39-44% for the others,
-        // arXiv 2605.19069). The Accuracy Lab moves a language to another engine only when it is clearly better there;
-        // a missing key moves to the next engine on the list.
-        'en' => ['groq', 'soniox', 'assemblyai', 'elevenlabs'],
-        'ur' => ['groq', 'soniox', 'elevenlabs', 'assemblyai'],
-        'ar' => ['elevenlabs', 'groq', 'soniox', 'assemblyai'],
-        self::OTHER => ['groq', 'soniox', 'elevenlabs', 'assemblyai'],
+        // Since v1.5 (Phase 1C), cheapest first: Whisper large-v3 on Groq. The Accuracy Lab moves a language to another
+        // engine only when it is clearly better there; a missing key moves to the next engine on the list.
+        'en' => ['groq', 'soniox', 'assemblyai'],
+        'ur' => ['groq', 'soniox', 'assemblyai'],
+        'ar' => ['groq', 'soniox', 'assemblyai'],
+        self::OTHER => ['groq', 'soniox', 'assemblyai'],
         // Auto: Whisper decides each side's language over the whole side (App\Stt\ChannelLanguage); a language whose
         // own list starts with another engine is then run there (TranscriptStore).
-        self::AUTO => ['groq', 'soniox', 'assemblyai', 'elevenlabs'],
+        self::AUTO => ['groq', 'soniox', 'assemblyai'],
     ];
 
     /**
@@ -306,14 +305,15 @@ final class LanguageRouter
 
     /**
      * Puts [$engine] first in the list of routing key [$key] (en, ur, ar, other or auto; since v1.5 for the Accuracy
-     * Lab's categories); the other engines keep their order behind it. False for a key that has no list.
+     * Lab's categories); the other engines keep their order behind it. False for a key that has no list, and for an engine
+     * that may not hear customers.
      */
     public function preferKey(string $key, SttProviderKey $engine): bool
     {
-        if (! array_key_exists($key, self::DEFAULT_FINAL_ROUTES)) {
+        if (! array_key_exists($key, self::DEFAULT_FINAL_ROUTES) || ! $this->settings->mayHear($engine)) {
             return false;
         }
-        $routes = $this->routes('routing.final', self::DEFAULT_FINAL_ROUTES);
+        $routes = self::merge($this->settings->get('routing.final'), self::DEFAULT_FINAL_ROUTES); // as stored, whatever is off now
         $routes[$key] = array_values(array_unique([$engine->value, ...($routes[$key] ?? [])]));
         $this->settings->set('routing.final', $routes);
 
@@ -336,10 +336,10 @@ final class LanguageRouter
         };
     }
 
-    /** The engine has what it needs to run here: a key (cloud) or a server address (self-hosted). */
+    /** The engine may hear customers and has what it needs to run here: a key (cloud) or a server address (self-hosted). */
     public function configured(SttProviderKey $key): bool
     {
-        return match ($key) {
+        return $this->settings->mayHear($key) && match ($key) {
             SttProviderKey::AssemblyAi => $this->vault->has('assemblyai', 'api_key'),
             SttProviderKey::ElevenLabs => $this->vault->has('elevenlabs', 'api_key'),
             SttProviderKey::Soniox => $this->vault->has('soniox', 'api_key'),
@@ -349,6 +349,12 @@ final class LanguageRouter
             SttProviderKey::WhisperCppLocal => $this->settings->get('whisper.base_url') !== null,
             SttProviderKey::ParakeetLocal => true,
         };
+    }
+
+    /** @return list<SttProviderKey> the premium engines that work here now: the only ones a plan may speak of (Features::hidden) */
+    public function premiumOn(): array
+    {
+        return array_values(array_filter(array_map(SttProviderKey::from(...), Features::PREMIUM_ENGINES), $this->configured(...)));
     }
 
     /**
@@ -384,14 +390,20 @@ final class LanguageRouter
 
     /**
      * The stored routing table, merged over the defaults: a language the admin never touched keeps its default list,
-     * unknown engines are dropped.
+     * unknown engines are dropped, and so is one that may not hear customers now (a list of nothing else is the default).
      *
      * @param  array<string, list<string>>  $defaults
      * @return array<string, list<string>>
      */
     public function routes(string $key, array $defaults): array
     {
-        return self::merge($this->settings->get($key), $defaults);
+        $routes = [];
+        foreach (self::merge($this->settings->get($key), $defaults) as $language => $list) {
+            $heard = array_values(array_filter($list, fn (string $engine): bool => $this->settings->mayHear(SttProviderKey::from($engine))));
+            $routes[$language] = $heard !== [] ? $heard : ($defaults[$language] ?? []);
+        }
+
+        return $routes;
     }
 
     /**

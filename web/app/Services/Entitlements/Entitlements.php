@@ -22,6 +22,7 @@ use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
+use App\Stt\LanguageRouter;
 use App\Support\Brand;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -364,10 +365,12 @@ final class Entitlements
     public function engines(int $workspaceId, ?int $userId): array
     {
         $platform = $this->platformTranscription($workspaceId, $userId);
-        $premium = $this->allows($workspaceId, $userId, 'premium_engines');
+        // A premium engine that is off here is none of the plan's engines (LanguageRouter::premiumOn).
+        $premium = $this->allows($workspaceId, $userId, 'premium_engines')
+            ? array_map(fn (SttProviderKey $e): string => $e->value, app(LanguageRouter::class)->premiumOn()) : [];
 
         return array_values(array_filter($this->plan($workspaceId)->engineList(), fn (string $engine): bool => in_array($engine, Features::OWN_ENGINES, true)
-            || ($platform && (! in_array($engine, Features::PREMIUM_ENGINES, true) || $premium))));
+            || ($platform && (! in_array($engine, Features::PREMIUM_ENGINES, true) || in_array($engine, $premium, true)))));
     }
 
     /**
@@ -407,7 +410,7 @@ final class Entitlements
             return false;
         }
 
-        return in_array($language, self::openPremiumFor(), true) && ! $this->plan($workspaceId)->costsNothing()
+        return in_array($language, self::openPremiumFor(), true) && app(LanguageRouter::class)->configured($provider) && ! $this->plan($workspaceId)->costsNothing()
             && $this->allows($workspaceId, $userId, 'platform_transcription');
     }
 
@@ -564,6 +567,7 @@ final class Entitlements
         foreach (array_keys(Features::LIMITS) as $key) {
             $limits[$key] = $plan->limit($key);
         }
+        $sentence = Features::sentence($plan->description);
 
         return [
             'key' => $plan->key,
@@ -576,7 +580,7 @@ final class Entitlements
             'price_text' => $plan->priceText(),
             // Since 2.0.0-ap in [$language] when the console has the words (staff's own wording stays as written).
             // The product's name where the description holds Brand::TOKEN (Free's since 2027_01_29).
-            'description' => filled($plan->description) ? Brand::fill(__((string) $plan->description, [], $language)) : $plan->description,
+            'description' => $sentence === null ? null : Brand::fill(__($sentence, [], $language)),
             'features' => array_values(array_filter(Features::paid(), fn (string $f): bool => $plan->allows($f))),
             'limits' => $limits,
         ];
