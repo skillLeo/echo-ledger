@@ -302,6 +302,15 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     for data in [json!({"text": "إنها 15."}), json!({"text": "إنها 15.", "again": "yes"})] {
         assert_eq!(heard(translated(data)), input(None));
     }
+    // Which model wrote it goes along, when it is a name.
+    for (by, wanted) in [(json!("one"), Some("one")), (json!(7), None), (Value::Null, None)] {
+        let said = heard(translated(json!({"text": "إنها 15.", "again": true, "by": by})));
+        let mut whole = input(Some(true));
+        if let Some(by) = wanted {
+            whole[0]["data"]["by"] = json!(by);
+        }
+        assert_eq!(said, whole, "{by}");
+    }
     let mut others = translated(json!({"text": "إنها 15.", "again": false}));
     others["call"] = json!("c_2");
     for message in [others, translated(json!({})), translated(json!({"text": 15})), translated(json!("إنها 15."))] {

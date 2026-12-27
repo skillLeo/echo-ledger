@@ -6,7 +6,8 @@
 //!
 //! **The time.** 3.0 seconds from [`Translations::ask`], all together: the wait for one of the four places of the call, the
 //! connection, the answer. Then the request is dropped. The app asks a second time itself, and says so: that one goes to
-//! the other model of relay.toml, `[translate]`.
+//! `again` of relay.toml, `[translate]`. It may be the model of the first try: every answer says which one wrote it, and the app
+//! counts two answers of one model as one opinion.
 //!
 //! **The money.** Before a line leaves, the server's switch (`translation` in `asks`, docs/MADAD_API.md), the room at the
 //! company and the money of the call have to say yes. The highest price is set aside, and what it did not cost comes back.
@@ -111,8 +112,9 @@ impl Default for TranslateConfig {
             effort: "low".to_owned(),
             thinking: !can_be_quick,
         };
+        // The quick one was the weakest on hard lines (300 lines, 27 December 2026).
         TranslateConfig {
-            first: choice(MODELS[0]),
+            first: choice(MODELS[1]),
             again: choice(MODELS[1]),
             in_time_ms: 3_000,
         }
@@ -516,6 +518,8 @@ impl Drop for Sent {
 pub struct Done {
     pub job: Translate,
     pub answer: Result<String, WhyNot>,
+    /// Which model wrote it. `None`: none did, a line that is only a "yes" has its translation here.
+    pub by: Option<&'static str>,
 }
 
 /// Which line, and why not. Never a word of it.
@@ -530,9 +534,13 @@ impl fmt::Debug for Done {
 
 struct Open {
     job: Translate,
+    by: &'static str,
     bytes: usize,
     asking: BoxFuture<'static, End>,
 }
+
+/// The job, its translation, and who wrote it.
+type Kept = (Translate, String, Option<&'static str>);
 
 /// The translations of one call. They live in its task, which waits for [`Translations::next`] beside its messages.
 pub struct Translations {
@@ -543,7 +551,7 @@ pub struct Translations {
     open: Vec<Open>,
     ended: VecDeque<Done>,
     /// The newest ones that came: an app that lost its connection asks again for what it did not get.
-    kept: VecDeque<(Translate, String)>,
+    kept: VecDeque<Kept>,
     faults: u32,
     closed_until: Option<Instant>,
 }
@@ -607,22 +615,26 @@ impl Translations {
         if self.open.iter().any(|open| is_same(&open.job, &job)) {
             return;
         }
-        let known = self.kept.iter().find(|(kept, _)| is_same(kept, &job));
-        let known = known.map(|(_, text)| text.clone());
+        let known = self.kept.iter().find(|(kept, ..)| is_same(kept, &job));
+        let known = known.map(|(_, text, by)| (text.clone(), *by));
         // Nobody waits any more for what the line was before.
         self.gone(&job.line_id);
         let from = job
             .from
             .clone()
             .unwrap_or_else(|| guess_lang(&job.text).to_owned());
-        let at_once = known.or_else(|| ready(&job.text, &from, &job.to).map(str::to_owned));
-        let asked = match at_once {
-            Some(text) => Err(Ok(text)),
-            None => self.start(&job, &from, before, names).map_err(Err),
-        };
-        match asked {
-            Ok((bytes, asking)) => self.open.push(Open { job, bytes, asking }),
-            Err(answer) => self.end(job, answer),
+        let at_once = known.or_else(|| Some((ready(&job.text, &from, &job.to)?.to_owned(), None)));
+        if let Some((text, by)) = at_once {
+            return self.end(job, Ok(text), by);
+        }
+        match self.start(&job, &from, before, names) {
+            Ok((by, bytes, asking)) => self.open.push(Open {
+                job,
+                by,
+                bytes,
+                asking,
+            }),
+            Err(why) => self.end(job, Err(why), None),
         }
     }
 
@@ -632,7 +644,7 @@ impl Translations {
         from: &str,
         before: &[&str],
         names: &[NameIn],
-    ) -> Result<(usize, BoxFuture<'static, End>), WhyNot> {
+    ) -> Result<(&'static str, usize, BoxFuture<'static, End>), WhyNot> {
         if self
             .closed_until
             .is_some_and(|until| Instant::now() < until)
@@ -696,7 +708,7 @@ impl Translations {
                 _ => End::Fault(WhyNot::Late),
             }
         });
-        Ok((bytes, asking))
+        Ok((model, bytes, asking))
     }
 
     /// The next job that ends. It may be dropped and called again at any time; without a job it waits for ever.
@@ -709,9 +721,10 @@ impl Translations {
         let mut at = 0;
         while self.ended.is_empty() && at < self.open.len() {
             if let Poll::Ready(end) = self.open[at].asking.as_mut().poll(cx) {
-                let job = self.open.remove(at).job;
+                let Open { job, by, .. } = self.open.remove(at);
                 let answer = self.learn(end);
-                self.end(job, answer);
+                let by = answer.is_ok().then_some(by);
+                self.end(job, answer, by);
             } else {
                 at += 1;
             }
@@ -732,37 +745,38 @@ impl Translations {
         answer
     }
 
-    fn end(&mut self, job: Translate, answer: Result<String, WhyNot>) {
+    fn end(&mut self, job: Translate, answer: Result<String, WhyNot>, by: Option<&'static str>) {
         if let Ok(text) = &answer {
-            self.kept.push_back((job.clone(), text.clone()));
-            let bytes = |kept: &VecDeque<(Translate, String)>| -> usize {
+            self.kept.push_back((job.clone(), text.clone(), by));
+            let bytes = |kept: &VecDeque<Kept>| -> usize {
                 kept.iter()
-                    .map(|(job, text)| job.text.len() + text.len())
+                    .map(|(job, text, _)| job.text.len() + text.len())
                     .sum()
             };
             while self.kept.len() > MOST_KEPT || bytes(&self.kept) > MAX_LINES_BYTES {
                 self.kept.pop_front();
             }
         }
-        self.ended.push_back(Done { job, answer });
+        self.ended.push_back(Done { job, answer, by });
     }
 
     /// The line is gone, or says something else: nothing of it is wanted any more.
     pub fn gone(&mut self, line_id: &str) {
         self.open.retain(|open| open.job.line_id != line_id);
         self.ended.retain(|done| done.job.line_id != line_id);
-        self.kept.retain(|(job, _)| job.line_id != line_id);
+        self.kept.retain(|(job, ..)| job.line_id != line_id);
     }
 
     /// Nobody may translate any more, or the names that went along are not ours any more. Whoever waits is told.
     pub fn stop(&mut self) {
         self.kept.clear();
         for done in &mut self.ended {
-            done.answer = Err(WhyNot::Off);
+            (done.answer, done.by) = (Err(WhyNot::Off), None);
         }
         let stopped = self.open.drain(..).map(|open| Done {
             job: open.job,
             answer: Err(WhyNot::Off),
+            by: None,
         });
         self.ended.extend(stopped);
     }

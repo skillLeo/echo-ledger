@@ -680,6 +680,10 @@ fn result(said: Said) -> Read {
                 if let Some(again @ Value::Bool(_)) = data.remove("again") {
                     translated["again"] = again;
                 }
+                // Which model wrote it: the same one twice is one opinion.
+                if let Some(by @ Value::String(_)) = data.remove("by") {
+                    translated["by"] = by;
+                }
                 Read::Result(input("translation", translated))
             }
             _ => Read::Unread,

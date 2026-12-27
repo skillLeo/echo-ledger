@@ -1629,19 +1629,23 @@ impl Call {
     }
 
     /// `text` is what it was made from: when the line says something else by now, the app drops it. `again` is that of the job:
-    /// after a break the first job can be answered twice, and that is one opinion and not two.
+    /// after a break the first job can be answered twice, and that is one opinion and not two. So are two answers `by` one model.
     async fn on_translated(&mut self, done: Done) {
-        let Done { job, answer } = done;
+        let Done { job, answer, by } = done;
         let Ok(text) = answer else {
             return self.not_translated(&job.line_id).await;
         };
         self.counts.translated += 1;
+        let mut data = json!({ "text": text, "again": job.again });
+        if let Some(by) = by {
+            data["by"] = json!(by);
+        }
         let result = Reply::Result {
             call: self.record.as_deref(),
             line_id: &job.line_id,
             text: &job.text,
             of: TRANSLATION,
-            data: &json!({ "text": text, "again": job.again }),
+            data: &data,
         };
         self.send(result.text()).await;
     }

@@ -1253,6 +1253,7 @@ translation is not right, or when other words stand in the line now. It needs th
 goes on while the checks are paused or off. What a model gets: the line, the four lines before it as this relay has them, the
 names of the list that are said in these five, and with `again` the words in `keep`. Never whose call it is, a brief, a fact, a
 rule or a name that nobody said. The first try goes to `first` of relay.toml, `[translate]`, the one with `again` to `again`.
+Today both are Claude Sonnet 5.6: Claude Haiku 5.5, which answers without thinking first, was the weakest on hard lines.
 
 - Both are asked only while the server names `translation` in `asks`, with that model, gives the relay a key and room at the
   company, and the call has money for the highest price of this line. The room is a quarter of what the relay has
@@ -1430,10 +1431,11 @@ it passes on.
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;
     `data.made_from` is what the app shows.
-  - `of: "translation"`: `data` is `{"text": "…", "again": false}`, the line in the language that the job asked for. `text` is that of
+  - `of: "translation"`: `data` is `{"text": "…", "again": false, "by": "claude-sonnet-5-6"}`, the line in the language that the job asked for. `text` is that of
     the job here, and not the line's `heard`. `again` is always there and is the one of the job: `true` for the answer of the second
     try. After a break the first job goes out twice, and its two answers are one opinion: only an answer with `again: true` is a
-    second engine's.
+    second engine's. `by` is the model that wrote it; when both tries went to the same one, its two answers are one opinion too, and
+    what only may be right keeps its mark. It is missing for a line that is only a "yes" or a greeting: no model wrote that.
   - `of: "card"`, without `line_id` and `text`: a card of the checks, `{"made_from": [{"line_id", "text"}], "item": {…}}`
     (`FromChecks` in services/madad-record/src/input.rs). `made_from` names every line it stands on, with the exact words the
     app showed; when one of them says something else by now, the app drops the card. With an `id` the app has already it is the

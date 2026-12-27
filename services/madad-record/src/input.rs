@@ -339,6 +339,10 @@ pub struct Translated {
     /// answers are one opinion. Missing (an older relay): the same text as the first answer is no second one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<bool>,
+    /// Which model wrote it. Both tries may be set to the same one, and then its two answers are one opinion. Missing (an older
+    /// relay): two tries are two models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear

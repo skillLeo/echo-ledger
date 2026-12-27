@@ -78,8 +78,9 @@ pub struct Translating {
     first: Option<First>,
     /// A finished translation of these words got a mark, or would have got one.
     was_marked: bool,
-    /// What the engine that was asked first has answered.
+    /// What the engine that was asked first has answered, and which model that was.
     answered: Option<String>,
+    answered_by: Option<String>,
     /// When it has to be settled with what is there.
     until: Option<u64>,
     pub pending: Option<Pending>,
@@ -132,12 +133,12 @@ impl Translating {
 
     /// Another text has to be translated: what was tried for the old one says nothing about it.
     fn start_again(&mut self) {
-        (self.first, self.answered, self.own, self.keep, self.is_last, self.was_marked) = (None, None, None, Vec::new(), false, false);
+        (self.first, self.answered, self.answered_by, self.own, self.keep, self.is_last, self.was_marked) = (None, None, None, None, Vec::new(), false, false);
     }
 
     /// Whose answer this is. The relay says it; one that does not yet gives the same words twice only when the same engine wrote
     /// them. `None`: the first one says it once more (after a break its job went out twice), and a second one is asked already.
-    /// Nothing waits for that.
+    /// Nothing waits for that. The second try of the model that wrote the first one is no other opinion: it counts as the first one's.
     fn whose(&self, said: &Translated) -> Option<Translator> {
         let (text, made_from) = (tidy(&said.text), tidy(&said.made_from));
         let asked = self.asked.as_ref().map(|(job, _)| job).filter(|job| job.text == made_from);
@@ -148,6 +149,7 @@ impl Translating {
         });
         let is_too_late = asked.map_or(self.is_last && answered.is_some(), |job| job.again);
         match (is_second, is_too_late) {
+            (true, _) if said.by.is_some() && said.by == self.answered_by => Some(Translator::Model),
             (true, _) => Some(Translator::Second),
             (false, false) => Some(Translator::Model),
             (false, true) => None,
@@ -714,7 +716,13 @@ impl Keeper {
             Some((i, by?))
         });
         match whose {
-            Some((i, by)) => self.finished_translation(i, &translated.text, &translated.made_from, by),
+            Some((i, by)) => {
+                self.finished_translation(i, &translated.text, &translated.made_from, by);
+                let translating = self.lines[i].work.as_mut().map(|work| &mut work.translating);
+                if let Some(translating) = translating.filter(|now| by == Translator::Model && now.answered.is_some()) {
+                    translating.answered_by.clone_from(&translated.by);
+                }
+            }
             None => self.counts.late += 1,
         }
     }
@@ -1084,6 +1092,10 @@ mod tests {
         call.put(at, "translation", json!({"line_id": "them-1", "made_from": TEXT, "text": text, "again": again}));
     }
 
+    fn answer_by(call: &mut Call, at: u64, text: &str, again: bool, by: Option<&str>) {
+        call.put(at, "translation", json!({"line_id": "them-1", "made_from": TEXT, "text": text, "again": again, "by": by}));
+    }
+
     fn own(call: &mut Call, at: u64) {
         call.put(at, "own_translation", json!({"side": "them", "ear_line": 1_000, "made_from": TEXT, "text": SECOND}));
     }
@@ -1225,6 +1237,34 @@ mod tests {
             answer_of_try(&mut call, 3_500, FIRST, true);
             assert_eq!(shown(&call), (FIRST.to_string(), false));
         }
+    }
+
+    /// The first try and the second one may be set to the same engine. Its two answers are one opinion: what only may be right keeps its
+    /// mark, also when it wrote the same twice. The relay says who wrote each.
+    #[test]
+    fn one_engine_that_is_asked_for_both_tries_is_no_second_opinion() {
+        let play = |first: &str, second: &str, certain: Trusts| {
+            let mut call = settled(certain, yes);
+            answer_by(&mut call, 3_000, FIRST, false, Some(first));
+            assert_eq!(again(&call), [false, true], "{first} {second}");
+            answer_by(&mut call, 3_500, SECOND, true, Some(second));
+            call.until(20_000);
+            assert_eq!(again(&call).len(), 2, "{first} {second}: it was the last try");
+            shown(&call)
+        };
+        assert_eq!(play("one", "two", no), (SECOND.to_string(), false));
+        assert!(play("one", "one", no).1, "the same engine twice");
+        // It says every fact now, and nothing in it looks different: that is seen by code, whoever wrote it.
+        fn only_the_second(_: &str, _: Option<&str>, text: &str, _: &str, _: &str, _: &NameList) -> bool {
+            text == SECOND
+        }
+        assert_eq!(play("one", "one", only_the_second), (SECOND.to_string(), false));
+        // Ear 1's own one did not fit, and this engine is the first model that is asked: it is another one than ear 1.
+        let mut call = settled(no, yes);
+        own(&mut call, 2_900);
+        assert_eq!(again(&call), [true]);
+        answer_by(&mut call, 3_500, SECOND, true, Some("one"));
+        assert_eq!(shown(&call), (SECOND.to_string(), false));
     }
 
     /// Our user wants a word heard again, and the line keeps its words: what was found out about the translation stays true.
