@@ -314,6 +314,34 @@ async fn a_yes_from_real_sound_is_on_the_screen_and_with_the_server_once() {
     assert_eq!(server.saved().len(), 1);
 }
 
+/// The green card is switched off for this person: both said yes, it stands in the deal and is saved, and no card comes. Switched off
+/// while the card is open, only the card goes.
+#[tokio::test]
+async fn without_its_card_what_both_said_yes_to_is_agreed_and_saved_all_the_same() {
+    let off = |n| CallClaims {
+        quiet: Some(json!([9])),
+        ..with_file(n, "p_1", 1)
+    };
+    let (relay, server) = world().await;
+    let mut app = App::with(&relay, CALL, off(1)).await;
+    app.pass(300).await;
+    agree_on(&relay, &mut app, OFFER).await;
+    later(&mut app, 10_000).await;
+    let saved = has_saved(&server, 1).await.remove(0);
+    assert_eq!(topics(&saved["items"]), ["t-website"]);
+    assert_eq!(newest(&app, "check.card"), None);
+    // One more yes, with a card again, and then the switch.
+    app.renew(&with_file(2, "p_1", 1)).await;
+    agree_on(&relay, &mut app, HOSTING).await;
+    let card = newest(&app, "check.card").expect("a card")["card"].clone();
+    assert_eq!(card["check"], 9);
+    app.renew(&off(3)).await;
+    app.pass(300).await;
+    let gone = newest(&app, "check.gone").expect("it goes");
+    assert_eq!((&gone["card_id"], &gone["reason"]), (&card["id"], &json!("expired")));
+    assert_eq!((state(&app).as_str(), points(&app).len()), ("agreed", 2));
+}
+
 #[tokio::test]
 async fn a_yes_that_is_taken_back_at_once_never_reaches_the_server() {
     let (relay, server) = world().await;

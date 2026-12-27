@@ -45,6 +45,8 @@ pub struct Checks {
     /// How many topics came up in this call. It goes on when another file is open, so an id never means two things.
     topics: u32,
     counts: Counts,
+    /// The checks that are switched off, by the numbers of their cards.
+    off: Vec<u8>,
 }
 
 /// What a line needs next.
@@ -159,6 +161,15 @@ impl Checks {
         let mut checks = Self::default();
         checks.days.shows_days_off = true;
         checks
+    }
+
+    /// Only these checks are switched off from now on, by the numbers of their cards. They give no card, and what they have shown
+    /// is taken back, so its sentence goes too. All that the lines say for the deal goes on. A number that is no check changes nothing.
+    pub fn switch_off(&mut self, off: &[u8]) -> Vec<Out> {
+        self.off = off.to_vec();
+        let mut out = Vec::new();
+        self.close(Reason::FactChanged, None, |open| off.contains(&open.finding.what.check()), &mut out);
+        self.one_for_a_number(out)
     }
 
     // ---- the call and its file
@@ -702,6 +713,9 @@ impl Checks {
     /// Gives out one card of the line. `by_a_rule`: without a rule of our user it would not come, so its id has a number of its own,
     /// and it is in no count.
     fn give(&mut self, at: usize, finding: Finding, by_a_rule: bool, out: &mut Vec<Out>) {
+        if self.off.contains(&finding.what.check()) {
+            return;
+        }
         let seen = &self.known.lines[at];
         let line_id = seen.line.id.clone();
         if self.cards.iter().any(|open| open.line_id == line_id && open.finding == finding) {

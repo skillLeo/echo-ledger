@@ -260,6 +260,8 @@ pub(crate) struct CallChecks {
     money: Money,
     /// The ticket allows them.
     allowed: bool,
+    /// The checks that are switched off for this person.
+    off: Vec<u8>,
     /// The last ticket is over, and there is no new one: nothing goes to the model.
     no_ticket: bool,
     /// The ticket allows sentences.
@@ -380,6 +382,7 @@ impl CallChecks {
             door,
             money,
             allowed: false,
+            off: Vec::new(),
             no_ticket: false,
             may_write: false,
             told_can_write: true,
@@ -456,6 +459,17 @@ impl CallChecks {
         self.tell_state(Reason::FileChanged);
     }
 
+    /// The checks that are switched off for this person, by the numbers of their cards, as the newest ticket names them. They show no
+    /// card and no sentence for one, and what they have shown is taken back.
+    pub fn switch_off(&mut self, off: Vec<u8>) {
+        if self.off == off {
+            return;
+        }
+        let out = self.checks.switch_off(&off);
+        self.off = off;
+        self.take(out);
+    }
+
     /// What the newest ticket says: the server learned something for this file at that moment (`pack_v`), for example from
     /// papers that it read during the call. A pack from before it is asked for again, once for each ticket. The first pack is
     /// on its way anyway.
@@ -467,6 +481,8 @@ impl CallChecks {
 
     fn know_nothing(&mut self) {
         self.checks = self.kit.checks();
+        // Nothing is shown yet, so nothing goes.
+        self.checks.switch_off(&self.off);
         (self.looks, self.sayings, self.reply_to, self.replied, self.small_talk, self.no_day) = (None, None, None, None, None, None);
         self.facts = Facts::new();
         self.asked.clear();

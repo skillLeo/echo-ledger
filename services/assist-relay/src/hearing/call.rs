@@ -56,6 +56,8 @@ const NO_MORE_TRIES: &str =
     "Listening again is used up for this call. Captions and checks continue.";
 /// How often a call looks at its clock: old sound, pings, the server's switch.
 const TICK: Duration = Duration::from_secs(1);
+/// The number of the green card, "Both said yes".
+const BOTH_YES: u8 = 9;
 /// Why a call ends when the relay does, and how long that waits for an agreement to be saved.
 const RESTART: &str = "service_restart";
 const SAVED_WITHIN: Duration = Duration::from_secs(3);
@@ -626,6 +628,9 @@ impl Call {
             }
             self.file_changed();
         }
+        let off = self.claims.checks_off();
+        self.agreed.without_card(off.contains(&BOTH_YES));
+        self.checks.switch_off(off);
         self.checks.allow(self.claims.allows(Right::Checks));
         if !self.claims.allows(Right::Checks) && self.close_names() {
             // The app hears that they are gone.
