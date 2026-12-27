@@ -217,6 +217,8 @@ SMALL = {"en": "one first|two second|three third|four fourth|five fifth|six sixt
 def small(text: str, lang: str) -> set[int]:
     """The numbers from 1 to 12 that stand in a text as words."""
     there = set(re.findall(r"[^\W\d_]+", text.lower()))
+    if lang == "ar":                                # "and three", "with the third": Arabic writes them in one word
+        there |= {re.sub(r"^[وف]?[بلك]?(?:ال)?", "", w) for w in there} | {re.sub(r"^[وف]?[بلك]?", "", w) for w in there}
     return {n for n, forms in enumerate(SMALL.get(lang, "").split("|"), 1) if there & set(forms.split())}
 
 

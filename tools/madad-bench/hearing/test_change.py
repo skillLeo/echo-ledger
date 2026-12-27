@@ -151,6 +151,8 @@ class Change(unittest.TestCase):
         self.assertEqual(change.small("Two of the first six ships", "en"), {1, 2, 6})
         self.assertEqual(change.small("مردوں میں گیارہواں مقام، اور دو بچے", "ur"), {2, 11})
         self.assertEqual(change.small("في المركز الثالث", "ar"), {3})
+        self.assertEqual(change.small("وثلاثة أيام وبالثانية", "ar"), {2, 3})
+        self.assertEqual(change.small("والولد في البيت", "ar"), set())
         self.assertEqual(change.small("everyone in 1908", "en"), set())
 
     def test_a_whole_run_and_its_table(self):
