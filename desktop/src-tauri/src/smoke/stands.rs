@@ -182,11 +182,14 @@ pub fn made_up_recording() -> Option<Recorded> {
 
 /// What the page says of itself, as text: an object would come in another shape on each system. The lines scroll in a list of
 /// their own, above the strip and the bottom bar: `cut` are those that stand partly outside its left or right edge, `newest`
-/// whether the end of the newest line of every list stands in it. verdict.test.mjs tries it.
+/// whether the end of the newest line of every list stands in it. `times` are where every line it was told of begins and ends
+/// in the recording, and `at` how old the call was at the newest message ([`HEARS`]): whatever view stands in the window, a
+/// time there is one of these. verdict.test.mjs tries it.
 const PAGE: &str = r#"JSON.stringify((() => {
   const lines = [...document.querySelectorAll(".mdw-line")].map((line) => ({ box: line.closest(".mdb-box"), at: line.getBoundingClientRect() }));
   const lasts = [...new Set(lines.map(({ box }) => box))].map((box) => [box?.getBoundingClientRect(), lines.findLast((line) => line.box === box).at]);
   return {
+    times: Object.values(window.smokeHeard?.times ?? {}).sort((a, b) => a[0] - b[0]), at: window.smokeHeard?.at ?? null,
     lines: lines.length, lang: document.documentElement.lang, wide: innerWidth, high: innerHeight, dots: devicePixelRatio,
     beyond: document.documentElement.scrollWidth > innerWidth,
     cut: lines.filter(({ box, at }) => {
@@ -198,16 +201,23 @@ const PAGE: &str = r#"JSON.stringify((() => {
 })())"#;
 
 /// Runs in the pages of the call window's test before any script of theirs: keeps what the core tells them, on its way to
-/// the page's own ear. Messages of the call are counted. News is kept with its time and its yes or no, and so is what the
+/// the page's own ear. Messages of the call are counted, and of a line its place in the recording is kept. News is kept with its time and its yes or no, and so is what the
 /// page writes to the console as a mistake: fixed sentences (`lib/callErrors.ts`).
 const HEARS: &str = r#"(() => {
-  const heard = window.smokeHeard = { messages: 0, newest: null, news: [], mistakes: [] };
+  const heard = window.smokeHeard = { messages: 0, newest: null, news: [], mistakes: [], times: {}, at: null };
   const { callbacks } = window.__TAURI_INTERNALS__ ?? {};
   if (!callbacks) return;
   const keep = (list, one) => { if (list.length < 40) list.push(one); };
   const set = callbacks.set.bind(callbacks);
   callbacks.set = (id, run) => set(id, (data) => {
-    if (Number.isInteger(data?.index)) { heard.messages++; heard.newest = data.message?.seq ?? heard.newest; }
+    if (Number.isInteger(data?.index)) {
+      heard.messages++;
+      heard.newest = data.message?.seq ?? heard.newest;
+      heard.at = data.message?.at_ms ?? heard.at;
+      const told = data.message?.data ?? {};
+      // A page that comes late gets the lines before it all at once, the newest first.
+      for (const line of [told.line, ...(told.lines ?? [])]) if (line) heard.times[line.id] = [line.start_ms, line.end_ms ?? null];
+    }
     else if (typeof data?.event === "string" && data.event !== "call:ask") keep(heard.news, [Math.round(performance.now()), data.event, typeof data.payload === "boolean" ? data.payload : null]);
     return run(data);
   });
