@@ -518,19 +518,21 @@ final class ScopeGate
         $line = $words->line;
 
         return $line->once("unsaid {$words->to}", static function () use ($line, $words): bool {
-            $begins = null;
+            $ends = Words::spans('un_behind', $line->text, $line->lang());
             foreach (Sentences::parts($line->text) as [$from, $to]) {
                 if ($from < $words->to) {
                     continue;
                 }
-                $begins ??= $from;
                 if (Sentences::isAsked($line->text, $to)) {
                     return false;
                 }
-                if (self::isUnsaid(new Line(ref: '', text: mb_substr($line->text, $begins, $to - $begins, 'UTF-8'), language: $line->lang()))) {
+                // Each part for itself, and only one with a "not" is read anew: a line can go on with a thousand times "um".
+                $text = mb_substr($line->text, $from, $to - $from, 'UTF-8');
+                $isNot = Nearby::nots(new Span($line, $from, $to)) !== [] || array_any($ends, static fn (array $end): bool => $end[0] >= $from && $end[1] <= $to);
+                if ($isNot && self::isUnsaid(new Line(ref: '', text: $text, language: $line->lang()))) {
                     return true;
                 }
-                if (! Nearby::isOnly(['filler', 'with_yes', 'take_back', 'thanks'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $line->lang())) {
+                if (! Nearby::isOnly(['filler', 'with_yes', 'take_back', 'thanks'], $text, $line->lang())) {
                     return false;
                 }
             }

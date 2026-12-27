@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Orders;
+use App\Services\Madad\Facts\Refusal;
 use App\Services\Madad\Facts\ScopeGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Value;
@@ -47,4 +48,24 @@ it('reads a line that names its thing two hundred times without looking through 
     'in Urdu' => ['ویب سائٹ مفت ہے۔ ', 'ڈلیوری کی بات بھی نہیں ہوئی تھی۔ ', ['ویب سائٹ', 'ڈلیوری'], 'ur'],
     'in Arabic' => ['الموقع مجاني. ', 'التوصيل ما تكلمنا عنه أمس. ', ['الموقع', 'التوصيل'], 'ar'],
     'in English' => ['The website is free. ', 'We did not talk about delivery last week. ', ['website', 'delivery'], 'en'],
+]);
+
+it('reads a line that goes on with small words up to its end, and still hears the "not" behind them', function (string $said, string $small, string $not, string $name, string $lang) {
+    $times = intdiv(7900 - mb_strlen($said.$not), mb_strlen($small));
+    $find = static function (string $text) use ($said, $name, $lang): Value|Refusal {
+        $line = new Line(ref: 'L1', text: $text, side: 'them', language: $lang);
+
+        return ScopeGate::find(new Span($line, 0, mb_strlen(rtrim($said, ' .۔'))), [$name]);
+    };
+    $processor = static fn (): float => ($used = getrusage())['ru_utime.tv_sec'] + $used['ru_utime.tv_usec'] / 1e6;
+    $start = $processor();
+    $free = $find($said.str_repeat($small, $times));
+    $taken = $find($said.str_repeat($small, $times).$not);
+
+    // Half of such a line took 24 seconds in Urdu when the text grew with each word.
+    expect($processor() - $start)->toBeLessThan(5.0)->and($free)->toBeInstanceOf(Value::class)->and($taken)->toBeInstanceOf(Refusal::class);
+})->with([
+    'in Urdu' => ['ڈلیوری مفت ہے۔ ', 'جی۔ ', 'نہیں ہے۔', 'ڈلیوری', 'ur'],
+    'in Arabic' => ['التوصيل مجاني. ', 'يعني. ', 'مو مجاني.', 'التوصيل', 'ar'],
+    'in English' => ['The delivery is free. ', 'um. ', "it's not.", 'delivery', 'en'],
 ]);
