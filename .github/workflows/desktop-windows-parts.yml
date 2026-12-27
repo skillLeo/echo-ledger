@@ -12,7 +12,7 @@ name: Desktop (Windows, tests in parts)
 
 on:
   push:
-    branches: ['ci/parts-*']
+    branches: ['ci/parts-*', 'madad/MX-46']
   workflow_dispatch:
     inputs:
       arm64:
