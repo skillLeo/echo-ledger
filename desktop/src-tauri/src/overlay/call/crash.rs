@@ -17,9 +17,12 @@ pub const ASK_EVERY: Duration = Duration::from_millis(250);
 pub const HUNG_AFTER: Duration = Duration::from_secs(4);
 /// Nobody looked for this long: the computer slept or this task was held up, and that time is not the page's.
 pub const HELD_UP: Duration = Duration::from_secs(1);
-/// A page that has not drawn this long after it was loaded counts as failed too. A first web view start on a busy Intel
-/// Mac took 17 s (`overlay::SMOKE_INTEL_SHOW_FALLBACK`), so a slow start is never taken for a dead page.
-pub const LOAD_WITHIN: Duration = Duration::from_secs(20);
+/// A page that has not drawn this long after it was loaded is loaded once more. A first web view start on a busy Intel Mac
+/// took 17 s (`overlay::SMOKE_INTEL_SHOW_FALLBACK`), and a page on a Windows Server with every processor busy more than 30 s:
+/// loading it again throws away what is nearly there, so a slow start is never taken for a dead page.
+pub const LOAD_WITHIN: Duration = Duration::from_secs(45);
+/// The second time has only this long, and then the small bar stays: nobody looks at nothing for more than a minute.
+pub const LOAD_AGAIN_WITHIN: Duration = Duration::from_secs(15);
 /// This many failures within [`COUNTED_FOR`] and the page is given up.
 pub const FAILURES: usize = 3;
 pub const COUNTED_FOR: Duration = Duration::from_secs(60);
@@ -35,7 +38,7 @@ pub enum Step {
     Load,
     /// Nothing is left that could load it: both windows are built anew.
     Build,
-    /// It failed too often: only the small bar from now on, until the person opens the window again.
+    /// It failed too often, or never drew: only the small bar from now on, until the person opens the window again.
     GiveUp,
 }
 
@@ -96,23 +99,29 @@ pub struct Watch {
     /// The last look at it ([`Watch::tick`]).
     looked: Instant,
     failures: VecDeque<Instant>,
+    /// It was too slow once already, and this is its second load.
+    again: bool,
+    /// We noticed that the page is lost, and the system has not said so yet. Its word is late when the computer is busy.
+    untold: bool,
 }
 
 impl Watch {
     /// A page that starts to load now, with no failure behind it.
     pub fn new(now: Instant) -> Self {
-        Self { page: Page::Loading(now), looked: now, failures: VecDeque::new() }
+        Self { page: Page::Loading(now), looked: now, failures: VecDeque::new(), again: false, untold: false }
     }
 
     /// Its window is built anew: the page starts to load now, and what failed before still counts.
     pub fn built_again(&mut self, now: Instant) {
         (self.page, self.looked) = (Page::Loading(now), now);
+        (self.again, self.untold) = (false, false);
     }
 
     /// The page has drawn (`window_ready`).
     pub fn drawn(&mut self) {
         if self.page != Page::Unwatched {
             self.page = Page::Drawn(None);
+            (self.again, self.untold) = (false, false);
         }
     }
 
@@ -140,13 +149,24 @@ impl Watch {
                 self.page = Page::Loading(since.max(now.checked_sub(HELD_UP).unwrap_or(now)));
                 Step::Wait
             }
-            Page::Loading(since) if now.saturating_duration_since(since) >= LOAD_WITHIN => self.failed(now),
+            Page::Loading(since) if self.again && now.saturating_duration_since(since) >= LOAD_AGAIN_WITHIN => {
+                self.page = Page::Unwatched;
+                Step::GiveUp
+            }
+            Page::Loading(since) if !self.again && now.saturating_duration_since(since) >= LOAD_WITHIN => {
+                (self.page, self.again) = (Page::Loading(now), true);
+                Step::Load
+            }
             Page::Loading(_) => Step::Wait,
             Page::Drawn(_) if !seen => {
                 self.page = Page::Drawn(None);
                 Step::Wait
             }
-            Page::Drawn(Some(asked)) if !slept && now.saturating_duration_since(asked) >= HUNG_AFTER => self.failed(now),
+            Page::Drawn(Some(asked)) if !slept && now.saturating_duration_since(asked) >= HUNG_AFTER => {
+                let step = self.failed(now);
+                self.untold = step == Step::Load;
+                step
+            }
             Page::Drawn(asked) => {
                 self.page = Page::Drawn(Some(asked.filter(|_| !slept).unwrap_or(now)));
                 Step::Ask
@@ -167,6 +187,11 @@ impl Watch {
     pub fn told(&mut self, now: Instant, fault: Fault) -> Step {
         match (fault, self.page) {
             (Fault::Hangs, Page::Loading(_)) => Step::Wait,
+            // The death that we noticed ourselves. What was loaded since then went with the old process.
+            (Fault::PageGone, Page::Loading(_)) if self.untold => {
+                (self.page, self.again, self.untold) = (Page::Loading(now), false, false);
+                Step::Load
+            }
             (Fault::AllGone, _) => match self.died(now, false) {
                 Step::Load => Step::Build,
                 step => step,
@@ -186,7 +211,7 @@ impl Watch {
             self.page = Page::Unwatched;
             return Step::GiveUp;
         }
-        self.page = Page::Loading(now);
+        (self.page, self.again, self.untold) = (Page::Loading(now), false, false);
         Step::Load
     }
 }
@@ -328,8 +353,49 @@ mod tests {
         let t = Instant::now();
         let mut watch = Watch::new(t);
         assert_eq!(look(&mut watch, t, ms(17_000), true, false), None, "17 s was seen on a busy Intel Mac");
-        let (step, after) = look(&mut watch, t + ms(17_250), ms(10_000), true, false).unwrap();
+        let (step, after) = look(&mut watch, t + ms(17_250), LOAD_WITHIN, true, false).unwrap();
         assert_eq!((step, ms(17_250) + after), (Step::Load, LOAD_WITHIN));
+    }
+
+    #[test]
+    fn one_death_counts_once_when_the_system_tells_of_it_only_after_we_noticed() {
+        // Windows with every processor busy (27 December 2026): no answer for 4 s, and up to 16 s later the word that the process had
+        // ended. The page loaded in between had gone with the old process.
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        assert_eq!(look(&mut watch, t, ms(10_000), true, false), Some((Step::Load, HUNG_AFTER)));
+        assert_eq!(watch.told(t + ms(20_000), Fault::PageGone), Step::Load, "loaded once more, and not counted");
+        // From then on it has its whole time.
+        assert_eq!(look(&mut watch, t + ms(20_250), ms(40_000), true, false), None);
+        // The next one while it loads is a death of its own, and so is one of a page that had drawn.
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        assert_eq!(look(&mut watch, t, ms(10_000), true, false), Some((Step::Load, HUNG_AFTER)));
+        assert_eq!(watch.told(t + ms(12_000), Fault::PageGone), Step::Load);
+        assert_eq!(watch.told(t + ms(13_000), Fault::PageGone), Step::Load, "the second");
+        watch.drawn();
+        assert_eq!(watch.told(t + ms(14_000), Fault::PageGone), Step::GiveUp, "the third");
+    }
+
+    #[test]
+    fn a_page_that_is_only_slow_is_no_dead_one_and_nobody_waits_longer_than_a_minute_for_it() {
+        let t = Instant::now();
+        let mut watch = Watch::new(t);
+        watch.drawn();
+        assert_eq!(watch.told(t, Fault::PageGone), Step::Load);
+        // More than 30 s were seen on a Server 2022 with every processor busy: loading it again would begin at nothing.
+        assert_eq!(look(&mut watch, t + ASK_EVERY, ms(44_000), true, false), None);
+        let (step, after) = look(&mut watch, t + ms(44_500), ms(10_000), true, false).unwrap();
+        assert_eq!((step, ms(44_500) + after), (Step::Load, ms(45_000)), "then once more");
+        let mut never = watch.clone();
+        let (step, after) = look(&mut never, t + ms(45_250), ms(60_000), true, false).unwrap();
+        assert_eq!((step, ms(45_250) + after), (Step::GiveUp, ms(60_000)), "the small bar, a minute after it was gone");
+        // It drew in the end: only its one death counts.
+        watch.drawn();
+        assert_eq!(watch.told(t + ms(50_000), Fault::PageGone), Step::Load, "the second");
+        watch.drawn();
+        assert_eq!(watch.told(t + ms(55_000), Fault::PageGone), Step::GiveUp, "the third");
     }
 
     #[test]
