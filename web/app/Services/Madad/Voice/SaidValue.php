@@ -45,6 +45,18 @@ final class SaidValue
     /** Not said for this line: it stands outside of its words, and nobody claims it. */
     public bool $isBeside = false;
 
+    /** @var array{0: list<string>, 1: list<string>} what each of the two heard, alone */
+    public array $each = [[], []];
+
+    /** @var array{0: bool, 1: bool} whether each of them heard it in the words of the line */
+    public array $isInside = [false, false];
+
+    /** @var array{0: bool, 1: bool} whether each of them heard something of this kind there that nobody can read: "in February" */
+    public array $isUnread = [false, false];
+
+    /** What stands there is one of the readings. */
+    public bool $canBeNow = false;
+
     private function __construct() {}
 
     /**
@@ -82,23 +94,25 @@ final class SaidValue
                 'time' => self::times($line, $at, $beside, $old),
             };
         }
-        [[$first, $isInside, $isClear], [$second, , $isClearToo]] = $both;
+        [[$first, $isInside, $isClear], [$second, $isInsideToo, $isClearToo]] = $both;
+        $value->isUnread = [$first === [] && $isInside && $part === 'date', $second === [] && $isInsideToo && $part === 'date'];
         if ($first === []) {
             $value->onlySecond = $second;
 
             return $value;
         }
         $value->isBeside = ! $isInside;
+        $value->isInside = [$isInside, $isInsideToo];
+        if ($part === 'money' && $old !== '') {
+            [$first, $second] = [self::withThousand($first, (float) $old), self::withThousand($second, (float) $old)];
+        }
+        $value->each = [$first, $second];
         $value->readings = array_values(array_unique([...$first, ...$second]));
+        $value->canBeNow = in_array($old, $value->readings, true);
         $value->isSure = $isClear && $isClearToo && $isInside && count($value->readings) === 1 && ! array_any(self::factsAt($ears->line, $places, self::kinds($part)),
             static fn (Fact $fact): bool => $ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end)) !== []);
         if ($part === 'money' && $old !== '' && (float) $old > 0 && ! self::isNear((float) $value->readings[0], (float) $old, self::LEAP)) {
             $value->isSure = false;
-            $long = (float) $value->readings[0] * 1000;
-            if ((float) $value->readings[0] < 1000 && self::isNear($long, (float) $old)) {
-                // "Four and a half": the thousand was left out.
-                $value->readings = array_values(array_unique([(string) (int) round($long), ...$value->readings]));
-            }
         }
         if (! $value->isBeside && $value->readings === [$old]) {
             [$value->isNow, $value->readings] = [true, []];
@@ -139,7 +153,7 @@ final class SaidValue
             }
         }
 
-        return [self::meant($each, $old), true, $isClear];
+        return [array_values(array_unique(array_merge([], ...$each))), true, $isClear];
     }
 
     /**
@@ -173,7 +187,7 @@ final class SaidValue
 
         $each = array_values(array_filter([...$each, ...array_map($read, $beside)]));
 
-        return [self::meant($each, $old), $isInside, $isClear];
+        return [array_values(array_unique(array_merge([], ...$each))), $isInside, $isClear];
     }
 
     /**
@@ -191,21 +205,20 @@ final class SaidValue
             $isClear = $isClear && $isOne && $fact->also === [];
         }
 
-        return [self::meant($each, $old), true, $isClear];
+        return [array_values(array_unique(array_merge([], ...$each))), true, $isClear];
     }
 
     /**
-     * What one of them heard, without what stands there now if another one was said too: "40%, not 50". A word that can mean two
-     * things keeps both, also when one of them is what stands there.
+     * "Four and a half" for a price of 5,000: the thousand was left out.
      *
-     * @param  list<list<string>>  $each  the readings of each thing that was said
+     * @param  list<string>  $readings
      * @return list<string>
      */
-    private static function meant(array $each, string $old): array
+    private static function withThousand(array $readings, float $old): array
     {
-        $new = array_filter($each, static fn (array $one): bool => $one !== [$old]);
+        $long = (float) ($readings[0] ?? 0) * 1000;
 
-        return array_values(array_unique(array_merge([], ...array_values($new === [] ? $each : $new))));
+        return $long > 0 && $long < 1000 * 1000 && self::isNear($long, $old) && ! self::isNear($long / 1000, $old, self::LEAP) ? array_values(array_unique([(string) (int) round($long), ...$readings])) : $readings;
     }
 
     /**

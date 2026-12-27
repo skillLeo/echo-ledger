@@ -34,6 +34,9 @@ final class PlainWords
     /** @var list<string> from the first to the last word that is not known, as the first one heard it and as the second did */
     public array $odd = [];
 
+    /** The sentence of the second one, when it has a word that is not known and that the first did not hear; else empty. */
+    public string $second = '';
+
     /**
      * @param  Span  $here  the words that were said for the line
      * @param  list<array{0: Span, 1: list<string>}>  $values  places whose numbers and days are read, and the kinds of facts that their lines take: those of every wish in this sentence
@@ -53,7 +56,8 @@ final class PlainWords
         $oddToo = $beside === null ? [] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
         // Beside words of the first only when the second heard another one.
         $keys = array_map(self::bare(...), array_column($odd, 'key'));
-        $oddToo = array_any($oddToo, static fn (array $word): bool => ! in_array(self::bare($word['key']), $keys, true)) ? $oddToo : [];
+        $this->second = array_any($oddToo, static fn (array $word): bool => ! in_array(self::bare($word['key']), $keys, true)) ? (string) $beside?->text() : '';
+        $oddToo = $this->second === '' ? [] : $oddToo;
         foreach (array_filter([[$sentence, $odd], [$beside, $oddToo]], static fn (array $one): bool => $one[1] !== []) as [$in, $words]) {
             // One word alone ("if", "not") says nothing without its sentence, and neither do words that only the second one heard.
             $this->odd[] = count($words) === 1 || $in === $beside ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();
