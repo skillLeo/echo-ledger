@@ -180,7 +180,8 @@ impl Counts {
                 self.clear_from_ns.store(ts_ns, Ordering::Relaxed);
             }
             self.clear_to_ns.store(to_ns, Ordering::Relaxed);
-            (self.held_from.store(0, Ordering::Relaxed), self.held_to.store(0, Ordering::Relaxed));
+            self.held_from.store(0, Ordering::Relaxed);
+            self.held_to.store(0, Ordering::Relaxed);
         }
         self.piece((is_loud && !is_clear).then_some((stretch_to - stretch, stretch_to)), other.len(), ts_ns, to_ns);
         self.row.store(row, Ordering::Relaxed);
