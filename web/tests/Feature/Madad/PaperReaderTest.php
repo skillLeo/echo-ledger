@@ -509,7 +509,7 @@ it('says that a text with such a line is too large, and asks nobody', function (
     expect(readPaper($this->w, $paper, paperReader($this->model)))->toBe('large')->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'large'])->and($this->model->asked)->toBe([]);
 });
 
-it('is never sure of a price in a row with columns, because its head can say more than anybody understands', function (string $text, string $ref, string $quote, array $value, string $state = 'waiting', string $kind = 'price') {
+it('is sure of a price only in a sentence, because the head of a column can say more than anybody understands', function (string $text, string $ref, string $quote, array $value, string $state = 'waiting', string $kind = 'price') {
     $paper = paperOf($this->w, $text, 'text/plain');
     $this->model->says = static fn (): array => [new Claim($ref, $quote, $kind, 'offered', topic: 'Logo')];
 
@@ -528,9 +528,49 @@ it('is never sure of a price in a row with columns, because its head can say mor
     'about so much' => ["Service\tEstimated price\nCare\t900 SAR\nLogo\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
     'in Arabic' => ["الخدمة\tالسعر للكلمة\nالعناية\t900 ريال\nLogo\t5 ريال", 'L3', '5 ريال', ['value' => 5]],
     'in Urdu' => ["کام\tقیمت فی شخص\nدیکھ بھال\t900 روپے\nLogo\t5 روپے", 'L3', '5 روپے', ['value' => 5]],
+    'the name of the row is empty' => ["Service\tPrice per word\nLogo\t900 SAR\n\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'it is empty, under a head with a number' => ["Service\tPrice per m2\nLogo\t900 SAR\n\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'a line of its own under its name' => ["Our offer for the shop\nLogo\n5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'a pipe with no space beside it' => ["Service|Price per m2\nCare|900 SAR\nLogo|5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'columns of spaces that do not break' => ["Service\u{00A0}\u{00A0}Price per m2\nCare\u{00A0}\u{00A0}900 SAR\nLogo\u{00A0}\u{00A0}5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'a comma' => ["Our offer for the shop\nLogo, 5 SAR", 'L2', '5 SAR', ['value' => 5]],
+    'a dash' => ["Our offer for the shop\nLogo for the door - 5 SAR", 'L2', '5 SAR', ['value' => 5]],
+    'a slash' => ["Our offer for the shop\nLogo for the door / 5 SAR", 'L2', '5 SAR', ['value' => 5]],
+    'a colon' => ["Our offer for the shop\nLogo for the door: 5 SAR", 'L2', '5 SAR', ['value' => 5]],
+    'dots' => ["Our offer for the shop\nLogo for the door ..... 5 SAR", 'L2', '5 SAR', ['value' => 5]],
+    'two words' => ["Our offer for the shop\nLogo design 5 SAR", 'L2', '5 SAR', ['value' => 5]],
+    'a payment' => ["Step\tPart of the full price\nDeposit\t900 SAR", 'L2', '900 SAR', ['value' => 900], 'waiting', 'payment'],
     'the head says only that it is a price' => ["Service\tPrice\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000]],
     'a sentence says all of it' => ["Our offer\nThe logo care is 2,000 SAR per month.", 'L2', 'The logo care is 2,000 SAR per month', ['value' => 2000, 'per' => 'month'], 'ok'],
 ]);
+
+it('is not sure of a rule either that is a row of a table with a sum of money in it', function () {
+    $paper = paperOf($this->w, "Service\tPrice per m2\nLogo\t5 SAR", 'text/plain');
+    $this->model->says = static fn (): array => [new Claim('L2', 'Logo | 5 SAR', 'condition', 'offered', topic: 'Logo')];
+
+    readPaper($this->w, $paper, paperReader($this->model));
+
+    expect(ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->sole()->only(['kind', 'proof_state']))->toBe(['kind' => 'condition', 'proof_state' => 'waiting']);
+});
+
+it('is not sure of a price that stands alone in its row of a sheet or of a Word table', function (Closure $bytes, string $mime, string $ref) {
+    $paper = paperOf($this->w, $bytes(), $mime);
+    $this->model->says = static fn (): array => [new Claim($ref, '5 SAR', 'price', 'offered', topic: 'Logo')];
+
+    readPaper($this->w, $paper, paperReader($this->model));
+
+    $fact = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->sole();
+    expect($fact->proof_state)->toBe('waiting')->and($fact->value)->toMatchArray(['kind' => 'amount', 'value' => 5, 'unit' => 'SAR']);
+})->with(function () {
+    $cell = static fn (string $at, string $text): string => "<c r=\"{$at}\" t=\"inlineStr\"><is><t>{$text}</t></is></c>";
+    $sheet = static fn (string $head): string => workbookFile(pricesSheet('<row r="1">'.$cell('A1', 'Service').$cell('B1', $head).'</row><row r="2">'.$cell('A2', 'Logo').$cell('B2', '900 SAR').'</row><row r="3">'.$cell('B3', '5 SAR').'</row>'));
+
+    return [
+        'Excel' => [fn (): string => $sheet('Price per word'), PAPER_SHEET, 'Prices!B3'],
+        'Excel, under a head with a number' => [fn (): string => $sheet('Price per m2'), PAPER_SHEET, 'Prices!B3'],
+        'Word' => [fn (): string => wordFile(wordTable([['Service', 'Price per word'], ['Logo', '900 SAR'], ['', '5 SAR']])), PAPER_WORD, 'L3'],
+    ];
+});
 
 it('lets the person look at every quantity of a paper and at all that is included or not, because what they belong to can stand somewhere else', function () {
     $paper = paperOf($this->w, "Offer for one month\nCleaning: 4 visits.\nThe website is 5,000 riyals.\nHosting is not included.", 'text/plain');

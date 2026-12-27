@@ -24,6 +24,7 @@ use App\Services\Madad\Facts\Gates;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Passed;
 use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
@@ -71,6 +72,9 @@ final class PaperReader
      * was read right does not say of what it is. Nor does "not included" say of what: it stands over a list, or behind the last of three things.
      */
     private const TO_LOOK_AT = ['quantity', 'scope'];
+
+    /** So many words beside a sum of money make a sentence: "The website is 5,000 riyals". */
+    private const SENTENCE = 3;
 
     /** Seconds after which nobody waits for a second reading of its pages any more: then their words are for the person to look at, and the paper is read all the same. */
     private const FOR_AGAIN = 100;
@@ -206,7 +210,7 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::isInColumns($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::isInRow($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
                 first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
@@ -358,13 +362,23 @@ final class PaperReader
     }
 
     /**
-     * Whether a price or a payment stands in a row with columns. What it is for, and for how much of it, can stand in the head of its column:
-     * "Price per word", "Estimated price", "Price per m2". Nobody can know all such heads, or see for certain which one a row belongs to, so the
-     * person looks at each of them. Columns are cells (DocumentLines), a gap of two spaces, or a semicolon or a comma with nothing behind it.
+     * Whether a sum of money stands anywhere else than in a sentence. What a row of a table is for, and for how much of it, can stand in the head
+     * of its column ("Price per word", "Estimated price", "Price per m2") or in a line over it, and nobody can know all such heads. So the person
+     * looks at each sum, whatever kind of fact it is, that has cells, a gap, a colon, a dash, dots or a comma in its line, or fewer than three words.
      */
-    private static function isInColumns(Found $found): bool
+    private static function isInRow(Found $found): bool
     {
-        return in_array($found->kind, ['price', 'payment'], true) && preg_match('/ \| |\t| {2,}|;|(?<!\p{Nd}),(?=\S)|,(?=\S)(?!\p{Nd}{3})/u', $found->quote->line->text) === 1;
+        $text = $found->quote->line->text;
+        $sums = array_filter($found->quote->line->facts(), static fn (Fact $fact): bool => $fact->kind === 'amount' && $found->quote->touches($fact->start, $fact->end));
+        if ($sums === [] && ! in_array($found->kind, ['price', 'payment'], true)) {
+            return false;
+        }
+        $words = $text;
+        foreach ($sums as $sum) {
+            $words = mb_substr($words, 0, $sum->start).str_repeat('0', $sum->end - $sum->start).mb_substr($words, $sum->end);
+        }
+
+        return preg_match('/[|;\t…]|\h{2,}|\.{2,}|\h[-–—\/]|[-–—\/]\h|(?<!\p{Nd})[:,،\/]|[:,،\/](?!\p{Nd})/u', trim($text)) === 1 || preg_match_all('/\p{L}[\p{L}\p{M}]*/u', $words) < self::SENTENCE;
     }
 
     /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */
