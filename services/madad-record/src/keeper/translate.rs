@@ -640,14 +640,12 @@ impl Keeper {
                 }
             }
         }
-        let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
         if let Some(text) = every {
-            (translating.every, translating.is_extra) = (Every::Over, false);
-            self.counts.every_line.taken += 1;
-            // It was held against everything already, so nobody else has to be asked: it counts like a second one.
+            self.take_every(i, &plain, &before.lang);
             self.offer(i, line, &[], &text, Translator::Second);
             return;
         }
+        let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) else { return };
         if !changed && translating.is_held() {
             let stable = at(&before.text, [0, before.stable.unwrap_or(0)]).unwrap_or_default();
             let text = translating.own.clone().filter(|own| own.starts_with(stable)).unwrap_or_else(|| before.text.clone());
@@ -854,6 +852,12 @@ impl Keeper {
         self.every_line && self.relay == Relay::On && !line.echo && !line.shown.text.is_empty() && self.ready(line, to).is_none()
     }
 
+    /// How much of ear 1's live translation is told to be fixed. Nothing while a model translates every line: all of it may still be
+    /// exchanged. What a reader was told before the switch came on stays.
+    pub(super) fn fixed_of(&self, told: Option<usize>, live: Option<usize>) -> Option<usize> {
+        live.filter(|_| told.is_some() || !(self.every_line && self.relay == Relay::On))
+    }
+
     /// The line for which it was asked with these words, while nothing has come.
     fn asked_every(&self, line_id: &str, made_from: &str) -> Option<usize> {
         let i = *self.by_id.get(line_id)?;
@@ -896,13 +900,17 @@ impl Keeper {
 
     /// Its text while it waits, and whether it may stand there. Alone it has to be right in everything, and beside ear 1's own one nothing in it
     /// may be wrong for sure. When both look right and share only a few words, it is taken: of 600 lines of invented calls that were 12, and
-    /// in none of them ear 1 had the better one (tests/hard_lines.rs has some of them).
+    /// in none of them ear 1 had the better one (tests/hard_lines.rs has some of them). Two amounts can change places, and nobody sees it:
+    /// then a right one of ear 1 stays.
     fn every_worth(&self, i: usize, plain: &Line, to: &str) -> Option<(String, Worth)> {
         let translating = &self.lines[i].work.as_ref()?.translating;
         let Every::Said(text) = &translating.every else { return None };
         let beside = self.compare(plain, text, to, translating.live_for(Translator::Model));
-        let worth = if !self.compare(plain, text, to, None).is_right() {
+        let has_two = has_two_of_a_kind(plain);
+        let worth = if !self.compare(plain, text, to, None).is_right() || (has_two && self.is_own_right(i, plain, to) == Some(true)) {
             Worth::Refuse
+        } else if has_two && translating.own.is_none() {
+            Worth::Wait
         } else if beside.is_right() {
             Worth::Take
         } else if beside.words != Words::Unproven {
@@ -912,6 +920,23 @@ impl Keeper {
             if translating.own.is_some() { Worth::Take } else { Worth::Wait }
         };
         Some((text.clone(), worth))
+    }
+
+    /// Whether ear 1's whole translation is right. `None`: there is none yet.
+    fn is_own_right(&self, i: usize, plain: &Line, to: &str) -> Option<bool> {
+        let own = self.lines[i].work.as_ref()?.translating.own.as_ref()?;
+        Some(self.compare(plain, own, to, None).is_right())
+    }
+
+    /// The model's text takes its place. It was held against everything already, so nobody else has to be asked: it counts like a second
+    /// one, and like after any second one two of a kind keep their mark when ear 1 had a mistake.
+    fn take_every(&mut self, i: usize, plain: &Line, to: &str) {
+        let is_own_wrong = self.is_own_right(i, plain, to) == Some(false);
+        if let Some(translating) = self.lines[i].work.as_mut().map(|work| &mut work.translating) {
+            (translating.every, translating.is_extra) = (Every::Over, false);
+            translating.was_marked |= is_own_wrong;
+        }
+        self.counts.every_line.taken += 1;
     }
 
     fn look_at_every(&mut self, i: usize) {
@@ -925,10 +950,7 @@ impl Keeper {
             }
             // Before the line is settled nothing in it moves.
             Some((text, Worth::Take)) if self.lines[i].phase == Phase::Settled => {
-                if let Some(work) = &mut self.lines[i].work {
-                    (work.translating.every, work.translating.is_extra) = (Every::Over, false);
-                }
-                self.counts.every_line.taken += 1;
+                self.take_every(i, &plain, &to);
                 self.take_translation(i, &text, Translator::Second, plain.shown.text);
             }
             _ => {}

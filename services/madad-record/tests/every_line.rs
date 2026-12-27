@@ -5,7 +5,7 @@
 mod one_line;
 
 use madad_record::way::{Says, Way};
-use one_line::{Call, came_through, cases, is_marked};
+use one_line::{Call, came_through, cases, is_marked, unseen};
 use serde_json::{Value, json};
 
 const LINE: &str = "The price is 4000 riyals and we deliver on Monday.";
@@ -132,6 +132,74 @@ fn an_answer_after_the_line_is_settled_still_comes_in_time() {
     says(&mut call, OVER - 10, LINE, BETTER);
     assert_eq!(call.sent.last().unwrap()["type"], "line.translation");
     only(&mut call, BETTER);
+}
+
+/// Two amounts can change places, and our check cannot see it. So the model's text never pushes away one of ear 1 that is right, and
+/// where ear 1 had a mistake the mark stays, as it does after any second try.
+#[test]
+fn two_amounts_that_may_have_changed_places_never_stand_there_without_a_mark() {
+    let rows = [
+        (
+            ("en", "ar", "The design costs 5000 riyals and the printing costs 3000 dollars."),
+            "التصميم يكلف 5000 ريال والطباعة تكلف 3000 دولار.",
+            "التصميم يكلف 5000 ريال والطباعة تكلف 4000 دولار.",
+            ["التصميم يكلف 3000 دولار والطباعة تكلف 5000 ريال.", "سعر الطباعة 5000 ريال وسعر التصميم 3000 دولار."],
+        ),
+        (
+            ("ur", "en", "ایڈوانس 2,000 درہم اور باقی 900 ڈالر"),
+            "2,000 dirhams in advance and the remaining 900 dollars",
+            "2,000 dirhams in advance and the remaining 800 dollars",
+            ["900 dollars in advance and the remaining 2,000 dirhams", "The remaining 2,000 dirhams, and 900 dollars in advance"],
+        ),
+    ];
+    for ((from, to, line), own, own_wrong, swapped) in rows {
+        for (answer, at) in swapped.into_iter().flat_map(|answer| [(answer, 2_300), (answer, 3_100)]) {
+            for (first, is_right, comes) in [(own, true, 2_000), (own_wrong, false, 2_000), (own, true, 2_200), (own, true, 2_700), (own, true, 3_300)] {
+                let mut call = Call::new(from, to, &[]);
+                call.put(0, "translates", json!({"every_line": true}));
+                call.live(line, Some(first));
+                if comes == 2_000 { call.end_with(line, from, Some(first)) } else { call.end(line, from) }
+                let mut moves = vec![(at, 1), (2_900, 2)];
+                moves.extend((comes > 2_000).then_some((comes, 0)));
+                moves.sort_unstable();
+                for (at, what) in moves {
+                    match what {
+                        0 => call.own(at, first),
+                        1 => says(&mut call, at, line, answer),
+                        _ => call.heard(at, line),
+                    }
+                }
+                call.until(20_000);
+                let what = format!("{answer} at {at} beside {first} at {comes}");
+                assert!(!came_through(&call, answer), "{what}");
+                assert_eq!((stands(&call).1, is_marked(call.now())), (true, !is_right), "{what}");
+                assert!(!is_right || stands(&call).0 == first, "{what}: {}", stands(&call).0);
+            }
+        }
+    }
+}
+
+/// While the line is spoken and while the model is at work its translation is grey from the first word to the last: all of it may still
+/// be another text. Without the switch what ear 1 calls fixed is white, as today.
+#[test]
+fn what_may_still_be_exchanged_is_never_called_fixed() {
+    let play = |is_on: bool| {
+        let mut call = Call::new("en", "ar", &[]);
+        call.put(0, "translates", json!({"every_line": is_on}));
+        call.live(LINE, Some(OWN));
+        call.end_with(LINE, "en", Some(OWN));
+        call.heard(2_900, LINE);
+        says(&mut call, 3_100, LINE, BETTER);
+        let moving = |line: &&Value| line["translation"]["state"] == "moving";
+        let fixed: Vec<bool> = call.sent.iter().map(|message| &message["data"]["line"]).filter(moving).map(|line| line["translation"]["stable"].is_number()).collect();
+        (fixed, stands(&call).0.to_string(), call.now()["shown"]["text"].clone())
+    };
+    let (fixed, text, shown) = play(true);
+    assert!(fixed.len() >= 3 && !fixed.contains(&true), "{fixed:?}");
+    assert_eq!((text.as_str(), &shown), (BETTER, &json!(LINE)));
+    let (fixed, text, _) = play(false);
+    assert!(fixed.contains(&true), "{fixed:?}");
+    assert_eq!(text, OWN);
 }
 
 /// Ear 1's whole translation is often there only after the end of its line. It does not push the model's away.
@@ -484,6 +552,29 @@ fn no_wrong_one_of_the_tables_comes_through() {
     assert!(wrong > 400 && right > 300);
     assert!(through.is_empty(), "{through:?}");
     assert!(taken * 100 >= right * 85, "{taken} of {right}");
+}
+
+/// Those three of which our own check says itself that it cannot see the mistake: beside a right text of ear 1 they never come through.
+#[test]
+fn what_our_check_cannot_see_does_not_push_a_right_one_away() {
+    for (case, right) in unseen(include_str!("../../madad-core/data/translation_cases.json")) {
+        let (row, answer) = (case.of(), case.translation());
+        for at in [2_300, 3_100] {
+            let mut call = Call::new(row.from, row.to, &row.names);
+            call.put(0, "translates", json!({"every_line": true}));
+            call.end_with(row.line, row.from, Some(&right));
+            if at > 2_900 {
+                call.heard(2_900, row.line);
+            }
+            says(&mut call, at, row.line, answer);
+            if at < 2_900 {
+                call.heard(2_900, row.line);
+            }
+            call.until(20_000);
+            assert_eq!((stands(&call), is_marked(call.now())), ((right.as_str(), true), false), "{} at {at}", case.id());
+            assert!(!came_through(&call, answer), "{} at {at}", case.id());
+        }
+    }
 }
 
 /// The relay passes the rights of the ticket on. Only when that is news does the record hear of it.
