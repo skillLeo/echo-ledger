@@ -449,7 +449,7 @@ async fn a_practice_s_speech_token_names_practice_and_its_session_and_its_refusa
     assert_eq!(
         server.requests()[0].json(),
         json!({"use_case": "practice", "session_id": "01JASSISTPRACTICE000000001", "channels": ["me"], "client_id": null, "sample_rate": 16000, "language": "ur", "protocols": ["soniox_rt_header", "soniox_rt"],
-               "reports_all": true})
+               "reports_all": true, "changes_engine": true})
     );
     // Out of Practice time: a stop. The practice ended on the server: parked. Asked once each.
     let refusals = [
@@ -486,7 +486,7 @@ async fn live_caption_tokens_name_the_open_session_when_there_is_one() {
     assert_eq!(
         server.requests()[0].json(),
         json!({"use_case": "live_captions", "session_id": "01JB8QA0M1X2C3V4B5N6M7K8J9", "channels": ["me", "client"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt_header", "soniox_rt"],
-               "reports_all": true})
+               "reports_all": true, "changes_engine": true})
     );
 }
 

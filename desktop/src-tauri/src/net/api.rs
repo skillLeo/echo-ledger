@@ -1187,6 +1187,7 @@ impl ApiClient {
     /// grant Soniox) and, with `fallback`, asking for Soniox (`fallback: "soniox"`) after AssemblyAI refused a start of
     /// this device as busy and its two retries too (the server honours it within 2 minutes of that start, once). `refused`
     /// is the engine that turned this device's last stream away as full: the server gives another one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn stt_token_with(
         &self,
         use_case: &str,

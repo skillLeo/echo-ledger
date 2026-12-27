@@ -1372,6 +1372,7 @@ where
 /// A token from the server for `use_case` and the grants of `channels` (no socket opened yet), Soniox asked for with
 /// `fallback` (CA-A9). A refused token comes back as the server's error (`budget_exceeded` also blocks captions until
 /// the next config read).
+#[allow(clippy::too_many_arguments)]
 async fn grants_for(app: &AppHandle, person: Option<String>, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool, refused: Option<String>) -> AppResult<Granted> {
     let state = app.state::<crate::AppState>();
     // The client and the sign-in it is, together: the grant is that sign-in's account's.

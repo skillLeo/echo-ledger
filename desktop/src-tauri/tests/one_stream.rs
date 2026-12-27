@@ -2223,7 +2223,7 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     let spec = &stt[stt.find("    fn spec(").unwrap()..];
     let spec = &spec[..spec.find("\n    }\n").unwrap()];
     assert!(spec.contains("let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.as_ref().and_then(|h| h.usage.as_ref()));"));
-    assert!(stt.contains("grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await"));
+    assert!(stt.contains("grants_for(&self.app, self.person(), &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback, refused).await"));
     // Only the recording that runs as a call has a person whose names are heard: a practice is none.
     let person = &stt[stt.find("    fn person(&self)").unwrap()..];
     assert!(person[..person.find("\n    }\n").unwrap()].contains("crate::madad::after::person_of(&self.app, recording)"));
