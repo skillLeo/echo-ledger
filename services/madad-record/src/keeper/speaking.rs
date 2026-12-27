@@ -206,7 +206,8 @@ impl Keeper {
     pub(super) fn broken(&mut self, side: Side) {
         let ends = self.ends(false);
         if let Some(speaking) = &mut self.speaking[place_of(side)] {
-            speaking.ends.get_or_insert(ends);
+            // Also one whose words came while the captions came back: this stream says no more of it.
+            speaking.ends.get_or_insert(ends).comes_back = false;
         }
     }
 
@@ -894,6 +895,14 @@ mod tests {
             end(&mut call, 5_600, 2, [1_500, 5_000], "We pay 5,000 riyals.");
             assert_eq!(finished(&call), rows(&[("We pay 5,000 riyals.", 1_500, 5_000)]), "{on}");
         }
+        // So does one whose stream broke too, before the captions were on.
+        let mut call = Call::new();
+        call.put(1_000, "call", json!({"captions": "reconnecting"}));
+        words(&mut call, 2_000, 2, 1_500, "We pay");
+        call.put(2_500, "break", json!({"side": "them"}));
+        call.put(3_000, "call", json!({"captions": "on"}));
+        call.until(8_000);
+        assert_eq!(finished(&call).len(), 1, "{:?}", finished(&call));
         // A line that the break itself cut still ends, also when the captions are on again and nobody speaks.
         let mut call = Call::new();
         words(&mut call, 900, 1, 500, "Good morning");
