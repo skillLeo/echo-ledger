@@ -628,6 +628,12 @@ impl SharedStream {
         })
     }
 
+    /// Whether the end of `recording` has begun ([`Self::end`]): its last words may still be on their way, and until they are
+    /// there it still counts as running.
+    pub fn ended(&self, recording: &str) -> bool {
+        lock(&self.ended_for).as_deref() == Some(recording)
+    }
+
     /// Call Assistant is starting beside the recording: captions refused for the plan meanwhile wait for its answer
     /// ([`AssistGate`]).
     pub fn assist_starting(&self) {

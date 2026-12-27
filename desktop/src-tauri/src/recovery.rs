@@ -369,15 +369,16 @@ fn header_is_wrong(path: &Path) -> bool {
 }
 
 /// Writes a wrong header again, from the length of the file. The sound behind it is not touched, and neither is the time
-/// of the last write: it is the recording's date, and tells whose it is ([`owner_of`]).
+/// of the last write: it is the recording's date, and tells whose it is ([`owner_of`]). A side that heard nothing before the
+/// app was ended has a file of 0 bytes: it gets the header of a silent one, or the other side could not be encoded with it.
 fn mend(path: &Path) -> std::io::Result<()> {
-    if !header_is_wrong(path) {
+    if std::fs::metadata(path)?.len() > 0 && !header_is_wrong(path) {
         return Ok(());
     }
     // Read as well: a file that may not be read is not one with a broken header.
     let mut file = std::fs::File::options().read(true).write(true).open(path)?;
     let written = file.metadata()?.modified()?;
-    let sound = u32::try_from((file.metadata()?.len() - HEADER) / 2 * 2).map_err(std::io::Error::other)?;
+    let sound = u32::try_from(file.metadata()?.len().saturating_sub(HEADER) / 2 * 2).map_err(std::io::Error::other)?;
     let mut header = Vec::with_capacity(HEADER as usize);
     header.extend(b"RIFF".iter().chain(&(sound + HEADER as u32 - 8).to_le_bytes()).chain(b"WAVEfmt ").chain(&16u32.to_le_bytes()));
     header.extend([1u16, 1].iter().flat_map(|n| n.to_le_bytes()));
@@ -392,6 +393,30 @@ fn mend(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A side that heard nothing before the app was ended: its file is made, and has not even a header yet. The other side is the
+    /// recording, also when an earlier start has tried it in vain.
+    #[test]
+    fn a_side_whose_file_is_empty_is_silent_and_the_other_side_comes_back_whole() {
+        for (silent, sounds) in [("mic.wav", "system.wav"), ("system.wav", "mic.wav")] {
+            for tried_before in [false, true] {
+                let data = tempfile::tempdir().unwrap();
+                let dir = recording(data.path(), "rec-1", 8.0);
+                cut_to(&dir.join(silent), 0);
+                let sound = std::fs::read(dir.join(sounds)).unwrap();
+                if tried_before {
+                    std::fs::write(opus_marker(&dir, "recording"), b"").unwrap();
+                }
+                let back = recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
+                assert_eq!(back.recovered.len(), 1, "{silent}, tried before {tried_before}: {back:?}");
+                let waiting = DecisionFiles::in_dir(data.path()).load().items;
+                assert!(waiting.len() == 1 && (7_900..=8_100).contains(&waiting[0].duration_ms), "{silent}, tried before {tried_before}: {:?}", waiting.first().map(|w| w.duration_ms));
+                if let Ok(kept) = std::fs::read(dir.join(sounds)) {
+                    assert!(kept == sound, "{sounds} is as it was");
+                }
+            }
+        }
+    }
 
     fn wav(path: &Path, seconds: f32) {
         let spec = hound::WavSpec { channels: 1, sample_rate: TARGET_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
