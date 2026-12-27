@@ -654,6 +654,41 @@ async fn a_new_record_starts_early_in_its_own_language_and_from_its_own_beginnin
 
 // ---- Every line of our user ----
 
+const ALL_OF_ME: &[&str] = &["ear2", "ear2_me"];
+
+/// An app asks for a line that its ticket does not allow any more, after a lost connection for example. The relay looks at the ticket and not at
+/// the app: no engine gets the sound, and the app hears it, so that nothing waits.
+#[tokio::test(start_paused = true)]
+async fn a_line_of_our_user_in_which_nothing_can_hurt_needs_its_own_right() {
+    // Without and with a number.
+    for (lang, plain, number) in [
+        ("en", "That sounds good to me.", FIFTEEN),
+        ("ar", "هذا يناسبني تماما.", "ندفع 15 بالمئة أولا."),
+        ("ur", "یہ مجھے ٹھیک لگتا ہے۔", "ہم پہلے 15 فیصد دیں گے۔"),
+        ("ar", "الـ design يناسبني.", "الـ design يكلف 15 بالمئة."),
+    ] {
+        for (rights, side, line, unsure, is_heard) in [
+            (EAR2, Side::Me, plain, "", false),
+            (ALL_OF_ME, Side::Me, plain, "", true),
+            // As ever: what can hurt, and the other side.
+            (EAR2, Side::Me, plain, plain.split(' ').next().unwrap(), true),
+            (EAR2, Side::Me, number, "", true),
+            (EAR2, Side::Them, plain, "", true),
+        ] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(600, line));
+            let mut app = App::new(&relay, rights).await;
+            app.line_of(side, line, lang, unsure).await;
+            app.pass(10_000).await;
+            let wanted: &[&str] = if is_heard { &["mai-2.5"] } else { &[] };
+            assert_eq!(relay.stage.who(), wanted, "{rights:?} {side:?} {line} {unsure}");
+            let shown = app.now_shown();
+            assert_eq!(shown["ears"], if is_heard { 2 } else { 1 }, "{rights:?} {side:?} {line} {unsure}: {shown}");
+            assert_eq!(shown["shown"]["text"], line);
+        }
+    }
+}
+
 /// Ear 1 wrote "and" for the "not" of our user, so no fact stands in its line and nobody would ask. With `ears.mode` = `all` the app asks for
 /// it, and the "not" that only the second ear heard is red.
 #[tokio::test(start_paused = true)]
@@ -666,7 +701,7 @@ async fn a_not_of_our_user_that_ear_1_lost_is_red() {
     ] {
         let relay = relay();
         relay.stage.does("mai-2.5", says(600, two));
-        let mut app = App::new(&relay, EAR2).await;
+        let mut app = App::new(&relay, ALL_OF_ME).await;
         app.line_of(Side::Me, one, lang, "").await;
         app.pass(10_000).await;
         let line = app.now_shown();
@@ -699,7 +734,7 @@ async fn a_company_with_little_room_gets_no_line_of_our_user_in_which_nothing_ca
             relay.stage.does("mai-2.5", fails(100, EngineError::Network));
             relay.stage.does("groq-whisper", says(600, line));
             relay.stage.does("gpt-transcribe", says(600, line));
-            let mut app = App::new(&relay, EAR2).await;
+            let mut app = App::new(&relay, ALL_OF_ME).await;
             app.line_of(side, line, "en", unsure).await;
             app.pass(10_000).await;
             let asked: Vec<&str> = relay.stage.asked().iter().map(|asked| asked.engine).collect();

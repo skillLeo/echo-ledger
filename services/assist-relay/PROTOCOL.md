@@ -1114,7 +1114,7 @@ the key named by `kid`; the shared secret of the assist token opens no call, and
 | `sub`, `ws`, `sid`, `dev` | the person, the workspace, the recording at the server, and the device that records: these four belong together. `sid` only ties the connection to that recording. It is not the `call` of a message, and the two are never compared |
 | `n`, `jti` | the number of this ticket among those of the call, from 1, and its own id. The highest number counts |
 | `iat`, `exp` | at most 15 minutes apart, with 30 s for clocks that differ |
-| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`. A missing list, a missing name and an unknown name are each a no |
+| `rights` | a list of `ear2`, `again`, `checks`, `sentences`, `web`, `agreed`, `translate`, `ear2_me`. A missing list, a missing name and an unknown name are each a no. `ear2_me` stands for something only beside `ear2`: the second ear hears every line of our user too. Without it a line of our user without a fact and without an unsure word is not heard again, also when the app asks for it (`no_ear`) |
 | `file_id`, `file_v` | the person whose file this call may have, and which of our user's choices that is. Only both together count. The file is open when the last `call.state` names the same person |
 | `pack_v` | when the server last learned something new for that file, on the clock of the pack's `version`. A relay with an older pack asks for a new one. Missing: nobody knows |
 | `quiet` | the checks that are switched off for this person, by the numbers of their cards (docs/MADAD_CONTRACT.md, 6.1): the call shows no card of them and no sentence for one. Missing: none. What is no number of a card is ignored |
@@ -1424,7 +1424,8 @@ it passes on.
     (services/madad-record). It is `{"no_clip": "…"}` when the line could not be heard again, so that nobody waits:
     `too_old`, `gap`, `not_yet`, `empty`, `too_long` (over 20 s), `busy` (too many lines at once, or this call has had as
     much heard again as it may), `saving` (little of the call's money is left, and no fact stands in this line) or `no_ear`
-    (no engine for this language is open and has a key, all of them rest, or none had an answer).
+    (no engine for this language is open and has a key, all of them rest, none had an answer, or the ticket does not allow such a line:
+    see `ear2_me`).
   - `of: "fact"`: `data` is news about one fact for the app's keeper, with everything it needs (`FactNews` in
     services/madad-record/src/input.rs): its state, its readings and how many heard each, `tries`, `round`, `by:
     "listen_again"`, and `words` when other words stand there from now on. `text` is the line's `heard` here too;

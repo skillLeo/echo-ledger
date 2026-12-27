@@ -49,8 +49,8 @@ pub enum Right {
     Agreed,
     /// A model translates a line that the live engine did not translate well.
     Translate,
-    /// The second engine hears every line of our user too, not only one with a fact, a name or an unsure word. It is for the app,
-    /// and stands for nothing there without [`Right::Ear2`].
+    /// The second engine hears every line of our user too, not only one with a fact, a name or an unsure word. It stands for nothing
+    /// without [`Right::Ear2`].
     Ear2Me,
 }
 

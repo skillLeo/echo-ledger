@@ -83,11 +83,15 @@ pub struct Ask<C = Clip> {
 }
 
 impl<C> Ask<C> {
-    /// Our user said it, and there is no fact, no name and no unsure word in it.
     fn is_spare(&self) -> bool {
-        let is_unsure = |word: &Word| word.conf.is_some_and(|conf| conf < NOT_SURE);
-        self.side == Side::Me && self.facts.is_empty() && !self.words.iter().any(is_unsure)
+        is_spare(self.side, &self.facts, &self.words)
     }
+}
+
+/// Our user said it, and there is no fact, no name and no unsure word in it.
+pub(super) fn is_spare(side: Side, facts: &[Box<RawValue>], words: &[Word]) -> bool {
+    let is_unsure = |word: &Word| word.conf.is_some_and(|conf| conf < NOT_SURE);
+    side == Side::Me && facts.is_empty() && !words.iter().any(is_unsure)
 }
 
 /// How a person speaks, as far as the engines are chosen by it.

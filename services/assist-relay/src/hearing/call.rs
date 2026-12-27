@@ -25,7 +25,7 @@ use super::agreed::CallAgreed;
 use super::answers::CallAnswers;
 use super::calls::{Place, Refused};
 use super::early::Pausing;
-use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
+use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names, is_spare};
 use super::file::CallFile;
 use super::limits::{Bucket, Full, Hold, Meter};
 use super::lines::{
@@ -178,6 +178,8 @@ enum NoClip {
     Broke,
     /// The line is longer than any line can be.
     TooLong,
+    /// Nothing in this line of our user can hurt, and the ticket does not allow such ones.
+    NotAllowed,
     /// Its sound is not there, and why not.
     Sound(&'static str),
 }
@@ -188,6 +190,7 @@ impl NoClip {
         match self {
             NoClip::Sound(code) => code,
             NoClip::TooLong => "too_long",
+            NoClip::NotAllowed => "no_ear",
             NoClip::Saving => "saving",
             _ => "busy",
         }
@@ -1259,6 +1262,10 @@ impl Call {
             }
             Start::No => return,
         }
+        // The app asks for them only with this right too. It may not know yet that the right is gone.
+        if !self.claims.allows(Right::Ear2Me) && is_spare(asked.line.side, &asked.facts, &asked.words) {
+            return self.no_clip(&asked.line.id, NoClip::NotAllowed).await;
+        }
         if asked.facts.is_empty() && self.place.money.is_little() {
             return self.no_clip(&asked.line.id, NoClip::Saving).await;
         }
@@ -1815,7 +1822,7 @@ impl Call {
             NoClip::Saving => &mut counts.saving,
             // Each broken cut has its own line in the log.
             NoClip::Turn | NoClip::Broke => &mut counts.no_turn,
-            NoClip::TooLong | NoClip::Sound(_) => &mut counts.no_sound,
+            NoClip::TooLong | NoClip::NotAllowed | NoClip::Sound(_) => &mut counts.no_sound,
         } += 1;
         self.on_answer(
             line_id,
