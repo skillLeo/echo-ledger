@@ -102,7 +102,7 @@ pub struct LiveFeed {
 
 impl LiveFeed {
     /// The frame that is now.
-    pub fn now(&self, awake_ns: u64) -> u64 {
+    fn now(&self, awake_ns: u64) -> u64 {
         now(self.front, self.front_at_ns, awake_ns)
     }
 
