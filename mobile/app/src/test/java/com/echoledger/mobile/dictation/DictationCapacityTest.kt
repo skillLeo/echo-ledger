@@ -321,7 +321,6 @@ class DictationCapacityTest : AppTest() {
     @Test
     fun `let go during the first wait the words are typed by the try that was on its way`() {
         val told = AtomicBoolean()
-        // Its last turn comes later than an ordinary dictation waits: all the sound reached it at once.
         providerGives(busyAssemblyAi(told), hearingAssemblyAi("Send the invoice.", thinksMs = 1_300))
         val session = dictation(waitMs = 1_000)
 
@@ -366,6 +365,118 @@ class DictationCapacityTest : AppTest() {
         assertEquals(emptyList<String>(), typed)
     }
 
+    /** The dictation listens, and some sound has reached its stream. */
+    private fun DictationSession.untilHeard() =
+        pumpUntil("a stream that hears") { line() == "Listening… let go to insert" && ui.value.level > 0f }
+
+    private fun DictationSession.untilFinishing() = pumpUntil("it to finish") { ui.value.phase == DictationPhase.Finishing }
+
+    @Test
+    fun `last words that take a while after letting go are still typed`() {
+        providerGives(hearingAssemblyAi("Send the invoice.", thinksMs = 1_300))
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        session.untilHeard()
+        session.letGo()
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `a line that goes dead without a word is said after letting go`() {
+        providerGives(hearingAssemblyAi("Send the invoice.", thinksMs = 6_000))
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        session.untilHeard()
+        session.letGo()
+
+        assertEquals(DictationTokens.UNAVAILABLE, session.line())
+        assertEquals(emptyList<String>(), typed)
+    }
+
+    @Test
+    fun `a silent dictation on ElevenLabs, which never says that it is through, says nothing`() {
+        providerGives(
+            MockResponse.Builder().webSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                        webSocket.send("""{"message_type":"session_started"}""")
+                    }
+                }
+            ).build()
+        )
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val grants = ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x", grantId = GRANT_1)
+        server.on("POST", "/api/stt/token", FakeServer.json(200, grants.replace("assemblyai_v3", "elevenlabs_realtime")))
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        session.untilHeard()
+        session.letGo()
+
+        assertEquals("Hold the microphone while you speak", session.line())
+        assertEquals(null, session.ui.value.message)
+    }
+
+    @Test
+    fun `last words of a closed dictation never get into the next one`() {
+        providerGives(hearingAssemblyAi("Old words.", thinksMs = 1_600), hearingAssemblyAi())
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        session.untilHeard()
+        session.cancel()
+        pumpUntil("the end of the first") { session.ui.value.phase == DictationPhase.Idle }
+        session.start()
+        val until = System.nanoTime() + 2_000_000_000
+        val lines = session.linesUntil("the old words' time") { System.nanoTime() > until }
+        session.letGo()
+
+        assertFalse("$lines", lines.any { it.contains("Old words") })
+        assertEquals(emptyList<String>(), typed)
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `held again while the words wait for a stream it goes on as one dictation`() {
+        val told = AtomicBoolean()
+        providerGives(busyAssemblyAi(told), hearingAssemblyAi("Send the invoice."))
+        val session = dictation(waitMs = 1_500)
+
+        session.start()
+        pumpUntil("the refusal") { told.get() && session.ui.value.phase == DictationPhase.Listening }
+        session.finish()
+        session.untilFinishing()
+        session.start()
+        session.untilHeard()
+        session.letGo()
+
+        assertTrue("$typed", typed.single().contains("Send the invoice"))
+        assertEquals("the first stream and its new try", 2, provider.requestCount)
+        assertEquals("Hold the microphone while you speak", session.line())
+    }
+
+    @Test
+    fun `held again while the last words come the next dictation starts after them`() {
+        providerGives(hearingAssemblyAi("First sentence.", thinksMs = 1_300), hearingAssemblyAi("Second sentence."))
+        val session = dictation(waitMs = 50)
+
+        session.start()
+        session.untilHeard()
+        session.finish()
+        session.untilFinishing()
+        session.start()
+        pumpUntil("the first words") { typed.isNotEmpty() }
+        session.untilHeard()
+        session.letGo()
+
+        assertEquals("$typed", 2, typed.size)
+        assertTrue("$typed", typed[0].contains("First sentence") && typed[1].contains("Second sentence"))
+    }
+
     @Test
     fun `a new try refused for good while its words wait says that reason`() {
         val told = AtomicBoolean()
@@ -393,7 +504,7 @@ class DictationCapacityTest : AppTest() {
         session.start()
         pumpUntil("the refusal") { told.get() && session.ui.value.phase == DictationPhase.Listening }
         session.finish()
-        pumpUntil("it to finish") { session.ui.value.phase != DictationPhase.Listening }
+        session.untilFinishing()
         session.cancel()
         pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
         Thread.sleep(2_000)
@@ -405,13 +516,13 @@ class DictationCapacityTest : AppTest() {
 
     @Test
     fun `the keyboard closed right after letting go types nothing into another field, the words stay in the history`() {
-        providerGives(hearingAssemblyAi("Send the invoice."))
+        providerGives(hearingAssemblyAi("Send the invoice.", thinksMs = 1_000))
         val session = dictation(waitMs = 50)
 
         session.start()
-        pumpUntil("some sound") { session.line().startsWith("Listening") && session.ui.value.level > 0f }
+        session.untilHeard()
         session.finish()
-        pumpUntil("it to finish") { session.ui.value.phase == DictationPhase.Finishing }
+        session.untilFinishing()
         session.cancel()
         pumpUntil("the end of the dictation") { session.ui.value.phase == DictationPhase.Idle }
 

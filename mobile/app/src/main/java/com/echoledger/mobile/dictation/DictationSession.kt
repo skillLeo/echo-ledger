@@ -208,8 +208,14 @@ class DictationSession(
     /** When the try after the last busy refusal starts ([nowMs]). */
     @Volatile private var nextTryAt = 0L
 
-    /** The number of the last stream whose provider said all it had to say. */
+    /** The number of the last stream whose provider said that all its words had come. */
     @Volatile private var finished = 0
+
+    /** The engine of the stream in use says when all its words have come (ElevenLabs does not). */
+    @Volatile private var tellsEnd = true
+
+    /** The microphone is held again while the words before are still on their way. */
+    @Volatile private var again = false
 
     @Volatile private var reading = false
     private var reader: Thread? = null
@@ -235,7 +241,11 @@ class DictationSession(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     fun start() {
-        if (_ui.value.active) return
+        if (_ui.value.active) {
+            again = _ui.value.phase == DictationPhase.Finishing
+            return
+        }
+        again = false
         stopRequested = false
         closed = false
         busy = false
@@ -307,7 +317,9 @@ class DictationSession(
             capacity.granted(token.provider)
             val mine = ++streamSet
             capacity.opened(mine, 1)
-            val next = SttStreamer(grant, { onEvent(it, mine) }, onEnd = { ended(mine, it) })
+            val heard = turns
+            val next = SttStreamer(grant, { onEvent(it, mine, heard) }, onEnd = { ended(mine, it) })
+            tellsEnd = grant.protocol != "elevenlabs_realtime"
             earlier = streamer
             earlierUsage = usage
             streamer = next
@@ -370,8 +382,9 @@ class DictationSession(
         }
     }
 
-    private fun onEvent(event: SttEvent, set: Int) {
-        turns.on(event)
+    /** [heard]: the words of the dictation stream [set] belongs to, so its last ones never get into the next dictation. */
+    private fun onEvent(event: SttEvent, set: Int, heard: DictationTurns) {
+        heard.on(event)
         when (event) {
             SttEvent.Started -> {
                 capacity.started(set, 0)
@@ -383,11 +396,11 @@ class DictationSession(
 
             is SttEvent.Error -> show(set) { it.copy(message = DictationTokens.UNAVAILABLE) }
 
-            SttEvent.Terminated -> finished = set
+            SttEvent.Terminated -> synchronized(streams) { finished = maxOf(finished, set) }
 
             else -> Unit
         }
-        _ui.update { it.copy(preview = turns.preview()) }
+        show(set) { it.copy(preview = heard.preview()) }
     }
 
     @SuppressLint("MissingPermission") // checked in start()
@@ -435,6 +448,7 @@ class DictationSession(
 
     /** Stops listening and inserts the text; called again while connecting, it cancels once the connection is ready. */
     fun finish() {
+        again = false
         when (_ui.value.phase) {
             DictationPhase.Connecting -> stopRequested = true
             DictationPhase.Listening -> scope.launch { complete(insert = true) }
@@ -444,6 +458,7 @@ class DictationSession(
 
     /** Stops without inserting anything (the keyboard was closed). */
     fun cancel() {
+        again = false
         closed = true
         stopRequested = true
         if (_ui.value.phase == DictationPhase.Listening) scope.launch { complete(insert = false) }
@@ -461,7 +476,10 @@ class DictationSession(
         reader = null
         // Let go before a stream heard: the words are still here, for the try on its way.
         val late = insert && _ui.value.let { it.unheard && it.message == null }
-        if (late) awaitStart()
+        if (late) {
+            awaitStart()
+            if (again && resume()) return
+        }
         val set: Int
         val last: DictationUi
         val stream: SttStreamer?
@@ -474,8 +492,8 @@ class DictationSession(
             streamUsage = usage
         }
         stream?.stop()
-        // The provider sends the last turn; one that got all the sound at once needs longer and says when it is through.
-        if (late && !last.unheard) waitWhile(LATE_FLUSH_MS) { finished != set } else delay(FLUSH_MS)
+        // The provider sends the last turn and says when all words have come; without a stream there is none to wait for.
+        waitWhile(if (insert && (tellsEnd || late)) LAST_WORDS_MS else FLUSH_MS) { !last.unheard && finished != set }
         synchronized(streams) {
             if (streamer === stream) {
                 streamer = null
@@ -500,17 +518,30 @@ class DictationSession(
         val why = when {
             closed -> null
             last.unheard -> last.message ?: if (busy) DictationTokens.BUSY else DictationTokens.UNAVAILABLE
+            // It never said that all words had come: the last ones may be missing.
+            tellsEnd && finished != set -> DictationTokens.UNAVAILABLE
             text.isNotBlank() -> null
-            late && finished != set -> DictationTokens.UNAVAILABLE
             else -> last.message
         }
-        if (why != null) fail(why) else idle()
+        if (why != null) return fail(why)
+        idle()
+        if (again) start()
+    }
+
+    /** Held again while the words still wait for a stream: it goes on as one dictation. False when it can't. */
+    private suspend fun resume(): Boolean {
+        if (_ui.value.message != null || !openMic()) return false
+        _ui.update { it.copy(phase = DictationPhase.Listening) }
+        beep(graph.settings.current(), start = true)
+        // Let go again before it listened.
+        if (!again) complete(insert = !closed)
+        return true
     }
 
     /** Gives the try on its way up to [LAST_TRY_MS] to start; one that comes later than that is not waited for. */
     private suspend fun awaitStart() {
         val until = nowMs() + LAST_TRY_MS
-        waitWhile(LAST_TRY_MS) { !closed && nextTryAt < until && _ui.value.let { it.unheard && it.message == null } }
+        waitWhile(LAST_TRY_MS) { !closed && !again && nextTryAt < until && _ui.value.let { it.unheard && it.message == null } }
     }
 
     /** Waits as long as [goesOn], at most [ms]. */
@@ -581,8 +612,8 @@ class DictationSession(
         /** Let go before any stream heard: so long the words wait for the try on its way (the first comes after 2 s). */
         const val LAST_TRY_MS = 5_000L
 
-        /** So long a stream that started after letting go gets for its last turn: its socket is open no longer. */
-        const val LATE_FLUSH_MS = 2_500L
+        /** So long the last words may take to come after letting go: the stream's socket is open no longer. */
+        const val LAST_WORDS_MS = 2_500L
         private const val CHECK_MS = 50L
         const val MIC_PERMISSION = "Allow the microphone in EchoLedger to dictate"
         const val MIC_UNAVAILABLE = "The microphone is busy or unavailable"
