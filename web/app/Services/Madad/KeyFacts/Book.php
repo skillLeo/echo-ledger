@@ -295,6 +295,7 @@ final class Book
             'perhaps_minutes' => $folded($perhaps['minutes']),
             'perhaps_delay' => array_fill_keys($perhaps['delay'], true), // exactly as it is written
             'one_unit_after' => $folded($w['one_unit_after'][$lang] ?? []),
+            'never_one' => $folded($w['never_one'][$lang] ?? []),
             'total_always' => $folded($w['kal_total']['always']),
             'total_before_number' => $folded($w['kal_total']['before_number']),
             'event_after' => $folded($w['event_near']['after']),

@@ -1296,7 +1296,7 @@ final class Reader
     private function partOfPayment(int $i): ?array
     {
         $hit = $this->at('payment_part', $i, $this->lang === 'ar');
-        if ($hit === null || $this->unitAt($i + $hit[1]) || $this->hasThingAfter($i + $hit[1])) {
+        if ($hit === null || $this->unitAt($i + $hit[1]) || $this->hasThingAfter($i + $hit[1]) || $this->isHalfOfACoin($i)) {
             return null; // نص مليون is 500,000, "half a percent" 0.5
         }
         $next = $i + $hit[1];
@@ -1311,6 +1311,18 @@ final class Reader
         }
 
         return $paying($next, $to) || $paying($from, $i) ? [new Fact('percent', $hit[0][1]), $next] : null;
+    }
+
+    /** السعر بدرهم ونص is a dirham and a half, not half of the price. "In the dollar, and half": بالدولار ونص المبلغ is. */
+    private function isHalfOfACoin(int $i): bool
+    {
+        if ($i === 0 || $this->partAnd($i) === null || Text::strip($this->toks[$i]->gap) !== '') {
+            return false;
+        }
+        $word = $this->word($i - 1);
+        $the = array_any(Text::arabicPrefixes($word), static fn (array $form): bool => str_ends_with($form[0], 'ال') || str_ends_with($form[0], 'لل'));
+
+        return $this->b->has('never_one', $word) || (! $the && ($this->at('currency', $i - 1, $this->lang === 'ar')[1] ?? 0) === 1);
     }
 
     /** "half" and ربع count only in front of a million, a percent, an hour or money. */
@@ -3417,6 +3429,9 @@ final class Reader
     private function oneUnit(int $i): ?array
     {
         $a = self::small($this->word($i));
+        if ($this->b->has('never_one', $this->word($a ? $i + 1 : $i))) {
+            return null; // ثمن دولارات ونص: eight and a half, and ثمن is no number for us
+        }
         $coin = $this->at('currency', $a ? $i + 1 : $i);
         $hit = $coin ?? $this->at('duration', $a ? $i + 1 : $i);
         if ($hit === null) {

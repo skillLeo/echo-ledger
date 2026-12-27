@@ -5667,6 +5667,47 @@
     "عقب"
    ]
   },
+  "never_one": {
+   "about": "coins and times in the plural: 'dollars and a half' behind a word that is no number for us (ثمن دولارات ونص, eight and a half) is not one and a half",
+   "ar": [
+    "ريالات",
+    "ريالز",
+    "رايلز",
+    "ريالس",
+    "دراهم",
+    "درهمز",
+    "ديرهامز",
+    "درهامز",
+    "دنانير",
+    "دولارات",
+    "دولارز",
+    "دولرز",
+    "روبيات",
+    "روبيز",
+    "جنيهات",
+    "باوندز",
+    "باونز",
+    "باوندات",
+    "باوندس",
+    "ليرات",
+    "دقائق",
+    "دقايق",
+    "ساعات",
+    "أيام",
+    "ايام",
+    "أسابيع",
+    "اسابيع",
+    "أشهر",
+    "اشهر",
+    "شهور",
+    "سنوات",
+    "سنين",
+    "أعوام",
+    "دفعات",
+    "أقساط",
+    "اقساط"
+   ]
+  },
   "per_not": {
    "about": "'مہینے کے' is a price for each month, but not in 'by the end of this month': not after these words, not before these",
    "after": [

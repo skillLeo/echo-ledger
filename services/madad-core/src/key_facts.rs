@@ -674,6 +674,7 @@ pub struct Book {
     delay: Vec<String>,
     not_in_latin: HashSet<String>,
     one_unit_after: HashSet<String>,
+    never_one: HashSet<String>,
     day: Phrases,
     kal_total: [HashSet<String>; 2],
     event_near: [HashSet<String>; 3],
@@ -908,6 +909,7 @@ impl Book {
             delay: strings(&number_words()["perhaps_another"]["delay"]),
             not_in_latin: folded(&number_words()["perhaps_another"]["not"]),
             one_unit_after: folded(&w["one_unit_after"][lang]),
+            never_one: folded(&w["never_one"][lang]),
             day: Phrases::new(&Ordered::flip(&w["day_word"]), lang),
             kal_total: ["always", "before_number"].map(|k| folded(&w["kal_total"][k])),
             event_near: ["after", "before", "not_before"].map(|k| folded(&w["event_near"][k])),
@@ -2125,12 +2127,25 @@ impl<'a> Reader<'a> {
         let b = self.b;
         let (hit, n) = b.payment_part.at(&self.toks, i, false).or_else(|| b.payment_part.at(&self.toks, i, self.lang == "ar"))?;
         let Pv::Pair(_, percent) = hit else { return None };
+        if self.is_half_of_a_coin(i) {
+            return None;
+        }
         let end = (i + n..self.toks.len()).find(|k| self.begins_part(*k)).unwrap_or(self.toks.len());
         let paying = |from: usize, to: usize| (from..to).any(|k| b.payment.at(&self.toks, k, false).is_some());
         let from = (0..=i).rev().find(|k| self.begins_part(*k)).unwrap_or(0);
         let beside = paying(i + n, end.min(i + n + 4)) || paying(from.max(i.saturating_sub(3)), i);
         // نص مليون is 500,000, "half a percent" 0.5
         (beside && !self.unit_at(i + n) && !self.has_thing_after(i + n)).then(|| (Some(Fact::new("percent", percent, None)), i + n))
+    }
+
+    /// السعر بدرهم ونص is a dirham and a half, not half of the price. "In the dollar, and half": بالدولار ونص المبلغ is.
+    fn is_half_of_a_coin(&self, i: usize) -> bool {
+        if i == 0 || !self.look(i).is_some_and(|k| k.kind == K::Part && k.and) || !strip(&self.toks[i].gap).is_empty() {
+            return false;
+        }
+        let word = self.word(i - 1);
+        let the = arabic_prefixes(word).iter().any(|(p, _)| p.ends_with("ال") || p.ends_with("لل"));
+        self.b.never_one.contains(word) || !the && self.b.currency.at(&self.toks, i - 1, self.lang == "ar").is_some_and(|(_, n)| n == 1)
     }
 
     /// 'half' and 'ربع' count only in front of a million, a percent, an hour or money.
@@ -4257,6 +4272,9 @@ impl<'a> Reader<'a> {
         let j = if a { i + 1 } else { i };
         if j >= t.len() {
             return None;
+        }
+        if self.b.never_one.contains(self.word(j)) {
+            return None; // ثمن دولارات ونص: eight and a half, and ثمن is no number for us
         }
         let a_half = |n: usize| ["and", "a", "half"].iter().enumerate().all(|(k, w)| self.word(n + k) == *w);
         if let Some((unit, hn)) = self.b.currency.at(t, j, false) {
