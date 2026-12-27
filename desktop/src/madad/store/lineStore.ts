@@ -125,6 +125,10 @@ function momentsOf(message: CallEvent, before?: LineRecord): Moment[] {
 export type LineStore = ReturnType<typeof createLineStore>;
 
 export function createLineStore({ needsCatchUp, clock = browserClock }: LineStoreOptions = {}) {
+  /** Nobody looks at these lines any more: nothing goes on by itself. The page that had the frames may be gone. */
+  let stopped = false;
+  const later = (run: () => void, ms: number) => clock.later(() => void (stopped || run()), ms);
+
   let callId: string | undefined;
   /** The number and the recording's clock of the newest message taken. */
   let last = 0;
@@ -338,7 +342,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   /** What does not come within 2 s is asked for again. */
   function expectMore() {
     const mine = (missing = {});
-    clock.later(() => missing === mine && ask(), ASK_AGAIN_MS);
+    later(() => missing === mine && ask(), ASK_AGAIN_MS);
   }
   function ask() {
     expectMore();
@@ -376,7 +380,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
       const moments = line!.moments!.filter((other) => other !== moment);
       put(run.id, { ...line!, moments: moments.length ? moments : undefined });
     }
-    if (next < Infinity) clock.later(arm, next);
+    if (next < Infinity) later(arm, next);
   }
 
   function paint(now: number) {
@@ -395,13 +399,13 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
   }
 
   function arm() {
-    if (armed) return;
+    if (armed || stopped) return;
     armed = true;
     const wait = () => {
       const next = nextPaint(paints);
       const left = next - clock.now();
-      if (left > FRAME_MS) clock.later(wait, left - FRAME_MS);
-      else clock.frame((now) => (now < next ? wait() : paint(now)));
+      if (left > FRAME_MS) later(wait, left - FRAME_MS);
+      else clock.frame((now) => void (stopped || (now < next ? wait() : paint(now))));
     };
     wait();
   }
@@ -444,5 +448,7 @@ export function createLineStore({ needsCatchUp, clock = browserClock }: LineStor
       return () => void ofLines.delete(run);
     },
     subscribeCall: (run: () => void) => listen("call", run),
+    /** For good: paints nothing and asks for nothing from now on. */
+    stop: () => void (stopped = true),
   };
 }
