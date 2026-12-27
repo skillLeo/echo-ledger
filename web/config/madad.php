@@ -182,10 +182,11 @@ return [
     ],
 
     // Whether papers are read into facts. Off: no paper is read, counted or paid for, one in the middle waits with what it has,
-    // and calls are read as before. What was found in papers already stays. Anything but a clear no keeps it on. After changing
-    // it on a server, run `php artisan config:cache` and restart the queue workers.
+    // and calls are read as before. What was found in papers already stays. It ships off: 65 of 100 facts of new papers were
+    // right on 27 December 2026, and only a clear yes (MADAD_PAPERS=true) turns it on. After changing it on a server, run
+    // `php artisan config:cache` and restart the queue workers.
     'MX-20' => [
-        'papers' => filter_var(env('MADAD_PAPERS', true), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? true,
+        'papers' => filter_var(env('MADAD_PAPERS', false), FILTER_VALIDATE_BOOL),
     ],
 
     // The checks and their steps.

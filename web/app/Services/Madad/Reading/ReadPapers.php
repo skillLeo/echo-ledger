@@ -42,7 +42,7 @@ final class ReadPapers
     /** Papers have a switch of their own (config/madad.php): off, calls are read as before and no paper is. */
     public static function isOn(): bool
     {
-        return config('madad.MX-20.papers') !== false;
+        return config('madad.MX-20.papers') === true;
     }
 
     private static function isOpen(): bool

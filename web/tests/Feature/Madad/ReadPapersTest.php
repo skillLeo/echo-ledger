@@ -389,14 +389,14 @@ describe('the switch of the papers', function (): void {
             ->and(array_unique(array_map(static fn (array $lines): string => $lines[0], $this->model->asked)))->toHaveCount(count($this->model->asked));
     });
 
-    it('is on without a word, and only a clear no turns it off', function (?string $says, bool $isOn) {
+    it('is off without a word, and only a clear yes turns it on', function (?string $says, bool $isOn) {
         $says === null ? putenv('MADAD_PAPERS') : putenv("MADAD_PAPERS={$says}");
         try {
             expect((require config_path('madad.php'))['MX-20']['papers'])->toBe($isOn);
         } finally {
             putenv('MADAD_PAPERS');
         }
-    })->with([[null, true], ['true', true], ['perhaps', true], ['false', false], ['0', false], ['off', false]]);
+    })->with([[null, false], ['', false], ['perhaps', false], ['false', false], ['0', false], ['off', false], ['true', true], ['1', true], ['on', true]]);
 });
 
 describe('a paper that came through a request link', function (): void {
