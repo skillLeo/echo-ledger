@@ -471,7 +471,7 @@ it('asks them to write it when they want less or more by an amount, and shows wh
 });
 
 it('says beside the button what a change is only asked together with', function (string $lang, string $only): void {
-    voiceOn('I pay 4,500 unless you go live on Monday the 18th.', points: [voiceAt('2', 'go live on Monday the 18th'), voiceAt('0', 'I pay 4,500', ['needs' => [0]])]);
+    voiceOn('I pay 4,500 if you go live on Monday the 18th.', points: [voiceAt('2', 'go live on Monday the 18th'), voiceAt('0', 'I pay 4,500', ['needs' => [0]])]);
     $token = pageLink(pageWorld());
     $day = voiceSpoken($token)->assertOk();
     expect(pageDocument($day)->querySelector('#question .need'))->toBeNull();
@@ -483,6 +483,17 @@ it('says beside the button what a change is only asked together with', function 
 
     expect(trim((string) pageDocument(test()->call('POST', "/m/a/{$token}/voice?lang={$lang}", [...$sent, 'do' => 'list'])->assertOk())->querySelector('#question .need')->textContent))->toContain($only);
 })->with(['en' => ['en', "only if \u{2068}Go live: Monday 18 January 2027"], 'ar' => ['ar', 'فقط إذا']]);
+
+it('asks again when they empty the field and press "Use this"', function (string $line, string $words, array $typed): void {
+    voiceOn($words.'.', $words.' or 4,050.', [voiceAt($line, $words)]);
+    $token = pageLink($w = pageWorld());
+    $list = pageTap($token, pageTap($token, pageTap($token, pageGet($token), 'step', 'change'), 'do', 'line:2'), 'do', 'put:2', ['f[date]' => '2027-01-20', 'f[why]' => 'want'])->assertOk();
+    $page = pageTap($token, $list, 'do', 'say:');
+    $asks = voiceHear($token, $page, voiceUp($token, $page)->json('id'))->assertOk();
+    $next = pageTap($token, $asks, 'do', 'own:p0', $typed)->assertOk();
+
+    expect(pageDocument($next)->querySelector('#question [role="alert"]'))->not->toBeNull()->and(pageHas($next, 'do', 'own:p0'))->toBeTrue()->and(pageHas($next, 'answer', 'changes'))->toBeFalse()->and(pagePresses($w))->toBe(['sent']);
+})->with(['an amount' => ['0', 'The price should be 4,500', ['f[money]' => '']], 'a day' => ['2', 'Go live on Friday the 22nd', ['f[date]' => '']], 'one of two' => ['1', 'The first payment should be 40%', ['f[date]' => '']]]);
 
 it('says what is wrong with what they wrote, and asks again', function (): void {
     voiceOn(VOICE_LOWER, 'The price should be 4,050.', [voiceAt('0', 'The price should be 4,500')]);

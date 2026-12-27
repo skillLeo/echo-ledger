@@ -121,7 +121,8 @@ final class AgreementPageVoiceController extends Controller
         $answer = match ($do) {
             'pick' => $this->said($request, $link, $page, $list, $voice, $answers)->ask($which)?->choices[$choice]['typed'] ?? null,
             'stay' => SaidChanges::STAYS,
-            'own' => self::typed($request->post('f')),
+            // A field they emptied comes as null. It is an answer that misses something, and never "Leave it as it is".
+            'own' => is_array($request->post('f')) ? self::typed(array_map(static fn (mixed $text): mixed => $text ?? '', $request->post('f'))) ?: null : null,
             default => null,
         };
 

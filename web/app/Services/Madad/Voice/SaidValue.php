@@ -40,6 +40,9 @@ final class SaidValue
     /** They said what stands there already. */
     public bool $isNow = false;
 
+    /** Not said for this line: it stands in another sentence, and nobody claims it. */
+    public bool $isBeside = false;
+
     private function __construct() {}
 
     /**
@@ -88,7 +91,7 @@ final class SaidValue
             return;
         }
         $beside = array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'amount' || ($fact->kind === 'number' && self::isNear((float) $fact->value, (float) $said[0]->value)));
-        $this->numbers($ears, $said, $beside, $isOld, static fn (int|float|string $number): string => rtrim(rtrim(number_format((float) $number, PageMoney::places($unit), '.', ''), '0'), '.'));
+        $this->numbers($ears, $said, $beside, $isOld, static fn (int|float|string $number): string => rtrim(rtrim(number_format((float) $number, PageMoney::places($unit), '.', ''), '0'), '.'), self::MONEY);
         if ($old !== null && $old > 0 && ! self::isNear((float) $this->readings[0], (float) $old, self::LEAP)) {
             $this->isSure = false;
             $long = (float) $this->readings[0] * 1000;
@@ -111,7 +114,7 @@ final class SaidValue
         $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact)));
         $this->isNow = $all !== [] && $said === [];
         if ($said !== []) {
-            $this->numbers($ears, $said, array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'percent'), $isOld, static fn (int|float|string $number): string => (string) $number);
+            $this->numbers($ears, $said, array_filter($free, static fn (Fact $fact): bool => $fact->kind === 'percent'), $isOld, static fn (int|float|string $number): string => (string) $number, ['percent', 'number']);
             $this->isSure = $this->isSure && $said[0]->kind === 'percent';
         }
     }
@@ -123,8 +126,9 @@ final class SaidValue
      * @param  array<Fact>  $beside
      * @param  callable(Fact): bool  $isOld
      * @param  callable(int|float|string): string  $write
+     * @param  list<string>  $kinds  what the second one can have heard in its place
      */
-    private function numbers(BothEars $ears, array $said, array $beside, callable $isOld, callable $write): void
+    private function numbers(BothEars $ears, array $said, array $beside, callable $isOld, callable $write, array $kinds): void
     {
         $this->isSure = true;
         foreach ($said as $fact) {
@@ -136,7 +140,7 @@ final class SaidValue
             $this->isSure = $this->isSure && ! $fact->odd && ! $fact->weak && ! $fact->maybe && ! $fact->bare && $fact->withOne === null;
             foreach ($ears->doubtsAt(new Span($ears->line, $fact->start, $fact->end)) as $doubt) {
                 $this->isSure = false;
-                if ($doubt->second !== null && in_array($doubt->second->kind, [...self::MONEY, 'percent'], true) && ! $isOld($doubt->second)) {
+                if ($doubt->second !== null && in_array($doubt->second->kind, $kinds, true) && ! $isOld($doubt->second)) {
                     $this->readings[] = $write($doubt->second->value);
                 }
             }
@@ -171,6 +175,7 @@ final class SaidValue
                 $isSure = $this->take($fact->text, $lang, $today, (string) ($now['date'] ?? '')) && $isSure;
             }
         }
+        $this->isBeside = $said === [];
         $days = array_filter($this->readings, static fn (string $day): bool => $day !== ($now['date'] ?? null));
         [$this->isNow, $this->isSure] = [$isSure && $this->readings !== [] && $days === [], $said !== [] && $isSure];
         $this->readings = array_values($days);

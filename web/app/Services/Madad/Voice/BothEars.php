@@ -23,6 +23,14 @@ use App\Stt\WordAlign;
  */
 final class BothEars
 {
+    /** The words that make one thing hang on another, and those that may stand before them. */
+    private const IFS = ['if', 'only if', 'إذا', 'لو', 'اگر', 'agar'];
+
+    /** The other half of an Urdu "if": it stands behind the words it binds. */
+    private const THENS = ['ہو تو', 'ho to'];
+
+    private const BEFORE_IF = ['and', 'so', 'then', 'only', 'فقط', 'اور', 'تو', 'صرف', 'aur', 'to', 'sirf'];
+
     public readonly Line $line;
 
     private readonly Line $other;
@@ -77,7 +85,55 @@ final class BothEars
             $from--;
         }
 
-        return new Span($this->other, $this->theirs[$from]['from'], $this->theirs[$to]['to']);
+        return new Span($this->other, $this->theirs[$from]['from'], $this->endOf($from, $to));
+    }
+
+    /**
+     * The sentences that only the second one heard: no word of theirs is in the first.
+     *
+     * @return list<string>
+     */
+    public function sentencesOfSecond(): array
+    {
+        $same = array_map(fn (array $op): array => $this->theirs[(int) $op['b']], array_filter($this->ops, static fn (array $op): bool => $op['op'] === 'same'));
+
+        return array_values(array_map(static fn (Span $sentence): string => $sentence->text(), array_filter(self::sentences($this->other), static fn (Span $sentence): bool => ! array_any($same, static fn (array $word): bool => $sentence->touches($word['from'], $word['to'])))));
+    }
+
+    /**
+     * Whether every "if" in the sentence of [$here] binds what is said there to what stands behind it, in what either of them
+     * heard. "Unless", "even if" and "if you do not" say the opposite, and of any other word nobody knows.
+     *
+     * @param  list<Span>  $places  the words of all wishes in this sentence
+     */
+    public function isPlainIf(Span $here, array $places): bool
+    {
+        $sentence = $here->sentence(PHP_INT_MAX);
+        $beside = $this->sentenceBeside($sentence);
+
+        return self::hasPlainIf($sentence, $places) && ($beside === null || self::hasPlainIf($beside, $this->besideAll($places)));
+    }
+
+    /** @param  list<Span>  $places */
+    private static function hasPlainIf(Span $sentence, array $places): bool
+    {
+        $line = $sentence->line;
+        if (array_any($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'not' && $sentence->holds($fact->start, $fact->end))) {
+            return false;
+        }
+
+        return array_all(Nearby::free('condition', $line), static function (array $if) use ($sentence, $places, $line): bool {
+            $words = WordAlign::key(mb_substr($line->text, $if[0], $if[1] - $if[0], 'UTF-8'));
+            if (! $sentence->holds($if[0], $if[1]) || in_array($words, array_map(WordAlign::key(...), self::THENS), true)) {
+                return true;
+            }
+            $before = mb_rtrim(mb_substr($line->text, $sentence->from, $if[0] - $sentence->from, 'UTF-8'), encoding: 'UTF-8');
+            $end = $sentence->from + mb_strlen($before, 'UTF-8');
+            $word = WordAlign::key((string) array_last(WordAlign::tokens($before)));
+
+            return in_array($words, array_map(WordAlign::key(...), self::IFS), true)
+                && ($before === '' || in_array($word, array_map(WordAlign::key(...), self::BEFORE_IF), true) || array_any($places, static fn (Span $place): bool => $place->to <= $end && $place->to >= $end - 1));
+        });
     }
 
     /**
@@ -88,9 +144,10 @@ final class BothEars
     {
         $spans = [];
         foreach ($places as $place) {
-            $words = $this->across($place);
-            if ($words !== '') {
-                $from = $this->theirs[(int) $this->beside($place)[0]]['from'];
+            [$first, $last] = $this->beside($place);
+            if ($first !== null) {
+                $from = $this->theirs[$first]['from'];
+                $words = mb_substr($this->other->text, $from, $this->endOf($first, $last) - $from, 'UTF-8');
                 // Without the stop behind it, or it would reach into the next sentence.
                 $spans[] = new Span($this->other, $from, $from + mb_strlen(mb_rtrim($words, '.,;:!?،؛۔؟…', 'UTF-8'), 'UTF-8'));
             }
@@ -189,17 +246,19 @@ final class BothEars
     /**
      * Something around these words takes them back or leaves them open, in what either of them heard: a "not" that is meant for
      * them, a "maybe", an "if", a laugh, a next sentence that turns them down.
+     *
+     * @param  bool  $mayHang  the "if" is a plain one, and what hangs on it is asked for with it
      */
-    public function isOpen(Span $here): bool
+    public function isOpen(Span $here, bool $mayHang = false): bool
     {
-        return array_any([$here, ...$this->besideAll([$here])], static function (Span $here): bool {
+        return array_any([$here, ...$this->besideAll([$here])], static function (Span $here) use ($mayHang): bool {
             $line = $here->line;
             $sentence = $here->sentence(PHP_INT_MAX);
             $value = array_find($line->facts(), static fn (Fact $fact): bool => $fact->kind !== 'not' && $here->holds($fact->start, $fact->end));
             // "لو سمحت" is a please.
             $isIf = array_any(Nearby::free('condition', $line), static fn (array $if): bool => $sentence->holds($if[0], $if[1]));
 
-            return $isIf || Nearby::isDenied($here) || Nearby::isTurnedDown($here) || Words::has('maybe', $sentence->text(), $line->lang())
+            return (! $mayHang && $isIf) || Nearby::isDenied($here) || Nearby::isTurnedDown($here) || Words::has('maybe', $sentence->text(), $line->lang())
                 || ($value !== null && FromAfar::find(new Span($line, $value->start, $value->end), $value, 'price') !== null);
         });
     }
@@ -216,6 +275,18 @@ final class BothEars
         }
 
         return $spans;
+    }
+
+    /** Where the words [$from] to [$to] of the second one end: with the sentence of the last one that the first heard too. */
+    private function endOf(int $from, int $to): int
+    {
+        $paired = array_filter(array_column(array_filter($this->ops, static fn (array $op): bool => $op['a'] !== null && $op['b'] !== null), 'b'), static fn (int $b): bool => $b >= $from && $b <= $to);
+        if ($paired === []) {
+            return $this->theirs[$to]['to'];
+        }
+        $last = $this->theirs[max($paired)];
+
+        return min($this->theirs[$to]['to'], max($last['to'], (new Span($this->other, $last['from'], $last['to']))->sentence(PHP_INT_MAX)->to));
     }
 
     /** @return array{0: int|null, 1: int|null} the first and the last word of the second one beside [$here] */

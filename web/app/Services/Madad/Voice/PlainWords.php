@@ -7,6 +7,7 @@ namespace App\Services\Madad\Voice;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Words;
+use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Stt\WordAlign;
 use RuntimeException;
@@ -31,8 +32,8 @@ final class PlainWords
     /** They want less or more by this number, so the number is not the new value. */
     public bool $isMove = false;
 
-    /** The words from the first to the last that is not known, as the first one heard them or else the second; empty: there is none. */
-    public string $odd = '';
+    /** @var list<string> from the first to the last word that is not known, as the first one heard it and as the second did */
+    public array $odd = [];
 
     /**
      * @param  Span  $here  the words that were said for the line
@@ -50,10 +51,12 @@ final class PlainWords
         $others = array_diff($others, $names);
         $odd = self::look($sentence, $values, $own, $names, $others, $isOld, $mayHang);
         $beside = $ears->sentenceBeside($sentence);
-        $oddToo = $beside === null || $odd !== [] ? [] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
+        // Beside words of the first only what the second alone heard as a fact, or every "I'll" and "I will" stood there twice.
+        $isMore = $odd === [] || array_any($ears->doubtsAt($sentence), static fn (Doubt $doubt): bool => $doubt->first === null && $doubt->second !== null);
+        $oddToo = $beside === null || ! $isMore ? [] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
         foreach (array_filter([[$sentence, $odd], [$beside, $oddToo]], static fn (array $one): bool => $one[1] !== []) as [$in, $words]) {
             // One word alone ("if", "not") says nothing without its sentence.
-            $this->odd = count($words) === 1 ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();
+            $this->odd[] = count($words) === 1 ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();
         }
         $this->isMove = self::moves($sentence) || ($beside !== null && self::moves($beside));
     }
