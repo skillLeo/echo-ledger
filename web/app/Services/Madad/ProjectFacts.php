@@ -581,7 +581,7 @@ final class ProjectFacts
      *
      * @param  string  $text  what the person typed
      * @param  array<string, mixed>|null  $value  what the number reader found in it
-     * @param  bool  $byAnother  somebody else may do it by now: then it is nobody's promise (Correction::keepsWhoPromised)
+     * @param  bool  $byAnother  somebody else may do it by now: then it is nobody's promise (Correction::isOnlyDayOrNumber)
      * @return string|null the id of the new fact; null when it is too late, and nothing changed: another correction was
      *                     there before, or the proof does not open now
      */

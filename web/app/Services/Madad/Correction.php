@@ -70,45 +70,30 @@ final class Correction
         return ['value' => $found] + $read;
     }
 
-    /** Words of a day, a time or a number. With one other word it is a sentence, and may speak of anybody. */
+    /** The months: a day has one. "June" (جون) is also how John is written. */
+    private const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec'
+        .'|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر'
+        .'|جنوری|فروری|مارچ|اپریل|مئی|جون|جولائی|اگست|ستمبر|اکتوبر|نومبر|دسمبر';
+
+    /** The other words of a day, a time or a number. With one more word it is a sentence. */
     private const DAY_WORDS = 'on|the|of|by|at|in|until|before|after|next|this|end|start|beginning|middle|day|days|week|weeks|month|months|year|years|today|tomorrow|tonight|morning|noon|afternoon|evening|am|pm|st|nd|rd|th'
-        .'|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|sar|aed|pkr|usd|eur|gbp|riyals?|dirhams?|rupees?|dollars?|percent'
-        .'|في|يوم|أيام|بعد|قبل|حتى|الساعة|صباحا|صباحاً|مساء|مساءً|غدا|غداً|اليوم|القادم|القادمة|المقبل|المقبلة|نهاية|بداية|أسبوع|الأسبوع|أسبوعين|شهر|الشهر|شهرين|سنة|السنة|سنتين|ريال|درهم|من'
-        .'|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت'
-        .'|کو|تک|کے|میں|بجے|آج|کل|پرسوں|صبح|شام|دن|ہفتے|ہفتہ|مہینے|مہینہ|سال|اگلے|اگلا|آخر|شروع|بعد|پہلے|روپے|ریال|درہم'
-        .'|جنوری|فروری|مارچ|اپریل|مئی|جون|جولائی|اگست|ستمبر|اکتوبر|نومبر|دسمبر|پیر|منگل|بدھ|جمعرات|جمعہ|اتوار';
-
-    /** "I will" or "we will", at the very beginning. "سأل" is "he asked", and Sinan (سنان) is a name. */
-    private const I_WILL = '^(?:(?:i|we)(?:\'ll| will| shall| am going to| are going to|\'m going to|\'re going to) \p{L}|سأ(?!ل)\p{L}{2,}|سوف [أن]\p{L}{2,}|(?:أنا|انا|نحن|إحنا|احنا) (?:سأ(?!ل)|سن|سوف [أن])\p{L}{2,})';
-
-    /** A second part of the sentence, where somebody else may come in, or a no: "I will be away, the client will send it". */
-    private const MORE = '[,،.;:!?؟۔]\s*\p{L}|\s[–—-]\s|\sو\p{L}|(?<!\p{L})(?:not|never|no|or|and|but|so|while|because|instead|لا|لن|أو|لكن|بل|نہیں|نہ|یا|اور|لیکن|بلکہ|کیونکہ)(?!\p{L})';
+        .'|(?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tue|wed|thu|fri|sat|sun|sar|aed|pkr|usd|eur|gbp|riyals?|dirhams?|rupees?|dollars?|percent'
+        .'|في|يوم|أيام|بعد|قبل|حتى|بحلول|الساعة|صباحا|صباحاً|مساء|مساءً|غدا|غداً|اليوم|القادم|القادمة|المقبل|المقبلة|نهاية|بداية|أسبوع|الأسبوع|أسبوعين|شهر|الشهر|شهرين|سنة|السنة|سنتين|ريال|درهم|من'
+        .'|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت'
+        .'|کو|تک|کے|میں|بجے|آج|کل|پرسوں|صبح|شام|دن|ہفتے|ہفتہ|مہینے|مہینہ|سال|اگلے|اگلا|آخر|شروع|بعد|پہلے|روپے|ریال|درہم|پیر|منگل|بدھ|جمعرات|جمعہ|اتوار';
 
     /**
-     * Whether a promise is still from the one it was from, after our user typed new words for it. Only when that is sure: the words
-     * are a day or a number and nothing else, or, for our own, they are one simple sentence that begins with "I will". Every other sentence may speak of somebody
-     * nobody here knows ("The buyer sends the drawings"). Then nobody is said to have promised it: the words stand as they were
-     * typed, and the day stays known. Silence is allowed, a wrong "you promised" is not.
-     *
-     * @param  string|null  $by  me or them, whose promise it was
+     * Whether it is still the same promise of the same person after our user typed new words for it. A next call gets who promised,
+     * the thing and the day, never the new words: "I will get the drawings from the client" would become "you promised the
+     * drawings". So only a new day or a new number, alone, leaves it as it was. For every sentence nobody is said to have promised:
+     * the words stand as they were typed, and the day stays known. Silence is allowed, a wrong "you promised" is not.
      */
-    public static function keepsWhoPromised(string $text, ?string $by): bool
+    public static function isOnlyDayOrNumber(string $text): bool
     {
-        $text = trim((string) preg_replace(['/[’‘]/u', '/\s+/u'], ["'", ' '], mb_strtolower($text)));
-        if ($by === null || $text === '') {
-            return false;
-        }
-        if (preg_match('/^(?:(?:'.self::DAY_WORDS.')(?!\p{L})|\p{N}|[^\p{L}\p{N}])+$/u', $text) === 1) {
-            return true;
-        }
+        $text = mb_strtolower($text);
 
-        if ($by !== 'me' || preg_match('/'.self::MORE.'/u', $text) !== 0) {
-            return false;
-        }
-
-        // In Urdu the verb says it, at the end: "میں … بھیجوں گا". A second verb there may be of somebody else.
-        return preg_match('/'.self::I_WILL.'/u', $text) === 1
-            || preg_match('/^میں (?!.*(?:(?:ے|یں) ?گ[اےی]|کہ|چاہوں|جب|اگر)(?!\p{L})).*\p{L}وں ?گ[ای]$/u', $text) === 1;
+        return preg_match('/^(?=.*[\p{L}\p{N}])(?:(?:'.self::DAY_WORDS.'|'.self::MONTHS.')(?!\p{L})|\p{N}|[^\p{L}\p{N}])+$/u', $text) === 1
+            && preg_match_all('/(?<!\p{L})(?:'.self::MONTHS.')(?!\p{L})/u', $text) <= 1;
     }
 
     /**

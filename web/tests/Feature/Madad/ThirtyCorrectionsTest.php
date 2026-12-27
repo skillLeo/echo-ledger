@@ -275,7 +275,8 @@ it('F10 in other words: says nobody promised it when the new words name the proj
     ['The client gets the drawings on 3 January', null],
     ['Khaled will send the drawings on 3 January', null],
     ['3 January', 'me'],
-    ['I will send the client the drawings on 3 January', 'me'],
+    ['We will get the drawings from the client on 3 January', null],
+    ['I will send the drawings on 3 January', null],
 ]);
 
 it('F08, not as it was written down: a corrected condition is on the pages, and the live call has neither the old nor the new one', function (): void {

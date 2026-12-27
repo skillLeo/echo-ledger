@@ -697,10 +697,9 @@ Right, Fix or Not important, from the page after a call, the page before one or 
   5,000 SAR is 4,500 SAR), and `per` and `tax` stay as they were unless the text names others ("4,500 a year"). A price takes
   no share ("10%"). A day without its year is the first one from the call on, in the person's time zone. The old value stays
   readable, and is replaced. A promise keeps its `by`
-  only when the new words are a day or a number and nothing else, or, for our own, when they are one simple sentence
-  that begins with "I will" or "We will".
-  Any other sentence may speak of somebody else ("The buyer sends the drawings"), so it has no `by` from then on, also "Send the
-  drawings on 3 January": nobody is said to have promised it, and the day stays known.
+  only when the new words are a day or a number and nothing else. With any sentence it may be another promise, or somebody else's
+  ("The buyer sends the drawings", "I will get them from the client"), so it has no `by` from then on: nobody is said to have
+  promised it, and the day stays known.
 - `{"answer": "not_important"}`: it is in no list and no question any more.
 
 `200` with the fact as it stands now, in the shape of `learned`; after a correction it is the new one:
