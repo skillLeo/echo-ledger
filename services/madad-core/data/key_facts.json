@@ -22772,6 +22772,86 @@
    "note": "saath is with here, and no sixty"
   },
   {
+   "id": "R1748",
+   "lang": "ar",
+   "text": "أدفع لك في الأسبوع واحد وعشرين ألف",
+   "facts": [
+    [
+     "number",
+     21000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "21,000 in the week: the one belongs to the twenty, and is no \"one week\""
+  },
+  {
+   "id": "R1749",
+   "lang": "ar",
+   "text": "في السنة وحدة وعشرين ألف ريال",
+   "facts": [
+    [
+     "amount",
+     21000,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same with a year and a coin"
+  },
+  {
+   "id": "R1750",
+   "lang": "ar",
+   "text": "سعر الأسبوع واحد وأربعين ريال",
+   "facts": [
+    [
+     "amount",
+     41,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same without a thousand"
+  },
+  {
+   "id": "R1751",
+   "lang": "ar",
+   "text": "سنة وحدة وعشرين يوم",
+   "facts": [
+    [
+     "duration",
+     21,
+     "day"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "one year and twenty days, or 21 days: never sure"
+  },
+  {
+   "id": "R1752",
+   "lang": "ar",
+   "text": "ساعة وحدة وعشرين دقيقة",
+   "facts": [
+    [
+     "duration",
+     21,
+     "minute"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "an hour and twenty minutes, or 21 minutes: never sure"
+  },
+  {
    "id": "R1652",
    "lang": "en",
    "text": "3 days and half past 6",
