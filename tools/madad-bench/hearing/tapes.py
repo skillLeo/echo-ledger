@@ -57,6 +57,12 @@ def open_rows(rounds: list[str], talk: str, voice: str = "") -> list[dict]:
     return out
 
 
+def spoken_rows(folder: Path) -> list[dict]:
+    """The sentences that company_voice.py let a company's voice say."""
+    some = [json.loads(line) for line in (folder / "rows.jsonl").read_text(encoding="utf-8").splitlines()]
+    return [{**r, "wav": str(folder / r["wav"])} for r in some if (folder / r["wav"]).exists()]
+
+
 def one_call(rows: list[dict], everyone: list[dict], sound: str, dice: random.Random) -> tuple[np.ndarray, list[dict]]:
     parts, lines, at = [np.zeros(BEFORE_MS * RATE)], [], BEFORE_MS
     for r in rows:
@@ -70,10 +76,10 @@ def one_call(rows: list[dict], everyone: list[dict], sound: str, dice: random.Ra
     return np.concatenate([*parts, np.zeros(AFTER_MS * RATE)]), lines
 
 
-def make(folder: Path, rounds: list[str], talks: list[str], each: int, sounds: tuple[str, ...] = SOUNDS, most: int = 0, voice: str = "") -> list[dict]:
+def make(folder: Path, rounds: list[str], talks: list[str], each: int, sounds: tuple[str, ...] = SOUNDS, most: int = 0, voice: str = "", from_: Path | None = None) -> list[dict]:
     out = []
     for talk in talks:
-        rows, dice = open_rows(rounds, talk, voice), random.Random(f"{talk} {rounds}")
+        rows, dice = [r for r in spoken_rows(from_) if r["talk"] == talk] if from_ else open_rows(rounds, talk, voice), random.Random(f"{talk} {rounds}")
         dice.shuffle(rows)
         for k in range(0, len(rows), each):
             n, sound = k // each, sounds[k // each % len(sounds)]
@@ -108,9 +114,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sounds", type=split, default=list(SOUNDS))
     ap.add_argument("--most", type=int, default=0, help="only so many calls of each kind of talk")
     ap.add_argument("--voice", default="", help="only sentences that this voice speaks: matcha for Urdu")
+    ap.add_argument("--spoken", type=Path, help="take the sentences that company_voice.py has put here, in place of the rounds")
     a = ap.parse_args(argv)
     a.folder.mkdir(parents=True, exist_ok=True)
-    calls = make(a.folder, a.rounds, a.talks, a.each, tuple(a.sounds), a.most, a.voice)
+    calls = make(a.folder, a.rounds, a.talks, a.each, tuple(a.sounds), a.most, a.voice, a.spoken)
     for talk in a.talks:
         mine = [c for c in calls if c["talk"] == talk]
         print(f"{talk}: {len(mine)} calls, {sum(len(c['lines']) for c in mine)} sentences, {sum(len(l['facts']) for c in mine for l in c['lines'])} facts, {sum(c['ms'] for c in mine) / 60000:.1f} minutes")
