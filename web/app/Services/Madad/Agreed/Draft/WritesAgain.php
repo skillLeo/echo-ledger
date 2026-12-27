@@ -7,6 +7,7 @@ namespace App\Services\Madad\Agreed\Draft;
 use App\Exceptions\ApiError;
 use App\Services\Madad\Reading\NotRead;
 use Closure;
+use Throwable;
 
 /**
  * A writer whose lines say the same in both languages, or were written twice. Only the lines that differ are asked for once more,
@@ -34,7 +35,9 @@ final class WritesAgain implements PageWriter
         }
         try {
             $second = $this->writer->write($again, $languages, $pay);
-        } catch (NotRead|ApiError) {
+        } catch (Throwable $e) {
+            $e instanceof NotRead || $e instanceof ApiError ? null : report($e);
+
             return $written; // The first answer is there and paid for.
         }
         foreach (array_column($again, 'id') as $id) {

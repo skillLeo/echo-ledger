@@ -369,7 +369,7 @@ final class AccountExporter
             foreach (AgreedPapers::ofProject($project->id, $project->user_id) as $name => $pdf) {
                 $pdf === null ? $known['closed'][] = "agreed/{$name}" : $this->addText($files[] = "{$folder}/agreed/{$name}", $pdf);
             }
-            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'sentences' => Sentences::kept($project), 'pages_in_preparation' => PageDrafts::kept($project), 'folder' => $folder, 'files' => $files]
+            $entries[] = ['id' => $project->id, 'name' => $project->name, 'parent_id' => $project->parent_id, 'where' => Where::of($project), 'spoken_to_as' => $project->spoken_to_as, 'sentences' => Sentences::kept($project), 'pages_in_preparation' => PageDrafts::kept($project), 'folder' => $folder, 'files' => $files]
                 + ($known['closed'] === [] ? [] : ['could_not_be_opened' => array_map(fn (string $name): string => "{$folder}/{$name}", $known['closed'])]);
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Agreed\Draft;
 
+use App\Exceptions\ApiError;
 use App\Services\Madad\Reading\NotRead;
 use Closure;
 
@@ -21,7 +22,7 @@ interface OtherWords
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(int): array<string, mixed>): array<string, mixed>  $pay  Reading\Paying::of
      * @return array<string, string> by the same fields
      *
-     * @throws NotRead
+     * @throws NotRead|ApiError ApiError: the plan has no room for it
      */
     public function write(array $words, string $from, string $to, array $again, ?string $form, Closure $pay): array;
 }

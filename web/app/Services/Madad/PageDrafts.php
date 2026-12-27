@@ -16,6 +16,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Body;
 use App\Services\Madad\Agreed\Draft\PageLines;
+use App\Services\Madad\Agreed\Draft\TwoLanguages;
 use App\Services\Madad\Reading\ReadForFacts;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -110,7 +111,8 @@ final class PageDrafts
     }
 
     /**
-     * What Body::checked makes a page of: only the lines the owner looked at and has no question left about.
+     * What Body::checked makes a page of: only the lines the owner looked at and has no question left about, whose two languages say
+     * the same, and a part of a price only beside its price.
      *
      * @param  list<string>  $lookedAt
      * @return array{people: list<array{id: string}>, points: list<array<string, mixed>>}|null
@@ -119,7 +121,16 @@ final class PageDrafts
     {
         $seen = $this->of($session, $owner);
 
-        return $seen === null || $seen['state'] !== 'ready' || $seen['page'] === null ? null : PageLines::body($seen['page']['lines'], $lookedAt);
+        if ($seen === null || $seen['state'] !== 'ready' || $seen['page'] === null) {
+            return null;
+        }
+        $lines = array_filter($seen['page']['lines'], static fn (array $line): bool => in_array($line['id'], $lookedAt, true) && $line['asks'] === [] && TwoLanguages::inLine($line['label'], $line['text']) === []);
+        do {
+            [$on, $all] = [array_column($lines, 'id'), count($lines)];
+            $lines = array_filter($lines, static fn (array $line): bool => ! isset($line['value']['of']) || in_array($line['value']['of'], $on, true));
+        } while (count($lines) < $all);
+
+        return PageLines::body(array_values($lines), $lookedAt);
     }
 
     /**

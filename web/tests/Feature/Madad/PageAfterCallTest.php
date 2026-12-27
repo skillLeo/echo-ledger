@@ -338,7 +338,7 @@ it('always says that something is not in the price, whatever else its line has',
     pageGet($token, '/copy')->assertOk()->assertSee(explode(' | ', $en)[1])->assertSee(explode(' | ', $ar)[1]);
 })->with([
     'a name' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة']], 'Hosting | Not in this price', 'الاستضافة | غير مشمول في السعر'],
-    'a name and a price' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'value' => ['money' => 80000, 'unit' => 'SAR']], 'Hosting | Not in this price · 800 SAR', 'الاستضافة | غير مشمول في السعر · 800 ريال'],
+    'a name and a price' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'value' => ['money' => 80000, 'unit' => 'SAR']], 'Hosting | Not in this price · 800 SAR', "الاستضافة | غير مشمول في السعر · \u{2068}800 ريال\u{2069}"],
     'a name and words' => [['label' => ['en' => 'Hosting', 'ar' => 'الاستضافة'], 'text' => ['en' => 'Paid by the year', 'ar' => 'تدفع كل سنة']], 'Hosting | Not in this price · Paid by the year', 'الاستضافة | غير مشمول في السعر · تدفع كل سنة'],
     'a person' => [['who' => 'james', 'text' => ['en' => 'Buys the hosting', 'ar' => 'يشتري الاستضافة']], 'James Carter | Not in this price · Buys the hosting', 'جيمس كارتر | غير مشمول في السعر · يشتري الاستضافة'],
     'only words' => [['text' => ['en' => 'The hosting', 'ar' => 'الاستضافة']], 'Not in this price | The hosting', 'غير مشمول في السعر | الاستضافة'],

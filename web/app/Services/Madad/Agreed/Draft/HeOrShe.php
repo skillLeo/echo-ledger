@@ -34,7 +34,7 @@ final class HeOrShe
         $forms = match ($lang) {
             'en' => array_map(static fn (Token $word): ?string => self::EN[$word->word] ?? null, Text::tokens($text, $lang)),
             'ar' => array_map(static fn (Token $word): ?string => self::AR[$word->text] ?? (preg_match(self::AR_HER, $word->text) === 1 ? self::HER : null), Text::tokens($text, $lang)),
-            'ur' => preg_match(self::UR, $text, $found) === 1 ? [($found[1] ?? '') !== '' ? self::HER : self::HIM] : [],
+            'ur' => preg_match(self::UR, $text, $found) === 1 ? [$found[1] !== '' ? self::HER : self::HIM] : [],
             default => [],
         };
         $forms = array_values(array_unique(array_filter($forms)));

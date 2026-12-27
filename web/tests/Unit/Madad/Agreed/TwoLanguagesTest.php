@@ -67,6 +67,20 @@ it('sees a name that only one language has, or another one', function (string $f
     'another brand' => ['Photos in Excel', 'en', 'الصور في Word', 'ar'],
 ]);
 
+it('sees a "not" and an "only" that one language lost, in whatever word it stood', function (string $en, string $lang, string $same, string $lost, string $kind) {
+    expect(TwoLanguages::differ($en, 'en', $same, $lang))->toBe([])->and(TwoLanguages::differ($same, $lang, $en, 'en'))->toBe([])
+        ->and(TwoLanguages::differ($en, 'en', $lost, $lang))->toContain($kind)->and(TwoLanguages::differ($lost, $lang, $en, 'en'))->toContain($kind);
+})->with([
+    'the name of not doing' => ['Do not send the photos', 'ar', 'عدم إرسال الصور', 'إرسال الصور', 'not'],
+    'without' => ['Website without hosting', 'ar', 'الموقع من دون استضافة', 'الموقع مع استضافة', 'not'],
+    'without, in one word' => ['Website without hosting', 'ar', 'الموقع بدون استضافة', 'الموقع مع استضافة', 'not'],
+    'all but one' => ['All pages except the shop', 'ar', 'كل الصفحات ما عدا المتجر', 'كل الصفحات مع المتجر', 'not'],
+    'Urdu' => ['Website without hosting', 'ur', 'ہوسٹنگ کے بغیر ویب سائٹ', 'ہوسٹنگ کے ساتھ ویب سائٹ', 'not'],
+    'only, Arabic' => ['Only the logo', 'ar', 'الشعار فقط', 'الشعار', 'only'],
+    'only, as it is spoken' => ['Only the logo', 'ar', 'بس الشعار', 'الشعار', 'only'],
+    'only, Urdu' => ['Only the logo', 'ur', 'صرف لوگو', 'لوگو', 'only'],
+]);
+
 it('knows a person of the page whatever their name looks like', function () {
     $people = [['en' => 'Will', 'ar' => 'ويل'], ['en' => 'Noor', 'ar' => 'نور']];
 

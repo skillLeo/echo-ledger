@@ -24,6 +24,14 @@ final class TwoLanguages
     /** "Before" in the Gulf: قبل لا يبدأ, قبل ما يبدأ. Neither says "not". */
     private const BEFORE = '/(?<!\p{L})(قبل)\s+(?:لا|ما)(?!\p{L})/u';
 
+    /** عدم إرسال الصور, من دون استضافة and عدم ادائیگی turn round what follows, and the reader does not know them. "دون 5,000" is below it. */
+    private const NOT = ['ar' => ['/(?<!\p{L})([وفبل]?)عدم(?!\p{L})/u' => '$1لا', '/(?<!\p{L})(?:من\s+)?(و?)دون(?!\p{L})(?!\s*\p{Nd})/u' => '$1بدون'], 'ur' => ['/(?<!\p{L})عدم(?!\p{L})/u' => 'نہیں']];
+
+    private const ONLY = ['en' => '/\b(?:only|solely)\b/i', 'ar' => '/(?<!\p{L})(?:فقط|حصرًا|حصرا)(?!\p{L})/u', 'ur' => '/(?<!\p{L})(?:صرف|فقط|محض)(?!\p{L})/u'];
+
+    /** These can say "only", and "but" or "now" as well. */
+    private const PERHAPS_ONLY = '/\bjust\b|(?<!\p{L})بس(?!\p{L})/ui';
+
     /** "صبح 9 سے رات 11 تک" are hours, also without the word for it. */
     private const HOUR = '/(?<!\p{L})(صبح|دوپہر|شام|رات)\s+(\p{Nd}{1,2})(?=\s+(?:سے|تک)(?!\p{L})|\s*$)/u';
 
@@ -72,6 +80,26 @@ final class TwoLanguages
         };
     }
 
+    /**
+     * What is different in a line as a draft keeps it. Words in one language only are read by both people as they are.
+     *
+     * @param  array<string, string>  $label  by language
+     * @param  array<string, string>  $text  by language
+     * @param  list<array<string, string>>  $people
+     * @return list<string>
+     */
+    public static function inLine(array $label, array $text, array $people = []): array
+    {
+        $fields = array_filter(['label' => $label, 'text' => $text], static fn (array $words): bool => count($words) === 2);
+        $languages = array_keys(array_merge(...array_values($fields)));
+        if (count($languages) !== 2) {
+            return $languages === [] ? [] : ['languages'];
+        }
+        [$first, $second] = array_map(static fn (string $language): string => self::line(array_map(static fn (array $words): string => $words[$language] ?? '', $fields)), $languages);
+
+        return self::differ($first, $languages[0], $second, $languages[1], $people);
+    }
+
     /** @param  array{label?: string, text?: string}  $words */
     public static function line(array $words): string
     {
@@ -87,7 +115,7 @@ final class TwoLanguages
         if (preg_match(self::TURNS, $first.$second) === 1) {
             return ['signs'];
         }
-        [$first, $second] = [self::plain($first), self::plain($second)];
+        [$first, $second] = [self::plain($first, $firstLang), self::plain($second, $secondLang)];
         $different = [];
         foreach (KeyFacts::compare($first, $second, $firstLang, $secondLang) as $doubt) {
             // The last word of یہ قیمت میں شامل نہیں is an answer for the reader, so the "not" is looked for below.
@@ -107,6 +135,9 @@ final class TwoLanguages
                 $different[] = $word;
             }
         }
+        if (! in_array(null, $only = [self::isOnly($first, $firstLang), self::isOnly($second, $secondLang)], true) && $only[0] !== $only[1]) {
+            $different[] = 'only';
+        }
         if (NamesInBoth::differ($first, $firstLang, $second, $secondLang, $people)) {
             $different[] = 'name';
         }
@@ -114,9 +145,18 @@ final class TwoLanguages
         return array_values(array_unique($different));
     }
 
-    private static function plain(string $text): string
+    /** The words as the reader of facts knows them. */
+    private static function plain(string $text, string $lang): string
     {
-        return (string) preg_replace([self::BEFORE, self::HOUR], ['$1', '$1 $2 بجے'], $text);
+        $not = self::NOT[$lang] ?? [];
+
+        return (string) preg_replace([self::BEFORE, self::HOUR, ...array_keys($not)], ['$1', '$1 $2 بجے', ...array_values($not)], $text);
+    }
+
+    /** Whether a text says "only"; null: nobody can tell. */
+    private static function isOnly(string $text, string $lang): ?bool
+    {
+        return preg_match(self::ONLY[$lang] ?? self::ONLY['en'], $text) === 1 ? true : (preg_match(self::PERHAPS_ONLY, $text) === 1 ? null : false);
     }
 
     /**

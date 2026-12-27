@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Madad\Agreed\Draft;
 
 use App\Exceptions\ApiError;
-use App\Services\Madad\Agreed\PageText;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\KeyFacts;
@@ -34,37 +33,46 @@ final class OwnerWords
 
     private const BEHIND = '/^\s*(?:کے دن|کے روز|کو)(?!\p{L})/u';
 
+    /** Behind "on Friday" the thought ends, or an hour comes. In "on Friday evening" and "Friday's list" the day belongs to the next word. */
+    private const ENDS = '/^\s*(?:$|[.,;:،؛۔]|at\s|الساعة\s)/ui';
+
     public function __construct(private readonly OtherWords $writer) {}
 
     /**
-     * What was typed, with the day beside the words: "Send the photos on Friday". Null: it can be more than one day, and nobody guesses.
+     * What was typed, with the day beside the words: "Send the photos on Friday" becomes the day of the line, which code prints in both
+     * languages. Null: it can be more than one day, or the words name another day than the line, and nobody guesses.
      *
      * @param  Typed  $typed
      * @param  Was  $was
+     * @param  string|null  $date  the day of the line until now
      * @param  non-empty-list<string>  $since  the day of the call, and the one on which this was typed: "Friday" must be the same one from both
      * @return Typed|null
      */
     public static function withDay(array $typed, array $was, ?string $date, array $since): ?array
     {
-        foreach (self::changed($typed, $was) as $field => $new) {
-            foreach ($new as $lang => $text) {
-                $days = array_values(array_filter(KeyFacts::read($text, $lang), static fn (Fact $fact): bool => in_array($fact->kind, ['weekday', 'date', 'day', 'month'], true)));
+        $new = is_string($typed['date'] ?? null) ? $typed['date'] : (string) $date;
+        $picked = $new !== '' && $new !== $date ? $new : null;
+        foreach (self::changed($typed, $was) as $field => $in) {
+            foreach ($in as $lang => $text) {
+                $days = self::days($text, $lang);
                 $from = array_map(static fn (string $day): array => PossibleDays::of($text, $lang, $day), $since);
                 // "Sunday to Thursday", "before Friday" and "every Friday" are no day of the calendar: they stay, or the page refuses them.
                 if ($days === [] || in_array([], $from, true) || count(array_filter($days, static fn (Fact $fact): bool => $fact->kind === 'weekday')) > 1) {
                     continue;
                 }
                 $all = array_values(array_unique(array_merge(...$from)));
-                $typedDay = is_string($typed['date'] ?? null) && $typed['date'] !== '' && $typed['date'] !== $date ? $typed['date'] : null;
-                if (count($all) > 1 && $typedDay === null) {
+                $left = self::withoutDay($text, $lang, $days);
+                $is = $picked ?? ($left === null ? $new : (count($all) === 1 ? $all[0] : ''));
+                if ($left === null && $is === '' && ! array_any($days, static fn (Fact $fact): bool => $fact->kind === 'day')) {
+                    continue; // "Black Friday campaign", and the line has no day
+                }
+                if (! in_array($is, $all, true)) {
                     return null;
                 }
-                $left = self::without($text, $days[0]->start, $days[count($days) - 1]->end);
-                if (array_any(KeyFacts::read($left, $lang), static fn (Fact $fact): bool => in_array($fact->kind, ['weekday', 'date', 'day', 'month'], true))) {
-                    return null;
+                if ($left !== null) {
+                    $typed['date'] = $picked = $is;
+                    $typed[$field][$lang] = $left === '' ? $was[$field][$lang] ?? '' : $left;
                 }
-                $typed['date'] = $typedDay ?? $all[0];
-                $typed[$field][$lang] = $left === '' ? $was[$field][$lang] ?? '' : $left;
             }
         }
 
@@ -72,22 +80,20 @@ final class OwnerWords
     }
 
     /**
-     * What was typed, with the words of the other language where only one was written.
+     * The words of a line in both languages, where the owner wrote one of them.
      *
      * @param  Typed  $typed
      * @param  Was  $was
      * @param  list<string>  $languages  of the page
      * @param  list<array<string, string>>  $people
+     * @param  string|null  $form  HeOrShe, when the owner said it
      * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}, Closure(int): array<string, mixed>): array<string, mixed>|null  $pay  null: no model may be asked
-     * @return Typed
+     * @return array<string, array<string, string>> by field, only those whose two languages say the same
      */
     public function inBoth(array $typed, array $was, array $languages, array $people, ?string $form, ?Closure $pay): array
     {
-        if (count($languages) !== 2) {
-            return $typed;
-        }
-        $ask = [];
-        foreach (self::changed($typed, $was) as $field => $new) {
+        [$both, $ask] = [[], []];
+        foreach (count($languages) === 2 ? self::changed($typed, $was) : [] as $field => $new) {
             $from = array_key_first($new);
             if (count($new) !== 1 || ! in_array($from, $languages, true)) {
                 continue;
@@ -96,7 +102,7 @@ final class OwnerWords
             $text = Said::squeezed($new[$from]);
             $other = FixedLines::say($text, $from, $to) ?? self::otherNumber($text, $was[$field] ?? [], $from, $to);
             if ($other !== null && TwoLanguages::differ($text, $from, $other, $to, $people) === []) {
-                $typed[$field][$to] = $other;
+                $both[$field] = [$from => $text, $to => $other];
             } elseif (self::mayStand($text)) {
                 $ask[$from][$field] = $text;
             }
@@ -104,11 +110,11 @@ final class OwnerWords
         foreach ($pay === null ? [] : $ask as $from => $words) {
             $to = $languages[0] === $from ? $languages[1] : $languages[0];
             foreach ($this->written($words, $from, $to, $people, $form, $pay) as $field => $text) {
-                $typed[$field][$to] = $text;
+                $both[$field] = [$from => $words[$field], $to => $text];
             }
         }
 
-        return $typed;
+        return $both;
     }
 
     /**
@@ -199,12 +205,31 @@ final class OwnerWords
         return $found[0];
     }
 
-    /** The text without its day and without the little words that belong to it. */
-    private static function without(string $text, int $start, int $end): string
+    /** @return list<Fact> the words for a day, a weekday, a date or a month */
+    private static function days(string $text, string $lang): array
     {
-        $front = (string) preg_replace(self::IN_FRONT, '', mb_substr($text, 0, $start));
-        $behind = (string) preg_replace(self::BEHIND, '', mb_substr($text, $end));
+        return array_values(array_filter(KeyFacts::read($text, $lang), static fn (Fact $fact): bool => in_array($fact->kind, ['weekday', 'date', 'day', 'month'], true)));
+    }
 
-        return trim(Said::squeezed($front.' '.$behind), " \t\n,،;؛:");
+    /**
+     * The text without its day and without the little words that belong to it. Null: the day is a part of something else there.
+     *
+     * @param  non-empty-list<Fact>  $days
+     */
+    private static function withoutDay(string $text, string $lang, array $days): ?string
+    {
+        [$front, $behind] = [mb_substr($text, 0, $days[0]->start), mb_substr($text, $days[count($days) - 1]->end)];
+        $isNear = count($days) === 1 && $days[0]->kind === 'day';
+        [$before, $after] = [(string) preg_replace(self::IN_FRONT, '', $front), (string) preg_replace(self::BEHIND, '', $behind)];
+        $isAlone = trim($before) === '' || preg_match(self::ENDS, $after) === 1;
+        $isDay = match (true) {
+            $lang === 'ur' => $isNear || $after !== $behind,
+            // "اليوم" is "today" and "the day": قائمة اليوم.
+            $isNear => $isAlone && ! ($lang === 'ar' && preg_match('/اليوم\s*$/u', $front.mb_substr($text, $days[0]->start, $days[0]->end - $days[0]->start)) === 1),
+            default => $before !== $front && $isAlone,
+        };
+        $left = (string) preg_replace('/^[\s,،;؛:]+|[\s,،;؛:]+$/u', '', Said::squeezed($before.' '.$after));
+
+        return $isDay && self::days($left, $lang) === [] ? $left : null;
     }
 }

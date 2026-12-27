@@ -24,7 +24,7 @@ final class NamesInBoth
     /** The capital of these says nothing. */
     private const NO_NAME = ['i', 'ok', 'mr', 'mrs', 'ms', 'dr', 'al', 'el', 'the', 'eng'];
 
-    /** @var array{latin: array<string, true>, arabic: array<string, true>, ordinary: array<string, true>, called: list<array<string, list<string>>>}|null */
+    /** @var array{latin: array<string, true>, arabic: array<string, true>, ordinary: array<string, true>, called: list<array<string, list<string>>>, no_urdu: array<string, true>}|null */
     private static ?array $lists = null;
 
     /** @param  list<array<string, string>>  $people  the names of the people of the page, each by language */
@@ -88,7 +88,7 @@ final class NamesInBoth
         $words = Text::tokens($text, $lang);
         foreach ($words as $at => $word) {
             if (! $word->latin) {
-                $form = array_find(self::forms($word), static fn (string $form): bool => isset(self::lists()['arabic'][$form]));
+                $form = array_find(self::forms($word), static fn (string $form): bool => isset(self::lists()['arabic'][$form]) && ! ($lang === 'ur' && isset(self::lists()['no_urdu'][$form])));
                 $names = $form === null ? $names : [...$names, $form];
 
                 continue;
@@ -185,13 +185,13 @@ final class NamesInBoth
         return preg_match('/\p{Latin}/u', $word) === 1;
     }
 
-    /** @return array{latin: array<string, true>, arabic: array<string, true>, ordinary: array<string, true>, called: list<array<string, list<string>>>} */
+    /** @return array{latin: array<string, true>, arabic: array<string, true>, ordinary: array<string, true>, called: list<array<string, list<string>>>, no_urdu: array<string, true>} */
     private static function lists(): array
     {
         if (self::$lists === null) {
             $names = json_decode((string) @file_get_contents(dirname(__DIR__, 5).'/resources/madad/data/names.json'), true);
             $both = json_decode((string) @file_get_contents(dirname(__DIR__, 5).'/resources/madad/words/two_languages.json'), true);
-            if (! isset($names['common_names'], $names['urdu_names'], $names['names_and_words'], $names['urdu_words'], $names['rare_words'], $names['never_the_same'], $names['one_name'], $names['ordinary_words'], $both['called'], $both['no_names'])) {
+            if (! isset($names['common_names'], $names['urdu_names'], $names['names_and_words'], $names['urdu_words'], $names['rare_words'], $names['never_the_same'], $names['one_name'], $names['ordinary_words'], $both['called'], $both['no_names'], $both['no_names_in_urdu'])) {
                 throw new RuntimeException('The names for the page after a call are missing or broken.');
             }
             $spellings = array_merge([], ...array_map(static fn (string $all): array => explode(' ', $all), array_merge($names['one_name'], ...$names['never_the_same'])));
@@ -202,7 +202,7 @@ final class NamesInBoth
             preg_match_all('/\p{L}{3,}/u', mb_strtolower(implode(' ', $own)), $written);
             $ordinary = [...array_flip($names['ordinary_words']), ...array_flip($written[0])];
             $latin = array_diff_key(array_flip(array_map(mb_strtolower(...), array_filter($spellings, self::isLatin(...)))), $ordinary);
-            self::$lists = ['latin' => array_fill_keys(array_keys($latin), true), 'arabic' => array_fill_keys(array_keys($arabic), true), 'ordinary' => array_fill_keys(array_keys($ordinary), true), 'called' => $both['called']];
+            self::$lists = ['latin' => array_fill_keys(array_keys($latin), true), 'arabic' => array_fill_keys(array_keys($arabic), true), 'ordinary' => array_fill_keys(array_keys($ordinary), true), 'called' => $both['called'], 'no_urdu' => array_fill_keys($both['no_names_in_urdu'], true)];
         }
 
         return self::$lists;
