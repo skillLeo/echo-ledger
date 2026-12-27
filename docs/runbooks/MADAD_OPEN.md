@@ -41,7 +41,7 @@ What follows from it, for the person Madad is open for:
 | What | Where | How one sees it is done |
 |---|---|---|
 | The release commit is green: web, MariaDB, relay, crates | GitHub | all runs of that commit |
-| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` | written down; from `v1.1` 651016f41 to 91257261a there are 25 |
+| The number of new migrations | `git diff --name-only --diff-filter=A <live commit> <release> -- web/database/migrations` | written down; from b6ffbb7b6 (live since 26 December) to the joined version of 27 December there are 25 |
 | The person's account is on Pro, Business or the trial | Admin › Customers | the plan's name; the feature is `call_translate`, which the migration `2027_02_11_000001` gives to these plans |
 | A database backup, made on the day, and its size looked at | `services/assist-relay/DEPLOY.md`, step 2 of section 12 | the file with its size |
 | The relay's release now, for the way back | `readlink /opt/assist-relay/current` | written down |
@@ -70,10 +70,10 @@ In this order. Each step is off again by its opposite.
 
 | # | Step | Where | How one sees it |
 |---|---|---|---|
-| 1 | The relay takes the sound of calls: a settings file named by `RELAY_CONFIG` in `/etc/assist-relay/relay.env`, a copy of `config/relay.toml` with `enabled = true` under `[calls]`; restart in a quiet minute. The website does not switch this | relay | `/healthz` lists `call` in `features` |
+| 1 | The relay takes the sound of calls: a settings file named by `RELAY_CONFIG` in `/etc/assist-relay/relay.env`, a copy of `config/relay.toml` with `enabled = true` under `[calls]`; restart in a quiet minute. The website does not switch this. The relay reads this file as its own user, so `runuser -u assist-relay -- test -r <the file>` has to work before the restart | relay | `/v1/call` answers `calls_unavailable`, no longer `not_found`. `/healthz` lists `call` only when the relay also has the key of step 4: it asks for it every 30 seconds |
 | 2 | The door: `MADAD_OPEN=true` in the website's settings, then `php artisan config:cache && php artisan route:cache` | web | Admin › System has Engines for calls, Keys for calls and AI in calls |
 | 3 | The worker that reads finished calls. On shared hosting the cron starts it by itself while the door is open; on a VPS add its program (docs/DEPLOY_VPS.md). One is enough for one person; **two before pages after a call are switched on for customers** | web | preflight, "Queue workers", names `madad-reading` |
-| 4 | The key that signs the calls' tickets | Admin › API Credentials, the button "New key for calls" (it is there once the door is open) | the page says when it was made |
+| 4 | The key that signs the calls' tickets | Admin › API Credentials, the button "New key for calls" (it is there once the door is open) | the page says when it was made; `/healthz` of the relay lists `call` in `features` |
 | 5 | The companies' keys: **Soniox** (API Credentials; the translated captions use the one that is there), **Anthropic** and the company of the second ear (Keys for calls; a key of its own, never the one of the transcripts) | Admin | "saved", with the day and the last four letters |
 | 6 | The engines: only rows in which nothing is missing (section 1) | Admin › Engines for calls | the row says it is on |
 | 7 | What a call may ask a model: first look, translation, sentence, keep warm, reading after the call | Admin › AI in calls | each row on, with its limits |
@@ -94,7 +94,7 @@ The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the 
 | 1 | **Admin › AI in calls, first row: off, Save.** For everybody, at once: no new ticket, no question to a model, the running calls lose their checks. Recording and today's captions go on. A translated stream that runs ends by itself, after 15 minutes at the latest | one click; running calls within a minute |
 | 2 | For one account: take it out of the lists in Interface flags | the app sees it when it reads its settings again |
 | 3 | The whole door: `MADAD_OPEN=false`, then `config:cache` and `route:cache` | every address of Madad answers 404 |
-| 4 | The code before this release: [ROLLBACK.md](ROLLBACK.md), web first, then relay, with the number of migrations written down in section 2. **What people saved in People & projects is gone after it:** the tables go with the migrations. So first 1 to 3, which lose nothing | about as long as the release |
+| 4 | The code before this release: [ROLLBACK.md](ROLLBACK.md), web first, then relay, with the number of migrations written down in section 2. **Take the line `RELAY_CONFIG` out of `relay.env` before the relay goes back:** a relay from before Madad does not know `[calls]` and does not start with that file, and then the Call Assistant is down too. **What people saved in People & projects is gone after it:** the tables go with the migrations. So first 1 to 3, which lose nothing | about as long as the release |
 
 ## 6. Open it for customers
 
