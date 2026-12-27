@@ -320,8 +320,8 @@ async fn the_app_is_told_once_each_way_whether_the_lines_are_looked_at() {
         for n in lines {
             say_price(&mut app, n, 7_000 + n).await;
         }
-        // A question ends after 3.5 seconds.
-        let came = app.stay(Duration::from_millis(4_000)).await;
+        // A question ends after 5 seconds.
+        let came = app.stay(Duration::from_millis(5_500)).await;
         let heard: Vec<Value> = came.into_iter().filter(|message| message["type"] == "looks").map(|message| message["state"].clone()).collect();
         assert_eq!(heard, hears);
     }
