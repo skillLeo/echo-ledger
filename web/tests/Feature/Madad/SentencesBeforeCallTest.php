@@ -21,6 +21,7 @@ use App\Services\Madad\Pack\SentenceWriter;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiOff;
+use App\Services\Usage\AiRest;
 use App\Services\Usage\UnusableAnswer;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Psr7\Request;
@@ -338,6 +339,24 @@ describe('what comes back', function (): void {
         expect(sentencesOf($story['file'])['state'])->toBe('none')->and($writer->asked)->toBe([]);
         $this->travel(11)->minutes();
         expect(sentencesAfter($story['file'])['state'])->toBe('ready')->and($writer->asked)->toHaveCount(1);
+    });
+
+    it('promises none while the company takes nothing of our account, and is there later', function (): void {
+        $story = sentenceStory();
+        sentenceWriter();
+        app()->instance(SentenceWriter::class, $company = sentenceCompany(new Response(400, ['Content-Type' => 'application/json'],
+            '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}')));
+        // The job behind the page ends quietly.
+        sentencesOf($story['file']);
+        expect($company->sent)->toHaveCount(1)->and(sentenceRows($story['file']))->toBe([])->and(sentencesPaid($story['file']))->toBe(0)->and(sentencesOf($story['file'])['state'])->toBe('none')
+            ->and(AiRest::on())->toBeTrue();
+
+        // Another project asks nothing while it is known.
+        $other = sentenceStory();
+        expect(sentencesAfter($other['file'])['state'])->toBe('none')->and($company->sent)->toHaveCount(1);
+        $writer = sentenceWriter();
+        $this->travel(11)->minutes();
+        expect(sentencesAfter($story['file'])['state'])->toBe('ready')->and(sentencesAfter($other['file'])['state'])->toBe('ready')->and($writer->asked)->toHaveCount(2);
     });
 
     it('is counted at its most and never asked for again when the answer was lost on the way', function (): void {
