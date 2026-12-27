@@ -407,7 +407,8 @@ final class PageMaker
         return WhatNow::for([
             'lines' => array_values(array_map(static fn (array $line): array => ['side' => $line['side'], 'lang' => $line['lang'], 'text' => $line['text']], $world['call']['lines'])),
             'price' => $prices[0] ?? null,
-            'date' => array_any($all, static fn (array $one): bool => array_column([$one['value'], ...$one['options']], 'date') !== []),
+            // What only the second reader found has no amount yet, and is a price or a day all the same.
+            'date' => array_any($all, static fn (array $one): bool => array_column([$one['value'], ...$one['options']], 'date') !== []) || array_any($lines, static fn (array $line): bool => $line['fact'] === null && $line['group'] === 'price_dates'),
             'task' => in_array('tasks', array_column($all, 'group'), true),
             'country' => $world['about']['countries'][0],
         ]);

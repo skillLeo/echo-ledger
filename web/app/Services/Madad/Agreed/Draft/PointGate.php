@@ -19,6 +19,7 @@ use App\Services\Madad\KeyFacts\KeyFacts;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\KeyFacts\Text;
 use App\Services\Madad\KeyFacts\Token;
+use Closure;
 
 /**
  * May this point stand on the page? The words and the value of a point, in one language, are held against the very words of
@@ -36,8 +37,8 @@ final class PointGate
 
     private const DAYS = ['date', 'weekday', 'day', 'month', 'event', 'prayer'];
 
-    /** How an Arabic word for two of something ends: "صورتين", "ملفين". Some other words end so too, and then the owner is asked once more. */
-    private const PAIR = '/^\p{L}{3,}(?:ين|تان)$/u';
+    /** How an Arabic word for two of something ends: "صورتين", "ملفان". Some other words end so too, and then the owner is asked once more. */
+    private const PAIR = '/^\p{L}{3,}(?:ين|ان)$/u';
 
     /**
      * `proof` begins with the words that say the point; a yes to it follows. `beside` are words of the call next to them, with
@@ -93,7 +94,12 @@ final class PointGate
         }
         if (isset($value['money'], $value['unit'])) {
             $money = static fn (array $one): array => array_filter($one['facts'], static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'], $value['unit']));
-            if (self::isTakenBack($itself[0], array_values($money($itself[0])), $value, $call['lines'])) {
+            if (self::isTakenBack($itself[0], array_values($money($itself[0])), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'], $value['unit']), $call['lines'])) {
+                return [Problem::Replaced];
+            }
+        } elseif (isset($value['percent'])) {
+            $isIt = static fn (Fact $fact): bool => in_array($fact->kind, ['percent', 'number'], true) && $fact->value == $value['percent'];
+            if (self::isTakenBack($itself[0], array_values(array_filter($itself[0]['facts'], $isIt)), $isIt, $call['lines'])) {
                 return [Problem::Replaced];
             }
         }
@@ -249,7 +255,7 @@ final class PointGate
     }
 
     /** Whether a word can say two of something by its ending alone. */
-    public static function isPair(string $word, string $lang): bool
+    private static function isPair(string $word, string $lang): bool
     {
         return $lang === 'ar' && preg_match(self::PAIR, $word) === 1;
     }
@@ -338,11 +344,11 @@ final class PointGate
      * "The printer is 1,200. Sorry, not 1,200, I was wrong": whoever named the price takes it back, in the same line or later.
      *
      * @param  Quoted  $one  what says it
-     * @param  list<Fact>  $hits  the price in it
-     * @param  Value  $value
+     * @param  list<Fact>  $hits  the price in it, or the part
+     * @param  Closure(Fact): bool  $isIt  whether a number is that one
      * @param  array<string, array{side: string|null, lang: string, text: string, red?: bool}>  $lines
      */
-    private static function isTakenBack(array $one, array $hits, array $value, array $lines): bool
+    private static function isTakenBack(array $one, array $hits, Closure $isIt, array $lines): bool
     {
         $at = array_search($one['ref'], array_map(strval(...), array_keys($lines)), true);
         foreach ($hits === [] || $at === false ? [] : array_slice($lines, $at, null, true) as $ref => $line) {
@@ -354,7 +360,7 @@ final class PointGate
             $here = new Line(ref: '', text: $text, language: $isOwn ? $one['lang'] : Said::language($line['text'], $line['lang']));
             $facts = KeyFacts::read($text, $here->lang());
             foreach ($facts as $fact) {
-                if ((! $isOwn || $fact->start >= $hits[0]->start) && in_array($fact->kind, ['amount', 'number'], true) && self::isMoney($fact, $value['money'], $value['unit'])
+                if ((! $isOwn || $fact->start >= $hits[0]->start) && $isIt($fact)
                     && (array_any($facts, static fn (Fact $not): bool => self::takesAway($not, $fact, $text, $here->lang())) || Change::isGone($here, $fact))) {
                     return true;
                 }

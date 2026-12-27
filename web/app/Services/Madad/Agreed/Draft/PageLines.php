@@ -163,12 +163,12 @@ final class PageLines
         foreach ($verdict['missing'] as $n => $one) {
             $line = $byRef[$one['line']] ?? null;
             $quote = $line === null ? null : QuoteGate::find($line, $one['quote']);
-            if ($line === null || ! $quote instanceof Span || array_any($asked, static fn (array $known): bool => self::holds($known, $line->ref, $quote->text(), $one['kind'] ?? ''))) {
+            if ($line === null || ! $quote instanceof Span || array_any($asked, static fn (array $known): bool => self::holds($known, array_find($standing, static fn (Point $point): bool => $point->id === $known['id'])?->kind, $quote, $one))) {
                 continue;
             }
             $isIt = static fn (LeftOut $row): bool => $row->ref === $line->ref && self::overlap($row->words, $quote->text());
             $found = $isSameCall && ($one['agreed'] ?? false) && count($asked) < Points::MOST
-                ? self::missed($points, "m{$n}", $one, $quote->text(), array_any($stopped, $isIt), $verdict['wrong'] ?? [], $call, $languages[0], array_column($asked, null, 'id')) : null;
+                ? self::missed($points, "m{$n}", $one, $quote, array_any($stopped, $isIt), $verdict['wrong'] ?? [], $call, $languages[0], array_column($asked, null, 'id')) : null;
             if ($found !== null) {
                 [$standing[], $asked[]] = $found;
                 $leftOut = array_filter($leftOut, static fn (LeftOut $row): bool => ! $isIt($row));
@@ -176,9 +176,9 @@ final class PageLines
                 $leftOut[] = new LeftOut($line->ref, $quote->text(), $line->side, (int) $line->startMs, self::whyMissing($quote, $call));
             }
         }
-        // Half of the only price was half of that one. With a price more it is a question.
-        $prices = Points::prices($standing);
-        if (count($prices) > 1 && Points::prices(array_slice($standing, $before)) !== []) {
+        // Half of the only price was half of that one. With a price more it is a question, also when nobody knows yet how much that one is.
+        if (array_any(array_slice($standing, $before), static fn (Point $point): bool => $point->kind === 'price')) {
+            $prices = Points::prices($standing);
             $asked = array_map(static fn (array $line): array => ! isset($line['value']['of']) ? $line : [...$line, 'asks' => array_values(array_unique([...$line['asks'], Problem::OfWhat->value])),
                 'options' => array_map(static fn (Point $price): array => [...$line['value'], 'of' => $price->id], $prices)], $asked);
         }
@@ -196,7 +196,7 @@ final class PageLines
      * always asked.
      *
      * @param  Missed  $one
-     * @param  string  $quote  its words as they stand in the call
+     * @param  Span  $quote  its words as they stand in the call
      * @param  bool  $isStopped  our own code left it out
      * @param  list<string>  $wrong  the ids of the lines that the second reader calls wrong
      * @param  Call  $call
@@ -204,17 +204,17 @@ final class PageLines
      * @param  array<string, Draft>  $lines  those that stay, by id
      * @return array{Point, Draft}|null
      */
-    private static function missed(Points $points, string $id, array $one, string $quote, bool $isStopped, array $wrong, array $call, string $language, array $lines): ?array
+    private static function missed(Points $points, string $id, array $one, Span $quote, bool $isStopped, array $wrong, array $call, string $language, array $lines): ?array
     {
         $kind = $one['kind'] ?? '';
         $words = ($one['words'] ?? []) + ['label' => '', 'text' => ''];
-        $old = array_find($points->points, static fn (Point $point): bool => ! isset($lines[$point->id]) && ! in_array($point->id, $wrong, true) && self::holds(self::line($point, [], []), $one['line'], $quote, $kind));
+        $old = array_find($points->points, static fn (Point $point): bool => ! isset($lines[$point->id]) && ! in_array($point->id, $wrong, true) && self::holds(self::line($point, [], []), $point->kind, $quote, $one));
         // The amount of the old one belongs to the thing that the reading found, and the second reader may name another.
         $isPriced = $old !== null && array_any([$old->value, ...$old->options], static fn (array $value): bool => isset($value['money']) || isset($value['percent']));
         $point = match (true) {
             $old !== null && ! $isPriced => $old,
             $old === null && $isStopped => null,
-            default => $points->missed($id, $one['line'], $quote, $kind, $words['label']),
+            default => $points->missed($id, $one['line'], $quote->text(), $kind, $words['label']),
         };
         if (! $point instanceof Point) {
             return null;
@@ -241,17 +241,21 @@ final class PageLines
 
     /**
      * Whether a line says what stands in these words of the call. One about a price holds no day of the same words, and the other way
-     * round.
+     * round. A price without its amount is there as well, but "the logo is 700 and the flyer is 900" are two of them.
      *
      * @param  Draft  $line
-     * @param  string  $kind  one of SecondReader::KINDS; empty: any
+     * @param  string|null  $is  the kind of its point; null: not known
+     * @param  Missed  $one  what the second reader found in the quote
      */
-    private static function holds(array $line, string $ref, string $quote, string $kind): bool
+    private static function holds(array $line, ?string $is, Span $quote, array $one): bool
     {
+        $kind = $one['kind'] ?? '';
         $prints = array_merge(...[$line['value'], ...$line['options']]);
+        $isSame = static fn (): bool => in_array($one['words']['label'] ?? '', $line['label'], true)
+            || count(array_filter($quote->line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'percent', 'number'], true) && $quote->touches($fact->start, $fact->end))) <= 1;
 
-        return array_any($line['proof'], static fn (array $known): bool => $known[0] === $ref && self::overlap($known[1], $quote)) && match ($kind) {
-            'price', 'payment' => isset($prints['money']) || isset($prints['percent']),
+        return array_any($line['proof'], static fn (array $known): bool => $known[0] === $quote->line->ref && self::overlap($known[1], $quote->text())) && match ($kind) {
+            'price', 'payment' => isset($prints['money']) || isset($prints['percent']) || ($is === $kind && $isSame()),
             'date' => isset($prints['date']) || in_array(Problem::TwoDays->value, $line['asks'], true),
             default => true,
         };
@@ -282,7 +286,8 @@ final class PageLines
                 $id = 'l'.substr(hash('sha256', $seen), 0, 16);
                 $same = count(array_filter($ids, static fn (string $other): bool => str_starts_with($other, $id))); // the very same line twice
                 $ids[$line['id']] = $id.($same === 0 ? '' : "-{$same}");
-                $lines[$n] = [...$line, 'id' => $ids[$line['id']]];
+                // A name alone says it all: then there is no text, and nobody is asked to write one before they may change the amount.
+                $lines[$n] = [...$line, 'id' => $ids[$line['id']], 'text' => array_filter($line['text']) === [] ? [] : $line['text']];
             }
         }
 

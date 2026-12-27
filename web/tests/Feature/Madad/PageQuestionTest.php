@@ -131,7 +131,7 @@ it('waits when the provider has no room, and a page still comes', function () {
     expect(draftSeen($w)['state'])->toBe('ready');
 });
 
-it('asks the owner about what the second reader misses, with the value of the call, and forgets what has no form', function () {
+it('asks the owner about what the second reader misses, never with an amount, and forgets what has no form', function () {
     $w = draftCall([...DRAFT_CALL, ['Me', 'The logo is seven hundred riyals.'], ['Client', 'Yes, agreed.']]);
     $logo = ['line' => 'L5', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['label' => 'Logo', 'text' => '']];
     $this->does[ClaudeSecondReader::MODEL] = fn (array $ids): Response => pageAnswer(['lines' => array_map(fn (string $id): array => ['id' => $id, 'is' => 'same'], $ids), 'work' => null, 'talked' => [],
@@ -140,7 +140,7 @@ it('asks the owner about what the second reader misses, with the value of the ca
     draftRun();
 
     $line = array_last(draftSeen($w)['page']['lines']);
-    expect($line['label'])->toBe(['en' => 'Logo'])->and($line['value'])->toBe(['money' => 70000, 'unit' => 'SAR'])->and($line['asks'])->toContain('ask is this agreed')
+    expect($line['label'])->toBe(['en' => 'Logo'])->and($line['value'])->toBe([])->and($line['options'])->toBe([])->and($line['asks'])->toBe(['ask what else was said with it', 'ask is this agreed'])
         ->and(draftSeen($w)['page']['lines'])->toHaveCount(3)->and(array_column(draftSeen($w)['page']['left_out'], 'ref'))->not->toContain('L5');
     // It is asked for the words in the language of the owner, and is told that they are data.
     [$check] = $this->sent[ClaudeSecondReader::MODEL];

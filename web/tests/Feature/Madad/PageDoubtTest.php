@@ -50,13 +50,13 @@ function answerAllBut(array $w, array $line, string $but): void
     }
 }
 
-it('puts what only the second reader found on the page after one tap, and not before', function () {
+it('puts what only the second reader found on the page after the owner wrote the amount, and not before', function () {
     $this->second->missing = [['line' => 'L5', 'quote' => 'The logo is seven hundred riyals', 'kind' => 'price', 'agreed' => true, 'words' => ['label' => 'Logo', 'text' => '']]];
     $w = doubtWorld([...DRAFT_CALL, ...DOUBT_LOGO]);
     $lines = draftSeen($w)['page']['lines'];
     $logo = array_find($lines, static fn (array $line): bool => $line['label'] === ['en' => 'Logo']);
 
-    expect($lines)->toHaveCount(3)->and($logo['asks'])->toContain(Problem::Agreed->value)->and($logo['value'])->toBe(['money' => 70000, 'unit' => 'SAR'])->and($logo['proof'][0])->toBe(['L5', 'The logo is seven hundred riyals']);
+    expect($lines)->toHaveCount(3)->and($logo['asks'])->toBe([Problem::MoreSaid->value, Problem::Agreed->value])->and($logo['value'])->toBe([])->and($logo['proof'][0])->toBe(['L5', 'The logo is seven hundred riyals']);
     foreach ($lines as $line) {
         answerAllBut($w, $line, Problem::Agreed->value);
     }
@@ -64,11 +64,21 @@ it('puts what only the second reader found on the page after one tap, and not be
     checkNext($w);
     expect(array_column(checkMade($w)['points'], 'id'))->not->toContain($logo['id'])->toHaveCount(2);
 
+    checkPress($w, 'edit', $logo['id'], ['why' => 'said', 'label' => ['en' => 'Logo'], 'money' => '700', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
     checkPress($w, 'yes', $logo['id'], ['ask' => Problem::Agreed->value])->assertStatus(303)->assertSessionHasNoErrors();
     checkNext($w)->assertStatus(303);
+    expect(array_column(array_column(checkMade($w)['points'], 'value', 'id'), 'money'))->toContain(70000);
     $made = json_encode(checkMade($w), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     // The other person gets the line, and nothing of our question or of how it was found.
     expect(array_column(checkMade($w)['points'], 'id'))->toContain($logo['id'])->and($made)->not->toContain('ask ')->not->toContain('L5')->not->toContain('seven hundred')->not->toContain('second');
+});
+
+it('lets the owner write another amount on a price that has only its name', function () {
+    $w = doubtWorld(DRAFT_CALL);
+    [$price] = draftSeen($w)['page']['lines'];
+    checkPress($w, 'edit', $price['id'], ['why' => 'said', 'label' => $price['label'], 'money' => '4,000', 'unit' => 'SAR'])->assertStatus(303)->assertSessionHasNoErrors();
+
+    expect(checkDid($w)['lines'][$price['id']]['value'])->toBe(['money' => 400000, 'unit' => 'SAR']);
 });
 
 it('asks about a line that the second reader is not sure of, and one tap brings it back', function () {

@@ -7,13 +7,11 @@ namespace App\Services\Madad\Agreed\Draft;
 use App\Services\Madad\Agreed\PageMoney;
 use App\Services\Madad\Agreed\PageWords;
 use App\Services\Madad\Facts\Line;
-use App\Services\Madad\Facts\Nearby;
 use App\Services\Madad\Facts\QuoteGate;
 use App\Services\Madad\Facts\ScopeGate;
 use App\Services\Madad\Facts\Span;
 use App\Services\Madad\Facts\Thing;
 use App\Services\Madad\Facts\Value as SaidValue;
-use App\Services\Madad\KeyFacts\Book;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\KeyFacts\Text;
@@ -42,9 +40,6 @@ final class Points
 
     /** Of these a thing has one, so two different ones are two answers. */
     private const ONE_FOR_A_THING = ['price', 'date'];
-
-    /** All that may stand beside a thing and its amount: "is", "the", "well", "sir". */
-    private const BESIDE = ['links', 'is_words', 'filler', 'calls'];
 
     /** What holds for longer than one day: a weekday in it is no day of the calendar. */
     private const RULES = ['condition', 'scope', 'quantity'];
@@ -126,9 +121,10 @@ final class Points
     }
 
     /**
-     * Something of the call that no line holds, as the second reader names it: the reading did not find it, or held it back. Its value
-     * comes from the quote, by the number reader, and all gates look at it. Nobody knows what it is called in the memory, and that
-     * both said yes is only the word of a model: whoever makes a line of it asks the owner.
+     * Something of the call that no line holds, as the second reader names it: the reading did not find it, or held it back. All gates
+     * look at it. Nobody knows what it is called in the memory, and that both said yes is only the word of a model: whoever makes a line
+     * of it asks the owner. It never has an amount. What an amount is for, and what the words around it make of it ("from", "each",
+     * "no, 900"), no rule of ours can tell here, so the owner writes it.
      *
      * @param  string  $kind  one of SecondReader::KINDS
      * @param  string  $label  what the second reader calls the thing
@@ -147,18 +143,20 @@ final class Points
             return Problem::Unsure;
         }
         $isPaid = in_array($kind, ['price', 'payment'], true);
-        $amount = $isPaid ? $this->amountBeside($ref, $quote, $label) : null;
         $make = fn (string $kind, ?array $value): Point|Problem => $this->point(['id' => null, 'topic_id' => null, 'kind' => $kind, 'value' => $value, 'status' => 'said', 'said_by' => $line->side,
             'quote' => $span->text(), 'answer' => null, 'line' => (int) $line->index, 'start_ms' => (int) $line->startMs, 'replaced' => false, 'verdict' => null], $id);
-        $point = $scope === null ? $make($kind, $amount) : $make('scope', ['kind' => 'scope', 'value' => $scope]);
+        $point = $scope === null ? $make($kind, null) : $make('scope', ['kind' => 'scope', 'value' => $scope]);
         if ($point instanceof Problem) {
             return $point;
+        }
+        if ($scope !== null && $this->isTurnedRound($span, $scope, $label)) {
+            return Problem::Replaced;
         }
         // One of the owner's private numbers stands in no question, and what was taken back never comes back, with its money or without.
         // "700, not 900" takes the 900 back itself, and the 700 stands.
         $numbers = self::numbers($line, $span);
         $says = static fn (Problem $problem): Closure => static fn (array $problems): bool => in_array($problem, $problems, true);
-        $of = array_map(fn (array $readings): array => array_merge(...array_map(fn (array $value): array => ($one = $make('price', $value)) instanceof Point ? $this->problems($one) : [], $readings)), $numbers);
+        $of = array_map(fn (array $readings): array => array_merge(...array_map(fn (array $value): array => ($one = $make($value['kind'] === 'percent' ? 'payment' : 'price', $value)) instanceof Point ? $this->problems($one) : [], $readings)), $numbers);
         if (array_any($of, $says(Problem::Private))) {
             return Problem::Private;
         }
@@ -173,44 +171,37 @@ final class Points
         // Whether the other one said yes is asked as such. That our own rules found only one side of it is no other question.
         $point = $point->with(asks: array_values(array_filter($problems, static fn (Problem $problem): bool => $problem !== Problem::OneSide)));
 
-        return $isPaid && $amount === null && $numbers !== [] ? $point->with(asks: [Problem::MoreSaid]) : $point;
+        // How much of it is in the price, or for how long, stands in the quote only.
+        return ($isPaid && $numbers !== []) || $scope === 'included' ? $point->with(asks: [Problem::MoreSaid]) : $point;
     }
 
     /**
-     * The amount that the owner may take over with one tap. There is one only when the words say nothing but this thing and this
-     * amount with its money: "the logo is 700 riyals". A second number, a half, a "one", a day, another thing, "from", "extra", "with":
-     * any other word at all, and no rule can tell what the amount is for. Then the owner writes it.
-     *
-     * @return array{kind: string, value: int|float, unit: string|null, soft: bool, per: string|null}|null
+     * Somebody says the other of the same thing later: "hosting is not included". Or what one of the two says next takes it back
+     * without a name: "sorry, that is not in it".
      */
-    public function amountBeside(string $ref, string $quote, string $label): ?array
+    private function isTurnedRound(Span $quote, string $scope, string $label): bool
     {
-        $line = $this->lines[$ref] ?? null;
-        $span = $line === null ? null : QuoteGate::find($line, $quote);
-        if ($line === null || ! $span instanceof Span) {
-            return null;
+        $isNext = ['me' => true, 'them' => true];
+        foreach ($this->lines as $line) {
+            if ($line->index < $quote->line->index) {
+                continue;
+            }
+            $isOwn = $line === $quote->line;
+            $rest = new Span($line, $isOwn ? $quote->to : 0, mb_strlen($line->text, 'UTF-8'));
+            if (! $isOwn && ($isNext[$line->side] ?? false)) {
+                $isNext[$line->side] = false;
+                if (ScopeGate::isTakenBack($line, new SaidValue('scope', $scope), $quote)) {
+                    return true;
+                }
+            }
+            $said = $rest->from >= $rest->to ? null : ScopeGate::find($rest, []);
+            if ($said instanceof SaidValue && $said->value !== $scope
+                && array_all(Text::tokens($label, $line->lang()), static fn (Token $token): bool => array_any(Thing::places([$token->word], $line), static fn (array $place): bool => $rest->holds(...$place)))) {
+                return true;
+            }
         }
-        $clause = $span->clause();
-        $area = new Span($line, min($span->from, $clause->from), max($span->to, $clause->to));
-        $here = array_filter($line->facts(), static fn (Fact $fact): bool => $area->touches($fact->start, $fact->end));
-        $facts = array_values(array_filter($here, static fn (Fact $fact): bool => $fact->kind !== 'per'));
-        $fact = $facts[0] ?? null;
-        if ($fact === null || count($facts) !== 1 || $fact->kind !== 'amount' || $fact->also !== [] || ! (is_int($fact->value) || is_float($fact->value)) || ! $span->holds($fact->start, $fact->end) || Nearby::stands('past', $span, 'clause')) {
-            return null;
-        }
-        $lang = $line->lang();
-        $isNumber = static fn (Token $token): bool => preg_match('/\p{Nd}/u', $token->text) === 1 || isset(Book::for($lang)->words->value[$token->word]) || PointGate::isPair($token->word, $lang);
-        if (array_any(Text::tokens($area->text(), $lang), static fn (Token $token): bool => ! ($area->from + $token->start >= $fact->start && $area->from + $token->end <= $fact->end) && $isNumber($token))) {
-            return null;
-        }
-        $thing = array_map(static fn (Token $token): array => array_values(array_filter(Thing::places([$token->word], $line), static fn (array $place): bool => $area->holds(...$place))), Text::tokens($label, $lang));
-        $known = array_map(static fn (array $place): array => [$place[0] - $area->from, $place[1] - $area->from], [...array_merge(...$thing), ...array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values($here))]);
-        if ($thing === [] || in_array([], $thing, true) || ! Nearby::isOnly(self::BESIDE, $area->text(), $lang, $known)) {
-            return null;
-        }
-        $per = array_find(Times::each($span->sentence()), static fn (array $one): bool => $one['price']->start === $fact->start)['per'] ?? null;
 
-        return ['kind' => 'amount', 'value' => $fact->value, 'unit' => $fact->unit, 'soft' => $fact->soft, 'per' => is_string($per?->value) ? $per->value : null];
+        return false;
     }
 
     /**
