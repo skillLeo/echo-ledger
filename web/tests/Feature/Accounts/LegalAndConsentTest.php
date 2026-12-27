@@ -85,7 +85,6 @@ it('says how long the companies keep a recording, one approved line each', funct
 
     // Exactly these: a line more or less is a change of the policy.
     expect(array_values($lines))->toBe([
-        'AssemblyAI keeps no live sound and no live text, and does not train its models on them. We delete its copy of a recording as soon as the transcript is back.',
         'Groq normally keeps nothing. To find a fault or look into misuse, it can keep a request for up to 30 days. It does not train on it.',
         'Soniox keeps no live sound and no live text. We delete its copy of a recording as soon as the transcript is back. It never trains on it.',
         'Microsoft Azure Speech keeps nothing after it has sent the transcript.',
