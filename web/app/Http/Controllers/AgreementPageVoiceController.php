@@ -46,7 +46,7 @@ final class AgreementPageVoiceController extends Controller
     private const LETTERS = 500;
 
     /** What they can write under a question, beside a line that goes. */
-    private const TYPED = ['group', 'who', 'text', 'money', 'unit', 'percent', 'date', 'time', SaidChanges::OUT];
+    private const TYPED = ['group', 'who', 'text', 'money', 'unit', 'percent', 'date', 'time', SaidChanges::OUT, SaidChanges::BACK];
 
     private const FIELDS = ['fingerprint', 'code', 'changes', 'before', 'picks', 'files', 'name', 'voice', 'said', 'do'];
 
@@ -211,6 +211,7 @@ final class AgreementPageVoiceController extends Controller
             },
             'choices' => array_map(static fn (array $choice): string => $ask->about === 'out' ? $say('line_out') : $choice['says'], $ask->choices),
             'fields' => $ask->fields,
+            'needs' => $ask->needs,
             'note' => $ask->note,
         ];
     }
@@ -243,8 +244,10 @@ final class AgreementPageVoiceController extends Controller
         $all = json_decode($json === '' ? '{}' : $json, true, 4);
         $answers = [];
         foreach (is_array($all) ? $all : [] as $id => $typed) {
-            if (is_array($typed) && preg_match('/\Ap[0-9]{1,2}\z/', (string) $id) === 1) {
-                $answers[(string) $id] = self::typed($typed);
+            $answer = self::typed($typed);
+            // An answer of which nothing is known is none, and never "Leave it as it is".
+            if (is_array($typed) && preg_match('/\Ap[0-9]{1,2}\z/', (string) $id) === 1 && ($answer !== [] || $typed === SaidChanges::STAYS)) {
+                $answers[(string) $id] = $answer;
             }
         }
 

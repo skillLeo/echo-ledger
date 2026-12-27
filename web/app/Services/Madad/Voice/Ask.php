@@ -19,7 +19,8 @@ final readonly class Ask
      * @param  string  $said  the sentence in his words
      * @param  array<string, Choice>  $choices  by "a" and "b"
      * @param  array<string, string>  $fields  what "I write it" shows, with what stands in it
+     * @param  list<string>  $needs  the other changes that this one is only for, as the list names them
      * @param  string|null  $note  what was wrong with what they wrote
      */
-    public function __construct(public string $id, public string $about, public string $which, public string $said, public array $choices, public array $fields, public ?string $note = null) {}
+    public function __construct(public string $id, public string $about, public string $which, public string $said, public array $choices, public array $fields, public array $needs = [], public ?string $note = null) {}
 }

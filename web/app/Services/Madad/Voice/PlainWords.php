@@ -12,10 +12,10 @@ use App\Stt\WordAlign;
 use RuntimeException;
 
 /**
- * Whether the sentence around a spoken value says nothing but this value: every other word of it is known to be harmless
- * (resources/madad/voice/plain.json), names the line it is for or a person of the page, and both engines heard the same line named.
- * No list knows every word that takes a price back, limits it or makes it a difference ("not", "at least", "per month", "3,000
- * less"). So it is asked the other way round, and a word that nobody knows is a reason to ask.
+ * What stands around a spoken value and is in no change ("per month", "at least"), so that he sees it under what was left out: every
+ * word that is not known to be harmless (resources/madad/voice/plain.json), names no line that is meant and no person of the page.
+ * This only marks. No list of words knows all that takes a price back or limits it, so none decides whether a value counts: he is
+ * asked about each one (SaidChanges).
  */
 final class PlainWords
 {
@@ -28,13 +28,11 @@ final class PlainWords
     /** @var array<string, list<list<string>>> phrases as folded words, the longest first */
     private static array $phrases = [];
 
-    public bool $isPlain = true;
-
     /** They want less or more by this number, so the number is not the new value. */
     public bool $isMove = false;
 
-    /** From the first to the last word that is not known, in what the first one heard; null: there is none. */
-    public ?Span $odd = null;
+    /** The words from the first to the last that is not known, as the first one heard them or else the second; empty: there is none. */
+    public string $odd = '';
 
     /**
      * @param  Span  $here  the words that were said for the line
@@ -50,12 +48,12 @@ final class PlainWords
         $sentence = $here->sentence(PHP_INT_MAX);
         [$names, $others] = [array_map(self::bare(...), self::keysOf($names)), array_map(self::bare(...), self::keysOf($others))];
         $others = array_diff($others, $names);
-        [$odd, $first] = self::look($sentence, $values, $own, $names, $others, $isOld, $mayHang);
+        $odd = self::look($sentence, $values, $own, $names, $others, $isOld, $mayHang);
         $beside = $ears->sentenceBeside($sentence);
-        [$oddToo, $second] = $beside === null ? [[], null] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
-        $this->isPlain = $odd === [] && $oddToo === [] && $first === $second;
-        if ($odd !== []) {
-            $this->odd = new Span($here->line, $odd[0]['from'], $odd[count($odd) - 1]['to']);
+        $oddToo = $beside === null || $odd !== [] ? [] : self::look($beside, array_merge(...array_map(static fn (array $value): array => array_map(static fn (Span $span): array => [$span, $value[1]], $ears->besideAll([$value[0]])), $values)), $ears->besideAll($own), $names, $others, $isOld, $mayHang);
+        foreach (array_filter([[$sentence, $odd], [$beside, $oddToo]], static fn (array $one): bool => $one[1] !== []) as [$in, $words]) {
+            // One word alone ("if", "not") says nothing without its sentence.
+            $this->odd = count($words) === 1 ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();
         }
         $this->isMove = self::moves($sentence) || ($beside !== null && self::moves($beside));
     }
@@ -66,7 +64,7 @@ final class PlainWords
      * @param  list<string>  $names
      * @param  array<string>  $others
      * @param  callable(Fact): bool  $isOld
-     * @return array{0: list<array{key: string, from: int, to: int}>, 1: list<string>} the words that are not known, and which lines and people are named
+     * @return list<array{key: string, from: int, to: int}> the words that are not known
      */
     private static function look(Span $sentence, array $values, array $own, array $names, array $others, callable $isOld, bool $mayHang): array
     {
@@ -88,24 +86,19 @@ final class PlainWords
         [$plain, $page, $lines] = array_map(static fn (string $list): array => array_fill_keys(self::found($list, $keys), true), ['plain', 'page', 'lines']);
         $nots = array_filter($line->facts(), static fn (Fact $fact): bool => $fact->kind === 'not');
         $each = array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['per', 'duration'], true));
-        $known = $named = [];
+        $known = [];
         foreach ($words as $n => ['key' => $key, 'from' => $from, 'to' => $to]) {
             // A line can hold a "no" itself. Said about a value it is still one.
             if (array_any($each, static fn (Fact $fact): bool => $from < $fact->end && $to > $fact->start)) {
                 continue; // "a day" behind an amount is each day
             }
             $isName = in_array(self::bare($key), $names, true) && ! array_any($nots, static fn (Fact $not): bool => $from < $not->end && $to > $not->start);
-            if ($isName || isset($page[$n]) || (isset($lines[$n]) && ! in_array(self::bare($key), $others, true))) {
-                $known[$n] = true;
-                $named[] = self::bare($key);
-            } elseif (isset($plain[$n])) {
+            if ($isName || isset($page[$n]) || (isset($lines[$n]) && ! in_array(self::bare($key), $others, true)) || isset($plain[$n])) {
                 $known[$n] = true;
             }
         }
-        $named = array_values(array_unique($named));
-        sort($named);
 
-        return [array_values(array_filter($words, static fn (int $n): bool => ! isset($known[$n]), ARRAY_FILTER_USE_KEY)), $named];
+        return array_values(array_filter($words, static fn (int $n): bool => ! isset($known[$n]), ARRAY_FILTER_USE_KEY));
     }
 
     /**
@@ -216,7 +209,7 @@ final class PlainWords
      */
     private static function keysOf(array $texts): array
     {
-        return array_values(array_map(self::key(...), array_merge(...array_map(WordAlign::tokens(...), array_values($texts)))));
+        return array_map(self::key(...), array_merge(...array_map(WordAlign::tokens(...), array_values($texts))));
     }
 
     /** The word without the "and" that Arabic writes onto it. */

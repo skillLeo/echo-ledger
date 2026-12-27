@@ -99,6 +99,18 @@ final class BothEars
         return $spans;
     }
 
+    /**
+     * @param  list<Span>  $places
+     * @param  list<string>  $kinds
+     * @return list<Fact> what the second one heard at these places
+     */
+    public function factsBeside(array $places, array $kinds): array
+    {
+        $beside = $this->besideAll($places);
+
+        return array_values(array_filter($this->other->facts(), static fn (Fact $fact): bool => in_array($fact->kind, $kinds, true) && array_any($beside, static fn (Span $place): bool => $place->touches($fact->start, $fact->end))));
+    }
+
     /** Whether both heard these words, word by word. How a word is written does not count, nor whether a number is in digits. */
     public function isSame(Span $here): bool
     {
@@ -177,31 +189,19 @@ final class BothEars
     /**
      * Something around these words takes them back or leaves them open, in what either of them heard: a "not" that is meant for
      * them, a "maybe", an "if", a laugh, a next sentence that turns them down.
-     *
-     * @param  bool  $mayHang  the "if" is one of the other changes, which is kept with this one
-     * @param  bool  $isPlain  every word around it is known (PlainWords), so a "not" there is only for what stands on the page
      */
-    public function isOpen(Span $here, bool $mayHang = false, bool $isPlain = false): bool
+    public function isOpen(Span $here): bool
     {
-        return array_any([$here, ...$this->besideAll([$here])], static function (Span $here) use ($mayHang, $isPlain): bool {
+        return array_any([$here, ...$this->besideAll([$here])], static function (Span $here): bool {
             $line = $here->line;
             $sentence = $here->sentence(PHP_INT_MAX);
             $value = array_find($line->facts(), static fn (Fact $fact): bool => $fact->kind !== 'not' && $here->holds($fact->start, $fact->end));
             // "لو سمحت" is a please.
             $isIf = array_any(Nearby::free('condition', $line), static fn (array $if): bool => $sentence->holds($if[0], $if[1]));
 
-            return (! $isPlain && Nearby::isDenied($here)) || Nearby::isTurnedDown($here) || Words::has('maybe', $sentence->text(), $line->lang()) || (! $mayHang && $isIf)
+            return $isIf || Nearby::isDenied($here) || Nearby::isTurnedDown($here) || Words::has('maybe', $sentence->text(), $line->lang())
                 || ($value !== null && FromAfar::find(new Span($line, $value->start, $value->end), $value, 'price') !== null);
         });
-    }
-
-    /** The sentence right behind [$here] when it begins an "if": "4,500. But only if you start on time." */
-    public function ifBehind(Span $here): ?Span
-    {
-        $end = $here->sentence(PHP_INT_MAX)->to;
-        $next = array_find(self::sentences($this->line), static fn (Span $sentence): bool => $sentence->from >= $end);
-
-        return $next !== null && array_any(Nearby::free('condition', $this->line), static fn (array $if): bool => $next->holds($if[0], $if[1])) ? $next : null;
     }
 
     /** @return list<Span> */

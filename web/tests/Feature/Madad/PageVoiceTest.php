@@ -73,7 +73,9 @@ it('hears a message, erases its sound, shows the change and sends it only with S
     expect($row)->id->toBe($id)->state->toBe('waits')->path->toBe("page-voices/{$id}.elr")->user_id->toBe($w['user']->id)
         ->and(voiceKept())->toBe([$row->path])->and(Storage::disk('recordings')->get($row->path))->not->toContain('made up');
 
-    $heard = voiceHear($token, $page, $id)->assertOk();
+    $asks = voiceHear($token, $page, $id)->assertOk();
+    expect(pageText($asks))->toContain('One moment, please')->toContain('Did you mean 4,500 SAR?')->toContain('Leave it as it is')->and(pageHas($asks, 'answer', 'changes'))->toBeFalse();
+    $heard = voiceTapped($token, $asks);
     expect(pageText($heard))->toContain('You said it. Is this right?')->toContain(VOICE_LOWER)->toContain('Madad understood 1 change')->toContain('4,500 SAR')->toContain('5,000 SAR')
         ->and(voiceKept())->toBe([])->and(voiceRow())->state->toBe('heard')->path->toBeNull()
         ->and(voiceRow()->getRawOriginal('heard'))->not->toContain('4,500')
@@ -257,7 +259,7 @@ it('erases every sound before it is an hour old, whatever happened to it', funct
 it('erases every word after two days, and still knows which of the changes they sent were spoken', function (): void {
     voiceOn(VOICE_LOWER, points: [voiceAt('0', 'The price should be 4,500')]);
     [$sent, $not] = [pageLink($w = pageWorld()), pageLink(pageWorld())];
-    pageTap($sent, voiceSpoken($sent), 'answer', 'changes', ['name' => 'James'])->assertOk();
+    pageTap($sent, voiceTapped($sent, voiceSpoken($sent)), 'answer', 'changes', ['name' => 'James'])->assertOk();
     voiceSpoken($not)->assertOk();
     $this->travel(PageVoices::WORDS_HOURS - 1)->hours();
     app(PageVoices::class)->sweep();
@@ -278,7 +280,7 @@ it('says to the page\'s owner which change was spoken and checked, beside that o
     // One typed, one spoken.
     $list = pageTap($token, pageTap($token, pageTap($token, pageGet($token), 'step', 'change'), 'do', 'line:2'), 'do', 'put:2', ['f[date]' => '2027-01-20', 'f[why]' => 'want'])->assertOk();
     $page = pageTap($token, $list, 'do', 'say:');
-    pageTap($token, voiceHear($token, $page, voiceUp($token, $page)->json('id')), 'answer', 'changes', ['name' => 'James'])->assertOk();
+    pageTap($token, voiceTapped($token, voiceHear($token, $page, voiceUp($token, $page)->json('id'))), 'answer', 'changes', ['name' => 'James'])->assertOk();
     $spoken = static fn (TestResponse $page): array => array_map(static fn ($one): bool => str_contains((string) $one->textContent, $says), iterator_to_array(pageDocument($page)->querySelectorAll('fieldset.one')));
     $page = answerGet($w, '?lang='.$lang)->assertOk();
     expect($spoken($page))->toBe([false, true]);
@@ -293,7 +295,7 @@ it('calls a change that was typed on the next version not spoken, though they on
     voiceOn(VOICE_LOWER, points: [voiceAt('0', 'The price should be 4,500')]);
     $w = pageWorld();
     $token = pageLink($w);
-    pageTap($token, voiceSpoken($token), 'answer', 'changes', ['name' => 'James'])->assertOk();
+    pageTap($token, voiceTapped($token, voiceSpoken($token)), 'answer', 'changes', ['name' => 'James'])->assertOk();
     $this->travel(5)->minutes();
     $page = answerGet($w)->assertOk();
     answerPress($w, $page, 'reply', ['a['.answerIds($page)[0].']' => 'keep'])->assertOk();
@@ -435,6 +437,29 @@ it('takes a change back by a button when they say that it stays as the page has 
     expect(pageHas($next, 'answer', 'changes'))->toBe(! $isBack)->and(pagePresses($w))->toBe(['sent']);
 })->with(['the button' => ['pick:p0:a', true], 'neither' => ['stay:p0', false]]);
 
+it('still knows after the next answer that a change was taken back', function (): void {
+    voiceOn('Honestly the price should be 5,000 after all. Honestly go live on Monday the 18th.', points: [voiceAt('0', 'the price should be 5,000'), voiceAt('2', 'go live on Monday the 18th')]);
+    $token = pageLink($w = pageWorld());
+    $list = pageTap($token, pageTap($token, pageTap($token, pageGet($token), 'step', 'change'), 'do', 'line:0'), 'do', 'put:0', ['f[money]' => '4500', 'f[why]' => 'want'])->assertOk();
+    $page = pageTap($token, $list, 'do', 'say:');
+    $asks = voiceHear($token, $page, voiceUp($token, $page)->json('id'))->assertOk();
+    $next = pageTap($token, pageTap($token, $asks, 'do', 'pick:p0:a')->assertOk(), 'do', 'pick:p1:a')->assertOk();
+    pageTap($token, $next, 'answer', 'changes', ['name' => 'James'])->assertOk();
+
+    expect(array_column($w['door']->page($w['page'])->answerOf('james')['data']['changes'], 'value'))->toBe([['date' => '2027-01-18']]);
+});
+
+it('asks again when the form brings an answer that nobody could have given', function (): void {
+    voiceOn(VOICE_LOWER, 'The price should be 4,050.', [voiceAt('0', 'The price should be 4,500')]);
+    $token = pageLink(pageWorld());
+    $sent = [];
+    foreach (pageDocument(voiceSpoken($token))->querySelectorAll('#voice input[type="hidden"]') as $field) {
+        $sent[$field->getAttribute('name')] = $field->getAttribute('value');
+    }
+
+    expect(pageText(test()->call('POST', "/m/a/{$token}/voice?lang=en", [...$sent, 'do' => 'list', 'said' => '{"p0":{"unknown":"1"}}'])->assertOk()))->toContain('Did you say 4,500 SAR or 4,050 SAR?');
+});
+
 it('asks them to write it when they want less or more by an amount, and shows what is in no change', function (): void {
     voiceOn('Reduce the price by 3,000 per month.', points: [voiceAt('0', 'Reduce the price by 3,000')]);
     $token = pageLink($w = pageWorld());
@@ -444,6 +469,20 @@ it('asks them to write it when they want less or more by an amount, and shows wh
     $next = pageTap($token, $asks, 'do', 'own:p0', ['f[money]' => '4,300'])->assertOk();
     expect(pageText($next))->toContain('4,300 SAR')->toContain('What Madad left out')->toContain('per month')->and(pageHas($next, 'answer', 'changes'))->toBeTrue()->and(pagePresses($w))->toBe(['sent']);
 });
+
+it('says beside the button what a change is only asked together with', function (string $lang, string $only): void {
+    voiceOn('I pay 4,500 unless you go live on Monday the 18th.', points: [voiceAt('2', 'go live on Monday the 18th'), voiceAt('0', 'I pay 4,500', ['needs' => [0]])]);
+    $token = pageLink(pageWorld());
+    $day = voiceSpoken($token)->assertOk();
+    expect(pageDocument($day)->querySelector('#question .need'))->toBeNull();
+    $price = pageTap($token, $day, 'do', 'pick:p0:a')->assertOk();
+    $sent = [];
+    foreach (pageDocument($price)->querySelectorAll('#voice input[type="hidden"]') as $field) {
+        $sent[$field->getAttribute('name')] = $field->getAttribute('value');
+    }
+
+    expect(trim((string) pageDocument(test()->call('POST', "/m/a/{$token}/voice?lang={$lang}", [...$sent, 'do' => 'list'])->assertOk())->querySelector('#question .need')->textContent))->toContain($only);
+})->with(['en' => ['en', "only if \u{2068}Go live: Monday 18 January 2027"], 'ar' => ['ar', 'فقط إذا']]);
 
 it('says what is wrong with what they wrote, and asks again', function (): void {
     voiceOn(VOICE_LOWER, 'The price should be 4,050.', [voiceAt('0', 'The price should be 4,500')]);
@@ -494,7 +533,7 @@ it('goes on from the list they had, in every language, and loses nothing of it o
     $token = pageLink($w);
     $list = pageTap($token, pageTap($token, pageTap($token, pageGet($token), 'step', 'change'), 'do', 'line:2'), 'do', 'put:2', ['f[date]' => '2027-01-20', 'f[why]' => 'want'])->assertOk();
     $page = pageTap($token, $list, 'do', 'say:');
-    $heard = voiceHear($token, $page, voiceUp($token, $page)->json('id'))->assertOk();
+    $heard = voiceTapped($token, voiceHear($token, $page, voiceUp($token, $page)->json('id')));
     expect(pageText($heard))->toContain('Your changes')->toContain('20 January 2027')->toContain('Send me the photos of the shop');
 
     // The other language and back: the new line is there once.

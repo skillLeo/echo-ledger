@@ -156,6 +156,18 @@ function voiceSpoken(string $token): TestResponse
     return voiceHear($token, $page, voiceUp($token, $page)->assertOk()->json('id'));
 }
 
+/** Nothing they say goes into the list by itself: presses the only button of each question until none is left. */
+function voiceTapped(string $token, TestResponse $page): TestResponse
+{
+    for ($n = 0; $n < 20 && preg_match('/value="(pick:p[0-9]+:)a"/', (string) $page->assertOk()->getContent(), $found) === 1; $n++) {
+        expect(pageHas($page, 'do', $found[1].'b'))->toBeFalse()->and(pageHas($page, 'answer', 'changes'))->toBeFalse();
+        $page = pageTap($token, $page, 'do', $found[1].'a');
+    }
+    expect($n)->toBeGreaterThan(0);
+
+    return $page->assertOk();
+}
+
 function voiceRow(): ?ClientAgreementVoice
 {
     return ClientAgreementVoice::acrossPeople()->orderByDesc('id')->first();

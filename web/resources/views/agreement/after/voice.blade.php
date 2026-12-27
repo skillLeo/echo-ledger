@@ -116,6 +116,9 @@
                     @endif
                     <h2>{{ $ask['asks'] }}</h2>
                     <p class="t2 said"><q dir="auto">{{ $ask['said'] }}</q></p>
+                    @foreach ($ask['needs'] as $need)
+                        <p class="need">@include('agreement.after.icon', ['icon' => 'link'])<span>{{ str_replace(':what', "\u{2068}".$need."\u{2069}", $say('only_if')) }}</span></p>
+                    @endforeach
                     @if ($ask['choices'] !== [])
                         <form method="post" action="{{ $here(['lang' => $language]) }}">
                             @include('agreement.after.voice-kept')

@@ -19,8 +19,9 @@ use App\Stt\WordAlign;
 
 /**
  * From a spoken message to a list of changes that its speaker checks (docs/MADAD_API.md, AG-08b). The model only points at a line
- * and at words; everything else is decided here, from the words of both ears. A change that is in no doubt goes into the list. In
- * doubt it is one question (Ask), and what is neither stands under "What Madad left out". Every change goes through the door for
+ * and at words; everything else is decided here, from the words of both ears. Nothing he says goes into the list by
+ * itself: each change is one question (Ask) with what was heard on a button, for no rule about words knows everything that takes a
+ * price back. What is in no change stands under "What Madad left out". Every change goes through the door for
  * typed ones (PageFields), so the same checks stand behind it, and only Send sends it.
  *
  * It is counted anew for each step from the message and the answers so far, and nothing of it is saved. The same message with the
@@ -207,49 +208,45 @@ final class SaidChanges
 
             return;
         }
-        [$about, $isSure, $typed, $fields] = match ($wish['do']) {
-            'remove' => [self::OUT, false, [[self::OUT => '1']], []],
+        [$about, $typed, $fields] = match ($wish['do']) {
+            'remove' => [self::OUT, [[self::OUT => '1']], []],
             'add' => $this->newLine($wish, $free),
             default => $this->change($wish, $free),
         };
         $around = array_map(fn (Span $place): PlainWords => $this->around($place, $wish, $line['value'] ?? []), $wish['places']);
-        $isPlain = array_all($around, static fn (PlainWords $words): bool => $words->isPlain);
-        $odd = array_map(static fn (PlainWords $words): string => $words->odd?->text() ?? '', $around);
-        foreach ($wish['places'] as $place) {
-            $if = $this->ears->ifBehind($place);
-            if ($if !== null && $this->beside($if) === []) {
-                $isPlain = false;
-                $odd[] = $if->text();
-            }
-        }
-        // In the words of a line a "not" can be all he wants, and it is asked about.
-        $isValue = $line !== null && ! isset(PageFields::of($line, $this->lang)['text']);
-        $isSure = $isSure && $isPlain && ! array_any($wish['places'], fn (Span $place): bool => $this->ears->isOpen($place, $wish['hangs'], $isValue));
+        $odd = array_map(static fn (PlainWords $words): string => $words->odd, $around);
+        $only = $this->only($wish);
         if ($about === 'now') {
-            $had = $this->list->ofLine((string) $line['id']);
             $isSaid = ! array_any($wish['places'], fn (Span $place): bool => $this->ears->isOpen($place) || $this->ears->doubtsAt($place->sentence(PHP_INT_MAX)) !== []);
-            $isNeeded = $had !== null && array_any($this->list->changes, static fn (array $change): bool => in_array($had['id'], $change['only_if'] ?? [], true));
-            if ($isSaid && ($had === null || ($isPlain && ! $isNeeded))) {
-                $this->list = $had === null ? $this->list : PageFields::dropped($this->list, $had['id']);
+            $had = $this->list->ofLine((string) $line['id']);
+            $mine = PageFields::typed($this->list, $wish['line'], $this->lang);
+            $isAsPage = static fn (array $parts, array $mine): bool => array_all($parts, static fn (string $text, string $part): bool => ($mine[$part] ?? '') === $text);
+            if ($isSaid && ($had === null || ($had['kind'] === 'change' && $isAsPage($typed[0], $mine)))) {
                 $this->done[$n] = ''; // it says so already
                 $this->show($odd);
 
                 return;
             }
-            $typed = $had === null ? [] : [[self::BACK => '1']];
+            // Only what he said goes back: a day that he typed for the same line stays.
+            if ($had === null) {
+                $typed = [];
+            } elseif ($had['kind'] !== 'change' || $isAsPage(PageFields::of($line, $this->lang), [...$mine, ...$typed[0]])) {
+                [$typed, $only] = [[[self::BACK => '1']], []];
+            }
         } elseif (array_any($around, static fn (PlainWords $words): bool => $words->isMove) && (isset($fields['money']) || isset($fields['percent']))) {
             // "3,000 less" is no price, and counting is for him.
             [$typed, $fields] = [[], $line === null ? [...$fields, 'money' => ''] : PageFields::of($line, $this->lang)];
         }
         $note = null;
-        if ($answer !== null || ($isSure && count($typed) === 1)) {
+        if ($answer !== null) {
+            $was = $this->list;
             try {
-                [$this->list, $this->done[$n]] = $this->put($wish, $answer ?? $typed[0]);
-                $this->show($odd);
+                [$this->list, $this->done[$n]] = $this->put($wish, $answer);
+                $this->show([...$odd, ...$this->lost($was, $wish['line'])]);
 
                 return;
             } catch (NotClear $notClear) {
-                $note = $answer === null ? null : $notClear->note;
+                $note = $notClear->note;
             }
         }
         $choices = $this->choices($wish, $typed);
@@ -258,7 +255,8 @@ final class SaidChanges
 
             return;
         }
-        $this->asks[] = new Ask($wish['id'], $about === 'now' ? 'value' : $about, $wish['line'], $here->sentence(PHP_INT_MAX)->text(), $choices, $answer === null ? $fields : [...$fields, ...array_intersect_key($answer, $fields)], $note);
+        $this->asks[] = new Ask($wish['id'], $about === 'now' ? 'value' : $about, $wish['line'], $here->sentence(PHP_INT_MAX)->text(), $choices, $answer === null ? $fields : [...$fields, ...array_intersect_key($answer, $fields)],
+            array_values(array_intersect_key((new PageMarks($this->list, $this->reader, $this->lang))->conditions(''), array_flip($only))), $note);
     }
 
     /**
@@ -266,43 +264,43 @@ final class SaidChanges
      *
      * @param  Wish  $wish
      * @param  list<Fact>  $free
-     * @return array{0: 'now'|'value'|'words', 1: bool, 2: list<array<string, string>>, 3: array<string, string>} what is asked (now: it says so already), whether it is sure, the readings, and the fields to write it
+     * @return array{0: 'now'|'value'|'words', 1: list<array<string, string>>, 2: array<string, string>} what is asked (now: it says so already, with what), the readings, and the fields to write it
      */
     private function change(array $wish, array $free): array
     {
         $line = PageFields::line($this->list->page, $wish['line']) ?? [];
         $fields = PageFields::of($line, $this->lang);
         if ($fields === []) {
-            return ['value', false, [], []];
+            return ['value', [], []];
         }
         if (isset($fields['text'])) {
-            return ['words', $this->isSame($wish), array_map(static fn (string $text): array => ['text' => $text], $this->texts($wish['places'][0])), ['text' => $wish['places'][0]->text()]];
+            return ['words', array_map(static fn (string $text): array => ['text' => $text], $this->texts($wish['places'][0])), ['text' => $wish['places'][0]->text()]];
         }
         $now = $line['value'] ?? [];
-        $read = [];
-        $isSure = true;
-        $isNow = false;
+        $read = $same = [];
         foreach (array_keys($fields) as $part) {
             $value = SaidValue::read($part, $this->ears, $wish['places'], $free, $now, $this->today, isset($fields['money']));
-            $isSure = $isSure && ! $value->isOther && ($value->readings === [] || $value->isSure);
-            $isNow = $isNow || $value->isNow;
+            $same += $value->isNow ? [$part => $fields[$part]] : [];
             $read += $value->readings === [] ? [] : [$part => $value->readings];
             $fields[$part] = $value->isSure ? $value->readings[0] ?? $fields[$part] : $fields[$part];
         }
         // An amount for a line that is a part of the price in percent: the page takes none there, so he is told.
         foreach (SaidValue::factsIn($this->ears, $wish['places'], isset($fields['money']) ? [] : ['amount']) as $fact) {
             $this->left[] = (new Span($this->ears->line, $fact->start, $fact->end))->sentence(PHP_INT_MAX)->text();
-            $isSure = false;
         }
         if (isset($read['money'], $read['percent'])) {
-            return ['value', false, [], $fields]; // "40 percent, 2,500": he says which
+            return ['value', [], $fields]; // "40 percent, 2,500": he says which
         }
         $readings = [[]];
         foreach ($read as $part => $values) {
             $readings = array_merge(...array_map(static fn (array $one): array => array_map(static fn (string $value): array => [...$one, $part => $value], $values), $readings));
         }
 
-        return [$read === [] && $isNow ? 'now' : 'value', $isSure && $read !== [], $read === [] || count($readings) > 2 ? [] : $readings, $fields];
+        if ($read === [] && $same !== []) {
+            return ['now', [$same], $fields];
+        }
+
+        return ['value', $read === [] || count($readings) > 2 ? [] : $readings, $fields];
     }
 
     /**
@@ -310,7 +308,7 @@ final class SaidChanges
      *
      * @param  Wish  $wish
      * @param  list<Fact>  $free
-     * @return array{0: 'value'|'words'|'who', 1: bool, 2: list<array<string, string>>, 3: array<string, string>}
+     * @return array{0: 'value'|'words'|'who', 1: list<array<string, string>>, 2: array<string, string>}
      */
     private function newLine(array $wish, array $free): array
     {
@@ -326,7 +324,7 @@ final class SaidChanges
         foreach (['money', 'date', 'time'] as $part) {
             $value = SaidValue::read($part, $this->ears, [$here], $free, $unit === null ? [] : ['unit' => $unit], $this->today, $isPrice);
             if ($part === 'money' && $value->readings !== [] && $unit === null) {
-                return ['value', false, [], [...$typed, 'money' => $value->readings[0], 'unit' => '', 'date' => '']];
+                return ['value', [], [...$typed, 'money' => $value->readings[0], 'unit' => '', 'date' => '']];
             }
             // A bare number in a task is a number of its words: "sends 3 designs".
             if ($value->readings !== [] && ($isPrice || $part !== 'money' || SaidValue::factsIn($this->ears, [$here], ['amount']) !== [])) {
@@ -337,7 +335,7 @@ final class SaidChanges
         }
         $fields = [...$typed, ...array_map(static fn (array $values): string => $values[0], $readings), ...($isPrice ? ['money' => $readings['money'][0] ?? '', 'unit' => (string) $unit, 'date' => $readings['date'][0] ?? ''] : [])];
         if ($label === null || ($isPrice && $readings === [])) {
-            return ['value', false, [], [...$fields, 'text' => $label?->text() ?? $here->text(), ...($wish['group'] === 'tasks' ? ['who' => ''] : [])]];
+            return ['value', [], [...$fields, 'text' => $label?->text() ?? $here->text(), ...($wish['group'] === 'tasks' ? ['who' => ''] : [])]];
         }
         $all = [$typed];
         foreach ($readings as $part => $values) {
@@ -348,16 +346,16 @@ final class SaidChanges
             if ($who === null) {
                 $people = array_column($this->list->page->body()['people'] ?? [], 'id');
 
-                return ['who', false, count($all) === 1 && count($people) === 2 && $isSure ? array_map(static fn (string $id): array => [...$all[0], 'who' => $id], $people) : [], [...$fields, 'who' => '']];
+                return ['who', count($all) === 1 && count($people) === 2 && $isSure ? array_map(static fn (string $id): array => [...$all[0], 'who' => $id], $people) : [], [...$fields, 'who' => '']];
             }
             $all = array_map(static fn (array $one): array => [...$one, 'who' => $who], $all);
             $fields['who'] = $who;
         }
         if (! $this->ears->isSame($label) && count($all) === 1 && $this->ears->doubtsAt($here) === []) {
-            return ['words', false, array_map(static fn (string $text): array => [...$all[0], 'text' => $text], $this->texts($label)), $fields];
+            return ['words', array_map(static fn (string $text): array => [...$all[0], 'text' => $text], $this->texts($label)), $fields];
         }
 
-        return [$isPrice ? 'value' : 'words', $isSure, count($all) > 2 ? [] : $all, $fields];
+        return [$isPrice ? 'value' : 'words', count($all) > 2 ? [] : $all, $fields];
     }
 
     /**
@@ -372,16 +370,10 @@ final class SaidChanges
         return array_values(array_unique(array_filter($texts, static fn (string $text): bool => $text !== '')));
     }
 
-    /** @param  Wish  $wish */
-    private function isSame(array $wish): bool
-    {
-        return count($wish['places']) === 1 && $this->ears->isSame($wish['places'][0]);
-    }
-
     /** The coin of the page that he means at [$here]: the one he names, or the only one there is; null: nobody can tell. */
     private function unit(Span $here): ?string
     {
-        $named = array_unique(array_filter(array_map(static fn (Fact $fact): ?string => $fact->unit, SaidValue::factsIn($this->ears, [$here], ['amount']))));
+        $named = array_unique(array_filter(array_map(static fn (Fact $fact): ?string => $fact->unit, [...SaidValue::factsIn($this->ears, [$here], ['amount']), ...$this->ears->factsBeside([$here], ['amount'])])));
         $units = array_values(array_unique(array_filter(array_map(static fn (array $line): string => $line['value']['unit'] ?? '', $this->list->page->body()['points']))));
         $fits = array_values(array_filter($units, static fn (string $unit): bool => $named === [] || array_all($named, static fn (string $name): bool => Lists::all()->sameMoney($name, $unit))));
 
@@ -417,7 +409,7 @@ final class SaidChanges
      */
     private function put(array $wish, array $typed): array
     {
-        $base = ['why' => $wish['why'], 'only_if' => array_values(array_filter(array_map(fn (int $need): string => $this->done[$need] ?? '', $wish['needs'])))];
+        $base = ['why' => $wish['why'], 'only_if' => $this->only($wish)];
         try {
             if ($wish['do'] === 'add') {
                 $list = PageFields::put($this->list, '', [...$typed, ...$base], $this->lang);
@@ -443,6 +435,31 @@ final class SaidChanges
         } catch (Refused) {
             throw new NotClear('again');
         }
+    }
+
+    /**
+     * What the change hangs on: what he says now, and what he had bound it to before.
+     *
+     * @param  Wish  $wish
+     * @return list<string> the ids of changes
+     */
+    private function only(array $wish): array
+    {
+        $had = $wish['do'] === 'add' ? null : $this->list->ofLine((string) (PageFields::line($this->list->page, $wish['line'])['id'] ?? ''));
+
+        return array_values(array_unique(array_filter([...($had['only_if'] ?? []), ...array_map(fn (int $need): string => $this->done[$need] ?? '', $wish['needs'])])));
+    }
+
+    /**
+     * What went away with a change of the line [$which], because it was only for that one.
+     *
+     * @return list<string>
+     */
+    private function lost(PageChanges $was, string $which): array
+    {
+        $gone = array_filter((new PageMarks($was, $this->reader, $this->lang))->all(), fn (array $mark): bool => $mark['kind'] !== 'pick' && $mark['which'] !== $which && $this->list->find($mark['id']) === null);
+
+        return array_values(array_map(static fn (array $mark): string => implode(': ', array_filter([$mark['about'], $mark['new']])), $gone));
     }
 
     /**
@@ -524,7 +541,8 @@ final class SaidChanges
         $old = isset($now['money'], $now['unit']) ? $now['money'] / 10 ** PageMoney::places((string) $now['unit']) : null;
 
         return new PlainWords($this->ears, $here, $values, $own, $names, $others,
-            static fn (Fact $fact): bool => ($old !== null && $fact->kind !== 'percent' && (float) $fact->value === (float) $old) || ($fact->kind !== 'amount' && isset($now['percent']) && (float) $fact->value === (float) $now['percent']), $wish['hangs']);
+            static fn (Fact $fact): bool => ($old !== null && $fact->kind !== 'percent' && (float) $fact->value === (float) $old) || ($fact->kind !== 'amount' && isset($now['percent']) && (float) $fact->value === (float) $now['percent']),
+            $wish['hangs'] && ($wish['needs'] === [] || $this->only($wish) !== []));
     }
 
     /** @param  array<string>  $pieces  words of his that stand beside a value and are in no change */
@@ -554,6 +572,15 @@ final class SaidChanges
         $asked = array_map(static fn (Ask $ask): string => $ask->said, $this->asks);
         $used = array_map(static fn (int $n): string => $wishes[$n]['places'][0]->sentence(PHP_INT_MAX)->text(), array_keys(array_intersect_key($wishes, $this->done)));
         $question = $this->question !== '' ? $this->question : ($this->ears->find($this->heard->question)?->sentence(PHP_INT_MAX)->text() ?? '');
+        if ($this->done !== [] || $this->asks !== []) {
+            // "Per month.", "I did not say that.": every sentence that is in no change stands there, whatever it says.
+            $claimed = [...array_merge(...array_column($wishes, 'places')), ...array_filter(array_column($wishes, 'about'))];
+            foreach (BothEars::sentences($this->ears->line) as $sentence) {
+                if ($sentence->text() !== $question && ! array_any($claimed, static fn (Span $place): bool => $place->touches($sentence->from, $sentence->to))) {
+                    $this->left[] = $sentence->text();
+                }
+            }
+        }
         foreach ($free as $fact) {
             $sentence = (new Span($this->ears->line, $fact->start, $fact->end))->sentence(PHP_INT_MAX)->text();
             if ($sentence !== $question && ! in_array($sentence, $asked, true)) {

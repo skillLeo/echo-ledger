@@ -81,9 +81,9 @@ final class SaidValue
         $old = isset($now['money']) ? $now['money'] / 10 ** PageMoney::places($unit) : null;
         $isOld = static fn (Fact $fact): bool => $old !== null && Text::same($fact->value, $old);
         $all = self::factsIn($ears, $places, self::MONEY);
-        $this->isOther = array_any($all, static fn (Fact $fact): bool => $fact->unit !== null && $unit !== '' && ! Lists::all()->sameMoney($fact->unit, $unit));
+        $this->isOther = array_any([...$all, ...$ears->factsBeside($places, self::MONEY)], static fn (Fact $fact): bool => $fact->unit !== null && $unit !== '' && ! Lists::all()->sameMoney($fact->unit, $unit));
         $said = array_values(array_filter($all, static fn (Fact $fact): bool => ! $isOld($fact)));
-        $this->isNow = $all !== [] && $said === [];
+        $this->isNow = $all !== [] && $said === [] && ! $this->isOther;
         if ($this->isOther || $said === []) {
             return;
         }

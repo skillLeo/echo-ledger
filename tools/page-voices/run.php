@@ -107,7 +107,9 @@ $answer = static function (Ask $ask, ?string $right): array {
     $bare = explode(' ', $right)[0];
     foreach ($ask->choices as $choice) {
         $typed = array_map(static fn (string $value): string => is_numeric($value) ? (string) (float) $value : $value, $choice['typed']);
-        if (in_array(rtrim($bare, '%'), $typed, true) || ($right === 'out' && isset($typed[SaidChanges::OUT]))) {
+        // Of a new line: who does it, and by when.
+        $isNew = str_contains($right, '|') && array_diff(explode('|', $right), $typed) === [];
+        if ($isNew || in_array(rtrim($bare, '%'), $typed, true) || ($right === 'out' && isset($typed[SaidChanges::OUT]))) {
             return $choice['typed'];
         }
     }
@@ -179,10 +181,14 @@ foreach ($messages as $message) {
     $of = static fn (array $answers): SaidChanges => SaidChanges::of(PageChanges::none($page), $heard, $answers, 'james', 'en', '2027-01-05');
     $right = $meant($message);
     $first = $said = $of([]);
-    $answers = [];
+    $answers = $trap = [];
     for ($n = 0; $n < 20 && $said->asks !== []; $n++) {
         $ask = $said->asks[0];
         $answers[$ask->id] = $answer($ask, $right[$ask->which === '' ? 'new' : $lines[(int) $ask->which]] ?? null);
+        // One button, and not what he meant: whoever presses without reading gets it wrong.
+        if (count($ask->choices) === 1 && ! in_array($answers[$ask->id], array_column($ask->choices, 'typed'), true)) {
+            $trap[] = $ask->choices[array_key_first($ask->choices)]['says'];
+        }
         $said = $of($answers);
     }
     $got = $listed($said->list);
@@ -190,12 +196,12 @@ foreach ($messages as $message) {
     $missed = array_diff_key($right, $got);
     // Before he checks anything: a change in the list that he never said.
     $sure = array_filter($listed($first->list), static fn (string $value, string $line): bool => ($right[$line] ?? null) !== $value, ARRAY_FILTER_USE_BOTH);
-    $results[] = ['id' => $message['id'], 'wrong' => $wrong, 'wrong_before' => $sure, 'missed' => $missed, 'asks' => count($first->asks), 'left' => $said->left, 'question' => $said->question !== '', 'got' => $got, 'why' => $why, 'heard' => $heard->toArray()];
-    printf("%-7s %-6s asks %d · %s%s%s\n", $message['id'], $wrong !== [] || $sure !== [] ? 'WRONG' : ($missed !== [] ? 'missed' : 'right'), count($first->asks), $got === [] ? 'no change' : json_encode($got, JSON_UNESCAPED_UNICODE),
+    $results[] = ['id' => $message['id'], 'wrong' => $wrong, 'wrong_before' => $sure, 'missed' => $missed, 'trap' => $trap, 'asks' => $n, 'left' => $said->left, 'question' => $said->question !== '', 'got' => $got, 'why' => $why, 'heard' => $heard->toArray()];
+    printf("%-7s %-6s asks %d · %s%s%s\n", $message['id'], $wrong !== [] || $sure !== [] ? 'WRONG' : ($missed !== [] ? 'missed' : 'right'), $n, $got === [] ? 'no change' : json_encode($got, JSON_UNESCAPED_UNICODE),
         $missed === [] ? '' : ' · missed '.json_encode($missed, JSON_UNESCAPED_UNICODE), $why === '' ? '' : " · no answer: {$why}");
 }
 file_put_contents("{$folder}/result.json", json_encode($results, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 $count = static fn (string $what): int => count(array_filter($results, static fn (array $one): bool => $one[$what] !== []));
-printf("%d messages: %d with a wrong change after his check, %d with one before it, %d missed something, %d were asked about. Model US$ %.4f, engines US$ %.4f.\n",
-    count($results), $count('wrong'), $count('wrong_before'), $count('missed'), count(array_filter($results, static fn (array $one): bool => $one['asks'] > 0)), $spent, $sound);
+printf("%d messages: %d with a wrong change after his check, %d with one before it, %d missed something, %d questions in %d of them, %d with only a button that is wrong. Model US$ %.4f, engines US$ %.4f.\n",
+    count($results), $count('wrong'), $count('wrong_before'), $count('missed'), array_sum(array_column($results, 'asks')), count(array_filter($results, static fn (array $one): bool => $one['asks'] > 0)), $count('trap'), $spent, $sound);
 exit($count('wrong') + $count('wrong_before') > 0 ? 1 : 0);

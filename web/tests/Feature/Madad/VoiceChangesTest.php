@@ -68,19 +68,49 @@ function voiceAsks(SaidChanges $said): array
 
 dataset('messages', fn (): array => array_map(static fn (array $message): array => [$message], voiceMessages()));
 
-it('makes only the changes he said, asks where it is not sure, and shows what it left out', function (array $message): void {
-    $said = voiceSaid($message);
+/**
+ * Plays the person: what he said plainly (want.changes) has one button and he presses it; what is in doubt (want.asks) he leaves
+ * as it is, or he answers it as the message says.
+ *
+ * @return array{0: SaidChanges, 1: list<string>, 2: list<string>} at the end, the lines he was asked about, and all that was left out
+ */
+function voicePlayed(array $message, bool $isAnswered): array
+{
+    $answers = $asked = [];
+    for ($n = 0; $n < 20 && ($said = voiceSaid($message, $answers))->asks !== []; $n++) {
+        foreach (voiceAsks($said) as $line => $ask) {
+            expect(count($ask->choices))->toBeLessThanOrEqual(2)->and($message['first'])->toContain($ask->said)->and($asked)->not->toContain($line);
+            $asked[] = $line;
+            $pick = $isAnswered ? $message['pick'][$line] ?? null : null;
+            if (isset($message['want']['changes'][$line])) {
+                expect($ask->choices)->toHaveCount(1);
+                $answers[$ask->id] = $ask->choices['a']['typed'];
+
+                continue;
+            }
+            $answers[$ask->id] = match (true) {
+                $pick === null => SaidChanges::STAYS,
+                str_starts_with($pick, 'write:') => [array_key_first($ask->fields) => substr($pick, 6)],
+                default => array_find($ask->choices, static fn (array $choice): bool => in_array($pick, $choice['typed'], true) || ($pick === 'out' && isset($choice['typed'][SaidChanges::OUT])))['typed'] ?? throw new RuntimeException("Nobody can press {$pick}: ".json_encode($ask->choices, JSON_UNESCAPED_UNICODE)),
+            };
+        }
+    }
+
+    return [$said, $asked, $said->left];
+}
+
+it('makes only the changes he said, asks about each, and shows what it left out', function (array $message): void {
+    expect(voiceList(voiceSaid($message)->list))->toBe([]);
+
+    [$said, $asked, $left] = voicePlayed($message, false);
     $want = $message['want'];
     ksort($want['changes']);
-
-    expect(voiceList($said->list))->toBe($want['changes'])
-        ->and(array_keys(voiceAsks($said)))->toBe($want['asks'])
-        ->and($said->question !== '')->toBe($want['question'] ?? false);
+    sort($asked);
+    $lines = [...array_keys($want['changes']), ...$want['asks']];
+    sort($lines);
+    expect(voiceList($said->list))->toBe($want['changes'])->and($asked)->toBe($lines)->and($said->question !== '')->toBe($want['question'] ?? false);
     foreach ($want['left'] as $piece) {
-        expect(implode("\n", $said->left))->toContain($piece);
-    }
-    foreach ($said->asks as $ask) {
-        expect(count($ask->choices))->toBeLessThanOrEqual(2)->and($message['first'])->toContain($ask->said);
+        expect(implode("\n", $left))->toContain($piece);
     }
 })->with('messages');
 
@@ -90,21 +120,25 @@ it('has no wrong number after he answered what it asked', function (array $messa
 
         return;
     }
-    $answers = [];
-    foreach (voiceAsks(voiceSaid($message)) as $line => $ask) {
-        $pick = $message['pick'][$line] ?? null;
-        $answers[$ask->id] = match (true) {
-            $pick === null => SaidChanges::STAYS,
-            str_starts_with($pick, 'write:') => [array_key_first($ask->fields) => substr($pick, 6)],
-            default => array_find($ask->choices, static fn (array $choice): bool => in_array($pick, $choice['typed'], true) || ($pick === 'out' && isset($choice['typed'][SaidChanges::OUT])))['typed'] ?? throw new RuntimeException("Nobody can press {$pick}: ".json_encode($ask->choices, JSON_UNESCAPED_UNICODE)),
-        };
-    }
-    $after = voiceSaid($message, $answers);
     $want = $message['after'];
     ksort($want);
 
-    expect($after->asks)->toBe([])->and(voiceList($after->list))->toBe($want);
+    expect(voiceList(voicePlayed($message, true)[0]->list))->toBe($want);
 })->with('messages');
+
+/** Nothing he says goes into the list by itself: presses the only button of each question until none is left. */
+function voicePressed(array $message, ?PageChanges $list = null, string $lang = 'en'): SaidChanges
+{
+    $answers = [];
+    $had = voiceList($list ?? PageChanges::none(voicePage()));
+    expect(voiceList(voiceSaid($message, [], $list, $lang)->list))->toBe($had);
+    while (($said = voiceSaid($message, $answers, $list, $lang))->asks !== []) {
+        expect($said->asks[0]->choices)->toHaveCount(1);
+        $answers[$said->asks[0]->id] = $said->asks[0]->choices['a']['typed'];
+    }
+
+    return $said;
+}
 
 /** @param  list<int>  $needs */
 function voicePoint(string $line, string $words, string $do = 'change', array $needs = [], string $group = '', string $who = '', string $about = '', string $why = 'want'): array
@@ -153,7 +187,7 @@ it('takes no point at a line that is not there or at words he did not say, and s
 it('keeps a price with the day it was for, and gives neither when the day is in doubt', function (): void {
     $words = 'If you go live on Monday the 18th, I pay 5,500.';
     $points = [voicePoint('2', 'Monday the 18th'), voicePoint('0', 'I pay 5,500', needs: [0])];
-    $both = voiceSaid(voiceHeard($words, $points));
+    $both = voicePressed(voiceHeard($words, $points));
     [$live, $price] = $both->list->changes;
     expect(voiceList($both->list))->toBe(['live' => '2027-01-18', 'price' => '5500 SAR'])->and($price['only_if'])->toBe([$live['id']]);
 
@@ -161,7 +195,9 @@ it('keeps a price with the day it was for, and gives neither when the day is in 
     expect(voiceList(voiceSaid($doubt)->list))->toBe([])->and(array_keys(voiceAsks(voiceSaid($doubt))))->toBe(['live']);
     $stays = voiceSaid($doubt, ['p0' => SaidChanges::STAYS]);
     expect(voiceList($stays->list))->toBe([])->and($stays->asks)->toBe([])->and($stays->left)->toBe([$words]);
-    $picked = voiceSaid($doubt, ['p0' => ['date' => '2027-01-18']]);
+    $asks = voiceSaid($doubt, ['p0' => ['date' => '2027-01-18']])->asks;
+    expect($asks)->toHaveCount(1)->and($asks[0]->needs)->toBe(['Go live: Monday 18 January 2027']);
+    $picked = voiceSaid($doubt, ['p0' => ['date' => '2027-01-18'], 'p1' => $asks[0]->choices['a']['typed']]);
     expect(voiceList($picked->list))->toBe(['live' => '2027-01-18', 'price' => '5500 SAR'])->and($picked->list->changes[1]['only_if'])->toBe([$picked->list->changes[0]['id']]);
 });
 
@@ -202,7 +238,7 @@ it('is never wrong about a number that the two ears heard in two ways', function
     expect($wrong)->toBe([]);
 });
 
-it('asks before it takes a value beside a word that nobody knows to be harmless, in what either of them heard', function (string $line, string $words, string $first, ?string $second): void {
+it('asks before it takes a value, whatever stands around it in what either of them heard', function (string $line, string $words, string $first, ?string $second): void {
     foreach (array_unique([[$first, $second ?? $first], [$second ?? $first, $first]], SORT_REGULAR) as [$one, $other]) {
         $said = voiceSaid(voiceHeard(sprintf($words, $one), [voicePoint($line, mb_trim(sprintf($words, $one), '.۔'))], sprintf($words, $other)));
         expect(voiceList($said->list))->toBe([])->and($said->asks)->toHaveCount(1);
@@ -257,8 +293,8 @@ it('gives the button when he says to which amount, and shows the words that are 
     expect(voiceList($picked->list))->toBe(['price' => '4500 SAR'])->and(implode("\n", $picked->left))->toContain('per month');
 });
 
-it('takes what is said plainly without a question', function (string $line, string $words, string $want, ?string $second = null): void {
-    $said = voiceSaid(voiceHeard($words, [voicePoint($line, mb_trim($words, '.۔'))], $second));
+it('has one button for what is said plainly, and leaves nothing out', function (string $line, string $words, string $want, ?string $second = null): void {
+    $said = voicePressed(voiceHeard($words, [voicePoint($line, mb_trim($words, '.۔'))], $second));
 
     expect(array_values(voiceList($said->list)))->toBe([$want])->and([$said->asks, $said->left])->toBe([[], []]);
 })->with([
@@ -291,8 +327,7 @@ it('knows no yes by voice, wherever the model points with it', function (string 
 
 it('takes his own change back when he says that it stays as the page has it', function (): void {
     $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR']])->with(['kind' => 'change', 'why' => 'want', 'line' => 'live', 'value' => ['date' => '2027-01-20']]);
-    $plain = voiceSaid(voiceHeard('The price should be 5,000.', [voicePoint('0', 'The price should be 5,000')]), list: $before);
-    expect(voiceList($plain->list))->toBe(['live' => '2027-01-20'])->and($plain->asks)->toBe([]);
+    expect(voiceList(voicePressed(voiceHeard('The price should be 5,000.', [voicePoint('0', 'The price should be 5,000')]), $before)->list))->toBe(['live' => '2027-01-20']);
 
     $message = voiceHeard('Honestly the price should be 5,000 after all.', [voicePoint('0', 'the price should be 5,000')]);
     $asked = voiceSaid($message, list: $before);
@@ -301,12 +336,15 @@ it('takes his own change back when he says that it stays as the page has it', fu
         ->and(voiceList(voiceSaid($message, ['p0' => SaidChanges::STAYS], $before)->list))->toBe(['live' => '2027-01-20', 'price' => '4500 SAR']);
 });
 
-it('asks before it takes a change back that another one was only for', function (): void {
+it('shows what went away with a change that he took back', function (): void {
     $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR']]);
     $before = $before->with(['kind' => 'change', 'why' => 'want', 'line' => 'live', 'value' => ['date' => '2027-01-20'], 'only_if' => [$before->changes[0]['id']]]);
     $said = voiceSaid(voiceHeard('The price should be 5,000.', [voicePoint('0', 'The price should be 5,000')]), list: $before);
 
     expect(voiceList($said->list))->toBe(['live' => '2027-01-20', 'price' => '4500 SAR'])->and($said->asks)->toHaveCount(1);
+
+    $back = voicePressed(voiceHeard('The price should be 5,000.', [voicePoint('0', 'The price should be 5,000')]), $before);
+    expect(voiceList($back->list))->toBe([])->and($back->left)->toBe(['Go live: Wednesday 20 January 2027']);
 });
 
 it('asks about a value with an "if" in the next sentence, and shows it when he takes the value', function (): void {
@@ -317,3 +355,63 @@ it('asks about a value with an "if" in the next sentence, and shows it when he t
     $picked = voiceSaid($message, ['p0' => ['money' => '4500']]);
     expect(voiceList($picked->list))->toBe(['price' => '4500 SAR'])->and($picked->left)->toBe(['But only if you start on time.']);
 });
+
+it('puts nothing into the list by itself, whatever is said before or behind it', function (string $line, string $words, string $first, ?string $second = null): void {
+    $said = voiceSaid(voiceHeard($first, [voicePoint($line, $words)], $second));
+    expect(voiceList($said->list))->toBe([])->and(count($said->asks))->toBe(1);
+
+    $rest = trim(str_replace($words, '', $first), ' .۔');
+    $picked = voiceSaid(voiceHeard($first, [voicePoint($line, $words)], $second), ['p0' => $said->asks[0]->choices['a']['typed']]);
+    expect($rest === '' ? '' : implode("\n", $picked->left))->toContain($rest);
+})->with([
+    ['0', 'The price should be 4,500', 'The price should be 4,500. Per month.'], ['0', 'The price should be 4,500', 'The price should be 4,500. Plus VAT.'], ['0', 'The price should be 4,500', 'The price should be 4,500. I did not say that.'],
+    ['0', 'The price should be 4,500', 'The price should be 4,500. Leave the price as it is.'], ['0', 'The price should be 4,500', 'I do not mean this. The price should be 4,500.'], ['1', 'The first payment should be 40%', 'The first payment should be 40%. At least.'],
+    ['2', 'Go live on Monday the 18th', 'Go live on Monday the 18th. No later.'], ['0', 'السعر لازم يكون 4500 ريال', 'السعر لازم يكون 4500 ريال. لا خليه مثل ما هو.'], ['0', 'قیمت 4500 ریال ہونی چاہیے', 'قیمت 4500 ریال ہونی چاہیے۔ نہیں رہنے دیں۔'],
+    ['0', 'Qeemat 4,500 riyal ho', 'Qeemat 4,500 riyal ho. Rehne dein.'], ['0', 'The price should be 4,500 a site', 'The price should be 4,500 a site.'], ['0', 'قیمت فی ویب سائٹ 4500 ریال ہے', 'قیمت فی ویب سائٹ 4500 ریال ہے۔'],
+    ['0', 'The price should be 4,500', 'The price should be 4,500.', 'The price should be 4,500 per month.'],
+]);
+
+it('says in the question what a change hangs on, so that an "unless" is seen', function (string $first, string $live, string $price): void {
+    $message = voiceHeard($first, [voicePoint('2', $live), voicePoint('0', $price, needs: [0])]);
+    $day = voiceSaid($message);
+    expect(voiceList($day->list))->toBe([])->and(array_keys(voiceAsks($day)))->toBe(['live']);
+
+    $asks = voiceSaid($message, ['p0' => $day->asks[0]->choices['a']['typed']]);
+    expect(voiceList($asks->list))->toBe(['live' => '2027-01-18'])->and($asks->asks)->toHaveCount(1)->and($asks->asks[0]->needs)->toBe(['Go live: Monday 18 January 2027']);
+})->with([
+    ['Unless you go live on Monday the 18th, I pay 4,500.', 'go live on Monday the 18th', 'I pay 4,500'], ['I pay 4,500 unless you go live on Monday the 18th.', 'go live on Monday the 18th', 'I pay 4,500'],
+    ['إلا إذا الإطلاق يوم الاثنين 18 يناير، أدفع 4500 ريال.', 'الإطلاق يوم الاثنين 18 يناير', 'أدفع 4500 ريال'],
+]);
+
+it('has no button for an amount when one of the two heard another money', function (string $first, string $second): void {
+    foreach ([[$first, $second], [$second, $first]] as [$one, $other]) {
+        $said = voiceSaid(voiceHeard($one, [voicePoint('0', mb_trim($one, '.۔'))], $other));
+        expect(voiceList($said->list))->toBe([])->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toBe([]);
+    }
+})->with([
+    ['The price should be 4,500.', 'The price should be 4,500 dollars.'], ['السعر يكون 4500.', 'السعر يكون 4500 دولار.'], ['قیمت 4500 ہونی چاہیے۔', 'قیمت 4500 روپے ہونی چاہیے۔'],
+    'the number of the page' => ['The price is 5,000.', 'The price is 5,000 dollars.'],
+]);
+
+it('keeps the day he typed for a line of which he says the percent', function (): void {
+    $typed = static fn (array $value): PageChanges => PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'first', 'value' => $value]);
+    $message = voiceHeard('The first payment should be 50%.', [voicePoint('1', 'The first payment should be 50%')]);
+
+    $day = $typed(['date' => '2027-01-10']);
+    $said = voiceSaid($message, list: $day);
+    expect(voiceList($said->list))->toBe(voiceList($day))->and($said->asks)->toBe([]);
+
+    $both = voicePressed($message, $typed(['percent' => 40, 'date' => '2027-01-10']));
+    expect(voiceList($both->list))->toBe(voiceList($day));
+    expect(voiceList(voicePressed($message, $typed(['percent' => 40, 'date' => '2027-01-05']))->list))->toBe([]);
+});
+
+it('keeps what a change was only for when he says another amount', function (string $amount): void {
+    $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'live', 'value' => ['date' => '2027-01-20']]);
+    $before = $before->with(['kind' => 'change', 'why' => 'want', 'line' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR'], 'only_if' => [$before->changes[0]['id']]]);
+    $message = voiceHeard("The price should be {$amount}.", [voicePoint('0', "The price should be {$amount}")]);
+    $said = voicePressed($message, $before);
+
+    expect(voiceSaid($message, list: $before)->asks[0]->needs)->toBe(['Go live: Wednesday 20 January 2027'])
+        ->and(voiceList($said->list))->toBe(['live' => '2027-01-20', 'price' => str_replace(',', '', $amount).' SAR'])->and($said->list->ofLine('price')['only_if'])->toBe([$before->changes[0]['id']]);
+})->with(['4,600', '4,500']);
