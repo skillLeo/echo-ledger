@@ -293,11 +293,8 @@ pub fn answer_for(numbers: &[&str], said: &str, look: &Value) -> Value {
     let facts = look["facts"].as_array().into_iter().flatten().map(|fact| {
         let number = fact[0].as_u64().and_then(|n| numbers.get(n as usize)).unwrap_or_else(|| panic!("no number {} in {said:?}", fact[0]));
         let word = |at: usize, or: &str| fact[at].as_str().unwrap_or(or).to_string();
-        let mut said = json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "covers": fact.get(4).cloned().unwrap_or(json!([])), "better": word(5, "unknown")});
-        if fact[6].is_string() {
-            said["stance"] = fact[6].clone();
-        }
-        said
+        // The stance "fixed" changes nothing: then only the signs and the words of the line count.
+        json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "stance": word(6, "fixed"), "covers": fact.get(4).cloned().unwrap_or(json!([])), "better": word(5, "unknown")})
     });
     let facts: Vec<Value> = facts.collect();
     let list = |field: &str| look.get(field).cloned().unwrap_or(json!([]));

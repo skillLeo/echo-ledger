@@ -232,7 +232,9 @@ impl<'a> Price<'a> {
         let clause = seen.clause(&seen.places[self.number.fact]);
         let is_here = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
         let asks_for_it = || words::places(&[List::AsksFor, List::AsksFirst], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
-        let is_asked_of_us = || act == Act::Offer && asks_for_it() && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
+        // "They can do it for 4,000, what do you say?": what they ask stands behind the number, and the "can" is not about us.
+        let is_only_told = || seen.asks_behind(&seen.places[self.number.fact]) || seen.stance(self.number.fact) == Some(Stance::Other);
+        let is_asked_of_us = || act == Act::Offer && asks_for_it() && !is_only_told() && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
         // "Can the website be 4,000? And can my cousin join us tomorrow?": the first look says that they wish for it, and the cousin has a sentence of his own.
         let sentence = seen.sentence_of(clause.start).map(|sentence| sentence.words.clone()).unwrap_or(clause.clone());
         let is_beside = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| sentence.contains(&at.start));

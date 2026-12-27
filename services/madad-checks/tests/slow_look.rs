@@ -282,6 +282,12 @@ fn what_is_settled_before_the_answer_comes_has_no_card() {
         ("taken back without a number", "them-2", "Forget it.", "", "refuse"),
         ("taken back without a number", "them-2", "Sorry, I meant the app.", "", "statement"),
         ("taken back without a number", "them-2", "خلاص انسى الموضوع.", "", "refuse"),
+        ("taken back in words that no list knows", "them-2", "No no, we stay with what is in the contract.", "", "refuse"),
+        ("taken back in words that no list knows", "them-2", "لا لا، نمشي على اللي في العقد.", "", "refuse"),
+        ("taken back in words that no list knows", "them-2", "نہیں نہیں، جو کاغذ پر ہے وہی چلے گا۔", "", "refuse"),
+        ("back to the old price", "them-2", "Alright, then we keep the old price.", "", "accept"),
+        ("back to the old price", "them-2", "طيب، نمشي على السعر القديم.", "", "accept"),
+        ("back to the old price", "them-2", "ٹھیک ہے، پرانی قیمت ہی رکھیں۔", "", "accept"),
         ("taken back without a number", "them-2", "معذرت، میرا مطلب ایپ تھا۔", "", "statement"),
     ];
     for (what, id, text, fact, act) in settled {

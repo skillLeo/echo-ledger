@@ -270,6 +270,7 @@ mod shape {
         topic: String,
         is: Is,
         r#use: UseOfFact,
+        stance: Stance,
         better: Better,
         covers: Vec<String>,
     }
@@ -339,6 +340,16 @@ mod shape {
         Tax,
         Unit,
         Limit,
+        Other,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Stance {
+        Wish,
+        Gives,
+        Fixed,
+        Against,
         Other,
     }
 
@@ -838,7 +849,7 @@ mod tests {
             assert!(is_good(&answer.to_string()), "{answer}");
         }
         // The first one, and every other word, list and yes or no in an answer of its own.
-        assert_eq!(answers.len(), 42);
+        assert_eq!(answers.len(), 46);
 
         let full = json!({
             "act": "offer", "use": "now", "facts": [{"f": "f1", "topic": "n1", "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": ["t-1"]}], "includes": ["t-2"], "open": [], "yes_to": ["w1"],
@@ -860,7 +871,7 @@ mod tests {
                 assert_eq!(is_good(&with(&|fields| drop(fields.remove(name)))), is_a_name, "without {object}/{name}");
             }
         }
-        for (word, other) in [("\"offer\"", "\"Offer\""), ("\"total\"", "\"sum\""), ("\"price\"", "\"money\""), ("\"none\"", "\"memory\"")] {
+        for (word, other) in [("\"offer\"", "\"Offer\""), ("\"total\"", "\"sum\""), ("\"fixed\"", "\"sure\""), ("\"price\"", "\"money\""), ("\"none\"", "\"memory\"")] {
             assert!(!is_good(&full.to_string().replace(word, other)), "{other}");
         }
         // The same field twice: which one would count?

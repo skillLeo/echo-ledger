@@ -356,11 +356,20 @@ pub(crate) fn may_answer(known: &Known, at: usize, wishes: &[Wish]) -> bool {
 }
 
 /// "Forget it", "leave it as we agreed", "sorry, I meant the app": they go back on what they said, and name no number. A card that is not
-/// there yet does not come behind it.
+/// there yet does not come behind it. Nobody can list all such words, so in doubt it stays away: behind a "no" of theirs, and behind an
+/// "alright" that names something from before ("alright, then we keep the old price").
 pub(crate) fn goes_back(seen: &Seen) -> bool {
     let agrees = words::marks(seen.words.len(), words::places(&[List::Tags, List::YesWeak, List::YesStrong], &seen.words, seen.lang));
     let says_sorry = || words::places(&[List::TakesBack], &seen.words, seen.lang).any(|at| seen.begins_a_part(at.start) && !agrees[at.start]);
-    seen.line.side == Side::Them && seen.numbers().next().is_none() && (seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry())
+    let small = words::marks(seen.words.len(), words::places(&[List::Filler, List::CallsYou], &seen.words, seen.lang));
+    // At the front نہیں is a "no", and no "…, right?".
+    let yes = words::marks(seen.words.len(), words::places(&[List::YesWeak, List::YesStrong], &seen.words, seen.lang));
+    let first = (0..seen.words.len()).find(|at| yes[*at] || !small[*at]);
+    let says_no = || first.is_some_and(|first| !yes[first] && words::find(List::No, &seen.words, seen.lang).iter().any(|(at, _)| at.start == first));
+    // «طيب» alone is no yes, but a small word at the front all the same.
+    let keeps_the_old = || first.is_none_or(|first| first > 0 || yes[first]) && seen.holds(List::Elsewhere);
+    let is_settled = || seen.holds(List::Rejected) || seen.holds(List::Agreed) || says_sorry() || says_no() || keeps_the_old();
+    seen.line.side == Side::Them && seen.numbers().next().is_none() && is_settled()
 }
 
 /// It holds no number but the one that was asked for, whole or as people shorten it: "seventeen" for 17,000.

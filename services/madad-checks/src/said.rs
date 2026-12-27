@@ -332,7 +332,15 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     // 2,000 today" sends the money, whatever the first look makes of the line: the word stands right before the number, in Urdu behind it.
     let is_offered = seen.act().is_some_and(|(act, _)| matches!(act, Act::Offer | Act::Accept));
     let is_beside = |word: &Range<usize>| (word.end <= place.start && place.start - word.end <= SENT_WITHIN && seen.clause(place).contains(&word.start)) || (seen.lang == "ur" && word.start == place.end);
-    let sends_it = |list: List, word: &Range<usize>| list != List::Sends || !is_offered || is_beside(word);
+    // "I can send today, 2,000 riyals for the website": nothing is named that is sent, so it is the money behind the comma.
+    let is_day = |word: usize| seen.line.facts.iter().zip(&seen.places).any(|(fact, at)| matches!(fact.kind.as_str(), "date" | "day" | "weekday" | "time" | "month") && at.contains(&word));
+    let beside_the_sending = LazyCell::new(|| words::marks(seen.words.len(), words::places(&[List::Filler, List::Plain, List::CallsYou, List::AsksFor], &seen.words, seen.lang)));
+    let is_same_sentence = |word: &Range<usize>| seen.sentence_of(place.start).is_some_and(|sentence| sentence.words.contains(&word.start));
+    let is_right_before = |word: &Range<usize>| {
+        let own = seen.clause(place);
+        own.start == place.start && word.end <= own.start && seen.clause(word).end == own.start && is_same_sentence(word) && (word.end..own.start).all(|word| is_day(word) || beside_the_sending[word])
+    };
+    let sends_it = |list: List, word: &Range<usize>| list != List::Sends || !is_offered || is_beside(word) || is_right_before(word);
     let is_of_a_part = |list: List, word: &Range<usize>| list != List::Change && *is_agreed && ((list == List::Part && is_of_a_percent(word)) || shares[word.start]);
     // The first look has called the number the whole value. A word takes that back only in the same part of the sentence: "I put six
     // thousand on it, you just sign it and send it back" sends no money.
@@ -345,7 +353,7 @@ pub(crate) fn no_price(known: &Known, line: usize, named: &[Named], at: usize, t
     // may be about anything, so it has to stand beside the number.
     let sent = LazyCell::new(|| words::marks(seen.words.len(), words::places(&[List::Sends], &seen.words, seen.lang)));
     let is_of_parts = |list: List, at: &Range<usize>| list == List::Part && !sent[at.clone()].contains(&true);
-    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list, at) && (is_of_parts(list, at) || is_here(at)) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
+    let holds = |list: List| words::find(list, &seen.words, seen.lang).iter().any(|(at, _)| sends_it(list, at) && (is_of_parts(list, at) || is_here(at) || (list == List::Sends && is_right_before(at))) && !is_its_name(at) && !is_its_side(at) && !is_of_a_part(list, at));
     let number = fact.value.as_ref().and_then(|value| value.as_f64()).unwrap_or_default();
     [
         ("year", is_bare && (1990.0..=2099.0).contains(&number) && number != 2000.0),
