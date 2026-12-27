@@ -35,7 +35,7 @@ use tokio::sync::watch;
 
 use crate::audio::live_feed::LiveSink;
 use crate::audio::types::Channel;
-use crate::dictation::waiting::Waiting;
+use crate::dictation::waiting::{server_heard, Waiting};
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
 use crate::net::uploader::{UsageSink, UsageStep};
