@@ -599,12 +599,12 @@ impl Facts {
         known
     }
 
-    /// Their name in all the ways the file writes it.
+    /// Their name in all the ways the file writes it. The app reads it from the title of a window, which can be a meeting or somebody
+    /// else's chat: one that the open file does not know is said to nobody.
     fn their_name(&self) -> Option<Value> {
         let name = self.them.as_deref()?;
         let is_it = |names: &&Value| ["en", "ar", "ur"].iter().any(|lang| names[*lang] == name);
-        let known = self.pack.iter().flat_map(|pack| &pack.names).find(is_it).cloned();
-        Some(known.unwrap_or_else(|| json!({"en": name, "ar": name, "ur": name})))
+        self.pack.iter().flat_map(|pack| &pack.names).find(is_it).cloned()
     }
 
     fn about(&self, form: Form, purpose: Purpose, card: Option<&OpenCard>, why: Why, made_from: Vec<MadeFrom>) -> About {
