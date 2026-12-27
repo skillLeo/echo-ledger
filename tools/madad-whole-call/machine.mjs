@@ -305,6 +305,8 @@ export class Machine {
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
       ...(this.stands?.speaks && this.real?.keys.assemblyai && { MADAD_ASSEMBLYAI_MAY_HEAR: '1' }),
+      // Only for a trial on this machine: how much of Groq's day its calls may take, or no second ear at all (server/start.php).
+      ...(this.stands && Object.fromEntries(['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY'].filter((name) => process.env[name]).map((name) => [name, process.env[name]]))),
     };
     const names = call.names.map(({ forms }) => forms[0]);
     this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? this.#ears() : call.ears, file: call.file ?? null, model: Boolean(this.real?.keys.anthropic), password: this.stands?.password ?? null });
@@ -353,6 +355,7 @@ export class Machine {
       },
     });
     await until('the relay', 30_000, async () => this.#runs('relay') && (await json(`http://127.0.0.1:${ports.relay}/healthz`))?.features?.includes('call'));
+    if (this.stands && process.env.MADAD_EARS_AS_TODAY === '1') return; // no engine will come
     await until('the engines of the relay', 30_000, () => /"ears_changed".*"engines":[1-9]/.test(readFileSync(this.log('relay'), 'utf8')));
   }
 
