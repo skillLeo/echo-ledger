@@ -24,6 +24,8 @@
 .mdc-icon { flex: none; inline-size: var(--el-icon-md); block-size: var(--el-icon-md); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .mdc-head { display: flex; flex: none; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-24); color: var(--mdc-tone); }
 .mdc-title { flex: 0 1 auto; min-inline-size: 0; font-weight: 600; overflow-wrap: break-word; }
+/* Only in a build with VITE_MADAD_ALL_ON: what is shown here is not good enough for customers yet. */
+:root[data-trial] .mdc-title::after { content: "test"; margin-inline-start: var(--el-space-8); font-weight: 400; opacity: 0.7; }
 .mdc-end { display: flex; flex: none; align-items: center; gap: var(--el-space-8); margin-inline-start: auto; }
 
 /* One line: the title and the sentence, which ends in "…". Whoever shows it opens the whole card on a press. */
