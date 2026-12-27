@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Banner, Icons, Toast, ToastRegion } from "../components";
 import {
   isReading, shortName, whyOf, type PeopleError, type PeopleList as ListData, type PeopleSource, type Person, type Proof, type CallRow, type DocumentRow, type Rule, type RuleMeaning,
-  type Teaching, type Topic, type Verdict,
+  type Look, type Teaching, type Topic, type Verdict,
 } from "./data";
 import { failedWords, PeoplePlace, useWords } from "./context";
 import { AddPerson, FileCalls, RenamePerson, WherePerson, WriteRule, WriteWords, type NewPerson } from "./dialogs";
@@ -69,7 +69,7 @@ function useAnswer<T>(ask: (() => Promise<T>) | null, key: string): [Loaded<T>, 
 
 type Open =
   | { what: "add" } | { what: "rename" } | { what: "where" } | { what: "file" }
-  | { what: "rule"; rule: Rule } | { what: "ask-rule"; text: string; meaning: RuleMeaning } | { what: "fix"; topic: Topic }
+  | { what: "rule"; rule: Rule } | { what: "ask-rule"; text: string; meaning: RuleMeaning } | { what: "fix"; topic: Look | Topic }
   | { what: "paper"; who: string; file: string; name: string; page: number } | null;
 type Message = { id: number; text: string; undo?: () => Promise<void>; error?: boolean } | null;
 
@@ -85,6 +85,8 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
   const [tab, setTab] = useState<PersonTab>(startTab);
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<Open>(null);
+  /** The fact whose mark was pressed in the list: on the page of that person it is open. */
+  const [lookAt, setLookAt] = useState<string>();
   const [message, setMessage] = useState<Message>(null);
   const [filing, setFiling] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -197,7 +199,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
     };
     // Somebody who has recorded before comes here with calls and nobody yet.
     if (data.people.length === 0) return <><FirstTime onAdd={() => setOpen({ what: "add" })} menu={listMenu} /><LooseCalls {...loose} /></>;
-    return <PeopleList {...loose} menu={listMenu} onOpen={(to) => go({ page: "person", id: to })} onAdd={() => setOpen({ what: "add" })} />;
+    return <PeopleList {...loose} menu={listMenu} onOpen={(to, look) => { setLookAt(look); go({ page: "person", id: to }); }} onAdd={() => setOpen({ what: "add" })} />;
   };
 
   const onePage = (who: string) => {
@@ -225,7 +227,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
       );
     }
     return (
-      <PersonPage person={p} tab={tab} onTab={setTab} menu={personMenu} actions={{
+      <PersonPage person={p} tab={tab} onTab={(to) => { setLookAt(undefined); setTab(to); }} menu={personMenu} lookAt={lookAt} actions={{
         back: () => go({ page: "list" }), rename: () => setOpen({ what: "rename" }), teach: () => go({ page: "teach", id: who }), openCall, openProof, tryIt, files,
         setLabel: (label) => save(() => source.setLabel(who, label)),
         setAuto: setAuto && ((on) => save(() => setAuto(who, on))),
@@ -233,6 +235,7 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
         openWhere: () => setOpen({ what: "where" }),
         openCallRow: onOpenRecording && ((call: CallRow) => onOpenRecording(call.id, 0)),
         openDocument: onOpenFile && ((doc: DocumentRow) => onOpenFile(doc.id, null)),
+        rightFact: (fact) => save(() => source.verdict(who, fact.id, { say: "right" })),
         fixFact: (topic) => setOpen({ what: "fix", topic }),
         dropFact: (topic) => save(() => source.verdict(who, topic.id, { say: "not_important" })),
         readRule: (text) => source.readRule(who, text),

@@ -11,6 +11,7 @@ import { word, type WindowLang } from "../words";
 import { After, AfterGone } from "./After";
 import { afterFrom, type AfterAnswer } from "./afterAnswer";
 import type { AfterData, Filing } from "./data";
+import { PlacesOf } from "./Place";
 import { AfterStrip, AfterStripHead } from "./strips";
 import { useAfter } from "./useAfter";
 
@@ -60,21 +61,23 @@ export function AfterOf({ lang, assistant, call, them, over, privacy, children }
   // Without a read back of this call it is only what was agreed before it, and the deal of one person is never on the page of another.
   const isTheirs = call.agreed?.file_id === undefined || call.agreed.file_id === call.state?.file_id;
   const card = useMemo(() => (call.agreed && call.agreed.state !== "none" && isTheirs && sides ? cardOf(call.agreed, sides.me.lang, sides.them.lang) : undefined), [call.agreed, isTheirs, sides]);
-  if (gone) return children({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} /> }, null);
+  // Always around it, also while nobody knows whose call it was: the window below stays the same one when a call ends.
+  const around = (after: AfterNow | null, open: (() => void) | null) => <PlacesOf value={data?.them?.id ?? null}>{children(after, open)}</PlacesOf>;
+  if (gone) return around({ head: null, strip: () => null, hasStrip: false, page: () => <AfterGone lang={lang} /> }, null);
   // Refused only while the app is locked, and then this page is covered as well.
   const openRecording = of && !data?.keptNothing ? () => void api.madadOpenRecording(of).catch(() => undefined) : null;
-  if (!data) return children(null, openRecording);
+  if (!data) return around(null, openRecording);
   const shown: AfterData = { ...data, card: card ?? data.card };
   // A call that was only read, and a page with nothing to answer, need no strip.
   const hasStrip = !data.keptNothing && data.learned.length > 0;
   const own = goal.of === of ? goal.text : "";
-  return children({
+  return around({
     head: hasStrip && <AfterStripHead lang={lang} assistant={assistant} data={shown} />,
     strip: (as) => <AfterStrip lang={lang} as={as} assistant={assistant} data={shown} onAnswer={onAnswer} />,
     hasStrip,
     page: (as, send) => (
       <After lang={lang} assistant={assistant} data={shown} goal={privacy === "private" || !own ? own : word("side.privateOnly", lang)} onStep={null} onRemind={null} onWhatsApp={null} onCopy={null} onEdit={null}
-        send={send} learned={as === "row" ? { onAnswer } : null} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
+        send={send} learned={as === "row" ? { onAnswer } : null} onAnswer={(fact, answer) => void onAnswer(fact, answer)} onKeep={(id) => api.madadFileNow(of!, id).finally(again)} />
     ),
   }, openRecording);
 }

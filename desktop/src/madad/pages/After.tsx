@@ -8,6 +8,7 @@ import { Act } from "./Act";
 import { AgreementCard } from "./AgreementCard";
 import type { AfterData, Filing } from "./data";
 import { LearnedCards, type LearnedCardsProps } from "./LearnedCards";
+import { Looked, type Answers } from "./NotChecked";
 import { Words } from "./Words";
 
 export interface AfterProps {
@@ -27,6 +28,8 @@ export interface AfterProps {
   copied?: boolean;
   /** In a low window the strip is one row, so what was learned stands here. */
   learned: Pick<LearnedCardsProps, "onAnswer"> | null;
+  /** What our user says about something here that nobody has looked at yet. Null: it is only marked. */
+  onAnswer?: Answers;
   /** "Keep it there": the call goes to the file that others can see. */
   onKeep?: (id: number) => Promise<unknown>;
   /** The way of the agreed card to the other side, in the place of the three buttons. */
@@ -70,14 +73,14 @@ function Keep({ lang, filing, onKeep, onKept, heading }: { lang: WindowLang; fil
   );
 }
 
-export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onKeep, send }: AfterProps) {
+export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsApp, onCopy, onEdit, copied, learned, onAnswer = null, onKeep, send }: AfterProps) {
   const id = useId();
   const next = useRef<HTMLHeadingElement>(null);
   // An answered question goes at once, also when the page could not be asked for again. A new one has another id.
   const [kept, setKept] = useState<number | null>(null);
   const name = data.them?.name ?? word("before.they", lang);
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
-  const { card, message } = data;
+  const { card, message, heard = [] } = data;
   const why = card.state !== "agreed" ? w("after.needsYes") : null;
   const built = (work: unknown) => why ?? (work ? null : w("after.notYet"));
   // No steps, no card and nothing to send: a call that was only read says that once, and nothing beside it.
@@ -89,18 +92,26 @@ export function After({ lang, assistant, data, goal, onStep, onRemind, onWhatsAp
         <h2 id={`${id}-next`} ref={next} tabIndex={-1} className="mdp-big-title">{w("L.next")}</h2>
         {data.filing && data.filing.id !== kept && onKeep && <Keep lang={lang} filing={data.filing} onKeep={onKeep} onKept={setKept} heading={next} />}
         {data.reading && <p className="mdp-quiet" role="status">{w("after.reading", { assistant })}</p>}
-        {!data.reading && data.steps.length === 0 && <p className="mdp-quiet">{w("after.noSteps")}</p>}
+        {data.steps.length === 0 && (heard.length > 0 || !data.reading) && <p className="mdp-quiet">{w(heard.length > 0 ? "fact.noStepYet" : "after.noSteps")}</p>}
         <div className="mdp-list">
           {data.steps.map((s) => {
             const words = <span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{s.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{s.from}</Words></span></span>;
             return onStep ? <label key={s.id} className="mdp-step" data-done={s.done || undefined}><input type="checkbox" checked={s.done} onChange={(e) => onStep(s.id, e.target.checked)} />{words}</label> : <div key={s.id} className="mdp-step"><FrameIcon name="clock" />{words}</div>;
           })}
         </div>
+        {heard.length > 0 && <h2 className="mdp-big-title">{w("fact.heard")}</h2>}
+        {heard.length > 0 && <div className="mdp-list">
+          {heard.map((h) => (
+            <Looked key={h.id} lang={lang} known={h} onAnswer={onAnswer} heading={next}>
+              {(mark) => <div className="mdp-step"><span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{h.text}</Words></span>{mark}<span className="mdp-quiet"><Words lang={lang}>{h.from}</Words></span></span></div>}
+            </Looked>
+          ))}
+        </div>}
         {data.open.length > 0 && <h2 className="mdp-big-title">{w("L.openT")}</h2>}
         <div className="mdp-list">
           {data.open.map((o) => (
-            <div key={o.id} className="mdp-open"><FrameIcon name="clock" /><span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{o.text}</Words></span><span className="mdp-quiet"><Words lang={lang}>{o.from}</Words></span></span>
-              {onRemind && <Act look="outlined" icon={o.reminded ? "check" : undefined} label={`${w(o.reminded ? "after.reminderOn" : "L.openB")}: ${o.text}`} pressed={o.reminded ?? false} onPress={() => onRemind(o.id)}>{w(o.reminded ? "after.reminderOn" : "L.openB")}</Act>}</div>
+            <Looked key={o.id} lang={lang} known={o} onAnswer={onAnswer} heading={next}>{(mark) => <div className="mdp-open"><FrameIcon name="clock" /><span className="mdp-words"><span className="mdp-value"><Words lang={lang}>{o.text}</Words></span>{mark}<span className="mdp-quiet"><Words lang={lang}>{o.from}</Words></span></span>
+              {onRemind && !o.look && <Act look="outlined" icon={o.reminded ? "check" : undefined} label={`${w(o.reminded ? "after.reminderOn" : "L.openB")}: ${o.text}`} pressed={o.reminded ?? false} onPress={() => onRemind(o.id)}>{w(o.reminded ? "after.reminderOn" : "L.openB")}</Act>}</div>}</Looked>
           ))}
         </div>
       </section>

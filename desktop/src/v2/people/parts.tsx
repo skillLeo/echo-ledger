@@ -3,6 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button, EmptyState, Icon, Icons, Loading, Skeleton, type IconType } from "../components";
 import { bidiRuns, isRtl, langProps } from "../../madad/bidi";
+import { word } from "../../madad/words";
 import { timestamp } from "../../lib/format";
 import { firstLetter, type CallKind, type PeopleError, type Proof, type ReadState, type Topic } from "./data";
 import { useWords } from "./context";
@@ -48,6 +49,9 @@ export function StateMark({ topic, name }: { topic: Topic; name: string }) {
   const words = useWords();
   return <span className="el-people-state" data-state={topic.state}><Icon icon={STATE_ICON[topic.state]} />{stateWords(topic, name, words)}</span>;
 }
+
+/** "Not checked yet", at a value that nobody has looked at. Where nothing can be pressed the answers stand beside it. */
+export const NotCheckedYet = () => <span className="el-people-mark">{word("fact.notChecked", useWords().lang)}</span>;
 
 const READ_ICON: Record<ReadState, IconType> = { read: Icons.CheckIcon, reading: Icons.PendingIcon, unread: Icons.WarningIcon };
 export function ReadMark({ state }: { state: ReadState }) {
