@@ -7,6 +7,8 @@
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
+// - person   somebody is picked in the call window before "Everybody said yes": the live captions are asked for with that person,
+//            so that they know the names that were corrected for them. On a Mac only
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
 // - fifty    --calls (50) calls in one run of the app, with captions: 49 of 20 s, and one of three minutes that is looked at like
 //            the others above
@@ -21,6 +23,7 @@ import { release } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
+import { heardForPerson, rowsOf } from "./person.mjs";
 import { call as judge, heldStill, manyCalls, minutes, processor } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
@@ -87,6 +90,7 @@ const tests = {
       [190, "server back", ({ server }) => still(server, false)]
     ]
   },
+  person: { minutes: 2, words: "somebody was picked before the yes", captions: true, person: "Nova Clinics", events: [] },
   long: { minutes: Number(options.minutes), words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`, captions: true, events: [] },
   fifty: { minutes: 3, calls: Number(options.calls), captions: true, events: [] },
   processor: { minutes: 6, captions: true, events: [] }
@@ -101,6 +105,13 @@ function captioned(file, words, { startedAt, endedAt, done, away }) {
   if (wrong) return { result: "FAILED", words: wrong };
   const { sentences, lines, streams } = counts(events);
   return { words: `${words}; ${sentences} sentences on ${streams} streams stand once each in ${lines} lines` };
+}
+
+/** Whether every stream of the call was asked for with the person who was picked. */
+function heardFor(file, summary, name, words) {
+  const people = JSON.parse(readFileSync(join(here, "..", "..", "..", "docs", "api-samples", "clients.json"), "utf8")).data;
+  const [asks, requests] = [file, join(dirname(file), "requests.jsonl")].map((one) => (existsSync(one) ? read(readFileSync(one, "utf8")) : []));
+  return heardForPerson({ asks: asks.filter((one) => one.asks), id: people.find((one) => one.name === name).id, picked: summary?.person, requests }, words);
 }
 
 /** In turn, so that a machine that gets slower meanwhile is no app's fault. */
@@ -118,9 +129,10 @@ async function inTurn(name) {
 /** One recording of the app `built`. What was seen is kept, and `processor` judges four of them together. */
 async function record(name, built = NEW, kept = name) {
   const test = tests[name];
+  if (test.person && !mac) return { result: "not measured", words: "nothing presses the list of people on Windows yet" };
   const folder = join(out, kept);
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : [])])
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.person ? ["--person", test.person] : [])])
     : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : [])]);
   const seen = [];
   const done = [];
@@ -190,8 +202,10 @@ async function record(name, built = NEW, kept = name) {
   if (kept !== name) return { summary, seen, startedAt, endedAt, folder };
   const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
   if (test.captions && !test.calls && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
+  // Asked in every case: a recording that fails says nothing about the person.
+  const heard = test.person ? heardFor(join(folder, "captions.jsonl"), summary, test.person, test.words) : null;
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
-  return { ...result, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
+  return { ...result, heard, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }
 
 const machine = mac ? `macOS ${run("sw_vers", ["-productVersion"])} (${run("uname", ["-m"])})` : `Windows ${release()} (${process.env.PROCESSOR_ARCHITECTURE})`;
@@ -205,8 +219,10 @@ for (const name of options.only.split(",")) {
     result = { result: "not measured", words: `the test itself broke: ${error.message}` };
   }
   console.log("::endgroup::");
-  results.push({ name, ...result });
-  console.log(`${result.result === "passed" ? "" : "::error::"}${name}: ${result.result}: ${result.words}`);
+  for (const row of rowsOf(name, result)) {
+    results.push(row);
+    console.log(`${row.result === "passed" ? "" : "::error::"}${row.name}: ${row.result}: ${row.words}`);
+  }
 }
 writeFileSync(join(out, "results.json"), JSON.stringify({ machine, results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) {

@@ -58,6 +58,18 @@ async function stream(grant) {
   return { socket, messages, tokens, end: async () => { socket.send(""); await until(() => messages.some((one) => one.finished)); } };
 }
 
+test("who the call is with is noted for each request, and nobody when the app names nobody", async () => {
+  const file = join(folder, "person-captions.jsonl");
+  const { ask } = await server("person", "--captions", file);
+  await ask("POST", "madad/calls/01abc/ear1", { sides: { me: { language: null, into: "ur" } }, file_id: "one" });
+  await ask("POST", "stt/token", { channels: ["me"], client_id: "two" });
+  await ask("POST", "stt/token", { channels: ["me"] });
+  const [status, before] = await ask("GET", "madad/projects/one/before");
+  assert.deepEqual([status, before.file.id, before.read, before.open], [200, "one", { done: 0, of: 0 }, []], "a person whom the server knows, and nothing more");
+  const asks = read(readFileSync(file, "utf8")).filter((one) => one.asks).map(({ asks: what, person }) => [what, person]);
+  assert.deepEqual(asks, [["translated captions", "one"], ["captions", "two"], ["captions", null]]);
+});
+
 test("each run of sound is a sentence with a number of its own, translated when the app asks for it", async () => {
   const file = join(folder, "one-captions.jsonl");
   const { ask } = await server("one", "--captions", file);
