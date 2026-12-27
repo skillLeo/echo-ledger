@@ -465,12 +465,14 @@ pub struct Others {
     pub ids: Ids,
     pub translations: BTreeMap<String, String>,
     random: Random,
+    /// The die of the model that translates every line: its jobs change nothing else in a call of the same seed.
+    every_line: Random,
     call: String,
 }
 
 impl Others {
     pub fn new(ids: Ids, translations: BTreeMap<String, String>, seed: u64, call: &str) -> Self {
-        Others { ids, translations, random: Random::new(seed ^ 0xa5a5), call: call.into() }
+        Others { ids, translations, random: Random::new(seed ^ 0xa5a5), every_line: Random::new(seed ^ 0x5a5a), call: call.into() }
     }
 }
 
@@ -490,6 +492,7 @@ impl Relay for Others {
             // No engine for its language, or its sound is gone. What ear 2 says to it may still come.
             Job::SecondEar(job) if random.chance(5) => vec![(random.from(20, 7_000), not_again(&job.line_id, None, WhyNot::NoEar))],
             Job::Translate(job) => {
+                let random = if job.every_line { &mut self.every_line } else { random };
                 // Now and then nobody answers or nobody can do it, or the translation says something else.
                 let text = match random.from(0, 19) {
                     0 => return Vec::new(),

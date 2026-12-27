@@ -1527,12 +1527,17 @@ mod tests {
             text == SECOND
         }
         assert_eq!(play("one", "one", only_the_second), (SECOND.to_string(), false));
-        // Ear 1's own one did not fit, and this engine is the first model that is asked: it is another one than ear 1.
-        let mut call = settled(no, yes);
-        own(&mut call, 2_900);
-        assert_eq!(again(&call), [true]);
-        answer_by(&mut call, 3_500, SECOND, true, Some("one"));
-        assert_eq!(shown(&call), (SECOND.to_string(), false));
+        // Ear 1's own one did not fit either. It is no model: the first one that is asked counts as the first try.
+        for (second, is_marked) in [("two", false), ("one", true)] {
+            let mut call = settled(no, yes);
+            own(&mut call, 2_900);
+            assert_eq!(again(&call), [false]);
+            answer_by(&mut call, 3_000, FIRST, false, Some("one"));
+            assert_eq!(again(&call), [false, true]);
+            answer_by(&mut call, 3_500, FIRST, true, Some(second));
+            call.until(20_000);
+            assert_eq!(shown(&call), (FIRST.to_string(), is_marked), "{second}");
+        }
     }
 
     /// Our user wants a word heard again, and the line keeps its words: what was found out about the translation stays true.

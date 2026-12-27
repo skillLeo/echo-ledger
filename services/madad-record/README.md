@@ -140,14 +140,17 @@ and every message is as it was:
 ```
 
 Then each finished line goes out as a job to translate with `"every_line": true`, at once. What ear 1 wrote stands there meanwhile, as
-`moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most `within_ms` after the end of
-the line (2 s when it is missing, never more than 3 s). Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
+`moving`. The model's text takes its place one time: with `line.settled`, or later in a `line.translation`, at most `within_ms` after the last
+word of the line, `end_ms` (2 s when it is missing, never more than 3 s). Alone it has to fit the line in everything, and beside what ear 1 wrote nothing in it may be wrong for sure. When both look right and
 share only a few words, the model's is taken. When the answer is late, refused, less than half as long as the line or does not fit, or
 when nobody can be asked, ear 1's translation goes on as without the model, with a mark only when it would have had one. The answer and the word that none comes say it too, and `made_from` tells for which words: an answer
 for older words is dropped.
 
 ```json
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "يمكنني دفع 50% أولًا.", "again": false, "every_line": true}}
+```
+
+```json
 {"in": "not_translated", "data": {"line_id": "them-2", "every_line": true, "made_from": "I can pay fifty percent first."}}
 ```
 

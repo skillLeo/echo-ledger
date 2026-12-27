@@ -140,7 +140,28 @@ fn call(value: Value) -> What {
     What::In(Input::Call(fields(value)))
 }
 
+/// How the call of a seed is made.
+type Make = fn(u64, &[Source]) -> Storm;
+
 impl Storm {
+    /// The call of this seed, and a model translates every line in it, now and then only for a while.
+    fn with_a_model(seed: u64, sources: &[Source]) -> Self {
+        let mut storm = Storm::new(seed, sources);
+        // Its own die: without the model every seed stays the call that it was.
+        let mut die = Random::new(seed ^ 0xe7e2_11e5);
+        // A slower model gets more time, and most servers say nothing about it.
+        let within_ms = *die.one_of(&[None, None, Some(2_000), Some(3_000), Some(800)]);
+        storm.put(0, What::In(Input::Translates(Translates { every_line: true, within_ms })));
+        if die.chance(30) {
+            let end = storm.moves.iter().map(|one| one.at).max().unwrap_or(0);
+            let off = die.from(0, end);
+            storm.put(off, What::In(Input::Translates(Translates { every_line: false, within_ms: None })));
+            storm.put(die.from(off, end), What::In(Input::Translates(Translates { every_line: true, within_ms })));
+        }
+        storm.sort();
+        storm
+    }
+
     fn new(seed: u64, sources: &[Source]) -> Self {
         let mut random = Random::new(seed ^ 0x57_0a11);
         let (script, translations) = match random.from(0, 9) {
@@ -164,22 +185,6 @@ impl Storm {
         begin.doubts_models = random.chance(50);
         let written = random.chance(40);
         let mut storm = Storm { begin, moves, ids, translations, random, written, again: None, less: 0, came: Vec::new() };
-        // In every third call a model translates every line, now and then only for a while. By a die of its own: every seed stays the call
-        // that it was.
-        let mut die = Random::new(seed ^ 0xe7e2_11e5);
-        if die.chance(33) {
-            // A slower model gets more time, and most servers say nothing about it.
-            let within_ms = *die.one_of(&[None, None, Some(2_000), Some(3_000), Some(800)]);
-            storm.put(0, What::In(Input::Translates(Translates { every_line: true, within_ms })));
-            if die.chance(30) {
-                let end = storm.moves.iter().map(|one| one.at).max().unwrap_or(0);
-                let off = die.from(0, end);
-                storm.put(off, What::In(Input::Translates(Translates { every_line: false, within_ms: None })));
-                storm.put(die.from(off, end), What::In(Input::Translates(Translates { every_line: true, within_ms })));
-            }
-            storm.sort();
-            storm.came.push("every line");
-        }
         let mut left: Vec<&(&str, Weather)> = WEATHER.iter().collect();
         // A rule of our user must stay secret in every other kind of weather, so it comes often.
         if storm.random.chance(30) {
@@ -206,7 +211,9 @@ impl Storm {
     }
 
     fn play_with<R: Record>(&self, new: impl FnOnce(&Begin, Now) -> (R, Vec<Out>)) -> Played {
-        let others = Others::new(self.ids.clone(), self.translations.clone(), self.moves.len() as u64, &self.begin.call);
+        // The same taps and answers with and without a model for every line.
+        let count = self.moves.iter().filter(|one| !matches!(one.what, What::In(Input::Translates(_)))).count();
+        let others = Others::new(self.ids.clone(), self.translations.clone(), count as u64, &self.begin.call);
         play_with(new, &self.begin, &self.moves, &mut BadDay { others, away: false, written: self.written })
     }
 
@@ -1256,13 +1263,22 @@ fn kind_of(broken: &Broken) -> String {
 
 #[test]
 fn a_thousand_calls_in_bad_weather_keep_every_rule() {
+    keep_every_rule(Storm::new);
+}
+
+#[test]
+fn a_thousand_calls_in_which_a_model_translates_every_line_keep_every_rule() {
+    keep_every_rule(Storm::with_a_model);
+}
+
+fn keep_every_rule(make: Make) {
     let sources = sources();
     let usual = if cfg!(debug_assertions) { 100 } else { 1_000 };
     let (first, count) = (number("MADAD_SEED").unwrap_or(0), number("MADAD_STORMS").unwrap_or(usual));
     // Straight to the log, also when the test passes: whoever reads it can play the same calls again.
     let _ = writeln!(std::io::stderr(), "storm: MADAD_SEED={first} MADAD_STORMS={count}");
     if count == 1 {
-        return one_seed(first, &sources);
+        return one_seed(make, first, &sources);
     }
     let next = AtomicU64::new(first);
     let failures: Mutex<BTreeMap<String, Failure>> = Mutex::default();
@@ -1274,7 +1290,7 @@ fn a_thousand_calls_in_bad_weather_keep_every_rule() {
                 while let seed = next.fetch_add(1, Ordering::Relaxed)
                     && seed < first + count
                 {
-                    let storm = Storm::new(seed, &sources);
+                    let storm = make(seed, &sources);
                     let (played, broken) = judged(storm.play());
                     {
                         let mut seen = seen.lock().expect("no panic before");
@@ -1345,8 +1361,8 @@ const KINDS: &[&str] = &[
     "agreed.changed",
 ];
 
-fn one_seed(seed: u64, sources: &[Source]) {
-    let storm = Storm::new(seed, sources);
+fn one_seed(make: Make, seed: u64, sources: &[Source]) {
+    let storm = make(seed, sources);
     let (played, broken) = judged(storm.play());
     println!("seed {seed}: {}; {} inputs, {} messages", storm.came.join(", "), played.fed.len(), played.sent.len());
     played.fed.iter().for_each(|one| println!("  {}", one.name()));
@@ -1410,7 +1426,7 @@ fn every_kind_of_weather_comes_and_a_seed_is_always_the_same_call() {
         }
     }
     println!("400 calls with {inputs} inputs: {came:?}; ear 2 after {ear_2:?}");
-    assert!(WEATHER.iter().map(|(name, _)| name).chain(&["every line"]).all(|name| came.get(name).is_some_and(|count| *count > 20)), "{came:?}");
+    assert!(WEATHER.iter().all(|(name, _)| came.get(name).is_some_and(|count| *count > 20)), "{came:?}");
     assert!(ear_2.values().all(|count| *count > 20), "{ear_2:?}");
 }
 
