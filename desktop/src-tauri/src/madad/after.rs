@@ -7,14 +7,17 @@
 //!
 //! Nothing here writes a name, an id, an answer or what was typed into a log.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-use super::{filing, hear, last_records};
+use super::filing::{self, Kept};
+use super::{hear, last_records};
 use crate::AppState;
 use crate::audio::RecordingMode;
 use crate::commands::NavigatePayload;
@@ -207,28 +210,64 @@ pub async fn madad_which(window: WebviewWindow, topic: String, fact: Option<Stri
 #[derive(Debug, Default)]
 pub struct Picked {
     waits: Option<String>,
-    /// The call whose record took it, and the file, until it is written down there.
-    on_its_way: Option<(String, String)>,
+    /// By recording: who its call is with, until that is written down beside it. `None`: nobody.
+    unwritten: BTreeMap<String, Option<String>>,
     /// Goes on with every pick, so a file that is on its way to a call knows that a newer one was picked.
     turn: u32,
 }
 
 impl Picked {
     const fn new() -> Self {
-        Self { waits: None, on_its_way: None, turn: 0 }
+        Self { waits: None, unwritten: BTreeMap::new(), turn: 0 }
     }
 
     fn change(&mut self, file: Option<String>) {
         self.waits = file;
-        self.on_its_way = None;
         self.turn = self.turn.wrapping_add(1);
     }
 
-    /// A call opens: the file that waits goes to it, as long as nobody picked again meanwhile ([`Self::is_newest`]).
-    pub fn take(&mut self, call: &str) -> Option<(String, u32)> {
+    /// The call that is recorded as `recording` opens: the file that waits goes to it, as long as nobody picked again meanwhile
+    /// ([`Self::is_newest`]).
+    pub fn take(&mut self, recording: Option<&str>) -> Option<(String, u32)> {
         let file = self.waits.take()?;
-        self.on_its_way = Some((call.to_owned(), file.clone()));
+        if let Some(recording) = recording {
+            self.is_with(recording, Some(file.clone()));
+        }
         Some((file, self.turn))
+    }
+
+    /// The call that is recorded as `recording` is with `file` from now on, whatever was to be written before.
+    pub fn is_with(&mut self, recording: &str, file: Option<String>) {
+        self.unwritten.insert(recording.to_owned(), file);
+    }
+
+    /// Writes down who that call is with. Until this says [`Kept::Written`] it stays known here.
+    pub fn write(&mut self, recordings: &Path, recording: &str) -> Kept {
+        let Some(file) = self.unwritten.get(recording) else { return Kept::Written };
+        let kept = filing::keep(recordings, recording, file.as_deref());
+        if kept == Kept::Written {
+            self.unwritten.remove(recording);
+        }
+        kept
+    }
+
+    /// The same once more. `runs`: the call is still recorded, else this was the last time. Whether it is over with.
+    fn write_again(&mut self, recordings: &Path, recording: &str, runs: bool) -> bool {
+        let why = match self.write(recordings, recording) {
+            Kept::Written => return true,
+            _ if runs => return false,
+            Kept::NoFolder => "its recording has no folder".to_owned(),
+            Kept::Failed(e) => e.to_string(),
+        };
+        self.unwritten.remove(recording);
+        eprintln!("[echoledger] who a call was with was never written down: {why}");
+        true
+    }
+
+    /// The sign-in ends, or the window is closed with no call in it.
+    fn forget(&mut self) {
+        self.change(None);
+        self.unwritten.clear();
     }
 
     pub fn is_newest(&self, turn: u32) -> bool {
@@ -246,16 +285,13 @@ impl Picked {
         }
     }
 
-    /// The call has the file that it took.
-    fn arrived(&mut self) {
-        self.on_its_way = None;
-    }
-
-    /// Who the call that is recorded now as `recording` is with, at this moment. `call`: its record, `None` as long as that has
-    /// not opened. A file that still waits is this call's: a pick in a call that runs never waits.
-    fn person(&self, call: Option<&str>, recordings: &Path, recording: &str) -> Option<String> {
-        let on_its_way = self.on_its_way.as_ref().filter(|(to, _)| Some(to.as_str()) == call);
-        on_its_way.map(|(_, file)| file.clone()).or_else(|| filing::person_of(recordings, recording)).or_else(|| self.waits.clone())
+    /// Who the call that is recorded now as `recording` is with, at this moment. A file that still waits is this call's: a pick
+    /// in a call that runs never waits.
+    pub fn person(&self, recordings: &Path, recording: &str) -> Option<String> {
+        match self.unwritten.get(recording) {
+            Some(file) => file.clone(),
+            None => filing::person_of(recordings, recording).or_else(|| self.waits.clone()),
+        }
     }
 
     /// Whether our user picked this very file. Anything else about a file is asked for only then.
@@ -272,26 +308,55 @@ fn picked() -> MutexGuard<'static, Picked> {
 
 /// The record of a call opened under this name: the file that waits goes to it.
 pub fn opens(app: &AppHandle, call: &str) {
-    let waits = picked().take(call);
+    let recording = hear::recording_of(call);
+    let waits = picked().take(recording.as_deref());
     if let Some((file, turn)) = waits {
         let (app, call) = (app.clone(), call.to_owned());
         // Asked from the worker itself, while it opens the record. Somebody picked in the call itself: the older one is not given any more.
         tauri::async_runtime::spawn(async move {
             let mut picked = picked();
             if picked.is_newest(turn) {
-                give(&app, call, Some(file));
-                picked.arrived();
+                give(&app, &mut picked, call, Some(file));
             }
         });
     }
 }
 
 /// The call that runs is with `file`: its record knows it from now on, and its recording is saved there.
-fn give(app: &AppHandle, call: String, file: Option<String>) {
+fn give(app: &AppHandle, picked: &mut Picked, call: String, file: Option<String>) {
     if let Some(recording) = hear::recording_of(&call) {
-        filing::keep(&paths::recordings(&app.state::<AppState>().data_dir), &recording, file.as_deref());
+        let recordings = paths::recordings(&app.state::<AppState>().data_dir);
+        picked.is_with(&recording, file.clone());
+        let kept = picked.write(&recordings, &recording);
+        if kept != Kept::Written {
+            if let Kept::Failed(e) = kept {
+                eprintln!("[echoledger] who the call is with could not be written down yet: {e}");
+            }
+            let app = app.clone();
+            tauri::async_runtime::spawn(write_later(&PICKED, recordings, recording, move |recording| hear::recorded_now(&app).as_deref() == Some(recording)));
+        }
     }
     super::pick(call, file);
+}
+
+/// How soon it is tried again to write down who a call is with, and how often so soon: the folder of a recording is there a
+/// moment after its start. Then once a second, as long as the call is recorded.
+const SOON: Duration = Duration::from_millis(50);
+const SO_SOON: u32 = 40;
+const THEN: Duration = Duration::from_secs(1);
+
+/// Writes down who the call is with once that can be done. Nothing waits for this, the recording least of all.
+async fn write_later(picked: &Mutex<Picked>, recordings: PathBuf, recording: String, runs: impl Fn(&str) -> bool) {
+    let mut tried = 0;
+    loop {
+        tokio::time::sleep(if tried < SO_SOON { SOON } else { THEN }).await;
+        tried += 1;
+        // The recorder is asked before anybody holds the pick.
+        let runs = runs(&recording);
+        if picked.lock().unwrap_or_else(|p| p.into_inner()).write_again(&recordings, &recording, runs) {
+            return;
+        }
+    }
 }
 
 /// Who the call that is recorded as `recording` is with, at this moment: its next live stream is asked for with their names.
@@ -303,12 +368,12 @@ pub fn person_of(app: &AppHandle, recording: &str) -> Option<String> {
         return None;
     }
     let recordings = paths::recordings(&app.state::<AppState>().data_dir);
-    picked.person(hear::call_of(recording).as_deref(), &recordings, recording)
+    picked.person(&recordings, recording)
 }
 
 /// The window is closed with no call in it, or the sign-in ends.
 pub fn forget() {
-    picked().change(None);
+    picked().forget();
 }
 
 /// Who the call is with: `None` for nobody. `call` is the call the page shows, `None` on the page before one.
@@ -325,7 +390,11 @@ pub async fn madad_pick(window: WebviewWindow, call: Option<String>, file: Optio
     if call.is_some() && call != runs {
         return Err(refused("call_over", "This call is over."));
     }
-    picked.pick(file, runs, |call, file| give(window.app_handle(), call, file));
+    let mut goes_to = None;
+    picked.pick(file, runs, |call, file| goes_to = Some((call, file)));
+    if let Some((call, file)) = goes_to {
+        give(window.app_handle(), &mut picked, call, file);
+    }
     Ok(())
 }
 
@@ -560,49 +629,167 @@ mod tests {
     #[test]
     fn a_file_on_its_way_to_a_call_gives_way_to_a_newer_pick() {
         let mut picked = Picked::default();
-        assert!(picked.take("c-1").is_none());
+        assert!(picked.take(Some("r-1")).is_none());
         picked.pick(Some("f-1".into()), None, |_, _| ());
-        let (file, turn) = picked.take("c-1").unwrap();
-        assert!(file == "f-1" && picked.is_newest(turn) && picked.take("c-1").is_none());
+        let (file, turn) = picked.take(Some("r-1")).unwrap();
+        assert!(file == "f-1" && picked.is_newest(turn) && picked.take(Some("r-1")).is_none());
         picked.pick(Some("f-2".into()), Some("c-1".into()), |_, _| ());
         assert!(!picked.is_newest(turn));
     }
 
+    /// The recordings of a test, with the folders of these.
+    fn recordings(with: &[&str]) -> tempfile::TempDir {
+        let recordings = tempfile::tempdir().unwrap();
+        with.iter().for_each(|one| std::fs::create_dir_all(recordings.path().join(one)).unwrap());
+        recordings
+    }
+
+    /// Our user picks `file` in the call that is recorded as `recording`, as [`give`] has it.
+    fn picks(picked: &mut Picked, recordings: &Path, recording: &str, file: Option<&str>) -> Kept {
+        let mut goes_to = None;
+        picked.pick(file.map(str::to_owned), Some(format!("call of {recording}")), |call, file| goes_to = Some((call, file)));
+        let (call, file) = goes_to.unwrap();
+        assert_eq!(call, format!("call of {recording}"));
+        picked.is_with(recording, file);
+        picked.write(recordings, recording)
+    }
+
     #[test]
     fn the_live_ear_hears_the_names_of_whoever_is_picked_for_this_call_at_every_moment() {
-        let recordings = std::env::temp_dir().join(format!("echoledger-person-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(recordings.join("r-1")).unwrap();
-        std::fs::create_dir_all(recordings.join("r-2")).unwrap();
+        let recordings = recordings(&["r-1", "r-2"]);
+        let recordings = recordings.path();
         let mut picked = Picked::default();
-        let now = |picked: &Picked, call: Option<&str>| picked.person(call, &recordings, "r-1");
-        assert_eq!(now(&picked, None), None, "nobody was picked");
+        let now = |picked: &Picked| picked.person(recordings, "r-1");
+        assert_eq!(now(&picked), None, "nobody was picked");
         // On the page before the call, and the stream is asked for before the record of the call opens.
         picked.pick(Some("f-1".into()), None, |_, _| ());
-        assert_eq!(now(&picked, None).as_deref(), Some("f-1"));
+        assert_eq!(now(&picked).as_deref(), Some("f-1"));
         // The record opened and took it, and it is not written down yet.
-        let (file, turn) = picked.take("c-1").unwrap();
-        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-1"));
-        assert_eq!(now(&picked, Some("c-2")), None, "never in another call");
-        filing::keep(&recordings, "r-1", Some(&file));
+        let (_, turn) = picked.take(Some("r-1")).unwrap();
+        assert_eq!(now(&picked).as_deref(), Some("f-1"));
+        assert_eq!(picked.person(recordings, "r-2"), None, "never in another call");
         assert!(picked.is_newest(turn));
-        picked.arrived();
-        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-1"));
+        assert_eq!(picked.write(recordings, "r-1"), Kept::Written);
+        assert!(picked.unwritten.is_empty());
+        assert_eq!(now(&picked).as_deref(), Some("f-1"));
         // Another person in the middle of the call: the next stream hears theirs, and nothing of the first one.
-        picked.pick(Some("f-2".into()), Some("c-1".into()), |_, file| filing::keep(&recordings, "r-1", file.as_deref()));
-        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-2"));
+        assert_eq!(picks(&mut picked, recordings, "r-1", Some("f-2")), Kept::Written);
+        assert_eq!(now(&picked).as_deref(), Some("f-2"));
         // One who is picked for the call after this one is nobody of this one, and that call has nobody of this one.
         picked.pick(Some("f-3".into()), None, |_, _| ());
-        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-2"));
-        // That call has its name already, and its record takes the file in the very next line.
-        assert_eq!(picked.person(Some("c-2"), &recordings, "r-2").as_deref(), Some("f-3"));
-        picked.pick(None, Some("c-1".into()), |_, file| filing::keep(&recordings, "r-1", file.as_deref()));
-        assert_eq!(now(&picked, Some("c-1")), None, "nobody");
+        assert_eq!(now(&picked).as_deref(), Some("f-2"));
+        // That call is recorded already, and its record takes the file in a moment.
+        assert_eq!(picked.person(recordings, "r-2").as_deref(), Some("f-3"));
+        assert_eq!(picks(&mut picked, recordings, "r-1", None), Kept::Written);
+        assert_eq!(now(&picked), None, "nobody");
         // Filed there already, then filed by hand.
         std::fs::write(recordings.join("r-1").join(filing::FILE), "f-4\nf-0").unwrap();
-        assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-4"));
+        assert_eq!(now(&picked).as_deref(), Some("f-4"));
         filing::by_hand(&recordings.join("r-1"));
-        assert_eq!(now(&picked, Some("c-1")), None);
-        std::fs::remove_dir_all(&recordings).unwrap();
+        assert_eq!(now(&picked), None);
+    }
+
+    #[test]
+    fn a_person_stays_known_until_the_folder_of_the_recording_is_there_and_is_written_down_then() {
+        let recordings = recordings(&[]);
+        let recordings = recordings.path();
+        let mut picked = Picked::default();
+        let now = |picked: &Picked| picked.person(recordings, "r-1");
+        // Picked before the yes; the recording runs, and its folder is not there yet.
+        picked.pick(Some("f-1".into()), None, |_, _| ());
+        picked.take(Some("r-1")).unwrap();
+        assert_eq!(picked.write(recordings, "r-1"), Kept::NoFolder);
+        assert_eq!(now(&picked).as_deref(), Some("f-1"), "the first stream");
+        assert!(!picked.write_again(recordings, "r-1", true));
+        assert_eq!(now(&picked).as_deref(), Some("f-1"), "a stream in between");
+        assert!(!recordings.join("r-1").exists(), "only the recorder makes the folder of a recording");
+        // Another one, and nobody, before it is there: the newest counts, and only that.
+        assert_eq!(picks(&mut picked, recordings, "r-1", Some("f-2")), Kept::NoFolder);
+        assert_eq!(now(&picked).as_deref(), Some("f-2"));
+        assert_eq!(picks(&mut picked, recordings, "r-1", None), Kept::NoFolder);
+        assert_eq!(now(&picked), None);
+        assert_eq!(picks(&mut picked, recordings, "r-1", Some("f-3")), Kept::NoFolder);
+        std::fs::create_dir(recordings.join("r-1")).unwrap();
+        assert!(picked.write_again(recordings, "r-1", true));
+        assert_eq!(std::fs::read_to_string(recordings.join("r-1").join(filing::FILE)).unwrap(), "f-3", "what the filing reads after the call");
+        assert_eq!(now(&picked).as_deref(), Some("f-3"), "a stream after it");
+        // Written once: what was filed by hand later is never written over by one who still tries.
+        filing::by_hand(&recordings.join("r-1"));
+        assert!(picked.write_again(recordings, "r-1", true));
+        assert_eq!(now(&picked), None);
+        // Nobody, before the folder of the next call is there: nothing is written there.
+        assert_eq!(picks(&mut picked, recordings, "r-2", None), Kept::NoFolder);
+        std::fs::create_dir(recordings.join("r-2")).unwrap();
+        assert!(picked.write_again(recordings, "r-2", true));
+        assert_eq!(std::fs::read_dir(recordings.join("r-2")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn two_calls_one_behind_the_other_each_get_their_own_person() {
+        let recordings = recordings(&[]);
+        let recordings = recordings.path();
+        let mut picked = Picked::default();
+        assert_eq!(picks(&mut picked, recordings, "r-1", Some("f-1")), Kept::NoFolder);
+        // The next one is picked and begins before the first one is written down.
+        picked.pick(Some("f-2".into()), None, |_, _| ());
+        assert_eq!(picked.person(recordings, "r-1").as_deref(), Some("f-1"));
+        picked.take(Some("r-2")).unwrap();
+        assert_eq!(picked.write(recordings, "r-2"), Kept::NoFolder);
+        let both = |picked: &Picked| ["r-1", "r-2"].map(|one| picked.person(recordings, one));
+        assert_eq!(both(&picked), [Some("f-1".to_owned()), Some("f-2".to_owned())]);
+        for one in ["r-2", "r-1"] {
+            std::fs::create_dir(recordings.join(one)).unwrap();
+            assert!(picked.write_again(recordings, one, false), "also right after its end");
+        }
+        assert_eq!(both(&Picked::default()), [Some("f-1".to_owned()), Some("f-2".to_owned())]);
+        // The call after them has nobody.
+        std::fs::create_dir(recordings.join("r-3")).unwrap();
+        assert_eq!(picked.person(recordings, "r-3"), None);
+    }
+
+    #[test]
+    fn a_pick_that_can_not_be_written_down_stays_known_as_long_as_the_call_runs_and_is_nobody_s_later() {
+        let recordings = recordings(&["r-1"]);
+        let recordings = recordings.path();
+        let mut picked = Picked::default();
+        // Something stands where the file belongs, so it cannot be written.
+        std::fs::create_dir(recordings.join("r-1").join(filing::FILE)).unwrap();
+        assert!(matches!(picks(&mut picked, recordings, "r-1", Some("f-1")), Kept::Failed(_)));
+        for _ in 0..3 {
+            assert!(!picked.write_again(recordings, "r-1", true));
+            assert_eq!(picked.person(recordings, "r-1").as_deref(), Some("f-1"));
+        }
+        assert!(picked.write_again(recordings, "r-1", false), "the call is over: that was the last time");
+        assert!(picked.unwritten.is_empty());
+        // The app was killed before it was written down, or while it was: nobody, and never a part of a name.
+        let after_a_kill = Picked::default();
+        assert_eq!(after_a_kill.person(recordings, "r-1"), None);
+        std::fs::create_dir(recordings.join("r-2")).unwrap();
+        std::fs::write(recordings.join("r-2").join(filing::FILE), "").unwrap();
+        assert_eq!(after_a_kill.person(recordings, "r-2"), None);
+        // An id that would lead out of the recordings is written nowhere.
+        assert!(matches!(picks(&mut picked, &recordings.join("r-1"), "../r-2", Some("f-1")), Kept::Failed(_)));
+        assert_eq!(after_a_kill.person(recordings, "r-2"), None);
+    }
+
+    #[tokio::test]
+    async fn who_the_call_is_with_is_written_down_by_itself_once_the_folder_comes() {
+        let dir = recordings(&[]);
+        let recordings = dir.path().to_path_buf();
+        let picked = Mutex::new(Picked::default());
+        assert_eq!(picks(&mut picked.lock().unwrap(), &recordings, "r-1", Some("f-1")), Kept::NoFolder);
+        let comes = async {
+            tokio::time::sleep(SOON * 3).await;
+            assert_eq!(picked.lock().unwrap().person(&recordings, "r-1").as_deref(), Some("f-1"));
+            std::fs::create_dir(recordings.join("r-1")).unwrap();
+        };
+        let writes = tokio::time::timeout(Duration::from_secs(20), write_later(&picked, recordings.clone(), "r-1".into(), |_| true));
+        assert!(tokio::join!(comes, writes).1.is_ok());
+        assert_eq!(filing::person_of(&recordings, "r-1").as_deref(), Some("f-1"));
+        // Its folder never comes, because the recording was thrown away: it ends with the call, and makes no folder.
+        assert_eq!(picks(&mut picked.lock().unwrap(), &recordings, "r-2", Some("f-1")), Kept::NoFolder);
+        tokio::time::timeout(Duration::from_secs(20), write_later(&picked, recordings.clone(), "r-2".into(), |_| false)).await.unwrap();
+        assert!(picked.lock().unwrap().unwritten.is_empty() && !recordings.join("r-2").exists());
     }
 
     #[test]
@@ -618,13 +805,14 @@ mod tests {
         let nowhere = Path::new("nowhere");
         let mut picked = Picked::default();
         picked.pick(Some("f-1".into()), None, |_, _| ());
-        picked.take("c-1");
-        picked.pick(None, Some("c-1".into()), |_, _| ());
-        assert_eq!(picked.person(Some("c-1"), nowhere, "r-1"), None);
+        picked.take(Some("r-1"));
+        picks(&mut picked, nowhere, "r-1", None);
+        assert_eq!(picked.person(nowhere, "r-1"), None);
         picked.pick(Some("f-1".into()), None, |_, _| ());
-        picked.take("c-1");
-        picked.change(None);
-        assert_eq!(picked.person(Some("c-1"), nowhere, "r-1"), None, "the sign-in ended");
+        picked.take(Some("r-1"));
+        assert_eq!(picked.person(nowhere, "r-1").as_deref(), Some("f-1"));
+        picked.forget();
+        assert_eq!(picked.person(nowhere, "r-1"), None, "the sign-in ended");
     }
 
     #[test]
