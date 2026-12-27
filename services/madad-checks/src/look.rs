@@ -172,8 +172,8 @@ pub(crate) struct Wish {
     /// The [`hash_of`] its value. Their line may be heard again and say something else: then nobody has agreed to that.
     pub value: u64,
     pub text: String,
-    /// What had been said between it and our line by then, as a hash: all that the answer has seen.
-    pub between: u64,
+    /// What had been said from its line until ours by then, as a hash: all that the answer has seen.
+    pub since: u64,
     /// The first look has read our line as a yes to it.
     pub is_agreed: bool,
 }
@@ -181,7 +181,7 @@ pub(crate) struct Wish {
 impl Wish {
     /// The same number, and nothing else stands behind it.
     pub fn is_same(&self, other: &Wish) -> bool {
-        (&self.fact_id, self.value, self.between) == (&other.fact_id, other.value, other.between)
+        (&self.fact_id, self.value, self.since) == (&other.fact_id, other.value, other.since)
     }
 }
 
@@ -242,7 +242,7 @@ impl OurYes {
     /// It tells one question about the line from the next.
     pub fn hash(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
-        self.in_question().iter().for_each(|wish| (&wish.fact_id, wish.value, wish.between).hash(&mut hasher));
+        self.in_question().iter().for_each(|wish| (&wish.fact_id, wish.value, wish.since).hash(&mut hasher));
         hasher.finish()
     }
 }

@@ -564,3 +564,26 @@ fn a_value_of_another_kind_ends_no_wish() {
     }
     assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
 }
+
+/// Their wish itself is in doubt, or it is heard again: the same number, and another thing. Whoever has read our yes has not seen that line.
+#[test]
+fn a_wish_in_doubt_has_not_been_seen_either() {
+    let mut all = Vec::new();
+    let wishes = |rev: u32, state: State, text: &'static str| Heard { id: "them-1", start_ms: 1_000, rev, state, text, looks: vec![("", wish("t-website"))] };
+    let theirs = || Heard { id: "them-2", start_ms: 3_000, rev: 1, state: State::Clear, text: "Please, my friend.", looks: vec![("", said())] };
+    let ours = |text: &'static str, looks: Vec<(&'static str, Option<Value>)>| Heard { id: "me-1", start_ms: 5_000, rev: 1, state: State::Clear, text, looks };
+    for yes in ["Okay.", "Okay, 4,000."] {
+        for (seen, unseen, card) in [(yes_to(&["w1"]), yes_to(&[]), Card::Comes), (yes_to(&[]), yes_to(&["w1"]), Card::Never), (None, yes_to(&["w1"]), Card::Never)] {
+            for doubt in [State::Checking, State::Ask] {
+                let talk = [wishes(1, doubt, ASKS), theirs(), ours(yes, vec![(ASKS, seen.clone()), ("", unseen.clone())]), wishes(2, State::Clear, ASKS)];
+                all.extend(wrong_as_heard(&talk, card));
+            }
+        }
+        let now = "Can you do 4,000 riyals for the website and the app?";
+        for (read, card) in [(yes_to(&["w1"]), Card::Comes), (yes_to(&[]), Card::IsGone), (None, Card::IsGone)] {
+            let talk = [wishes(1, State::Clear, ASKS), theirs(), ours(yes, vec![(now, read), ("", yes_to(&["w1"]))]), wishes(2, State::Clear, now)];
+            all.extend(wrong_as_heard(&talk, card));
+        }
+    }
+    assert!(all.is_empty(), "{} talks:\n{}", all.len(), all.join("\n"));
+}

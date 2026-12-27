@@ -320,7 +320,7 @@ fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     // They were still talking while our user answered, and that line was finished later, or it is heard as something else now: whoever read
     // our yes has not seen that.
     let has_seen_all = |theirs: &Seen, wish: &Wish| match (known.position(&theirs.line.id), known.position(&seen.line.id)) {
-        (Some(from), Some(at)) => said_between(known, from, at) == Some(wish.between),
+        (Some(from), Some(at)) => said_since(known, from, at) == Some(wish.since),
         _ => false,
     };
     let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| hash_of(theirs.line.facts[fact].value.as_ref()) == wish.value && has_seen_all(theirs, wish));
@@ -338,11 +338,12 @@ fn theirs_between(known: &Known, from: usize, at: usize) -> impl Iterator<Item =
     known.lines.get(from + 1..at).into_iter().flatten().filter(|seen| seen.is_spoken() && seen.line.side == Side::Them)
 }
 
-/// All that was said between line `from` and line `at`, as a hash: which lines, and their words. `None`: something in it is still in doubt, "not
-/// the website" or "1,500 for the app". Such a line is not shown to the first look, so whoever reads line `at` now has not seen all of it.
-fn said_between(known: &Known, from: usize, at: usize) -> Option<u64> {
+/// All that was said from their wish in line `from` until line `at`, as a hash: which lines, and their words. `None`: something in it is still in
+/// doubt, the wish itself, "not the website" or "1,500 for the app". Such a line is not shown to the first look, so whoever reads line `at` now has
+/// not seen all of it.
+fn said_since(known: &Known, from: usize, at: usize) -> Option<u64> {
     let mut hasher = DefaultHasher::new();
-    for seen in known.lines.get(from + 1..at)?.iter().filter(|seen| seen.is_spoken()) {
+    for seen in known.lines.get(from..at)?.iter().filter(|seen| seen.is_spoken()) {
         if !seen.may_be_asked() {
             return None;
         }
@@ -370,11 +371,11 @@ pub(crate) fn wishes(known: &Known, at: usize, only_asked: &'static str) -> Vec<
         None => theirs.is_asked(&theirs.places[fact], false) || theirs.holds_a_question() || (matches!(theirs.look, Looked::Waiting | Looked::Slow) && theirs.holds(List::AsksFor)),
     };
     let of_line = |(from, theirs): (usize, &Seen)| -> Vec<Wish> {
-        let Some(between) = said_between(known, from, at) else { return Vec::new() };
+        let Some(since) = said_since(known, from, at) else { return Vec::new() };
         // The ids come from outside. One that belongs to another number names nothing here, or two wishes would push each other out for ever.
         let is_its_id = |at: usize, fact: &Fact| known.fact(&fact.id).is_some_and(|(line, place)| line.line.id == theirs.line.id && place == at);
         let wanted = theirs.numbers().filter(|(at, fact)| !theirs.places[*at].is_empty() && is_its_id(*at, fact) && asked(theirs, *at));
-        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: hash_of(fact.value.as_ref()), text: theirs.written(&theirs.places[at]), between, is_agreed: false }).collect()
+        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: hash_of(fact.value.as_ref()), text: theirs.written(&theirs.places[at]), since, is_agreed: false }).collect()
     };
     let mut wishes: Vec<Wish> = before.into_iter().rev().filter(|(_, line)| line.line.side == Side::Them).flat_map(of_line).collect();
     // The newest ones are what our line answers.
