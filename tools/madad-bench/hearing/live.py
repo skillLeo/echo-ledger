@@ -96,6 +96,7 @@ class Engine:
     key, rate, usd, talks, wants_ends, quiet, pace = "", 16000, 0.0, None, False, 0, 0.0
 
     wanted: dict = {}                               # what a call asks for beside its words: gaps.py
+    missed_ms = 0                                   # sound that was gone before the line was open: change.py
 
     def __init__(self, talk: str, choice: str = ""):
         self.talk, self.lang, self.choice = talk, talk.split("-")[0], choice
@@ -203,12 +204,16 @@ class AssemblyAI(Engine):
 
 
 class AssemblyAINow(AssemblyAI):
-    """What the captions of our customers use today. choice: "auto" names no language, as our server does when the customer's language is Auto."""
+    """What the captions of our customers use today. choice: "auto" names no language, as our server does when the customer's language is Auto. "notice" is the same, and it says
+    with every sentence which language it heard: by its page that changes nothing in the text."""
     usd, model, quick = 0.45, "universal-3-6-pro", {"mode": "min_latency", "min_turn_silence": 80, "max_turn_silence": 640}
 
     def codes(self) -> list[str]:
         """A customer who chose Arabic or Urdu gets English with it, in every call (LanguageChoice.php)."""
-        return [] if self.choice == "auto" else both(self.lang)
+        return [] if self.choice in ("auto", "notice") else both(self.lang)
+
+    def query(self) -> str:
+        return super().query() + "&language_detection=true" * (self.choice == "notice")
 
 
 class AssemblyAIAgent(AssemblyAI):
@@ -402,9 +407,10 @@ def code_of(m: dict) -> str:
     return code if re.fullmatch(r"[A-Za-z0-9_.]{1,60}", code) else "a mistake without a code"
 
 
-def hear(e: Engine, url: str, key: str, x: array, lines: list[dict], speed: float = 1.0) -> list[list]:
-    """Everything the engine sent, each message with its millisecond on the clock of the call. speed: for tests only."""
-    query = getattr(e, "query", lambda: "")()
+def hear(e: Engine, url: str, key: str, x: array, lines: list[dict], speed: float = 1.0, late: float | None = None, drop: bool = False) -> list[list]:
+    """Everything the engine sent, each message with its millisecond on the clock of the call. speed: for tests only. late: the engine comes into a running
+    call (change.py): so many milliseconds of x are spoken already when its line begins to open. They go out at once, or are lost with drop."""
+    query, opening = getattr(e, "query", lambda: "")(), time.monotonic()
     line = Stream(url + ("?" + query if query else ""), e.headers(key))
     came, kept, e.total = queue.SimpleQueue(), [], len(lines)
 
@@ -435,6 +441,10 @@ def hear(e: Engine, url: str, key: str, x: array, lines: list[dict], speed: floa
         for m in e.begin():
             line.send(m)
         begin, sent, step, n = time.monotonic(), 0, STEP_MS * e.rate // 1000, 0
+        if late is not None:
+            begin, late = opening - late / 1000 / speed, late + (begin - opening) * 1000 * speed
+            sent = round(late * e.rate / 1000) if drop else 0
+            e.missed_ms = round(late) if drop else 0
         while sent < len(x):
             piece = x[sent: sent + step]
             sent += len(piece)
@@ -600,7 +610,7 @@ def main(argv: list[str] | None = None, engines: dict = ENGINES, about: str = ""
     ap.add_argument("calls", type=Path)
     ap.add_argument("answers", type=Path)
     ap.add_argument("--talks", type=lambda s: s.split(","))
-    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate", "server", "auto"], help="Soniox, AssemblyAI, ElevenLabs, Microsoft and Munsit: see their settings above")
+    ap.add_argument("--choice", default="", choices=["", "one", "two", "many", "told", "accurate", "two-accurate", "server", "auto", "notice"], help="Soniox, AssemblyAI, ElevenLabs, Microsoft and Munsit: see their settings above")
     ap.add_argument("--each-talk", type=int, default=0, help="only the first so many calls of each kind of talk: four have the four sounds")
     ap.add_argument("--most", type=int, default=0, help="only so many calls, and then stop: the first look at the vendor's own count of the money")
     ap.add_argument("--streams", type=int, default=0, help="at most so many calls side by side, when somebody else needs the rest of the account; never more than usual")

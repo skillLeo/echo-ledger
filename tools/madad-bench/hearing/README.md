@@ -13,7 +13,7 @@ python3 count.py $DIR/calls $DIR/answers --out table.md
 python3 finished.py whisper $DIR/calls $DIR/finished --plan   # the engines for finished calls: the same calls, each sent whole
 python3 tapes.py $DIR/second --rounds 007,008,002 --talks ur --voice matcha      # Urdu: only the voice that learned from Urdu speakers, see below
 python3 gaps.py make $DIR/gaps                                # three small tests for finished calls: years and long numbers, speakers, a list of names
-python3 -m unittest test_live test_finished test_tables test_gaps                # pretend engines: no key, no internet, no money
+python3 -m unittest test_live test_finished test_tables test_gaps test_change    # pretend engines: no key, no internet, no money
 ```
 
 - **Many sentences in one stream**, about 22 with pauses of 1.3 to 2.1 seconds, never one stream for one sentence: so it is in a call, some accounts may open only a few
@@ -62,3 +62,18 @@ Finished calls.
 | AssemblyAI `universal-3-5-pro` | $0.21 | **its maker switches it off on 1 March 2027**, and then sends such a call to 3.7 by itself | assemblyai.com/docs/getting-started/model-versions-and-deprecations |
 | AssemblyAI `universal-2` | $0.15 | what the app's server asks this maker for when a customer chose Arabic or Urdu, always together with English; no end date | the same |
 | Microsoft `MAI-Transcribe-2.5` | not looked up: the plan takes $0.54, the price of the live one | 65 languages, 9 regions | learn.microsoft.com, mai-transcribe |
+
+## A customer whose language is Auto
+
+Our server names no language to Universal-3.6 Pro then, and to Soniox English, Urdu and Arabic only as a hint. `live.py` asks in the same way with `--choice auto`; `--choice server` is
+Soniox as the server asks it when a language was chosen. Without a choice Soniox is asked as Madad asks: only the language and English.
+
+`change.py` is the other way for Auto: Universal hears first, and Soniox takes over in the running call when Urdu is noticed. It opens a real stream to Soniox at that moment, with or without the
+last seconds of sound, and counts what was lost at the change. No app does this today. Its table counts what stands on the screen, after the app's own conversion of Hindi letters.
+
+```
+python3 live.py assemblyai-now <calls> <answers> --choice notice --usd 1.00      # as on Auto, and it says which language it heard
+python3 change.py notice <calls> <answers>                                       # free: how fast each rule notices Urdu, and how often by mistake
+python3 change.py run <calls> <answers> --rule letters2 --keep turn --usd 0.20
+python3 change.py count <calls> <answers> --ways assemblyai-now-notice,soniox-auto,changed-letters2-turn
+```
