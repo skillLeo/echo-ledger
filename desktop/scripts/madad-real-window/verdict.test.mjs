@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, arrival, besideSays, bothSides, full, grown, healthy, places, throughTap, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldSound, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, oneSided, ownPart, pressedInside, processor, shared, smaller, standing, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, long, manyCalls, minutes, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -555,6 +555,20 @@ test("held: it says whether the sound of that minute is in the file, and what th
   assert.match(says(minuteOf((second) => second < 71), minuteOf((second) => second > 129)), /has 0 s of .* and 0 s of .*: that minute is lost/);
   const quiet = minuteOf(() => true, 20);
   assert.match(says(quiet, whole), /^whether the sound of that minute is in the file was not measured: before it the microphone's side has only 0 s/);
+});
+
+test("openings: one that does not come back is a failure with its step, and too few are no answer", () => {
+  const good = (number, block = 180) => ({ try: number, ms: [{ tap: 5, device: 20, sound: 21, start: 90, ...(block && { block }) }] });
+  const some = [1, 2, 3, 4].map((number) => good(number, 100 + number * 10));
+  assert.deepEqual(openings([...some, { over: 4 }], 4), { result: "passed", words: "4 openings, each came back; the first sound usually came after 130 ms, at the latest after 140" });
+  const stuck = [...some.slice(0, 2), { try: 3, hangs: ["start"] }];
+  assert.match(openings([...stuck, { try: 3, back: false, after: 180_000 }], 4).words, /^1 of 3 openings did not come back in 10 s \(it stood in: start\), and never did in three minutes; /);
+  assert.match(openings([...stuck, { try: 3, back: true, after: 14_230 }, good(4), { over: 4 }], 4).words, /^1 of 4 openings .*, 1 of them did after 14.2 s; /);
+  assert.equal(openings([...stuck, { try: 3, back: true, after: 14_230 }, good(4), { over: 4 }], 4).result, "FAILED", "also when it came back");
+  assert.equal(openings([{ try: 0, hangs: ["start"] }], 4).result, "FAILED", "the first one of two");
+  for (const [why, lines] of Object.entries({ "too few": some, "no end": [...some, good(5)], "an error": [...some.slice(0, 2), { error: "start: 560227702" }], "one brought nothing": [...some.slice(0, 3), good(4, null), { over: 4 }], nothing: [] })) {
+    assert.equal(openings(lines, 4).result, "not measured", why);
+  }
 });
 
 test("call: a recording that never began is a failure, and what could not be done to it is said once", () => {

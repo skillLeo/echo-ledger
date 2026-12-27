@@ -874,6 +874,25 @@ export function heldSound(sides, { from, seconds }, log) {
 }
 
 /**
+ * How often the opening of the computer's sound did not come back (two-taps.mjs). `lines`: what TapLook --opens said; `times`: how
+ * many openings were asked for. One that hangs for good ends them, so the count says after how many.
+ */
+export function openings(lines, times) {
+  const [good, hung, back] = ["ms", "hangs", "back"].map((what) => lines.filter((one) => one[what] !== undefined && one.back !== false && (what !== "ms" || one.try > 0)));
+  const error = lines.find((one) => one.error)?.error;
+  const tries = new Set(lines.filter((one) => one.try > 0).map((one) => one.try)).size;
+  const firsts = good.flatMap(({ ms }) => ms).map(({ block }) => block).filter((ms) => ms !== undefined).sort((a, b) => a - b);
+  const mute = good.filter(({ ms }) => ms.some(({ block }) => block === undefined)).length;
+  const numbers = `${firsts.length ? `the first sound usually came after ${firsts[Math.floor(firsts.length / 2)]} ms, at the latest after ${firsts.at(-1)}` : "no sound ever came"}${mute ? `; ${mute} opened and brought nothing in 5 s` : ""}${error ? `; it ended with "${error}"` : ""}`;
+  if (hung.length) {
+    const steps = [...new Set(hung.flatMap(({ hangs }) => hangs).filter((step) => step !== "open"))].join(", ");
+    return failed(`${hung.length} of ${Math.max(tries, 1)} openings did not come back in 10 s (it stood in: ${steps}), ${back.length ? `${back.length} of them did after ${back.map(({ after }) => `${Math.round(after / 100) / 10} s`).join(", ")}` : "and never did in three minutes"}; ${numbers}`);
+  }
+  if (error || tries < times || mute || !lines.some((one) => one.over)) return unmeasured(`${tries} of ${times} openings; ${numbers}`);
+  return passed(`${times} openings, each came back; ${numbers}`);
+}
+
+/**
  * A real recording, with something done to the computer in the middle (call.mjs). `summary` is what the hour-long run's own
  * script found (soak-*.mjs, .ps1), `seen` the app's windows every few seconds, `done` what was done and when it was over.
  * `expected`: whether that script had to say so because of it, so it is no failure here.

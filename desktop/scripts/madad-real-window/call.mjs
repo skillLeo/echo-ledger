@@ -40,7 +40,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { answer, now, sleep } from "./smoke.mjs";
-import { makeTapLook } from "./tap-look.mjs";
+import { makeTapLook, opened } from "./tap-look.mjs";
 import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, oneSided, places, pressedInside, processor, worse } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
@@ -197,15 +197,6 @@ function told([program, ...args], hear) {
   });
   return child;
 }
-/** How many frames a block has for a device like the recording's and for one like its second tap's: a look of three seconds. */
-function blocks() {
-  for (const [kind, name] of [["app", "the recording's"], ["nomic", "its second tap's"]]) {
-    const sizes = new Set();
-    let opened = null;
-    const child = told([halts.look, join(out, "no-orders.txt"), "3", kind], (one) => { if (one.error) console.log(`  blocks: ${one.error}`); if (one.opened) opened = one; one.sizes?.forEach((size) => sizes.add(size)); });
-    child.on("close", () => console.log(`  a device like ${name}: ${opened?.devices} sound cards, ${opened?.rate} a second, blocks of ${opened?.block} frames, came as ${[...sizes].join(", ")}`));
-  }
-}
 /** The player of the other side's tone stands still, or goes on. */
 const player = (goesOn) => run("pkill", [goesOn ? "-CONT" : "-STOP", "-x", "afplay"]);
 async function halt(times, recording, between = halts.between) {
@@ -302,9 +293,8 @@ function compare(recording) {
   }));
 }
 function listenBeside(seconds) {
-  blocks();
   both.beside = { child: null, jumps: [], heard: [] };
-  both.beside.child = told([halts.look, join(out, "orders.txt"), String(seconds), "app"], (one) => {
+  both.beside.child = opened(halts.look, [join(out, "orders.txt"), String(seconds), "app"], join(out, "witness-said.jsonl"), (one) => {
     if (one.error || one.opened) both.said += `${JSON.stringify(one)} `;
     if (!one.frames) return;
     both.beside.heard.push([Date.now(), besideSays(one)]);
@@ -324,7 +314,7 @@ function compared(name) {
   return { ...found, words: `${found.words}${both.beside && !heard.length ? "; the program beside it heard nothing at all" : ""}; the app opened its sound anew ${lines.filter(([, line]) => line.includes("opened anew")).length} times` };
 }
 const hours = (beside) => ({
-  before: () => { if (beside) halts.look = makeTapLook(out, { allowed: true }).program; },
+  before: () => { if (beside) halts.look = makeTapLook(out, { allowed: true }).app; },
   minutes: Number(options.minutes),
   words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`,
   captions: true,
@@ -335,7 +325,7 @@ const hours = (beside) => ({
     if (beside) listenBeside(Number(options.minutes) * 60 + 60);
   },
   events: Array.from({ length: Number(options.minutes) }, (_, i) => [i * 60 + 55, "both files were compared", ({ recording }) => compare(recording)]),
-  over: () => both.beside?.child.kill("SIGKILL")
+  over: () => both.beside?.child.end()
 });
 
 /** Two sound cards, and the stops. `listener`: how the app's second tap is held up, which only EchoLedger Test can do. */
@@ -355,13 +345,11 @@ const tests = {
   healthy: {
     minutes: 6,
     steady: true,
-    before: () => { halts.look = makeTapLook(out, { allowed: true }).program; },
     signedIn: () => {
       twoCards(FAINT);
       writeFileSync(spoken.orders, "");
       Object.assign(spoken, { rounds: [], words: [] });
       spoken.child = told([halts.program, "--words", "BlackHole 2ch", "480", spoken.orders], (one) => { if (one.word) spoken.words.push([one.at, one.word]); else console.log(`  the words: ${JSON.stringify(one)}`); });
-      blocks();
     },
     events: [
       [62, "the other side says nothing", ({ recording }) => { halts.from = { at: Date.now(), bytes: statSync(join(recording, "mic.wav")).size }; player(false); }],

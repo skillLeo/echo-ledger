@@ -1,6 +1,11 @@
 // The computer's sound as the app takes it on a Mac (src-tauri/src/audio/platform/macos.rs, open_stream): a tap of every program,
 // and the microphone, in one private device. No sound is kept, only counted. tap-mac.mjs starts it and reads what it says.
 //   TapLook <orders file> <seconds> <kind>     one line of JSON four times a second, and one for each order
+//   TapLook --opens <times> <what> [every ms]   opens and closes so often, and says how long each step took: {"try": 1, "ms": [{…}]}, or in
+//                                              which step it still is after 10 s: {"try": 1, "hangs": ["start"]}. "alone": one tap;
+//                                              "inside": a second one while the first one runs in this program; "together": both at
+//                                              the same moment. With "every" each try begins at such a moment of the clock, so that
+//                                              two programs open together.
 //   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
 //   TapLook --tone <device's name> <seconds> [loud]   a steady tone into that sound card, whatever the default one is (loud: 0.2 of all
 //                                              it can); it says each time when the card itself stood still: {"at": ms by the clock, "jump": ms}
@@ -9,7 +14,7 @@
 // kind: "app" as the app records; "heals" the same, and it closes and makes a new tap and device by itself a tenth of a second after
 // the last jump of 20 ms or more in the blocks' own clock, at most once in 2 s. The app closes and opens in the same way, but only when
 // the sound came back broken, and not so often (src-tauri/src/audio/sound_stops.rs). "nodrift" the tap without drift compensation;
-// "nomic" the tap and the loudspeaker alone, as the app's second tap; "noauto" the device does not wait for a sound; "beside" a way that the app does not take: the new ones, which wait for no sound, run
+// "nomic" the tap and the loudspeaker alone, and it waits for no sound, as the app's second tap; "noauto" the device does not wait for a sound; "beside" a way that the app does not take: the new ones, which wait for no sound, run
 // beside the old ones for 350 ms before those go.
 // Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device;
 // "beside" the same, before the old ones go.
@@ -156,7 +161,7 @@ final class Capture {
         if kind != "nomic", !input.isEmpty, input != output { parts.append([kAudioSubDeviceUIDKey: input, kAudioSubDeviceDriftCompensationKey: true]) }
         let about: [String: Any] = [
             kAudioAggregateDeviceUIDKey: UUID().uuidString, kAudioAggregateDeviceNameKey: "TapLook", kAudioAggregateDeviceMainSubDeviceKey: output,
-            kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: kind != "noauto",
+            kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: kind != "noauto" && kind != "nomic",
             kAudioAggregateDeviceSubDeviceListKey: parts,
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUid, kAudioSubTapDriftCompensationKey: kind != "nodrift"]],
         ]
@@ -218,6 +223,57 @@ final class Capture {
         start()
         say(["done": order, "ms": (clock() - from).rounded()])
     }
+}
+
+/// One tap and device from the making to the first block, step by step.
+final class Opening {
+    let capture: Capture, begun = clock(), first = DispatchSemaphore(value: 0), lock = NSLock()
+    private var now = "tap", took: [String: Double] = [:], came = false
+    init(_ kind: String) { capture = Capture(kind, 0) }
+    var step: String { lock.withLock { now } }
+    var times: [String: Double] { lock.withLock { took } }
+    private func next(_ step: String) { lock.withLock { took[now] = (clock() - begun).rounded(); now = step } }
+    func open() {
+        capture.makeTap(); next("device")
+        capture.makeDevice(); next("sound")
+        capture.check(AudioDeviceCreateIOProcIDWithBlock(&capture.io, capture.device, DispatchQueue(label: "opening")) { [self] _, _, _, _, _ in
+            if !came { came = true; first.signal() }
+        }, "sound")
+        next("start")
+        capture.check(AudioDeviceStart(capture.device, capture.io), "start"); next("block")
+        // Without a first block there is no time for it.
+        if first.wait(timeout: .now() + 5) == .success { next("open") }
+    }
+    func close() {
+        lock.withLock { now = "close" }
+        capture.stop(); capture.dropDevice(); capture.dropTap()
+    }
+}
+if words.count > 3, words[1] == "--opens" {
+    let every = words.count > 4 ? Double(words[4])! : 0
+    /// All of them at the same moment, each on a thread of its own. False: one never came back.
+    func watched(_ number: Int, _ some: [Opening], closes: Bool) {
+        let (all, from) = (DispatchGroup(), clock())
+        for one in some {
+            all.enter()
+            Thread { one.open(); if closes { usleep(200_000); one.close() }; all.leave() }.start()
+        }
+        if all.wait(timeout: .now() + 10) == .success { return say(["try": number, "ms": some.map(\.times)]) }
+        say(["try": number, "hangs": some.map(\.step)])
+        let back = all.wait(timeout: .now() + 170) == .success
+        say(["try": number, "back": back, "after": (clock() - from).rounded()])
+        if !back { exit(3) }
+    }
+    let steady = Opening("app")
+    say(["ready": Int(getpid())])
+    if words[3] == "inside" { watched(0, [steady], closes: false) }
+    for number in 1...Int(words[2])! {
+        if every > 0 { usleep(UInt32((every - date().truncatingRemainder(dividingBy: every)) * 1000)) }
+        watched(number, words[3] == "inside" ? [Opening("nomic")] : words[3] == "together" ? [Opening("app"), Opening("nomic")] : [Opening("app")], closes: true)
+    }
+    if words[3] == "inside" { steady.close() }
+    say(["over": Int(words[2])!])
+    exit(0)
 }
 
 guard words.count > 3, let seconds = Double(words[2]) else { say(["error": "what for?"]); exit(2) }
