@@ -3117,6 +3117,30 @@ it('adds what the owner did with a page in preparation, empty for each one there
     expect($schema->hasColumn('client_page_drafts', 'work'))->toBeFalse()->and($db->table('client_page_drafts')->value('body'))->toBe('x');
 });
 
+/** How a page speaks to the person of a project: nobody was asked before. */
+const CYCLE_SPOKEN_TO = '2027_03_23_000001_a_person_is_spoken_to_in_their_form';
+
+it('adds how a person is spoken to, empty for each project there is, and takes it away again keeping the project', function () {
+    $db = cycleConnection();
+    $schema = $db->getSchemaBuilder();
+    cycleArtisan('migrate:fresh');
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SPOKEN_TO)]);
+    expect($schema->hasColumn('clients', 'spoken_to_as'))->toBeFalse();
+
+    $made = ['created_at' => now(), 'updated_at' => now()];
+    $user = $db->table('users')->insertGetId(['name' => 'Nida Shah', 'email' => 'nida@example.test', 'password' => 'x', ...$made]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Nida', 'plan_id' => $db->table('plans')->where('key', 'free')->value('id'), ...$made]);
+    $db->table('clients')->insert(['id' => (string) Str::ulid(), 'name' => 'Ahmed', 'workspace_id' => $workspace, 'user_id' => $user, ...$made]);
+
+    cycleArtisan('migrate');
+    expect($db->table('clients')->value('spoken_to_as'))->toBeNull();
+    $db->table('clients')->update(['spoken_to_as' => json_encode(['sara' => 'her'])]);
+    expect(json_decode((string) $db->table('clients')->value('spoken_to_as'), true))->toBe(['sara' => 'her']);
+
+    cycleArtisan('migrate:rollback', ['--step' => cycleStepsFrom(CYCLE_SPOKEN_TO)]);
+    expect($schema->hasColumn('clients', 'spoken_to_as'))->toBeFalse()->and($db->table('clients')->pluck('name')->all())->toBe(['Ahmed']);
+});
+
 /** When the person last said what is right about a topic of a project. */
 const CYCLE_TOPICS_ANSWERED = '2027_03_09_000001_topics_keep_when_they_were_answered';
 
