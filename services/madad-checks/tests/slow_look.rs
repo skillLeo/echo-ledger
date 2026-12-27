@@ -79,7 +79,7 @@ fn a_card_that_our_user_has_closed_does_not_come_back() {
 fn with_a_rule() -> Checks {
     let mut pack = pack();
     pack["private"] = json!({"rules": [{"id": "r-1", "topic": "t-website", "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"}, "text": "Not below 4,500 for the website"}]});
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     talk::give_pack(&mut checks, &pack);
     checks
@@ -371,7 +371,7 @@ fn a_slow_answer_ends_as_if_it_had_come_in_time() {
 /// The file comes while a line of before is still being looked at: that question is over, and the new one may be slow too.
 #[test]
 fn a_file_that_comes_late_asks_anew() {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     let (old, _) = slow(&mut checks, "them-1", 1_000, NO_NAME);
     assert!(checks.file_part().is_none());

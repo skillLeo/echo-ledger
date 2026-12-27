@@ -36,7 +36,7 @@ fn text(n: usize) -> String {
 
 /// How long each line of the call takes, with the answer of the first look.
 fn play(pack: &Value) -> Vec<Duration> {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     give_pack(&mut checks, pack);
     let mut times = Vec::new();
