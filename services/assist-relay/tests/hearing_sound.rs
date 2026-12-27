@@ -1589,9 +1589,10 @@ async fn a_job_for_every_line_of_a_long_call_ends_in_busy_and_not_in_more_cost()
 /// As dense as a real call of 27 December 2026 that was never quiet: 13 lines a minute. With its early starts and what was
 /// listened to again it had 89 seconds of clips a minute cut; here the lines are so long that they alone make as many. Its
 /// second ear ended after two hours. Here a call of four hours goes on for a twelfth of its time, with a twelfth of the seconds
-/// that a call may have: a test of all of it would do nothing but cut clips for minutes.
+/// that a call may have: a test of all of it would do nothing but cut clips for minutes. This engine costs nothing: how long the
+/// money of a call lasts is another question (`call_money.rs`).
 #[tokio::test(start_paused = true)]
-async fn a_dense_call_of_four_hours_has_its_second_ear_to_the_last_minute() {
+async fn the_clips_of_a_dense_call_of_four_hours_last_to_its_last_minute() {
     const PART: u64 = 12;
     const MINUTES: u64 = 4 * 60 / PART;
     const LINES_A_MINUTE: u64 = 13;
