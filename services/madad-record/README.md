@@ -100,15 +100,14 @@ answer changes nothing. Without the field (an older relay) the same text as the 
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا.", "again": false}}
 ```
 
-A translation can have every number and every name and still say something else: "500 for the gate and 900 for the door", "the
-warehouse, not the shop", "Fahad pays Khalid". `src/facts/order.rs` looks where the things stand. A word it knows on both sides
-(`data/order.json`: "now", "small", "the rest"), a fact or a name that sounds alike says that they are in their places, or marks the two
-numbers. Every two numbers of one kind are held against each other, not only neighbours. One word is not enough: "on Monday" stands at the first
-number in both and says nothing about the door and the gate, so where both parts have a word that is unknown here, a second engine is asked. The two translations are in one language, so they
-can be held against each other; the mark goes only when they put the things in the same places. When they cannot be compared, that is no
-yes. Not caught: two engines that make the same swap (or a wrong one that has other words for both things and the same word between the numbers), "the shop not the warehouse" without a comma, things that no two numbers of one
-kind and no "not" belong to ("the door is cheap and the gate is expensive"), two people whose names are not on the list, and "was paid by".
-Two right translations with other words for a thing can keep a mark that nobody needs.
+A translation can have every number and every name and still say something else: "40% now and 60% later", "the big one, not the small one".
+`src/facts/order.rs` looks where the things stand: every two numbers of one kind, and what a "not" denies. Only what is known in both
+languages is held against each other (`data/order.json`: "now", "small", "the rest", "visa"), another fact, a name, or a word that sounds
+alike. When it stands at the other number now, both numbers have a mark, whoever wrote it.
+
+Not caught, because no list has the words for every thing: "500 for the door and 900 for the gate", "the shop, not the warehouse", "Fahad
+pays Khalid". To ask a second engine about each of those was built and measured on 27 December: in an hour of a test call 38 of 383
+translations from English to Arabic got a new red mark when nobody answered. How much is caught of which is counted in `tests/things_beside_numbers.rs` and `tests/six_ways.rs`.
 
 Of a line in a language without word lists (French, Hindi) only the digits can be compared. Every price, number, day and "not" of its
 translation that the line does not show has a mark at its place, and never the whole text.

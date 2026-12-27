@@ -11,7 +11,7 @@ use super::doubts::{Asked, Change};
 use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, bare, ends_word, fits, overlap, put, tidy, units, word_places};
 use super::{About, Entry, Keeper, Phase, limit};
-use crate::facts::{self, InTranslation, OpenPlaces};
+use crate::facts::{self, InTranslation};
 use crate::input::{OwnTranslation, Relay, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
@@ -175,10 +175,6 @@ struct Fit {
     is_doubted: bool,
     /// Its words are only possible, and no second engine wrote it. When nobody else does, all of it carries the mark.
     is_alone: bool,
-    /// Two things may have changed places: a second engine has to say the same about them.
-    open: OpenPlaces,
-    /// Whether only that is open.
-    is_right_but_for_places: bool,
 }
 
 impl Fit {
@@ -359,9 +355,6 @@ impl Keeper {
             false if madad_translate::says("", &from).is_none() || (live.is_some() && trusts(0, None)) => Words::Unproven,
             false => Words::Possible,
         });
-        let open = if is_ready { OpenPlaces::default() } else { found.open };
-        let is_right_but_for_places = words == Words::Certain && found.doubt.is_empty();
-        let words = if open.is_any() && matches!(words, Words::Certain | Words::Unproven) { Words::Possible } else { words };
         let places: Vec<_> = (0..plain.facts.len()).map(|k| found.places.get(k).copied().flatten().filter(|place| fits(text, *place))).collect();
         let whole = [0, units(text)];
         let doubts = found.doubt.into_iter().map(|(k, place)| TranslationDoubt {
@@ -374,17 +367,14 @@ impl Keeper {
             let nots = plain.facts.iter().zip(&places).filter(|(fact, place)| fact.kind == "not" && is_said(fact) && place.is_none());
             found.keep.extend(nots.filter_map(|(fact, _)| at(&plain.shown.text, fact.in_shown)).map(str::to_string));
         }
-        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false, is_alone: false, open, is_right_but_for_places }
+        Fit { places, is_said: plain.facts.iter().map(is_said).collect(), doubts, keep: found.keep, words, is_doubted: false, is_alone: false }
     }
 
     /// What this engine wrote about the words of the line.
     fn compare_new(&self, i: usize, plain: &Line, text: &str, to: &str, by: Translator) -> Fit {
-        let translating = self.lines[i].work.as_ref().map(|work| &work.translating);
-        let live = translating.and_then(|translating| translating.live_for(by));
+        let live = self.lines[i].work.as_ref().and_then(|work| work.translating.live_for(by));
         let fit = self.compare(plain, text, to, live);
-        let before = || live.or_else(|| translating.and_then(|translating| Some(translating.first.as_ref()?.text.as_str())));
-        let is_other = || fit.open.is_any() && !before().is_some_and(|before| facts::things_agree(before, text, to, &self.names, fit.open));
-        Fit { is_alone: fit.words == Words::Possible && (by != Translator::Second || is_other()), ..fit }
+        Fit { is_alone: fit.words == Words::Possible && by != Translator::Second, ..fit }
     }
 
     /// The translation that stands there against the line as it is now: also what was found out about it since it was made.
@@ -626,8 +616,7 @@ impl Keeper {
                 Some(first) => (first.text.clone(), self.compare_new(i, &plain, &first.text, &before.lang, first.by), first.by),
                 None => (text.to_string(), fit, by),
             };
-            let trust = if by == Translator::Second && !fit.is_alone { Trust::Seconded } else { Trust::Replaceable };
-            (text, fit, trust)
+            (text, fit, if by == Translator::Second { Trust::Seconded } else { Trust::Replaceable })
         };
         let entry = &mut self.lines[i];
         entry.plain = Self::write_translation(line, asked, &text, fit, TranslationState::Settled, true);
@@ -966,12 +955,8 @@ impl Keeper {
         let before = old_line.facts.get(k)?;
         let now = plain.facts.iter().find(|fact| fact.id == fact_id)?;
         let text = tidy(&facts::swapped(&old, fit.places[k]?, before, now, to)?);
-        let is_alone = fit.is_alone;
         let is_as_good = !fit.is_doubted && entry.work.as_ref().is_none_or(|work| work.translating.changed.is_empty());
-        // Only the number is another one now: what stands beside it stays where it was. When only one engine said where that is, the new
-        // number is no second opinion about it.
-        let fit = self.compare(&plain, &text, to, None);
-        (is_as_good && (fit.is_right() || (fit.is_right_but_for_places && !is_alone))).then_some(text)
+        (is_as_good && self.compare(&plain, &text, to, None).is_right()).then_some(text)
     }
 
     /// Whether a new translation can be asked for when words change.
@@ -1396,81 +1381,5 @@ mod tests {
         assert_eq!(line["shown"]["text"], "The brass costs 9,000 riyals.");
         let marked: Vec<&Value> = line["translation"]["doubt"].as_array().unwrap().iter().map(|doubt| &doubt["fact_id"]).collect();
         assert!(marked.contains(&&json!("them-1/f2")), "{line}");
-    }
-
-    const TWO_PRICES: &str = "We pay 500 riyals for the door and 900 riyals for the gate.";
-    const DOOR_FIRST: &str = "ندفع 500 ريال للباب و900 ريال للبوابة.";
-    const GATE_FIRST: &str = "ندفع 500 ريال للبوابة و900 ريال للباب.";
-
-    /// The first of the two prices, as it is heard now, or the second one.
-    fn price(n: usize, value: i64, state: &str) -> Value {
-        let at = if n == 1 { [7, 17] } else { [35, 45] };
-        let readings = match value {
-            600 => json!([{"value": 500, "text": "500 riyals", "ears": 1}, {"value": 600, "text": "600 riyals", "ears": 3}]),
-            _ => json!([{"value": value, "text": format!("{value} riyals"), "ears": 2}]),
-        };
-        json!({"id": format!("them-1/f{n}"), "kind": "amount", "value": value, "unit": "riyal", "state": state, "ears": if value == 600 { 3 } else { 2 }, "tries": 3, "in_heard": at,
-            "in_shown": at, "readings": readings})
-    }
-
-    /// Ear 1, the first model and the second one say this about the line with two prices.
-    fn two_prices(own: &str, model: &str, second: &str) -> Call {
-        let mut call = Call::new();
-        call.line(1_000, TWO_PRICES, json!([price(1, 500, "clear"), price(2, 900, "clear")]));
-        call.put(2_950, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": own}));
-        answer_all(&mut call, 0, 3_100, model, second);
-        call
-    }
-
-    /// Answers every question from number `done` on, one after the other.
-    fn answer_all(call: &mut Call, mut done: usize, mut at: u64, model: &str, second: &str) {
-        while let Some((words, is_again)) = asked(call).get(done).map(|job| (job.text.clone(), job.again)) {
-            let text = if is_again { second } else { model };
-            let text = if words.contains("600") { text.replace("500", "600") } else { text.to_string() };
-            call.put(at, "translation", json!({"line_id": "them-1", "made_from": words, "text": text, "again": is_again}));
-            (done, at) = (done + 1, at + 200);
-        }
-    }
-
-    /// The first price was 600 and not 500.
-    fn it_was_600(call: &mut Call) {
-        news(call, 5_000, TWO_PRICES, None, &price(1, 500, "checking"));
-        news(call, 5_500, TWO_PRICES, Some("600 riyals"), &price(1, 600, "clear"));
-    }
-
-    /// Two engines agreed about the door and the gate. When the price of the door is heard better, the right number stands there at once; one more
-    /// engine is asked about the places.
-    #[test]
-    fn a_price_that_is_corrected_later_goes_in_at_once_although_a_line_has_two() {
-        let mut call = two_prices(DOOR_FIRST, DOOR_FIRST, DOOR_FIRST);
-        let new = DOOR_FIRST.replace("500", "600");
-        assert_eq!((&now(&call)["translation"]["text"], now(&call)["translation"].get("doubt")), (&json!(DOOR_FIRST), None));
-        let before = asked(&call).len();
-        it_was_600(&mut call);
-        let line = now(&call);
-        assert_eq!((&line["shown"]["text"], &line["translation"]["text"]), (&json!(TWO_PRICES.replace("500", "600")), &json!(new)));
-        assert_eq!((line["translation"].get("doubt"), asked(&call).len()), (None, before + 1));
-        answer_all(&mut call, before, 6_000, DOOR_FIRST, DOOR_FIRST);
-        call.until(20_000);
-        let translation = &now(&call)["translation"];
-        assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(new), &json!("settled"), None));
-    }
-
-    /// One engine changed the door and the gate and the others did not: marked. A price that is corrected then is no second opinion about them.
-    /// (When two engines write the same swap, nobody sees it, before a correction and after it.)
-    #[test]
-    fn a_price_that_is_corrected_later_takes_no_mark_off_a_swap_of_one_engine() {
-        for [own, model, second] in [[DOOR_FIRST, DOOR_FIRST, GATE_FIRST], [GATE_FIRST, "", ""], [DOOR_FIRST, "", GATE_FIRST]] {
-            let mut call = two_prices(own, model, second);
-            call.until(4_900);
-            assert!(now(&call)["translation"].get("doubt").is_some(), "{own} {model} {second}: {}", now(&call)["translation"]);
-            let done = asked(&call).len();
-            it_was_600(&mut call);
-            answer_all(&mut call, done, 6_000, model, second);
-            call.until(30_000);
-            let translation = &now(&call)["translation"];
-            let is_right = translation["text"] == DOOR_FIRST.replace("500", "600");
-            assert!(is_right || translation.get("doubt").is_some(), "{own} {model} {second}: {translation}");
-        }
     }
 }

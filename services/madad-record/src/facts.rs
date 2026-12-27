@@ -22,7 +22,6 @@ mod translate;
 mod value;
 mod words;
 
-pub(crate) use order::agree as things_agree;
 pub(crate) use translate::{Beside, Spoken};
 
 /// A finished line as ear 1 gave it.
@@ -46,23 +45,6 @@ pub struct Ear2Words {
     pub ms: u64,
 }
 
-/// What may have changed places in a translation (src/facts/order.rs).
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct OpenPlaces {
-    /// "500 for the door and 900 for the gate"
-    pub numbers: bool,
-    /// "The shop, not the warehouse"
-    pub denied: bool,
-    /// "Khalid pays Fahad"
-    pub people: bool,
-}
-
-impl OpenPlaces {
-    pub fn is_any(self) -> bool {
-        self != OpenPlaces::default()
-    }
-}
-
 /// The line against its translation.
 #[derive(Clone, PartialEq)]
 pub struct InTranslation {
@@ -73,8 +55,6 @@ pub struct InTranslation {
     pub doubt: Vec<(Option<usize>, Place)>,
     /// The words of the line that a second try must keep: what the first one left out or changed.
     pub keep: Vec<String>,
-    /// What nobody can tell from the words that are known here.
-    pub open: OpenPlaces,
 }
 
 /// Where the facts of a line that is still spoken stand, in the order of the text: kind and place. They are painted grey

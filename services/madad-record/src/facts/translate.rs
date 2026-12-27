@@ -8,11 +8,11 @@ use madad_core::names::NameList;
 use madad_core::value::py_mod;
 use serde_json::Value;
 
-use super::order::{self, Order};
+use super::order;
 use super::read::{Piece, Span, counts_nothing, overlap, read, soft_facts};
 use super::text::{Text, has_lists};
 use super::words::{Phrases, lists};
-use super::{InTranslation, OpenPlaces, ears, say, value};
+use super::{InTranslation, ears, say, value};
 use crate::record::{Fact, Place, Reading, State};
 
 /// What a line says by itself, read when it is asked for. All its translations share it.
@@ -74,7 +74,7 @@ impl Beside {
         let line = Text::new(&self.line.text, &self.line.lang);
         let mut check = Check {
             spare: vec![true; self.said.len()],
-            out: InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new(), open: OpenPlaces::default() },
+            out: InTranslation { places: vec![None; facts.len()], doubt: Vec::new(), keep: Vec::new() },
             soft: self.soft_places(&line, facts),
             clock: Vec::new(),
             other: Text::new(&self.other, &self.to),
@@ -569,26 +569,16 @@ impl Check<'_> {
                 continue;
             }
             let places = |list: &[(usize, Span, Span)]| list.iter().map(|(_, here, there)| (*here, *there)).collect::<Vec<_>>();
-            for (a, b, order) in order::beside(&self.line, &self.other, &places(&numbers), &places(&others)) {
+            for (a, b) in order::turned(&self.line, &self.other, &places(&numbers), &places(&others)) {
                 let (a, b) = (numbers[a], numbers[b]);
-                match order {
-                    _ if value::same(&self.facts[a.0], &self.facts[b.0]) => {}
-                    Order::Kept => {}
-                    Order::Open => self.out.open.numbers = true,
-                    Order::Turned => [a, b].iter().for_each(|(k, _, there)| self.differs(*k, *there)),
+                if !value::same(&self.facts[a.0], &self.facts[b.0]) {
+                    [a, b].iter().for_each(|(k, _, there)| self.differs(*k, *there));
                 }
             }
         }
         let places: Vec<(Span, Span)> = known.iter().map(|(_, here, there)| (*here, *there)).collect();
-        match order::denied(&self.line, &self.other, &places) {
-            Some(Order::Turned) => self.nobody((0, self.other.chars.len())),
-            Some(Order::Open) => self.out.open.denied = true,
-            _ => {}
-        }
-        // Read from the words, and not from the facts: a name that two people of the list have is no fact that can be compared.
-        if self.said.iter().filter(|piece| piece.kind == "name").count() > 1 {
-            let mine = read(&self.line, self.names);
-            self.out.open.people = order::people(&self.line, &self.other, &mine, self.said, self.names) == Some(Order::Open);
+        if order::is_other_denied(&self.line, &self.other, &places) {
+            self.nobody((0, self.other.chars.len()));
         }
     }
 

@@ -694,10 +694,10 @@ fn every_row_of_the_shared_table() {
                 (w[1].is_null() || heard) && (w[2].is_null() || says(&marked(d), text("to"), &w[2]))
             })
         };
-        // "KNOWN LIMIT: wrong, but no mark", says the table. The record sees more: this one for certain, and for the other two it asks a second
-        // engine (tests/things_beside_numbers.rs).
+        // "KNOWN LIMIT: wrong, but no mark", says the table. The record sees one of them
+        // (tests/things_beside_numbers.rs).
         if row["note"].as_str().is_some_and(|note| note.starts_with("KNOWN LIMIT: wrong")) {
-            limits.push((text("id"), got.doubt.len(), got.open.numbers));
+            limits.push((text("id"), got.doubt.len()));
             continue;
         }
         if got.doubt.len() != wanted.len() || !wanted.iter().all(found) {
@@ -708,7 +708,7 @@ fn every_row_of_the_shared_table() {
         }
     }
     println!("{} rows, {nots} of them about a \"not\"", rows.len());
-    assert_eq!(limits, [("T226", 0, true), ("T227", 0, true), ("T228", 2, false)], "wrong ones that the shared table cannot see");
+    assert_eq!(limits, [("T226", 0), ("T227", 0), ("T228", 2)], "wrong ones that the shared table cannot see");
     assert!(rows.len() - nots >= 211);
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), rows.len(), wrong.join("\n"));
 }
