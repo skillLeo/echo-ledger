@@ -42,7 +42,7 @@ def two_at_once(x: np.ndarray, other: np.ndarray) -> np.ndarray:
 
 def open_rows(rounds: list[str], talk: str, voice: str = "") -> list[dict]:
     """The sentences of this kind of talk that have a voice, each text once. voice: only those that this one speaks. Urdu needs it: "supertonic" reads Urdu
-    from Hindi letters, as somebody from India would, and an engine may then write Hindi letters; "matcha" learned from Urdu speakers."""
+    from Hindi letters, as somebody from India would; "matcha" is a computer voice that learned from Urdu."""
     out, seen = [], set()
     for name in rounds:
         who = json.loads((SOUND / f"clean/round-{name}/voices.json").read_text(encoding="utf-8")) if voice else {}
@@ -58,7 +58,7 @@ def open_rows(rounds: list[str], talk: str, voice: str = "") -> list[dict]:
 
 
 def spoken_rows(folder: Path) -> list[dict]:
-    """The sentences that company_voice.py let a company's voice say."""
+    """Sentences that another voice said: rows.jsonl with id, lang, talk, text, facts, words and wav (a file beside it, 16,000 Hz). One without a sound is left out."""
     some = [json.loads(line) for line in (folder / "rows.jsonl").read_text(encoding="utf-8").splitlines()]
     return [{**r, "wav": str(folder / r["wav"])} for r in some if (folder / r["wav"]).exists()]
 
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sounds", type=split, default=list(SOUNDS))
     ap.add_argument("--most", type=int, default=0, help="only so many calls of each kind of talk")
     ap.add_argument("--voice", default="", help="only sentences that this voice speaks: matcha for Urdu")
-    ap.add_argument("--spoken", type=Path, help="take the sentences that company_voice.py has put here, in place of the rounds")
+    ap.add_argument("--spoken", type=Path, help="a folder with rows.jsonl and the sounds of another voice, in place of the rounds")
     a = ap.parse_args(argv)
     a.folder.mkdir(parents=True, exist_ok=True)
     calls = make(a.folder, a.rounds, a.talks, a.each, tuple(a.sounds), a.most, a.voice, a.spoken)

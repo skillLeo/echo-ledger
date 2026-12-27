@@ -13,7 +13,7 @@ python3 count.py $DIR/calls $DIR/answers --out table.md
 python3 finished.py whisper $DIR/calls $DIR/finished --plan   # the engines for finished calls: the same calls, each sent whole
 python3 tapes.py $DIR/second --rounds 007,008,002 --talks ur --voice matcha      # Urdu: only the voice that learned from Urdu speakers, see below
 python3 gaps.py make $DIR/gaps                                # three small tests for finished calls: years and long numbers, speakers, a list of names
-python3 -m unittest test_live test_finished test_tables test_gaps test_company_voice   # pretend engines: no key, no internet, no money
+python3 -m unittest test_live test_finished test_tables test_gaps                # pretend engines: no key, no internet, no money
 ```
 
 - **Many sentences in one stream**, about 22 with pauses of 1.3 to 2.1 seconds, never one stream for one sentence: so it is in a call, some accounts may open only a few
@@ -25,8 +25,10 @@ python3 -m unittest test_live test_finished test_tables test_gaps test_company_v
   so the clock alone gives a word to the wrong neighbour. `cuts` in `live.py` moves the cut, never a word, to where both sentences fit. Checked on 350 sentences of an engine
   with real word times: 2 changed. With the even ones the wrong words went from 45 to 1. **This and count.py stay as they are.** If they have to change, the sound that showed
   why may no longer decide between two engines: take sentences that nobody has heard.
-- **Urdu needs an Urdu voice.** `supertonic` reads Urdu from Hindi letters, as somebody from India would, and AssemblyAI and OpenAI then write Hindi letters. One such sentence can
-  turn the sentences around it. So Urdu calls are made with `--voice matcha`, and there is no fair test of Urdu with English until a voice from Pakistan speaks it.
+- **Urdu needs an Urdu voice.** `supertonic` reads Urdu from Hindi letters, as somebody from India would: nothing that was measured with it is proven. So Urdu calls are made with
+  `--voice matcha`, a computer voice that learned from Urdu, or with `--spoken <folder>` from voices of people from Pakistan. Nobody of ours speaks Urdu with English, so that waits
+  for them. The voice is not the only reason for Hindi letters: `assemblyai-stt-3-7-realtime`, `gpt-live-transcribe` and `gpt-realtime-whisper` write many of them for `matcha` too,
+  with Urdu named as the language.
 - A person reads a sample of the mistakes of each engine (`--look`) before a table counts: a way to write that our reader does not know is no mistake of the engine.
 
 ## What was heard before

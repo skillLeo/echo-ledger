@@ -74,6 +74,18 @@ class Calls(unittest.TestCase):
         self.assertEqual([r["id"] for r in tapes.open_rows(["901"], "en", "matcha")], [f"901-en-{i}" for i in range(1, len(SAID), 2)])
         self.assertEqual(len(tapes.open_rows(["901"], "en")), len(SAID))
 
+    def test_sentences_of_another_voice_make_calls_too(self):
+        with tempfile.TemporaryDirectory() as t:
+            spoken, sound = Path(t) / "spoken", tapes.SOUND / "clean/round-901/en"
+            spoken.mkdir()
+            rows = [{"id": f"P{i}", "lang": "ur", "talk": "ur-en", "text": f"meeting {i}", "facts": [], "words": [], "wav": f"P{i}.wav"} for i in range(5)]
+            (spoken / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+            for i in range(4):                                    # the fifth has no sound yet
+                (spoken / f"P{i}.wav").write_bytes((sound / f"901-en-{i}.wav").read_bytes())
+            made = tapes.make(Path(t), ["901"], ["ur-en"], 2, ("clean",), from_=spoken)
+            self.assertEqual(sorted(l["id"] for c in made for l in c["lines"]), ["P0", "P1", "P2", "P3"])
+            self.assertEqual({c["talk"] for c in made}, {"ur-en"})
+
     def test_the_sounds_take_turns(self):
         self.assertEqual([c["sound"] for c in self.calls], ["clean", "phone", "street", "overlap"])
 

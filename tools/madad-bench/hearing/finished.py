@@ -27,21 +27,16 @@ from live import Failed, word_for  # noqa: E402
 EVERY_S, PATIENCE_S = 3.0, 600                   # how often a slow answer is asked for, and how long
 
 
-def fetch(method: str, url: str, headers: dict[str, str], body: bytes | None = None, seconds: int = 300) -> bytes:
+def send(method: str, url: str, headers: dict[str, str], body: bytes | None = None, seconds: int = 300) -> dict:
     """An error is one word. What the vendor wrote about it is never shown: it may hold the key or what was said."""
     try:
         with urlopen(Request(url, body, {"User-Agent": "live-hearing-test", **headers}, method=method), timeout=seconds) as a:
-            return a.read()
+            return json.loads(a.read() or b"{}")
     except HTTPError as x:
         x.close()
         raise Failed(f"{word_for(x.code)} {x.code}") from None
     except (URLError, HTTPException, OSError):
         raise Failed("network") from None
-
-
-def send(method: str, url: str, headers: dict[str, str], body: bytes | None = None, seconds: int = 300) -> dict:
-    try:
-        return json.loads(fetch(method, url, headers, body, seconds) or b"{}")
     except ValueError:
         raise Failed("vendor_error") from None
 
