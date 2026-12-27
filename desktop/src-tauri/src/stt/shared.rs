@@ -1000,7 +1000,12 @@ impl Carrier for AppHandle {
     }
 
     fn forget_sound(&self) {
-        self.state::<crate::AppState>().capture.forget_live_sound();
+        let state = self.state::<crate::AppState>();
+        state.capture.forget_live_sound();
+        if state.live.forget_kept(state.stream.call_wants()) {
+            state.capture.set_live_sink(Channel::Mic, None);
+            state.capture.set_live_sink(Channel::System, None);
+        }
     }
 
     fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {

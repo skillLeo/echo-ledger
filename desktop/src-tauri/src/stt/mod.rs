@@ -418,6 +418,8 @@ impl Finishing {
 /// A call's kept sound, and the senders the capture gives it to for the whole recording.
 struct KeptCall {
     kept: Arc<kept::Kept>,
+    /// Only for captions that waited for an engine with room ([`LiveCaptions::keep_for_room`]).
+    for_room: bool,
     inputs: [UnboundedSender<Vec<u8>>; 2],
 }
 
@@ -1201,7 +1203,7 @@ impl LiveCaptions {
             for channel in &spec.channels {
                 app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink(*channel, inputs[channel.index()].clone())));
             }
-            *call = Some(KeptCall { kept, inputs });
+            *call = Some(KeptCall { kept, for_room: false, inputs });
         }
         let call = call.as_ref()?;
         spec.kept = Some(call.kept.clone());
@@ -1237,7 +1239,18 @@ impl LiveCaptions {
         for (channel, since) in sides {
             app.state::<crate::AppState>().capture.set_live_sink(*channel, Some(kept.sink_since(*channel, inputs[channel.index()].clone(), *since)));
         }
-        *call = Some(KeptCall { kept, inputs });
+        *call = Some(KeptCall { kept, for_room: true, inputs });
+    }
+
+    /// No next stream is on its way. Nobody `listens` any more, or the wait for an engine with room is over: what was kept
+    /// goes. Returns whether the capture has to let go of it too: captions that gave up still listen, but to nothing.
+    pub fn forget_kept(&self, listens: bool) -> bool {
+        let mut call = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        let waited = call.as_ref().is_some_and(|call| call.for_room);
+        if waited || !listens {
+            *call = None;
+        }
+        waited && listens
     }
 
     /// `to` as the capture takes it, when it is `channel`'s sender of the kept call.
@@ -1723,6 +1736,32 @@ mod tests {
         let code = include_str!("mod.rs");
         let call = &code[code.find("fn kept_call(").unwrap()..];
         assert!(call.find("spec.heard.as_ref().filter(|_| sound_waits(recording)) else {").unwrap() < call.find("kept::Kept::new(").unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_sound_of_a_wait_is_gone_with_it() {
+        let live = LiveCaptions::default();
+        let keep = |for_room: bool| {
+            let kept = Arc::new(kept::Kept::new("rec-1", 0));
+            let gone = Arc::downgrade(&kept);
+            let inputs = [Channel::Mic, Channel::System].map(|channel| kept.feed(channel, || true));
+            *live.kept.lock().unwrap() = Some(KeptCall { kept, for_room, inputs });
+            gone
+        };
+        // The recording ended, or captions were switched off, while they waited; and captions that gave up.
+        for (for_room, listens, capture_too) in [(true, false, false), (true, true, true), (false, false, false)] {
+            let gone = keep(for_room);
+            assert_eq!(live.forget_kept(listens), capture_too);
+            // Its tasks end with the last sender.
+            for _ in 0..100 {
+                tokio::task::yield_now().await;
+            }
+            assert!(gone.upgrade().is_none(), "for room: {for_room}, listens: {listens}");
+        }
+        // A call whose words are kept: its own sound stays while somebody listens.
+        let kept = keep(false);
+        assert!(!live.forget_kept(true));
+        assert!(kept.upgrade().is_some());
     }
 
     /// The languages themselves: `hearing::app`; that they stay its own: `tests/stt_heard.rs`.
