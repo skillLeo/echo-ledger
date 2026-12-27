@@ -24421,6 +24421,122 @@
    "note": "a half before digits"
   },
   {
+   "id": "R1833",
+   "lang": "ar",
+   "text": "قطعة 8 و60 ألف درهم.",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "a plot owns its number: two numbers"
+  },
+  {
+   "id": "R1834",
+   "lang": "ar",
+   "text": "بكرة 4 و20 ألف درهم.",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ],
+    [
+     "number",
+     4,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "tomorrow at four: two numbers"
+  },
+  {
+   "id": "R1835",
+   "lang": "ar",
+   "text": "الاجتماع 4 و20 ألف درهم.",
+   "facts": [
+    [
+     "number",
+     4,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the meeting at four: two numbers"
+  },
+  {
+   "id": "R1836",
+   "lang": "ar",
+   "text": "ندفع في 7 و20 ألف درهم.",
+   "facts": [
+    [
+     "number",
+     7,
+     null
+    ],
+    [
+     "amount",
+     20000,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "on the seventh: two numbers"
+  },
+  {
+   "id": "R1837",
+   "lang": "ar",
+   "text": "أعطيك 8 و60 ألف درهم.",
+   "facts": [
+    [
+     "number",
+     8,
+     null
+    ],
+    [
+     "amount",
+     60000,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "nothing owns the 8: 68,000 in two pieces"
+  },
+  {
    "id": "R1652",
    "lang": "en",
    "text": "3 days and half past 6",

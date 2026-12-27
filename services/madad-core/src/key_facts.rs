@@ -2442,7 +2442,7 @@ impl<'a> Reader<'a> {
     /// "8، و60,000" and "8 40,000" are 68,000 and 48,000 in Arabic, and "35. ألف" is 35,000: a comma, a full stop or a lost و inside of one
     /// number. Not behind a word that has a number of its own: "package 8, 40,000 riyals". "8 و60,000" without a comma stays two numbers:
     /// the 8 may be a day or a count, and nobody can tell it from the words in front. Only right behind "the price" it is none of them: there the
-    /// two are one question, and not one for each piece.
+    /// two are one question beside 68,000 in the other ear, and not one for each piece. In both ears both are marked.
     fn ones_apart(&self, a: &Fact, b: &Fact, (last, first): (usize, usize)) -> Option<Pieces> {
         if self.lang != "ar" || a.start != self.toks[last].start as i64 || self.has_own_number(last) {
             return None;
@@ -2475,7 +2475,7 @@ impl<'a> Reader<'a> {
         }
         let written = if in_digits { x * size + y } else { x + y };
         let or = if is_price || !and && !k.and && x == 1.0 { Or::Said } else { Or::Nothing };
-        Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: true, cut: false, or })
+        Some(Pieces { at, value: x * size + value, written: self.in_one_piece([last, first], written), alone: !is_price, cut: false, or })
     }
 
     /// The word before this number has a number of its own: room 5, package 8, the 3rd of a month, 7 o'clock.

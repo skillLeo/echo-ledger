@@ -309,6 +309,24 @@ trait OneBreath
     }
 
     /**
+     * "Plot 8 and 60 thousand", "we pay on 7 and 20 thousand", "the meeting 4", "tomorrow 4": what stands in front of number [$n] may own it, so
+     * nobody knows it for a part of the next one. Behind "the price", behind a verb and at the beginning nothing owns it.
+     */
+    private function isOwned(int $n): bool
+    {
+        if ($n === 0 || ! $this->joined($n)) {
+            return false;
+        }
+        $word = $this->word($n - 1);
+        $named = fn (string $word): bool => $this->b->has('own_number', $word);
+        $when = fn (int $k): bool => $n >= $k && array_any(['weekday', 'month', 'day', 'prayer', 'am', 'pm', 'night'], fn (string $list): bool => ($this->at($list, $n - $k)[1] ?? 0) === $k);
+
+        return $named($word) || array_any(Text::arabicPrefixes($word), static fn (array $cut): bool => $named($cut[1])) || $this->b->has('breath_owner', $word)
+            || $this->at('clock_before', $n - 1) !== null || array_any([1, 2, 3], $when)
+            || (str_starts_with($word, 'ال') && mb_strlen($word, 'UTF-8') > 4 && ! $this->b->has('price_before', $word));
+    }
+
+    /**
      * Word [$k] ends a number [$v], and behind its "and" stand digits that are the rest of it: 8 و40, 8 و40,000, 3 و100,000, 100 و40,
      * 100 و3,000. Where the rest begins.
      */
@@ -354,7 +372,7 @@ trait OneBreath
             array_push($odd, $n, $over[$k] ?? null);
         }
         // "8 و40,000" is ثمانية وأربعين ألف, 48,000, and "100 و3,000" 103,000: one number, and no two
-        $rest = $this->lang === 'ar' && $f->kind === 'number' && $from === $to ? $this->turnedAround($v, $to) : null;
+        $rest = $this->lang === 'ar' && $f->kind === 'number' && $from === $to && ! $this->isOwned($from) ? $this->turnedAround($v, $to) : null;
         if ($rest !== null) {
             array_push($odd, $n, $over[$rest] ?? null);
         }

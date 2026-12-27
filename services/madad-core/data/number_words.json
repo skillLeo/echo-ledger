@@ -95,7 +95,7 @@
   ]
  },
  "one_breath": {
-  "about": "words that make another number of the one beside them, so that number is never clear. `eight`: ثمن is 'eight' and 'price' (ثمن مية درهم is 800). `whole`: behind a half they say what it is the half of, 5,000 درهم ونصف المبلغ are 5,000 and a half of it. `few`: counted from three to ten, so تسع عشر أيام is nine or ten days and never nineteen. `the_one`: الواحد والعشرين is the twenty first. `not_one`: أول شهر وعشرة أيام is the first month, and no 'one month'. `oh`: 'two oh five'. `to_six`: من ثمان لست is 'from eight to six', and لست 'I am not'. `zero`: in a row of digits, ناين زيرو فور تو. `paid_with`: the first half of a payment ends there, نص المبلغ كاش ونص تحويل, نص المبلغ اليوم ونص بكرة; in والطول متر ونص it is a metre and a half, and in والتسليم الوحدة ونص half past one. `verb`: 'seven thirty works for me' is no 730 works. `or`: 'an hour or two'. `measure`: 'two metres fifty', متر وثمانين. `with`: in Latin letters saath is 'with' and 60, behind `with_behind` and before a number it is 'with'. `hour_behind`: 'at nineteen thirty' is an hour of the day. `year_behind`: 'in twenty twenty five' is a year. `first_days`: 'the first of the fifth' is a day and its month. `near_quarter`: صبح (morning) and سوا (a quarter more) sound alike, کے سوا is also 'apart from', so a whole number of hundreds, thousands, lakhs or crores behind them always asks and is never changed (ساڑھے تین لاکھ has its part already); engines write سوال and سوات for it too. `ke`: stands before سوا when it is 'apart from'. `near_half`: سالے and سالہ for ساڑھے, and a half. `near_dedh`: ڈیل ہزار for ڈیڑھ ہزار. `sau`: سو لاکھ is a hundred lakh, or سوا لاکھ. `dye`: ڈائی is ڈھائی in another spelling, and dye. `second_price`: what a second price is for, خمسة آلاف ريال وخمسمية توصيل; before any other word it may be one price, 5,500",
+  "about": "words that make another number of the one beside them, so that number is never clear. `eight`: ثمن is 'eight' and 'price' (ثمن مية درهم is 800). `whole`: behind a half they say what it is the half of, 5,000 درهم ونصف المبلغ are 5,000 and a half of it. `few`: counted from three to ten, so تسع عشر أيام is nine or ten days and never nineteen. `the_one`: الواحد والعشرين is the twenty first. `not_one`: أول شهر وعشرة أيام is the first month, and no 'one month'. `owner`: 'we pay on 7 and 20 thousand': the 7 may be a day, and no part of 27,000. `oh`: 'two oh five'. `to_six`: من ثمان لست is 'from eight to six', and لست 'I am not'. `zero`: in a row of digits, ناين زيرو فور تو. `paid_with`: the first half of a payment ends there, نص المبلغ كاش ونص تحويل, نص المبلغ اليوم ونص بكرة; in والطول متر ونص it is a metre and a half, and in والتسليم الوحدة ونص half past one. `verb`: 'seven thirty works for me' is no 730 works. `or`: 'an hour or two'. `measure`: 'two metres fifty', متر وثمانين. `with`: in Latin letters saath is 'with' and 60, behind `with_behind` and before a number it is 'with'. `hour_behind`: 'at nineteen thirty' is an hour of the day. `year_behind`: 'in twenty twenty five' is a year. `first_days`: 'the first of the fifth' is a day and its month. `near_quarter`: صبح (morning) and سوا (a quarter more) sound alike, کے سوا is also 'apart from', so a whole number of hundreds, thousands, lakhs or crores behind them always asks and is never changed (ساڑھے تین لاکھ has its part already); engines write سوال and سوات for it too. `ke`: stands before سوا when it is 'apart from'. `near_half`: سالے and سالہ for ساڑھے, and a half. `near_dedh`: ڈیل ہزار for ڈیڑھ ہزار. `sau`: سو لاکھ is a hundred lakh, or سوا لاکھ. `dye`: ڈائی is ڈھائی in another spelling, and dye. `second_price`: what a second price is for, خمسة آلاف ريال وخمسمية توصيل; before any other word it may be one price, 5,500",
   "eight": [
    "ثمن"
   ],
@@ -150,6 +150,17 @@
    "هذه",
    "هذي",
    "نفس"
+  ],
+  "owner": [
+    "في",
+    "على",
+    "من",
+    "عند",
+    "بعد",
+    "قبل",
+    "حتى",
+    "بـ",
+    "ب"
   ],
   "oh": [
    "oh",

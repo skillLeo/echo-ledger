@@ -87,15 +87,16 @@ fn no_piece_of_a_number_that_was_cut_in_two_is_clear() {
         assert!(sure.is_empty() && !settled.facts.is_empty(), "{line}: {sure:?}");
     }
     assert_eq!(numbers("السعر 48, 000 درهم.", "السعر 48, 000 درهم.", "ar"), (true, Some(48_000.0), Some(48_000.0)));
-    // right behind "the price" the pieces are one question, with the whole number in it
-    let pieces = "السعر 8 و40,000 درهم.";
-    assert_eq!(numbers(pieces, pieces, "ar"), (false, Some(40_000.0), Some(48_000.0)));
-    assert_eq!(numbers(pieces, "السعر 48,000 درهم.", "ar"), (false, Some(40_000.0), Some(48_000.0)));
+    // beside the whole number the pieces are one question
+    assert_eq!(numbers("السعر 8 و40,000 درهم.", "السعر 48,000 درهم.", "ar"), (false, Some(40_000.0), Some(48_000.0)));
     // an ear that wrote it whole answers what the pieces are
     assert_eq!(numbers("السعر 100 و40 درهم.", "السعر 140 درهم.", "ar"), (true, Some(140.0), Some(140.0)));
     assert_eq!(numbers("السعر 200 و50 ألف درهم الآن.", "السعر 250,000 درهم الآن.", "ar"), (true, Some(250_000.0), Some(250_000.0)));
-    let two = settle("عندنا 8 موظفين و40,000 درهم.", Some("عندنا 8 موظفين و40,000 درهم."), "ar", &[], None, None);
-    assert!(two.facts.iter().all(|row| row.state == State::Clear), "eight people and 40,000 dirhams are two numbers");
+    // eight people, a plot, a day, a meeting: the first number has its own thing
+    for line in ["عندنا 8 موظفين و40,000 درهم.", "قطعة 8 و60 ألف درهم.", "ندفع في 7 و20 ألف درهم.", "الاجتماع 4 و20 ألف درهم.", "بكرة 4 و20 ألف درهم."] {
+        let two = settle(line, Some(line), "ar", &[], None, None);
+        assert!(two.facts.len() >= 2 && two.facts.iter().all(|row| row.state == State::Clear), "{line}: {:?}", two.facts);
+    }
 }
 
 /// The number in two pieces has its own question; here it only counts that it is one.

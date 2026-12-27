@@ -17,6 +17,8 @@ pub(super) struct OneBreath {
     not_one: HashSet<String>,
     /// "five oh five"
     oh: HashSet<String>,
+    /// ندفع في 7 و20 ألف: behind "in", "on" and "from" the first number may be a day.
+    owner: HashSet<String>,
     /// من ثمان لست: "to six", or "I am not".
     to_six: HashSet<String>,
     /// زيرو, said in a row of digits
@@ -56,17 +58,17 @@ pub(super) struct OneBreath {
 impl OneBreath {
     pub(super) fn new(v: &J, lang: &str) -> Self {
         let set = |name: &str| strings(&v[name]).iter().map(|w| fold(w, lang)).collect();
-        OneBreath { eight: set("eight"), whole: set("whole"), few: set("few"), the_one: set("the_one"), not_one: set("not_one"), oh: set("oh"), to_six: set("to_six"), zero: set("zero"), paid_with: set("paid_with"), verb: set("verb"), or: set("or"), measure: set("measure"), with: [set("with"), set("with_behind")], hour_behind: set("hour_behind"), year_behind: set("year_behind"), first_days: set("first_days"), near_quarter: set("near_quarter"), ke: set("ke"), near_half: set("near_half"), near_dedh: set("near_dedh"), sau: set("sau"), dye: set("dye"), second_price: set("second_price") }
+        OneBreath { eight: set("eight"), whole: set("whole"), few: set("few"), the_one: set("the_one"), not_one: set("not_one"), oh: set("oh"), owner: set("owner"), to_six: set("to_six"), zero: set("zero"), paid_with: set("paid_with"), verb: set("verb"), or: set("or"), measure: set("measure"), with: [set("with"), set("with_behind")], hour_behind: set("hour_behind"), year_behind: set("year_behind"), first_days: set("first_days"), near_quarter: set("near_quarter"), ke: set("ke"), near_half: set("near_half"), near_dedh: set("near_dedh"), sau: set("sau"), dye: set("dye"), second_price: set("second_price") }
     }
 }
 
 impl OneBreath {
-    /// واحدة, وحدة, الواحد.
     /// أول شهر, نفس الشهر: the bare length behind it is not one of them.
     pub(super) fn is_no_one_behind(&self, word: &str) -> bool {
         self.not_one.contains(word)
     }
 
+    /// واحدة, وحدة, الواحد.
     pub(super) fn is_the_one(&self, word: &str) -> bool {
         self.the_one.contains(word)
     }
@@ -237,7 +239,7 @@ impl Reader<'_> {
         }
         // "8 و40,000" is ثمانية وأربعين ألف, 48,000, and "100 و3,000" 103,000: one number, and no two
         for n in 0..facts.len() {
-            let at = spans[n].filter(|(from, to)| self.lang == "ar" && facts[n].kind == "number" && from == to);
+            let at = spans[n].filter(|(from, to)| self.lang == "ar" && facts[n].kind == "number" && from == to && !self.is_owned(*from));
             let Some(rest) = at.zip(facts[n].value.num()).and_then(|((_, to), v)| self.turned_around(v, to)) else { continue };
             facts[n].odd = true;
             if let Some(g) = over[rest].map(|m| &mut facts[m]) {
@@ -310,6 +312,16 @@ impl Reader<'_> {
         let cents = v < 1000.0 && word.ends_with('0');
         let found = of(0.4, 0.25).or_else(|| of(0.5, 0.5)).or_else(|| of(0.25, 0.25)).or_else(|| of(-0.25, -0.25).filter(|_| v > 999.0));
         found.filter(|_| first_is_digit(word) && !cents).map(Some)
+    }
+
+    /// "Plot 8 and 60 thousand", "we pay on 7 and 20 thousand", "the meeting 4", "tomorrow 4": what stands in front of number `n` may own it, so
+    /// nobody knows it for a part of the next one. Behind "the price", behind a verb and at the beginning nothing owns it.
+    fn is_owned(&self, n: usize) -> bool {
+        if n == 0 || !self.near(n) {
+            return false;
+        }
+        let word = self.word(n - 1);
+        self.has_own_number(n) || self.b.one_breath.owner.contains(word) || word.strip_prefix("ال").is_some_and(|w| w.chars().count() > 2) && !self.b.late_price[0].contains(word)
     }
 
     /// Word `k` ends a number `v`, and behind its "and" stand digits that are the rest of it: 8 و40, 8 و40,000, 3 و100,000, 100 و40,

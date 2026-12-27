@@ -353,6 +353,8 @@ final class Book
             'breath_few' => $all($d['one_breath']['few']),
             'breath_the_one' => $all($d['one_breath']['the_one']),
             'breath_not_one' => $all($d['one_breath']['not_one']),
+            'breath_owner' => $all($d['one_breath']['owner']),
+            'own_number' => $all($d['numbers']['ar']['own_number']),
             'breath_oh' => $all($d['one_breath']['oh']),
             'breath_to_six' => $all($d['one_breath']['to_six']),
             'breath_zero' => $all($d['one_breath']['zero']),

@@ -651,11 +651,14 @@ fn one_sound(f: &Fact, g: &Fact) -> bool {
     a && b && if is_time { x == y } else { (x.max(y) - 100.0 * x.min(y)).abs() < 1e-6 }
 }
 
+fn is_money(f: &Fact) -> bool {
+    matches!(f.kind.as_str(), "amount" | "number")
+}
+
 /// Who heard "seven thirty" and who heard 7.30 have not heard one number, although a page and a translation may write it both ways: for the
-/// vote of the ears they are two.
+/// vote of the ears they are two. Not 945 beside 9:45: there one ear only did not write the hour.
 pub fn two_prices(f: &Fact, g: &Fact) -> bool {
-    let money = |f: &Fact| matches!(f.kind.as_str(), "amount" | "number");
-    (money(f) || money(g)) && f.value != g.value && one_sound(f, g)
+    is_money(f) && is_money(g) && f.value != g.value && one_sound(f, g)
 }
 
 /// "Seven thirty" is 730, 7.30 or half past seven. When the other ear wrote 7.30 or 7:30, it is no sure 730: the two are a doubt, or wait.
@@ -663,7 +666,7 @@ fn or_cents(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usi
     let (toks_a, toks_b) = (&a.toks, &b.toks);
     for f in a.every.iter_mut() {
         let r = span(toks_a, f);
-        let there = |g: &&mut Fact| two_prices(f, g) && same(f, g) && touch(&r, &span(toks_b, g));
+        let there = |g: &&mut Fact| (is_money(f) || is_money(g)) && f.value != g.value && same(f, g) && touch(&r, &span(toks_b, g)) && one_sound(f, g);
         let Some(g) = b.every.iter_mut().find(there) else { continue };
         if f.kind == "time" || g.kind == "time" {
             (f.odd, g.odd) = (true, true);
