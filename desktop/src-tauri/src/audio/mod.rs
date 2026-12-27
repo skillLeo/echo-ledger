@@ -683,7 +683,7 @@ impl CaptureController {
             missing_from: None,
             capture_notes: Vec::new(),
         });
-        Ok((info, true))
+        Ok(Some((info, true)))
     }
 
     /// Pauses the recording: the backend stops (devices released, OS microphone indicator off) and the recorder is
