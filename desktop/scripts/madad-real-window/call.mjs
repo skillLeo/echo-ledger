@@ -22,6 +22,8 @@
 // - hangs    like apart, and the app's second tap never answers: the recording is left alone, whatever happens to the other side
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
+// - person   somebody is picked in the call window before "Everybody said yes": the live captions are asked for with that person,
+//            so that they know the names that were corrected for them. On a Mac only
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute. Both
 //            sides hear the same voice, so whatever only one of the two files has is missing in the other
 // - clean    the same, and this test does not look into the app: its memory was measured every minute, which holds it still for a moment,
@@ -43,6 +45,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { answer, now, sleep } from "./smoke.mjs";
+import { heardForPerson, rowsOf } from "./person.mjs";
 import { makeTapLook, opened } from "./tap-look.mjs";
 import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, missedBeside, oneSided, places, pressedInside, processor, worse } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
@@ -490,6 +493,7 @@ const tests = {
       [190, "server back", ({ server }) => still(server, false)]
     ]
   },
+  person: { minutes: 2, words: "somebody was picked before the yes", captions: true, person: "Nova Clinics", events: [] },
   long: hours(false),
   clean: hours(false, true),
   pair: hours(true, true),
@@ -509,6 +513,13 @@ function captioned(file, words, { startedAt, endedAt, done, away }) {
   return { words: `${words}; ${sentences} sentences on ${streams} streams stand once each in ${lines} lines` };
 }
 
+/** Whether every stream of the call was asked for with the person who was picked. */
+function heardFor(file, summary, name, words) {
+  const people = JSON.parse(readFileSync(join(here, "..", "..", "..", "docs", "api-samples", "clients.json"), "utf8")).data;
+  const [asks, requests] = [file, join(dirname(file), "requests.jsonl")].map((one) => (existsSync(one) ? read(readFileSync(one, "utf8")) : []));
+  return heardForPerson({ asks: asks.filter((one) => one.asks), id: people.find((one) => one.name === name).id, picked: summary?.person, requests }, words);
+}
+
 /** In turn, so that a machine that gets slower meanwhile is no app's fault. */
 async function inTurn(name) {
   if (!TODAY) return { result: "not measured", words: "today's app was not given (--today)" };
@@ -526,11 +537,12 @@ async function record(name, built = NEW, kept = name) {
   const isToday = built.identifier === RELEASED;
   // The app for people takes its captions another way than the stand-in gives them.
   const test = isToday && name !== "processor" ? { ...tests[name], captions: false } : tests[name];
+  if (test.person && !mac) return { result: "not measured", words: "nothing presses the list of people on Windows yet" };
   const folder = join(out, kept);
   // What takes a while is done before anything runs.
   test.before?.();
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.light ? ["--light", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : [])])
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.light ? ["--light", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : []), ...(test.person ? ["--person", test.person] : [])])
     : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : []), ...(test.steady ? ["-Steady", "-AppPriority", load.app] : [])]);
   const seen = [];
   const done = [];
@@ -616,12 +628,14 @@ async function record(name, built = NEW, kept = name) {
   }
   const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what), window: !isToday });
   if (test.captions && !test.calls && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
+  // Asked in every case: a recording that fails says nothing about the person.
+  const heard = test.person ? heardFor(join(folder, "captions.jsonl"), summary, test.person, test.words) : null;
   if (test.more && result.result === "passed") {
     try { result.words += `; ${test.more(folder)}`; } catch (error) { Object.assign(result, { result: "not measured", words: `${result.words}; its sound could not be read: ${error.message}` }); }
   }
   if (test.both) Object.assign(result, worse(result, compared(name)));
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
-  return { ...result, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
+  return { ...result, heard, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }
 
 const machine = mac ? `macOS ${run("sw_vers", ["-productVersion"])} (${run("uname", ["-m"])})` : `Windows ${release()} (${process.env.PROCESSOR_ARCHITECTURE})`;
@@ -636,8 +650,10 @@ for (const name of options.only.split(",")) {
   }
   try { tests[name]?.over?.(); } catch { /* It has ended by itself. */ }
   console.log("::endgroup::");
-  results.push({ name, ...result });
-  console.log(`${result.result === "passed" ? "" : "::error::"}${name}: ${result.result}: ${result.words}`);
+  for (const row of rowsOf(name, result)) {
+    results.push(row);
+    console.log(`${row.result === "passed" ? "" : "::error::"}${row.name}: ${row.result}: ${row.words}`);
+  }
 }
 writeFileSync(join(out, "results.json"), JSON.stringify({ machine, results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) {

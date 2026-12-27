@@ -54,6 +54,11 @@ fn read() {
         if !are(&got, want) {
             bad.push(format!("{} {:?}\n   got  {}\n   want {}", row["id"], text, show_facts(&got), row["facts"]));
         }
+        // which of them are not clear when both ears wrote only this
+        let never: Vec<bool> = got.iter().map(|f| f.odd || f.late).collect();
+        if !row["never_clear"].is_null() && row["never_clear"] != serde_json::json!(never) {
+            bad.push(format!("{} {:?}\n   never clear {never:?}\n   want        {}", row["id"], text, row["never_clear"]));
+        }
     }
     assert!(bad.is_empty(), "{} of {} read rows differ:\n{}", bad.len(), rows.len(), bad.join("\n"));
 }

@@ -334,6 +334,9 @@ jobs:
           # A test build has these switches on by itself, whatever the server says (ui_flags.rs), and says so in its first
           # line. Only the branches ci/madad-… build one; every other build is given an empty list.
           ECHOLEDGER_TEST_FLAGS: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && 'md_window' || '' }}
+          # The owner's own trial has everything of Madad, also what is not good enough for customers. Every other build: empty, so off.
+          MADAD_ALL_ON: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && '1' || '' }}
+          VITE_MADAD_ALL_ON: ${{ startsWith(github.ref, 'refs/heads/ci/madad-') && '1' || '' }}
         with:
           projectPath: desktop
           args: --target ${{ matrix.target }} --bundles app,dmg ${{ env.UPDATER_CONFIG }} ${{ env.TEST_CONFIG }}

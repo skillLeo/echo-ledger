@@ -52,6 +52,9 @@ use App\Services\EngineWait;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\ReadyNotices;
 use App\Services\LibraryOrganiser;
+use App\Services\Madad\Checking\CheckPage;
+use App\Services\Madad\Checking\CheckWords;
+use App\Services\Madad\PageSwitch;
 use App\Services\Madad\RememberedNames;
 use App\Services\RetentionPolicy;
 use App\Services\Retranscriber;
@@ -309,10 +312,11 @@ class ViewCaptureSession extends ViewRecord
         }
         // For a client's recording, the words changed are offered as a rule for that client (as the apps do).
         $client = $this->session()->client;
-        $learn = $client === null ? [] : array_map(
-            fn (array $rule): array => $rule + ['client_name' => $client->name],
-            TranscriptEditor::learnable($before, [$index => TranscriptEditor::cleanText($text)], TextReplacements::rules($client->replacements)),
-        );
+        $learn = $client === null ? [] : TranscriptEditor::learnable($before, [$index => TranscriptEditor::cleanText($text)], TextReplacements::rules($client->replacements));
+        if ($client !== null && PlaceNames::isNew()) {
+            $learn = app(RememberedNames::class)->offered($client, $learn);
+        }
+        $learn = array_map(fn (array $rule): array => $rule + ['client_name' => $client?->name], $learn);
 
         // Otherwise, as the apps: the new names and numbers the edit brought in, offered for the vocabulary it can go to.
         $vocab = ConsoleV2::library() && $learn === [] && $this->vocabularyTarget() !== false
@@ -394,10 +398,9 @@ class ViewCaptureSession extends ViewRecord
         if (NumberWords::changedBy($rule[0]['from'], $rule[0]['to'])) {
             return ['error' => __('A number, a date or a time is right in that line only, so it cannot be a rule.')];
         }
-        $client->update(['replacements' => TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)])]);
+        // Madad: the name also goes to the person's own words, so the next call hears it right.
+        $isFull = app(RememberedNames::class)->learn($client, $rule[0], PlaceNames::isNew() && $this->vocabularyTarget() instanceof Client) === RememberedNames::FULL;
         if (PlaceNames::isNew()) {
-            // Madad: the name also goes to the person's own words, so the next call hears it right.
-            $isFull = $this->vocabularyTarget() instanceof Client && app(RememberedNames::class)->put($client, $rule[0]['to']) === RememberedNames::FULL;
             $said = Notification::make()->url(ClientResource::getUrl('edit', ['record' => $client]));
             ($isFull ? $said->title(__('“:to” is written from now on. The word list of :project is full, so a live call may still get it wrong.', ['to' => $rule[0]['to'], 'project' => $client->name]))->warning()
                 : $said->title(__('“:term” is remembered for :project', ['term' => $rule[0]['to'], 'project' => $client->name]))->success())->send();
@@ -715,6 +718,37 @@ class ViewCaptureSession extends ViewRecord
         abort_if(ConsoleAccess::readOnly(), 403);
     }
 
+    /**
+     * "Send a summary" (AG-05): Madad prepares a page of the call and its owner goes to "What now?". Nothing is sent from here. A page
+     * belongs to a person's file, so a recording without one is asked for it first.
+     */
+    public function sendSummaryAction(): Action
+    {
+        return Action::make('sendSummary')
+            ->label(CheckWords::say(CheckWords::language(app()->getLocale()), 'button'))
+            ->color('primary')
+            ->visible(fn (): bool => config('madad.open') === true && (int) $this->session()->user_id === (int) auth()->id() && $this->session()->status === SessionStatus::Completed
+                && app(PageSwitch::class)->isOn(auth()->user(), (int) $this->session()->workspace_id))
+            ->modalHeading(__('File under a project'))
+            ->modalWidth('md')
+            ->modalHidden(fn (): bool => $this->session()->client_id !== null)
+            ->schema(fn (): array => $this->session()->client_id !== null ? [] : [
+                Select::make('client_id')->label(__('Project'))->required()->options(fn (): array => ProjectArchive::fileUnderOptions((int) $this->session()->workspace_id, $this->session()->user_id, null)),
+            ])
+            ->action(function (array $data): void {
+                $session = $this->session();
+                if ($session->client_id === null) {
+                    $session = app(LibraryOrganiser::class)->update($session, ['client_id' => $data['client_id']])->refresh();
+                }
+                if (CheckPage::of($session->id, auth()->user(), (int) $session->workspace_id)?->want(app()->getLocale()) !== true) {
+                    Notification::make()->title(CheckWords::say(CheckWords::language(app()->getLocale()), 'cannot_make'))->warning()->send();
+
+                    return;
+                }
+                $this->redirect(route('madad.calls.page', ['session' => $session->id], false));
+            });
+    }
+
     protected function getHeaderActions(): array
     {
         if (ConsoleAccess::readOnly()) {
@@ -723,6 +757,7 @@ class ViewCaptureSession extends ViewRecord
         // Since v2.0 (ui_v2.library): Share, Move and Delete, as the apps; everything else in More.
         if (ConsoleV2::library()) {
             return [
+                $this->sendSummaryAction(),
                 $this->shareAction()->label(__('Share'))->icon(null)->labeledFrom(null)->outlined(),
                 // Since the parity plan (4): Copy ▾ beside Share.
                 $this->copyMenu(),
@@ -766,6 +801,7 @@ class ViewCaptureSession extends ViewRecord
         }
 
         return [
+            $this->sendSummaryAction(),
             ActionGroup::make([
                 $this->speakersAction(),
                 $this->replaceAction(),

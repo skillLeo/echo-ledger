@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Madad;
 
 use App\Services\SettingsRepository;
+use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Support\Carbon;
 
 /**
@@ -197,7 +198,9 @@ final class Engines
 
                 continue;
             }
-            $place = $this->keys->place($row['company']);
+            // AssemblyAI's keys work everywhere: its place is the one setting that says where our sound goes there.
+            $europe = $row['company'] === 'assemblyai' && AssemblyAiDriver::region($this->settings) === AssemblyAiDriver::EUROPE;
+            $place = $europe ? AssemblyAiDriver::EUROPE : $this->keys->place($row['company']);
             $engines[$id] = [
                 'enabled' => true,
                 'model' => $row['model'],

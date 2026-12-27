@@ -109,7 +109,7 @@
   },
   "rejected": {
    "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "unacceptable", "ridiculous", "is a lot", "are a lot", "that's a lot", "a lot for", "a lot of money for", "quite a lot", "steep", "hard for", "difficult for", "joking", "are you kidding", "above our budget", "above my budget", "out of budget", "out of my range", "out of our range", "out of reach", "off the table", "who would pay", "big number", "way too", "not worth", "not for us", "not for me", "i pass", "insane", "crazy", "shocking", "i can't", "we can't", "i cannot", "we cannot", "by mistake", "a mistake", "my mistake", "is wrong", "was wrong", "wrong price", "a typo", "an error", "over my budget", "my dream", "a dream", "in my dreams", "a lot of money", "lot of money", "oh come on", "come on man", "come on brother", "come on my friend", "come on now", "come on that", "that's wrong", "not right", "not correct", "not true", "not so", "too many", "too few", "not enough", "i refuse", "we refuse"],
-   "ar": ["كثير", "كثيرة", "غالي", "غالية", "وايد", "واجد", "قليل", "قليلة", "مرتفع", "مستحيل", "انسى", "انس", "ما أحد", "محد", "مرفوض", "مبالغ فيه", "كتير", "صعب", "صعبة", "ثقيل", "ثقيلة", "فوق طاقتي", "فوق طاقتنا", "حرام", "حرام عليك", "من وين أجيب", "من وين", "بلاش", "مافي مجال", "ما في مجال", "مبالغة", "ده كلام", "مو معقول", "ما أقدر", "ما نقدر", "ما اقدر", "يا رجل", "تمزح", "بالغلط", "غلط", "خطأ", "غلطة", "فوق ميزانيتي", "حلم", "مبلغ كبير", "فلوس كثيرة", "مو صحيح", "مو صح", "أرفض", "نرفض"],
+   "ar": ["كثير", "كثيرة", "غالي", "غالية", "وايد", "واجد", "قليل", "قليلة", "مرتفع", "مستحيل", "انسى", "انس", "ما أحد", "محد", "مرفوض", "مبالغ فيه", "كتير", "صعب", "صعبة", "ثقيل", "ثقيلة", "فوق طاقتي", "فوق طاقتنا", "حرام", "حرام عليك", "من وين أجيب", "من وين", "بلاش", "مافي مجال", "ما في مجال", "مبالغة", "ده كلام", "مو معقول", "ما أقدر", "ما نقدر", "ما اقدر", "يا رجل", "تمزح", "بالغلط", "غلط", "خطأ", "غلطة", "فوق ميزانيتي", "حلم", "مبلغ كبير", "فلوس كثيرة", "مو صحيح", "مو صح", "غير صحيح", "أرفض", "نرفض"],
    "ur": ["بہت زیادہ", "مہنگا", "مہنگی", "مہنگے", "زیادہ ہے", "زیادہ ہیں", "کم ہے", "کم ہیں", "ناممکن", "نا ممکن", "بھول جائیں", "بھول جاؤ", "کوئی نہیں", "ناقابل قبول", "ہرگز", "بہت ہیں", "بہت ہے", "تو بہت", "مشکل", "کہاں سے لاؤں", "کہاں سے", "خدا کا خوف", "پہنچ سے باہر", "بھاری", "جان نکال", "مذاق", "نہیں ہو سکتا", "بس کی بات نہیں", "گنجائش نہیں", "غلط", "غلطی", "بجٹ سے باہر", "خواب", "بڑی رقم", "بہت پیسے", "یہ درست نہیں"],
    "ur-Latn": ["bahut zyada", "bohat zyada", "mehnga", "mehngi", "mehnge", "zyada hai", "zyada hain", "kam hai", "kam hain", "namumkin", "na mumkin", "impossible", "bhool jaein", "bhool jao", "koi nahi", "koi nahin", "hargiz", "bohat hain", "bohat hai", "bahut hain", "bahut hai", "to bohat", "mushkil", "kahan se laoon", "kahan se", "khuda ka khauf", "pohanch se bahar", "bhari", "jaan nikal", "mazaq", "nahi ho sakta", "bas ki baat nahi", "gunjaish nahi", "ghalat", "galat", "ghalti", "galti", "budget se bahar", "khwab", "bari raqam", "bohat paise", "bahut paise", "ye theek nahi"]
   },
@@ -276,7 +276,7 @@
    "ur-Latn": ["to", "hai", "hain", "ho", "hoga", "hogi", "is mein", "bhi", "yeh", "ye", "ka", "ki", "ke", "hota", "hoti", "hote", "rehta", "rehti", "rahega", "rahegi", "honge", "wala", "wali", "wale", "hi", "sab", "yehi", "us ka", "is ka", "is ki", "is ke"]
   },
   "except": {
-   "en": ["except", "except for", "apart from", "other than", "but not", "all but", "besides", "aside from"],
+   "en": ["except", "except for", "apart from", "other than", "but not", "all but", "all of it but", "all of them but", "all of that but", "everything but", "anything but", "everything bar", "save for", "with the exception of", "minus", "besides", "aside from"],
    "ar": ["إلا", "ما عدا", "عدا", "باستثناء", "غير عن", "سوى", "غير كذا"],
    "ur": ["سوائے", "سوا", "چھوڑ کر", "کے علاوہ سب", "کے سوا"],
    "ur-Latn": ["siwaye", "siwae", "chhor ke", "chhor kar", "chor ke", "chor kar", "ke siwa", "ke ilawa sab"]
@@ -313,7 +313,7 @@
   },
   "not_words": {
    "en": ["nahi", "nope", "cannot", "nothing", "unable", "nah", "naah"],
-   "ar": ["مقدرش", "ماقدرش", "مينفعش", "ماينفعش", "معنديش", "ماعنديش", "مفيش", "مافيش", "مافي", "ماكو", "ماني", "مانقدر", "ماقدر", "ماراح", "هقدرش", "مش", "مهو", "ماهو", "موب", "مهوب", "مهيب", "مهي", "ماهي", "ماهوب", "ماهيب"],
+   "ar": ["مقدرش", "ماقدرش", "مينفعش", "ماينفعش", "معنديش", "ماعنديش", "مفيش", "مافيش", "مافي", "ماكو", "ماني", "مانقدر", "ماقدر", "ماراح", "هقدرش", "مش", "مهو", "ماهو", "موب", "مهوب", "مهيب", "مهي", "ماهي", "ماهوب", "ماهيب", "ولا هو", "ولا هي"],
    "ur": ["نا", "نہیں"],
    "ur-Latn": ["nahi", "nahin", "nahe", "mat"]
   },
@@ -720,10 +720,46 @@
    "ur-Latn": ["is se kam", "is se neeche", "is se niche", "is se zyada", "is se ziyada", "is se upar", "is se oopar", "is se behtar", "is se sasta", "is se sasti", "aur kam", "aur neeche", "mazeed kam", "isse kam", "isse neeche", "isse zyada"]
   },
   "un_words": {
-   "en": ["non", "un", "excl"],
+   "en": ["non", "un", "excl", "far from", "a long way from", "the opposite of"],
    "ar": ["غير", "عدم"],
    "ur": ["غیر"],
    "ur-Latn": ["ghair", "gair", "non"]
+  },
+  "tag_ends": {
+   "en": ["isn't it", "aren't they", "isn't that right", "isn't that so", "doesn't it", "don't they"],
+   "ar": ["مو كذا", "مو كده", "مش كده", "مش كذا", "مو صح", "مش صح", "مو صحيح", "ولا لا", "ولا لأ", "أليس كذلك"],
+   "ur": ["ہے نا", "ہے نہ", "نہیں کیا", "کیا نہیں"],
+   "ur-Latn": ["hai na", "hai nah", "nahi kya", "kya nahi"]
+  },
+  "though": {
+   "en": ["though", "tho", "however", "unfortunately", "sadly"],
+   "ar": ["للأسف", "مع الأسف"],
+   "ur": ["البتہ", "افسوس", "بدقسمتی سے"],
+   "ur-Latn": ["albatta", "afsos"]
+  },
+  "goes_on": {
+   "en": ["that", "say", "saying", "said", "think", "thinking", "mean", "promise", "promised"],
+   "ar": ["إن", "أن", "إنه", "أقول", "قلت", "أظن", "أعتقد", "أتوقع", "أقصد"],
+   "ur": ["کہ"],
+   "ur-Latn": ["ke", "keh"]
+  },
+  "leaves_out": {
+   "en": ["without"],
+   "ar": ["بدون", "من دون", "بلا", "من غير"],
+   "ur": ["کے بغیر", "بغیر"],
+   "ur-Latn": ["ke baghair", "baghair", "ke bagair", "bagair", "ke bina", "bina"]
+  },
+  "un_sure": {
+   "en": ["nowhere near", "almost", "nearly", "practically", "virtually", "partly", "partially", "half", "semi", "quasi", "mostly", "rarely", "seldom", "scarcely", "hardly", "barely", "sometimes", "supposedly", "supposed to be", "theoretically", "not even", "nor"],
+   "ar": ["تقريبا", "شبه", "نص", "نادرا", "أحيانا", "جزئيا", "مستحيل", "بالكاد", "ولا"],
+   "ur": ["تقریبا", "تقریباً", "آدھا", "آدھی", "آدھے", "کبھی کبھی", "کبھی کبھار", "جزوی", "نہ ہی"],
+   "ur-Latn": ["taqreeban", "taqriban", "aadha", "aadhi", "adha", "adhi", "kabhi kabhi", "kabhi kabhar", "na hi"]
+  },
+  "un_behind": {
+   "en": [],
+   "ar": [],
+   "ur": ["کبھی نہیں", "تھوڑی", "تھوڑا ہی", "تھوڑے ہی", "تھوڑی ہی"],
+   "ur-Latn": ["kabhi nahi", "kabhi nahin", "thori", "thodi", "thora hi", "thoda hi", "thore hi", "thode hi", "na ho", "na hoga", "na hogi", "na honge", "na milega", "na milegi", "na samjhein"]
   },
   "is_words": {
    "en": ["is", "are", "isn't", "aren't", "comes", "come", "doesn't", "don't", "does", "goes", "will", "won't", "can", "can't", "would", "gets", "costs", "counts"],
@@ -1918,6 +1954,36 @@
    "ar": ["يدفع", "تدفع", "يدفعون", "تدفعون", "يدفعوا", "تدفعوا", "ندفع", "أدفع", "دفع", "دفعت", "دفعوا", "دفعنا", "بيدفع", "بتدفع", "هيدفع", "هتدفع", "ياخذ", "تاخذ", "ياخذون", "ياخد", "تاخد", "بياخد", "بتاخد", "هياخد", "هتاخد", "أخذ", "أخذت", "أخذوا", "يطلب", "تطلب", "يطلبون", "طلب", "طلبت", "طلبوا", "يعطي", "تعطي", "يعطون", "يحسب", "تحسب", "يبي", "تبي", "يبغى", "تبغى", "عايز", "عايزة", "عاوز", "عاوزة", "يعرض", "تعرض", "عرض", "عرضت", "عرضوا"],
    "ur": ["دے گا", "دے گی", "دیں گے", "دیتا", "دیتی", "دیتے", "دے رہا", "دے رہی", "دے رہے", "دیے", "دیئے", "دے چکا", "دے چکی", "دے چکے", "ادا کرے گا", "ادا کرے گی", "ادا کریں گے", "ادا کرتا", "ادا کرتی", "ادا کرتے"],
    "ur-Latn": ["dega", "degi", "denge", "dein ge", "deta", "deti", "dete", "de raha", "de rahi", "de rahe", "diye", "de chuka", "de chuki", "de chuke", "ada karega", "ada karegi", "ada karenge", "ada karta", "ada karti", "ada karte", "pay karega", "pay karegi", "pay karenge", "pay karta", "pay karti", "pay karte"]
+  },
+  "ceiling": {
+   "en": ["up to", "at most", "maximum", "max", "no more than", "not more than"],
+   "ar": ["كحد أقصى", "بحد أقصى", "لا يزيد عن", "ما يزيد عن", "ما تزيد عن"],
+   "ur": ["زیادہ سے زیادہ"],
+   "ur-Latn": ["zyada se zyada", "ziyada se ziyada"]
+  },
+  "no_piece": {
+   "en": ["lot", "bit", "little", "few", "total", "couple", "while", "discount", "deal", "bargain", "steal", "joke", "must", "good", "fair", "great", "nice", "big", "small", "maximum", "minimum", "fixed", "flat", "final", "special"],
+   "ar": [],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "one_more": {
+   "en": ["extra", "additional", "further"],
+   "ar": [],
+   "ur": ["اضافی", "مزید"],
+   "ur-Latn": ["izafi", "extra", "mazeed"]
+  },
+  "how_much": {
+   "en": [],
+   "ar": ["كم", "بكم", "بجم", "جم"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "nights": {
+   "en": [],
+   "ar": ["ليلتين", "ليالي", "ليال", "يومين", "أيام"],
+   "ur": [],
+   "ur-Latn": []
   }
  }
 }

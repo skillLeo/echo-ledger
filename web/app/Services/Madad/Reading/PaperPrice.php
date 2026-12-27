@@ -27,8 +27,14 @@ final class PaperPrice
     /** A full page of a PDF, in small print; one with more counts as several. */
     private const FULL_PAGE = 6000;
 
-    /** USD for a page: its picture and its part of the question. Estimated, not measured yet. */
-    private const USD_A_PAGE = 0.03;
+    /**
+     * USD for each question about up to five pages, and for each page. Of the first 13 papers that were paid, one page cost up to 0.177, two up
+     * to 0.190 and three 0.163: it goes with the number of facts on them, which nobody knows before. The person says yes to this number, so
+     * it is never the lower one.
+     */
+    private const USD_A_QUESTION = 0.15;
+
+    private const USD_A_PAGE = 0.05;
 
     /** Word, Excel and a text have no pages: so many letters count as one. */
     private const LETTERS = 3000;
@@ -71,18 +77,30 @@ final class PaperPrice
 
     /**
      * How many pages the lines of a file without pages make, as they are asked about: in a sheet the head of the column and the
-     * first cell of the row go with each cell.
+     * first cell of the row go with each cell. Many short lines are more questions than their letters say, so they count as the
+     * number of pages that costs as much.
      *
      * @param  list<Line>  $lines
      */
-    public static function pagesFor(array $lines): int
+    public static function pagesFor(array $lines, int $questions): int
     {
-        return max(1, (int) ceil(array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) / self::LETTERS));
+        $pages = max(1, (int) ceil(array_sum(array_map(static fn (Line $line): int => mb_strlen($line->text), $lines)) / self::LETTERS));
+        $usd = round($questions * self::USD_A_QUESTION + $pages * self::USD_A_PAGE, 6);
+        while (self::usd($pages) < $usd) {
+            $pages++;
+        }
+
+        return $pages;
     }
 
-    /** What the person sees, in USD, rounded up to a cent. */
-    public static function usd(int $pages): float
+    /**
+     * What it costs to read these papers, each with so many pages: every paper asks its own questions, so ten short ones cost more than
+     * one with as many pages.
+     */
+    public static function usd(int ...$pages): float
     {
-        return ceil(round($pages * self::USD_A_PAGE * 100, 6)) / 100;
+        $usd = array_sum(array_map(static fn (int $of): float => (int) ceil($of / PageQuestion::PAGES) * self::USD_A_QUESTION + $of * self::USD_A_PAGE, $pages));
+
+        return ceil(round($usd * 100, 6)) / 100;
     }
 }

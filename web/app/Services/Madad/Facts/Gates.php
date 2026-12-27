@@ -121,10 +121,17 @@ final class Gates
     private static function isCorrected(Found $fact, array $facts, array $lines, array $names): bool
     {
         $line = $fact->quote->line;
-        if ($fact->yes !== null || $line->written) {
+        if ($line->written) {
             return false;
         }
         $at = (int) array_search($line, $lines, true);
+        if ($fact->value?->value === 'included' && (self::isUnsaid($fact, array_slice($lines, $at + 1, self::CORRECTS_WITHIN), $names)
+            || self::isBegunOtherwise($fact, array_slice($lines, max(0, $at - self::CORRECTS_WITHIN), min($at, self::CORRECTS_WITHIN)), $names))) {
+            return true;
+        }
+        if ($fact->yes !== null) {
+            return false;
+        }
         $next = $lines[$at + 1] ?? null;
         $isWords = $fact->value?->fact === null;
         if ($isWords && in_array($fact->kind, ['scope', 'promise'], true) && self::isTakenBack($fact, $next)) {
@@ -177,6 +184,70 @@ final class Gates
         $says = array_filter($between, static fn (Line $line): bool => ! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'links', 'thanks', 'friends'], $line->text, $line->lang()));
 
         return $fact->kind === 'price' && $says !== [] && ! self::isSlip($next, $fact->value);
+    }
+
+    /**
+     * "ڈلیوری مفت" – "نہیں ہے" – "ٹھیک ہے": the same speaker ends the sentence in the next line, and the yes behind it is for that. The other
+     * side can only have said "hmm" or "okay" in between: a "no" to a question of theirs is an answer. Behind the yes that counts only a whole
+     * "it is not" does it. "Included." – "Okay." – "Sorry, only the domain." takes the yes back, and the offer was made (AfterYes).
+     *
+     * @param  list<Line>  $next
+     * @param  list<string>  $names
+     */
+    private static function isUnsaid(Found $fact, array $next, array $names): bool
+    {
+        $isAgreed = $isAnswered = false;
+        foreach ($next as $other) {
+            if (self::isOfSame($fact->quote->line, $other)) {
+                // "جی", "um": it goes on in the next line.
+                if (Nearby::isOnly(['filler', 'with_yes'], $other->text, $other->lang())) {
+                    continue;
+                }
+
+                return array_any(TwoLines::leftOut($other, $names), static fn (array $one): bool => ! $one['isInSentence'])
+                    || (TwoLines::isRest($other) && (! $isAgreed || Words::has('is_words', $other->text, $other->lang())))
+                    || (! $isAnswered && (ScopeGate::isUnsaid($other) || self::isTakenBack($fact, $other) || Nearby::isRefusal($other->text, $other->lang())));
+            }
+            if (! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'thanks', 'friends'], $other->text, $other->lang())) {
+                return false;
+            }
+            $isAgreed = $isAgreed || $other === $fact->yes?->line;
+            $isAnswered = $isAnswered || ! Nearby::isOnly(['filler'], $other->text, $other->lang());
+        }
+
+        return false;
+    }
+
+    /**
+     * "Everything but the" – "delivery is free": the same speaker began the sentence in the line before.
+     *
+     * @param  list<Line>  $before
+     * @param  list<string>  $names
+     */
+    private static function isBegunOtherwise(Found $fact, array $before, array $names): bool
+    {
+        $begun = null;
+        foreach (array_reverse($before) as $other) {
+            if (Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong'], $other->text, $other->lang())) {
+                continue;
+            }
+            if (! self::isOfSame($fact->quote->line, $other)) {
+                break;
+            }
+            // "The delivery is" – "not" – "free, sorry".
+            $isWhole = $begun === null;
+            $begun = $isWhole ? $other : (TwoLines::isOpen($other) ? new Line(ref: '', text: rtrim($other->text).' '.$begun->text, side: $other->side, speaker: $other->speaker, language: $other->language) : $begun);
+            if (! $isWhole || ! TwoLines::isRest($other)) {
+                break;
+            }
+        }
+
+        return $begun !== null && TwoLines::isBegunOtherwise($begun, $fact->quote, $names);
+    }
+
+    private static function isOfSame(Line $line, Line $other): bool
+    {
+        return $other->side === $line->side && $other->speaker === $line->speaker;
     }
 
     /** "It is included. No wait, it is not.", "I will send it." – "Actually, forget that.": said next by the same side. */

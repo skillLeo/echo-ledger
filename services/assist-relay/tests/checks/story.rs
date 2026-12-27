@@ -1,10 +1,11 @@
 //! The three pretend calls of the story, sent through the relay as the recording app sends them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use assist_relay::hearing::ticket::CallClaims;
 use madad_checks::without_the_rule;
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -31,9 +32,9 @@ fn teller(data: &Value, lines: Arc<Mutex<HashMap<String, Value>>>) -> impl Fn(&V
             let Some(at) = left.iter().position(|fact| fact["value"] == told["value"]) else { continue };
             let fact = left.remove(at)["id"].as_str().expect("an id");
             let or = |field: &str, or: Value| told.get(field).cloned().unwrap_or(or);
-            facts.push(json!({"f": fact.rsplit('/').next(), "topic": told["topic"], "is": or("is", json!("total")), "use": or("use", json!("now")), "covers": or("covers", json!([]))}));
+            facts.push(json!({"f": fact.rsplit('/').next(), "topic": told["topic"], "is": or("is", json!("total")), "use": or("use", json!("now")), "better": "unknown", "covers": or("covers", json!([]))}));
         }
-        json!({"act": look["act"].as_str().unwrap_or("statement"), "use": "now", "facts": facts, "includes": look.get("includes").unwrap_or(&json!([])), "new_topics": [],
+        json!({"act": look["act"].as_str().unwrap_or("statement"), "use": "now", "facts": facts, "includes": look.get("includes").unwrap_or(&json!([])), "open": [], "new_topics": [],
                "asks_me": false, "answer_from": "none"})
     }
 }
@@ -69,6 +70,17 @@ impl Played {
             (message["of"].as_str().unwrap_or_default().to_owned(), data)
         };
         run(self.came.iter().map(of), ["card", "item", "card_gone", "id"], &checks)
+    }
+
+    /// The cards that the sentences of this call were written for, each once.
+    pub fn sentences_for(&self) -> BTreeSet<String> {
+        let says = self.came.iter().filter(|message| message["of"] == "say");
+        says.filter_map(|say| say["data"]["item"]["card_id"].as_str().map(str::to_owned)).collect()
+    }
+
+    /// The ids of all cards that came.
+    pub fn ids(&self) -> BTreeSet<String> {
+        self.came.iter().filter(|message| message["of"] == "card").filter_map(|card| card["data"]["item"]["id"].as_str().map(str::to_owned)).collect()
     }
 
     /// The cards for our user alone, whole.
@@ -124,6 +136,11 @@ pub async fn play(lang: &str, state: impl Fn(&mut Value)) -> Played {
 
 /// `days_off`: with the cards of check 4, whether the product shows them or not. Without it the call is as people have it.
 pub async fn play_in(lang: &str, state: impl Fn(&mut Value), days_off: bool) -> Played {
+    play_with(lang, state, days_off, None).await
+}
+
+/// `quiet`: the checks that are switched off, as the ticket names them.
+pub async fn play_with(lang: &str, state: impl Fn(&mut Value), days_off: bool, quiet: Option<Value>) -> Played {
     let data: Value = serde_json::from_str(STORY).expect("JSON");
     let (_, call) = CALLS.into_iter().find(|(of, _)| *of == lang).expect("a call in this language");
     let messages: Vec<Value> = call.lines().skip(1).map(|line| serde_json::from_str(line).expect("a message")).collect();
@@ -138,7 +155,7 @@ pub async fn play_in(lang: &str, state: impl Fn(&mut Value), days_off: bool) -> 
         (proof["quote"], proof["quote_lang"]) = (data["quotes"][lang][quote].clone(), json!(lang));
     }
     world.files.has(&pack);
-    let mut app = world.relay.open(&james()).await.expect("a place");
+    let mut app = world.relay.open(&CallClaims { quiet, ..james() }).await.expect("a place");
     let mut came = Vec::new();
     for message in &messages {
         let kind = message["type"].as_str().expect("a type");

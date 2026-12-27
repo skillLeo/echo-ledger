@@ -9,6 +9,8 @@ use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
 use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Support\Facades\Log;
 
@@ -77,7 +79,7 @@ class ClaudeAssistReportAi implements AssistReportAi
         $input = self::prepared($input);
         $model = (string) config('assist.report.model', 'claude-sonnet-5-5');
         try {
-            $message = $this->client($key)->beta->messages->create(
+            $message = AiRest::ask(fn () => $this->client($key)->beta->messages->create(
                 model: $model,
                 maxTokens: (int) config('assist.report.max_output_tokens', 6000),
                 system: [['type' => 'text', 'text' => self::INSTRUCTIONS, 'cacheControl' => ['type' => 'ephemeral']]],
@@ -85,7 +87,9 @@ class ClaudeAssistReportAi implements AssistReportAi
                 outputConfig: ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
                 // No retries here: every attempt is billed, and the report counts and charges each one it makes.
                 requestOptions: ['timeout' => self::TIMEOUT_SECONDS, 'maxRetries' => 0],
-            );
+            ));
+        } catch (AiResting $e) {
+            throw $e;
         } catch (AnthropicException $e) {
             Log::warning('Live Assist report request failed', ['error' => mb_substr($e->getMessage(), 0, 300)]);
 

@@ -612,8 +612,8 @@ it('writes a rule anew at its place, all of it, and keeps it private', function 
         ->and(array_diff_key($rows[0], ['updated_at' => 0]))->toBe(['id' => $first, 'topic_id' => null, 'kind' => 'date', 'op' => 'never', 'value' => null, 'text' => 'Never on Fridays', 'private' => true, 'language' => null])
         ->and($rows[1]['private'])->toBeTrue()
         ->and(DB::table('client_rules')->where('id', $first)->value('reader'))->toBeNull()
-        // The table holds no words anybody can read.
-        ->and((string) json_encode(DB::table('client_rules')->get()))->not->toContain('Fridays')->not->toContain('4,500')->not->toContain('4500');
+        // The table holds no words anybody can read. The number as one of its own: an id may hold any four digits by chance.
+        ->and((string) json_encode(DB::table('client_rules')->get()))->not->toContain('Fridays')->not->toContain('4,500')->not->toMatch('/(?<![0-9A-Za-z])4500(?![0-9A-Za-z])/');
     expect(fn () => $door->changeRule((string) $first, [...$rule, 'op' => 'made_up']))->toThrow(LogicException::class);
 });
 
@@ -731,6 +731,7 @@ it('locks before it reads in everything it saves, from the top down', function (
     $reads = ['topics', 'nameForms', 'withNameForms', 'sentences', 'withSentences', 'facts', 'fact', 'heardIn', 'deal', 'waiting', 'doubts', 'dismissedPromises', 'privateRules', 'agreements', 'reading', 'sourceStates', 'counts', 'countsFor', 'deletions', 'of', 'ofAgreement', 'ofFact', 'ofTopic', 'onPage', 'takeBackOfCall', 'callErased', 'page', 'pageOnLink',
         'nextToRead', 'whereSourcesWait', 'missed', 'missedPapers', 'changed', 'knows', 'unreadCalls', 'unreadPapers', 'papersHowFar', 'soFar', 'toLookAt', 'mySpeaker', 'askWho', 'length', 'howFar', 'askedNext', 'asksForOld'];
     $ways = array_map(fn (ReflectionMethod $method): string => $method->getName(), (new ReflectionClass(ProjectFacts::class))->getMethods(ReflectionMethod::IS_PUBLIC));
+    $reads[] = 'callOfPage'; // for the owner's screen of an answer: which call a page is about
     expect(array_keys($saves))->toEqualCanonicalizing(array_values(array_diff($ways, $reads)));
 
     // Written as MariaDB gets it: SQLite has no locks. Nothing is sent, so the project is not found and it ends there.

@@ -22,6 +22,78 @@
    "english"
   ]
  },
+ "perhaps_another": {
+  "about": "words that an engine writes in the same way for two things, so what stands beside them is never clear, or is no fact. `to`: 'quarter to 6' is 5:45, and in other letters 'quarter two, 6'. `after`: 'after tomorrow' is the day after tomorrow, or any later one. `seventy`: 70 and 77 are one sound for an engine. `delay`: written so, exactly, it is 'delay', and beside a price perhaps 'daily'. `most`: 'the most that' or 'more we do not'. `nor`: 'neither 550 nor 73,000', and 'is it not' where no number follows. `not`: موب, 'not', in English letters before an English word. `change`: 'change the booking', or 'not for the booking'. `coming`: 'the coming hour'; behind another word 'wale' is a person who does something, or 'the last one', so it is never clear either. `works`: behind a م it is 'busy' or 'does not work'. `fourth`: 'May fourth', or the half of Fortnite. `half` and `past`: 'half past 6' as an engine writes it when the t is not heard before the next word (ہاف پاس 6), or with its l. `may`: مايو يطلع, 'May, it goes up', is one sound with ما يطلع, 'it does not go up'. `minutes`: 'ten months' and 'ten minutes' are one sound for an engine that writes them in Urdu letters",
+  "to": [
+   "to",
+   "ٹو",
+   "تو"
+  ],
+  "after": [
+   "after",
+   "آفٹر",
+   "افٹر",
+   "آفتر",
+   "افتر"
+  ],
+  "seventy": [
+   "ستر",
+   "sattar",
+   "satter",
+   "satar"
+  ],
+  "delay": [
+   "ڈیلے"
+  ],
+  "most": [
+   "أكثر",
+   "أقل",
+   "أقصى"
+  ],
+  "not": [
+   "move",
+   "mob",
+   "moub"
+  ],
+  "nor": [
+   "نہ",
+   "na"
+  ],
+  "coming": [
+   "آنے",
+   "aane",
+   "anay"
+  ],
+  "wale": [
+   "والے",
+   "wale"
+  ],
+  "works": [
+   "شغال",
+   "شغالة",
+   "شغالين"
+  ],
+  "fourth": [
+   "فورت"
+  ],
+  "half": [
+   "ہالف",
+   "هالف"
+  ],
+  "past": [
+   "پاس",
+   "باس",
+   "باص",
+   "pass",
+   "paas"
+  ],
+  "may": [
+   "ما"
+  ],
+  "minutes": [
+   "منٹس"
+  ]
+ },
  "other_words": {
   "about": "ordinary words that would become a listed word when the letters are made equal. As they are written here they are another word: اسے is 'him' and اسی can be 80, منڈی the market and منڈے Monday, غداء lunch and غدا tomorrow, ماء water and ما not, الفن art and إلفن eleven. With a vowel sign only this very spelling counts (اِسی), without one the word in any vowel signs",
   "ar": [
@@ -1044,6 +1116,7 @@
     "فرست": 1,
     "ثيرد": 3,
     "فورث": 4,
+    "فورت": 4,
     "فيفث": 5,
     "ففث": 5,
     "سكسث": 6,
@@ -1136,6 +1209,10 @@
     "تاوزاند",
     "بوينت"
    ],
+   "english_and": [
+    "آند",
+    "أند"
+   ],
    "english_beside": {
     "ون": 1,
     "وان": 1,
@@ -1182,7 +1259,9 @@
     "سارے"
    ],
    "with_before_scale": {
-    "ساتھ": 7
+    "ساتھ": 7,
+    "saath": 7,
+    "sath": 7
    },
    "with_not_behind": [
     "کے",
@@ -1932,6 +2011,9 @@
     "پوینٹ",
     "ٹویل",
     "ٹوئل"
+   ],
+   "english_and": [
+    "اینڈ"
    ],
    "english_beside": {
     "ون": 1
@@ -5585,6 +5667,47 @@
     "عقب"
    ]
   },
+  "never_one": {
+   "about": "coins and times in the plural: 'dollars and a half' behind a word that is no number for us (ثمن دولارات ونص, eight and a half) is not one and a half, so it is never clear",
+   "ar": [
+    "ريالات",
+    "ريالز",
+    "رايلز",
+    "ريالس",
+    "دراهم",
+    "درهمز",
+    "ديرهامز",
+    "درهامز",
+    "دنانير",
+    "دولارات",
+    "دولارز",
+    "دولرز",
+    "روبيات",
+    "روبيز",
+    "جنيهات",
+    "باوندز",
+    "باونز",
+    "باوندات",
+    "باوندس",
+    "ليرات",
+    "دقائق",
+    "دقايق",
+    "ساعات",
+    "أيام",
+    "ايام",
+    "أسابيع",
+    "اسابيع",
+    "أشهر",
+    "اشهر",
+    "شهور",
+    "سنوات",
+    "سنين",
+    "أعوام",
+    "دفعات",
+    "أقساط",
+    "اقساط"
+   ]
+  },
   "per_not": {
    "about": "'مہینے کے' is a price for each month, but not in 'by the end of this month': not after these words, not before these",
    "after": [
@@ -6601,6 +6724,29 @@
    "ur": [
     "ہے نہ",
     "ہیں نہ",
+    "بلا لیں",
+    "بلا لو",
+    "بلا لیا",
+    "بلا لے",
+    "بلا لوں",
+    "بلا لیتے",
+    "بلا لیتا",
+    "بلا لیتی",
+    "بلا لینا",
+    "بلا لائیں",
+    "بلا کر",
+    "بلا کے",
+    "بلا رہا",
+    "بلا رہے",
+    "بلا رہی",
+    "بلا سکتا",
+    "بلا سکتے",
+    "بلا سکتی",
+    "بلا دیں",
+    "بلا دو",
+    "بلا دیا",
+    "بلا دے",
+    "بلا دینا",
     "بنا ہے",
     "بنا ہوا",
     "بنا تھا",
@@ -7675,6 +7821,8 @@
       "ملزم",
       "ملزمين",
       "مسؤول",
+      "مسؤولة",
+      "قبل",
       "مسؤولين",
       "مضمون",
       "مضمونة",
@@ -7686,6 +7834,9 @@
       "ملتزمين",
       "مستلم",
       "مستلمين",
+      "شغال",
+      "شغالة",
+      "شغالين",
       "صحيح",
       "صحيحة",
       "واضح",
@@ -7816,7 +7967,10 @@
       "ملتزم",
       "ملتزمين",
       "مستلم",
-      "مستلمين"
+      "مستلمين",
+      "شغال",
+      "شغالة",
+      "شغالين"
      ],
      "rough": true
     },
@@ -7951,7 +8105,10 @@
       "ملتزم",
       "ملتزمين",
       "مستلم",
-      "مستلمين"
+      "مستلمين",
+      "شغال",
+      "شغالة",
+      "شغالين"
      ],
      "apart": true
     },

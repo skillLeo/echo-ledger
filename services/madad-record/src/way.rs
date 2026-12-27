@@ -25,7 +25,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::input::{Name, Relay};
+use crate::input::{EarsMode, FileNames, Name, Relay};
 use crate::keeper::Now;
 use crate::output::{Message, Out};
 use crate::record::{Captions, Checks, Moment, Sides};
@@ -168,6 +168,8 @@ pub struct Way {
     told: Option<State>,
     /// The relay takes sound with this ticket. It has to say so: silence is a no.
     takes_sound: bool,
+    /// What the record was told last about our user's own lines.
+    hears_all_of_me: bool,
     /// A web page follows the call. The relay says so on every connection anew.
     is_followed: bool,
     /// What still waits of the whole call for the pages, the newest lines first. Its first part stands in `texts`.
@@ -197,6 +199,8 @@ struct Said {
     kind: String,
     call: Option<String>,
     sound: Option<bool>,
+    /// As it came: a list that nobody can read costs no message its other words.
+    rights: Option<Value>,
     resumed: Option<bool>,
     state: Option<String>,
     count: Option<u32>,
@@ -210,6 +214,7 @@ struct Said {
     text: Option<String>,
     of: Option<String>,
     data: Option<Value>,
+    names: Option<Vec<Name>>,
     #[serde(rename = "do")]
     job: Option<String>,
     fact_id: Option<String>,
@@ -226,6 +231,7 @@ impl Way {
             state: None,
             told: None,
             takes_sound: true,
+            hears_all_of_me: false,
             is_followed: false,
             whole: VecDeque::new(),
             names: Vec::new(),
@@ -382,12 +388,16 @@ impl Way {
         let is_for_us = is_ours || said.call.is_none();
         if said.kind == "ready" {
             // Each connection begins these anew. The relay says there only what is off, and what it has of the file.
-            let all = vec![
+            let mut all = vec![
                 sentences(said.sentences.as_deref().unwrap_or("on"), None),
                 looks(said.looks.as_deref().unwrap_or("on")),
                 pack(said.pack.as_deref().unwrap_or("none"), said.file_id),
             ];
-            return if is_for_us { all } else { Vec::new() };
+            if !is_for_us {
+                return Vec::new();
+            }
+            all.extend(self.ears(said.rights.as_ref()));
+            return all;
         }
         self.one(said, is_ours, is_for_us).into_iter().collect()
     }
@@ -415,6 +425,10 @@ impl Way {
             ("sentences", Some(state)) if is_for_us => Some(sentences(state, None)),
             ("looks", Some(state)) if is_for_us => Some(looks(state)),
             ("pack", Some(state)) if is_for_us => Some(pack(state, said.file_id.clone())),
+            ("names", _) if is_ours && said.names.is_some() => {
+                let names = FileNames { file_id: said.file_id, names: said.names.unwrap_or_default() };
+                Some(Says::Result(json!({"in": "file_names", "data": names}).to_string()))
+            }
             // The checks were never away: only the money for sentences is used up.
             ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))),
             // It speaks of listening again. It comes with the end of an older round, so the checks may be paused by then.
@@ -426,7 +440,7 @@ impl Way {
             ("checks", Some("on")) => Some(Says::Is(Relay::On)),
             ("ticket", _) => {
                 self.takes_sound = said.sound.unwrap_or(false);
-                None
+                if is_for_us { self.ears(said.rights.as_ref()) } else { None }
             }
             ("viewers", _) => {
                 let Some(count) = said.count.filter(|_| is_ours) else {
@@ -447,6 +461,16 @@ impl Way {
             // Of a later relay.
             _ => None,
         }
+    }
+
+    /// The server lets the second ear hear every line of our user, or not any more: with the relay's first message and with each newer
+    /// ticket, and only when that is news. A relay or a server that does not know the word leaves all as it is today.
+    fn ears(&mut self, rights: Option<&Value>) -> Option<Says> {
+        let has = |name: &str| rights.and_then(Value::as_array).is_some_and(|rights| rights.iter().any(|right| right == name));
+        let all = has("ear2") && has("ear2_me");
+        let was = std::mem::replace(&mut self.hears_all_of_me, all);
+        let mode = if all { EarsMode::All } else { EarsMode::Facts };
+        (was != all).then(|| Says::Result(json!({"in": "ears", "data": {"mode": mode}}).to_string()))
     }
 
     /// A newer ticket is there, and the relay is still connected with the old one.

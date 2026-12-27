@@ -323,6 +323,8 @@ describe('route coverage', function () {
             'POST /api/devices/register',
             // Since v1.9 (L1): the Live Assist relay's internal API, HMAC-signed by the relay (VerifyAssistRelay).
             'POST /api/internal/assist/facts',
+            // The AI company takes no request of our account, as the relay heard it (AiRest).
+            'POST /api/internal/assist/refused',
             'POST /api/internal/assist/suggestions',
             'POST /api/internal/assist/summary',
             // Since V23-15: seconds lost to our own failures, from the relay (its own secret, like usage).

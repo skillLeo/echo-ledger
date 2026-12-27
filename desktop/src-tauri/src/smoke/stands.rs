@@ -118,7 +118,7 @@ pub fn line_at(n: u64, start_ms: u64) -> (Input, Input) {
     let mut fixed: Vec<String> = text.split(' ').map(str::to_owned).collect();
     let moving = fixed.split_off(fixed.len() / 2);
     let lang = Some(lang.to_owned());
-    let spoken = Words { side, ear_line, start_ms, fixed, moving, lang: lang.clone(), dialect: None, speaker: None, translation: None };
+    let spoken = Words { side, ear_line, start_ms, until_ms: None, fixed, moving, lang: lang.clone(), dialect: None, speaker: None, translation: None };
     let end = End {
         side,
         ear_line,

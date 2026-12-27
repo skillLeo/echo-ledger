@@ -59,6 +59,19 @@ pub(crate) fn is_near(size: f64, number: f64) -> bool {
     (size / 10.0..=size * 10.0).contains(&number)
 }
 
+/// People leave the thousands away: "seventeen" for 17,000, «تسعة وعشرين ونص» for 29,500, and in rupees the lakhs.
+const LEFT_AWAY: [f64; 2] = [1_000.0, 100_000.0];
+
+/// What a bare number stands for beside a price of this size, when it is far too small itself: between half and double of the price.
+pub(crate) fn as_a_short_one(size: f64, number: f64) -> Option<f64> {
+    LEFT_AWAY.iter().map(|by| number * by).find(|whole| !is_near(size, number) && (size / 2.0..=size * 2.0).contains(whole))
+}
+
+/// "Seventeen" and 17,000.
+pub(crate) fn is_short_for(number: Option<&Value>, whole: &Worth) -> bool {
+    number.and_then(Value::as_f64).zip(self::number(whole)).is_some_and(|(number, whole)| LEFT_AWAY.iter().any(|by| tidy(number * by) == whole))
+}
+
 /// Both are of one kind and of one money, and still too far apart to be about the same thing. Zero is meant as it is said.
 pub(crate) fn is_out_of_reach(known: &Known, deal: &Worth, said: &Worth) -> bool {
     deal.kind == said.kind && number(said) != Some(0.0) && sizes(known, deal, said).is_some_and(|(deal, said)| !is_near(deal, said))
@@ -74,8 +87,10 @@ pub(crate) fn compare(known: &Known, limit: &Worth, said: &Worth) -> Option<Orde
     match limit.kind.as_str() {
         "amount" | "percent" | "number" | "duration" => {
             let (a, b) = sizes(known, limit, said)?;
-            // "So it's four thousand" for what costs five thousand a month: near enough to be about the same thing.
-            let is_same_time = limit.per == said.per || (said.per.is_none() && a.min(b) * 2.0 > a.max(b));
+            // "So it's four thousand" for what costs five thousand a month, "four visits a week" for the "3" of the file: near enough to
+            // be about the same thing. Money every month is another thing than money once.
+            let says_one_time = said.per.is_none() || (limit.per.is_none() && limit.kind == "number");
+            let is_same_time = limit.per == said.per || (says_one_time && a.min(b) * 2.0 > a.max(b));
             is_same_time.then(|| b.partial_cmp(&a)).flatten()
         }
         "date" | "month" if same(limit, said) => Some(Ordering::Equal),
@@ -127,7 +142,7 @@ pub(crate) fn sum(a: &Worth, b: &Worth) -> Option<Worth> {
 }
 
 /// 1000, not 1000.0
-fn plain(number: f64) -> Value {
+pub(crate) fn plain(number: f64) -> Value {
     let number = tidy(number);
     if number.fract() == 0.0 && number >= 0.0 { Value::from(number as u64) } else { Value::from(number) }
 }

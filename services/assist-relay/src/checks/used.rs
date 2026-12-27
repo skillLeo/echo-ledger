@@ -150,8 +150,8 @@ impl From<ProviderError> for WhyNot {
             ProviderError::RateLimited => WhyNot::Busy,
             ProviderError::Unavailable => WhyNot::Down,
             ProviderError::Timeout => WhyNot::Late,
-            // Also a 402: there is no money left behind the key.
-            ProviderError::Declined | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Protocol => WhyNot::Refused,
+            // Also a 402: there is no money left behind the key (Resting, where the answer was read).
+            ProviderError::Declined | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Protocol | ProviderError::Resting(_) => WhyNot::Refused,
         }
     }
 }

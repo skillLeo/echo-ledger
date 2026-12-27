@@ -15,7 +15,11 @@ export interface Entry {
   /** Who said yes to it: not always the other one, so a sentence about a yes needs this and never `by`. */
   yes_by?: Side;
   value?: CardValue;
+  /** The hour that was said with a day. */
+  time?: Extract<CardValue, { kind: "time" }>["value"];
   tax?: "plus" | "included";
+  /** False: a program read it, and nobody has looked at it yet. Missing for everything else. */
+  checked?: boolean;
   proof: Proof[];
 }
 export interface OpenEntry extends Entry {
@@ -24,6 +28,9 @@ export interface OpenEntry extends Entry {
   late?: boolean;
   times?: number;
 }
+
+/** Nobody has looked at it: it is shown with its mark, and never as a deal or as something that is due. */
+export const isUnchecked = ({ checked }: Pick<Entry, "checked">) => checked === false;
 
 export const COMMA: Record<WindowLang, string> = { en: ", ", ar: "، ", ur: "، " };
 
@@ -37,17 +44,31 @@ const QUOTED: Record<WindowLang, (text: string) => string> = { en: (text) => `�
 const filled = (key: WordKey, lang: WindowLang, fill: Record<string, string | undefined>) => (Object.values(fill).every(Boolean) ? word(key, lang, fill as Record<string, string>) : undefined);
 
 export function entriesIn(lang: WindowLang, name: string) {
-  const valueOf = ({ value, tax }: Entry) => {
+  /** The value without the hour, as Fix takes it. */
+  const exactOf = ({ value, tax }: Entry) => {
     const text = value && valueText(value, lang);
     return text && tax ? word(tax === "plus" ? "before.plusTax" : "before.withTax", lang, { value: text }) : text;
   };
-  const known = (entry: Entry, text: string | undefined): Known[] => (text ? [{ id: entry.id, text, from: (entry.proof[0] && proofText(entry.proof[0], lang)?.source) ?? "" }] : []);
+  const valueOf = (entry: Entry) => {
+    const text = exactOf(entry);
+    const hour = text && entry.time && valueText({ kind: "time", value: entry.time }, lang);
+    return hour ? `${text}${COMMA[lang]}${hour}` : text;
+  };
+  const known = (entry: Entry, text: string | undefined): Known[] => {
+    if (!text) return [];
+    const from = (entry.proof[0] && proofText(entry.proof[0], lang)?.source) ?? "";
+    const topic = entry.topic.names[lang];
+    const due = "due" in entry && typeof entry.due === "string" ? dayText(entry.due, lang) : undefined;
+    // Its topic stands above the question already.
+    const says = text.startsWith(`${topic}: `) ? text.slice(topic.length + 2) : text;
+    return [{ id: entry.id, text, from, ...(isUnchecked(entry) && { look: { id: entry.id, topic, text: says, exact: exactOf(entry) ?? due ?? "", from, unchecked: true } }) }];
+  };
   const open = (entry: OpenEntry): Known[] => {
     const topic = entry.topic.names[lang];
     if (entry.what === "promise") {
       const day = entry.due && dayText(entry.due, lang);
       const who = !entry.by ? word("before.promised", lang) : entry.by === "me" ? word("before.mePromised", lang) : word("before.theyPromised", lang, { name });
-      const says = [who, (entry.times ?? 0) > 1 && word("before.times", lang, { n: entry.times! }), day && word(entry.late ? "before.late" : "before.due", lang, { day })];
+      const says = [who, (entry.times ?? 0) > 1 && word("before.times", lang, { n: entry.times! }), day && word(entry.late && !isUnchecked(entry) ? "before.late" : "before.due", lang, { day })];
       return known(entry, `${topic}: ${says.filter(Boolean).join(COMMA[lang])}`);
     }
     const value = valueOf(entry);
@@ -66,7 +87,8 @@ export function entriesIn(lang: WindowLang, name: string) {
   const learned = (entry: Entry, waits: boolean): Learned[] => {
     // What has no value, such as a name, is said by the words it was said with.
     const text = entry.value ? valueOf(entry) : entry.proof[0] && proofText(entry.proof[0], lang)?.quote?.text;
-    return known(entry, text).map((one) => ({ ...one, topic: asked(entry, waits) }));
+    const exact = exactOf(entry);
+    return known(entry, text).map(({ id, text: says, from }) => ({ id, text: says, from, topic: asked(entry, waits), ...(exact && exact !== says && { exact }), ...(isUnchecked(entry) && { unchecked: true }) }));
   };
   return { valueOf, known, open, learned };
 }

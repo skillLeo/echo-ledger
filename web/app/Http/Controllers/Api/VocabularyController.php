@@ -104,14 +104,13 @@ final class VocabularyController extends Controller
         }
         if (isset($data['client_id'])) {
             $client = $this->client($request, $data['client_id']);
-            $rules = TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)]);
-            $client->update(['replacements' => $rules]);
-            // Madad: a corrected name is also heard right in the next call. While md_people is off nothing is added or said.
             /** @var Device $device */
             $device = $request->user();
-            $remembered = $this->names->isOn($device->user, (int) $client->workspace_id) ? ['remembered' => $this->names->put($client, $rule[0]['to'])] : [];
+            $isOn = $this->names->isOn($device->user, (int) $client->workspace_id);
+            // Madad: a corrected name is also heard right in the next call. While md_people is off nothing is added or said.
+            $said = $this->names->learn($client, $rule[0], $isOn);
 
-            return response()->json(['replacements' => $rules] + $remembered, 201);
+            return response()->json(['replacements' => TextReplacements::rules($client->refresh()->replacements)] + ($isOn ? ['remembered' => $said] : []), 201);
         }
         $this->assertServerVocabularyWriter($request);
         $rules = TextReplacements::rules([...$rule, ...$this->settings->globalReplacements()]);

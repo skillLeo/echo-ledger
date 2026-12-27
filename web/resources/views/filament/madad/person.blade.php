@@ -83,13 +83,17 @@
             @if ($at === 'facts' && $one['topics'] !== [])
                 <ul class="pp-rows pp-facts" aria-label="{{ $words->w('knows') }}">
                     @foreach ($one['topics'] as $row)
-                        <li class="pp-row pp-fact" wire:key="fact-{{ $row['id'] }}">
+                        <li class="pp-row pp-fact" wire:key="fact-{{ $row['id'] }}" @if ($row['look'] !== null) data-unchecked @endif>
                             <div class="pp-what">
                                 <p class="pp-quiet pp-said" lang="{{ $row['topic']['lang'] }}" dir="{{ $row['topic']['dir'] }}">{{ $row['topic']['text'] }}</p>
                                 <b class="pp-said" lang="{{ $row['value']['lang'] }}" dir="{{ $row['value']['dir'] }}">{{ $row['value']['text'] }}</b>
+                                @includeWhen($row['look'] !== null, 'filament.madad.not-checked', ['look' => $row['look']])
                                 @if ($row['before'] !== null)<p class="pp-quiet">{{ $row['before'] }}</p>@endif
                                 @foreach ($row['notes'] as $note)
-                                    <p class="pp-quiet pp-said" lang="{{ $note['lang'] }}" dir="{{ $note['dir'] }}">{{ $note['text'] }}</p>
+                                    <div @if ($note['look'] !== null) data-unchecked @endif>
+                                        <p class="pp-quiet pp-said" lang="{{ $note['lang'] }}" dir="{{ $note['dir'] }}">{{ $note['text'] }}</p>
+                                        @includeWhen($note['look'] !== null, 'filament.madad.not-checked', ['look' => $note['look']])
+                                    </div>
                                 @endforeach
                             </div>
                             <div class="pp-proof">

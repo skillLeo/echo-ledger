@@ -1636,7 +1636,7 @@ pub async fn run(
 ) -> VisionRun {
     let screen = &config.screen_help;
     let timeout = Duration::from_secs(screen.answer_timeout_secs);
-    let mut last = ProviderError::Unavailable;
+    let mut last: Option<ProviderError> = None;
     let mut abandoned = Vec::new();
     let input_estimate = context.tokens().saturating_add(image_tokens);
     for (attempt, model) in models.iter().enumerate() {
@@ -1689,7 +1689,7 @@ pub async fn run(
             }
             Err(error) => {
                 on_event(RunEvent::Failed(attempt, model, error));
-                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected) {
+                if !matches!(error, ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected | ProviderError::Resting(_)) {
                     // The input side the provider counted, with the words so far; an estimate when it counted nothing.
                     let spent = match usage {
                         Some(counted) => Usage { output_tokens: counted.output_tokens.max(estimate_tokens(&text)), ..counted },
@@ -1697,7 +1697,7 @@ pub async fn run(
                     };
                     abandoned.push((model.clone(), spec.provider, spent));
                 }
-                last = error;
+                last = Some(last.map_or(error, |before| before.then(error)));
                 // The picture itself was refused: the next model would get the same picture. Any other invalid request
                 // (a model the provider doesn't know, 404) moves on.
                 if error == ProviderError::ImageRejected {
@@ -1706,7 +1706,7 @@ pub async fn run(
             }
         }
     }
-    VisionRun { result: Err(last), abandoned, first_token: None, truncated: false }
+    VisionRun { result: Err(last.unwrap_or(ProviderError::Unavailable)), abandoned, first_token: None, truncated: false }
 }
 
 #[cfg(test)]

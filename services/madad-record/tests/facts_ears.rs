@@ -594,6 +594,11 @@ fn settle(lang: &str, one: &str, other: &str, unsure: &str) -> Settled {
     with_ear2(&job(one, lang, words(one, &unsure), &names), &ear2(other), &names)
 }
 
+/// "clear amount 250 «two-fifty» [...]" without the words it stands on.
+fn kinds_and_values(rows: &[String]) -> Vec<&str> {
+    rows.iter().map(|row| row.split(" «").next().unwrap()).collect()
+}
+
 fn short(settled: &Settled) -> Vec<String> {
     settled.facts.iter().map(|f| settled_row(f, &settled.shown.text)).collect()
 }
@@ -729,12 +734,12 @@ fn the_same_words_leave_nothing_open() {
 }
 
 #[test]
-fn a_late_ear_opens_a_doubt_on_a_clear_fact() {
+fn a_late_ear_opens_a_doubt_on_a_fact_of_one_ear() {
     let names = names();
     let line = "المبلغ ١٢٬٥٠٠ درهم اليوم";
     let mut job = job(line, "ar", words(line, &[]), &names);
     job.facts = alone(&HeardLine { words: &job.words, ..heard(line, "ar") }, job.facts);
-    assert_eq!(job.facts.iter().map(state).collect::<Vec<_>>(), ["clear", "clear"], "one ear was enough");
+    assert_eq!(job.facts.iter().map(state).collect::<Vec<_>>(), ["held", "held"], "one ear is not enough");
     let late = with_late_ear2(&job, &ear2("المبلغ ٢٬٥٠٠ درهم اليوم"), &names);
     assert_eq!(short(&late)[0], "checking amount 12500 dirham «١٢٬٥٠٠ درهم» [12500 dirham=12,500 درهم(1) | 2500 dirham=2,500 درهم(1)]");
     let agreed = with_late_ear2(&job, &ear2("المبلغ 12500 درهم اليوم"), &names);
@@ -751,14 +756,14 @@ fn a_missing_confidence_is_neither_sure_nor_unsure() {
         alone(&line, finished(&line, &names).1).iter().map(state).collect::<Vec<_>>().join(" ")
     };
     let sure = words(line, &[]);
-    assert_eq!(states(&sure), "clear clear");
+    assert_eq!(states(&sure), "held held");
     // one ear is not enough when it did not say how sure it was: of no word, of one word of the fact, or without any words
     let without = |of: &dyn Fn(usize) -> bool| -> Vec<HeardWord> {
         sure.iter().enumerate().map(|(k, w)| HeardWord { conf: w.conf.filter(|_| !of(k)), ..w.clone() }).collect()
     };
     assert_eq!(states(&without(&|_| true)), "held held");
-    assert_eq!(states(&without(&|k| k == 1)), "held clear");
-    assert_eq!(states(&without(&|k| k == 2)), "held clear");
+    assert_eq!(states(&without(&|k| k == 1)), "held held");
+    assert_eq!(states(&without(&|k| k == 2)), "held held");
     assert_eq!(states(&[]), "held held");
     // and it is no doubt: two ears that agree are enough, and no word is marked where the engine was silent
     for line in [line, "We meet in the big hall at 9:30", "ہم پندرہ ہزار روپے دیں گے"] {
@@ -834,8 +839,8 @@ fn where_ear_2_heard_no_word_nothing_is_clear() {
     let line = HeardLine { words: &heard, ..facts_help::heard(price, "en") };
     assert_eq!(
         alone(&line, finished(&line, &names).1).iter().map(state).collect::<Vec<_>>(),
-        ["clear"],
-        "without an answer one ear is enough"
+        ["held"],
+        "one ear is not enough, also when no other one answers"
     );
     for silent in ["", " ", "-", "…"] {
         let got = settled(price, "en", silent);
@@ -932,7 +937,7 @@ fn what_stands_behind_the_point_can_be_misheard_too() {
     }
     assert_eq!(states("ندفع 11.7 بالمئة الحين", "ar"), "held", "سبعة and تسعة");
     for alone in ["4.3%", "3.4%", "4 riyals"] {
-        assert_eq!(states(&format!("We can pay {alone} first."), "en"), "clear", "{alone}");
+        assert_eq!(states(&format!("We can pay {alone} first."), "en"), "held", "{alone}");
     }
 }
 
@@ -962,6 +967,222 @@ fn a_fact_of_the_finished_line_never_goes_away() {
     }
 }
 
+/// An engine calls a line in two languages by the one of most of its words. The English lists know no مو, so in a whole hour each
+/// "not" of such a line was lost, and the line looked sure.
+#[test]
+fn a_line_in_two_languages_is_read_with_the_words_of_both() {
+    let nots = |settled: &Settled| -> Vec<String> { short(settled).into_iter().filter(|row| row.split(' ').nth(1) == Some("not")).collect() };
+    for (line, other) in [
+        ("The breakfast مو included.", "The breakfast included."),
+        ("The breakfast included.", "The breakfast مو included."),
+        ("So we call مع Ahmed ووليد.", "So we call مع Ahmed مو وليد."),
+        ("The delivery نہیں included.", "The delivery is included."),
+    ] {
+        let settled = settle("en", line, other, "");
+        assert!(short(&settled).iter().any(|row| row.starts_with("checking") && row.contains("not")), "{line} / {other}: {:#?}", short(&settled));
+    }
+    for line in ["The breakfast مو included.", "The delivery نہیں included."] {
+        let both = settle("en", line, line, "");
+        assert!(matches!(&nots(&both)[..], [one] if one.starts_with("clear")), "{line}: {:#?}", short(&both));
+        assert_eq!(finished(&heard(line, "en"), &names()).1.iter().filter(|f| f.kind == "not").count(), 1, "{line}");
+    }
+    // One word of Arabic or Urdu, a name too, takes nothing from what the English lists know, and gives nothing else its value.
+    for (line, fact) in [
+        ("The price is two-fifty a month, يا محمد.", "clear number 250 "),
+        ("The price is one fifty, علی.", "clear number 150 "),
+        ("بھائی one thirty thousand dollars", "clear amount 130000 dollar "),
+        ("يعني we need it by the end of March.", "clear month 3 "),
+    ] {
+        let both = short(&settle("en", line, line, ""));
+        assert!(both.iter().any(|row| row.starts_with(fact)), "{line}: {both:#?}");
+        let plain: String = line.chars().filter(|c| c.is_ascii()).collect();
+        assert_eq!(kinds_and_values(&both), kinds_and_values(&short(&settle("en", plain.trim(), plain.trim(), ""))), "{line}");
+    }
+    let settled = settle("en", "محمد we donot agree", "محمد we do agree", "");
+    assert!(short(&settled).iter().any(|row| row.starts_with("checking")), "{:#?}", short(&settled));
+    // Digits and marks of Arabic alone are no Arabic words, and English words in it are read as before.
+    for (line, facts) in [("Pay ٥٠٠٠ riyals، please", 1), ("The minimum 54 كرسي before the 15th of February.", 2)] {
+        assert_eq!(finished(&heard(line, "en"), &names()).1.len(), facts, "{line}");
+    }
+}
+
+/// Every English line of the shared list, with a name in Arabic letters behind it and a word of Urdu before it: they do what an English
+/// word does there. (Not nothing at all: "at 5.30" is a time only at the end of a line.)
+#[test]
+fn a_word_of_arabic_or_urdu_changes_no_fact_of_an_english_line() {
+    let data: Value = serde_json::from_str(include_str!("../../madad-core/data/key_facts.json")).unwrap();
+    let rows = data["read"].as_array().unwrap().iter().filter(|row| row["lang"] == "en").map(|row| row["text"].as_str().unwrap());
+    let lines: Vec<&str> = rows.filter(|text| text.is_ascii()).collect();
+    assert!(lines.len() > 300, "{}", lines.len());
+    let facts = |line: &str| short(&settle("en", line, line, ""));
+    let mut changed = Vec::new();
+    for line in lines {
+        let behind = |word: &str| facts(&format!("{} {word}", line.trim_end_matches('.')));
+        let before = |word: &str| facts(&format!("{word} {line}"));
+        for (mixed, plain) in [(behind("محمد"), behind("friend")), (before("بھائی"), before("friend"))] {
+            if kinds_and_values(&mixed) != kinds_and_values(&plain) {
+                changed.push(format!("{line}: {:?} and not {:?}", kinds_and_values(&mixed), kinds_and_values(&plain)));
+            }
+        }
+    }
+    assert!(changed.is_empty(), "{}:\n{}", changed.len(), changed.join("\n"));
+}
+
+/// The shared rules leave a "not" alone where the other ear wrote a word that may hold one. It was grey then, though the two ears had
+/// written two things.
+#[test]
+fn a_not_that_only_one_ear_has_is_always_a_doubt() {
+    // How many "not" of the line both ears have.
+    for (line, other, both_have) in [
+        ("الورشة مب فاتحة اليوم.", "الورشة مبفاتحة اليوم.", 0),
+        ("ميوسف، خالد يدفع اليوم.", "موسى فخالد يدفع اليوم.", 0),
+        ("السعر ما ينفع اليوم.", "السعر ينفع اليوم.", 0),
+        // Another "not", that both ears have, says nothing about this one.
+        ("السعر مو ثابت.", "السعر موثابت.", 0),
+        ("ما عندنا مشكلة. السعر مو ثابت.", "ما عندنا مشكلة. السعر موثابت.", 1),
+        ("السعر مو ثابت. ما عندنا مشكلة.", "السعر موثابت. ما عندنا مشكلة.", 1),
+        ("ما نوافق على السعر ولا ندفع مقدم.", "ما نوافق على السعر وندفع مقدم.", 1),
+    ] {
+        for (one, two) in [(line, other), (other, line)] {
+            let names = names();
+            let job = job(one, "ar", words(one, &[]), &names);
+            for settled in [with_ear2(&job, &ear2(two), &names), with_late_ear2(&job, &ear2(two), &names)] {
+                let nots = settled.facts.iter().filter(|f| f.kind == "not" || f.readings.iter().any(|r| r.kind.as_deref() == Some("not")));
+                let (shared, alone): (Vec<&Fact>, Vec<&Fact>) = nots.partition(|f| f.readings.iter().any(|r| r.ears == 2));
+                assert_eq!(shared.len(), both_have, "{one} / {two}: {:?}", short(&settled));
+                assert!(!alone.is_empty() && alone.iter().all(|f| state(f) == "checking"), "{one} / {two}: {:?}", short(&settled));
+            }
+        }
+    }
+    // "It is" and "it's" are the same words.
+    for (one, two) in [
+        ("It is not included.", "It's not included."),
+        ("The price is fixed and we are not late.", "The price is fixed and we're not late."),
+        ("I am not sure.", "I'm not sure."),
+        ("We will not pay, and it is not included, and it is free.", "We'll not pay, and it's not included, and it is free."),
+    ] {
+        for (one, two) in [(one, two), (two, one)] {
+            let rows = short(&settle("en", one, two, ""));
+            let nots: Vec<&String> = rows.iter().filter(|row| row.contains("not")).collect();
+            assert!(!nots.is_empty() && nots.iter().all(|row| row.starts_with("clear")), "{one} / {two}: {rows:?}");
+        }
+    }
+    // And a comma parts them.
+    for (one, two) in [
+        ("It is not included.", "It's included."),
+        ("It is not included.", "He's not included, it is."),
+        ("Yes it is, not on Friday.", "Yes it's not, on Friday."),
+        ("We are, not late.", "We're not late."),
+    ] {
+        for (one, two) in [(one, two), (two, one)] {
+            let rows = short(&settle("en", one, two, ""));
+            assert!(rows.iter().any(|row| row.starts_with("checking")), "{one} / {two}: {rows:?}");
+        }
+    }
+    // Two different "not" of one line: each ear has one of them, and they are not one that both have heard. One is an Arabic or Urdu word in a
+    // line that is read as English, or a word that may hold one.
+    for (lang, one, two) in [
+        ("en", "The breakfast مو included and we agree.", "The breakfast included and we do not agree."),
+        ("en", "We do agree. The breakfast مو included.", "We do not agree. The breakfast included."),
+        ("en", "The breakfast نہیں included and we agree.", "The breakfast included and we do not agree."),
+        ("en", "We do agree. The breakfast نہیں included.", "We do not agree. The breakfast included."),
+        ("en", "The breakfast مو included and lunch included.", "The breakfast included and lunch مو included."),
+        ("ar", "السعر موثابت والعقد جاهز.", "السعر ثابت والعقد مو جاهز."),
+        ("ar", "العقد جاهز والسعر موثابت.", "العقد مو جاهز والسعر ثابت."),
+        ("en", "The breakfast مو included, lunch is free.", "The breakfast included, مو lunch is free."),
+        ("en", "مو included.", "included مو."),
+        ("en", "We do not agree but we pay.", "We do agree but we do not pay."),
+        ("en", "No, not on Friday.", "No, on Friday."),
+        // The "not" in "can't" stands behind "can", and the one in ماندفع before ندفع.
+        ("en", "We can, not today.", "We can't, today."),
+        ("en", "Yes we will, not on Friday.", "Yes we won't, on Friday."),
+        ("ar", "اليوم ندفع ما نستلم.", "اليوم ماندفع نستلم."),
+        ("ar", "ندفع، ما نرسل.", "ماندفع، نرسل."),
+        // Both parts of the line are said with the same words.
+        ("en", "Lunch is not included. Dinner is included.", "Lunch is included. Dinner is not included."),
+        ("en", "Khalid said it is not ready. Omar said it is ready.", "Khalid said it is ready. Omar said it is not ready."),
+        ("ar", "أحمد قال ما يدفع وخالد قال يدفع.", "أحمد قال يدفع وخالد قال ما يدفع."),
+        ("ur", "کھانا شامل نہیں ہے، ہوٹل شامل ہے۔", "کھانا شامل ہے، ہوٹل شامل نہیں ہے۔"),
+        // ولا is "and not" and "or", and only who hears it knows which.
+        ("ar", "نوافق على السعر ولا ندفع مقدم.", "نوافق على السعر وندفع مقدم."),
+        ("ar", "نوافق وندفع ولا نرسل.", "نوافق ولا ندفع ونرسل."),
+        ("en", "We do not agree.", "We agree, do not pay."),
+        ("en", "We don't agree but we pay.", "We agree but we do not pay."),
+        ("ur", "شامل نہیں ہے۔ طے ہے۔", "شامل ہے۔ طے نہیں ہے۔"),
+        ("ur", "قیمت شامل نہیں ہے اور رقم طے ہے۔", "qeemat shamil hai aur raqam tay nahi hai."),
+        ("ur", "قیمت شامل ہے اور رقم طے نہیں ہے۔", "qeemat shamil nahi hai aur raqam tay hai."),
+        ("ar", "ما نوافق ولا ندفع.", "نوافق ما ندفع."),
+        // These Urdu words have no letter that Arabic has not.
+        ("en", "Please مت send it, بھائی.", "Please send it, بھائی."),
+        ("en", "بھائی we pay بنا tax.", "بھائی we pay tax."),
+    ] {
+        for (one, two) in [(one, two), (two, one)] {
+            let names = names();
+            let job = job(one, lang, words(one, &[]), &names);
+            for settled in [with_ear2(&job, &ear2(two), &names), with_late_ear2(&job, &ear2(two), &names)] {
+                let nots: Vec<&Fact> = settled.facts.iter().filter(|f| f.kind == "not" || f.readings.iter().any(|r| r.kind.as_deref() == Some("not"))).collect();
+                // "Today" and "not today": both ears have the day, and one of them a "not" there.
+                let is_alone = |f: &Fact| f.readings.iter().all(|r| r.ears < 2 || (f.kind != "not" && r.kind.as_deref() != Some("not")));
+                assert!(!nots.is_empty() && nots.iter().all(|f| state(f) == "checking" && is_alone(f)), "{one} / {two}: {:?}", short(&settled));
+            }
+        }
+    }
+    // The same word at the same place in both ears is one that both have heard.
+    for line in ["The breakfast مو included and we do not agree.", "We agree, but the breakfast نہیں included."] {
+        let same = settle("en", line, line, "");
+        assert!(same.facts.iter().all(|f| state(f) == "clear"), "{line}: {:?}", short(&same));
+    }
+    // Said twice by one ear and once by the other: nothing is lost. And one word in both ears, where only a comma tells what it means.
+    for (lang, one, two) in [
+        ("ar", "لا ما نقدر اليوم.", "ما نقدر اليوم."),
+        ("ar", "كود الباب 03791، ولا تعطيه أحد.", "كود الباب 03791 ولا تعطيه أحد"),
+        ("ar", "آخر كلام 9000 ريال، ولا فلس أقل.", "آخر كلام 9000 ريال ولا فلس أقل"),
+    ] {
+        let twice = settle(lang, one, two, "");
+        assert!(twice.facts.iter().all(|f| state(f) != "checking"), "{one}: {:#?}", short(&twice));
+    }
+    // An answer is stricter: a "no" that a comma makes in one ear only stays a question, though both ears wrote the word.
+    let (one, two) = ("The reference is 04872, no, wait, 03450.", "The reference is 04872, no wait, 03450.");
+    for (one, two) in [(one, two), (two, one)] {
+        let settled = settle("en", one, two, "");
+        let answers: Vec<&str> = settled.facts.iter().filter(|f| f.readings.iter().any(|r| r.kind.as_deref() == Some("yesno")) || f.kind == "yesno").map(state).collect();
+        assert_eq!(answers, ["checking"], "{one} / {two}: {:#?}", short(&settled));
+    }
+}
+
+/// Two parts of a line, and in each of them one ear or the other has a "not" of any kind, or none: where only one of them has it, the line
+/// is never sure, whatever stands in the other part.
+#[test]
+fn a_not_in_one_part_of_a_line_never_answers_for_one_in_the_other_part() {
+    let mut wrong = Vec::new();
+    for (lang, parts, nots) in [
+        ("en", ["The breakfast {}included", "the lunch {}included."], &["", "not ", "مو ", "نہیں ", "ما "][..]),
+        ("en", ["We do {}agree", "it is {}fixed."], &["", "not ", "مو ", "نہیں "]),
+        ("ar", ["السعر {}ثابت", "العقد {}جاهز."], &["", "مو ", "مو", "مب ", "ليس "]),
+        ("ur", ["قیمت {}شامل ہے", "رقم {}طے ہے۔"], &["", "نہیں ", "نہ "]),
+        ("ur", ["قیمت شامل {}ہے", "رقم طے {}ہے۔"], &["", "نہیں ", "نہ "]),
+        ("en", ["We {}agree", "we {}pay."], &["", "do not ", "don't ", "will not ", "cannot "]),
+        ("en", ["It is {}fixed", "it is {}paid."], &["", "not ", "never "]),
+    ] {
+        let (names, and) = (names(), if lang == "en" { " and " } else { " و " });
+        let all: Vec<[&str; 2]> = nots.iter().flat_map(|a| nots.iter().map(|b| [*a, *b])).collect();
+        let line = |with: &[&str; 2]| [0, 1].map(|n| parts[n].replace("{}", with[n])).join(and);
+        for (one, two) in all.iter().flat_map(|one| all.iter().map(move |two| (one, two))) {
+            let is_same = (0..2).all(|n| one[n].is_empty() == two[n].is_empty());
+            let (first, second) = (line(one), line(two));
+            let job = job(&first, lang, words(&first, &[]), &names);
+            for (when, settled) in [("in time", with_ear2(&job, &ear2(&second), &names)), ("late", with_late_ear2(&job, &ear2(&second), &names))] {
+                let is_sure = settled.facts.iter().all(|f| state(f) == "clear");
+                // The very same words are sure. Two other words for the same may be a doubt.
+                if (!is_same && is_sure) || (one == two && !is_sure) {
+                    wrong.push(format!("{lang}, {when}: {first} / {second}: {:?}", short(&settled)));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of them: {:#?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
 #[test]
 fn a_name_that_is_not_sure_belongs_to_nobody() {
     let two = |a: &str, b: &str| {
@@ -976,4 +1197,28 @@ fn a_name_that_is_not_sure_belongs_to_nobody() {
     assert_eq!(name("Mohamed Ali will pay it", &two("Mohammed Ali", "Muhammad Ali")), (None, None));
     // only near: what was heard, and no person
     assert_eq!(name("Khalid Al Mansour will pay it", &two("Khalid Al Mansoori", "Sara")), (Some("Khalid Al Mansour".into()), None));
+}
+
+/// Ear 1 wrote the "not" and the name behind it as one word, and the names came only after the line had ended, so it had only its
+/// "not". Two facts with one id: nobody could reach the second one again, and it stayed "checking" until the call was over.
+#[test]
+fn two_facts_of_one_word_do_not_share_an_id() {
+    let one = |id: &str, forms: [&str; 2]| NameIn { id: id.into(), kind: None, forms: forms.map(String::from).to_vec() };
+    let names = NameList::new(&[one("david", ["David", "ديفيد"]), one("omar", ["Omar", "عمر"])]);
+    let first = "سوي كول مع عمر موديفيد.";
+    let job = job(first, "ar", words(first, &[]), &NameList::new(&[]));
+    assert_eq!(job.facts.iter().map(|f| f.kind.as_str()).collect::<Vec<_>>(), ["not"], "the line as it ended");
+    let mut both = 0;
+    for second in ["سوي كول مع عمر مديفيد.", "سوي كول مع عمر مو ديفيد.", "سوي كول مع عمر موديفيد.", "سوي كول مع عمر.", "سوي كول مع عمر مو سارة."] {
+        for settled in [with_ear2(&job, &ear2(second), &names), with_late_ear2(&job, &ear2(second), &names)] {
+            let ids: Vec<&str> = settled.facts.iter().map(|f| f.id.as_str()).filter(|id| !id.is_empty()).collect();
+            for old in &job.facts {
+                assert_eq!(ids.iter().filter(|id| **id == old.id).count(), 1, "{second}: {} of {ids:?}", old.id);
+                let now = settled.facts.iter().find(|f| f.id == old.id).unwrap();
+                assert_eq!(now.kind, old.kind, "{second}: {} is still what it was", old.id);
+            }
+            both += usize::from(["not", "name"].iter().all(|kind| settled.facts.iter().any(|f| f.kind == *kind && at(&settled.shown.text, f.in_shown) != "عمر")));
+        }
+    }
+    assert!(both > 0, "no line had both facts in one word, so this proves nothing");
 }

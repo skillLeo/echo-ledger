@@ -599,6 +599,7 @@ mod tests {
             english_inside: false,
             names: Vec::new(),
             not_family: None,
+            spare: false,
             money: Money::of(50),
         };
         let job = job("I agree.", "en");

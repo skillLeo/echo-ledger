@@ -15,6 +15,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistRoutes;
 use App\Services\CredentialVault;
+use App\Services\Usage\AiRest;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -295,6 +296,19 @@ final class InternalAssistController extends Controller
         });
 
         return response()->json(['stored' => $stored]);
+    }
+
+    /**
+     * POST /api/internal/assist/refused (PROTOCOL.md 9) `{kind}`: the AI company answered the relay that our account gets
+     * no answers for now (`no_credit`, or `limit`). Nobody asks here either for the pause, and the admin console says it
+     * (AiRest). The relay sends it once for each of its own pauses.
+     */
+    public function refused(Request $request): JsonResponse
+    {
+        $data = $request->validate(['kind' => ['required', Rule::in(AiRest::KINDS)]]);
+        AiRest::refused((string) $data['kind']);
+
+        return response()->json(['stored' => true]);
     }
 
     /** Stores [$value] as the session's [$field] (facts or summary) written at [$at], unless what is stored is newer. */

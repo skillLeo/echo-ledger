@@ -12,6 +12,7 @@ use App\Models\Device;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Madad\RememberedNames;
 use App\Services\TextReplacements;
 use App\Services\TranscriptEditor;
 use Illuminate\Http\JsonResponse;
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\Log;
 /** docs/API.md "Editing transcripts" (since v1.1): edits, find and replace, restore, revisions and speaker names. */
 final class TranscriptEditController extends Controller
 {
-    public function __construct(private readonly TranscriptEditor $editor) {}
+    public function __construct(private readonly TranscriptEditor $editor, private readonly RememberedNames $names) {}
 
     /** PATCH /api/transcripts/{id}: new text for some segments (timings stay). */
     public function update(Request $request, string $id): JsonResponse
@@ -44,10 +45,13 @@ final class TranscriptEditController extends Controller
         $saved = $this->editor->edit($transcript, $edits, $this->author($request));
         // Since v1.4: for a client's recording, the words changed are offered as rules for that client.
         $client = $saved->captureSession->client;
-        $learn = $client === null ? [] : array_map(
-            fn (array $rule): array => $rule + ['client_id' => $client->id, 'client_name' => $client->name],
-            TranscriptEditor::learnable($before, $edits, TextReplacements::rules($client->replacements)),
-        );
+        $learn = $client === null ? [] : TranscriptEditor::learnable($before, $edits, TextReplacements::rules($client->replacements));
+        /** @var Device $device */
+        $device = $request->user();
+        if ($client !== null && $this->names->isOn($device->user, (int) $client->workspace_id)) {
+            $learn = $this->names->offered($client, $learn);
+        }
+        $learn = array_map(fn (array $rule): array => $rule + ['client_id' => $client?->id, 'client_name' => $client?->name], $learn);
 
         // The transcript stays flat at the top level (as before v1.4), with `learn` beside its fields.
         return response()->json([...(new TranscriptResource($saved))->resolve($request), 'learn' => $learn]);

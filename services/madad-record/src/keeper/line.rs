@@ -63,7 +63,9 @@ pub fn is_said(fact: &Fact) -> bool {
 
 /// The fact with the value of one of its readings.
 fn as_reading(fact: &Fact, reading: &Reading) -> Fact {
-    Fact { kind: reading.kind.clone().unwrap_or_else(|| fact.kind.clone()), value: reading.value.clone(), unit: reading.unit.clone(), ..fact.clone() }
+    // The person is the one of the fact's own value: another name is another person, or nobody knows whose it is.
+    let name_id = fact.name_id.clone().filter(|_| reading.value == fact.value);
+    Fact { kind: reading.kind.clone().unwrap_or_else(|| fact.kind.clone()), value: reading.value.clone(), unit: reading.unit.clone(), name_id, ..fact.clone() }
 }
 
 fn is_same_reading(fact: &Fact, a: &Reading, b: &Reading) -> bool {
@@ -154,7 +156,12 @@ fn add_readings(fact: &Fact, old: &[Reading], news: &[Reading]) -> Vec<Reading> 
 /// one of its readings and no reading of `old` is lost. `None`: nothing can be done with it.
 pub fn mend(mut fact: Fact, old: Option<&Fact>, line: &Line, shown: &str, lang: &str) -> Option<Fact> {
     let heard = line.heard.as_ref().map_or("", |heard| heard.text.as_str());
-    fact.in_heard = old.and_then(|old| old.in_heard).or(fact.in_heard);
+    // Where its place takes the words beside it on the screen, it takes them in what was heard too: the places behind it count from there.
+    let grew = |before: Place, now: Place| now[0] <= before[0] && before[1] <= now[1] && old.is_some_and(|old| old.in_shown != fact.in_shown);
+    fact.in_heard = match (old.and_then(|old| old.in_heard), fact.in_heard) {
+        (Some(before), Some(now)) if grew(before, now) => Some(now),
+        (before, now) => before.or(now),
+    };
     if !KINDS.contains(&fact.kind.as_str()) || !fits(shown, fact.in_shown) || !fits(heard, fact.in_heard?) {
         return None;
     }

@@ -8,6 +8,10 @@ use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
 use App\Services\Madad\Agreed\PageDay;
 use App\Services\Madad\Agreed\PageLook;
+use App\Services\Madad\Signing\Between;
+use App\Services\Madad\Signing\Handwriting;
+use App\Services\Madad\Signing\Signature;
+use App\Services\Madad\Signing\Signatures;
 use App\Support\ServerNames;
 use Closure;
 use DateTimeImmutable;
@@ -21,6 +25,9 @@ use Throwable;
  * order and in every language of the page, and under them who sent it, who said yes and when, and how to check the file.
  *
  * Of a page that is not agreed it says only that: what one of several people answered is shown to nobody else.
+ *
+ * An agreement that both signed has both signatures under its lines, and a longer proof: how each of them was known, from which
+ * internet address, and the fingerprint of the text. Those stand in the PDF alone, never in the Word file.
  *
  * @phpstan-type Row array{who: string, about: string, says: string, small: list<string>}
  * @phpstan-type Group array{group: string, title: array<string, string>, lines: list<array<string, Row>>}
@@ -40,6 +47,9 @@ final readonly class PaperText
      * @param  array<string, string>  $wordNote
      * @param  string  $code  the short form of the page's fingerprint
      * @param  int  $at  when the last press was made that the file knows of
+     * @param  array<string, string>  $between  who an agreement is between, in each language; empty for a summary
+     * @param  list<array{name: string, at: string, hand: Handwriting}>  $hands  the signatures of an agreement that is signed
+     * @param  list<array{0: string, 1: string}>  $proofInPdf
      */
     private function __construct(
         public array $languages,
@@ -56,13 +66,16 @@ final readonly class PaperText
         public array $wordNote,
         public string $code,
         public int $at,
+        public array $between,
+        public array $hands,
+        public array $proofInPdf,
     ) {}
 
     /** @param  string  $zone  of the page's owner, for a page that names none */
     public static function of(Page $page, string $zone): self
     {
         $body = $page->body();
-        $isAgreed = $page->state()->isAgreed();
+        $isAgreed = self::isAgreed($page);
         $languages = self::languages($page);
         // Its owner reads it here, so a question names the person it is for.
         $looks = array_combine($languages, array_map(static fn (string $lang): PageLook => new PageLook($page, $page->owner, $lang), $languages));
@@ -70,6 +83,10 @@ final readonly class PaperText
         $events = $page->events();
         $first = $languages[0];
         $code = self::code($page->fingerprint());
+        [$between, $groups] = self::between(self::groups($looks));
+        $signatures = $isAgreed ? Signatures::of($page) : [];
+        $from = Signatures::sourceVersion($signatures);
+        $proof = $isAgreed ? self::proof($page, $zone, $first, $code) : self::notYet($page, $zone, $first);
 
         return new self(
             $languages,
@@ -78,15 +95,36 @@ final readonly class PaperText
             $in(static fn (string $lang): string => self::kind($page, $isAgreed, $lang).' · '.str_replace(':version', (string) $page->version(), self::shared($lang)['version'])),
             $in(static fn (string $lang): string => $looks[$lang]->title()),
             $in(static fn (string $lang): string => str_replace(':when', self::call($body['call'] ?? [], $lang), self::shared($lang)['when'])),
-            self::groups($looks),
-            $in(static fn (string $lang): string => self::words($lang)[$isAgreed ? 'proof' : 'not_yet']),
-            $isAgreed ? self::proof($page, $zone, $first, $code) : self::notYet($page, $zone, $first),
-            self::foot($page, $languages, $isAgreed),
+            $groups,
+            $in(static fn (string $lang): string => self::words($lang)[$isAgreed ? 'proof' : self::missing($page)]),
+            $proof,
+            self::foot($page, $languages, $isAgreed, $from),
             self::words($first)['page'],
-            $in(static fn (string $lang): string => self::words($lang)['word_note']),
+            $in(static fn (string $lang): string => self::words($lang)[$page->kind === Kind::Confirm ? 'word_note' : 'word_note_sign']),
             $code,
             $events === [] ? 0 : $events[count($events) - 1]['at'],
+            $between,
+            array_values(array_map(static fn (Signature $one): array => ['name' => $one->name, 'at' => self::stamp($one->at, self::zoneOf($one, $page, $zone), $first), 'hand' => $one->hand], $signatures)),
+            $signatures === [] ? $proof : self::proofOfSignatures($page, $zone, $first, $signatures, $from, $proof),
         );
+    }
+
+    /** Whether a file of [$page] may say so: everybody said yes or signed, and no signature was changed or is gone. */
+    public static function isAgreed(Page $page): bool
+    {
+        return $page->state()->isAgreed() && Signatures::areWhole($page);
+    }
+
+    /** "agreed-page-v2-7F3K-Q9TA.pdf": which one it is, and nothing of what stands in it. */
+    public static function fileName(Page $page, string $ending): string
+    {
+        $isAgreed = self::isAgreed($page);
+        $name = match ($page->kind) {
+            Kind::Confirm => $isAgreed ? 'agreed-page' : 'page',
+            Kind::Agreement => $isAgreed ? 'signed-agreement' : 'agreement',
+        };
+
+        return "{$name}-v{$page->version()}-".self::code($page->fingerprint()).'.'.$ending;
     }
 
     /** "7F3K-Q9TA": the first 40 bits of a fingerprint, in letters nobody mixes up on paper. */
@@ -142,7 +180,7 @@ final readonly class PaperText
      */
     private static function groups(array $looks): array
     {
-        $all = array_map(static fn (PageLook $look): array => $look->groups(), $looks);
+        $all = array_map(static fn (PageLook $look): array => Between::first($look->groups()), $looks);
         $groups = [];
         foreach ($all[array_key_first($all)] as $n => $group) {
             $lines = [];
@@ -153,6 +191,19 @@ final readonly class PaperText
         }
 
         return $groups;
+    }
+
+    /**
+     * The line that says who an agreement is between stands under its title, and not among the others.
+     *
+     * @param  list<Group>  $groups
+     * @return array{0: array<string, string>, 1: list<Group>}
+     */
+    private static function between(array $groups): array
+    {
+        $isFirst = ($groups[0]['group'] ?? null) === Between::GROUP;
+
+        return $isFirst ? [array_map(static fn (array $row): string => $row['says'], $groups[0]['lines'][0]), array_slice($groups, 1)] : [[], $groups];
     }
 
     /**
@@ -184,10 +235,41 @@ final readonly class PaperText
         return [...$proof, [self::words($lang)['check_it'], self::apart(self::checkAddress(), $lang).' · '.str_replace(':code', self::apart($code, $lang), self::words($lang)['code'])]];
     }
 
+    /**
+     * The proof under two signatures: what the agreement was made from, how each of them was known and from which internet address,
+     * when it was sent, and the whole fingerprint of the text that they signed. When each signed stands under their signature.
+     *
+     * @param  array<string, Signature>  $signatures
+     * @param  list<array{0: string, 1: string}>  $proof  that of the Word file: its last line says how to check the file
+     * @return list<array{0: string, 1: string}>
+     */
+    private static function proofOfSignatures(Page $page, string $zone, string $lang, array $signatures, ?int $from, array $proof): array
+    {
+        $words = self::words($lang);
+        $rows = $from === null ? [] : [[$words['made_from'], str_replace(':version', (string) $from, $words['made_from_text'])]];
+        foreach ($signatures as $one) {
+            $how = $one->how === 'code' ? str_replace(':address', self::apart((string) $one->to, $lang), $words['how_code']) : $words['how_in'];
+            $rows[] = [$one->name, $how.($one->ip === null ? '' : ' · '.str_replace(':net', self::apart($one->ip, $lang), $words['net']))];
+        }
+
+        return [...$rows, self::sent($page, $zone, $lang), [$words['print'], self::apart($page->fingerprint(), $lang)], [$words['sealed'], $words['sealed_text']], $proof[count($proof) - 1]];
+    }
+
+    private static function zoneOf(Signature $signature, Page $page, string $zone): DateTimeZone
+    {
+        return self::zones($page, $zone)[$signature->person === $page->owner ? 0 : 1];
+    }
+
     /** @return list<array{0: string, 1: string}> */
     private static function notYet(Page $page, string $zone, string $lang): array
     {
-        return [self::sent($page, $zone, $lang), ['', self::words($lang)['not_yet_text']]];
+        return [self::sent($page, $zone, $lang), ['', self::words($lang)[self::missing($page).'_text']]];
+    }
+
+    /** What a page has not that is not agreed: a yes, a signature, or one that can be read. */
+    private static function missing(Page $page): string
+    {
+        return $page->kind === Kind::Confirm ? 'not_yet' : (Signatures::areWhole($page) ? 'not_signed' : 'not_whole');
     }
 
     /** @return array{0: string, 1: string} */
@@ -221,10 +303,10 @@ final readonly class PaperText
     }
 
     /** @param  non-empty-list<string>  $languages */
-    private static function foot(Page $page, array $languages, bool $isAgreed): string
+    private static function foot(Page $page, array $languages, bool $isAgreed, ?int $from): string
     {
         $words = self::words($languages[0]);
-        $foot = $words[$isAgreed ? (count($page->others) === 1 ? 'by_both' : 'by_all') : 'by_none'];
+        $foot = $from !== null ? str_replace(':version', (string) $from, $words['by_signed']) : $words[$isAgreed ? (count($page->others) === 1 ? 'by_both' : 'by_all') : 'by_none'];
         if (count($languages) !== 2 || ! self::saysAllIn($page->body(), $languages)) {
             return $foot;
         }

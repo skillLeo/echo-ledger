@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use stage::{
-    AGAIN, App, CALL, EAR2, RECORD, Relay, fails, relay, relay_with, relay_without_keys, says,
+    AGAIN, App, CALL, EAR2, RECORD, Relay, claims, fails, relay, relay_with, relay_without_keys, says,
     voice,
 };
 
@@ -540,6 +540,29 @@ async fn an_engine_that_starts_at_the_pause_has_the_answer_when_the_line_is_fini
     }
 }
 
+/// An early start is the first thing that ends: the line is heard all the same, when it is finished.
+#[tokio::test(start_paused = true)]
+async fn nothing_starts_early_when_little_is_left_of_what_one_call_may_have_heard_again() {
+    for (most, after) in [(100, 1_000), (22, 1_400)] {
+        let relay = relay_with(|config| config.calls.clip_secs_per_call = most);
+        let mut app = after_a_line(&relay).await;
+        relay.stage.does("mai-2.5", says(600, FIFTEEN));
+        // With this one 18 seconds are used.
+        app.says(16_000, FIFTEEN, "en").await;
+        app.is_quiet(2_000).await;
+        app.seen.clear();
+        relay.stage.asked();
+        app.says(2_000, FIFTEEN, "en").await;
+        app.is_quiet(2_000).await;
+        let states = app.states();
+        assert_eq!(states.last().unwrap().1, "clear", "{most}");
+        assert!(
+            (after - 200..=after).contains(&states.last().unwrap().0),
+            "{most}: {states:?}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn who_goes_on_is_heard_again_as_a_whole_and_the_early_words_count_for_nothing() {
     let relay = relay();
@@ -650,4 +673,131 @@ async fn a_new_record_starts_early_in_its_own_language_and_from_its_own_beginnin
     let asked = relay.stage.asked();
     assert_eq!(asked.len(), 1, "it starts before the line is over");
     assert_eq!(asked[0].language, "ar");
+}
+
+// ---- Every line of our user ----
+
+const ALL_OF_ME: &[&str] = &["ear2", "ear2_me"];
+
+/// An app asks for a line that its ticket does not allow any more, after a lost connection for example. The relay looks at the ticket and not at
+/// the app: no engine gets the sound, and the app hears it, so that nothing waits.
+#[tokio::test(start_paused = true)]
+async fn a_line_of_our_user_in_which_nothing_can_hurt_needs_its_own_right() {
+    // Without and with a number.
+    for (lang, plain, number) in [
+        ("en", "That sounds good to me.", FIFTEEN),
+        ("ar", "هذا يناسبني تماما.", "ندفع 15 بالمئة أولا."),
+        ("ur", "یہ مجھے ٹھیک لگتا ہے۔", "ہم پہلے 15 فیصد دیں گے۔"),
+        ("ar", "الـ design يناسبني.", "الـ design يكلف 15 بالمئة."),
+    ] {
+        for (rights, side, line, unsure, is_heard) in [
+            (EAR2, Side::Me, plain, "", false),
+            (ALL_OF_ME, Side::Me, plain, "", true),
+            // As ever: what can hurt, and the other side.
+            (EAR2, Side::Me, plain, plain.split(' ').next().unwrap(), true),
+            (EAR2, Side::Me, number, "", true),
+            (EAR2, Side::Them, plain, "", true),
+        ] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(600, line));
+            let mut app = App::new(&relay, rights).await;
+            app.line_of(side, line, lang, unsure).await;
+            app.pass(10_000).await;
+            let wanted: &[&str] = if is_heard { &["mai-2.5"] } else { &[] };
+            assert_eq!(relay.stage.who(), wanted, "{rights:?} {side:?} {line} {unsure}");
+            // The app is told, and does not find out by waiting.
+            let told: &[&str] = if is_heard { &[] } else { &["no_ear"] };
+            assert_eq!(app.no_clip, told, "{rights:?} {side:?} {line} {unsure}");
+            let shown = app.now_shown();
+            assert_eq!(shown["ears"], if is_heard { 2 } else { 1 }, "{rights:?} {side:?} {line} {unsure}: {shown}");
+            assert_eq!(shown["shown"]["text"], line);
+        }
+    }
+}
+
+/// The first company is slow with such a line, and the next one gets it after a while. When the right goes before that, nobody gets it any
+/// more, and the app is told at once.
+#[tokio::test(start_paused = true)]
+async fn no_other_company_gets_a_plain_line_of_our_user_when_the_right_is_gone() {
+    const PLAIN: &str = "That sounds good to me.";
+    for goes in [false, true] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(60_000, PLAIN));
+        relay.stage.does("gpt-transcribe", says(300, PLAIN));
+        let mut app = App::new(&relay, ALL_OF_ME).await;
+        app.line_of(Side::Me, PLAIN, "en", "").await;
+        app.pass(100).await;
+        assert_eq!(relay.stage.who(), ["mai-2.5"]);
+        if goes {
+            let mut next = claims(EAR2, CALL, "user-1");
+            next.n = 2;
+            app.renew(&next).await;
+            app.pass(100).await;
+            assert_eq!(app.no_clip, ["no_ear"]);
+            assert_eq!(app.now_shown()["ears"], 1);
+        }
+        app.pass(20_000).await;
+        let later: &[&str] = if goes { &[] } else { &["gpt-transcribe"] };
+        assert_eq!(relay.stage.who(), later, "the right goes: {goes}");
+    }
+}
+
+/// Ear 1 wrote "and" for the "not" of our user, so no fact stands in its line and nobody would ask. With `ears.mode` = `all` the app asks for
+/// it, and the "not" that only the second ear heard is red.
+#[tokio::test(start_paused = true)]
+async fn a_not_of_our_user_that_ear_1_lost_is_red() {
+    for (lang, one, two) in [
+        ("en", "We will and send the papers.", "We will not send the papers."),
+        ("ar", "إحنا نرسل الأوراق.", "إحنا ما نرسل الأوراق."),
+        ("ur", "ہم کاغذات بھیجیں گے۔", "ہم کاغذات نہیں بھیجیں گے۔"),
+        ("ar", "إحنا نرسل الـ papers.", "إحنا ما نرسل الـ papers."),
+    ] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(600, two));
+        let mut app = App::new(&relay, ALL_OF_ME).await;
+        app.line_of(Side::Me, one, lang, "").await;
+        app.pass(10_000).await;
+        let line = app.now_shown();
+        let facts = line["facts"].as_array().unwrap();
+        assert!(
+            facts.iter().any(|fact| fact["kind"] == "not" && fact["state"] == "ask"),
+            "{one} / {two}: {line}"
+        );
+    }
+}
+
+/// Groq hears ten lines a minute. While the company before it is away, it hears our user's lines with a number, a name or an unsure word, and
+/// all of the other side, as ever. The rest of our user's lines go to the next company that has room, and without one they stay as ear 1
+/// wrote them.
+#[tokio::test(start_paused = true)]
+async fn a_company_with_little_room_gets_no_line_of_our_user_in_which_nothing_can_hurt() {
+    const PLAIN: &str = "That sounds good to me.";
+    for (side, line, unsure, small) in [
+        (Side::Me, PLAIN, "", false),
+        (Side::Me, PLAIN, "good", true),
+        (Side::Me, FIFTEEN, "", true),
+        (Side::Them, PLAIN, "", true),
+    ] {
+        for (keys, next) in [
+            (&["azure_mai", "groq"] as &[&str], None),
+            (&["azure_mai", "groq", "openai"], Some("gpt-transcribe")),
+        ] {
+            let relay = relay_without_keys();
+            relay.keys(keys);
+            relay.stage.does("mai-2.5", fails(100, EngineError::Network));
+            relay.stage.does("groq-whisper", says(600, line));
+            relay.stage.does("gpt-transcribe", says(600, line));
+            let mut app = App::new(&relay, ALL_OF_ME).await;
+            app.line_of(side, line, "en", unsure).await;
+            app.pass(10_000).await;
+            let asked: Vec<&str> = relay.stage.asked().iter().map(|asked| asked.engine).collect();
+            let then = if small { Some("groq-whisper") } else { next };
+            let wanted: Vec<&str> = std::iter::once("mai-2.5").chain(then).collect();
+            assert_eq!(asked, wanted, "{side:?} {line} {unsure}");
+            let shown = app.now_shown();
+            let is_open = |fact: &Value| matches!(fact["state"].as_str(), Some("held" | "checking"));
+            assert!(!shown["facts"].as_array().unwrap().iter().any(is_open), "nothing waits for it: {shown}");
+            assert_eq!(shown["ears"], if then.is_some() { 2 } else { 1 }, "{side:?} {line} {unsure}");
+        }
+    }
 }

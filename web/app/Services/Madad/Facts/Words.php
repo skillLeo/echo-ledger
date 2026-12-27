@@ -23,6 +23,9 @@ final class Words
     /** Taking an Arabic ending off can leave another word by chance: "تمرين" is no two of "تمر". */
     private const LONG_STEM = 4;
 
+    /** «لج», «عشانج»: the Gulf says ج for the ك of "you" to a woman. */
+    private const TO_HER = '/^(\p{L}+)ج$/u';
+
     /** From so many letters on ت may stand for ث. */
     private const SPOKEN = 4;
 
@@ -278,7 +281,8 @@ final class Words
         if (! isset(self::$forms[$key])) {
             $rest = array_column(Text::arabicPrefixes($word), 1);
             self::$forms = count(self::$forms) < self::WORDS_KEPT ? self::$forms : [];
-            self::$forms[$key] = array_values(array_unique([$word, ...($lang === 'ar' ? $rest : array_filter($rest, static fn (string $stem): bool => mb_strlen($stem, 'UTF-8') >= self::STEM))]));
+            $toHer = $lang === 'ar' ? array_map(static fn (string $form): string => (string) preg_replace(self::TO_HER, '$1ك', $form), array_filter([$word, ...$rest], static fn (string $form): bool => preg_match(self::TO_HER, $form) === 1)) : [];
+            self::$forms[$key] = array_values(array_unique([$word, ...($lang === 'ar' ? [...$rest, ...$toHer] : array_filter($rest, static fn (string $stem): bool => mb_strlen($stem, 'UTF-8') >= self::STEM))]));
         }
 
         return self::$forms[$key];

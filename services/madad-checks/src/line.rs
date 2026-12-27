@@ -9,7 +9,7 @@ use madad_core::text::{Token, tokens};
 use madad_record::record::{Fact, Line, Proof, Side, State};
 use serde_json::Value;
 
-use crate::look::{Act, Answer, Looked};
+use crate::look::{Act, Answer, Looked, Use};
 use crate::said::Said;
 use crate::soft_yes::NoDay;
 use crate::value::{self, is_day, is_number};
@@ -226,6 +226,15 @@ impl Seen {
         if let Looked::Answer(answer) = &self.look { Some(answer) } else { None }
     }
 
+    /// What the line does, as soon as somebody has read it: its topics may still be without their ids.
+    pub fn act(&self) -> Option<(Act, Use)> {
+        match &self.look {
+            Looked::Answer(answer) => Some((answer.act, answer.when)),
+            Looked::Fits(fitting) => Some((fitting.answer.act, fitting.answer.when)),
+            _ => None,
+        }
+    }
+
     /// `f1` for `them-5/f1`.
     pub fn short_id(fact: &Fact) -> &str {
         fact.id.rsplit('/').next().unwrap_or_default()
@@ -344,7 +353,10 @@ impl Seen {
                         let number = self.places[*i].start;
                         number > place.end && !sign(place.end, number, &[&COMMAS, &ENDS])
                     });
-                    do_not.or(before)
+                    // «خمسة أيام، فلا تعزمون أحد»: a new part begins, and the "not" belongs to its verb. «قبل لا نبدأ» is "before we begin".
+                    let is_of_a_verb = |i: usize| place.end < self.words.len() && !self.begins_a_part(place.end) && sign(self.places[i].end, place.start, &[&COMMAS, &ENDS]);
+                    let is_before = place.start > 0 && self.words[place.start - 1].word == "قبل";
+                    do_not.or(before.filter(|(i, _)| !is_of_a_verb(*i) && !is_before))
                 }
                 Some(_) => before,
                 None => after.filter(|(i, _)| self.places[*i].start == place.end),
@@ -360,11 +372,14 @@ impl Seen {
         let Some(sentence) = self.sentence_of(words.start) else { return false };
         let has_marks = self.sentences.iter().any(Sentence::has_question_mark);
         let asks = if has_marks { sentence.has_question_mark() } else { is_question };
+        if !asks {
+            return false;
+        }
         // "…, کیوں نہیں؟" is a "why not?", although نہیں alone hangs on.
         let judges: Vec<usize> = words::places(&[List::Judges], &self.words, self.lang).map(|at| at.end).collect();
         let is_tag = |at: &Range<usize>| at.end == sentence.words.end && at.start > words.start && !judges.contains(&at.start);
         let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| is_tag(at));
-        asks && !tag.is_some_and(|(at, _)| at.start >= words.end)
+        !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
 
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.

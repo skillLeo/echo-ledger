@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { readCall } from './call.mjs';
+import { timesOf } from './checks.mjs';
 import { count as byTheBench, groupsOf, measure, spread } from './measure.mjs';
 import { readFolder, REAL_CALLS, samplesOf, scriptOf, together, wavOf } from './real.mjs';
 
@@ -74,6 +75,21 @@ test('a line that stands there twice is doubled, one that was cut is not', async
   const cut = await of([...but(3, { at: [7000, 8200], text: 'I pay', facts: [] }), { side: 'them', at: [8300, 10_000], text: '15% today.' }]);
   assert.deepEqual([cut.captions, cut.doubled, cut.lost], [5, [], []]);
   assert.equal(asked[2].heard, 'I pay 15% today.');
+});
+
+test('the first words of a line that the next stream writes again are those that stood there first', () => {
+  const line = (id, more) => ({ id, side: 'me', n: 1, start_ms: 4000, shown: { text: 'Yes,' }, facts: [], ...more });
+  const again = (gone_ms, start_ms = 4000) => timesOf(CALL, Buffer.from([
+    { type: 'line.words', at_ms: 4600, data: { line: line('me-1') } },
+    { type: 'line.settled', at_ms: 6100, data: { line: line('me-1', { end_ms: 5800, cut: true }) } },
+    { type: 'line.gone', at_ms: gone_ms, data: { line_id: 'me-1', reason: 'empty' } },
+    { type: 'line.words', at_ms: 9000, data: { line: line('me-2', { start_ms }) } },
+    { type: 'line.settled', at_ms: 10_000, data: { line: line('me-2', { start_ms, end_ms: 6000 }) } },
+  ].map((one) => `${JSON.stringify(one)}\n`).join(''))).said[1].row;
+  assert.deepEqual([again(9000).id, again(9000).words_at, again(9000).settled_at], ['me-2', 4600, 10_000]);
+  // Another line, or one that came long after the first had gone: nothing of the first counts for it.
+  const others = [again(7000), again(9000, 4100)].map(({ id, words_at }) => [id, words_at]);
+  assert.deepEqual(others, [['me-1', 4600], ['me-1', 4600]]);
 });
 
 test('two lines in one caption are both there', async () => {

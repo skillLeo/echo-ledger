@@ -96,8 +96,13 @@ test("Web runs there in both of its modes, every part once, and money and locks 
   assert.equal(web.filter((job) => job.job === "money").length, 1);
 });
 
+test("the relay runs there in every part of its list, once in the whole Rust run and once in its own", () => {
+  const parts = read(".github/workflows/relay.yml").match(/^ {8}part: \[(.+)\]$/m)[1].split(",").map((one) => one.trim()).sort();
+  for (const flow of ["relay", "rust"]) assert.deepEqual(jobs.filter((job) => job.flow === flow && job.workflow === "relay").map((job) => picks(job).part).sort(), parts, flow);
+});
+
 test("a small run has one machine, runs a job of the whole run, and only what its commit names", () => {
-  const small = Object.fromEntries(["core", "crates", "front", "relay"].map((flow) => [flow, jobs.filter((job) => job.flow === flow)]));
+  const small = Object.fromEntries(["core", "crates", "front"].map((flow) => [flow, jobs.filter((job) => job.flow === flow)]));
   for (const [flow, list] of Object.entries(small)) {
     assert.equal(list.length, 1, flow);
     assert.ok(jobs.some((job) => ["desktop", "rust"].includes(job.flow) && job.workflow === list[0].workflow && job.job === list[0].job), flow);

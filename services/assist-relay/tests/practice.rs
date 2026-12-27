@@ -285,6 +285,27 @@ async fn question_usage(behavior: assist_relay::provider::MockBehavior, session:
 }
 
 #[tokio::test(start_paused = true)]
+async fn practice_waits_where_it_stood_while_the_ai_takes_no_request_of_our_account() {
+    use assist_relay::domain::ProviderKind;
+    use assist_relay::provider::{MockBehavior, ProviderError, Refusal};
+    let h = harness(RelayConfig::built_in());
+    let mut s = h.connect(practice_claims("s-rests"));
+    ready_now(&mut s).await;
+    // More often than a question may fail before practice stops.
+    for _ in 0..5 {
+        h.mock(ProviderKind::Anthropic).push(MockBehavior::Fail(ProviderError::Resting(Refusal::NoCredit)));
+        h.mock(ProviderKind::Groq).push(MockBehavior::Fail(ProviderError::NotConfigured(ProviderKind::Groq)));
+        s.send(json!({"type": "practice_next"})).await;
+        let error = s.until("error").await.pop().unwrap();
+        assert_eq!((error["code"].as_str(), error["retry"].as_bool()), (Some("turned_off"), Some(false)), "{error}");
+        assert_eq!(error["message"], "Practice is paused for now. Your recordings are safe: try again later.");
+        s.drain(Duration::from_secs(2)).await;
+    }
+    s.send(json!({"type": "practice_next"})).await;
+    assert_eq!(s.until("practice_question").await.pop().unwrap()["index"], 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_primary_that_fails_after_streaming_is_charged_with_the_fallback() {
     let broken = question_usage(assist_relay::provider::MockBehavior::Break(3), "s-broken").await;
     let refused = question_usage(assist_relay::provider::MockBehavior::Fail(assist_relay::provider::ProviderError::RateLimited), "s-refused").await;

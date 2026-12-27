@@ -10,6 +10,8 @@ export const RATE = 16_000;
 /** One wave of the tone is 32 samples, and every one of them has a sample at its very top. */
 const WAVE = 32;
 const LOUDER_BY = 1000;
+/** A voice comes and goes; one that stops at its loudest is a hole in the sound for the app (services/madad-sound/src/measured.rs). */
+const FADES_MS = 20;
 /** Opus makes a tone a little louder or quieter: up to 1.4% was seen. The lines are further apart than twice this. */
 const AFTER_OPUS = 0.03;
 const MOST_LINES = 16;
@@ -29,24 +31,32 @@ const HERE = new URL('./calls/', import.meta.url);
 /** The first test call, for a machine that stands (stand.mjs). seen.mjs says what must be seen in it, and nothing else of it is checked. */
 export const TEST_CALL = 'harbour';
 /** Every call that is checked in all its parts, the one with the faults first. */
-export const CALLS = ['ten-lines', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur'];
+export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see-en', 'will-see-ar', 'will-see-ur', 'doubts-en', 'doubts-ar', 'doubts-ur', 'all-of-me'];
 
-/** The call, each line with its number, its loudness and its place. */
-export function readCall(name) {
+/**
+ * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
+ * round after the other: they sound the same each time, and their place tells them apart.
+ */
+export function readCall(name, { rounds, grant_s, ends_ms } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
+  call.rounds = rounds ?? call.rounds ?? 1;
+  if (grant_s !== undefined) call.grant_s = grant_s;
+  if (ends_ms !== undefined) call.ends_ms = ends_ms;
   let at = call.starts_ms;
   call.name = name;
   call.ears ??= EARS;
   // A line that only voices say has no tone: it is small talk, and there are not enough loudnesses for all.
-  call.lines = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices).map((line, i) => {
+  const tones = call.lines.map((line, i) => ({ ...line, n: i + 1 })).filter((line) => !line.only_voices);
+  const said = Array.from({ length: call.rounds }, (_, round) => tones.map((line) => ({ ...line, n: line.n + round * call.lines.length }))).flat();
+  call.lines = said.map((line, i) => {
     const start_ms = at;
     at += line.ms + call.pause_ms;
-    return { ...line, loudness: (i + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
+    return { ...line, loudness: ((i % tones.length) + 1) * LOUDER_BY, start_ms, end_ms: start_ms + line.ms };
   });
   // What our user presses after a line: it is settled by then, and nobody speaks yet.
   call.commands = call.lines.filter((line) => line.then).map(({ then, end_ms }) => ({ command: then, at_ms: end_ms + PRESSED_AFTER_MS }));
   call.duration_ms = at - call.pause_ms + call.ends_ms;
-  if (call.lines.some((line) => line.ms % 10) || call.lines.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
+  if (call.lines.some((line) => line.ms % 10) || tones.length > MOST_LINES) throw new Error(`${name}: a line lasts whole 10 ms, and there are at most ${MOST_LINES} of them`);
   return call;
 }
 
@@ -55,7 +65,8 @@ export function tapeOf(call, side) {
   const tape = new Int16Array((call.duration_ms * RATE) / 1000);
   for (const line of call.lines.filter((one) => one.side === side)) {
     const from = (line.start_ms * RATE) / 1000;
-    for (let i = 0; i < (line.ms * RATE) / 1000; i++) tape[from + i] = Math.round(line.loudness * Math.sin((2 * Math.PI * i) / WAVE));
+    const [samples, fades] = [(line.ms * RATE) / 1000, (FADES_MS * RATE) / 1000];
+    for (let i = 0; i < samples; i++) tape[from + i] = Math.round(line.loudness * Math.min(1, i / fades, (samples - i) / fades) * Math.sin((2 * Math.PI * i) / WAVE));
   }
   return Buffer.from(tape.buffer);
 }
@@ -82,8 +93,8 @@ function waysToWrite(text) {
  */
 export function looksOf(call, { voices = false } = {}) {
   const answer = ({ topic, new_topic, ...look } = {}, language) => JSON.stringify({
-    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', covers: [] }] : [],
-    includes: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { [language]: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
+    act: look.act ?? 'small_talk', use: 'now', facts: topic || new_topic ? [{ f: look.f ?? 'f1', topic: topic ?? 'new', is: 'total', use: 'now', better: 'unknown', covers: [] }] : [],
+    includes: [], open: [], new_topics: new_topic ? [{ key: 'new', kind: 'price', names: { [language]: new_topic } }] : [], asks_me: look.asks_me ?? false, answer_from: look.answer_from ?? 'none',
   });
   const about = call.lines.filter((line) => line.look).flatMap((line) => [line.text.split(NUMBER)[0], ...(voices ? waysToWrite(line.text) : [])].map((begins) => ({
     engine: MODEL, asks: `"line":{"side":"${line.side}","lang":"${call.sides[line.side].speaks}","text":"${begins}`, writes: answer(line.look, call.sides[line.side].speaks),
@@ -96,11 +107,12 @@ export function looksOf(call, { voices = false } = {}) {
 
 /** What the pretend companies answer (tools/madad-pretend-engines/README.md, "The answers"). */
 export function answersOf(call) {
-  const live = call.lines.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
+  const tones = call.lines.slice(0, call.lines.length / (call.rounds ?? 1));
+  const live = tones.map(({ loudness, text, translated }) => ({ engine: 'soniox-live', clip: loudness, text, ...(translated && { translated }) }));
   // An answer goes by the exact loudness, so there is one for each that Opus can make of a line. `hears` says what an engine
   // makes of the line, and as a second text what it hears when it is asked about more of the call. Without it, it stays with
   // `again`, or with the words of the live engine.
-  const again = call.lines.flatMap(({ loudness, ms, text, again: other, hears = {} }) => {
+  const again = tones.flatMap(({ loudness, ms, text, again: other, hears = {} }) => {
     const [least, most] = [1 - AFTER_OPUS, 1 + AFTER_OPUS].map((times) => Math.round(loudness * times));
     const own = Object.entries(hears).flatMap(([engine, said]) => {
       const [first, later] = [said].flat();

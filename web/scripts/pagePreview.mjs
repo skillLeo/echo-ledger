@@ -1,5 +1,6 @@
-// Draws the pictures a chat app shows for the link of a page after a call: public/images/page-preview-{en,ar,ur}.png, 1200 x 630.
-// Their words come from resources/views/madad/send/words.php. Run it in web/ after those words or the look changed:
+// Draws the pictures a chat app shows for the link of a page after a call: public/images/page-preview-{en,ar,ur}.png for a
+// summary and page-preview-sign-{en,ar,ur}.png for an agreement to sign, 1200 x 630.
+// Their words come from resources/views/madad/send/words.php and words-sign.php. Run it in web/ after those words or the look changed:
 //   PLAYWRIGHT_MODULE=../desktop/node_modules/playwright-core/index.mjs node scripts/pagePreview.mjs
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -7,13 +8,13 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
 const { chromium } = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE ?? '../desktop/node_modules/playwright-core/index.mjs')).href);
-const words = JSON.parse(execFileSync('php', ['-r', 'echo json_encode(require "resources/views/madad/send/words.php");'], { encoding: 'utf8' }));
+const words = JSON.parse(execFileSync('php', ['-r', 'echo json_encode(array_merge_recursive(require "resources/views/madad/send/words.php", require "resources/views/madad/send/words-sign.php"));'], { encoding: 'utf8' }));
 const face = (name, file, weight) => `@font-face { font-family: "${name}"; font-weight: ${weight}; src: url(data:font/${file.endsWith('ttf') ? 'ttf' : 'woff2'};base64,${readFileSync(file).toString('base64')}); }`;
 const fonts = [face('Inter', 'resources/fonts/papers/Inter-SemiBold.ttf', 600), face('Plex', 'resources/fonts/papers/IBMPlexSansArabic-SemiBold.ttf', 600), face('Nastaliq', 'public/fonts/noto-nastaliq-urdu-arabic.woff2', '400 700')].join('\n');
 const mark = [...readFileSync('public/mark.svg', 'utf8').matchAll(/<path[^>]*>/g)].map(([path]) => path.replaceAll('#fff', '#0C6B63')).join('');
 
-const page = (language) => {
-    const say = words[language];
+const page = (language, isToSign) => {
+    const say = isToSign ? Object.fromEntries(Object.entries(words[language]).map(([key, text]) => [key, words[language][`${key}_sign`] ?? text])) : words[language];
     return `<!doctype html><html lang="${language}" dir="${language === 'en' ? 'ltr' : 'rtl'}"><meta charset="utf-8"><style>${fonts}
         * { box-sizing: border-box; margin: 0; }
         body { display: flex; flex-direction: column; justify-content: space-between; width: 1200px; height: 630px; padding: 76px 84px; background: #0C6B63; color: #FFF; font: 600 48px/1.3 Inter, Plex, sans-serif; }
@@ -33,8 +34,10 @@ const page = (language) => {
 const browser = await chromium.launch();
 const tab = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
 for (const language of ['en', 'ar', 'ur']) {
-    await tab.setContent(page(language));
-    await tab.evaluate(() => document.fonts.ready);
-    await tab.screenshot({ path: `public/images/page-preview-${language}.png` });
+    for (const isToSign of [false, true]) {
+        await tab.setContent(page(language, isToSign));
+        await tab.evaluate(() => document.fonts.ready);
+        await tab.screenshot({ path: `public/images/page-preview-${isToSign ? 'sign-' : ''}${language}.png` });
+    }
 }
 await browser.close();

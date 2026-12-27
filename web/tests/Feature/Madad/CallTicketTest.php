@@ -17,6 +17,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallRights;
@@ -194,10 +195,36 @@ describe('what a ticket says', function (): void {
         'web, its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.web' => null]), ['web']],
     ]);
 
+    it('lets the second ear hear every line of our user only with its own switch, and only at a company with room', function (): void {
+        $rights = fn (): array => askTicket($this->device, runningCall($this->device))->assertOk()->json('rights');
+        $today = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed'];
+        expect(InterfaceFlags::defaultAvailability('md_ear2_me'))->toBe('off')->and($rights())->toBe($today);
+
+        madadFlag('md_ear2_me', true);
+        expect($rights())->toBe([...$today, 'ear2_me']);
+
+        // Without the second ear itself it is nothing, and it opens no call alone.
+        callChecksFor($this->device, array_diff(CALL_FLAGS, ['md_ear2']));
+        expect($rights())->toBe(array_values(array_diff($today, ['ear2'])));
+        callChecksFor($this->device, []);
+        askTicket($this->device, runningCall($this->device))->assertForbidden()->assertJsonPath('code', 'turned_off');
+
+        // Groq hears ten lines a minute: these lines would take them from those with a number in them.
+        callChecksFor($this->device);
+        expect(config('madad.MA-04d.rights.ear2.engines'))->toContain('groq')
+            ->and(config('madad.MA-04d.rights.ear2_me.engines'))->toBe(array_values(array_diff(config('madad.MA-04d.rights.ear2.engines'), ['groq'])));
+        foreach (config('madad.MA-04d.rights.ear2_me.engines') as $company) {
+            expect(config("madad.MA-14a.limits.{$company}.a_minute") ?? 100)->toBeGreaterThanOrEqual(100, $company);
+        }
+        config(['madad.MA-04d.rights.ear2.engines' => ['groq'], 'madad.MA-04d.rights.ear2_me.engines' => []]);
+        openEngines();
+        expect($rights())->not->toContain('ear2_me');
+    });
+
     it('lets a model translate a line for whoever has the translated captions, also without a single check', function (): void {
         madadFlag('gt_captions', true);
         $every = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
-        expect(CallRights::ALL)->toBe($every)
+        expect(CallRights::ALL)->toBe([...$every, 'ear2_me'])
             ->and(askTicket($this->device, runningCall($this->device))->assertOk()->json('rights'))->toBe($every);
 
         callChecksFor($this->device, []);

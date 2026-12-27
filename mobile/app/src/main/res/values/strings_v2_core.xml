@@ -211,6 +211,8 @@
     <string name="v2_vm_project_archived">That project is archived. Unarchive it first.</string>
     <string name="v2_vm_project_not_allowed">Your role in this workspace can\'t change projects.</string>
     <string name="v2_vm_project_not_found">This project is gone, or only the person who made it can change it.</string>
+    <string name="v2_vm_ai_paused">AI is paused for now. Your recordings and transcripts are safe: try again later.</string>
+    <string name="v2_vm_views_paused">Views are paused for now. Your recording and transcript are safe: try again later.</string>
     <string name="v2_vm_project_not_archived">The project could not be archived.</string>
     <string name="v2_vm_project_not_unarchived">The project could not be unarchived.</string>
     <string name="v2_vm_project_not_pinned">The project could not be pinned.</string>

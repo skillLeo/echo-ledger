@@ -146,3 +146,12 @@ function popplerWithPieces(string $text, string $pieces): PopplerTool
         }
     };
 }
+
+/** What a person reads in a PDF, sheet after sheet, as poppler finds it. */
+function pdfReads(string $pdf): string
+{
+    requirePoppler();
+    $made = Process::input($pdf)->run(['pdftotext', '-raw', '-enc', 'UTF-8', '-', '-']);
+
+    return trim((string) preg_replace(['/[\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', '/\s+/u'], ['', ' '], $made->output()));
+}

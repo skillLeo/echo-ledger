@@ -118,9 +118,9 @@ const CONTEXTS: [&str; 8] = ["price", "price_app", "hosting", "in_call_price", "
 fn knows(asked: &Value) -> Value {
     let text = asked["line"]["text"].as_str().expect("a text");
     let heard = CONTEXTS.into_iter().filter_map(scene).flat_map(|scene| scene.heard).find(|heard| heard.text == text).expect("a line of a scene");
-    let fact = |_: &(&str, Value)| json!({"f": "f1", "topic": heard.topic, "is": "total", "use": "now", "covers": heard.covers});
+    let fact = |_: &(&str, Value)| json!({"f": "f1", "topic": heard.topic, "is": "total", "use": "now", "better": "unknown", "covers": heard.covers});
     let facts: Vec<Value> = heard.fact.iter().map(fact).collect();
-    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts, "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
+    json!({"act": if text.ends_with('?') { "question" } else { "offer" }, "use": "now", "facts": facts, "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
 }
 
 fn line(n: usize, heard: &Heard) -> Value {
@@ -201,7 +201,8 @@ async fn call(world: &World, n: usize, user: usize, row: &Row) -> (Option<Value>
 async fn all<T>(rows: &[Row], look: impl Fn(usize, &Row, Option<Value>, &[Value]) -> T) -> Vec<T> {
     let look = &look;
     let part = |first: usize| async move {
-        let world = World::with(knows).await;
+        // With the cards of check 4 too, which people do not see today: their sentences are among the 250.
+        let world = World::with_days_off(knows).await;
         world.switch(|rows| rows["asks"]["sentence"] = json!({"models": [say::MODEL], "timeout_ms": 1_500, "most_asks": 100, "most_cents": 15}));
         let mut said = Vec::new();
         for (n, row) in rows.iter().enumerate().skip(first).step_by(AT_ONCE) {

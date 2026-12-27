@@ -29,7 +29,7 @@ const sizeIn = (size: string) => (isRtl() ? isolate(size) : size);
 /** "PDF · 3 pages · 0.1 MB", or what is happening to it, in the window's language. */
 export function fileLine(file: ClientFile): string {
   if (file.status === "extracting") return t("Reading…");
-  if (file.status === "failed") return file.error ? t("Couldn't read it: :error", { error: file.error }) : t("Couldn't read it");
+  if (file.status === "failed") return file.error ? t("Couldn't read it: :error", { error: t(file.error) }) : t("Couldn't read it");
   return [file.instructions ? t("Instructions") : kindOf(file.name), file.pages ? tc(":count page|:count pages", file.pages) : null, file.size_bytes ? sizeIn(formatSize(file.size_bytes)) : null]
     .filter(Boolean).join(" · ");
 }

@@ -4,7 +4,7 @@
     <p class="note" role="alert">{{ $say($note) }}</p>
 @endif
 @if ($info !== null && $info !== $note && ! $isDrawn)
-    <div class="card{{ $isAgreed ? ' good' : ($info === 'late' ? ' warn' : '') }}">
+    <div class="card{{ $isAgreed ? ' good' : (in_array($info, ['late', 'not_whole'], true) ? ' warn' : '') }}">
         <p>{{ $say($info) }}</p>
         @if ($isAgreed)
             <a class="btn" href="{{ $here(['lang' => $language, 'step' => 'done']) }}">{{ $say('show_next') }}</a>
@@ -36,13 +36,17 @@
         {{-- Enter on an offered day means the first button of its form. This one, and not the pencil of the first line. --}}
         <button form="go" name="step" value="{{ $mayYes ? 'yes' : 'change' }}" hidden></button>
     @endif
-    <h1>{{ $isAgreed ? $say('agreed') : $title }}</h1>
+    <h1>{{ $isAgreed ? $say($toSign ? 'signed' : 'agreed') : ($news === null ? $title : $say($news->isAnswer ? 'news_answered' : 'news_changed')) }}</h1>
+@endif
+@if ($news !== null && ! $isDrawn)
+    @include('agreement.after.news')
+    <details class="only" @if ($note !== null || $pick !== []) open @endif><summary>{{ $say('news_whole') }}</summary>
 @endif
 @if ($look->title() !== '')
     <p class="about narrow">{{ $look->title() }}</p>
 @endif
 <p class="t2 call">{{ $when }}</p>
-@php($groups = collect($look->groups())->groupBy(fn (array $group): string => match ($group['group']) {
+@php($groups = collect(App\Services\Madad\Signing\Between::first($look->groups()))->groupBy(fn (array $group): string => match ($group['group']) {
     'open', 'not_included' => 'beside',
     'terms' => 'last',
     default => 'first',
@@ -60,4 +64,7 @@
 @foreach ($groups->get('last', []) as $group)
     @include('agreement.after.group')
 @endforeach
+@if ($news !== null && ! $isDrawn)
+    </details>
+@endif
 <p class="t2 by">{{ $say('by') }} {{ $say('free') }}</p>

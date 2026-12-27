@@ -33,7 +33,12 @@ function sharedRows(string $section): array
 }
 
 it('reads every line of the shared table', function (array $row) {
-    expect(sharedValue(array_map(fn (Fact $f): array => $f->row(), KeyFacts::read($row['text'], $row['lang']))))->toBe(sharedValue($row['facts']));
+    $facts = KeyFacts::read($row['text'], $row['lang']);
+    expect(sharedValue(array_map(fn (Fact $f): array => $f->row(), $facts)))->toBe(sharedValue($row['facts']));
+    // What is never clear for two ears is never sure after the call.
+    if (isset($row['never_clear'])) {
+        expect(array_map(fn (Fact $f): bool => $f->odd || $f->late, $facts))->toBe($row['never_clear']);
+    }
 })->with(sharedRows('read'));
 
 it('compares every pair of the shared table', function (array $row) {
@@ -208,4 +213,12 @@ it('never adds the ones in front of the thousands: the 7 of "we pay on 7 and 20 
         $values = array_map(fn (Fact $f): mixed => $f->value, KeyFacts::read("{$front} 7 و20 ألف درهم مقدم", 'ar'));
         expect(in_array(20000, $values, false))->toBeTrue($front)->and(in_array(27000, $values, false))->toBeFalse($front);
     }
+});
+
+it('takes a number that an engine writes for two as said, and a text that says the same as right', function () {
+    // "All 6,000" or 6,500: nothing is agreed on it, but its translation is no mistake.
+    $fact = KeyFacts::read('سارے 6,000 روپے دے دیے', 'ur')[0];
+    expect([$fact->value, $fact->odd, $fact->late])->toBe([6000, false, true])
+        ->and(KeyFacts::translated('سارے 6,000 روپے دے دیے', 'He paid all 6,000 rupees', 'ur', 'en', odd: true))->toBe([])
+        ->and(KeyFacts::translated('سارے 6,000 روپے دے دیے', 'He paid all 5,000 rupees', 'ur', 'en', odd: true))->toHaveCount(1);
 });

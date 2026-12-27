@@ -6,6 +6,7 @@ import { menuProps } from "../frame/menuText";
 import type { PrivacyKind } from "../frame/privacy";
 import { Act } from "../pages/Act";
 import type { Fact } from "../pages/fileFacts";
+import { NotChecked } from "../pages/NotChecked";
 import type { AgreedItem, CallState, Names } from "../store/events";
 import { tileOf, type Tile } from "../strip";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -51,7 +52,7 @@ const READS: readonly { key: WordKey; count?: keyof FileCounts }[] = [{ key: "re
 export function FilePanel({ lang, digits = "latin", assistant, name, live, waits = false, isRead = true, pack, counts = {}, items = [], facts = [], open = [], privacy, onOpenFile }: FilePanelProps) {
   const say = (text: string, className?: string) => <Said own className={className} text={text} lang={lang} digits={digits} />;
   // What both said yes to stands here also while one side wants something else: that is in the strip and in Agreed.
-  const known: (Tile & { id: string; about: string })[] = items.filter(({ deal, offer }) => deal ?? offer).map((item) => ({ id: item.id, about: item.topic.names[lang], ...tileOf(item.deal ? { deal: item.deal } : item, lang, name) }));
+  const known: (Tile & Pick<Fact, "id" | "about" | "unchecked">)[] = items.filter(({ deal, offer }) => deal ?? offer).map((item) => ({ id: item.id, about: item.topic.names[lang], ...tileOf(item.deal ? { deal: item.deal } : item, lang, name) }));
   const said = new Set(items.filter(({ deal, offer }) => deal ?? offer).map(({ topic }) => topic.id));
   const all = [...known, ...facts.filter(({ topic }) => topic === undefined || !said.has(topic)), ...open.map(({ id, about, value }): (typeof known)[number] => ({ id, about: about[lang], value: value[lang], state: word("W.open", lang), icon: "clock", tone: "care" }))];
   return (
@@ -79,10 +80,12 @@ export function FilePanel({ lang, digits = "latin", assistant, name, live, waits
         <h2>{say(word("L.knows", lang, { assistant, name }))}</h2>
         {all.length === 0 && <p className="mdx-quiet">{say(word("window.emptyFile", lang, { assistant }))}</p>}
         <ul className="mdx-facts">
-          {all.map(({ id, about, value, state, icon, tone }) => (
-            <li key={id} data-tone={tone}>
+          {all.map(({ id, about, value, state, icon, tone, unchecked }) => (
+            <li key={id} data-tone={tone} data-unchecked={unchecked}>
               <span className="mdx-fact-head"><Said own className="mdx-quiet" text={about} lang={lang} /><span className="mdx-state"><FrameIcon name={icon} />{say(state)}</span></span>
               {say(value ?? "…", "mdx-value")}
+              {/* The file itself has the answers, the minute and the page. */}
+              {unchecked && <NotChecked lang={lang} about={about} onPress={onOpenFile ?? undefined} />}
             </li>
           ))}
         </ul>

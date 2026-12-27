@@ -211,6 +211,8 @@
     <string name="v2_vm_project_archived">یہ پروجیکٹ آرکائیو شدہ ہے۔ پہلے اسے آرکائیو سے نکالیں۔</string>
     <string name="v2_vm_project_not_allowed">اس ورک اسپیس میں آپ کا رول پروجیکٹس نہیں بدل سکتا۔</string>
     <string name="v2_vm_project_not_found">یہ پروجیکٹ اب موجود نہیں، یا اسے صرف وہی بدل سکتا ہے جس نے اسے بنایا۔</string>
+    <string name="v2_vm_ai_paused">‏AI ابھی رکا ہوا ہے۔ آپ کی ریکارڈنگز اور ٹرانسکرپٹس محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="v2_vm_views_paused">ویوز ابھی رکے ہوئے ہیں۔ آپ کی ریکارڈنگ اور ٹرانسکرپٹ محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔</string>
     <string name="v2_vm_project_not_archived">پروجیکٹ آرکائیو نہیں ہو سکا۔</string>
     <string name="v2_vm_project_not_unarchived">پروجیکٹ آرکائیو سے نہیں نکل سکا۔</string>
     <string name="v2_vm_project_not_pinned">پروجیکٹ پن نہیں ہو سکا۔</string>

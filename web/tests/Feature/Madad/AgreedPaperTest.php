@@ -31,6 +31,7 @@ use Livewire\Livewire;
 
 require_once __DIR__.'/Support/page_world.php';
 require_once __DIR__.'/Support/page_pdf.php';
+require_once __DIR__.'/Support/sign_world.php';
 
 beforeEach(function (): void {
     Livewire::flushState();
@@ -74,15 +75,6 @@ function agreedPaper(array $w, array $names = ['james' => 'James Carter']): stri
 function pageNow(array $w): Page
 {
     return $w['door']->page($w['page']) ?? throw new LogicException('No page.');
-}
-
-/** What a person reads in a PDF, sheet after sheet, as poppler finds it. */
-function pdfReads(string $pdf): string
-{
-    requirePoppler();
-    $made = Process::input($pdf)->run(['pdftotext', '-raw', '-enc', 'UTF-8', '-', '-']);
-
-    return trim((string) preg_replace(['/[\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', '/\s+/u'], ['', ' '], $made->output()));
 }
 
 /** @return array{0: string, 1: list<string>} the XML of a Word file, and what each of its paragraphs says */
@@ -260,11 +252,16 @@ it('puts the proof of a long page on its last sheet, and counts the sheets', fun
 });
 
 it('names the signatures of an agreement, and the languages and columns of a page', function () {
-    $signed = PaperText::of(agreedPage(pageBody('terms'), Kind::Agreement), 'UTC');
+    // Signed for real, through its addresses: an agreement whose signatures are not there is not called signed (SignPageTest).
+    signOpen();
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, signCode($token)))->assertStatus(303);
+    $signed = PaperText::of($w['door']->page($id), 'UTC');
     $arabic = PaperText::of(agreedPage(pageBody('goods')), 'Asia/Riyadh');
 
     expect($signed->kind['en'])->toBe('Signed agreement · Version 1')
-        ->and(array_map(fn (array $row): string => Str::before($row[1], ' · '), $signed->proof))->toBe(['Signed as “The Owner”', 'Sent version 1', 'Signed as “The Other”', PaperText::checkAddress()])
+        ->and(array_map(fn (array $row): string => Str::before($row[1], ' · '), $signed->proof))->toBe(['Signed as “Khalid Al Amri”', 'Sent version 1', 'Signed as “James Carter”', PaperText::checkAddress()])
         ->and($arabic->languages)->toBe(['ar'])->and($arabic->foot)->toBe('كتبه مدد من المكالمة وراجعه الطرفان.');
 });
 
@@ -423,7 +420,7 @@ it('makes nothing for a page of somebody else', function () {
     $other = pageWorld();
 
     expect(app(AgreedPapers::class)->make($w['page'], $other['client']->id, (int) $other['client']->workspace_id, (int) $other['user']->id))->toBeNull()
-        ->and(app(AgreedPapers::class)->find($w['page'], 1, $other['client']->id, (int) $other['user']->id))->toBeNull();
+        ->and(app(AgreedPapers::class)->find($w['page'], 1, $other['client']->id, (int) $other['user']->id, Kind::Confirm))->toBeNull();
 });
 
 it('knows the original, and finds one changed letter', function () {

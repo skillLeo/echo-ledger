@@ -88,7 +88,7 @@ impl Table {
 }
 
 fn nothing() -> Value {
-    json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
+    json!({"act": "small_talk", "use": "now", "facts": [], "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
 }
 
 /// A card as it stands in the table.
@@ -242,7 +242,8 @@ async fn all(gate: &Arc<Gate>, table: &Arc<Table>, rows: &[Value], ask: &Ask, la
     let next = &next;
     let lane = || async move {
         let (lane, base) = Lane::new(gate).await;
-        let world = World::asking(&base).await;
+        // The table has the right cards of check 4 as well, which people do not see today.
+        let world = World::asking_with_days_off(&base).await;
         switch(&world, ask);
         let mut played = Vec::new();
         loop {

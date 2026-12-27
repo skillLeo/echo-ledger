@@ -89,6 +89,7 @@ export function follow(source: CallSource, clock: Clock = browserClock): Followe
       lost: mineOnly(() => status("lost")),
       over: mineOnly(() => end("over")),
       refused: mineOnly(() => {
+        store.stop();
         store = make();
         setTime(0, false);
         end("refused");
@@ -141,6 +142,7 @@ export function follow(source: CallSource, clock: Clock = browserClock): Followe
     stop() {
       current = undefined;
       close?.();
+      store.stop();
       listeners.clear();
     },
   };

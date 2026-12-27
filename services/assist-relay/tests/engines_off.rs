@@ -25,9 +25,9 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use hearing::{SECOND, Server};
-use stage::{AGAIN, App, EAR2, Relay, Says, relay, says};
+use stage::{AGAIN, App, EAR2, Relay, Says, relay, relay_without_keys, says};
 
-/// The row for English in relay.toml.
+/// The row for English in relay.toml, without AssemblyAI: that one has a test of its own.
 const ROW: [&str; 4] = ["mai-2.5", "groq-whisper", "gpt-transcribe", "scribe-v3"];
 const JUDGES: [&str; 2] = ["gemini-3.8-flash", "gpt-6.3-astra"];
 const PLAIN: &str = "Good morning to all of you.";
@@ -127,6 +127,39 @@ async fn an_engine_that_goes_off_gets_nothing_more_of_a_line_that_is_being_heard
     app.pass(2_500).await;
     assert_eq!(relay.stage.who(), ["scribe-v3"]);
     assert_eq!(app.told, []);
+}
+
+/// AssemblyAI learns from what it hears until the account says no. While the server does not say that this is done, no line
+/// goes there, also when its row is on and its key is here. Then it is asked before Groq, whose clips of a day are soon over,
+/// and Groq when it does not answer.
+#[tokio::test(start_paused = true)]
+async fn assemblyai_hears_a_line_only_once_its_training_is_off_and_then_before_whisper() {
+    const TWO: [&str; 2] = ["assemblyai-sync", "groq-whisper"];
+    for (text, lang) in [
+        ("أقدر أدفع سبعة آلاف ريال", "ar"),
+        ("أقدر أدفع سبعة آلاف ريال بعد launch", "ar"),
+        ("میں سات ہزار ریال دے سکتا ہوں", "ur"),
+        ("I can pay seven thousand riyals", "en"),
+    ] {
+        for (training_off, answers, asked) in [
+            (false, TWO[1], &TWO[1..]),
+            (true, TWO[0], &TWO[..1]),
+            (true, TWO[1], &TWO[..]),
+        ] {
+            let relay = relay_without_keys();
+            relay.keys(&["assemblyai", "groq"]);
+            relay.stage.does(answers, says(400, text));
+            let mut open = rows(&TWO);
+            open["companies"]["assemblyai"] = open["companies"]["groq"].clone();
+            open["engines"][TWO[0]]["opted_out"] = json!(training_off);
+            server_says(&relay, open);
+            let mut app = App::new(&relay, EAR2).await;
+            app.line(text, lang, "").await;
+            app.pass(5_000).await;
+            assert_eq!(relay.stage.who(), asked, "{text}, off: {training_off}");
+            assert_eq!(app.now_shown()["ear2"]["agrees"], true, "{text}");
+        }
+    }
 }
 
 /// The switch stays on, and what a clip would meet there is another thing than when the line began.

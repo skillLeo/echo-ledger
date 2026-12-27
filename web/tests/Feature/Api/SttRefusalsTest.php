@@ -482,7 +482,9 @@ describe('the admin\'s banner', function () {
             ->and(adminHome($this, refusalStaffWith(['settings.manage', 'credentials.manage'])))->toContain(ApiCredentials::getUrl(panel: 'admin'));
     });
 
-    it('says how many accounts reported it, and which to a super admin, each a link to its page', function () {
+    it('says how many accounts reported it, and which to a super admin, each a link to its page', function (int $hour, int $minute) {
+        $this->travelTo(now()->setTime($hour, $minute, 30));
+        $firstDay = now()->toDateString();
         $ana = Fx::user(['email' => 'ana@example.test']);
         $omar = Fx::user(['email' => 'omar@example.test']);
         foreach ([$ana, $omar, $omar] as $person) {
@@ -507,9 +509,10 @@ describe('the admin\'s banner', function () {
         $this->api(Fx::token(streamed(Fx::device($ana))))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'phone'])->assertNoContent();
         expect(bannerOf(adminHome($this)))->toContain('Reported by 1 account.')->toContain('ana@example.test')->not->toContain('omar@example.test');
 
-        // The list is kept two days, in the cache only.
-        expect(Cache::get('stt-refusals:reporters:'.now()->toDateString()))->toHaveKeys([$ana->id, $omar->id]);
-    });
+        // The list is kept two days, in the cache only. Each day has its own: one minute before midnight, the last report is in the next one.
+        expect(Cache::get("stt-refusals:reporters:{$firstDay}"))->toHaveKeys([$ana->id, $omar->id])
+            ->and(Cache::get('stt-refusals:reporters:'.now()->toDateString()))->toHaveKey($ana->id);
+    })->with(['at noon' => [12, 0], 'over midnight' => [23, 59]]);
 
     it('goes with "I\'ve added credit", writes it to the activity log, and comes back with the next refusal, counting from then', function () {
         refused(4);

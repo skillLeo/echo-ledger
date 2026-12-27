@@ -30,10 +30,10 @@ pub(crate) const MAX_LINES_BYTES: usize = 64 * 1024;
 /// The longest text of a line: the contract's 2,000 UTF-16 units, at most 3 bytes each.
 const MAX_LINE_BYTES: usize = 6_000;
 /// More names than any company listens for.
-const MAX_NAMES: usize = 500;
+pub(super) const MAX_NAMES: usize = 500;
 /// The ways to write one name, in three alphabets and with a short one, and the longest of them. They are compared with each other.
-const MAX_FORMS: usize = 16;
-const MAX_FORM_CHARS: usize = 120;
+pub(super) const MAX_FORMS: usize = 16;
+pub(super) const MAX_FORM_CHARS: usize = 120;
 /// The longest job, and the most words and facts in one. A line of 18 s with all of them is about 6,000 bytes, 70 words and
 /// a few facts. A job waits in memory, and is counted there by its length: so its parts must not weigh much more.
 const MAX_JOB: usize = 16 * 1024;
@@ -207,6 +207,13 @@ pub(super) struct SecondEar {
     pub words: Vec<Word>,
     /// The facts of the line with their ids, each as the app wrote it.
     pub facts: Vec<Box<RawValue>>,
+}
+
+impl SecondEar {
+    /// Our user said it, and nothing in it can hurt: only the right to all their lines lets it be heard again.
+    pub(super) fn is_spare(&self) -> bool {
+        super::ears::is_spare(self.line.side, &self.facts, &self.words)
+    }
 }
 
 impl std::fmt::Debug for SecondEar {
@@ -970,6 +977,15 @@ pub(super) enum Reply<'a> {
         state: &'static str,
         #[serde(skip_serializing_if = "Option::is_none")]
         file_id: Option<&'a str>,
+    },
+    /// The names this relay works with in this call, for the app's own checks of the same lines. Empty: there are none any more.
+    Names {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        /// The file whose names are among them.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        file_id: Option<&'a str>,
+        names: Vec<Name>,
     },
     /// What one part found for one line. `text` is what it was made from: a result for other words is dropped.
     Result {

@@ -110,7 +110,10 @@ impl Rows {
     }
 
     pub fn open(&self, row: &Value) -> Checks {
-        let mut checks = Checks::new();
+        self.open_with(Checks::new().with_extra_work(), row)
+    }
+
+    fn open_with(&self, mut checks: Checks, row: &Value) -> Checks {
         let has_file = !row["file"].is_null();
         state(&mut checks, &call(has_file.then_some("p_test")), 0);
         if has_file {
@@ -121,7 +124,12 @@ impl Rows {
 
     /// Everything the row gives out, each with the number of its line, and the call as it stands then.
     pub fn play(&self, row: &Value) -> Result<(Vec<String>, Checks), String> {
-        let mut talk = Talk { checks: self.open(row), lines: Vec::new(), cards: Vec::new(), out: Vec::new(), is_seen: row["unseen"] != true };
+        self.play_with(Checks::new().with_extra_work(), row)
+    }
+
+    /// The same with checks that show less or more.
+    pub fn play_with(&self, checks: Checks, row: &Value) -> Result<(Vec<String>, Checks), String> {
+        let mut talk = Talk { checks: self.open_with(checks, row), lines: Vec::new(), cards: Vec::new(), out: Vec::new(), is_seen: row["unseen"] != true };
         for said in row["lines"].as_array().expect("lines") {
             talk.hear(said).map_err(|error| format!("{}: {error}", text(row, "id")))?;
         }
@@ -265,7 +273,7 @@ pub fn describe(card: &Value) -> String {
 }
 
 /// The answer of the first look. `"offer website"`: the act, and the topic of every number. `{"act", "facts": [[number, topic, is, use,
-/// covers]], "includes", "use", "new"}`: everything it can say; `new` is the name of a new topic, and `new` stands for it as a topic.
+/// covers, better]], "includes", "use", "new"}`: everything it can say; `new` is the name of a new topic, `kind` its kind when it is no price, and `new` stands for it as a topic.
 fn answer(line: &Line, look: &Value) -> Value {
     let numbers: Vec<&str> = line.facts.iter().filter(|fact| is_number(&fact.kind)).map(|fact| fact.id.rsplit('/').next().unwrap_or_default()).collect();
     answer_for(&numbers, &line.shown.text, look)
@@ -283,11 +291,11 @@ pub fn answer_for(numbers: &[&str], said: &str, look: &Value) -> Value {
     let facts = look["facts"].as_array().into_iter().flatten().map(|fact| {
         let number = fact[0].as_u64().and_then(|n| numbers.get(n as usize)).unwrap_or_else(|| panic!("no number {} in {said:?}", fact[0]));
         let word = |at: usize, or: &str| fact[at].as_str().unwrap_or(or).to_string();
-        json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "covers": fact.get(4).cloned().unwrap_or(json!([]))})
+        json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "covers": fact.get(4).cloned().unwrap_or(json!([])), "better": word(5, "unknown")})
     });
     let facts: Vec<Value> = facts.collect();
     let list = |field: &str| look.get(field).cloned().unwrap_or(json!([]));
-    let new = look["new"].as_str().map(|name| json!({"key": "new", "kind": "price", "names": {"en": name}}));
-    json!({"act": text(look, "act"), "use": look["use"].as_str().unwrap_or("now"), "facts": facts, "includes": list("includes"), "new_topics": new.into_iter().collect::<Vec<_>>(),
+    let new = look["new"].as_str().map(|name| json!({"key": "new", "kind": look["kind"].as_str().unwrap_or("price"), "names": {"en": name}}));
+    json!({"act": text(look, "act"), "use": look["use"].as_str().unwrap_or("now"), "facts": facts, "includes": list("includes"), "open": list("open"), "new_topics": new.into_iter().collect::<Vec<_>>(),
            "asks_me": false, "answer_from": "none"})
 }

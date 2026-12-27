@@ -45,10 +45,12 @@ sure nor unsure:
   {"text": "percent", "conf": 0.98}, {"text": "first.", "conf": 0.97}], "lang": "en", "echo": false}}
 ```
 
-Its own translation comes with the `end` (`translation`) or after it. Ear 1 may also take a line back, also after its end:
+Its own translation comes with the `end` (`translation`) or after it. Then it says which words it was made from, and it goes under the line
+that has exactly these words (a comma or a full stop may have come since), or nowhere. With `"part": true` not all of it came in time, so the relay translates the line. Ear 1 may also
+take a line back, also after its end:
 
 ```json
-{"in": "own_translation", "data": {"side": "them", "ear_line": 2, "text": "أستطيع دفع 15% أولًا."}}
+{"in": "own_translation", "data": {"side": "them", "ear_line": 2, "made_from": "I can pay fifteen percent first.", "text": "أستطيع دفع 15% أولًا."}}
 ```
 
 ```json
@@ -56,8 +58,10 @@ Its own translation comes with the `end` (`translation`) or after it. Ear 1 may 
 ```
 
 When its connection breaks (`break`) and nothing more comes, the keeper ends the line itself. An `end` that was lost is no harm: the
-next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line. All these lines
-are `cut`, the new one too. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
+next line ends the open one. If ear 1 goes on with a line that was ended here, only its new words stand in a new line, however many lines
+came in between; when its first words are others by then, its parts go and it is written again as one line. An `end` that comes while a later line of the same side is being spoken waits until that one is over, and so do
+its translation and the `gone` of the half that it takes the place of. All these lines
+are `cut`, the new one too, and so is a whole line that takes the place of one in which a person had chosen a value. So is one that ear 1 ends with `"cut": true`, because a part of its sentence stands in no line with it, and
 one whose last words have no room (more than 1,600 units or 50 facts). "Yes, we agree" may have gone on with "but not now", and whoever
 hears it again hears the same half. So nothing in such a line gets clear, and the line does not, whoever listens. Only a tap of our
 user on a value (`fact.pick`) takes `cut` away and makes this one value clear.
@@ -94,7 +98,12 @@ is missing, and marks what still does not fit. Ear 1's own translation goes thro
 One engine alone never settles a translation that only may be right (one "not" of two could be lost). A second engine is asked, and what
 that one writes has no mark. When it says nothing, or nobody can be asked, the first text stands there with a mark over all of it, until a
 right one comes. `again` is that of the job and says whose answer it is: after a break the first job goes out twice, and its second
-answer changes nothing. Without the field (an older relay) the same text as the first is no second opinion:
+answer changes nothing. Without the field (an older relay) the same text as the first is no second opinion.
+
+A line with two prices, percents, days, times or durations is more careful. A second engine can have both prices right and the door and the
+gate in each other's place, and nobody sees that here. So once a finished translation of such a line got a mark, or would have got one, the
+mark stays over all of the text, whoever answers later. Of the first two tries the one with fewer mistakes stands there, and the first one when both have as many:
+
 
 ```json
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا.", "again": false}}
@@ -158,11 +167,26 @@ Whether a model looks at the lines now. Without one the second ear goes on and o
 {"in": "looks", "data": {"state": "off"}}
 ```
 
+Which lines of our user go to the second ear: `facts` only those with a fact or an unsure word, as it is without this message, `all` every
+one. `way.rs` makes it from the rights of the ticket:
+
+```json
+{"in": "ears", "data": {"mode": "all"}}
+```
+
 What the checks have of the person's file: `none`, `reading` or `ready`. `pack` in `call.state` never says more than this, because a
 window says "Nothing to fix" only beside `ready`. With `file_id` it counts for that file alone:
 
 ```json
 {"in": "pack", "data": {"state": "reading", "file_id": "p_james"}}
+```
+
+The names the relay works with, the app's own among them. The newest list counts, `[]` means none, and those of another file than that of the
+call are dropped. When our user picks another person, the names of the old file go at once, also when the relay is away. Every line is
+read with them and every translation is held against them. A translation that stood there before the list came gets its mark then, in the newest 60 lines and also beside the mark of a number:
+
+```json
+{"in": "file_names", "data": {"file_id": "p_james", "names": [{"id": "n-c1", "kind": "person", "forms": ["James", "جيمس", "جیمز"]}]}}
 ```
 
 ## What the relay gets

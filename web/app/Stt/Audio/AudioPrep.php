@@ -237,6 +237,23 @@ class AudioPrep
         return (int) $last[1] * 3600 + (int) $last[2] * 60 + (float) $last[3];
     }
 
+    /**
+     * A sound that somebody sent as 16 kHz mono WAV in [$out], never longer than [$maxSeconds]: counted in samples as they are
+     * written, because the times in a file can say anything. Answers the seconds that are in [$out], which is what an engine is
+     * paid for; null when ffmpeg cannot read it. Since AG-08b: what somebody says about a page after a call.
+     */
+    public function soundUpTo(string $input, float $maxSeconds, string $out): ?float
+    {
+        try {
+            $this->run(['-format_whitelist', self::SOUND_CONTAINERS, '-protocol_whitelist', 'file', '-i', $input, '-map', '0:a:0', '-af', 'aresample=16000,atrim=end_sample='.(int) ceil($maxSeconds * 16000),
+                '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', $out], self::DECODE_TIMEOUT_SECONDS);
+        } catch (RuntimeException) {
+            return null;
+        }
+
+        return self::wavSeconds($out);
+    }
+
     /** Seconds of audio in a WAV written by [extractChannel]. */
     public function durationSeconds(string $wav): float
     {

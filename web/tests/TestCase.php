@@ -45,6 +45,9 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
+        // Papers ship switched off (config/madad.php, MX-20): their tests read them, and ReadPapersTest says how it ships.
+        config(['madad.MX-20.papers' => true]);
+
         // Code under test may set a time limit (RequestSubmissionZip: 600 s). On the command line there is none, and a limit
         // that stays would count for every test after it in this process, until the run dies in an innocent one.
         set_time_limit(0);

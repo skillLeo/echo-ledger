@@ -4,9 +4,10 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request as askPlain } from 'node:http';
 import { connect, createServer } from 'node:net';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -35,8 +36,9 @@ const NOBODY_ELSE = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127
 const run = promisify(execFile);
 
 /** The rules of the lines read their tables with the first line of a call. Built without this it takes them 0.4 s, and that
- * line is over before its second ear is back. The app that people get is built like this in all its parts. */
-const QUICK = ['madad-core', 'madad-record', 'serde_json', 'indexmap', 'hashbrown', 'memchr', 'unicode-normalization'].flatMap((name) => ['--config', `profile.dev.package.${name}.opt-level=3`]);
+ * line is over before its second ear is back. And the sound of both sides is packed while they speak: on a busy computer that took longer
+ * than the speaking, so the app threw sound away and the second ear heard nothing. The app that people get is built like this in all its parts. */
+const QUICK = ['unsafe-libopus', 'madad-sound', 'madad-ear', 'madad-core', 'madad-record', 'serde_json', 'indexmap', 'hashbrown', 'memchr', 'unicode-normalization'].flatMap((name) => ['--config', `profile.dev.package.${name}.opt-level=3`]);
 
 async function freePort() {
   const server = createServer();
@@ -84,7 +86,10 @@ export async function build() {
 class Cable {
   #server = createServer((from) => this.#join(from));
   #sockets = new Set();
+  /** Connections that are not through yet. */
+  #waiting = new Set();
   #pulled = false;
+  #later = 0;
 
   static async to(port) {
     const cable = new Cable();
@@ -96,6 +101,15 @@ class Cable {
 
   #join(from) {
     if (this.#pulled) return from.destroy();
+    if (!this.#later) return this.#through(from);
+    this.#waiting.add(from);
+    from.on('error', () => {}).on('close', () => this.#waiting.delete(from));
+    return setTimeout(() => {
+      if (this.#waiting.delete(from)) this.#through(from);
+    }, this.#later);
+  }
+
+  #through(from) {
     const on = connect(this.target, '127.0.0.1');
     for (const [socket, other] of [[from, on], [on, from]]) {
       this.#sockets.add(socket);
@@ -111,11 +125,22 @@ class Cable {
   /** Every connection breaks, and no new one comes through until `mend`. */
   pull() {
     this.#pulled = true;
-    for (const socket of this.#sockets) socket.destroy();
+    this.cut();
+    for (const socket of this.#waiting) socket.destroy();
   }
 
   mend() {
     this.#pulled = false;
+  }
+
+  /** Every connection that is through breaks; one that waits, and a new one, still comes through. */
+  cut() {
+    for (const socket of this.#sockets) socket.destroy();
+  }
+
+  /** A new connection comes through only after so long. */
+  slow(ms) {
+    this.#later = ms;
   }
 
   close() {
@@ -142,6 +167,15 @@ function onlyBy(settings, ears) {
   const own = ears.filter((ear) => !after.includes(`[ears.engines.${ear}]`)).map((ear) => `[ears.engines."${ear}"]\npatience_ms = 900\n`);
   return before + row.replace(/^("?[a-z+]+"?) = \[.*\]$/gm, `$1 = [${ears.map((ear) => `"${ear}"`).join(', ')}]`) + own.join('') + after;
 }
+
+/**
+ * What the second ear wrote stands nowhere else when it was the same or came too late, and a test without money can be made of it.
+ * Only the words of an invented call: in a machine that stands a person may speak, unless somebody has said that a computer does.
+ */
+export const keepsHeard = (folder, stands) => {
+  const invented = !stands || stands.speaks === 'computer';
+  return invented ? (one) => appendFileSync(join(folder, 'ear2.jsonl'), `${JSON.stringify(one)}\n`) : undefined;
+};
 
 export class Machine {
   #programs = new Map();
@@ -253,7 +287,7 @@ export class Machine {
     });
     // The day of the real account is no business of a practice.
     const file = practice ? join(this.folder, 'groq-today.json') : groq_day;
-    return WayOut.start({ keys, most_usd, pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
+    return WayOut.start({ keys, most_usd, heard: keepsHeard(this.folder, this.stands), pretend: this.companies.port, ...(ask && { ask }), ...(file && { day: readDay(file), told: (day) => keepDay(file, day) }) });
   }
 
   async #startServer() {
@@ -265,12 +299,16 @@ export class Machine {
       MADAD_RUN: folder, RELAY_PORT: ports.relay, PRETEND_COMPANIES: ports.companies,
       APP_ENV: 'production', APP_DEBUG: 'false', APP_URL: `http://127.0.0.1:${ports.server}`, APP_KEY: `base64:${randomBytes(32).toString('base64')}`,
       ...Object.fromEntries(['CONFIG', 'ROUTES', 'EVENTS', 'SERVICES', 'PACKAGES'].map((name) => [`APP_${name}_CACHE`, join(storage, `${name.toLowerCase()}.php`)])),
+      // The readers of finished calls and papers ask by the company's own SDK, past start.php: they go the same way out, and nowhere else.
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${ports.companies}`, ...NOBODY_ELSE,
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
       // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
       ...(this.stands?.speaks && this.real?.keys.assemblyai && { MADAD_ASSEMBLYAI_MAY_HEAR: '1' }),
+      // Only for a trial on this machine: how much of Groq's day its calls may take, or no second ear at all (server/start.php).
+      ...(this.stands && Object.fromEntries(['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS'].filter((name) => process.env[name]).map((name) => [name, process.env[name]]))),
     };
     const names = call.names.map(({ forms }) => forms[0]);
     this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? this.#ears() : call.ears, file: call.file ?? null, model: Boolean(this.real?.keys.anthropic), password: this.stands?.password ?? null });
@@ -279,6 +317,8 @@ export class Machine {
     // The real database lets them wait, which web/tests on MariaDB prove.
     await this.#start('server', 'php', ['-S', `127.0.0.1:${ports.server}`, '-t', join(ROOT, 'web/public'), join(HERE, 'server/serve.php')], { env: this.#serverEnv, cwd: folder });
     await until('the server', 60_000, async () => this.#runs('server') && (await fetch(`http://127.0.0.1:${ports.server}/up`).catch(() => undefined))?.ok);
+    // The owner's own trial reads finished calls and papers too (server/worker.php).
+    if (this.stands && process.env.MADAD_ALL_ON) await this.#start('worker', 'php', [join(HERE, 'server/worker.php')], { env: this.#serverEnv, cwd: folder });
   }
 
   /** The engines that hear a line again in a run with real companies, the first one first. */
@@ -319,6 +359,7 @@ export class Machine {
       },
     });
     await until('the relay', 30_000, async () => this.#runs('relay') && (await json(`http://127.0.0.1:${ports.relay}/healthz`))?.features?.includes('call'));
+    if (this.stands && process.env.MADAD_EARS_AS_TODAY === '1') return; // no engine will come
     await until('the engines of the relay', 30_000, () => /"ears_changed".*"engines":[1-9]/.test(readFileSync(this.log('relay'), 'utf8')));
   }
 
@@ -333,7 +374,7 @@ export class Machine {
     writeFileSync(plan, JSON.stringify({
       server: `http://127.0.0.1:${ports.server}`, relay: `127.0.0.1:${this.toRelay.port}`, companies: `127.0.0.1:${this.toSoniox.port}`, token: paired.token, project: paired.project, picks: Boolean(call.file),
       name: call.name, title: call.title, sides: call.sides, names: call.names, tapes: { me: join(folder, 'me.pcm'), them: join(folder, 'them.pcm') },
-      recording: join(folder, 'recording'), mutes, commands: call.commands, ...files,
+      recording: join(folder, 'recording'), mutes, commands: call.commands, grant_s: call.grant_s ?? null, ...files,
     }));
     const out = openSync(this.log('app'), 'a');
     // A group of its own, so that a computer that sleeps stops all of it.
@@ -365,6 +406,11 @@ export class Machine {
     process.kill(-this.app.pid, 'SIGSTOP');
     await sleep(ms);
     process.kill(-this.app.pid, 'SIGCONT');
+  }
+
+  /** As many programs as the computer has cores do nothing but count, until the machine stops. */
+  async load() {
+    for (let i = 0; i < availableParallelism(); i++) await this.#start(`load ${i + 1}`, process.execPath, ['-e', 'for (;;);'], {});
   }
 
   stopRelay() {

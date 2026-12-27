@@ -75,6 +75,27 @@ class DictationScreenTest : ScreenTest() {
     }
 
     @Test
+    fun `the keyboard says Starting until a stream hears, and the reason as soon as nothing hears any more`() {
+        val starting = DictationUi(DictationPhase.Listening, unheard = true)
+        assertEquals("Starting…", keyboardStatus(starting, holdToTalk = true))
+        assertEquals("Starting…", keyboardStatus(starting, holdToTalk = false))
+        assertEquals("the words so far stay", "send the", keyboardStatus(starting.copy(preview = "send the"), holdToTalk = true))
+        val lost = starting.copy(preview = "send the", message = "No network")
+        assertEquals("No network", keyboardStatus(lost, holdToTalk = true))
+        assertEquals("No network", keyboardStatus(lost.copy(phase = DictationPhase.Finishing), holdToTalk = true))
+        val hearing = DictationUi(DictationPhase.Listening, message = "No network")
+        assertEquals("a stream hears", "Listening… let go to insert", keyboardStatus(hearing, holdToTalk = true))
+    }
+
+    @Test
+    fun `the reason nothing hears any more is on the keyboard while the person still holds the microphone`() {
+        val lost = DictationUi(DictationPhase.Listening, message = "No network", unheard = true)
+        show { VoiceKeyboard(lost, holdToTalk = true, needsMic = false, keys = Keys()) }
+
+        compose.onNodeWithText("No network").assertIsDisplayed()
+    }
+
+    @Test
     fun `tapping the microphone starts and a second tap inserts`() {
         val keys = Keys()
         show { VoiceKeyboard(DictationUi(), holdToTalk = false, needsMic = false, keys = keys) }
@@ -92,6 +113,17 @@ class DictationScreenTest : ScreenTest() {
         compose.onNodeWithContentDescription("Stop and insert").performClick()
 
         assertEquals(listOf("finish"), keys.pressed)
+    }
+
+    @Test
+    fun `while the words go in a tap on the microphone starts again, as holding it does`() {
+        val keys = Keys()
+        show { VoiceKeyboard(DictationUi(DictationPhase.Finishing), holdToTalk = false, needsMic = false, keys = keys) }
+
+        compose.onNodeWithText("Inserting…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Start dictation").performClick()
+
+        assertEquals(listOf("start"), keys.pressed)
     }
 
     @Test

@@ -81,8 +81,8 @@ pub fn later(line: &Line, rev: u32, state: State) -> Line {
 
 /// What the first look answers: the act, and for each fact its topic. Everything else is as in most lines.
 pub fn answer(act: &str, facts: &[(&str, &str)]) -> Value {
-    let facts: Vec<Value> = facts.iter().map(|(f, topic)| json!({"f": f, "topic": topic, "is": "total", "use": "now", "covers": []})).collect();
-    json!({"act": act, "use": "now", "facts": facts, "includes": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
+    let facts: Vec<Value> = facts.iter().map(|(f, topic)| json!({"f": f, "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []})).collect();
+    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "new_topics": [], "asks_me": false, "answer_from": "none"})
 }
 
 pub fn state(checks: &mut Checks, call: &Value, at_ms: u64) -> Vec<Out> {
@@ -105,7 +105,7 @@ pub fn late_pack(checks: &mut Checks, pack: &Value) -> (Vec<LookId>, Vec<Out>) {
 
 /// A call with the file of the invented client open.
 pub fn open_call() -> Checks {
-    let mut checks = Checks::new();
+    let mut checks = Checks::new().with_extra_work();
     state(&mut checks, &call(Some("p_test")), 0);
     give_pack(&mut checks, &pack());
     checks

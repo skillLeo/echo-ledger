@@ -217,3 +217,24 @@ it('takes the yes back when the same person calls it off right behind it', funct
 it('tries more than 500 sentences', function () {
     expect(count(array_merge(...array_map(otherSentences(...), array_keys(OTHER_SAYS)))))->toBeGreaterThan(550);
 });
+
+it('keeps an agreed price that may be for each month where the page after the call can ask for it', function (string $language, string $said, string $price) {
+    $file = pricedFile(User::factory()->create());
+    pricedCall($file, 'printer', $language, [$said, 'them: '.PRICED_YES[$language]], [[0, $price, 1]]);
+
+    expect(pricedRows($file))->toBe(['printer 700 accepted']);
+})->with([
+    ['en', 'The printer is 700 riyals, every month.', '700 riyals'], ['en', 'The printer is 700 riyals, per year.', '700 riyals'],
+    ['ar', 'الطابعة بـ 700 ريال، كل شهر.', '700 ريال'], ['ur', 'پرنٹر 700 ریال کا ہے، ہر مہینے۔', '700 ریال'],
+]);
+
+it('takes a yes back when they speak against the thing itself, also with another price in the line', function (string $language, string $said, string $price, string $next) {
+    $file = pricedFile(User::factory()->create());
+    pricedCall($file, 'printer', $language, [$said, 'them: '.PRICED_YES[$language], 'me: '.['en' => 'Good. The ink is 340 riyals.', 'ar' => 'زين. الحبر بـ 340 ريال.', 'ur' => 'اچھا۔ سیاہی 340 ریال کی ہے۔'][$language], 'them: '.$next], [[0, $price, 1]]);
+
+    expect(pricedRows($file)[0])->toBe('printer 1200 offered');
+})->with([
+    ['en', 'The printer is 1,200 riyals.', '1,200 riyals', "I don't agree to the printer yet, the other shop has it for 900 riyals."],
+    ['ar', 'الطابعة بـ 1200 ريال.', '1200 ريال', 'ما أوافق على الطابعة، غيرك بـ 900 ريال.'],
+    ['ur', 'پرنٹر 1200 ریال کا ہے۔', '1200 ریال', 'پرنٹر پر میں راضی نہیں، دوسرا 900 ریال میں دیتا ہے۔'],
+]);

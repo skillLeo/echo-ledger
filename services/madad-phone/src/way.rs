@@ -241,6 +241,37 @@ mod tests {
         assert!(!talk.message(now(900), 9, "line.final", "{}"));
     }
 
+    /// The server decides whether the second ear hears every line of our user, and can take it back in the middle of a call. Kotlin gives
+    /// each line on as it is, so the phone needs no word of its own for it.
+    #[test]
+    fn a_plain_line_of_our_user_is_heard_again_only_while_the_server_lets_it() {
+        let (mut talk, mut call) = (talk(), crate::call::Call::default());
+        let state = serde_json::from_str::<serde_json::Value>(LIVE).unwrap()["data"].to_string();
+        call.open("c_1", now(0), &state, false);
+        assert_eq!(talk.ready(now(100).steady_ms, READY), "is new");
+        call.app(now(100), r#"{"in":"relay","data":"new"}"#);
+        let ticket = |rights: &str| format!(r#"{{"type":"ticket","call":"c_1","rights":{rights},"sound":true}}"#);
+        let said = [
+            (READY.to_string(), false),
+            (ticket(r#"["ear2","ear2_me"]"#), true),
+            (ticket(r#"["ear2"]"#), false),
+            (READY.replace(r#"["ear2"]"#, r#"["ear2","ear2_me"]"#), true),
+        ];
+        for (n, (message, lets)) in (1..).zip(said) {
+            for told in talk.heard(&message).lines() {
+                call.relay(now(n * 10_000), told.strip_prefix('r').expect("a result"));
+            }
+            let line = format!(
+                r#"{{"in":"end","data":{{"side":"me","ear_line":{n},"start_ms":{},"end_ms":{},"text":"That sounds good to me.","lang":"en"}}}}"#,
+                n * 10_000 - 2_000,
+                n * 10_000 - 100
+            );
+            let answer = call.app(now(n * 10_000), &line);
+            assert!(answer.contains("line.final"), "{answer}");
+            assert_eq!(answer.contains(r#""do":"second_ear""#), lets, "{message}: {answer}");
+        }
+    }
+
     #[test]
     fn after_a_fault_the_relay_is_away_for_good_and_gets_no_sound() {
         let mut talk = talk();

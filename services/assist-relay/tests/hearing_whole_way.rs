@@ -1,5 +1,9 @@
 //! The clip that leaves the relay holds the words of its line, all of them and whole, and no other: the whole way from the app's
-//! keeper over a real socket through the relay to the engines, in English, Arabic and Urdu.
+//! keeper over a connection through the relay to the engines, in English, Arabic and Urdu.
+//!
+//! The clock is tokio's own, which stands still while anything works, and the connection is in memory: so no line depends on how
+//! fast this machine is. On a real clock a machine that stood for a second looked like a connection that did, and the relay then
+//! rightly gave a line to nobody. The relay behind a real socket: `hearing_load.rs`.
 //!
 //! Every word has a sound of its own, another one for each speaker. The engines here know nothing about the call: they write the
 //! words that they find whole in the sound they get, and [`CUT`] for a part of one. So a clip from a wrong place, of the other
@@ -12,15 +16,19 @@ mod common;
 mod stage;
 
 use std::collections::VecDeque;
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use assist_relay::config::RelayConfig;
 use assist_relay::hearing::Calls;
 use assist_relay::hearing::ears::{Ears, SecondEars};
+use assist_relay::server::router;
+use axum::Router;
 use futures_util::StreamExt;
 use futures_util::future::join_all;
+use hyper::server::conn::http1;
+use hyper_util::rt::TokioIo;
+use hyper_util::service::TowerToHyperService;
 use madad_engines::engine::Pending;
 use madad_engines::{
     Ask, Choice, Clip, ClipEngine, EngineError, Heard, Info, Judge, JudgeAsk, Verdict, registry,
@@ -31,14 +39,12 @@ use madad_record::{Job, Out};
 use madad_sound::{Encoder, Format, PACKET_SAMPLES, SAMPLES_PER_MS, Side};
 use serde_json::{Value, json};
 use sound::{Numbers, voice};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
-use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, duplex};
 use tokio::time::sleep;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-use common::{harness, listen_with};
+use common::harness;
 use stage::{AGAIN, App, claims, signer};
 
 /// What an engine writes for sound that is no whole word.
@@ -48,9 +54,6 @@ const CUT: &str = "[cut]";
 const AROUND_MS: u64 = 300 + 20;
 /// An ear can put the edge of a line so far inside its words. Without this much sound beside it nobody knows whether a word is cut.
 const EDGE_MS: u64 = 150;
-/// A call that this machine was too slow for says nothing about the way: it runs again, so often in all. What left the relay is
-/// looked at every time, and one wrong clip is one too many.
-const TRIES: usize = 3;
 /// The calls begin one after the other, only the first two at once.
 const APART: Duration = Duration::from_millis(400);
 
@@ -572,8 +575,8 @@ impl Judge for Listens {
 
 // ---- The relay, and the app on its socket ----
 
-/// The relay as it runs, with its own server and sockets. Only the companies behind the engines are not there.
-async fn relay(hearing: &Arc<Hearing>) -> SocketAddr {
+/// The relay as it runs, with its own server. Only the companies behind the engines are not there.
+fn relay(hearing: &Arc<Hearing>) -> Router {
     let mut config = RelayConfig::built_in();
     config.calls.enabled = true;
     config.calls.keys = vec![signer().public()];
@@ -601,16 +604,19 @@ async fn relay(hearing: &Arc<Hearing>) -> SocketAddr {
         companies.iter().map(|company| ((*company).to_owned(), json!({"key": "a"}))).collect();
     ears.take_keys(serde_json::from_value(json!({ "keys": keys })).unwrap());
     harness.state.calls = Calls::new(config, "echoledger", ears);
-    listen_with(harness).await.addr
+    router(harness.state)
 }
 
 /// A new connection of this call. `again`: the relay knows the call already.
-async fn connect(addr: SocketAddr, call: &Call, again: bool) -> WebSocketStream<MaybeTlsStream<TcpStream>> {
+async fn connect(relay: &Router, call: &Call, again: bool) -> WebSocketStream<DuplexStream> {
     let user = format!("user-{}", call.number);
     let token = signer().sign(&claims(AGAIN, call.name(), &user));
-    let mut request = format!("ws://{addr}/v1/call").into_client_request().unwrap();
+    let mut request = "ws://relay/v1/call".into_client_request().unwrap();
     request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
-    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.expect("a socket");
+    let (near, far) = duplex(1024 * 1024);
+    let serves = http1::Builder::new().serve_connection(TokioIo::new(far), TowerToHyperService::new(relay.clone()));
+    tokio::spawn(serves.with_upgrades());
+    let (mut socket, _) = tokio_tungstenite::client_async(request, near).await.expect("a socket");
     let ready = socket.next().await.unwrap().unwrap();
     let ready: Value = serde_json::from_str(ready.to_text().unwrap()).unwrap();
     assert_eq!((&ready["type"], &ready["sound"], &ready["resumed"]), (&json!("ready"), &json!(true), &json!(again)));
@@ -682,8 +688,8 @@ impl<'a> Waits<'a> {
 }
 
 /// The app of this call, from its first sound until all its lines are clear by two ears, or 8 seconds after its last sound.
-async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
-    let mut app = App::over(connect(addr, call, false).await, true, call.name(), call.began_at_ms).await;
+async fn runs(relay: &Router, call: &Call) -> App {
+    let mut app = App::over(connect(relay, call, false).await, true, call.name(), call.began_at_ms).await;
 
     // When what goes to the relay: each piece when its last sound is over, each line when the live engine ends it.
     enum Goes<'a> {
@@ -785,7 +791,7 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
             Goes::Stop(captions) => app.put("call", json!({"state": "paused", "captions": captions})).await,
             Goes::Back => {
                 // The relay has not seen that the old one is dead, and hears first of all what the call is at.
-                app.socket = connect(addr, call, true).await;
+                app.socket = connect(relay, call, true).await;
                 let state = app.seen.iter().rev().map(|(_, message)| message).find(|message| message["type"] == "call.state");
                 app.send(&state.cloned().expect("the app has said it")).await;
             }
@@ -806,7 +812,7 @@ async fn runs(addr: SocketAddr, call: &Call) -> App<MaybeTlsStream<TcpStream>> {
 }
 
 /// The live engine ends this line.
-async fn ends(app: &mut App<MaybeTlsStream<TcpStream>>, call: &Call, line: &Line) {
+async fn ends(app: &mut App, call: &Call, line: &Line) {
     let conf = if line.ear1 == Ear1::Unsure { 0.4 } else { 0.97 };
     let words: Vec<Value> =
         line.wrote.split_whitespace().map(|word| json!({"text": word, "conf": conf})).collect();
@@ -817,29 +823,15 @@ async fn ends(app: &mut App<MaybeTlsStream<TcpStream>>, call: &Call, line: &Line
         .await;
 }
 
-/// So many calls at once for each core, over all tests of this file. More of them only take the time from each other, and then a relay
-/// has no place for a line that would be heard twice on any real machine. The calls of one run always run together.
-const AT_ONCE: usize = 8;
-
-async fn its_turn(calls: usize) -> SemaphorePermit<'static> {
-    static TURNS: OnceLock<(usize, Semaphore)> = OnceLock::new();
-    let (all, turns) = TURNS.get_or_init(|| {
-        let all = AT_ONCE * std::thread::available_parallelism().map_or(1, usize::from);
-        (all, Semaphore::new(all))
-    });
-    turns.acquire_many(calls.min(*all) as u32).await.unwrap()
-}
-
 /// Runs these calls at the same time. Every clip that left.
-async fn run(calls: &[&Call]) -> (Vec<App<MaybeTlsStream<TcpStream>>>, Vec<Left>) {
-    let _turn = its_turn(calls.len()).await;
+async fn run(calls: &[&Call]) -> (Vec<App>, Vec<Left>) {
     let hearing = Arc::new(Hearing::default());
     let all = calls.iter().flat_map(|call| call.dictionary.clone()).collect();
     assert!(hearing.dictionary.set(all).is_ok());
-    let addr = relay(&hearing).await;
+    let relay = &relay(&hearing);
     let apps = join_all(calls.iter().copied().enumerate().map(|(n, call)| async move {
         sleep(APART * n.saturating_sub(1) as u32).await;
-        runs(addr, call).await
+        runs(relay, call).await
     }))
     .await;
     (apps, hearing.all_left())
@@ -856,7 +848,7 @@ fn shown<'a, S>(app: &'a App<S>, line: &Line) -> Option<&'a Value> {
 
 /// 50 lines in 10 calls at once, two of them on the same clock. Some have slow sound, one is three hours old. Every clip that any
 /// engine or judge gets holds a line whole, and the ordinary one nothing else. What ear 1 heard wrong is right at the end.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn fifty_of_fifty_lines_reach_the_engines_with_all_their_words_and_no_other() {
     let mut calls = calls();
     calls[4].began_at_ms = 3 * 60 * 60 * 1_000;
@@ -869,7 +861,7 @@ async fn fifty_of_fifty_lines_reach_the_engines_with_all_their_words_and_no_othe
 /// A line with a hole in its sound is given to nobody, and the app is told: an engine would hear a part of it and take that for
 /// all. That holds beside the edges of ear 1 too, which lie inside the words. The lines around it are as whole as ever, and one
 /// with a hole further away has all its words.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_that_lost_a_piece_of_its_sound_reaches_no_engine_and_its_neighbours_are_whole() {
     let mut calls = calls();
     calls.truncate(9);
@@ -897,7 +889,7 @@ async fn a_line_that_lost_a_piece_of_its_sound_reaches_no_engine_and_its_neighbo
 }
 
 /// Sound that comes later than the relay waits for it: a line gets no clip then, and never one without its last word.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_whose_last_sound_is_too_late_reaches_no_engine() {
     let mut calls = calls().split_off(4);
     for (call, late_ms) in calls.iter_mut().zip([1_150, 1_250, 1_350, 1_450, 1_550, 1_650]) {
@@ -937,7 +929,7 @@ fn without_its_last_sound(many: usize) -> Vec<(Call, u64)> {
 
 /// A connection dies without a word, and what was on its way is lost: more than a second of both sides. The app is back at once
 /// and all sound after that is in time.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_that_lost_its_end_with_a_dead_connection_reaches_no_engine() {
     let mut calls = Vec::new();
     for (mut call, last_ms) in without_its_last_sound(9) {
@@ -960,7 +952,7 @@ async fn a_line_that_lost_its_end_with_a_dead_connection_reaches_no_engine() {
 
 /// The same when only the last piece of the line was on its way. What our user said waited in the app and goes on from the same
 /// place over the new connection, and the other side is quiet for a while: no sound of our user is missing there.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_that_lost_only_its_last_piece_with_a_dead_connection_reaches_no_engine() {
     let mut calls = Vec::new();
     for (mut call, last_ms) in without_its_last_sound(9) {
@@ -977,7 +969,7 @@ async fn a_line_that_lost_only_its_last_piece_with_a_dead_connection_reaches_no_
 
 /// The last piece of the line is lost and its side sends nothing more. The sound of our user has a hole there too and comes late:
 /// that says nothing about the end of the line.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_that_lost_its_end_reaches_no_engine_though_our_user_is_further() {
     let mut calls = Vec::new();
     for (mut call, last_ms) in without_its_last_sound(9) {
@@ -992,7 +984,7 @@ async fn a_line_that_lost_its_end_reaches_no_engine_though_our_user_is_further()
 
 /// A recording is paused for a while and goes on. The other side sends only what is said there, and its lines after the pause are
 /// heard twice as those before it.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn after_a_pause_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines() {
     let mut calls = calls_made(9, Made::FarApart);
     for call in &mut calls {
@@ -1006,7 +998,7 @@ async fn after_a_pause_the_lines_of_a_side_that_sends_no_quiet_reach_the_engines
 
 /// The live engine ends a line, and its last piece is still in the app: the connection stalls right before it. That nothing comes
 /// for a while says nothing about the end of the line. The sound comes in time, or late all the time.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_whose_last_piece_waits_in_a_connection_that_stalls_reaches_no_engine_without_it() {
     let stalls = [1_500, 2_500].map(|stall_ms| async move {
         let mut calls = Vec::new();
@@ -1023,7 +1015,7 @@ async fn a_line_whose_last_piece_waits_in_a_connection_that_stalls_reaches_no_en
 
 /// The same when only the other side is late, all the time: our user's sound is far past the line while its last piece is still on its
 /// way.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_whose_side_is_always_later_than_our_user_reaches_no_engine_without_its_last_piece() {
     let mut calls = Vec::new();
     for (mut call, last_ms) in without_its_last_sound(9) {
@@ -1039,7 +1031,7 @@ async fn a_line_whose_side_is_always_later_than_our_user_reaches_no_engine_witho
 
 /// Our user pauses while the last piece of a line still waits in the app, and the app throws it away: it does so when the captions
 /// go off, and that can be news which the relay has not heard yet. The pause does not say that the line is all there.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_whose_last_piece_the_app_throws_away_at_a_pause_reaches_no_engine_without_it() {
     let mut calls = Vec::new();
     for (mut call, last_ms) in without_its_last_sound(12) {
@@ -1078,19 +1070,19 @@ fn calls_that_stop_and_go(stands_ms: Option<u64>, is_sound_first: bool) -> Vec<C
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_whose_last_piece_was_thrown_away_while_captions_went_off_and_on_reaches_no_engine() {
     assert_eq!(run_and_check(&calls_that_stop_and_go(None, false)).await, 9 * 4);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_whose_last_piece_was_thrown_away_in_a_pause_that_is_over_reaches_no_engine() {
     assert_eq!(run_and_check(&calls_that_stop_and_go(Some(100), false)).await, 9 * 4);
 }
 
 /// The new sound is faster than the news of both: the relay has taken the hole for quiet already when it hears of them. A line that
 /// ends after that has no clip all the same.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn the_news_that_the_sound_had_stopped_makes_a_hole_of_what_looked_quiet() {
     let runs = [None, Some(100)].map(|stands_ms| async move {
         let mut calls = calls_that_stop_and_go(stands_ms, true);
@@ -1123,7 +1115,9 @@ async fn runs_with_two_pauses(is_quiet_unsent: bool, soon: [(u64, bool); 4]) {
     for (call, app) in calls.iter().zip(&apps) {
         looks_at(call, app, &left, &mut known, &mut wrong);
         let is_heard = |line: &Line| left.iter().any(|clip| clip.holds((call.number, line.side), &line.said));
-        once.extend((0..call.lines.len()).filter(|n| !is_heard(&call.lines[*n])).map(|n| (call.number, n)));
+        let not_heard: Vec<usize> = (0..call.lines.len()).filter(|n| !is_heard(&call.lines[*n])).collect();
+        assert_eq!(app.no_clip.len(), not_heard.len(), "call {}: the app hears of each line that has no second ear", call.number);
+        once.extend(not_heard.into_iter().map(|n| (call.number, n)));
     }
     wrong.extend(unknown(&left, &known));
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
@@ -1132,20 +1126,20 @@ async fn runs_with_two_pauses(is_quiet_unsent: bool, soon: [(u64, bool); 4]) {
 }
 
 /// Their own sound behind the line is enough: 150 ms of it.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_right_before_a_pause_is_heard_twice_only_when_there_is_sound_behind_it() {
     runs_with_two_pauses(false, [(0, false), (50, false), (300, true), (500, true)]).await;
 }
 
 /// A side that sends no quiet needs the sound of our user behind its line: half a second of it.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_line_of_a_side_that_sends_no_quiet_right_before_a_pause_needs_the_sound_of_our_user() {
     runs_with_two_pauses(true, [(0, false), (350, false), (600, true), (900, true)]).await;
 }
 
 /// There is no microphone, and the other side sends only what is said there: often nothing says that a line is over. Then it has
 /// no second ear, and never a clip without its last word.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn without_any_sound_of_our_user_no_line_reaches_an_engine_in_part() {
     let mut calls = calls_made(9, Made::FarApart);
     for call in &mut calls {
@@ -1164,37 +1158,22 @@ fn unknown<'a>(left: &'a [Left], known: &'a [bool]) -> impl Iterator<Item = Stri
 
 /// Runs the calls and looks at every clip that left. How many lines reached an engine whole and alone.
 async fn run_and_check(calls: &[Call]) -> usize {
-    let mut calls: Vec<&Call> = calls.iter().collect();
-    let mut whole = 0;
-    for tries_left in (0..TRIES).rev() {
-        let (apps, left) = run(&calls).await;
-        let mut wrong = Vec::new();
-        let mut known = vec![false; left.len()];
-        let mut again = Vec::new();
-        for (call, app) in calls.into_iter().zip(&apps) {
-            let (lines, missing) = looks_at(call, app, &left, &mut known, &mut wrong);
-            if missing.is_empty() {
-                whole += lines;
-            } else if tries_left > 0 {
-                println!("call {} runs again: {}", call.number, missing.join("; "));
-                again.push(call);
-            } else {
-                wrong.extend(missing);
-            }
-        }
-        wrong.extend(unknown(&left, &known));
-        println!("{whole} lines whole and alone until now, {} clips", left.len());
-        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-        calls = again;
-        if calls.is_empty() {
-            break;
-        }
+    let calls: Vec<&Call> = calls.iter().collect();
+    let (apps, left) = run(&calls).await;
+    let (mut wrong, mut known, mut whole) = (Vec::new(), vec![false; left.len()], 0);
+    for (call, app) in calls.into_iter().zip(&apps) {
+        let (lines, missing) = looks_at(call, app, &left, &mut known, &mut wrong);
+        whole += lines;
+        wrong.extend(missing);
     }
+    wrong.extend(unknown(&left, &known));
+    println!("{whole} lines whole and alone, {} clips", left.len());
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     whole
 }
 
 /// Looks at one call. How many of its lines reached an engine whole and alone, and what is not there although it should be: then
-/// something is too slow, or broken. A clip that is there and not right goes to `wrong`.
+/// something is broken. A clip that is there and not right goes to `wrong`.
 fn looks_at<S>(call: &Call, app: &App<S>, left: &[Left], known: &mut [bool], wrong: &mut Vec<String>) -> (usize, Vec<String>) {
     let (mut whole, mut lost, mut missing) = (0, Vec::new(), Vec::new());
     for line in &call.lines {

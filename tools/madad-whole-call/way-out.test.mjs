@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer, request as askPlain } from 'node:http';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
-import { COMPANIES, WayOut } from './way-out.mjs';
+import { COMPANIES, mostUsdOf, WayOut } from './way-out.mjs';
 
 const KEYS = { soniox: 'test-soniox-behind-the-way-out', assemblyai: 'test-assemblyai-behind-the-way-out' };
 const MADE_UP = 'pretend-key-of-the-run';
@@ -68,11 +68,25 @@ async function speak(key, ms = 1000) {
 }
 const holds = (engines, text) => engines.holding(text).length;
 
+test('what the second ear wrote is told to a run that keeps it, without the live ear and without a key', async () => {
+  const kept = [];
+  await open({ heard: (one) => kept.push(one) });
+  await lend();
+  await send('POST', '/v1/transcribe', clip());
+  assert.deepEqual(kept.map(({ company, said }) => [company, JSON.parse(said).text]), [['assemblyai', 'from far away']]);
+  assert.ok(kept[0].began_ms > 0 && kept[0].audio_ms >= 1000);
+  for (const key of Object.values(KEYS)) assert.ok(!JSON.stringify(kept).includes(key));
+});
+
+test('one call may cost 2 dollars at most, and a long one 1.20 for each hour', () => {
+  for (const [hours, usd] of [[0.1, 2], [1, 2], [3, 3.6]]) assert.equal(mostUsdOf({ duration_ms: hours * 3_600_000 }).toFixed(2), usd.toFixed(2));
+});
+
 test('a clip goes to AssemblyAI with the real key, and to nobody else', async () => {
   await open();
   const { status, json } = await send('POST', '/v1/transcribe', clip());
   assert.deepEqual([status, json.text], [200, 'from far away']);
-  assert.deepEqual(asked.map(({ host, port, path, headers }) => [host, port, path, headers.host, headers.authorization]), [['sync.assemblyai.com', 443, '/v1/transcribe', 'sync.assemblyai.com', KEYS.assemblyai]]);
+  assert.deepEqual(asked.map(({ host, port, path, headers }) => [host, port, path, headers.host, headers.authorization]), [['sync.eu.assemblyai.com', 443, '/v1/transcribe', 'sync.eu.assemblyai.com', KEYS.assemblyai]]);
   assert.deepEqual([near.requests().length, holds(far, MADE_UP), holds(far, KEYS.soniox)], [0, 0, 0]);
   const [{ company, route, status: said, audio_ms }] = way.asked;
   assert.deepEqual([company, route, said], ['assemblyai', 'POST /v1/transcribe', 200]);
@@ -393,7 +407,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {

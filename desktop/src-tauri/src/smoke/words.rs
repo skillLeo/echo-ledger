@@ -154,7 +154,7 @@ impl Speaks {
 
     fn spoken(&self) -> Input {
         let live = Live { fixed: self.live.clone(), moving: Vec::new() };
-        Input::Words(Words { side: self.side, ear_line: self.ear_line, start_ms: self.start_ms, fixed: self.words.clone(), moving: Vec::new(), lang: self.lang(), dialect: None, speaker: None, translation: Some(live) })
+        Input::Words(Words { side: self.side, ear_line: self.ear_line, start_ms: self.start_ms, until_ms: None, fixed: self.words.clone(), moving: Vec::new(), lang: self.lang(), dialect: None, speaker: None, translation: Some(live) })
     }
 
     fn end(&self, end_ms: u64) -> Input {

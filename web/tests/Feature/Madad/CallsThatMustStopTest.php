@@ -126,6 +126,18 @@ it('names what a call goes on without, and only what its ticket gave', function 
     mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [$call->id], 'without' => []]);
 });
 
+it('takes the hearing of all our user\'s lines back in the middle of a call, and the call goes on', function (): void {
+    madadFlag('md_ear2_me', true);
+    [$device, $call] = callInATeam();
+    app(CallTicket::class)->for($device, $call->id);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+
+    madadFlag('md_ear2_me', false);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => [['call' => $call->id, 'right' => 'ear2_me']]]);
+    app(CallTicket::class)->for($device, $call->id);
+    mustStop(['calls' => [$call->id]])->assertExactJson(['stop' => [], 'without' => []]);
+});
+
 it('takes the right to translate away with the translated captions, and stops a call that had nothing else', function (): void {
     madadFlag('gt_captions', true);
     [$device, $call] = callInATeam();

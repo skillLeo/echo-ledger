@@ -7,8 +7,10 @@ namespace App\Jobs;
 use App\Models\AssistSession;
 use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\AssistReport;
+use App\Services\Usage\AiRest;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,6 +30,12 @@ final class MakeAssistReportJob implements ShouldQueue
 
     /** The queue (and its connection) of its own: config/queue.php `assist-reports`, retry_after 480 s. */
     public const QUEUE = 'assist-reports';
+
+    /** A report without the AI's part, because the AI answers nothing for now (AiRest): asked for again this often, */
+    private const LATER_MINUTES = 60;
+
+    /** and no longer once the call is this old. */
+    private const LATER_DAYS = 14;
 
     public function __construct(public readonly string $sessionId)
     {
@@ -100,8 +108,14 @@ final class MakeAssistReportJob implements ShouldQueue
     public function handle(): void
     {
         $session = AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)->find($this->sessionId);
-        // Only one that is asked for: End sent twice queues two jobs, and the second finds the report made.
-        if (! $session instanceof AssistSession || ! $session->ended() || $session->report_status !== 'queued') {
+        // Only one that is asked for: End sent twice queues two jobs, and the second finds the report made. One still
+        // without the AI's part is asked for by later().
+        if (! $session instanceof AssistSession || ! $session->ended() || ($session->report_status !== 'queued' && ! self::waitsForAi($session))) {
+            return;
+        }
+        if ($session->report_status !== 'queued' && AiRest::on()) {
+            self::later($session);
+
             return;
         }
         $rev = $session->report_rev;
@@ -120,6 +134,23 @@ final class MakeAssistReportJob implements ShouldQueue
         });
         if ($again) {
             self::enqueue($session);
+        } elseif (self::waitsForAi($session->refresh())) {
+            self::later($session);
         }
+    }
+
+    /** Whether [$session]'s report is there without the AI's part, only because the AI answered nothing (AiRest). */
+    private static function waitsForAi(AssistSession $session): bool
+    {
+        return $session->report_status === 'ready' && ($session->report['ai']['reason'] ?? null) === AiRest::REASON;
+    }
+
+    /** Nobody can ask for a report again by hand, so it asks by itself, one job at a time for a session. */
+    private static function later(AssistSession $session): void
+    {
+        if ($session->ended_at?->lt(now()->subDays(self::LATER_DAYS)) || ! Cache::add('assist.report.later.'.$session->id, true, now()->addMinutes(self::LATER_MINUTES - 1))) {
+            return;
+        }
+        self::dispatch($session->id)->delay(now()->addMinutes(self::LATER_MINUTES));
     }
 }

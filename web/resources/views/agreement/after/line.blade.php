@@ -1,6 +1,6 @@
 {{--
     One line and what it should say: a field for each part of its value, or words when it has none. Or a new line. "Add this change"
-    is the first button, so Enter means it. A place for "Say it" is above it (voice comes later). Picture 45 of the design.
+    is the first button of its form, so Enter means it. "Say it" above it belongs to the other one. Picture 45 of the design.
 --}}
 @php
     $typed = $sheet['typed'];
@@ -101,6 +101,7 @@
             @endforeach
         </details>
     @endif
+    @include('agreement.after.say-it', ['which' => $sheet['isNew'] ? '' : $sheet['which']])
     <div class="act">
         @if ($asksFor !== [] || $sheet['isNew'])
             <button class="btn main" name="do" value="put:{{ $sheet['which'] }}">@include('agreement.after.icon', ['icon' => 'plus'])<span>{{ $say($sheet['isAsked'] ? 'save_change' : 'add_change') }}</span></button>

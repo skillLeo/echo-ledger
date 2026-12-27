@@ -194,6 +194,90 @@ async fn help_me_brings_an_answer_to_their_newest_line() {
     assert_eq!(world.model.wrote_for().len(), 1);
 }
 
+/// The button "Help me answer" is off for people, and an app that still sends its empty press gets nothing for it, in every state of the
+/// call. The card and its sentence, another one, and what our user asks for in words come as before.
+#[tokio::test]
+async fn as_people_have_it_an_empty_press_is_not_answered_and_nothing_else_changes() {
+    let world = World::as_people_have_it(|_| total_of("t-website")).await;
+    world.files.has(&checks::pack("p_james", 5_000));
+    world.sentences(|_| Some(FINE.into()));
+    let mut app = world.call(&james()).await;
+    app.say("line.settled", json!({"line": plain(1, "How are you today?")})).await;
+    for (id, data) in [("k-1", json!({"text": ""})), ("k-2", json!({"text": "  "})), ("k-3", json!({}))] {
+        command(&mut app, "say.ask", id, data).await;
+    }
+    assert_eq!(results(&app.stay(A_MOMENT * 4).await), []);
+    assert_eq!(world.model.wrote_for().len(), 0, "nobody is asked, and nothing is paid");
+
+    // The press takes no place: a wish that is on its way still has its sentence.
+    command(&mut app, "say.ask", "k-4", json!({"text": LATER})).await;
+    command(&mut app, "say.ask", "k-5", json!({"text": ""})).await;
+    assert_eq!(answers(&until(&mut app, "say", 1).await), [("k-4".to_owned(), "I’m well, thank you. And you?".to_owned())]);
+    assert_eq!(world.model.wrote_for().len(), 1);
+
+    world.sentences(|_| Some(KEEP.into()));
+    say_price(&mut app, 2, 5_600).await;
+    let came = until(&mut app, "say", 1).await;
+    let [card, say] = [of(&came, "card"), of(&came, "say")].map(|items| items.last().expect("the card and its sentence").to_owned()["item"].clone());
+    assert_eq!((&say["card_id"], say["text"].as_str()), (&card["id"], KEEP.lines().next()));
+    // Beside a card an empty press brought its ready sentence.
+    command(&mut app, "say.ask", "k-6", json!({"text": ""})).await;
+    assert_eq!(results(&app.stay(A_MOMENT * 4).await), []);
+    command(&mut app, "say.another", "k-7", json!({"id": say["id"]})).await;
+    assert_eq!(answers(&until(&mut app, "say", 1).await)[0].0, "k-7");
+}
+
+/// With the server's row `sentence` off the ready sentence of the code comes with its card, whatever language they speak, and nobody is
+/// asked or paid. All that waits for a sentence goes on: another one, the answer from the file, "not sure" to a wish. For the window to
+/// offer that, one kind that answers has to be on: `answer`, which is for the web alone, and the web is switched off.
+#[tokio::test]
+async fn with_the_row_of_sentences_off_the_ready_one_comes_with_its_card_and_nothing_is_paid() {
+    let world = World::as_people_have_it(|_| total_of("t-website")).await;
+    world.files.has(&checks::pack("p_james", 5_000));
+    world.model.writes(|_| Some(KEEP.into()));
+    let of_the_model = KEEP.lines().next().expect("a sentence");
+    // Only the first look: the window is told that nobody can write, and takes its buttons away.
+    let mut app = world.relay.open(&james()).await.expect("a place");
+    assert_eq!(app.next().await["sentences"], "off");
+    drop(app);
+
+    world.switch(|rows| rows["asks"]["answer"] = json!({"models": ["claude-opus-5-5"], "timeout_ms": 6_000, "most_asks": 10, "most_cents": 45}));
+    for (n, speak) in (2..).zip(["en", "ar", "ur"]) {
+        let claims = |call: &str| with_file(n, "p_james", ticket("31", "12", &format!("{call}-{speak}")));
+        let mut app = world.relay.open(&claims("c-first")).await.expect("a place");
+        assert_eq!(app.next().await["sentences"], Value::Null, "missing means on");
+        drop(app);
+
+        let mut app = world.call(&claims("c-then")).await;
+        let mut sides = state(Some("p_james"));
+        sides["sides"]["them"]["lang"] = json!(speak);
+        app.say("call.state", sides).await;
+        say_price(&mut app, 1, 5_600).await;
+        // Both in the same moment: nobody is waited for.
+        let came = until(&mut app, "card", 1).await;
+        assert_eq!(came.iter().map(|(of, _)| of.as_str()).collect::<Vec<_>>(), ["card", "say"], "{speak}: {came:?}");
+        let mut say = came[1].1["item"].clone();
+        assert_eq!((&say["card_id"], &say["lang"]), (&came[0].1["item"]["id"], &json!(speak)));
+        let mut seen = vec![say["text"].clone()];
+        for again in 0..3 {
+            command(&mut app, "say.another", &format!("k-{again}"), json!({"id": say["id"]})).await;
+            say = of(&until(&mut app, "say", 1).await, "say")[0]["item"].clone();
+            assert!(say["text"].is_string() && !seen.contains(&say["text"]), "{speak}: {seen:?}, {say}");
+            seen.push(say["text"].clone());
+        }
+        assert!(!seen.contains(&json!(of_the_model)));
+
+        command(&mut app, "say.ask", "k-8", json!({"text": "What did we agree for the website?"})).await;
+        let told = answers(&until(&mut app, "say", 1).await);
+        assert!(told.len() == 1 && told[0].1.contains("5,000"), "{speak}: {told:?}");
+        command(&mut app, "say.ask", "k-9", json!({"text": LATER})).await;
+        assert_eq!(answers(&until(&mut app, "say", 1).await), [("k-9".to_owned(), NOT_SURE.to_owned())]);
+    }
+    assert_eq!(world.model.wrote_for().len(), 0);
+    let paid: Vec<_> = world.bills.0.lock().unwrap().iter().map(|bill| bill.kind).filter(|kind| *kind != "first_look").collect();
+    assert!(paid.is_empty(), "{paid:?}");
+}
+
 const NOT_SURE: &str = "هذه النقطة تحتاج إلى تأكيد. قل إنك ستؤكدها كتابيًا.";
 const LATER: &str = "How do I tell them that the photos will be late?";
 
@@ -674,7 +758,8 @@ async fn a_ticket_without_the_right_has_cards_and_no_sentences() {
 /// The small week of a day off: the day our user takes has a sentence of its own, with the number of the tap.
 #[tokio::test]
 async fn another_day_on_the_card_has_its_own_sentence() {
-    let world = World::with(|_| total_of("none")).await;
+    // Check 4 is switched off for people; its sentence stays tested behind the switch.
+    let world = World::with_days_off(|_| total_of("none")).await;
     world.files.has(&checks::pack("p_james", 5_000));
     // It says the day that stands in the facts, and nothing else.
     world.sentences(|_| None);

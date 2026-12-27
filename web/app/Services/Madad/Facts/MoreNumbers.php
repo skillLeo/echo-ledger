@@ -56,7 +56,7 @@ final class MoreNumbers
             $facts = self::add($facts, [self::fact($line, 'duration', 2, $from, $to, 'installment')]);
         }
         $halves = array_map(static fn (array $span): Fact => self::fact($line, 'percent', 50, ...$span), Words::spans('halves', $line->text, $line->lang()));
-        $shares = array_filter(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => ! $fact->odd && self::isShareWord($fact, $line->lang()));
+        $shares = array_filter(KeyFacts::read($line->text, $line->lang()), static fn (Fact $fact): bool => ! $fact->odd && ($line->written || ! $fact->late) && self::isShareWord($fact, $line->lang()));
         $facts = self::add($facts, array_values(array_filter(self::add(array_values($shares), $halves), static fn (Fact $share): bool => self::isOfAll($line, $share, $before))));
 
         return array_map(static fn (Fact $fact): Fact => self::isShareAgain($line, $fact, $before) ? self::fact($line, 'percent', $fact->value, $fact->start, $fact->end) : $fact, $facts);
