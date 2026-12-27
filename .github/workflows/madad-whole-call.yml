@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     # The first build of the app's core takes most of it; with the cache a run is a few minutes and the call itself. The call of
     # three hours is played only when somebody names it, or pushes a branch with "three-hours" in its name; "all-faults" in it plays all.
-    timeout-minutes: ${{ contains(inputs.faults || github.ref_name, 'three-hours') && 240 || contains(inputs.faults || github.ref_name, 'all') && 90 || 40 }}
+    timeout-minutes: ${{ contains(inputs.faults || github.ref_name, 'three-hours') && 240 || (inputs.faults == 'all' || contains(github.ref_name, 'all-faults')) && 90 || 40 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
