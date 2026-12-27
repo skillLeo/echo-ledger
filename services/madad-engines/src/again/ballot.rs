@@ -52,7 +52,7 @@ impl Group<'_> {
 
     /// Whether all who heard it wrote words that sound like something else too, "with 150" or 750: nobody has heard which.
     pub(super) fn is_guess(&self) -> bool {
-        !self.facts.is_empty() && self.facts.iter().all(|fact| fact.late)
+        !self.facts.is_empty() && self.facts.iter().all(|fact| fact.alike)
     }
 
     pub(super) fn reading(&self) -> Reading {

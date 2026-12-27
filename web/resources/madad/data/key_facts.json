@@ -21271,6 +21271,22 @@
     true
    ],
    "note": "the same with a percent"
+  },
+  {
+   "id": "R1614",
+   "lang": "ur",
+   "text": "ٹرے کے saath 150 روپے لوں گا",
+   "facts": [
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "\"with\" in Latin letters is the same doubtful word"
   }
  ],
  "compare": [

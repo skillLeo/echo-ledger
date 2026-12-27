@@ -102,6 +102,9 @@ pub struct Fact {
     /// The word for its coin is an ordinary one too: "1,200 reels" are 1,200 riyals, or films. Or its number may be two:
     /// "7,000, 200 rupees". Clear only when the other ear heard the coin, or the one number.
     pub late: bool,
+    /// One sound with another value, whoever writes it: "with 150" and سات سو پچاس, 750. Clear only when somebody writes it plainly, also
+    /// when three engines wrote the same.
+    pub alike: bool,
     /// With the number before it this may be one number. Two ears decide it.
     pub pieces: Option<Pieces>,
     /// The word behind this number may be its coin. Two ears decide it.
@@ -147,6 +150,7 @@ impl Fact {
             per: None,
             odd: false,
             late: false,
+            alike: false,
             pieces: None,
             coin: None,
             with_one: None,
@@ -166,7 +170,7 @@ impl Fact {
     }
 }
 
-/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`, `late`),
+/// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`, `late`, `alike`),
 /// what stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
 impl PartialEq for Fact {
     fn eq(&self, o: &Self) -> bool {
@@ -2492,7 +2496,9 @@ impl<'a> Reader<'a> {
             // ٹو ہنڈرڈ اینڈ ففٹی: a 200 and a 50, or 250
             f.late |= self.words_of(f).any(|k| self.lists(k)[0].english_and.contains(self.word(k)));
             // ٹین منٹس: ten minutes, or ten months
-            f.late |= f.kind == "duration" && self.words_of(f).any(|k| self.b.perhaps[12].contains(self.word(k)));
+            if f.kind == "duration" && self.words_of(f).any(|k| self.b.perhaps[12].contains(self.word(k))) {
+                (f.late, f.alike) = (true, true);
+            }
             // ستر and ستتر, 70 and 77, are one word for an engine: two ears wrote 70 for a 77 two times of six
             f.late |= self.lang.starts_with("ur") && self.says_seventy(f);
         }
@@ -2502,12 +2508,12 @@ impl<'a> Reader<'a> {
                 (facts[n - 1].odd, facts[n].odd) = (true, true);
             }
             // کے ساتھ 150, "with 150", is one sound with سات سو پچاس, 750. "With one hundred and fifty" can only be 150
-            facts[n].late |= self.perhaps_seven(at, &facts[n]);
-            if n > 0 && self.has_its_unit(&facts[n - 1], &facts[n]) {
-                facts[n - 1].late = true;
+            let month = n > 0 && self.month_in_not(at, &facts[n - 1], &facts[n]);
+            if month || self.perhaps_seven(at, &facts[n]) {
+                (facts[n].late, facts[n].alike) = (true, true);
             }
-            if n > 0 && self.month_in_not(at, &facts[n - 1], &facts[n]) {
-                (facts[n - 1].late, facts[n].late) = (true, true);
+            if month || n > 0 && self.has_its_unit(&facts[n - 1], &facts[n]) {
+                (facts[n - 1].late, facts[n - 1].alike) = (true, true);
             }
             if self.says_another(at, &facts[n]) {
                 facts[n].odd = true;
@@ -2551,7 +2557,7 @@ impl<'a> Reader<'a> {
     fn perhaps_seven(&self, at: usize, f: &Fact) -> bool {
         let digits = || first_is_digit(self.word(at)) && f.value.num().is_some_and(|v| [1e2, 1e3, 1e5, 1e7].iter().any(|by| (v / by).floor() == 1.0));
         matches!(f.kind.as_str(), "amount" | "number" | "percent" | "duration")
-            && self.lists(at - 1)[0].with_before_scale.contains_key(self.word(at - 1))
+            && self.b.words.with_before_scale.contains_key(self.word(at - 1)) // also "saath" in an Urdu line
             && strip(&self.toks[at].gap).is_empty()
             && (digits() || self.look(at).is_some_and(|k| k.kind == K::Hundred))
     }
@@ -2593,7 +2599,7 @@ impl<'a> Reader<'a> {
     fn says_another(&self, at: usize, f: &Fact) -> bool {
         let before = self.word(at - 1);
         let counts = matches!(f.kind.as_str(), "amount" | "number" | "percent" | "duration");
-        let with = counts && self.lists(at - 1)[0].with_before_scale.contains_key(before) && self.look(at).is_some_and(|k| k.kind == K::Scale);
+        let with = counts && self.b.words.with_before_scale.contains_key(before) && self.look(at).is_some_and(|k| k.kind == K::Scale);
         let hour = || f.value.num().is_some_and(|v| is_int(v) && (1.0..=12.0).contains(&v));
         let to = || at > 1 && self.b.perhaps[0].contains(before) && self.b.parts[1].contains(self.word(at - 2)) && hour();
         let after = || f.kind == "day" && f.value.as_str() == Some("tomorrow") && self.b.perhaps[1].contains(before);

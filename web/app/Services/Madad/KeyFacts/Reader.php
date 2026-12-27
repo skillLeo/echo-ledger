@@ -1589,7 +1589,7 @@ final class Reader
         $v = Text::number($f->value);
 
         return in_array($f->kind, self::COUNTED, true) && $this->joined($at)
-            && isset($this->lists($at - 1)[0]->withBeforeScale[$this->word($at - 1)])
+            && isset($this->b->words->withBeforeScale[$this->word($at - 1)]) // also "saath" in an Urdu line
             && (($this->look($at)[0] ?? null) === 'hundred'
                 || ($v !== null && Text::startsWithDigit($this->word($at)) && array_any([100, 1000, 100000, 10000000], fn (int $by): bool => floor($v / $by) == 1)));
     }
@@ -1656,7 +1656,7 @@ final class Reader
         $counts = in_array($f->kind, self::COUNTED, true);
         $v = Text::number($f->value);
 
-        return ($counts && isset($this->lists($at - 1)[0]->withBeforeScale[$before]) && ($this->look($at)[0] ?? null) === 'scale')
+        return ($counts && isset($this->b->words->withBeforeScale[$before]) && ($this->look($at)[0] ?? null) === 'scale')
             || ($counts && $at > 1 && $this->b->has('perhaps_to', $before) && $this->b->has('part_of_hour_quarter', $this->word($at - 2))
                 && $v !== null && Text::isWhole($v) && $v >= 1 && $v <= 12)
             || ($f->kind === 'day' && $f->value === 'tomorrow' && $this->b->has('perhaps_after', $before));
