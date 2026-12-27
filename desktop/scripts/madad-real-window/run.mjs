@@ -302,9 +302,9 @@ const tests = {
       const burners = how === "busy" ? Array.from({ length: workers }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" })) : [];
       let [over, off] = [false, 0];
       const move = async (hours) => { if (mac) putClock(hours); else await laterPowershell("-Command", `Set-Date -Adjust ([TimeSpan]::FromHours(${hours})) | Out-Null`); off += hours; };
-      let jumping = null;
+      let [jumping, heard] = [null, null];
       try {
-        const call = smoke(program, ["--stands", "300", "--slow", "4"], 900_000, { quiet: true });
+        const call = (heard = smoke(program, ["--stands", "300", "--slow", "4"], 900_000, { quiet: true }));
         call.ended.then(() => (over = true));
         if (!(await stands(call, 3))) { tries.push({ how, round, result: "not measured", words: "the window did not stand" }); continue; }
         if (how === "clock") {
@@ -322,6 +322,16 @@ const tests = {
             await sleep(100);
           }
           tries.push({ how, round, nth, ...(seen ?? { result: "not measured", words: "its process was not found" }) });
+          if (seen?.silent) {
+            // The app itself said nothing for a whole minute. Does it go on once the computer is free, and is the recording whole?
+            const free = now();
+            burners.forEach((one) => one.kill("SIGKILL"));
+            const spoke = () => standing(call.lines).find((one) => one.at > free);
+            while (!over && !spoke() && now() < free + 60_000) await sleep(100);
+            const again = spoke();
+            const ended = again ? await call.ended : null;
+            Object.assign(tries.at(-1), { again: again ? again.at - free : null, recording: ended?.lines.findLast(({ text }) => /recording ran through|call window failed/.test(text))?.text ?? null });
+          }
           console.log(`  ${how} ${round}.${nth}: ${JSON.stringify(tries.at(-1))}`);
           if (seen?.after == null) break;
           await sleep(3_000);
@@ -333,6 +343,7 @@ const tests = {
       } finally {
         over = true;
         await jumping;
+        writeFileSync(join(out, `back-${how}-${round}.json`), JSON.stringify(heard?.lines ?? []));
         if (off) putClock(-off);
         if (how === "clock") clockIsOurs(false);
         burners.forEach((one) => one.kill("SIGKILL"));

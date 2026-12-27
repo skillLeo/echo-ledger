@@ -88,7 +88,9 @@ export function cameBack(lines, { at, before }) {
   return {
     after: first < 0 ? null : rows[first].at - at,
     notYet: without ? without.at - at : 0,
-    shows: rows.at(-1)?.shows ?? "nothing",
+    shows: rows.at(-1)?.shows ?? null,
+    // Not one word of how it stands, which it says every second: then it is the app that does not go on, and not only its window.
+    silent: rows.length === 0,
     loads: lines.filter((one) => one.at >= at && /loaded again/.test(one.text)).map((one) => one.at - at)
   };
 }
@@ -98,7 +100,12 @@ export function back(tries) {
   const measured = tries.filter((one) => "after" in one);
   if (!measured.length) return unmeasured("no page's process was ended");
   const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
-  const say = ({ how, round, nth, after, notYet, shows, loads }) => `${how} ${round}.${nth}: ${after === null ? `NOT back in ${s(notYet)}, ${shows === "window" ? "an empty window" : `it shows ${shows}`}` : `back between ${s(notYet)} and ${s(after)}`}, loaded after ${loads.map(s).join(", ") || "no time"}`;
+  const quiet = ({ again, recording }) => `THE APP ITSELF SAID NOTHING while it was watched, ${again == null ? "and nothing in the minute after the computer was free" : `and went on ${s(again)} after the computer was free`}${recording ? ` (${recording.replace(/^.*?(ok|failed): /, "$1: ")})` : ""}`;
+  const say = (one) => {
+    const { how, round, nth, after, notYet, shows, loads, silent } = one;
+    const what = after !== null ? `back between ${s(notYet)} and ${s(after)}` : silent ? quiet(one) : `NOT back in ${s(notYet)}, ${shows === "window" ? "an empty window" : `it shows ${shows}`}`;
+    return `${how} ${round}.${nth}: ${what}, loaded after ${loads.map(s).join(", ") || "no time"}`;
+  };
   const words = measured.map(say).join(" · ");
   const never = measured.filter((one) => one.after === null).length;
   // Late for certain: at the last look without it the limit was over already.

@@ -54,11 +54,11 @@ test("back: when the window is there again with every line, and what is said whe
   const gone = { drawn: false };
   const again = (at) => ({ at, text: "[echoledger] the call window's page stopped answering: loaded again, the recording goes on" });
   const lines = [row(900), again(1_500), row(2_100, gone, null), row(3_200, { pages: 2 }, { lines: 1 }), row(4_300, { pages: 2 }, { lines: 4 }), row(5_300, { pages: 2 }, { lines: 4 })];
-  assert.deepEqual(cameBack(lines, { at: 1_000, before }), { after: 3_300, notYet: 2_200, shows: "window", loads: [500] });
+  assert.deepEqual(cameBack(lines, { at: 1_000, before }), { after: 3_300, notYet: 2_200, shows: "window", silent: false, loads: [500] });
   // The old page is not a new one, and a page that is there without its lines is not back.
   assert.equal(cameBack([row(1_100), row(3_200, { pages: 2 }, { lines: 1 })], { at: 1_000, before }).after, null);
   const never = cameBack([row(900), again(1_500), row(2_100, gone, null), again(21_600), row(60_000, { ...gone, shows: "bar" }, null)], { at: 1_000, before });
-  assert.deepEqual(never, { after: null, notYet: 59_000, shows: "bar", loads: [500, 20_600] });
+  assert.deepEqual(never, { after: null, notYet: 59_000, shows: "bar", silent: false, loads: [500, 20_600] });
 
   const one = (how, more) => ({ how, round: 1, nth: 1, after: 900, notYet: 0, shows: "window", loads: [100], ...more });
   assert.equal(back([one("busy"), one("clock")]).result, "passed");
@@ -67,6 +67,14 @@ test("back: when the window is there again with every line, and what is said whe
   assert.equal(back([one("clock", { after: 3_100, notYet: 2_100 })]).result, "FAILED", "the clock does not make a computer slow");
   assert.match(back([one("busy"), { ...one("busy"), ...never }]).words, /^of 2 times 1 it did not come back .* NOT back in 59\.0 s, it shows bar, loaded after 0\.5 s, 20\.6 s$/);
   assert.match(back([{ ...one("busy"), ...never, shows: "window" }]).words, /an empty window/);
+  // The app that says nothing at all is not a window that is away.
+  const still = cameBack([row(900)], { at: 1_000, before });
+  assert.deepEqual(still, { after: null, notYet: 0, shows: null, silent: true, loads: [] });
+  const stood = back([{ ...one("busy"), ...still, again: null, recording: null }]);
+  assert.equal(stood.result, "FAILED");
+  assert.match(stood.words, /busy 1\.1: THE APP ITSELF SAID NOTHING while it was watched, and nothing in the minute after the computer was free/);
+  const went = back([{ ...one("busy"), ...still, again: 2_400, recording: "[echoledger] smoke test: ok: the recording ran through it all, 300.1 s without a gap" }]);
+  assert.match(went.words, /and went on 2\.4 s after the computer was free \(ok: the recording ran through it all, 300\.1 s without a gap\)/);
   assert.equal(back([{ how: "busy", round: 1, result: "not measured", words: "the window did not stand" }]).result, "not measured");
 });
 
