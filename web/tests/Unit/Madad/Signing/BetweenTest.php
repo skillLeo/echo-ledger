@@ -12,7 +12,8 @@ use App\Services\Madad\Signing\Between;
 
 /*
 | The line that says who an agreement is between. The names that its owner typed stand in it as they are, also when one of them
-| sounds like a price. Whatever somebody writes into it later is read like every other line.
+| sounds like a price. Nobody changes it later: the sheet, the signatures and the PDF name the same two people as the text. With a
+| wrong name the agreement is taken back and made again.
 */
 
 /** An agreement as AgreementMaker makes it, with [$says] as the line of names. */
@@ -55,38 +56,33 @@ it('takes a name that sounds like a price, and only in an agreement', function (
         ->and(betweenRefused(fn () => Page::draft(betweenBody(), 'khalid', ['james'])))->toBe(Reason::WordsDiffer);
 });
 
-it('lets nobody write a price into it later', function (string $says) {
+it('lets nobody write into it later or take it out', function (string $says) {
     $page = Page::draft(betweenBody(), 'khalid', ['james'], Kind::Agreement);
+    $change = fn (array $what): array => Body::changes([['id' => 'c1', 'why' => 'want', 'line' => Between::LINE, ...$what]]);
+    $without = $page->body();
+    $without['points'] = array_values(array_filter($without['points'], fn (array $line): bool => $line['id'] !== Between::LINE));
 
     // The other person asks for it, or its owner sends it.
-    expect(betweenRefused(fn () => Body::withChanges($page->body(), Body::changes([['id' => 'c1', 'kind' => 'change', 'why' => 'want', 'line' => Between::LINE, 'text' => ['en' => $says]]]))))->toBe(Reason::WordsDiffer)
-        ->and(betweenRefused(fn () => Body::checked(betweenSays($page->body(), $says), was: $page->body())))->toBe(Reason::WordsDiffer);
+    expect(betweenRefused(fn () => Body::withChanges($page->body(), $change(['kind' => 'change', 'text' => ['en' => $says]]))))->toBe(Reason::BadLine)
+        ->and(betweenRefused(fn () => Body::withChanges($page->body(), $change(['kind' => 'remove']))))->toBe(Reason::BadLine)
+        ->and(betweenRefused(fn () => Body::checked(betweenSays($page->body(), $says), was: $page->body())))->toBe(Reason::BadLine)
+        ->and(betweenRefused(fn () => Body::checked($without, was: $page->body())))->toBe(Reason::BadLine);
 })->with([
-    'Between Khalid Al Amri and James Carter, for 3,000 SAR',
-    'Between Khalid Al Amri, Two Dollars Shop, Riyadh; James Carter, Harbor Foods, London. The price is 3,000 SAR.',
-    'Between Khalid Al Amri and James Carter, with 20% off',
+    'a price' => 'Between Khalid Al Amri and James Carter, for 3,000 SAR',
+    'a price behind the names' => 'Between Khalid Al Amri, Two Dollars Shop, Riyadh; James Carter, Harbor Foods, London. The price is 3,000 SAR.',
+    'another name' => 'Between Khaled Al Omari, Two Dollars Shop, Riyadh; James Carver, Harbor Foods, London',
 ]);
 
-it('takes a name that was corrected, and keeps the old one while another line changes', function () {
+it('stays as it is while another line changes', function () {
     $page = Page::draft(betweenBody(), 'khalid', ['james'], Kind::Agreement);
-    $right = 'Between Khalid Al Amri, Riyadh; James Carter, Harbor Foods Limited, London';
     $body = $page->body();
     $body['points'][] = ['id' => 'more', 'group' => 'tasks', 'who' => 'james', 'text' => ['en' => 'Sends the pictures']];
 
-    expect(betweenRefused(fn () => Body::withChanges($page->body(), Body::changes([['id' => 'c1', 'kind' => 'change', 'why' => 'want', 'line' => Between::LINE, 'text' => ['en' => $right]]]))))->toBeNull()
-        ->and(betweenRefused(fn () => Body::checked(betweenSays($page->body(), $right), was: $page->body())))->toBeNull()
-        ->and(betweenRefused(fn () => Body::checked($body, was: $page->body())))->toBeNull()
+    expect(betweenRefused(fn () => Body::checked($body, was: $page->body())))->toBeNull()
         ->and(betweenRefused(fn () => Body::withChanges($page->body(), Body::changes([['id' => 'c1', 'kind' => 'remove', 'why' => 'want', 'line' => 'logo']]))))->toBeNull();
 });
 
-it('does not look for an office in the names, but in what was written into them later', function () {
+it('does not look for an office in the names', function () {
     $names = 'Between Khalid Al Amri, Al Noor Real Estate, Riyadh; James Carter, Harbor Foods, London';
-    $later = $names.'. James gives Khalid the villa.';
-    $page = Page::draft(betweenBody($names), 'khalid', ['james'], Kind::Agreement);
-    expect(AgreementMaker::soundsLikeAnOffice($page, 'en'))->toBeNull();
-
-    $page->sign('khalid', $page->fingerprint(), 'Khalid Al Amri', 'p1', 1000, codeOk: true);
-    $page->send($page->fingerprint(), 1001);
-    $page->sendNewVersion(betweenSays($page->body(), $later), $page->standing(), 1002);
-    expect($page->version())->toBe(2)->and(AgreementMaker::soundsLikeAnOffice($page, 'en'))->toBe($later);
+    expect(AgreementMaker::soundsLikeAnOffice(Page::draft(betweenBody($names), 'khalid', ['james'], Kind::Agreement)->body(), 'en'))->toBeNull();
 });

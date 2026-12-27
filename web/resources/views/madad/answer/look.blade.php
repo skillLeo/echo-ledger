@@ -128,6 +128,7 @@
     .back summary { min-height: 44px; padding: 10px 0; color: var(--acc); font-weight: 600; cursor: pointer; }
     .back form > * + * { margin-top: 10px; }
     .lines h3 { margin: 18px 0 6px; }
+    .lines > p.row { margin-top: 14px; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; margin: 0 0 6px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
     .row.on { border-color: var(--okl); background: var(--okb); }
     .row svg { color: var(--t2); }

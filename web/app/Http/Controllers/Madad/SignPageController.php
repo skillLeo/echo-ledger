@@ -73,12 +73,13 @@ final class SignPageController extends Controller
                 $maker !== null => $this->make($request, $maker, $do),
                 $do === 'mail' => $this->mailTo($request, $agreement),
                 $do === 'sign' => $this->signAgain($request, $agreement),
+                $do === 'take_back' => $this->takeBack($request, $agreement),
                 default => throw new NotFoundHttpException,
             };
         } catch (CannotSign $no) {
             if ($no->word === 'stop_office') {
                 // They said so themselves. Nothing was saved.
-                return $this->view($request, $maker !== null ? $maker->projectId() : $agreement->signing->client_id, $maker !== null ? $maker->source : $agreement->page(), 'stop', ['stop' => 'stop_office'], null, 200);
+                return $this->view($request, $maker !== null ? $maker->projectId() : $agreement->signing->client_id, $maker !== null ? $maker->source : $agreement->page(), 'stop', ['stop' => 'stop_office', ...($agreement !== null ? $this->waysBack($agreement) : [])], null, 200);
             }
             $status = $no->word === 'changed' ? 409 : 422;
 
@@ -134,6 +135,37 @@ final class SignPageController extends Controller
         return redirect()->to($this->address($request, $agreement->signing->agreement_id), 303)->withHeaders(self::PRIVATE)->with('madad_sign', [$agreement->signing->agreement_id => 'saved']);
     }
 
+    /** Then the page is there that it was made from, to make a new one. */
+    private function takeBack(Request $request, OwnerSigns $agreement): RedirectResponse
+    {
+        $agreement->takeBack(self::text($request, 'seen'));
+
+        return redirect()->to($this->address($request, $agreement->signing->source_id), 303)->withHeaders(self::PRIVATE)->with('madad_sign', [$agreement->signing->source_id => 'taken_back']);
+    }
+
+    /**
+     * What its owner can still do with a version that is not sent: take the agreement back, and change it when the other person has
+     * one already. After it was sent that stands on the page of the answer.
+     *
+     * @return array{standing: string|null, change: string|null}
+     */
+    private function waysBack(OwnerSigns $agreement): array
+    {
+        $page = $agreement->page();
+        $isHere = $page->state() === State::Draft && Signatures::areWhole($page);
+
+        return ['standing' => $isHere ? $page->standing() : null,
+            'change' => $isHere && $page->wasSent() && Route::has('madad.pages.answer') ? route('madad.pages.answer', ['page' => $agreement->signing->agreement_id, 'show' => 'change'], false) : null];
+    }
+
+    /** @return array<string, string> what this session was told about the page [$id] */
+    private static function flash(Request $request, string $id): array
+    {
+        $flash = $request->session()->get('madad_sign', []);
+
+        return is_array($flash) && is_string($flash[$id] ?? null) ? ['flash' => $flash[$id]] : [];
+    }
+
     /**
      * First what only they know: whether this belongs to an official office. No list of words can say it, so nothing is signed before
      * they answered, and a yes ends it. Then the tick: without it nothing was signed, whatever stands in the field.
@@ -174,6 +206,7 @@ final class SignPageController extends Controller
         }
 
         return $this->view($request, $maker->projectId(), $maker->source, $stop === null ? 'form' : 'stop', [
+            ...self::flash($request, $maker->pageId),
             'stop' => $stop,
             'people' => $people,
             'typed' => array_map(static fn (int $most, string $name): string => mb_substr(mb_scrub(self::text($request, $name)), 0, $most), self::FIELDS, array_keys(self::FIELDS)),
@@ -204,7 +237,11 @@ final class SignPageController extends Controller
         };
 
         return $this->view($request, $agreement->signing->client_id, $page, $screen, [
-            'tags' => $agreement->tags($page),
+            ...self::flash($request, $agreement->signing->agreement_id),
+            ...$this->waysBack($agreement),
+            // Where a line comes from helps before the signature. What both signed is one text.
+            'tags' => $screen === 'signed' ? [] : $agreement->tags($page),
+            'otherName' => $screen === 'signed' ? self::otherName($page, $agreement) : null,
             'kept' => [],
             'isAgain' => $page->version() > 1,
             'wasInCall' => false,
@@ -220,8 +257,22 @@ final class SignPageController extends Controller
             'source' => $this->address($request, $agreement->signing->source_id),
             'send' => Route::has('madad.pages.send') ? route('madad.pages.send', ['page' => $agreement->signing->agreement_id], false) : null,
             'answer' => Route::has('madad.pages.answer') ? route('madad.pages.answer', ['page' => $agreement->signing->agreement_id], false) : null,
-            'flash' => is_array($flash = $request->session()->get('madad_sign', [])) && is_string($flash[$agreement->signing->agreement_id] ?? null) ? $flash[$agreement->signing->agreement_id] : null,
         ], $no, $status);
+    }
+
+    /**
+     * The name that the other person signed with, when it is another one than in the agreement. They may write it in other letters, so
+     * nothing is refused: its owner is told both.
+     *
+     * @return array{name: string, there: string}|null
+     */
+    private static function otherName(Page $page, OwnerSigns $agreement): ?array
+    {
+        $plain = static fn (string $name): string => mb_strtolower((string) preg_replace('/[^\p{L}\p{N}]+/u', '', $name));
+        $signed = Signatures::of($page)[$page->others[0]]->name ?? '';
+        $there = $agreement->nameOf($page->others[0]);
+
+        return $plain($signed) === $plain($there) ? null : ['name' => $signed, 'there' => $there];
     }
 
     /** @return list<array{says: string, at: int, good: bool}> every press on it in its order, with the words of the owner's side of a page */
@@ -256,14 +307,14 @@ final class SignPageController extends Controller
         $clock = new IntlDateFormatter($language.'@numbers=latn', IntlDateFormatter::NONE, IntlDateFormatter::NONE, new DateTimeZone($this->settings->timezoneFor($this->user($request))), IntlDateFormatter::GREGORIAN, $language === 'en' ? 'EEE d MMM, h:mm a' : 'EEE d MMM، h:mm a');
 
         return response()->view('madad.sign.page', [
-            'flash' => null, 'tags' => [], ...$with,
+            'flash' => null, 'tags' => [], 'standing' => null, 'change' => null, ...$with,
             'language' => $language,
             'dir' => SignWords::isRightToLeft($language) ? 'rtl' : 'ltr',
             'say' => static fn (string $key, array $with = []): string => SignWords::say($language, $key, array_map(static fn (string $value): string => "\u{2068}".$value."\u{2069}", $with)),
             'screen' => $screen,
             'page' => $page,
             'look' => new PageLook($page, $page->owner, $language),
-            'soundsLike' => $screen === 'read' ? AgreementMaker::soundsLikeAnOffice($page, $language) : null,
+            'soundsLike' => $screen === 'read' ? AgreementMaker::soundsLikeAnOffice($page->body(), $language) : null,
             // What they chose stays when something else is missing. When the text changed since, it was chosen for another one.
             'office' => $no !== null && $no->word !== 'changed' && self::text($request, 'office') === 'no' ? 'no' : '',
             'isTicked' => $no !== null && $no->word !== 'changed' && $request->boolean('tick'),

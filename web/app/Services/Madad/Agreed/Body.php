@@ -58,7 +58,7 @@ final class Body
      * @param  array<string, mixed>  $body
      * @param  array<string, mixed>  $was  the page before, when there is one
      * @param  bool  $isAgreement  its line BETWEEN is then what its owner typed as names, and a name may sound like a price: "Two
-     *                             Dollars Shop". Only the line as it was made is not read; whatever is written into it later is
+     *                             Dollars Shop". It is not read, and no later version has another one
      * @return array<string, mixed>
      */
     public static function checked(array $body, array $was = [], bool $isAgreement = false): array
@@ -103,6 +103,9 @@ final class Body
             throw new Refused(Reason::WordsDiffer);
         }
 
+        if (isset($before[self::BETWEEN]) && ! self::saysTheSame($points[self::BETWEEN] ?? [], $before[self::BETWEEN])) {
+            throw new Refused(Reason::BadLine); // the signatures are of these two people: with a wrong name it is taken back and made again
+        }
         $names = array_filter(array_intersect_key($isAgreement ? $points : $before, [self::BETWEEN => 0]), static fn (array $line): bool => ! isset($line['value']));
 
         // As its exact text says it, so a page that was saved and read again is the same one.
@@ -253,6 +256,9 @@ final class Body
                 continue;
             }
             $at = self::at($body, $change['line']);
+            if ($change['line'] === self::BETWEEN) {
+                throw new Refused(Reason::BadLine);
+            }
             if ($change['kind'] === 'remove') {
                 if (array_any($body['points'], static fn (array $line, int $n): bool => $n !== $at && in_array($change['line'], array_intersect_key($line['value'] ?? [], array_flip(self::COUNTED)), true))) {
                     throw new Refused(Reason::PriceIsNeeded);

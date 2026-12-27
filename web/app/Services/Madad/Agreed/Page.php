@@ -360,9 +360,17 @@ final class Page
         return $this->nextVersion($body, $at, 'changed by owner');
     }
 
+    /** Whether it went out once, in this version or in one before. */
+    public function wasSent(): bool
+    {
+        return $this->last(['sent']) !== null;
+    }
+
     public function takeBack(int $at): State
     {
-        $this->mustBeOut();
+        // An agreement that its owner signed and did not send: a wrong one must not have to go out before it can be taken back.
+        $isOnlySigned = $this->state() === State::Draft && $this->last(['signed'], $this->owner) !== null;
+        $isOnlySigned || $this->mustBeOut();
 
         return $this->add($this->owner, 'page taken back', $at);
     }

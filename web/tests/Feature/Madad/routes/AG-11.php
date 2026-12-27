@@ -20,11 +20,13 @@ $world = static function (Device $owner): array {
 
     return signWorld(user: $owner->user()->firstOrFail());
 };
-$links = static function (Device $owner) use ($world): array {
+$read = '';
+$links = static function (Device $owner) use ($world, &$read): array {
     madadFlag(SignSwitch::FLAG, true);
     $w = $world($owner);
     $id = signMade($w);
     $w['door']->press($id, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $read = $w['door']->page($id)->fingerprint();
     auth()->forgetGuards();
     $made = [];
     foreach (['ended' => ['ends_at' => now()->subSecond()], 'taken back' => ['withdrawn_at' => now()], 'right' => []] as $which => $state) {
@@ -42,6 +44,8 @@ return [
     // The step before the signature: it shows the paper, and nothing is saved.
     'madad.pages.sign.press' => ['method' => 'POST', ...$page, 'make' => fn (Device $owner): array => ['uri' => '/madad/pages/'.$world($owner)['page'].'/sign', 'body' => ['do' => 'read', ...signTyped()]]],
     'public.madad.sign' => ['method' => 'GET', ...$page, 'links' => $links],
-    // The step before the signature: it asks for the code, which goes to the address that the owner gave.
-    'public.madad.sign.press' => ['method' => 'POST', ...$page, 'body' => ['do' => 'code'], 'links' => $links],
+    // The step before the signature: it asks for the code, for the text that was read. It goes to the address that the owner gave.
+    'public.madad.sign.press' => ['method' => 'POST', ...$page, 'body' => static function () use (&$read): array {
+        return ['do' => 'code', 'fingerprint' => $read];
+    }, 'links' => $links],
 ];

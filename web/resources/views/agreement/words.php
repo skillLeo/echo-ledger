@@ -147,6 +147,7 @@ return [
         'grow_link' => 'Try Madad free',
         // Changes (AG-08). _1, _2, _few (3 to 10), _many: Arabic has a word for each.
         'tap_line' => 'Tap the line that is different.',
+        'names_stay' => 'Is a name wrong? Write it as a question. Then the agreement is made again.',
         'your_changes' => 'Your changes',
         'not_sent' => 'Not sent yet. :name sees them when you press Send.',
         'are_sent' => ':name has these changes.',
@@ -367,6 +368,7 @@ return [
         'grow' => 'اتفاقات أخرى عبر المكالمات؟',
         'grow_link' => 'تجربة مدد مجانًا',
         'tap_line' => 'اضغط على السطر المختلف.',
+        'names_stay' => 'هل في الأسماء خطأ؟ اكتب ذلك كسؤال، ثم تُعدّ الاتفاقية من جديد.',
         'your_changes' => 'تعديلاتك',
         'not_sent' => 'لم تُرسل بعد. تصل إلى :name عند الضغط على زر الإرسال.',
         'are_sent' => 'وصلت هذه التعديلات إلى :name.',
@@ -587,6 +589,7 @@ return [
         'grow' => 'کیا آپ بھی کال پر معاملے طے کرتے ہیں؟',
         'grow_link' => 'مدد مفت آزمائیں',
         'tap_line' => 'جو سطر مختلف ہے اس پر ٹیپ کریں۔',
+        'names_stay' => 'کوئی نام غلط ہے؟ اسے سوال کے طور پر لکھیں۔ پھر معاہدہ نئے سرے سے بنے گا۔',
         'your_changes' => 'آپ کی تبدیلیاں',
         'not_sent' => 'ابھی نہیں بھیجی گئیں۔ بھیجنے کا بٹن دبانے پر :name کو ملیں گی۔',
         'are_sent' => 'یہ تبدیلیاں :name کو مل چکی ہیں۔',

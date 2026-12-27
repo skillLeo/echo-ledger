@@ -62,7 +62,7 @@ final class OwnerSigns
 
                     return;
                 }
-                $name = $this->signing->details['people'][$page->owner]['name'];
+                $name = $this->nameOf($page->owner);
                 $seal = Signatures::seal($this->signing->agreement_id, $page, $page->owner, $name, $hand, 'signed in', null, $ip, $form);
                 try {
                     $page->sign($page->owner, $seen, $name, Signatures::press($seal), $at, codeOk: true);
@@ -76,6 +76,30 @@ final class OwnerSigns
 
             return $page;
         }, self::ATTEMPTS);
+    }
+
+    /**
+     * Nobody can sign it any more, and a new one can be made. Pressed twice, it is taken back once.
+     *
+     * @param  string  $seen  what stood there for its owner (Page::standing)
+     */
+    public function takeBack(string $seen): void
+    {
+        try {
+            $this->door->press($this->signing->agreement_id, static function (Page $page, int $at) use ($seen): void {
+                // An answer or a signature that came in this second is read first.
+                hash_equals($page->standing(), $seen) || throw new Refused(Reason::OldVersion);
+                $page->takeBack($at);
+            });
+        } catch (Refused $no) {
+            $no->reason === Reason::TakenBack || throw new CannotSign('changed');
+        }
+    }
+
+    /** The name that the agreement has for [$person]. */
+    public function nameOf(string $person): string
+    {
+        return $this->signing->details['people'][$person]['name'] ?? '';
     }
 
     /** Another address for the code. A code that went to the old one stops working at once, because it was meant for that one. */

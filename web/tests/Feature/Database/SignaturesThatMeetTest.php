@@ -95,7 +95,7 @@ it('stops the code in the same second in which Khalid gives another address', fu
 
 it('makes one agreement when Khalid presses in two windows in the same second', function (): void {
     $w = signWorld();
-    $form = fn (): array => ['do' => 'sign', ...signTyped(), ...signForm(signPost($w, ['do' => 'read', ...signTyped()])->assertOk()), 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE];
+    $form = fn (): array => ['do' => 'sign', ...signTyped(), ...signForm(signPost($w, ['do' => 'read', ...signTyped()])->assertOk()), 'office' => 'no', 'tick' => '1', 'way' => 'draw', 'drawn' => SIGN_LINE];
     [$here, $there] = [$form(), $form()];
     $met = meanwhile(SIGN_OWNER_LOOK, fn () => signPost($w, $there)->assertStatus(303));
 

@@ -1813,7 +1813,7 @@ for somebody else's page and for a page with nothing to sign every address answe
 | Address | Who | What it does |
 |---|---|---|
 | `GET /madad/pages/{page}/sign` | the owner | With the id of a confirmed page: the names, the address for the code and the standard sentences. With the id of an agreement: where it stands. Saves nothing. `?lang=`: `en`, `ar`, `ur` |
-| `POST /madad/pages/{page}/sign` with `do` | the owner | `read` shows the whole paper and saves nothing; `edit` goes back to the form; `sign` makes the agreement and signs it in one step, or signs a new version; `mail` gives another address for the code |
+| `POST /madad/pages/{page}/sign` with `do` | the owner | `read` shows the whole paper and saves nothing; `edit` goes back to the form; `sign` makes the agreement and signs it in one step, or signs a new version; `mail` gives another address for the code; `take_back` ends it |
 | `GET /m/a/{key}/sign` | the other person | The sheet to sign on, behind the link and its lock. Without a version to sign it leads to the page |
 | `POST /m/a/{key}/sign` with `do` | the other person | `code` sends the code, `sign` signs. `303` when it was signed, `422` when something is missing or wrong, `429` when there were enough codes for a day |
 
@@ -1834,8 +1834,11 @@ for somebody else's page and for a page with nothing to sign every address answe
   Estate"). So the owner is asked before each of their signatures, `office` = `yes` or `no`, and nothing is chosen for them. Without an answer nothing is signed; a yes stops the paper, nothing is saved,
   and the page stays confirmed. `Signing\OfficePaper` (words in `resources/madad/sign/office_papers.json`) only shows beside the question the first line that sounds like it, or that the call did. It never
   stops anything, and it does not read the names.
-- **The line of names** (`Signing\Between`, `Body::BETWEEN`) stands first on every screen and in the files. As the owner typed it, it may sound like a price ("Two Dollars Shop"). Whatever is written into it
-  later is checked like every other line, so no second price comes in there.
+- **The line of names** (`Signing\Between`, `Body::BETWEEN`) stands first on every screen and in the files. As the owner typed it, it may sound like a price ("Two Dollars Shop"). Nobody changes it in a later
+  version, neither the owner nor the other person: the sheet, the signatures and the PDF name the same two people as the text. With a wrong name the agreement is taken back and made again. Signed with another
+  name than the one in the agreement, the owner reads both.
+- **The way back**: until a version is sent, its owner can take the agreement back with `do` = `take_back` on `madad.pages.sign`, also one that was never sent. While a new version waits for their signature or to be
+  sent, they can change it once more (`madad.pages.answer?show=change`). After it was sent, both stand on `madad.pages.answer`.
 - **From the page to the agreement**: the screen of a confirmed page has the button (`madad.pages.answer`). A change or a no to an agreement is answered on the same screens as for a page
   (`Answering`), and a new version leads to `madad.pages.sign`. The messages, the email and the preview picture call it an agreement (`send/words-sign.php`, `public/images/page-preview-sign-*.png`).
 - **The PDF** of a signed agreement has both signatures and the whole proof: from which summary, how each was known, the internet addresses, the fingerprint. It is made once for each version and kept in

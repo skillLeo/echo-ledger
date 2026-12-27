@@ -20,10 +20,15 @@
             @endforeach
         @endif
         <div class="lines">
-            @foreach ($marks->groups() as $group)
-                <h3>{{ $group['title'] }}</h3>
+            @foreach (App\Services\Madad\Signing\Between::first($marks->groups()) as $group)
+                @if ($group['title'] !== '')<h3>{{ $group['title'] }}</h3>@endif
                 @foreach ($group['lines'] as $row)
                     @php($says = implode(' · ', array_filter([$row['about'], $row['new'] !== '' ? $row['new'] : $row['old']])))
+                    @if ($group['group'] === App\Services\Madad\Signing\Between::GROUP)
+                        <p class="row"><bdi>{{ $says }}</bdi></p>
+                        <p class="t2">{{ $say('names_stay') }}</p>
+                        @continue
+                    @endif
                     <button @class(['row', 'on' => $row['kind'] !== 'same']) name="do" value="line:{{ $row['which'] }}" aria-label="{{ $say('edit', ['what' => $says]) }}"><bdi>{{ $says }}</bdi>@include('madad.answer.icon', ['icon' => 'pen'])</button>
                 @endforeach
             @endforeach

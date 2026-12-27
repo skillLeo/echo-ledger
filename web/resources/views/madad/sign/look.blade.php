@@ -40,6 +40,9 @@
     .two-ways input { flex: none; width: 1.375rem; height: 1.375rem; margin: 0; accent-color: var(--acc); }
     .two-ways label:has(input:checked) { border-color: var(--acc); }
     .to-answer { margin: 12px 0 16px; }
+    .ways-back { margin-top: 16px; }
+    .ways-back summary { min-height: 44px; padding: 10px 0; color: var(--acc); font-weight: 600; cursor: pointer; }
+    .ways-back details > * + * { margin-top: 10px; }
     .stopped { max-width: 40rem; margin: 24px auto; }
     @media (min-width: 640px) { .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .hands { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 </style>

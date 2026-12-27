@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreementFile;
 use App\Models\ClientAgreementLink;
+use App\Models\ClientAgreementSigning;
 use App\Models\ClientBrief;
 use App\Models\ClientPageDraft;
 use App\Models\ClientSentences;
@@ -22,6 +23,7 @@ use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\ProjectFacts;
 use App\Services\Madad\Signing\AgreementMaker;
 use App\Services\Madad\Signing\Handwriting;
+use App\Services\Madad\Signing\Signatures;
 use App\Services\Madad\Signing\Wishes;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\DB;
@@ -284,7 +286,13 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     // An agreement to sign that was made from that page.
     $maker = AgreementMaker::of($pageId, (int) $w->project->workspace_id, $w->person);
     $wishes = Wishes::of(['p' => ['khalid' => ['name' => 'Khalid Al Amri', 'city' => 'Riyadh'], 'james' => ['name' => 'James Carter', 'company' => 'Harbor Foods Ltd', 'city' => 'London']], 'mail' => 'james@harbor.example', 'std' => ['proof']], $maker->source, (string) $w->person->email, 'en');
-    $maker->sign($wishes, $maker->draft($wishes)->fingerprint(), Handwriting::typed('Khalid Al Amri'), str_repeat('a', 32), '203.0.113.7');
+    $signedId = $maker->sign($wishes, $maker->draft($wishes)->fingerprint(), Handwriting::typed('Khalid Al Amri'), str_repeat('a', 32), '203.0.113.7');
+    // Both signed it, so its PDF is kept too.
+    $door->press($signedId, fn (Page $page, int $at) => $page->send($page->fingerprint(), $at));
+    $seal = Signatures::seal($signedId, $door->page($signedId), 'james', 'James Carter', Handwriting::typed('James Carter'), 'code', 'j•••@h•••.example', '203.0.113.7', str_repeat('b', 32));
+    $door->press($signedId, fn (Page $page, int $at) => $page->sign('james', $page->fingerprint(), 'James Carter', Signatures::press($seal), $at, codeOk: true));
+    Signatures::keep(ClientAgreementSigning::acrossPeople()->where('agreement_id', $signedId)->sole(), $seal);
+    app(AgreedPapers::class)->make($signedId, $w->project->id, (int) $w->project->workspace_id, (int) $w->person->id);
     $w->prep->forceFill(['client_id' => $w->project->id])->save();
     $w->prep->documents()->attach($w->file->id);
     // A file that the other person added to their changes on that page.

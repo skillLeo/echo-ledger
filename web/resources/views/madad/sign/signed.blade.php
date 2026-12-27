@@ -4,6 +4,9 @@
         <p class="ring" aria-hidden="true">@include('madad.sign.icon', ['icon' => 'checks'])</p>
         <h1 class="good">{{ $say('signed_both') }}</h1>
         <p class="t2">{{ $say('signed_text', ['version' => (string) $page->version(), 'when' => $when($lastAt)]) }}</p>
+        @if ($otherName !== null)
+            <p class="note">{{ $say('other_name', $otherName) }}</p>
+        @endif
         @include('madad.sign.paper')
     </main>
     <aside class="aside"><div class="stay">

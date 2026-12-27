@@ -12,12 +12,14 @@ use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\Agreed\Kind;
 use App\Services\Madad\Agreed\Page;
+use App\Services\Madad\Agreed\PageRows;
 use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Agreed\State;
 use App\Services\Madad\PageLinks;
 use App\Services\Madad\Papers\AgreedPapers;
 use App\Services\Madad\Papers\PaperText;
 use App\Services\Madad\Sending\Preview;
+use App\Services\Madad\Signing\Between;
 use App\Services\Madad\Signing\Signatures;
 use App\Services\Madad\Signing\SignWords;
 use App\Services\Madad\Signing\StandardSentences;
@@ -25,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 require_once __DIR__.'/Support/sign_world.php';
@@ -253,6 +256,13 @@ it('never takes the address of Khalid himself for the code of James', function (
     signPost($w, ['do' => 'mail', 'mail' => $own], $id)->assertStatus(422);
     expect(signing($id)->mail)->toBe('james@harbor.example');
 })->with(['khalid@studio.example', 'Khalid@Studio.example', 'khalid+james@studio.example']);
+
+it('knows that Gmail has one mailbox for many ways to write it', function (string $own) {
+    $w = signWorld(user: User::factory()->create(['email' => 'khalid.amri@gmail.com']));
+    signPost($w, ['do' => 'read', ...signTyped(['mail' => $own])])->assertStatus(422)->assertSee('This is your own address.');
+    // A dot is another mailbox everywhere else.
+    signPost($w, ['do' => 'read', ...signTyped(['mail' => 'khalid.amri@studio.example'])])->assertOk();
+})->with(['khalidamri@gmail.com', 'k.halid.amri@gmail.com', 'khalid.amri@googlemail.com', 'KhalidAmri+x@GoogleMail.com']);
 
 it('sends one email for two presses, and at most ten in a day', function () {
     $w = signWorld();
@@ -527,6 +537,92 @@ it('takes everyday sentences without a word about an office', function (string $
     signPost($w, ['do' => 'read', ...signTyped(['own' => $own])])->assertOk()->assertSee('Is this about a house or land');
     expect(signMade($w, ['own' => $own]))->not->toBe('');
 })->with(['We check for mistakes on Monday.', 'The home page comes first.', 'The registry of names stays with you.']);
+
+it('can be taken back before it is sent, and a new one is made with the right name', function () {
+    $w = signWorld();
+    $id = signMade($w, ['p' => array_replace_recursive(signTyped()['p'], ['james' => ['name' => 'James Karter']])]);
+    $page = pageDocument(signGet($w, $id)->assertOk());
+    expect($page->querySelector('button[name="do"][value="take_back"]'))->not->toBeNull();
+    $seen = $w['door']->page($id)->standing();
+
+    signPost($w, ['do' => 'take_back', 'seen' => str_repeat('a', 64)], $id)->assertStatus(409);
+    expect($w['door']->page($id)->state())->toBe(State::Draft);
+    signPost($w, ['do' => 'take_back', 'seen' => $seen], $id)->assertRedirect("/madad/pages/{$w['page']}/sign");
+    expect($w['door']->page($id)->state())->toBe(State::TakenBack)->and(PageRows::broken())->toBe([])->and(ClientAgreementLink::acrossPeople()->where('agreement_id', $id)->count())->toBe(0);
+    signGet($w)->assertOk()->assertSee('You took the agreement back.')->assertSee('Full name');
+    signGet($w, $id)->assertOk()->assertSee('This agreement has ended');
+    // Pressed twice, it is taken back once. Then it cannot be sent or signed.
+    signPost($w, ['do' => 'take_back', 'seen' => $seen], $id)->assertRedirect("/madad/pages/{$w['page']}/sign");
+    expect(signEvents($w, $id))->toBe(['khalid signed', 'khalid page taken back']);
+    expect(fn () => $w['door']->press($id, fn (Page $now, int $at) => $now->send($now->fingerprint(), $at)))->toThrow(Refused::class);
+
+    $new = signMade($w);
+    expect($new)->not->toBe($id)->and(json_encode($w['door']->page($new)->body()))->toContain('James Carter, Harbor')->not->toContain('Karter');
+});
+
+it('can be changed or taken back while a new version waits for its signature', function (bool $isSigned) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $agreement = ['page' => $id] + $w;
+    $w['door']->press($id, fn (Page $page, int $at) => $page->sendNewVersion(signDearer($page->body()), $page->standing(), $at));
+    if ($isSigned) {
+        signPost($w, ['do' => 'sign', ...signForm(signGet($w, $id)->assertOk()), 'office' => 'no', 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertStatus(303);
+    }
+    $to = pageDocument(signGet($w, $id)->assertOk())->querySelector('a[href*="show=change"]')?->getAttribute('href');
+    expect($to)->toContain("/madad/pages/{$id}/answer");
+
+    // Another change makes version 3, which needs his signature too. James still reads nothing of it.
+    $at = array_find_key($w['door']->page($id)->body()['points'], fn (array $line): bool => ($line['value']['money'] ?? null) === 900_000);
+    $list = answerPress($agreement, answerPress($agreement, $this->actingAs($w['user'])->get($to)->assertOk(), "line:{$at}")->assertOk(), "put:{$at}", ['f[money]' => '4,700'])->assertOk();
+    answerPress($agreement, $list, 'send_new')->assertOk()->assertSee('4,700 SAR')->assertSee('name="tick"', false);
+    expect($w['door']->page($id)->version())->toBe(3)->and($w['door']->page($id)->state())->toBe(State::Draft)->and(PageRows::broken())->toBe([]);
+    auth()->forgetGuards();
+    pageGet($token)->assertNotFound();
+
+    // Without that wish the page of the answer still leads to the signature.
+    answerGet($agreement)->assertRedirect("/madad/pages/{$id}/sign");
+    signPost($w, ['do' => 'take_back', 'seen' => $w['door']->page($id)->standing()], $id)->assertRedirect("/madad/pages/{$w['page']}/sign");
+    expect($w['door']->page($id)->state())->toBe(State::TakenBack)->and(PageRows::broken())->toBe([]);
+})->with(['not signed yet' => false, 'signed and not sent' => true]);
+
+it('has a way out when a new version belongs to an official office', function () {
+    $w = signWorld();
+    ['agreement' => $id] = signSent($w);
+    $w['door']->press($id, fn (Page $page, int $at) => $page->sendNewVersion(signDearer($page->body()), $page->standing(), $at));
+    $stop = signPost($w, ['do' => 'sign', ...signForm(signGet($w, $id)->assertOk()), 'office' => 'yes', 'tick' => '1', 'way' => 'type', 'letters' => 'Khalid Al Amri'], $id)->assertOk();
+
+    expect(pageDocument($stop)->querySelector('button[name="do"][value="take_back"]'))->not->toBeNull();
+    signPost($w, ['do' => 'take_back', 'seen' => Str::match('/id="take-back".*?name="seen" value="([0-9a-f]{64})"/s', (string) $stop->getContent())], $id)->assertStatus(303);
+    expect($w['door']->page($id)->state())->toBe(State::TakenBack);
+});
+
+it('names the same two people in the text, on the sheet and in the signatures, whatever is asked for later', function () {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    $between = array_find_key($w['door']->page($id)->body()['points'], fn (array $line): bool => $line['id'] === Between::LINE);
+
+    // Neither of them has a pen at the line of names, and it says what to do when one is wrong.
+    $theirs = pageGet($token, '?step=change')->assertOk()->assertSee('Is a name wrong?');
+    $own = answerGet(['page' => $id] + $w, '?show=change')->assertOk()->assertSee('Is a name wrong?');
+    foreach ([$theirs, $own] as $page) {
+        expect(pageDocument($page)->querySelector("button[name=\"do\"][value=\"line:{$between}\"]"))->toBeNull()
+            ->and(pageDocument($page)->body->textContent)->toContain('Between');
+    }
+    auth()->forgetGuards();
+    foreach ([['kind' => 'change', 'text' => ['en' => 'Between Khaled Al Omari and James Carver']], ['kind' => 'remove']] as $n => $change) {
+        pagePress($token, ['answer' => 'changes', 'name' => 'James Carter', 'picks' => '', 'changes' => json_encode([['id' => "c{$n}", 'why' => 'want', 'line' => Between::LINE, ...$change]])])->assertStatus(422);
+    }
+    expect($w['door']->page($id)->state()->isOut())->toBeTrue()->and($w['door']->page($id)->answerOf('james'))->toBeNull();
+});
+
+it('tells its owner when the signature has another name than the agreement', function (string $name, bool $isTold) {
+    $w = signWorld();
+    ['agreement' => $id, 'token' => $token] = signSent($w);
+    signOther($token, signPress($token, signCode($token), ['name' => $name]))->assertStatus(303);
+
+    $page = signGet($w, $id)->assertOk()->assertSee('Signed by both')->assertDontSee('From the call');
+    $isTold ? $page->assertSee('The name in the signature is') : $page->assertDontSee('The name in the signature is');
+})->with(['the same' => ['James Carter', false], 'in small letters' => [' james  carter ', false], 'somebody else' => ['Someone Else', true]]);
 
 it('says in its heading what the other person answered, and leads there first', function (array $press, string $heading) {
     $w = signWorld();

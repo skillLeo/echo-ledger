@@ -62,7 +62,7 @@ final class AnswerPageController extends Controller
     {
         $answer = $this->answerPage($request, $page);
 
-        return self::standsWithSign($answer->page) ? $this->toSignPage($request, $page) : $this->view($request, $answer);
+        return self::standsWithSign($answer->page) && ! (self::isNotSentAgain($answer->page) && $request->query('show') === 'change') ? $this->toSignPage($request, $page) : $this->view($request, $answer);
     }
 
     /** An agreement that waits for its owner's signature, has all of them, or has one that is not whole. */
@@ -71,15 +71,21 @@ final class AnswerPageController extends Controller
         return $page->kind === Kind::Agreement && ($page->state() === State::Draft || $page->state()->isAgreed() || ! Signatures::areWhole($page));
     }
 
+    /** Its next version waits for the signature of its owner, or to be sent: they can still change it, and that makes one more. */
+    private static function isNotSentAgain(Page $page): bool
+    {
+        return $page->kind === Kind::Agreement && $page->state() === State::Draft && $page->wasSent() && Signatures::areWhole($page);
+    }
+
     public function press(Request $request, string $page): Response|RedirectResponse
     {
         $answer = $this->answerPage($request, $page);
         // After that, so nobody else learns from a 403 that this page is there.
         abort_unless(ConsoleAccess::full(), 403);
-        if (self::standsWithSign($answer->page)) {
+        [$what, $which] = [...explode(':', self::text($request, 'do'), 2), ''];
+        if (self::standsWithSign($answer->page) && ! (self::isNotSentAgain($answer->page) && in_array($what, [...self::STEPS, 'send_new'], true))) {
             return $this->toSignPage($request, $page);
         }
-        [$what, $which] = [...explode(':', self::text($request, 'do'), 2), ''];
         if (in_array($what, self::STEPS, true)) {
             return $this->step($request, $answer, $what, $which);
         }
@@ -259,6 +265,7 @@ final class AnswerPageController extends Controller
             $state === State::No => 'no',
             $state === State::Changes => 'changes',
             $state->isOut() => 'waiting',
+            self::isNotSentAgain($page) => $step === 'line' ? 'line' : 'change',
             default => throw new NotFoundHttpException,
         };
         $list ??= PageChanges::none($page);

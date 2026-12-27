@@ -74,12 +74,13 @@ final readonly class Wishes
         return implode(', ', array_filter($this->people[$person], static fn (string $part): bool => $part !== ''));
     }
 
-    /** One mailbox has many ways to write it: capital letters, and what stands behind a plus. */
+    /** One mailbox has many ways to write it: capital letters, what stands behind a plus, and at Gmail the dots and its two names. */
     private static function mailbox(string $mail): string
     {
         [$name, $host] = [...explode('@', mb_strtolower(trim($mail)), 2), ''];
+        $name = explode('+', $name, 2)[0];
 
-        return explode('+', $name, 2)[0].'@'.$host;
+        return in_array($host, ['gmail.com', 'googlemail.com'], true) ? str_replace('.', '', $name).'@gmail.com' : $name.'@'.$host;
     }
 
     private static function text(mixed $typed, int $most, string $field): string

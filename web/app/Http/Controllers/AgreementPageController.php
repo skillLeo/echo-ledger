@@ -538,7 +538,7 @@ final class AgreementPageController extends Controller
         // On the page to read a question stays where it stands, with their answer in it. The sheets show what the yes would be for.
         $look = new PageLook($now, $person, $view['language'], $step === 'ask' ? [] : $picks);
         $words = self::words($view['language']);
-        $news = $step === 'ask' && $answers && $answer === null && ! $isLate ? PageNews::of($now, $person, $view['language'], self::textOpen($request)) : null;
+        $news = $step === 'ask' && $answers && $answer === null && ! $isLate ? PageNews::of($now, $person, $view['language'], $now->kind === Kind::Agreement ? self::textOpen($request) : '') : null;
         $sent = $answers ? PageChanges::sent($now, $person) : PageChanges::none($now);
         $list = match (true) {
             in_array($step, ['change', 'line', 'question'], true) => $list ?? self::listToGoOn($request, $now, $sent, $picks),

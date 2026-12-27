@@ -43,6 +43,9 @@
         <p class="flash bad" role="alert" id="note">@include('madad.sign.icon', ['icon' => 'warn'])<span>{{ $say($no->word, ['person' => $other]) }}</span></p>
     @endif
     @include('madad.sign.'.$screen)
+    @if ($standing !== null)
+        <form id="take-back" method="post" action="{{ $here }}">@csrf<input type="hidden" name="seen" value="{{ $standing }}"></form>
+    @endif
 </div>
 @includeWhen($screen === 'read', 'madad.sign.field-script')
 </body>

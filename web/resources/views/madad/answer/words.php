@@ -185,8 +185,10 @@ return [
         'did_close' => 'You closed the page',
         // The owner changes the page.
         'change' => 'Change the page',
+        'change_sign' => 'Change the agreement',
         'change_text' => 'Press a line to change it. Nothing is sent before you press Send.',
         'change_text_sign' => 'Press a line to change it. Nothing is sent before you have signed it.',
+        'names_stay' => 'Is a name wrong? Take the agreement back and make a new one.',
         'your_changes' => 'Your changes',
         'edit' => 'Change: :what',
         'undo' => 'Undo',
@@ -408,8 +410,10 @@ return [
         'did_close' => 'أنهيت الصفحة',
         // The owner changes the page.
         'change' => 'تعديل الصفحة',
+        'change_sign' => 'تعديل الاتفاقية',
         'change_text' => 'اضغط على سطر لتعديله. لا يُرسل شيء قبل الضغط على إرسال.',
         'change_text_sign' => 'اضغط على سطر لتعديله. لا يُرسل شيء قبل أن توقّع.',
+        'names_stay' => 'هل في الأسماء خطأ؟ اسحب الاتفاقية وأعدّ واحدة جديدة.',
         'your_changes' => 'تعديلاتك',
         'edit' => 'تعديل: :what',
         'undo' => 'تراجع',
@@ -631,8 +635,10 @@ return [
         'did_close' => 'آپ نے صفحہ ختم کیا',
         // The owner changes the page.
         'change' => 'صفحہ بدلیں',
+        'change_sign' => 'معاہدہ تبدیل کریں',
         'change_text' => 'بدلنے کے لیے سطر دبائیں۔ بھیجنے سے پہلے کچھ نہیں جاتا۔',
         'change_text_sign' => 'بدلنے کے لیے کسی سطر کو دبائیں۔ آپ کے دستخط سے پہلے کچھ نہیں بھیجا جائے گا۔',
+        'names_stay' => 'کوئی نام غلط ہے؟ معاہدہ واپس لیں اور نیا بنائیں۔',
         'your_changes' => 'آپ کی تبدیلیاں',
         'edit' => 'بدلیں: :what',
         'undo' => 'واپس کریں',
