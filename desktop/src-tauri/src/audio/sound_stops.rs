@@ -1,384 +1,202 @@
 //! When a Mac's sound has to be opened anew because the system's sound stood still for a moment.
 //!
 //! Measured on macOS 26.7 on 27 December 2026 (scripts/madad-real-window/tap-mac.swift): once the system's sound service
-//! had stood still, the tap in a running device gave nothing but zeros, or pieces, from then on: 34 of 36 times, and 46
-//! of 48 with other settings of the device. The microphone in the same device went on whole. Starting the same device
-//! again healed none of them, a new device all of them. The shortest jump that broke one was 25 ms. On macOS 15 none of
-//! 36 stops broke anything, so nothing is done there.
+//! had stood still, the tap in a running device gave nothing but zeros, or a piece of each block, from then on: 34 of 36
+//! times. The microphone in the same device went on whole. Starting the same device again healed none of them, a new
+//! device all of them. The shortest jump that broke one was 25 ms. On macOS 15 none of 36 stops broke anything, so nothing
+//! is done there.
 //!
-//! A tap that gives zeros looks like a person who says nothing, so nobody waits for zeros here. The sign is the
-//! device's own count of frames: it jumps over a stop. After such a jump a second tap and device run beside the first
-//! ones for a moment, and take over unless they hear less (`devices::Supervisor::renew`).
+//! The sign is the device's own count of frames: it jumps over a stop. After such a jump the other side is looked at, and
+//! the stream closes and opens anew, as it does when a device changes (`devices::Supervisor::mend`), unless the other side
+//! is heard whole. Zeros may also be a person who says nothing: then it is done while the microphone is quiet too.
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use super::health::{DIGITAL_SILENCE, HEARD_LEVEL, rms};
+
 /// A jump this long or longer counts as a stop: two blocks of 512 frames at 48 kHz are 21 ms.
-pub const STOP_MS: u64 = 20;
-/// One computer that struggles stops several times: the new device waits until the last stop is this old …
+const STOP_MS: u64 = 20;
+/// One computer that struggles stops several times: the look begins when the last stop is this old …
 const SETTLED_AFTER: Duration = Duration::from_millis(100);
-/// … but no longer than this from the first one on.
+/// … but a stop later than this after the first one does not put it off again.
 const AT_THE_LATEST: Duration = Duration::from_secs(1);
-/// How long after a try the next one may come: at once after 2 s when the last one helped, and after the first, second,
-/// third … one in a row that did not. The last stop always gets its try, and nobody waits longer than the last of these.
-const WAIT: Duration = Duration::from_secs(2);
-const WAITS: [Duration; 3] = [WAIT, Duration::from_secs(5), Duration::from_secs(10)];
-/// After this many tries in a row whose device opened and brought nothing beside the running one, the old way is left.
-const NEVER_BESIDE: u32 = 3;
-/// The person is told that the other side is lost when it was, for so much longer than it was heard.
-const TOLD_AFTER: Duration = Duration::from_secs(10);
-/// How long the second device may take to open: it took 58 to 105 ms (37 of them), and a Core Audio that hangs never answers.
-const OPENS_WITHIN: Duration = Duration::from_secs(15);
-/// How long it may take from its opening to its first sound.
-const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(2);
-/// A new device is silent at its beginning: its microphone for up to 77 ms, its tap for up to 230 ms (37 of them).
-const WARM_UP: Duration = Duration::from_millis(250);
-/// How long both are compared after that.
-const COMPARED_FOR: Duration = Duration::from_millis(100);
+/// So many blocks with sound tell whether it is whole.
+const BLOCKS: u64 = 3;
+/// The microphone is quiet when it was for so long, and a person who speaks without a break is waited for no longer than this.
+const QUIET_MS: u64 = 300;
+const WAITS_FOR_QUIET: Duration = Duration::from_secs(5);
+/// A jump so soon after an opening may be the new device's own beginning (none of 80 had one): not a new stop to begin anew for.
+const OWN_BEGINNING: Duration = Duration::from_secs(1);
+/// How long after the last opening the next one may come: for a new stop, and when the last opening, and the one after it, did
+/// not bring the sound back. Then it is left. Each opening costs the microphone a moment, so they never come close together.
+const APART: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
 
-/// Whether a stop breaks a tap on this macOS.
+/// Whether a stop breaks a tap on this macOS. There was never a macOS 16: 26 calls itself that before programs built with
+/// an older kit of Apple's.
 pub fn breaks_taps(major: u32) -> bool {
-    major >= 26
+    major >= 16
 }
 
-/// The stops one stream went through, written by its sound block.
-#[derive(Debug, Default)]
-pub struct Stops {
-    count: AtomicU64,
-    longest_ms: AtomicU64,
-}
-
-impl Stops {
-    pub fn count(&self) -> u64 {
-        self.count.load(Ordering::Relaxed)
-    }
-
-    pub fn longest_ms(&self) -> u64 {
-        self.longest_ms.load(Ordering::Relaxed)
-    }
-}
-
-/// Follows the count of frames from block to block (`mSampleTime`). Only the sound block writes here: no lock, no wait.
+/// What one stream went through and brought. Only its sound block writes here: no lock, no wait.
 #[derive(Debug)]
-pub struct BlockClock {
-    /// Where the next block should begin, as the bits of an `f64`; not a number while it is not known.
+pub struct Counts {
+    rate: u32,
+    /// Where the device's count of frames should go on, as the bits of an `f64`; not a number while it is not known.
     next: AtomicU64,
+    stops: AtomicU64,
+    longest_ms: AtomicU64,
+    sounding: AtomicU64,
+    in_pieces: AtomicU64,
+    quiet_frames: AtomicU64,
+    first_ns: AtomicU64,
+    last_ns: AtomicU64,
 }
 
-impl Default for BlockClock {
-    fn default() -> Self {
-        Self { next: AtomicU64::new(f64::NAN.to_bits()) }
+/// [`Counts`] at one moment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counted {
+    pub stops: u64,
+    pub longest_ms: u64,
+    /// The other side's blocks with sound, and those of them with a silent stretch inside.
+    pub sounding: u64,
+    pub in_pieces: u64,
+    /// For how long the microphone has been quiet now.
+    pub mic_quiet_ms: u64,
+    /// When the first and the last block came, by the system's clock; 0 before the first one.
+    pub first_ns: u64,
+    pub last_ns: u64,
+}
+
+impl Counts {
+    pub fn new(rate: u32) -> Self {
+        let zero = || AtomicU64::new(0);
+        Self { rate: rate.max(1), next: AtomicU64::new(f64::NAN.to_bits()), stops: zero(), longest_ms: zero(), sounding: zero(), in_pieces: zero(), quiet_frames: zero(), first_ns: zero(), last_ns: zero() }
     }
-}
 
-impl BlockClock {
-    /// One block of `frames` frames at `rate`, whose first one has the number `sample` (`None` when the system gave none).
-    pub fn block(&self, sample: Option<f64>, frames: usize, rate: u32, stops: &Stops) {
+    /// One block: the number of its first frame (`mSampleTime`, `None` when the system gave none), its moment, both sides.
+    pub fn block(&self, sample: Option<f64>, ts_ns: u64, mic: &[f32], other: &[f32]) {
+        let frames = mic.len().max(other.len());
         let expected = f64::from_bits(self.next.load(Ordering::Relaxed));
         let sample = sample.filter(|_| frames > 0).unwrap_or(f64::NAN);
         self.next.store((sample + frames as f64).to_bits(), Ordering::Relaxed);
         // Not a number on either side gives 0 here.
-        let ms = ((sample - expected).abs() * 1000.0 / f64::from(rate.max(1))) as u64;
+        let ms = ((sample - expected).abs() * 1000.0 / f64::from(self.rate)) as u64;
         if ms >= STOP_MS {
-            stops.longest_ms.fetch_max(ms, Ordering::Relaxed);
-            stops.count.fetch_add(1, Ordering::Relaxed);
+            self.longest_ms.fetch_max(ms, Ordering::Relaxed);
+            self.stops.fetch_add(1, Ordering::Relaxed);
+        }
+        let (mut silent, mut stretch) = (0, 0);
+        for sample in other {
+            silent = if sample.abs() > DIGITAL_SILENCE { 0 } else { silent + 1 };
+            stretch = stretch.max(silent);
+        }
+        if stretch < other.len() {
+            self.sounding.fetch_add(1, Ordering::Relaxed);
+            // A millisecond of nothing but zeros: a wave has one zero at a time.
+            self.in_pieces.fetch_add(u64::from(stretch >= self.rate as usize / 1000), Ordering::Relaxed);
+        }
+        let quiet = if rms(mic) < HEARD_LEVEL { self.quiet_frames.load(Ordering::Relaxed) + frames as u64 } else { 0 };
+        self.quiet_frames.store(quiet, Ordering::Relaxed);
+        let _ = self.first_ns.compare_exchange(0, ts_ns, Ordering::Relaxed, Ordering::Relaxed);
+        self.last_ns.store(ts_ns, Ordering::Relaxed);
+    }
+
+    pub fn so_far(&self) -> Counted {
+        let of = |count: &AtomicU64| count.load(Ordering::Relaxed);
+        // The pieces first: a block that comes in between is one with sound, never one in pieces too many.
+        let in_pieces = of(&self.in_pieces);
+        Counted {
+            stops: of(&self.stops),
+            longest_ms: of(&self.longest_ms),
+            sounding: of(&self.sounding),
+            in_pieces,
+            mic_quiet_ms: of(&self.quiet_frames) * 1000 / u64::from(self.rate),
+            first_ns: of(&self.first_ns),
+            last_ns: of(&self.last_ns),
         }
     }
 }
 
-/// What one side of a stream brought, written by its sound block alone.
+/// How the other side came back after a stop, when it did not come back whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Case {
+    Pieces,
+    Silence,
+}
+
+/// The look at the other side after a stop, or after an opening that is to end one.
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    asked_at: Instant,
+    begins: Instant,
+    /// What was counted when it began.
+    from: Option<(Counted, Instant)>,
+}
+
+/// Decides when the stream is opened anew.
 #[derive(Debug, Default)]
-pub struct Brought {
-    frames: AtomicU64,
-    sounding: AtomicU64,
-    /// The bits of an `f64`.
-    energy: AtomicU64,
+pub struct Mending {
+    /// The open stream's stops that were seen.
+    stops: u64,
+    look: Option<Look>,
+    /// Openings since the last stop.
+    tries: usize,
+    /// The stream was opened by us and not looked at yet.
+    new: bool,
+    opened_at: Option<Instant>,
+    /// For the log, until the new stream brings its first block: why, how long the sound had stood still, the old one's last block.
+    why: Option<(Case, u64, u64)>,
 }
 
-impl Brought {
-    pub fn block(&self, samples: &[f32]) {
-        let (mut sounding, mut energy) = (0, f64::from_bits(self.energy.load(Ordering::Relaxed)));
-        for &sample in samples.iter().filter(|sample| **sample != 0.0 && sample.is_finite()) {
-            sounding += 1;
-            energy += f64::from(sample) * f64::from(sample);
+impl Mending {
+    /// One look at the open stream, about ten times a second. An answer: it has to be opened anew now.
+    pub fn look(&mut self, counted: Counted, now: Instant) -> Option<Case> {
+        if std::mem::take(&mut self.new) {
+            self.opened_at = Some(now);
+            self.look = Some(Look { asked_at: now, begins: now, from: None });
         }
-        self.energy.store(energy.to_bits(), Ordering::Relaxed);
-        self.sounding.fetch_add(sounding, Ordering::Relaxed);
-        self.frames.fetch_add(samples.len() as u64, Ordering::Relaxed);
-    }
-
-    pub fn so_far(&self) -> Heard {
-        Heard { frames: self.frames.load(Ordering::Relaxed), sounding: self.sounding.load(Ordering::Relaxed), energy: f64::from_bits(self.energy.load(Ordering::Relaxed)) }
-    }
-}
-
-/// Frames of one side, how many of them were more than plain silence, and the sum of their squares.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Heard {
-    pub frames: u64,
-    pub sounding: u64,
-    pub energy: f64,
-}
-
-impl Heard {
-    pub fn since(self, before: Heard) -> Heard {
-        Heard { frames: self.frames.saturating_sub(before.frames), sounding: self.sounding.saturating_sub(before.sounding), energy: (self.energy - before.energy).max(0.0) }
-    }
-
-    /// There was something to hear, for a quarter of the time at least, and `new` has not even half of it.
-    fn more_than(self, new: Heard) -> bool {
-        self.sounding * 4 >= self.frames.max(1) && new.sounding * 2 < self.sounding
-    }
-
-    fn whole(self) -> bool {
-        self.sounding * 10 >= self.frames * 9
-    }
-
-    /// For the log: how loud, and for how much of the time. Nothing of what was said.
-    pub fn says(self) -> String {
-        if self.sounding == 0 {
-            return "silence".into();
-        }
-        let loud = 10.0 * (self.energy / self.frames as f64).log10();
-        format!("{loud:.0} dB in {}% of it", self.sounding * 100 / self.frames)
-    }
-}
-
-/// How a stream stands at one moment.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Look {
-    pub blocks: u64,
-    pub stops: u64,
-    pub mic: Heard,
-    pub other: Heard,
-}
-
-/// How loud the other side was before a stop, for the log.
-#[derive(Debug, Default)]
-pub struct Meter {
-    /// The looks of the last second at the stream that runs now.
-    past: VecDeque<(Instant, Look)>,
-    /// The second before the first stop that has no answer yet.
-    before: Option<Heard>,
-}
-
-impl Meter {
-    const SECOND: Duration = Duration::from_secs(1);
-
-    pub fn look(&mut self, look: Look, now: Instant) {
-        if let Some((_, last)) = self.past.back() {
-            if look.blocks < last.blocks {
-                *self = Self::default(); // another stream
-            } else if look.stops != last.stops {
-                let first = self.past.front().map_or(last.other, |(_, first)| first.other);
-                self.before.get_or_insert(last.other.since(first));
-                self.past.clear();
+        if counted.stops != self.stops {
+            self.stops = counted.stops;
+            if self.opened_at.is_none_or(|at| now.saturating_duration_since(at) >= OWN_BEGINNING) {
+                self.tries = 0;
+            }
+            let asked_at = self.look.map_or(now, |look| look.asked_at);
+            if now.saturating_duration_since(asked_at) < AT_THE_LATEST {
+                self.look = Some(Look { asked_at, begins: now + SETTLED_AFTER, from: None });
             }
         }
-        self.past.push_back((now, look));
-        while self.past.len() > 2 && now.saturating_duration_since(self.past[1].0) >= Self::SECOND {
-            self.past.pop_front();
-        }
-    }
-
-    /// The second before the stop, once.
-    pub fn before(&mut self) -> Heard {
-        self.before.take().unwrap_or_default()
-    }
-}
-
-/// What to do with the second stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Wait,
-    /// The new one takes over. `stops`: what it counted so far. `again`: the sound stood still once more meanwhile, so
-    /// the new one may be broken too.
-    TakeOver { stops: u64, again: bool },
-    /// The running one hears all there is, and the new one does not: the stop broke nothing.
-    Stay,
-    /// The new one is no good; another one is tried later.
-    Failed(Why),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Why {
-    NotOpen,
-    NoAnswer,
-    BroughtNothing,
-    StoodStill,
-    MicrophoneLess,
-    NoOtherSide,
-    OtherSideLess,
-}
-
-impl Why {
-    pub fn says(self) -> &'static str {
-        match self {
-            Why::NotOpen => "it could not be opened",
-            Why::NoAnswer => "it did not open in time",
-            Why::BroughtNothing => "it brought nothing",
-            Why::StoodStill => "it stood still",
-            Why::MicrophoneLess => "its microphone heard less",
-            Why::NoOtherSide => "it had no other side",
-            Why::OtherSideLess => "its other side heard less",
-        }
-    }
-}
-
-/// The time in which a second stream runs beside the running one.
-#[derive(Debug)]
-pub struct Trial {
-    /// The running one when the second one began to open.
-    start: Look,
-    /// The first look at it.
-    begun: Option<Instant>,
-    opened_at: Option<Instant>,
-    /// The second one's first sound.
-    began: Option<Instant>,
-    /// Both after the second one's warm-up.
-    first: Option<(Look, Look, Instant)>,
-}
-
-impl Trial {
-    pub fn new(running: Look) -> Self {
-        Self { start: running, begun: None, opened_at: None, began: None, first: None }
-    }
-
-    /// The second one is no good. A running one that was heard whole all this time needs none.
-    pub fn without(&self, running: Look, why: Why) -> Step {
-        let heard = running.other.since(self.start.other);
-        if heard.sounding > 0 && heard.whole() { Step::Stay } else { Step::Failed(why) }
-    }
-
-    /// `new` is `None` while it is not open yet.
-    pub fn look(&mut self, running: Look, new: Option<Look>, now: Instant) -> Step {
-        let begun = *self.begun.get_or_insert(now);
-        let Some(new) = new else {
-            return if now.saturating_duration_since(begun) >= OPENS_WITHIN { self.without(running, Why::NoAnswer) } else { Step::Wait };
-        };
-        let late = |since: Instant| now.saturating_duration_since(since) >= FIRST_SOUND_WITHIN;
-        let opened_at = *self.opened_at.get_or_insert(now);
-        if new.blocks == 0 {
-            return if late(opened_at) { self.without(running, Why::BroughtNothing) } else { Step::Wait };
-        }
-        let began = *self.began.get_or_insert(now);
-        if now.saturating_duration_since(began) < WARM_UP {
-            return Step::Wait;
-        }
-        let (running_then, new_then, at) = *self.first.get_or_insert((running, new, now));
-        if new.blocks == new_then.blocks {
-            return if late(at) { self.without(running, Why::StoodStill) } else { Step::Wait };
-        }
-        if now.saturating_duration_since(at) < COMPARED_FOR {
-            return Step::Wait;
-        }
-        // The microphone first: it is whole in the running one, and nothing may be lost of it.
-        if running.mic.since(running_then.mic).more_than(new.mic.since(new_then.mic)) {
-            return Step::Failed(Why::MicrophoneLess);
-        }
-        let (old, fresh) = (running.other.since(running_then.other), new.other.since(new_then.other));
-        if fresh.frames == 0 && old.frames > 0 {
-            return self.without(running, Why::NoOtherSide);
-        }
-        if old.more_than(fresh) {
-            return if old.whole() { Step::Stay } else { Step::Failed(Why::OtherSideLess) };
-        }
-        // A stop that only one of them has counted by now is one too, and so is a running one that brings nothing more.
-        // What the new one counted while it warmed up is its own beginning: the running one would know of a stop.
-        let again = running.stops != self.start.stops || new.stops != new_then.stops || running.blocks == running_then.blocks;
-        Step::TakeOver { stops: new.stops, again }
-    }
-}
-
-/// When the next new tap and device are due.
-#[derive(Debug, Default)]
-pub struct Renewal {
-    /// The open stream's stops that were seen.
-    seen: u64,
-    /// The first and the last stop that have no answer yet.
-    stopped: Option<(Instant, Instant)>,
-    tried_at: Option<Instant>,
-    /// Tries in a row that did not help.
-    in_vain: usize,
-    /// Those whose device opened and brought nothing.
-    never_beside: u32,
-}
-
-impl Renewal {
-    /// `count`: the open stream's stops so far ([`Stops::count`]; a new stream begins at 0).
-    pub fn due(&mut self, count: u64, now: Instant) -> bool {
-        if count != self.seen {
-            // None: a stream that was opened for another reason, and what the last one went through is over with it.
-            self.stopped = (count > 0).then(|| (self.stopped.map_or(now, |(first, _)| first), now));
-            self.seen = count;
-        }
-        let since = |at| now.saturating_duration_since(at);
-        let settled = self.stopped.is_some_and(|(first, last)| since(last) >= SETTLED_AFTER || since(first) >= AT_THE_LATEST);
-        let wait = WAITS[self.in_vain.clamp(1, WAITS.len()) - 1];
-        settled && self.tried_at.is_none_or(|at| since(at) >= wait)
-    }
-
-    /// A try is over at `now`, however it ended ([`Step`], not `Wait`).
-    pub fn tried(&mut self, how: Step, now: Instant) {
-        self.tried_at = Some(now);
-        let nothing = matches!(how, Step::Failed(Why::BroughtNothing | Why::StoodStill));
-        self.never_beside = if nothing { self.never_beside + 1 } else { 0 };
-        let helped = matches!(how, Step::Stay | Step::TakeOver { again: false, .. });
-        self.in_vain = if helped { 0 } else { self.in_vain + 1 };
-        match how {
-            Step::TakeOver { stops, again } => (self.seen, self.stopped) = (stops, again.then_some((now, now))),
-            Step::Stay => self.stopped = None,
-            // The stop still waits for its answer.
-            Step::Failed(_) | Step::Wait => {}
-        }
-    }
-
-    /// The running stream went through a stop, and no new one has taken over since.
-    pub fn unanswered(&self) -> bool {
-        self.stopped.is_some()
-    }
-
-    /// This computer lets no second device run beside the first one: only closing and opening is left. Once.
-    pub fn never_beside(&mut self) -> bool {
-        let never = self.never_beside >= NEVER_BESIDE;
-        if never {
-            (self.seen, self.stopped, self.never_beside) = (0, None, 0);
-        }
-        never
-    }
-}
-
-/// Whether the other side is lost for so much of the time that the person has to know. A short loss that a new stream ends is not
-/// told; one that goes on, or comes back again and again, is told once.
-#[derive(Debug, Default)]
-pub struct Loss {
-    /// Grows while the other side is lost and shrinks while it is heard, from nothing to [`TOLD_AFTER`].
-    lost_for: Duration,
-    looked: Option<(Instant, Heard)>,
-    told: bool,
-}
-
-impl Loss {
-    /// A look at the running stream, about ten times a second. `unanswered`: [`Renewal::unanswered`]. Without such a stop a
-    /// silent other side is a person who says nothing.
-    pub fn look(&mut self, unanswered: bool, other: Heard, now: Instant) {
-        let Some((then, before)) = self.looked.replace((now, other)) else { return };
-        let brought = other.since(before);
-        if brought.frames == 0 {
-            return; // nothing came at all: another matter, and told as such
-        }
-        let past = now.saturating_duration_since(then).min(Duration::from_secs(1));
-        if unanswered && !brought.whole() {
-            self.lost_for = (self.lost_for + past).min(TOLD_AFTER);
+        let look = self.look.as_mut().filter(|look| now >= look.begins)?;
+        let (then, since) = *look.from.get_or_insert((counted, now));
+        let sounding = counted.sounding.saturating_sub(then.sounding);
+        let case = if sounding < BLOCKS {
+            Case::Silence
+        } else if counted.in_pieces.saturating_sub(then.in_pieces) * 2 >= sounding {
+            Case::Pieces
         } else {
-            self.lost_for = self.lost_for.saturating_sub(past);
-        }
-        self.told = if self.told { !self.lost_for.is_zero() } else { self.lost_for == TOLD_AFTER };
+            self.look = None;
+            return None;
+        };
+        // None: it did not help often enough, and it is left.
+        let apart = *APART.get(self.tries)?;
+        let due = self.opened_at.map_or(since, |at| since.max(at + apart));
+        let quiet = case == Case::Pieces || counted.mic_quiet_ms >= QUIET_MS || now.saturating_duration_since(due) >= WAITS_FOR_QUIET;
+        (now >= due && quiet).then_some(case)
     }
 
-    pub fn is_told(&self) -> bool {
-        self.told
+    /// The stream was opened anew for `case`; `old` is what the one before it had counted.
+    pub fn opened(&mut self, case: Case, old: Counted) {
+        (self.new, self.stops, self.look, self.tries) = (true, 0, None, self.tries + 1);
+        self.why = Some((case, old.longest_ms, old.last_ns));
+    }
+
+    /// One line for the log for each opening, once the new stream brings something.
+    pub fn log_line(&mut self, counted: Counted) -> Option<String> {
+        let (case, ms, last_ns) = self.why.filter(|_| counted.first_ns > 0)?;
+        self.why = None;
+        let stood = if ms > 0 { format!("the system's sound had stood still for {ms} ms") } else { "the last opening had not helped".into() };
+        let came = if case == Case::Pieces { "in pieces" } else { "as nothing but silence" };
+        Some(format!("{stood}, and the other side came {came}: opened anew, nothing was recorded for {} ms", counted.first_ns.saturating_sub(last_ns) / 1_000_000))
     }
 }
 
@@ -387,290 +205,270 @@ mod tests {
     use super::*;
 
     const BLOCK: usize = 512;
-
-    fn stops_after(jumps: &[f64]) -> Stops {
-        let (clock, stops, mut sample) = (BlockClock::default(), Stops::default(), 1_000.0);
-        for jump in jumps {
-            clock.block(Some(sample), BLOCK, 48_000, &stops);
-            sample += BLOCK as f64 + jump;
-        }
-        clock.block(Some(sample), BLOCK, 48_000, &stops);
-        stops
-    }
+    const RATE: u32 = 48_000;
 
     fn after(t0: Instant, ms: u64) -> Instant {
         t0 + Duration::from_millis(ms)
     }
 
+    /// Blocks with these jumps between them; both sides are silent.
+    fn after_jumps(jumps: &[f64]) -> Counted {
+        let (counts, mut sample) = (Counts::new(RATE), 1_000.0);
+        for jump in jumps.iter().chain([&0.0]) {
+            counts.block(Some(sample), 1, &[0.0; BLOCK], &[0.0; BLOCK]);
+            sample += BLOCK as f64 + jump;
+        }
+        counts.so_far()
+    }
+
     #[test]
     fn only_a_jump_of_20_ms_or_more_is_a_stop() {
-        assert_eq!(stops_after(&[0.0, 0.0, 0.0]).count(), 0, "one block after the other");
-        assert_eq!(stops_after(&[0.0, 512.0, 900.0]).count(), 0, "one block late, and 18 ms");
-        let stops = stops_after(&[0.0, 1_024.0, 0.0, 1_204.0, 0.0, 3_292.0, 0.0]);
-        assert_eq!((stops.count(), stops.longest_ms()), (3, 68), "two blocks; the shortest and the first that broke a tap");
-        assert_eq!(stops_after(&[-48_000.0]).count(), 1, "a count that begins again is one too");
+        assert_eq!(after_jumps(&[0.0, 0.0, 0.0]).stops, 0, "one block after the other");
+        assert_eq!(after_jumps(&[0.0, 512.0, 900.0]).stops, 0, "one block late, and 18 ms");
+        let counted = after_jumps(&[0.0, 1_024.0, 0.0, 1_204.0, 0.0, 3_292.0, 0.0]);
+        assert_eq!((counted.stops, counted.longest_ms), (3, 68), "two blocks; the shortest and the first that broke a tap");
+        assert_eq!(after_jumps(&[-48_000.0]).stops, 1, "a count that begins again is one too");
     }
 
     #[test]
     fn a_block_without_a_number_or_without_sound_is_no_stop() {
-        let (clock, stops) = (BlockClock::default(), Stops::default());
+        let counts = Counts::new(RATE);
         for (sample, frames) in [(Some(0.0), BLOCK), (None, BLOCK), (Some(90_000.0), BLOCK), (Some(90_512.0), 0), (Some(200_000.0), BLOCK), (Some(200_512.0), BLOCK)] {
-            clock.block(sample, frames, 48_000, &stops);
+            counts.block(sample, 1, &vec![0.0; frames], &[]);
         }
-        assert_eq!(stops.count(), 0, "nothing is known about the block before");
-        clock.block(Some(300_000.0), BLOCK, 0, &stops);
-        assert_eq!(stops.count(), 1, "a rate of nothing does not divide by it");
+        assert_eq!(counts.so_far().stops, 0, "nothing is known about the block before");
+        Counts::new(0).block(Some(0.0), 1, &[0.1; 4], &[0.1; 4]); // a device that goes away may answer with a rate of 0
     }
 
     #[test]
     fn only_macos_26_and_later_break_a_tap() {
-        assert_eq!([14, 15, 26, 27].map(breaks_taps), [false, false, true, true]);
+        assert_eq!([14, 15, 16, 26, 27].map(breaks_taps), [false, false, true, true, true]);
+    }
+
+    /// A tone in the frames `from..to` of a block, zeros in the rest.
+    fn tone(from: usize, to: usize) -> Vec<f32> {
+        (0..BLOCK).map(|n| if (from..to).contains(&n) { 0.3 * (n as f32 * 0.0576).sin() } else { 0.0 }).collect()
     }
 
     #[test]
-    fn nothing_is_due_without_a_stop() {
-        let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        assert!((0..7_200).all(|second| !renewal.due(0, after(t0, second * 1_000))), "two quiet hours");
-    }
-
-    const TAKEN: Step = Step::TakeOver { stops: 0, again: false };
-
-    #[test]
-    fn a_stop_is_answered_once_and_after_the_last_of_a_row() {
-        let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        assert!(!renewal.due(1, t0), "it may not be the last one");
-        assert!(!renewal.due(2, after(t0, 90)));
-        assert!(!renewal.due(2, after(t0, 180)), "90 ms after the second");
-        assert!(renewal.due(2, after(t0, 190)));
-        renewal.tried(TAKEN, after(t0, 190));
-        assert!((2..600).all(|tenth| !renewal.due(0, after(t0, 200 + tenth * 100))), "the new stream had none");
-    }
-
-    #[test]
-    fn a_stop_while_the_new_device_opens_gets_its_own_answer() {
-        let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        assert!(!renewal.due(1, t0));
-        assert!(renewal.due(1, after(t0, 100)));
-        // It counted three jumps of its own beginning, and the running one saw another stop meanwhile.
-        renewal.tried(Step::TakeOver { stops: 3, again: true }, after(t0, 600));
-        assert!(!renewal.due(3, after(t0, 2_500)));
-        assert!(renewal.due(3, after(t0, 2_600)), "the new one may be broken as well");
-        renewal.tried(Step::TakeOver { stops: 2, again: false }, after(t0, 3_100));
-        assert!((0..600).all(|tenth| !renewal.due(2, after(t0, 3_200 + tenth * 100))), "its own beginning is no stop");
-        assert!(!renewal.due(3, after(t0, 70_000)));
-        assert!(renewal.due(3, after(t0, 70_100)), "the next one is");
-    }
-
-    #[test]
-    fn a_running_stream_that_is_whole_stays_and_a_try_that_failed_is_repeated() {
-        let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        assert!(!renewal.due(1, t0));
-        assert!(renewal.due(1, after(t0, 100)));
-        renewal.tried(Step::Failed(Why::OtherSideLess), after(t0, 3_000));
-        assert!(!renewal.due(1, after(t0, 4_900)), "two seconds from its end, however long it took");
-        assert!(renewal.due(1, after(t0, 5_000)), "the stop still has no answer");
-        renewal.tried(Step::Stay, after(t0, 5_500));
-        assert!((0..600).all(|tenth| !renewal.due(1, after(t0, 5_600 + tenth * 100))));
-        assert!(!renewal.due(2, after(t0, 70_000)) && renewal.due(2, after(t0, 70_100)), "until the next stop");
-    }
-
-    #[test]
-    fn tries_that_do_not_help_come_less_often_and_one_that_helps_begins_anew() {
-        let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        let mut waited = |how, at: u64| {
-            renewal.tried(how, after(t0, at));
-            (1..200).find(|tenth| renewal.due(1, after(t0, at + tenth * 100))).unwrap() * 100
+    fn a_silent_stretch_inside_a_block_with_sound_is_what_tells() {
+        let of = |other: Vec<f32>| {
+            let counts = Counts::new(RATE);
+            counts.block(None, 1, &[], &other);
+            (counts.so_far().sounding, counts.so_far().in_pieces)
         };
-        let failed = Step::Failed(Why::MicrophoneLess);
-        assert_eq!([(failed, 0), (failed, 10_000), (failed, 30_000), (failed, 50_000)].map(|(how, at)| waited(how, at)), [2_000, 5_000, 10_000, 10_000]);
-        assert_eq!(waited(Step::TakeOver { stops: 0, again: true }, 70_000), 10_000, "hurt by the next stop: no help either");
-        // This one had no other stop, so it takes 100 ms more for the next one to settle.
-        assert_eq!(waited(TAKEN, 90_000), 2_000);
-        assert_eq!(waited(failed, 100_000), 2_000, "the first of a new row");
+        assert_eq!(of(tone(0, BLOCK)), (1, 0), "its zeros come one at a time");
+        assert_eq!([of(tone(0, 299)), of(tone(12, 112))], [(1, 1); 2], "the two shapes that were measured");
+        assert_eq!([of(vec![0.0; BLOCK]), of(vec![1.0 / 65_536.0; BLOCK]), of(vec![f32::NAN; BLOCK]), of(Vec::new())], [(0, 0); 4]);
+        assert_eq!(of((0..BLOCK).map(|n| [0.0, 0.0, 1.0, 0.0, -1.0][n * n % 5] / 32_768.0).collect()), (1, 0), "a very quiet room has many zeros, never a millisecond of them");
     }
 
     #[test]
-    fn a_device_that_never_brings_anything_beside_the_first_one_leaves_the_old_way() {
-        let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        let mut left = |hows: &[Step]| hows.iter().map(|&how| { renewal.tried(how, t0); renewal.never_beside() }).collect::<Vec<_>>();
-        let (nothing, still) = (Step::Failed(Why::BroughtNothing), Step::Failed(Why::StoodStill));
-        assert_eq!(left(&[nothing, still, nothing, nothing]), [false, false, true, false], "after three, once");
-        assert_eq!(left(&[Step::Stay, nothing, nothing, Step::Failed(Why::NotOpen), nothing]), [false; 5], "not when it cannot even be opened: then the first one might not open again either");
-        assert_eq!(left(&[Step::Failed(Why::MicrophoneLess); 5]), [false; 5], "and never for a device without the microphone");
-    }
-
-    /// A Mac whose sound stops every `every_ms` for `minutes`: for how much of the time the other side is lost, in percent, and the
-    /// longest time in seconds; and what the person was told, in order (lost: true). Each stop breaks the tap; a try takes 600 ms,
-    /// and a stop within it breaks the new tap too. The last `calm` minutes have no stop.
-    fn lost(every_ms: u64, minutes: u64, calm: u64) -> (f64, f64, Vec<bool>) {
-        let (mut renewal, t0, all) = (Renewal::default(), Instant::now(), minutes * 600);
-        let (mut count, mut broken, mut trying, mut lost, mut longest, mut row) = (0, false, None, 0, 0, 0);
-        let (mut loss, mut other, mut told) = (Loss::default(), Heard::default(), Vec::new());
-        for tenth in 1..=all + calm * 600 {
-            let (now, stopped) = (after(t0, tenth * 100), tenth <= all && tenth % (every_ms / 100) == 0);
-            count += u64::from(stopped);
-            broken |= stopped;
-            match trying {
-                Some((begun, before)) if tenth >= begun + 6 => {
-                    let again = count != before;
-                    renewal.tried(Step::TakeOver { stops: 0, again }, now);
-                    (count, broken, trying) = (0, again, None);
-                }
-                None if renewal.due(count, now) => trying = Some((tenth, count)),
-                _ => {}
-            }
-            row = if broken { row + 1 } else { 0 };
-            (lost, longest) = (lost + u64::from(broken), longest.max(row));
-            other.frames += 4_800;
-            other.sounding += if broken { 0 } else { 4_800 };
-            loss.look(renewal.unanswered(), other, now);
-            if loss.is_told() != told.last().copied().unwrap_or(false) {
-                told.push(loss.is_told());
-            }
-        }
-        (lost as f64 * 100.0 / all as f64, longest as f64 / 10.0, told)
+    fn the_microphone_is_quiet_from_its_last_loud_block_on() {
+        let counts = Counts::new(RATE);
+        let quiet = |mic: &[f32], blocks: usize| {
+            (0..blocks).for_each(|_| counts.block(None, 1, mic, &[0.0; BLOCK]));
+            counts.so_far().mic_quiet_ms
+        };
+        assert_eq!(quiet(&[0.001; BLOCK], 30), 320, "a room");
+        assert_eq!(quiet(&[0.1; BLOCK], 1), 0, "a voice");
+        assert_eq!(quiet(&[0.0; BLOCK], 15), 160, "muted");
+        assert_eq!(quiet(&[], 15), 320, "a recording without one");
     }
 
     #[test]
-    fn a_mac_that_stops_often_has_its_other_side_back_after_each_stop() {
-        // Before, with 2, 2, 10 and 30 s between two tries: 81 % and 25 s for a stop every 5 s, 45 % and 20 s for one every 20 s.
-        for (every, percent, seconds) in [(60_000, 2.0, 1.0), (20_000, 4.0, 1.0), (5_000, 15.0, 1.0), (3_000, 30.0, 1.0)] {
-            let (share, longest, told) = lost(every, 30, 1);
-            println!("a stop every {every} ms: the other side is lost for {share:.1} % of the time, at most for {longest} s");
-            assert!(share <= percent && longest <= seconds, "every {every} ms: {share} %, {longest} s");
-            assert!(told.is_empty(), "every {every} ms: a second that comes back by itself is not told");
-        }
-        for every in [2_000, 1_000, 500, 100] {
-            let (share, longest, told) = lost(every, 30, 1);
-            println!("a stop every {every} ms: the other side is lost for {share:.1} % of the time, at most for {longest} s");
-            assert_eq!(told, [true, false], "every {every} ms: told once, and once that it is over");
-        }
+    fn the_first_and_the_last_block_are_known_by_their_moment() {
+        let counts = Counts::new(RATE);
+        assert_eq!((counts.so_far().first_ns, counts.so_far().last_ns), (0, 0));
+        (5..9).for_each(|ts| counts.block(None, ts, &[], &[]));
+        assert_eq!((counts.so_far().first_ns, counts.so_far().last_ns), (5, 8));
     }
 
-    #[test]
-    fn a_silent_other_side_is_only_lost_after_a_stop_and_never_while_it_is_heard() {
-        let t0 = Instant::now();
-        // For each second: whether a stop has no answer, and how many of its 48,000 frames sounded.
-        let told = |seconds: &[(u64, bool, u64)]| {
-            let (mut loss, mut other, mut now) = (Loss::default(), Heard::default(), 0);
-            for &(long, unanswered, sounding) in seconds {
-                for _ in 0..long {
-                    now += 1;
-                    (other.frames, other.sounding) = (other.frames + 48_000, other.sounding + sounding);
-                    loss.look(unanswered, other, after(t0, now * 1_000));
+    /// What a pretend stream's other side brings in a tenth of a second.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Other {
+        Whole,
+        Pieces,
+        Silence,
+    }
+
+    /// A pretend Mac in steps of a tenth of a second. An opening takes two of them, and the new device's tap is silent for
+    /// two more.
+    struct Mac {
+        mending: Mending,
+        t0: Instant,
+        tenth: u64,
+        counted: Counted,
+        opened: Vec<(u64, Case)>,
+        lost: [u64; 2],
+        /// Tenths in which the new device is not open or silent.
+        opening: u64,
+        broken: bool,
+    }
+
+    impl Mac {
+        fn new() -> Self {
+            Self { mending: Mending::default(), t0: Instant::now(), tenth: 0, counted: Counted::default(), opened: Vec::new(), lost: [0, 0], opening: 0, broken: false }
+        }
+
+        /// `other`: what the other side brings now, `speaks`: the microphone is not quiet. When it was opened anew is kept, in
+        /// tenths, and how many tenths each side (microphone, other) lost.
+        fn step(&mut self, stop: bool, other: Other, speaks: bool) {
+            self.tenth += 1;
+            if self.opening > 0 {
+                self.opening -= 1;
+                self.lost[1] += 1;
+                if self.opening >= 2 {
+                    self.lost[0] += 1;
+                    return;
                 }
             }
-            loss.is_told()
-        };
-        assert!(!told(&[(3_600, false, 0)]), "an hour in which nobody says anything");
-        assert!(!told(&[(3_600, true, 48_000)]), "the stop broke nothing");
-        assert!(!told(&[(10, true, 0)]) && told(&[(11, true, 0)]), "from the second look on");
-        assert!(told(&[(11, true, 24_000)]), "in pieces");
-        assert!(told(&[(11, true, 0), (9, false, 48_000)]) && !told(&[(11, true, 0), (10, false, 48_000)]), "until it was heard as long");
-        // A stream that brings nothing at all says neither: that is told as such.
-        let (mut loss, still) = (Loss::default(), Heard { frames: 48_000, ..Heard::default() });
-        (0..60).for_each(|second| loss.look(true, still, after(t0, second * 1_000)));
-        assert!(!loss.is_told(), "not lost");
-        (1..12).for_each(|second| loss.look(true, Heard { frames: 48_000 + second * 48_000, ..still }, after(t0, 60_000 + second * 1_000)));
-        (0..60).for_each(|second| loss.look(true, Heard { frames: 12 * 48_000, ..still }, after(t0, 72_000 + second * 1_000)));
-        assert!(loss.is_told(), "and not heard again");
-    }
-
-    #[test]
-    fn a_stream_opened_for_another_reason_forgets_the_stop() {
-        let (mut renewal, t0) = (Renewal::default(), Instant::now());
-        assert!(!renewal.due(3, t0));
-        assert!(!renewal.due(0, after(t0, 5_000)), "another microphone: all is new anyway");
-    }
-
-    /// `blocks` blocks of 10 ms; of each side so many percent had sound.
-    fn look(blocks: u64, stops: u64, mic: u64, other: u64) -> Look {
-        let heard = |percent: u64| Heard { frames: blocks * 480, sounding: blocks * 480 * percent / 100, energy: (blocks * percent) as f64 };
-        Look { blocks, stops, mic: heard(mic), other: heard(other) }
-    }
-
-    /// Both streams for as long as it takes, looked at every 100 ms. Each has what it is given from block 0 on; the second one opens
-    /// after 200 ms. What came out, and when.
-    fn trial(running: impl Fn(u64) -> Look, new: impl Fn(u64) -> Look) -> (Step, u64) {
-        let (mut trial, t0) = (Trial::new(running(0)), Instant::now());
-        for tenth in 0..100 {
-            let how = trial.look(running(tenth * 10), (tenth >= 2).then(|| new((tenth - 2) * 10)), after(t0, tenth * 100));
-            if how != Step::Wait {
-                return (how, tenth * 100);
+            self.counted.stops += u64::from(stop);
+            self.counted.mic_quiet_ms = if speaks { 0 } else { self.counted.mic_quiet_ms + 100 };
+            if self.opening == 0 && other != Other::Silence {
+                self.counted.sounding += 9;
+                self.counted.in_pieces += if other == Other::Pieces { 9 } else { 0 };
+            }
+            if let Some(case) = self.mending.look(self.counted, after(self.t0, self.tenth * 100)) {
+                self.opened.push((self.tenth, case));
+                self.mending.opened(case, self.counted);
+                (self.counted, self.opening, self.broken) = (Counted::default(), 4, false);
             }
         }
-        (Step::Wait, 0)
-    }
 
-    #[test]
-    fn a_new_stream_takes_over_after_its_silent_beginning_when_it_hears_as_much() {
-        // As measured: zeros, or a tenth of each block, in the running one's other side.
-        for broken in [0, 10] {
-            let (how, ms) = trial(|n| look(n, 1, 100, broken), |n| look(n, 0, 100, 100));
-            assert_eq!(how, TAKEN);
-            assert!((550..=800).contains(&ms), "{ms} ms: it warms up for 250 ms and is compared for 100");
+        fn steps(&mut self, tenths: u64, other: Other, speaks: bool) -> &mut Self {
+            (0..tenths).for_each(|_| self.step(false, other, speaks));
+            self
         }
-        assert_eq!(trial(|n| look(n, 1, 100, 0), |n| look(n, 0, 100, 0)).0, TAKEN, "nobody speaks: a new one costs nothing");
-        assert_eq!(trial(|n| look(n, 1, 0, 0), |n| look(n, 0, 0, 0)).0, TAKEN, "a microphone that is off");
-        assert_eq!(trial(|n| look(n, 1, 100, 0), |n| look(n, 2, 100, 100)).0, Step::TakeOver { stops: 2, again: false }, "jumps of its own beginning");
     }
 
     #[test]
-    fn a_new_stream_that_hears_less_never_takes_over() {
-        assert_eq!(trial(|n| look(n, 1, 100, 0), |n| look(n, 0, 0, 100)).0, Step::Failed(Why::MicrophoneLess), "nothing of the microphone may be lost");
-        assert_eq!(trial(|n| look(n, 1, 100, 100), |n| look(n, 0, 100, 0)).0, Step::Stay, "the stop broke nothing");
-        assert_eq!(trial(|n| look(n, 1, 100, 60), |n| look(n, 0, 100, 0)).0, Step::Failed(Why::OtherSideLess), "words with rests between them");
-        let no_tap = |n| Look { other: Heard::default(), ..look(n, 0, 100, 0) };
-        assert_eq!(trial(|n| look(n, 1, 100, 0), no_tap).0, Step::Failed(Why::NoOtherSide));
+    fn without_a_stop_nothing_is_done() {
+        let mut mac = Mac::new();
+        mac.steps(600, Other::Whole, true).steps(36_000, Other::Silence, false).steps(600, Other::Pieces, false);
+        assert_eq!(mac.opened, [], "an hour in which nobody says anything");
     }
 
-    #[test]
-    fn a_new_stream_without_sound_is_given_up_after_two_seconds_from_its_opening() {
-        assert_eq!(trial(|n| look(n, 1, 100, 0), |_| look(0, 0, 0, 0)), (Step::Failed(Why::BroughtNothing), 2_200));
-        assert_eq!(trial(|n| look(n, 1, 100, 100), |_| look(0, 0, 0, 0)).0, Step::Stay, "nothing is broken, so nothing more is tried");
-        let (how, ms) = trial(|n| look(n, 1, 100, 0), |n| look(n.min(20), 0, 100, 100));
-        assert_eq!(how, Step::Failed(Why::StoodStill));
-        assert!(ms < 3_000, "{ms}");
-        let (mut slow, t0) = (Trial::new(look(0, 1, 100, 0)), Instant::now());
-        assert!((0..100).all(|tenth| slow.look(look(tenth, 1, 100, 0), None, after(t0, tenth * 100)) == Step::Wait), "a slow Core Audio costs nothing");
-        let mut never = Trial::new(look(0, 1, 100, 0));
-        let ended = (0..300).find_map(|tenth| Some((tenth, never.look(look(tenth, 1, 100, 0), None, after(t0, tenth * 100)))).filter(|(_, step)| *step != Step::Wait));
-        assert_eq!(ended, Some((150, Step::Failed(Why::NoAnswer))), "one that never answers does not end the healing");
-        assert_eq!(slow.look(look(100, 1, 100, 0), Some(look(0, 0, 0, 0)), after(t0, 10_000)), Step::Wait, "its time begins now");
-    }
-
-    #[test]
-    fn a_stop_that_either_of_them_saw_meanwhile_is_told() {
-        let again = |stops| Step::TakeOver { stops, again: true };
-        assert_eq!(trial(|n| look(n, 1 + u64::from(n >= 10), 100, 0), |n| look(n, 0, 100, 100)).0, again(0), "while it opened: only the running one saw it");
-        assert_eq!(trial(|n| look(n, 1, 100, 0), |n| look(n, u64::from(n >= 45), 100, 100)).0, again(1), "while they are compared: the new one saw it first");
-        assert_eq!(trial(|n| look(n.min(40), 1, 100, 0), |n| look(n, 0, 100, 100)).0, again(0), "the running one brings nothing more");
-    }
-
-    #[test]
-    fn what_a_side_brought_is_counted_without_its_words() {
-        let brought = Brought::default();
-        assert_eq!(brought.so_far().says(), "silence");
-        brought.block(&[0.0, 0.1, -0.1, f32::NAN]);
-        let first = brought.so_far();
-        assert_eq!((first.frames, first.sounding), (4, 2));
-        assert_eq!(first.says(), "-23 dB in 50% of it");
-        brought.block(&[0.0; 4]);
-        assert_eq!(brought.so_far().since(first).says(), "silence");
-    }
-
-    #[test]
-    fn the_second_before_a_stop_is_kept_until_it_is_told() {
-        let (mut meter, t0) = (Meter::default(), Instant::now());
-        // Three loud seconds, a stop, then zeros; another stop before anybody asks.
-        for tenth in 0..60_u64 {
-            let loud = tenth.min(30) * 10;
-            let other = Heard { frames: tenth * 4_800, sounding: loud * 480, energy: loud as f64 * 4.8 };
-            meter.look(Look { blocks: tenth * 10, stops: u64::from(tenth > 30) + u64::from(tenth > 50), mic: Heard::default(), other }, after(t0, tenth * 100));
+    /// A stop in the first tenth, and what the other side brings from then on, until it was opened anew.
+    fn after_a_stop(other: Other, speaks: impl Fn(u64) -> bool) -> Vec<(u64, Case)> {
+        let mut mac = Mac::new();
+        mac.step(true, other, speaks(1));
+        while mac.tenth < 2_000 {
+            let now = if mac.opened.is_empty() { other } else { Other::Whole };
+            mac.step(false, now, speaks(mac.tenth + 1));
         }
-        assert_eq!(meter.before().says(), "-20 dB in 100% of it");
-        assert_eq!(meter.before().says(), "silence", "once");
-        meter.look(look(1, 9, 100, 100), after(t0, 6_100));
-        assert_eq!(meter.before().says(), "silence", "another stream: its count of stops is no stop");
+        mac.opened
+    }
+
+    #[test]
+    fn an_other_side_that_is_heard_whole_stays_as_it_is() {
+        assert_eq!(after_a_stop(Other::Whole, |_| false), []);
+        // A word begins and ends inside a block; the blocks between are full.
+        let (mut mending, t0) = (Mending::default(), Instant::now());
+        let mut look = |tenth: u64, sounding, in_pieces| mending.look(Counted { stops: 1, sounding, in_pieces, ..Counted::default() }, after(t0, tenth * 100));
+        assert_eq!([look(0, 0, 0), look(1, 0, 0), look(2, 5, 2), look(3, 5, 2), look(90, 5, 2)], [None; 5]);
+    }
+
+    #[test]
+    fn an_other_side_in_pieces_is_opened_anew_at_once_and_only_once() {
+        assert_eq!(after_a_stop(Other::Pieces, |_| true), [(3, Case::Pieces)], "though our user speaks");
+    }
+
+    #[test]
+    fn silence_is_opened_anew_when_the_microphone_is_quiet_too() {
+        assert_eq!(after_a_stop(Other::Silence, |_| false), [(3, Case::Silence)], "nobody speaks, or the microphone is muted");
+        assert_eq!(after_a_stop(Other::Silence, |tenth| tenth <= 20), [(23, Case::Silence)], "300 ms after our user's last word");
+        assert_eq!(after_a_stop(Other::Silence, |_| true), [(52, Case::Silence)], "no word of a pause: after five seconds");
+    }
+
+    #[test]
+    fn a_person_who_was_only_quiet_ends_it_with_their_next_word() {
+        let mut mac = Mac::new();
+        mac.step(true, Other::Silence, true);
+        mac.steps(20, Other::Silence, true).steps(10, Other::Whole, true).steps(3_000, Other::Silence, false);
+        assert_eq!(mac.opened, [], "heard before our user made a pause: nothing was broken");
+    }
+
+    #[test]
+    fn what_stays_silent_is_tried_again_after_10_and_30_seconds_and_then_left() {
+        let mut mac = Mac::new();
+        mac.step(true, Other::Silence, false);
+        mac.steps(36_000, Other::Silence, false);
+        let at: Vec<u64> = mac.opened.iter().map(|(tenth, _)| *tenth).collect();
+        assert_eq!(at, [3, 106, 409], "tenths of a second, in an hour");
+        // The next stop begins anew.
+        mac.step(true, Other::Silence, false);
+        mac.steps(100, Other::Silence, false);
+        assert_eq!(mac.opened.len(), 4);
+        // And what was heard whole once is finished.
+        let mut mac = Mac::new();
+        mac.step(true, Other::Silence, false);
+        mac.steps(50, Other::Silence, false).steps(10, Other::Whole, false).steps(36_000, Other::Silence, false);
+        assert_eq!(mac.opened.len(), 1);
+    }
+
+    #[test]
+    fn a_device_that_always_jumps_at_its_beginning_is_not_opened_for_ever() {
+        let mut mac = Mac::new();
+        mac.step(true, Other::Silence, false);
+        for _ in 0..36_000 {
+            // The first look at each new device: it jumped already.
+            let jumped = mac.opening == 2;
+            mac.step(jumped, Other::Silence, false);
+        }
+        assert_eq!(mac.opened.len(), 3);
+    }
+
+    #[test]
+    fn a_row_of_stops_is_one_and_is_answered_after_its_last_one() {
+        let mut mac = Mac::new();
+        (0..5).for_each(|_| mac.step(true, Other::Pieces, true));
+        mac.steps(100, Other::Whole, true);
+        assert_eq!(mac.opened, [], "whole after the last one");
+        let mut mac = Mac::new();
+        (0..100).for_each(|_| mac.step(true, Other::Pieces, true));
+        assert_eq!(mac.opened.first(), Some(&(12, Case::Pieces)), "a row without an end is not waited for");
+    }
+
+    /// Half an hour with a stop every so many tenths, each of which breaks the tap: for how much of the time each side is lost,
+    /// in percent (microphone, other). Our user speaks for three seconds of four, or without a break.
+    fn lost(every: u64, broken: Other, without_a_break: bool) -> (f64, f64) {
+        let mut mac = Mac::new();
+        let all = 18_000;
+        for tenth in 1..=all {
+            let stop = tenth % every == 0;
+            mac.broken |= stop && mac.opening < 2;
+            mac.lost[1] += u64::from(mac.broken);
+            let other = if mac.broken { broken } else { Other::Whole };
+            mac.step(stop, other, without_a_break || tenth % 40 < 30);
+        }
+        (mac.lost[0] as f64 * 100.0 / all as f64, mac.lost[1] as f64 * 100.0 / all as f64)
+    }
+
+    #[test]
+    fn a_mac_that_stops_often_loses_little_of_the_microphone_for_the_other_side() {
+        // Without an opening the other side is lost from the first stop on, and the microphone never. The other side at most:
+        // in pieces while our user speaks without a break; silent while they make pauses; silent while they make none.
+        for (every, at_most) in [(600, [2, 7, 10]), (200, [4, 19, 28]), (50, [15, 45, 57]), (20, [75, 93, 91]), (10, [90, 93, 96])] {
+            for ((broken, without_a_break), at_most) in [(Other::Pieces, true), (Other::Silence, false), (Other::Silence, true)].into_iter().zip(at_most) {
+                let (mic, other) = lost(every, broken, without_a_break);
+                println!("a stop every {:>2} s, {broken:?}, our user {}: lost {mic:.1} % of the microphone, {other:.1} % of the other side", every / 10, if without_a_break { "speaks without a break" } else { "makes pauses" });
+                assert!(mic <= if every >= 50 { 4.0 } else { 6.5 }, "every {every}: {mic} % of the microphone");
+                assert!(other <= f64::from(at_most), "every {every}, {broken:?}: {other} %");
+            }
+        }
+    }
+
+    #[test]
+    fn each_opening_has_one_line_in_the_log() {
+        let (mut mending, second) = (Mending::default(), 1_000_000_000);
+        assert_eq!(mending.log_line(Counted { first_ns: second, ..Counted::default() }), None);
+        mending.opened(Case::Pieces, Counted { longest_ms: 400, last_ns: 5 * second, ..Counted::default() });
+        assert_eq!(mending.log_line(Counted::default()), None, "the new one has brought nothing yet");
+        let new = Counted { first_ns: 5 * second + 123_456_789, ..Counted::default() };
+        assert_eq!(mending.log_line(new).unwrap(), "the system's sound had stood still for 400 ms, and the other side came in pieces: opened anew, nothing was recorded for 123 ms");
+        assert_eq!(mending.log_line(new), None);
+        mending.opened(Case::Silence, Counted { last_ns: 9 * second, ..Counted::default() });
+        assert!(mending.log_line(Counted { first_ns: 10 * second, ..Counted::default() }).unwrap().starts_with("the last opening had not helped, and the other side came as nothing but silence"));
     }
 }

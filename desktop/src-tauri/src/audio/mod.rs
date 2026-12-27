@@ -11,8 +11,6 @@ pub mod clock;
 pub mod device_look;
 pub mod devices;
 pub mod dsp;
-#[cfg(any(target_os = "macos", test))]
-pub mod hand_on;
 pub mod health;
 pub mod live_feed;
 pub mod mic_only;
