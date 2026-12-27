@@ -120,7 +120,7 @@ test("full: what is missing in a steady tone is counted, and only a full compute
   }
 });
 
-test("stops: the other side has to be back within a second, and the microphone loses only the stop", () => {
+test("stops: the other side has to be back within six seconds, and the microphone loses only the stop and one opening", () => {
   const RATE = 16_000;
   const quiet = (samples, second, ms) => samples.fill(0, second * RATE, second * RATE + ms * 16);
   const stops = [{ at: 25 * RATE, ms: 301, stood: 301 }, { at: 40 * RATE, ms: 1_002, stood: 602, times: 2 }];
@@ -140,8 +140,9 @@ test("stops: the other side has to be back within a second, and the microphone l
   assert.equal(judged({ chopped: true }).result, "FAILED", "chopped to the end");
   assert.match(judged({ chopped: true }).words, /602 ms: the other side never came back/);
   assert.equal(judged({ system: [[25.2, 800], [40.2, 20_000]] }).result, "FAILED", "silent to the end");
-  assert.equal(judged({ system: [[25.2, 1_400], [40.2, 1_600]] }).result, "FAILED", "back too late");
-  assert.equal(judged({ mic: [[25.2, 300], [30, 100], [40.2, 300], [40.9, 300]] }).result, "FAILED", "the microphone lost more than the stop, at the change-over for example");
+  assert.equal(judged({ system: [[25.2, 6_400], [40.2, 6_600]] }).result, "FAILED", "back too late");
+  assert.equal(judged({ mic: [[25.2, 300], [30, 500], [40.2, 300], [40.9, 300]] }).result, "FAILED", "the microphone lost more than the stop and one opening");
+  assert.equal(judged({ mic: [[25.2, 300], [30.2, 200], [40.2, 300], [40.9, 300]], system: [[25.2, 5_200], [40.2, 300], [40.9, 300]] }).result, "passed", "opened anew after five seconds, because the microphone never paused");
   assert.equal(judged({ mic: [[25.2, 300]], system: [[25.2, 800]] }).result, "not measured", "the second one is in no file");
   assert.equal(afterStops({ ...recording(), failures: ["The recording says it is 299 s long; it recorded for 305 s."] }).result, "FAILED", "a wrong length");
   assert.equal(afterStops({ ...recording(), stops: [] }).result, "not measured");

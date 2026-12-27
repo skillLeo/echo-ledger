@@ -132,7 +132,7 @@ async function measured() {
 
 /** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
 const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null };
-/** The app waits 2 s from one new tap to the next, and longer when it did not help: with more time between them each stop has its own. */
+/** The app waits 3 s from one opening to the next, and longer when it did not help: with more time between them each stop has its own. */
 const halting = [
   ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
   [240, "the sound is read", ({ recording }) => { halts.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]
@@ -143,7 +143,9 @@ function stopper() {
   Object.assign(halts, { done: [], from: null, files: null });
 }
 async function halt(times, recording) {
-  const pids = [["-x", "coreaudiod"], ["-f", "Core-Audio-Driver-Service"]].flatMap((which) => run("pgrep", which).split("\n")).join(",");
+  // The drivers' process is not on every Mac, and pgrep that finds nothing ends with an error.
+  const pids = ["pgrep -x coreaudiod", "pgrep -f Core-Audio-Driver-Service"].flatMap((find) => run("sh", ["-c", `${find} || true`]).split("\n")).filter(Boolean).join(",");
+  if (!pids) throw new Error("no process of the sound service was found");
   // The moment and the length of the file belong together: they say where in the files a stop is.
   halts.from ??= { at: Date.now(), bytes: statSync(join(recording, "mic.wav")).size };
   const at = Date.now();
@@ -156,8 +158,9 @@ async function halt(times, recording) {
 }
 function halted(name, summary) {
   if (!halts.files) return { result: "not measured", words: "the recording could not be read while it ran" };
+  if (!halts.done.length) return { result: "not measured", words: "the sound service was never stopped" };
   const stops = halts.done.map((one) => ({ ...one, at: (halts.from.bytes - 44) / 2 + (one.at - halts.from.at) * 16 }));
-  const log = readFileSync(join(out, name, "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|opening the stream again|second stream/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
+  const log = readFileSync(join(out, name, "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|last opening|opening the stream again/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
   const [mic, system] = halts.files;
   const where = (side) => places(side, stops[0].at - 16_000, side.length);
   writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), log }));

@@ -40,13 +40,13 @@ if words.count > 3, words[1] == "--tone" {
     guard let card = all.first(where: { text($0, kAudioObjectPropertyName) == words[2] }) else { say(["error": "no \(words[2])"]); exit(1) }
     let rate = read(card, kAudioDevicePropertyNominalSampleRate, 48_000.0)
     var io: AudioDeviceIOProcID?
-    // Quieter than the other tone, which the tap hears together with this one: they never put each other out.
+    // Quieter and higher than the other tone, which the tap hears together with this one: they never put each other out.
     // By the card's own count of frames, so that the tone goes on where it belongs after a stop.
     let made = AudioDeviceCreateIOProcIDWithBlock(&io, card, DispatchQueue(label: "tone")) { _, _, _, output, time in
         for one in UnsafeMutableAudioBufferListPointer(output) {
             guard let data = one.mData?.assumingMemoryBound(to: Float.self) else { continue }
             let sides = max(1, Int(one.mNumberChannels))
-            for at in 0..<Int(one.mDataByteSize) / 4 { data[at] = Float(0.2 * sin(2 * .pi * 440 * (time.pointee.mSampleTime + Double(at / sides)) / rate)) }
+            for at in 0..<Int(one.mDataByteSize) / 4 { data[at] = Float(0.2 * sin(2 * .pi * 660 * (time.pointee.mSampleTime + Double(at / sides)) / rate)) }
         }
     }
     say(["tone": made == 0 && AudioDeviceStart(card, io) == 0, "rate": rate])

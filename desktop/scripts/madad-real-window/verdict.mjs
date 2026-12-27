@@ -189,8 +189,11 @@ export function full({ mic, system, reference, load, each = 2, ranks = { app: "n
   return lost ? failed(words) : passed(words);
 }
 
-/** The other side is there again this soon after the microphone is. */
-const BACK_MS = 1_000;
+/** The other side is there again this soon after the microphone is. When it is silent the app waits for a pause in what the
+ *  microphone hears, five seconds at the most (src-tauri/src/audio/sound_stops.rs), and the tone of this test has none. */
+const BACK_MS = 6_000;
+/** The app closes the sound and opens it again after a stop: nothing is recorded meanwhile. */
+const OPENS_MS = 400;
 /** A moment by the clock and its place in a growing file differ by less than this. */
 const PLACE_MS = 500;
 /** The microphone may lose what a stop took, and this: a block at each end of it. */
@@ -219,7 +222,7 @@ export function afterStops({ mic, system, stops, log = [], failures = [] }) {
     return {
       stood: Math.round(stood),
       lost: ms(ours.reduce((sum, { long }) => sum + long, 0)),
-      may: stood + times * STOP_ENDS_MS,
+      may: stood + times * STOP_ENDS_MS + OPENS_MS,
       back: Math.max(0, ms(end(theirs) - end(ours))),
       never: theirs.length > 0 && end(theirs) >= to - from - samples(50),
       reached: ours.some(({ long }) => long >= samples(20))
