@@ -1,0 +1,13 @@
+com.echoledger.mobile.ui.v2.AssistCardTest
+com.echoledger.mobile.ui.v2.V2WordsTest
+*.HintCodesTest
+*.ProblemsTest
+*.GetReadyRulesTest
+*.PrepSessionTest
+*.RecordingPageTest
+*.WorkspaceTest
+*.WorkspaceParityTest
+*.TokensOnlyTest
+*.CopyRulesTest
+*.VendorNamesTest
+*.ApiSamplesTest
