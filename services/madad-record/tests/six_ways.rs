@@ -8,7 +8,7 @@ mod lines;
 
 use std::collections::BTreeMap;
 
-use lines::{Said, WAYS, lines, places};
+use lines::{Said, WAYS, lines};
 use one_line::{Call, came_through, is_marked};
 use serde_json::json;
 
@@ -159,42 +159,4 @@ fn names_that_are_on_no_list() {
         println!("NOLIST {from}-{to}: {} of {all}", silent.len());
         silent.iter().take(6).for_each(|one| println!("   {one}"));
     }
-}
-
-/// Every number, name and "not" of the line is in the translation, but two of them have changed places. "The second payment" for the first has
-/// a mark always; the others only where the code knows a word beside them, and how often that is stands in the table.
-#[test]
-fn what_changes_places_is_counted_in_every_direction() {
-    let (mut silent, mut marked) = (Vec::new(), Vec::new());
-    let mut table: BTreeMap<(String, &str), [usize; 2]> = BTreeMap::new();
-    for way in WAYS {
-        for said in places() {
-            let names = said.names();
-            let names: Vec<Vec<&str>> = names.iter().map(|forms| forms.iter().map(String::as_str).collect()).collect();
-            let swaps = said.planted().into_iter().filter(|(kind, facts)| facts.len() == 2 || *kind == "order");
-            let swaps: Vec<(&str, Vec<usize>)> = swaps.collect();
-            for (line_digits, digits) in WRITTEN {
-                let (line, right) = (said.text(way.0, &[], line_digits), said.text(way.1, &[], digits));
-                for comes in COMES {
-                    if is_marked(play(way, &line, &right, &right, &names, comes).now()) {
-                        marked.push(format!("{}-{} [{}] {comes:?}: {right}", way.0, way.1, said.id));
-                    }
-                    for (kind, wrong) in &swaps {
-                        let answer = said.text(way.1, wrong, digits);
-                        let is_silent = came_through(&play(way, &line, &answer, &right, &names, comes), &answer);
-                        let row = table.entry((format!("{}-{}", way.0, way.1), *kind)).or_default();
-                        row[0] += usize::from(!is_silent);
-                        row[1] += 1;
-                        if is_silent && *kind == "order" {
-                            silent.push(format!("{}-{} [{}] {kind} {comes:?}: {line} | {answer}", way.0, way.1, said.id));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    table.iter().for_each(|((way, kind), [caught, all])| println!("{way} {kind}: {caught} of {all} have a mark"));
-    assert!(table.values().map(|row| row[1]).sum::<usize>() > 2_000, "{table:?}");
-    assert!(marked.is_empty(), "{} right ones with a mark:\n{}", marked.len(), marked.join("\n"));
-    assert!(silent.is_empty(), "{} stand there without a mark:\n{}", silent.len(), silent.join("\n"));
 }

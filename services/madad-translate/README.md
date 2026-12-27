@@ -46,8 +46,7 @@ compared here and nowhere else.
    that is said digit by digit ("zero five five") is no "not".
 4. A line that tells somebody to write or to say something is translated as such, and not obeyed. "He said" stands for "write"
    only when the answer has as many such words as the line: the dictated words can hold one.
-5. "Before" did not become "after", "more" did not become "less", and so on. "The first payment" did not become "the second
-   payment" (`ordinals`: first, second, third, last). An "if" did not become a "because", nor the other way
+5. "Before" did not become "after", "more" did not become "less", and so on. An "if" did not become a "because", nor the other way
    round (`reason`): "we start if he pays" and "we start because he paid" are two deals. An "as" counts only where a sentence begins,
    and "لو سمحت" is "please" only in front of a pause: "لو سمحت البلدية" is "if the city allows it".
 6. The names of the list that are in the line are in the answer, and no others. A name that only sounds nearly like one

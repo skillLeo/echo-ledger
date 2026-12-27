@@ -267,9 +267,7 @@ impl<'a> Pair<'a> {
         if WORDS.has_just_so_many(said) && Found::of(group("only"), shown).any.is_none() && !WORDS.holds(&WORDS.or_but, shown, false) {
             return Some("only");
         }
-        let other = |one: &'static Group| WORDS.ordinals.iter().filter(|two| two.name != one.name).find_map(|two| turned(one, two, said, shown));
-        let turned_round = WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)));
-        turned_round.or_else(|| WORDS.ordinals.iter().find_map(other))
+        WORDS.opposites.iter().find_map(|[one, two]| turned(one, two, said, shown).or_else(|| turned(two, one, said, shown)))
     }
 
     /// "Not Mariam, Abdulrahman is going to sign" is no "Mariam Abdulrahman will not sign": somebody else is denied there. A name

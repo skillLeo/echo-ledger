@@ -8,7 +8,6 @@ use madad_core::names::NameList;
 use madad_core::value::py_mod;
 use serde_json::Value;
 
-use super::order;
 use super::read::{Piece, Span, counts_nothing, overlap, read, soft_facts};
 use super::text::{Text, has_lists};
 use super::words::{Phrases, lists};
@@ -91,7 +90,6 @@ impl Beside {
         check.listed_names();
         check.nobody_said();
         check.limits();
-        check.things();
         check.done()
     }
 
@@ -546,39 +544,6 @@ impl Check<'_> {
         for (here, there) in &self.beside.turned {
             self.out.keep.push(self.line.slice(self.line.whole(*here)));
             self.nobody(self.other.whole(*there));
-        }
-    }
-
-    /// The things that two numbers of one kind belong to: see [`order`].
-    fn things(&mut self) {
-        if !has_lists(self.line.lang) || !has_lists(self.other.lang) {
-            return;
-        }
-        let both = |k: usize| {
-            let fact = &self.facts[k];
-            let is_open = fact.state == State::Ask || is_null(fact.value.as_ref()) || self.out.doubt.iter().any(|(of, _)| *of == Some(k));
-            if is_open {
-                return None;
-            }
-            Some((k, self.line.span(fact.in_shown)?, self.other.span(self.out.places[k]?)?))
-        };
-        let known: Vec<(usize, Span, Span)> = (0..self.facts.len()).filter_map(both).collect();
-        for kind in order::KINDS {
-            let (numbers, others): (Vec<_>, Vec<_>) = known.iter().partition(|(k, ..)| self.facts[*k].kind == kind);
-            if numbers.len() < 2 {
-                continue;
-            }
-            let places = |list: &[(usize, Span, Span)]| list.iter().map(|(_, here, there)| (*here, *there)).collect::<Vec<_>>();
-            for (a, b) in order::turned(&self.line, &self.other, &places(&numbers), &places(&others)) {
-                let (a, b) = (numbers[a], numbers[b]);
-                if !value::same(&self.facts[a.0], &self.facts[b.0]) {
-                    [a, b].iter().for_each(|(k, _, there)| self.differs(*k, *there));
-                }
-            }
-        }
-        let places: Vec<(Span, Span)> = known.iter().map(|(_, here, there)| (*here, *there)).collect();
-        if order::is_other_denied(&self.line, &self.other, &places) {
-            self.nobody((0, self.other.chars.len()));
         }
     }
 

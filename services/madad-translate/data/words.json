@@ -231,28 +231,6 @@
    "if": {"en": {"other": ["to see if", "to check if", "to find out if", "to know if", "to ask if"], "sure": ["if", "unless", "provided"], "maybe": ["when", "whenever", "once", "in case", "as long as", "so long as", "assuming"]}, "ar": {"sure": ["إذا", "اذا", "لو", "في حال", "في حالة", "بشرط"], "maybe": ["لما", "عندما", "متى", "شرط"]}, "ur": {"sure": ["اگر", "بشرطیکہ"], "maybe": ["جب", "شرط", "صورت"]}, "ur-Latn": {"sure": ["agar"], "maybe": ["jab", "shart"]}},
    "because": {"en": {"sure": ["because", "since", "given that", "seeing that"]}, "ar": {"sure": ["حيث أن", "حيث إن", "حيث أنه", "حيث إنه", "بحكم أن", "نظرا لأن", "عشان", "علشان", "لأن", "لأنه", "لأنها", "لأنهم", "لأننا", "لأنا", "لأني", "لأنك", "لأنكم", "بما أن", "بما أنه", "بما أنها", "بما أننا", "بما أنكم"]}, "ur": {"sure": ["چونکہ", "چوں کہ", "کیونکہ", "کیوں کہ", "اس لیے کہ"]}, "ur-Latn": {"sure": ["chunke", "chunkeh", "kyunke", "kyunkeh", "kyunki", "kyun ke", "kyun ki", "is liye ke"]}}
  },
- "ordinals": {"about": "one of these against another one: 'the first payment' is no 'second payment'. A word of `maybe` only may say it ('another', 'next')",
-  "first": {
-   "en": {"sure": ["first", "1st"], "maybe": ["one", "before", "start", "begin", "initial", "initially", "upfront", "down payment", "advance", "deposit", "earlier", "top", "at first"]},
-   "ar": {"sure": ["الأول", "الأولى", "الاولى", "أول", "أولى", "أولا"], "maybe": ["مقدم", "قبل", "بداية", "البداية", "عربون", "واحد", "واحدة", "مبدئي", "سابق"]},
-   "ur": {"sure": ["پہلی", "پہلا", "پہلے نمبر"], "maybe": ["پہلے", "ایک", "شروع", "پیشگی", "ایڈوانس", "ابتدائی", "فرسٹ"]},
-   "ur-Latn": {"sure": ["pehli", "pehla"], "maybe": ["pehle", "ek", "shuru", "peshgi", "advance", "first"]}},
-  "second": {
-   "en": {"sure": ["second", "2nd"], "maybe": ["two", "other", "another", "next", "again", "else", "seconds", "later", "follow"]},
-   "ar": {"sure": ["الثاني", "الثانية", "ثاني", "ثانية"], "maybe": ["ثانيا", "آخر", "أخرى", "التالي", "التالية", "القادم", "بعد", "كمان", "مرة ثانية", "ثواني", "غير"]},
-   "ur": {"sure": ["دوسری", "دوسرا", "دوسرے"], "maybe": ["دو", "اور", "اگلی", "اگلا", "اگلے", "بعد", "پھر", "سیکنڈ"]},
-   "ur-Latn": {"sure": ["doosri", "doosra", "doosre", "dusri", "dusra", "dusre"], "maybe": ["do", "aur", "agli", "agla", "agle", "baad", "phir", "second"]}},
-  "third": {
-   "en": {"sure": ["third", "3rd"], "maybe": ["three", "thirds"]},
-   "ar": {"sure": ["الثالث", "الثالثة", "ثالث"], "maybe": ["ثلث", "الثلث", "ثلاثة", "ثلاث", "ثالثا"]},
-   "ur": {"sure": ["تیسری", "تیسرا", "تیسرے"], "maybe": ["تین", "تہائی"]},
-   "ur-Latn": {"sure": ["teesri", "teesra", "teesre"], "maybe": ["teen", "tihai"]}},
-  "last": {
-   "en": {"sure": ["last", "final"], "maybe": ["end", "past", "previous", "ago", "latest", "lasts", "since", "recent", "rest", "remaining"]},
-   "ar": {"sure": ["الأخيرة", "الأخير", "آخر", "النهائي", "النهائية"], "maybe": ["الماضي", "الماضية", "الفائت", "اللي فات", "نهاية", "السابق", "الباقي", "أخرى", "أحدث"]},
-   "ur": {"sure": ["آخری", "حتمی"], "maybe": ["پچھلے", "پچھلی", "پچھلا", "گزشتہ", "گذشتہ", "آخر", "ختم", "باقی", "حالیہ", "فائنل"]},
-   "ur-Latn": {"sure": ["aakhri", "akhri"], "maybe": ["pichle", "pichli", "pichla", "guzishta", "aakhir", "khatam", "baqi", "final"]}}
- },
  "opposites": [
   {"about": "before against after",
    "before": {

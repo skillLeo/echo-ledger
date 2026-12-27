@@ -13,7 +13,6 @@ use crate::record::{Fact, Place, Question, Reading, Shown, Worth};
 mod answer;
 mod ears;
 mod line;
-mod order;
 mod read;
 mod say;
 mod settle;
