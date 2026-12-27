@@ -299,6 +299,8 @@ struct Shown {
     /// Each other language of the other side than [`AT_FIRST`], and how many lines there were when it changed.
     theirs: Vec<(String, usize)>,
     gone: usize,
+    /// The names of the lines that went away.
+    away: Vec<Value>,
 }
 
 impl Shown {
@@ -327,7 +329,10 @@ impl Shown {
         for out in outs {
             let Out::Send(message) = out else { continue };
             let message: Value = serde_json::from_str(&message.json).unwrap();
-            self.gone += usize::from(message["type"] == "line.gone");
+            if message["type"] == "line.gone" {
+                self.gone += 1;
+                self.away.push(message["data"]["line_id"].clone());
+            }
             if let Some(lang) = message["data"]["sides"]["them"]["lang"].as_str()
                 && self.theirs.last().map_or(AT_FIRST, |(last, _)| last) != lang
             {
@@ -343,8 +348,19 @@ impl Shown {
     }
 
     fn texts(&self) -> Vec<&str> {
-        self.lines.iter().map(|line| line["heard"]["text"].as_str().or_else(|| line["shown"]["text"].as_str()).unwrap_or_default()).collect()
+        self.lines.iter().map(text_in).collect()
     }
+
+    /// The lines that stand in the end, in the order they were said, as every reader puts them.
+    fn as_said(&self) -> Vec<&str> {
+        let mut lines: Vec<&Value> = self.lines.iter().filter(|line| !self.away.contains(&line["id"])).collect();
+        lines.sort_by_key(|line| line["start_ms"].as_u64());
+        lines.into_iter().map(text_in).collect()
+    }
+}
+
+fn text_in(line: &Value) -> &str {
+    line["heard"]["text"].as_str().or_else(|| line["shown"]["text"].as_str()).unwrap_or_default()
 }
 
 /// The sound of `script` goes to the first run, in real time; `then` is told of every word before it is said.
@@ -608,6 +624,19 @@ async fn pressed_in(script: Script, first: Engine, presses: &[(usize, &'static s
         became.push(pressed.await.unwrap());
     }
     (call, became, Shown::of(record))
+}
+
+/// The new ear's sentences go into the record two seconds after the change. The old one may end its last sentence only then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_last_sentence_that_comes_late_stands_once_at_its_place_and_cuts_no_other() {
+    // While the next sentence is spoken, and between two of them.
+    for late in [400, 850] {
+        let slow = Engine { last_words: QUICK.last_words + Duration::from_millis(late), ..FIRST };
+        let (call, became, shown) = pressed_in(LONG, slow, &[(5, "ar")]).await;
+        assert_eq!(became, [Ok(())]);
+        assert_each_word_once(&call);
+        assert_eq!(shown.as_said(), sentences(LONG), "every sentence is there, once, {late} ms late");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

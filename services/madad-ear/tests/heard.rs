@@ -1400,12 +1400,121 @@ impl RecordOfCall {
         for out in outs {
             let Out::Send(message) = out else { continue };
             let message: Value = serde_json::from_str(&message.json).unwrap();
+            if message["type"] == "line.gone" {
+                self.lines.retain(|line| line["id"] != message["data"]["line_id"]);
+            }
             let line = &message["data"]["line"];
             match self.lines.iter_mut().find(|known| known["id"] == line["id"]) {
                 _ if line["id"].is_null() => {}
                 Some(known) => *known = line.clone(),
                 None => self.lines.push(line.clone()),
             }
+        }
+    }
+}
+
+/// What the record holds in the end, in the order it was said: the words of each line, where it begins, and whether it was cut.
+fn as_said(call: &mut Call, moves: impl FnOnce(&mut Call) -> Vec<(u64, Vec<Input>)>) -> Vec<(String, u64, bool)> {
+    let mut record = RecordOfCall::new();
+    for (ms, told) in moves(call) {
+        for input in told {
+            record.take(ms, input);
+        }
+    }
+    record.until(3_600_000);
+    record.lines.sort_by_key(|line| line["start_ms"].as_u64());
+    record.lines.iter().map(|line| (line["heard"]["text"].as_str().unwrap().to_string(), line["start_ms"].as_u64().unwrap(), line["cut"] == true)).collect()
+}
+
+/// The sound moves to the next stream 2 s into the recording, in the middle of "We pay fifteen today.". The old stream ends that
+/// sentence when the words of the next one are in the record already. While these are spoken, it is one turn with them, as in the
+/// transcript of the call.
+#[test]
+fn the_last_words_of_a_stream_that_come_late_stand_once_and_cut_no_other_line() {
+    const LATE: &str = "We pay fifteen today.";
+    const SECOND: &str = "The second price is fixed.";
+    const BOTH: &str = "We pay fifteen today. The second price is fixed.";
+    const THIRD: &str = "That is all.";
+    // A guess that the engine still changes.
+    let guess = |words: &str| json!({"tokens": words.split(' ').zip(0..).map(|(word, n)| json!({"text": format!(" {word}"), "start_ms": 1_100 + n * 250, "end_ms": 1_300 + n * 250, "is_final": false})).collect::<Vec<_>>()}).to_string();
+    // What each stream sends and when (0: the old one), and what stands in the end.
+    type Row<'a> = (&'a str, Vec<(u64, usize, String)>, Vec<(&'a str, u64, bool)>);
+    let second = || vec![(3_600, 1, says("The second", 1_000, false)), (4_600, 1, says("price is fixed.", 1_500, true))];
+    let third = || (8_000, 1, says(THIRD, 5_000, true));
+    let with = |mut all: Vec<(u64, usize, String)>, more: Vec<(u64, usize, String)>| {
+        all.extend(more);
+        all.sort_by_key(|(ms, _, _)| *ms);
+        all
+    };
+    let rows: [Row; 8] = [
+        ("while the next line is spoken", with(second(), vec![(1_900, 0, guess("We pay fifty")), (4_000, 0, says(LATE, 1_100, true)), third()]), vec![(BOTH, 1_100, false), (THIRD, 7_000, false)]),
+        ("between two lines", with(second(), vec![(1_900, 0, guess("We pay fifty")), (6_000, 0, says(LATE, 1_100, true)), third()]), vec![(LATE, 1_100, true), (SECOND, 3_000, true), (THIRD, 7_000, false)]),
+        ("before the next words after a line that went alone", vec![(1_900, 0, guess("We pay fifty")), (2_900, 1, says(SECOND, 100, true)), (4_600, 0, says(LATE, 1_100, true)), third()], vec![(LATE, 1_100, true), (SECOND, 2_100, true), (THIRD, 7_000, false)]),
+        ("with a guess that has all its words", with(second(), vec![(1_900, 0, guess(LATE)), (4_000, 0, says(LATE, 1_100, true)), third()]), vec![(BOTH, 1_100, false), (THIRD, 7_000, false)]),
+        ("with nothing written before", with(second(), vec![(4_000, 0, says(LATE, 1_100, true)), third()]), vec![(BOTH, 1_100, false), (THIRD, 7_000, false)]),
+        ("two sentences", with(second(), vec![(1_900, 0, guess("We pay fifty")), (4_000, 0, says("We pay fifteen.", 1_100, true)), (4_050, 0, says("Today.", 1_850, true)), third()]), vec![("We pay fifteen.", 1_100, false), ("Today. The second price is fixed.", 1_850, false), (THIRD, 7_000, false)]),
+        ("never", with(second(), vec![(1_900, 0, guess("We pay fifty")), third()]), vec![("We pay fifty", 1_100, true), (SECOND, 3_000, true), (THIRD, 7_000, false)]),
+        ("as nothing", with(second(), vec![(1_900, 0, guess("We")), (4_000, 0, json!({"tokens": [{"text": "<end>", "is_final": true}]}).to_string()), third()]), vec![(SECOND, 3_000, false), (THIRD, 7_000, false)]),
+    ];
+    let mut wrong = Vec::new();
+    for (name, sent, expected) in rows {
+        let lines = as_said(&mut Call::new(), |call| {
+            let streams = [call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, 2_000)];
+            let mut told = Vec::new();
+            let mut has_moved = false;
+            for (ms, from, message) in sent.iter().map(|(ms, from, message)| (*ms, *from, message)).chain([(60_000, 1, &says("Goodbye.", 57_000, true))]) {
+                if ms > 2_000 && !has_moved {
+                    call.moved(&streams[0], &streams[1], 2_000);
+                    told.push((2_000, call.told()));
+                    has_moved = true;
+                }
+                for due in (2_000..ms).step_by(100) {
+                    call.tick(due);
+                    told.push((due, call.told()));
+                }
+                call.hear(&streams[from], ms, message);
+                told.push((ms, call.told()));
+            }
+            told
+        });
+        let expected: Vec<(String, u64, bool)> = expected.into_iter().chain([("Goodbye.", 59_000, false)]).map(|(text, start, cut)| (text.to_string(), start, cut)).collect();
+        if lines != expected {
+            wrong.push(format!("{name}: {lines:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A long turn is cut into lines while it is said, and the sound moves in the middle of it. Its last words come late.
+#[test]
+fn a_long_turn_whose_last_words_come_late_keeps_every_word_once() {
+    let said = long_speech(&ENGLISH, 60_000, 9, true, as_long);
+    for ms in [21_000, 33_300] {
+        for late in [3_000, 4_500, 9_000] {
+            let lines = as_said(&mut Call::new(), |call| {
+                let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, ms));
+                let (mut first, second) = cut_stream(&said.replies, ms);
+                first.last_mut().unwrap().0 = ms + late;
+                let mut all: Vec<_> = first.into_iter().map(|(at, reply)| (at, &old, reply)).chain(second.into_iter().map(|(at, reply)| (at, &new, reply))).collect();
+                all.sort_by_key(|(at, _, _)| *at);
+                let (mut told, mut has_moved, mut clock) = (Vec::new(), false, 0);
+                for (at, stream, reply) in all {
+                    if at > ms && !has_moved {
+                        call.moved(&old, &new, ms);
+                        has_moved = true;
+                    }
+                    while clock < at {
+                        call.tick(clock);
+                        told.push((clock, call.told()));
+                        clock += 100;
+                    }
+                    call.hear(stream, at, &reply);
+                    told.push((at, call.told()));
+                }
+                told
+            });
+            let words: Vec<&str> = lines.iter().flat_map(|(text, _, _)| text.split(' ')).collect();
+            assert_eq!(words, said.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), "moved at {ms}, {late} ms late");
         }
     }
 }

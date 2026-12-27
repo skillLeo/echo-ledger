@@ -337,13 +337,14 @@ impl Entry {
 }
 
 impl Keeper {
-    /// The language a line of this side is translated into. `None`: both sides speak the same one, so it has one row.
-    pub(super) fn needs_translation(&self, side: Side, lang: Option<&str>) -> Option<String> {
+    /// The language a line of this side is translated into, when the side spoke `side_lang` as it began. `None`: both sides speak
+    /// the same one, so it has one row.
+    pub(super) fn needs_translation(&self, side: Side, side_lang: &str, lang: Option<&str>) -> Option<String> {
         let target = match side {
             Side::Me => &self.state.sides.them.lang,
             Side::Them | Side::Both | Side::Unknown => &self.state.sides.me.lang,
         };
-        let differs = !is_same_language(self.side_lang(side), target) || lang.is_some_and(|lang| !is_same_language(lang, target));
+        let differs = !is_same_language(side_lang, target) || lang.is_some_and(|lang| !is_same_language(lang, target));
         differs.then(|| target.clone())
     }
 

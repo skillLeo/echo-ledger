@@ -177,7 +177,7 @@ impl Keeper {
             said: Vec::new(),
             firm: 0,
             lang: None,
-            side_lang: self.side_lang(side).to_string(),
+            side_lang: self.side_lang_at(side, from).to_string(),
             dialect: None,
             speaker: None,
             skip,
@@ -185,6 +185,16 @@ impl Keeper {
             firm_since: None,
             ends: (!self.is_heard()).then(|| Ends { comes_back: self.comes_back(), ..self.ends(!self.comes_back()) }),
         }
+    }
+
+    /// What the side spoke at this moment of the recording. Of words that come late it is what the line before them was said in:
+    /// the side may speak another language since then.
+    fn side_lang_at(&self, side: Side, at: u64) -> &str {
+        let mut lines = self.lines.iter().rev().filter(|entry| entry.line.side == side).peekable();
+        if lines.peek().is_none_or(|newest| newest.line.start_ms <= at) {
+            return self.side_lang(side);
+        }
+        lines.find(|entry| entry.line.start_ms <= at).map_or_else(|| self.side_lang(side), |before| &before.side_lang)
     }
 
     /// Whether ear 1 hears the call now.
@@ -309,7 +319,7 @@ impl Keeper {
             heard: None,
             shown: Shown { text: String::new(), from: Ear::Ear1, names: false, corrected: false, stable: None },
             translation: self
-                .needs_translation(speaking.side, speaking.lang.as_deref())
+                .needs_translation(speaking.side, &speaking.side_lang, speaking.lang.as_deref())
                 .map(|lang| Translation { lang, text: String::new(), state: TranslationState::Moving, stable: None, doubt: Vec::new() }),
             facts: Vec::new(),
         };
@@ -356,7 +366,20 @@ impl Keeper {
     }
 
     /// The line is finished.
-    pub(super) fn end(&mut self, mut end: End) {
+    pub(super) fn end(&mut self, end: End) {
+        let side = place_of(end.side);
+        // The last words of a stream that come when the next one is heard already: their line stands before the one that is being
+        // spoken, and that one goes on.
+        let goes_on = self.speaking[side].take_if(|open| end.ear_line > open.ear_line && end.start_ms < open.start_ms);
+        if goes_on.is_none() {
+            return self.end_newest(end);
+        }
+        let over = self.over[side].take();
+        self.end_newest(end);
+        (self.speaking[side], self.over[side]) = (goes_on, over);
+    }
+
+    fn end_newest(&mut self, mut end: End) {
         let Some(speaking) = self.spoken(end.side, end.ear_line, end.start_ms) else { return };
         let all: Vec<&str> = end.text.split_whitespace().collect();
         if end.words.len() == all.len() {
@@ -717,6 +740,51 @@ mod tests {
         words(&mut call, 5_000, 4, 4_800, "And a fourth");
         assert_eq!(finished(&call), rows(&[("The first line", 1_000, 1_800), ("The second one", 2_200, 2_900), ("And a third", 3_500, 4_000)]));
         assert_eq!(call.keeper.counts().late, 2);
+    }
+
+    /// The last sentence of a stream comes when the next stream's words are a line already.
+    #[test]
+    fn a_line_said_before_the_open_one_ends_at_its_own_place_and_the_open_one_goes_on() {
+        let mut call = Call::new();
+        end(&mut call, 1_000, 1, [100, 900], "Good morning");
+        words(&mut call, 1_800, 2, 1_200, "We pay fifty");
+        words(&mut call, 3_000, 3, 2_600, "The second");
+        // Two of them, and the line that the record had ended by itself goes.
+        call.put(4_000, "gone", json!({"side": "them", "ear_line": 2, "reason": "empty"}));
+        end(&mut call, 4_000, 4, [1_200, 1_900], "We pay fifteen");
+        end(&mut call, 4_000, 5, [1_950, 2_300], "and not later");
+        words(&mut call, 4_300, 3, 2_600, "The second price");
+        end(&mut call, 5_000, 3, [2_600, 4_800], "The second price is fixed");
+        words(&mut call, 6_000, 6, 5_500, "That is");
+        end(&mut call, 6_500, 6, [5_500, 6_400], "That is all");
+        let all = [("Good morning", 100, 900), ("We pay fifty", 1_200, 1_800), ("We pay fifteen", 1_200, 1_900), ("and not later", 1_950, 2_300), ("The second price is fixed", 2_600, 4_800), ("That is all", 5_500, 6_400)];
+        assert_eq!(finished(&call), rows(&all));
+        assert!(lines(&call).iter().all(|(text, is_cut, _)| *is_cut == (text == "We pay fifty")), "nothing else was cut: {:?}", lines(&call));
+        assert_eq!((call.newest("line.gone")["line_id"].as_str(), call.keeper.counts().late), (Some("them-2"), 0));
+        // Its place is behind the line before it, as every reader puts them: by when they began.
+        assert_eq!(call.newest_line()["id"], "them-6", "and no number is used twice");
+    }
+
+    /// The side speaks Arabic by then, and the ear names no language: "خمسة" and "five" are read in another way.
+    #[test]
+    fn a_line_that_comes_late_is_in_the_language_its_side_spoke_when_it_was_said() {
+        let unnamed = |n: u64, start: u64, text: &str| json!({"side": "them", "ear_line": n, "start_ms": start, "end_ms": start + 700, "text": text});
+        for is_open in [false, true] {
+            let mut call = Call::new();
+            call.put(1_000, "end", unnamed(1, 200, "Good morning"));
+            call.put(2_000, "call", json!({"sides": {"me": {"lang": "en"}, "them": {"lang": "ar"}}}));
+            call.put(3_500, "end", unnamed(2, 2_500, "صباح الخير"));
+            if is_open {
+                call.put(4_000, "words", json!({"side": "them", "ear_line": 3, "start_ms": 3_600, "fixed": ["نبدأ"]}));
+            }
+            call.put(4_200, "end", unnamed(4, 1_100, "We start on Monday"));
+            let late = call.newest("line.final")["line"].clone();
+            assert_eq!((late["shown"]["text"].as_str(), late["side_lang"].as_str()), (Some("We start on Monday"), Some("en")));
+            assert!(late["translation"].is_null(), "our user reads English");
+            call.put(6_000, "end", unnamed(5, 5_000, "شكرا لك"));
+            let next = &call.newest("line.final")["line"];
+            assert_eq!((next["side_lang"].as_str(), next["translation"]["lang"].as_str()), (Some("ar"), Some("en")), "the next one is not");
+        }
     }
 
     #[test]
