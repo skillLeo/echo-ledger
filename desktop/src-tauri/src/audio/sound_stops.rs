@@ -58,17 +58,18 @@ pub(super) const AHEAD_MS: u64 = 280;
 const SURE_OF_A_NEW_ONE: Duration = Duration::from_secs(2);
 /// A jump before a listener answers, or so soon after that, may come from its opening (1 of 80 new devices had one).
 const OWN_BEGINNING: Duration = Duration::from_secs(1);
+/// A side that came in pieces may do so again soon, or turn to nothing at all: the listener stays until it was whole for so long.
+const STAYS_NS: u64 = 30_000_000_000;
 /// How long after an opening the next one may come: after a new stop, when one did not help, and from then on. Each costs the
 /// microphone a moment. The same for one listener after the other, from the second time on when it brought nothing.
 const APART: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
-/// A side may also break again and again without a stop, each time soon after it was opened. Openings and listeners that follow one
-/// another within this time are one row, also when the side was whole in between, and in a row they come ever more seldom.
+/// A side may also break again and again without a stop, each time soon after it was opened. Openings that follow one another within
+/// this time are one row, also when the side was whole in between, and in a row they come ever more seldom.
 const ONE_ROW: Duration = Duration::from_secs(60);
-/// So many listeners of a row come at once: a side in pieces may be whole for a moment.
-const AT_ONCE: usize = 3;
 /// So many openings an hour without a new stop, each about a tenth of a second of the microphone. Then the holes are only told.
-/// Three hours of a real recording had 16, and each of them had a stop before it (real-37).
-const AN_HOUR: usize = 60;
+/// Three hours of a real recording had 16, and each of them had a stop before it (real-37). Not fewer: to lose the other side for
+/// half an hour is far worse than twelve seconds of the microphone.
+const AN_HOUR: usize = 120;
 
 /// Whether a stop breaks a tap on this macOS: only on 26. There was never a macOS 16: 26 calls itself that before programs
 /// built with an older kit of Apple's.
@@ -365,9 +366,6 @@ pub struct Mending {
     in_vain: usize,
     /// The last [`AN_HOUR`] openings that had no new stop before them.
     by_itself: VecDeque<Instant>,
-    /// The last listeners of one row: how many, and when the last one was asked for.
-    asked: usize,
-    asked_at: Option<Instant>,
     /// The other side was not heard whole since the last opening, and a stop came in between already.
     unheard: bool,
     stopped_again: bool,
@@ -430,12 +428,7 @@ impl Mending {
             State::Listening(_) => false,
         } {
             self.listeners = 0;
-            // The marks need no listener for a side in pieces, and an opening may have to wait as well.
-            let after = if self.stop_ms > 0 || self.asked < AT_ONCE { Duration::ZERO } else { APART[(self.asked - AT_ONCE).min(2)] };
-            match self.asked_at.map(|at| at + after).filter(|begins| now < *begins) {
-                Some(begins) => self.state = State::Watching { begins, from: None },
-                None => self.listen(counted, now.checked_sub(Duration::from_millis(PIECES_MS)).unwrap_or(now), now),
-            }
+            self.listen(counted, now.checked_sub(Duration::from_millis(PIECES_MS)).unwrap_or(now), now);
         }
     }
 
@@ -449,7 +442,7 @@ impl Mending {
         let clear = counted.clear_ms.saturating_sub(then.clear_ms);
         if clear >= HEARD_MS {
             *from = Some(counted);
-            self.is_heard(clear);
+            self.is_heard(clear, counted);
         } else if watched || counted.in_pieces_ms.saturating_sub(then.in_pieces_ms) >= HEARD_MS {
             self.listen(counted, now.checked_sub(Duration::from_millis(WATCHED_MS)).unwrap_or(now), now);
         }
@@ -457,18 +450,19 @@ impl Mending {
 
     fn listen(&mut self, ours: Counted, silent_from: Instant, now: Instant) {
         self.listener += 1;
-        self.asked = 1 + if self.asked_at.is_some_and(|at| now.saturating_duration_since(at) < ONE_ROW) { self.asked } else { 0 };
-        self.asked_at = Some(now);
         self.state = State::Listening(Listening { opened: now, answered: None, silent_from, ours, theirs: None, heard_at: None, doubtful: false });
     }
 
     /// The recording brought so much clear sound since the last look at it. It is whole when that went on for a while.
-    fn is_heard(&mut self, clear: u64) {
+    fn is_heard(&mut self, clear: u64, counted: Counted) {
         self.heard_ms += clear;
         if self.heard_ms < WHOLE_MS {
             return;
         }
-        (self.state, self.listeners, self.in_vain) = (State::Whole, 0, 0);
+        if !matches!(self.state, State::Listening(_)) || counted.broken_to_ns == 0 || counted.last_ns.saturating_sub(counted.broken_to_ns) >= STAYS_NS {
+            (self.state, self.listeners) = (State::Whole, 0);
+        }
+        self.in_vain = 0;
         (self.unheard, self.stopped_again, self.is_new, self.stop_ms) = (false, false, false, 0);
     }
 
@@ -503,7 +497,7 @@ impl Mending {
             }
             // From here on anew, on both.
             self.state = State::Listening(Listening { ours: counted, theirs: hears, silent_from: now, heard_at: None, ..listening });
-            self.is_heard(ours);
+            self.is_heard(ours, counted);
             return None;
         }
         let in_pieces = counted.in_pieces_ms > listening.ours.in_pieces_ms;
@@ -735,7 +729,7 @@ mod tests {
             counted.first_ns = counted.first_ns.max(1);
             match (tap, they) {
                 (Zeros, _) | (_, AreQuiet) => {}
-                (Whole, Speak) => (counted.clear_ms, counted.lasting_ms) = (counted.clear_ms + 100, counted.lasting_ms + 100),
+                (Whole, Speak) => [&mut counted.clear_ms, &mut counted.lasting_ms, &mut counted.sure_ms, &mut counted.since_pieces_ms].into_iter().for_each(|ms| *ms += 100),
                 (Pieces, Speak) => counted.in_pieces_ms += 100,
                 (Whole | Pieces, Click) => counted.in_pieces_ms += 20,
             }
@@ -1101,27 +1095,38 @@ mod tests {
     }
 
     #[test]
-    fn without_a_new_stop_it_is_opened_sixty_times_an_hour_at_most() {
-        let never_helps = |mac: &mut Mac, tenths: u64| {
+    fn without_a_new_stop_it_is_opened_a_hundred_and_twenty_times_an_hour_at_most() {
+        // It breaks by itself half a second after two openings, and a minute after the third: so the row ends again and again, and
+        // without a limit it would be 150 an hour.
+        let breaks = |mac: &mut Mac, tenths: u64| {
             for _ in 0..tenths {
+                let since = mac.tenth - mac.at().last().unwrap_or(&0);
+                if since > if mac.opened.len().is_multiple_of(3) { 600 } else { 7 } {
+                    mac.tap = Pieces;
+                    // As the sound block counts it: a row of pieces up to now.
+                    (mac.counted.broken_from_ns, mac.counted.broken_to_ns, mac.counted.since_pieces_ms) = (1, mac.tenth, 0);
+                }
                 mac.step(None, Speak);
-                mac.tap = Zeros;
             }
         };
         let mut mac = Mac::new();
-        mac.step(Some(Zeros), Speak);
-        never_helps(&mut mac, 3 * 36_000);
+        breaks(&mut mac, 3 * 36_000);
         let at = mac.at();
-        assert!(at[1..].windows(61).all(|some| some[60] - some[0] >= 36_000), "{at:?}");
-        assert!(at.len() > 170, "each hour has its own: {}", at.len());
-        // The first one was for the stop. And whoever has had all of them has one more for the next stop.
+        assert!(at.windows(121).all(|some| some[120] - some[0] >= 36_000), "{at:?}");
+        assert!(at.len() > 350, "and each hour has its own: {}", at.len());
+        // Whoever has had all of them has one more for the next stop.
         let mut mac = Mac::new();
-        mac.step(Some(Zeros), Speak);
-        never_helps(&mut mac, 27_000);
-        assert_eq!(mac.opened.len(), 61, "all of them after half an hour, and then no more");
-        mac.step(Some(Zeros), Speak);
-        never_helps(&mut mac, 20);
-        assert_eq!(mac.opened.len(), 62);
+        breaks(&mut mac, 35_000);
+        assert_eq!(mac.opened.len(), 120);
+        mac.step(Some(Pieces), Speak);
+        breaks(&mut mac, 20);
+        assert_eq!(mac.opened.len(), 121);
+        // And those for stops do not count: three quarters of an hour with one every twenty seconds.
+        let mut mac = Mac::new();
+        (1..=27_100).for_each(|tenth| mac.step((tenth % 200 == 0).then_some(Pieces), Speak));
+        let opened = mac.opened.len();
+        breaks(&mut mac, 700);
+        assert!(opened > 120 && mac.opened.len() > opened, "{opened} and then {}", mac.opened.len());
     }
 
     #[test]
@@ -1480,39 +1485,58 @@ mod tests {
     #[test]
     fn a_healthy_side_that_looks_like_pieces_is_never_opened_anew_however_far_the_two_taps_are_out_of_step() {
         // A tone that is switched on and off in step with the blocks or nearly so, then the same tone whole, and so on.
-        let mut asked = 0;
+        // Beside it is one listener that stays, or a new one after each whole moment.
+        let (mut asked, mut beside_it) = (0, 0);
+        let tone: Vec<f32> = (0..21 * RATE as usize).map(|at| 0.3 * (at as f32 * 0.0576).sin()).collect();
         for (on, off) in [(256, 256), (100, 400), (100, 420), (240, 260), (32, 480), (300, 724)] {
             for (pulsed, whole) in [(1_000, 2_000), (3_000, 3_000), (1_000, 250), (200, 200)] {
-                for (ours_late, theirs_late) in [(0, 0), (100, 0), (200, 0), (250, 0), (0, 250)] {
-                    let bring = |counts: &Counts, block: usize, late: usize| {
-                        let sample = |n: usize| match (block * BLOCK + n).checked_sub(late * 48 + 217) {
-                            Some(at) if at / 48 % (pulsed + whole) >= pulsed || at % (on + off) < on => 0.3 * (at as f32 * 0.0576).sin(),
-                            _ => 0.0,
-                        };
-                        counts.block(None, 1 + (block * BLOCK) as u64 * 1_000_000_000 / u64::from(RATE), BLOCK, &(0..BLOCK).map(sample).collect::<Vec<_>>());
-                    };
-                    let (mut mending, ours, t0) = (Mending::default(), Counts::new(RATE), Instant::now());
+                // The sound of a tap that is as late as can be, and one that is less late begins further on in it.
+                let mut sound = vec![0.0; 21 * RATE as usize];
+                for (at, sample) in sound[250 * 48 + 217..].iter_mut().enumerate() {
+                    if at % (on + off) < on || at / 48 % (pulsed + whole) >= pulsed {
+                        *sample = tone[at];
+                    }
+                }
+                let sound = [0, 100, 200, 250].map(|late| {
+                    let blocks = sound[(250 - late) * 48..].as_chunks::<BLOCK>().0;
+                    // The recording is never opened anew, so what it counts is the same beside every listener.
+                    let counts = Counts::new(RATE);
+                    let mut block = 0;
+                    let counted: Vec<Counted> = (1..=200).map(|look| {
+                        while block * BLOCK < look * 4_800 {
+                            counts.block(None, 1 + (block * BLOCK) as u64 * 1_000_000_000 / u64::from(RATE), BLOCK, &blocks[block]);
+                            block += 1;
+                        }
+                        counts.so_far()
+                    }).collect();
+                    (late, blocks, counted)
+                });
+                for (ours_late, theirs_late, stays) in [(0, 0), (100, 0), (200, 0), (250, 0), (0, 250)].into_iter().flat_map(|(ours, theirs)| [(ours, theirs, false), (ours, theirs, true)]) {
+                    let of = |late: usize| sound.iter().find(|(of, ..)| *of == late).unwrap();
+                    let ((_, _, ours), (_, blocks, _)) = (of(ours_late), of(theirs_late));
+                    let (mut mending, t0) = (Mending::default(), Instant::now());
                     mending.new_stream(false, t0);
                     let (mut beside, mut block): (Option<(u64, Counts)>, usize) = (None, 0);
                     for look in 1..=200 {
                         while block * BLOCK < look * 4_800 {
-                            bring(&ours, block, ours_late);
-                            beside.iter().for_each(|(_, theirs)| bring(theirs, block, theirs_late));
+                            beside.iter().for_each(|(_, theirs)| theirs.block(None, 1 + (block * BLOCK) as u64 * 1_000_000_000 / u64::from(RATE), BLOCK, &blocks[block]));
                             block += 1;
                         }
-                        // A listener each time, although they come more seldom in a row: this is about what one of them may do.
-                        mending.asked = 0;
-                        let broken = mending.look(ours.so_far(), beside.as_ref().map(|(_, theirs)| theirs.so_far()), after(t0, look as u64 * 100));
-                        assert_eq!(broken, None, "{on} and {off}, {pulsed} ms and then {whole} ms whole, {ours_late} and {theirs_late} ms late, look {look}");
+                        if !stays && mending.heard_ms >= WHOLE_MS {
+                            mending.state = State::Whole;
+                        }
+                        let broken = mending.look(ours[look - 1], beside.as_ref().map(|(_, theirs)| theirs.so_far()), after(t0, look as u64 * 100));
+                        assert_eq!(broken, None, "{on} and {off}, {pulsed} ms and then {whole} ms whole, {ours_late} and {theirs_late} ms late, it stays: {stays}, look {look}");
+                        beside_it += u64::from(stays && beside.is_some());
                         if beside.as_ref().map(|(number, _)| *number) != mending.listener() {
-                            asked += u64::from(mending.listener().is_some());
+                            asked += u64::from(!stays && mending.listener().is_some());
                             beside = mending.listener().map(|number| (number, Counts::new(RATE)));
                         }
                     }
                 }
             }
         }
-        assert!(asked > 500, "a listener was there: {asked}");
+        assert!(asked > 500 && beside_it > 15_000, "a listener was there: {asked} of them, and {beside_it} looks of 24,000 with one that stays");
     }
 
     #[test]

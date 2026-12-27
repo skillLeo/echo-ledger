@@ -329,6 +329,11 @@ mod tests {
         if ms % 400 < 300 { 0.3 } else { 0.0 }
     }
 
+    thread_local! {
+        /// The wave of a voice at each level, a block longer than it takes to begin again.
+        static WAVES: RefCell<Vec<(f32, Vec<f32>)>> = RefCell::default();
+    }
+
     #[derive(Debug, PartialEq)]
     struct Came {
         /// From when to when, in ms, and whether in pieces.
@@ -346,13 +351,25 @@ mod tests {
                 Zeros => 0..0,
                 Piece(from, to) => from..to,
             };
-            let (mut block, mut level) = (vec![0.0; BLOCK as usize], (u64::MAX, 0.0));
-            for n in there {
+            let (mut block, mut n) = (vec![0.0; BLOCK as usize], there.start);
+            // What has one level is copied in one piece from the wave of that level: these tests are hours of sound.
+            while n < there.end {
                 let frame = from_frame + n as u64;
-                if level.0 != frame / 48 {
-                    level = (frame / 48, (self.speaks)(frame / 48));
+                let (level, mut ms) = ((self.speaks)(frame / 48), frame / 48 + 1);
+                while ms * 48 < from_frame + there.end as u64 && (self.speaks)(ms) == level {
+                    ms += 1;
                 }
-                block[n] = level.1 * ((frame % 97) as f32 / 48.0 - 1.0);
+                let to = there.end.min((ms * 48 - from_frame) as usize);
+                if level != 0.0 {
+                    WAVES.with_borrow_mut(|waves| {
+                        let known = waves.iter().position(|(of, _)| *of == level).unwrap_or_else(|| {
+                            waves.push((level, (0..97 + BLOCK).map(|n| level * ((n % 97) as f32 / 48.0 - 1.0)).collect()));
+                            waves.len() - 1
+                        });
+                        block[n..to].copy_from_slice(&waves[known].1[(frame % 97) as usize..][..to - n]);
+                    });
+                }
+                n = to;
             }
             block
         }
@@ -481,17 +498,17 @@ mod tests {
     fn whole_moments_in_a_side_in_pieces_neither_end_its_hole_nor_stop_its_repair() {
         for (name, whole) in whole_moments() {
             for speaks in [&talks as &dyn Fn(u64) -> f32, &|_| 0.3] {
-                let broken = |ms: u64| if (30_000..49_300).contains(&ms) && !whole(ms) { MEASURED } else { Whole };
+                let broken = |ms: u64| if (10_000..29_300).contains(&ms) && !whole(ms) { MEASURED } else { Whole };
                 // Both taps are in the same trouble, or no second one answers: one hole of 19 s, and nothing is opened for it.
                 for answers in [Some(300), None] {
-                    let came = Mac { speaks, ours: &|ms, _| broken(ms), theirs: &|ms, _| broken(ms), stops: &[30_000], answers, ..HEALTHY }.records(90);
-                    let one = came.holes.len() == 1 && came.holes[0].0.abs_diff(30_000) < 460 && came.holes[0].1.abs_diff(49_300) < 460;
+                    let came = Mac { speaks, ours: &|ms, _| broken(ms), theirs: &|ms, _| broken(ms), stops: &[10_000], answers, ..HEALTHY }.records(45);
+                    let one = came.holes.len() == 1 && came.holes[0].0.abs_diff(10_000) < 460 && came.holes[0].1.abs_diff(29_300) < 460;
                     assert!(one && came.opened == 0, "{name}, an answer after {answers:?} ms: {came:?}");
                 }
                 // As in real-46 at 149.4 min: the second tap is whole. One opening, soon.
-                let came = Mac { speaks, ours: &|ms, stream| if stream == 0 { broken(ms) } else { Whole }, stops: &[30_000], ..HEALTHY }.records(90);
+                let came = Mac { speaks, ours: &|ms, stream| if stream == 0 { broken(ms) } else { Whole }, stops: &[10_000], ..HEALTHY }.records(45);
                 assert_eq!(came.opened, 1, "{name}: {came:?}");
-                assert!(came.holes.len() <= 1 && came.holes.iter().all(|(from, to, _)| from.abs_diff(30_000) < 460 && *to < 32_300), "{name}: {came:?}");
+                assert!(came.holes.len() <= 1 && came.holes.iter().all(|(from, to, _)| from.abs_diff(10_000) < 460 && *to < 12_300), "{name}: {came:?}");
             }
         }
     }
@@ -503,7 +520,7 @@ mod tests {
             let ours = |ms: u64, _| if !(20_000..50_000).contains(&ms) || ms < 30_000 && whole(ms) { Whole } else if ms < 30_000 { MEASURED } else { Zeros };
             // With another stop, and so another listener, as well.
             for stops in [&[20_000][..], &[20_000, 31_000]] {
-                let came = Mac { speaks: &talks, ours: &ours, stops, mends: false, ..HEALTHY }.records(70);
+                let came = Mac { speaks: &talks, ours: &ours, stops, mends: false, ..HEALTHY }.records(58);
                 assert!(came.holes.len() == 1 && came.holes[0].0.abs_diff(20_000) < 460 && came.holes[0].1.abs_diff(50_000) < 460, "{name}, {stops:?}: {came:?}");
             }
         }
@@ -615,6 +632,9 @@ mod tests {
                     for answers in [Some(100), Some(2_000)] {
                         let came = Mac { speaks, stops, later, answers, ..HEALTHY }.records(40);
                         assert_eq!((came.holes.len(), came.opened), (0, 0), "{name}, {later} ms, {} stops, {answers:?}: {came:?}", stops.len());
+                        if came.listeners == 0 {
+                            break; // Nobody was asked, so it does not matter how soon they answer.
+                        }
                     }
                 }
             }
@@ -807,16 +827,75 @@ mod tests {
     #[test]
     fn pieces_and_whole_moments_in_turn_do_not_ask_for_a_listener_each_time() {
         let came = Mac { speaks: &talks, ours: &|ms, _| if ms % 1_300 < 600 { MEASURED } else { Whole }, ..HEALTHY }.records(300);
-        assert!(came.listeners <= 15, "{} in five minutes", came.listeners);
+        assert!(came.listeners <= 25, "{} in five minutes", came.listeners);
+        // Almost half of the talk is damaged, and a new stream heals it.
+        let came = Mac { speaks: &talks, ours: &|ms, stream| if stream == 0 && ms >= 20_000 && ms % 1_300 < 600 { MEASURED } else { Whole }, ..HEALTHY }.records(60);
+        assert!(came.opened == 1 && came.anew[0] < 23_000, "{came:?}");
     }
 
     #[test]
-    fn a_stop_has_its_listener_at_once_however_many_there_were_before_it() {
-        // Pieces and whole moments in turn, then a stop that breaks the side for good.
+    fn the_listener_stays_until_the_side_was_whole_for_half_a_minute() {
+        for (again, listeners) in [(5_000, 1), (28_000, 1), (32_000, 2), (60_000, 2)] {
+            let tap = |ms: u64, _| if [20_000, 20_000 + again].iter().any(|from| (*from..from + 200).contains(&ms)) { MEASURED } else { Whole };
+            let came = Mac { speaks: &talks, ours: &tap, ..HEALTHY }.records(100);
+            assert_eq!((came.listeners, came.opened), (listeners, 0), "again after {again} ms");
+        }
+        // One that comes in pieces itself makes room for another one ever more seldom, whole moments or not.
+        let both = |ms: u64| if ms % 1_300 < 600 { MEASURED } else { Whole };
+        let came = Mac { speaks: &talks, ours: &|ms, _| both(ms), theirs: &|ms, _| both(ms), ..HEALTHY }.records(300);
+        assert!(came.opened == 0 && (8..=14).contains(&came.listeners), "{came:?}");
+    }
+
+    #[test]
+    fn a_stop_is_answered_at_once_whatever_came_before_it() {
+        // Some pieces again and again, too few for an opening, then a stop that breaks the side for good.
         for stop in [40_000, 50_000, 60_000] {
-            let tap = |ms: u64, stream: usize| if stream == 0 && (ms >= stop || ms % 1_300 < 600) { MEASURED } else { Whole };
+            let tap = |ms: u64, stream: usize| if stream == 0 && (ms >= stop || ms % 1_300 < 200) { MEASURED } else { Whole };
             let came = Mac { speaks: &talks, ours: &tap, stops: &[stop], ..HEALTHY }.records(90);
             assert!(came.opened == 1 && (stop..stop + 2_000).contains(&came.anew[0]), "{came:?}");
+        }
+    }
+
+    #[test]
+    fn pieces_that_turn_to_nothing_are_told_whole_also_when_they_came_and_went_before() {
+        // Without a stop: some pieces every few seconds, and then so many ms of them that turn to nothing at all.
+        for every in [1_300, 4_000, 20_000] {
+            for pieces in [500, 3_000] {
+                let tap = |ms: u64, stream: usize| match ms {
+                    _ if stream > 0 => Whole,
+                    20_000..60_000 if ms % every < 300 => MEASURED,
+                    0..60_000 => Whole,
+                    _ if ms < 60_000 + pieces => MEASURED,
+                    _ => Zeros,
+                };
+                let came = Mac { speaks: &talks, ours: &tap, ..HEALTHY }.records(90);
+                let last = came.anew.last().copied().unwrap_or(90_000);
+                assert!(last < 62_000, "every {every}, {pieces}: {came:?}");
+            }
+        }
+        // And when no opening helps, the mark is as long as the loss.
+        let tap = |ms: u64, _| if ms < 20_000 || ms < 60_000 && ms % 4_000 >= 300 { Whole } else if ms < 63_000 { MEASURED } else { Zeros };
+        let came = Mac { speaks: &talks, ours: &tap, mends: false, ..HEALTHY }.records(90);
+        assert!(came.holes.last().is_some_and(|(from, to, _)| from.abs_diff(60_000) < 200 && *to > 89_000), "{came:?}");
+    }
+
+    #[test]
+    fn a_side_that_breaks_by_itself_after_some_stops_is_opened_as_quickly_as_after_one() {
+        for every in [10_000, 40_000] {
+            let again = |stops: u64| {
+                let stops: Vec<u64> = (1..=stops).map(|n| n * every).collect();
+                let begins: RefCell<HashMap<usize, u64>> = RefCell::default();
+                // Each stop breaks it, and the last new stream breaks by itself after a second.
+                let tap = |ms: u64, stream: usize| {
+                    let from = *begins.borrow_mut().entry(stream).or_insert(ms);
+                    if stops.get(stream).map_or(stream == stops.len() && ms > from + 1_000, |stop| ms >= *stop) { MEASURED } else { Whole }
+                };
+                let came = Mac { speaks: &talks, ours: &tap, stops: &stops, ..HEALTHY }.records(every * stops.len() as u64 / 1_000 + 60);
+                assert_eq!(came.opened, stops.len() + 1, "{came:?}");
+                came.anew[stops.len()] - stops[stops.len() - 1]
+            };
+            let one = again(1);
+            assert!(one < 5_500 && [3, 5, 6].iter().all(|stops| again(*stops).abs_diff(one) <= 200), "every {every}: {one}, {:?}", [3, 5, 6].map(again));
         }
     }
 
