@@ -615,6 +615,11 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
     if ear1.as_ref().is_some_and(is_elsewhere) {
         return Err(AsWritten::default());
     }
+    // Every "not" has the same value, so another one of the line would be found, and the votes would be about that one.
+    let of_not = second.filter(|second| is_said(second) && !of_both && kind(second) == "not");
+    if of_not.is_some_and(|not| !is_one_place(not, of.known.ear2.iter().map(|wrote| wrote.text.as_str()))) {
+        return Err(AsWritten::default());
+    }
     // The last one that opened a doubt first: the record has what it heard.
     let mut ear2 = None;
     let mut as_written = None;
@@ -624,8 +629,7 @@ pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place,
                 let kind = kind(second);
                 let also = if of_both { &fact.also[..] } else { &[] };
                 match in_second(Wanted { reading: second, kind: &kind, also }, (of.heard, at), &wrote.text, lang, names) {
-                    // Every "not" has the same value, so another one of the line would be found, and the votes would be about that one.
-                    Ok(fact) if kind == "not" && !of_both && !is_of(&fact, second, &wrote.text) => continue,
+                    Ok(fact) if of_not.is_some_and(|not| !is_of(&fact, not, &wrote.text)) => continue,
                     Ok(fact) => Some(fact),
                     Err(other) => {
                         as_written = as_written.or(other);
@@ -679,19 +683,47 @@ fn said_ms(fact: &Fact, of: &Of<'_>) -> Option<(i64, i64)> {
     is_in_line.then_some((i64::try_from(from).ok()?, i64::try_from(to).ok()?))
 }
 
-/// Whether this fact stands inside the words that the record wrote for this reading. The record may have parted a word (مو كراتشي for
-/// موكراتشي), so only the letters count. Where they stand more than once nobody can say which of them the record meant.
-fn is_of(fact: &Core, reading: &Reading, text: &str) -> bool {
+/// Where the words that the record wrote for this reading stand in a text, in its characters. The record may have parted a word (مو كراتشي for
+/// موكراتشي), so only the letters count.
+fn places_of(reading: &Reading, text: &str) -> Vec<(usize, usize)> {
     let letters: Vec<(usize, char)> = text.chars().enumerate().filter(|(_, c)| !c.is_whitespace()).collect();
     let wanted: Vec<char> = reading.text.chars().filter(|c| !c.is_whitespace()).collect();
     if wanted.is_empty() {
-        return false;
+        return Vec::new();
     }
-    let mut places = letters.windows(wanted.len()).filter(|row| row.iter().zip(&wanted).all(|((_, c), wanted)| c == wanted));
-    let (Some(row), None) = (places.next(), places.next()) else {
-        return false;
+    let is_there = |row: &&[(usize, char)]| row.iter().zip(&wanted).all(|((_, c), wanted)| c == wanted);
+    letters.windows(wanted.len()).filter(is_there).map(|row| (row[0].0, row[row.len() - 1].0 + 1)).collect()
+}
+
+/// Whether the texts of ear 2 leave no doubt which words the record meant: they stand once in each text that has them, and have the same
+/// letters before them or behind them in all of these.
+fn is_one_place<'a>(reading: &Reading, texts: impl Iterator<Item = &'a str>) -> bool {
+    let around = |text: &str, (from, to): (usize, usize)| {
+        let letters = |part: &mut dyn Iterator<Item = char>| part.filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        (letters(&mut text.chars().take(from)), letters(&mut text.chars().skip(to)))
     };
-    fact.start <= row[row.len() - 1].0 as i64 && (row[0].0 as i64) < fact.end
+    let mut first: Option<(String, String)> = None;
+    for text in texts {
+        let places = places_of(reading, text);
+        let [place] = places[..] else {
+            if places.is_empty() {
+                continue;
+            }
+            return false;
+        };
+        let here = around(text, place);
+        match &first {
+            Some(first) if first.0 != here.0 && first.1 != here.1 => return false,
+            Some(_) => {}
+            None => first = Some(here),
+        }
+    }
+    true
+}
+
+/// Whether this fact stands inside the words that the record wrote for this reading. See [`is_one_place`].
+fn is_of(fact: &Core, reading: &Reading, text: &str) -> bool {
+    places_of(reading, text).iter().any(|(from, to)| fact.start < *to as i64 && (*from as i64) < fact.end)
 }
 
 fn is_said(reading: &Reading) -> bool {

@@ -1451,11 +1451,67 @@ async fn a_not_whose_words_stand_two_times_in_the_line_stays_a_question() {
                 let asked: Vec<&Value> = facts.iter().filter(|fact| fact["readings"].as_array().unwrap().len() > 1).collect();
                 assert!(!asked.is_empty(), "{one} / {two}: {line}");
                 for fact in asked {
-                    let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
-                    assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{one} / {two}: {fact}");
+                    let ears: Vec<u64> = fact["readings"].as_array().unwrap().iter().map(|reading| reading["ears"].as_u64().unwrap()).collect();
+                    assert_eq!(fact["state"], "ask", "{one} / {two}: {fact}");
+                    if one == right {
+                        assert_eq!(ears, [1, 1], "{one} / {two}: {fact}");
+                    } else {
+                        // Where ear 1 wrote them is known, so the judge may be asked about that place, and here it says the wrong ones too.
+                        assert!(ears[0] <= 1 + u64::from(judge.is_some()), "{one} / {two}: {fact}");
+                    }
                 }
             }
         }
+    }
+}
+
+/// The first engine is slow, so another one was ear 2 before it, and the words stand one time in what that one wrote: at the other place. It is
+/// no way out, and neither are two texts of ear 2 that have the "not" at two places.
+#[tokio::test(start_paused = true)]
+async fn an_older_text_of_ear_2_does_not_say_which_not_is_asked() {
+    for (lang, right, wrong, judged) in [
+        ("en", "We do not agree today and We do agree then.", "We do not agree today and We do not agree then.", "not agree"),
+        ("ar", "نوافق، ولا ندفع اليوم وندفع بكرة.", "نوافق، ولا ندفع اليوم ولا ندفع بكرة.", "ولا ندفع"),
+        ("ur", "قیمت شامل ہے اور رقم طے نہیں ہے۔", "قیمت شامل نہیں ہے اور رقم طے نہیں ہے۔", "نہیں ہے"),
+    ] {
+        for judge in [Some(judged), None] {
+            let relay = relay();
+            relay.stage.does_first("mai-2.5", &[says(2_500, wrong), says(700, right)]);
+            relay.stage.does("groq-whisper", says(250, right));
+            for engine in ["scribe-v3", "gpt-transcribe"] {
+                relay.stage.does(engine, says(900, right));
+            }
+            if let Some(word) = judge {
+                relay.stage.judge_says(400, Says::Reading(word));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(right, lang, "").await;
+            app.pass(20_000).await;
+            let line = app.now_shown();
+            let asked: Vec<&Value> = line["facts"].as_array().unwrap().iter().filter(|fact| fact["readings"].as_array().unwrap().len() > 1).collect();
+            let [fact] = asked[..] else { panic!("{right}: {line}") };
+            let ears: Vec<&Value> = fact["readings"].as_array().unwrap().iter().map(|reading| &reading["ears"]).collect();
+            assert_eq!((&fact["state"], &ears[..]), (&json!("ask"), &[&json!(1), &json!(1)][..]), "{right}: {fact}");
+        }
+    }
+    // Ear 1 has no "not", one text of ear 2 has it at the first place and the other one, which is right, at the second.
+    let (one, first, second) = ("We do agree today and We do agree then.", "We do not agree today and We do agree then.", "We do agree today and We do not agree then.");
+    for (early, late) in [(first, second), (second, first)] {
+        let relay = relay();
+        relay.stage.does_first("mai-2.5", &[says(2_500, late), says(700, second)]);
+        relay.stage.does_first("groq-whisper", &[says(250, early), says(700, second)]);
+        for engine in ["scribe-v3", "gpt-transcribe"] {
+            relay.stage.does(engine, says(900, second));
+        }
+        relay.stage.judge_says(400, Says::Reading("not agree"));
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(one, "en", "").await;
+        app.pass(20_000).await;
+        let line = app.now_shown();
+        let is_wrong = |fact: &Value| fact["state"] == "clear" && fact["value"] == "not" && fact["in_heard"][0].as_u64().unwrap() < 20;
+        assert!(!line["facts"].as_array().unwrap().iter().any(is_wrong), "{early} / {late}: {line}");
+        // Nobody votes on the one whose place is not sure.
+        assert!(line["facts"].as_array().unwrap().iter().any(|fact| fact["state"] == "ask"), "{early} / {late}: {line}");
     }
 }
 
