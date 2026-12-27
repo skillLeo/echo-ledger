@@ -1017,7 +1017,7 @@ still agree, and it is saved.
   back then, with its sentence. Switched on again, it speaks again from the next ticket on.
 - **One number, one card:** when a price breaks a rule (check 6) and is another one than agreed as well (check 1), the card of
   the check that is left stands there.
-- **Check 7 cannot be switched off here.** "Not sure I heard this" is made by the recording app and not by the relay, and
+- **Check 7 is always on:** the page has no button for it and the rule leaves it alone. "Not sure I heard this" is made by the recording app and not by the relay, and
   without it a number that two ears heard differently would look sure.
 - **By the rule, for new people only:** once a day, when the exact 95% range proves that more than 1 in 20 of a check's shown
   cards were wrong in this week and the three before it, and `wrong` came from at least 5 different calls, of one
