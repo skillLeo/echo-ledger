@@ -94,7 +94,12 @@ is missing, and marks what still does not fit. Ear 1's own translation goes thro
 One engine alone never settles a translation that only may be right (one "not" of two could be lost). A second engine is asked, and what
 that one writes has no mark. When it says nothing, or nobody can be asked, the first text stands there with a mark over all of it, until a
 right one comes. `again` is that of the job and says whose answer it is: after a break the first job goes out twice, and its second
-answer changes nothing. Without the field (an older relay) the same text as the first is no second opinion:
+answer changes nothing. Without the field (an older relay) the same text as the first is no second opinion.
+
+A line with two prices, percents, days, times or durations is more careful. A second engine can have both prices right and the door and the
+gate in each other's place, and nobody sees that here. So once a finished translation of such a line got a mark, or would have got one, the
+mark stays over all of the text, whoever answers later. Of the first two tries the one with fewer mistakes stands there, and the first one when both have as many:
+
 
 ```json
 {"in": "translation", "data": {"line_id": "them-2", "made_from": "I can pay fifty percent first.", "text": "أستطيع دفع 50% أولًا.", "again": false}}
