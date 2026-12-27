@@ -268,6 +268,82 @@ async fn a_price_in_two_pieces_is_asked_at_once() {
     }
 }
 
+/// صبح (subah, morning) and سوا (sawa, a quarter more) are one sound, so before a lakh both ears may write the same and be wrong: 300,000 or
+/// 325,000. Our user is asked, in time and late, whatever a third one hears, and no number is ever put in place of another one. The morning
+/// before an hour, or alone, is no question.
+#[tokio::test(start_paused = true)]
+async fn a_morning_before_a_lakh_is_a_question_and_never_changed() {
+    let (subah, sawa) = ("کیا آپ صبح تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟");
+    let latin = "Aap kal subah teen lakh rupay dein ge.";
+    for (one, two, third, lang) in [
+        (subah, subah, subah, "ur"),
+        (subah, subah, sawa, "ur"),
+        (subah, sawa, subah, "ur"),
+        (subah, sawa, sawa, "ur"),
+        (sawa, subah, subah, "ur"),
+        (latin, latin, latin, "ur-Latn"),
+    ] {
+        for after in [600, 1_700] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(after, two));
+            for engine in ["groq-whisper", "gpt-transcribe", "sada"] {
+                relay.stage.does(engine, says(500, third));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, lang, "").await;
+            app.pass(10_000).await;
+            let shown = app.now_shown();
+            let facts = shown["facts"].as_array().unwrap();
+            let price = facts.iter().find(|fact| fact["kind"] == "amount").unwrap_or_else(|| panic!("a price: {shown}"));
+            assert_eq!(price["state"], "ask", "{one} / {two} / {third}, {after}: {price}");
+            let mut values: Vec<u64> = price["readings"].as_array().unwrap().iter().filter_map(|one| one["value"].as_u64()).collect();
+            values.sort_unstable();
+            assert_eq!(values, [300_000, 325_000], "{one} / {two} / {third}, {after}: {price}");
+        }
+    }
+    for line in ["میں صبح 9 بجے آؤں گا", "میں صبح آؤں گا، تین لاکھ روپے لاؤں گا"] {
+        let relay = relay();
+        for engine in ["mai-2.5", "groq-whisper", "gpt-transcribe", "sada"] {
+            relay.stage.does(engine, says(600, line));
+        }
+        let mut app = App::new(&relay, AGAIN).await;
+        app.line(line, "ur", "").await;
+        app.pass(10_000).await;
+        let shown = app.now_shown();
+        assert!(shown["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear"), "{line}: {shown}");
+    }
+}
+
+/// Engines write وربع, "and a quarter", as وأربعة: 204 for ميتين وربع. Ear 1 is right, and two others agree on the 204: that never makes it sure. The same
+/// for "2000 ونص", which is 2,500 in most mouths.
+#[tokio::test(start_paused = true)]
+async fn two_ears_with_the_same_mistake_never_make_a_quarter_a_four() {
+    for (one, two, third) in [
+        ("السعر 200 وربع درهم.", "السعر 204 درهم.", "السعر 204 درهم."),
+        ("السعر ميتين وربع درهم.", "السعر 204 درهم.", "السعر 204 درهم."),
+        ("السعر 204 درهم.", "السعر 204 درهم.", "السعر 204 درهم."),
+        ("السعر ألفين وربع ريال.", "السعر 2004 ريال.", "السعر 2004 ريال."),
+        ("السعر 1,000,004 درهم.", "السعر مليون وربع درهم.", "السعر 1,000,004 درهم."),
+        ("السعر 2000 ونص ريال.", "السعر 2000 ونص ريال.", "السعر 2000 ونص ريال."),
+        ("السعر 1,000.5 ريال.", "السعر ألف ونص ريال.", "السعر 1,000.5 ريال."),
+    ] {
+        for after in [600, 1_700] {
+            let relay = relay();
+            relay.stage.does("mai-2.5", says(after, two));
+            for engine in ["groq-whisper", "gpt-transcribe", "sada"] {
+                relay.stage.does(engine, says(500, third));
+            }
+            let mut app = App::new(&relay, AGAIN).await;
+            app.line(one, "ar", "").await;
+            app.pass(10_000).await;
+            let shown = app.now_shown();
+            let price = shown["facts"].as_array().unwrap().iter().find(|fact| fact["kind"] == "amount").unwrap_or_else(|| panic!("a price: {shown}"));
+            assert_eq!(price["state"], "ask", "{one} / {two} / {third}, {after}: {price}");
+            assert_eq!(price["readings"].as_array().unwrap().len(), 2, "{one} / {two} / {third}, {after}: {price}");
+        }
+    }
+}
+
 /// Ear 2 never answered, or answered with nothing. Who hears "9 to 7,000" once more, or writes the same two pieces, never makes a clear
 /// 7,000 of it.
 #[tokio::test(start_paused = true)]

@@ -464,12 +464,12 @@ impl Side<'_> {
 
 /// Lines up what two ears heard.
 pub fn two_ears(first: &str, second: &str, lang: &str) -> Compared {
-    two_ears_of(first, second, lang, false)
+    two_ears_of(first, second, lang, false, false)
 }
 
 /// `keep`: the words of the first ear stand on the screen already and stay, so of a number that both ears wrote in two pieces the first
-/// reading is the one with these words.
-pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> Compared {
+/// reading is the one with these words. `own`: these are the two ears of the line, and not one of them beside somebody who hears it again.
+pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool, own: bool) -> Compared {
     let lang = language(lang);
     let (mut la, mut lb) = (line(first, lang), line(second, lang));
     for l in [&mut la, &mut lb] {
@@ -492,6 +492,9 @@ pub(crate) fn two_ears_of(first: &str, second: &str, lang: &str, keep: bool) -> 
     with_point(&mut la, &lb, &|own, other| beside.touch(own, other));
     with_point(&mut lb, &la, &|own, other| beside.touch(other, own));
     or_a_thousand(&mut la, &mut lb, &|own, other| beside.touch(own, other));
+    if own {
+        or_what_else(&la, &mut lb, &|own, other| beside.touch(own, other));
+    }
     with_coin(&mut la, &lb, lang, &|own, other| beside.touch(own, other));
     with_coin(&mut lb, &la, lang, &|own, other| beside.touch(other, own));
     let mut out = Compared { first: Vec::new(), second: Vec::new(), doubts: Vec::new(), pairs: Vec::new(), alone: Vec::new(), checks: Vec::new(), alike: near, places, broken, answers };
@@ -635,6 +638,19 @@ fn or_a_thousand(a: &mut Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Rang
             continue;
         }
         f.also.clear();
+        g.also.clear();
+    }
+}
+
+/// صبح تین لاکھ is 300,000, or سوا تین لاکھ, 325,000, and both sound the same. So do 2,004 and ألفين وربع, 2,250. When the two ears have one value, the second one says the other
+/// reading: then the two are a doubt, and nobody takes one of them for sure. Never for a vote: who hears صبح تین لاکھ once more has written 300,000.
+fn or_what_else(a: &Line, b: &mut Line, touch: &dyn Fn(&Range<usize>, &Range<usize>) -> bool) {
+    let Line { every, toks, .. } = b;
+    for g in every.iter_mut() {
+        let r = span(toks, g);
+        let there = |f: &&Fact| f.value == g.value && (units_fit(f, g) || same_money(f, g)) && matches!(f.kind.as_str(), "amount" | "number") && touch(&span(&a.toks, f), &r);
+        let Some(more) = a.every.iter().find(there).and_then(|f| f.or_else.or(g.or_else)) else { continue };
+        g.value = Value::Num(more);
         g.also.clear();
     }
 }

@@ -836,6 +836,9 @@ final class Reader
                     if ($next !== null && $nextKind === 'part' && $cur !== null) {
                         $cur -= $next[1];
                         $step = 2;
+                    } elseif ($next !== null && $nextKind === 'part' && ! $next[2] && $lastScale) {
+                        $total -= $next[1] * $lastScale; // ألفين إلا ربع is 1,750
+                        $step = 2;
                     } elseif ($next !== null && ($nextKind === 'value' || $nextKind === 'hundred') && ($cur !== null || $total != 0)) {
                         $clock = $i > 0 && $this->at('clock_before', $i - 1) !== null;
                         if ($clock) {

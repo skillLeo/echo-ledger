@@ -109,7 +109,7 @@ fn no_form_is_wrong_and_sure() {
             other.push(format!("{id}: {ANSWERS:?} are {count:?}, the table says {}", form["answers"]));
         }
     }
-    assert!(lines > 40_000 && talks.len() == 6 && talks.values().all(|n| *n > 50), "the table lost forms: {lines} lines, {talks:?}");
+    assert!(lines > 100_000 && talks.len() == 6 && talks.values().all(|n| *n > 50), "the table lost forms: {lines} lines, {talks:?}");
     assert!(known.values().all(|why| why.as_str().is_some_and(|w| w.len() > 20)), "a known mistake says why it stays");
     assert!(bad.is_empty(), "{} forms show or lose a number without a mark:\n{}", bad.len(), bad.join("\n"));
     assert!(other.is_empty(), "{} forms answer in another way (number_forms.py write):\n{}", other.len(), other.join("\n"));

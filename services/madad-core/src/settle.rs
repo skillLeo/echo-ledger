@@ -436,7 +436,7 @@ fn settle_parted(
         let (shown, facts) = table.done();
         return Settled { shown: shown.text, changes: shown.changes, other: Written::default(), came_from: "ear2", doubts: Vec::new(), word: None, quiet, clear: Vec::new(), note: "ear 1 wrote in the wrong letters", alike: 0.0, facts, first: Vec::new(), second };
     }
-    let lined = two_ears_of(ear1, ear2, lang, keep);
+    let lined = two_ears_of(ear1, ear2, lang, keep, true);
     let (a, b, near, mut doubts) = (lined.first, lined.second, lined.alike, lined.doubts);
     // names are compared without a list too: two that everybody knows are two people
     let one_sentence = near >= TOO_DIFFERENT || lined.places.few_words() || same_letters(ear1, ear2, lang);

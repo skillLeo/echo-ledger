@@ -114,6 +114,9 @@ pub struct Fact {
     pub coin: Option<LateCoin>,
     /// "this one fifty riyals" is 50 riyals. This is the value if the "one" is a part of the number: 150.
     pub with_one: Option<f64>,
+    /// What else the same sound may be: صبح تین لاکھ is 300,000, or سوا تین لاکھ, 325,000. 2,004 is ألفين وأربعة, or ألفين وربع, 2,250. Nobody can
+    /// hear which, so two ears that wrote the same have two readings.
+    pub or_else: Option<f64>,
     /// A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too.
     pub except: bool,
     /// Identity (Python `id`), not part of equality.
@@ -157,6 +160,7 @@ impl Fact {
             pieces: None,
             coin: None,
             with_one: None,
+            or_else: None,
             except: false,
             uid: next_uid(),
         }
@@ -174,7 +178,7 @@ impl Fact {
 }
 
 /// Equality of what was said: every field but the notes for the reader (`size`, `maybe`, `weak`, `bare`, `reply`, `late`, `alike`),
-/// what stands beside it (`range`, `per`, `odd`, `with_one`) and the identity.
+/// what stands beside it (`range`, `per`, `odd`, `with_one`, `or_else`) and the identity.
 impl PartialEq for Fact {
     fn eq(&self, o: &Self) -> bool {
         self.kind == o.kind
@@ -1750,6 +1754,9 @@ impl<'a> Reader<'a> {
                     if let Some(n) = self.look(j + 1) {
                         if n.kind == K::Part && cur.is_some() {
                             cur = cur.map(|c| c - n.v);
+                            step = Some(2);
+                        } else if n.kind == K::Part && !n.and && last_scale.is_some_and(|s| s != 0.0) {
+                            total -= n.v * last_scale.unwrap_or(0.0); // ألفين إلا ربع is 1,750
                             step = Some(2);
                         } else if matches!(n.kind, K::Value | K::Hundred) && (cur.is_some() || total != 0.0) {
                             if self.clock_context(i) && self.b.clock_third.contains(self.word(j + 1)) {

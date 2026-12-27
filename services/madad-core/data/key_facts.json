@@ -21980,6 +21980,840 @@
     false
    ],
    "note": "the same in an Urdu line"
+  },
+  {
+   "id": "R1700",
+   "lang": "ur",
+   "text": "کل صبح تین لاکھ روپے بھیجے تھے۔",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "amount",
+     300000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "subah, morning, sounds as sawa does, a quarter more: 300,000 or 325,000, and never changed"
+  },
+  {
+   "id": "R1701",
+   "lang": "ur",
+   "text": "آج صبح 300,000 روپے ملے۔",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "amount",
+     300000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same when the engine wrote digits"
+  },
+  {
+   "id": "R1702",
+   "lang": "ur-Latn",
+   "text": "kal subah do sau rupay mile",
+   "facts": [
+    [
+     "day",
+     "kal",
+     null
+    ],
+    [
+     "amount",
+     200,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same in Latin letters: 200 or 225"
+  },
+  {
+   "id": "R1703",
+   "lang": "ur",
+   "text": "ایک ڈبے کے سوا سو روپے لگیں گے۔",
+   "facts": [
+    [
+     "amount",
+     100,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "apart from a box 100, or 125 for a box"
+  },
+  {
+   "id": "R1704",
+   "lang": "ur",
+   "text": "میں صبح 9 بجے آؤں گا",
+   "facts": [
+    [
+     "time",
+     540,
+     "am"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a real morning: no question"
+  },
+  {
+   "id": "R1705",
+   "lang": "ur",
+   "text": "میں صبح آؤں گا، تین لاکھ روپے لاؤں گا",
+   "facts": [
+    [
+     "amount",
+     300000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the morning ends its part of the line"
+  },
+  {
+   "id": "R1706",
+   "lang": "ur",
+   "text": "قیمت سوا تین لاکھ روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     325000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "sawa itself is sure"
+  },
+  {
+   "id": "R1707",
+   "lang": "ur",
+   "text": "قیمت ڈیڈھ لاکھ روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     150000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "another spelling of one and a half"
+  },
+  {
+   "id": "R1708",
+   "lang": "ur",
+   "text": "قیمت ڈھائ لاکھ روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     250000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "another spelling of two and a half"
+  },
+  {
+   "id": "R1709",
+   "lang": "ur",
+   "text": "ڈائی ہزار روپے کی ہے۔",
+   "facts": [
+    [
+     "amount",
+     2500,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "two and a half, or the dye costs a thousand"
+  },
+  {
+   "id": "R1710",
+   "lang": "ar",
+   "text": "حولنا لكم ألفين إلا ربع ريال.",
+   "facts": [
+    [
+     "amount",
+     1750,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "less a quarter of a thousand, and never 2,000 and 0.25"
+  },
+  {
+   "id": "R1711",
+   "lang": "ar",
+   "text": "المكينة سعرها ثلاثة آلاف إلا ربع دولار.",
+   "facts": [
+    [
+     "amount",
+     2750,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same"
+  },
+  {
+   "id": "R1712",
+   "lang": "ar",
+   "text": "الأرض سعرها مليون إلا ربع درهم.",
+   "facts": [
+    [
+     "amount",
+     750000,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same with a million"
+  },
+  {
+   "id": "R1713",
+   "lang": "ar",
+   "text": "الأرض سعرها مليون إلا ربع.",
+   "facts": [
+    [
+     "number",
+     750000,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the same without its coin"
+  },
+  {
+   "id": "R1714",
+   "lang": "ar",
+   "text": "المكينة سعرها 3000 ونص دولار.",
+   "facts": [
+    [
+     "amount",
+     3000.5,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "3,500 in one mouth and 3,000.50 in another"
+  },
+  {
+   "id": "R1715",
+   "lang": "ar",
+   "text": "السعر مية ونص درهم.",
+   "facts": [
+    [
+     "amount",
+     100.5,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "150 or 100.50"
+  },
+  {
+   "id": "R1716",
+   "lang": "ar",
+   "text": "السعر مية درهم ونص.",
+   "facts": [
+    [
+     "amount",
+     100.5,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "behind its coin it is half a dirham"
+  },
+  {
+   "id": "R1717",
+   "lang": "en",
+   "text": "I need an hour or two.",
+   "facts": [
+    [
+     "duration",
+     1,
+     "hour"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "one or two hours"
+  },
+  {
+   "id": "R1718",
+   "lang": "en",
+   "text": "Take two kilos and a half.",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "two and a half"
+  },
+  {
+   "id": "R1719",
+   "lang": "en",
+   "text": "Seven thirty works for me.",
+   "facts": [
+    [
+     "number",
+     730,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "half past seven, and no 730 works"
+  },
+  {
+   "id": "R1720",
+   "lang": "en",
+   "text": "I will be there at nineteen thirty sharp.",
+   "facts": [
+    [
+     "number",
+     1930,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "an hour of the day"
+  },
+  {
+   "id": "R1721",
+   "lang": "en",
+   "text": "The price is four ninety nine.",
+   "facts": [
+    [
+     "number",
+     499,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "4.99 in a shop, or 499"
+  },
+  {
+   "id": "R1722",
+   "lang": "en",
+   "text": "We opened in twenty twenty five.",
+   "facts": [
+    [
+     "number",
+     2025,
+     null
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a year is no range"
+  },
+  {
+   "id": "R1723",
+   "lang": "en",
+   "text": "three hundred 50 dollars",
+   "facts": [
+    [
+     "number",
+     300,
+     null
+    ],
+    [
+     "amount",
+     50,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "350: words, and then digits"
+  },
+  {
+   "id": "R1724",
+   "lang": "en",
+   "text": "five, six hundred dollars",
+   "facts": [
+    [
+     "number",
+     5,
+     null
+    ],
+    [
+     "amount",
+     600,
+     "dollar"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "500 to 600"
+  },
+  {
+   "id": "R1725",
+   "lang": "en",
+   "text": "Come at a quarter of six.",
+   "facts": [
+    [
+     "number",
+     6,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a quarter to six"
+  },
+  {
+   "id": "R1726",
+   "lang": "en",
+   "text": "It is two metres fifty.",
+   "facts": [
+    [
+     "number",
+     2,
+     null
+    ],
+    [
+     "number",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "2.50 metres"
+  },
+  {
+   "id": "R1727",
+   "lang": "ar",
+   "text": "محتاج ساعة ساعتين.",
+   "facts": [
+    [
+     "duration",
+     2,
+     "hour"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "one or two hours"
+  },
+  {
+   "id": "R1728",
+   "lang": "ar",
+   "text": "طوله متر وثمانين.",
+   "facts": [
+    [
+     "number",
+     80,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1.80 metres"
+  },
+  {
+   "id": "R1729",
+   "lang": "ar",
+   "text": "بدرهم وخمسين.",
+   "facts": [
+    [
+     "number",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "1.50, or one and then 50"
+  },
+  {
+   "id": "R1730",
+   "lang": "ar",
+   "text": "ثلاثة بخمسين درهم.",
+   "facts": [
+    [
+     "amount",
+     3,
+     "dirham"
+    ],
+    [
+     "amount",
+     50,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true,
+    false
+   ],
+   "note": "three things for 50, and no three dirhams"
+  },
+  {
+   "id": "R1731",
+   "lang": "ar",
+   "text": "خمسة آلاف درهم وخمسمية توصيل",
+   "facts": [
+    [
+     "amount",
+     5000,
+     "dirham"
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "what the second price is for stands behind it"
+  },
+  {
+   "id": "R1732",
+   "lang": "ar",
+   "text": "ألف درهم وخمسمية زيادة",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "dirham"
+    ],
+    [
+     "number",
+     500,
+     null
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "1,500, or two prices"
+  },
+  {
+   "id": "R1733",
+   "lang": "ur",
+   "text": "پانچ پانچ سو روپے دے دو",
+   "facts": [
+    [
+     "amount",
+     5,
+     "rupee"
+    ],
+    [
+     "amount",
+     500,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true,
+    true
+   ],
+   "note": "five hundred each"
+  },
+  {
+   "id": "R1734",
+   "lang": "ar",
+   "text": "السعر 2,004 ريال.",
+   "facts": [
+    [
+     "amount",
+     2004,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "engines write a quarter as a four: 2,004 or 2,250"
+  },
+  {
+   "id": "R1735",
+   "lang": "ar",
+   "text": "السعر 5 ملايين و 4 درهم.",
+   "facts": [
+    [
+     "amount",
+     5000004,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same behind a million"
+  },
+  {
+   "id": "R1736",
+   "lang": "ar",
+   "text": "السعر 100.4 درهم.",
+   "facts": [
+    [
+     "amount",
+     100.4,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the same as a tenth: 125"
+  },
+  {
+   "id": "R1737",
+   "lang": "ar",
+   "text": "السعر ميتين وأربعة درهم.",
+   "facts": [
+    [
+     "amount",
+     204,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "the four in its own word is a four"
+  },
+  {
+   "id": "R1738",
+   "lang": "ar",
+   "text": "السعر 1,000.5 ريال.",
+   "facts": [
+    [
+     "amount",
+     1000.5,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "and a half of a thousand, as an engine wrote it: 1,500"
+  },
+  {
+   "id": "R1739",
+   "lang": "ar",
+   "text": "السعر 100.50 درهم.",
+   "facts": [
+    [
+     "amount",
+     100.5,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "a price as people write it"
+  },
+  {
+   "id": "R1740",
+   "lang": "ur",
+   "text": "قیمت سو لاکھ روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     10000000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a hundred lakh, or sawa lakh, 125,000"
+  },
+  {
+   "id": "R1741",
+   "lang": "ur",
+   "text": "قیمت سوالاکھ روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     125000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "in one word"
+  },
+  {
+   "id": "R1742",
+   "lang": "ur",
+   "text": "قیمت سوال دو سو روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     200,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "engines write a question for sawa: 225"
+  },
+  {
+   "id": "R1743",
+   "lang": "ur",
+   "text": "قیمت سالے سات سو روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     700,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "or saarhe, 750"
+  },
+  {
+   "id": "R1744",
+   "lang": "ur",
+   "text": "قیمت ڈیل ہزار روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     1000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "a deal, or one and a half thousand"
+  },
+  {
+   "id": "R1745",
+   "lang": "ur",
+   "text": "قیمت دھائی لاکھ روپے ہے۔",
+   "facts": [
+    [
+     "amount",
+     250000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "another spelling of two and a half"
+  },
+  {
+   "id": "R1746",
+   "lang": "ur",
+   "text": "ڈبے کے سوا لاکھ روپے لگیں گے۔",
+   "facts": [
+    [
+     "amount",
+     125000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "or apart from the box a lakh"
+  },
+  {
+   "id": "R1747",
+   "lang": "ur-Latn",
+   "text": "aap ke saath 150 rupay hain",
+   "facts": [
+    [
+     "amount",
+     60,
+     "rupee"
+    ],
+    [
+     "amount",
+     150,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true,
+    false
+   ],
+   "note": "saath is with here, and no sixty"
   }
  ],
  "compare": [
