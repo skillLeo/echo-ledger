@@ -67,6 +67,13 @@ class Calls(unittest.TestCase):
         self.assertEqual(sorted(said), sorted(t for _, t, _, _ in SAID))
         self.assertFalse([l for c in self.calls for l in c["lines"] if "locked" in l["id"]])
 
+    def test_only_one_voice_when_it_is_asked_for(self):
+        about = tapes.SOUND / "clean/round-901/voices.json"
+        about.write_text(json.dumps({f"901-en-{i}": ["matcha" if i % 2 else "supertonic", "x"] for i in range(len(SAID))}), encoding="utf-8")
+        self.addCleanup(about.unlink)
+        self.assertEqual([r["id"] for r in tapes.open_rows(["901"], "en", "matcha")], [f"901-en-{i}" for i in range(1, len(SAID), 2)])
+        self.assertEqual(len(tapes.open_rows(["901"], "en")), len(SAID))
+
     def test_the_sounds_take_turns(self):
         self.assertEqual([c["sound"] for c in self.calls], ["clean", "phone", "street", "overlap"])
 
