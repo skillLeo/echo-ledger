@@ -107,11 +107,13 @@ if ($file !== null || ($asked['model'] ?? false)) {
         }
         $steps->set($kind, true, $time, $asks, $cents, $user->id, in_array($kind, AiSteps::FAST, true));
     }
-    if (($every = EveryLine::model()) !== null) {
+    if (($every = EveryLine::models()) !== []) {
         $companies->saveKey('openai', 'pretend-openai-key-for-calls', null);
-        $engines->set($every, true, 4_000, $user->id);
-        if ($steps->everyLine() === []) {
-            fwrite(STDERR, 'the model for every line cannot be asked: '.json_encode($engines->missing($every)));
+        foreach ($every as $model) {
+            $engines->set($model, true, 4_000, $user->id);
+        }
+        if (count($steps->everyLine()[EveryLine::ID]['models'] ?? []) !== count($every)) {
+            fwrite(STDERR, 'a model for every line cannot be asked: '.json_encode(array_map($engines->missing(...), $every)));
             exit(1);
         }
     }
