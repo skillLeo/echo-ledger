@@ -38,7 +38,9 @@ internal class EarTickets(
     private val unused: (SttTokenResponse) -> Unit,
     /** Where an answer that comes late is still waited for. */
     private val scope: CoroutineScope,
-    private val steadyMs: () -> Long
+    private val steadyMs: () -> Long,
+    /** Today's captions after an engine refused a stream as full: the server is told which one. */
+    private val afterRefusal: suspend (refusedBy: String) -> SttTokenResponse? = { plain(false) }
 ) {
     /** What the call is translated into; null: it is not. Streams that are open stay as they are, the next ones have it. */
     @Volatile
@@ -77,9 +79,13 @@ internal class EarTickets(
     /** Nobody answered, or the server is in trouble: to be asked again, and not sooner than in [againMs]. */
     class NotNow(val againMs: Long) : IOException("no streams right now")
 
-    /** Streams for the whole call. [everybody]: it has one track. Null: there are none. Throws [NotNow]. */
-    suspend fun ask(everybody: Boolean, secondEngine: Boolean): SttTokenResponse? {
+    /**
+     * Streams for the whole call. [everybody]: it has one track. Null: there are none. Throws [NotNow]. [refusedBy]: the
+     * engine that refused the last ones as full; it has no room for translated ones either, so nobody asks for them.
+     */
+    suspend fun ask(everybody: Boolean, secondEngine: Boolean, refusedBy: String? = null): SttTokenResponse? {
         turnedOff = false
+        if (refusedBy != null) return afterRefusal(refusedBy)?.also { translate = false }
         translating(everybody)?.let {
             translate = true
             return it

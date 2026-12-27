@@ -376,6 +376,103 @@ class DictationCapacityTest : AppTest() {
         assertEquals(emptyList<String>(), typed)
     }
 
+    /** An answer of the server that no engine has room, to be asked again after a second. */
+    private val full = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":1000}"""
+
+    @Test
+    fun `when no engine has room the person speaks all the same, sees why, and the first one with room gets it all`() {
+        tone()
+        val sound = AtomicInteger()
+        provider.enqueue(hearing(sound, "Hello there."))
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val asked = AtomicInteger()
+        server.on("POST", "/api/stt/token") { _ ->
+            if (asked.getAndIncrement() < 2) {
+                FakeServer.json(429, full)
+            } else {
+                FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x"))
+            }
+        }
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val typed = CopyOnWriteArrayList<String>()
+        val session = DictationSession(app, scope, { typed += it })
+        session.start()
+        pumpUntil("the microphone to open") { session.ui.value.phase == DictationPhase.Listening }
+        assertEquals("no engine was asked yet", 0, provider.requestCount)
+        assertEquals(DictationTokens.WAITS, session.ui.value.message)
+        assertTrue(session.ui.value.starting)
+        pumpUntil("an engine with room") { sound.get() > 0 }
+        pumpUntil("the reason to go") { session.ui.value.message == null }
+        session.finish()
+
+        pumpUntil("the words") { typed.isNotEmpty() }
+        assertTrue(typed.single(), typed.single().contains("Hello there"))
+        assertTrue("the seconds of the wait among them: ${sound.get()} bytes", sound.get() >= 1_800 * 32)
+    }
+
+    @Test
+    fun `an engine that refuses is named and another one takes over at once`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val sound = AtomicInteger()
+        tone()
+        listOf(busyAssemblyAi(), hearing(sound, "Hello there.")).forEach { provider.enqueue(it) }
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val grants = ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")
+        server.on("POST", "/api/stt/token", FakeServer.json(200, grants.replaceFirst("{", "{\"other_engine\":true,")))
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        // The plan's own wait would be a minute.
+        val session = DictationSession(app, scope, { typed += it }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(60_000L)) })
+        session.start()
+        pumpUntil("the second engine to hear") { sound.get() > 0 }
+        session.finish()
+        pumpUntil("the words") { typed.isNotEmpty() }
+        val refused = server.requestsTo("POST", "/api/stt/token").map { "\"refused\":\"assemblyai\"" in it.bodyText() }
+        assertEquals(listOf(false, true), refused)
+    }
+
+    @Test
+    fun `words that come long after the finger has left are copied, never typed into another field`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val sound = AtomicInteger()
+        tone()
+        listOf(busyAssemblyAi(), hearing(sound, "Hello there.")).forEach { provider.enqueue(it) }
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")))
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val session =
+            DictationSession(app, scope, { typed += it }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(1_500L)) }, typedWithinMs = 500)
+        session.start()
+        pumpUntil("the refusal") { session.ui.value.message == DictationTokens.WAITS }
+        session.finish()
+        // The keyboard is closed meanwhile: the words still come.
+        pumpUntil("the finger to have left") { session.ui.value.phase == DictationPhase.Finishing }
+        session.cancel()
+
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(DictationTokens.COPIED, session.ui.value.message)
+        assertEquals(emptyList<String>(), typed)
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertTrue(clip.getItemAt(0).text.toString().contains("Hello there"))
+        assertTrue("not shown in the clipboard's preview", clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
+    }
+
+    @Test
+    fun `a dictation no engine ever had room for says that it is busy, never silence`() {
+        val typed = CopyOnWriteArrayList<String>()
+        tone()
+        server.on("POST", "/api/stt/token", FakeServer.json(429, full))
+        val session = DictationSession(app, scope, { typed += it }, lateMs = 1_500)
+        session.start()
+        pumpUntil("the microphone to open") { session.ui.value.phase == DictationPhase.Listening }
+        session.finish()
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(DictationTokens.BUSY, session.ui.value.message)
+        assertEquals(emptyList<String>(), typed)
+    }
+
     private companion object {
         const val GRANT_1 = "01kxsamplegrant0000000000a"
     }

@@ -593,7 +593,8 @@ class ApiClient(
         clientId: String?,
         sessionId: String? = null,
         language: String? = null,
-        fallback: Boolean = false
+        fallback: Boolean = false,
+        refused: String? = null
     ): SttTokenResponse {
         val body = buildJsonObject {
             put("use_case", useCase)
@@ -606,11 +607,15 @@ class ApiClient(
             // CA-A9 (2.0.0-ba): the phone speaks Soniox's stream, and asks for it after a busy AssemblyAI.
             put("protocols", buildJsonArray { SttCapacity.PROTOCOLS.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
             if (fallback) put("fallback", SttCapacity.FALLBACK)
+            // The phone goes on at another engine when one is full, and names the one that refused its last stream.
+            put("changes_engine", true)
+            refused?.let { put("refused", it) }
             // API 2.0.0-bx: the phone reports every grant it is given (0 ms for one it never used, a run a crash cut short
             // once the app starts again), so the server may count a grant with no report.
             put("reports_all", true)
         }.toString().toRequestBody(jsonType)
-        return call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!.copy(account = account)
+        val token = call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!
+        return token.copy(grants = token.grants.map { it.copy(longWait = token.otherEngine != null) }, account = account)
     }
 
     /** `POST /api/live-translate/token` (since v1.3, Phase B): a short-lived Soniox key for Live Translate. */

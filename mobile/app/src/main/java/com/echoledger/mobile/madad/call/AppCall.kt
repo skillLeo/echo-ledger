@@ -63,6 +63,12 @@ internal interface AppHost : CallHost {
     /** Streams as the captions of before have them. Null: there are none, and the person was told why. */
     suspend fun plainTicket(secondEngine: Boolean): SttTokenResponse?
 
+    /** No engine had room for this call's streams, once at least. */
+    fun noRoom(): Boolean = false
+
+    /** The same after the engine [refusedBy] refused a stream as full. */
+    suspend fun ticketAfterRefusal(refusedBy: String): SttTokenResponse? = plainTicket(false)
+
     /** What the captions of before show. */
     fun said(side: EarSide, event: SttEvent)
 
@@ -124,7 +130,8 @@ internal class AppCall(
             plain = host::plainTicket,
             unused = reports::unused,
             scope = scope,
-            steadyMs = SystemClock::elapsedRealtime
+            steadyMs = SystemClock::elapsedRealtime,
+            afterRefusal = host::ticketAfterRefusal
         )
 
         @Volatile
@@ -148,7 +155,7 @@ internal class AppCall(
                     heard.captions(
                         when (what) {
                             null, SttCapacity.Shown.Connecting -> "on"
-                            SttCapacity.Shown.Starting, SttCapacity.Shown.Reconnecting -> "reconnecting"
+                            SttCapacity.Shown.Starting, SttCapacity.Shown.Reconnecting, SttCapacity.Shown.NoRoom -> "reconnecting"
                             SttCapacity.Shown.Unavailable -> "off"
                         }
                     )
@@ -156,7 +163,8 @@ internal class AppCall(
                 }
             },
             recordedMs = host::recordedMs,
-            scope = scope
+            scope = scope,
+            noRoom = host::noRoom
         )
 
         override fun captions(on: Boolean) = if (on) {

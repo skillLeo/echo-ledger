@@ -40,7 +40,7 @@ class FirstEarTest {
         steadyMs = { thread.nowMs }
     )
 
-    private fun ear(everybody: Boolean = false) = FirstEar(
+    private fun ear(everybody: Boolean = false, noRoom: () -> Boolean = { false }) = FirstEar(
         everybody = everybody,
         makeRules = { rules },
         door = object : EarDoor {
@@ -74,7 +74,8 @@ class FirstEarTest {
         recordedMs = { thread.nowMs - START },
         scope = scope,
         steadyMs = { thread.nowMs },
-        thread = thread
+        thread = thread,
+        noRoom = noRoom
     )
 
     /** [ms] of sound of both sides, in pieces of 100 ms, and the time it takes. [loud]: somebody speaks. */
@@ -449,6 +450,20 @@ class FirstEarTest {
         me.says("m")
         assertEquals("heard ME 0 from 2000: m", rules.steps().last())
         assertArrayEquals(piece(2_000, true), me.got.take(3_200).toByteArray())
+    }
+
+    @Test
+    fun `when no engine has room a whole minute waits, and stands where it was said`() {
+        val ear = ear(noRoom = { true })
+        val late = CompletableDeferred<SttTokenResponse?>()
+        answer = { late.await() }
+        ear.start()
+        ear.speak(61_000)
+        late.complete(ticket("g"))
+        val (me, _) = streams.toList()
+        assertEquals(60_000 * FirstEar.BYTES_PER_MS, me.got.size)
+        me.says("m")
+        assertEquals("heard ME 0 from 1000: m", rules.steps().last())
     }
 
     @Test

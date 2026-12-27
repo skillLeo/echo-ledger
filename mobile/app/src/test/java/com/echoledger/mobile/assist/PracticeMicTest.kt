@@ -118,6 +118,15 @@ class PracticeMicTest {
         /** The reports queued, in order (API 2.0.0-bx: each under its token's grant). */
         val reports: List<UsageReport> get() = queue.all()
 
+        /** The server has another engine; who was named as full, a token at a time. */
+        var otherEngine: Boolean? = null
+        val refused = CopyOnWriteArrayList<String?>()
+
+        override suspend fun token(language: String?, fallback: Boolean, refusedBy: String?): SttTokenResponse {
+            refused += refusedBy
+            return token(language, fallback).copy(otherEngine = otherEngine)
+        }
+
         override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse {
             tokens += language
             fallbacks += fallback
@@ -415,6 +424,27 @@ class PracticeMicTest {
         assertTrue(mic.start())
         assertEquals(2, parts.tokens.size)
         assertEquals(emptyList<PracticeMic.Trouble>(), troubles.toList())
+        mic.stop()
+    }
+
+    @Test
+    fun `no engine with room is waited out as the server says too`() = runTest {
+        parts.queued += ApiException(429, "Every engine is full.", code = "engines_full", retryAfterSeconds = 3)
+        assertTrue(mic.start())
+        assertEquals(2, parts.tokens.size)
+        assertEquals(emptyList<PracticeMic.Trouble>(), troubles.toList())
+        mic.stop()
+    }
+
+    @Test
+    fun `a full engine is named and another one takes over at once`() = runTest {
+        parts.otherEngine = true
+        assertTrue(mic.start())
+        parts.streams.single().ends(SttCapacity.End.Busy)
+        assertEquals("at once", listOf(0L), parts.waits.toList())
+        assertEquals(2, parts.streams.size)
+        assertEquals(listOf(null, "assemblyai"), parts.refused.toList())
+        assertEquals("the server chooses", listOf(false, false), parts.fallbacks.toList())
         mic.stop()
     }
 }

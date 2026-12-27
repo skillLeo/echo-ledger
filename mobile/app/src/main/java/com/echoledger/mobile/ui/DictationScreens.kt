@@ -64,8 +64,15 @@ import com.echoledger.mobile.ui.design.TextButton
 /** The line above the microphone: the phrase so far, what is happening, or why dictation could not start. */
 fun keyboardStatus(ui: DictationUi, holdToTalk: Boolean): String = when (ui.phase) {
     DictationPhase.Connecting -> "Connecting…"
-    DictationPhase.Listening -> ui.preview.ifBlank { if (holdToTalk) "Listening… let go to insert" else "Listening… tap again to insert" }
-    DictationPhase.Finishing -> "Inserting…"
+    // Why nobody hears, or that it waits for room, stands before everything else; "Listening" only while an engine hears.
+    DictationPhase.Listening -> ui.message ?: ui.preview.ifBlank {
+        when {
+            ui.starting -> "Starting…"
+            holdToTalk -> "Listening… let go to insert"
+            else -> "Listening… tap again to insert"
+        }
+    }
+    DictationPhase.Finishing -> ui.message ?: "Inserting…"
     DictationPhase.Idle -> ui.message ?: if (holdToTalk) "Hold the microphone while you speak" else "Tap the microphone and speak"
 }
 

@@ -2108,6 +2108,7 @@ class RecordingServiceTest : AppTest() {
         plan: () -> com.echoledger.mobile.net.SttCapacity.Plan,
         beforeToken: () -> Unit = {},
         instead: () -> mockwebserver3.MockResponse? = { null },
+        otherEngine: Boolean = false,
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
         // Each token names its own grant (API 2.0.0-bx): the n-th token's ends in n.
@@ -2145,7 +2146,7 @@ class RecordingServiceTest : AppTest() {
                         wsUrl = ws + "assemblyai",
                         grantId = grant
                     )
-                }
+                }.let { if (otherEngine) it.replaceFirst("{", "{\"other_engine\":true,") else it }
             )
         }
         server.on("POST", "/api/usage", com.echoledger.mobile.testsupport.FakeServer.json(201, """{"report":{},"usage":{}}"""))
@@ -2247,6 +2248,70 @@ class RecordingServiceTest : AppTest() {
             pumpUntil("Soniox's stream to be reported") { ("soniox" to "live_captions") in reported() }
             assertEquals("Soniox's stream once, as Soniox's", 1, reported().count { it.first == "soniox" })
             assertTrue(reported().all { it.second == "live_captions" })
+        }
+    }
+
+    private val noRoom = "Captions come back as soon as there is room. Your recording goes on and will have every word."
+
+    /** AssemblyAI with room: each piece of sound it gets is kept in [sound], and the first one gives one line. */
+    private fun hearsAll(sound: java.util.concurrent.atomic.AtomicInteger) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+        object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Begin","id":"s"}""")
+            }
+
+            override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                if (sound.getAndAdd(bytes.size) > 0) return
+                webSocket.send(
+                    """{"type":"Turn","turn_order":0,"end_of_turn":true,"turn_is_formatted":true,"transcript":"Salaam",""" +
+                        """"words":[{"text":"Salaam","start":0,"end":400,"word_is_final":true}]}"""
+                )
+            }
+        }
+    ).build()
+
+    /** No engine has room at the start: the bubble says so, and the first one that has gets what was said meanwhile. */
+    @Test
+    fun `captions no engine has room for say so, and what was said meanwhile goes first to the one that has`() {
+        val sound = java.util.concurrent.atomic.AtomicInteger()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val full = """{"message":"Every engine is full.","code":"engines_full","retry_after_ms":1000}"""
+        captionsOn(
+            listOf(hearsAll(sound)),
+            ::shortWaits,
+            instead = { if (asked.getAndIncrement() < 2) com.echoledger.mobile.testsupport.FakeServer.json(429, full) else null }
+        ) { service, provider, look ->
+            pumpUntil("the line of the engine with room") {
+                look()
+                RecordingService.captionFeed.value.lines.any { it.text == "Salaam" }
+            }
+            assertTrue("said honestly: ${look().toSet()}", noRoom in look())
+            assertFalse("never a failure", unavailable in look())
+            assertEquals(1, provider.requestCount)
+            val waitedMs = sound.get() / 32
+            assertTrue("the sound of the wait among it: $waitedMs ms", waitedMs >= 500)
+            pumpUntil("the sentence to go") { RecordingService.captionFeed.value.notice == null }
+            stopRecording(service)
+        }
+    }
+
+    /** Refused at the socket while the server has another engine: asked for at once, naming the one that refused. */
+    @Test
+    fun `captions refused by a full engine go on at another one at once`() {
+        val sound = java.util.concurrent.atomic.AtomicInteger()
+        captionsOn(
+            listOf(busyAssemblyAi(), hearsAll(sound)),
+            // Its own wait would be a minute.
+            { com.echoledger.mobile.net.SttCapacity.Plan(firstWaitsMs = listOf(60_000L)) },
+            otherEngine = true
+        ) { service, _, look ->
+            pumpUntil("the line of the other engine") {
+                look()
+                RecordingService.captionFeed.value.lines.any { it.text == "Salaam" }
+            }
+            assertEquals(listOf(false, true), tokenAsks().map { "\"refused\":\"assemblyai\"" in it })
+            assertTrue("the server chooses", tokenAsks().none { "\"fallback\"" in it })
+            stopRecording(service)
         }
     }
 

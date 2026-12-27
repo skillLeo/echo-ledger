@@ -230,6 +230,27 @@ class ApiClientEndpointsTest {
         assertEquals("stt-rt-v6", grant.initMessages.single().jsonObject["model"]!!.jsonPrimitive.content)
     }
 
+    @Test
+    fun `sttToken says the phone changes engines, names the one that refused, and reads whether there is another`() = runBlocking {
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.sonioxGrants()))
+        val old = client().sttToken("live_captions", listOf("me"), null)
+        assertEquals("an older server says nothing of it", null, old.otherEngine)
+        assertFalse(old.grants.single().longWait)
+
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(200, ServerFixtures.sonioxGrants().replaceFirst("{", "{\"other_engine\":false,"))
+        )
+        val new = client().sttToken("live_captions", listOf("me"), null, refused = "assemblyai")
+        assertEquals(false, new.otherEngine)
+        assertTrue("its sound may wait long", new.grants.single().longWait)
+
+        val bodies = server.requestsTo("POST", "/api/stt/token").map { it.bodyJson() }
+        assertTrue(bodies.all { it["changes_engine"]!!.jsonPrimitive.content == "true" })
+        assertEquals(listOf(null, "assemblyai"), bodies.map { it["refused"]?.jsonPrimitive?.content })
+    }
+
     /**
      * API 2.0.0-bx: every speech token (captions, dictation, a practice's speech) and every Live Translate key is asked
      * for saying the phone reports every grant, and both answers' `grant_id` is read.

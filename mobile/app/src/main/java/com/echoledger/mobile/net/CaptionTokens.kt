@@ -50,7 +50,8 @@ class CaptionTokens(
      * a wait); [onSession] gets the server session as soon as it opens, so a stop keeps it and a Discard deletes it;
      * [onUnopened] gets what went wrong when this ends with none open (a Call Assistant start waits for that session);
      * [onBusy] runs each time the server asks to wait (the caller shows "Starting…"); [fallback] asks for Soniox (CA-A9:
-     * AssemblyAI refused this recording's start as busy, and its two retries); [onClientGone] runs when the server no
+     * AssemblyAI refused this recording's start as busy, and its two retries); [refusedBy] names the engine that refused the
+     * last stream as full, and [onFull] runs when none has room (asked again as the server says); [onClientGone] runs when the server no
      * longer knows the selected client (the caller clears it in the settings) before the request is repeated without it.
      */
     suspend fun fetch(
@@ -64,12 +65,16 @@ class CaptionTokens(
         onUnopened: (IOException) -> Unit = {},
         onBusy: () -> Unit = {},
         fallback: Boolean = false,
+        refusedBy: String? = null,
+        onFull: () -> Unit = onBusy,
         onClientGone: suspend () -> Unit
     ): Outcome {
         var clientId = open.clientId
         var sessionId = existingSession
         var needsSession = serverIsV1_1
         var retried = false
+        // Named once: each naming keeps the device away from that engine for a minute.
+        var full = refusedBy
         fun refused(why: Why, e: IOException, lowestPlan: String? = null): Outcome {
             if (sessionId == null) onUnopened(e)
             return Outcome.Refused(why, sessionId, lowestPlan).also { it.againMs = againMs(e) }
@@ -83,7 +88,7 @@ class CaptionTokens(
                 if (!stillWanted()) return Outcome.Abandoned(sessionId)
                 // Noted before the token is asked for: whether a Call Assistant session's names may be in it (V23-32).
                 val names = terms?.listen(sessionId)
-                val token = api.sttToken("live_captions", channels, clientId, sessionId, language(), fallback = fallback)
+                val token = api.sttToken("live_captions", channels, clientId, sessionId, language(), fallback = fallback, refused = full)
                 return Outcome.Token(token, sessionId, names)
             } catch (e: ApiException) {
                 when {
@@ -95,9 +100,11 @@ class CaptionTokens(
 
                     // The server's queue of new live sessions: nothing was started, so wait as it says and ask again, for
                     // as long as the recording runs (CA-A9: never a failure).
-                    e.code == "streaming_busy" -> {
+                    // No engine with room is waited out the same way, and said in its own words.
+                    e.code == "streaming_busy" || e.code == SttCapacity.ENGINES_FULL -> {
+                        full = null
                         if (!stillWanted()) return Outcome.Abandoned(sessionId)
-                        onBusy()
+                        if (e.code == SttCapacity.ENGINES_FULL) onFull() else onBusy()
                         wait(SttCapacity.queueWaitMs(e) + spread())
                     }
 
@@ -163,6 +170,7 @@ class CaptionTokens(
             SttCapacity.Shown.Starting -> R.string.v2_cap_notice_starting
             SttCapacity.Shown.Connecting -> R.string.v2_cap_notice_connecting
             SttCapacity.Shown.Reconnecting -> R.string.v2_cap_notice_reconnecting
+            SttCapacity.Shown.NoRoom -> R.string.v2_cap_notice_no_room
             SttCapacity.Shown.Unavailable -> R.string.v2_cap_notice_unavailable
         }
     }
