@@ -23,6 +23,8 @@ export const MODEL = 'claude-messages';
 export const EVERY_LINE = 'gpt-6-luna';
 /** How the question about any finished line begins, to tell it from the others that go to the same company (services/madad-translate). */
 const ASKS_EVERY_LINE = 'Translate one line of a live business phone call';
+/** The models that the server names for every line, the first one first. */
+export const translatorsOf = ({ by }) => by.split(',');
 /** Whether a pretend company was asked for a finished line. */
 export const isEveryLine = ({ method, body }) => method === 'POST' && body.includes(ASKS_EVERY_LINE);
 /** The engines that hear a line again, when the call names none: the one we have a key for. */
@@ -42,7 +44,8 @@ export const CALLS = ['ten-lines', 'changes', 'wrong-price', 'agreed', 'will-see
 /**
  * The call, each line with its number, its loudness and its place. A call with `rounds` says its lines so many times, one
  * round after the other: they sound the same each time, and their place tells them apart. With `every_line` a model
- * translates every finished line, and that is what it writes of one; `by` is its name, and a line waits `within_ms` for it.
+ * translates every finished line, and that is what it writes of one; `by` is its name, or two names with a comma, and a line waits
+ * `within_ms` for it.
  */
 export function readCall(name, { rounds, grant_s, ends_ms, every_line, by = EVERY_LINE, within_ms } = {}) {
   const call = JSON.parse(readFileSync(new URL(`${name}.json`, HERE), 'utf8'));
@@ -129,8 +132,10 @@ export function answersOf(call) {
     return Array.from({ length: most - least + 1 }, (_, i) => [...own, { text: other ?? text }].map((row) => ({ ...row, clip: least + i }))).flat();
   });
   // Said of nobody else's question: a doubtful line has no speaker in it.
-  const engine = call.by === EVERY_LINE ? EVERY_LINE : MODEL;
-  const every = call.every_line ? tones.filter((line) => line.translated).map((line) => ({ engine, asks: `</speaker>\n<line>\n${line.text}\n</line>`, writes: call.every_line(line) })) : [];
+  const every = call.every_line ? translatorsOf(call).flatMap((model) => tones.filter((line) => line.translated).map((line) => ({
+    ...(model === EVERY_LINE ? { engine: EVERY_LINE, asks: `</speaker>\n<line>\n${line.text}\n</line>` } : { engine: MODEL, asks: `</to>\n<line>\n${line.text}\n</line>` }),
+    writes: call.every_line(line, model),
+  }))) : [];
   return [...live, ...again, ...every, ...looksOf(call)];
 }
 

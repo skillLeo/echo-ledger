@@ -177,6 +177,10 @@ export const keepsHeard = (folder, stands) => {
   return invented ? (one) => appendFileSync(join(folder, 'ear2.jsonl'), `${JSON.stringify(one)}\n`) : undefined;
 };
 
+/** So long a line waits for the models that somebody named for a run with real companies, and the money of the owner's own trial. */
+const REAL_WITHIN_MS = 2_500;
+const TRIAL_MONEY = { MADAD_TRANSLATES_CENTS: '400', MADAD_CALL_CENTS: '600' };
+
 export class Machine {
   #programs = new Map();
   #cables = [];
@@ -242,10 +246,12 @@ export class Machine {
 
   async start() {
     const { call } = this;
-    // Let through, OpenAI translates every line. In a practice it writes what the call says of it, or else the live engine's own text.
-    if (this.real?.keys.openai) {
+    // Let through, OpenAI translates every line, or the models that somebody named. In a practice they write what the call says of it, or
+    // else the live engine's own text.
+    if (this.real?.translates || this.real?.keys.openai) {
       call.every_line ??= ({ by_openai, translated }) => by_openai ?? translated;
-      call.by = EVERY_LINE;
+      call.by = this.real.translates ?? EVERY_LINE;
+      if (this.real.translates) call.within_ms = REAL_WITHIN_MS;
     }
     // Voices have no answer that is known before: what a pretend company is asked about them, it does not know.
     const answers = call.tapes ? [] : answersOf(call);
@@ -307,7 +313,7 @@ export class Machine {
       // The readers of finished calls and papers ask by the company's own SDK, past start.php: they go the same way out, and nowhere else.
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${ports.companies}`, ...NOBODY_ELSE,
       LOG_CHANNEL: 'single', LOG_LEVEL: 'debug', DB_CONNECTION: 'sqlite', DB_DATABASE: database, CACHE_STORE: 'file', SESSION_DRIVER: 'array',
-      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.every_line && { MADAD_TRANSLATES: call.by, ...(call.within_ms && { MADAD_TRANSLATES_MS: String(call.within_ms) }) }), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
+      QUEUE_CONNECTION: 'database', MAIL_MAILER: 'log', MADAD_OPEN: 'true', ...(call.grant_s && { MADAD_GRANT_S: String(call.grant_s) }), ...(call.all_of_me && { MADAD_ALL_OF_ME: '1' }), ...(call.every_line && { MADAD_TRANSLATES: call.by, ...(call.within_ms && { MADAD_TRANSLATES_MS: String(call.within_ms) }) }), ...(this.real?.translates && TRIAL_MONEY), ...(this.real && { MADAD_REAL: Object.keys(this.real.keys).join() }),
       // Only a server that calls itself local gives the app a relay on this machine (CallTicket). It logs what the live one does.
       ...(this.stands && { MADAD_STANDS: '1', APP_ENV: 'local', LOG_LEVEL: 'warning', MAIL_MAILER: 'array' }),
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.

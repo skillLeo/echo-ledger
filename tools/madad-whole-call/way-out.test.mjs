@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer, request as askPlain } from 'node:http';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { PretendEngines } from '../madad-pretend-engines/server.mjs';
-import { COMPANIES, mostUsdOf, WayOut } from './way-out.mjs';
+import { COMPANIES, companiesOf, mostUsdOf, translatesOf, WayOut } from './way-out.mjs';
 
 const KEYS = { soniox: 'test-soniox-behind-the-way-out', assemblyai: 'test-assemblyai-behind-the-way-out' };
 const MADE_UP = 'pretend-key-of-the-run';
@@ -278,6 +278,21 @@ test('OpenAI is let through for the one model that translates every line, and fo
   assert.equal(asked.length, 2);
 });
 
+test('one or two models may translate every line, of the companies that are let through, and their questions are told from the others', async () => {
+  const all = companiesOf('soniox,assemblyai,groq,anthropic,openai');
+  for (const right of ['claude-sonnet-5-6', 'gpt-6-luna', 'claude-sonnet-5-6,gpt-6-luna']) assert.equal(translatesOf(right, all), right);
+  for (const wrong of ['', 'claude-sonnet-5-6,', 'gpt-6-lunar', 'gpt-6-luna,gpt-6-luna', 'claude-sonnet-5-6,gpt-6-luna,claude-opus-5-5']) assert.throws(() => translatesOf(wrong, all), /--translates/, wrong);
+  assert.throws(() => translatesOf('gpt-6-luna', companiesOf('soniox,groq,anthropic')), /and not gpt-6-luna/);
+
+  await open({ keys: MODEL_KEYS, ask: await company((response) => response.writeHead(200, { 'content-type': 'application/json' }).end('{"content":[],"usage":{"input_tokens":10,"output_tokens":5}}')) });
+  const asks = (system) => send('POST', '/v1/messages', { body: JSON.stringify({ model: 'claude-sonnet-5-6', max_tokens: 700, system, messages: [] }), key: MADE_UP, headers: { 'content-type': 'application/json' } });
+  assert.equal((await send('GET', '/v1/models/claude-sonnet-5-6', { key: MADE_UP })).status, 200);
+  assert.equal(way.usd(), 0);
+  await asks('Translate one line of a live business phone call from Urdu to English.');
+  await asks('Look at this line.');
+  assert.deepEqual(way.asked.map(({ route, every_line }) => [route, every_line]), [['GET /v1/models/claude-sonnet-5-6', undefined], ['POST /v1/messages', true], ['POST /v1/messages', undefined]]);
+});
+
 test('the money stops the model before it is asked, and a no of the company costs nothing', async () => {
   await open({ keys: MODEL_KEYS, most_usd: 0.01, ask: await company((response) => response.writeHead(529, { 'content-type': 'application/json', 'retry-after': '2' }).end('{"type":"error"}')) });
   // A thousand tokens of the largest model may cost two cents.
@@ -423,7 +438,7 @@ test('nobody can name another host', async () => {
   answer.resume();
   assert.deepEqual([asked.length, far.requests().length], [0, 0]);
   const hosts = Object.values(COMPANIES).flatMap(({ routes }) => Object.values(routes).map(({ host }) => host));
-  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.groq.com', 'api.openai.com', 'api.openai.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
+  assert.deepEqual(hosts.sort(), ['api.anthropic.com', 'api.anthropic.com', 'api.groq.com', 'api.openai.com', 'api.openai.com', 'api.soniox.com', 'stt-rt.soniox.com', 'sync.eu.assemblyai.com']);
 });
 
 test('a redirect is followed by nobody', async () => {

@@ -3,7 +3,8 @@
 //!
 //! There are two questions, each measured on the same 800 lines (28 December 2026): the short one (data/every_line_question.json) for a
 //! model of OpenAI, and the long one (data/every_line_question_long.json) for one of Anthropic. That one also has good examples behind
-//! it, the same for every line, so the company may keep it for the next line. Nobody who speaks Arabic or Urdu has read them yet.
+//! it, the same for every line, so the company may keep it for the next line, and it ends with a word against long thinking: with that
+//! 92 of 100 lines were there within 2.5 s and not 77, with as many mistakes. Nobody who speaks Arabic or Urdu has read them yet.
 
 use std::sync::LazyLock;
 
@@ -37,6 +38,8 @@ pub struct Question {
     to_whom: bool,
     /// What stands in front of the examples, and they.
     examples: Option<(String, Vec<Example>)>,
+    /// What stands behind all of it.
+    last: Option<String>,
 }
 
 /// One sentence in three languages. A line in Arabic is spoken, its translation into Arabic is written.
@@ -92,7 +95,7 @@ impl Question {
         ours!("../data/every_line_question_long.json")
     }
 
-    /// `{"text", "into": {"ar": …}}`, and `"text_into_english"`, `"to_whom"` and `"examples"` when it has them. `None`: a part is
+    /// `{"text", "into": {"ar": …}}`, and `"text_into_english"`, `"to_whom"`, `"examples"` and `"last"` when it has them. `None`: a part is
     /// missing, or it is far too long.
     pub fn read(question: &Value) -> Option<Self> {
         let whole = |text: &Value| {
@@ -110,10 +113,14 @@ impl Question {
             Value::Null => None,
             examples => Some((examples["about"].as_str()?.to_string(), examples["rows"].as_array()?.iter().map(Example::read).collect::<Option<Vec<_>>>()?)),
         };
-        let words = [Some(&text), into_english.as_ref()].into_iter().flatten().chain(into.iter().map(|(_, words)| words));
+        let last = match &question["last"] {
+            Value::Null => None,
+            last => Some(last.as_str().filter(|words| !words.trim().is_empty())?.to_string()),
+        };
+        let words = [Some(&text), into_english.as_ref(), last.as_ref()].into_iter().flatten().chain(into.iter().map(|(_, words)| words));
         let in_rows = examples.iter().flat_map(|(about, rows)| std::iter::once(about).chain(rows.iter().flat_map(|row| [&row.en, &row.ar_said, &row.ar, &row.ur])));
         let letters = words.chain(in_rows).map(|words| words.chars().count()).sum::<usize>();
-        (!into.is_empty() && letters <= MOST_LETTERS).then(|| Question { text, into_english, into, to_whom: question["to_whom"] == true, examples })
+        (!into.is_empty() && letters <= MOST_LETTERS).then(|| Question { text, into_english, into, to_whom: question["to_whom"] == true, examples, last })
     }
 
     /// Whether [`text`] has to say who is spoken to.
@@ -131,7 +138,8 @@ impl Question {
             let rows: Vec<String> = rows.iter().map(|example| example.row(from, to)).collect::<Option<_>>()?;
             Some(format!("\n\n{about}\n{}", rows.join("\n")))
         });
-        told + &examples.unwrap_or_default()
+        let last = self.last.as_ref().map(|last| format!("\n\n{last}"));
+        told + &examples.unwrap_or_default() + &last.unwrap_or_default()
     }
 }
 

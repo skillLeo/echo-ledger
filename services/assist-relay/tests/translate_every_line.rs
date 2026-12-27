@@ -28,6 +28,7 @@ use madad_core::names::NameIn;
 use madad_record::output::Translate;
 use madad_sound::Side;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::io::DuplexStream;
 use tokio::time::{Instant, sleep, timeout};
 
@@ -405,6 +406,30 @@ async fn the_fixed_part_of_the_question_is_the_same_for_every_line() {
     assert_eq!(asked[0]["system"], asked[1]["system"]);
     assert_ne!(asked[0]["messages"], asked[1]["messages"]);
     assert!(!asked[2].to_string().contains("cache_control"), "{}", asked[2]);
+}
+
+/// The fixed part of the long question, in each direction, letter for letter as it was measured (28 December 2026). A changed letter is
+/// another question, and then nobody knows how good and how fast it is.
+#[tokio::test]
+async fn the_long_question_is_the_measured_one_in_every_direction() {
+    let measured = [
+        ("ar", "en", "171952985d46401351fa56ce46a31a0a6c8aa0b229477a18f09751fc295fc065"),
+        ("en", "ar", "78a1204324211944d249e075ca72bcc4f6bb3c6b92d19050a12f823b627e5fe1"),
+        ("en", "ur", "6293bc62629936861566ca4cfde96006f8af32ab7c67e9e150e0288008a21270"),
+        ("ur", "en", "ce8334e0a6b403cdc07d88c8ca7111fca3ab4b4006920841be5714b0a3db7234"),
+        ("ar", "ur", "ef69d760a01264536ea9a37b63675471f48b6e2ca1ffdef25a4c8b3842176079"),
+        ("ur", "ar", "c9e715c7c63e14f13221664f9b0d99610a6342267d0415252c528c2a4b7d01ae"),
+    ];
+    let companies = Companies::start().await;
+    let mut call = Call::new(&companies);
+    call.switch(|rows| rows["asks"]["every_line"]["models"] = json!([DOUBTFUL]));
+    for (n, (from, to, sha)) in (1..).zip(measured) {
+        call.ask(Translate { from: Some(from.to_owned()), to: to.to_owned(), ..every(n, LINE) });
+        call.next().await;
+        let told = companies.inside.doubtful.lock().unwrap().last().unwrap()["system"][0]["text"].as_str().unwrap().to_owned();
+        let seen: String = Sha256::digest(told.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(seen, sha, "{from}-{to}");
+    }
 }
 
 /// The server may give another text for the question. One that is no question is not asked, and nobody asks ours in its place.

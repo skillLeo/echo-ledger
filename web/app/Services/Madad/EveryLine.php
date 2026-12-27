@@ -58,7 +58,7 @@ final class EveryLine
      * null: no file is named, so the relay's own one is asked. false: the file is none, and then no model is asked: nobody shall believe
      * that he tries another question than he does.
      *
-     * @return array{text: string, into: array<string, string>, text_into_english?: string, to_whom?: bool, examples?: array{about: string, rows: list<array<string, string>>}}|false|null
+     * @return array{text: string, into: array<string, string>, text_into_english?: string, to_whom?: bool, last?: string, examples?: array{about: string, rows: list<array<string, string>>}}|false|null
      */
     public static function question(): array|false|null
     {
@@ -76,6 +76,7 @@ final class EveryLine
             'into' => static fn (mixed $into): bool => is_array($into) && $into !== [] && array_filter($into, $is_text) === $into,
             'text_into_english' => $is_whole,
             'to_whom' => is_bool(...),
+            'last' => $is_text,
             'examples' => static fn (mixed $all): bool => is_array($all) && $is_text($all['about'] ?? null) && is_array($all['rows'] ?? null) && array_is_list($all['rows'])
                 && array_filter($all['rows'], $is_example) === $all['rows'],
         ];

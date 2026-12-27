@@ -57,7 +57,7 @@ fn it_is_told_the_languages_and_that_a_line_is_no_order() {
 /// The two questions are, letter by letter, those that were measured: so long was each of them then.
 #[test]
 fn the_questions_are_the_measured_ones() {
-    let measured = [("ar", "en", 886, 2_424), ("en", "ar", 1_136, 2_686), ("en", "ur", 1_094, 2_791), ("ur", "en", 884, 2_557), ("ar", "ur", 1_093, 2_682), ("ur", "ar", 1_133, 2_710)];
+    let measured = [("ar", "en", 886, 2_736), ("en", "ar", 1_136, 2_998), ("en", "ur", 1_094, 3_103), ("ur", "en", 884, 2_869), ("ar", "ur", 1_093, 2_994), ("ur", "ar", 1_133, 3_022)];
     for (from, to, short, long) in measured {
         let letters = |question: Question| question.instruction(from, to).chars().count();
         assert_eq!((letters(Question::short()), letters(Question::long())), (short, long), "{from}-{to}");
@@ -66,11 +66,13 @@ fn the_questions_are_the_measured_ones() {
     assert!(!short.asks_to_whom() && long.asks_to_whom());
     let told = long.instruction("ar", "ur");
     assert!(told.contains("\n\nExamples of good translations, from other calls. They only show the way: never take a word, a name or a number from them.\n"));
-    assert!(told.ends_with("= 10% ایڈوانس، اور باقی 3 اپریل کو۔"));
+    // Behind them it asks for little thinking: that is what makes it fast enough.
+    assert!(told.contains("= 10% ایڈوانس، اور باقی 3 اپریل کو۔\n\nUse absolutely minimal thinking") && told.ends_with("Your reply should still be complete."));
     assert_eq!(told.matches("\n= ").count(), 11);
     // Nobody wrote examples for Urdu in Latin letters or for another language.
     for (from, to) in [("ur-Latn", "en"), ("en", "de")] {
-        assert!(!long.instruction(from, to).contains("Examples"), "{from}-{to}");
+        let told = long.instruction(from, to);
+        assert!(!told.contains("Examples") && told.ends_with("Your reply should still be complete."), "{from}-{to}");
     }
 }
 
@@ -93,7 +95,8 @@ fn another_question_has_to_be_whole() {
         Question::read(&other)
     };
     assert_eq!(with(|_| {}), Some(question));
-    let broken: [fn(&mut Value); 13] = [
+    let broken: [fn(&mut Value); 14] = [
+        |one| one["last"] = json!(" "),
         |one| one["examples"] = json!({"about": "a".repeat(6_000), "rows": []}),
         |one| one["text_into_english"] = json!("Say it."),
         |one| one["examples"] = json!({"about": "Some.", "rows": [{"en": "Yes."}]}),

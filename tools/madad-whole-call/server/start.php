@@ -79,8 +79,8 @@ return (static function (): Application {
             }
             config(['madad.MA-14a.engines' => $engines, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff(config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
         }
-        // The model that translates every finished line (MADAD_TRANSLATES): as if our privacy page named OpenAI, only in this copy.
-        if (EveryLine::model() !== null) {
+        // The models that translate every finished line (MADAD_TRANSLATES): as if our privacy page named OpenAI, only in this copy.
+        if (EveryLine::models() !== []) {
             $rows = array_map(static fn (array $row): array => ['privacy_page' => true] + $row, (array) config('madad.MX-59.models'));
             config(['madad.MX-59.models' => $rows, 'madad.MA-04d.engines_not_allowed' => array_values(array_diff((array) config('madad.MA-04d.engines_not_allowed'), ['openai']))]);
         }

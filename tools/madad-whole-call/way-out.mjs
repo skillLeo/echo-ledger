@@ -9,6 +9,7 @@ import { createServer, request as askPlain } from 'node:http';
 import { Agent, request as askSafely } from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
+import { isEveryLine } from './call.mjs';
 import { MOST_OF_A_PLAY, notEnough, stillGood } from './groq-day.mjs';
 
 const HOUR_MS = 3_600_000;
@@ -41,12 +42,13 @@ export const COMPANIES = {
     least_ms: 10_000,
   },
   anthropic: {
-    routes: { 'POST /v1/messages': { host: 'api.anthropic.com', by_token: true } },
+    routes: { 'POST /v1/messages': { host: 'api.anthropic.com', by_token: true }, 'GET /v1/models/claude-sonnet-5-6': { host: 'api.anthropic.com' } },
     header: 'x-api-key',
     key: (key) => key,
+    usd_an_hour: 0,
     models: { 'claude-haiku-5-5': { in: 0.1, out: 0.5, long: 5 }, 'claude-sonnet-5-5': { in: 2, out: 10 }, 'claude-sonnet-5-6': { in: 2, out: 10 }, 'claude-opus-5-5': { in: 4, out: 20 } },
   },
-  // Only for the model that translates every line. The question about the model itself is free: it opens the connection.
+  // Only for the model that translates every line. A question about a model itself is free: it opens the connection.
   openai: {
     routes: { 'POST /v1/responses': { host: 'api.openai.com', by_token: true }, 'GET /v1/models/gpt-6-luna': { host: 'api.openai.com' } },
     key: (key) => `Bearer ${key}`,
@@ -79,6 +81,14 @@ export function companiesOf(real) {
   const ears = [...SECOND_EARS, SECOND_EARS.join()];
   if (!ears.some((again) => [`soniox,${again}`, `soniox,${again},anthropic`, `soniox,${again},anthropic,openai`].includes(real))) throw new Error(`--real is ${ears.map((one) => `soniox,${one}`).join(' or ')}, and behind it ",anthropic" for the real checking model, and then ",openai" for the model that translates every line: one ear is not a whole call, and nobody else is let through`);
   return real.split(',');
+}
+
+/** The models that shall translate every line in a run with real companies: known ones, two at the most, of companies that are let through. */
+export function translatesOf(names, companies) {
+  const models = names.split(',');
+  const strange = models.filter((model) => !companies.some((name) => Object.hasOwn(COMPANIES[name].models ?? {}, model)));
+  if (strange.length || models.length > 2 || new Set(models).size !== models.length) throw new Error(`--translates is one or two of the models of the companies that --real names${strange.length ? `, and not ${strange.join(', ')}` : ''}`);
+  return names;
 }
 
 /** The dollars of an answer, by what it says it used. */
@@ -295,7 +305,7 @@ export class WayOut {
     if (this.#usdOf(this.asked.filter(({ model }) => model)) + most > this.most_usd * FOR_MODELS) return this.#refuse(answer, 402, 'what the models may cost in this run is used up');
 
     const { row, ended } = this.#note(place);
-    Object.assign(row, { model: asks.model, usd: most });
+    Object.assign(row, { model: asks.model, usd: most, ...(isEveryLine({ method: request.method, body }) && { every_line: true }) });
     const headers = { ...this.#headersFor(place, request.headers, this.keys[place.company]), 'content-length': body.length };
     delete headers['accept-encoding']; // what it used is read out of the answer
     const out = this.ask({ agent: this.#agent, rejectUnauthorized: true, host: place.host, port: 443, method: request.method, path: request.url, headers });

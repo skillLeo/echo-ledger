@@ -717,8 +717,11 @@ fn result(said: Said) -> Read {
                 if let Some(by @ Value::String(_)) = data.remove("by") {
                     translated["by"] = by;
                 }
-                if data.remove("every_line") == Some(Value::Bool(true)) {
-                    translated["every_line"] = true.into();
+                // Of every line: from the second model, and whether the other one may still answer.
+                for name in ["every_line", "stands_in", "more"] {
+                    if data.remove(name) == Some(Value::Bool(true)) {
+                        translated[name] = true.into();
+                    }
                 }
                 Read::Result(input("translation", translated))
             }

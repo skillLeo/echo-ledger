@@ -311,6 +311,23 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
         }
         assert_eq!(said, whole, "{by}");
     }
+    // And of the translation of every line: which of two models it is, and whether the other one is still at work.
+    for (name, value, goes_along) in [
+        ("every_line", json!(true), true),
+        ("stands_in", json!(true), true),
+        ("more", json!(true), true),
+        ("stands_in", json!("yes"), false),
+        ("more", Value::Null, false),
+        ("words", json!(true), false),
+    ] {
+        let mut data = json!({"text": "إنها 15.", "again": true});
+        data[name] = value.clone();
+        let mut whole = input(Some(true));
+        if goes_along {
+            whole[0]["data"][name] = value;
+        }
+        assert_eq!(heard(translated(data)), whole, "{name}");
+    }
     let mut others = translated(json!({"text": "إنها 15.", "again": false}));
     others["call"] = json!("c_2");
     for message in [others, translated(json!({})), translated(json!({"text": 15})), translated(json!("إنها 15."))] {
@@ -341,7 +358,7 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     way.heard(&format!(r#"{{"type":"result","call":"c_1","line_id":"them-2","text":"{}","of":"ear2","data":{{}}}}"#, "x".repeat(70_000)));
     assert_eq!(way.told(), [] as [Value; 0]);
     let counts = way.counts();
-    assert_eq!((counts.results, counts.unread), (9, 12), "{counts:?}");
+    assert_eq!((counts.results, counts.unread), (15, 12), "{counts:?}");
     // Each by its own name: a line that nobody heard again is something else than a translation that no model gave.
     assert_eq!((counts.unheard, counts.untranslated, counts.undone), (6, 1, 1), "{counts:?}");
 }
