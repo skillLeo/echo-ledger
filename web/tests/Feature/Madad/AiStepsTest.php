@@ -86,7 +86,7 @@ it('tells the relay each kind that is on, with its models and its limits, and ne
     $given = ($this->given)();
 
     expect(array_keys($given))->toEqualCanonicalizing(array_values(array_diff(array_keys(config('madad.MM-14b.asks')), AiSteps::OURS)))
-        ->and($given['translation'])->toBe(['models' => ['claude-haiku-5-5', 'claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 10, 'most_cents' => 20])
+        ->and($given['translation'])->toBe(['models' => ['claude-sonnet-5-6'], 'timeout_ms' => 2000, 'most_asks' => 10, 'most_cents' => 20])
         ->and($given['sentence']['models'])->toBe(['claude-opus-5-5']);
 });
 
