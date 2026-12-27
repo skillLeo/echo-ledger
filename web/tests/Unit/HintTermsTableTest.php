@@ -60,7 +60,7 @@ it('leaves no price, share, time, date or number over ten of any sentence the re
         $sentences++;
         foreach (KeytermPolicy::forEngines([$row['text']]) as $sent) {
             foreach (['ar', 'ur', 'ur-Latn', 'en'] as $lang) {
-                $found = array_filter(KeyFacts::read($sent, $lang), fn (Fact $f): bool => ! $f->soft
+                $found = array_filter(KeyFacts::read($sent, $lang), fn (Fact $f): bool => ! $f->soft && ! ($f->kind === 'number' && $f->value === 'فیصد') // a percent whose number is lost: the word alone, no number in it
                     && (in_array($f->kind, ['amount', 'percent', 'duration', 'time', 'date', 'code'], true) || ($f->kind === 'number' && (! is_numeric($f->value) || $f->value > 10))));
                 foreach ($found as $fact) {
                     $left[] = "{$lang}: {$fact->kind} in '{$sent}'";

@@ -2140,7 +2140,7 @@
 {"w": "what is not free or not in the price never comes as included", "l": "ar", "t": ["me: التوصيل مجاني، مو كذا؟"], "c": [["L1", "التوصيل مجاني، مو كذا؟", "scope", ["التوصيل"], null, null]], "x": "-"},
 {"w": "free stays free beside a \"not\" that is meant for something else", "l": "ar", "t": ["me: التوصيل مجاني، مش كده؟", "them: أيوه"], "c": [["L1", "التوصيل مجاني، مش كده؟", "scope", ["التوصيل"], "L2", "أيوه"]], "x": "accepted scope included"},
 {"w": "what is not free or not in the price never comes as included", "l": "ar", "t": ["me: التوصيل مجاني، مش كده؟"], "c": [["L1", "التوصيل مجاني، مش كده؟", "scope", ["التوصيل"], null, null]], "x": "-"},
-{"w": "free stays free beside a \"not\" that is meant for something else", "l": "ar", "t": ["me: التوصيل مجاني، ولا لا؟", "them: نعم"], "c": [["L1", "التوصيل مجاني، ولا لا؟", "scope", ["التوصيل"], "L2", "نعم"]], "x": "accepted scope included"},
+{"w": "asked, because one Arabic word is \"or\" and \"and not\"", "l": "ar", "t": ["me: التوصيل مجاني، ولا لا؟", "them: نعم"], "c": [["L1", "التوصيل مجاني، ولا لا؟", "scope", ["التوصيل"], "L2", "نعم"]], "x": "-"},
 {"w": "what is not free or not in the price never comes as included", "l": "ar", "t": ["me: التوصيل مجاني، ولا لا؟"], "c": [["L1", "التوصيل مجاني، ولا لا؟", "scope", ["التوصيل"], null, null]], "x": "-"},
 {"w": "free stays free beside a \"not\" that is meant for something else", "l": "ur", "t": ["me: ڈلیوری مفت ہے، نہیں؟", "them: جی ہاں"], "c": [["L1", "ڈلیوری مفت ہے، نہیں؟", "scope", ["ڈلیوری"], "L2", "جی ہاں"]], "x": "accepted scope included"},
 {"w": "what is not free or not in the price never comes as included", "l": "ur", "t": ["me: ڈلیوری مفت ہے، نہیں؟"], "c": [["L1", "ڈلیوری مفت ہے، نہیں؟", "scope", ["ڈلیوری"], null, null]], "x": "-"},
