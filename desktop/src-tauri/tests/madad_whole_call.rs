@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use desktop_lib::assist::client::RelayGrant;
 use desktop_lib::audio::recorder::{CheckSink, Recorder, RecordingOutput};
-use desktop_lib::audio::sleep::Reading;
+use desktop_lib::audio::sleep::{Reading, SleepClock};
 use desktop_lib::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use desktop_lib::audio::{RecorderLink, quiet_marker, recorder_loop};
 use desktop_lib::hearing::app::{ticket, Choice};
@@ -204,7 +204,7 @@ async fn a_whole_call() {
     let (recorded, sound) = tokio::task::spawn_blocking(move || {
         let (device, packets) = blocking::channel();
         *here.line.lock().unwrap() = Some(device.clone());
-        let recorder = Recorder::create(&dir, false).unwrap();
+        let recorder = Recorder::create(&dir, false).unwrap().with_sleep_clock(Box::new(ItsClock(playing.clone())));
         let writing = std::thread::spawn(move || recorder_loop(recorder, packets, &recorder_link).unwrap());
         sound.play(&device, |at_ms| {
             playing.clock();
@@ -747,6 +747,16 @@ impl TheApp {
             with: None,
             keeps_nothing: false,
         })
+    }
+}
+
+/// The recorder's clock. The computer only seems to sleep (see [`TheApp::clock`]): by its own clock it was awake, and the recorder
+/// would give the captions a minute of silence that never was, when it looks before the next packet comes.
+struct ItsClock(Arc<TheApp>);
+
+impl SleepClock for ItsClock {
+    fn read(&self) -> Reading {
+        self.0.clock()
     }
 }
 

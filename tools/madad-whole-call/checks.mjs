@@ -253,6 +253,23 @@ export function waitOf({ asked, clips, lines, tries, held, sound_ms }) {
 }
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
+/**
+ * The clips that are no part of a line that a break cut. Of such a line the piece that stood there is asked for, and what is said behind it,
+ * which is something new for the relay: each of the two once, and with its own length. (A long call says its lines again and again: a clip is
+ * known by how loud its line is, see `lineOf`.)
+ */
+export function withoutPieces(clips, pieces, lines) {
+  const open = pieces.flatMap(({ start_ms, ms }) => {
+    const line = lines.find((one) => one.start_ms <= start_ms && start_ms < one.end_ms);
+    return line ? [{ line, ms }, { line, ms: line.end_ms - start_ms - ms }].filter((piece) => piece.ms > 0) : [];
+  });
+  return clips.filter((clip) => {
+    const at = open.findIndex(({ line, ms }) => line.loudness === clip.line?.loudness && ms <= clip.ms && clip.ms <= ms + MOST_AROUND_MS);
+    if (at >= 0) open.splice(at, 1);
+    return at < 0;
+  });
+}
+
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
   const { ends_as = {}, mutes = [], stays = [], happens = [], starts = call.starts ?? 1, asked, asleep } = fault;
   const linesOf = (which = []) => (typeof which === 'function' ? which(call) : which);
@@ -363,12 +380,8 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
   const least = (line) => may_be_late.includes(line.n) || cut.includes(line.n) ? 0 : line.ms;
   const most = (line) => line.ms + (line.again || line.ends ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
-  const pieces = times.pieces.map((piece) => ({ ...piece, line: call.lines.find((line) => line.start_ms <= piece.start_ms && piece.start_ms < line.end_ms) }));
-  const isPiece = (clip) => {
-    const at = pieces.findIndex(({ line, ms }) => line?.loudness === clip.line?.loudness && ms <= clip.ms && clip.ms <= ms + MOST_AROUND_MS);
-    return at >= 0 && pieces.splice(at, 1).length === 1;
-  };
-  const strange = clips.filter((clip) => !clip.line || clip.ms < least(clip.line) || clip.ms > most(clip.line)).filter((clip) => !isPiece(clip)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
+  const odd = clips.filter(({ line, ms }) => !line || ms < least(line) || ms > most(line));
+  const strange = withoutPieces(odd, times.pieces, call.lines).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
   const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-'));
   const tries = sumOf(server.madad_numbers, 'tries') - sumOf(byModel, 'tries');
   const busy = requests.filter(({ engine, status }) => call.ears.includes(engine) && status === 429).length;
