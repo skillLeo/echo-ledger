@@ -3,8 +3,9 @@
 //   TapLook <orders file> <seconds> <kind>     one line of JSON four times a second, and one for each order
 //   TapLook --stop <ms> <process,process,…>    those programs stand still for so long: {"stopped": ms}
 // kind: "app" as the app does it; "heals" the same, and it makes a new tap and device by itself a tenth of a second after the last
-// jump of 30 ms or more in the blocks' own clock, at most once in 2 s; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
-// Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device.
+// jump of 30 ms or more in the blocks' own clock, at most once in 2 s; "beside" as "heals", and the new ones run before the old ones go; "nodrift" the tap without drift compensation; "noauto" the device does not wait for a sound.
+// Orders, one a line: "io" the same device is stopped and started; "device" a new device on the same tap; "all" a new tap and device;
+// "beside" the same, but the old ones are closed only when the first block of the new ones has come.
 import AudioToolbox
 import CoreAudio
 import Foundation
@@ -51,13 +52,15 @@ struct Look {
 }
 let queue = DispatchQueue(label: "com.echoledger.audio.io")
 var look = Look(), lastSample = -1.0, lastFrames = 0, lastAt = 0.0, jumpedAt = 0.0, healedAt = 0.0
+/// Whose blocks are counted. A device that starts beside another one takes over with its first block.
+var counted = 0, waiting = 0, tookOver = 0.0
 let quiet: Float = 1.0 / 65_536
 
 final class Capture {
     var tap = AudioObjectID(0), device = AudioObjectID(0), io: AudioDeviceIOProcID?
-    let kind: String
+    let kind: String, number: Int
     var tapUid = ""
-    init(_ kind: String) { self.kind = kind }
+    init(_ kind: String, _ number: Int) { self.kind = kind; self.number = number }
 
     func check(_ status: OSStatus, _ what: String) { if status != 0 { say(["error": "\(what): \(status)"]); exit(1) } }
     func makeTap() {
@@ -84,9 +87,12 @@ final class Capture {
         say(["opened": kind, "devices": parts.count, "rate": read(device, kAudioDevicePropertyNominalSampleRate, 0.0), "tapRate": form.mSampleRate, "tapSides": Int(form.mChannelsPerFrame),
              "block": Int(read(device, kAudioDevicePropertyBufferFrameSize, UInt32(0))), "oursLeftOut": ourselves() != nil])
     }
-    func start() {
-        queue.sync { lastSample = -1 }
+    func start(beside: Bool = false) {
+        queue.sync { if beside { waiting = number } else { counted = number; lastSample = -1 } }
+        let mine = number
         check(AudioDeviceCreateIOProcIDWithBlock(&io, device, queue) { _, input, time, _, _ in
+            if mine == waiting { (counted, waiting, lastSample, tookOver) = (mine, 0, -1, clock()) }
+            guard mine == counted else { return }
             let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
             guard let last = list.last, let first = list.first else { return }
             // The frames of a block that are silent on every side of it, and the first and last one with sound.
@@ -132,7 +138,19 @@ final class Capture {
 }
 
 guard words.count > 3, let seconds = Double(words[2]) else { say(["error": "what for?"]); exit(2) }
-let capture = Capture(words[3])
+var capture = Capture(words[3], 1)
+/// A new tap and device beside the running ones. They have two seconds for their first block, else all stays as it was.
+func beside() {
+    let from = clock()
+    let new = Capture(words[3], capture.number + 1)
+    new.makeTap(); new.makeDevice(); new.start(beside: true)
+    while queue.sync(execute: { waiting }) != 0, clock() < from + 2000 { usleep(1000) }
+    let came = queue.sync { () -> Bool in let came = waiting == 0; waiting = 0; return came }
+    let old = came ? capture : new
+    old.stop(); old.dropDevice(); old.dropTap()
+    if came { capture = new }
+    say(["done": "beside", "ms": (clock() - from).rounded(), "came": came])
+}
 capture.makeTap(); capture.makeDevice(); capture.start()
 say(["ready": Int(getpid())])
 let begun = clock()
@@ -140,10 +158,10 @@ var (done, next) = (0, begun + 250)
 while clock() < begun + seconds * 1000 {
     usleep(10_000)
     let orders = ((try? String(contentsOfFile: words[1], encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
-    while done < orders.count { if orders[done] == "end" { capture.stop(); capture.dropDevice(); capture.dropTap(); exit(0) }; capture.obey(orders[done]); done += 1 }
-    if words[3] == "heals" {
+    while done < orders.count { if orders[done] == "end" { capture.stop(); capture.dropDevice(); capture.dropTap(); exit(0) }; if orders[done] == "beside" { beside() } else { capture.obey(orders[done]) }; done += 1 }
+    if words[3] == "heals" || words[3] == "beside" {
         let jumped = queue.sync { jumpedAt }
-        if jumped > 0, clock() >= jumped + 100, clock() >= healedAt + 2000 { queue.sync { jumpedAt = 0 }; capture.obey("all"); healedAt = clock() }
+        if jumped > 0, clock() >= jumped + 100, clock() >= healedAt + 2000 { queue.sync { jumpedAt = 0 }; if words[3] == "beside" { beside() } else { capture.obey("all") }; healedAt = clock() }
     }
     if clock() >= next {
         next = clock() + 250
