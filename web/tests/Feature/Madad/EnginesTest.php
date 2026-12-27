@@ -257,7 +257,7 @@ describe('the real rows', function (): void {
     });
 
     // Opening one is a decision: its points are done, its line in to_do is gone, and then its name goes in here.
-    it('are all shut today but the models of Anthropic, even with every switch on, every key there and every opt-out confirmed', function (): void {
+    it('are all shut today but AssemblyAI and the models of Anthropic, even with every switch on, every key there and every opt-out confirmed', function (): void {
         foreach (array_keys(EngineKeys::COMPANIES) as $company) {
             app(EngineKeys::class)->saveKey($company, "pretend-key-of-{$company}-for-calls", null);
             EngineKeys::places($company) === [] || app(EngineKeys::class)->savePlace($company, EngineKeys::places($company)[0], null);
@@ -267,9 +267,9 @@ describe('the real rows', function (): void {
             switchEngine($id, true);
         }
 
-        expect(array_keys($this->engines->open()))->toEqualCanonicalizing(MODEL_IDS)
-            // So a call gets its checks and its sentences, and nobody hears a line of it again.
-            ->and(app(CallRights::class)->withEngine(CallRights::ALL))->toBe(['checks', 'sentences', 'web', 'agreed', 'translate']);
+        expect(array_keys($this->engines->open()))->toEqualCanonicalizing(['assemblyai-sync', ...MODEL_IDS])
+            // So a call gets its checks and its sentences, and AssemblyAI alone hears a line of it again.
+            ->and(app(CallRights::class)->withEngine(CallRights::ALL))->toBe(['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate']);
     });
 
     it('of Anthropic are shut without a key of their own, and each one while its switch is off', function (): void {
@@ -310,15 +310,16 @@ describe('the real rows', function (): void {
         app(EngineKeys::class)->saveKey('assemblyai', 'pretend-key-of-assemblyai-for-calls', null);
         switchEngine('assemblyai-sync', true);
         $this->engines->setTrainingOff('assemblyai', today()->toDateString(), 0);
-        [$closed, $toDo] = [config('madad.MA-04d.engines_not_allowed'), config('madad.MA-14a.to_do')];
-        $isDone = [array_values(array_diff($closed, ['assemblyai'])), array_diff_key($toDo, ['assemblyai' => true])];
+        $isDone = [config('madad.MA-04d.engines_not_allowed'), config('madad.MA-14a.to_do')];
+        [$closed, $toDo] = [[...$isDone[0], 'assemblyai'], [...$isDone[1], 'assemblyai' => ['Take a paid plan there.']]];
 
-        // As it is today, and with only one of the two done in the settings.
+        // As it was before the account was paid, and with only one of the two done in the settings.
         foreach ([[$closed, $toDo], [$isDone[0], $toDo], [$closed, $isDone[1]]] as [$list, $points]) {
             config(['madad.MA-04d.engines_not_allowed' => $list, 'madad.MA-14a.to_do' => $points]);
             expect($this->engines->missing('assemblyai-sync'))->toBe(['allowed'])->and($ears())->toBe([]);
         }
 
+        // As it is in the settings now.
         config(['madad.MA-04d.engines_not_allowed' => $isDone[0], 'madad.MA-14a.to_do' => $isDone[1]]);
         expect($this->engines->missing('assemblyai-sync'))->toBe([])->and($ears())->toBe(['ear2', 'again']);
 
@@ -326,13 +327,22 @@ describe('the real rows', function (): void {
         expect($this->engines->missing('assemblyai-sync'))->toBe(['opted_out'])->and($ears())->toBe([]);
     });
 
-    it('of AssemblyAI wait for its own sentence on our privacy page too', function (): void {
+    it('of AssemblyAI have nothing left to do, and our privacy page says what it keeps, and no longer sends the reader to its own rules', function (): void {
         $page = preg_replace('/\s+/', ' ', (string) $this->get('/privacy')->assertOk()->getContent());
-        $says = str_contains($page, '<li><strong>AssemblyAI</strong> keeps no live sound and no live text, and does not train its models on them.');
-        $waits = array_filter(Engines::toDo('assemblyai'), fn (string $point): bool => str_starts_with($point, 'Our privacy page has to say'));
 
-        // The sentence is true only from the day training is off. It comes in the release that takes this point out.
-        expect($waits)->toHaveCount($says ? 0 : 1);
+        // The sentence is true only from the day training is off: both go out in one release, and only after that day.
+        expect(Engines::toDo('assemblyai'))->toBe([])
+            ->and(config('madad.MA-04d.engines_not_allowed'))->not->toContain('assemblyai')
+            ->and($page)->toContain('<li><strong>AssemblyAI</strong> keeps no live sound and no live text, and does not train its models on them. We delete its copy of a recording as soon as the transcript is back.</li>')
+            ->not->toContain('data-retention-and-model-training')->not->toContain('model training policy');
+    });
+
+    it('of AssemblyAI stay shut after that release, until somebody confirms the day training was switched off', function (): void {
+        app(EngineKeys::class)->saveKey('assemblyai', 'pretend-key-of-assemblyai-for-calls', null);
+        switchEngine('assemblyai-sync', true);
+
+        expect($this->engines->missing('assemblyai-sync'))->toBe(['opted_out'])
+            ->and(app(CallRights::class)->withEngine(['ear2', 'again']))->toBe([]);
     });
 
     it('say for each closed company what is still to do', function (): void {
