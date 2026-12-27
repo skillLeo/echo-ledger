@@ -20044,6 +20044,253 @@
     ]
    ],
    "note": "a group of two digits at the end"
+  },
+  {
+   "id": "R1546",
+   "lang": "ar",
+   "text": "السعر 500 ريال، ولا أقبل أقل",
+   "facts": [
+    [
+     "amount",
+     500,
+     "riyal"
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "ولا is \"and not\" or \"or\": never clear"
+  },
+  {
+   "id": "R1547",
+   "lang": "ar",
+   "text": "كود الباب 03791 ولا تعطيه أحد",
+   "facts": [
+    [
+     "code",
+     "03791",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same without a comma"
+  },
+  {
+   "id": "R1548",
+   "lang": "ar",
+   "text": "الموعد بكرة، ولا راح أجي",
+   "facts": [
+    [
+     "day",
+     "tomorrow",
+     null
+    ],
+    [
+     "not",
+     "not",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    true
+   ],
+   "note": "the same before what will be"
+  },
+  {
+   "id": "R1549",
+   "lang": "ar",
+   "text": "تبي الأول ولا الثاني",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"the first or the second\""
+  },
+  {
+   "id": "R1550",
+   "lang": "ar",
+   "text": "نجيك اليوم ولا بكرة",
+   "facts": [
+    [
+     "day",
+     "today",
+     null
+    ],
+    [
+     "day",
+     "tomorrow",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "\"today or tomorrow\""
+  },
+  {
+   "id": "R1551",
+   "lang": "ar",
+   "text": "تدفع كاش ولا بطاقة؟",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"or\" in a question"
+  },
+  {
+   "id": "R1552",
+   "lang": "ur",
+   "text": "قیمت 70,000 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     70000,
+     "rupee"
+    ]
+   ],
+   "note": "one sound with 77: during the call it waits (settle.json, W841 and W875), after it the page keeps it"
+  },
+  {
+   "id": "R1553",
+   "lang": "ur",
+   "text": "قیمت 1,70,000 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     170000,
+     "rupee"
+    ]
+   ],
+   "note": "the same behind a lakh"
+  },
+  {
+   "id": "R1554",
+   "lang": "ur",
+   "text": "قیمت دو سو ستر روپے ہے",
+   "facts": [
+    [
+     "amount",
+     270,
+     "rupee"
+    ]
+   ],
+   "note": "the same behind the hundreds"
+  },
+  {
+   "id": "R1555",
+   "lang": "ur",
+   "text": "قیمت 17,000 روپے ہے",
+   "facts": [
+    [
+     "amount",
+     17000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "no 70 in it"
+  },
+  {
+   "id": "R1556",
+   "lang": "ar",
+   "text": "السعر 70 ريال",
+   "facts": [
+    [
+     "amount",
+     70,
+     "riyal"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "in Arabic the two sound differently"
+  },
+  {
+   "id": "R1557",
+   "lang": "en",
+   "text": "It costs 56,00 dirhams.",
+   "facts": [
+    [
+     "amount",
+     56,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "56, or 5,600 with its comma in a wrong place"
+  },
+  {
+   "id": "R1558",
+   "lang": "en",
+   "text": "It costs 5,600 dirhams.",
+   "facts": [
+    [
+     "amount",
+     5600,
+     "dirham"
+    ]
+   ],
+   "never_clear": [
+    false
+   ],
+   "note": "its comma stands where it belongs"
+  },
+  {
+   "id": "R1559",
+   "lang": "ur",
+   "text": "سارے 6,000 روپے دے دیے۔",
+   "facts": [
+    [
+     "amount",
+     6000,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "all 6,000, or six and a half thousand"
+  },
+  {
+   "id": "R1560",
+   "lang": "ur",
+   "text": "ساڑھے 6,500 روپے ہیں۔",
+   "facts": [
+    [
+     "amount",
+     6500,
+     "rupee"
+    ]
+   ],
+   "never_clear": [
+    true
+   ],
+   "note": "the whole number stands behind its first word"
+  },
+  {
+   "id": "R1561",
+   "lang": "ur",
+   "text": "پیمنٹ ڈیلے ہوگی",
+   "facts": [],
+   "never_clear": [],
+   "note": "\"will be delayed\": \"daily\" is only what the other ear may say"
   }
  ],
  "compare": [

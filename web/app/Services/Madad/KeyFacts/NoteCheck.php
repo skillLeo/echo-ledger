@@ -11,8 +11,8 @@ use IntlChar;
  * amount, percent, number, how long, time, date and code of a bullet and looks for it in the lines the bullet comes from.
  * What is in none of them nobody said, and the bullet is marked "verify". So is a currency nobody named in the whole call.
  * A plain number under 100 ("version 4.3", "7 pages") may stand in any line of the call: the bullet often names another
- * one, and a wrong price, percent, date or time is still found. A number written as nobody says it ("6-6,000 dollars")
- * proves nothing.
+ * one, and a wrong price, percent, date or time is still found. A number written as nobody says it ("6-6,000 dollars"),
+ * or as an engine writes two of them ("56,00 dirhams"), proves nothing.
  *
  * Only this direction counts: a note is short, so a number of the lines that the bullet leaves out is normal. Weekdays,
  * a month without its day and "tomorrow" are asked for apart (daysNobodySaid). What a number is about is not checked: "3
@@ -197,7 +197,7 @@ final class NoteCheck
                 // Two wrong dates and one that was said: which of them it should have been is not for code to guess.
                 $only = count(array_filter($wrong, static fn (Fact $w): bool => self::sameKind($fact, $w))) === 1;
                 $out[] = ['fact' => $fact, 'heard' => $only ? self::only($fact, $heard, $open) : null];
-            } elseif ($right[$n] && ($fact->odd || ($same !== [] && array_all($same, static fn (Fact $h): bool => $h->odd)))) {
+            } elseif ($right[$n] && ($fact->odd || ($same !== [] && array_all($same, static fn (Fact $h): bool => $h->odd || $h->late)))) {
                 $out[] = ['fact' => $fact, 'heard' => (array_values($same)[0] ?? null)?->text];
             } elseif ($fact->kind === 'amount' && $fact->unit !== null && ! self::isNamed($fact->unit, $this->currencies()) && ! ($this->advice && $this->currencies() === [])) {
                 // "Five thousand" as "5,000 euros": the number is right, the currency is the model's own.

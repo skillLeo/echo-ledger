@@ -337,9 +337,9 @@ final class ValueGate
         if ($fact->maybe) {
             return Refusal::Range;
         }
-        // Words nobody can read as a number, a number written as nobody says it, "this one fifty": 50 or 150.
+        // Words nobody can read as a number, a number written as nobody says it, or one that was heard and may be another: "this one fifty".
         $isNumber = in_array($fact->kind, ['amount', 'number', 'percent', 'duration'], true);
-        if (($isNumber && (! is_numeric($fact->value) || $fact->value <= 0)) || $fact->odd) {
+        if (($isNumber && (! is_numeric($fact->value) || $fact->value <= 0)) || $fact->odd || ($fact->late && ! $line->written)) {
             return Refusal::Cut;
         }
         if ($fact->withOne !== null || self::isTwoSums($fact, $line->lang())) {

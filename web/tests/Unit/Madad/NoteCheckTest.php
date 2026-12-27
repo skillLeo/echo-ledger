@@ -201,7 +201,9 @@ it('marks a number of the notes that the call has only as nobody says it', funct
     expect($doubts('It costs 6-6,000 dollars', 'The price is 6,000 dollars'))->toHaveCount(1)
         ->and($doubts('It costs 6-6,000 dollars', 'The price is 6-6,000 dollars'))->not->toBe([])
         ->and($doubts('It costs 6-6,000 dollars, so 6,000 dollars', 'The price is 6,000 dollars'))->toBe([])
-        ->and($doubts('It costs 5,000 to 6,000 dollars', 'The price is 5,000 to 6,000 dollars'))->toBe([]);
+        ->and($doubts('It costs 5,000 to 6,000 dollars', 'The price is 5,000 to 6,000 dollars'))->toBe([])
+        ->and($doubts('It costs 56,00 dirhams', 'The price is 56 dirhams'))->toHaveCount(1)
+        ->and($doubts('It costs 5,600 dirhams', 'The price is 5,600 dirhams'))->toBe([]);
 });
 
 it('reads a half of the payment as 50% in the notes and in the call', function () {

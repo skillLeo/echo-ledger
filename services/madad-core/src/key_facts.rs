@@ -2468,7 +2468,7 @@ impl<'a> Reader<'a> {
             // ٹو ہنڈرڈ اینڈ ففٹی: a 200 and a 50, or 250
             f.late |= self.words_of(f).any(|k| self.lists(k)[0].english_and.contains(self.word(k)));
             // ستر and ستتر, 70 and 77, are one word for an engine: two ears wrote 70 for a 77 two times of six
-            f.late |= self.lang == "ur" && self.b.perhaps[2].contains(self.word(at).split([',', '٬']).next().unwrap_or_default());
+            f.late |= self.lang == "ur" && self.words_of(f).any(|k| self.says_seventy(k));
         }
         for n in 0..facts.len() {
             let Some(at) = self.token_at(facts[n].start).filter(|at| *at > 0) else { continue };
@@ -2506,6 +2506,12 @@ impl<'a> Reader<'a> {
     fn words_of(&self, f: &Fact) -> impl Iterator<Item = usize> + use<'_> {
         let end = f.end;
         (self.token_at(f.start).unwrap_or(self.toks.len())..self.toks.len()).take_while(move |k| self.toks[*k].end as i64 <= end)
+    }
+
+    /// ستر is said there, also inside a number: 70, 270, 70,000 and 1,70,000.
+    fn says_seventy(&self, k: usize) -> bool {
+        let in_digits = |v: f64| [1.0, 1e3, 1e5, 1e7].iter().any(|by| (v / by).floor() % 100.0 == 70.0);
+        self.b.perhaps[2].contains(self.word(k)) || first_is_digit(self.word(k)) && read_digits(self.word(k)).is_some_and(|(v, _)| in_digits(v))
     }
 
     /// The word in front makes another value of it, and an ear writes both in the same way. کے ساتھ لاکھ is "with a lakh" or سات لاکھ, seven.
@@ -2667,9 +2673,11 @@ impl<'a> Reader<'a> {
         let (per, n) = self.b.per.at(&self.toks, i, false).or_else(before_money)?;
         let behind_price = out.last().is_some_and(|l| matches!(l.kind.as_str(), "amount" | "number" | "percent") && self.toks[i].start as i64 - l.end <= 1);
         let money = |k: usize| self.number(k).is_some_and(|m| self.b.currency.at(&self.toks, m.next, false).is_some());
-        // ڈیلے is "delay", and only beside a price perhaps "daily": 5 ڈیلے ہوئے are five delays. Clear only when the other ear says "daily"
+        // ڈیلے is "delay", and only beside a price perhaps "daily": 5 ڈیلے ہوئے are five delays. Clear only when the other ear says "daily".
+        // Without a price it is a weak word of its own: only a "daily" of the other ear makes a question of it
         let delay = self.b.delay.contains(&self.toks[i].text);
-        if small_word(&self.toks[i].word) && !behind_price || delay && !behind_price && !money(i + n) {
+        let no_price = delay && !behind_price && !money(i + n);
+        if small_word(&self.toks[i].word) && !behind_price {
             return None;
         }
         // مہینے کے: not in "by the end of this month"
@@ -2679,8 +2687,8 @@ impl<'a> Reader<'a> {
         if n > 1 && self.b.per_not[1].contains(self.word(i + n)) && self.lang.starts_with("ur") || behind_wale && !people() {
             return None;
         }
-        let mut f = Fact::new("per", per.name(), None);
-        f.late = delay || behind_wale;
+        let mut f = Fact::new("per", if no_price { "delay".to_string() } else { per.name() }, None);
+        (f.late, f.weak) = (delay || behind_wale, no_price);
         Some((Some(f), i + n))
     }
 
@@ -2694,7 +2702,7 @@ impl<'a> Reader<'a> {
         if let Some(n) = nobody.or_else(|| first.at(&self.toks, i, false).filter(|_| self.begins_part(i)).map(|_| 1)) {
             return Some((Some(Fact::new("not", "not", None)), i + n));
         }
-        if let Some(found) = self.begins_with_nor(i) {
+        if let Some(found) = self.nor(i) {
             return Some(found);
         }
         if let Some((_, n)) = self.b.not_skip.at(&self.toks, i, false).filter(|(_, n)| *n != 2 || !self.is_name_before_not(i, i + 2)) {
@@ -2794,16 +2802,22 @@ impl<'a> Reader<'a> {
         wrong.then(|| self.unread(self.toks[i].start as i64, i + 1))
     }
 
-    /// ولا تعطيه أحد, "and do not give it to anyone", ولا محل يعطيك هالسعر, "no shop gives you this price": where a part of the line begins and a
-    /// verb follows. نأجلها، ولا نخليها بكرة is written the same and says "or", so it is never clear. Everywhere else ولا is "or", and before
-    /// its verb in a question too. A question mark behind "no shop gives" tells nothing: one ear writes it and the other does not.
-    fn begins_with_nor(&self, i: usize) -> Got {
-        if self.lang != "ar" || self.word(i) != "ولا" || !self.begins_part(i) {
+    /// ولا is "and not", "no" or "or", and all are written the same: كود الباب 03791 ولا تعطيه أحد is "do not give it to anyone", ولا أقبل أقل
+    /// "I do not accept less". So it is never clear. It is no "not" where it can only be "or": between two that are alike (اليوم ولا بكرة,
+    /// الأول ولا الثاني) and in a question, and none of its own in ما ندفع ولا ريال, "we do not pay even a riyal". But a question mark behind ولا محل يعطيك هالسعر, "no shop gives you this price", tells nothing:
+    /// one ear writes it and the other does not.
+    fn nor(&self, i: usize) -> Got {
+        if self.lang != "ar" || self.word(i) != "ولا" || self.ends_part(i + 1) {
             return None;
         }
+        let begins = self.begins_part(i);
+        let fact = |n: usize| self.look(n).is_some() || self.known(n);
+        let alike = || self.word(i - 1) == self.word(i + 1) || [i - 1, i + 1].iter().all(|n| self.word(*n).starts_with("ال")) || fact(i - 1) && fact(i + 1);
         let verb = |n: usize| !self.ends_part(n) && !self.toks[n].latin && self.word(n).starts_with(['ت', 'ي', 'ن']) && self.b.takes_a_not(self.word(n));
-        let thing = |n: usize| !self.ends_part(n) && self.look(n).is_none() && !self.known(n);
-        let is_not = verb(i + 1) && !self.whole().question || thing(i + 1) && verb(i + 2);
+        let no_shop = || begins && !fact(i + 1) && verb(i + 2);
+        let said = |k: usize| self.b.not.contains(self.word(k)) || self.not_inside(k, self.word(k));
+        let even = || self.b.nobody[1].at(&self.toks, i, false).is_some() && (0..i).rev().take_while(|k| !self.begins_part(k + 1)).any(said);
+        let is_not = if self.whole().question { no_shop() } else { begins || !alike() && !even() };
         is_not.then(|| (Some(self.maybe_a_not()), i + 1))
     }
 
