@@ -686,8 +686,10 @@ impl Keeper {
     /// Ear 1's own translation came after the end of its line. It goes under the line that has the words it was made from, and nowhere
     /// else: a line that was cut here has only some of them.
     pub(super) fn own_translation(&mut self, own: &OwnTranslation) {
-        let made_from = tidy(&own.made_from);
-        let Some(i) = self.with_words(own.side, own.ear_line, &made_from) else {
+        if self.waits_with_its_line(own) {
+            return;
+        }
+        let Some((i, heard)) = self.with_words(own.side, own.ear_line, &own.made_from) else {
             self.counts.late += 1;
             return;
         };
@@ -699,7 +701,7 @@ impl Keeper {
             }
             return;
         }
-        self.finished_translation(i, &own.text, &made_from, Translator::Ear1);
+        self.finished_translation(i, &own.text, &heard, Translator::Ear1);
     }
 
     /// The answer of a model came.
@@ -931,8 +933,12 @@ impl Keeper {
         if before.text.is_empty() && before.state == TranslationState::Settled {
             return;
         }
-        let until = self.now.steady_ms + limit::TRANSLATED_AGAIN;
         let ended_at = self.ended(i);
+        let mut until = self.now.steady_ms + limit::TRANSLATED_AGAIN;
+        if before.text.is_empty() {
+            // Without a single word yet nothing of it is old: it has its time from the end of the line, and no more.
+            until = until.min(ended_at + limit::HELD);
+        }
         let can_ask = self.relay == Relay::On;
         let plain = Entry::plain_line(line, asked);
         let ready = || self.ready(&plain, &before.lang).map(|text| (text, Translator::Ear1));
@@ -1355,6 +1361,21 @@ mod tests {
         assert_eq!((&translation["state"], job), (&json!("moving"), Some((words.to_string(), true))));
         let (translation, _) = say(4_300, right, true);
         assert_eq!((&translation["text"], &translation["state"], translation.get("doubt")), (&json!(right), &json!("settled"), None));
+    }
+
+    /// A fact is corrected when the line has no translation yet. That is no new wait: 6.0 s after its end the line has one, or none.
+    #[test]
+    fn a_line_without_a_translation_waits_no_longer_because_a_fact_of_it_changed() {
+        for (at, settled) in [(3_500, 6_450), (5_200, 7_950), (6_500, 7_950)] {
+            let mut call = Call::new();
+            call.line(1_000, GLASS, json!([amount(5_000, "checking")]));
+            news(&mut call, at, GLASS, Some("9,000 riyals"), &amount(9_000, "clear"));
+            assert_eq!(now(&call)["translation"]["state"], "moving", "{at}");
+            call.until(settled - 1);
+            assert_eq!(now(&call)["translation"]["state"], "moving", "{at}");
+            call.until(7_950);
+            assert_eq!(now(&call)["translation"]["state"], "settled", "{at}");
+        }
     }
 
     const GLASS: &str = "The glass costs 5,000 riyals.";
