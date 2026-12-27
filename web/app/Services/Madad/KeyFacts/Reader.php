@@ -1297,10 +1297,11 @@ final class Reader
         }
 
         // السعر بدرهم ونص is a dirham and a half, not half of the price: a half with "and" needs its paying behind it, or right before
-        // it (نص مقدم ونص بعد شهر). Behind a coin or a time it may be both, بدولار ونص المبلغ: never clear.
+        // it (نص مقدم ونص بعد شهر, نص عند التوقيع ونص). Behind a coin or a time it may be both, بدولار ونص المبلغ: never clear.
         $k = $this->beforeAndHalf($i);
         $unit = $k !== null && $this->isOneUnit($k);
-        $before = $k === null ? $paying($from, $i) : ! $unit && $paying($k, $k + 1);
+        $before = $k === null ? $paying($from, $i)
+            : ! $unit && array_any(range(max(0, $k - 2), $k), fn (int $s): bool => $s + ($this->at('payment', $s)[1] ?? 0) === $k + 1);
 
         return $paying($next, $to) || $before ? [new Fact('percent', $hit[0][1], odd: $unit), $next] : null;
     }
@@ -1607,7 +1608,9 @@ final class Reader
             $first = $glued ? $h : $h - (self::small($this->word($h - 1)) ? 1 : 0) - 1;
             $and = $glued || ($first > 0 && (($this->look($first)[0] ?? '') === 'and' || isset($this->lists($first)[0]->englishAnd[$this->word($first)])));
             $number = $and && $first > 0 && array_all(range($first, $h), fn (int $n): bool => $this->joined($n)) ? $this->toks[$first - 1] : null;
-            if ($number !== null && ! array_any($facts, static fn (Fact $f): bool => $f->start < $number->end && $f->end > $number->start)) {
+            // "9 am and half past 5": no bare number, and the half is not read into it
+            $bare = $number !== null && $this->oneNumber($first - 1) !== null;
+            if ($number !== null && ! array_any($facts, fn (Fact $f): bool => $f->start < $number->end && $f->end > ($bare ? $number : $this->toks[$first])->start)) {
                 $number = null;
             }
             // وهاف باست 6 is read as a six: also alone it is never clear

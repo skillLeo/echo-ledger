@@ -2119,9 +2119,10 @@ impl<'a> Reader<'a> {
         let from = (0..=i).rev().find(|k| self.begins_part(*k)).unwrap_or(0);
         let behind = paying(i + n, end.min(i + n + 4));
         // السعر بدرهم ونص is a dirham and a half, not half of the price: a half with "and" needs its paying behind it, or right before
-        // it (نص مقدم ونص بعد شهر). Behind a coin or a time it may be both, بدولار ونص المبلغ: never clear.
+        // it (نص مقدم ونص بعد شهر, نص عند التوقيع ونص). Behind a coin or a time it may be both, بدولار ونص المبلغ: never clear.
+        let paid = |k: usize| (k.saturating_sub(2)..=k).any(|s| b.payment.at(&self.toks, s, false).is_some_and(|(_, len)| s + len == k + 1));
         let (beside, odd) = match self.before_and_half(i) {
-            Some(k) => { let unit = self.is_one_unit(k); (behind || !unit && paying(k, k + 1), unit) }
+            Some(k) => { let unit = self.is_one_unit(k); (behind || !unit && paid(k), unit) }
             None => (behind || paying(from.max(i.saturating_sub(3)), i), false),
         };
         // نص مليون is 500,000, "half a percent" 0.5
@@ -2554,7 +2555,10 @@ impl<'a> Reader<'a> {
             }
             // the "and", before the half or in one word with it, and the number right before it
             let first = if glued { Some(h) } else { h.checked_sub(1).and_then(|n| n.checked_sub(usize::from(small_word(self.word(n))))).filter(|n| and(*n)) };
-            let stands = |n: &usize| (n + 1..=h).all(near) && facts.iter().any(|f| f.start < self.toks[*n].end as i64 && f.end > self.toks[*n].start as i64);
+            // "9 am and half past 5": no bare number, and the half is not read into it
+            let takes = |n: usize, f: &Fact| self.one_number(n).is_some() || f.end > self.toks[n + 1].start as i64;
+            let over = |n: usize, f: &Fact| f.start < self.toks[n].end as i64 && f.end > self.toks[n].start as i64;
+            let stands = |n: &usize| (n + 1..=h).all(near) && facts.iter().any(|f| over(*n, f) && takes(*n, f));
             // وهاف باست 6 is read as a six: also alone it is never clear
             let Some(from) = first.and_then(|n| n.checked_sub(1)).filter(stands).or(glued.then_some(h)) else { continue };
             let (from, to) = (self.toks[from].start as i64, self.toks[h + 2].end as i64);

@@ -21820,6 +21820,166 @@
     true
    ],
    "note": "nothing of it is left over for the word behind it: no half a dollar"
+  },
+  {
+   "id": "R1647",
+   "lang": "ar",
+   "text": "ندفع نص عند التوقيع ونص الشهر الجاي",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "day",
+     "next month",
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false,
+    false
+   ],
+   "note": "the word for paying right before the half may be two words: half at signing and half next month"
+  },
+  {
+   "id": "R1648",
+   "lang": "ar",
+   "text": "نص عند الاستلام ونص لاحقا",
+   "facts": [
+    [
+     "percent",
+     50,
+     null
+    ],
+    [
+     "percent",
+     50,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "half on receiving and half later"
+  },
+  {
+   "id": "R1649",
+   "lang": "en",
+   "text": "We are open between 9 am and half past 5 pm.",
+   "facts": [
+    [
+     "time",
+     540,
+     "am"
+    ],
+    [
+     "time",
+     330,
+     "pm"
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "no bare number stands before the and: 9 am takes no half, both are clear"
+  },
+  {
+   "id": "R1650",
+   "lang": "en",
+   "text": "Come at nine o'clock and half past five.",
+   "facts": [
+    [
+     "time",
+     540,
+     null
+    ],
+    [
+     "time",
+     330,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with o'clock"
+  },
+  {
+   "id": "R1651",
+   "lang": "en",
+   "text": "Monday and half past 6",
+   "facts": [
+    [
+     "weekday",
+     "monday",
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with a day of the week"
+  },
+  {
+   "id": "R1652",
+   "lang": "en",
+   "text": "3 days and half past 6",
+   "facts": [
+    [
+     "duration",
+     3,
+     "day"
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same with a length"
+  },
+  {
+   "id": "R1653",
+   "lang": "ur",
+   "text": "پانچ بجے اور ہاف پاسٹ 6",
+   "facts": [
+    [
+     "time",
+     300,
+     null
+    ],
+    [
+     "time",
+     390,
+     null
+    ]
+   ],
+   "never_clear": [
+    false,
+    false
+   ],
+   "note": "the same in an Urdu line"
   }
  ],
  "compare": [
