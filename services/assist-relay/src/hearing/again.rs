@@ -8,6 +8,10 @@
 //! What is never decided here by one ear alone: a fact becomes clear only when the loop says so. Everything else, also a
 //! fault, no engine, no money or no sound, leaves both readings and the question.
 //!
+//! What no votes decide at all: a number that somebody said with a half or a quarter word (ڈھائی لاکھ, "one and a half thousand") may be confirmed, and
+//! never gets another number in its place. And "subah", morning, directly before a round number sounds as "sawa" does, a quarter more: that one
+//! is heard again and asked, also when both ears wrote it ([`or_a_quarter_more`]).
+//!
 //! Nobody here knows what the person's file says, and an engine or a judge is given nothing of it.
 
 use std::collections::{HashMap, VecDeque};
@@ -20,6 +24,7 @@ use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use madad_core::compare::{Doubt, same, two_ears};
 use madad_core::key_facts::{self, Fact as Core, guess_lang};
+use madad_core::listen_again::{or_a_quarter_more, said_with_a_part};
 use madad_core::names::NameList;
 use madad_core::text::tokens;
 use madad_engines::again::{
@@ -245,6 +250,8 @@ pub(super) struct Open {
     /// Nobody who hears it again can confirm it ([`place`]), or an answer had other words there. Then two ears that agree are not enough
     /// for it ([`Open::stays_open`]).
     pub is_lost: bool,
+    /// Both ears agree and the app has no doubt, but a "subah" stands directly before the number: the red line comes from here.
+    pub is_morning: bool,
 }
 
 /// Which fact. Never what it says.
@@ -271,6 +278,7 @@ impl From<ListenAgain> for Open {
             round: job.round,
             waits: false,
             is_lost: false,
+            is_morning: false,
         }
     }
 }
@@ -293,12 +301,28 @@ impl Open {
         self
     }
 
-    /// A listen that nobody sees begins. From now on two ears that agree are not enough for the app: somebody has to confirm it.
+    /// A listen that nobody sees begins. From now on two ears that agree are not enough for the app: somebody has to confirm it. Of a number behind
+    /// a "subah" the red line comes now.
     pub(super) fn begins(&self) -> Option<Answer> {
         if self.is_seen() {
             return None;
         }
+        if self.is_morning {
+            return self.turns_red();
+        }
         self.says(self.fact.clone(), None)
+    }
+
+    /// The red line under a number that the app has called clear, with both readings. When nobody listens to it, the app asks as soon as its own time is
+    /// over.
+    fn turns_red(&self) -> Option<Answer> {
+        self.says(
+            Fact {
+                state: State::Checking,
+                ..self.fact.clone()
+            },
+            None,
+        )
     }
 
     /// What was heard besides, while nobody has seen a doubt: the red line, and at once the question. With one reading there is nothing to
@@ -313,6 +337,9 @@ impl Open {
     /// Both readings stay, with the question; an ordinary word is only marked. The keeper alone decides what that means for
     /// a fact that nobody saw in doubt.
     pub(super) fn stays_open(&self) -> Option<Answer> {
+        if self.is_morning && !self.is_seen() {
+            return self.turns_red();
+        }
         let state = match (self.is_seen(), self.fact.kind.as_str()) {
             (_, "word") => State::Unsure,
             (true, _) => State::Ask,
@@ -357,7 +384,8 @@ impl Open {
 }
 
 /// The facts of a settled line that are open: those the user sees in doubt, and those that wait for a check nobody sees,
-/// because both ears heard the same and ear 1 was not sure of it, or because an ordinary word differs.
+/// because both ears heard the same and ear 1 was not sure of it, or because an ordinary word differs. And each number that a "subah" stands
+/// directly before, whatever the app thinks of it.
 pub(super) fn open(line: &Record) -> Vec<Open> {
     let waits = |fact: &&Fact| match fact.state {
         State::Checking => true,
@@ -366,13 +394,61 @@ pub(super) fn open(line: &Record) -> Vec<Open> {
         State::Held => fact.ears.unwrap_or(1) >= 2 || fact.readings.len() > 1,
         _ => false,
     };
+    let mornings = mornings(line);
+    let more = |fact: &Fact| {
+        let is_plain = matches!(fact.state, State::Held | State::Clear) && fact.readings.len() <= 1;
+        let of_it = |(id, _): &&(String, Reading)| is_plain && *id == fact.id;
+        mornings.iter().find(of_it).map(|(_, more)| more.clone())
+    };
+    let one = |fact: &Fact| match more(fact) {
+        Some(more) => Some(behind_a_morning(line, fact, more)),
+        None => waits(&fact).then(|| one_open(line, fact)),
+    };
     line.facts
         .iter()
-        .filter(waits)
         .filter(|fact| fact.id.len() <= MAX_ID_BYTES)
+        .filter_map(one)
         .take(MAX_OPEN)
-        .map(|fact| one_open(line, fact))
         .collect()
+}
+
+/// The numbers of a line that a "subah" stands directly before: which fact, and what it is when that was a "sawa".
+fn mornings(line: &Record) -> Vec<(String, Reading)> {
+    let Some(heard) = line.heard.as_ref().map(|heard| heard.text.as_str()) else {
+        return Vec::new();
+    };
+    let lang = line.lang.as_deref().unwrap_or_else(|| guess_lang(heard));
+    let of = |(own, more): (Core, f64)| {
+        let is_it = |fact: &&Fact| is_number(&fact.kind) && fact.in_heard.is_some_and(|at| stands_at(&own, in_chars(heard, at)));
+        let fact = line.facts.iter().find(is_it)?;
+        Some((fact.id.clone(), a_quarter_more(fact, &own, more, lang)))
+    };
+    or_a_quarter_more(heard, lang).into_iter().filter_map(of).collect()
+}
+
+/// Whether this fact of the shared rules has words at this place, in characters.
+fn stands_at(own: &Core, (from, to): (usize, usize)) -> bool {
+    own.start < to as i64 && (from as i64) < own.end
+}
+
+/// The number as it is with a "sawa" before it, for the question.
+fn a_quarter_more(fact: &Fact, own: &Core, more: f64, lang: &str) -> Reading {
+    let sawa = if key_facts::language(lang) == "ur" { "سوا" } else { "sawa" };
+    Reading {
+        kind: None,
+        // A quarter of a hundred is a whole number already.
+        value: Some(json!(more as i64)),
+        unit: fact.unit.clone(),
+        text: format!("{sawa} {}", own.text),
+        ears: 1,
+    }
+}
+
+fn behind_a_morning(line: &Record, fact: &Fact, more: Reading) -> Open {
+    let mut open = one_open(line, fact);
+    open.is_morning = true;
+    open.fact.readings.push(more);
+    open
 }
 
 /// A line that settled before a second engine answered, when facts of it are `held` until one does. Only what [`both_heard`] needs is
@@ -508,6 +584,7 @@ fn one_open(line: &Record, fact: &Fact) -> Open {
         round: 1,
         waits: is_beside(fact, line, State::Held),
         is_lost: false,
+        is_morning: false,
     }
 }
 
@@ -558,10 +635,39 @@ struct Wanted<'a> {
     also: &'a [Also],
 }
 
+/// Where the loop has to listen ([`place_of`]). Behind a "subah" the second reading is nobody's words when both ears wrote the same: then whoever
+/// hears it again says whether it was a "sawa".
+pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
+    let found = place_of(open, of, names);
+    match found.is_err().then(|| without_the_quarter(open, of)).flatten() {
+        Some(plain) => place_of(&plain, of, names),
+        None => found,
+    }
+}
+
+/// A number behind a "subah" as both ears wrote it, without the reading that is a quarter more. `None`: it is no such number, or an ear heard something
+/// else there.
+fn without_the_quarter(open: &Open, of: &Of<'_>) -> Option<Open> {
+    let at = in_chars(of.heard, open.fact.in_heard?);
+    let more = or_a_quarter_more(of.heard, of.lang()).into_iter().find(|(own, _)| stands_at(own, at))?.1;
+    let [first, second] = open.fact.readings.as_slice() else {
+        return None;
+    };
+    let is_ours = second.value.as_ref().and_then(Value::as_f64) == Some(more);
+    is_ours.then(|| Open {
+        fact: Fact {
+            state: State::Held,
+            readings: vec![Reading { ears: 2, ..first.clone() }],
+            ..open.fact.clone()
+        },
+        ..open.clone()
+    })
+}
+
 /// Where the loop has to listen: the line, and what each ear wrote at the place of the fact. `Err`: nobody who hears it again can say who
 /// is right, because the readings of the record do not stand in what the ears wrote, or a number does not stand there one time and in one
 /// piece. Then with the number as it stands there in two pieces.
-pub(super) fn place(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
+fn place_of(open: &Open, of: &Of<'_>, names: &NameList) -> Result<Place, AsWritten> {
     let lang = of.lang();
     let fact = &open.fact;
     let kind = |reading: &Reading| reading.kind.clone().unwrap_or_else(|| fact.kind.clone());
@@ -1033,7 +1139,9 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
         left.stays_open()
     };
     let nobody_can_read = |clear: &Core| is_unreadable(clear, place);
-    if news.state != engines_again::State::Clear || news.fact.as_ref().is_some_and(nobody_can_read)
+    if news.state != engines_again::State::Clear
+        || news.fact.as_ref().is_some_and(nobody_can_read)
+        || is_for_our_user(place, news)
     {
         return left(fact);
     }
@@ -1061,6 +1169,21 @@ fn news(open: &Open, place: &Place, done: &Done, names: &NameList) -> Option<Ans
         }
         None => left(fact),
     }
+}
+
+/// Whether only our user can say which number it is, however many voted for one. A half or a quarter word is quickly lost, so it takes another
+/// number away from nobody and gets none in its place: the same number may be confirmed, a new one is a question. And a "subah" directly
+/// before the number may always have been a "sawa".
+fn is_for_our_user(place: &Place, news: &engines_again::News) -> bool {
+    let lang = place.language.as_str();
+    let is_changed = news.words.is_some();
+    let has_a_part = |heard: &engines_again::Reading| heard.fact.as_ref().is_some_and(|fact| said_with_a_part(fact, lang));
+    let is_morning = || {
+        let own = place.ear1.fact.as_ref();
+        let is_it = |(number, _): &(Core, f64)| own.is_some_and(|own| number.start < own.end && own.start < number.end);
+        or_a_quarter_more(&place.ear1.text, lang).iter().any(is_it)
+    };
+    is_changed && news.readings.iter().any(has_a_part) || is_morning()
 }
 
 /// The reading of the record that says the same as what an engine heard.
@@ -1324,6 +1447,8 @@ pub(super) struct Said {
     reason = "sound and words are never printed"
 )]
 pub(super) struct Again {
+    /// Listening again is switched on in relay.toml.
+    is_on: bool,
     limit: Limit,
     /// Loops at the same time.
     most: usize,
@@ -1343,6 +1468,7 @@ impl Again {
     pub(super) fn new(limit: Limit, config: &AgainConfig) -> Self {
         let (tell, told) = mpsc::unbounded_channel();
         Again {
+            is_on: config.enabled,
             limit,
             most: config.loops_per_call,
             running: Vec::new(),
@@ -1357,6 +1483,9 @@ impl Again {
     /// Whether this fact needs a loop now. The app says the state of a fact again with every step of its loop: that is no new
     /// doubt. One that another engine opened later is.
     pub(super) fn wants(&mut self, open: &Open) -> bool {
+        if open.is_morning && !self.is_on {
+            return false;
+        }
         if let Some(running) = self
             .running
             .iter_mut()
@@ -1398,7 +1527,7 @@ impl Again {
 
     pub(super) fn start(
         &mut self,
-        open: Open,
+        mut open: Open,
         place: Place,
         cut: Arc<Cut>,
         next_line: Option<String>,
@@ -1407,6 +1536,10 @@ impl Again {
     ) {
         self.number += 1;
         let number = self.number;
+        if open.is_morning {
+            // Our user sees it from its beginning ([`Open::begins`]).
+            open.fact.state = State::Checking;
+        }
         let (limit, tell) = (self.limit.clone(), self.tell.clone());
         let listen_for = names.to_listen_for(&Speech::of(Some(&place.language), &place.ear1.text, None));
         let (next_line, known) = watch::channel(next_line);

@@ -1,0 +1,354 @@
+//! "Sawa", "derh", "dhai", "saarhe" and "paune" before a hundred, a thousand, a lakh or a crore, "and a half", "and a quarter" and "less a
+//! quarter" in Arabic, "one and a half thousand" in English: a small word that is quickly lost, and a lot of money. Listening again may
+//! confirm what stands there, but it never puts another number in its place. And "subah", morning, sounds as "sawa" does: directly before such a number
+//! our user is asked, also when both ears wrote it. The engines and the judge only pretend, all sentences are invented, and the clock is the
+//! test's own.
+
+mod stage;
+
+use madad_engines::EngineError;
+use serde_json::{Value, json};
+
+use stage::{AGAIN, App, EAR2, Relay, Says, fails, relay, relay_with, says};
+
+const OTHERS: [&str; 5] = ["groq-whisper", "gpt-transcribe", "scribe-v3", "sada", "munsit"];
+/// In time, and after the app has settled the line without it.
+const IN_TIME: u64 = 600;
+const LATE: u64 = 1_700;
+
+fn text(words: String) -> &'static str {
+    Box::leak(words.into_boxed_str())
+}
+
+/// What a line ended with.
+struct End {
+    state: String,
+    values: Vec<f64>,
+    /// Every value that was ever called clear.
+    clear: Vec<f64>,
+    was_red: bool,
+    line: Value,
+}
+
+fn is_price(fact: &&Value) -> bool {
+    matches!(fact["kind"].as_str(), Some("amount" | "number"))
+}
+
+fn end(app: &App, what: &str) -> End {
+    let line = app.now_shown().clone();
+    let price = |line: &Value| line["facts"].as_array().and_then(|facts| facts.iter().rfind(is_price).cloned());
+    let last = price(&line).unwrap_or_else(|| panic!("{what}: no number in {line}"));
+    let all: Vec<Value> = app.seen.iter().filter_map(|(_, message)| price(message.pointer("/data/line")?)).collect();
+    let mut values: Vec<f64> = last["readings"].as_array().map_or_else(Vec::new, |all| all.iter().filter_map(|one| one["value"].as_f64()).collect());
+    values.sort_by(f64::total_cmp);
+    End {
+        state: last["state"].as_str().unwrap().to_owned(),
+        values,
+        clear: all.iter().filter(|fact| fact["state"] == "clear").filter_map(|fact| fact["value"].as_f64()).collect(),
+        was_red: all.iter().any(|fact| fact["state"] == "checking"),
+        line,
+    }
+}
+
+/// Ear 1 writes `one`, ear 2 `two` after so many milliseconds, and everybody who listens again `third`.
+fn hears(relay: &Relay, after: u64, two: &'static str, third: &'static str) {
+    relay.stage.does("mai-2.5", says(after, two));
+    for engine in OTHERS {
+        relay.stage.does(engine, says(500, third));
+    }
+}
+
+async fn plays(relay: &Relay, rights: &[&str], one: &str, lang: &str) -> App {
+    let mut app = App::new(relay, rights).await;
+    app.line(one, lang, "").await;
+    app.pass(10_000).await;
+    app
+}
+
+/// Each number with its small word, its value, what is left when that word is lost, and the value of that.
+fn urdu() -> Vec<(&'static str, String, f64, String, f64)> {
+    let mut all = Vec::new();
+    for (unit, by) in [("سو", 100.0), ("ہزار", 1e3), ("لاکھ", 1e5), ("کروڑ", 1e7)] {
+        for (word, count, part) in [("سوا", "تین", 3.25), ("ڈیڑھ", "", 1.5), ("ڈھائی", "", 2.5), ("ساڑھے", "سات", 7.5), ("پونے", "دو", 1.75), ("سوا", "", 1.25), ("پونے", "", 0.75)] {
+            let plain = if count.is_empty() { "ایک" } else { count };
+            let left = match plain {
+                "ایک" => by,
+                "دو" => 2.0 * by,
+                "تین" => 3.0 * by,
+                _ => 7.0 * by,
+            };
+            let with = if count.is_empty() { format!("{word} {unit}") } else { format!("{word} {count} {unit}") };
+            let of = |number: &str| format!("گاڑی کی قیمت {number} روپے ہے۔");
+            all.push(("ur", of(&with), part * by, of(&format!("{plain} {unit}")), left));
+        }
+    }
+    all
+}
+
+fn arabic() -> Vec<(&'static str, String, f64, String, f64)> {
+    let mut all = Vec::new();
+    for (unit, left, by) in [
+        ("مية", 100.0, 1.0),
+        ("ثلاثمية", 300.0, 1.0),
+        ("ألف", 1e3, 1e3),
+        ("ثلاثة آلاف", 3e3, 1e3),
+        ("مليون", 1e6, 1e6),
+        ("ثلاثة ملايين", 3e6, 1e6),
+    ] {
+        for (words, part) in [("ونص", 0.5_f64), ("وربع", 0.25), ("إلا ربع", -0.25)] {
+            let of = |number: &str| format!("سعر الأرض {number} درهم.");
+            all.push(("ar", of(&format!("{unit} {words}")), left + part * by, of(unit), left));
+        }
+    }
+    all
+}
+
+fn english() -> Vec<(&'static str, String, f64, String, f64)> {
+    [
+        ("one and a half thousand", 1_500.0, "one thousand", 1_000.0),
+        ("two and a half million", 2.5e6, "two million", 2e6),
+        ("2.5 million", 2.5e6, "2 million", 2e6),
+        ("three and a quarter million", 3.25e6, "three million", 3e6),
+        ("half a million", 5e5, "a million", 1e6),
+    ]
+    .into_iter()
+    .map(|(with, value, without, left)| {
+        let of = |number: &str| format!("The price is {number} dollars now.");
+        ("en", of(with), value, of(without), left)
+    })
+    .collect()
+}
+
+fn all() -> Vec<(&'static str, String, f64, String, f64)> {
+    [urdu(), arabic(), english()].concat()
+}
+
+/// Ear 2, the engine that listens again and the judge have all lost the small word: three votes against ear 1. The same the other way round,
+/// where ear 1 has lost it.
+#[tokio::test(start_paused = true)]
+async fn three_votes_never_put_another_number_in_the_place_of_a_half_or_a_quarter() {
+    let mut wrong = Vec::new();
+    for (lang, with, value, without, left) in all() {
+        // ثلاثة آلاف إلا ربع: the shared reader has to know that this is one number, 2,750, before anybody can ask about it.
+        if with.contains("إلا ربع") && left >= 1_000.0 && own_value(&with, lang) != Some(value) {
+            continue;
+        }
+        let (with, without) = (text(with), text(without));
+        for (one, others, is_lost) in [(with, without, true), (without, with, false)] {
+            for after in [IN_TIME, LATE] {
+                let relay = relay();
+                hears(&relay, after, others, others);
+                relay.stage.judge_says(300, Says::A);
+                let app = plays(&relay, AGAIN, one, lang).await;
+                let what = format!("{one} / {others}, {after}");
+                let end = end(&app, &what);
+                let own = own_value(one, lang);
+                // A clear value is always the one that ear 1 wrote.
+                let is_changed = end.clear.iter().any(|value| Some(*value) != own);
+                if is_changed || end.state != "ask" || end.values.len() != 2 || !end.was_red || (is_lost && !end.values.contains(&left)) {
+                    wrong.push(format!("{what}: {} {:?}, clear {:?}", end.state, end.values, end.clear));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The number that stands in this text, as the shared rules read it.
+fn own_value(text: &str, lang: &str) -> Option<f64> {
+    let found = madad_core::key_facts::read(text, Some(lang));
+    found.iter().rfind(|fact| matches!(fact.kind.as_str(), "amount" | "number")).and_then(|fact| fact.value.num())
+}
+
+/// Behind each of them "subah" is meant, or a "sawa" that was heard as one: the number as it stands, and with a quarter more.
+const MORNINGS: [(&str, &str, &str, f64, f64); 9] = [
+    ("ur", "کیا آپ صبح تین لاکھ روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur", "گاڑی کی قیمت صبح لاکھ روپے ہے۔", "گاڑی کی قیمت سوا لاکھ روپے ہے۔", 100_000.0, 125_000.0),
+    ("ur", "کل صبح دو سو روپے ملے تھے۔", "کل سوا دو سو روپے ملے تھے۔", 200.0, 225.0),
+    ("ur", "آج صبح ہزار روپے لیے تھے۔", "آج سوا ہزار روپے لیے تھے۔", 1_000.0, 1_250.0),
+    ("ur", "آج صبح کروڑ روپے کا سودا ہوا ہے۔", "آج سوا کروڑ روپے کا سودا ہوا ہے۔", 1e7, 1.25e7),
+    ("ur", "کیا آپ صبح 300,000 روپے دیں گے؟", "کیا آپ سوا تین لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur", "کیا آپ صبح 3 لاکھ روپے دیں گے؟", "کیا آپ سوا 3 لاکھ روپے دیں گے؟", 300_000.0, 325_000.0),
+    ("ur-Latn", "Aap kal subah teen lakh rupay dein ge.", "Aap kal sawa teen lakh rupay dein ge.", 300_000.0, 325_000.0),
+    ("ur", "صبح ہزار لوگ آئے تھے۔", "سوا ہزار لوگ آئے تھے۔", 1_000.0, 1_250.0),
+];
+
+/// Both ears wrote it, one of them wrote "sawa", and whatever the others hear: it is heard again, the red line is there, and the question has both numbers.
+#[tokio::test(start_paused = true)]
+async fn a_morning_right_before_a_round_number_is_heard_again_and_asked_also_when_both_ears_wrote_it() {
+    let mut wrong = Vec::new();
+    for (lang, subah, sawa, one, more) in MORNINGS {
+        for (two, third) in [(subah, subah), (subah, sawa), (sawa, subah), (sawa, sawa)] {
+            for after in [IN_TIME, LATE] {
+                let relay = relay();
+                hears(&relay, after, two, third);
+                relay.stage.judge_says(300, Says::A);
+                let app = plays(&relay, AGAIN, subah, lang).await;
+                let what = format!("{subah} / {two} / {third}, {after}");
+                let end = end(&app, &what);
+                let again = relay.stage.who().len();
+                if end.state != "ask" || end.values != [one, more] || !end.was_red || end.clear.contains(&more) || again < 2 {
+                    wrong.push(format!("{what}: {} {:?}, clear {:?}, red {}, {again} clips", end.state, end.values, end.clear, end.was_red));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Votes may still confirm the number that stands there, and then nobody is asked.
+#[tokio::test(start_paused = true)]
+async fn a_half_that_the_others_heard_too_is_clear_and_its_words_stay() {
+    let mut wrong = Vec::new();
+    for (lang, with, _, without, _) in [urdu(), english()].concat() {
+        let (with, without) = (text(with), text(without));
+        let relay = relay();
+        hears(&relay, IN_TIME, without, with);
+        relay.stage.does_first("mai-2.5", &[says(IN_TIME, without), says(500, with)]);
+        let app = plays(&relay, AGAIN, with, lang).await;
+        let end = end(&app, with);
+        if end.state != "clear" || end.line["shown"]["text"] != with {
+            wrong.push(format!("{with}: {} {:?}", end.state, end.values));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A morning with an hour, alone, before another word, behind a mark or before a small number is no question, and nobody hears it again.
+#[tokio::test(start_paused = true)]
+async fn a_morning_that_is_no_quarter_costs_nothing_and_gets_no_mark() {
+    for (lang, line) in [
+        ("ur", "میں صبح نو بجے آؤں گا۔"),
+        ("ur", "میں صبح 9 بجے آؤں گا۔"),
+        ("ur", "میں کل صبح آؤں گا، تین لاکھ روپے لاؤں گا۔"),
+        ("ur", "کل صبح، تین لاکھ روپے ملے تھے۔"),
+        ("ur", "کل صبح آپ کو تین لاکھ روپے ملے تھے۔"),
+        ("ur", "کل صبح پانچ لوگ آئے تھے۔"),
+        ("ur-Latn", "Main subah nau baje aaun ga."),
+        ("ur-Latn", "Main kal subah aaun ga."),
+    ] {
+        let relay = relay();
+        hears(&relay, IN_TIME, line, line);
+        let app = plays(&relay, AGAIN, line, lang).await;
+        let shown = app.now_shown();
+        assert!(shown["facts"].as_array().unwrap().iter().all(|fact| fact["state"] == "clear"), "{line}: {shown}");
+        assert_eq!(relay.stage.who(), ["mai-2.5"], "{line}");
+    }
+}
+
+/// Who may not or cannot listen: the red line and the question are there all the same, and the number is not clear at the end.
+#[tokio::test(start_paused = true)]
+async fn a_morning_is_asked_also_when_nobody_can_listen() {
+    let (lang, subah, _, one, more) = MORNINGS[0];
+    for what in ["no right", "a fault", "silence", "no judge and no other engine", "no money", "no second ear"] {
+        for after in [IN_TIME, LATE] {
+            let relay = relay_with(|config| {
+                if what == "no money" {
+                    config.again.usd_per_call = 0.000_001;
+                }
+            });
+            relay.stage.does("mai-2.5", if what == "no second ear" { fails(300, EngineError::Network) } else { says(after, subah) });
+            for engine in OTHERS {
+                match what {
+                    "a fault" => relay.stage.does(engine, fails(300, EngineError::Network)),
+                    "silence" => relay.stage.does(engine, says(600_000, subah)),
+                    "no money" | "no right" => relay.stage.does(engine, says(500, subah)),
+                    _ => {}
+                }
+            }
+            let app = plays(&relay, if what == "no right" { EAR2 } else { AGAIN }, subah, lang).await;
+            let end = end(&app, what);
+            assert_eq!((end.state.as_str(), end.values, end.was_red), ("ask", vec![one, more], true), "{what}, {after}");
+        }
+    }
+}
+
+/// The whole of listening again is switched off: nothing of it is there.
+#[tokio::test(start_paused = true)]
+async fn with_listening_again_switched_off_all_is_as_before() {
+    let (lang, subah, ..) = MORNINGS[0];
+    let relay = relay_with(|config| config.again.enabled = false);
+    hears(&relay, IN_TIME, subah, subah);
+    let app = plays(&relay, AGAIN, subah, lang).await;
+    let end = end(&app, "off");
+    assert_eq!((end.state.as_str(), end.was_red), ("clear", false));
+    assert_eq!(relay.stage.who(), ["mai-2.5"]);
+}
+
+/// The app says the state of a fact again with every step, and so does a late ear 2: one loop, one red line, one question.
+#[tokio::test(start_paused = true)]
+async fn a_morning_is_heard_again_only_one_time() {
+    let (lang, subah, ..) = MORNINGS[0];
+    for after in [IN_TIME, LATE, 3_000, 5_000] {
+        let relay = relay();
+        hears(&relay, after, subah, subah);
+        let app = plays(&relay, AGAIN, subah, lang).await;
+        let states: Vec<String> = app.states().into_iter().map(|(_, state)| state).collect();
+        let count = |wanted: &str| states.iter().filter(|state| *state == wanted).count();
+        assert_eq!((count("checking"), count("ask"), states.last().unwrap().as_str()), (1, 1, "ask"), "{after}: {states:?}");
+        assert!(relay.stage.who().len() <= 5, "{after}");
+    }
+}
+
+/// A tap on the question ends it. And when our user asks to hear a number once more, everybody else may have lost its small word: then it is a question,
+/// and never the other number.
+#[tokio::test(start_paused = true)]
+async fn only_a_tap_ends_the_question_and_a_second_round_changes_nothing_by_itself() {
+    let (lang, subah, _, one, more) = MORNINGS[0];
+    let price = |app: &App| app.now_shown()["facts"].as_array().unwrap().iter().rfind(is_price).unwrap().clone();
+
+    let relay_of_morning = relay();
+    hears(&relay_of_morning, IN_TIME, subah, subah);
+    let mut app = plays(&relay_of_morning, AGAIN, subah, lang).await;
+    let line = app.now_shown()["id"].clone();
+    app.command("fact.pick", json!({"line_id": line, "fact_id": price(&app)["id"], "reading": 1})).await;
+    app.pass(8_000).await;
+    assert_eq!((price(&app)["state"].as_str(), price(&app)["value"].as_f64()), (Some("clear"), Some(more)));
+    assert_ne!(one, more);
+
+    let (_, dhai, value, lakh, left) = urdu().into_iter().find(|(_, words, ..)| words.contains("ڈھائی لاکھ")).unwrap();
+    let (dhai, lakh) = (text(dhai), text(lakh));
+    // Nobody could hear the line a second time.
+    let relay = relay();
+    let mut app = plays(&relay, AGAIN, dhai, lang).await;
+    assert_eq!((price(&app)["state"].as_str(), price(&app)["value"].as_f64()), (Some("not_checked"), Some(value)));
+    relay.stage.who();
+    hears(&relay, IN_TIME, lakh, lakh);
+    relay.stage.judge_says(300, Says::A);
+    let line = app.now_shown()["id"].clone();
+    app.command("line.listen_again", json!({"line_id": line, "at": price(&app)["in_shown"]})).await;
+    app.pass(8_000).await;
+    assert!(!relay.stage.who().is_empty(), "it was heard again");
+    let end = end(&app, dhai);
+    assert_eq!((end.state.as_str(), &end.values), ("ask", &vec![left, value]), "{}", end.line);
+    assert!(!end.clear.contains(&left), "{:?}", end.clear);
+}
+
+/// Two such numbers in one line: each has its own question.
+#[tokio::test(start_paused = true)]
+async fn two_of_them_in_one_line_are_two_questions() {
+    let line = "کل صبح دو لاکھ روپے ملے اور آج صبح تین ہزار روپے دیے۔";
+    let relay = relay();
+    hears(&relay, IN_TIME, line, line);
+    let app = plays(&relay, AGAIN, line, "ur").await;
+    let shown = app.now_shown();
+    let asked: Vec<&Value> = shown["facts"].as_array().unwrap().iter().filter(|fact| fact["kind"] == "amount").collect();
+    assert_eq!(asked.len(), 2, "{shown}");
+    assert!(asked.iter().all(|fact| fact["state"] == "ask" && fact["readings"].as_array().unwrap().len() == 2), "{shown}");
+}
+
+/// Our own side is heard in the same way.
+#[tokio::test(start_paused = true)]
+async fn a_morning_of_our_own_side_is_asked_too() {
+    let (lang, subah, _, one, more) = MORNINGS[0];
+    let relay = relay();
+    hears(&relay, IN_TIME, subah, subah);
+    let mut app = App::new(&relay, AGAIN).await;
+    app.line_of(madad_sound::Side::Me, subah, lang, "").await;
+    app.pass(10_000).await;
+    let end = end(&app, subah);
+    assert_eq!((end.state.as_str(), end.values), ("ask", vec![one, more]));
+    // What our user reads.
+    let shown = end.line["shown"]["text"].as_str().unwrap();
+    assert_eq!(shown, "کیا آپ صبح 300,000 یا 325,000 روپے؟ دیں گے؟");
+}
