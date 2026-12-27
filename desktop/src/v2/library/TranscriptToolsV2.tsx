@@ -287,7 +287,7 @@ export function CallNotesV2({ sessionId, onSeek, say }: { sessionId: string; onS
         <p className="el-secondary" role="status">{t("Writing the call notes… this takes a minute.")}</p>
       ) : notes.status === "failed" || notes.status === "skipped" ? (
         <EmptyState tone="error" icon={Icons.WarningIcon} title={notes.status === "skipped" ? t("No notes were written for this call") : t("The notes could not be written")}
-          body={notes.error ?? t("Try again in a moment.")} action={<Button loading={busy} onClick={() => void write(language)}>{t("Try again")}</Button>} />
+          body={notes.error ? t(notes.error) : t("Try again in a moment.")} action={<Button loading={busy} onClick={() => void write(language)}>{t("Try again")}</Button>} />
       ) : notes.sections.length === 0 ? (
         <p className="el-secondary">{t("Nothing to note from this call.")}</p>
       ) : (

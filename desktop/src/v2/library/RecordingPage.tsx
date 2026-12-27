@@ -1231,7 +1231,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
                   {showAs !== "original" && !barView && !failedView && (
                     <span className="el-caption el-secondary" role="status">
                       {views?.status === "ready" ? t(":view view. The transcript itself is unchanged.", { view: viewLabel(showAs) })
-                        : views?.status === "failed" ? (views.error ? t("The view could not be made: :reason", { reason: views.error }) : t("The view could not be made: try again later."))
+                        : views?.status === "failed" ? (views.error ? t("The view could not be made: :reason", { reason: t(views.error) }) : t("The view could not be made: try again later."))
                           : t("Writing the :view view… this takes a minute or two.", { view: viewLabel(showAs) })}
                     </span>
                   )}

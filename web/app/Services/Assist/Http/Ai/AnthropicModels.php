@@ -14,6 +14,8 @@ use App\Services\Assist\Http\Pricing;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use Psr\Http\Client\ClientInterface;
 
 /**
@@ -50,6 +52,11 @@ class AnthropicModels
         if ($key === null) {
             throw new ModelFailure(ModelFailure::NOT_CONFIGURED);
         }
+        try {
+            $asked = AiRest::begin();
+        } catch (AiResting) {
+            throw new ModelFailure(ModelFailure::RESTING);
+        }
         $deadline = new Deadline($request->firstTokenSeconds, $request->stallSeconds);
         $stream = $this->open($this->client($key, $this->transport ?? new TimedTransport($deadline)), $request);
         // Closes the response once this generator ends or is destroyed. Not a `finally`: PHP 8.3.30+ and 8.4.17+ can
@@ -85,6 +92,7 @@ class AnthropicModels
             foreach ($stream as $event) {
                 switch ($event->type) {
                     case 'message_start':
+                        AiRest::answered($asked);
                         $usage = self::merge($usage, $event->message->usage);
 
                         yield ModelEvent::opened([...self::counts($usage, $hour), 'output' => 0]);
@@ -286,7 +294,7 @@ class AnthropicModels
                 );
             } catch (APIStatusException $e) {
                 $after = $e->response?->getHeaderLine('retry-after');
-                $busy = $e->status === 429 || ($e->status ?? 0) >= 500;
+                $busy = AiRest::kind($e) === null && ($e->status === 429 || ($e->status ?? 0) >= 500);
                 if ($busy && $attempt < count(self::RETRY_MS) && ($after === null || $after === '' || (float) $after <= 1.0)) {
                     usleep(self::RETRY_MS[$attempt] * 1000);
 
@@ -303,6 +311,9 @@ class AnthropicModels
     {
         if ($e instanceof ModelFailure) {
             return $e;
+        }
+        if (AiRest::failed($e)) {
+            return new ModelFailure(ModelFailure::RESTING);
         }
         if ($e instanceof APIStatusException) {
             $status = $e->status ?? 0;

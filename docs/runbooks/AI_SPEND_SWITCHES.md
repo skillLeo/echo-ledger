@@ -40,6 +40,16 @@ not as a plan setting: it applies to everyone on the server. Turning a feature o
 Every other switch and limit on this page asks **Confirm it's you** both ways, so have your authenticator app at hand. One
 code is enough for all of them for 10 minutes.
 
+## The AI provider refuses our account
+
+No credit left at Anthropic, or its spend limit is reached: the server sees the refusal itself. One request finds out,
+then nothing is sent for 5 minutes, then one request tries again. The Dashboard and Settings show one banner, "The AI is
+paused: …", with what to do, and the log has one warning for each pause ("The AI company takes
+no request of our account"). People read that views,
+suggestions, Practice, Get ready or project AI are paused for now and that their recording is safe. Recording, uploads,
+transcripts and captions go on. After the credit is bought or the limit raised, everything works again by itself within
+5 minutes; reports that came without the AI's part get it within the hour.
+
 ## What is never stopped by these switches
 
 - **Recording and uploads.** They cost storage, not AI. Storage has its own limits per plan.

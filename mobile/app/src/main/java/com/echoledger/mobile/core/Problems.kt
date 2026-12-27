@@ -28,6 +28,12 @@ object Problems {
     /** `404 client_not_found` on a project's change: it was deleted, or another person made it. */
     const val PROJECT_NOT_FOUND = "This project is gone, or only the person who made it can change it."
 
+    /** The server's own sentence while the AI answers nothing for now (`403 turned_off`, a brief's or a note's error). */
+    const val AI_PAUSED = "AI is paused for now. Your recordings and transcripts are safe: try again later."
+
+    /** The same for a transcript's views. */
+    const val VIEWS_PAUSED = "Views are paused for now. Your recording and transcript are safe: try again later."
+
     /** The sentence for [e]; [fallback] says what did not work ("The link could not be made.") when nothing better is known. */
     fun text(e: Throwable?, fallback: String): String = when (e) {
         null -> fallback

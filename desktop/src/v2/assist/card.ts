@@ -333,11 +333,14 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
       // The beginner practice (V23-23): I'm done before a word was heard, and a question that is no longer the one asked.
       case "no_answer": return t("Answer out loud first, then press I'm done.");
       case "not_practice": return t("That question has moved on. Go to the next one.");
+      case "turned_off": return t("Practice is paused for now. Your recordings are safe: try again later.");
     }
   }
   switch (code) {
     case "budget_exhausted": return retry ? t("Try again in a moment.") : t("Suggestions are off for this call.");
     case "provider_not_configured": return t("Live Assist isn't set up on this server yet.");
+    // The AI answers nothing for now (its account or a switch of the server): the call goes on without it.
+    case "turned_off": return t("Suggestions are paused for now. Your recording and captions go on.");
     case "provider_unavailable":
     case "provider_timeout": return t("That suggestion didn't come through. Try again in a moment.");
     case "model_declined": return t("This one can't be answered here. Try Regenerate, or ask in other words.");

@@ -21,6 +21,7 @@
         'budget' => __("This month's allowance was used up, so the AI did not write the summary, the better answers or the email."),
         'not_set_up' => __('The AI is not set up on the server, so this report has no summary, better answers or email.'),
         'unavailable' => __('The AI could not write its part of this report. The rest is below.'),
+        \App\Services\Usage\AiRest::REASON => __(\App\Services\Usage\AiRest::REPORT),
         'nothing_said' => __('Nothing you said was heard, so there is nothing to coach.'),
         default => null,
     };

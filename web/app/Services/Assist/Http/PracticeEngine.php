@@ -9,6 +9,7 @@ use App\Models\AssistTurn;
 use App\Services\Assist\Http\Ai\ModelFailure;
 use App\Services\Assist\Http\Prompt\Transcript;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
@@ -130,7 +131,7 @@ class PracticeEngine
             try {
                 $result = $this->calls->run($session, $english ? 'practice_english' : 'practice_feedback', $id, $prompt, $max, $stream);
             } catch (ModelFailure $e) {
-                $stream->error($e->code(), $e->plain(), $e->retryable());
+                $stream->error($e->code(), $e->reason === ModelFailure::RESTING ? AiRest::PRACTICE : $e->plain(), $e->retryable());
 
                 return;
             }
@@ -227,6 +228,12 @@ class PracticeEngine
         try {
             $result = $this->calls->run($session, 'practice_question', $questionId, Background::practice($call, $asked, $lines, $index, $total, $ask), (int) config('assist.practice.max_output_tokens', 120), $stream);
         } catch (ModelFailure $e) {
+            if ($e->reason === ModelFailure::RESTING) {
+                // No try of this question: practice goes on where it stood once the AI answers again.
+                $stream->error($e->code(), AiRest::PRACTICE);
+
+                return;
+            }
             $this->failed($session, $stream, $e->code(), $e->plain(), $e->retryable());
 
             return;

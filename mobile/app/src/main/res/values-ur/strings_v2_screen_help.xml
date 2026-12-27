@@ -40,6 +40,7 @@
     <string name="sh_code_unavailable">اسکرین مدد ابھی دستیاب نہیں۔</string>
     <string name="sh_code_http">اس کنکشن پر اسکرین مدد آپ کی اسکرین نہیں دیکھ سکتی۔</string>
     <string name="sh_code_declined">اسکرین مدد اس میں مدد نہیں کر سکی۔</string>
+    <string name="sh_code_paused">اسکرین مدد ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔</string>
     <string name="sh_code_other">اسکرین مدد جواب نہیں دے سکی۔ دوبارہ کوشش کریں۔</string>
     <plurals name="sh_looks_left">
         <item quantity="one">اسکرین دیکھنے کی %1$d باری باقی ہے</item>
