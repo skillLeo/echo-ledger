@@ -925,6 +925,9 @@
   {"id": "N12-1", "lang": "en", "to": "ur", "source": "No, Mariam is going to sign with Khalid", "translation": "نہیں، مریم خالد کے ساتھ دستخط کریں گی", "doubts": []},
   {"id": "N13-1", "lang": "ur", "to": "en", "source": "مریم نہیں آئے گی، عبدالرحمن آئیں گے", "translation": "Mariam won't come, Abdulrahman will", "doubts": []},
   {"id": "N14-1", "lang": "en", "to": "ur", "source": "Khalid and Omar are not coming", "translation": "خالد اور عمر نہیں آ رہے", "doubts": []},
-  {"id": "N15-1", "lang": "ar", "to": "en", "source": "خالد مو في دبي، عمر في دبي", "translation": "Khalid is not in Dubai, Omar is in Dubai", "doubts": []}
+  {"id": "N15-1", "lang": "ar", "to": "en", "source": "خالد مو في دبي، عمر في دبي", "translation": "Khalid is not in Dubai, Omar is in Dubai", "doubts": []},
+  {"id": "Y1-1", "lang": "ur", "to": "en", "source": "کل کتنے بجے ملیں گے؟", "translation": "At what time shall we meet?", "doubts": [["day", "tomorrow", null]]},
+  {"id": "Y1-2", "lang": "ur", "to": "en", "source": "کل کتنے بجے ملیں گے؟", "translation": "At what time shall we meet tomorrow?", "doubts": []},
+  {"id": "Y1-3", "lang": "ur", "to": "en", "source": "آپ کو کل کتنے جوڑے چاہییں؟", "translation": "How many sets do you need in total?", "doubts": []}
  ]
 }

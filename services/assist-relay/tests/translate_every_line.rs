@@ -447,7 +447,7 @@ async fn other_words_take_the_place_of_the_ones_that_were_asked() {
     call.ask(Translate { line_id: "me-1".to_owned(), ..every(1, "ٹھیک ہے، ہم مارچ میں لیں گے") });
     call.until_running(&companies, 2).await;
     call.ask(every(1, "ہم 5000 پیس مارچ میں بھیجیں گے"));
-    let mut ended = vec![call.next().await, call.next().await];
+    let mut ended = [call.next().await, call.next().await];
     ended.sort_by(|a, b| a.job.line_id.cmp(&b.job.line_id));
     let texts: Vec<(&str, &str)> = ended.iter().map(|done| (done.job.line_id.as_str(), done.job.text.as_str())).collect();
     assert_eq!(texts, [("me-1", "ٹھیک ہے، ہم مارچ میں لیں گے"), ("them-1", "ہم 5000 پیس مارچ میں بھیجیں گے")]);
@@ -477,12 +477,14 @@ struct World {
     bills: Arc<Bills>,
 }
 
+type MakesTranslator = fn(&Companies, Arc<Shared<RelayConfig>>, Arc<Bills>) -> Translator;
+
 impl World {
     async fn new() -> World {
         World::of(|companies, config, bills| companies.translator(config, bills)).await
     }
 
-    async fn of(translator: impl FnOnce(&Companies, Arc<Shared<RelayConfig>>, Arc<Bills>) -> Translator) -> World {
+    async fn of(translator: MakesTranslator) -> World {
         let companies = Companies::start().await;
         let mut config = RelayConfig::built_in();
         config.calls.enabled = true;

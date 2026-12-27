@@ -2998,20 +2998,6 @@
    "source": "تو کل چوبیس بنتے ہیں",
    "translation": "يعني المجموع 24",
    "doubts": []
-  },
-  {
-   "id": "T257",
-   "lang": "ur",
-   "to": "en",
-   "source": "کل کتنے بجے ملیں گے؟",
-   "translation": "At what time shall we meet?",
-   "doubts": [
-    [
-     "day",
-     "tomorrow",
-     null
-    ]
-   ]
   }
  ]
 }
