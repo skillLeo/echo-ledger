@@ -1001,6 +1001,10 @@ class SttStreamerTest {
                         soniox.countDown()
                         webSocket.send("""{"error_code":429,"error_message":"Maximum number of concurrent requests reached"}""")
                     }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
                 }
             ).build()
         )

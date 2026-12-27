@@ -204,7 +204,9 @@ class DictationSession(
     private val onText: (String) -> Unit,
     private val plan: () -> SttCapacity.Plan = { SttCapacity.Plan() },
     private val lateMs: Long = LATE_MS,
-    private val typedWithinMs: Long = TYPED_WITHIN_MS
+    private val typedWithinMs: Long = TYPED_WITHIN_MS,
+    /** Goes on while the phone sleeps: words that come after that are long after. */
+    private val clock: () -> Long = SystemClock::elapsedRealtime
 ) {
     private val graph get() = (context.applicationContext as EchoLedgerApp).graph
     private val _ui = MutableStateFlow(DictationUi())
@@ -325,7 +327,7 @@ class DictationSession(
 
     /** No engine has room for the first stream: the person speaks all the same, and the first one that has gets it all. */
     private fun waitWithSound(settings: AppSettings) {
-        if (fullSinceMs == null) fullSinceMs = SystemClock.elapsedRealtime()
+        if (fullSinceMs == null) fullSinceMs = clock()
         if (reading || stopRequested || _ui.value.phase != DictationPhase.Connecting) return
         synchronized(streams) { held = HeldSound() }
         // Without a microphone the start goes on as before, and says so once a token has come.
@@ -336,7 +338,7 @@ class DictationSession(
     }
 
     /** More sound than is kept would have to wait: no engine is waited for any longer. */
-    private fun waitedOut(): Boolean = fullSinceMs?.let { SystemClock.elapsedRealtime() - it >= SttStreamer.WAITING_MS } == true
+    private fun waitedOut(): Boolean = fullSinceMs?.let { clock() - it >= SttStreamer.WAITING_MS } == true
 
     private suspend fun forgetClient() {
         graph.settings.update { it.copy(clientId = null) }
@@ -388,7 +390,7 @@ class DictationSession(
     private fun ended(set: Int, end: SttCapacity.End) {
         if (!wanted(set)) return
         if (end != SttCapacity.End.Busy) return nobodyHears(DictationTokens.UNAVAILABLE)
-        if (fullSinceMs == null) fullSinceMs = SystemClock.elapsedRealtime()
+        if (fullSinceMs == null) fullSinceMs = clock()
         if (waitedOut()) return nobodyHears(DictationTokens.BUSY)
         hears = false
         problem = DictationTokens.BUSY
@@ -527,16 +529,16 @@ class DictationSession(
      */
     private suspend fun waitForWords() {
         if (lost || allHeard()) return
-        val until = SystemClock.elapsedRealtime() + lateMs
-        while (!lost && !allHeard() && SystemClock.elapsedRealtime() < until) delay(LOOK_MS)
+        val until = clock() + lateMs
+        while (!lost && !allHeard() && clock() < until) delay(LOOK_MS)
         val stream = synchronized(streams) { streamer }
         if (lost || stream == null || !allHeard()) {
             if (problem == null) problem = DictationTokens.UNAVAILABLE
             return
         }
         stream.stopOnceSent()
-        val said = SystemClock.elapsedRealtime() + LAST_WORDS_MS
-        while (!saidAll && SystemClock.elapsedRealtime() < said) delay(LOOK_MS)
+        val said = clock() + LAST_WORDS_MS
+        while (!saidAll && clock() < said) delay(LOOK_MS)
         if (!saidAll && saysItsEnd) problem = DictationTokens.UNAVAILABLE
     }
 
@@ -549,7 +551,7 @@ class DictationSession(
             late = insert && !lost
             if (_ui.compareAndSet(now, now.copy(phase = DictationPhase.Finishing, level = 0f))) break
         }
-        val finishedAt = SystemClock.elapsedRealtime()
+        val finishedAt = clock()
         reading = false
         withContext(Dispatchers.IO) { reader?.join(2_000) }
         reader = null
@@ -584,7 +586,7 @@ class DictationSession(
             withContext(Dispatchers.Main) {
                 // Long after the finger has left, or with the keyboard closed (also on the main thread, so never in
                 // between), another app or field may be in front: copied, never typed.
-                copied = closedMeanwhile || SystemClock.elapsedRealtime() - finishedAt > typedWithinMs
+                copied = closedMeanwhile || clock() - finishedAt > typedWithinMs
                 if (copied) copy(text) else onText(text)
             }
         }

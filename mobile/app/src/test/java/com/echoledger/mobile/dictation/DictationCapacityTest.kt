@@ -36,6 +36,9 @@ class DictationCapacityTest : AppTest() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val provider = MockWebServer()
 
+    /** The phone's own clock stands still in a test. */
+    private val realClock = { System.nanoTime() / 1_000_000 }
+
     @Before
     fun pair() {
         runBlocking {
@@ -295,9 +298,17 @@ class DictationCapacityTest : AppTest() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if ("Terminate" !in text) return
                 words?.let {
-                    webSocket.send("""{"type":"Turn","turn_order":0,"end_of_turn":true,"turn_is_formatted":true,"transcript":"$it","words":[]}""")
+                    webSocket.send(
+                        """{"type":"Turn","turn_order":0,"end_of_turn":true,"turn_is_formatted":true,""" +
+                            """"transcript":"$it","words":[]}"""
+                    )
                 }
                 webSocket.send("""{"type":"Termination","audio_duration_seconds":1,"session_duration_seconds":1}""")
+            }
+
+            // The app closes once it is told that all is said, and an engine answers that.
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
             }
         }
     ).build()
@@ -317,7 +328,8 @@ class DictationCapacityTest : AppTest() {
         engines.forEach { provider.enqueue(it) }
         provider.start()
         val ws = provider.url("/").toString().replaceFirst("http", "ws")
-        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")))
+        val grants = ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")
+        server.on("POST", "/api/stt/token", FakeServer.json(200, grants))
         server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
         val session = DictationSession(app, scope, { typed += it }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(wait)) })
         session.start()
@@ -440,7 +452,8 @@ class DictationCapacityTest : AppTest() {
         listOf(busyAssemblyAi(), hearing(sound, "Hello there.")).forEach { provider.enqueue(it) }
         provider.start()
         val ws = provider.url("/").toString().replaceFirst("http", "ws")
-        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")))
+        val grants = ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")
+        server.on("POST", "/api/stt/token", FakeServer.json(200, grants))
         server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
         val session =
             DictationSession(app, scope, { typed += it }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(1_500L)) }, typedWithinMs = 500)
@@ -457,6 +470,29 @@ class DictationCapacityTest : AppTest() {
         val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
         assertTrue(clip.getItemAt(0).text.toString().contains("Hello there"))
         assertTrue("not shown in the clipboard's preview", clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
+    }
+
+    /** The keyboard stays open, but so long after the finger has left the person may be in another field of the same app. */
+    @Test
+    fun `late words are copied by their time alone, also with the keyboard still open`() {
+        val typed = CopyOnWriteArrayList<String>()
+        val sound = AtomicInteger()
+        tone()
+        listOf(busyAssemblyAi(), hearing(sound, "Hello there.")).forEach { provider.enqueue(it) }
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val grants = ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x")
+        server.on("POST", "/api/stt/token", FakeServer.json(200, grants))
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val plan = { SttCapacity.Plan(firstWaitsMs = listOf(1_500L)) }
+        val session = DictationSession(app, scope, { typed += it }, plan = plan, typedWithinMs = 500, clock = realClock)
+        session.start()
+        pumpUntil("the refusal") { session.ui.value.message == DictationTokens.WAITS }
+        session.finish()
+
+        pumpUntil("the end") { session.ui.value.phase == DictationPhase.Idle }
+        assertEquals(DictationTokens.COPIED, session.ui.value.message)
+        assertEquals(emptyList<String>(), typed)
     }
 
     /** Its last turn is still on its way, as in every dictation, when the person leaves the field. */
@@ -480,7 +516,7 @@ class DictationCapacityTest : AppTest() {
         val typed = CopyOnWriteArrayList<String>()
         tone()
         server.on("POST", "/api/stt/token", FakeServer.json(429, full))
-        val session = DictationSession(app, scope, { typed += it }, lateMs = 1_500)
+        val session = DictationSession(app, scope, { typed += it }, lateMs = 1_500, clock = realClock)
         session.start()
         pumpUntil("the microphone to open") { session.ui.value.phase == DictationPhase.Listening }
         session.finish()
