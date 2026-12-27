@@ -4346,5 +4346,7 @@
   "Screen help is paused for now. Your recording and captions go on.": "اسکرین مدد ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔",
   "Suggestions are paused for now. Your recording and captions go on.": "تجاویز ابھی رکی ہوئی ہیں۔ آپ کی ریکارڈنگ اور کیپشنز چلتے رہیں گے۔",
   "Practice is paused for now. Your recordings are safe: try again later.": "مشق ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
-  "Get ready is paused for now. Your recordings are safe: try again later.": "تیاری ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔"
+  "Get ready is paused for now. Your recordings are safe: try again later.": "تیاری ابھی رکی ہوئی ہے۔ آپ کی ریکارڈنگز محفوظ ہیں: بعد میں دوبارہ کوشش کریں۔",
+  "Sound missing": "آواز غائب",
+  "The computer's sound was missing for :count second|The computer's sound was missing for :count seconds": "کمپیوٹر کی آواز :count سیکنڈ کے لیے غائب تھی|کمپیوٹر کی آواز :count سیکنڈ کے لیے غائب تھی"
 }

@@ -202,6 +202,11 @@ pub trait CaptureBackend: Send {
     fn take_notices(&mut self) -> Vec<crate::audio::devices::DeviceNotice> {
         Vec::new()
     }
+    /// Where the other side was missing although it was there, since this was last asked and with [`CaptureBackend::stop`]
+    /// (`audio::missing_sound`). Only a Mac whose taps can break knows any.
+    fn take_missing(&mut self) -> Vec<crate::audio::missing_sound::Hole> {
+        Vec::new()
+    }
     /// Why the system side could not open while the microphone records on; none while it is open (or not wanted).
     fn system_failure(&self) -> Option<String> {
         None

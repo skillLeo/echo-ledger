@@ -8,7 +8,8 @@
 //!
 //! The sign is the device's own count of frames: it jumps over a stop. After such a jump, and in a new stream, where a stop is
 //! nowhere to be seen, the other side is watched. Zeros may also be a person who says nothing, and a short click is a piece of a
-//! block too. So a listener opens beside the recording: a second tap in a device of its own, without a microphone, whose sound
+//! block too, but a broken tap leaves the same part of many blocks in a row empty, and no sound does that: such a side is
+//! watched without a jump as well, and never called whole. So a listener opens beside the recording: a second tap in a device of its own, without a microphone, whose sound
 //! nobody keeps. Only when it hears what the recording does not, the stream closes and opens anew, as it does when a device
 //! changes (`devices::Supervisor::mend`). A listener that does not answer says nothing: then the recording is never touched.
 
@@ -23,14 +24,21 @@ const STOP_MS: u64 = 23;
 /// One computer that struggles stops several times: the watching begins when the last stop is this old.
 const SETTLED_AFTER: Duration = Duration::from_millis(100);
 /// So much clear sound tells that the recording hears the other side now, and so much in all that it is whole.
-const HEARD_MS: u64 = 30;
+pub(super) const HEARD_MS: u64 = 30;
 const WHOLE_MS: u64 = 300;
+/// So many loud blocks in a row, and so much of them, all with the same part empty, at least a third of each: that is how the sound
+/// comes out of a broken tap. Measured on macOS 26.7.3 (real-46): 20 stretches of up to 15 s, and in each of them one part of 178 to
+/// 434 frames of 512 stayed empty all the time. A buzzer can look like it for a moment, but its gap wanders from block to block.
+const PIECES: u64 = 4;
+const PIECES_MS: u64 = 80;
+/// The other side pauses for so long inside one stretch.
+pub(super) const PAUSE_NS: u64 = 2_000_000_000;
 /// So much sound without it, and the listener is asked.
 const WATCHED_MS: u64 = 200;
 /// So much clear sound in one piece in the listener (a shorter one may lie across the recording's blocks and look broken there),
 /// and still none in the recording so long after it: the two devices are not in step.
-const LASTS_MS: u64 = 100;
-const SURE_FOR: Duration = Duration::from_millis(400);
+pub(super) const LASTS_MS: u64 = 100;
+pub(super) const SURE_FOR: Duration = Duration::from_millis(400);
 /// The same for a stream that opened in the usual way, until it is heard once: its device begins with the first sound and may
 /// need a while for it, a headset above all.
 const SURE_OF_A_NEW_ONE: Duration = Duration::from_secs(2);
@@ -62,6 +70,22 @@ pub struct Counts {
     in_pieces: AtomicU64,
     first_ns: AtomicU64,
     last_ns: AtomicU64,
+    /// When the last stop began.
+    stop_ns: AtomicU64,
+    /// From when to when the last row of clear blocks went.
+    clear_from_ns: AtomicU64,
+    clear_to_ns: AtomicU64,
+    /// The loud blocks in a row up to now that have the same part empty: how many, since when, and that part of the block.
+    pieces: AtomicU64,
+    pieces_from_ns: AtomicU64,
+    empty_from: AtomicU64,
+    empty_to: AtomicU64,
+    /// The last stretch of such rows, with the pauses between them: from when to when, and the part that is empty in every loud
+    /// block of it. One clear block, or one that has sound there, ends it.
+    broken_from_ns: AtomicU64,
+    broken_to_ns: AtomicU64,
+    held_from: AtomicU64,
+    held_to: AtomicU64,
 }
 
 /// [`Counts`] at one moment.
@@ -80,12 +104,43 @@ pub struct Counted {
     /// When the first and the last block came, by the system's clock; 0 before the first one.
     pub first_ns: u64,
     pub last_ns: u64,
+    /// When the last stop began, by the same clock.
+    pub stop_ns: u64,
+    /// The last row of clear blocks, from its beginning to its end so far.
+    pub clear_from_ns: u64,
+    pub clear_to_ns: u64,
+    /// The last stretch in which the same part of every loud block was empty ([`PIECES`]), the same way. 0: there was none.
+    pub broken_from_ns: u64,
+    pub broken_to_ns: u64,
 }
 
 impl Counts {
     pub fn new(rate: u32) -> Self {
         let zero = || AtomicU64::new(0);
-        Self { rate: rate.max(1), next: AtomicU64::new(f64::NAN.to_bits()), stops: zero(), stop_ms: zero(), frames: zero(), clear: zero(), row: zero(), lasting: zero(), in_pieces: zero(), first_ns: zero(), last_ns: zero() }
+        Self {
+            rate: rate.max(1),
+            next: AtomicU64::new(f64::NAN.to_bits()),
+            stops: zero(),
+            stop_ms: zero(),
+            frames: zero(),
+            clear: zero(),
+            row: zero(),
+            lasting: zero(),
+            in_pieces: zero(),
+            first_ns: zero(),
+            last_ns: zero(),
+            stop_ns: zero(),
+            clear_from_ns: zero(),
+            clear_to_ns: zero(),
+            pieces: zero(),
+            pieces_from_ns: zero(),
+            empty_from: zero(),
+            empty_to: zero(),
+            broken_from_ns: zero(),
+            broken_to_ns: zero(),
+            held_from: zero(),
+            held_to: zero(),
+        }
     }
 
     /// One block: the number of its first frame (`mSampleTime`, `None` when the system gave none), its moment, how many frames it
@@ -99,13 +154,16 @@ impl Counts {
         let ms = (jump * 1000.0 / f64::from(self.rate)) as u64;
         if ms >= STOP_MS && jump > frames as f64 {
             self.stop_ms.store(ms, Ordering::Relaxed);
+            self.stop_ns.store(ts_ns.saturating_sub(ms * 1_000_000), Ordering::Relaxed);
             // Who sees the new count sees the new length too.
             self.stops.fetch_add(1, Ordering::Release);
         }
-        let (mut silent, mut stretch) = (0, 0);
-        for sample in other {
+        let (mut silent, mut stretch, mut stretch_to) = (0, 0, 0);
+        for (n, sample) in other.iter().enumerate() {
             silent = if sample.abs() > DIGITAL_SILENCE { 0 } else { silent + 1 };
-            stretch = stretch.max(silent);
+            if silent > stretch {
+                (stretch, stretch_to) = (silent, n + 1);
+            }
         }
         let is_loud = rms(other) >= HEARD_LEVEL;
         // A millisecond of nothing but zeros: a wave has one zero at a time.
@@ -116,6 +174,15 @@ impl Counts {
         }
         let (before, lasts) = (self.row.load(Ordering::Relaxed), LASTS_MS * u64::from(self.rate) / 1000);
         let row = if is_clear { before + other.len() as u64 } else { 0 };
+        let to_ns = ts_ns + other.len() as u64 * 1_000_000_000 / u64::from(self.rate);
+        if is_clear {
+            if before == 0 {
+                self.clear_from_ns.store(ts_ns, Ordering::Relaxed);
+            }
+            self.clear_to_ns.store(to_ns, Ordering::Relaxed);
+            (self.held_from.store(0, Ordering::Relaxed), self.held_to.store(0, Ordering::Relaxed));
+        }
+        self.piece((is_loud && !is_clear).then_some((stretch_to - stretch, stretch_to)), other.len(), ts_ns, to_ns);
         self.row.store(row, Ordering::Relaxed);
         if row >= lasts {
             self.lasting.fetch_add(if before >= lasts { other.len() as u64 } else { row }, Ordering::Relaxed);
@@ -125,10 +192,41 @@ impl Counts {
         self.last_ns.store(ts_ns, Ordering::Relaxed);
     }
 
+    /// One more block, and the part of it that is empty when it is loud and has such a part.
+    fn piece(&self, empty: Option<(usize, usize)>, frames: usize, ts_ns: u64, to_ns: u64) {
+        let Some((from, to)) = empty.map(|(from, to)| (from as u64, to as u64)) else {
+            return self.pieces.store(0, Ordering::Relaxed);
+        };
+        // The part that both have empty, if it is large enough.
+        let shared = |a: (u64, u64), b: (u64, u64)| Some((a.0.max(b.0), a.1.min(b.1))).filter(|(from, to)| to.saturating_sub(*from) * 3 >= frames as u64);
+        let of = |from: &AtomicU64, to: &AtomicU64| (from.load(Ordering::Relaxed), to.load(Ordering::Relaxed));
+        let keep = |(from, to): (u64, u64), in_from: &AtomicU64, in_to: &AtomicU64| (in_from.store(from, Ordering::Relaxed), in_to.store(to, Ordering::Relaxed));
+        let held = shared(of(&self.held_from, &self.held_to), (from, to)).unwrap_or_default();
+        keep(held, &self.held_from, &self.held_to);
+        let before = self.pieces.load(Ordering::Relaxed);
+        let goes_on = shared(of(&self.empty_from, &self.empty_to), (from, to)).filter(|_| before > 0);
+        let (row, empty) = goes_on.map_or((1, (from, to)), |empty| (before + 1, empty));
+        self.pieces.store(row, Ordering::Relaxed);
+        keep(empty, &self.empty_from, &self.empty_to);
+        if row == 1 {
+            self.pieces_from_ns.store(ts_ns, Ordering::Relaxed);
+        }
+        if row >= PIECES && row * frames as u64 * 1000 >= PIECES_MS * u64::from(self.rate) {
+            let began = self.pieces_from_ns.load(Ordering::Relaxed);
+            let held = shared(held, empty).filter(|_| began.saturating_sub(self.broken_to_ns.load(Ordering::Relaxed)) <= PAUSE_NS);
+            if held.is_none() {
+                self.broken_from_ns.store(began, Ordering::Relaxed);
+            }
+            keep(held.unwrap_or(empty), &self.held_from, &self.held_to);
+            // Who sees the new end sees where it began too.
+            self.broken_to_ns.store(to_ns, Ordering::Release);
+        }
+    }
+
     pub fn so_far(&self) -> Counted {
         let of = |count: &AtomicU64| count.load(Ordering::Relaxed);
         let ms = |frames: &AtomicU64| of(frames) * 1000 / u64::from(self.rate);
-        let stops = self.stops.load(Ordering::Acquire);
+        let (stops, broken_to_ns) = (self.stops.load(Ordering::Acquire), self.broken_to_ns.load(Ordering::Acquire));
         Counted {
             stops,
             stop_ms: of(&self.stop_ms),
@@ -138,6 +236,11 @@ impl Counts {
             lasting_ms: ms(&self.lasting),
             first_ns: of(&self.first_ns),
             last_ns: of(&self.last_ns),
+            stop_ns: of(&self.stop_ns),
+            clear_from_ns: of(&self.clear_from_ns),
+            clear_to_ns: of(&self.clear_to_ns),
+            broken_from_ns: of(&self.broken_from_ns),
+            broken_to_ns,
         }
     }
 }
@@ -189,8 +292,10 @@ pub struct Mending {
     opened_at: Option<Instant>,
     /// The open stream opened in the usual way and was not heard yet.
     is_new: bool,
-    /// How much of the other side was heard since the last stop or opening.
+    /// How much of the other side was heard since the last stop or opening, or since it came in pieces.
     heard_ms: u64,
+    /// The end of the open stream's last row in pieces that was seen ([`Counted::broken_to_ns`]).
+    broken_to_ns: u64,
     /// Openings that did not help, since the last stop that begins anew.
     in_vain: usize,
     /// The other side was not heard whole since the last opening, and a stop came in between already.
@@ -213,6 +318,9 @@ impl Mending {
     pub fn look(&mut self, counted: Counted, beside: Option<Counted>, now: Instant) -> Option<Broken> {
         if counted.stops != self.stops {
             self.stood_still(counted, now);
+        }
+        if counted.broken_to_ns != self.broken_to_ns {
+            self.comes_in_pieces(counted, now);
         }
         match self.state {
             State::Whole => None,
@@ -240,6 +348,15 @@ impl Mending {
                 *state = State::Watching { begins: now + SETTLED_AFTER, from: None };
                 self.listeners = 0;
             }
+        }
+    }
+
+    /// The recording's own blocks say that its tap is broken, with or without a stop that was seen. Such a side is never whole.
+    fn comes_in_pieces(&mut self, counted: Counted, now: Instant) {
+        (self.broken_to_ns, self.heard_ms) = (counted.broken_to_ns, 0);
+        if matches!(self.state, State::Whole) {
+            self.listeners = 0;
+            self.listen(counted, now.checked_sub(Duration::from_millis(PIECES_MS)).unwrap_or(now), now);
         }
     }
 
@@ -291,6 +408,8 @@ impl Mending {
         listening.answered = listening.answered.or(hears.map(|_| now));
         let both = hears.zip(listening.theirs);
         let stopped = both.is_some_and(|(theirs, then)| theirs.stops != then.stops);
+        // A second tap that comes in pieces too can tell nothing, but another one may be whole.
+        listening.doubtful |= hears.is_some_and(|theirs| theirs.broken_to_ns > 0);
         // A stream that has not brought one block yet is not broken: the devices' own watch looks after it.
         let too_early = counted.first_ns == 0 || self.opened_at.is_some_and(|at| since(at) < APART[self.in_vain.min(2)]);
         // The listener may be the later one: what it hears now may be what the recording had a moment ago.
@@ -303,7 +422,9 @@ impl Mending {
         }
         self.state = State::Listening(listening);
         if let Some(at) = listening.heard_at {
-            return (since(at) >= if self.is_new { SURE_OF_A_NEW_ONE } else { SURE_FOR }).then_some(Broken { in_pieces });
+            // Pieces are no sound that is only late: then nothing has to be waited for.
+            let is_sure = !self.is_new && counted.broken_to_ns > listening.ours.broken_to_ns;
+            return (is_sure || since(at) >= if self.is_new { SURE_OF_A_NEW_ONE } else { SURE_FOR }).then_some(Broken { in_pieces });
         }
         // One that brings nothing, or stood still itself, makes room for another one. The recording goes on as it is.
         let has_had = since(listening.answered.unwrap_or(listening.opened));
@@ -330,7 +451,7 @@ impl Mending {
     /// A new stream is open since `now`, whatever for; `quickly`: it does not wait for the first sound. What was learnt about the
     /// openings before it stays.
     pub fn new_stream(&mut self, quickly: bool, now: Instant) {
-        (self.stops, self.stop_ms, self.heard_ms, self.is_new) = (0, 0, 0, !quickly);
+        (self.stops, self.stop_ms, self.heard_ms, self.broken_to_ns, self.is_new) = (0, 0, 0, 0, !quickly);
         self.opened_at = Some(now);
         self.state = State::Watching { begins: now, from: None };
     }
@@ -1060,6 +1181,128 @@ mod tests {
             println!("a stop every {:>2} s: microphone {:.1} %; other side {:.1} % (zeros), {:.1} % (pieces), {:.1} % (zeros, both speak in turns)", every / 10, zeros[0], zeros[1], pieces[1], in_turns[1]);
             assert!([zeros, pieces, in_turns].iter().all(|lost| lost[0] <= at_most[0]), "every {every}: microphone");
             assert!(zeros[1] <= at_most[1] && pieces[1] <= at_most[1], "every {every}: {zeros:?} {pieces:?}");
+        }
+    }
+
+    /// Somebody who speaks 300 ms of every 400, as whole blocks at 48 kHz from this block on.
+    fn speech(block: usize) -> Vec<f32> {
+        (0..BLOCK).map(|n| block * BLOCK + n).map(|n| if n % 19_200 < 14_400 { 0.3 * (n as f32 * 0.0576).sin() } else { 0.0 }).collect()
+    }
+
+    /// What a broken tap makes of a block: these frames of it, the rest is zeros.
+    fn piece(block: Vec<f32>, from: usize, to: usize) -> Vec<f32> {
+        block.into_iter().enumerate().map(|(n, sample)| if (from..to).contains(&n) { sample } else { 0.0 }).collect()
+    }
+
+    /// Looks ten times a second at a recording of real blocks, with a healthy listener beside it as soon as one is wanted.
+    /// `tap`: what the recording's tap makes of block n. The look at which it opens anew.
+    fn opens(mending: &mut Mending, seconds: usize, tap: impl Fn(usize) -> Vec<f32>) -> Option<usize> {
+        let (ours, t0) = (Counts::new(RATE), Instant::now());
+        let mut beside: Option<(u64, Counts)> = None;
+        let mut block = 0;
+        for look in 1..=seconds * 10 {
+            while block * BLOCK < look * 4_800 {
+                let ts_ns = 1 + (block * BLOCK) as u64 * 1_000_000_000 / u64::from(RATE);
+                ours.block(Some((block * BLOCK) as f64), ts_ns, BLOCK, &tap(block));
+                if let Some((_, theirs)) = &beside {
+                    theirs.block(Some((block * BLOCK) as f64), ts_ns, BLOCK, &speech(block));
+                }
+                block += 1;
+            }
+            let theirs = beside.as_ref().map(|(_, counts)| counts.so_far());
+            if mending.look(ours.so_far(), theirs, after(t0, look as u64 * 100)).is_some() {
+                return Some(look);
+            }
+            if beside.as_ref().map(|(number, _)| *number) != mending.listener() {
+                beside = mending.listener().map(|number| (number, Counts::new(RATE)));
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_side_that_comes_in_pieces_is_found_without_a_stop_too() {
+        // Measured on macOS 26.7.3 (real-46, 149.4 min): 19 seconds of 70 frames from the middle of each block's beginning.
+        let look = opens(&mut Mending::default(), 30, |n| if n < 940 { speech(n) } else { piece(speech(n), 13, 87) });
+        // It breaks at 10.03 s, and from 10.3 to 10.4 s they pause. Without the pieces it would be 0.4 s later.
+        assert!(look.is_some_and(|look| (101..=107).contains(&look)), "{look:?}");
+        assert_eq!(opens(&mut Mending::default(), 60, speech), None, "a healthy one is left alone");
+    }
+
+    #[test]
+    fn a_new_stream_that_begins_in_pieces_has_the_time_that_every_new_one_has() {
+        let begins = |blocks: usize, from: usize, to: usize| {
+            let mut mending = Mending::default();
+            mending.new_stream(false, Instant::now());
+            opens(&mut mending, 20, move |n| if n < blocks { piece(speech(n), from, to) } else { speech(n) })
+        };
+        assert_eq!(begins(140, 13, 87), None, "whole after a second and a half");
+        let (pieces, zeros) = (begins(usize::MAX, 13, 87), begins(usize::MAX, 0, 0));
+        assert!(pieces.is_some_and(|look| look > 20) && pieces == zeros, "as one that brings nothing: {pieces:?}, {zeros:?}");
+    }
+
+    #[test]
+    fn a_side_is_not_whole_as_long_as_it_comes_in_pieces() {
+        // A stop, and then again and again a quarter of a second whole and a tenth in pieces.
+        let (ours, mut mending, t0) = (Counts::new(RATE), Mending::default(), Instant::now());
+        ours.stops.store(1, Ordering::Relaxed);
+        let tone = |_| tone(0, BLOCK);
+        for look in 0..100 {
+            (0..9).for_each(|n| ours.block(None, 1 + look * 100_000_000 + n, BLOCK, &if look % 4 == 3 { piece(tone(0), 13, 87) } else { tone(0) }));
+            mending.look(ours.so_far(), None, after(t0, look * 100));
+            assert!(look < 4 || mending.listener().is_some(), "look {look}");
+        }
+    }
+
+    /// The longest stretch, in ms, that this sound has the same part of its blocks empty. 0: never for long enough.
+    fn broken_ms(rate: u32, blocks: usize, block: impl Fn(usize) -> Vec<f32>) -> u64 {
+        let (counts, ns) = (Counts::new(rate), |n: usize| 1 + (n * BLOCK) as u64 * 1_000_000_000 / u64::from(rate));
+        (0..blocks).map(|n| {
+            counts.block(None, ns(n), BLOCK, &block(n));
+            let so_far = counts.so_far();
+            so_far.broken_to_ns.saturating_sub(so_far.broken_from_ns) / 1_000_000
+        }).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn the_same_part_of_many_blocks_is_empty_only_behind_a_broken_tap() {
+        // As measured: the place moves by a few frames.
+        let measured = [(13, 87), (14, 85), (23, 76), (21, 79), (16, 85), (22, 78), (35, 70), (12, 88)];
+        let pieces = |n: usize| piece(tone(0, BLOCK), measured[n % 8].0, measured[n % 8].1);
+        assert_eq!((broken_ms(RATE, 7, pieces), broken_ms(RATE, 8, pieces), broken_ms(RATE, 1_870, pieces)), (0, 85, 19_946));
+        assert!([(0, 299), (12, 112), (200, 300), (440, 512)].iter().all(|(from, to)| broken_ms(RATE, 8, |_| tone(*from, *to)) == 85));
+        // A headset in a call has blocks of 32 ms: a short word that is cut on both sides is no row.
+        assert_eq!((broken_ms(16_000, 3, |_| tone(13, 87)), broken_ms(16_000, 4, |_| tone(13, 87))), (0, 128));
+        // Each other block whole, or each fifth silent.
+        assert_eq!(broken_ms(RATE, 400, |n| if n % 2 == 0 { tone(13, 87) } else { tone(0, BLOCK) }), 0);
+        assert_eq!(broken_ms(RATE, 400, |n| if n % 5 < 4 { tone(13, 87) } else { tone(0, 0) }), 0);
+    }
+
+    #[test]
+    fn a_stretch_in_pieces_goes_on_over_a_pause_at_the_same_place_only() {
+        // 20 blocks, a pause of so many, 20 blocks at this place.
+        let two = |pause: usize, from: usize, to: usize, between: usize| broken_ms(RATE, 40 + pause, |n| if n < 20 { tone(13, 87) } else if n < 20 + pause { tone(0, between) } else { tone(from, to) });
+        let one = broken_ms(RATE, 20, |_| tone(13, 87));
+        assert_eq!((one, two(30, 21, 79, 0)), (213, 746), "over a pause");
+        assert_eq!(two(200, 21, 79, 0), one, "not over a long one");
+        assert_eq!(two(30, 200, 512, 0), one, "not at another place");
+        assert_eq!(two(30, 21, 79, BLOCK), one, "not when it was whole in between");
+    }
+
+    #[test]
+    fn no_healthy_sound_has_the_same_part_empty_for_a_second() {
+        // Buzzers: so many frames of sound, so many without, on and on.
+        for (on, off) in [(480, 480), (240, 240), (100, 400), (100, 300), (100, 420), (60, 440), (60, 700), (960, 960), (300, 200), (20, 230)] {
+            let buzz = |n: usize| tone(0, BLOCK).iter().enumerate().map(|(at, sample)| if (n * BLOCK + at) % (on + off) < on { *sample } else { 0.0 }).collect();
+            let ms = broken_ms(RATE, 4_000, buzz);
+            assert!(ms < 500, "{on} and {off}: {ms} ms");
+        }
+        for (shape, rate) in ["short sounds", "one every 128 ms", "clicks", "words", "one short word now and then", "noise at the level of nothing"].iter().flat_map(|shape| [(shape, 48_000), (shape, 16_000)]) {
+            for seed in 1..=10 {
+                let sound = sound(shape, rate, seed);
+                let ms = broken_ms(rate as u32, sound.len() / BLOCK, |n| sound[n * BLOCK..][..BLOCK].to_vec());
+                assert!(ms < 500, "{shape} at {rate}, {seed}: {ms} ms");
+            }
         }
     }
 

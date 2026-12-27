@@ -531,8 +531,9 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
         .await
         .unwrap_or_else(|e| Err(AppError::Audio(format!("finishing the recording: {e}"))));
     let kept = match finished {
-        Ok(finished) => {
+        Ok(mut finished) => {
             keep_capture_notes(&state, &finished);
+            mark_missing_sound(&state, &mut finished);
             decide_finished(&app, finished, note.session, note.provider, note.auto, false, None)
         }
         Err(e) => Err(e),
@@ -843,9 +844,10 @@ async fn end_capture_with(app: &AppHandle, pill: PillAfter) -> AppResult<Option<
     // Whatever the stop answers, the recording is over: its captions and pill close with it (one whose files could not
     // be finished too, so no pill is ever left with nothing recording), unless another recording takes the pill now.
     recording_over(app, pill);
-    let finished = finished?;
-    if let Some(done) = finished.as_ref() {
+    let mut finished = finished?;
+    if let Some(done) = finished.as_mut() {
         keep_capture_notes(&state, done);
+        mark_missing_sound(&state, done);
     }
     if let (Some(heard), Some(done)) = (sides, finished.as_ref()) {
         check_sides(app, done.output.duration_ms, heard, &done.info.client_ref);
@@ -876,6 +878,18 @@ fn keep_capture_notes(state: &crate::AppState, done: &crate::audio::FinishedReco
     if !done.capture_notes.is_empty() {
         let _ = std::fs::write(done.output.dir.join("capture-notes.txt"), done.capture_notes.join("\n") + "\n");
     }
+}
+
+/// A bookmark with its length wherever the computer's sound was missing for a second or more, so that nobody reads it as a
+/// silence (`audio::missing_sound`). Only with Madad's switch: there the call window tells of the same holes.
+fn mark_missing_sound(state: &crate::AppState, done: &mut crate::audio::FinishedRecording) {
+    let holes = crate::audio::missing_sound::of(&done.info.client_ref);
+    if holes.is_empty() || !crate::ui_flags::cached(state).is_on(crate::madad::FLAG) {
+        return;
+    }
+    done.markers = crate::audio::missing_sound::bookmarked(std::mem::take(&mut done.markers), &holes, |seconds| {
+        (crate::words::tr("Sound missing"), crate::words::tr_count("The computer's sound was missing for :count second|The computer's sound was missing for :count seconds", seconds as usize))
+    });
 }
 
 /// Coach's "Help on every call automatically": a call recorded by itself starts Live Assist on that recording, with no

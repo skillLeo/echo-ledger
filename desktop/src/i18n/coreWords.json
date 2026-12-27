@@ -233,5 +233,7 @@
   "The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.",
   "The connection to the server was lost. Try again.",
   "This computer is not signed in to an EchoLedger server yet.",
-  "This call is recording. “Always record” couldn't be saved, so you may be asked again next time."
+  "This call is recording. “Always record” couldn't be saved, so you may be asked again next time.",
+  "Sound missing",
+  "The computer's sound was missing for :count second|The computer's sound was missing for :count seconds"
 ]
