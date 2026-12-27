@@ -38,6 +38,8 @@ struct Computer {
     began: Mutex<[usize; 2]>,
     running: AtomicUsize,
     output: Mutex<String>,
+    /// So long after its opening a stream has its first sound.
+    first_sound_ms: AtomicU64,
     openings: &'static Openings,
 }
 
@@ -58,7 +60,7 @@ fn close(mut playing: Playing) {
 
 impl Computer {
     fn new(mic: Does, both: Does) -> &'static Self {
-        Box::leak(Box::new(Self { does: Mutex::new([mic, both]), began: Mutex::default(), running: AtomicUsize::new(0), output: Mutex::new("speaker".into()), openings: Box::leak(Box::default()) }))
+        Box::leak(Box::new(Self { does: Mutex::new([mic, both]), began: Mutex::default(), running: AtomicUsize::new(0), output: Mutex::new("speaker".into()), first_sound_ms: AtomicU64::new(0), openings: Box::leak(Box::default()) }))
     }
 
     fn now(&self, mic: Does, both: Does) {
@@ -80,13 +82,16 @@ impl Computer {
         self.running.fetch_add(1, Ordering::SeqCst);
         let (recording, waits) = channel::<Sender<AudioChunk>>();
         let (ends, packets, with_tap) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)), asked.with_tap);
-        let (ending, counts) = (ends.clone(), packets.clone());
+        let (ending, counts, first) = (ends.clone(), packets.clone(), frame_now() + self.first_sound_ms.load(Ordering::SeqCst) * 16);
         let thread = std::thread::spawn(move || {
             // As a Mac's stream: it runs from here on, and what it brings waits for its recording.
             let (mut tx, mut kept) = (None, Vec::new());
-            let mut next = frame_now().div_ceil(PIECE) * PIECE;
-            while !ending.load(Ordering::SeqCst) {
+            let mut next = first.div_ceil(PIECE) * PIECE;
+            let mut goes_on = true;
+            while goes_on {
                 std::thread::sleep(Duration::from_millis(2));
+                // Once more after its end, as there: what was captured until then belongs to the recording.
+                goes_on = !ending.load(Ordering::SeqCst);
                 while next + PIECE <= frame_now() {
                     let samples: Vec<f32> = (next..next + PIECE).map(sound).collect();
                     for channel in [Channel::Mic, Channel::System].into_iter().take(1 + usize::from(with_tap)) {
@@ -107,7 +112,7 @@ impl Computer {
     /// The backend of one recording on this computer, as a Mac's is made.
     fn start(&'static self, streams: Streams, tx: Sender<AudioChunk>, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, CaptureError> {
         let (stop, again, failure) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, self.openings, LIMIT);
+        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT);
         let mut host = Host { computer: self, streams, tx, door, stop: stop.clone(), failure: failure.clone() };
         let route = host.want();
         let opened = host.door.open_first(&route, streams, asks, goes_on)?;
@@ -339,6 +344,23 @@ fn an_answer_that_comes_late_brings_the_other_side_at_its_own_moment() {
     let Joined::From(said) = done.joined else { panic!("{:?}", done.joined) };
     assert!(said.abs_diff(from_ms) < 400, "said {said}, in the file {from_ms}");
     assert_eq!(done.capture_notes.iter().filter(|note| note.starts_with("The other side is recorded from 0:0")).count(), 1, "{:?}", done.capture_notes);
+}
+
+/// The device has started, and its first sound takes a moment more: a headset, or a busy computer.
+#[test]
+fn the_microphone_goes_on_until_the_late_stream_has_its_first_sound() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
+    begin(&capture, computer, dir.path()).unwrap();
+    wait_ms(700);
+    computer.first_sound_ms.store(400, Ordering::SeqCst);
+    computer.now(Does::Opens, Does::Opens);
+    wait_ms(250);
+    assert!(failure(&capture).is_some(), "it is still true that the other side is missing");
+    soon("the other side joins", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
+    wait_ms(300);
+    let found = files(&capture.stop().unwrap().unwrap());
+    found.microphone_is_whole();
+    assert!(found.other_side_joins() / 16 >= 1_050, "{}", found.other_side_joins() / 16);
 }
 
 #[test]

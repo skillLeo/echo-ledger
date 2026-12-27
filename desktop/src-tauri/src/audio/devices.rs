@@ -379,7 +379,7 @@ impl<S> Supervisor<S> {
     /// One look, ten times a second: at the sound each time, at the devices once a second.
     pub fn look<H: CaptureHost<Stream = S>>(&mut self, host: &mut H, now: Instant) -> Vec<DeviceNotice> {
         if host.has_come() {
-            // The stream of now closes first, and what comes was running before that: no moment of the microphone is lost.
+            // The stream of now closes first, and the sound of what comes began before that: no moment of the microphone is lost.
             self.restart(host, now);
             return self.tick(host, now);
         }

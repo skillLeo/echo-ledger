@@ -23,10 +23,14 @@ pub const CLOSES_WITHIN: Duration = Duration::from_millis(1_500);
 /// How often whoever waits looks whether that is still wanted.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
+/// A stream that comes late takes the place of the microphone's with its first sound, so nothing lies between the two. One that brings
+/// none is taken after so long: what a stream without sound needs is known where the streams are watched (`devices.rs`).
+const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(2);
+
 enum Slot<S, E> {
     /// It is not there yet.
     Waiting,
-    Came(Result<S, E>),
+    Came(Result<S, E>, Instant),
     /// It was taken, or nobody wants it any more.
     Done,
 }
@@ -57,7 +61,7 @@ impl<S: Send + 'static, E: Send + 'static> Opening<S, E> {
             let result = open(&|| !matches!(*opening.lock(), Slot::Done));
             let mut slot = opening.lock();
             if matches!(*slot, Slot::Waiting) {
-                *slot = Slot::Came(result);
+                *slot = Slot::Came(result, Instant::now());
                 opening.came.notify_all();
                 return;
             }
@@ -84,21 +88,26 @@ impl<S, E> Opening<S, E> {
     }
 
     pub fn has_come(&self) -> bool {
-        matches!(*self.shared.lock(), Slot::Came(_))
+        matches!(*self.shared.lock(), Slot::Came(..))
     }
 
     /// It has come, and it could not open.
     fn has_failed(&self) -> bool {
-        matches!(*self.shared.lock(), Slot::Came(Err(_)))
+        matches!(*self.shared.lock(), Slot::Came(Err(_), _))
+    }
+
+    /// It has come, and its sound has begun or has been waited for long enough.
+    fn has_begun(&self, delivers: fn(&S) -> bool) -> bool {
+        matches!(&*self.shared.lock(), Slot::Came(Ok(stream), at) if delivers(stream) || at.elapsed() >= FIRST_SOUND_WITHIN)
     }
 
     fn take(&mut self) -> Option<Result<S, E>> {
         let mut slot = self.shared.lock();
-        if !matches!(*slot, Slot::Came(_)) {
+        if !matches!(*slot, Slot::Came(..)) {
             return None;
         }
         match std::mem::replace(&mut *slot, Slot::Done) {
-            Slot::Came(result) => Some(result),
+            Slot::Came(result, _) => Some(result),
             _ => None,
         }
     }
@@ -108,7 +117,7 @@ impl<S, E> Drop for Opening<S, E> {
     fn drop(&mut self) {
         // Closed outside of the lock: that takes a moment too.
         let left = std::mem::replace(&mut *self.shared.lock(), Slot::Done);
-        if let Slot::Came(Ok(stream)) = left {
+        if let Slot::Came(Ok(stream), _) = left {
             (self.close)(stream);
         }
     }
@@ -185,6 +194,8 @@ pub enum Came {
 pub struct Door<S: Send + 'static> {
     open: Arc<Open<S>>,
     close: fn(S),
+    /// Whether the first sound of a stream is there.
+    delivers: fn(&S) -> bool,
     openings: &'static Openings,
     within: Duration,
     /// What was not there in time: the microphone alone, and with the computer's sound.
@@ -194,8 +205,8 @@ pub struct Door<S: Send + 'static> {
 }
 
 impl<S: Send + 'static> Door<S> {
-    pub fn new(open: impl Fn(&Asked, &dyn Fn() -> bool) -> Result<S, CaptureError> + Send + Sync + 'static, close: fn(S), openings: &'static Openings, within: Duration) -> Self {
-        Self { open: Arc::new(open), close, openings, within, coming: [None, None], owes: None }
+    pub fn new(open: impl Fn(&Asked, &dyn Fn() -> bool) -> Result<S, CaptureError> + Send + Sync + 'static, close: fn(S), delivers: fn(&S) -> bool, openings: &'static Openings, within: Duration) -> Self {
+        Self { open: Arc::new(open), close, delivers, openings, within, coming: [None, None], owes: None }
     }
 
     pub fn owes_the_other_side(&self) -> bool {
@@ -316,7 +327,7 @@ impl<S: Send + 'static> Door<S> {
                     self.coming[1] = None;
                     return Came::Nothing;
                 }
-                Came::Stream
+                if opening.has_begun(self.delivers) { Came::Stream } else { Came::Nothing }
             }
             _ => Came::Nothing,
         }
@@ -556,7 +567,7 @@ mod tests {
                         _ => std::thread::sleep(Duration::from_millis(1)),
                     }
                 }
-            }, close_pretend, openings, SHORT * 3)
+            }, close_pretend, |_| true, openings, SHORT * 3)
         }
     }
 
