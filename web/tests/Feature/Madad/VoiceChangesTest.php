@@ -791,3 +791,38 @@ it('puts no day on a button when he goes on to a weekday with its date: that is 
     'in Latin letters' => ['Launch 18 January ko ho, nahi, jumma 18 January ko.', 'Launch 18 January ko', []],
     'the same day again' => ['Go live on 18 January, so on Monday the 18th.', 'Go live on 18 January', ['2027-01-18']],
 ]);
+
+it('asks without a button when a weekday with its date behind it is another day, and never puts the day of the page there', function (string $first, array $point, ?string $second = null): void {
+    foreach ([PageChanges::none(voicePage()), PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'first', 'value' => ['percent' => 30, 'date' => '2027-01-10']])] as $had) {
+        $message = voiceHeard($first, [$point], $second);
+        $said = voiceSaid($message, [], $had);
+        expect($said->list->isSame($had))->toBeTrue()->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toBe([])
+            ->and($said->asks[0]->said)->toContain($point['words'], '18');
+    }
+})->with([
+    'a share' => ['The first payment should be 40% on 18 January. I am away on Wednesday the 20th.', voicePoint('1', 'The first payment should be 40% on 18 January')],
+    'the share that is there already' => ['The first payment should be 50% on 18 January. I am away on Wednesday the 20th.', voicePoint('1', 'The first payment should be 50% on 18 January')],
+    'in one sentence' => ['The first payment should be 40% on Monday the 18th, because I am away on Friday the 22nd.', voicePoint('1', 'The first payment should be 40% on Monday the 18th')],
+    'a day that does not exist' => ['The first payment should be 50% on 18 January, no, Friday the 20th.', voicePoint('1', 'The first payment should be 50% on 18 January')],
+    'only the second one heard the weekday' => ['The first payment should be 40% on 18 January. I am away on the 20th.', voicePoint('1', 'The first payment should be 40% on 18 January'), 'The first payment should be 40% on 18 January. I am away on Wednesday the 20th.'],
+    'in Arabic' => ['الدفعة الأولى 40% يوم 18 يناير. أنا مسافر يوم الأربعاء 20 يناير.', voicePoint('1', 'الدفعة الأولى 40% يوم 18 يناير')],
+    'in Urdu' => ['پہلی ادائیگی 50 فیصد 18 جنوری کو ہو۔ میں بدھ 20 جنوری کو باہر ہوں۔', voicePoint('1', 'پہلی ادائیگی 50 فیصد 18 جنوری کو ہو')],
+    'in Latin letters' => ['Pehli payment 50% 18 January ko ho. Main budh 20 January ko bahar hoon.', voicePoint('1', 'Pehli payment 50% 18 January ko ho')],
+    'a new price' => ['Hosting costs 300 riyals on 18 January. I am away on Wednesday the 20th.', voicePoint('', 'costs 300 riyals on 18 January', 'add', group: 'price_dates', about: 'Hosting')],
+    'a new task' => ['Khalid sends the photos on 18 January. I am away on Wednesday the 20th.', voicePoint('', 'sends the photos on 18 January', 'add', group: 'tasks', who: 'khalid', about: 'sends the photos')],
+]);
+
+it('puts the day of the page on no button when he said a date with it that does not exist', function (string $first, array $point, ?string $second = null): void {
+    $typed = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'first', 'value' => ['percent' => 30, 'date' => '2027-01-10']]);
+    foreach ([PageChanges::none(voicePage()), $typed] as $had) {
+        $said = voiceSaid(voiceHeard($first, [$point], $second), [], $had);
+        expect($said->list->isSame($had))->toBeTrue()->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toBe([])->and($said->asks[0]->said)->toBe($first);
+    }
+})->with([
+    'the second one heard a good day' => ['The first payment should be 50% on Friday the 18th.', voicePoint('1', 'The first payment should be 50% on Friday the 18th'), 'The first payment should be 50% on 18 January.'],
+    'a share' => ['The first payment should be 40% on Friday the 18th.', voicePoint('1', 'The first payment should be 40% on Friday the 18th')],
+    'the share that is there already' => ['The first payment should be 50% on Friday the 18th.', voicePoint('1', 'The first payment should be 50% on Friday the 18th')],
+    'in Arabic' => ['الدفعة الأولى 40% يوم الجمعة 18 يناير.', voicePoint('1', 'الدفعة الأولى 40% يوم الجمعة 18 يناير')],
+    'in Urdu' => ['پہلی ادائیگی 40 فیصد جمعہ 18 جنوری کو ہو۔', voicePoint('1', 'پہلی ادائیگی 40 فیصد جمعہ 18 جنوری کو ہو')],
+    'in Latin letters' => ['Pehli payment 40% jumma 18 January ko ho.', voicePoint('1', 'Pehli payment 40% jumma 18 January ko ho')],
+]);

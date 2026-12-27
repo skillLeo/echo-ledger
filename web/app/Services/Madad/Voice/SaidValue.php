@@ -54,6 +54,9 @@ final class SaidValue
     /** @var array{0: bool, 1: bool} whether each of them heard something of this kind there that nobody can read: "in February" */
     public array $isUnread = [false, false];
 
+    /** He names another whole day than the one that a button would have, or one that does not exist: no button, he writes it. */
+    public bool $isMoved = false;
+
     /** What stands there is one of the readings. */
     public bool $canBeNow = false;
 
@@ -95,7 +98,10 @@ final class SaidValue
             };
         }
         [[$first, $isInside, $isClear], [$second, $isInsideToo, $isClearToo]] = $both;
+        $value->isMoved = $part === 'date' && (self::isMoved($ears->line, $places, $free[0], $old, $today) || self::isMoved($ears->other, $ears->besideAll($places), $free[1], $old, $today));
         $value->isUnread = [$first === [] && $isInside && $part === 'date', $second === [] && $isInsideToo && $part === 'date'];
+        // "40% on Friday the 18th", and the 18th is a Monday: the day of the page beside his 40% would be one that he did not say.
+        $value->isMoved = $value->isMoved || ($old !== '' && $value->isUnread[0] && self::factsAt($ears->line, $places, ['date']) !== []);
         if ($first === []) {
             $value->onlySecond = $second;
 
@@ -114,7 +120,7 @@ final class SaidValue
         if ($part === 'money' && $old !== '' && (float) $old > 0 && ! self::isNear((float) $value->readings[0], (float) $old, self::LEAP)) {
             $value->isSure = false;
         }
-        if (! $value->isBeside && $value->readings === [$old]) {
+        if (! $value->isBeside && ! $value->isMoved && $value->readings === [$old]) {
             [$value->isNow, $value->readings] = [true, []];
         }
 
@@ -230,12 +236,8 @@ final class SaidValue
         $free = array_values(array_filter($free, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)));
         $isInside = array_filter($each) !== [] || self::factsAt($line, $places, [...self::DAYS, 'duration']) !== [];
         [$alone, $pairs] = $isInside ? self::apart($line, $free) : [self::together($line, $free), []];
-        // "20 January, no wait, Friday the 18th": he gives a whole other day, or one that does not exist. He writes it.
-        if (array_any($pairs, static fn (string $words): bool => array_diff($read($words) ?: [''], ...$each) !== [])) {
-            return [[], true, false];
-        }
 
-        $each = array_values(array_filter([...$each, ...array_map($read, $alone)]));
+        $each = array_values(array_filter([...$each, ...array_map($read, [...$alone, ...$pairs])]));
 
         return [array_values(array_unique(array_merge([], ...$each))), $isInside, $isClear];
     }
@@ -288,6 +290,20 @@ final class SaidValue
         }
 
         return $words;
+    }
+
+    /**
+     * Whether a weekday with its date, which nobody claims, is another day than the one in the words of the line.
+     *
+     * @param  list<Span>  $places
+     * @param  list<Fact>  $free
+     */
+    private static function isMoved(Line $line, array $places, array $free, string $old, string $today): bool
+    {
+        [$said, $isInside] = self::days($line, $places, [], $old, $today);
+        $pairs = self::apart($line, array_values(array_filter($free, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true))))[1];
+
+        return $isInside && array_any($pairs, static fn (string $words): bool => array_diff(self::daysOf($words, $line, $old, $today)[0] ?: [''], $said) !== []);
     }
 
     /**

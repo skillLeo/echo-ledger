@@ -342,7 +342,8 @@ final class SaidChanges
         }
         $inside = array_filter($all, static fn (SaidValue $value): bool => ! $value->isBeside && ($value->isNow || $value->readings !== []));
         $isBeside = array_any($all, static fn (SaidValue $value): bool => $value->isBeside && $value->readings !== []);
-        if ($inside !== [] && array_all($inside, static fn (SaidValue $value): bool => $value->isNow) && (! $isBeside || ! $this->isInSentence($free, $wish['places']))) {
+        $isMoved = array_any($all, static fn (SaidValue $value): bool => $value->isMoved);
+        if ($inside !== [] && ! $isMoved && array_all($inside, static fn (SaidValue $value): bool => $value->isNow) && (! $isBeside || ! $this->isInSentence($free, $wish['places']))) {
             return ['now', [array_intersect_key($page, $inside)], $fields];
         }
 
@@ -368,7 +369,7 @@ final class SaidChanges
         $second = $isUnread(1) || array_any($all, static fn (SaidValue $value): bool => $value->onlySecond !== []) ? ($second === null ? null : []) : $second;
         // One of them heard an amount where the other heard a percent.
         $isCrossed = array_any(['money' => 'percent', 'percent' => 'money'], static fn (string $other, string $part): bool => ($all[$part] ?? null)?->each[0] !== [] && isset($all[$part], $all[$other]) && $all[$other]->onlySecond !== []);
-        if ($first === null || $second === null || $isUnread(0) || $isCrossed) {
+        if ($first === null || $second === null || $isUnread(0) || $isCrossed || array_any($all, static fn (SaidValue $value): bool => $value->isMoved)) {
             return [];
         }
         $both = [];
