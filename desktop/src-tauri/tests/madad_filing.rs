@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use common::{MockServer, Reply, Router};
 use desktop_lib::error::AppError;
-use desktop_lib::madad::filing::{self, Ask, FILE, Pressed, Seen};
+use desktop_lib::madad::after::Picked;
+use desktop_lib::madad::filing::{self, Ask, FILE, Kept, Pressed, Seen};
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::net::uploader::PendingUpload;
 
@@ -83,6 +84,23 @@ async fn a_file_nobody_else_can_see_gets_the_call_without_a_question_and_again_a
     item.created_session_id = Some("S1".into());
     let (done, stored) = file(&api(&server), &mut item).await;
     assert!(done.is_ok() && stored == 0 && server.requests().len() == 1);
+}
+
+#[tokio::test]
+async fn a_call_is_filed_with_the_person_who_was_picked_before_its_folder_was_there() {
+    let data = tempfile::tempdir().unwrap();
+    let mut picked = Picked::default();
+    picked.pick(Some("james".into()), None, |_, _| ());
+    // The call is recorded and its record takes the person; the recorder makes the folder a moment later.
+    picked.take(Some("early")).unwrap();
+    assert_eq!(picked.write(data.path(), "early"), Kept::NoFolder);
+    let mut item = recording(data.path(), "early");
+    assert_eq!(picked.write(data.path(), "early"), Kept::Written);
+
+    let server = MockServer::start(Router::new().fixed("GET", MEMBERS, seen_by(&[], 0)));
+    let (done, stored) = file(&api(&server), &mut item).await;
+    assert!(done.is_ok() && stored == 1);
+    assert_eq!(item.client_id.as_deref(), Some("james"));
 }
 
 #[tokio::test]
