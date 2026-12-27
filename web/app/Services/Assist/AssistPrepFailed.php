@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Assist;
 
+use App\Services\Usage\AiOff;
+use App\Services\Usage\AiRest;
 use RuntimeException;
 use Throwable;
 
 /**
- * A Get ready call that failed, with its code for the apps (`prep_not_set_up`, `prep_unavailable`) and what it cost
- * when the provider billed it.
+ * A Get ready call that failed, with its code for the apps (`prep_not_set_up`, `turned_off` while the AI answers nothing
+ * (AiRest), `prep_unavailable`) and what it cost when the provider billed it.
  */
 final class AssistPrepFailed extends RuntimeException
 {
@@ -21,9 +23,13 @@ final class AssistPrepFailed extends RuntimeException
         parent::__construct($reason, 0, $previous);
     }
 
-    /** The code the prep shows: `prep_not_set_up` or `prep_unavailable`. */
+    /** The code the prep shows: `prep_not_set_up`, `turned_off` or `prep_unavailable`. */
     public function code(): string
     {
-        return $this->reason === 'not_set_up' ? 'prep_not_set_up' : 'prep_unavailable';
+        return match ($this->reason) {
+            'not_set_up' => 'prep_not_set_up',
+            AiRest::REASON => AiOff::CODE,
+            default => 'prep_unavailable',
+        };
     }
 }

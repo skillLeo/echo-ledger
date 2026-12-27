@@ -114,6 +114,8 @@ it('makes a fixed word of every bad answer, asks again only when that can help, 
     'it breaks' => [fn () => pageAnswer('', status: 500), 'busy', 3],
     'it finds the question wrong' => [fn () => pageAnswer('', status: 400), 'refused', 1],
     'it knows no key' => [fn () => pageAnswer('', status: 401), 'key', 1],
+    'our account did not pay' => [fn () => pageAnswer('', status: 402), 'key', 1],
+    'our account has no credit' => [fn () => new Response(400, ['Content-Type' => 'application/json'], '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}'), 'key', 1],
 ]);
 
 it('waits when the provider has no room, and a page still comes', function () {

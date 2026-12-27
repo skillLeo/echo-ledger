@@ -16,9 +16,11 @@ use App\Services\Madad\Reading\FactModel;
 use App\Services\Madad\Reading\FactPrompt;
 use App\Services\Madad\Reading\Paying;
 use App\Services\Madad\Reading\ReadForFacts;
+use App\Services\Usage\AiRest;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -122,6 +124,29 @@ it('waits for a key that is taken without counting a try, and pays nothing', fun
     readJobRun();
     expect(readJobSource($w)->state)->toBe('read')->and($sent)->toHaveCount(2);
 })->with([[401, 'authentication_error'], [402, 'billing_error'], [403, 'permission_error']]);
+
+it('waits in the same way when the account has no credit, and also a call that comes while nobody asks', function (int $status, string $type, string $says): void {
+    $refused = new Response($status, ['Content-Type' => 'application/json'], (string) json_encode(['type' => 'error', 'error' => ['type' => $type, 'message' => $says]]));
+    $sent = claudeSays([$refused, claudeAnswer(claudeFacts(CLAUDE_READS)), claudeAnswer(claudeFacts(CLAUDE_READS))]);
+    $first = readJobCall(readJobFile());
+    readJobRun();
+    $second = readJobCall(readJobFile());
+    readJobRun();
+    foreach ([$first, $second] as $w) {
+        expect(readJobSource($w)->only(['state', 'reason', 'tries']))->toBe(['state' => 'waiting', 'reason' => 'key', 'tries' => 0])->and(claudePaid($w))->toBe([]);
+    }
+    expect($sent)->toHaveCount(1)->and(AiRest::on())->toBeTrue(); // One question found out; the second call was not asked about.
+
+    $this->travel(1)->hours();
+    app(ReadForFacts::class)->nightly();
+    readJobRun();
+    expect(readJobSource($first)->state)->toBe('read')->and(readJobSource($second)->state)->toBe('read')->and($sent)->toHaveCount(3)
+        ->and(claudePaid($first))->toHaveCount(1)->and(claudePaid($second))->toHaveCount(1)->and(AiRest::open())->toBeNull();
+})->with([
+    'as it is said today' => [400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.'],
+    'with the number for it' => [402, 'billing_error', 'There is an issue with your billing.'],
+    'our own limit' => [400, 'invalid_request_error', 'You have reached your specified API usage limits.'],
+]);
 
 it('waits while the provider is busy, however long, and pays nothing', function (int $status, string $type): void {
     $busy = claudeRefuses($status, $type);

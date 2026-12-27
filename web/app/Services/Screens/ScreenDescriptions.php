@@ -10,6 +10,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Usage\UsagePeriod;
 use App\Support\UrduText;
@@ -41,12 +42,12 @@ final class ScreenDescriptions
         private readonly ScreenDescriber $describer,
     ) {}
 
-    /** On, with a key, and since launch (2.3) not while the month's AI spend is at its stop (AiPause). */
+    /** On, with a key, and since launch (2.3) not while the month's AI spend is at its stop (AiPause) or the AI answers nothing (AiRest). */
     public function enabled(): bool
     {
         $key = $this->vault->get('anthropic', 'api_key');
 
-        return (bool) $this->settings->get(self::SETTING, true) && is_string($key) && $key !== '' && ! AiPause::on();
+        return (bool) $this->settings->get(self::SETTING, true) && is_string($key) && $key !== '' && ! AiPause::on() && ! AiRest::on();
     }
 
     /**

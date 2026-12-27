@@ -54,7 +54,7 @@ class BackgroundCalls
             return null;
         }
         $given = ['tokens' => ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0], 'micros' => 0];
-        $last = new ModelFailure(ModelFailure::UNAVAILABLE);
+        $last = null;
         foreach ($models as $i => $model) {
             if ($stream !== null && ($stream->expired() || $stream->aborted())) {
                 break;
@@ -73,7 +73,7 @@ class BackgroundCalls
                     }
                 }
             } catch (ModelFailure $failure) {
-                $last = $failure;
+                $last = $last?->then($failure) ?? $failure;
                 if ($failure->billed()) {
                     // The attempt given up: its estimate, the prompt as input and the words so far as output.
                     $tokens = ['input' => $prompt->tokens(), 'cached' => 0, 'written' => 0, 'output' => Pricing::estimateTokens($text)];
@@ -101,7 +101,7 @@ class BackgroundCalls
             $this->budget->release($reservation);
         }
 
-        throw $last;
+        throw $last ?? new ModelFailure(ModelFailure::UNAVAILABLE);
     }
 
     private static function enabled(string $model): bool

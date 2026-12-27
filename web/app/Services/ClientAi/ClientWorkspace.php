@@ -39,6 +39,8 @@ use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AiRest;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\SaidNumbers;
@@ -194,6 +196,7 @@ final class ClientWorkspace
         if (AiPause::on()) {
             throw new ApiError(403, 'ai_budget_reached', __(AiPause::AI));
         }
+        AiRest::refuse(AiRest::AI);
         $budget = $this->budget($workspaceId);
         if ($budget['spent_usd'] >= $budget['budget_usd']) {
             throw new ApiError(403, 'ai_budget_reached', app(PlanLimits::class)->aiCredits($workspaceId) !== null
@@ -1141,6 +1144,8 @@ final class ClientWorkspace
                 fn () => $this->ai->ask($name, $brief, $memory, $sent, $question, $language, $scope));
         } catch (ApiError $e) {
             throw $e;
+        } catch (AiResting) {
+            throw AiRest::refusal(AiRest::AI);
         } catch (Throwable $e) {
             throw new ApiError(502, 'provider_error', $e instanceof AnswerCut ? AnswerCut::MESSAGE : 'The AI could not answer right now. Try again in a minute.');
         }

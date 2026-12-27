@@ -32,6 +32,7 @@ pub fn error_sentence(code: &str, retry: bool) -> String {
         "nothing_to_rewrite" => "There's no suggestion to change yet.",
         "provider_not_configured" => "Call Assistant is not set up on the server yet. Ask your admin.",
         "provider_unavailable" | "provider_timeout" => "Call Assistant couldn't make this suggestion. Try again, or press Help now.",
+        "turned_off" => "Suggestions are paused for now. Your recording and captions go on.",
         "model_declined" => "Call Assistant couldn't help with this one.",
         "bad_message" => "Call Assistant couldn't read one request. Try that again.",
         "token_refresh_rejected" | "token_expired" | "token_missing" | "token_invalid" => "Call Assistant is renewing its access.",
@@ -66,6 +67,7 @@ pub fn screen_error_sentence(code: &str, retry: bool) -> String {
         "budget_exhausted" if retry => "Call Assistant is busy. Try again in a moment.",
         "budget_exhausted" => "This month's Call Assistant time is used up.",
         "provider_not_configured" => "Call Assistant is not set up on the server yet. Ask your admin.",
+        "turned_off" => "Screen help is paused for now. Your recording and captions go on.",
         "model_declined" => "Screen help couldn't help with this one.",
         _ => "Screen help couldn't answer this time. Try again.",
     })
@@ -623,7 +625,7 @@ mod tests {
         let sent = relay_message(&ServerMessage::Error(error("provider_timeout")), None).unwrap();
         assert_eq!(sent, json!({"type": "error", "code": "provider_timeout", "message": crate::words::old_name_now("Live Assist couldn't make this suggestion. Try again, or press Help now."), "retry": true, "suggestion_id": "s2", "in_reply_to": null, "fatal": false}));
         // Every code of contract 1.9.0-n has the app's sentence.
-        for code in ["rate_limited", "documents_too_large", "nothing_to_rewrite", "budget_exhausted", "provider_not_configured", "provider_unavailable", "provider_timeout", "model_declined", "bad_message", "something_new"] {
+        for code in ["rate_limited", "documents_too_large", "nothing_to_rewrite", "budget_exhausted", "provider_not_configured", "provider_unavailable", "provider_timeout", "model_declined", "turned_off", "bad_message", "something_new"] {
             let shown = relay_message(&ServerMessage::Error(error(code)), None).unwrap();
             assert_eq!(shown["code"], code);
             assert!(!shown["message"].as_str().unwrap().contains("RELAY TEXT"), "{code}: never the relay's text");
@@ -638,6 +640,9 @@ mod tests {
         assert_eq!(relay_message(&ServerMessage::Error(held), None).unwrap()["message"], crate::words::old_name_now("Live Assist is busy. Try again in a moment."));
         let off = RelayError { retry: false, ..error("budget_exhausted") };
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], crate::words::old_name_now("Suggestions are off: this month's Live Assist time is used up. Captions go on."));
+        // The AI answers nothing for now: calm, and the recording goes on.
+        assert_eq!(error_sentence("turned_off", false), "Suggestions are paused for now. Your recording and captions go on.");
+        assert_eq!(screen_error_sentence("turned_off", false), "Screen help is paused for now. Your recording and captions go on.");
         // With ca_names, the new name (written so: words::named gives the old one without it).
         assert_eq!(crate::assist::stop::named(&error_sentence("captions_off", false), true), crate::words::old_name_now("Live captions are off on this server, so Live Assist can't hear the call."), "the name as the flag is in tests");
         assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));

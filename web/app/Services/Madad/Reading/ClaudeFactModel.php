@@ -16,6 +16,7 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\CredentialVault;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CompanyRoom;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use Closure;
@@ -125,7 +126,8 @@ final class ClaudeFactModel implements FactModel
     /** No answer began. */
     private static function turnedAway(AnthropicException $e): NotRead
     {
-        $isOurs = $e instanceof APIStatusException && (in_array($e->status, [401, 402, 403], true) || in_array($e->type, [ErrorType::AUTHENTICATION_ERROR, ErrorType::PERMISSION_ERROR, ErrorType::BILLING_ERROR], true));
+        // AiResting: the company takes nothing of our account for now, so it is no better than without a key.
+        $isOurs = $e instanceof AiResting || $e instanceof APIStatusException && (in_array($e->status, [401, 402, 403], true) || in_array($e->type, [ErrorType::AUTHENTICATION_ERROR, ErrorType::PERMISSION_ERROR, ErrorType::BILLING_ERROR], true));
 
         return match (true) {
             // Nobody has looked at the question, so it was no try.

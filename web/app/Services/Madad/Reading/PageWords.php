@@ -6,6 +6,7 @@ namespace App\Services\Madad\Reading;
 
 use App\Exceptions\ApiError;
 use App\Services\Documents\DocumentText;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use Closure;
@@ -298,6 +299,9 @@ class PageWords extends PageQuestion
             $answer = $pay(self::worst(count($pictures)), fn (): array => $this->ask($pictures, $seconds))['pages'];
         } catch (ApiError $e) {
             throw $e;
+        } catch (AiResting) {
+            // The company takes nothing of our account for now: nobody has looked, so it was no try.
+            throw new NotRead('key', later: true, asked: false);
         } catch (UnusableAnswer) {
             return [$words, [], []]; // Paid, and no use: not asked again.
         } catch (Throwable $e) {

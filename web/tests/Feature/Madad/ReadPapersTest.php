@@ -263,6 +263,20 @@ describe('a new paper', function (): void {
             ->and(ProjectFacts::of($this->w['client']->id, $this->w['client']->workspace_id, $this->w['user']->id)->reading())->toBe(['done' => 1, 'of' => 1, 'unread' => null]);
     });
 
+    it('waits as for a key when it is a photo and the account has no credit, however often somebody looks, and is read afterwards', function () {
+        app()->instance(PageWords::class, $reader = wordReader([402, 402, 402, 402, [wordsOfPage(1, PAPER_SAYS)]]));
+        $photo = paperOf($this->w, phonePhoto(), 'image/jpeg');
+        papersRun();
+        foreach (range(1, 4) as $refused) {
+            expect(paperState($photo, 'tries'))->toBe(['state' => 'waiting', 'reason' => 'key', 'tries' => 0])->and(paperPaid())->toBe([])->and($reader->sent)->toHaveCount($refused);
+            $this->travel(1)->days();
+            app(ReadForFacts::class)->nightly();
+            papersRun();
+        }
+
+        expect(paperState($photo))->toBe(['state' => 'read', 'reason' => 'look'])->and(paperFacts($photo))->toBe(['P1:L1 website-price 5000 waiting'])->and($reader->sent)->toHaveCount(5);
+    });
+
     it('waits for a yes when it is a photo that was left out before anybody could read one, or that a stranger sent', function (Closure $photo) {
         app()->instance(PageWords::class, wordReader([[wordsOfPage(1, PAPER_SAYS)]]));
         $this->w['client']->refresh(); // with what the database gives a new project

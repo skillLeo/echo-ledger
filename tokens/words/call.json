@@ -3353,6 +3353,12 @@
       "ar": "تظهر الإجابة فقط في نافذة خاصة. هذه النافذة ليست خاصة الآن، وستُحتسب المرة رغم ذلك.",
       "ur": "جواب صرف نجی ونڈو میں نظر آتا ہے۔ یہ ونڈو ابھی نجی نہیں، اور یہ باری پھر بھی گنی جائے گی۔",
       "note": "New text, not in the design: Look at screen: over the button that sends the picture, while the answer could not be shown here"
+    },
+    "look.paused": {
+      "en": "Look at screen is paused for now. This does not touch your recording or the captions.",
+      "ar": "«انظر للشاشة» متوقف مؤقتًا. لا يؤثر ذلك في التسجيل ولا في الترجمة.",
+      "ur": "”اسکرین دیکھیں“ ابھی عارضی طور پر بند ہے۔ اس سے ریکارڈنگ یا ترجمے پر کوئی اثر نہیں پڑتا۔",
+      "note": "New text, not in the design: Look at screen, while the AI answers nothing for now"
     }
   }
 }

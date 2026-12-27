@@ -74,6 +74,7 @@ const ISO_API_BYPASS = [
     'api.internal.assist.facts' => 'the relay: the facts ledger, found by the session id of its signed token',
     'api.internal.assist.summary' => 'the relay: the running summary, found by the session id of its signed token',
     'api.internal.assist.uncharged' => 'the relay: seconds a session lost to our own failures, found by the session id of its signed token',
+    'api.internal.assist.refused' => 'the relay: the AI company takes no request of our own account, one word signed by the relay and nothing of a person',
 ];
 
 /** Named web routes outside Filament, each with the reason it is safe without a workspace. */

@@ -1,4 +1,14 @@
-# Live Assist contract — revision 1.10.11 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23)
+# Live Assist contract — revision 1.10.12 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23; 1.10.12 2026-12-27)
+
+1.10.12 (the AI answers nothing for now; built on 1.10.11; docs/API.md 2.0.0-cz): while the AI provider takes no request
+of our account (no credit, or its spend limit), one request finds out, then nothing is sent for 5 minutes, then one
+request tries again. `POST /api/assist/sessions/{id}/ask` and Get ready answer `403 turned_off` with `reason: "resting"`
+("AI is paused for now. …", "Get ready is paused for now. …"); a build or a bubble on its way fails with `error`
+`turned_off`. `POST /api/assist/sessions` starts a session as always, since the second provider may answer; a suggestion or
+a Practice question that no provider answers ends with a stream `error` `turned_off` (`retry: false`, not counted as a try
+of `practice_next`: "Suggestions are paused for now. Your recording and captions go on.", "Practice is paused for now. …"); the report has `ai.status` `skipped` with
+`ai.reason` `resting`, and is made again by itself, each hour for at most 14 days, until the AI's part is there. New
+`POST /api/internal/assist/refused`. Additions only; captions, turns and the recording go on.
 
 1.10.11 (no captions key of the session's own; built on 1.10.10; docs/API.md 2.0.0-by): `stt` in `POST
 /api/assist/sessions` and `POST /api/assist/sessions/{id}/token` is always `null`. It held a Soniox key that no app
@@ -484,9 +494,11 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
   `section`: `job` | `cv` | `extra` (interview) | `client_asked` | `my_work` | `notes` (client or boss); `kind`: `text` |
   `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` (a PDF or photo waiting for the prep
-  queue) | `failed` (`error`: `file_unreadable`, `pdf_pages_unknown`, `limit_reached`, `budget_exhausted`); `language`:
+  queue) | `failed` (`error`: `file_unreadable`, `pdf_pages_unknown`, `limit_reached`, `budget_exhausted`, since
+  1.10.12 `turned_off`); `language`:
   `en` | `ur` | `roman_ur` | `mixed`. `prep.status`: `none` | `building` | `ready` | `stale` (a bubble, or `my_name`,
-  changed since it was built) | `failed` (`error`: `prep_unavailable`, `prep_not_set_up`, `budget_exhausted`);
+  changed since it was built) | `failed` (`error`: `prep_unavailable`, `prep_not_set_up`, `budget_exhausted`,
+  since 1.10.12 `turned_off`);
   `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The apps poll `GET` every
   2 s while a bubble is `reading` or the prep is `building`.
 - At most one Get ready is built per person at a time and three files wait to be read (`429 prep_busy`, `limit`:
@@ -677,7 +689,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   verdict, better_answer, missed}], "mistakes": [], "promises": [], "coaching": {"words_per_minute", "fillers",
   "talk_ratio", "pauses", "grammar": []}, "action_items": [], "memory_added", "follow_up_email", "facts",
   "follow_up", "practice_again", "prep_id", "prep_coverage", "running_summary", "suggestions", "used"}`; without the
-  model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there ·
+  model (`ai.status` not `done`) the Q&A table, coaching, running summary and facts are still there (since 1.10.12
+  `ai.reason` `resting`: the AI's part comes later by itself) ·
   `DELETE /api/assist/sessions/{id}`.
   **What nobody said (additive):** a sentence with a number, a price, a date, a day or a code that nobody said in the call ends
   with "(verify)" (in Urdu letters "(تصدیق کریں)") in `summary`, `summary_translation`, `better_answer`, `mistakes`, `promises`,
@@ -739,6 +752,9 @@ does not cover it.
   a session lost to our own failures (`reason` `provider_outage` | `relay_restart`), which the month's assist time
   leaves out; once per `id` (`{"stored": false}` for a repeat), at most 1,800 s a session in all; `404` for a session
   the server does not know, `422` for another reason or more than 1,800 s.
+- `POST /api/internal/assist/refused` (since 1.10.12) `{"kind": "no_credit" | "limit"}` — the AI provider takes no request
+  of our account for now: the server pauses its own requests too and the admin console says it → `200 {"stored": true}`;
+  `422` for another kind. Once for each pause of the relay, whatever the number of sessions.
 
 ## Relay token (claims)
 
@@ -858,6 +874,7 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   suggestion running when the connection dropped gets no end.
 - Error codes besides those above: `provider_not_configured` (retry false; show the relay's fixed message, which
   names no vendor), `provider_unavailable` and `provider_timeout` (retry true), `model_declined` (retry false),
+  `turned_off` (retry false; since 1.10.12: suggestions are paused for now, the recording and captions go on),
   `nothing_to_rewrite`, `documents_too_large` (the old documents stay), `rate_limited`, `bad_message` (an unknown
   `type` or a binary frame; the connection stays open). Apps show their own plain sentence per code.
 - `budget_exhausted`: with `retry: false` (help now or a rewrite in `captions_only`) say suggestions are off; with

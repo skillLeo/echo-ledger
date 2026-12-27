@@ -20,6 +20,7 @@ use App\Services\Madad\Pack\NameWriter;
 use App\Services\Madad\Pack\PackNames;
 use App\Services\Madad\Pack\SameName;
 use App\Services\Madad\ProjectFacts;
+use App\Services\Usage\AiResting;
 use App\Stt\SttManager;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Cache;
@@ -46,6 +47,9 @@ final class PretendNameWriter extends NameWriter
     /** @var list<list<string>> */
     public array $asked = [];
 
+    /** The company takes nothing of our account. */
+    public bool $rests = false;
+
     /** @param  array<string, array<string, string>>  $knows  by the name as it was typed */
     public function __construct(public array $knows = [], public bool $breaks = false, public bool $silent = false) {}
 
@@ -54,6 +58,9 @@ final class PretendNameWriter extends NameWriter
         $this->asked[] = $names;
         if ($this->breaks) {
             throw new RuntimeException('the company is down');
+        }
+        if ($this->rests) {
+            throw new AiResting;
         }
 
         return ['names' => $this->silent ? [] : array_map(fn (string $name): array => $this->knows[$name] ?? [], $names), 'input_tokens' => 1000, 'output_tokens' => 2000];
@@ -316,6 +323,15 @@ describe('the other alphabets', function (): void {
 
         expect($writer->asked)->toHaveCount(1)->and(NameForms::todo($file))->toBe(['new' => [], 'gone' => []])
             ->and(array_map(PackNames::words(...), LikelyNames::all($file)))->toHaveCount(1);
+    });
+
+    it('asks again later when the company takes nothing of our account, and no job fails for it', function (): void {
+        $writer = namesWriter();
+        $file = namesFile(['Khalid']);
+        $writer->rests = true;
+        expect(app(NameForms::class)->make($file))->toBe(0)->and($writer->asked)->toHaveCount(1);
+        $writer->rests = false;
+        expect(app(NameForms::class)->make($file))->toBe(1)->and($writer->asked)->toHaveCount(2);
     });
 
     it('asks again later when the company was down', function (): void {

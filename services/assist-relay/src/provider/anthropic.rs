@@ -47,11 +47,12 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::http::{self, Decoded, Decoder, Retry, SseEvent};
-use super::{CompletionRequest, Provider, ProviderError, StreamEvent, TokenStream, Usage};
+use super::rest::Rest;
+use super::{CompletionRequest, Provider, ProviderError, Refusal, StreamEvent, TokenStream, Usage};
 use crate::config::caches_an_hour;
 use crate::context::{Context, Role, SegmentKind};
 use crate::domain::ProviderKind;
-use crate::internal::ProviderKeys;
+use crate::internal::{NoReports, ProviderKeys, ReportSink};
 
 pub const BASE_URL: &str = "https://api.anthropic.com";
 pub const API_VERSION: &str = "2026-10-21";
@@ -67,11 +68,19 @@ pub struct Anthropic {
     http: reqwest::Client,
     retry: Retry,
     tap: Option<http::Tap>,
+    /// Our account gets no answers for now: shared by every session.
+    rest: Rest,
 }
 
 impl Anthropic {
     pub fn new(base: &str, keys: Arc<ProviderKeys>, http: reqwest::Client, retry: Retry) -> Self {
-        Anthropic { base: base.trim_end_matches('/').to_owned(), keys, http, retry, tap: None }
+        Anthropic { base: base.trim_end_matches('/').to_owned(), keys, http, retry, tap: None, rest: Rest::new(Arc::new(NoReports)) }
+    }
+
+    /// Tells `reports` when no request of our account is taken for now.
+    pub fn telling(mut self, reports: Arc<dyn ReportSink>) -> Self {
+        self.rest = Rest::new(reports);
+        self
     }
 
     /// Copies every response body into `tap` (the smoke binary's `--record`).
@@ -369,6 +378,7 @@ struct ApiError {
 fn error_of(kind: &str) -> ProviderError {
     match kind {
         "rate_limit_error" => ProviderError::RateLimited,
+        "billing_error" => ProviderError::Resting(Refusal::NoCredit),
         "overloaded_error" | "api_error" => ProviderError::Unavailable,
         "authentication_error" | "permission_error" => ProviderError::NotConfigured(ProviderKind::Anthropic),
         "invalid_request_error" | "not_found_error" | "request_too_large" => ProviderError::Invalid,
@@ -472,22 +482,40 @@ impl Provider for Anthropic {
         let Some(key) = self.keys.get(ProviderKind::Anthropic) else {
             return futures_util::stream::once(async { Err(ProviderError::NotConfigured(ProviderKind::Anthropic)) }).boxed();
         };
+        let asked = match self.rest.begin() {
+            Ok(asked) => asked,
+            Err(error) => return futures_util::stream::once(async move { Err(error) }).boxed(),
+        };
         let body = body(&request, false);
         let decoder = AnthropicDecoder::for_request(&request);
         let this = self.clone();
         let tap = self.tap.clone();
+        let rest = self.rest.clone();
+        let mut first = true;
         http::sse_stream(ProviderKind::Anthropic, self.retry, move || this.post(&key, &body), decoder, tap)
+            .inspect(move |item| {
+                if std::mem::take(&mut first) || matches!(item, Err(ProviderError::Resting(_))) {
+                    rest.heard(asked, item.as_ref().err().copied());
+                }
+            })
+            .boxed()
     }
 
     fn warm(&self, request: CompletionRequest) -> BoxFuture<'static, Result<Usage, ProviderError>> {
         let Some(key) = self.keys.get(ProviderKind::Anthropic) else {
             return async { Err(ProviderError::NotConfigured(ProviderKind::Anthropic)) }.boxed();
         };
+        let asked = match self.rest.begin() {
+            Ok(asked) => asked,
+            Err(error) => return async move { Err(error) }.boxed(),
+        };
         let body = body(&request, true);
         let hour = caches_an_hour(&request.options);
         let this = self.clone();
         async move {
-            let response = http::send(ProviderKind::Anthropic, this.retry, || this.post(&key, &body)).await?;
+            let sent = http::send(ProviderKind::Anthropic, this.retry, || this.post(&key, &body)).await;
+            this.rest.heard(asked, sent.as_ref().err().copied());
+            let response = sent?;
             let bytes = response.bytes().await.map_err(|_| ProviderError::Unavailable)?;
             let answer: WarmAnswer = serde_json::from_slice(&bytes).map_err(|_| ProviderError::Protocol)?;
             Ok(answer.usage.usage(hour))

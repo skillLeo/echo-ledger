@@ -105,6 +105,8 @@ object HintCodes {
 
         "model_declined" -> ScreenLine(R.string.sh_code_declined)
 
+        "turned_off" -> ScreenLine(R.string.sh_code_paused)
+
         "screen_no_answer" -> ScreenLine(R.string.sh_no_answer)
 
         else -> ScreenLine(R.string.sh_code_other)
@@ -114,7 +116,7 @@ object HintCodes {
     val SCREEN_CODES: List<String> = listOf(
         "screen_help_limit", "screen_help_not_in_plan", "tier_locked", "deeper_locked", "deeper_used_up", "deeper_unavailable_in_grace",
         "frame_invalid", "frame_skipped", "nothing_to_answer", "screen_help_unavailable", "bad_message", "screen_http_unavailable",
-        "rate_limited", "model_declined", "screen_no_answer"
+        "rate_limited", "model_declined", "turned_off", "screen_no_answer"
     )
 
     /** Every line the card knows, one of each (the catalogue the tests check in both languages). */

@@ -9,6 +9,7 @@ use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
 use App\Services\Madad\CompanyRoom;
 use App\Services\NumberChecks;
+use App\Services\Usage\AiResting;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
@@ -418,6 +419,8 @@ class ClaudeClientAi implements ClientAi
                 fn () => $this->client($key)->beta->messages->create(...$arguments),
                 'client_'.$purpose, 'claude', $model, self::price($model, $input), $input, $arguments['maxTokens'],
             );
+        } catch (AiResting $e) {
+            throw $e;
         } catch (AnthropicException|JsonException $e) {
             // The provider's own words (its JSON, its host) go to the log for the operator; the note, the brief or the
             // file says this in plain words (since v1.8.1, D-129). An answer cut on the way is a JsonException.
