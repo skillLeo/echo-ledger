@@ -146,6 +146,26 @@ it('tells every meaning of a group from every other one, in all three languages'
     ]],
 ]);
 
+/** @return array<string, array{0: array<string, mixed>}> a group of draft_cases.json, by the id of each row */
+function linesInTwoLanguages(string $group): array
+{
+    $rows = json_decode((string) file_get_contents(__DIR__.'/Support/draft_cases.json'), true, flags: JSON_THROW_ON_ERROR)[$group];
+
+    return array_map(static fn (array $row): array => [$row], array_column($rows, null, 'id'));
+}
+
+// Code finds nothing in these lines, and they do not say the same: the second reader must hold them back. When code learns one, this fails, and
+// the row belongs to the group "two_languages".
+it('has a list of what only the second reader can hold back', function (array $row) {
+    expect($row['same'])->toBeFalse()->and($row['mark'])->toBe('the reader must hold this back')
+        ->and(TwoLanguages::differ($row['first'], $row['first_lang'], $row['second'], $row['second_lang']))->toBe([])
+        ->and(TwoLanguages::differ($row['second'], $row['second_lang'], $row['first'], $row['first_lang']))->toBe([]);
+})->with(linesInTwoLanguages('two_languages_for_the_reader'));
+
+it('has a list of right lines that wait for their owner, because code is not sure', function (array $row) {
+    expect($row['same'])->toBeTrue()->and(TwoLanguages::differ($row['first'], $row['first_lang'], $row['second'], $row['second_lang']))->not->toBe([]);
+})->with(linesInTwoLanguages('two_languages_that_wait'));
+
 it('takes these lines for the same, though a word of them can mean something else', function (string $en, string $lang, string $other) {
     expect(TwoLanguages::differ($en, 'en', $other, $lang))->toBe([])->and(TwoLanguages::differ($other, $lang, $en, 'en'))->toBe([]);
 })->with([

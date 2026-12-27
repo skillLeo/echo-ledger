@@ -628,6 +628,214 @@
    "same": false
   }
  ],
+ "two_languages_for_the_reader": [
+  {
+   "id": "R01",
+   "first": "Two doors and one window",
+   "first_lang": "en",
+   "second": "باب واحد وشباكان",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S1",
+   "note": "one door and two windows"
+  },
+  {
+   "id": "R02",
+   "first": "Two visits and one report",
+   "first_lang": "en",
+   "second": "زيارة واحدة وتقريران",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S1",
+   "note": "one visit and two reports"
+  },
+  {
+   "id": "R03",
+   "first": "دو دروازے اور ایک کھڑکی",
+   "first_lang": "ur",
+   "second": "باب واحد وشباكان",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S1",
+   "note": "one door and two windows"
+  },
+  {
+   "id": "R04",
+   "first": "A free change",
+   "first_lang": "en",
+   "second": "تعديلان مجانيان",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S1",
+   "note": "two changes"
+  },
+  {
+   "id": "R05",
+   "first": "First change is free",
+   "first_lang": "en",
+   "second": "التعديل الثالث مجاني",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S1",
+   "note": "the third change"
+  },
+  {
+   "id": "R06",
+   "first": "The 1st floor",
+   "first_lang": "en",
+   "second": "الطابق الثاني",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S1",
+   "note": "the second floor"
+  },
+  {
+   "id": "R07",
+   "first": "The first floor",
+   "first_lang": "en",
+   "second": "دوسری منزل",
+   "second_lang": "ur",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S1",
+   "note": "the second floor"
+  },
+  {
+   "id": "R08",
+   "first": "3 pages in 2 languages",
+   "first_lang": "en",
+   "second": "3 لغات في صفحتين",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S2",
+   "note": "3 languages in 2 pages"
+  },
+  {
+   "id": "R09",
+   "first": "We pay the delivery",
+   "first_lang": "en",
+   "second": "تدفعون التوصيل",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S2",
+   "note": "you pay it"
+  },
+  {
+   "id": "R10",
+   "first": "You pay the delivery",
+   "first_lang": "en",
+   "second": "سندفع التوصيل",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S2",
+   "note": "we pay it"
+  },
+  {
+   "id": "R11",
+   "first": "Ready in the morning",
+   "first_lang": "en",
+   "second": "دوپہر کو تیار",
+   "second_lang": "ur",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S2",
+   "note": "at noon"
+  },
+  {
+   "id": "R12",
+   "first": "Ready in the afternoon",
+   "first_lang": "en",
+   "second": "جاهز صباحًا",
+   "second_lang": "ar",
+   "same": false,
+   "mark": "the reader must hold this back",
+   "severity": "S2",
+   "note": "in the morning"
+  }
+ ],
+ "two_languages_that_wait": [
+  {
+   "id": "W01",
+   "first": "Checks the insurance once a year",
+   "first_lang": "en",
+   "second": "مراجعة التأمين سنويًا",
+   "second_lang": "ar",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  },
+  {
+   "id": "W02",
+   "first": "Once we get the address, we send the driver",
+   "first_lang": "en",
+   "second": "عند استلام العنوان نرسل السائق",
+   "second_lang": "ar",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  },
+  {
+   "id": "W03",
+   "first": "One coat of paint",
+   "first_lang": "en",
+   "second": "طبقة دهان",
+   "second_lang": "ar",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  },
+  {
+   "id": "W04",
+   "first": "Double room",
+   "first_lang": "en",
+   "second": "غرفة مزدوجة",
+   "second_lang": "ar",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  },
+  {
+   "id": "W05",
+   "first": "Fix the two doors",
+   "first_lang": "en",
+   "second": "دونوں دروازوں کی مرمت",
+   "second_lang": "ur",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  },
+  {
+   "id": "W06",
+   "first": "You receive the files by email",
+   "first_lang": "en",
+   "second": "ہم فائلیں ای میل سے بھیجیں گے",
+   "second_lang": "ur",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  },
+  {
+   "id": "W07",
+   "first": "Contractor pays the fees",
+   "first_lang": "en",
+   "second": "المقاول يدفع الرسوم",
+   "second_lang": "ar",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  },
+  {
+   "id": "W08",
+   "first": "3 pages in 2 languages",
+   "first_lang": "en",
+   "second": "2 زبانوں میں 3 صفحے",
+   "second_lang": "ur",
+   "same": true,
+   "note": "right, and the owner looks at it: code is not sure"
+  }
+ ],
  "gates": {
   "call": {
    "day": "2027-01-05",

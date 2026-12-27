@@ -192,7 +192,7 @@ describe('one call', function (): void {
 });
 
 describe('a month', function (): void {
-    it('of Pro counts calls, finished calls, papers and sentences together', function (string $useCase) {
+    it('of Pro counts calls, finished calls, papers, pages and sentences together', function (string $useCase) {
         spendBooked($this->w, $useCase, 600);
         spendBooked($this->w, 'client_ask', 5_000); // the rest of the AI has its own limit
         $left = fn (): int => app(Spending::class)->ofMonth($this->w['user'], (int) $this->w['client']->workspace_id);
@@ -204,7 +204,7 @@ describe('a month', function (): void {
         // Another month begins at nothing.
         $this->travel(32)->days();
         expect($left())->toBe(1000);
-    })->with([CallTicket::USE_CASE, 'client_call_facts', 'client_paper_facts', 'client_paper_pages', Sentences::USE_CASE, NameForms::USE_CASE, 'sentence_tries']);
+    })->with([CallTicket::USE_CASE, 'client_call_facts', 'client_paper_facts', 'client_paper_pages', 'client_page_write', 'client_page_check', Sentences::USE_CASE, NameForms::USE_CASE, 'sentence_tries']);
 
     it('of Pro stops the checks of a call too, with a plain sentence', function () {
         $device = Fx::device();
