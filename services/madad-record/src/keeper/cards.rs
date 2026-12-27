@@ -95,7 +95,11 @@ fn never_waits(card: &Card) -> bool {
 
 /// The most important first: a question, then what changed in the deal, a deadline, a day off, a hint.
 pub fn rank(card: &Card) -> usize {
-    [7, 1, 2, 3, 4, 6, 5, 9, 8].iter().position(|check| *check == card.check).unwrap_or(9)
+    rank_of_check(card.check)
+}
+
+pub fn rank_of_check(check: u8) -> usize {
+    [7, 1, 2, 3, 4, 6, 5, 9, 8].iter().position(|other| *other == check).unwrap_or(9)
 }
 
 impl Help {
@@ -237,9 +241,10 @@ impl<'a> Step<'a> {
 }
 
 /// Whether a card shows what the fact of its line says now. What a number without a unit is, money or a part, is for the checks
-/// to say; "a month" beside it is a fact of its own.
+/// to say; "a month" beside it is a fact of its own. "Ten hours" may be a bare 10 there: the topic is called "Hours of photography".
 fn is_worth_of(now: &Worth, fact: &Fact, line: &Line) -> bool {
-    let is_value = if fact.kind == "number" && now.kind != "number" {
+    let is_a_count = now.kind == "number" && now.unit.is_none() && fact.kind == "duration";
+    let is_value = if fact.kind == "number" && now.kind != "number" || is_a_count {
         now.value == fact.value
     } else {
         now.kind == fact.kind && facts::same(&Fact { value: now.value.clone(), unit: now.unit.clone(), ..fact.clone() }, fact)
@@ -1699,6 +1704,17 @@ pub(super) mod tests {
             "why": {"line_id": "them-4", "fact_id": "them-4/f1"}});
         call.put(8_000, "card", json!({"made_from": [], "item": card}));
         assert_eq!(came(&call, "check.card", "card-1"), 1);
+        // "Ten hours", when the file counts "Hours of photography" and says 8: the unit stands in the name of the topic.
+        for (value, kind, comes) in [(10, "number", true), (9, "number", false), (10, "percent", false)] {
+            let text = "Ten hours, please.";
+            let mut call = super::tests::call();
+            call.line(5_000, text, json!([fact(3, 1, ["duration", "hour"], json!(10), text, "Ten hours", None)]));
+            let count = |value: u64| json!({"kind": kind, "value": value});
+            let card = json!({"id": "card-1", "check": 1, "level": "amber", "title_key": "check.deal_changed", "vars": {"agreed": count(8), "now": count(value)},
+                "proof": [quote(1, 1_000, "It is 5,000 riyals.")], "why": {"line_id": "them-3", "fact_id": "them-3/f1"}});
+            call.put(6_000, "card", json!({"made_from": [], "item": card}));
+            assert_eq!(came(&call, "check.card", "card-1") == 1, comes, "{value} {kind}");
+        }
     }
 
     #[test]

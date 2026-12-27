@@ -161,7 +161,7 @@ fn a_new_pack_tells_nothing_of_a_line_with_a_private_card() {
     let cards = |out: &[Value]| -> Vec<Value> { out.iter().filter_map(|out| out.get("card")).map(|card| card["item"]["check"].clone()).collect() };
 
     let mut checks = open(&newer, None);
-    assert_eq!(cards(&hear(&mut checks, 0, &said[0]).unwrap()), [json!(5), json!(6)], "with that pack from the beginning it says both");
+    assert_eq!(cards(&hear(&mut checks, 0, &said[0]).unwrap()), [json!(6), json!(5)], "with that pack from the beginning it says both, the broken rule first");
     let mut checks = open(&without_promises, None);
     assert_eq!(cards(&hear(&mut checks, 0, &said[0]).unwrap()), [json!(6)]);
     let (looks, out) = checks.pack(checks.pick(), Pack::read(&newer.to_string()).expect("a pack"));

@@ -9,6 +9,7 @@ mod deals;
 mod left_out;
 
 use madad_record::input::{Away, FromChecks, Reason};
+use madad_record::keeper::rank_of_check;
 use madad_record::record::{Agreed, CallState, Card, Fact, Line, Side, State};
 use serde::Serialize;
 
@@ -644,7 +645,6 @@ impl Checks {
             }
             no_day = self.soft_yes.check(&case, &mut kept_quiet);
         }
-        findings.retain(|finding| SHOWS_EXTRA_WORK || self.wants_extra_work || !matches!(finding.what, What::Extra { .. }));
         // Right, but nobody has said it.
         findings.retain(|finding| {
             let is_asked = quiet_when(ONLY_ASKED, quiet::is_only_asked(&self.known, at, finding));
@@ -679,6 +679,8 @@ impl Checks {
             self.tell(at, said, no_day, out);
         }
         self.close(Reason::Answered, Some(at), |open| answered.contains(&open.id), out);
+        // The app shows the first one and lets the others wait: a word that is only explained never keeps a broken rule back.
+        findings.sort_by_key(|finding| rank_of_check(finding.what.check()));
         self.show(at, findings, out);
     }
 
@@ -741,9 +743,7 @@ impl Checks {
     /// Gives out one card of the line. `by_a_rule`: without a rule of our user it would not come, so its id has a number of its own,
     /// and it is in no count.
     fn give(&mut self, at: usize, finding: Finding, by_a_rule: bool, out: &mut Vec<Out>) {
-        if self.off.contains(&finding.what.check()) {
-            return;
-        }
+        let is_hidden = self.is_hidden(&finding);
         let seen = &self.known.lines[at];
         let line_id = seen.line.id.clone();
         if self.cards.iter().any(|open| open.line_id == line_id && open.finding == finding) {
@@ -756,7 +756,7 @@ impl Checks {
             Err(rule) => {
                 // The counts go into the log of the server: nothing of a rule is in them.
                 let held_back = &mut self.known.lines[at].held_back;
-                if !by_a_rule && !held_back.contains(&rule) {
+                if !by_a_rule && !is_hidden && !held_back.contains(&rule) {
                     held_back.push(rule);
                     self.counts.kept_quiet(rule);
                 }
@@ -764,6 +764,11 @@ impl Checks {
             }
         };
         let Some(card) = finding.card(&id, seen, &self.known) else { return };
+        if is_hidden {
+            // It was said, so the card about the value before it speaks of nothing any more.
+            self.close(Reason::Answered, Some(at), |open| quiet::is_about_the_same(&open.finding, &finding), out);
+            return;
+        }
         self.cards.retain(|open| open.id != id);
         // One thing, one card: what our own yes raised goes when the next value comes.
         self.close(Reason::Answered, Some(at), |open| quiet::is_about_the_same(&open.finding, &finding), out);
@@ -778,6 +783,12 @@ impl Checks {
         let facts = finding.facts();
         self.cards.push(Open { id, line_id, finding, stands_on, facts });
         out.push(Out::Card(card));
+    }
+
+    /// Nobody is shown such a card: its check is switched off for this person, or for everybody.
+    fn is_hidden(&self, finding: &Finding) -> bool {
+        let is_extra_work = matches!(finding.what, What::Extra { .. });
+        self.off.contains(&finding.what.check()) || is_extra_work && !SHOWS_EXTRA_WORK && !self.wants_extra_work
     }
 
     // ---- taking back

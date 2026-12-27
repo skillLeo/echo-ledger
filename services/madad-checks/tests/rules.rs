@@ -138,6 +138,14 @@ fn a_number_that_is_new_and_breaks_a_rule_has_one_card() {
     assert_eq!(card(&[rule("r_website"), second])["item"]["proof"], one["proof"]);
 }
 
+/// The app shows one card and lets the next one wait: what matters most comes first, and a word that is only explained comes last.
+#[test]
+fn a_rule_comes_before_a_word_of_the_same_line() {
+    let out = say(&mut open(&file(&[rule("r_discount")]), None), 0, ["them", "The discount is one lakh riyals.", "statement discount"]);
+    let checks: Vec<&Value> = out.iter().filter_map(|out| out.get("card")).map(|card| &card["item"]["check"]).collect();
+    assert_eq!(checks, [6, 8], "{out:?}");
+}
+
 /// The value before: the deal of the file, or what they said a few minutes ago.
 #[test]
 fn the_value_of_a_few_minutes_ago_is_the_second_line_too() {

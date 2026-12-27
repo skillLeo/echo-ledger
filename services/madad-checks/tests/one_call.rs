@@ -200,6 +200,33 @@ fn one_price_for_two_topics_and_something_for_free() {
 
 /// Our user's own rule is "No discount over 700". With a topic of that name "discount" is only a name, and its number counts. For
 /// every other topic it is still the word for a change.
+/// "The app is 1,500", and a moment later "then the app is included": the card about 1,500 speaks of nothing any more. It goes, also
+/// when nobody is shown the card that takes its place.
+#[test]
+fn a_card_that_is_switched_off_still_ends_the_one_before_it() {
+    let mut pack = pack();
+    pack["topics"][1]["deal"] = pack["topics"][0]["deal"].clone();
+    pack["topics"][1]["deal"]["value"]["value"] = json!(2_000);
+    let new = |mut checks: Checks| {
+        state(&mut checks, &call(Some("p_test")), 0);
+        give_pack(&mut checks, &pack);
+        checks
+    };
+    let mut switched_off = new(Checks::new().with_extra_work());
+    switched_off.switch_off(&[3]);
+    for (name, mut checks, is_shown) in [("shown", new(Checks::new().with_extra_work()), true), ("not shown to anybody", new(Checks::new()), false), ("switched off", switched_off, false)] {
+        let first = say(&mut checks, &line("them-1", 1_000, "The app is 1,500 riyals."), answer("offer", &[("f1", "t-app")]));
+        let id = first.iter().find_map(|out| out["card"]["item"]["id"].as_str()).expect("a card about the price").to_owned();
+        let mut look = answer("offer", &[]);
+        look["includes"] = json!(["t-app"]);
+        let out = say(&mut checks, &line("them-2", 9_000, "Then the app is included in the website."), look);
+        let is_gone = out.iter().any(|out| out["gone"]["id"] == *id);
+        let card = out.iter().find_map(|out| out.get("card")).map(|card| &card["item"]);
+        assert_eq!(card.map(|card| &card["check"]), is_shown.then_some(&json!(3)), "{name}: {out:?}");
+        assert!(is_gone || card.is_some_and(|card| card["id"] == *id), "{name}: {out:?}");
+    }
+}
+
 #[test]
 fn a_discount_is_a_topic_of_its_own() {
     let mut file = pack();
