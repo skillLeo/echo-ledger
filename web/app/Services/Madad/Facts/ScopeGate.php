@@ -99,8 +99,13 @@ final class ScopeGate
         if (! $answered && $words->isAsked()) {
             return Refusal::Question;
         }
+        // "Free, isn't it?" asks for a yes, and its "not" turns nothing down.
+        $isTag = $says[0] === 'included' && self::endsWithTag($quote, $words);
+        if ($isTag && ! $answered) {
+            return Refusal::Question;
+        }
         // "Not included, no way" only says it again.
-        if ($says[0] === null || ($says[0] === 'included' && (Nearby::isTurnedDown($quote) || Nearby::isTurnedDown($words) || self::endsWithNo($quote, $words)))) {
+        if ($says[0] === null || ($says[0] === 'included' && (Nearby::isTurnedDown($quote) || (! $isTag && (Nearby::isTurnedDown($words) || self::endsWithNo($quote, $words)))))) {
             return Refusal::Not;
         }
         if ($says[0] === 'included' && self::isLeftOut($words, $topicWords)) {
@@ -504,10 +509,15 @@ final class ScopeGate
         [$line, $lang, $sentence] = [$words->line, $words->line->lang(), $words->sentence(PHP_INT_MAX)];
         $isBetween = static fn (int $from, int $to): bool => $from <= $to && Nearby::isOnly(['before_thing'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang);
         foreach (Thing::places($topicWords, $line) as [$from, $to]) {
+            $part = (new Span($line, $from, $to))->clause();
             if (! $sentence->holds($from, $to)) {
+                // "Everything is free. Not the delivery."
+                if (TwoLines::leavesOut($line, $part->from, $part->to, $topicWords)) {
+                    return true;
+                }
+
                 continue;
             }
-            $part = (new Span($line, $from, $to))->clause();
             $after = Nearby::wordAfter($part, $to);
             $nots = Nearby::nots($part);
             $isOfFee = $after !== null && Nearby::isInside($after[0], $after[1], Words::spans('fee', $line->text, $lang));
@@ -520,6 +530,22 @@ final class ScopeGate
         }
 
         return false;
+    }
+
+    /** "The delivery is free, isn't it?", "مجاني، مو كذا؟", "مفت ہے، نہیں؟": the part behind the words only asks for a yes. */
+    private static function endsWithTag(Span $quote, Span $words): bool
+    {
+        [$line, $lang, $sentence] = [$quote->line, $quote->line->lang(), $quote->sentence(PHP_INT_MAX)];
+        $next = array_find(Sentences::parts($line->text), static fn (array $part): bool => $part[0] >= $words->to && $sentence->holds($part[0], $part[1]));
+        if ($next === null) {
+            return false;
+        }
+        [$from, $to] = $next;
+        $text = mb_substr($line->text, $from, $to - $from, 'UTF-8');
+        $nots = array_map(static fn (array $not): array => [$not[0] - $from, $not[1] - $from], Nearby::nots(new Span($line, $from, $to)));
+
+        return (Words::has('tag_ends', $text, $lang) && Nearby::isOnly(['tag_ends', 'filler'], $text, $lang))
+            || ($nots !== [] && Sentences::isAsked($line->text, $to) && Nearby::isOnly(['filler', 'tags'], $text, $lang, $nots));
     }
 
     /**
@@ -543,8 +569,8 @@ final class ScopeGate
                 return true;
             }
             $sums = array_map(static fn (Fact $fact): array => [$fact->start, $fact->end], array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent'], true) && $fact->start >= $from && $fact->end <= $to)));
-            // "Free, not 20 riyals" only says it again.
-            $isBack = Words::has('take_back', $text, $lang);
+            // "Free, not 20 riyals", "مفت ہے، 20 نہیں" only say it again.
+            $isBack = Words::has('take_back', $sums === [] ? $text : mb_substr($text, 0, $sums[0][0] - $from, 'UTF-8'), $lang);
             if ($sums !== [] && ($isBack || $wasBack) && $isOnly([...$small, 'take_back'], [...$sums, ...array_filter($nots, static fn (array $not): bool => Nearby::isInside($not[0], $not[1], Answers::no($line->text, $lang)))])) {
                 return true;
             }

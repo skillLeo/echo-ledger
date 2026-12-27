@@ -33,8 +33,10 @@ final class UnWords
         [$line, $lang] = [$words->line, $words->line->lang()];
         $phrases = array_map(static fn (array $one): array => [$one[1], $one[2]], $found);
         $isInFront = static fn (array $one): bool => $one[1] <= $words->from && Nearby::isOnly(['links', 'filler'], mb_substr($line->text, $one[1], $words->from - $one[1], 'UTF-8'), $lang);
-        // "Rarely free", "تقريبا مجاني", "ولا مجاني".
-        $isOpen = self::isCutOff($words) || self::isBehind($words) || array_any(Words::spans('un_sure', $line->text, $lang), $isInFront);
+        // "Rarely free", "تقريبا مجاني", "ولا مجاني". In "مجاني، ولا لا؟" it only asks.
+        $tags = Words::spans('tag_ends', $line->text, $lang);
+        $isOpen = self::isCutOff($words) || self::isBehind($words)
+            || array_any(Words::spans('un_sure', $line->text, $lang), static fn (array $one): bool => $isInFront($one) && ! Nearby::isInside($one[0], $one[1], $tags));
         foreach (Words::spans('un_words', $line->text, $lang) as [$from, $to]) {
             if (Nearby::isInside($from, $to, $phrases)) {
                 continue;
@@ -83,14 +85,6 @@ final class UnWords
             && Nearby::isOnly(['links', 'filler'], mb_substr($line->text, $words->to, $un[0] - $words->to, 'UTF-8'), $line->lang()));
     }
 
-    /** The next line of the same speaker is nothing but the end of "it is hardly free": "ڈلیوری مفت" – "تھوڑی ہے". */
-    public static function isRestOf(Line $next): bool
-    {
-        $ends = Words::spans('un_behind', $next->text, $next->lang());
-
-        return $ends !== [] && Nearby::isOnly(['links', 'filler', 'is_words', 'behind'], $next->text, $next->lang(), $ends);
-    }
-
     /**
      * "It is not, um, free", "It is not... free", "التوصيل مو، يعني، مجاني". "No, free" and "of course not, free" are answers, and in "it's
      * not, it is free" the next part begins anew. Urdu says its "not" behind the word.
@@ -114,8 +108,12 @@ final class UnWords
         return false;
     }
 
-    /** @param  array{0: int, 1: int}  $not */
-    private static function isAnswer(array $not, Span $part): bool
+    /**
+     * "No", "of course not": this "not" answers what was said before.
+     *
+     * @param  array{0: int, 1: int}  $not
+     */
+    public static function isAnswer(array $not, Span $part): bool
     {
         [$line, $lang] = [$part->line, $part->line->lang()];
         $front = mb_substr($line->text, $part->from, $not[0] - $part->from, 'UTF-8');
