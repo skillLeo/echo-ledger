@@ -425,7 +425,7 @@ try {
       const trend = slope(settled.map((r) => ({ x: r.minute, y: Number(r[m.column]) })));
       const peak = Math.max(...recorded.map((r) => Number(r[m.column]) || 0));
       facts.growth[m.name] = `${first[m.column]} -> ${end[m.column]} ${m.unit} (change ${change}, trend ${trend}/h, peak ${peak}${m.bound === null ? "" : `; bound ${m.bound}`})`;
-      if (m.bound !== null && change >= m.bound) fail(`${m.name} grew ${change} ${m.unit} from minute ${warmup} to minute ${end.minute} (bound ${m.bound}); trend ${trend} per hour.`);
+      if (m.bound !== null && change >= m.bound) fail(`${m.name} grew ${change} ${m.unit} from minute ${warmup} to minute ${end.minute} (bound ${m.bound}); trend ${trend} per hour.${m.column.startsWith("webview") ? ` WebKit processes on the whole machine, other programs' too: ${first.webview_processes} -> ${end.webview_processes}.` : ""}`);
     }
     const mean = (column) => {
       const known = recorded.filter((r) => r[column] !== "");

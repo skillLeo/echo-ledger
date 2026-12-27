@@ -4,6 +4,10 @@
  *  the lines of the stand-in server's log. */
 export const lookedUp = (requests, id) => requests.some((one) => one.method === "GET" && one.path === `/api/madad/projects/${id}/before` && one.status === 200);
 
+/** What a call says in the results: the recording, and apart from it what its captions knew of the person (`heard`), so that neither
+ *  hides the other. */
+export const rowsOf = (name, { heard, ...result }) => [{ name, ...result }, ...(heard ? [{ name: `${name}, live captions`, ...heard }] : [])];
+
 /**
  * `asks`: what the stand-in server noted for each request (../madad-window/captions.mjs); `id`: the person who was to be picked;
  * `picked`: what the script that picks said (pick-mac.js); `requests`: see {@link lookedUp}.

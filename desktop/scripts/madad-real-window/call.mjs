@@ -23,7 +23,7 @@ import { release } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
-import { heardForPerson } from "./person.mjs";
+import { heardForPerson, rowsOf } from "./person.mjs";
 import { call as judge, heldStill, manyCalls, minutes, processor } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
@@ -110,7 +110,7 @@ function captioned(file, words, { startedAt, endedAt, done, away }) {
 /** Whether every stream of the call was asked for with the person who was picked. */
 function heardFor(file, summary, name, words) {
   const people = JSON.parse(readFileSync(join(here, "..", "..", "..", "docs", "api-samples", "clients.json"), "utf8")).data;
-  const [asks, requests] = [file, join(dirname(file), "requests.jsonl")].map((one) => read(readFileSync(one, "utf8")));
+  const [asks, requests] = [file, join(dirname(file), "requests.jsonl")].map((one) => (existsSync(one) ? read(readFileSync(one, "utf8")) : []));
   return heardForPerson({ asks: asks.filter((one) => one.asks), id: people.find((one) => one.name === name).id, picked: summary?.person, requests }, words);
 }
 
@@ -202,9 +202,10 @@ async function record(name, built = NEW, kept = name) {
   if (kept !== name) return { summary, seen, startedAt, endedAt, folder };
   const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
   if (test.captions && !test.calls && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
-  if (test.person && result.result === "passed") Object.assign(result, heardFor(join(folder, "captions.jsonl"), summary, test.person, result.words));
+  // Asked in every case: a recording that fails says nothing about the person.
+  const heard = test.person ? heardFor(join(folder, "captions.jsonl"), summary, test.person, test.words) : null;
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";
-  return { ...result, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
+  return { ...result, heard, words: result.words + lengths + (notes.length && result.result !== "passed" ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
 }
 
 const machine = mac ? `macOS ${run("sw_vers", ["-productVersion"])} (${run("uname", ["-m"])})` : `Windows ${release()} (${process.env.PROCESSOR_ARCHITECTURE})`;
@@ -218,8 +219,10 @@ for (const name of options.only.split(",")) {
     result = { result: "not measured", words: `the test itself broke: ${error.message}` };
   }
   console.log("::endgroup::");
-  results.push({ name, ...result });
-  console.log(`${result.result === "passed" ? "" : "::error::"}${name}: ${result.result}: ${result.words}`);
+  for (const row of rowsOf(name, result)) {
+    results.push(row);
+    console.log(`${row.result === "passed" ? "" : "::error::"}${row.name}: ${row.result}: ${row.words}`);
+  }
 }
 writeFileSync(join(out, "results.json"), JSON.stringify({ machine, results }, null, 2));
 if (process.env.GITHUB_STEP_SUMMARY) {
