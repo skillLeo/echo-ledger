@@ -21,7 +21,7 @@
 // else. Plain Node, no packages.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism, constants, cpus, release, setPriority, tmpdir } from "node:os";
+import { availableParallelism, constants, cpus, getPriority, release, setPriority, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
@@ -67,8 +67,13 @@ const SECOND = "BlackHole 16ch";
 let voice = null;
 const microphone = (name) => run("SwitchAudioSource", ["-t", "input", "-s", name]);
 
-/** What "full" keeps: programs that take every processor, the recorder beside the app, and how it stood at each moment. */
-const load = { burners: [], reference: null, said: "", marks: {}, files: null };
+/** What "full" keeps: programs that take every processor, the recorder beside the app, and how it stood at each moment.
+ *  FULL_EACH: how many busy programs for each processor (2). FULL_FIRST: "yes" puts the app itself before them, from outside, which
+ *  shows what a raised priority would change in it. */
+const load = { burners: [], reference: null, said: "", marks: {}, files: null, each: Number(process.env.FULL_EACH || 2), first: process.env.FULL_FIRST === "yes", ranks: null };
+/** Windows' word for a priority, by the number Node gives it. */
+const RANKS = Object.fromEntries(Object.entries(constants.priority).map(([name, value]) => [value, name.replace("PRIORITY_", "").toLowerCase().replaceAll("_", " ")]));
+const rank = (pid) => { try { return RANKS[getPriority(pid)] ?? String(getPriority(pid)); } catch (error) { return error.code; } };
 const REFERENCE = join(tmpdir(), "el-reference.wav");
 const mark = (name, recording) => {
   const times = cpus().reduce((sum, { times }) => ({ idle: sum.idle + times.idle, all: sum.all + Object.values(times).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
@@ -90,9 +95,14 @@ async function measured() {
     const heard = holes(sound(REFERENCE), (busy.at - begun) * 16, (over.at - begun) * 16);
     if (heard.heard) reference = { full: heard };
   } catch (error) { console.log(`  the recorder beside it: ${load.said.trim().slice(0, 300) || error.message}`); }
+  let windowsSays = await load.windows;
+  try { windowsSays = JSON.parse(windowsSays); } catch { /* It stays as it was said. */ }
+  console.log(`  Windows says: ${JSON.stringify(windowsSays)}`);
   const taken = 1 - (over.idle - busy.idle) / (over.all - busy.all);
-  writeFileSync(join(out, "full-counted.json"), JSON.stringify({ marks: load.marks, load: taken, mic, system, reference }));
-  return full({ mic, system, reference, load: taken });
+  writeFileSync(join(out, "full-counted.json"), JSON.stringify({ marks: load.marks, load: taken, each: load.each, ranks: load.ranks, windowsSays, mic, system, reference }));
+  // Windows' own word counts, where it was heard.
+  const ranks = windowsSays?.load ? { ...load.ranks, load: windowsSays.load.toLowerCase(), app: windowsSays.app.toLowerCase(), percent: windowsSays.percent } : load.ranks;
+  return full({ mic, system, reference, load: taken, each: load.each, ranks });
 }
 
 const tests = {
@@ -109,9 +119,21 @@ const tests = {
     },
     events: [
       [60, "looked at with the computer free", ({ recording }) => mark("free", recording)],
-      [70, "every processor full", ({ recording }) => {
+      [70, "every processor full", ({ app, recording }) => {
+        if (load.first) setPriority(app, constants.priority.PRIORITY_HIGH);
         mark("busy", recording);
-        load.burners = Array.from({ length: availableParallelism() * 2 }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" }));
+        load.burners = Array.from({ length: availableParallelism() * load.each }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" }));
+        const begun = load.burners.map(({ pid }) => rank(pid));
+        load.burners.forEach(({ pid }) => setPriority(pid, constants.priority.PRIORITY_NORMAL));
+        load.ranks = { app: rank(app), load: [...new Set(load.burners.map(({ pid }) => rank(pid)))].join(", "), begun: [...new Set(begun)].join(", ") };
+        if (!mac) {
+          // Beside everything else, and before it: Windows itself says what stands above what, and what the app got.
+          const child = spawn("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), "-Ranks", String(app), "-Other", String(load.burners[0].pid), "-Seconds", "90"], { stdio: ["ignore", "pipe", "pipe"] });
+          let said = "";
+          for (const some of [child.stdout, child.stderr]) some.setEncoding("utf8").on("data", (text) => (said += text));
+          load.windows = new Promise((end) => child.on("close", () => end(said.trim())));
+        }
+        console.log(`  the app: ${load.ranks.app}; the ${load.burners.length} busy programs: ${load.ranks.load} (they began as ${load.ranks.begun})`);
       }],
       [190, "the computer is free again", ({ recording }) => { mark("over", recording); load.burners.forEach((one) => one.kill("SIGKILL")); }],
       [225, "the sound is read", ({ recording }) => { load.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]

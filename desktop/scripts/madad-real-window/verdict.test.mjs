@@ -107,10 +107,10 @@ test("full: what is missing in a steady tone is counted, and only a full compute
   assert.equal(full(good).result, "passed");
   const bad = full({ ...good, mic: side(gone) });
   assert.equal(bad.result, "FAILED");
-  assert.match(bad.words, /^every processor full \(100%\): microphone 3 holes, the longest 40 ms, 90 ms lost in 120 s, the computer's sound no hole in 120 s; the recorder beside it no hole in 120 s\. Computer free: microphone no hole in 10 s/);
+  assert.match(bad.words, /^every processor full \(100%, 2 busy programs each, priority normal, the app's normal\): microphone 3 holes, the longest 40 ms, 90 ms lost in 120 s, the computer's sound no hole in 120 s; the recorder beside it no hole in 120 s\. Computer free: microphone no hole in 10 s/);
   assert.match(full({ ...good, system: side(gone), reference: null }).words, /no recorder stood beside it/);
   assert.equal(full({ ...good, mic: side({ heard: false }) }).result, "FAILED", "a side that is silent then");
-  for (const [more, why] of [[{ load: 0.8 }, /not full/], [{ load: NaN }, /not full/], [{ mic: { ...side(), free: { ...whole, heard: false } } }, /no tone/], [{ mic: side(gone), reference: side(gone) }, /may have had holes/]]) {
+  for (const [more, why] of [[{ load: 0.8 }, /not full/], [{ load: NaN }, /not full/], [{ ranks: { app: "normal", load: "high" } }, /no normal ones/], [{ ranks: null }, /no normal ones/], [{ mic: { ...side(), free: { ...whole, heard: false } } }, /no tone/], [{ mic: side(gone), reference: side(gone) }, /may have had holes/]]) {
     const result = full({ ...good, ...more });
     assert.equal(result.result, "not measured");
     assert.match(result.words, why);

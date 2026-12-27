@@ -144,12 +144,14 @@ export function holes(samples, from, to, tone = 440) {
  * A real recording of a steady tone, first with the computer free and then with every processor full (`load`, 0 to 1). `mic`,
  * `system` and `reference` each have what `holes` found, `free` and `full`; the reference is another recorder that goes first.
  */
-export function full({ mic, system, reference, load }) {
+export function full({ mic, system, reference, load, each = 2, ranks = { app: "normal", load: "normal" } }) {
   const say = ({ holes: many, longestMs, lostMs, cuts, seconds }) => `${many ? `${many} holes, the longest ${longestMs} ms, ${lostMs} ms lost` : "no hole"}${cuts ? ` and ${cuts} cuts of a few ms` : ""} in ${seconds} s`;
   const both = (when) => `microphone ${say(mic[when])}, the computer's sound ${say(system[when])}`;
   const beside = reference ? `the recorder beside it ${say(reference.full)}` : "no recorder stood beside it";
-  const words = `every processor full (${Math.round(load * 100)}%): ${both("full")}; ${beside}. Computer free: ${both("free")}`;
+  const words = `every processor full (${Math.round(load * 100)}%, ${each} busy programs each, priority ${ranks?.load}, the app's ${ranks?.app}${ranks?.percent === undefined ? "" : `, which got ${ranks.percent}% of the processor`}): ${both("full")}; ${beside}. Computer free: ${both("free")}`;
   if (!(load >= 0.95)) return unmeasured(`the computer was not full: ${words}`);
+  // A load that goes before the app is no load of a person's computer.
+  if (ranks?.load !== "normal") return unmeasured(`the busy programs were no normal ones: ${words}`);
   if (!mic.free.heard || !system.free.heard) return unmeasured(`there was no tone to record: ${words}`);
   if (!mic.full.heard || !system.full.heard) return failed(`a side was silent: ${words}`);
   const lost = [mic, system].some((side) => side.full.holes || side.free.holes);
