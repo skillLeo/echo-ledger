@@ -683,6 +683,15 @@ mod tests {
         devices.now(true, Does::Opens);
         assert_eq!(came(&mut door, "headset"), Came::Stream);
         assert_eq!(devices.began.lock().unwrap().last(), Some(&(true, Some("headset".into()))));
+        // It comes in the moment in which the recording moves, and nobody has looked since: the one on the old devices is not taken.
+        let devices = Devices::new(Does::Opens, Does::Hangs);
+        let mut door = devices.door();
+        door.open(&on("speaker"), BOTH, false, &always).ok().unwrap();
+        devices.now(true, Does::Opens);
+        assert!(soon(|| door.has_come()));
+        let (stream, _) = door.open(&on("headset"), BOTH, false, &always).unwrap();
+        assert_eq!(devices.began.lock().unwrap()[stream.number as usize - 1], (true, Some("headset".into())));
+        assert_eq!(*devices.closed.lock().unwrap(), [1], "the old one closed");
     }
 
     #[test]
