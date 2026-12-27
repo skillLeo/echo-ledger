@@ -1,6 +1,6 @@
 """Counts what the engines wrote for the sentences of FLEURS: the frozen ruler (count.py), after the rules of FLEURS.md, and beside it the names.
 
-    python3 fleurs_count.py <calls> <answers> --rows <folder of fleurs.py spoken>/rows.jsonl [--rows ...] [--out table.md] [--look 10 --look-out look.md] [--after digits,join] [--still FROM,TO] [what count.py takes]
+    python3 fleurs_count.py <calls> <answers> --rows <folder of fleurs.py spoken>/rows.jsonl [--rows ...] [--out table.md] [--look 10 --look-out look.md] [--after digits,join] [--still FROM,TO] [--without ids.txt] [what count.py takes]
 
 Before a sentence is counted, what the engine wrote goes the way to the screen: Hindi letters through the app's own desktop/src/lib/devanagari.ts (node reads the real file),
 then through fleurs.even, like the sentence itself. Nothing in the ruler is changed.
@@ -11,7 +11,9 @@ then through fleurs.even, like the sentence itself. Nothing in the ruler is chan
   join    Arabic only: a number that stands there in parts is joined first (change.py, joined). No app does this today
 
 --still 2026-12-27T23:15:50,2026-12-27T23:17:00: the internet line of this computer stood still then. A call that one engine heard at that time gives no seconds, for no engine.
-Its words count. The clock decides, not how late the words came: an engine that is always late must be seen."""
+Its words count. The clock decides, not how late the words came: an engine that is always late must be seen.
+
+--without: a file with the ids of sentences, one in a line, that are left out. For the sentences whose answers somebody has read before this count was frozen."""
 from __future__ import annotations
 
 import argparse
@@ -124,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--after", type=lambda s: s.split(","), default=[], help="digits, join: a second, milder table")
     ap.add_argument("--still", type=lambda s: [datetime.fromisoformat(t) for t in s.split(",")])
+    ap.add_argument("--without", type=lambda p: set(Path(p).read_text(encoding="utf-8").split()), default=set())
     a, more = ap.parse_known_args(argv)
     if set(a.after) - {"digits", "join"}:
         ap.error("--after: digits, join")
@@ -133,11 +136,16 @@ def main(argv: list[str] | None = None) -> int:
     load, table, seen, tables = count.load, count.table, {}, []
 
     def with_the_source(*args, **more):
-        tables.append(table(*args, **more).replace(RULER_SAYS, WE_SAY + (f" MILDER RULES ({', '.join(a.after)}), written after the first answers were read." if a.after else "")))
+        tables.append(table(*args, **more).replace(RULER_SAYS, WE_SAY + (f" MILDER RULES ({', '.join(a.after)}), written after the first answers were read." if a.after else "") + (f" Without {len(a.without)} sentences whose answers were read before this count was frozen; the minutes are those of the whole calls." if a.without else "")))
         return tables[-1]
 
     def on_the_screen(*args):
         known, heard = load(*args)
+        for got in heard.values() if a.without else ():
+            for call, x in got.items():
+                x["lines"] = [l for l, line in zip(x["lines"], known[call]["lines"], strict=True) if line["id"] not in a.without]
+        for call in known.values() if a.without else ():
+            call["lines"] = [line for line in call["lines"] if line["id"] not in a.without]
         still = {call for engine, got in heard.items() for call in got if a.still and heard_then(json.loads((a.answers / engine / f"{call}.json").read_text(encoding="utf-8")), *a.still)}
         if still:
             print(f"no seconds from {len(still)} calls, the line stood still: {', '.join(sorted(still))}", file=sys.stderr)

@@ -51,6 +51,8 @@ second table that says "milder rules" over its numbers:
 - `--after digits`: "2" for "دو" and "11واں" for "گیارہواں" are right. The ruler takes a small number word for no number at all, so an engine that writes digits was punished for a
   number that nobody said. Only the same number at the same place, and nothing inside of a fact.
 - `--after join`: Arabic numbers that an engine wrote in parts are joined first. No app does this today.
+- `--without ids.txt`: the same table without the sentences whose answers somebody had read before this count was frozen. An answer to "which engine" counts only when both tables
+  say the same.
 - `--still FROM,TO`: the internet line stood still then. Calls of that time give no seconds, but their words count.
 
 **The calls for "Auto".** Five of each kind: only Urdu, only Arabic, only English, one side Urdu and the other English, and one person who changes the language at least three times,
