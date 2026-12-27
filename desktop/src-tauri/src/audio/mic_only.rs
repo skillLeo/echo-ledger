@@ -23,6 +23,9 @@ pub fn open(sink: UnboundedSender<Vec<u8>>, level: Option<Arc<AtomicU32>>) -> Ap
 /// microphone stops or the sink closes. Nothing else: no file, no recording.
 pub fn forward(chunks: Receiver<AudioChunk>, sink: UnboundedSender<Vec<u8>>, level: Arc<AtomicU32>) {
     while let Ok(chunk) = chunks.recv() {
+        if super::is_end_marker(&chunk) {
+            break;
+        }
         level.store(health::rms(&chunk.samples).to_bits(), Ordering::Relaxed);
         let mut bytes = Vec::with_capacity(chunk.samples.len() * 2);
         for s in chunk.samples {

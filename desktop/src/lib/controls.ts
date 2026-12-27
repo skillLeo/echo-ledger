@@ -139,6 +139,8 @@ export function otherSideNotRecorded(missing: MissingPermission[] | undefined): 
 export function missingShort(missing: MissingPermission[] | undefined, mode?: RecordingState["mode"]): string | null {
   const kinds = (missing ?? []).map((m) => m.kind);
   const found = otherSideNotRecorded(missing);
+  // The computer has not opened its sound yet: that is no missing permission, and the sentence is said whole.
+  if (found?.otherSide === "not_yet" && !kinds.includes("microphone")) return found.sentence;
   if (found && !kinds.includes("microphone")) return found.otherSide === "no_sound" ? "Can't hear your computer's sound" : "The other side isn't being recorded";
   if (kinds.includes("microphone") && kinds.includes("system_audio")) return "Nothing is being recorded: no permission";
   // A note has one side, so without it nothing is being recorded.

@@ -177,6 +177,15 @@ describe("the recording pill", () => {
     expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
   });
 
+  it("a side that joins by itself has its whole sentence and no button", () => {
+    const warning = { text: "Only your microphone is recorded. The other person is not recorded yet.", sentence: "", notRecorded: true, waits: true };
+    render(<RecordingPill model={{ ...MODEL, warning }} actions={actions()} />);
+    const row = screen.getByTestId("missing-permission");
+    expect(row).toHaveClass("el-pill-warning--stacked");
+    expect(row).toHaveTextContent(warning.text);
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
   it("the warning row's tips are the pill's own (after a rest, never the system's title)", () => {
     const warning = { text: "The other side isn't being recorded", sentence: "Allow System Audio Recording for EchoLedger.", notRecorded: true };
     const { rerender } = render(<RecordingPill model={{ ...MODEL, warning }} actions={actions()} />);

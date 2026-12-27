@@ -23,10 +23,11 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFStri
 use objc2_foundation::{NSArray, NSNumber};
 
 use super::{CaptureBackend, Streams};
-use crate::audio::devices::{CaptureHost, DeviceLog, DeviceNotice, Route, Supervisor};
+use crate::audio::devices::{CaptureHost, DeviceLog, DeviceNotice, Route, Supervisor, watch};
 use crate::audio::dsp::{Resampler, downmix_to_mono};
+use crate::audio::in_time::{Asked, CLOSES_WITHIN, Came, Door, OPENINGS, OPENS_WITHIN, ends_within};
 use crate::audio::sound_stops::{Counted, Counts, breaks_taps};
-use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
+use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, NOT_YET, TARGET_RATE};
 
 /// The name of our aggregate device: the prefix and the process id.
 const AGGREGATE_PREFIX: &str = "EchoLedger-";
@@ -52,6 +53,9 @@ pub struct Stream {
     worker: Option<JoinHandle<()>>,
     /// Tells the worker to end once what is queued is written.
     finish: Arc<AtomicBool>,
+    /// Gives the worker the recording to write to ([`Stream::records`]). Until then it writes nothing, and what comes waits for it: an
+    /// opening that comes back when its recording is over has never had one.
+    recording: Option<Sender<Sender<AudioChunk>>>,
     /// IOProc calls so far: a device that dies without telling anyone stops counting.
     packets: Arc<AtomicU64>,
     /// Only on a macOS where a stop of the system's sound breaks a tap.
@@ -66,6 +70,15 @@ pub struct Stream {
 
 // SAFETY: the Core Audio objects are plain ids, usable from any thread; the block and queue are only kept alive here.
 unsafe impl Send for Stream {}
+
+impl Stream {
+    /// From here on its sound goes to this recording, with what it brought since it started.
+    fn records(&mut self, tx: Sender<AudioChunk>) {
+        if let Some(recording) = self.recording.take() {
+            let _ = recording.send(tx);
+        }
+    }
+}
 
 /// The capture of one recording: keeps a [`Stream`] open on the right devices until it is stopped (`devices.rs`).
 pub struct MacBackend {
@@ -363,9 +376,11 @@ fn before_tap(streams: Streams) -> Option<WarmUp> {
 struct MacHost {
     streams: Streams,
     tx: Sender<AudioChunk>,
+    door: Door<Stream>,
+    /// The recording ends: nothing is waited for any more.
+    stop: Arc<AtomicBool>,
     /// Why the stream open now has no system side (its tap could not open); the microphone records on.
     system_failure: Arc<std::sync::Mutex<Option<String>>>,
-    tap_empty: Arc<AtomicU64>,
     /// A stream with the tap gave nothing at all (BA-01): the streams after it leave the tap out, until System Audio
     /// Recording is tried again.
     tap_held_back: bool,
@@ -447,7 +462,8 @@ fn pretend_slow(number: u64) {
 impl Listener {
     /// None: another one is there still, or no thread could start.
     fn open(number: u64, output: Option<String>, listens: &'static AtomicBool) -> Option<Self> {
-        if listens.swap(true, Ordering::SeqCst) {
+        // A tap that hangs in its opening would only hold up this one.
+        if OPENINGS.hangs(true, OPENS_WITHIN) || listens.swap(true, Ordering::SeqCst) {
             return None;
         }
         let only = Listens(listens);
@@ -462,8 +478,13 @@ impl Listener {
             let wanted = || closed.try_recv() != Err(TryRecvError::Disconnected);
             // It takes no side.
             let (route, no_side) = (Route { mic: None, output }, Streams { mic: false, system: false });
-            match unsafe { open_stream(&route, no_side, channel().0, true, Arc::default(), None, &wanted) } {
-                Ok(stream) => {
+            let opened = {
+                let _under_way = OPENINGS.begins(true);
+                unsafe { open_stream(&route, no_side, true, Arc::default(), None, &wanted) }
+            };
+            match opened {
+                Ok(mut stream) => {
+                    stream.records(channel().0);
                     say(format!("listener {number}: a second tap listens beside the recording"));
                     if let Some(counts) = &stream.counts {
                         let _ = says.set(counts.clone());
@@ -484,23 +505,49 @@ impl Listener {
     }
 }
 
+/// The devices a recording of `streams` should be on now.
+fn devices_now(streams: Streams) -> Route {
+    let system_object = kAudioObjectSystemObject as AudioObjectID;
+    let default = |selector| unsafe { get_u32(system_object, selector, kAudioObjectPropertyScopeGlobal, None) }.filter(|&d| d != 0).and_then(|d| unsafe { device_uid(d) });
+    // The chosen microphone while it is connected, else the default input device.
+    let mic = streams.mic.then(|| super::preferred_mic().filter(|chosen| input_devices().iter().any(|d| d.id == *chosen)).or_else(|| default(kAudioHardwarePropertyDefaultInputDevice))).flatten();
+    Route { mic, output: default(kAudioHardwarePropertyDefaultOutputDevice) }
+}
+
+/// How a recording's streams open: each in a thread of its own, waited for only so long.
+fn door(tap_empty: Arc<AtomicU64>) -> Door<Stream> {
+    let open = move |asked: &Asked, wanted: &dyn Fn() -> bool| {
+        // Held until this returns: our own stream runs by then.
+        let _warm = before_tap(asked.streams);
+        let opened_at = (!asked.quickly).then(Instant::now);
+        unsafe { open_stream(&asked.route, asked.streams, asked.with_tap, tap_empty.clone(), opened_at, wanted) }
+    };
+    Door::new(open, close_stream, &OPENINGS, OPENS_WITHIN)
+}
+
 impl MacHost {
     /// Opens a stream on `route`: with its tap, else for a call without it, so the microphone still records. A voice
     /// note of the microphone never has the tap, and nor does a call once its tap held a stream back.
     /// `quickly`: after a stop of the system's sound (`sound_stops`).
     fn open_on(&mut self, route: &Route, quickly: bool) -> Result<Stream, CaptureError> {
-        let wanted = if self.tap_held_back { Streams { mic: true, system: false } } else { self.streams };
-        // Held until this returns: our own stream runs by then.
-        let _warm = before_tap(wanted);
-        let opened_at = (!quickly).then(Instant::now);
-        let (stream, failure) = super::open_keeping_mic(wanted, |with_tap| {
-            let streams = if with_tap { wanted } else { Streams { mic: true, system: false } };
-            unsafe { open_stream(route, streams, self.tx.clone(), with_tap, self.tap_empty.clone(), opened_at, &|| true) }
-        })?;
+        let stop = self.stop.clone();
+        let opened = self.door.open(route, self.wanted(), quickly, &|| !stop.load(Ordering::SeqCst))?;
+        Ok(self.takes(opened, quickly))
+    }
+
+    fn wanted(&self) -> Streams {
+        if self.tap_held_back { Streams { mic: true, system: false } } else { self.streams }
+    }
+
+    /// The stream that opened records from here on. Why it has no tap is told, if it has none.
+    fn takes(&mut self, (mut stream, failure): (Stream, Option<String>), quickly: bool) -> Stream {
+        // One that came late has its time for the first sound from now on.
+        stream.opened_at = stream.opened_at.map(|at| if at.elapsed() >= OPENS_WITHIN { Instant::now() } else { at });
+        stream.records(self.tx.clone());
         let failure = if self.tap_held_back { Some(super::TAP_GAVE_NOTHING.to_owned()) } else { failure };
         match failure {
             // Told only when it stays ([`Self::tell_of_the_tap`]).
-            Some(failure) if quickly => {
+            Some(failure) if quickly && failure != NOT_YET => {
                 self.tap_failed.get_or_insert_with(|| (failure, Instant::now()));
             }
             failure => {
@@ -508,7 +555,7 @@ impl MacHost {
                 *self.system_failure.lock().unwrap_or_else(|p| p.into_inner()) = failure;
             }
         }
-        Ok(stream)
+        stream
     }
 
     fn tell_of_the_tap(&mut self, now: Instant) {
@@ -522,11 +569,28 @@ impl CaptureHost for MacHost {
     type Stream = Stream;
 
     fn want(&self) -> Route {
-        let system_object = kAudioObjectSystemObject as AudioObjectID;
-        let default = |selector| unsafe { get_u32(system_object, selector, kAudioObjectPropertyScopeGlobal, None) }.filter(|&d| d != 0).and_then(|d| unsafe { device_uid(d) });
-        // The chosen microphone while it is connected, else the default input device.
-        let mic = self.streams.mic.then(|| super::preferred_mic().filter(|chosen| input_devices().iter().any(|d| d.id == *chosen)).or_else(|| default(kAudioHardwarePropertyDefaultInputDevice))).flatten();
-        Route { mic, output: default(kAudioHardwarePropertyDefaultOutputDevice) }
+        devices_now(self.streams)
+    }
+
+    fn tries_again(&mut self) -> bool {
+        self.tap_held_back = false;
+        // On its way already: the microphone is not interrupted for that.
+        !self.door.owes_the_other_side()
+    }
+
+    fn has_come(&mut self) -> bool {
+        let streams = self.streams;
+        match self.door.came(|| devices_now(streams)) {
+            Came::Nothing => false,
+            Came::Stream => {
+                eprintln!("[echoledger] capture: the computer has opened its sound");
+                true
+            }
+            Came::Failed(why) => {
+                *self.system_failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(why);
+                false
+            }
+        }
     }
 
     fn open(&mut self, route: &Route) -> Result<Stream, String> {
@@ -563,8 +627,8 @@ impl CaptureHost for MacHost {
 
     fn counted(&self, stream: &Stream) -> Option<Counted> {
         // A stream whose tap could not open is counted too: it brings nothing of the other side. But a tap that is held back stays
-        // away whatever a listener hears.
-        stream.counts.as_ref().filter(|_| !self.tap_held_back).map(|counts| counts.so_far())
+        // away whatever a listener hears, and one that has not come yet joins by itself.
+        stream.counts.as_ref().filter(|_| !self.tap_held_back && !self.door.owes_the_other_side()).map(|counts| counts.so_far())
     }
 
     fn opened_at(&self, _looked: Instant) -> Instant {
@@ -589,36 +653,22 @@ impl CaptureHost for MacHost {
 }
 
 impl MacBackend {
-    /// Opens the first stream (its error is the recording's) and watches the devices from then on.
-    pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
+    /// Opens the first stream (its error is the recording's) and watches the devices from then on. Given up when `goes_on` says so.
+    pub fn start(streams: Streams, tx: Sender<AudioChunk>, goes_on: &dyn Fn() -> bool) -> Result<Self, CaptureError> {
         let system_failure = Arc::new(std::sync::Mutex::new(None));
         let tap_empty = Arc::new(AtomicU64::new(0));
-        let mut host = MacHost { streams, tx, system_failure: system_failure.clone(), tap_empty: tap_empty.clone(), tap_held_back: false, tap_failed: None, listener: None, listens: &LISTENS, kept_away: KeptAway::default() };
-        let route = host.want();
-        let first = host.open_on(&route, false)?;
-        let mut supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let stop = Arc::new(AtomicBool::new(false));
+        let mut host = MacHost { streams, tx, door: door(tap_empty.clone()), stop: stop.clone(), system_failure: system_failure.clone(), tap_held_back: false, tap_failed: None, listener: None, listens: &LISTENS, kept_away: KeptAway::default() };
+        let route = host.want();
+        let opened = host.door.open_first(&route, streams, &|| super::asks_for(streams), goes_on)?;
+        let first = host.takes(opened, false);
+        let supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
         let retry = Arc::new(AtomicBool::new(false));
         let log = DeviceLog::default();
         let (watching, notices, retrying) = (stop.clone(), log.clone(), retry.clone());
         let watcher = std::thread::Builder::new()
             .name("el-audio-devices".into())
-            .spawn(move || {
-                while !watching.load(Ordering::SeqCst) {
-                    if retrying.swap(false, Ordering::SeqCst) {
-                        // System Audio Recording allowed meanwhile: a new tap, on the same devices.
-                        host.tap_held_back = false;
-                        supervisor.restart(&mut host, Instant::now());
-                    }
-                    for notice in supervisor.look(&mut host, Instant::now()) {
-                        notices.push(notice);
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                if let Some(stream) = supervisor.take_stream() {
-                    close_stream(stream);
-                }
-            })
+            .spawn(move || watch(host, supervisor, &watching, &retrying, &notices, close_stream))
             .map_err(|e| CaptureError::Device(e.to_string()))?;
         Ok(Self { stop, log, watcher: Some(watcher), system_failure, retry, tap_empty })
     }
@@ -665,7 +715,7 @@ fn counts_on(macos: u32, rate: u32) -> Option<Arc<Counts>> {
 /// Builds the tap and the aggregate device on `route` and starts them. Without `with_tap` (a call whose tap could not
 /// open) the aggregate has the devices only and records the microphone. `opened_at`: none after a stop of the system's sound.
 /// `wanted` is asked before anything opens and before the device starts.
-unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Option<Instant>, wanted: &dyn Fn() -> bool) -> Result<Stream, CaptureError> {
+unsafe fn open_stream(route: &Route, streams: Streams, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Option<Instant>, wanted: &dyn Fn() -> bool) -> Result<Stream, CaptureError> {
     let nobody = || CaptureError::Device("nobody wants it any more".into());
     if !wanted() {
         return Err(nobody());
@@ -780,9 +830,12 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
     let want_system = streams.system && with_tap;
     let finish = Arc::new(AtomicBool::new(false));
     let finishing = finish.clone();
+    let (recording, waits) = channel::<Sender<AudioChunk>>();
     let worker = std::thread::Builder::new()
         .name("el-audio-mac".into())
         .spawn(move || {
+            // Closed before anybody took it: it writes nothing.
+            let Ok(tx) = waits.recv() else { return };
             let mut mic_rs = Resampler::new(device_rate, TARGET_RATE);
             let mut sys_rs = Resampler::new(device_rate, TARGET_RATE);
             loop {
@@ -812,7 +865,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
     // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
     let starts = wanted();
     let status = if starts { unsafe { AudioDeviceStart(aggregate, proc_id) } } else { 0 };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, counts, device_rate, opened_at, _hears_us: hears_us };
+    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, recording: Some(recording), packets, counts, device_rate, opened_at, _hears_us: hears_us };
     if status != 0 || !starts {
         close_stream(stream);
         return Err(if starts { CaptureError::Permission(format!("start capture (OSStatus {status})")) } else { nobody() });
@@ -833,6 +886,7 @@ fn close_stream(mut stream: Stream) {
     }
     drop(stream.block.take());
     stream.finish.store(true, Ordering::SeqCst);
+    drop(stream.recording.take());
     if let Some(worker) = stream.worker.take() {
         let _ = worker.join();
     }
@@ -845,9 +899,7 @@ impl CaptureBackend for MacBackend {
 
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(watcher) = self.watcher.take() {
-            let _ = watcher.join();
-        }
+        ends_within(self.watcher.take(), CLOSES_WITHIN);
     }
 
     fn take_notices(&mut self) -> Vec<DeviceNotice> {
@@ -1536,7 +1588,7 @@ mod tests {
 
     /// A recording with its own word for "a listener is there": tests run side by side.
     fn a_host() -> MacHost {
-        MacHost { streams: Streams { mic: true, system: true }, tx: channel().0, system_failure: Arc::default(), tap_empty: Arc::default(), tap_held_back: false, tap_failed: None, listener: None, listens: Box::leak(Box::default()), kept_away: KeptAway::default() }
+        MacHost { streams: Streams { mic: true, system: true }, tx: channel().0, door: door(Arc::default()), stop: Arc::default(), system_failure: Arc::default(), tap_held_back: false, tap_failed: None, listener: None, listens: Box::leak(Box::default()), kept_away: KeptAway::default() }
     }
 
     fn a_stream(counts: Option<Arc<Counts>>) -> Stream {
@@ -1548,6 +1600,7 @@ mod tests {
             _queue: DispatchQueue::new("com.echoledger.test", None),
             worker: None,
             finish: Arc::default(),
+            recording: None,
             packets: Arc::default(),
             counts,
             opened_at: None,
@@ -1612,7 +1665,7 @@ mod tests {
             false
         };
         let route = Route { mic: None, output: Some("there is no such device".into()) };
-        let error = unsafe { open_stream(&route, Streams { mic: false, system: false }, channel().0, true, Arc::default(), None, &nobody) }.err();
+        let error = unsafe { open_stream(&route, Streams { mic: false, system: false }, true, Arc::default(), None, &nobody) }.err();
         assert_eq!((error.map(|error| error.to_string()), asked.get()), (Some(CaptureError::Device("nobody wants it any more".into()).to_string()), 1));
         // And what no test can do without a real sound card stands where it belongs.
         let code = include_str!("macos.rs");
@@ -1627,9 +1680,9 @@ mod tests {
             }
         };
         in_order(part("unsafe fn open_stream("), &["if !wanted() {", "AudioHardwareCreateProcessTap(", "let counts = counts_on(crate::mac_check::native::version().0, device_rate);", "let starts = wanted();", "if starts { unsafe { AudioDeviceStart(", "if status != 0 || !starts {", "close_stream(stream);"]);
-        in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "channel().0, true, Arc::default(), None, &wanted)", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);", "Err(_) if !wanted() => {}"]);
+        in_order(part("impl Listener {"), &["Route { mic: None, output }, Streams { mic: false, system: false }", "no_side, true, Arc::default(), None, &wanted)", "stream.records(channel().0);", "says.set(counts.clone())", "closed.recv()", "close_stream(stream);", "Err(_) if !wanted() => {}"]);
         in_order(part("impl CaptureHost for MacHost {"), &["fn open(", "self.open_on(route, false)", "fn open_quickly(", "self.open_on(route, true)"]);
-        in_order(part("impl MacBackend {"), &["host.open_on(&route, false)", "supervisor.look(&mut host, Instant::now())"]);
+        in_order(part("impl MacBackend {"), &["host.door.open_first(&route, streams, &|| super::asks_for(streams), goes_on)", "host.takes(opened, false)", "watch(host, supervisor, &watching, &retrying, &notices, close_stream)"]);
     }
 
     #[test]

@@ -2214,6 +2214,18 @@
       "ur": "ریکارڈنگ جاری ہے، اس لیے کال کے بعد کی تحریر میں یہ آ سکتا ہے۔",
       "note": "New text, not in the design: after the two lines above, never while the recording is paused"
     },
+    "voice.onlyYouYet": {
+      "en": "Only your microphone is recorded. The other person is not recorded yet.",
+      "ar": "لا يُسجَّل إلا ميكروفونك. الشخص الآخر لا يُسجَّل بعد.",
+      "ur": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے۔ دوسرا شخص ابھی ریکارڈ نہیں ہو رہا۔",
+      "note": "New text, not in the design: under the captions and in the small bar, for as long as the computer has not opened its sound"
+    },
+    "voice.onlyYou": {
+      "en": "Only your microphone is recorded, not the other person.",
+      "ar": "لا يُسجَّل إلا ميكروفونك، وليس الشخص الآخر.",
+      "ur": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے، دوسرا شخص نہیں۔",
+      "note": "New text, not in the design: the same, when the computer does not let the app record its sound"
+    },
     "voice.turnOn": {
       "en": "Turn on",
       "ar": "تشغيل",

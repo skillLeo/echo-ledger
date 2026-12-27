@@ -92,9 +92,8 @@ impl CaptureBackend for WindowsBackend {
 
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        for handle in self.threads.drain(..) {
-            let _ = handle.join();
-        }
+        // A driver that hangs in its opening never ends its thread: the recording is finished without it.
+        crate::audio::in_time::ends_within(self.threads.drain(..), crate::audio::in_time::CLOSES_WITHIN);
     }
 
     fn take_notices(&mut self) -> Vec<DeviceNotice> {

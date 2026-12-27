@@ -12,6 +12,7 @@ pub mod device_look;
 pub mod devices;
 pub mod dsp;
 pub mod health;
+pub mod in_time;
 pub mod live_feed;
 pub mod mic_only;
 pub mod mock;
@@ -90,6 +91,8 @@ pub struct FinishedRecording {
     /// What went wrong with the capture while it ran, for the recording's notes ("the system audio tap delivered no
     /// audio in 3 s").
     pub capture_notes: Vec<String>,
+    /// Whether the other side of a call was there from the beginning.
+    pub joined: Joined,
 }
 
 type LiveSinks = [Option<LiveSink>; 2];
@@ -163,10 +166,28 @@ pub fn quiet_from(chunk: &AudioChunk) -> Option<(Channel, bool)> {
     (chunk.samples.is_empty() && chunk.ts_ns == Some(u64::MAX - 1)).then_some((chunk.channel, chunk.discontinuity))
 }
 
+/// Sent last of all when a recording ends: nothing after it is written. A device that hangs may keep its sender for as long as it
+/// likes, so the file is finished with this and not with the last sender.
+pub fn end_marker() -> AudioChunk {
+    AudioChunk { channel: Channel::Mic, samples: Vec::new(), ts_ns: Some(u64::MAX - 2), discontinuity: false }
+}
+
+pub fn is_end_marker(chunk: &AudioChunk) -> bool {
+    chunk.samples.is_empty() && chunk.ts_ns == Some(u64::MAX - 2)
+}
+
+/// What the person reads when the devices did not open.
+fn refused(error: types::CaptureError) -> AppError {
+    match error {
+        types::CaptureError::NoAnswer => AppError::Message(crate::words::tr(crate::permissions::NOTHING_OPENED)),
+        error => AppError::Audio(error.to_string()),
+    }
+}
+
 /// How often the caption streams are given their silence while no packet comes from either side.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
-/// The recorder thread's loop: writes packets until every sender is gone, then finishes the files. At a pause
+/// The recorder thread's loop: writes packets until the end marker comes or every sender is gone, then finishes the files. At a pause
 /// marker the recorder marks the resume point (no silence for the paused span) and drops whatever stands before the
 /// next resume marker; chunks dropped this way are neither written nor sent to the caption sinks or the checks.
 pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &RecorderLink) -> Result<RecordingOutput, String> {
@@ -194,6 +215,9 @@ pub fn recorder_loop(mut recorder: Recorder, rx: Receiver<AudioChunk>, link: &Re
             }
             Err(RecvTimeoutError::Disconnected) => break,
         };
+        if is_end_marker(&chunk) {
+            break;
+        }
         if is_pause_marker(&chunk) {
             recorder.mark_resume()?;
             paused = true;
@@ -256,6 +280,10 @@ struct Active {
     system_frames_before: u64,
     /// The backend's count of empty system buffers then (`CaptureBackend::system_empty_buffers`).
     system_empty_before: u64,
+    /// The computer had not opened its sound at the last look: only the microphone was recorded.
+    waits_for_system: bool,
+    /// From when on the other side is recorded, once it has joined; it stays none until its first sound is written.
+    joined: Joined,
     /// What went wrong with the capture, each said once (`note`).
     capture_notes: Vec<String>,
 }
@@ -269,15 +297,49 @@ impl Active {
     }
 }
 
+/// The other side of a call whose computer opened its sound late.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Joined {
+    /// It was there from the beginning, or nobody waits for it.
+    #[default]
+    InTime,
+    /// It never came so far.
+    NotYet,
+    /// Its first sound stands here in the recorded time.
+    From(u64),
+}
+
+/// The note of a recording whose other side joined late, with the moment.
+fn joined_note(from_ms: u64) -> String {
+    let seconds = from_ms / 1_000;
+    format!("The other side is recorded from {}:{:02} on; before that only the microphone is", seconds / 60, seconds % 60)
+}
+
+/// What opens the devices for a start or a resume, one at a time. Nobody else waits for it.
+struct Turn<'a>(&'a CaptureController);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.opens.lock().unwrap_or_else(|p| p.into_inner()) = false;
+        self.0.opened.notify_all();
+    }
+}
+
 pub struct CaptureController {
+    /// Never held while a device opens: everybody asks through it.
     active: Mutex<Option<Active>>,
+    /// Whether a start or a resume opens the devices now.
+    opens: Mutex<bool>,
+    opened: std::sync::Condvar,
+    /// Counts the stops and the pauses: what opens for a press before one of them is not wanted any more.
+    ends: AtomicU64,
     /// What recorded time is counted with.
     sleep_clock: Box<dyn SleepClock + Sync>,
 }
 
 impl Default for CaptureController {
     fn default() -> Self {
-        Self { active: Mutex::default(), sleep_clock: Box::new(SystemClock) }
+        Self { active: Mutex::default(), opens: Mutex::default(), opened: std::sync::Condvar::new(), ends: AtomicU64::new(0), sleep_clock: Box::new(SystemClock) }
     }
 }
 
@@ -292,6 +354,13 @@ fn streams_for(mode: RecordingMode) -> Streams {
 impl CaptureController {
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Active>> {
         self.active.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The turn to open the devices, waited for as long as one opening may take; none when another one takes longer.
+    fn turn(&self) -> Option<Turn<'_>> {
+        let opens = self.opens.lock().unwrap_or_else(|p| p.into_inner());
+        let (mut opens, _) = self.opened.wait_timeout_while(opens, in_time::OPENS_WITHIN, |opens| *opens).unwrap_or_else(|p| p.into_inner());
+        (!std::mem::replace(&mut *opens, true)).then(|| Turn(self))
     }
 
     pub fn is_recording(&self) -> bool {
@@ -370,15 +439,30 @@ impl CaptureController {
     /// What the other side of a running call recording has done since it was last (re)started; none when no call
     /// records or it is paused. The facts [`health::system_side_problem`] decides from.
     pub fn system_side(&self) -> Option<health::SystemSide> {
-        let guard = self.lock();
-        let active = guard.as_ref().filter(|a| a.info.mode == RecordingMode::Call)?;
+        let mut guard = self.lock();
+        let active = guard.as_mut().filter(|a| a.info.mode == RecordingMode::Call)?;
+        let failure = active.backend.as_ref()?.system_failure();
+        let waits = failure.as_deref() == Some(types::NOT_YET);
+        if waits && active.joined == Joined::InTime {
+            active.joined = Joined::NotYet;
+        }
+        if std::mem::replace(&mut active.waits_for_system, waits) && failure.is_none() {
+            // It joins now: its silence counts from here, not from the start.
+            active.look_at_system_from(Instant::now());
+        }
+        let written = active.link.system_frames.load(Ordering::Relaxed).saturating_sub(active.system_frames_before);
+        if active.joined == Joined::NotYet && !waits && written > 0 {
+            let from_ms = active.clock.elapsed_ms(self.sleep_clock.read()).saturating_sub(written * 1_000 / u64::from(types::TARGET_RATE));
+            active.joined = Joined::From(from_ms);
+            active.capture_notes.push(joined_note(from_ms));
+        }
         let backend = active.backend.as_ref()?;
         let since = active.system_since;
         let after = |m: &Arc<Mutex<Option<Instant>>>| m.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|at| at >= since);
         Some(health::SystemSide {
             running_ms: Instant::now().saturating_duration_since(since).as_millis() as u64,
-            failure: backend.system_failure(),
-            frames: active.link.system_frames.load(Ordering::Relaxed).saturating_sub(active.system_frames_before),
+            failure,
+            frames: written,
             empty_buffers: backend.system_empty_buffers().saturating_sub(active.system_empty_before),
             signal: after(&active.link.system_signal),
             mic_heard: after(&active.link.mic_heard),
@@ -431,7 +515,8 @@ impl CaptureController {
     }
 
     pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>) -> AppResult<RecordingInfo> {
-        self.start_on(root, mode, source_app, client_id, platform::start)
+        let ends = self.ends.load(Ordering::SeqCst);
+        self.start_on(root, mode, source_app, client_id, |streams, tx| platform::start_while(streams, tx, &|| self.ends.load(Ordering::SeqCst) == ends))
     }
 
     /// The smoke test's recording: a call of a made-up tone, written as every recording is. No device is opened.
@@ -451,15 +536,25 @@ impl CaptureController {
         client_id: Option<String>,
         open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
     ) -> AppResult<RecordingInfo> {
-        let mut guard = self.lock();
-        if let Some(active) = guard.as_ref() {
-            return Ok(active.info.clone());
+        let ends = self.ends.load(Ordering::SeqCst);
+        let turn = self.turn();
+        if let Some(info) = self.info() {
+            return Ok(info);
         }
+        // The press before this one still waits for the computer.
+        let Some(_turn) = turn else { return Err(refused(types::CaptureError::NoAnswer)) };
         let client_ref = uuid::Uuid::new_v4().to_string();
         let dir = root.join(&client_ref);
         let (tx, rx) = channel::<AudioChunk>();
         let streams = streams_for(mode);
-        let backend = open(streams, tx.clone()).map_err(|e| AppError::Audio(e.to_string()))?;
+        // Nothing is held here: the app goes on while the computer thinks about it.
+        let backend = open(streams, tx.clone()).map_err(refused)?;
+        let mut guard = self.lock();
+        if self.ends.load(Ordering::SeqCst) != ends {
+            drop(guard);
+            drop(backend);
+            return Err(AppError::msg("Stopped before it began: nothing was recorded."));
+        }
         let info = RecordingInfo {
             client_ref,
             mode,
@@ -491,6 +586,8 @@ impl CaptureController {
             system_since: now,
             system_frames_before: 0,
             system_empty_before: 0,
+            waits_for_system: false,
+            joined: Joined::default(),
             capture_notes: Vec::new(),
         });
         Ok(info)
@@ -501,6 +598,8 @@ impl CaptureController {
     pub fn pause(&self) -> AppResult<()> {
         let mut guard = self.lock();
         let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is recording."))?;
+        // A resume that still opens the devices ends with it.
+        self.ends.fetch_add(1, Ordering::SeqCst);
         let Some(mut backend) = active.backend.take() else { return Ok(()) };
         backend.stop(); // joins the capture threads: every captured packet is in the channel now
         drop(backend);
@@ -515,18 +614,36 @@ impl CaptureController {
     /// Resumes a paused recording on fresh devices. The recorder is told first, so the new backend's first packet is
     /// already accepted; on a device error the recording stays paused.
     pub fn resume(&self) -> AppResult<()> {
-        self.resume_on(platform::start)
+        let ends = self.ends.load(Ordering::SeqCst);
+        self.resume_on(|streams, tx| platform::start_while(streams, tx, &|| self.ends.load(Ordering::SeqCst) == ends))
     }
 
     /// [`CaptureController::resume`] with what opens the devices, so the tests resume without any.
     fn resume_on(&self, open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>) -> AppResult<()> {
+        let nothing = || AppError::msg("Nothing is paused.");
+        let ends = self.ends.load(Ordering::SeqCst);
+        let turn = self.turn();
+        let (recording, streams, keepalive) = {
+            let guard = self.lock();
+            let active = guard.as_ref().filter(|a| a.backend.is_none()).ok_or_else(nothing)?;
+            (active.info.client_ref.clone(), active.streams, active.keepalive.clone())
+        };
+        let Some(_turn) = turn else { return Err(refused(types::CaptureError::NoAnswer)) };
+        let _ = keepalive.send(resume_marker());
+        let marks = keepalive.clone();
+        // Nothing is held here, as at the start.
+        let opened = open(streams, keepalive);
         let mut guard = self.lock();
-        let active = guard.as_mut().ok_or_else(|| AppError::msg("Nothing is paused."))?;
-        if active.backend.is_some() {
-            return Err(AppError::msg("Nothing is paused."));
-        }
-        let _ = active.keepalive.send(resume_marker());
-        match open(active.streams, active.keepalive.clone()) {
+        let Some(active) = guard.as_mut().filter(|a| a.info.client_ref == recording) else { return Err(nothing()) };
+        let is_wanted = self.ends.load(Ordering::SeqCst) == ends;
+        match opened {
+            Ok(backend) if !is_wanted => {
+                // Paused again meanwhile. Closed first: what it still brought is dropped with the pause.
+                drop(guard);
+                drop(backend);
+                let _ = marks.send(pause_marker());
+                Err(nothing())
+            }
             Ok(backend) => {
                 active.backend = Some(backend);
                 let (now, at) = (Instant::now(), self.sleep_clock.read());
@@ -539,7 +656,7 @@ impl CaptureController {
             Err(e) => {
                 // Back to "paused" for the recorder too: nothing may be written until a resume succeeds.
                 let _ = active.keepalive.send(pause_marker());
-                Err(AppError::Audio(e.to_string()))
+                Err(refused(e))
             }
         }
     }
@@ -619,14 +736,18 @@ impl CaptureController {
     /// Stops the capture now and hands back what its writer still has to do ([`Stopping::finish`]): from here nothing
     /// records, and another recording may start at once (a call that starts during a voice note).
     pub fn detach(&self) -> Option<Stopping> {
-        let active = self.lock().take()?;
-        let Active { info, backend, keepalive, thread, notes, capture_notes, .. } = active;
+        let active = {
+            let mut guard = self.lock();
+            self.ends.fetch_add(1, Ordering::SeqCst); // a start or a resume that still opens the devices ends with it
+            guard.take()?
+        };
+        let Active { info, backend, keepalive, thread, notes, capture_notes, joined, .. } = active;
         if let Some(mut backend) = backend {
-            backend.stop(); // drops the backend's senders
+            backend.stop(); // every captured packet is in the channel now
         }
-        drop(keepalive); // the last sender: the recorder thread drains and finishes
+        let _ = keepalive.send(end_marker()); // the recorder thread drains and finishes, whoever still has a sender
         let (markers, pauses) = notes.finish();
-        Some(Stopping { info, ended_at: Utc::now(), thread, markers, pauses, capture_notes })
+        Some(Stopping { info, ended_at: Utc::now(), thread, markers, pauses, capture_notes, joined })
     }
 }
 
@@ -638,6 +759,7 @@ pub struct Stopping {
     markers: Vec<MarkerDto>,
     pauses: Vec<PauseDto>,
     capture_notes: Vec<String>,
+    joined: Joined,
 }
 
 impl Stopping {
@@ -647,9 +769,9 @@ impl Stopping {
 
     /// Waits for the writer: the recording's files, or why they could not be finished.
     pub fn finish(self) -> AppResult<FinishedRecording> {
-        let Stopping { info, ended_at, thread, markers, pauses, capture_notes } = self;
+        let Stopping { info, ended_at, thread, markers, pauses, capture_notes, joined } = self;
         let output = thread.join().map_err(|_| AppError::Audio("recorder thread panicked".into()))?.map_err(AppError::Audio)?;
-        Ok(FinishedRecording { info, ended_at, output, markers, pauses, capture_notes })
+        Ok(FinishedRecording { info, ended_at, output, markers, pauses, capture_notes, joined })
     }
 }
 
@@ -669,6 +791,8 @@ fn spawn_recorder(dir: PathBuf, mono: Option<Channel>, rx: Receiver<AudioChunk>,
 /// Mic-only capture for dictation: forwards live PCM to the dictation stream, writes nothing to disk.
 pub struct MicStream {
     backend: Box<dyn CaptureBackend>,
+    /// Ends the thread, also when a device that hangs keeps its own sender.
+    end: Sender<AudioChunk>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -681,16 +805,17 @@ impl MicStream {
     /// dictation flow bar.
     pub fn start_with_level(sink: UnboundedSender<Vec<u8>>, level: Arc<std::sync::atomic::AtomicU32>) -> AppResult<Self> {
         let (tx, rx): (Sender<AudioChunk>, _) = channel();
-        let backend = platform::start(Streams { mic: true, system: false }, tx).map_err(|e| AppError::Audio(e.to_string()))?;
+        let backend = platform::start(Streams { mic: true, system: false }, tx.clone()).map_err(refused)?;
         let thread = std::thread::Builder::new()
             .name("el-dictation-mic".into())
             .spawn(move || mic_only::forward(rx, sink, level))
             .map_err(AppError::Io)?;
-        Ok(Self { backend, thread: Some(thread) })
+        Ok(Self { backend, end: tx, thread: Some(thread) })
     }
 
     pub fn stop(mut self) {
         self.backend.stop();
+        let _ = self.end.send(end_marker());
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -699,6 +824,9 @@ impl MicStream {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod late_tests;
 
 #[cfg(test)]
 mod no_sound_tests {

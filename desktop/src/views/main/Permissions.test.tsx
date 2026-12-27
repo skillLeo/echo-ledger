@@ -396,6 +396,18 @@ describe("the main window while a call's other side isn't being recorded (2.0.6)
     expect(screen.queryByTestId("other-side-not-recorded")).toBeNull();
   });
 
+  it("says that only the microphone is recorded while the computer has not opened its sound, with nothing to allow", async () => {
+    render(<OtherSideBanner />);
+    await flushAsync();
+    const notYet = "Only your microphone is recorded. The other person is not recorded yet.";
+    await emitEvent("recording:state", makeRecordingState({ active: true, missing: [{ kind: "system_audio", sentence: notYet, otherSide: "not_yet" }] }));
+    const banner = screen.getByTestId("other-side-not-recorded");
+    expect(banner).toHaveTextContent(notYet);
+    expect(within(banner).queryByRole("button", { name: /System Settings|Try again/ })).toBeNull();
+    await emitEvent("recording:state", makeRecordingState({ active: true, missing: [] }));
+    expect(screen.queryByTestId("other-side-not-recorded")).toBeNull();
+  });
+
   it("says it can't hear the computer's sound, with Open System Settings, when only silence came while the call played", async () => {
     render(<OtherSideBanner />);
     await flushAsync();
