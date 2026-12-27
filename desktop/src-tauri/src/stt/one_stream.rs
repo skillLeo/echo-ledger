@@ -786,6 +786,10 @@ pub fn refusal_kind(error: &str) -> Option<&'static str> {
 pub const DICTATION_BUSY: &str = "Dictation is busy right now. Try again in a minute.";
 pub const DICTATION_UNAVAILABLE: &str = "Dictation isn't available right now.";
 pub const DICTATION_DROPPED: &str = "Dictation lost its connection. Try again.";
+/// No engine has room for it at the moment (`dictation::waiting`).
+pub const DICTATION_WAITS: &str = "Your words are kept and typed as soon as there is room.";
+/// They came so late that another window may be in front.
+pub const DICTATION_COPIED: &str = "Your words are copied. Paste them where you want them.";
 
 /// The sentence a window shows when a session outside the one stream (dictation) ends on `error` (pure): never the
 /// provider's words.

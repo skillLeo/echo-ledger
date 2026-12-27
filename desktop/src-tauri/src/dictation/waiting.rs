@@ -1,0 +1,147 @@
+//! A dictation no speech engine has room for: its sound waits in memory while another engine is asked for, and its words
+//! are typed a little later. Nothing of it is ever written to the disk.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use tokio::sync::watch;
+
+use crate::error::AppError;
+use crate::stt::sounds::UNHEARD_MAX;
+
+/// Words that come later than this after the person has finished are copied, never typed: another window may be in front
+/// by then, and they would land in somebody else's chat.
+pub const TYPED_WITHIN: Duration = Duration::from_secs(5);
+
+/// The server is asked again at the soonest and at the latest after this long.
+const ASK_AGAIN: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(10));
+
+/// One dictation's wait for an engine with room.
+#[derive(Debug)]
+pub struct Waiting {
+    /// The person still wants its words. While true the sound may go to an engine (the stream's audio gate).
+    wanted: Arc<AtomicBool>,
+    cancelled: watch::Sender<bool>,
+    /// When no engine had room for the first time.
+    since: Mutex<Option<Instant>>,
+}
+
+impl Default for Waiting {
+    fn default() -> Self {
+        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default() }
+    }
+}
+
+impl Waiting {
+    /// The gate of its sound.
+    pub fn gate(&self) -> Arc<AtomicBool> {
+        self.wanted.clone()
+    }
+
+    pub fn wanted(&self) -> bool {
+        self.wanted.load(Ordering::SeqCst)
+    }
+
+    /// The person cancelled: what waits goes to nobody.
+    pub fn cancel(&self) {
+        self.wanted.store(false, Ordering::SeqCst);
+        self.cancelled.send_replace(true);
+    }
+
+    /// No engine had room at `now`.
+    pub fn no_room(&self, now: Instant) {
+        self.since.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(now);
+    }
+
+    /// Whether it ever had to wait: its words may then come late.
+    pub fn waited(&self) -> bool {
+        self.since.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
+
+    /// How long until the server is asked again after it answered `error` at `now`. None: it is no use, or more sound
+    /// than is kept would have to wait.
+    pub fn ask_again(&self, error: &AppError, now: Instant) -> Option<Duration> {
+        let may_pass = match error {
+            AppError::Network(_) => true,
+            AppError::Server { status, .. } => *status == 408 || *status == 429 || *status >= 500,
+            _ => false,
+        };
+        let since = (*self.since.lock().unwrap_or_else(PoisonError::into_inner)).unwrap_or(now);
+        let wait = Duration::from_secs(error.retry_after_secs().unwrap_or(2)).clamp(ASK_AGAIN.0, ASK_AGAIN.1);
+        (may_pass && self.wanted() && now.duration_since(since) + wait < UNHEARD_MAX).then_some(wait)
+    }
+
+    /// `wait` has passed (true), or the person cancelled (false).
+    pub async fn pause(&self, wait: Duration) -> bool {
+        let mut cancelled = self.cancelled.subscribe();
+        tokio::select! {
+            _ = cancelled.wait_for(|cancelled| *cancelled) => false,
+            () = tokio::time::sleep(wait) => true,
+        }
+    }
+}
+
+/// Whether words that came `after` the person had finished are typed where they are now, or copied for them.
+pub fn typed_there(waited: bool, after: Duration) -> bool {
+    !waited || after <= TYPED_WITHIN
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn full(retry_after_secs: Option<u64>) -> AppError {
+        AppError::Server { status: 429, message: String::new(), code: Some("engines_full".into()), retry_after_secs }
+    }
+
+    #[test]
+    fn the_server_is_asked_again_while_all_of_the_sound_is_still_kept_and_no_longer() {
+        let (waiting, start) = (Waiting::default(), Instant::now());
+        assert!(!waiting.waited());
+        waiting.no_room(start);
+        waiting.no_room(start + Duration::from_secs(9));
+        assert!(waiting.waited());
+        assert_eq!(waiting.ask_again(&full(Some(3)), start), Some(Duration::from_secs(3)));
+        assert_eq!(waiting.ask_again(&full(None), start), Some(Duration::from_secs(2)));
+        assert_eq!(waiting.ask_again(&full(Some(0)), start), Some(Duration::from_secs(1)), "never at once, again and again");
+        assert_eq!(waiting.ask_again(&full(Some(600)), start), Some(Duration::from_secs(10)), "room may come sooner");
+        assert!(waiting.ask_again(&full(Some(3)), start + Duration::from_secs(56)).is_some());
+        assert_eq!(waiting.ask_again(&full(Some(3)), start + Duration::from_secs(57)), None, "counted from the first refusal");
+    }
+
+    #[test]
+    fn an_answer_that_stays_the_same_is_not_asked_for_again() {
+        let (waiting, now) = (Waiting::default(), Instant::now());
+        waiting.no_room(now);
+        let plan = AppError::Server { status: 403, message: String::new(), code: Some("feature_not_in_plan".into()), retry_after_secs: None };
+        assert_eq!(waiting.ask_again(&plan, now), None);
+        let down = AppError::Server { status: 503, message: String::new(), code: None, retry_after_secs: None };
+        assert!(waiting.ask_again(&down, now).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_cancel_ends_the_wait_at_once_and_closes_the_gate_of_its_sound() {
+        let waiting = Arc::new(Waiting::default());
+        let gate = waiting.gate();
+        waiting.no_room(Instant::now());
+        let (other, started) = (waiting.clone(), Instant::now());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            other.cancel();
+        });
+        assert!(!waiting.pause(Duration::from_secs(30)).await);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(!gate.load(Ordering::SeqCst), "nothing more leaves this computer");
+        assert_eq!(waiting.ask_again(&full(Some(1)), Instant::now()), None);
+        assert!(!waiting.pause(Duration::from_secs(30)).await, "nor after it");
+        assert!(Waiting::default().pause(Duration::from_millis(1)).await);
+    }
+
+    #[test]
+    fn words_that_come_long_after_the_person_finished_are_copied_never_typed_into_another_window() {
+        assert!(typed_there(true, Duration::from_secs(5)));
+        assert!(!typed_there(true, Duration::from_secs(6)));
+        assert!(typed_there(false, Duration::from_secs(60)), "one that had its engine is typed as always");
+    }
+}

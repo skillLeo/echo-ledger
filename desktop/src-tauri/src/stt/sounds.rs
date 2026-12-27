@@ -58,9 +58,13 @@ struct Unheard {
     again: VecDeque<Vec<u8>>,
     /// An engine said a word: from now on nothing is kept.
     answered: Arc<AtomicBool>,
-    /// The person has finished: what has come is all there is.
+    /// The person has finished: what has come by [`LAST_PIECE`] after it is all there is.
     over: Option<watch::Receiver<bool>>,
+    last_at: Option<tokio::time::Instant>,
 }
+
+/// The last piece of a microphone that closed is still on its way for a moment.
+const LAST_PIECE: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The most sound a dictation waits with; the newest is kept.
 pub const UNHEARD_MAX: std::time::Duration = std::time::Duration::from_secs(60);
@@ -74,7 +78,7 @@ impl Sounds {
 
     /// Keeps what an engine gets until `answered`, for another engine should this one have no room.
     pub fn keep_until(&mut self, answered: Arc<AtomicBool>) {
-        self.unheard = Some(Unheard { taken: VecDeque::new(), bytes: 0, again: VecDeque::new(), answered, over: None });
+        self.unheard = Some(Unheard { taken: VecDeque::new(), bytes: 0, again: VecDeque::new(), answered, over: None, last_at: None });
     }
 
     /// Another engine is opened: it gets what the last one got first. Once `over`, the sound that has come is the last.
@@ -123,12 +127,16 @@ impl Sounds {
             return Some(Piece::Said(piece));
         }
         let Self { from, unheard, .. } = self;
-        let Some(over) = unheard.as_mut().and_then(|unheard| unheard.over.as_mut()) else { return from.recv().await };
-        tokio::select! {
-            biased;
-            piece = from.recv() => piece,
-            () = super::stream::stopped(over) => from.come(),
+        let Some(Unheard { over: Some(over), last_at, .. }) = unheard else { return from.recv().await };
+        if last_at.is_none() {
+            tokio::select! {
+                biased;
+                piece = from.recv() => return piece,
+                () = super::stream::stopped(over) => *last_at = Some(tokio::time::Instant::now() + LAST_PIECE),
+            }
         }
+        let until = last_at.unwrap_or_else(tokio::time::Instant::now);
+        tokio::time::timeout_at(until, from.recv()).await.ok().flatten()
     }
 
     /// All of it that has come already.

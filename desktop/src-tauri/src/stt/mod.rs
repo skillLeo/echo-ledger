@@ -35,6 +35,7 @@ use tokio::sync::watch;
 
 use crate::audio::live_feed::LiveSink;
 use crate::audio::types::Channel;
+use crate::dictation::waiting::Waiting;
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
 use crate::net::uploader::{UsageSink, UsageStep};
@@ -397,6 +398,8 @@ pub struct LiveCaptions {
     pub terms: Arc<terms::AssistTerms>,
     /// The call whose sound is kept while its stream is opened again (`kept`; none with its flags off).
     kept: Mutex<Option<KeptCall>>,
+    /// The dictation that runs, or whose words are still to come: what it does while no engine has room.
+    waiting: Mutex<Option<Arc<Waiting>>>,
 }
 
 /// A call's kept sound, and the senders the capture gives it to for the whole recording.
@@ -438,6 +441,9 @@ struct RunSpec {
     kept: Option<Arc<kept::Kept>>,
     /// Another language was picked: this one run is translated as these say. The call itself says so only once it hears.
     anew: Option<heard::Languages>,
+    /// A dictation's: how it waits for an engine with room. None for every other: the one stream opens its next session
+    /// itself.
+    waiting: Option<Arc<Waiting>>,
 }
 
 impl RunSpec {
@@ -610,7 +616,10 @@ impl RunSpec {
             let socket_run = run.clone();
             let channel = run.sockets[index].channel;
             let probe = probing.then(latency::Probe::new_registered);
-            let options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
+            let mut options = options.clone().with_probe(probe.clone()).with_clock(run.sockets[index].clock.clone()).with_fresh(self.fresh_grant(&run, index, &granted, &usage, &fresh));
+            if first && let Some(waiting) = self.waiting.as_ref().filter(|_| granted.other_engine || granted.provider.is_none()) {
+                options = options.with_audio_gate(waiting.gate()).with_another(self.another_engine(&run, index, &granted, &usage, waiting));
+            }
             let ear = self.heard.as_ref().map(|heard| Arc::new(heard.ear(channel, run.serial)));
             let hear = {
                 let (app, spec, run, ear) = (app.clone(), self.clone(), run.clone(), ear.clone());
@@ -631,6 +640,10 @@ impl RunSpec {
                                 handover::StartNews::Quiet => {}
                             }
                         }
+                    }
+                    // It had waited for this engine: the box says no more that it waits.
+                    if matches!(event, SttEvent::Started) && spec.waiting.as_ref().is_some_and(|waiting| waiting.waited() && waiting.wanted()) {
+                        spec.say(true, None);
                     }
                     // The provider's words never reach a window: the one stream says what went wrong in its own
                     // words, and a run of its own (dictation) in plain ones, only while it is the one hearing.
@@ -695,6 +708,10 @@ impl RunSpec {
                             && let (Some(kind), Some(source)) = (one_stream::refusal_kind(&e), refusal_source(&spec.use_case))
                         {
                             report_refusal(&app, kind, source);
+                        }
+                        // Cancelled while it waited: its box is closed, or another dictation's by now.
+                        if spec.waiting.as_ref().is_some_and(|waiting| !waiting.wanted()) {
+                            return;
                         }
                         let line = one_stream::plain_end(&spec.use_case, &e).to_string();
                         app.state::<CaptionHub>().send(spec.targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false, plan: None });
@@ -767,6 +784,72 @@ impl RunSpec {
                 let (_, grant) = granted.as_ref()?.grants.iter().find(|(channel, _)| *channel == socket.channel)?;
                 socket.set_limit(grant.max_session_seconds);
                 Some(grant.clone())
+            })
+        })
+    }
+}
+
+impl RunSpec {
+    /// The start of a dictation no engine has room for: a stream with nobody at its other end yet.
+    fn no_engine_yet(&self) -> Granted {
+        let grants = self.channels.iter().map(|channel| (*channel, crate::net::models::Grant { channel: channel.grant_name().into(), ..Default::default() })).collect();
+        let sign_in = self.app.state::<crate::AppState>().signed_in_now();
+        Granted { provider: None, grants, grant_id: None, sign_in, translated: false, other_engine: true }
+    }
+
+    /// One line in this run's own windows (a dictation's box).
+    fn say(&self, live: bool, line: Option<&str>) {
+        self.app.state::<CaptionHub>().send(self.targets, CaptionEvent::Status { live, recording: false, provider: None, message: line.map(str::to_string), retry: false, plan: None });
+    }
+
+    /// A dictation's engine has no room: another one's grant, asked for until there is one or the sound that waits would
+    /// be more than is kept. The engine that refused is named once, and its grant is settled at nothing.
+    fn another_engine(&self, run: &Arc<handover::Run>, index: usize, granted: &Granted, usage: &Arc<Mutex<RunUsage>>, waiting: &Arc<Waiting>) -> stream::Fresh {
+        let (spec, run, usage, waiting) = (self.clone(), Arc::downgrade(run), usage.clone(), waiting.clone());
+        let has = Arc::new(Mutex::new(granted.clone()));
+        stream::Fresh::new(move || {
+            let (spec, run, usage, waiting, has) = (spec.clone(), run.clone(), usage.clone(), waiting.clone(), has.clone());
+            Box::pin(async move {
+                let before = has.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                let mut refused = before.provider.clone();
+                if reports_refusals(refused.as_deref()) && let Some(source) = refusal_source(&spec.use_case) {
+                    report_refusal(&spec.app, "too_many", source);
+                }
+                waiting.no_room(Instant::now());
+                if waiting.wanted() {
+                    spec.say(false, Some(one_stream::DICTATION_WAITS));
+                }
+                let next = loop {
+                    if !waiting.wanted() {
+                        return None;
+                    }
+                    let asked = grants_for(&spec.app, spec.person(), &spec.token_use_case, &spec.channels, spec.token_session.as_deref(), spec.language.clone(), false, refused.take()).await;
+                    match asked {
+                        Ok(next) => break next,
+                        Err(e) => {
+                            let wait = waiting.ask_again(&e, Instant::now())?;
+                            waiting.pause(wait).await.then_some(())?;
+                        }
+                    }
+                };
+                let run = run.upgrade();
+                let grant = next.grants.first().map(|(_, grant)| grant.clone());
+                let (Some(run), Some(grant), true, true) = (run, grant, waiting.wanted(), still_theirs(&before.sign_in, &next.sign_in)) else {
+                    unopened(&spec.app, &spec.token_use_case, spec.token_session.clone(), &next);
+                    return None;
+                };
+                if before.grant_id.is_some() {
+                    unopened(&spec.app, &spec.token_use_case, spec.token_session.clone(), &before);
+                }
+                {
+                    let mut usage = usage.lock().unwrap_or_else(|p| p.into_inner());
+                    usage.grant_id = next.grant_id.clone();
+                    usage.provider = next.provider.clone().unwrap_or_default();
+                    usage.sign_in = next.sign_in.clone();
+                }
+                run.sockets[index].set_limit(grant.max_session_seconds);
+                *has.lock().unwrap_or_else(|p| p.into_inner()) = next;
+                Some(grant)
             })
         })
     }
@@ -922,6 +1005,7 @@ impl LiveCaptions {
             heard,
             kept: None,
             anew: None,
+            waiting: None,
         }
     }
 
@@ -965,11 +1049,18 @@ impl LiveCaptions {
         language: Option<String>,
     ) -> AppResult<Vec<(Channel, UnboundedSender<Vec<u8>>)>> {
         self.stop();
-        let spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);
+        let mut spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);
+        spec.waiting = (use_case == "dictation").then(Arc::default);
+        // A cancel reaches it from here on.
+        self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clone_from(&spec.waiting);
         // Before the token is asked for: whether a Call Assistant session's names may be built into it.
         let names = spec.names();
         let asked_at = Instant::now();
-        let granted = spec.grants(false).await.map_err(|e| token_error(use_case, e))?;
+        let granted = match spec.grants(false).await {
+            // The person speaks already: the sound waits for the first engine that has room.
+            Err(e) if spec.waiting.is_some() && e.code() == Some("engines_full") => spec.no_engine_yet(),
+            granted => granted.map_err(|e| token_error(use_case, e))?,
+        };
         let (provider, sign_in) = (granted.provider.clone(), granted.sign_in.clone());
         let senders = {
             let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
@@ -1118,6 +1209,42 @@ impl LiveCaptions {
     /// Asks every session to terminate (they flush their final turn first).
     pub fn stop(&self) {
         let _ = self.stop_run();
+    }
+
+    /// A dictation that is cancelled: it stops, and what still waits of its sound goes to nobody. Whether it had to wait
+    /// for an engine, so its words were still to come.
+    pub fn cancel(&self) -> bool {
+        let waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(waiting) = &waiting {
+            waiting.cancel();
+        }
+        self.stop();
+        waiting.is_some_and(|waiting| waiting.waited())
+    }
+
+    /// A dictation waits, or waited, for an engine with room, and is not done: no other one starts meanwhile, or the
+    /// words of both would mix.
+    pub fn words_to_come(&self) -> bool {
+        self.waiting.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|waiting| waiting.waited())
+    }
+
+    /// After a dictation's stop: whether it had to wait for an engine. Then its last words are waited for here, however
+    /// long all of its sound takes.
+    pub async fn late_words(&self) -> bool {
+        let Some(waiting) = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clone() else { return false };
+        let waited = waiting.waited();
+        if waited {
+            tokio::select! {
+                () = self.wait_closed(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
+                _ = waiting.pause(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
+            }
+        }
+        // Done: only this one's, should a cancel and another start have come meanwhile.
+        let mut held = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
+        if held.as_ref().is_some_and(|now| Arc::ptr_eq(now, &waiting)) {
+            *held = None;
+        }
+        waited
     }
 
     /// [`Self::stop`], returning the run that was live, to wait for its own last turns ([`Closing::wait`]).

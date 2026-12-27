@@ -340,7 +340,8 @@ pub async fn run_session_into(
     let mut options = options;
     let mut stop = stop;
     let answered = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    if options.another.is_some() {
+    let moves_on = options.another.is_some();
+    if moves_on {
         sounds.keep_until(answered.clone());
     }
     let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -355,6 +356,10 @@ pub async fn run_session_into(
             if matches!(event, SttEvent::Partial { .. } | SttEvent::Final { .. }) {
                 answered.store(true, std::sync::atomic::Ordering::SeqCst);
             }
+            // Another engine is asked for: that this one is full is no end.
+            if moves_on && !answered.load(std::sync::atomic::Ordering::SeqCst) && matches!(&event, SttEvent::Error(error) if super::one_stream::classify(error) == super::one_stream::Ended::TooManySessions) {
+                return;
+            }
             on_event(event)
         }
     };
@@ -363,10 +368,12 @@ pub async fn run_session_into(
     loop {
         sounds.begin();
         // No engine had room when the dictation began: its sound waits from its first moment.
-        let none_yet = options.another.is_some() && grant.ws_url.is_none();
+        let none_yet = moves_on && grant.ws_url.is_none();
         let result = if none_yet { Err(NO_ENGINE_YET_ERROR.to_string()) } else { run_grant(&grant, &mut sounds, stop.clone(), &on_event, options.clone(), usage).await };
         let Err(error) = &result else { return result };
-        let full = none_yet || super::one_stream::classify(error) == super::one_stream::Ended::TooManySessions;
+        // The next engine's token ran out before its stream started: there is no first one to go back to.
+        let too_late = moves_on && options.resumes && !started.load(std::sync::atomic::Ordering::SeqCst) && ran_out(grant.redeem_by.as_deref(), chrono::Utc::now());
+        let full = none_yet || too_late || super::one_stream::classify(error) == super::one_stream::Ended::TooManySessions;
         if full
             && !answered.load(std::sync::atomic::Ordering::SeqCst)
             && let Some(another) = options.another.clone()
@@ -380,7 +387,7 @@ pub async fn run_session_into(
             // Its first sound was said before it opened: it leaves at the engine's pace, and none of the wait is cut.
             options.resumes = true;
             grant = next;
-            asked_again = false;
+            asked_again = true;
             continue;
         }
         // Only a stream that never started, whose token's time to open has passed, and that is still wanted.
