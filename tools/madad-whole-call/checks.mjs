@@ -64,7 +64,9 @@ export function timesOf(call, bytes) {
   for (const [row, next] of heardAgain) next.words_at = row.words_at ?? next.words_at;
   const inOrder = all.filter((row) => !heardAgain.some(([gone]) => gone === row));
   const rowOf = (line) => inOrder.find(({ line: row }) => row?.side === line.side && row.start_ms < line.end_ms && (row.end_ms ?? Infinity) > line.start_ms);
-  return { messages, rows: inOrder, said: call.lines.map((line) => ({ line, row: rowOf(line) })) };
+  // What stood there of such a line until then: the second ear was asked for that piece too.
+  const pieces = heardAgain.map(([{ line }]) => ({ start_ms: line.start_ms, ms: line.end_ms - line.start_ms }));
+  return { messages, rows: inOrder, pieces, said: call.lines.map((line) => ({ line, row: rowOf(line) })) };
 }
 
 /** The table of the times: when each line's first word, end and check came, and when it was red. */
@@ -361,7 +363,12 @@ export function checksOf({ call, bytes, late: after_call, report, server, page, 
   // Of a line that began while the live engine was away only the rest is there, and one that was open then ends later.
   const least = (line) => may_be_late.includes(line.n) || cut.includes(line.n) ? 0 : line.ms;
   const most = (line) => line.ms + (line.again || line.ends ? MOST_AROUND_A_DOUBT_MS : MOST_AROUND_MS) + (were_open.includes(line.n) ? 1_000 : 0);
-  const strange = clips.filter(({ line, ms }) => !line || ms < least(line) || ms > most(line)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
+  const pieces = times.pieces.map((piece) => ({ ...piece, line: call.lines.find((line) => line.start_ms <= piece.start_ms && piece.start_ms < line.end_ms) }));
+  const isPiece = (clip) => {
+    const at = pieces.findIndex(({ line, ms }) => line?.loudness === clip.line?.loudness && ms <= clip.ms && clip.ms <= ms + MOST_AROUND_MS);
+    return at >= 0 && pieces.splice(at, 1).length === 1;
+  };
+  const strange = clips.filter((clip) => !clip.line || clip.ms < least(clip.line) || clip.ms > most(clip.line)).filter((clip) => !isPiece(clip)).map(({ loudest, ms }) => `a clip of ${ms} ms, as loud as ${loudest}, is no line`);
   const byModel = server.madad_numbers.filter(({ engine }) => engine.startsWith('claude-'));
   const tries = sumOf(server.madad_numbers, 'tries') - sumOf(byModel, 'tries');
   const busy = requests.filter(({ engine, status }) => call.ears.includes(engine) && status === 429).length;

@@ -132,10 +132,11 @@ export const FAULTS = {
     grant_s: null,
     says: 'the live engine is away for a minute and a half, from the middle of line 13, and nearly two minutes of kept sound come at once',
     happens: [[48_900, ({ toSoniox }) => toSoniox.pull()], [140_000, ({ toSoniox }) => toSoniox.mend()]],
-    // The app tries again 5, 15, 30 and 60 s after each other: the last try is the first one that finds the engine.
-    late: said(48_000, 175_000),
-    // The relay keeps the last 80 s of the sound: what was said before that has only one ear.
-    one_ear: said(48_000, 85_000),
+    // The app tries again 5, 15, 30 and 60 s after each other: the last try, at 159 s, is the first one that finds the engine. The new
+    // stream needs more than a minute to hear all that was kept, so what is said meanwhile waits too.
+    late: said(48_000, Infinity),
+    // The relay keeps the last 80 s of the sound: what was said before that when its words come has only one ear.
+    one_ear: said(48_000, 90_000),
     starts: 5, // also those that never opened
   },
   'change-usual': {
