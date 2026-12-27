@@ -251,15 +251,11 @@ impl Picked {
         self.on_its_way = None;
     }
 
-    /// Who the call that is recorded as `recording` is with, at this moment. `call`: its record, `None` as long as that has not
-    /// opened, and then the file that waits is this call's.
+    /// Who the call that is recorded now as `recording` is with, at this moment. `call`: its record, `None` as long as that has
+    /// not opened. A file that still waits is this call's: a pick in a call that runs never waits.
     fn person(&self, call: Option<&str>, recordings: &Path, recording: &str) -> Option<String> {
-        let kept = || filing::person_of(recordings, recording);
-        match (call, &self.on_its_way) {
-            (Some(call), Some((to, file))) if to == call => Some(file.clone()),
-            (Some(_), _) => kept(),
-            (None, _) => kept().or_else(|| self.waits.clone()),
-        }
+        let on_its_way = self.on_its_way.as_ref().filter(|(to, _)| Some(to.as_str()) == call);
+        on_its_way.map(|(_, file)| file.clone()).or_else(|| filing::person_of(recordings, recording)).or_else(|| self.waits.clone())
     }
 
     /// Whether our user picked this very file. Anything else about a file is asked for only then.
@@ -597,7 +593,8 @@ mod tests {
         // One who is picked for the call after this one is nobody of this one, and that call has nobody of this one.
         picked.pick(Some("f-3".into()), None, |_, _| ());
         assert_eq!(now(&picked, Some("c-1")).as_deref(), Some("f-2"));
-        assert_eq!(picked.person(Some("c-2"), &recordings, "r-2"), None);
+        // That call has its name already, and its record takes the file in the very next line.
+        assert_eq!(picked.person(Some("c-2"), &recordings, "r-2").as_deref(), Some("f-3"));
         picked.pick(None, Some("c-1".into()), |_, file| filing::keep(&recordings, "r-1", file.as_deref()));
         assert_eq!(now(&picked, Some("c-1")), None, "nobody");
         // Filed there already, then filed by hand.
@@ -606,6 +603,14 @@ mod tests {
         filing::by_hand(&recordings.join("r-1"));
         assert_eq!(now(&picked, Some("c-1")), None);
         std::fs::remove_dir_all(&recordings).unwrap();
+    }
+
+    #[test]
+    fn only_the_call_that_is_recorded_now_has_a_person_for_the_live_ear() {
+        let src = include_str!("after.rs");
+        let of = src[src.find("pub fn person_of(").unwrap()..].split("\n}\n").next().unwrap();
+        let call = of.find("if hear::recorded_now(app).as_deref() != Some(recording) {\n        return None;").expect("a note and a call that is over have nobody");
+        assert!(of.find("let picked = picked();").unwrap() < call && call < of.find("picked.person(").unwrap(), "{of}");
     }
 
     #[test]

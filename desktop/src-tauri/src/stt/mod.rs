@@ -1572,6 +1572,8 @@ mod tests {
         }
         assert!(of("async fn translated_grants(&self)").contains("let (person, project) = (self.person(), "));
         assert!(of("async fn grants(&self, fallback: bool)").contains("grants_for(&self.app, self.person(), "));
+        // A dictation and the speech of a practice have nobody.
+        assert!(of("fn person(&self)").contains("self.record_turns.as_deref().filter(|_| self.use_case == \"live_captions\")?;"));
     }
 
     #[test]
