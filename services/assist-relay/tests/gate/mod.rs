@@ -38,12 +38,22 @@ impl Set {
         }
         let table = Rows::of(&json!({"topics": all["topics"], "files": files, "rows": []}).to_string());
         let of = |lang: &str| json(&format!("{lang}.json")).map(|all| list(&all["rows"]).iter().map(|row| changed(row, "lang", json!(lang))).collect::<Vec<_>>());
-        let rows = LANGS.iter().filter_map(|lang| of(lang)).flatten().collect();
+        // One of each language in turn: a run that ends at its highest cost has then played as many of each.
+        let mut rows: Vec<(usize, Value)> = LANGS.iter().filter_map(|lang| of(lang)).flat_map(|rows| rows.into_iter().enumerate()).collect();
+        rows.sort_by_key(|(n, _)| *n);
+        let rows = rows.into_iter().map(|(_, row)| row).collect();
         Set { table, topics: all["topics"].clone(), files: all["files"].clone(), rows }
     }
 
     pub fn pack(&self, row: &Value) -> Value {
         self.table.pack(text(row, "file"))
+    }
+
+    /// Who is on the other side of this talk, as the file writes the name in the language they speak.
+    pub fn person(&self, row: &Value) -> String {
+        let names = list(&self.files[text(row, "file")]["names"]);
+        let person = names.iter().find(|name| name["kind"] == "person").expect("a person in the file");
+        text(person, text(row, "speak")).to_owned()
     }
 
     fn entry(&self, row: &Value, list_of: &str, id: &Value) -> Value {

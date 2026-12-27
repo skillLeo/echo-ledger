@@ -86,7 +86,9 @@ async fn once(set: &Set, world: &World, lane: &Lane, row: &Value, how: How) -> P
         "ur" => ("en", "GB"),
         _ => ("ur", "GB"),
     };
-    let mut phone = Phone::new(world, user, text(&pack, "file_id"), &sides(read, text(row, "speak"), country)).await;
+    let mut sides = sides(read, text(row, "speak"), country);
+    sides["them"]["name"] = json!(set.person(row));
+    let mut phone = Phone::new(world, user, text(&pack, "file_id"), &sides).await;
     let mut cards: Vec<Came> = Vec::new();
     let mut seen = 0;
     let mut look_at = |phone: &Phone, after: u64| {
