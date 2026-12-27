@@ -15,6 +15,8 @@
 // - apart    the same with two sound cards: one plays, the other one is the microphone
 // - quiet    the same two cards, and the one that plays says nothing at the stop and 20 s after it: nothing may be cut meanwhile, and
 //            what it plays then has to be there at once
+// - slow     like apart, and the app's second tap needs five seconds each time: the other side has so much more to be back
+// - hangs    like apart, and the app's second tap never answers: the recording is left alone, whatever happens to the other side
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute
@@ -200,19 +202,25 @@ async function halted(name, summary) {
     beside = { sound: sound(REFERENCE), begins: place(JSON.parse(load.said).from), both: name === "stops" };
   } catch (error) { console.log(`  the recorder beside it: ${load.said.trim().slice(0, 300) || error.message}`); }
   writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), begins: beside?.begins, beside: beside && places(beside.sound, 0, beside.sound.length), log }));
-  return afterStops({ mic, system, stops, beside, log, failures });
+  return afterStops({ mic, system, stops, beside, log, failures, listener: tests[name].listener });
 }
+
+/** Two sound cards, and the stops. `listener`: how the app's second tap is held up, which only EchoLedger Test can do. */
+const apart = (name, listener) => ({
+  minutes: 5,
+  steady: true,
+  listener,
+  signedIn: () => { twoCards(); recordBeside(290); },
+  events: halting,
+  verdict: (summary) => halted(name, summary),
+  over: () => halts.tone?.kill("SIGKILL")
+});
 
 const tests = {
   stops: { minutes: 5, steady: true, signedIn: () => { stopper(); recordBeside(290); }, events: halting, verdict: (summary) => halted("stops", summary) },
-  apart: {
-    minutes: 5,
-    steady: true,
-    signedIn: () => { twoCards(); recordBeside(290); },
-    events: halting,
-    verdict: (summary) => halted("apart", summary),
-    over: () => halts.tone?.kill("SIGKILL")
-  },
+  apart: apart("apart"),
+  slow: apart("slow", "slow"),
+  hangs: apart("hangs", "hangs"),
   quiet: {
     minutes: 4,
     steady: true,
@@ -338,7 +346,7 @@ async function record(name, built = NEW, kept = name) {
   const test = tests[name];
   const folder = join(out, kept);
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : [])])
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : [])])
     : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : []), ...(test.steady ? ["-Steady", "-AppPriority", load.app] : [])]);
   const seen = [];
   const done = [];

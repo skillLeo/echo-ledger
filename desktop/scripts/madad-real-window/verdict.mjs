@@ -206,8 +206,10 @@ const STOP_ENDS_MS = 60;
  * may miss no more than the stop and one opening. `failures`: what the recording's own script found, its length above all. `log`: the
  * app's new taps. `beside`: another recorder's sound, where its first sample stands in the app's files (`begins`), and whether it
  * hears `both` sides or the microphone's card only. A hole before any stop is the machine's own when that recorder has it too.
+ * `listener`: how the app's second tap was held up on purpose. "slow": it needs five seconds, and the other side has so much more to
+ * be back. "hangs": it never answers. Then the recording has to be left alone, and the other side may stay away.
  */
-export function afterStops({ mic, system, stops, beside = null, log = [], failures = [] }) {
+export function afterStops({ mic, system, stops, beside = null, log = [], failures = [], listener = null }) {
   if (!stops.length) return unmeasured("the sound service was never stopped");
   const samples = (ms) => (ms * RATE) / 1000;
   const ms = (long) => Math.round((long * 1000) / RATE);
@@ -236,14 +238,23 @@ export function afterStops({ mic, system, stops, beside = null, log = [], failur
     return {
       stood: Math.round(stood),
       lost: ms(ours.reduce((sum, { long }) => sum + long, 0)),
-      may: stood + times * STOP_ENDS_MS + OPENS_MS,
+      may: stood + times * STOP_ENDS_MS + (listener === "hangs" ? 0 : OPENS_MS),
       back: Math.max(0, ms(end(theirs) - end(stop))),
       never: theirs.length > 0 && end(theirs) >= to - from - samples(50),
       reached: ours.some(({ long }) => long >= samples(20))
     };
   });
   const words = `${seen.map((one) => `${one.stood} ms: the other side ${one.never ? "never came back" : `back ${one.back} ms after the stop`}, the microphone lost ${one.lost} ms`).join("; ")}. Before the stops: ${early.map(({ all, own }, which) => `${which ? "the other side" : "microphone"} ${all} holes${all && all > own ? `, ${all - own} of them the recorder beside it has too` : ""}`).join(", ")}${beside ? "" : " (no recorder stood beside it)"}. The app's log: ${log.length ? log.join(" / ") : "no line about a new tap"}${failures.length ? `. The recording: ${failures.join(" · ")}` : ""}`;
-  if (seen.some(({ never, back, lost, may }) => never || back > BACK_MS || lost > may) || early.some(({ own }) => own) || failures.length) return failed(words);
+  if (listener && !log.some((line) => line.includes(`its test asks: ${listener}`))) return unmeasured(`the app's second tap was not held up: ${words}`);
+  if (listener === "hangs") {
+    if (seen.some(({ lost, may }) => lost > may) || log.some((line) => /opened anew|opening the stream again/.test(line)) || early.some(({ own }) => own)) return failed(`the recording was touched without an answer: ${words}`);
+    if (!seen.some(({ never }) => never)) return unmeasured(`no stop broke the other side: ${words}`);
+    // That the other side is silent then is what this test is about; the length and all else count.
+    const others = failures.filter((one) => !/^The computer's-sound side was silent in minute /.test(one));
+    if (others.length) return failed(words);
+    return seen.every(({ reached }) => reached) ? passed(words) : unmeasured(`not every stop reached the recording: ${words}`);
+  }
+  if (seen.some(({ never, back, lost, may }) => never || back > BACK_MS + (listener === "slow" ? 5_000 : 0) || lost > may) || early.some(({ own }) => own) || failures.length) return failed(words);
   // A stop that is in no file proves nothing about the app.
   return seen.every(({ reached }) => reached) ? passed(words) : unmeasured(`not every stop reached the recording: ${words}`);
 }

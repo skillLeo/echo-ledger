@@ -183,6 +183,30 @@ test("stops: a hole before any stop is the machine's own only when the recorder 
   assert.equal(judged([[30, 700]], [[30, 700]]).result, "FAILED");
 });
 
+test("slow and hangs: a second tap that needs five seconds, and one that never answers", () => {
+  const RATE = 16_000;
+  const judged = (listener, { mic = [], system = [], log = [`listener 1: its test asks: ${listener}`], ...more } = {}) => afterStops({
+    ...Object.fromEntries(Object.entries({ mic, system }).map(([name, without]) => {
+      const side = Int16Array.from({ length: 50 * RATE }, (_, at) => 8_000 * Math.sin((2 * Math.PI * 440 * at) / RATE));
+      for (const [second, long] of [[25.2, 0.3], ...without]) side.fill(0, Math.round(second * RATE), Math.round((second + long) * RATE));
+      return [name, side];
+    })), stops: [{ at: 25 * RATE, ms: 301, stood: 301 }], log, listener, ...more
+  });
+  const healed = { mic: [[31, 0.2]], system: [[25.2, 6]] };
+  assert.equal(judged("slow", healed).result, "passed", judged("slow", healed).words);
+  assert.equal(judged(undefined, healed).result, "FAILED", "six seconds are too long when nothing holds it up");
+  assert.equal(judged("slow", { ...healed, system: [[25.2, 7.5]] }).result, "FAILED");
+
+  const gone = { system: [[25.2, 24.8]], failures: ["The computer's-sound side was silent in minute 3 (-120 dB over the last 10 s)."] };
+  assert.equal(judged("hangs", gone).result, "passed", judged("hangs", gone).words);
+  assert.equal(judged("hangs", { ...gone, mic: [[31, 0.2]] }).result, "FAILED", "the microphone was cut for a guess");
+  assert.equal(judged("hangs", { ...gone, log: ["listener 1: its test asks: hangs", "the last opening had not helped, the other side came in pieces, and a second tap heard it: opened anew"] }).result, "FAILED");
+  assert.equal(judged("hangs", { ...gone, failures: [...gone.failures, "The microphone side was silent in minute 3 (-120 dB over the last 10 s)."] }).result, "FAILED");
+  assert.equal(judged("hangs", { ...gone, failures: ["The recording says it is 299 s long; it recorded for 312 s."] }).result, "FAILED");
+  assert.equal(judged("hangs").result, "not measured", "nothing broke, so nothing is shown");
+  for (const how of ["slow", "hangs"]) assert.match(judged(how, { ...gone, log: [] }).words, /^the app's second tap was not held up: /, "an app that does not know the switch");
+});
+
 test("quiet: nothing is cut while nobody speaks, and the first words are there at once", () => {
   const RATE = 16_000;
   // Quiet from 20 to 40 s, the stop at 25 s; and the same half a minute later.

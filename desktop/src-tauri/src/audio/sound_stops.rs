@@ -24,16 +24,15 @@ const STOP_MS: u64 = 23;
 const SETTLED_AFTER: Duration = Duration::from_millis(100);
 /// So much clear sound tells that the recording hears the other side.
 const HEARD_MS: u64 = 50;
-/// So much sound without it, and the listener is asked; or so long, when nothing comes at all.
+/// So much sound without it, and the listener is asked.
 const WATCHED_MS: u64 = 200;
-const WATCHED_FOR: Duration = Duration::from_secs(1);
 /// So much clear sound in the listener, and still none in the recording so long after it: the two devices are not in step.
 const SURE_MS: u64 = 100;
 const SURE_FOR: Duration = Duration::from_millis(200);
 /// The same for a stream that opened in the usual way, until it is heard once: its device begins with the first sound and may
 /// need a while for it, a headset above all.
 const SURE_OF_A_NEW_ONE: Duration = Duration::from_secs(2);
-/// A jump so soon after a listener was asked for may come from its opening (1 of 80 new devices had one).
+/// A jump before a listener answers, or so soon after that, may come from its opening (1 of 80 new devices had one).
 const OWN_BEGINNING: Duration = Duration::from_secs(1);
 /// How long after an opening the next one may come: after a new stop, when one did not help, and from then on. Each costs the
 /// microphone a moment. The same for one listener after the other, from the second time on when it brought nothing.
@@ -139,15 +138,16 @@ enum State {
     #[default]
     Whole,
     /// The recording's own sound from `begins` on.
-    Watching { begins: Instant, from: Option<(Counted, Instant)> },
+    Watching { begins: Instant, from: Option<Counted> },
     Listening(Listening),
 }
 
 /// The recording and the listener, compared.
 #[derive(Clone, Copy, Debug)]
 struct Listening {
-    /// When this listener was asked for.
+    /// When this listener was asked for, and when it answered.
     opened: Instant,
+    answered: Option<Instant>,
     /// What both had counted when the comparing began; the listener's once it hears.
     ours: Counted,
     theirs: Option<Counted>,
@@ -211,7 +211,7 @@ impl Mending {
         self.stopped_again = self.unheard;
         match &mut self.state {
             // The same for the listener: it stays, and what was counted before the jump is forgotten.
-            State::Listening(listening) if now.saturating_duration_since(listening.opened) < OWN_BEGINNING => {
+            State::Listening(listening) if listening.answered.is_none_or(|at| now.saturating_duration_since(at) < OWN_BEGINNING) => {
                 *listening = Listening { ours: counted, theirs: None, heard_at: None, doubtful: true, ..*listening };
             }
             state => {
@@ -226,8 +226,8 @@ impl Mending {
         if now < *begins {
             return;
         }
-        let (then, at) = *from.get_or_insert((counted, now));
-        let watched = counted.brought_ms.saturating_sub(then.brought_ms) >= WATCHED_MS || now.saturating_duration_since(at) >= WATCHED_FOR;
+        let then = *from.get_or_insert(counted);
+        let watched = counted.brought_ms.saturating_sub(then.brought_ms) >= WATCHED_MS;
         if counted.clear_ms.saturating_sub(then.clear_ms) >= HEARD_MS {
             self.is_whole();
         } else if watched || counted.in_pieces_ms.saturating_sub(then.in_pieces_ms) >= HEARD_MS {
@@ -237,7 +237,7 @@ impl Mending {
 
     fn listen(&mut self, ours: Counted, now: Instant) {
         self.listener += 1;
-        self.state = State::Listening(Listening { opened: now, ours, theirs: None, heard_at: None, doubtful: false });
+        self.state = State::Listening(Listening { opened: now, answered: None, ours, theirs: None, heard_at: None, doubtful: false });
     }
 
     fn is_whole(&mut self) {
@@ -253,6 +253,7 @@ impl Mending {
         }
         let in_pieces = counted.in_pieces_ms > listening.ours.in_pieces_ms;
         let hears = beside.filter(|theirs| theirs.first_ns > 0);
+        listening.answered = listening.answered.or(hears.map(|_| now));
         let both = hears.zip(listening.theirs);
         let stopped = both.is_some_and(|(theirs, then)| theirs.stops != then.stops);
         // A stream that has not brought one block yet is not broken: the devices' own watch looks after it.
@@ -269,7 +270,8 @@ impl Mending {
             return (since(at) >= if self.is_new { SURE_OF_A_NEW_ONE } else { SURE_FOR }).then_some(Broken { in_pieces });
         }
         // One that brings nothing, or stood still itself, makes room for another one. The recording goes on as it is.
-        if (hears.is_none() || listening.doubtful) && since(listening.opened) >= APART[(self.listeners + usize::from(hears.is_none())).min(2)] {
+        let has_had = since(listening.answered.unwrap_or(listening.opened));
+        if (hears.is_none() || listening.doubtful) && has_had >= APART[(self.listeners + usize::from(hears.is_none())).min(2)] {
             self.listeners += 1;
             self.listen(counted, now);
         }
@@ -624,6 +626,25 @@ mod tests {
             }
         }
         assert_eq!((mac.at().len(), mac.at()[0] < 15), (1, true), "{:?}", mac.at());
+    }
+
+    #[test]
+    fn a_slow_listener_whose_own_opening_makes_the_sound_jump_still_hears() {
+        for (tenths, later) in [(2, 0), (9, 0), (50, 0), (2, 2), (50, 2)] {
+            let mut mac = Mac::new();
+            mac.listens = Listens::After(tenths);
+            mac.step(Some(Zeros), Speak);
+            for _ in 0..200 {
+                // The jump comes as each listener opens or a moment later, and breaks nothing more.
+                let opens = mac.beside.is_some_and(|(_, age, ..)| age + 1 == tenths + later);
+                mac.step(opens.then_some(mac.tap), Speak);
+                if let (true, Some((.., tap, _))) = (opens, &mut mac.beside) {
+                    *tap = Whole;
+                }
+            }
+            assert_eq!((mac.at().len(), mac.listeners), (1, 1), "{tenths} and {later} tenths: {:?}", mac.at());
+            assert!(mac.at()[0] < tenths + 14, "{tenths} and {later} tenths: {:?}", mac.at());
+        }
     }
 
     #[test]

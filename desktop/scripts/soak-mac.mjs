@@ -23,6 +23,7 @@
 //   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
 // --steady yes: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
 // hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
+// --app-env NAME=VALUE: the app starts with it (a pretended fault that only EchoLedger Test knows).
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -280,7 +281,7 @@ try {
   if (options.steady === "yes") run("sudo", ["-n", "renice", "-n", "-20", "-p", run("pgrep", ["-x", "afplay"]).trim()]);
 
   // ---- The app (opened as a person opens it, so the permissions are its own), and the recording ---------------------------
-  run("open", ["-n", "--stdout", appOut, "--stderr", appErr, app]);
+  run("open", ["-n", ...(options["app-env"] ? ["--env", options["app-env"]] : []), "--stdout", appOut, "--stderr", appErr, app]);
   for (let waited = 0; appPid === null; waited += 500) {
     const pid = tryRun("pgrep", ["-f", `${app}/Contents/MacOS/`]).split("\n").filter(Boolean)[0];
     if (pid) appPid = Number(pid);

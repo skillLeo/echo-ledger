@@ -405,15 +405,18 @@ impl Drop for Listens {
 }
 
 /// Only in EchoLedger Test, and only when its test asks: a listener that hangs in its opening, or needs five seconds for it.
-fn pretend_slow() {
-    if crate::package::TEST_APP {
-        match std::env::var("ECHOLEDGER_TEST_LISTENER").as_deref() {
-            Ok("hangs") => loop {
-                std::thread::park();
-            },
-            Ok("slow") => std::thread::sleep(Duration::from_secs(5)),
-            _ => {}
-        }
+fn pretend_slow(number: u64) {
+    if !crate::package::TEST_APP {
+        return;
+    }
+    let Ok(how) = std::env::var("ECHOLEDGER_TEST_LISTENER") else { return };
+    eprintln!("[echoledger] capture: listener {number}: its test asks: {how}");
+    match how.as_str() {
+        "hangs" => loop {
+            std::thread::park();
+        },
+        "slow" => std::thread::sleep(Duration::from_secs(5)),
+        _ => {}
     }
 }
 
@@ -429,7 +432,7 @@ impl Listener {
         let says = hears.clone();
         let listen = move || {
             let (_only, since) = (only, Instant::now());
-            pretend_slow();
+            pretend_slow(number);
             let say = |line: String| (number <= LISTENERS_SAID).then(|| eprintln!("[echoledger] capture: {line}"));
             // It takes no side, so nothing is ever sent.
             let (route, no_side) = (Route { mic: None, output }, Streams { mic: false, system: false });
@@ -1476,9 +1479,13 @@ mod tests {
         let counts = Counts::new(48_000);
         one_block([(1, &[0.25; 480]), (2, &[0.0; 960])], 0.0, true, speakers, &counts);
         assert_eq!(counts.so_far().clear_ms, 0, "the other way round");
+        // A stream whose tap could not open: its microphone's blocks count, and nobody speaks in them.
+        let counts = Counts::new(48_000);
+        one_block([(1, &[0.25; 480])], 0.0, true, Layout { with_tap: false, ..speakers }, &counts);
+        assert_eq!((counts.so_far().clear_ms, counts.so_far().brought_ms), (0, 10));
         // A listener has the tap alone, or after the inputs of a headset, and never reads a microphone.
-        for output_inputs in [0, 1] {
-            let (listener, counts) = (Layout { output_inputs, same_device: false, has_mic: false, with_tap: true }, Counts::new(48_000));
+        for (output_inputs, same_device) in [(0, false), (1, false), (1, true)] {
+            let (listener, counts) = (Layout { output_inputs, same_device, has_mic: false, with_tap: true }, Counts::new(48_000));
             let packet = if output_inputs == 0 { one_block([(2, &theirs)], 0.0, true, listener, &counts) } else { one_block([(1, &ours), (2, &theirs)], 0.0, true, listener, &counts) };
             assert_eq!((packet.mic.len(), counts.so_far().clear_ms), (0, 10));
         }

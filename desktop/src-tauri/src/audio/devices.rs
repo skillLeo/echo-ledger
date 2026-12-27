@@ -962,8 +962,9 @@ mod tests {
         hears: Counted,
         /// It never answers.
         deaf: bool,
-        /// How long an opening takes.
+        /// How long an opening takes, and how many were tried.
         takes: Duration,
+        tried: u32,
     }
 
     impl FakeHost {
@@ -983,6 +984,7 @@ mod tests {
                 hears: Counted::default(),
                 deaf: false,
                 takes: Duration::ZERO,
+                tried: 0,
             }
         }
     }
@@ -993,6 +995,7 @@ mod tests {
             self.want.clone()
         }
         fn open(&mut self, route: &Route) -> Result<u32, String> {
+            self.tried += 1;
             if self.fail_open {
                 return Err("no device".into());
             }
@@ -1094,6 +1097,30 @@ mod tests {
         host.want = Route { mic: Some("airpods".into()), output: Some("airpods".into()) };
         assert_eq!(looks(&mut s, &mut host, t0, 3_000..3_100, Tap::Whole).len(), 2);
         assert_eq!(host.quick, [true, false]);
+        // The rate of the same device moves, after another opening of ours.
+        stop(&mut host);
+        looks(&mut s, &mut host, t0, 3_100..3_130, Tap::Zeros);
+        looks(&mut s, &mut host, t0, 3_130..3_200, Tap::Whole);
+        host.rate_moved = true;
+        looks(&mut s, &mut host, t0, 3_200..3_210, Tap::Whole);
+        host.rate_moved = false;
+        assert_eq!(host.quick, [true, false, true, false], "with the time it always had");
+    }
+
+    #[test]
+    fn a_device_that_does_not_open_is_tried_at_each_full_second_as_before() {
+        for counted in [None, Some(Counted::default())] {
+            let (t0, mut host, mut s) = a_call();
+            (host.counted, host.fail_open) = (counted, true);
+            host.want.mic = Some("airpods".into());
+            let mut tried = Vec::new();
+            for tenth in 1..=200 {
+                let before = host.tried;
+                looks(&mut s, &mut host, t0, tenth..tenth + 1, Tap::Whole);
+                tried.extend((host.tried != before).then_some(tenth));
+            }
+            assert!(tried.len() > 5 && tried.iter().all(|tenth| tenth % 10 == 0), "{tried:?}");
+        }
     }
 
     #[test]
