@@ -1,0 +1,7 @@
+com.echoledger.mobile.dictation.*
+com.echoledger.mobile.ui.DictationScreenTest
+com.echoledger.mobile.CopyRulesTest
+com.echoledger.mobile.core.VendorNamesTest
+com.echoledger.mobile.ui.v2.V2WordsTest
+com.echoledger.mobile.ui.v2.TokensOnlyTest
+com.echoledger.mobile.ui.v2.VoicePageParityTest
