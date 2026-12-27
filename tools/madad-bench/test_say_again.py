@@ -18,8 +18,8 @@ import say_again
 def sound(seconds=1.0):
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
-        w.setparams((1, 2, 16000, 0, "NONE", ""))
-        w.writeframes(b"\x01\x02" * int(16000 * seconds))
+        w.setparams((1, 2, 24000, 0, "NONE", ""))
+        w.writeframes(b"\x01\x02" * int(24000 * seconds))
     return out.getvalue()
 
 
@@ -92,6 +92,20 @@ class SayAgain(unittest.TestCase):
         self.assertEqual([next(v for v in say_again.VOICES if v in text) for _, text in Company.asked], [*say_again.VOICES] * 3)
         self.assertIn("c &amp; &lt;d&gt;", Company.asked[2][1])
         self.assertEqual({by_voice.who(r["id"]) for r in map(json.loads, (self.work / "rounds/107.jsonl").read_text().splitlines())}, {by_voice.PAKISTAN})
+
+    def test_the_format_is_one_that_the_company_lists_and_the_bench_gets_16_khz(self):
+        listed = {f"riff-{khz}-16bit-mono-pcm" for khz in ("8khz", "22050hz", "24khz", "44100hz", "48khz")}         # its page "rest-text-to-speech", 27 December 2026
+        say_again.make(7, False)
+        self.speak()
+        for headers, _ in Company.asked:
+            self.assertIn(headers["X-Microsoft-OutputFormat"], listed)
+            self.assertEqual((headers["Content-Type"], headers["Ocp-Apim-Subscription-Key"], bool(headers["User-Agent"])), ("application/ssml+xml", "k", True))
+        files = list((self.work / "sound/clean/round-107").rglob("*.wav"))
+        self.assertEqual(len(files), 6)
+        for f in files:
+            with wave.open(str(f)) as w:
+                self.assertEqual((w.getframerate(), w.getnchannels(), w.getsampwidth()), (16000, 1, 2))
+                self.assertAlmostEqual(w.getnframes() / 16000, 1.0, delta=0.05)
 
     def test_nothing_is_said_twice(self):
         say_again.make(7, False)

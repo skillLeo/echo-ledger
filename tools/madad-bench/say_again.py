@@ -19,6 +19,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -30,7 +31,7 @@ from by_voice import HINDI, who
 
 VOICES = ("ur-PK-UzmaNeural", "ur-PK-AsadNeural")
 ORDER = (("amount",), ("number", "percent", "code"), ("date", "weekday", "month", "day"), ("not",), ("time", "duration", "per"), ("name", "new name"))
-USD, RATE, NEW, SECONDS_A_LETTER = 15 / 1_000_000, 16000, 100, 0.073        # seconds: from the sound of rounds 7 and 8
+USD, RATE, NEW, SECONDS_A_LETTER = 15 / 1_000_000, 24000, 100, 0.073        # its page lists no 16 kHz with a head; seconds: from the sound of rounds 7 and 8
 
 
 def matters(row: dict) -> tuple:
@@ -60,7 +61,7 @@ def jobs(number: int) -> list[dict]:
 def ask(base: str, key: str, job: dict, nap: float = 5) -> bytes:
     text = f"<speak version='1.0' xml:lang='ur-PK'><voice name='{job['voice']}'>{escape(job['text'])}</voice></speak>"
     r = urllib.request.Request(f"{base}/cognitiveservices/v1", method="POST", data=text.encode(), headers={
-        "Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "riff-16khz-16bit-mono-pcm", "User-Agent": "bench"})
+        "Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": f"riff-{RATE // 1000}khz-16bit-mono-pcm", "User-Agent": "bench"})
     for more in range(5, -1, -1):
         try:
             with urllib.request.urlopen(r, timeout=60) as got:
@@ -85,7 +86,8 @@ def good(sound: bytes) -> bool:
 
 
 def speak(numbers: list[int], base: str, key: str, usd: float, a_minute: float, nap: float = 5) -> int:
-    from common import SOUND, finished
+    from common import SOUND
+    from speak import to16k
     spent, said, left = 0.0, 0, 0
     for number in numbers:
         mine = jobs(number)
@@ -102,8 +104,10 @@ def speak(numbers: list[int], base: str, key: str, usd: float, a_minute: float, 
             spent += len(j["text"]) * USD
             if not good(sound):
                 raise SystemExit(f"{j['id']}: what came is no sound")
-            with finished(j["out"]) as part:
-                part.write_bytes(sound)
+            with tempfile.NamedTemporaryFile(suffix=".wav") as t:
+                t.write(sound)
+                t.flush()
+                to16k(Path(t.name), j["out"])
             said += 1
             time.sleep(max(0.0, 60 / a_minute - (time.monotonic() - begin)))
     print(f"{said} sentences spoken, US${spent:.2f} at most" + (f", {left} left: --usd is too small" if left else ""))
