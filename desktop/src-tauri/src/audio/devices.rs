@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::sound_stops::Renewal;
 use super::types::Channel;
 
 /// The first wait before opening again, and the longest one.
@@ -291,6 +292,20 @@ pub trait CaptureHost {
     fn rate_moved(&self, stream: &Self::Stream) -> bool;
     /// A device's name for the person (only ever shown on this computer).
     fn device_name(&self, id: &str) -> Option<String>;
+    /// How often the system's sound stood still under this stream in a way that may have broken its other side
+    /// (`sound_stops`). 0 where that cannot happen.
+    fn stops(&self, _stream: &Self::Stream) -> u64 {
+        0
+    }
+    /// A second stream on the same devices, beside the running one: it already takes the sound, and keeps it to itself
+    /// until [`CaptureHost::take_over`]. An error leaves the running stream as it is.
+    fn open_beside(&mut self, _route: &Route, _running: &Self::Stream) -> Result<Self::Stream, String> {
+        Err("this computer has no second stream".into())
+    }
+    /// Closes `old`, all it took is with the recorder, and lets `new` hand on what it took meanwhile.
+    fn take_over(&mut self, old: Self::Stream, _new: &Self::Stream) {
+        self.close(old);
+    }
 }
 
 /// Watches one open stream and its route, and keeps a stream open on the right devices while a recording runs. Call
@@ -309,6 +324,7 @@ pub struct Supervisor<S> {
     /// Streams open but deliver nothing: since when, and whether the person was told.
     stalled_since: Option<Instant>,
     said_stalled: bool,
+    renewal: Renewal,
 }
 
 impl<S> Supervisor<S> {
@@ -317,7 +333,7 @@ impl<S> Supervisor<S> {
         let (mut mic, mut system) = (Reopener::new(Channel::Mic), Reopener::new(Channel::System));
         mic.opened(now, None);
         system.opened(now, None);
-        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false }
+        Self { stream: Some(stream), route, wants_mic, wants_system, mic, system, next_try: None, last_packets: 0, last_packet_at: now, stalled_since: None, said_stalled: false, renewal: Renewal::default() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -336,6 +352,34 @@ impl<S> Supervisor<S> {
             host.close(stream);
         }
         self.next_try = Some(now);
+    }
+
+    /// After the system's sound stood still, a new stream takes over from the running one on the same devices, because
+    /// the running one may have lost its other side for good (`sound_stops`). The running one goes on until the new one
+    /// has its first sound, so the microphone misses nothing; it stays when no new one can be had, and that is tried
+    /// again later. Call it about ten times a second. Nobody is told: no device changed. Whether a new one took over.
+    pub fn renew<H: CaptureHost<Stream = S>>(&mut self, host: &mut H, now: Instant) -> bool {
+        // A recording of the microphone alone has no other side to lose.
+        let Some(running) = self.stream.as_ref().filter(|_| self.wants_system) else { return false };
+        // Another device, another rate, no sound at all: the next tick opens a stream for that, which is a new one too.
+        if !self.renewal.due(host.stops(running), now) || self.change(host, &host.want(), now).is_some() {
+            return false;
+        }
+        let new = match host.open_beside(&self.route, running) {
+            Ok(new) => new,
+            Err(why) => {
+                eprintln!("[echoledger] capture: the sound had stood still; the stream stays as it is ({why})");
+                self.renewal.tried(false, now);
+                return false;
+            }
+        };
+        if let Some(old) = self.stream.take() {
+            host.take_over(old, &new);
+        }
+        self.stream = Some(new);
+        (self.last_packets, self.last_packet_at) = (0, now);
+        self.renewal.tried(true, now);
+        true
     }
 
     /// Why the open stream must go, if it must.
@@ -883,6 +927,9 @@ mod tests {
         rate_moved: bool,
         opened: Vec<Route>,
         closed: u32,
+        stops: u64,
+        /// What happened to the streams after the first one, in order.
+        did: Vec<String>,
     }
 
     impl FakeHost {
@@ -894,6 +941,8 @@ mod tests {
                 rate_moved: false,
                 opened: Vec::new(),
                 closed: 0,
+                stops: 0,
+                did: Vec::new(),
             }
         }
     }
@@ -922,6 +971,19 @@ mod tests {
         fn device_name(&self, id: &str) -> Option<String> {
             Some(format!("name of {id}"))
         }
+        fn stops(&self, _stream: &u32) -> u64 {
+            self.stops
+        }
+        fn open_beside(&mut self, route: &Route, running: &u32) -> Result<u32, String> {
+            let new = self.open(route)?;
+            (self.stops, self.packets) = (0, 0);
+            self.did.push(format!("{new} beside {running}"));
+            Ok(new)
+        }
+        fn take_over(&mut self, old: u32, new: &u32) {
+            self.did.push(format!("{new} for {old}"));
+            self.close(old);
+        }
     }
 
     fn at(t0: Instant, seconds: u64) -> Instant {
@@ -942,6 +1004,73 @@ mod tests {
             assert!(s.tick(&mut host, at(t0, second)).is_empty());
         }
         assert_eq!((host.opened.len(), host.closed), (0, 0));
+    }
+
+    fn tenth(t0: Instant, tenths: u64) -> Instant {
+        t0 + Duration::from_millis(tenths * 100)
+    }
+
+    #[test]
+    fn after_a_stop_a_new_stream_takes_over_from_the_running_one_and_nobody_is_told() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = start(&host, t0);
+        assert!((0..50).all(|n| !s.renew(&mut host, tenth(t0, n))), "nothing stood still");
+        host.stops = 1;
+        assert!(!s.renew(&mut host, tenth(t0, 50)), "there may be another one behind it");
+        assert!(s.renew(&mut host, tenth(t0, 51)));
+        assert_eq!(host.did, ["1 beside 0", "1 for 0"], "the old one goes only when the new one is there");
+        assert_eq!((host.opened.clone(), host.closed), (vec![host.want.clone()], 1), "on the same devices");
+        assert!((52..200).all(|n| !s.renew(&mut host, tenth(t0, n))), "once");
+        host.packets = 100;
+        assert!(s.tick(&mut host, tenth(t0, 60)).is_empty(), "no device changed");
+        assert_eq!(s.take_stream(), Some(1));
+    }
+
+    #[test]
+    fn a_new_stream_that_cannot_be_had_leaves_the_running_one_and_is_tried_again() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = start(&host, t0);
+        (host.stops, host.fail_open) = (1, true);
+        assert!((0..20).all(|n| !s.renew(&mut host, tenth(t0, n))));
+        assert_eq!((host.closed, s.is_open()), (0, true), "the recording goes on");
+        host.fail_open = false;
+        assert!((20..23).any(|n| s.renew(&mut host, tenth(t0, n))), "two seconds later it works");
+        assert_eq!(host.closed, 1);
+    }
+
+    #[test]
+    fn the_microphone_alone_never_changes_over() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+        let mut s = Supervisor::new(0, host.want(), true, false, t0);
+        host.stops = 5;
+        assert!((0..100).all(|n| !s.renew(&mut host, tenth(t0, n))));
+        assert_eq!((host.opened.len(), host.closed), (0, 0));
+    }
+
+    #[test]
+    fn a_device_that_changes_at_the_same_moment_wins() {
+        let t0 = Instant::now();
+        let mut host = FakeHost::new(Some("built-in"), Some("speakers"));
+        let mut s = start(&host, t0);
+        host.stops = 1;
+        assert!(!s.renew(&mut host, tenth(t0, 0)));
+        host.want = Route { mic: Some("airpods".into()), output: Some("airpods".into()) };
+        assert!((1..9).all(|n| !s.renew(&mut host, tenth(t0, n))), "not on the devices it leaves");
+        assert_eq!(s.tick(&mut host, tenth(t0, 9)).len(), 2, "both sides moved");
+        // That stream is new: it went through no stop.
+        host.stops = 0;
+        assert!((9..100).all(|n| !s.renew(&mut host, tenth(t0, n))));
+        assert_eq!(host.opened, vec![host.want.clone()]);
+        // A stream that is still being looked for is not changed over either.
+        host.fail_open = true;
+        host.want.mic = Some("usb".into());
+        s.tick(&mut host, tenth(t0, 200));
+        host.stops = 1;
+        assert!((200..300).all(|n| !s.renew(&mut host, tenth(t0, n))));
+        assert!(host.did.is_empty());
     }
 
     #[test]
