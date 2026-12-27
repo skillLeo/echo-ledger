@@ -28,6 +28,7 @@ use App\Services\Usage\SttGrants;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingRequest;
+use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
@@ -262,17 +263,21 @@ final class SttTokenController extends Controller
             }
         }
 
+        // Soniox may stand in for AssemblyAI in this start: the app speaks its stream, it has a key here and takes the
+        // language, and the plan has it. It gets the project's and the server's terms only (above).
+        $mayFallBack = SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) && $fallbacks->available($language)
+            && ($allowed === null || in_array(SttProviderKey::Soniox->value, $allowed, true));
+        $onSoniox = new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
+            $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect);
+
         if ($busyFor !== null) {
             // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now, within
             // Soniox's own limits; any other start waits its turn, as before.
             // Since 2.0.0-ch only for a plan whose engines have Soniox (or every engine).
-            if (! SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) || ! $fallbacks->available($language)
-                || ($allowed !== null && ! in_array(SttProviderKey::Soniox->value, $allowed, true))) {
+            if (! $mayFallBack) {
                 throw self::busy($busyFor);
             }
-            // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
-            $grant = $fallbacks->grant($device, new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
-                $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds, $streaming->keyOnConnect), $busyFor, $asked);
+            $grant = $fallbacks->grant($device, $onSoniox, $busyFor, $asked);
             if (is_int($grant)) {
                 throw self::busy($grant);
             }
@@ -295,7 +300,17 @@ final class SttTokenController extends Controller
                     }
                 }
 
-                throw $this->grantError($e, $useCase);
+                // Europe gave no key (no answer, refused, out of order): the next engine, never the United States.
+                $noKey = $e instanceof RequestException || $e instanceof ConnectionException || $e instanceof NoTemporaryKey;
+                if (! $noKey || ! $mayFallBack || $provider !== SttProviderKey::AssemblyAi || AssemblyAiDriver::region($settings) !== AssemblyAiDriver::EUROPE) {
+                    throw $this->grantError($e, $useCase);
+                }
+                Log::warning('AssemblyAI in Europe gave no streaming key: the next engine takes the start', ['use_case' => $useCase->value,
+                    'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
+                $grant = $fallbacks->grant($device, $onSoniox, SonioxFallback::KEY_RETRY_SECONDS, false, routed: true);
+                if (is_int($grant)) {
+                    throw self::busy($grant);
+                }
             }
         }
 
