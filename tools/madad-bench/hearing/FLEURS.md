@@ -19,7 +19,8 @@ The first four rules change only how something is written (`even` in `fleurs.py`
 1. **Numbers** stand mostly as digits (1990, 34) and sometimes as words (تیرہ, سو). Both are right: the ruler reads "انیس سو نوے" and "1990" as the same number.
    A number with an Urdu comma (19،500) becomes 19,500. Arabic digits with spaces (٢ ٠ ١ ١) become one number.
 2. **A number that sticks to a word** (1920کے, 15اگست) gets a space. An ordinal stays as it is (11ویں).
-3. **The small sign behind a year** (1990ء, "AD") goes away. Nobody says it, and our reader stops at it.
+3. **Two signs that are no word go away:** the small one behind a year (1990ء, "AD") and the Arabic stretching sign that some people write as a dash (ـ). Nobody says
+   them, and the ruler's reader stops at them.
 4. **Signs that nobody sees**, such as marks for the direction of writing, go away. Points, commas, quotation marks and brackets never count.
 5. **A sentence is left out** when a sign or a number in it can be read aloud in two ways (3:2, 1000–1300, 29¾ × 24½, km/h), when it has Latin letters in Urdu or Arabic,
    when a number stands there twice, or when it has a name with a year in brackets. The list with the reasons is in `about.json`, beside the sound.
@@ -45,5 +46,10 @@ python3 -IB fleurs.py auto <fleurs> $DIR/auto --about about.json --kinds ur,ar,e
 what chance does with so many sentences. With 4 against 3 it is still more than twice.
 
 **The calls for "Auto".** Five of each kind: only Urdu, only Arabic, only English, one side Urdu and the other English, and one person who changes the language at least three times,
-every second time in one breath. Two files for each call, one for each side, on one clock. No sentence is said twice, and of an Urdu sentence and its English twin only one is there.
-FLEURS names no reader. "One person who changes the language" is in truth an Urdu woman and an American woman, equally loud. So the English there has no accent from Pakistan.
+every second time in one breath. Two files for each call, one for each side, on one clock.
+
+- No sentence is said twice. The twin of a sentence in the other language comes only when nothing else is left, and never in the same call.
+- One side is always a woman or always a man. Only English has men: they are the other side of the English calls and the English side of the calls with two languages.
+- FLEURS names no reader. "One person who changes the language" is in truth women from Pakistan and women from America, equally loud. So the English there has no accent from Pakistan.
+- Numbers are not spread evenly: the Urdu calls were made first and have most of the Urdu ones. In Arabic every second sentence has a number, as long as there are some.
+- While one side speaks, the other one is completely silent. A real line never is.
