@@ -106,8 +106,10 @@ function level(path, secs = 10) {
     if (fd !== undefined) closeSync(fd);
   }
 }
-/** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. */
+/** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. vmmap holds the process still while it
+ *  looks: 4 s on a Mac whose processors are all full, and what is said then is missing. So never where the holes are counted. */
 function footprint(pid) {
+  if (options.steady === "yes") return null;
   const text = tryRun("sudo", ["-n", "vmmap", "--summary", String(pid)]);
   const m = text.match(/Physical footprint:\s+([\d.]+)([KMG])/);
   return m ? Number(m[1]) * { K: 1024, M: 1048576, G: 1073741824 }[m[2]] : null;

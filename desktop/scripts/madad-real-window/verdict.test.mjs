@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { arrival, full, grown, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { arrival, full, grown, places, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -96,6 +96,8 @@ test("full: what is missing in a steady tone is counted, and only a full compute
   broken.copyWithin(7 * RATE, 7 * RATE + 64);
   assert.deepEqual(holes(broken, 0, 10 * RATE), { ...whole, holes: 2, longestMs: 40, lostMs: 50, cuts: 1 });
   assert.deepEqual(holes(broken, 3 * RATE, 4 * RATE), { ...whole, seconds: 1 }, "only the part that is asked for");
+  assert.deepEqual(places(broken, RATE, 10 * RATE), [[1, 10], [4, 40]], "and when they stand");
+  assert.deepEqual(places(new Int16Array(RATE * 2), 0, 2 * RATE), [[0, 2_000]], "a silent side is one hole");
   // A tone that is quieter, or that a sound card made a little faster, is whole.
   assert.deepEqual(holes(tone(10).map((one) => one / 12), 0, 10 * RATE), whole);
   assert.deepEqual(holes(Int16Array.from({ length: RATE * 10 }, (_, n) => 9_800 * Math.sin((2 * Math.PI * 440.2 * n) / RATE)), 0, 10 * RATE), whole);

@@ -25,7 +25,7 @@ import { availableParallelism, constants, cpus, getPriority, release, setPriorit
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
-import { arrival, call as judge, full, heldStill, holes, manyCalls, minutes, processor } from "./verdict.mjs";
+import { arrival, call as judge, full, heldStill, holes, manyCalls, minutes, places, processor } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -100,21 +100,28 @@ async function measured() {
   const from = (at) => (free.bytes - 44) / 2 + (at - free.at) * 16;
   const of = (side) => ({ free: holes(side, from(free.at) - 40 * 16_000, from(busy.at) - 32_000), full: holes(side, from(busy.at), from(over.at)) });
   const [mic, system] = load.files.map(of);
+  // When each hole stands, on every side: seconds after 40 s before "free", so that they can be laid over each other.
+  const [begin, end] = [free.at - 40_000, over.at + 30_000];
+  const where = { begins: new Date(begin).toISOString(), full: (busy.at - begin) / 1000, over: (over.at - begin) / 1000 };
+  [where.mic, where.system] = load.files.map((side) => places(side, from(begin), from(end)));
   let reference = null;
   try {
     await load.reference.ended;
     const begun = JSON.parse(load.said).from;
-    const heard = holes(sound(REFERENCE), (busy.at - begun) * 16, (over.at - begun) * 16);
-    if (heard.heard) reference = { full: heard };
+    const [beside, at] = [sound(REFERENCE), (time) => (time - begun) * 16];
+    const heard = holes(beside, at(busy.at), at(over.at));
+    if (heard.heard) reference = { full: heard, free: holes(beside, at(free.at - 40_000), at(busy.at - 2_000)) };
+    where.reference = places(beside, at(begin), at(end));
   } catch (error) { console.log(`  the recorder beside it: ${load.said.trim().slice(0, 300) || error.message}`); }
   let windowsSays = await load.windows;
   try { windowsSays = JSON.parse(windowsSays); } catch { /* It stays as it was said. */ }
+  console.log(`  the holes, [second, ms]: ${JSON.stringify(where)}`);
   if (windowsSays) console.log(`  Windows says: ${JSON.stringify(windowsSays)}`);
   const late = { free: arrival(load.grown.free, load.born), full: arrival(load.grown.full, load.born) };
   // What the app itself says when Windows refuses it the priority or the room for the sound.
   const log = readFileSync(join(out, "full", "app-err.txt"), "utf8").split("\n").filter((line) => /smallest buffer|priority/.test(line)).map((line) => line.trim());
   const taken = 1 - (over.idle - busy.idle) / (over.all - busy.all);
-  writeFileSync(join(out, "full-counted.json"), JSON.stringify({ marks: load.marks, load: taken, each: load.each, ranks: load.ranks, windowsSays, mic, system, reference, late, log, born: load.born, grown: load.grown }));
+  writeFileSync(join(out, "full-counted.json"), JSON.stringify({ marks: load.marks, load: taken, each: load.each, ranks: load.ranks, windowsSays, mic, system, reference, where, late, log, born: load.born, grown: load.grown }));
   // Windows' own word counts, where it was heard.
   const ranks = windowsSays?.load ? { ...load.ranks, load: words(windowsSays.load), app: words(windowsSays.app), percent: windowsSays.percent, threads: windowsSays.threads } : load.ranks;
   return full({ mic, system, reference, load: taken, each: load.each, ranks, wanted: words(load.app), late, log });

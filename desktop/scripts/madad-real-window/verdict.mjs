@@ -120,12 +120,7 @@ export function holes(samples, from, to, tone = 440) {
   const peak = part.reduce((most, one) => Math.max(most, Math.abs(one)), 0);
   const nothing = { heard: false, seconds, holes: 0, longestMs: 0, lostMs: 0, cuts: 0 };
   if (peak < 300) return nothing;
-  const [quiet, found] = [peak / 50, []];
-  for (let at = 0, run = 0; at <= part.length; at++) {
-    if (at < part.length && Math.abs(part[at]) <= quiet) { run += 1; continue; }
-    if (run >= (HOLE_MS * RATE) / 1000) found.push({ at: at - run, long: run });
-    run = 0;
-  }
+  const found = gaps(part, peak);
   // A tone goes on as its last two samples say. Where it does not, it was cut.
   const goes = 2 * Math.cos((2 * Math.PI * tone) / RATE);
   let [cuts, last, next] = [0, -RATE, 0];
@@ -140,6 +135,24 @@ export function holes(samples, from, to, tone = 440) {
   return { ...nothing, heard: lost < part.length / 2, holes: found.length, longestMs: ms(Math.max(0, ...found.map((one) => one.long))), lostMs: ms(lost), cuts };
 }
 
+/** The holes of a part: where each begins and how long it is, in samples. */
+function gaps(part, peak) {
+  const [quiet, found] = [peak / 50, []];
+  for (let at = 0, run = 0; at <= part.length; at++) {
+    if (at < part.length && Math.abs(part[at]) <= quiet) { run += 1; continue; }
+    if (run >= (HOLE_MS * RATE) / 1000) found.push({ at: at - run, long: run });
+    run = 0;
+  }
+  return found;
+}
+
+/** When the holes of a part stand, for a person who compares two sides: [seconds from `from`, ms], the first 60 of them. */
+export function places(samples, from, to) {
+  const part = samples.subarray(Math.max(0, Math.round(from)), Math.max(0, Math.round(to)));
+  const peak = part.reduce((most, one) => Math.max(most, Math.abs(one)), 0);
+  return gaps(part, Math.max(peak, 300)).slice(0, 60).map(({ at, long }) => [Math.round((at / RATE) * 100) / 100, Math.round((long * 1000) / RATE)]);
+}
+
 /**
  * A real recording of a steady tone, first with the computer free and then with every processor full (`load`, 0 to 1). `mic`,
  * `system` and `reference` each have what `holes` found, `free` and `full`; the reference is another recorder that goes first.
@@ -148,9 +161,10 @@ export function full({ mic, system, reference, load, each = 2, ranks = { app: "n
   const say = ({ holes: many, longestMs, lostMs, cuts, seconds }) => `${many ? `${many} holes, the longest ${longestMs} ms, ${lostMs} ms lost` : "no hole"}${cuts ? ` and ${cuts} cuts of a few ms` : ""} in ${seconds} s`;
   const both = (when) => `microphone ${say(mic[when])}, the computer's sound ${say(system[when])}`;
   const beside = reference ? `the recorder beside it ${say(reference.full)}` : "no recorder stood beside it";
+  const besideFree = reference?.free ? `, the recorder beside it ${say(reference.free)}` : "";
   const how = (one) => (one ? `${one.late} ms (at most ${one.latest}), the longest wait for more ${one.wait} ms` : "not measured");
   const lateness = late ? `. The microphone's sound is in the file after: free ${how(late.free)}; full ${how(late.full)}` : "";
-  const words = `every processor full (${Math.round(load * 100)}%, ${each} busy programs each, priority ${ranks?.load}, the app's ${ranks?.app}${ranks?.percent === undefined ? "" : `, which got ${ranks.percent}% of the processor`}): ${both("full")}; ${beside}. Computer free: ${both("free")}${lateness}. The app's log about priority and room: ${log.length ? log.join(" / ") : "no line"}${ranks?.threads ? `. Its threads by priority: ${ranks.threads}` : ""}`;
+  const words = `every processor full (${Math.round(load * 100)}%, ${each} busy programs each, priority ${ranks?.load}, the app's ${ranks?.app}${ranks?.percent === undefined ? "" : `, which got ${ranks.percent}% of the processor`}): ${both("full")}; ${beside}. Computer free: ${both("free")}${besideFree}${lateness}. The app's log about priority and room: ${log.length ? log.join(" / ") : "no line"}${ranks?.threads ? `. Its threads by priority: ${ranks.threads}` : ""}`;
   if (!(load >= 0.95)) return unmeasured(`the computer was not full: ${words}`);
   // A load that goes before the app is no load of a person's computer.
   if (ranks?.load !== "normal") return unmeasured(`the busy programs were no normal ones: ${words}`);
