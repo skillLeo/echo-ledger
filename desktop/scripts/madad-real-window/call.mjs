@@ -6,6 +6,8 @@
 //
 // - second   beside headset, on a Mac and only when it is asked for: the microphone is another sound card than the loudspeaker, and
 //            it is changed twice during the recording
+// - full     test 12, on Windows and only when it is asked for: a steady tone is recorded, first with the computer free and then for
+//            two minutes with every processor full, and what is missing in it is counted on each side
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
@@ -19,11 +21,11 @@
 // else. Plain Node, no packages.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { release } from "node:os";
+import { availableParallelism, constants, cpus, release, setPriority, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { answer, now, sleep } from "./smoke.mjs";
-import { call as judge, heldStill, manyCalls, minutes, processor } from "./verdict.mjs";
+import { call as judge, full, heldStill, holes, manyCalls, minutes, processor } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -65,7 +67,58 @@ const SECOND = "BlackHole 16ch";
 let voice = null;
 const microphone = (name) => run("SwitchAudioSource", ["-t", "input", "-s", name]);
 
+/** What "full" keeps: programs that take every processor, the recorder beside the app, and how it stood at each moment. */
+const load = { burners: [], reference: null, said: "", marks: {}, files: null };
+const REFERENCE = join(tmpdir(), "el-reference.wav");
+const mark = (name, recording) => {
+  const times = cpus().reduce((sum, { times }) => ({ idle: sum.idle + times.idle, all: sum.all + Object.values(times).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
+  load.marks[name] = { at: Date.now(), bytes: readFileSync(join(recording, "mic.wav")).length, ...times };
+};
+const sound = (file) => { const bytes = readFileSync(file); return new Int16Array(bytes.buffer.slice(bytes.byteOffset + 44, bytes.byteOffset + bytes.length - (bytes.length % 2))); };
+
+/** The three moments as places in the sound of the app's files, and of the recorder beside it. */
+async function measured() {
+  const { free, busy, over } = load.marks;
+  if (!over || !load.files) return { result: "not measured", words: "the recording could not be read while it ran" };
+  const from = (at) => (free.bytes - 44) / 2 + (at - free.at) * 16;
+  const of = (side) => ({ free: holes(side, from(free.at) - 40 * 16_000, from(busy.at) - 32_000), full: holes(side, from(busy.at), from(over.at)) });
+  const [mic, system] = load.files.map(of);
+  let reference = null;
+  try {
+    await load.reference.ended;
+    const begun = JSON.parse(load.said).from;
+    const heard = holes(sound(REFERENCE), (busy.at - begun) * 16, (over.at - begun) * 16);
+    if (heard.heard) reference = { full: heard };
+  } catch (error) { console.log(`  the recorder beside it: ${load.said.trim().slice(0, 300) || error.message}`); }
+  const taken = 1 - (over.idle - busy.idle) / (over.all - busy.all);
+  writeFileSync(join(out, "full-counted.json"), JSON.stringify({ marks: load.marks, load: taken, mic, system, reference }));
+  return full({ mic, system, reference, load: taken });
+}
+
 const tests = {
+  full: {
+    minutes: 4,
+    steady: true,
+    signedIn: () => {
+      if (mac) throw new Error("only on Windows");
+      const child = spawn("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), "-Reference", REFERENCE, "-Seconds", "225"], { stdio: ["ignore", "pipe", "pipe"] });
+      for (const some of [child.stdout, child.stderr]) some.setEncoding("utf8").on("data", (text) => (load.said += text));
+      load.reference = { ended: new Promise((end) => child.on("close", end)) };
+      // What is done at each moment is done in time, also when every processor is full.
+      setPriority(constants.priority.PRIORITY_HIGH);
+    },
+    events: [
+      [60, "looked at with the computer free", ({ recording }) => mark("free", recording)],
+      [70, "every processor full", ({ recording }) => {
+        mark("busy", recording);
+        load.burners = Array.from({ length: availableParallelism() * 2 }, () => spawn(process.execPath, ["-e", "for (;;) Math.sqrt(Math.random())"], { stdio: "ignore" }));
+      }],
+      [190, "the computer is free again", ({ recording }) => { mark("over", recording); load.burners.forEach((one) => one.kill("SIGKILL")); }],
+      [225, "the sound is read", ({ recording }) => { load.files = ["mic.wav", "system.wav"].map((name) => sound(join(recording, name))); }]
+    ],
+    verdict: measured,
+    over: () => { load.burners.forEach((one) => one.kill("SIGKILL")); if (!mac) setPriority(constants.priority.PRIORITY_NORMAL); }
+  },
   second: {
     minutes: 4,
     words: "a second sound card was the microphone, then the first one for 20 s, then the second again: the recording went on, both sides, right length",
@@ -144,7 +197,7 @@ async function record(name, built = NEW, kept = name) {
   const folder = join(out, kept);
   const child = mac
     ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : [])])
-    : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : [])]);
+    : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : []), ...(test.steady ? ["-Steady"] : [])]);
   const seen = [];
   const done = [];
   const notes = [];
@@ -178,6 +231,8 @@ async function record(name, built = NEW, kept = name) {
   let running = true;
   ended.then(() => { running = false; endedAt ||= now(); });
   const look = (pid) => {
+    // To list the windows takes this script many seconds on a full computer, and the next moment would come too late.
+    if (test.steady) return;
     try { seen.push({ at: now(), windows: windows(pid) }); } catch (error) { notes.push(`the windows could not be listed: ${error.message}`); }
   };
   let app = 0;
@@ -193,7 +248,7 @@ async function record(name, built = NEW, kept = name) {
       while (running && now() < startedAt + seconds * 1000) await sleep(50);
       if (!running) return;
       try {
-        act({ app, server: standIn() });
+        act({ app, get server() { return standIn(); }, recording: said.match(/Recording in (.+)/)[1].trim() });
         done.push({ what, at: now() });
         console.log(`>>> ${what}, ${Math.round((now() - startedAt) / 1000)} s after the recording started`);
       } catch (error) {
@@ -211,6 +266,10 @@ async function record(name, built = NEW, kept = name) {
   const summary = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : null;
   writeFileSync(join(out, `${kept}.json`), JSON.stringify({ startedAt, endedAt, app, calls, done, notes, seen, summary }));
   if (kept !== name) return { summary, seen, startedAt, endedAt, folder };
+  if (test.verdict) {
+    const result = await test.verdict();
+    return { ...result, words: result.words + (notes.length ? ` · ${[...new Set(notes)].slice(0, 3).join(" · ")}` : "") };
+  }
   const result = test.calls ? manyCalls({ summary, seen, calls: startedAt ? [...calls, { startedAt, endedAt }] : calls }, test.calls) : judge({ summary, seen, done, startedAt, endedAt }, { words: test.words, expected: test.expected, needs: test.events.map(([, what]) => what) });
   if (test.captions && !test.calls && result.result === "passed") Object.assign(result, captioned(join(folder, "captions.jsonl"), result.words, { startedAt, endedAt, done, away: test.away }));
   const lengths = summary?.recordedSeconds ? ` (${summary.recordedSeconds} s, the recording says ${summary.declaredSeconds} s)` : "";

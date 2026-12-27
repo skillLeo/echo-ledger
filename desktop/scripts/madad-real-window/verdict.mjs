@@ -106,6 +106,57 @@ export function grown(looks, at) {
   return was && is !== null ? { kept: Math.round((is / was) * 100) / 100, seconds: Math.round((after.at(-1).at - at) / 1000) } : null;
 }
 
+const RATE = 16_000;
+/** From this long on, silence in a tone that has none is a hole. The app itself fills what is missing with silence from 5 ms on. */
+const HOLE_MS = 3;
+
+/**
+ * What is missing in a steady tone between two samples. A hole is silence; a cut is a place where the tone jumps without any, which
+ * is a piece shorter than the app fills. `heard`: whether there was a tone at all.
+ */
+export function holes(samples, from, to, tone = 440) {
+  const part = samples.subarray(Math.max(0, Math.round(from)), Math.max(0, Math.round(to)));
+  const seconds = Math.round(part.length / RATE);
+  const peak = part.reduce((most, one) => Math.max(most, Math.abs(one)), 0);
+  const nothing = { heard: false, seconds, holes: 0, longestMs: 0, lostMs: 0, cuts: 0 };
+  if (peak < 300) return nothing;
+  const [quiet, found] = [peak / 50, []];
+  for (let at = 0, run = 0; at <= part.length; at++) {
+    if (at < part.length && Math.abs(part[at]) <= quiet) { run += 1; continue; }
+    if (run >= (HOLE_MS * RATE) / 1000) found.push({ at: at - run, long: run });
+    run = 0;
+  }
+  // A tone goes on as its last two samples say. Where it does not, it was cut.
+  const goes = 2 * Math.cos((2 * Math.PI * tone) / RATE);
+  let [cuts, last, next] = [0, -RATE, 0];
+  for (let at = 2; at < part.length; at++) {
+    if (Math.abs(part[at] - goes * part[at - 1] + part[at - 2]) < peak / 8 || at - last < RATE / 100) continue;
+    last = at;
+    while (next < found.length && found[next].at + found[next].long < at - 80) next += 1;
+    if (!(next < found.length && at >= found[next].at - 80)) cuts += 1;
+  }
+  const ms = (long) => Math.round((long * 1000) / RATE);
+  const lost = found.reduce((sum, one) => sum + one.long, 0);
+  return { ...nothing, heard: lost < part.length / 2, holes: found.length, longestMs: ms(Math.max(0, ...found.map((one) => one.long))), lostMs: ms(lost), cuts };
+}
+
+/**
+ * A real recording of a steady tone, first with the computer free and then with every processor full (`load`, 0 to 1). `mic`,
+ * `system` and `reference` each have what `holes` found, `free` and `full`; the reference is another recorder that goes first.
+ */
+export function full({ mic, system, reference, load }) {
+  const say = ({ holes: many, longestMs, lostMs, cuts, seconds }) => `${many ? `${many} holes, the longest ${longestMs} ms, ${lostMs} ms lost` : "no hole"}${cuts ? ` and ${cuts} cuts of a few ms` : ""} in ${seconds} s`;
+  const both = (when) => `microphone ${say(mic[when])}, the computer's sound ${say(system[when])}`;
+  const beside = reference ? `the recorder beside it ${say(reference.full)}` : "no recorder stood beside it";
+  const words = `every processor full (${Math.round(load * 100)}%): ${both("full")}; ${beside}. Computer free: ${both("free")}`;
+  if (!(load >= 0.95)) return unmeasured(`the computer was not full: ${words}`);
+  if (!mic.free.heard || !system.free.heard) return unmeasured(`there was no tone to record: ${words}`);
+  if (!mic.full.heard || !system.full.heard) return failed(`a side was silent: ${words}`);
+  const lost = [mic, system].some((side) => side.full.holes || side.free.holes);
+  if (lost && reference?.full.holes) return unmeasured(`the sound itself may have had holes: ${words}`);
+  return lost ? failed(words) : passed(words);
+}
+
 /** What became of all the endings. The limits are the ones of the app's own test, and one time over them is a failure. */
 export function back(tries) {
   const measured = tries.filter((one) => "after" in one);

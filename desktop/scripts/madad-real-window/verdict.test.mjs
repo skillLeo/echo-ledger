@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { grown, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
+import { full, grown, holes, alone, arrived, back, busy, cameBack, call, callWindow, changes, clock, FIRST, heldStill, killed, linesHeld, long, manyCalls, minutes, moments, narrow, ownPart, processor, shared, smaller, standing, typing } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -82,6 +82,39 @@ test("back: when the window is there again with every line, and what is said whe
   const went = back([{ ...one("busy"), ...still, again: 2_400, recording: "[echoledger] smoke test: ok: the recording ran through it all, 300.1 s without a gap" }]);
   assert.match(went.words, /and went on 2\.4 s after the computer was free \(ok: the recording ran through it all, 300\.1 s without a gap\)/);
   assert.equal(back([{ how: "busy", round: 1, result: "not measured", words: "the window did not stand" }]).result, "not measured");
+});
+
+test("full: what is missing in a steady tone is counted, and only a full computer and a real tone count", () => {
+  const RATE = 16_000;
+  const tone = (seconds) => Int16Array.from({ length: RATE * seconds }, (_, n) => Math.round(9_800 * Math.sin((2 * Math.PI * 440 * n) / RATE)));
+  const whole = { heard: true, seconds: 10, holes: 0, longestMs: 0, lostMs: 0, cuts: 0 };
+  assert.deepEqual(holes(tone(10), 0, 10 * RATE), whole);
+  // Two pieces are silence, as the app writes them; one of 4 ms is cut out, and the rest of the tone moves up.
+  const broken = tone(11);
+  broken.fill(0, 2 * RATE, 2 * RATE + 160);
+  broken.fill(0, 5 * RATE, 5 * RATE + 640);
+  broken.copyWithin(7 * RATE, 7 * RATE + 64);
+  assert.deepEqual(holes(broken, 0, 10 * RATE), { ...whole, holes: 2, longestMs: 40, lostMs: 50, cuts: 1 });
+  assert.deepEqual(holes(broken, 3 * RATE, 4 * RATE), { ...whole, seconds: 1 }, "only the part that is asked for");
+  // A tone that is quieter, or that a sound card made a little faster, is whole.
+  assert.deepEqual(holes(tone(10).map((one) => one / 12), 0, 10 * RATE), whole);
+  assert.deepEqual(holes(Int16Array.from({ length: RATE * 10 }, (_, n) => 9_800 * Math.sin((2 * Math.PI * 440.2 * n) / RATE)), 0, 10 * RATE), whole);
+  assert.equal(holes(new Int16Array(RATE * 10), 0, 10 * RATE).heard, false);
+
+  const side = (more = {}) => ({ free: whole, full: { ...whole, seconds: 120, ...more } });
+  const gone = { holes: 3, longestMs: 40, lostMs: 90 };
+  const good = { mic: side(), system: side(), reference: side(), load: 1 };
+  assert.equal(full(good).result, "passed");
+  const bad = full({ ...good, mic: side(gone) });
+  assert.equal(bad.result, "FAILED");
+  assert.match(bad.words, /^every processor full \(100%\): microphone 3 holes, the longest 40 ms, 90 ms lost in 120 s, the computer's sound no hole in 120 s; the recorder beside it no hole in 120 s\. Computer free: microphone no hole in 10 s/);
+  assert.match(full({ ...good, system: side(gone), reference: null }).words, /no recorder stood beside it/);
+  assert.equal(full({ ...good, mic: side({ heard: false }) }).result, "FAILED", "a side that is silent then");
+  for (const [more, why] of [[{ load: 0.8 }, /not full/], [{ load: NaN }, /not full/], [{ mic: { ...side(), free: { ...whole, heard: false } } }, /no tone/], [{ mic: side(gone), reference: side(gone) }, /may have had holes/]]) {
+    const result = full({ ...good, ...more });
+    assert.equal(result.result, "not measured");
+    assert.match(result.words, why);
+  }
 });
 
 test("alone: what happens with no app of ours is the machine's own doing, and no pass", () => {
