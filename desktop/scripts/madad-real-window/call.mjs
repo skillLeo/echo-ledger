@@ -109,10 +109,9 @@ function captioned(file, words, { startedAt, endedAt, done, away }) {
 
 /** Whether every stream of the call was asked for with the person who was picked. */
 function heardFor(file, summary, name, words) {
-  if (summary?.person !== "picked") return { result: "not measured", words: `${name} was not picked: ${summary?.person ?? "the call window never asked"}` };
   const people = JSON.parse(readFileSync(join(here, "..", "..", "..", "docs", "api-samples", "clients.json"), "utf8")).data;
-  const asks = read(readFileSync(file, "utf8")).filter((one) => one.asks);
-  return heardForPerson(asks, people.find((one) => one.name === name).id, words);
+  const [asks, requests] = [file, join(dirname(file), "requests.jsonl")].map((one) => read(readFileSync(one, "utf8")));
+  return heardForPerson({ asks: asks.filter((one) => one.asks), id: people.find((one) => one.name === name).id, picked: summary?.person, requests }, words);
 }
 
 /** In turn, so that a machine that gets slower meanwhile is no app's fault. */

@@ -132,6 +132,11 @@ export function captions(file, now = Date.now) {
       note({ asks: "translated captions", person });
       return [200, { ...grants(host, Object.fromEntries(known(Object.keys(sides)).map((name) => [name, sides[name].into ?? null]))), translate: "on" }];
     }
+    // A person whom the server does not know is dropped again by the call window. Nothing is known about this one.
+    const before = method === "GET" && path.match(/^madad\/projects\/([a-z0-9]+)\/before$/);
+    if (before) {
+      return [200, { file: { id: before[1], name: "Made up", kind: "client" }, where: null, where_guess: null, where_ask: false, read: { done: 0, of: 0 }, last_agreed: null, which: null, open: [], sentences: { state: "none", items: [] } }];
+    }
     if (method === "POST" && path === "usage") return [201, {}];
     if (method === "POST" && /^sessions\/[^/]+\/transcripts$/.test(path)) return [201, {}];
     if (method === "PUT" && /^madad\/calls\/[^/]+\/lines$/.test(path)) {

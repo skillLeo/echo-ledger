@@ -1,60 +1,62 @@
 // osascript -l JavaScript pick-mac.js <process id> <name>: says in that program's call window who the call is with, as a person
-// does: "Pick a person or project", then the name in the list. It says "picked", or what was not there. The names are the made-up
-// ones of docs/api-samples.
+// does: the button "Pick a person or project", then the name in the list that opens. It says "picked", or what was not there. The
+// names are the made-up ones of docs/api-samples, and they stand in the main window too: only the call window is looked at.
+ObjC.import("CoreGraphics");
+ObjC.import("Foundation");
+
 function run([pid, name]) {
   const env = (key) => $.NSProcessInfo.processInfo.environment.objectForKey(key).js;
   if (env("GITHUB_ACTIONS") !== "true" || env("RUNNER_ENVIRONMENT") !== "github-hosted") throw new Error("This presses buttons of the app: it runs on a machine of GitHub's only.");
   const system = Application("System Events");
   const program = system.processes.whose({ unixId: Number(pid) })[0];
-  const says = (one, text) => ["title", "description", "name", "value"].some((what) => { try { return String(one[what]()).includes(text); } catch { return false; } });
-  const find = (of, text, deep) => {
+  const role = (one) => { try { return String(one.role()); } catch { return ""; } };
+  const says = (one) => ["title", "description", "name", "value"].map((what) => { try { return String(one[what]() ?? "").trim(); } catch { return ""; } });
+  const isButton = (text) => (one) => role(one) === "AXButton" && says(one).some((words) => words.endsWith(text));
+  const isSearch = (one) => /^AX(TextField|SearchField|ComboBox)$/.test(role(one)) && says(one).includes("Search a person or project");
+  const isName = (one) => role(one) !== "AXButton" && says(one).includes(name);
+  // The deepest one: whatever is around a name has other words too.
+  const find = (of, is, deep = 24) => {
     let inside = [];
     try { inside = of.uiElements(); } catch { /* It went away meanwhile. */ }
     for (const one of inside) {
-      const deeper = deep > 0 ? find(one, text, deep - 1) : null;
-      if (deeper) return deeper;
-      if (says(one, text)) return one;
+      const found = (deep > 0 ? find(one, is, deep - 1) : null) ?? (is(one) ? one : null);
+      if (found) return found;
     }
     return null;
   };
-  const inAnyWindow = (text) => {
-    for (const window of program.windows()) {
-      const one = find(window, text, 24);
-      if (one) return one;
+  const until = (look, seconds) => {
+    for (const end = Date.now() + seconds * 1000; ;) {
+      const found = look();
+      if (found || Date.now() > end) return found;
+      delay(0.3);
     }
-    return null;
   };
-  // The words of a button lie inside it: whoever around them can be pressed is pressed, else the place on the screen is clicked.
-  const press = (one) => {
-    for (let at = one, up = 0; at && up < 4; up += 1) {
-      try {
-        const action = at.actions.byName("AXPress");
-        if (action.exists()) { action.perform(); return; }
-        at = at.attributes.byName("AXParent").value();
-      } catch { break; }
+  const click = (one) => {
+    const [[x, y], [wide, high]] = [one.position(), one.size()];
+    const at = { x: Math.round(x + wide / 2), y: Math.round(y + high / 2) };
+    for (const what of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+      $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent(null, what, at, $.kCGMouseButtonLeft));
+      delay(0.1);
     }
-    const [x, y] = one.position();
-    const [wide, high] = one.size();
-    system.click({ at: [Math.round(x + wide / 2), Math.round(y + high / 2)] });
   };
-  const wait = (text, seconds) => {
-    for (let i = 0; i < seconds * 2; i += 1) {
-      const one = inAnyWindow(text);
-      if (one) return one;
-      delay(0.5);
-    }
-    return null;
-  };
-  const button = wait("Pick a person or project", 5);
-  if (!button) return "no button";
-  press(button);
-  const person = wait(name, 8);
-  if (!person) return "not in the list";
-  press(person);
-  // The list closes once the app has the choice.
-  for (let i = 0; i < 16; i += 1) {
-    if (!inAnyWindow("Search a person or project") && inAnyWindow(name)) return "picked";
+
+  // The call window is the one that asks whether everybody said yes.
+  const callWindow = until(() => program.windows().find((window) => find(window, isButton("Everybody said yes"))) ?? null, 10);
+  if (!callWindow) return "there is no call window that asks for the yes";
+  const button = until(() => find(callWindow, isButton("Pick a person or project")), 5);
+  if (!button) return "the button is not there";
+  button.actions.byName("AXPress").perform();
+  if (!until(() => find(callWindow, isSearch), 8)) return "the list did not open";
+  const person = until(() => find(callWindow, isName), 10);
+  if (!person) return "the name is not in the list";
+  click(person);
+  if (!until(() => !find(callWindow, isSearch), 6)) {
+    // A person can also type the name, and Return takes the first one of the list.
+    system.keystroke(name);
     delay(0.5);
+    system.keyCode(36);
+    if (!until(() => !find(callWindow, isSearch), 6)) return "the list stayed open";
   }
-  return "the list stayed open";
+  // The window names who the call is with now.
+  return until(() => find(callWindow, (one) => says(one).some((words) => words.includes(name))), 5) ? "picked" : "the list closed, and the window names nobody";
 }
