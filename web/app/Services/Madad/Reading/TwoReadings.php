@@ -198,7 +198,10 @@ final class TwoReadings
             $this->found[$lines[$here]][$part] = $keys[array_search($here, $of, true)];
             [$last, $others] = [$here, 0];
         }
-        if ($others > 0 && $last >= 0) {
+        if ($others > 0 && $last < 0) {
+            // Not one line of this part is known: nobody can tell where on the page it stands.
+            $this->doubt($lines, 0, count($lines));
+        } elseif ($others > 0) {
             $this->doubt($lines, $last + $others < count($lines) ? $last + 1 : $last, $last + 1 + $others);
         }
     }

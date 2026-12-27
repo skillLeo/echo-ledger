@@ -206,7 +206,7 @@ final class PaperReader
             $passed = Gates::run('document', $read['sure'](array_column($claims->claims, 'ref')), $claims->claims, $paper->created_at->copy()->setTimezone($this->settings->timezoneFor($person))->shiftTimezone('UTC'));
 
             $doubt = array_flip($read['doubt']);
-            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::hasMoreFromHead($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
+            $passed = new Passed(array_map(static fn (Found $found): Found => isset($doubt[$found->quote->line->ref]) || in_array($found->kind, self::TO_LOOK_AT, true) || $found->hasUnseenNumber() || self::isInColumns($found) ? $found->toLookAt() : $found, $passed->facts), [...$passed->dropped, ...($missed ? [self::NOT_SEEN => 1] : [])]);
             $next = static fn (): mixed => ReadForFactsJob::dispatch($file->id, (int) $file->workspace_id, (int) $file->user_id, ['taken' => [...$taken, 'part' => $part + 1], 'key' => (string) Str::ulid()]);
             $this->saver->save($door, $taken, $claims, $passed, static fn (Found $found): array => ['client_file_id' => $paper->id, 'made_by' => 'import', 'happened_at' => $paper->created_at],
                 first: $part === 0, last: $isLast, then: $isLast ? null : $next, reason: $isLast ? self::note($passed, $part === 0 ? null : $door->soFar($paper->id)) : null);
@@ -358,12 +358,13 @@ final class PaperReader
     }
 
     /**
-     * Whether a price has more with it than its number and its currency, in a line in which that can come from the head of a column: "Price per
-     * month: 2,000 SAR". Which head a row belongs to nobody can see for certain. A head stands before its cell with a colon (DocumentLines).
+     * Whether a price or a payment stands in a row with columns. What it is for, and for how much of it, can stand in the head of its column:
+     * "Price per word", "Estimated price", "Price per m2". Nobody can know all such heads, or see for certain which one a row belongs to, so the
+     * person looks at each of them. Columns are cells (DocumentLines), a gap of two spaces, or a semicolon or a comma with nothing behind it.
      */
-    private static function hasMoreFromHead(Found $found): bool
+    private static function isInColumns(Found $found): bool
     {
-        return $found->value !== null && ($found->value->per !== null || $found->value->tax !== null || $found->value->soft) && str_contains($found->quote->line->text, ': ');
+        return in_array($found->kind, ['price', 'payment'], true) && preg_match('/ \| |\t| {2,}|;|(?<!\p{Nd}),(?=\S)|,(?=\S)(?!\p{Nd}{3})/u', $found->quote->line->text) === 1;
     }
 
     /** A word or a number of it stands under a stamp, or cannot be read: its line gives nothing, and the person hears of it. */

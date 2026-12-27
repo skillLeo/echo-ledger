@@ -581,7 +581,8 @@ waits for the person's look (`check`).
   between two rows), every number under these heads waits: that row can be the title or the heads of another table (`UnderHeads`).
 - **A number that only its head explains always waits:** "14" under "Price SAR". "14 SAR", "14 days" and "15 January" say themselves what they
   are. "Delivery time in days | 14" can stand under "Price SAR" too, and nobody can see that for certain.
-  So does a price that is for a month or a piece, with tax or about so much, in a row of a table: its head can be what says that.
+  So does every `price` and `payment` in a row with columns, also one with its own currency: "Price per word", "Estimated price" or "Price
+  per m2" can stand over it, and nobody can know all such heads. Only a price in a sentence can be sure.
 - **Two kinds always wait** for the person's look: `quantity` ("4 visits": the "a month" can stand somewhere else) and `scope` ("not included"
   can stand over a list). That their words were read right does not say what they belong to.
 - **A share of a price** ("30 percent more") is a `condition` with its words, never a `price`.

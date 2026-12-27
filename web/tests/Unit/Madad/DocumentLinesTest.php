@@ -513,6 +513,16 @@ it('knows where the lower half of a page begins that begins with a line the page
         ->and($doubt(["Offer\nWebsite\n500 SAR", "500 SAR\nCare\n90 SAR"]))->toBe(['P1:L4', 'P1:L5']);
 });
 
+it('lets a page wait when one half of the second reading has only lines that the first one has not', function (array $halves, array $waits) {
+    $page = new PdfText(PopplerTool::OK, [PageText::fromPicture(1, "with hosting\n500 SAR")]);
+
+    expect(DocumentLines::inDoubt($page, [1 => $halves]))->toBe($waits);
+})->with([
+    'the upper half' => [['Website', "with hosting\n500 SAR"], ['P1:L1', 'P1:L2']],
+    'the lower half' => [["with hosting\n500 SAR", 'plus VAT'], ['P1:L1', 'P1:L2']],
+    'an empty half' => [['', "with hosting\n500 SAR"], []],
+]);
+
 it('has no page without a line in doubt whose two readings are not the same', function () {
     mt_srand(7);
     $clean = 0;

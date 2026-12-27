@@ -509,20 +509,27 @@ it('says that a text with such a line is too large, and asks nobody', function (
     expect(readPaper($this->w, $paper, paperReader($this->model)))->toBe('large')->and(paperState($paper))->toBe(['state' => 'failed', 'reason' => 'large'])->and($this->model->asked)->toBe([]);
 });
 
-it('is not sure of a price that is for a month, with tax or about so much, in a row whose head can say it', function (string $text, string $ref, string $quote, array $value, string $state) {
+it('is never sure of a price in a row with columns, because its head can say more than anybody understands', function (string $text, string $ref, string $quote, array $value, string $state = 'waiting', string $kind = 'price') {
     $paper = paperOf($this->w, $text, 'text/plain');
-    $this->model->says = static fn (): array => [new Claim($ref, $quote, 'price', 'offered', topic: 'Logo')];
+    $this->model->says = static fn (): array => [new Claim($ref, $quote, $kind, 'offered', topic: 'Logo')];
 
     readPaper($this->w, $paper, paperReader($this->model));
 
     $fact = ClientFact::query()->withoutGlobalScopes()->where('client_file_id', $paper->id)->sole();
     expect($fact->proof_state)->toBe($state)->and($fact->value)->toMatchArray($value);
 })->with([
-    'the head says a month, behind an empty line' => ["Service\tPrice per month\nCare\t750 SAR\n\nLogo\t2,000 SAR", 'L4', '2,000 SAR', ['value' => 2000, 'per' => 'month'], 'waiting'],
-    'one time, under a head that says a month' => ["Service\tKind\tPrice per month\nCare\talways\t750 SAR\nLogo\tone time\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000], 'waiting'],
-    'the head says the tax' => ["Service\tPrice plus VAT\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000], 'waiting'],
-    'the head says nothing of it' => ["Service\tPrice\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000], 'ok'],
-    'a sentence says it' => ["Our offer\nThe logo care is 2,000 SAR per month.", 'L2', 'The logo care is 2,000 SAR per month', ['value' => 2000, 'per' => 'month'], 'ok'],
+    'the head says a month, behind an empty line' => ["Service\tPrice per month\nCare\t750 SAR\n\nLogo\t2,000 SAR", 'L4', '2,000 SAR', ['value' => 2000, 'per' => 'month']],
+    'one time, under a head that says a month' => ["Service\tKind\tPrice per month\nCare\talways\t750 SAR\nLogo\tone time\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000]],
+    'the head says the tax' => ["Service\tPrice plus VAT\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000]],
+    'for each word, which nobody counts' => ["Service\tPrice per word\nCare\t900 SAR\nLogo\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'for each square metre, whose number makes it no head' => ["Service\tPrice per m2\nCare\t900 SAR\nLogo\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'the same with columns of spaces' => ["Service    Price per m2\nCare    900 SAR\nLogo    5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'the same with semicolons' => ["Service;Price per m2\nCare;900 SAR\nLogo;5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'about so much' => ["Service\tEstimated price\nCare\t900 SAR\nLogo\t5 SAR", 'L3', '5 SAR', ['value' => 5]],
+    'in Arabic' => ["الخدمة\tالسعر للكلمة\nالعناية\t900 ريال\nLogo\t5 ريال", 'L3', '5 ريال', ['value' => 5]],
+    'in Urdu' => ["کام\tقیمت فی شخص\nدیکھ بھال\t900 روپے\nLogo\t5 روپے", 'L3', '5 روپے', ['value' => 5]],
+    'the head says only that it is a price' => ["Service\tPrice\nCare\t750 SAR\nLogo\t2,000 SAR", 'L3', '2,000 SAR', ['value' => 2000]],
+    'a sentence says all of it' => ["Our offer\nThe logo care is 2,000 SAR per month.", 'L2', 'The logo care is 2,000 SAR per month', ['value' => 2000, 'per' => 'month'], 'ok'],
 ]);
 
 it('lets the person look at every quantity of a paper and at all that is included or not, because what they belong to can stand somewhere else', function () {
