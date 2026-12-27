@@ -65,6 +65,8 @@ const MOST_GONE: usize = 64;
 const MOST_COMMANDS: usize = 64;
 /// The app makes the name of a command itself. One that is longer is no name, and what it names is not done.
 const LONGEST_COMMAND_ID: usize = 100;
+/// So often in a row the checks may name lines to ask about once more. When nobody can be asked, each round ends at once.
+const ROUNDS_OF_ASKING: usize = 4;
 /// The state of the file (contract, section 6.4) without one that can be compared with.
 const NO_FILE: &str = "none";
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
@@ -322,6 +324,8 @@ pub(crate) struct CallChecks {
     points: Option<Vec<Point>>,
     /// Lines came or went since [`Self::kept_now`] was asked.
     is_counted: bool,
+    /// [`Self::ask_again`] runs.
+    is_asking_again: bool,
     /// Messages that hold a line or a state nobody could read.
     unread: u32,
 }
@@ -416,6 +420,7 @@ impl CallChecks {
             news: Vec::new(),
             points: None,
             is_counted: true,
+            is_asking_again: false,
             unread: 0,
         }
     }
@@ -1075,10 +1080,24 @@ impl CallChecks {
             self.ask_for(say::Reason::Card { card_id, command_id: command_id.clone() });
         }
         self.ask_for_a_day();
-        // More is known now of what one of our lines may be a yes to.
-        for id in self.checks.ask_again() {
-            self.look_at(&id);
+        self.ask_again();
+    }
+
+    /// More is known now of what one of our lines may be a yes to. What comes of a question goes through [`Self::take_for`] too, and that asks for
+    /// nothing while this runs: it is this loop that goes on, and it has an end. What is left then is asked about after the next message.
+    fn ask_again(&mut self) {
+        if mem::replace(&mut self.is_asking_again, true) {
+            return;
         }
+        for _ in 0..ROUNDS_OF_ASKING {
+            let again = self.checks.ask_again();
+            if again.is_empty() {
+                break;
+            }
+            self.is_counted = false;
+            again.iter().for_each(|id| self.look_at(id));
+        }
+        self.is_asking_again = false;
     }
 
     fn goes(&mut self, id: String, reason: Reason) {

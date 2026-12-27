@@ -169,8 +169,8 @@ struct AskedWish {
 #[derive(Clone)]
 pub(crate) struct Wish {
     pub fact_id: String,
-    /// Their line may be heard again and say something else: then nobody has agreed to that.
-    pub value: Option<Value>,
+    /// The [`hash_of`] its value. Their line may be heard again and say something else: then nobody has agreed to that.
+    pub value: u64,
     pub text: String,
     /// What they had said between it and our line by then, as a hash: all that the answer has seen.
     pub between: u64,
@@ -181,9 +181,12 @@ pub(crate) struct Wish {
 impl Wish {
     /// The same number, and nothing else stands behind it.
     pub fn is_same(&self, other: &Wish) -> bool {
-        (&self.fact_id, &self.value, self.between) == (&other.fact_id, &other.value, other.between)
+        (&self.fact_id, self.value, self.between) == (&other.fact_id, other.value, other.between)
     }
 }
+
+/// So many wishes are kept for one line of ours: twice as many as one question holds.
+const MOST_KEPT: usize = 2 * MOST_WISHES;
 
 /// What our line may be a yes to. The line can be asked about once more because of it, when more is known of what stands before it. Then only this
 /// changes: everything else in the answer belongs to the words of the line, and they are the same.
@@ -202,15 +205,32 @@ impl OurYes {
         &self.wishes[self.wishes.len() - self.in_question..]
     }
 
-    /// `is_open`: nobody has answered the last question yet. The new one stands in its place, so it holds the same wishes and these.
-    pub fn ask(&mut self, new: Vec<Wish>, is_open: bool) {
-        let open = if is_open { self.wishes.split_off(self.wishes.len() - self.in_question) } else { Vec::new() };
-        let is_old = |wish: &Wish| new.iter().any(|new| new.fact_id == wish.fact_id);
-        self.wishes.retain(|wish| !is_old(wish));
-        let before = self.wishes.len();
-        self.wishes.extend(open.into_iter().filter(|wish| !is_old(wish)));
-        self.wishes.extend(new);
-        self.in_question = self.wishes.len() - before;
+    /// `now`: all that the line may be a yes to by now. The question holds those of them that nobody has answered for as they stand. `is_open`: the
+    /// last question has no answer yet, and this one stands in its place.
+    pub fn ask(&mut self, now: Vec<Wish>, is_open: bool) {
+        if is_open {
+            self.wishes.truncate(self.wishes.len() - self.in_question);
+        }
+        // Those of now last: none of them is forgotten, or it would be asked about again and again.
+        self.wishes.sort_by_key(|old| now.iter().any(|wish| wish.is_same(old)));
+        let question: Vec<Wish> = now.into_iter().filter(|wish| !self.wishes.iter().any(|old| old.is_same(wish))).collect();
+        self.wishes.retain(|old| !question.iter().any(|wish| wish.fact_id == old.fact_id));
+        self.wishes.drain(..(self.wishes.len() + question.len()).saturating_sub(MOST_KEPT).min(self.wishes.len()));
+        self.in_question = question.len();
+        self.wishes.extend(question);
+        self.wishes.shrink_to_fit();
+    }
+
+    /// Nobody asks about this line again, so only what was agreed to still counts.
+    pub fn forget_the_others(&mut self) {
+        self.wishes.retain(|wish| wish.is_agreed);
+        self.wishes.shrink_to_fit();
+        self.in_question = 0;
+    }
+
+    /// About the memory the wishes take.
+    pub fn bytes(&self) -> usize {
+        self.wishes.iter().map(|wish| size_of::<Wish>() + wish.fact_id.len() + wish.text.len()).sum()
     }
 
     /// `yes_to`: their places in the question.
@@ -222,9 +242,16 @@ impl OurYes {
     /// It tells one question about the line from the next.
     pub fn hash(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
-        self.in_question().iter().for_each(|wish| (&wish.fact_id, wish.value.as_ref().map(ToString::to_string), wish.between).hash(&mut hasher));
+        self.in_question().iter().for_each(|wish| (&wish.fact_id, wish.value, wish.between).hash(&mut hasher));
         hasher.finish()
     }
+}
+
+/// A value may be any JSON. To know it again its hash is enough, and that is small.
+pub(crate) fn hash_of(value: Option<&Value>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.map(ToString::to_string).hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The id of a wish in the question and in its answer.
@@ -233,6 +260,9 @@ fn wish_id(at: usize) -> String {
 }
 
 const LINES_BEFORE: usize = 40;
+
+/// More wishes than this no question holds. Nobody asks for so much at once.
+pub(crate) const MOST_WISHES: usize = 6;
 
 pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
     let seen = known.lines.get(at)?;

@@ -3,7 +3,7 @@
 
 mod talk;
 
-use madad_checks::{Look, LookId, Out, Step, Tap};
+use madad_checks::{Checks, Look, LookId, Out, Step, Tap};
 use madad_record::record::Line;
 use serde_json::{Value, json};
 use talk::{answer, asked, json as sent, line, open_call};
@@ -420,4 +420,66 @@ fn a_card_that_our_user_closed_does_not_come_back() {
 
 fn cards(out: Vec<Out>) -> Vec<String> {
     sent(out).iter().filter_map(|one| one.get("card")).map(|card| card["item"]["id"].as_str().expect("an id").to_owned()).collect()
+}
+
+/// Their questions are read as wishes, and for our lines there is never an answer.
+fn read_only_theirs(checks: &mut Checks, id: &LookId) {
+    if id.line_id.starts_with("me") { checks.no_look(id) } else { checks.look(id, Look::new(wish("t-website").expect("a wish"))) };
+}
+
+/// The ids of the facts come from outside. Two of them that are the same must not make our line be asked about for ever: one question ends the
+/// other, and the relay asks as long as there is something to ask.
+#[test]
+fn two_facts_with_one_id_do_not_ask_in_circles() {
+    for ours in ["Okay.", "Okay, 4,000.", "You always win, take it before I change my mind."] {
+        let mut checks = open_call();
+        let mut second = line("them-2", 4_000, "Can you do 3,500 riyals for the website?");
+        second.facts[0].id = "them-1/f1".into();
+        let mut rounds = 0;
+        for said in [line("them-1", 1_000, ASKS), second, line("me-1", 7_000, ours), line("them-3", 2_500, "Hmm."), line("them-4", 5_500, "Please, my friend.")] {
+            let mut asks: Vec<LookId> = if let Step::Look(id) = checks.line(&said).0 { vec![id] } else { Vec::new() };
+            asks.extend(checks.ask_again());
+            while let Some(id) = asks.pop() {
+                read_only_theirs(&mut checks, &id);
+                asks.extend(checks.ask_again());
+                rounds += 1;
+                assert!(rounds < 20, "{ours}: it asks and asks");
+            }
+        }
+    }
+}
+
+/// They wish and wish, and each line is finished only behind our yes. What is kept for our line has an end, whether its questions are answered
+/// or not, and the memory of the call knows of it.
+#[test]
+fn what_our_line_may_be_a_yes_to_has_an_end() {
+    for is_answered in [false, true] {
+        let mut checks = open_call();
+        let (mut most, mut bytes) = (0, Vec::new());
+        let mut lines = vec![line("me-1", 900_000, "You always win, take it before I change my mind.")];
+        lines.extend((1..=60_u32).map(|n| line(&format!("them-{n}"), 700_000 + u64::from(n) * 1_000, &format!("Can you do {} riyals for the website?", 3_000 + n))));
+        for said in &lines {
+            let mut asks: Vec<LookId> = if let Step::Look(id) = checks.line(said).0 { vec![id] } else { Vec::new() };
+            asks.extend(checks.ask_again());
+            while let Some(id) = asks.pop() {
+                let Some(question) = checks.question(&id).map(|question| question.call()) else { continue };
+                most = most.max(question.matches("\"w\":").count());
+                if is_answered || id.line_id != "me-1" {
+                    read_only_theirs(&mut checks, &id);
+                    asks.extend(checks.ask_again());
+                }
+            }
+            bytes.push(checks.kept_bytes());
+        }
+        assert!((1..=6).contains(&most), "{most} wishes in one question");
+        // The same sixty lines weigh less when nothing of ours stands behind them.
+        let mut alone = open_call();
+        for said in &lines[1..] {
+            if let Step::Look(id) = alone.line(said).0 {
+                read_only_theirs(&mut alone, &id);
+            }
+        }
+        let ours = checks.kept_bytes() - alone.kept_bytes();
+        assert!((3_000..12_000).contains(&ours), "{ours} bytes for our line");
+    }
 }

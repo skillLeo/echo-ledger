@@ -17,7 +17,7 @@ use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::{Act, Is, Looked, Pointed, Stance, Use, Wish};
+use crate::look::{Act, Is, Looked, MOST_WISHES, Pointed, Stance, Use, Wish, hash_of};
 use crate::value;
 use crate::words::{self, List};
 
@@ -26,9 +26,6 @@ const ANSWERED_WITHIN: usize = 2;
 
 /// So many when the first look has read which of their wishes our line agrees to: then nobody has to guess it from the distance.
 const READ_WITHIN: usize = 6;
-
-/// More wishes than this no question holds. Nobody asks for so much at once.
-const MOST_WISHES: usize = 6;
 
 /// Whoever goes on so soon is still in the same breath.
 const GOES_ON_WITHIN_MS: u64 = 4_000;
@@ -325,7 +322,7 @@ fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
         (Some(from), Some(at)) => wish.between == said_between(known, from, at),
         _ => false,
     };
-    let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| theirs.line.facts[fact].value == wish.value && has_seen_all(theirs, wish));
+    let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| hash_of(theirs.line.facts[fact].value.as_ref()) == wish.value && has_seen_all(theirs, wish));
     let now = values(finding).1;
     let is_another = |fact: usize| !now.is_some_and(|now| is_the_number(&seen.line.facts[fact], now));
     let names_another = || seen.reading().into_iter().flat_map(|answer| &answer.facts).any(|pointed| {
@@ -367,8 +364,10 @@ pub(crate) fn wishes(known: &Known, at: usize, only_asked: &'static str) -> Vec<
     };
     let of_line = |(from, theirs): (usize, &Seen)| -> Vec<Wish> {
         let between = said_between(known, from, at);
-        let wanted = theirs.numbers().filter(|(fact, _)| !theirs.places[*fact].is_empty() && asked(theirs, *fact));
-        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: fact.value.clone(), text: theirs.written(&theirs.places[at]), between, is_agreed: false }).collect()
+        // The ids come from outside. One that belongs to another number names nothing here, or two wishes would push each other out for ever.
+        let is_its_id = |at: usize, fact: &Fact| known.fact(&fact.id).is_some_and(|(line, place)| line.line.id == theirs.line.id && place == at);
+        let wanted = theirs.numbers().filter(|(at, fact)| !theirs.places[*at].is_empty() && is_its_id(*at, fact) && asked(theirs, *at));
+        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: hash_of(fact.value.as_ref()), text: theirs.written(&theirs.places[at]), between, is_agreed: false }).collect()
     };
     let mut wishes: Vec<Wish> = before.into_iter().rev().filter(|(_, line)| line.line.side == Side::Them).flat_map(of_line).collect();
     // The newest ones are what our line answers.
@@ -380,7 +379,7 @@ pub(crate) fn wishes(known: &Known, at: usize, only_asked: &'static str) -> Vec<
 /// lists know and that stands right behind the wish, see [`our_yes`].
 pub(crate) fn may_answer(known: &Known, at: usize, wishes: &[Wish]) -> bool {
     let seen = &known.lines[at];
-    let is_wished = |fact: &Fact| wishes.iter().any(|wish| wish.value == fact.value);
+    let is_wished = |fact: &Fact| wishes.iter().any(|wish| wish.value == hash_of(fact.value.as_ref()));
     let named_before = |topic: &str| known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(READ_WITHIN).any(|line| known.named(line).iter().any(|named| named.topic.id == topic));
     let is_open = |wish: &Wish| known.fact(&wish.fact_id).and_then(|(theirs, fact)| Some((known.position(&theirs.line.id)?, fact))).is_some_and(|(from, fact)| {
         (theirs_between(known, from, at).next().is_some() && !has_a_newer_wish(known, from, fact, at)) || we_asked_back(known, from, at)

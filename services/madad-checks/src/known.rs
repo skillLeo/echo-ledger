@@ -147,7 +147,7 @@ impl Known {
 
     /// About the memory of all lines together.
     pub fn bytes(&self) -> usize {
-        self.lines.iter().map(|seen| seen.bytes).sum()
+        self.lines.iter().map(Seen::bytes).sum()
     }
 
     /// The oldest lines go when all together take more than `room`, and some more of them, so that this happens rarely. The
@@ -159,7 +159,7 @@ impl Known {
         }
         let goes = |seen: &&Seen| {
             let is_too_much = held > room / 10 * 9;
-            held -= seen.bytes;
+            held -= seen.bytes();
             is_too_much
         };
         let count = self.lines.iter().take_while(goes).count();

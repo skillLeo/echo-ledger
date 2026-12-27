@@ -318,6 +318,10 @@ impl Checks {
             step = self.ask(at);
         }
         self.go_on(&mut out);
+        // Farther back than this nobody asks about a line again, and a call has thousands of them.
+        if let Some(old) = self.known.lines.len().checked_sub(LISTENED_BACK + 1).map(|at| &mut self.known.lines[at]).filter(|old| !old.is_asked_about()) {
+            old.yes.forget_the_others();
+        }
         (step, self.one_for_a_number(out))
     }
 
@@ -483,9 +487,8 @@ impl Checks {
         if !wishes.iter().any(is_new) || !quiet::may_answer(&self.known, at, &wishes) {
             return None;
         }
-        let new: Vec<Wish> = wishes.into_iter().filter(is_new).collect();
         let seen = &mut self.known.lines[at];
-        let is_open = seen.yes.is_asked_again || matches!(seen.look, Looked::Waiting | Looked::Slow);
+        let is_open = seen.is_asked_about();
         match seen.look {
             // The new question stands in the place of the old one.
             Looked::Waiting | Looked::Slow => {}
@@ -496,7 +499,7 @@ impl Checks {
             // Nothing in such a line is believed.
             Looked::Lies => return None,
         }
-        seen.yes.ask(new, is_open);
+        seen.yes.ask(wishes, is_open);
         self.counts.looks += 1;
         Some(self.look_id(at))
     }
@@ -581,8 +584,7 @@ impl Checks {
     fn waiting(&self, id: &LookId) -> Option<usize> {
         let at = self.known.position(&id.line_id).filter(|_| id.pick == self.pick)?;
         let seen = &self.known.lines[at];
-        let is_open = seen.yes.is_asked_again || matches!(seen.look, Looked::Waiting | Looked::Slow);
-        (is_open && seen.hash == id.words && seen.again == id.again && seen.yes.hash() == id.wishes).then_some(at)
+        (seen.is_asked_about() && seen.hash == id.words && seen.again == id.again && seen.yes.hash() == id.wishes).then_some(at)
     }
 
     // ---- our user

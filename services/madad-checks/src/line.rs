@@ -54,7 +54,7 @@ pub(crate) struct Seen {
     /// How many cards it had, for their ids. The private ones are counted for themselves: the id of another card would tell of them.
     pub cards: u32,
     pub private_cards: u32,
-    /// About the memory it takes.
+    /// About the memory it takes, without `yes`: [`Seen::bytes`].
     pub bytes: usize,
 }
 
@@ -166,6 +166,11 @@ impl Seen {
         }
     }
 
+    /// About the memory it takes.
+    pub fn bytes(&self) -> usize {
+        self.bytes + self.yes.bytes()
+    }
+
     /// Its words at this place as they were written, with one space between them.
     pub fn written(&self, place: &Range<usize>) -> String {
         let letters = |word: &Token| self.line.shown.text.chars().skip(word.start).take(word.end - word.start).collect::<String>();
@@ -199,6 +204,11 @@ impl Seen {
     /// The first look may be asked already: nothing in it is in doubt, although the second ear may not have answered yet.
     pub fn may_be_asked(&self) -> bool {
         self.is_spoken() && self.line.facts.iter().all(|fact| is_word(fact) || matches!(fact.state, State::Clear | State::Held))
+    }
+
+    /// A question about it is open: about the whole line, or only once more about its yes.
+    pub fn is_asked_about(&self) -> bool {
+        self.yes.is_asked_again || matches!(self.look, Looked::Waiting | Looked::Slow)
     }
 
     /// The second ear or the first look has not answered yet, but soon will. Only for a line that the first look has to see: no
