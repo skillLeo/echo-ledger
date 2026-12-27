@@ -374,6 +374,30 @@ struct MacHost {
     listener: Option<Listener>,
     /// Whether a listener is there: [`LISTENS`].
     listens: &'static AtomicBool,
+    kept_away: KeptAway,
+}
+
+/// A listener that is wanted and cannot open, because one that nobody wants any more never came back from its opening. A broken
+/// other side stays broken then, in the next recordings too, until it comes back or the app starts again. Said once in each of them.
+#[derive(Default)]
+struct KeptAway {
+    since: Option<Instant>,
+    said: bool,
+}
+
+/// Closing the one before takes a moment, and a slow one some seconds.
+const KEPT_AWAY_FOR: Duration = Duration::from_secs(30);
+
+impl KeptAway {
+    /// One look, with whether another one keeps it away now. True: this has to be said.
+    fn look(&mut self, is_kept_away: bool, now: Instant) -> bool {
+        if !is_kept_away {
+            self.since = None;
+            return false;
+        }
+        let since = *self.since.get_or_insert(now);
+        now.saturating_duration_since(since) >= KEPT_AWAY_FOR && !std::mem::replace(&mut self.said, true)
+    }
 }
 
 /// A tap that could not open in the moment after a stop is no missing permission yet. It is told when it is away for so long.
@@ -553,8 +577,12 @@ impl CaptureHost for MacHost {
             // Its sender goes with it, and it closes. Nobody waits for that.
             self.listener = None;
         }
-        if self.listener.is_none() {
-            self.listener = Listener::open(number?, route.output.clone(), self.listens);
+        if self.listener.is_none() && let Some(number) = number {
+            self.listener = Listener::open(number, route.output.clone(), self.listens);
+        }
+        let is_kept_away = number.is_some() && self.listener.is_none() && self.listens.load(Ordering::SeqCst);
+        if self.kept_away.look(is_kept_away, Instant::now()) {
+            eprintln!("[echoledger] capture: a second tap hangs for {} s: no other one can listen until it comes back or the app starts again", KEPT_AWAY_FOR.as_secs());
         }
         self.listener.as_ref()?.hears.get().map(|counts| counts.so_far())
     }
@@ -565,7 +593,7 @@ impl MacBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
         let system_failure = Arc::new(std::sync::Mutex::new(None));
         let tap_empty = Arc::new(AtomicU64::new(0));
-        let mut host = MacHost { streams, tx, system_failure: system_failure.clone(), tap_empty: tap_empty.clone(), tap_held_back: false, tap_failed: None, listener: None, listens: &LISTENS };
+        let mut host = MacHost { streams, tx, system_failure: system_failure.clone(), tap_empty: tap_empty.clone(), tap_held_back: false, tap_failed: None, listener: None, listens: &LISTENS, kept_away: KeptAway::default() };
         let route = host.want();
         let first = host.open_on(&route, false)?;
         let mut supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
@@ -1508,7 +1536,7 @@ mod tests {
 
     /// A recording with its own word for "a listener is there": tests run side by side.
     fn a_host() -> MacHost {
-        MacHost { streams: Streams { mic: true, system: true }, tx: channel().0, system_failure: Arc::default(), tap_empty: Arc::default(), tap_held_back: false, tap_failed: None, listener: None, listens: Box::leak(Box::default()) }
+        MacHost { streams: Streams { mic: true, system: true }, tx: channel().0, system_failure: Arc::default(), tap_empty: Arc::default(), tap_held_back: false, tap_failed: None, listener: None, listens: Box::leak(Box::default()), kept_away: KeptAway::default() }
     }
 
     fn a_stream(counts: Option<Arc<Counts>>) -> Stream {
@@ -1622,6 +1650,31 @@ mod tests {
             second.beside(&Route::default(), Some(20));
             second.listener.is_some()
         }));
+    }
+
+    #[test]
+    fn a_listener_that_hangs_for_half_a_minute_is_said_once_in_a_recording() {
+        let (mut kept, t0) = (KeptAway::default(), Instant::now());
+        let at = |seconds: u64| t0 + Duration::from_secs(seconds);
+        // One that closes late, again and again, is nothing.
+        for second in 0..=200 {
+            assert!(!kept.look(second % 25 != 0, at(second)));
+        }
+        let said: Vec<u64> = (201..500).filter(|&second| kept.look(true, at(second))).collect();
+        assert_eq!(said, [231]);
+        assert!(!kept.look(false, at(500)) && !kept.look(true, at(501)) && !kept.look(true, at(600)), "once");
+        // In the recording: its time runs only while another one is in the way.
+        let mut host = a_host();
+        host.listens.store(true, Ordering::SeqCst);
+        host.beside(&Route::default(), None);
+        assert!(host.kept_away.since.is_none(), "none is wanted");
+        host.beside(&Route::default(), Some(1));
+        let since = host.kept_away.since;
+        host.beside(&Route::default(), Some(2));
+        assert!(since.is_some() && host.kept_away.since == since, "the next number has the same trouble");
+        host.listens.store(false, Ordering::SeqCst);
+        host.beside(&Route::default(), Some(2));
+        assert!(host.listener.is_some() && host.kept_away.since.is_none());
     }
 
     #[test]
