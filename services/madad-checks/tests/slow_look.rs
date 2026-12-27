@@ -331,36 +331,114 @@ fn our_okay_to_a_step_back_brings_nothing() {
     }
 }
 
-/// The first look has read what our yes agrees to, and it has seen what they said in between. Only when they meant another thing the card stays
-/// away: "forget it then" is a step in the haggling that our user has ended with his yes, and "I told him already" is none at all.
+/// When the answer about their first line comes: at once, after 1.2 seconds, or only behind our own line.
+#[derive(Clone, Copy, Debug)]
+enum Comes {
+    AtOnce,
+    Slowly,
+    Last,
+}
+
+/// They ask for a price, say something else, and our user answers. `yes_to`: what the first look says that our line agrees to. `None`: nobody reads
+/// it. The answer: the cards that came.
+fn wish_and_answer(comes_when: Comes, between: &str, ours: &str, yes_to: Option<&[&str]>) -> Vec<String> {
+    let mut checks = open_call();
+    let mut out = Vec::new();
+    let first = asked(checks.line(&line("them-1", 1_000, "Can you do 4,000 riyals for the website?")).0);
+    if !matches!(comes_when, Comes::AtOnce) {
+        out.extend(checks.not_yet(&first));
+    }
+    if !matches!(comes_when, Comes::Last) {
+        out.extend(checks.look(&first, Look::new(website("question"))));
+    }
+    let (step, more) = checks.line(&line("them-2", 3_000, between));
+    out.extend(more);
+    if let Step::Look(asked) = step {
+        out.extend(checks.look(&asked, Look::new(answer("statement", &[]))));
+    }
+    let (step, more) = checks.line(&line("me-1", 5_000, ours));
+    out.extend(more);
+    if let Step::Look(asked) = step {
+        out.extend(match yes_to {
+            Some(yes_to) => {
+                let mut yes = answer("accept", &[]);
+                yes["yes_to"] = json!(yes_to);
+                checks.look(&asked, Look::new(yes))
+            }
+            None => checks.no_look(&asked),
+        });
+    }
+    if matches!(comes_when, Comes::Last) {
+        out.extend(checks.look(&first, Look::new(website("question"))));
+    }
+    cards(&sent(out))
+}
+
+const ORDERS: [Comes; 3] = [Comes::AtOnce, Comes::Slowly, Comes::Last];
+
+/// "Sorry, I meant the app." · "Okay, 4,000.": our yes is one to the app, whoever has read it and whenever the answers come.
 #[test]
-fn our_read_yes_stands_behind_their_haggling_and_not_behind_another_thing() {
-    let between = [
-        ("Sorry, I meant the app.", false),
-        ("No, I mean for the app.", false),
-        ("معذرت، میرا مطلب ایپ تھا۔", false),
-        ("Behind the building. I told him already.", true),
-        ("Forget it then.", true),
-        ("No no, my friend, please.", true),
-        ("انسى الموضوع يا رجل.", true),
-        // «خلاص» also stands in front of what somebody puts right. In doubt no card.
-        ("خلاص انسى الموضوع.", false),
+fn our_yes_to_another_thing_brings_no_card() {
+    let another = [
+        "Sorry, I meant the app.",
+        "No, I mean for the app.",
+        "Sorry, I meant the logo.",
+        "That was the app price.",
+        "I need it for the app.",
+        "معذرة، أقصد التطبيق.",
+        "معذرت، میرا مطلب ایپ تھا۔",
+        "Main app ki baat kar raha tha.",
     ];
-    for (theirs, comes_in) in between {
-        let mut checks = open_call();
-        let (first, _) = slow(&mut checks, "them-1", 1_000, "Can you do 4,000 riyals for the website?");
-        if let Step::Look(asked) = checks.line(&line("them-2", 3_000, theirs)).0 {
-            checks.look(&asked, Look::new(answer("statement", &[])));
+    for theirs in another {
+        for order in ORDERS {
+            for ours in ["Okay, 4,000.", "Okay."] {
+                assert_eq!(wish_and_answer(order, theirs, ours, Some(&["w1"])), [""; 0], "{order:?}: {theirs} {ours}");
+            }
         }
-        let Step::Look(ours) = checks.line(&line("me-1", 4_500, "Okay, 4,000.")).0 else { panic!("our line holds a number") };
-        let question = checks.question(&ours).expect("a question").call();
-        assert!(question.contains("w1") && question.contains("f2"), "{question}");
-        // "Okay" is its first fact.
-        let mut yes = answer("accept", &[("f2", "none")]);
-        yes["yes_to"] = json!(["w1"]);
-        let mut came = cards(&sent(checks.look(&ours, Look::new(yes))));
-        came.extend(cards(&comes(&mut checks, &first, website("question"))));
-        assert_eq!(!came.is_empty(), comes_in, "{theirs} {came:?}");
+    }
+    // He names the thing himself.
+    for order in ORDERS {
+        let ours = "Okay, 4,000 for the website.";
+        assert_eq!(wish_and_answer(order, "I need it for the app too.", ours, Some(&["w1"])), ["card card-them-1-1"], "{order:?}");
+    }
+}
+
+/// They step back, and nobody has read our "okay" as a yes to the price: it is one to the newest thing.
+#[test]
+fn a_yes_that_nobody_has_read_is_none_behind_a_step_back() {
+    for theirs in ["Forget it.", "Sorry, I meant the app.", "No, I mean for the app.", "Alright, then we keep the old price.", "خلاص انسى الموضوع.", "معذرت، میرا مطلب ایپ تھا۔"] {
+        for order in ORDERS {
+            for (ours, yes_to) in [("Okay.", None), ("Okay.", Some(&[][..])), ("Okay, 4,000.", None), ("Okay, 4,000.", Some(&[][..]))] {
+                assert_eq!(wish_and_answer(order, theirs, ours, yes_to), [""; 0], "{order:?}: {theirs} {ours} {yes_to:?}");
+            }
+        }
+    }
+}
+
+/// The first look has read our yes, and it has seen their line too. "Forget it then" is a step in the haggling that our user has ended, and a bad
+/// line, a number of weeks or "I told him already" say nothing about the price at all.
+#[test]
+fn a_yes_that_was_read_stands_behind_their_haggling() {
+    let haggling = [
+        "Behind the building. I told him already.",
+        "Forget it then.",
+        "No no, my friend, please.",
+        "Sorry, the line is bad.",
+        "Sorry, my friend, please.",
+        "We need the website in 3 weeks.",
+        "The website has 5 pages.",
+        "انسى الموضوع يا رجل.",
+        "خلاص انسى الموضوع.",
+        "معذرة، ما سمعتك.",
+        "معاف کیجیے، آواز نہیں آ رہی۔",
+    ];
+    for theirs in haggling {
+        for order in ORDERS {
+            assert_eq!(wish_and_answer(order, theirs, "Okay, 4,000.", Some(&["w1"])), ["card card-them-1-1"], "{order:?}: {theirs}");
+            // Behind a number of theirs a plain "okay" is one to that, and nobody is asked about it.
+            let comes_in = !theirs.contains(char::is_numeric);
+            assert_eq!(!wish_and_answer(order, theirs, "Okay.", Some(&["w1"])).is_empty(), comes_in, "{order:?}: {theirs} Okay.");
+        }
     }
 }
 

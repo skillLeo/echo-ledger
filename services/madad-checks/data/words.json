@@ -705,6 +705,12 @@
    "ar": ["شي ثاني", "شيء ثاني", "شي آخر", "شيء آخر", "شي غيره", "شي غير", "شي زيادة", "سؤال ثاني", "أسئلة ثانية", "أسئلة أخرى", "طلب ثاني", "طلبات ثانية", "وش بعد", "ايش بعد"],
    "ur": ["اور کچھ", "کچھ اور", "اور کوئی بات", "کوئی اور بات", "اور کوئی سوال", "کوئی اور سوال", "کوئی اور چیز", "اور کوئی چیز", "مزید کچھ", "اور کیا"],
    "ur-Latn": ["aur kuch", "kuch aur", "aur koi baat", "koi aur baat", "aur koi sawal", "koi aur sawal", "koi aur cheez", "aur koi cheez", "mazeed kuch", "aur kya"]
+  },
+  "i_meant": {
+   "en": ["i meant", "we meant", "i mean the", "i mean for", "i was talking about", "we were talking about"],
+   "ar": ["قصدي", "أقصد", "كنت أقصد", "نقصد", "كنت أتكلم عن"],
+   "ur": ["میرا مطلب", "ہمارا مطلب"],
+   "ur-Latn": ["mera matlab", "hamara matlab"]
   }
  }
 }
