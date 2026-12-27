@@ -26,7 +26,8 @@
 //            sides hear the same voice, so whatever only one of the two files has is missing in the other
 // - clean    the same, and this test does not look into the app: its memory was measured every minute, which holds it still for a moment,
 //            and in the three hours of 27 December 2026 12 of the 20 stops that the app listed came just then
-// - witness  the same on a Mac, and a program of its own listens beside the app with a tap of its own: it says for each hole whether
+// - pair     "clean" and "witness" together: nothing looks into the app, and a simple recorder of its own listens beside it
+// - witness  the same as "long" on a Mac, and a program of its own listens beside the app with a tap of its own: it says for each hole whether
 //            the sound had stood still, and whether a second tap had the voice
 // - fifty    --calls (50) calls in one run of the app, with captions: 49 of 20 s, and one of three minutes that is looked at like
 //            the others above
@@ -43,7 +44,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { answer, now, sleep } from "./smoke.mjs";
 import { makeTapLook, opened } from "./tap-look.mjs";
-import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, oneSided, places, pressedInside, processor, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, arrival, besideSays, bothSides, call as judge, full, healthy, heldSound, heldStill, holes, manyCalls, minutes, missedBeside, oneSided, places, pressedInside, processor, worse } from "./verdict.mjs";
 import { counts, read, wrongIn } from "../madad-window/lines.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -314,7 +315,7 @@ function compared(name) {
   const load = both.load.map(([at, percent]) => [second(at), percent]);
   writeFileSync(join(out, `${name}-both.json`), JSON.stringify({ letters: both.letters, lines, jumps, heard, load }));
   const found = oneSided(both.letters, { minutes: tests[name].minutes, beside: heard?.length ? { jumps, heard } : null, load });
-  return { ...found, words: `${found.words}${both.beside && !heard.length ? "; the program beside it heard nothing at all" : ""}; the app opened its sound anew ${lines.filter(([, line]) => line.includes("opened anew")).length} times` };
+  return { ...found, words: `${found.words}${both.beside && !heard.length ? "; the program beside it heard nothing at all" : ""}${heard?.length ? `; ${missedBeside(heard)}` : ""}; the app opened its sound anew ${lines.filter(([, line]) => line.includes("opened anew")).length} times` };
 }
 /** How busy the whole computer was in each second. */
 function watchLoad() {
@@ -491,6 +492,7 @@ const tests = {
   },
   long: hours(false),
   clean: hours(false, true),
+  pair: hours(true, true),
   witness: hours(true),
   fifty: { minutes: 3, calls: Number(options.calls), captions: true, events: [] },
   processor: { minutes: 6, captions: true, events: [] }

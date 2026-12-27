@@ -598,6 +598,14 @@ export const besideSays = ({ frames, silent, micSilent }) => letter(...[micSilen
 function alongside(letters, who) {
   return [...letters.matchAll(new RegExp(`${who}[${who}.]*${who}`, "g"))].filter(([one]) => one.replaceAll(".", "").length >= 3).map((one) => ({ at: one.index / 10, long: one[0].length / 10 }));
 }
+/** The same of the program beside the app, which says a letter four times a second: half a second or more, for a word may end in one. It can
+ *  have holes of its own, at other moments than the app: only so one sees whether it is the app or the Mac. */
+export function missedBeside(heard) {
+  const found = [...heard.map(([, one]) => one).join("").matchAll(/m[m.]*m/g)].map((one) => ({ at: heard[one.index][0], long: one[0].length / 4 }));
+  if (!found.length) return "the program beside it never missed the other side itself";
+  const seconds = (some) => some.toFixed(1);
+  return `the program beside it missed the other side ${found.length} times itself, together ${seconds(found.reduce((sum, { long }) => sum + long, 0))} s, the longest ${seconds(Math.max(...found.map(({ long }) => long)))} s, at ${found.slice(0, 20).map(({ at, long }) => `${seconds(at / 60)} min: ${seconds(long)} s`).join("; ")}${found.length > 20 ? " and later" : ""}`;
+}
 /**
  * A recording of `minutes` in which both sides hear the same voice (`letters`, from `bothSides`): what one of them has not. A side that
  * is away for longer than the app may need to bring it back is a failure. `beside`: what a second program with a tap of its own had, as

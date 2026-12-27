@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { allow, theOne } from "./permissions-mac.mjs";
 import { answer, endAll, now, smoke, stands as stoodTimes } from "./smoke.mjs";
-import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
+import { afterQuiet, afterStops, alone, arrival, arrived, back, besideSays, bothSides, busy, call, callWindow, cameBack, changes, clock, FIRST, full, grown, healthy, heldSound, heldStill, holes, killed, linesHeld, listened, long, manyCalls, minutes, missedBeside, moments, narrow, oneSided, openings, ownPart, places, pressedInside, processor, shared, smaller, standing, throughTap, typing, unwatched, upTo, worse } from "./verdict.mjs";
 
 /** The app started at 0, its recording at 1000, its window was open at 1400, and it was done at 9000. */
 const lines = [
@@ -348,6 +348,9 @@ test("witness: whether the sound had stood still before a hole, and whether a se
   assert.match(loaded, /0\.3 min: \d+\.\d s \(the computer at most 97% busy\)/);
   assert.match(loaded, /the computer was 13% busy, at most 97%/);
   assert.doesNotMatch(oneSided(bothSides(voice(60), voice(60, [[20, 14]])), { minutes: 1 }).words, /busy/);
+  const rows = (odd) => Array.from({ length: 240 }, (_, i) => [i / 4, odd(i / 4) ? "m" : i % 8 > 5 ? "." : "a"]);
+  assert.match(missedBeside(rows((at) => at >= 30 && at < 33)), /the program beside it missed the other side 1 times itself, together 3\.0 s, the longest 3\.0 s, at 0\.5 min: 3\.0 s/);
+  assert.match(missedBeside(rows((at) => at === 30)), /the program beside it never missed the other side itself/, "a quarter of a second is the end of a word");
   const said = (beside) => oneSided(bothSides(voice(60), voice(60, [[20, 14]])), { minutes: 1, beside }).words;
   assert.match(said({ jumps: [[5, 90], [19.6, 31]], heard: heard("a") }), /0\.3 min: 13\.6 s \(the sound had jumped by 31 ms; a second tap had the voice (\d+) of \1 times\); the microphone was never missing; beside it the sound jumped 2 times$/);
   assert.match(said({ jumps: [[5, 90]], heard: heard("m") }), /\(WITHOUT a stop of the sound; a second tap had the voice 0 of \d+ times\)/);
