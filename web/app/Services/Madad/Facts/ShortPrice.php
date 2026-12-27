@@ -131,8 +131,15 @@ final class ShortPrice
         $between = $isSaidAgain ? array_filter($between, static fn (Line $one): bool => $one === $just) : $between;
         $isNear = static fn (mixed $value): bool => is_numeric($value) && $value >= $paid->value / self::NEARER && $value <= $paid->value * self::NEARER;
         $sizes = array_values(array_filter($all, static fn (int|float $size): bool => $size < min(self::LEFT_OUT) && $isNear($size)));
-        // "Can we say thirty then?" asks about the price, "how many do you need?" about something else.
-        $isAboutIt = static fn (Line $one): bool => array_any($one->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number'], true) && $isNear($fact->value));
+        // "Fifty riyals?", a mere "fifty" and "can we say fifty then?" are about the price.
+        $isBid = static fn (Line $one, Fact $fact): bool => $fact->kind === 'amount' || self::isBid(new Span($one, $fact->start, $fact->end));
+        $nearIn = static fn (Line $one): array => array_filter($one->facts(), static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'time'], true) && $isNear($fact->value));
+        $isAboutIt = static fn (Line $one): bool => array_any($nearIn($one), static fn (Fact $fact): bool => $isBid($one, $fact));
+        // "I take fifty of them", "we are sixty people", "I come at eight": from there on the next number can be one more of these.
+        $since = array_slice($lines, (int) array_search($said, $lines, true) + 1, max(0, (int) array_search($line, $lines, true) - (int) array_search($said, $lines, true) - 1));
+        if (array_any($since, static fn (Line $one): bool => array_any($nearIn($one), static fn (Fact $fact): bool => $fact->value !== $paid->value && ! $isBid($one, $fact) && ! self::isForMoney($one, $fact)))) {
+            return null;
+        }
         // "Tell me the number of guests." – "Eighty.": what somebody was just told to say is no price, also when both sides say it.
         $led = self::ledBy($line, $lines);
         $isLed = $led === null || $led === $said || $isAboutIt($led) || Words::has('asks_less', $led->text, $led->lang());
@@ -210,6 +217,28 @@ final class ShortPrice
         return (Nearby::isOnly([...self::SMALL, 'make_it'], $before, $lang) || self::isMade($here))
             && (Nearby::isOnly([...self::SMALL, 'make_it', 'thanks'], $behind, $lang) || Words::startsWithAnd($behind, $lang)
                 || ($isSaidAgain && Words::startsWith('with_thing', $behind, $lang)));
+    }
+
+    /** «السنة الماضية أخذته بستين», «سات سو میں دے رہا ہے»: the small word for "for" makes it money, of whatever thing. Up to twelve it can be an hour. */
+    private static function isForMoney(Line $line, Fact $fact): bool
+    {
+        return $fact->kind === 'number' && $fact->value > self::LAST_HOUR && match ($line->lang()) {
+            'ar' => mb_substr($line->text, $fact->start, 1, 'UTF-8') === 'ب',
+            'ur', 'ur-Latn' => preg_match('/^\s*(?:میں|mein)(?!\p{L})/ui', mb_substr($line->text, $fact->end, null, 'UTF-8')) === 1,
+            default => false,
+        };
+    }
+
+    /** The line is nothing but the number, or a word of haggling makes a price of it and nothing is counted behind it: "can we say thirty then?" */
+    private static function isBid(Span $here): bool
+    {
+        [$text, $lang, $clause] = [$here->line->text, $here->line->lang(), $here->clause()];
+        $before = mb_substr($text, $clause->from, $here->from - $clause->from, 'UTF-8');
+        $behind = mb_substr($text, $here->to, $clause->to - $here->to, 'UTF-8');
+        $asks = array_any(Words::spans('asks_agreement', $before, $lang), static fn (array $span): bool => Nearby::isOnly(self::SMALL, mb_substr($before, $span[1], null, 'UTF-8'), $lang));
+
+        return preg_match('/[\p{L}\p{N}]/u', mb_substr($text, 0, $here->from, 'UTF-8').mb_substr($text, $here->to, null, 'UTF-8')) !== 1
+            || (($asks || self::isMade($here)) && Nearby::isOnly([...self::SMALL, 'make_it', 'then_next', 'thanks'], $behind, $lang));
     }
 
     /** Between the word that makes a price of the number and the number stand only small words. */

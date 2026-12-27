@@ -159,7 +159,8 @@ it('speaks of a promise only with what somebody has looked at', function (Closur
 it('asks who made it, and takes only the hand of the person for a look', function (array $made, bool $isUsed) {
     ['file' => $file, 'calls' => $calls, 'topics' => $topics] = packStory();
     packSaid($calls['third'], $topics['discount'], 9000, 'Seven hundred and seventy off.', ['status' => 'offered', 'value' => ['kind' => 'amount', 'value' => 770, 'unit' => 'riyal'], ...$made]);
-    $pack = (string) json_encode(CallPack::of($file->fresh()));
+    // An id is made of random letters and numbers, so "770" can stand in one by chance. Everything else is looked at.
+    $pack = (string) preg_replace('/"01[0-9a-z]{24}"/', '"id"', (string) json_encode(CallPack::of($file->fresh())));
 
     expect([str_contains($pack, '770'), str_contains($pack, 'seventy')])->toBe([$isUsed, $isUsed]);
 })->with([

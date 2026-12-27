@@ -208,8 +208,8 @@ final class Answer
             if ($isOrdered && ! Words::has('pay_words', $text, $this->lang) && ! Words::has('pays', $text, $this->lang)) {
                 return false;
             }
-            // "Fifty percent, okay, the rest on delivery", "ninety, okay, I'll transfer it tomorrow".
-            if (($this->offer->kind === 'payment' && Words::startsWith('the_rest', (string) preg_replace('/^\s*و(?=ال|باقي)/u', '', $text), $this->lang)) || $this->paysIt($part[0], $part[1])) {
+            // "Ninety, okay, I'll transfer it tomorrow".
+            if ($this->paysIt($part[0], $part[1])) {
                 return false;
             }
             if (Answers::ordersIt($text, $this->lang, $this->offer)) {

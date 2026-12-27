@@ -14,9 +14,6 @@ use App\Services\Madad\KeyFacts\Text;
  */
 final class Days
 {
-    /** "Monday, I am travelling", «الاثنين، أنا مسافر»: this is about the one who answers. */
-    private const OF_US = '/(?<!\p{L})(?:i|we|my|our|أنا|انا|[إا]حنا|نحن|عندي|عندنا)(?!\p{L})/ui';
-
     /** «متى فتحتوا المحل؟»: behind "when" a word that ends like "you did" and does not begin like "you do". */
     private const PAST_AR = '/متى\s+(?!ال|[تيناأ])\p{L}+(?:توا|تم|تو|ت)(?!\p{L})/u';
 
@@ -124,8 +121,8 @@ final class Days
 
     /**
      * "When can you deliver it?" – "On the ninth of May.": the other side has just asked for the day, so it is the day of what they asked
-     * about. "Can you come on Monday?" – "Monday, I am travelling.": with anything more in the line it can be a no. Behind a "when" a whole
-     * date may have more beside it, but nothing about us or that nothing is open. "Sunday is bad. Monday?" asks for one too. "When did you open?" asks for a day that is over.
+     * about. "Can you come on Monday?" – "Monday, I am travelling.": with anything more in the line it can be a no, and so can
+     * "the ninth of May, that is too early". "Sunday is bad. Monday?" asks for one too. "When did you open?" asks for a day that is over.
      *
      * @param  list<Line>  $before
      */
@@ -137,17 +134,16 @@ final class Days
             return false;
         }
         [$text, $lang] = [$last->text, $last->lang()];
-        $all = new Span($line, 0, mb_strlen($line->text, 'UTF-8'));
-        $isAlone = self::isAlone($line);
-        $isDate = array_any($line->facts(), static fn (Fact $fact): bool => $here->touches($fact->start, $fact->end) && $fact->kind === 'date');
-        $isFree = $isAlone || ($isDate && in_array($line->lang(), ['en', 'ar'], true) && ! Words::has('hesitates', $line->text, $line->lang()) && preg_match(self::OF_US, $line->text) !== 1 && Nearby::nots($all) === [] && ! Words::has('called_off', $line->text, $line->lang()));
+        if (! self::isAlone($line)) {
+            return false;
+        }
 
-        return array_any(Sentences::parts($text), static function (array $part) use ($last, $text, $lang, $isAlone, $isFree): bool {
+        return array_any(Sentences::parts($text), static function (array $part) use ($last, $text, $lang): bool {
             $asked = new Span($last, $part[0], $part[1]);
             $isAsked = preg_match('/^\s*[?؟]/u', mb_substr($text, $part[1], null, 'UTF-8')) === 1 || Nearby::asks($asked);
             $isDay = Words::has('asks_when', $asked->text(), $lang) || array_any($last->facts(), static fn (Fact $fact): bool => $asked->holds($fact->start, $fact->end) && in_array($fact->kind, ['date', 'day', 'weekday', 'month'], true));
 
-            return $isAsked && $isDay && ($isAlone || ($isFree && Words::has('asks_when', $asked->text(), $lang))) && ! array_any(['asks_past', 'past', 'has_done'], static fn (string $list): bool => Words::has($list, $asked->text(), $lang)) && preg_match(self::PAST_AR, $asked->text()) !== 1
+            return $isAsked && $isDay && ! array_any(['asks_past', 'past', 'has_done'], static fn (string $list): bool => Words::has($list, $asked->text(), $lang)) && preg_match(self::PAST_AR, $asked->text()) !== 1
                 && Nearby::free('elsewhere', $last) === [];
         });
     }

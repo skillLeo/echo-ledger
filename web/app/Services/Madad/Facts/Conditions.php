@@ -43,7 +43,7 @@ final class Conditions
     }
 
     /** What was paid comes back. */
-    private const BACK = '/(?<!\p{L})(?:(?:gets?|have|gives?) (?:\p{L}+ ){1,3}back(?! \p{L})|refund(?:ed)?|(?:پیسے|رقم) واپس|(?:paise|paisay|raqam) wapas|[ينأا]رجع(?:ه|ها)? ?لك)(?!\p{L})/ui';
+    private const BACK = '/(?<!\p{L})(?:(?:gets?|have|gives?) (?!me |us )(?:\p{L}+ ){1,3}back(?! \p{L})|refund(?:ed)?|(?:پیسے|رقم) واپس|(?:paise|paisay|raqam) wapas|[ينأا]رجع(?:ه|ها)? ?لك)(?!\p{L})/ui';
 
     /**
      * "The sample is 1,200, and if you order, you get it back": the "if" begins a statement of its own, which says itself what comes of
@@ -70,12 +70,9 @@ final class Conditions
             $isOwn = in_array($lang, ['ur', 'ur-Latn'], true)
                 ? $then !== null && $count($then, $to) >= self::SAYS
                 : $next !== null && Words::startsWithAnd(mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) && $count($next[0], $next[1]) >= self::SAYS && ! Words::has('condition', mb_substr($line->text, $next[0], $next[1] - $next[0], 'UTF-8'), $lang);
-            // "And if you take ten, I give you that price" is about this one. A value of its own, or that the money comes back, is something else.
+            // "And if you take ten, I give you that price" and "if you sign, that is good for 30 days" are about this one. That the money comes back is not.
             $result = in_array($lang, ['ur', 'ur-Latn'], true) ? [$then ?? $to, $to] : ($next ?? [$to, $to]);
-            $own = array_find($line->facts(), static fn (Fact $fact): bool => $here->holds($fact->start, $fact->end))?->value;
-            $isElse = array_any($line->facts(), static fn (Fact $fact): bool => $fact->value !== $own && $fact->start >= $result[0] && $fact->end <= $result[1] && in_array($fact->kind, ['amount', 'number', 'percent', 'duration'], true))
-                && ! array_any(Words::spans('fee', $line->text, $lang), static fn (array $fee): bool => $fee[0] >= $result[0] && $fee[1] <= $result[1]);
-            if ($isOwn && ($isElse || preg_match(self::BACK, mb_substr($line->text, $result[0], $result[1] - $result[0], 'UTF-8')) === 1)) {
+            if ($isOwn && preg_match(self::BACK, mb_substr($line->text, $result[0], $result[1] - $result[0], 'UTF-8')) === 1 && Nearby::nots(new Span($line, $result[0], $result[1])) === []) {
                 $free[] = $span;
             }
         }
