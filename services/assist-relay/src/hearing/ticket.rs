@@ -4,6 +4,7 @@
 //! Nothing here falls back to the secret of the live answers, and the address alone decides how a ticket is signed, never
 //! the ticket itself.
 
+use std::collections::BTreeSet;
 use std::sync::{PoisonError, RwLock};
 
 use base64::Engine;
@@ -11,6 +12,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::signature::{ED25519, Ed25519KeyPair, UnparsedPublicKey};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::auth::{AuthError, Split, check_times, decode_json, split, valid_id};
 
@@ -112,6 +114,10 @@ pub struct CallClaims {
     /// is asked for again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack_v: Option<u64>,
+    /// The checks that are switched off for this person: read it with [`Self::checks_off`]. A list that nobody can read costs no
+    /// call its ticket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<Value>,
 }
 
 /// The claims of a ticket that can only read one call: that of the person who opens its web page. It has no right and no
@@ -134,6 +140,15 @@ impl CallClaims {
         self.rights
             .as_ref()
             .is_some_and(|names| names.iter().any(|name| name == right.as_str()))
+    }
+
+    /// The checks that are switched off for this person, by the numbers of their cards (docs/MADAD_CONTRACT.md, 6.1), each once.
+    /// What is no such number is none.
+    pub fn checks_off(&self) -> Vec<u8> {
+        let named = self.quiet.iter().filter_map(Value::as_array).flatten();
+        let numbers = named.filter_map(|number| u8::try_from(number.as_u64()?).ok());
+        let off: BTreeSet<u8> = numbers.filter(|number| (1..=9).contains(number)).collect();
+        off.into_iter().collect()
     }
 
     /// The person's file that our user chose, and the number of that choice.
@@ -736,6 +751,28 @@ mod tests {
         ] {
             let none: CallClaims = serde_json::from_value(none).unwrap();
             assert_eq!((none.allowed().len(), none.allows_sound()), (0, false));
+        }
+    }
+
+    /// A list that this relay cannot read must cost nobody the call.
+    #[test]
+    fn the_checks_that_are_off_are_the_numbers_of_cards_and_nothing_else_in_the_list_counts() {
+        for (quiet, off) in [
+            (None, vec![]),
+            (Some(json!([4])), vec![4]),
+            (Some(json!([9, 1, 1, 7])), vec![1, 7, 9]),
+            (Some(json!([0, 10, 99, 256, 257, -1, 2.5, "3", null, [5], 6])), vec![6]),
+            (Some(json!([])), vec![]),
+            (Some(json!(null)), vec![]),
+            (Some(json!("4")), vec![]),
+            (Some(json!({"4": true})), vec![]),
+        ] {
+            let mut ticket = claims();
+            if let Some(quiet) = &quiet {
+                ticket["quiet"] = quiet.clone();
+            }
+            let read: CallClaims = serde_json::from_value(ticket).expect("still a ticket");
+            assert_eq!(read.checks_off(), off, "{quiet:?}");
         }
     }
 

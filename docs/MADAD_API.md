@@ -1010,8 +1010,15 @@ No address of its own: two more lists in a part of `POST /api/internal/madad/cal
   `checks_wrong`) until 24 hours after its last ticket, when no part is taken any more. A job at midnight UTC clears both.
 
 **The ticket** (MA-04d) names the checks that are off for its person: `"quiet": [4]`. The field is missing when none is. The
-relay makes no card for them.
+relay makes no card for them, and so no sentence to say for one. What the call writes down goes on: with check 9 off both sides
+still agree, and it is saved.
 
+- **In a call that runs** it counts from the next ticket on, after 15 minutes at the latest. An open card of that check is taken
+  back then, with its sentence. Switched on again, it speaks again from the next ticket on.
+- **One number, one card:** when a price breaks a rule (check 6) and is another one than agreed as well (check 1), the card of
+  the check that is left stands there.
+- **Check 7 cannot be switched off here.** "Not sure I heard this" is made by the recording app and not by the relay, and
+  without it a number that two ears heard differently would look sure.
 - **By the rule, for new people only:** once a day, when the exact 95% range proves that more than 1 in 20 of a check's shown
   cards were wrong in this week and the three before it, and `wrong` came from at least 5 different calls, of one
   person at most one a week: nobody does it alone. Whose first call with checks was before that moment keeps the check.

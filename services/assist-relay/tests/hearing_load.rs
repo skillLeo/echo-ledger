@@ -449,6 +449,7 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
                 file_id: None,
                 file_v: None,
                 pack_v: None,
+                quiet: None,
             });
             let call = call(
                 addr,

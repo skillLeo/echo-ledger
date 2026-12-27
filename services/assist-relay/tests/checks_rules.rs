@@ -226,6 +226,28 @@ async fn a_rule_speaks_on_a_private_card_when_either_side_breaks_it() {
     assert!(cards(&came).contains(&json!("answered")), "{came:?}");
 }
 
+/// Switched off, as the ticket names them: a late promise and our user's own rule have no card, each alone and both, and what the
+/// rule forbids is told nowhere because of it.
+#[tokio::test]
+async fn a_promise_and_a_rule_that_are_switched_off_have_no_card() {
+    for off in [vec![], vec![5], vec![6], vec![5, 6]] {
+        let world = world(&sara()).await;
+        let mut app = world.call(&CallClaims { quiet: Some(json!(off)), ..claims(1, "p_sara") }).await;
+        let asked = say(&mut app, "me", 1, "When will you pay for the logo?").await;
+        let price = say(&mut app, "them", 2, "I can pay 4,000 riyals for the website.").await;
+        let is_on = |check: u8| usize::from(!off.contains(&check));
+        assert_eq!((of_check(&asked, 5).len(), of_check(&price, 6).len()), (is_on(5), is_on(6)), "{off:?}: {asked:?}, {price:?}");
+        // The price is another one than agreed too. Without the rule this is its card, and no word of a rule stands on it.
+        assert_eq!(of_check(&price, 1).len(), 1 - is_on(6), "{off:?}: {price:?}");
+        for message in asked.iter().chain(&price).filter(|message| !is_private(message)) {
+            assert_eq!(tells_the_rule(&message.to_string()), None, "{off:?}: {message}");
+        }
+        assert_eq!(price.iter().any(is_private), is_on(6) == 1, "{off:?}");
+        let sentences = |came: &[Value]| came.iter().filter(|message| message["of"] == "say" && message["data"]["item"]["card_id"].is_string()).count();
+        assert_eq!((sentences(&asked), sentences(&price)), (is_on(5), 1), "{off:?}: one for each card");
+    }
+}
+
 /// All that leaves the relay in one call, apart from the private cards.
 struct Left {
     /// Every question to the model, and every one to the server, word for word.
