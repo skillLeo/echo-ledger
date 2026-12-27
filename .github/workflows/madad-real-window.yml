@@ -118,7 +118,7 @@ jobs:
   mac:
     name: ${{ matrix.runner }}
     needs: build
-    if: false
+    if: needs.build.outputs.mac != '' && needs.build.outputs.only != 'none'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
