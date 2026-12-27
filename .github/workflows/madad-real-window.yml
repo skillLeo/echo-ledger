@@ -298,6 +298,45 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Does the opening of the computer's sound hang beside another program? No app of ours: two-taps.mjs.
+  two-taps:
+    name: The computer's sound opened beside another program, ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # xcode-27 is the only machine of GitHub's with macOS 27.
+        runner: [macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+      - name: A virtual sound card (BlackHole)
+        run: |
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod || true
+          for _ in $(seq 1 30); do
+            case "$(SwitchAudioSource -a)" in *'BlackHole 2ch'*) break ;; esac
+            sleep 2
+          done
+          SwitchAudioSource -a
+      - name: Open it beside others
+        run: caffeinate -dis node desktop/scripts/madad-real-window/two-taps.mjs --out "$RUNNER_TEMP/two-taps"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: two-taps-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/two-taps/*.json
+            ${{ runner.temp }}/two-taps/*.jsonl
+            ${{ runner.temp }}/two-taps/*.errors
+            ${{ runner.temp }}/two-taps/*-stood*.txt
+          if-no-files-found: warn
+          retention-days: 14
+
   # A real recording needs a sound card, which no machine of GitHub's has: the ones of the hour-long run. On two systems, also
   # because GitHub gives a Mac job up after 15 minutes when it has no machine for it: on 27 December 2026 that took every result.
   call-mac:
