@@ -242,6 +242,26 @@ fn a_right_one_that_only_the_live_text_speaks_against_is_not_replaced_without_a_
     }
 }
 
+/// The live text has settled before the first answer comes, and the second engine answers after nobody waits for it any more.
+#[test]
+fn a_very_late_second_answer_does_not_stand_without_a_mark() {
+    for (first, second) in [(PRICES_LOST, PRICES_TURNED), (PRICES_LOST, PRICES_RIGHT), (PRICES_RIGHT, PRICES_TURNED)] {
+        for second_at in [6_000, 10_300, 10_500, 12_000, 60_000] {
+            let mut call = Call::new("en", "ar", &[]);
+            call.live(PRICES, Some(if first == PRICES_LOST { "ندفع" } else { "لا ندفع" }));
+            call.end(PRICES, "en");
+            call.heard(2_900, PRICES);
+            call.until(4_300);
+            assert_eq!(call.now()["translation"]["state"], "settled", "{}", call.now()["translation"]);
+            call.answer(4_400, PRICES, first);
+            assert_eq!(call.asked.iter().filter(|job| job.again).count(), 1);
+            call.answer(second_at, PRICES, second);
+            call.until(90_000);
+            assert!(is_marked(call.now()), "{first} {second} {second_at}: {}", call.now()["translation"]);
+        }
+    }
+}
+
 /// Our user has a word heard again, and it was another one. The translation of the new words takes the place of the old one, which nobody
 /// may read any more, and the mark stays.
 #[test]
