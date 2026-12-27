@@ -706,3 +706,46 @@ it('takes no day without what it was for when he speaks on the day that the page
     ['The first payment is 50% on 5 January if you go live on Monday the 18th.', [voicePoint('2', 'you go live on Monday the 18th'), voicePoint('1', 'The first payment is 50% on 5 January', needs: [0])]],
     ['أدفع يوم 5 يناير إذا الإطلاق يوم الاثنين 18 يناير.', [voicePoint('2', 'الإطلاق يوم الاثنين 18 يناير'), voicePoint('1', 'أدفع يوم 5 يناير', needs: [0])]],
 ]);
+
+it('shows what the second one heard when a button has only a part of it, before and after the tap', function (string $first, string $second, array $points, int $buttons): void {
+    $message = voiceHeard($first, $points, $second);
+    $said = voiceSaid($message);
+    $sentence = (string) array_last(array_filter(array_map(mb_trim(...), preg_split('/(?<=[.۔])\s/u', $second) ?: []), static fn (string $one): bool => ! str_contains($first, $one)));
+    expect($said->list->changes)->toBe([])->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toHaveCount($buttons)->and($said->left)->toContain($sentence);
+
+    foreach ([...array_column($said->asks[0]->choices, 'typed'), SaidChanges::STAYS] as $answer) {
+        expect(voiceSaid($message, ['p0' => $answer])->left)->toContain($sentence);
+    }
+})->with([
+    'a day that nobody can read' => ['The first payment should be 40% on Friday the 18th.', 'The first payment should be 14% on Friday.', [voicePoint('1', 'The first payment should be 40%')], 1],
+    'in Arabic' => ['الدفعة الأولى تكون 40% يوم الجمعة 18 يناير.', 'الدفعة الأولى تكون 14% يوم الجمعة.', [voicePoint('1', 'الدفعة الأولى تكون 40%')], 1],
+    'in Urdu' => ['پہلی ادائیگی 40 فیصد جمعہ 18 جنوری کو ہو۔', 'پہلی ادائیگی 14 فیصد جمعہ کو ہو۔', [voicePoint('1', 'پہلی ادائیگی 40 فیصد')], 1],
+    'in Latin letters' => ['Pehli payment 40% jumma 18 January ko ho.', 'Pehli payment 14% jumma ko ho.', [voicePoint('1', 'Pehli payment 40%')], 1],
+    'a new price' => ['Hosting costs 300 riyals on Friday the 18th.', 'Hosting costs 3,000 riyals on Friday.', [voicePoint('', 'costs 300 riyals', 'add', group: 'price_dates', about: 'Hosting')], 1],
+    'an hour' => ['Khalid calls at 5.', 'Khalid calls at 9.', [voicePoint('', 'calls', 'add', group: 'tasks', who: 'khalid')], 1],
+    'a second sentence' => ['Go live on 18 January. No, go live in February.', 'Go live on 18 January. No, go live in March.', [voicePoint('2', 'Go live on 18 January'), voicePoint('2', 'go live in February')], 1],
+    'a second sentence that nobody points at' => ['Go live on 18 January. No, on February.', 'Go live on 18 January. No, on March.', [voicePoint('2', 'Go live on 18 January')], 1],
+    'a second sentence in Arabic' => ['الإطلاق يوم 18 يناير. لا، الإطلاق في فبراير.', 'الإطلاق يوم 18 يناير. لا، الإطلاق في مارس.', [voicePoint('2', 'الإطلاق يوم 18 يناير'), voicePoint('2', 'الإطلاق في فبراير')], 1],
+]);
+
+it('puts on the button of each what that one heard: its words, its amount and its day', function (string $first, string $second, array $point, array $buttons): void {
+    $said = voiceSaid(voiceHeard($first, [$point], $second));
+    expect($said->list->changes)->toBe([])->and($said->left)->toBe([]);
+
+    expect(array_map(static fn (array $choice): array => array_values(array_intersect_key($choice['typed'], ['text' => 0, 'money' => 0, 'date' => 0])), array_values($said->asks[0]->choices)))->toBe($buttons);
+    foreach (array_column($said->asks[0]->choices, 'typed') as $typed) {
+        expect(voiceSaid(voiceHeard($first, [$point], $second), ['p0' => $typed])->left)->toBe([]);
+    }
+})->with([
+    ['Khalid sends 15 designs.', 'Khalid sends 50 designs.', voicePoint('', 'sends 15 designs', 'add', group: 'tasks', who: 'khalid'), [['sends 15 designs'], ['sends 50 designs']]],
+    ['خالد يرسل 3 تصاميم يوم 18 يناير.', 'خالد يرسل 8 تصاميم يوم 19 يناير.', voicePoint('', 'يوم 18 يناير', 'add', group: 'tasks', who: 'khalid', about: 'يرسل 3 تصاميم'), [['يرسل 3 تصاميم', '2027-01-18'], ['يرسل 8 تصاميم', '2027-01-19']]],
+    ['Hosting for 3 sites costs 300 riyals.', 'Hosting for 8 sites costs 3,000 riyals.', voicePoint('', 'costs 300 riyals', 'add', group: 'price_dates', about: 'Hosting for 3 sites'), [['Hosting for 3 sites', '300'], ['Hosting for 8 sites', '3000']]],
+    ['Hosting costs 300 riyals.', 'Posting costs 3,000 riyals.', voicePoint('', 'costs 300 riyals', 'add', group: 'price_dates', about: 'Hosting'), [['Hosting', '300'], ['Posting', '3000']]],
+]);
+
+it('shows an hour that a new line has no place for', function (): void {
+    $message = voiceHeard('Khalid calls on 18 January at five.', [voicePoint('', 'calls', 'add', group: 'tasks', who: 'khalid')]);
+    foreach (array_column(voiceSaid($message)->asks[0]->choices, 'typed') as $typed) {
+        expect(implode(' ', voiceSaid($message, ['p0' => $typed])->left))->toContain('at five');
+    }
+});

@@ -242,9 +242,9 @@ final class BothEars
     }
 
     /** The sentence of the second one that holds [$fact]. */
-    public function sentenceOfSecond(Fact $fact): string
+    public function sentenceOfSecond(Fact $fact): Span
     {
-        return (new Span($this->other, $fact->start, $fact->end))->sentence(PHP_INT_MAX)->text();
+        return (new Span($this->other, $fact->start, $fact->end))->sentence(PHP_INT_MAX);
     }
 
     /**

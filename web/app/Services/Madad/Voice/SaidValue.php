@@ -121,6 +121,40 @@ final class SaidValue
         return $value;
     }
 
+    /**
+     * Whether [$typed] has every number, day and hour that [$sentence] says, but for what stands in [$others]. A day that nobody can
+     * read, or a number that no part of it has, is not in it.
+     *
+     * @param  array<string, string>  $typed  the fields of one button
+     * @param  list<Span>  $others  words that were said for other lines, as each of the two heard them, and what he only takes back
+     */
+    public static function isIn(Span $sentence, array $typed, array $others, string $today): bool
+    {
+        $line = $sentence->line;
+        $isInText = static fn (Fact $fact): bool => preg_match('/(?<![\p{L}\p{N}.,])'.preg_quote($fact->text, '/').'(?![\p{L}\p{N}]|[.,]\p{N})/u', $typed['text'] ?? '') === 1;
+        $facts = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => ! $fact->weak && in_array($fact->kind, ['amount', 'number', 'percent', 'time', 'prayer', ...self::DAYS], true)
+            && $sentence->holds($fact->start, $fact->end) && ! $isInText($fact) && ! array_any($others, static fn (Span $place): bool => $place->line === $line && $place->touches($fact->start, $fact->end))));
+        $number = static fn (string $part): ?float => ($typed[$part] ?? '') === '' ? null : (float) str_replace(',', '', $typed[$part]);
+        [$money, $percent] = [$number('money'), $number('percent')];
+        $has = static fn (Fact $fact): bool => match ($fact->kind) {
+            'percent' => $percent !== null && (float) $fact->value === $percent,
+            'amount' => $money !== null && in_array($money, [(float) $fact->value, (float) $fact->value * 1000], true),
+            'number' => ($money !== null && in_array($money, [(float) $fact->value, (float) $fact->value * 1000], true)) || ($percent !== null && (float) $fact->value === $percent),
+            'time' => in_array($typed['time'] ?? '', self::hours($fact)[0], true),
+            default => false,
+        };
+        $days = array_values(array_filter($facts, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true)));
+        if ($days !== []) {
+            $words = (new Span($line, $days[0]->start, $days[count($days) - 1]->end))->text();
+            [$read, , $isPlain] = self::daysOf($words, $line, $typed['date'] ?? '', $today);
+            if (! $isPlain || ! in_array($typed['date'] ?? '', $read, true)) {
+                return false;
+            }
+        }
+
+        return array_all($facts, static fn (Fact $fact): bool => in_array($fact->kind, self::DAYS, true) || $has($fact));
+    }
+
     /** @return list<string> the kinds of facts that can be [$part] */
     public static function kinds(string $part): array
     {
@@ -157,6 +191,24 @@ final class SaidValue
     }
 
     /**
+     * The days that [$words] can mean, whether that is one day, and whether nothing keeps it open.
+     *
+     * @return array{0: list<string>, 1: bool, 2: bool}
+     */
+    private static function daysOf(string $words, Line $line, string $old, string $today): array
+    {
+        $when = SaidDay::when($words, $line->lang(), $today, null);
+        $isYearSaid = preg_match('/\p{Nd}{4}/u', $words) === 1;
+        $days = [];
+        foreach ($when->days() as [$from, $to]) {
+            $before = $isYearSaid ? [] : array_filter([$old, $today], static fn (string $day): bool => $day !== '' && substr($day, 4) === substr($from, 4) && (int) $from === (int) $day + 1);
+            $days = [...$days, ...($from === $to ? [...$before, $from] : [])];
+        }
+
+        return [array_values(array_unique($days)), $when->kind() === 'day', ! $when->past && ! $when->open && ! $when->expected];
+    }
+
+    /**
      * The days that one of them heard. "5 January", said on that day or about that day of the page, can be this one or the one a
      * year later.
      *
@@ -168,16 +220,10 @@ final class SaidValue
     {
         $isClear = true;
         $read = static function (string $words) use ($line, $old, $today, &$isClear): array {
-            $when = SaidDay::when($words, $line->lang(), $today, null);
-            $isClear = $isClear && $when->kind() === 'day' && ! $when->past && ! $when->open && ! $when->expected;
-            $isYearSaid = preg_match('/\p{Nd}{4}/u', $words) === 1;
-            $days = [];
-            foreach ($when->days() as [$from, $to]) {
-                $before = $isYearSaid ? [] : array_filter([$old, $today], static fn (string $day): bool => $day !== '' && substr($day, 4) === substr($from, 4) && (int) $from === (int) $day + 1);
-                $days = [...$days, ...($from === $to ? [...$before, $from] : [])];
-            }
+            [$days, $isOne, $isPlain] = self::daysOf($words, $line, $old, $today);
+            $isClear = $isClear && $isOne && $isPlain;
 
-            return array_values(array_unique($days));
+            return $days;
         };
         $said = array_filter($places, static fn (Span $place): bool => self::factsAt($line, [$place], [...self::DAYS, 'duration', 'number']) !== []);
         $each = array_map(static fn (Span $place): array => $read($place->text()), array_values($said));

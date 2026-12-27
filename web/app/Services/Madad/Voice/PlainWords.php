@@ -34,6 +34,9 @@ final class PlainWords
     /** @var list<string> from the first to the last word that is not known, as the first one heard it and as the second did */
     public array $odd = [];
 
+    /** @var list<Span> what he only takes back, as each of the two heard it: the 5,000 in "4,500, not 5,000" */
+    public array $old = [];
+
     /** The sentence of the second one, when it has a word that is not known and that the first did not hear; else empty. */
     public string $second = '';
 
@@ -61,6 +64,10 @@ final class PlainWords
         foreach (array_filter([[$sentence, $odd], [$beside, $oddToo]], static fn (array $one): bool => $one[1] !== []) as [$in, $words]) {
             // One word alone ("if", "not") says nothing without its sentence, and neither do words that only the second one heard.
             $this->odd[] = count($words) === 1 || $in === $beside ? $in->text() : (new Span($in->line, $words[0]['from'], $words[count($words) - 1]['to']))->text();
+        }
+        foreach (array_filter([$sentence, $beside]) as $one) {
+            $facts = array_filter($one->line->facts(), static fn (Fact $fact): bool => $one->holds($fact->start, $fact->end) && in_array($fact->kind, ['amount', 'number', 'percent'], true) && $isOld($fact) && self::notAt($one->line, $fact) !== null);
+            $this->old = [...$this->old, ...array_values(array_map(static fn (Fact $fact): Span => new Span($one->line, $fact->start, $fact->end), $facts))];
         }
         $this->isMove = self::moves($sentence) || ($beside !== null && self::moves($beside));
     }

@@ -13,7 +13,6 @@ use App\Services\Madad\Agreed\Refused;
 use App\Services\Madad\Facts\Answers;
 use App\Services\Madad\Facts\Line;
 use App\Services\Madad\Facts\Span;
-use App\Services\Madad\KeyFacts\Doubt;
 use App\Services\Madad\KeyFacts\Fact;
 use App\Services\Madad\KeyFacts\Lists;
 use App\Services\Madad\SaidDay;
@@ -273,7 +272,11 @@ final class SaidChanges
         }
         $choices = $this->choices($wish, $typed);
         // What the second one heard otherwise, he sees before he presses and after it.
-        $this->show([...$this->unheard($wish, $line, $choices !== [] && count($choices) === count($typed)), ...array_map(static fn (PlainWords $words): string => $words->second, $around)]);
+        $page = $line === null ? [] : PageFields::of($line, $this->lang);
+        $whole = static fn (array $one): array => isset($one[self::BACK]) ? $page : $one;
+        $others = $this->others($n, array_merge(...array_map(static fn (PlainWords $words): array => $words->old, $around)));
+        $buttons = array_map($whole, array_column($choices, 'typed'));
+        $this->show([...$this->unheard($wish, $others, $buttons), ...array_map(static fn (PlainWords $words): string => $words->second, $around)]);
         if ($answer === self::STAYS) {
             $this->gone[$n] = true;
 
@@ -284,7 +287,9 @@ final class SaidChanges
             $was = $this->list;
             try {
                 [$this->list, $this->done[$n]] = $this->put($wish, $answer);
-                $this->show([...$odd, ...$this->lost($was, $wish['line'])]);
+                // What he wrote himself he wrote with his words before him, and of two buttons he chose one.
+                $isPressed = in_array($answer, array_column($choices, 'typed'), false);
+                $this->show([...$odd, ...($isPressed ? $this->missing($wish['places'], $others, $buttons) : []), ...$this->lost($was, $wish['line'])]);
 
                 return;
             } catch (NotClear $notClear) {
@@ -351,9 +356,10 @@ final class SaidChanges
      *
      * @param  array<string, SaidValue>  $all  by the part of the line
      * @param  bool  $isTask  a new task: its words are a line without any value
+     * @param  array{0: string, 1: string}|null  $texts  the words of a new line, as each of the two heard them
      * @return list<array<string, string>>
      */
-    private function readings(array $all, bool $isTask = false): array
+    private function readings(array $all, bool $isTask = false, ?array $texts = null): array
     {
         [$first, $second] = [self::whole($all, 0, $isTask), self::whole($all, 1, $isTask)];
         // "Thursday the 12th" is no day when the 12th is a Tuesday. Whoever heard it has no button; his words are shown (unheard).
@@ -366,9 +372,12 @@ final class SaidChanges
             return [];
         }
         $both = [];
-        foreach ([...$first, ...$second] as $one) {
-            if (($one !== [] || $isTask) && ! in_array($one, $both, true)) {
-                $both[] = $one;
+        foreach ([$first, $second] as $ear => $whole) {
+            foreach ($whole as $one) {
+                $one = $one === [] && ! $isTask ? [] : [...($texts === null ? [] : ['text' => $texts[$ear]]), ...$one];
+                if ($one !== [] && ! in_array($one, $both, true)) {
+                    $both[] = $one;
+                }
             }
         }
 
@@ -508,7 +517,8 @@ final class SaidChanges
         if ($label === null || ($isPrice && $readings === [])) {
             return ['value', [], [...$fields, 'text' => $label?->text() ?? $here->text(), ...($wish['group'] === 'tasks' ? ['who' => ''] : [])]];
         }
-        $all = array_map(static fn (array $one): array => [...$typed, ...(isset($one['money']) ? ['unit' => (string) $unit] : []), ...$one], $this->readings($all, ! $isPrice));
+        $texts = $this->texts($label);
+        $all = array_map(static fn (array $one): array => [...$typed, ...(isset($one['money']) ? ['unit' => (string) $unit] : []), ...$one], $this->readings($all, ! $isPrice, [$texts[0], $this->ears->isSame($label) ? $texts[0] : $texts[1] ?? $texts[0]]));
         if ($wish['group'] === 'tasks') {
             $who = $this->isNamed($wish['who'], $here) ? $wish['who'] : null;
             if ($who === null) {
@@ -518,9 +528,6 @@ final class SaidChanges
             }
             $all = array_map(static fn (array $one): array => [...$one, 'who' => $who], $all);
             $fields['who'] = $who;
-        }
-        if (! $this->ears->isSame($label) && count($all) === 1 && $this->ears->doubtsAt($here) === []) {
-            return ['words', array_map(static fn (string $text): array => [...$all[0], 'text' => $text], $this->texts($label)), $fields];
         }
 
         return [$isPrice ? 'value' : 'words', $all, $fields];
@@ -734,20 +741,72 @@ final class SaidChanges
     }
 
     /**
-     * What the second one heard otherwise in the sentences of [$wish] and no button has.
+     * What he does not see on a button: each sentence of the second one that says another number, day or "not" than the first, when
+     * no single button has all of it; and the first one's own further sentences.
      *
      * @param  Wish  $wish
-     * @param  array<string, mixed>|null  $line
-     * @param  bool  $isOn  all that the two heard is on a button
+     * @param  list<Span>  $others
+     * @param  list<array<string, string>>  $buttons
      * @return list<string>
      */
-    private function unheard(array $wish, ?array $line, bool $isOn): array
+    private function unheard(array $wish, array $others, array $buttons): array
     {
-        $kinds = $isOn ? $this->kindsOf($wish, $line) : [];
-        $doubts = array_merge(...array_map(fn (Span $place): array => $this->ears->doubtsAt($place->sentence(PHP_INT_MAX)), $wish['places']));
-        $facts = array_filter(array_map(static fn (Doubt $doubt): ?Fact => $doubt->first === null ? null : $doubt->second, $doubts), static fn (?Fact $fact): bool => $fact !== null && ! in_array($fact->kind, $kinds, true));
+        $sentences = array_map(static fn (Span $place): Span => $place->sentence(PHP_INT_MAX), $wish['places']);
+        $pieces = $all = [];
+        foreach ($sentences as $sentence) {
+            foreach ($this->ears->doubtsAt($sentence) as $doubt) {
+                if ($doubt->first !== null && $doubt->second !== null) {
+                    $all[] = $doubt->second;
+                    $pieces[] = $this->ears->sentenceOfSecond($doubt->second);
+                }
+            }
+        }
+        $isOn = fn (array $button): bool => array_all($pieces, fn (Span $piece): bool => SaidValue::isIn($piece, $button, $others, $this->today))
+            && array_all($all, static fn (Fact $fact): bool => in_array($fact->kind, ['amount', 'number', 'percent', 'time', ...SaidValue::kinds('date')], true));
+        $isTold = array_any($buttons, $isOn);
+        $own = match ($wish['do']) {
+            'add' => $wish['about'] ?? $wish['places'][0],
+            default => null,
+        };
+        if ($own !== null && ! $this->ears->isSame($own) && ! in_array($this->texts($own)[1] ?? '', array_column($buttons, 'text'), true)) {
+            $isTold = false;
+            $pieces = [...$pieces, ...array_filter([$this->ears->sentenceBeside($own->sentence(PHP_INT_MAX))])];
+        }
+        $here = $sentences[0];
+        $more = array_filter(array_slice($wish['places'], 1), static fn (Span $place): bool => ! $here->holds($place->from, $place->to));
 
-        return array_values(array_map($this->ears->sentenceOfSecond(...), $facts));
+        return [...($isTold ? [] : array_map(static fn (Span $piece): string => $piece->text(), $pieces)),
+            ...$this->missing(array_values($more), $others, $buttons)];
+    }
+
+    /**
+     * The sentences of the first one, around [$places], with a number, a day or an hour that none of [$buttons] has.
+     *
+     * @param  list<Span>  $places
+     * @param  list<Span>  $others
+     * @param  list<array<string, string>>  $buttons
+     * @return list<string>
+     */
+    private function missing(array $places, array $others, array $buttons): array
+    {
+        $sentences = array_map(static fn (Span $place): Span => $place->sentence(PHP_INT_MAX), $places);
+
+        return array_values(array_map(static fn (Span $sentence): string => $sentence->text(), array_filter($sentences, fn (Span $sentence): bool => ! array_any($buttons, fn (array $button): bool => SaidValue::isIn($sentence, $button, $others, $this->today)))));
+    }
+
+    /**
+     * The words of all wishes but [$n], as each of the two heard them, and what he only takes back.
+     *
+     * @param  list<Span>  $old
+     * @return list<Span>
+     */
+    private function others(int $n, array $old): array
+    {
+        $others = array_diff_key($this->wishes, [$n => true]);
+
+        $places = [...array_merge([], ...array_column($others, 'places')), ...array_values(array_filter(array_column($others, 'about')))];
+
+        return [...$places, ...$this->ears->besideAll($places), ...$old];
     }
 
     /** @param  array<string>  $pieces  words of his that stand beside a value and are in no change */
@@ -795,11 +854,15 @@ final class SaidChanges
         $isAnswered = fn (array $wish, int $n): bool => ! isset($this->gone[$n]) || isset($this->answers[$wish['id']]);
         $asks = array_merge([], ...array_column(array_filter($wishes, $isAnswered, ARRAY_FILTER_USE_BOTH), 'places'));
         foreach ($this->ears->doubts as $doubt) {
-            $fact = $doubt->second;
+            [$mine, $fact] = [$doubt->first, $doubt->second];
             // Another number, day or "not" of the second one stands on a button or beside its question (unheard). Here is what is left.
-            $isAsked = $doubt->first !== null && array_any($asks, fn (Span $place): bool => $place->sentence(PHP_INT_MAX)->touches(...$this->ears->placeOf($doubt)));
-            if ($fact !== null && ! $isAsked && ! $fact->weak && ! $fact->soft && ($this->asks !== [] || $this->done !== [] || ! in_array($fact->kind, ['not', 'per'], true))) {
-                $this->left[] = $this->ears->sentenceOfSecond($fact);
+            if ($mine !== null && array_any($asks, fn (Span $place): bool => $place->sentence(PHP_INT_MAX)->touches(...$this->ears->placeOf($doubt)))) {
+                continue;
+            }
+            if ($fact === null) {
+                $this->show([(string) $this->ears->sentenceBeside((new Span($this->ears->line, $mine->start ?? 0, $mine->end ?? 0))->sentence(PHP_INT_MAX))?->text()]);
+            } elseif ($mine !== null || (! $fact->weak && ! $fact->soft && ($this->asks !== [] || $this->done !== [] || ! in_array($fact->kind, ['not', 'per'], true)))) {
+                $this->left[] = $this->ears->sentenceOfSecond($fact)->text();
             }
         }
         $this->question = $isOnlyAsked ? implode(' ', $questions) : '';
