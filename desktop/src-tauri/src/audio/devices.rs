@@ -28,7 +28,8 @@ pub const STALL_AFTER: Duration = Duration::from_secs(4);
 /// A new stream's first packet may take longer: macOS's own permission prompt can hold it back, and a device can be slow
 /// to wake.
 pub const FIRST_PACKET_WITHIN: Duration = Duration::from_secs(10);
-/// The same for a stream that opened anew after a stop of the system's sound: there was no prompt, and its device was awake.
+/// The same for the first stream that opens anew after a stop of the system's sound: there was no prompt, and its device was
+/// awake. One that it is too short for gets [`FIRST_PACKET_WITHIN`] the next time.
 pub const FIRST_PACKET_AFTER_A_STOP: Duration = Duration::from_secs(2);
 /// So many openings after such a stop go the quick way; the next one is like any other.
 const QUICK_OPENINGS: u8 = 2;
@@ -391,7 +392,9 @@ impl<S> Supervisor<S> {
         }
         let Some(broken) = self.mending.look(counted, beside, now) else { return Vec::new() };
         self.mending.opens_anew(broken, counted);
-        self.quick = QUICK_OPENINGS;
+        // A headset whose rate moved with the stop is like a device that has just changed.
+        let moved = self.stream.as_ref().is_some_and(|stream| host.rate_moved(stream));
+        self.quick = if moved { 0 } else { QUICK_OPENINGS };
         self.restart(host, now);
         self.tick(host, now)
     }
@@ -408,7 +411,7 @@ impl<S> Supervisor<S> {
         if host.rate_moved(stream) {
             return Some(Change::Rate);
         }
-        let limit = if self.opened_quickly { FIRST_PACKET_AFTER_A_STOP } else { packet_limit(self.last_packets != 0) };
+        let limit = if self.opened_quickly && self.quick > 0 { FIRST_PACKET_AFTER_A_STOP } else { packet_limit(self.last_packets != 0) };
         (now.saturating_duration_since(self.last_packet_at) >= limit).then_some(Change::Stalled)
     }
 
@@ -470,9 +473,9 @@ impl<S> Supervisor<S> {
             return notices;
         }
         let (mic_was, output_was) = (self.route.mic.clone(), self.route.output.clone());
-        // A device that has just changed gets all the time it needs.
+        // A device that has just changed gets all the time it needs, also when it has to open once more.
         let quickly = self.quick > 0 && want == self.route;
-        self.quick = self.quick.saturating_sub(1);
+        self.quick = if quickly { self.quick - 1 } else { 0 };
         match if quickly { host.open_quickly(&want) } else { host.open(&want) } {
             Ok(stream) => {
                 self.stream = Some(stream);
@@ -1203,6 +1206,57 @@ mod tests {
         host.fail_open = false;
         looks(&mut s, &mut host, t0, 100..140, Tap::Whole);
         assert_eq!(host.quick, [false]);
+    }
+
+    #[test]
+    fn a_device_that_needs_long_for_its_first_packet_is_opened_two_times_after_a_stop_and_not_three_times() {
+        // The first one gets up to three seconds: the devices are looked at once a second.
+        for (needs, times) in [(15, 1), (35, 2), (90, 2)] {
+            let (t0, mut host, mut s) = a_call();
+            stop(&mut host);
+            let (mut opened, mut at, mut missing) = (0, 0, 0);
+            for tenth in 0..400 {
+                host.mute = opened > 0 && tenth < at + needs;
+                missing += u64::from(host.mute);
+                assert_eq!(looks(&mut s, &mut host, t0, tenth..tenth + 1, if opened == 0 { Tap::Zeros } else { Tap::Whole }), [], "{needs}");
+                if host.opened.len() != opened {
+                    (opened, at) = (host.opened.len(), tenth + 1);
+                }
+            }
+            assert_eq!(host.quick, vec![true; times], "{needs} tenths");
+            assert!(missing <= 30 + needs, "{needs}: the microphone was away for {missing}");
+        }
+    }
+
+    #[test]
+    fn a_headset_whose_rate_moves_with_the_stop_has_all_the_time_it_needs() {
+        let (t0, mut host, mut s) = a_call();
+        looks(&mut s, &mut host, t0, 0..11, Tap::Whole);
+        stop(&mut host);
+        // The devices' own look at the full second has just gone by when it moves.
+        looks(&mut s, &mut host, t0, 11..20, Tap::Zeros);
+        assert_eq!(host.closed, 0);
+        host.rate_moved = true;
+        looks(&mut s, &mut host, t0, 20..29, Tap::Zeros);
+        assert_eq!(host.quick, [false], "opened before the next full second, and in the usual way");
+    }
+
+    #[test]
+    fn no_quick_opening_is_left_over_for_a_device_that_has_just_changed() {
+        let (t0, mut host, mut s) = a_call();
+        looks(&mut s, &mut host, t0, 0..14, Tap::Whole);
+        stop(&mut host);
+        looks(&mut s, &mut host, t0, 14..22, Tap::Zeros);
+        host.want.mic = Some("airpods".into());
+        let opened = (22..28).find(|&tenth| {
+            looks(&mut s, &mut host, t0, tenth..tenth + 1, Tap::Zeros);
+            !host.opened.is_empty()
+        });
+        assert_eq!(host.quick, [false]);
+        // It needs eleven seconds, and gets the same time again.
+        host.mute = true;
+        looks(&mut s, &mut host, t0, opened.unwrap() + 1..180, Tap::Zeros);
+        assert_eq!(host.quick, [false, false]);
     }
 
     #[test]
