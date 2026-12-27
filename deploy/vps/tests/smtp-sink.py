@@ -39,7 +39,8 @@ class Mail(socketserver.StreamRequestHandler):
                 if not given:
                     self.say("334 ")
                     given = self.rfile.readline().decode().strip()
-                known = base64.b64decode(given).decode() == f"\0{USER}\0{PASSWORD}"
+                # What stands before the first zero is optional: curl leaves it out, others write the name there too.
+                known = base64.b64decode(given).decode().split("\0")[1:] == [USER, PASSWORD]
                 self.say("235 ok" if known else "535 wrong name or password")
             elif word in ("MAIL", "RCPT"):
                 envelope.append(line)
@@ -51,6 +52,7 @@ class Mail(socketserver.StreamRequestHandler):
                     text += part
                 number = len(list(FOLDER.glob("mail-*"))) + 1
                 (FOLDER / f"mail-{number}").write_bytes("\n".join(envelope).encode() + b"\n--\n" + text)
+                envelope = []  # the next mail on this connection has a receiver of its own
                 self.say("250 ok")
             elif word == "QUIT":
                 return self.say("221 bye")
