@@ -81,12 +81,15 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     }
     let there = Together::new(&one, &two);
     let back = there.turned();
-    let (first, second) = (nor_alone(&one, &ones, &there), nor_alone(&two, &twos, &back));
-    ones.extend(first);
-    twos.extend(second);
-    let is_not = |text: &Text, pieces: &[Piece], k: usize| pieces.iter().filter(|piece| piece.kind == "not").any(|piece| (text.words_at(piece.at).0..text.words_at(piece.at).1).contains(&k));
+    let is_not = |text: &Text, pieces: &[Piece], k: usize| {
+        let mut nots = pieces.iter().filter(|piece| piece.kind == "not").map(|piece| text.words_at(piece.at));
+        text.words[k].word == NOR || nots.any(|(from, to)| from <= k && k < to)
+    };
     let surely = ears::surely_same(&one, &two, [&|k| is_not(&one, &ones, k), &|k| is_not(&two, &twos, k)]);
-    let pair = Pair { back, there, surely, one, two, ones, twos };
+    let mut pair = Pair { back, there, surely, one, two, ones, twos };
+    let (first, second) = (pair.nor_alone(false), pair.nor_alone(true));
+    pair.ones.extend(first);
+    pair.twos.extend(second);
     if heard.first_lost {
         let new = if late { None } else { only_second(job, ear2, &pair, heard.written) };
         return new.unwrap_or_else(|| one_ear(job, &line, names, Answer::Other(ear2.ms)));
@@ -94,13 +97,8 @@ pub(super) fn with_ear2(job: &SecondEar, ear2: &Ear2Words, names: &NameList, lat
     both_ears(job, ear2, &pair, heard, names)
 }
 
-/// ولا is "or" and "and not", and the shared rules know it as a "not" only behind a comma. Where the other ear has it not, nobody knows
-/// whether something was denied.
-fn nor_alone(text: &Text, pieces: &[Piece], there: &Together) -> Vec<Piece> {
-    let alone = text.words.iter().enumerate().filter(|(k, word)| word.word == "ولا" && there.same_word(*k).is_none());
-    let places = alone.map(|(_, word)| (word.start, word.end)).filter(|at| !pieces.iter().any(|piece| overlap(piece.at, *at)));
-    places.map(|at| Piece { covers: vec![at], ..Piece::new("not", Some(json!("not")), at) }).collect()
-}
+/// "Or" and "and not": the shared rules know it as a "not" only behind a comma.
+const NOR: &str = "ولا";
 
 /// Something the shared rules doubt and that is no fact by itself: "a thousand" and "a hundred", INV-4721 and INV-4271. Or that
 /// is another value for them: the 150 of "this one fifty".
@@ -486,11 +484,30 @@ impl Pair<'_> {
         (words, None)
     }
 
+    /// Each [`NOR`] that the other ear has not at the same place: nobody knows whether something was denied there.
+    fn nor_alone(&self, second: bool) -> Vec<Piece> {
+        let (own, other, pieces) = if second { (&self.two, &self.one, &self.twos) } else { (&self.one, &self.two, &self.ones) };
+        let nors = |text: &Text| -> Vec<usize> { (0..text.words.len()).filter(|k| text.words[*k].word == NOR).collect() };
+        let theirs = nors(other);
+        let word = |k: usize| (k, k + 1);
+        let is_alone = |k: &usize| !theirs.iter().any(|n| if second { self.is_one_place(word(*n), word(*k)) } else { self.is_one_place(word(*k), word(*n)) });
+        let places = nors(own).into_iter().filter(is_alone).map(|k| (own.words[k].start, own.words[k].end));
+        let new = places.filter(|at| !pieces.iter().any(|piece| overlap(piece.at, *at)));
+        new.map(|at| Piece { covers: vec![at], ..Piece::new("not", Some(json!("not")), at) }).collect()
+    }
+
     /// Whether these two "not" are one that both ears heard: "We do not agree, but we pay" and "We do agree, but we do not pay" have one each.
     /// It stands between the same two words in both, and beside one of them. On the other side one word may be another one ("not five" and
     /// "not 5") when the other ear has it nowhere else, or the same letters in two words, or the "not" of one ear holds it ("do not", "don't").
     fn at_one_place(&self, i: usize, j: usize) -> bool {
         let (here, there) = (self.one.words_at(self.ones[i].at), self.two.words_at(self.twos[j].at));
+        // The shared rules know nothing of a word that may hold a "not", or of one in another language than its line.
+        let is_known = self.ones[i].core.is_some() && self.twos[j].core.is_some();
+        let words = |text: &Text, (from, to): (usize, usize)| text.words[from..to].iter().map(|token| token.word.clone()).collect::<Vec<_>>();
+        self.is_one_place(here, there) && (is_known || words(&self.one, here) == words(&self.two, there))
+    }
+
+    fn is_one_place(&self, here: (usize, usize), there: (usize, usize)) -> bool {
         let of = |text: &Text, (from, to): (usize, usize)| text.words[from..to].iter().map(|token| token.word.clone()).collect::<Vec<_>>();
         let (first, second) = (of(&self.one, here), of(&self.two, there));
         let is_other = |word: &&str, text: &Text| !first.iter().chain(&second).any(|own| own == word) && text.words.iter().any(|token| token.word == **word);
@@ -502,9 +519,7 @@ impl Pair<'_> {
             let is_free = || !one.iter().any(|word| is_other(word, &self.two)) && !two.iter().any(|word| is_other(word, &self.one));
             a == b && (one == two || (is_free() && (letters(one, after) == letters(two, after) || (is_one_word && (first == second || holds())))))
         });
-        // The shared rules know nothing of a word that may hold a "not", or of one in another language than its line.
-        let is_known = self.ones[i].core.is_some() && self.twos[j].core.is_some();
-        fits && sides.iter().any(|((one, _), (two, _))| one.is_empty() && two.is_empty()) && (is_known || first == second)
+        fits && sides.iter().any(|((one, _), (two, _))| one.is_empty() && two.is_empty())
     }
 
     /// Two ears wrote a "not" in two ways, and `own` is the word that one of them has beside it. The other ear has that word in its "not", at

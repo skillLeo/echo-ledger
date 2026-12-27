@@ -1080,6 +1080,7 @@ fn a_not_that_only_one_ear_has_is_always_a_doubt() {
         ("ur", "کھانا شامل نہیں ہے، ہوٹل شامل ہے۔", "کھانا شامل ہے، ہوٹل شامل نہیں ہے۔"),
         // ولا is "and not" and "or", and only who hears it knows which.
         ("ar", "نوافق على السعر ولا ندفع مقدم.", "نوافق على السعر وندفع مقدم."),
+        ("ar", "نوافق وندفع ولا نرسل.", "نوافق ولا ندفع ونرسل."),
         ("en", "We do not agree.", "We agree, do not pay."),
         ("en", "We don't agree but we pay.", "We agree but we do not pay."),
         ("ur", "شامل نہیں ہے۔ طے ہے۔", "شامل ہے۔ طے نہیں ہے۔"),
