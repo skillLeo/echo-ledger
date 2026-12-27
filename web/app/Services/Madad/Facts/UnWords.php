@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Madad\Facts;
 
+use App\Services\Madad\KeyFacts\Book;
+use App\Services\Madad\KeyFacts\Text;
+
 /**
  * "غير مجاني", "non-free", "far from included", "مفت تھوڑی ہے": words that say the contrary of what stands beside them and are no
  * "not" for the readers of numbers. Arabic says "other than" with the same word: "كل شي غير التوصيل مجاني". And a "not" that a pause
@@ -101,11 +104,24 @@ final class UnWords
                 continue;
             }
 
-            return array_any(Nearby::nots(new Span($line, $from, $to)), static fn (array $not): bool => Nearby::isOnly(['links', 'filler', 'any'], $text($not[1], $to), $lang)
+            return array_any(Nearby::nots(new Span($line, $from, $to)), static fn (array $not): bool => ! self::isUrdu($line, $not) && Nearby::isOnly(['links', 'filler', 'any'], $text($not[1], $to), $lang)
                 && ! self::isAnswer($not, new Span($line, $from, $to)));
         }
 
         return false;
+    }
+
+    /**
+     * "نہیں", "nahi": Urdu ends a sentence with its "not", in both writings, so nothing is cut off behind it.
+     *
+     * @param  array{0: int, 1: int}  $not
+     */
+    public static function isUrdu(Line $line, array $not): bool
+    {
+        $lang = $line->lang();
+        $word = Text::fold(mb_substr($line->text, $not[0], $not[1] - $not[0], 'UTF-8'), $lang);
+
+        return in_array($lang, ['ur', 'ur-Latn'], true) && ! Book::for('en')->has('not', $word) && ! Book::for('ar')->has('not', $word);
     }
 
     /**

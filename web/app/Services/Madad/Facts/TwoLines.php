@@ -31,7 +31,8 @@ final class TwoLines
     public static function isRest(Line $next, array $again = []): bool
     {
         [$lang, $end] = [$next->lang(), mb_strlen($next->text, 'UTF-8')];
-        if (Nearby::words($next, 0, $end) > self::LONGEST) {
+        // "You don't pay for it" says again that it is free.
+        if (Nearby::words($next, 0, $end) > self::LONGEST || Words::has('pays', $next->text, $lang)) {
             return false;
         }
         $ends = [...self::nots($next, 0, $end), ...Words::spans('un_behind', $next->text, $lang)];
@@ -72,13 +73,15 @@ final class TwoLines
      */
     private static function alone(Line $line, array $named, array $marks, array $but): array
     {
+        // "You don't pay for the delivery" leaves nothing out.
+        $pays = Words::spans('pays', $line->text, $line->lang());
         $found = [];
         $begins = null;
         foreach (Sentences::parts($line->text) as [$from, $to]) {
             $isIn = static fn (array $place): bool => $place[0] >= $from && $place[1] <= $to;
             [$names, $nots, $buts] = array_map(static fn (array $places): array => array_values(array_filter($places, $isIn)), [$named, $marks, $but]);
             $places = array_map(static fn (array $place): array => [$place[0] - $from, $place[1] - $from], [...$names, ...$nots, ...$buts]);
-            if (Nearby::words($line, $from, $to) > self::LONGEST || ! Nearby::isOnly(self::BESIDE, mb_substr($line->text, $from, $to - $from, 'UTF-8'), $line->lang(), $places)) {
+            if (Nearby::words($line, $from, $to) > self::LONGEST || array_any($pays, $isIn) || ! Nearby::isOnly(self::BESIDE, mb_substr($line->text, $from, $to - $from, 'UTF-8'), $line->lang(), $places)) {
                 $begins = null;
 
                 continue;
@@ -159,7 +162,7 @@ final class TwoLines
         $isLast = static fn (array $one): bool => $isIn($one) && Nearby::isOnly(['links', 'filler', 'before_thing'], $behind($one), $lang);
         $others = array_merge(...array_map(static fn (string $list): array => Words::spans($list, $before->text, $lang), self::LEAVES));
         $nots = self::nots($before, $from, $to);
-        $not = $lang === 'ur' ? null : array_find($nots, $isLast);
+        $not = array_find($nots, static fn (array $one): bool => $isLast($one) && ! UnWords::isUrdu($before, $one));
         // "I don't think the" – "delivery is free", "ما أقول" – "التوصيل مجاني". The "is" of "it is not" ends a sentence.
         $isOne = array_any($others, $isLast) || (self::isOpen($before) && ! Words::has('is_words', self::lastWord($before), $lang) && array_any([...$nots, ...$others], $isIn));
         if (! $isOne && ($not === null || (trim($behind($not)) === '' && UnWords::isAnswer($not, new Span($before, $from, $to))))) {
