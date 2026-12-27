@@ -102,79 +102,63 @@ it('takes the words as they are where there never was a value', function () {
         ->and(Correction::read('لندن', ['kind' => 'place', 'value' => null, 'happened_at' => null], 'Asia/Riyadh')['language'])->toBe('ar');
 });
 
-it('knows when the words that are typed for a promise name somebody else than the one it is from', function (string $text, bool $mine, bool $theirs) {
-    expect(Correction::saysAnother($text, 'me', ['Yusuf Haddad', 'يوسف']))->toBe($mine)
-        ->and(Correction::saysAnother($text, 'them', ['Yusuf Haddad', 'يوسف']))->toBe($theirs)
-        ->and(Correction::saysAnother($text, null))->toBeFalse();
+/*
+| Whose promise is it, after our user typed new words for it? Only what is sure keeps its "you promised": no sentence that names the
+| other side does, whoever does what in it, unless it begins with "I will". Silence is allowed, a wrong "you promised" is not.
+| The Arabic and Urdu sentences are not yet checked by native speakers.
+*/
+const PROMISE_NAMES = ['Yusuf Haddad', 'يوسف', 'Sara the plumber', 'The Tile House'];
+
+it('never says that we promised what the other side does', function (string $text) {
+    expect(Correction::saysAnother($text, 'me', PROMISE_NAMES))->toBeTrue()
+        ->and(Correction::saysAnother($text, null, PROMISE_NAMES))->toBeFalse();
 })->with([
-    // [typed, not my promise any more, not theirs any more]
-    ['3 January', false, false],
-    ['Send the drawings on 3 January', false, false],
-    ['The client sends the drawings on 3 January', true, false],
-    ['They will send it on 3 January', true, false],
-    ['On 3 January Yusuf sends the drawings', true, false],
-    ['I will send the drawings on 3 January', false, true],
-    ["We'll send it on 3 January", false, true],
-    ['I will send it to the client on 3 January', false, true],
-    ['Send it to the client on 3 January', false, false],
-    ['Send it on 3 January, when they have paid', false, false],
-    ['Send it to Yusuf on 3 January', false, false],
-    ['العميل يرسل الرسومات في 3 يناير', true, false],
-    ['يوسف يرسل الرسومات في 3 يناير', true, false],
-    ['سأرسل الرسومات في 3 يناير', false, true],
-    ['إرسال الرسومات إلى العميل في 3 يناير', false, false],
-    ['کلائنٹ 3 جنوری کو نقشے بھیجے گا', true, false],
-    ['وہ 3 جنوری کو نقشے بھیجیں گے', true, false],
-    ['میں 3 جنوری کو نقشے بھیجوں گا', false, true],
-    ['ہم 3 جنوری کو نقشے بھیجیں گے', false, true],
-    ['3 جنوری میں کلائنٹ کو نقشے بھیجنا', false, false],
-    // Somebody who is only called, met or sent something does not do it.
-    ['Call the client on 3 January', false, false],
-    ['Send the client the drawings on 3 January', false, false],
-    ['Meet Yusuf on 3 January', false, false],
-    ['Client meeting on 3 January', false, false],
-    ['The client drawings on 3 January', false, false],
-    ["The client's drawings on 3 January", false, false],
-    ['The main contract on 3 January', false, false],
-    ['Main contract on 3 January', false, false],
-    ['بعد سنتين', false, false],
-    ['سنتين من الآن', false, false],
-    ['3 يناير الساعة 5', false, false],
-    ['تسليم العميل الرسومات في 3 يناير', false, false],
-    ['الاتصال بالعميل في 3 يناير', false, false],
-    ['کلائنٹ کو 3 جنوری کو نقشے بھیجنے ہیں', false, false],
-    ['کلائنٹ میٹنگ 3 جنوری', false, false],
-    // Who does it is in the main part of the sentence, whoever else is in it.
-    ['The client pays after we finish on 3 January', true, false],
-    ['The client sends the main drawings on 3 January', true, false],
-    ['After we finish, the client pays on 3 January', true, false],
-    ['When we finish the client pays on 3 January', true, false],
-    ['When the client pays I send the drawings on 3 January', false, true],
-    ['When the client pays, send the drawings on 3 January', false, false],
-    ['No, the client sends them on 3 January', true, false],
-    ['Tomorrow the client will send the drawings', true, false],
-    ['The drawings will be sent by the client on 3 January', true, false],
-    ['Yusuf Haddad will send it on 3 January', true, false],
-    ['I will send what the client wants on 3 January', false, true],
-    ['في 3 يناير يرسل العميل الرسومات', true, false],
-    ['سيرسل يوسف الرسومات في 3 يناير', true, false],
-    ['سنرسل الرسومات للعميل في 3 يناير', false, true],
-    ['العميل يدفع بعد ما ننتهي في 3 يناير', true, false],
-    ['3 جنوری کو کلائنٹ نقشے بھیجے گا', true, false],
-    ['کلائنٹ 3 جنوری کو ادائیگی کرے گا جب میں ختم کروں گا', true, false],
-    ['وہ نقشے میں 3 جنوری کو بھیجوں گا', false, true],
-    ['client 3 January ko drawings bhejega', true, false],
-    ['main 3 January ko drawings bhejunga', false, true],
+    'The client sends the drawings on 3 January', 'They will send it on 3 January', 'On 3 January Yusuf sends the drawings', 'Yusuf Haddad will send it on 3 January',
+    'The client pays after we finish on 3 January', 'The client sends the main drawings on 3 January', 'After we finish, the client pays on 3 January', 'When we finish the client pays on 3 January',
+    'No, the client sends them on 3 January', 'Tomorrow the client will send the drawings', 'The drawings will be sent by the client on 3 January', 'The drawings will be sent by them on 3 January',
+    "The client's team sends the drawings on 3 January", 'Mr Haddad will send the drawings on 3 January', 'The client promised the drawings for 3 January', 'The client himself sends the drawings on 3 January',
+    'Their team sends the drawings on 3 January', 'You send the drawings on 3 January', 'SARA sends the drawings on 3 January', 'The Tile House sends the tiles on 3 January', 'Yusuf and I will send it on 3 January',
+    'I think the client sends the drawings on 3 January', 'I was told the client sends the drawings on 3 January',
+    'العميل يرسل الرسومات في 3 يناير', 'يوسف يرسل الرسومات في 3 يناير', 'في 3 يناير يرسل العميل الرسومات', 'سيرسل يوسف الرسومات في 3 يناير', 'العميل يدفع بعد ما ننتهي في 3 يناير',
+    'العميل سوف يرسل الرسومات في 3 يناير', 'سوف يرسل العميل الرسومات في 3 يناير', 'العميل لن يرسل الرسومات في 3 يناير', 'العميل هو من يرسل الرسومات', 'سيرسل الرسومات في 3 يناير', 'يرسلون الرسومات في 3 يناير',
+    'کلائنٹ 3 جنوری کو نقشے بھیجے گا', 'وہ 3 جنوری کو نقشے بھیجیں گے', '3 جنوری کو کلائنٹ نقشے بھیجے گا', 'نقشے کلائنٹ 3 جنوری کو بھیجے گا', '3 جنوری کو نقشے بھیجے گا', 'خالد 3 جنوری کو نقشے بھیجیں گے',
+    'کلائنٹ 3 جنوری کو ادائیگی کرے گا جب میں ختم کروں گا', 'میں چاہتا ہوں کہ کلائنٹ نقشے بھیجے گا', 'client 3 January ko drawings bhejega', '3 January ko drawings bhej denge',
 ]);
 
-it('takes no word of a name for the person: "the" in "Sara the plumber", or a name that is a verb too', function (string $text, bool $isAnother) {
-    expect(Correction::saysAnother($text, 'me', ['Sara the plumber', 'The Tile House', 'Mark Stone', 'Bill']))->toBe($isAnother);
+it('keeps our promise when the new words name nobody of the other side, or begin with I or we', function (string $text) {
+    expect(Correction::saysAnother($text, 'me', PROMISE_NAMES))->toBeFalse();
 })->with([
-    ['Send the drawings on 3 January', false],
-    ['The drawings on 3 January', false],
-    ['Mark the drawings as final on 3 January', false],
-    ['Bill the client on 3 January', false],
-    ['Sara sends the drawings on 3 January', true],
-    ['The Tile House sends the tiles on 3 January', true],
-    ['Mark will send the drawings on 3 January', true],
+    '3 January', 'Send the drawings on 3 January', 'The drawings on 3 January', 'The main contract on 3 January', 'Main contract on 3 January', 'The drawings will be ready on 3 January',
+    'I will send the drawings on 3 January', "We'll send it on 3 January", 'I’ll send it to the client on 3 January', 'I will send what the client wants on 3 January', 'We are going to send it to Yusuf on 3 January',
+    'بعد سنتين', '3 يناير الساعة 5', 'إرسال الرسومات في 3 يناير', 'سأرسل الرسومات في 3 يناير', 'سأرسل الرسومات للعميل في 3 يناير', 'أنا سأرسل الرسومات للعميل في 3 يناير',
+    '3 جنوری', '3 جنوری کو نقشے بھیجنا', 'میں 3 جنوری کو نقشے بھیجوں گا', 'میں 3 جنوری کو کلائنٹ کو نقشے بھیجوں گا', 'ہم 3 جنوری کو نقشے بھیجیں گے',
+]);
+
+it('says nobody rather than guess when the other side is only met, called or sent something', function (string $text) {
+    expect(Correction::saysAnother($text, 'me', PROMISE_NAMES))->toBeTrue();
+})->with(['Call the client on 3 January', 'Send the client the drawings on 3 January', 'Meet Yusuf on 3 January', 'The client gets the drawings on 3 January', 'The client needs the drawings on 3 January',
+    'الاتصال بالعميل في 3 يناير', 'إرسال الرسومات ليوسف في 3 يناير', 'کلائنٹ کو 3 جنوری کو نقشے بھیجنا']);
+
+it('never says that they promised what we do, and keeps theirs when the new words do not speak of us', function (string $text, bool $isAnother) {
+    expect(Correction::saysAnother($text, 'them', PROMISE_NAMES))->toBe($isAnother);
+})->with([
+    ['I will send the drawings on 3 January', true],
+    ["We'll send it on 3 January", true],
+    ['When the client pays I send the drawings on 3 January', true],
+    ['We get the drawings on 3 January', true],
+    ['The drawings will be sent by us on 3 January', true],
+    ['Our team sends the drawings on 3 January', true],
+    ['سأرسل الرسومات في 3 يناير', true],
+    ['سنرسل الرسومات للعميل في 3 يناير', true],
+    ['نحن نرسل الرسومات في 3 يناير', true],
+    ['وہ نقشے میں 3 جنوری کو بھیجوں گا', true],
+    ['ہم 3 جنوری کو نقشے بھیجیں گے', true],
+    ['main 3 January ko drawings bhejunga', true],
+    ['3 January', false],
+    ['The client sends the drawings on 3 January', false],
+    ['The main contract on 3 January', false],
+    ['بعد سنتين', false],
+    ['العميل يرسل الرسومات في 3 يناير', false],
+    ['3 جنوری میں نقشے بھیجنا', false],
+    ['کلائنٹ 3 جنوری کو نقشے بھیجے گا', false],
 ]);

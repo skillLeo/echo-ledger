@@ -260,6 +260,23 @@ it('uses a corrected fact with its proof in the next call, and never the old one
     expect($after['promise'])->toBe([])->and(array_intersect_key($after['topic'], ['deal' => 1, 'last' => 1, 'apart' => 1]))->toBe([])->and($before['listens'])->toBe($next['listens']);
 })->with(fn (): array => array_diff_key(thirtyCases('facts'), thirtySheet()['not_as_written']));
 
+it('F10 in other words: says nobody promised it when the new words name the project itself, and the day stays known', function (string $typed, ?string $by): void {
+    [$me, $case] = [$this->me, thirtyCases('facts')['F10'][0]];
+    $me['file']->update(['name' => 'Nadeem Traders']);
+    $old = thirtyFact($me, $case);
+    $new = factAnswer($me, $old->id, ['answer' => 'fix', 'text' => $typed])->assertOk()->json('fact');
+    expect($new['by'] ?? null)->toBe($by);
+    $pack = thirtyNext($me, 'Hello.', 'en')['pack'];
+    // The day is there in both ways: as a promise with its day, or as what was said last.
+    expect(json_encode($pack))->toContain($typed)->and(array_column($pack['promises'] ?? [], 'by'))->toBe($by === null ? [] : [$by])
+        ->and(json_encode(thirtyKnows($pack)))->toMatch('/2027-01-03|"day":3,"month":1,"year":2027/');
+})->with([
+    ['Nadeem sends the drawings on 3 January', null],
+    ['The client gets the drawings on 3 January', null],
+    ['Send the drawings on 3 January', 'me'],
+    ['I will send the client the drawings on 3 January', 'me'],
+]);
+
 it('F08, not as it was written down: a corrected condition is on the pages, and the live call has neither the old nor the new one', function (): void {
     [$me, $case] = [$this->me, thirtyCases('facts')['F08'][0]];
     $old = thirtyFact($me, $case);

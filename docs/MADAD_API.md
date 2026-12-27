@@ -696,9 +696,10 @@ Right, Fix or Not important, from the page after a call, the page before one or 
   call: one clear value of the same kind. A number without its money has the money of the value it corrects ("4,500" for
   5,000 SAR is 4,500 SAR), and `per` and `tax` stay as they were unless the text names others ("4,500 a year"). A price takes
   no share ("10%"). A day without its year is the first one from the call on, in the person's time zone. The old value stays
-  readable, and is replaced. A promise corrected to one that somebody else keeps ("The client sends the drawings" for our own
-  "I will send the drawings") has no `by` from then on: nobody was heard promising it, so nobody is said to have.
-  Who does it is read in the main part of the sentence: "Send it to the client" stays ours.
+  readable, and is replaced. A promise of ours keeps its
+  `by` only when the new words name nobody of the other side, or begin with "I will" or "We will"; one of theirs only when the
+  words do not speak of us. Else it has no `by` from then on ("The client sends the drawings" for our own "I will send the
+  drawings", and also "Call the client"): nobody is said to have promised it, and the day stays known.
 - `{"answer": "not_important"}`: it is in no list and no question any more.
 
 `200` with the fact as it stands now, in the shape of `learned`; after a correction it is the new one:

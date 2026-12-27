@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\Madad;
 
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
+use App\Models\Client;
 use App\Models\ClientContact;
 use App\Models\Device;
 use App\Services\Madad\AfterCall;
@@ -75,7 +76,11 @@ final class FactAnswerController extends Controller
         }
         $read = Correction::read($text, $old, $zone);
         $byAnother = $old['kind'] === 'promise'
-            && Correction::saysAnother($text, $old['said_by'], ClientContact::query()->where('client_id', $door->projectId)->pluck('name')->filter()->values()->all());
+            && Correction::saysAnother($text, $old['said_by'], [
+                // What our user calls the project is often the person.
+                ...Client::query()->whereKey($door->projectId)->pluck('name')->filter()->values()->all(),
+                ...ClientContact::query()->where('client_id', $door->projectId)->pluck('name')->filter()->values()->all(),
+            ]);
 
         return $door->fix($id, $text, $read['value'], $read['language'], $read['value'] === null ? null : $read['reader'], $byAnother);
     }
