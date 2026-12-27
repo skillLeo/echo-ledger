@@ -25,7 +25,7 @@ use madad_core::names::NameList;
 use serde::Serialize;
 
 use crate::facts;
-use crate::input::{Input, Relay};
+use crate::input::{EarsMode, Input, Relay};
 use crate::json;
 use crate::output::{Job, Message, Out};
 use crate::record::{CallState, Checks, Fact, Line, Moment, Pack, PackState, Side, State};
@@ -308,6 +308,7 @@ impl Keeper {
             Input::Looks(said) => self.looks(said),
             Input::Pack(has) => self.has_pack(&has),
             Input::FileNames(said) => self.names_of_the_file(said),
+            Input::Ears(said) => self.settings.hear_all_of_me = said.mode == EarsMode::All,
             Input::Agreed(agreed) => self.agreed(agreed),
             Input::Command(command) => self.command(command),
         }
@@ -335,6 +336,7 @@ impl Keeper {
                 | Input::Looks(_)
                 | Input::Pack(_)
                 | Input::FileNames(_)
+                | Input::Ears(_)
                 | Input::Agreed(_)),
             ) => self.take(now, input),
             _ => {

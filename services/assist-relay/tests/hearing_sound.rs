@@ -862,6 +862,29 @@ async fn a_ticket_that_names_no_right_is_refused_with_one_clear_message() {
     assert!(relay.calls.is_empty());
 }
 
+/// Every line of our user for the second ear: the app hears of it in the first message and with each newer ticket, and the server can take it
+/// back in the middle of a call.
+#[tokio::test(start_paused = true)]
+async fn the_app_hears_whether_all_lines_of_our_user_go_to_the_second_ear() {
+    let relay = relay();
+    let with = |n: u64, rights: &[&str]| CallClaims {
+        rights: Some(rights.iter().map(|name| (*name).to_owned()).collect()),
+        ..number(n, ticket("user-1", "ws-1", "c-2"))
+    };
+    let mut app = relay.open(&with(1, &["ear2", "ear2_me"])).await.unwrap();
+    assert_eq!(app.next().await["rights"], json!(["ear2", "ear2_me"]));
+    for (n, rights) in [(2, vec!["ear2"]), (3, vec!["ear2", "ear2_me"])] {
+        app.say("ticket", json!({"token": signed(&with(n, &rights))})).await;
+        assert_eq!(app.next().await["rights"], json!(rights), "ticket {n}");
+    }
+    relay.calls.take_right("c-2", up_to(3), "ear2_me");
+    let told = app.next().await;
+    assert_eq!((&told["type"], &told["rights"], &told["sound"]), (&json!("ticket"), &json!(["ear2"]), &json!(true)));
+    // It was signed before that.
+    app.say("ticket", json!({"token": signed(&with(3, &["ear2", "ear2_me"]))})).await;
+    assert_eq!(app.next().await["rights"], json!(["ear2"]));
+}
+
 #[tokio::test(start_paused = true)]
 async fn each_right_that_is_missing_is_a_no_to_what_it_stands_for() {
     for missing in Right::ALL {
@@ -943,6 +966,110 @@ async fn a_right_that_the_next_ticket_leaves_out_ends_at_once() {
     app.sounds(Side::Them, 2_000, 3_000).await;
     assert_eq!(app.next().await["code"], "not_allowed");
     assert_eq!(relay.held(), kept("them-1"));
+}
+
+/// A line of our user in which nothing can hurt: it is heard again only with a right of its own.
+fn plain(id: &str, from_ms: u64) -> Value {
+    let mut job = second_ear(id, from_ms, from_ms + 500);
+    job["words"][0]["conf"] = json!(0.97);
+    job["facts"] = json!([]);
+    job
+}
+
+const EAR2: &[&str] = &["ear2"];
+const ALL_OF_ME: &[&str] = &["ear2", "ear2_me"];
+
+fn no_ear(ids: &[&str]) -> Vec<Value> {
+    ids.iter()
+        .map(|id| result("c_1", id, json!({"no_clip": "no_ear"})))
+        .collect()
+}
+
+/// The right to every line of our user goes while three lines are being heard and five wait. No engine gets one more of the plain ones, those
+/// that have one let go of it, and the app is told of each. What can hurt and the other side go on.
+#[tokio::test(start_paused = true)]
+async fn plain_lines_that_wait_or_are_being_heard_end_with_their_right_and_the_others_go_on() {
+    let relay = relay_with(How::Hangs, |_| {});
+    let mut app = relay.live(&with_rights(Some(ALL_OF_ME))).await;
+    app.sounds(Side::Me, 0, 8_000).await;
+    app.sounds(Side::Them, 0, 8_000).await;
+    for (n, job) in [
+        plain("me-1", 500),
+        second_ear("me-2", 1_000, 1_500),
+        plain("me-3", 1_500),
+        plain("me-4", 2_000),
+        second_ear("me-5", 2_500, 3_000),
+        plain("them-1", 3_000),
+        // Its sound is still to come.
+        plain("me-6", 9_000),
+        plain("me-7", 3_500),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.job("second_ear", job).await;
+        assert_eq!(app.has_read().await, Vec::<Value>::new());
+        assert_eq!(relay.engine.got().len(), (n + 1).min(3), "three at a time");
+    }
+    let next = number(2, with_rights(Some(EAR2)));
+    app.say("ticket", json!({"token": signed(&next)})).await;
+    assert_eq!(
+        app.next().await,
+        json!({"type": "ticket", "call": "c_1", "rights": EAR2, "sound": true})
+    );
+    let mut told = app.stay(Duration::from_millis(100)).await;
+    told.sort_by_key(|result| result["line_id"].to_string());
+    assert_eq!(told, no_ear(&["me-1", "me-3", "me-4", "me-6", "me-7"]));
+    let heard: Vec<String> = relay.engine.got().into_iter().map(|got| got.text).collect();
+    assert_eq!(heard, ["me-1", "me-2", "me-3", "me-5", "them-1"].map(words));
+
+    // The sound that one of them waited for comes, and nothing happens. The right comes back, and a line is heard.
+    app.sounds(Side::Me, 8_000, 10_000).await;
+    assert_eq!(app.stay(SECOND).await, Vec::<Value>::new());
+    assert_eq!(relay.engine.got().len(), 5);
+    let next = number(3, with_rights(Some(ALL_OF_ME)));
+    app.say("ticket", json!({"token": signed(&next)})).await;
+    assert_eq!(app.next().await["type"], "ticket");
+    app.say("line.gone", json!({"line_id": "me-2", "reason": "echo"}))
+        .await;
+    app.job("second_ear", plain("me-8", 5_000)).await;
+    assert_eq!(app.stay(SECOND).await, Vec::<Value>::new());
+    assert_eq!(relay.engine.got().last().unwrap().text, words("me-8"));
+}
+
+/// The connection is lost while a plain line waits for its turn. The app comes back with a ticket that does not allow such lines, knows
+/// nothing of that yet, and asks again.
+#[tokio::test(start_paused = true)]
+async fn a_plain_line_that_waits_over_a_lost_connection_is_not_heard_when_the_right_is_gone() {
+    let relay = relay_with(How::Hangs, |_| {});
+    let mut app = relay.live(&with_rights(Some(ALL_OF_ME))).await;
+    app.sounds(Side::Me, 0, 6_000).await;
+    for n in 1..=3u64 {
+        app.job("second_ear", second_ear(&format!("me-{n}"), n * 500, n * 500 + 500))
+            .await;
+    }
+    app.job("second_ear", plain("me-4", 2_000)).await;
+    app.job("second_ear", second_ear("me-5", 2_500, 3_000)).await;
+    assert_eq!(app.has_read().await, Vec::<Value>::new());
+    drop(app);
+    sleep(Duration::from_millis(1_100)).await; // one connection a second
+
+    let next = number(2, with_rights(Some(EAR2)));
+    let mut app = relay.open(&next).await.unwrap();
+    let ready = app.next().await;
+    assert_eq!(
+        (&ready["type"], &ready["resumed"]),
+        (&json!("ready"), &json!(true)),
+        "before any result"
+    );
+    app.state("live", "on").await;
+    app.job("second_ear", plain("me-4", 2_000)).await;
+    app.job("second_ear", second_ear("me-5", 2_500, 3_000)).await;
+    assert_eq!(app.stay(SECOND).await, no_ear(&["me-4"]), "once, and nobody waits for a turn");
+    // Whoever hangs gives its place back at last.
+    assert_eq!(app.stay(SECOND * 60).await, Vec::<Value>::new());
+    let heard: Vec<String> = relay.engine.got().into_iter().map(|got| got.text).collect();
+    assert_eq!(heard, ["me-1", "me-2", "me-3", "me-5"].map(words));
 }
 
 // ---- The sound goes away ----

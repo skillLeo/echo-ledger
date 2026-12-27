@@ -72,6 +72,8 @@ pub enum Input {
     Pack(HasPack),
     /// The names the relay works with in this call: the app's own and those of the person's file. The newest list counts.
     FileNames(FileNames),
+    /// Which lines of our user ear 2 hears from now on (`ears.mode`). While nobody says it, what the record began with counts.
+    Ears(HearsMe),
     /// The deal of this call, with all its items.
     Agreed(FromDeal),
 
@@ -131,6 +133,19 @@ pub struct CanWrite {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct CanLook {
     pub state: Looks,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct HearsMe {
+    pub mode: EarsMode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EarsMode {
+    All,
+    /// Only those with a fact, a name or an unsure word.
+    Facts,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

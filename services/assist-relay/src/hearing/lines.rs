@@ -209,6 +209,13 @@ pub(super) struct SecondEar {
     pub facts: Vec<Box<RawValue>>,
 }
 
+impl SecondEar {
+    /// Our user said it, and nothing in it can hurt: only the right to all their lines lets it be heard again.
+    pub(super) fn is_spare(&self) -> bool {
+        super::ears::is_spare(self.line.side, &self.facts, &self.words)
+    }
+}
+
 impl std::fmt::Debug for SecondEar {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.line.fmt(f)

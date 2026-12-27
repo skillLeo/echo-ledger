@@ -163,6 +163,13 @@ Whether a model looks at the lines now. Without one the second ear goes on and o
 {"in": "looks", "data": {"state": "off"}}
 ```
 
+Which lines of our user go to the second ear: `facts` only those with a fact or an unsure word, as it is without this message, `all` every
+one. `way.rs` makes it from the rights of the ticket:
+
+```json
+{"in": "ears", "data": {"mode": "all"}}
+```
+
 What the checks have of the person's file: `none`, `reading` or `ready`. `pack` in `call.state` never says more than this, because a
 window says "Nothing to fix" only beside `ready`. With `file_id` it counts for that file alone:
 

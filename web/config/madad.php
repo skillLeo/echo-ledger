@@ -86,6 +86,9 @@ return [
         // one of these companies (MA-14a).
         'rights' => [
             'ear2' => ['flag' => 'md_ear2', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq'], 'kinds' => ['engine']],
+            // The second ear hears every line of our user too, not only one with a number, a name or an unsure word (`ears.mode` = all in
+            // the plan). Off until the privacy page says so. Never at Groq: ten lines a minute are for the lines with a number.
+            'ear2_me' => ['flag' => 'md_ear2_me', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs'], 'kinds' => ['engine']],
             'again' => ['flag' => 'gt_doubt', 'feature' => 'call_translate', 'engines' => ['azure_mai', 'assemblyai', 'echonova', 'munsit', 'openai', 'elevenlabs', 'groq', 'gemini'], 'kinds' => ['engine', 'judge']],
             'checks' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],
             'sentences' => ['flag' => 'md_check', 'feature' => 'call_translate', 'engines' => ['anthropic'], 'kinds' => ['model']],

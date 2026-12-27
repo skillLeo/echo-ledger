@@ -18,6 +18,7 @@ use std::time::Duration;
 use futures_util::{Stream, StreamExt, stream};
 use madad_core::key_facts::{guess_lang, language};
 use madad_core::names::{NameIn, NameList, letters_of, sounds};
+use madad_core::settle::NOT_SURE;
 use madad_engines::Heard;
 use madad_record::input::HeardWord;
 use madad_record::output::SecondEar;
@@ -81,6 +82,18 @@ pub struct Ask<C = Clip> {
     pub(super) held: Hold,
 }
 
+impl<C> Ask<C> {
+    fn is_spare(&self) -> bool {
+        is_spare(self.side, &self.facts, &self.words)
+    }
+}
+
+/// Our user said it, and there is no fact, no name and no unsure word in it.
+pub(super) fn is_spare(side: Side, facts: &[Box<RawValue>], words: &[Word]) -> bool {
+    let is_unsure = |word: &Word| word.conf.is_some_and(|conf| conf < NOT_SURE);
+    side == Side::Me && facts.is_empty() && !words.iter().any(is_unsure)
+}
+
 /// How a person speaks, as far as the engines are chosen by it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Speech {
@@ -115,12 +128,13 @@ impl Speech {
             && (self.english_inside || !line.english_inside)
     }
 
-    fn question(self, names: &Names, clip: &Clip, money: &Money) -> Question {
+    fn question(self, names: &Names, clip: &Clip, money: &Money, spare: bool) -> Question {
         Question {
             clip: madad_engines::Clip::new(clip.samples()),
             english_inside: self.english_inside,
             names: names.to_listen_for(&self),
             not_family: Some(self.family),
+            spare,
             money: money.clone(),
             language: self.language,
         }
@@ -363,7 +377,7 @@ impl SecondEars {
 impl Ears for SecondEars {
     fn hear(&self, ask: Ask) -> Listening {
         let speech = Speech::of(ask.lang.as_deref(), &ask.text, ask.ear1.as_deref());
-        let question = speech.question(&ask.names, &ask.clip, &ask.money);
+        let question = speech.question(&ask.names, &ask.clip, &ask.money, ask.is_spare());
         let row = self.engines.row();
         if !row.anybody(&question) {
             return Box::pin(stream::once(ready(no_ear())));
@@ -396,7 +410,8 @@ impl Ears for SecondEars {
             clip,
             held,
         } = early;
-        let question = speech.question(&names, &clip, &money);
+        // Only the other side is heard this early.
+        let question = speech.question(&names, &clip, &money, false);
         let row = self.engines.row();
         if !row.anybody(&question) {
             return None;
