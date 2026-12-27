@@ -1,3 +1,1 @@
-ci/madad-desktop-23
-only: none
-calls: asked,behind
+ci/madad-39
