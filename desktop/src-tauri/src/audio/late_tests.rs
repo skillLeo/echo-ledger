@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 /// So long an opening is waited for here.
 const LIMIT: Duration = Duration::from_millis(150);
+/// A stream that came late has so long for its first sound here.
+const SOUND_LIMIT: Duration = Duration::from_millis(900);
 /// Nobody who only asks waits longer than this.
 const AT_ONCE: Duration = Duration::from_millis(500);
 const PIECE: u64 = 160;
@@ -112,7 +114,7 @@ impl Computer {
     /// The backend of one recording on this computer, as a Mac's is made.
     fn start(&'static self, streams: Streams, tx: Sender<AudioChunk>, asks: &dyn Fn() -> bool, goes_on: &dyn Fn() -> bool) -> Result<Box<dyn CaptureBackend>, CaptureError> {
         let (stop, again, failure) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT);
+        let door = Door::new(|asked, wanted| self.open(asked, wanted), close, |playing| playing.packets.load(Ordering::SeqCst) > 0, self.openings, LIMIT).sounds_within(SOUND_LIMIT);
         let mut host = Host { computer: self, streams, tx, door, stop: stop.clone(), failure: failure.clone() };
         let route = host.want();
         let opened = host.door.open_first(&route, streams, asks, goes_on)?;
@@ -361,6 +363,157 @@ fn the_microphone_goes_on_until_the_late_stream_has_its_first_sound() {
     let found = files(&capture.stop().unwrap().unwrap());
     found.microphone_is_whole();
     assert!(found.other_side_joins() / 16 >= 1_050, "{}", found.other_side_joins() / 16);
+}
+
+/// The other side opens late and brings nothing: the microphone, which records, never makes room for it.
+#[test]
+fn a_late_stream_without_any_sound_takes_nothing_from_the_microphone() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
+    begin(&capture, computer, dir.path()).unwrap();
+    wait_ms(300);
+    computer.first_sound_ms.store(3_600_000, Ordering::SeqCst);
+    computer.now(Does::Opens, Does::Opens);
+    soon("the silent one runs beside the microphone", || computer.running.load(Ordering::SeqCst) == 2);
+    wait_ms(SOUND_LIMIT.as_millis() as u64 / 2);
+    assert_eq!(failure(&capture).as_deref(), Some(NOT_YET), "it may still come");
+    soon("it is told", || failure(&capture).as_deref() == Some(super::platform::TAP_GAVE_NOTHING));
+    soon("the silent one is closed, the microphone is not", || computer.running.load(Ordering::SeqCst) == 1);
+    wait_ms(300);
+    let done = capture.stop().unwrap().unwrap();
+    assert_eq!((done.joined, *computer.began.lock().unwrap()), (Joined::NotYet, [1, 1]), "one microphone from the start to the stop");
+    let found = files(&done);
+    found.microphone_is_whole();
+    assert!(found.system.iter().all(|s| *s == 0));
+}
+
+/// Both sides are recorded, then the devices change and the computer does not answer for a while, or never again.
+#[test]
+fn a_call_that_had_both_sides_is_never_told_as_one_of_only_your_voice() {
+    for comes_back in [true, false] {
+        let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
+        begin(&capture, computer, dir.path()).unwrap();
+        soon("both sides", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
+        wait_ms(1_200);
+        assert_eq!(failure(&capture), None);
+        computer.now(Does::Opens, Does::Hangs);
+        *computer.output.lock().unwrap() = "headset".into();
+        soon("the other side is said to be missing", || failure(&capture).as_deref() == Some(NOT_YET));
+        wait_ms(1_100);
+        if comes_back {
+            computer.now(Does::Opens, Does::Opens);
+            soon("the other side is back", || failure(&capture).is_none() && capture.system_side().unwrap().frames > 0);
+        }
+        let done = capture.stop().unwrap().unwrap();
+        assert_eq!(done.joined, Joined::InTime, "never \"Only your voice was recorded\", nor \"from here on\"");
+        assert_eq!(crate::call_guard::joined_late(done.joined), None);
+        let missing: Vec<_> = done.capture_notes.iter().filter(|note| note.starts_with("The other side is missing from 0:0")).collect();
+        assert_eq!(missing.len(), 1, "{:?}", done.capture_notes);
+        assert_eq!(missing[0].contains(" to the end: "), !comes_back, "{missing:?}");
+        assert!(!done.capture_notes.iter().any(|note| note.contains("before that only the microphone")), "{:?}", done.capture_notes);
+    }
+}
+
+/// The same, and the computer first says no: the moment in the note is the one at which the other side is really back.
+#[test]
+fn an_other_side_that_comes_back_after_a_no_is_noted_with_its_own_moments() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Opens));
+    begin(&capture, computer, dir.path()).unwrap();
+    for _ in 0..12 {
+        wait_ms(100);
+        capture.system_side().unwrap();
+    }
+    computer.now(Does::Opens, Does::Hangs);
+    *computer.output.lock().unwrap() = "headset".into();
+    soon("it is missing", || failure(&capture).as_deref() == Some(NOT_YET));
+    computer.now(Does::Opens, Does::Refuses);
+    soon("the no is told", || failure(&capture).as_deref() == Some("permission denied for told no"));
+    let notes = || capture.lock().as_ref().unwrap().capture_notes.clone();
+    for _ in 0..12 {
+        wait_ms(100);
+        capture.system_side().unwrap();
+        assert!(notes().is_empty(), "it is not back: {:?}", notes());
+    }
+    computer.now(Does::Opens, Does::Opens);
+    *computer.output.lock().unwrap() = "speaker".into();
+    soon("it is back", || failure(&capture).is_none() && !notes().is_empty());
+    let done = capture.stop().unwrap().unwrap();
+    let system = frames_of(&done.output.system_wav);
+    // The longest silence of the file, in ms: where the note has to stand.
+    let mut hole = (0, 0);
+    let mut from = None;
+    for (i, sample) in system.iter().enumerate() {
+        match (*sample == 0, from) {
+            (true, None) => from = Some(i),
+            (false, Some(began)) => {
+                if i - began > hole.1 - hole.0 {
+                    hole = (began, i);
+                }
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    let at = |note: &str, before: &str| {
+        let (minutes, seconds) = note.split_once(before).unwrap().1.split_once(':').unwrap();
+        minutes.parse::<u64>().unwrap() * 60 + seconds[..2].parse::<u64>().unwrap()
+    };
+    let [note] = &done.capture_notes[..] else { panic!("{:?}", done.capture_notes) };
+    assert!(at(note, "missing from ").abs_diff(hole.0 as u64 / 16_000) <= 1, "{note}, in the file from {} ms", hole.0 / 16);
+    assert!(at(note, " to ").abs_diff(hole.1 as u64 / 16_000) <= 1 && hole.1 / 16 > 2_000, "{note}, in the file to {} ms", hole.1 / 16);
+    assert_eq!(done.joined, Joined::InTime);
+}
+
+/// The watchdog's start, or a second press, while the first one still waits for the computer.
+#[test]
+fn of_two_starts_one_begins_the_recording_and_the_other_one_knows_that_it_did_not() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Opens, Does::Hangs));
+    let start = || capture.begin_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, &|| false, &|| true)).unwrap();
+    assert!(!capture.is_opening());
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(start);
+        soon("the first one opens", || capture.is_opening());
+        assert!(!capture.is_recording(), "the watchdog sees both");
+        let second = scope.spawn(start);
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!((first.1, second.1), (true, false));
+    assert_eq!(first.0.client_ref, second.0.client_ref, "one recording");
+    assert!(!capture.is_opening() && capture.is_recording());
+    assert_eq!(computer.began.lock().unwrap()[1], 1);
+    capture.stop().unwrap().unwrap();
+}
+
+/// A question of the computer stands, and the person presses Record again: the first press records by itself after the answer.
+#[test]
+fn a_second_press_is_told_that_the_recording_begins_by_itself() {
+    let (dir, capture) = (tempfile::tempdir().unwrap(), CaptureController::default());
+    let opens = capture.turn().unwrap();
+    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, |_, _| panic!("nothing opens beside it")).unwrap_err();
+    assert_eq!(told.to_string(), crate::permissions::STILL_OPENS);
+    assert!(!told.to_string().contains("again") && told.to_string().contains("begins by itself"));
+    drop(opens);
+    assert!(!capture.is_opening());
+}
+
+/// Record was pressed by hand, the question stays open, and somebody allows it when the call is over long ago.
+#[test]
+fn a_start_by_hand_gives_up_after_its_time_and_a_yes_later_records_nothing() {
+    let (dir, capture, computer) = (tempfile::tempdir().unwrap(), CaptureController::default(), Computer::new(Does::Hangs, Does::Hangs));
+    let since = Instant::now();
+    let goes_on = capture.goes_on(Some(LIMIT * 8));
+    let told = capture.begin_on(dir.path(), RecordingMode::Call, "test", None, |streams, tx| computer.start(streams, tx, &|| true, &goes_on)).unwrap_err();
+    assert!(told.to_string().starts_with("Nothing is recorded: "), "{told}");
+    assert!((LIMIT * 8..Duration::from_secs(20)).contains(&since.elapsed()), "neither earlier nor much later: {:?}", since.elapsed());
+    computer.now(Does::Opens, Does::Opens);
+    wait_ms(200);
+    soon("all are closed", || computer.running.load(Ordering::SeqCst) == 0);
+    assert!(!capture.is_recording() && std::fs::read_dir(dir.path()).unwrap().count() == 0);
+    // One without a time goes on until somebody ends it.
+    let goes_on = capture.goes_on(None);
+    wait_ms(20);
+    assert!(goes_on());
+    capture.end_opening();
+    assert!(!goes_on());
 }
 
 #[test]

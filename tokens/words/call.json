@@ -3347,6 +3347,12 @@
       "ar": "تظهر الإجابة فقط في نافذة خاصة. هذه النافذة ليست خاصة الآن، وستُحتسب المرة رغم ذلك.",
       "ur": "جواب صرف نجی ونڈو میں نظر آتا ہے۔ یہ ونڈو ابھی نجی نہیں، اور یہ باری پھر بھی گنی جائے گی۔",
       "note": "New text, not in the design: Look at screen: over the button that sends the picture, while the answer could not be shown here"
+    },
+    "voice.nothing": {
+      "en": "Nothing is recorded now. The microphone is off for EchoLedger.",
+      "ar": "لا يُسجَّل شيء الآن. الميكروفون غير مسموح به لـ EchoLedger.",
+      "ur": "ابھی کچھ ریکارڈ نہیں ہو رہا۔ EchoLedger کے لیے مائیکروفون بند ہے۔",
+      "note": "New text, not in the design: the same, when the microphone is not allowed either"
     }
   }
 }

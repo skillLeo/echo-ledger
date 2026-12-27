@@ -4347,5 +4347,7 @@
   "Free includes :minutes transcription minutes a month. After that, your recordings are transcribed with your own free Groq key. It takes about 2 minutes to set up.": "ہر مہینے Free پلان میں :minutes ٹرانسکرپشن منٹ شامل ہیں۔ اس کے بعد آپ کی ریکارڈنگز کے ٹرانسکرپٹ آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔ اسے لگانے میں تقریباً 2 منٹ لگتے ہیں۔",
   "Used once this month's :minutes minutes are used up.": "اس مہینے کے :minutes منٹ ختم ہونے کے بعد یہ کلید استعمال ہوتی ہے۔",
   "Once this month's minutes are used up, new recordings wait for the next month.": "اس مہینے کے منٹ ختم ہونے کے بعد نئی ریکارڈنگز اگلے مہینے تک انتظار کریں گی۔",
-  "Key saved. It is used once this month's minutes are used up.": "کلید محفوظ ہو گئی۔ یہ اس مہینے کے منٹ ختم ہونے کے بعد استعمال ہوگی۔"
+  "Key saved. It is used once this month's minutes are used up.": "کلید محفوظ ہو گئی۔ یہ اس مہینے کے منٹ ختم ہونے کے بعد استعمال ہوگی۔",
+  "The recording still waits for this computer. If a question stands on the screen, answer it: the recording then begins by itself.": "ریکارڈنگ ابھی اس کمپیوٹر کا انتظار کر رہی ہے۔ اگر اسکرین پر کوئی سوال ہے تو اس کا جواب دیں، پھر ریکارڈنگ خود شروع ہو جائے گی۔",
+  "Nothing is recorded now. The microphone is off for EchoLedger, and this computer has not opened its sound yet.": "ابھی کچھ ریکارڈ نہیں ہو رہا۔ EchoLedger کے لیے مائیکروفون بند ہے، اور اس کمپیوٹر نے ابھی اپنی آواز نہیں کھولی۔"
 }

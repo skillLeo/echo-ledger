@@ -23,10 +23,6 @@ pub const CLOSES_WITHIN: Duration = Duration::from_millis(1_500);
 /// How often whoever waits looks whether that is still wanted.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-/// A stream that comes late takes the place of the microphone's with its first sound, so nothing lies between the two. One that brings
-/// none is taken after so long: what a stream without sound needs is known where the streams are watched (`devices.rs`).
-const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(2);
-
 enum Slot<S, E> {
     /// It is not there yet.
     Waiting,
@@ -96,9 +92,14 @@ impl<S, E> Opening<S, E> {
         matches!(*self.shared.lock(), Slot::Came(Err(_), _))
     }
 
-    /// It has come, and its sound has begun or has been waited for long enough.
+    /// It has come, and its sound has begun.
     fn has_begun(&self, delivers: fn(&S) -> bool) -> bool {
-        matches!(&*self.shared.lock(), Slot::Came(Ok(stream), at) if delivers(stream) || at.elapsed() >= FIRST_SOUND_WITHIN)
+        matches!(&*self.shared.lock(), Slot::Came(Ok(stream), _) if delivers(stream))
+    }
+
+    /// It came so long ago.
+    fn came_before(&self, long: Duration) -> bool {
+        matches!(&*self.shared.lock(), Slot::Came(_, at) if at.elapsed() >= long)
     }
 
     fn take(&mut self) -> Option<Result<S, E>> {
@@ -196,8 +197,12 @@ pub struct Door<S: Send + 'static> {
     close: fn(S),
     /// Whether the first sound of a stream is there.
     delivers: fn(&S) -> bool,
+    /// So long a stream that came late may take for its first sound. The microphone records on meanwhile.
+    sounds_within: Duration,
     openings: &'static Openings,
     within: Duration,
+    /// The computer's sound was refused: the first opening does not ask for it again while it waits for the microphone.
+    refused: bool,
     /// What was not there in time: the microphone alone, and with the computer's sound.
     coming: [Option<(Asked, Opening<S, CaptureError>)>; 2],
     /// The microphone records alone, only because the computer's sound was not there in time.
@@ -206,7 +211,13 @@ pub struct Door<S: Send + 'static> {
 
 impl<S: Send + 'static> Door<S> {
     pub fn new(open: impl Fn(&Asked, &dyn Fn() -> bool) -> Result<S, CaptureError> + Send + Sync + 'static, close: fn(S), delivers: fn(&S) -> bool, openings: &'static Openings, within: Duration) -> Self {
-        Self { open: Arc::new(open), close, delivers, openings, within, coming: [None, None], owes: None }
+        Self { open: Arc::new(open), close, delivers, sounds_within: super::devices::FIRST_PACKET_WITHIN, openings, within, refused: false, coming: [None, None], owes: None }
+    }
+
+    /// The same with another time for the first sound of a stream that came late.
+    #[cfg(test)]
+    pub fn sounds_within(self, sounds_within: Duration) -> Self {
+        Self { sounds_within, ..self }
     }
 
     pub fn owes_the_other_side(&self) -> bool {
@@ -244,8 +255,11 @@ impl<S: Send + 'static> Door<S> {
             within = self.within;
         }
         let came = self.coming[slot].as_mut().and_then(|(_, opening)| opening.wait(within, goes_on));
-        if came.is_some() {
+        if let Some(result) = &came {
             self.coming[slot] = None;
+            if slot == 1 {
+                self.refused = result.is_err();
+            }
         }
         came.unwrap_or(Err(CaptureError::NoAnswer))
     }
@@ -287,7 +301,8 @@ impl<S: Send + 'static> Door<S> {
                     return Err(error);
                 }
                 // What has come goes before any limit. An opening of another part of the app may have been in the way, too.
-                if self.has_come() || (asked_at.is_some() && self.coming[usize::from(streams.system)].is_none() && !self.hangs(streams.system)) {
+                let was_in_the_way = !self.refused && self.coming[usize::from(streams.system)].is_none();
+                if self.has_come() || (asked_at.is_some() && was_in_the_way && !self.hangs(streams.system)) {
                     break;
                 }
                 if asked_at.is_none_or(|at| at.elapsed() >= self.within) {
@@ -327,7 +342,17 @@ impl<S: Send + 'static> Door<S> {
                     self.coming[1] = None;
                     return Came::Nothing;
                 }
-                if opening.has_begun(self.delivers) { Came::Stream } else { Came::Nothing }
+                if opening.has_begun(self.delivers) {
+                    return Came::Stream;
+                }
+                if !opening.came_before(self.sounds_within) {
+                    return Came::Nothing;
+                }
+                // It opened and brings nothing. The microphone, which records, never makes room for that. Closing it may take a while too.
+                self.owes = None;
+                let silent = self.coming[1].take();
+                let _ = std::thread::Builder::new().name("el-audio-close".into()).spawn(move || drop(silent));
+                Came::Failed(super::platform::TAP_GAVE_NOTHING.to_owned())
             }
             _ => Came::Nothing,
         }
@@ -724,6 +749,22 @@ mod tests {
         let since = Instant::now();
         assert!(devices.door().open_first(&on("speaker"), BOTH, &always, &|| since.elapsed() < SHORT * 6).is_err());
         assert!(since.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_refused_sound_is_not_asked_for_again_and_again_while_the_microphone_waits_for_its_answer() {
+        let devices = Devices::new(Does::Hangs, Does::Fails);
+        let since = Instant::now();
+        let is_read = || since.elapsed() < SHORT * 20;
+        let opened = devices.door().open_first(&on("speaker"), BOTH, &|| {
+            if !is_read() {
+                devices.now(false, Does::Opens);
+            }
+            is_read()
+        }, &always);
+        assert_eq!(told(&opened), Some("permission denied for told no"));
+        assert!(!opened.unwrap().0.with_tap && since.elapsed() >= SHORT * 20);
+        assert!(devices.began(true) <= 2 && devices.began(false) == 1, "{} openings of the sound", devices.began(true));
     }
 
     #[test]
