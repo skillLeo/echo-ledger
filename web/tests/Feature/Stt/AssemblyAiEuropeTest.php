@@ -21,6 +21,8 @@ use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -236,6 +238,16 @@ it('streams from the next engine when Europe does not answer, never from the Uni
 
     expect(euOutside())->toBe([]);
 })->with('Europe does not answer');
+
+it('reports that Europe is down although the next engine took the start', function () {
+    Exceptions::fake();
+    $this->answers['GET /v3/token'] = fn () => Http::response(['error' => 'overloaded'], 503);
+
+    euLive($this->device, 'live_captions', ['protocols' => ['soniox_rt']])->assertOk()->assertJsonPath('provider', 'soniox');
+
+    Exceptions::assertReported(RequestException::class);
+    Exceptions::assertReportedCount(1);
+});
 
 it('tells an older app that does not speak the next engine what it hears today, and never sends it to the United States', function () {
     $this->answers['GET /v3/token'] = fn () => Http::response(['error' => 'overloaded'], 503);

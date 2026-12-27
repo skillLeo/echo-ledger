@@ -305,6 +305,7 @@ final class SttTokenController extends Controller
                 if (! $noKey || ! $mayFallBack || $provider !== SttProviderKey::AssemblyAi || AssemblyAiDriver::region($settings) !== AssemblyAiDriver::EUROPE) {
                     throw $this->grantError($e, $useCase);
                 }
+                report($e); // an outage is seen, as it is when no other engine takes over (grantError)
                 Log::warning('AssemblyAI in Europe gave no streaming key: the next engine takes the start', ['use_case' => $useCase->value,
                     'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
                 $grant = $fallbacks->grant($device, $onSoniox, SonioxFallback::KEY_RETRY_SECONDS, false, routed: true);
