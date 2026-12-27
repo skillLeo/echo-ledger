@@ -148,7 +148,9 @@ async function measured() {
 }
 
 /** The Mac's sound service and its drivers stand still, once or some times with `between` ms in between. tap-mac.swift does it, to the ms. */
-const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null, rounds: [] };
+const halts = { program: join(out, "stopper"), between: 400, done: [], from: null, files: null, tone: null, rounds: [], lines: [] };
+/** The app's own lines about a stop and its second tap. */
+const SOUND = /stood still|last opening|opened anew|opening the stream again|listener/;
 /** The app waits 3 s from one opening to the next, and longer when it did not help: with more time between them each stop has its own. */
 const halting = [
   ...[[70, 60], [90, 400], [115, 4_000], [150, 300, 300], [195, 150]].map(([second, ...times]) => [second, `the sound service stood still for ${times.join(" and ")} ms`, ({ recording }) => halt(times, recording)]),
@@ -157,7 +159,7 @@ const halting = [
 function stopper() {
   if (!mac) throw new Error("only on a Mac");
   run("swiftc", ["-O", join(here, "tap-mac.swift"), "-o", halts.program]);
-  Object.assign(halts, { done: [], from: null, files: null, rounds: [] });
+  Object.assign(halts, { done: [], from: null, files: null, rounds: [], lines: [] });
 }
 /** As on most Macs: the microphone is another device than the one that plays. It hears a tone of its own. */
 function twoCards() {
@@ -186,13 +188,17 @@ async function halted(name, summary) {
   if (!halts.done.length) return { result: "not measured", words: "the sound service was never stopped" };
   const place = (at) => (halts.from.bytes - 44) / 2 + (at - halts.from.at) * 16;
   const stops = halts.done.map((one) => ({ ...one, at: place(one.at) }));
-  const log = readFileSync(join(out, name, "app-err.txt"), "utf8").split("\n").filter((line) => /stood still|last opening|opening the stream again|listener/.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
+  const log = readFileSync(join(out, name, "app-err.txt"), "utf8").split("\n").filter((line) => SOUND.test(line)).map((line) => line.replace(/^.*capture: /, "").trim());
   const [mic, system] = halts.files;
   const where = (side) => places(side, stops[0].at - 16_000, side.length);
+  // When the app said each line, in the same count: what the microphone lost as a second tap opened or closed stands beside it.
+  const lines = halts.lines.map(({ at, line }) => [Math.round((place(at) - stops[0].at) / 160 + 100) / 100, line]);
+  console.log(`  the microphone's holes, [second, ms]: ${JSON.stringify(where(mic))}`);
+  console.log(`  the app's lines, [second, line]: ${JSON.stringify(lines)}`);
   const failures = summary ? summary.failures : ["its own script ended without a summary"];
   if (name === "quiet") {
     const rounds = halts.rounds.map(({ quiet, again }, i) => ({ ...stops[i], quiet: place(quiet), again: place(again), until: i + 1 < halts.rounds.length ? place(halts.rounds[i + 1].quiet) : Math.min(mic.length, system.length) }));
-    writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, rounds, mic: where(mic), system: where(system), log }));
+    writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, rounds, mic: where(mic), system: where(system), log, lines }));
     return afterQuiet({ mic, system, rounds, log, failures });
   }
   let beside = null;
@@ -201,7 +207,7 @@ async function halted(name, summary) {
     // With one sound card it hears what the app hears on both sides, with two only the microphone.
     beside = { sound: sound(REFERENCE), begins: place(JSON.parse(load.said).from), both: name === "stops" };
   } catch (error) { console.log(`  the recorder beside it: ${load.said.trim().slice(0, 300) || error.message}`); }
-  writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), begins: beside?.begins, beside: beside && places(beside.sound, 0, beside.sound.length), log }));
+  writeFileSync(join(out, `${name}-counted.json`), JSON.stringify({ from: halts.from, stops, mic: where(mic), system: where(system), begins: beside?.begins, beside: beside && places(beside.sound, 0, beside.sound.length), log, lines }));
   return afterStops({ mic, system, stops, beside, log, failures, listener: tests[name].listener });
 }
 
@@ -379,7 +385,16 @@ async function record(name, built = NEW, kept = name) {
   child.stderr.setEncoding("utf8").on("data", hear);
   const ended = new Promise((end) => child.on("close", end));
   let running = true;
-  ended.then(() => { running = false; endedAt ||= now(); });
+  // The app's lines have no time of their own: looked at every 50 ms.
+  let read = 0;
+  const lines = test.steady && setInterval(() => {
+    const file = join(folder, "app-err.txt");
+    const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+    const whole = text.lastIndexOf("\n") + 1;
+    halts.lines.push(...text.slice(read, whole).split("\n").filter((line) => SOUND.test(line)).map((line) => ({ at: Date.now(), line: line.replace(/^.*capture: /, "") })));
+    read = Math.max(read, whole);
+  }, 50);
+  ended.then(() => { running = false; endedAt ||= now(); clearInterval(lines); });
   const look = (pid) => {
     // To list the windows takes this script many seconds on a full computer, and the next moment would come too late.
     if (test.steady) return;
