@@ -42,6 +42,17 @@ test('three hours are played only by hand, and have a change of streams every qu
   assert.equal(startsOf(duration_ms), starts);
 });
 
+test('how often the live streams start does not hang on a moment', () => {
+  // 40 s after a stream has opened the next one is asked for. When the last streams of these calls open, measured at GitHub and on a Mac.
+  // After a loss that is at 62.8 s: in a call of 102.8 s the last question came 0.1 s before the end, or it did not come.
+  const opens = { 'change-too-late': 62_800, 'change-refused': 62_800, 'change-late': 86_000, 'change-old-dies': 87_400, 'change-busy': 77_800 };
+  for (const [name, opens_ms] of Object.entries(opens)) {
+    const { duration_ms } = readCall('changes', FAULTS[name]);
+    const from_the_end = Math.abs(duration_ms - (opens_ms + 40_000));
+    assert.ok(from_the_end >= 4_000, `${name}: ${from_the_end} ms`);
+  }
+});
+
 test('a call with the usual grants has a stream for every quarter of an hour, and no more', () => {
   assert.deepEqual([46_000, 870_000, 1_208_000, 4_190_000, 10_814_000].map(startsOf), [1, 1, 2, 5, 13]);
 });

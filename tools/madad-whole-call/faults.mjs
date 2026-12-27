@@ -16,6 +16,7 @@
 //   starts    so often the live streams start
 //   of        the call it happens in, when it is not the first one, and how many `rounds` of it are said
 //   grant_s   how long a grant of it lasts; null for as long as the server gives it
+//   ends_ms   how long it goes on after its last line
 //   alone     it is played when all others are over: it would disturb them
 //   by_hand   "all" leaves it out, because it is too long for every day: it is played only when somebody names it
 //
@@ -34,9 +35,10 @@ const everyLine = ({ lines }) => lines.map(({ n }) => n);
 /**
  * A change of the live streams, with grants of a minute: 40 s after a stream has opened the next one is asked for, 55 s after it
  * the sound has moved, and at 60 s it is over. The first two streams open less than a second before the first sample. When no next
- * stream came, another start follows 5 s after the end, and it hears what was said meanwhile (`stt/kept.rs`).
+ * stream came, another start follows 5 s after the end, and it hears what was said meanwhile (`stt/kept.rs`). It opens at 62.8 s
+ * and asks for the next one at 102.8 s: the call goes on for 5 s after that, so there is always one.
  */
-const TWO_CHANGES = { of: 'changes', rounds: 3, starts: 3 };
+const TWO_CHANGES = { of: 'changes', rounds: 3, ends_ms: 14_000, starts: 3 };
 const LIVE_ENGINE = 'soniox-live';
 
 /** From the line `ears_away_from` on no company hears a line of the call again. */
