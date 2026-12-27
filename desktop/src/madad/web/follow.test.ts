@@ -26,7 +26,8 @@ function handClock() {
     }
     now = end;
   };
-  return { clock, go };
+  /** `waits`: how much is still to come by itself. */
+  return { clock, go, waits: () => waiting.length };
 }
 
 /** A source in the test's hand: it says which streams were opened, and which are still open. */
@@ -196,6 +197,22 @@ describe("the end", () => {
     time.go(60_000);
     expect(follower.store().last()).toBe(50);
     expect(hand.streams).toHaveLength(1);
+  });
+
+  it("leaves nothing that goes on by itself: stopped, or without its right, while a message is missing", () => {
+    give(CALL.slice(0, 50));
+    give(CALL.slice(60, 61));
+    expect(follower.store().askFrom()).toBe(51);
+    hand.newest().listener.refused();
+    time.go(60_000);
+    expect(time.waits()).toBe(0);
+
+    follower = follow(hand.source, time.clock);
+    give(CALL.slice(0, 50));
+    give(CALL.slice(60, 61));
+    follower.stop();
+    time.go(60_000);
+    expect(time.waits()).toBe(0);
   });
 });
 

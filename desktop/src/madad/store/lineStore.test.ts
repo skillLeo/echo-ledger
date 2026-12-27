@@ -675,6 +675,22 @@ describe("short moments", () => {
     expect([told, store.line("me-1")]).toEqual([["me-1", "me-1", "me-1"], { record: clear }]);
   });
 
+  it("stopped, a store asks for no frame any more: its page may be gone before a moment is over", () => {
+    let frames = 0;
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { frames += 1; setTimeout(() => run(performance.now()), 16); });
+    const store = createLineStore({ clock: browserClock });
+    const say = (seq: number, type: string, data: unknown) => store.push({ v: 1, seq, type, call: CALL, at_ms: 0, data } as CallEvent);
+    say(1, "fact.checking", { line: red, fact_id: "me-1/f1", by: "ears" });
+    say(2, "fact.clear", { line: clear, fact_id: "me-1/f1", changed: true, by: "listen_again" });
+    vi.advanceTimersByTime(100);
+    expect([frames, vi.getTimerCount()]).toEqual([1, 1]);
+    store.stop();
+    // A message that was on its way is taken without a paint.
+    say(3, "line.final", { line: line("me-2") });
+    vi.advanceTimersByTime(MOMENT_MS.cleared + 1000);
+    expect([frames, vi.getTimerCount(), store.last()]).toEqual([1, 0, 3]);
+  });
+
   it("nothing is said when the fact was not red in this copy and did not change", () => {
     const { store, say, push } = open();
     say("line.settled", { line: { ...red, state: "held", facts: [fact("me-1/f1", "held")] }, changed: false });
