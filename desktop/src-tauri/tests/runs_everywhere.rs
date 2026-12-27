@@ -288,6 +288,32 @@ fn the_backend_and_the_sentence_use_the_same_gate() {
     assert!(endpoint[..endpoint.find('}').unwrap()].contains("Self::open(streams, tx, false)"));
 }
 
+/// What keeps a busy Windows computer from losing sound stands where it works: the thread that takes the sound goes first
+/// for as long as it runs, every stream opens with room, asks nobody about devices while it runs, and hands over what
+/// waits before it stops.
+#[test]
+fn the_thread_that_takes_the_sound_on_windows_goes_first_never_waits_and_leaves_nothing_behind() {
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/audio/platform/windows.rs")).unwrap();
+    let body = |start: &str| {
+        let from = source.find(start).unwrap_or_else(|| panic!("{start}"));
+        source[from..from + source[from..].find("\n}\n").unwrap()].to_string()
+    };
+    let thread = body("fn capture_loop(");
+    let first = thread.find("let _first = SoundFirst::take(channel);").expect("before anything else, until the thread ends");
+    assert!(first < thread.find("initialize_mta()").unwrap() && first < thread.find("run_stream(").unwrap());
+    assert!(body("impl SoundFirst {").contains("AvSetMmThreadCharacteristicsW(windows::core::w!(\"Pro Audio\")"));
+
+    let stream = body("fn run_stream(");
+    let opened = stream.find("= with_room(channel, room, ").expect("with room");
+    let running = &stream[stream.find("while !stop.load").expect("the loop")..];
+    assert!(opened < stream.find("client.initialize_client(").unwrap() && opened < stream.find("client.start_stream()").unwrap());
+    for asks in ["input_devices_with(", "get_default_device", "get_device("] {
+        assert!(!running.contains(asks), "{asks} waits for another program");
+    }
+    let last = running.rfind("take_packets(").unwrap();
+    assert!(running.find("take_packets(").unwrap() < last && last < running.find("client.stop_stream()").unwrap(), "once more before it stops");
+}
+
 // ---- a recording across a device change ----------------------------------------------------------------------------
 
 fn chunk(channel: Channel, at_seconds: f64, seconds: f64, level: f32) -> AudioChunk {
