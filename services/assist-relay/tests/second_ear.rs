@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use stage::{
-    AGAIN, App, CALL, EAR2, RECORD, Relay, fails, relay, relay_with, relay_without_keys, says,
+    AGAIN, App, CALL, EAR2, RECORD, Relay, claims, fails, relay, relay_with, relay_without_keys, says,
     voice,
 };
 
@@ -682,10 +682,40 @@ async fn a_line_of_our_user_in_which_nothing_can_hurt_needs_its_own_right() {
             app.pass(10_000).await;
             let wanted: &[&str] = if is_heard { &["mai-2.5"] } else { &[] };
             assert_eq!(relay.stage.who(), wanted, "{rights:?} {side:?} {line} {unsure}");
+            // The app is told, and does not find out by waiting.
+            let told: &[&str] = if is_heard { &[] } else { &["no_ear"] };
+            assert_eq!(app.no_clip, told, "{rights:?} {side:?} {line} {unsure}");
             let shown = app.now_shown();
             assert_eq!(shown["ears"], if is_heard { 2 } else { 1 }, "{rights:?} {side:?} {line} {unsure}: {shown}");
             assert_eq!(shown["shown"]["text"], line);
         }
+    }
+}
+
+/// The first company is slow with such a line, and the next one gets it after a while. When the right goes before that, nobody gets it any
+/// more, and the app is told at once.
+#[tokio::test(start_paused = true)]
+async fn no_other_company_gets_a_plain_line_of_our_user_when_the_right_is_gone() {
+    const PLAIN: &str = "That sounds good to me.";
+    for goes in [false, true] {
+        let relay = relay();
+        relay.stage.does("mai-2.5", says(60_000, PLAIN));
+        relay.stage.does("gpt-transcribe", says(300, PLAIN));
+        let mut app = App::new(&relay, ALL_OF_ME).await;
+        app.line_of(Side::Me, PLAIN, "en", "").await;
+        app.pass(100).await;
+        assert_eq!(relay.stage.who(), ["mai-2.5"]);
+        if goes {
+            let mut next = claims(EAR2, CALL, "user-1");
+            next.n = 2;
+            app.renew(&next).await;
+            app.pass(100).await;
+            assert_eq!(app.no_clip, ["no_ear"]);
+            assert_eq!(app.now_shown()["ears"], 1);
+        }
+        app.pass(20_000).await;
+        let later: &[&str] = if goes { &[] } else { &["gpt-transcribe"] };
+        assert_eq!(relay.stage.who(), later, "the right goes: {goes}");
     }
 }
 

@@ -25,7 +25,7 @@ use super::agreed::CallAgreed;
 use super::answers::CallAnswers;
 use super::calls::{Place, Refused};
 use super::early::Pausing;
-use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names, is_spare};
+use super::ears::{AFTER_MS, Ask, BEFORE_MS, Early, Listening, Names};
 use super::file::CallFile;
 use super::limits::{Bucket, Full, Hold, Meter};
 use super::lines::{
@@ -161,6 +161,14 @@ struct Waiting {
     held: Hold,
 }
 
+/// A line that an engine hears.
+struct BeingHeard {
+    line_id: String,
+    /// Our user said it, and nothing in it can hurt: it needs a right of its own.
+    is_spare: bool,
+    end: AbortHandle,
+}
+
 /// Why a line is not heard again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NoClip {
@@ -214,6 +222,7 @@ struct Counts {
     saving: u64,
     no_turn: u64,
     no_sound: u64,
+    not_allowed: u64,
     /// Lines that a model translated, and those that got no translation.
     translated: u64,
     not_translated: u64,
@@ -314,7 +323,7 @@ pub(super) struct Call {
     waiting: VecDeque<Waiting>,
     listening: FuturesUnordered<Next>,
     /// The line of each of these, and the way to end it.
-    ends: Vec<(String, AbortHandle)>,
+    ends: Vec<BeingHeard>,
     /// Lines that wait for their first answer.
     at_work: usize,
     /// Facts that are listened to again.
@@ -459,6 +468,7 @@ impl Call {
             saving = self.counts.saving,
             no_turn = self.counts.no_turn,
             no_sound = self.counts.no_sound,
+            not_allowed = self.counts.not_allowed,
             translated = self.counts.translated,
             not_translated = self.counts.not_translated,
             older = self.counts.older,
@@ -494,6 +504,7 @@ impl Call {
                 Some(Control::Rights(claims)) => {
                     self.take_ticket(*claims, Instant::now());
                     self.say_rights().await;
+                    self.refuse_spare().await;
                 }
                 // The order may be older than the newest ticket.
                 Some(Control::NoFile) => {
@@ -615,6 +626,7 @@ impl Call {
         if let Some((why, _)) = self.paused {
             self.say_paused(why.code()).await;
         }
+        self.refuse_spare().await;
     }
 
     /// From now on this ticket counts. What it does not allow any more stops, and its sound goes.
@@ -660,6 +672,13 @@ impl Call {
         } else {
             if !self.claims.allows(Right::Ear2) {
                 self.stop_hearing();
+            }
+            if !self.claims.allows(Right::Ear2Me) {
+                // An engine that has such a line lets go of its clip now, and no other one gets it. The app is told when its end comes
+                // (`on_heard`).
+                for heard in self.ends.iter().filter(|heard| heard.is_spare) {
+                    heard.end.abort();
+                }
             }
             if !self.claims.allows(Right::Again) {
                 self.again.stop_all();
@@ -712,8 +731,8 @@ impl Call {
     fn forget_file(&mut self) {
         self.lines.forget_results();
         self.forget_names();
-        for (_, end) in &self.ends {
-            end.abort();
+        for heard in &self.ends {
+            heard.end.abort();
         }
         self.pausing.forget();
         self.again.stop_all();
@@ -1172,8 +1191,8 @@ impl Call {
                 }
                 self.lines.remove(&line_id);
                 // An engine that has it lets go of its clip now, and the next line has its place.
-                for (_, end) in self.ends.iter().filter(|(id, _)| *id == line_id) {
-                    end.abort();
+                for heard in self.ends.iter().filter(|heard| heard.line_id == line_id) {
+                    heard.end.abort();
                 }
             }
             Heard::SecondEar(asked) => {
@@ -1225,6 +1244,7 @@ impl Call {
             Ok(claims) => {
                 self.take_ticket(claims, now);
                 self.say_rights().await;
+                self.refuse_spare().await;
             }
             Err(refused) => {
                 if self.error(refused.code(), refused.message(), now).await {
@@ -1263,7 +1283,7 @@ impl Call {
             Start::No => return,
         }
         // The app asks for them only with this right too. It may not know yet that the right is gone.
-        if !self.claims.allows(Right::Ear2Me) && is_spare(asked.line.side, &asked.facts, &asked.words) {
+        if !self.claims.allows(Right::Ear2Me) && asked.is_spare() {
             return self.no_clip(&asked.line.id, NoClip::NotAllowed).await;
         }
         if asked.facts.is_empty() && self.place.money.is_little() {
@@ -1281,10 +1301,10 @@ impl Call {
         self.agreed.listens(&asked.line);
         if let Some(started) = started {
             // It is being heard already, so it needs neither a clip nor a turn.
-            let line_id = asked.line.id.clone();
+            let (line_id, is_spare) = (asked.line.id.clone(), asked.is_spare());
             let ask = self.ask(asked, started, held);
             let answers = self.place.calls.ears.go_on(ask);
-            return self.listen(line_id, answers);
+            return self.listen(line_id, is_spare, answers);
         }
         self.waiting.push_back(Waiting {
             ready_at_ms: asked.line.end_ms.saturating_add(AFTER_MS + PACKET_MS),
@@ -1653,6 +1673,24 @@ impl Call {
         .await;
     }
 
+    /// The ticket may not allow the lines of our user any more in which nothing can hurt: those that wait are not heard, and the app
+    /// is told of each.
+    async fn refuse_spare(&mut self) {
+        if self.claims.allows(Right::Ear2Me) {
+            return;
+        }
+        let is_spare = |waiting: &Waiting| waiting.asked.is_spare();
+        while let Some(waiting) = self
+            .waiting
+            .iter()
+            .position(is_spare)
+            .and_then(|at| self.waiting.remove(at))
+        {
+            self.no_clip(&waiting.asked.line.id, NoClip::NotAllowed)
+                .await;
+        }
+    }
+
     /// Cuts the clips of the lines whose sound is there, and gives them to the second engine.
     async fn hear(&mut self, now: Instant) {
         let until = Instant::now() + CUT_WAIT;
@@ -1670,11 +1708,11 @@ impl Call {
             else {
                 return;
             };
-            let line_id = waiting.asked.line.id.clone();
+            let (line_id, is_spare) = (waiting.asked.line.id.clone(), waiting.asked.is_spare());
             match self.cut(waiting, now, until).await {
                 Ok(ask) => {
                     let answers = self.place.calls.ears.hear(ask);
-                    self.listen(line_id, answers);
+                    self.listen(line_id, is_spare, answers);
                 }
                 Err(why) => self.no_clip(&line_id, why).await,
             }
@@ -1682,11 +1720,15 @@ impl Call {
     }
 
     /// Takes what the engines say about a line, as it comes.
-    fn listen(&mut self, line_id: String, answers: Listening) {
+    fn listen(&mut self, line_id: String, is_spare: bool, answers: Listening) {
         let until = Instant::now() + EAR_WAIT;
         let (answers, end) = abortable(answers);
         self.at_work += 1;
-        self.ends.push((line_id.clone(), end));
+        self.ends.push(BeingHeard {
+            line_id: line_id.clone(),
+            is_spare,
+            end,
+        });
         self.listening
             .push(next_answer(line_id, true, Box::pin(answers), until));
     }
@@ -1822,7 +1864,8 @@ impl Call {
             NoClip::Saving => &mut counts.saving,
             // Each broken cut has its own line in the log.
             NoClip::Turn | NoClip::Broke => &mut counts.no_turn,
-            NoClip::TooLong | NoClip::NotAllowed | NoClip::Sound(_) => &mut counts.no_sound,
+            NoClip::TooLong | NoClip::Sound(_) => &mut counts.no_sound,
+            NoClip::NotAllowed => &mut counts.not_allowed,
         } += 1;
         self.on_answer(
             line_id,
@@ -1841,6 +1884,16 @@ impl Call {
             self.at_work = self.at_work.saturating_sub(1);
         }
         let more = heard.answer.is_some();
+        // Its right went while an engine had it.
+        let is_spare = |one: &BeingHeard| one.line_id == heard.line_id && one.is_spare;
+        if heard.first
+            && !more
+            && !self.claims.allows(Right::Ear2Me)
+            && self.ends.iter().any(is_spare)
+        {
+            self.ends.retain(|one| one.line_id != heard.line_id);
+            return self.no_clip(&heard.line_id, NoClip::NotAllowed).await;
+        }
         if heard.first || more {
             self.on_answer(&heard.line_id, heard.answer).await;
         }
@@ -1849,7 +1902,7 @@ impl Call {
             let next = next_answer(heard.line_id, false, heard.rest, heard.until);
             self.listening.push(next);
         } else {
-            self.ends.retain(|(id, _)| *id != heard.line_id);
+            self.ends.retain(|one| one.line_id != heard.line_id);
         }
     }
 

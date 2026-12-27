@@ -49,8 +49,15 @@ const LINE_MS: u64 = 4_000;
 /// What the checks keep of one line, for as long as its call goes on.
 const KEPT: u64 = 3_000;
 /// What the relay's log says about the lines of an ended call that got no clip: too many waited, no memory, the call has had
-/// its seconds of clips, too many cuts at that moment, no sound there.
-const NO_CLIP: [&str; 5] = ["no_row", "no_memory", "spent", "no_turn", "no_sound"];
+/// its seconds of clips, too many cuts at that moment, no sound there, the ticket does not allow them.
+const NO_CLIP: [&str; 6] = [
+    "no_row",
+    "no_memory",
+    "spent",
+    "no_turn",
+    "no_sound",
+    "not_allowed",
+];
 
 fn setting(name: &str, usual: u64) -> u64 {
     std::env::var(name)
@@ -436,7 +443,12 @@ async fn calls_keep_their_memory_flat_and_the_live_answers_fast() {
                 sid: format!("c-{n}"),
                 dev: "d-1".into(),
                 n: 1,
-                rights: Some(["ear2", "checks", "agreed"].map(str::to_owned).to_vec()),
+                // Half of the lines are of our user, with nothing in them that can hurt: `ear2_me` lets them be heard too.
+                rights: Some(
+                    ["ear2", "ear2_me", "checks", "agreed"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                ),
                 iat: now,
                 exp: now + 900,
                 jti: "t-1".into(),
