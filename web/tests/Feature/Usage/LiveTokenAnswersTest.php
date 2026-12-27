@@ -138,6 +138,7 @@ describe('what is noted', function () {
             ->and($answers->outcome($request, $refusal(403, 'limit_reached')))->toBe(LiveTokenAnswers::MONTHLY)
             ->and($answers->outcome($request, $refusal(402, 'budget_exhausted')))->toBe(LiveTokenAnswers::MONTHLY)
             ->and($answers->outcome($request, $refusal(429, 'streaming_busy')))->toBe(LiveTokenAnswers::BUSY)
+            ->and($answers->outcome($request, $refusal(429, 'engines_full')))->toBe(LiveTokenAnswers::BUSY)
             // Free asking for live captions or dictation (2.0.0-ch).
             ->and($answers->outcome($request, $refusal(403, 'feature_not_in_plan')))->toBe(LiveTokenAnswers::PLAN)
             // A permission the person lacks answers not_allowed too: only the reports check names reports_all.

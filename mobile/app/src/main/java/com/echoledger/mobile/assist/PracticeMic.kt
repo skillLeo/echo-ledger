@@ -388,7 +388,10 @@ class PracticeMic(
             val stream = SttStreamer(grant, onEvent, onEnd = onEnd)
             return object : Stream {
                 override fun start() = stream.start()
-                override fun send(pcm: ByteArray) = stream.sendPcm(pcm)
+                override fun send(pcm: ByteArray) {
+                    stream.sendPcm(pcm)
+                }
+
                 override fun stop() = stream.stop()
                 override fun opened(): Boolean = stream.opened()
                 override fun streamedMs(): Long = stream.streamedMs()
