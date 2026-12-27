@@ -1488,15 +1488,6 @@ impl<'a> Reader<'a> {
         if self.toks[i].latin && matches!(self.lang, "ar" | "ur") { &self.b.en.counted } else { &self.b.words.counted }
     }
 
-    /// "Between 5 and half past 6": the half at `j` belongs to the hour behind it, and not to the five.
-    fn is_of_next_hour(&self, j: usize) -> bool {
-        let past = self.b.parts[2].contains(self.word(j + 1)) || self.b.perhaps[10].contains(self.word(j + 1));
-        past && self.b.parts[..2].iter().any(|part| part.contains(self.word(j)))
-            && self.one_number(j + 2).is_some_and(|v| (1.0..=12.0).contains(&v))
-            && !self.has_unit_after(j + 3)
-            && !self.thing_after(j + 2)
-    }
-
     /// Something that can be counted stands right behind word `i`.
     fn thing_after(&self, i: usize) -> bool {
         let (c, Some(next)) = (self.counted_by(i), self.toks.get(i + 1).filter(|t| strip(&t.gap).is_empty())) else { return false };
@@ -1793,10 +1784,6 @@ impl<'a> Reader<'a> {
                     }
                 }
                 K::Half | K::Quarter => {
-                    if cur.is_some() && said_and && self.is_of_next_hour(j) {
-                        j -= usize::from(self.look(j - 1).is_some_and(|a| a.kind == K::Small)); // and "a half" past
-                        break;
-                    }
                     if k.kind == K::Quarter && cur.is_some_and(|c| c == 1.0 || c == 2.0 || c == 3.0) && !has_and {
                         cur = cur.map(|c| c * 0.25); // three quarters
                         step = Some(1);
@@ -2127,25 +2114,33 @@ impl<'a> Reader<'a> {
         let b = self.b;
         let (hit, n) = b.payment_part.at(&self.toks, i, false).or_else(|| b.payment_part.at(&self.toks, i, self.lang == "ar"))?;
         let Pv::Pair(_, percent) = hit else { return None };
-        if self.is_half_of_a_coin(i) {
-            return None;
-        }
         let end = (i + n..self.toks.len()).find(|k| self.begins_part(*k)).unwrap_or(self.toks.len());
         let paying = |from: usize, to: usize| (from..to).any(|k| b.payment.at(&self.toks, k, false).is_some());
         let from = (0..=i).rev().find(|k| self.begins_part(*k)).unwrap_or(0);
-        let beside = paying(i + n, end.min(i + n + 4)) || paying(from.max(i.saturating_sub(3)), i);
+        let behind = paying(i + n, end.min(i + n + 4));
+        // السعر بدرهم ونص is a dirham and a half, not half of the price: a half with "and" needs its paying behind it, or right before
+        // it (نص مقدم ونص بعد شهر). Behind a coin or a time it may be both, بدولار ونص المبلغ: never clear.
+        let (beside, odd) = match self.before_and_half(i) {
+            Some(k) => { let unit = self.is_one_unit(k); (behind || !unit && paying(k, k + 1), unit) }
+            None => (behind || paying(from.max(i.saturating_sub(3)), i), false),
+        };
         // نص مليون is 500,000, "half a percent" 0.5
-        (beside && !self.unit_at(i + n) && !self.has_thing_after(i + n)).then(|| (Some(Fact::new("percent", percent, None)), i + n))
+        (beside && !self.unit_at(i + n) && !self.has_thing_after(i + n)).then(|| never_clear((Some(Fact::new("percent", percent, None)), i + n), odd))
     }
 
-    /// السعر بدرهم ونص is a dirham and a half, not half of the price. "In the dollar, and half": بالدولار ونص المبلغ is.
-    fn is_half_of_a_coin(&self, i: usize) -> bool {
-        if i == 0 || !self.look(i).is_some_and(|k| k.kind == K::Part && k.and) || !strip(&self.toks[i].gap).is_empty() {
-            return false;
-        }
-        let word = self.word(i - 1);
-        let the = arabic_prefixes(word).iter().any(|(p, _)| p.ends_with("ال") || p.ends_with("لل"));
-        self.b.never_one.contains(word) || !the && self.b.currency.at(&self.toks, i - 1, self.lang == "ar").is_some_and(|(_, n)| n == 1)
+    /// The word before an Arabic "and a half" at `i`, بدرهم ونص and بدرهم و نص.
+    fn before_and_half(&self, i: usize) -> Option<usize> {
+        let joined = |k: usize| strip(&self.toks[k].gap).is_empty();
+        let part = self.look(i).filter(|k| self.lang == "ar" && i > 0 && k.kind == K::Part && joined(i))?;
+        if part.and { Some(i - 1) } else { (i > 1 && self.word(i - 1) == "و" && joined(i - 1)).then(|| i - 2) }
+    }
+
+    /// A coin or a time ends at `k`: بدرهم, بدينار كويتي, بساعة. Not "in the dollar", بالدولار: that is no one dollar.
+    fn is_one_unit(&self, k: usize) -> bool {
+        (0..3.min(k + 1)).any(|n| {
+            let the = arabic_prefixes(self.word(k - n)).iter().any(|(p, _)| p.ends_with("ال") || p.ends_with("لل"));
+            !the && [&self.b.currency, &self.b.duration].iter().any(|p| p.at(&self.toks, k - n, true).is_some_and(|(_, len)| len == n + 1))
+        })
     }
 
     /// 'half' and 'ربع' count only in front of a million, a percent, an hour or money.
@@ -2517,6 +2512,7 @@ impl<'a> Reader<'a> {
             // ستر and ستتر, 70 and 77, are one word for an engine: two ears wrote 70 for a 77 two times of six
             f.late |= self.lang.starts_with("ur") && self.says_seventy(f);
         }
+        self.half_and_past(facts);
         for n in 0..facts.len() {
             let Some(at) = self.token_at(facts[n].start).filter(|at| *at > 0) else { continue };
             if n > 0 && self.day_in_two(&facts[n - 1], &facts[n]) {
@@ -2539,6 +2535,30 @@ impl<'a> Reader<'a> {
                 facts[n].odd = true;
                 facts[..n].iter_mut().rev().take(1).filter(|f| self.token_at(f.end - 1) == Some(at - 1)).for_each(|f| f.odd = true);
             }
+        }
+    }
+
+    /// "5 and a half past 6" is five, and 6:30, or five and a half, past six. What was read there stays, and all of it is never clear.
+    /// Only word by word: "It is 5 and a half. Past 6 it is 8." is no such place.
+    fn half_and_past(&self, facts: &mut [Fact]) {
+        let b = self.b;
+        let near = |n: usize| self.toks.get(n).is_some_and(|t| strip(&t.gap).is_empty());
+        let part = |w: &str| b.parts[..2].iter().any(|p| p.contains(w)) || b.perhaps[9].contains(w);
+        let and = |n: usize| self.look(n).is_some_and(|k| k.kind == K::And) || self.lists(n)[0].english_and.contains(self.word(n));
+        for h in 0..self.toks.len() {
+            let past = b.parts[2].contains(self.word(h + 1)) || b.perhaps[10].contains(self.word(h + 1));
+            let glued = self.lang == "ar" && self.word(h).strip_prefix('و').is_some_and(part); // وهاف
+            let hour = || self.one_number(h + 2).is_some_and(|v| (1.0..=12.0).contains(&v));
+            if !past || !glued && !part(self.word(h)) || !hour() || !near(h + 1) || !near(h + 2) {
+                continue;
+            }
+            // the "and", before the half or in one word with it, and the number right before it
+            let first = if glued { Some(h) } else { h.checked_sub(1).and_then(|n| n.checked_sub(usize::from(small_word(self.word(n))))).filter(|n| and(*n)) };
+            let stands = |n: &usize| (n + 1..=h).all(near) && facts.iter().any(|f| f.start < self.toks[*n].end as i64 && f.end > self.toks[*n].start as i64);
+            // وهاف باست 6 is read as a six: also alone it is never clear
+            let Some(from) = first.and_then(|n| n.checked_sub(1)).filter(stands).or(glued.then_some(h)) else { continue };
+            let (from, to) = (self.toks[from].start as i64, self.toks[h + 2].end as i64);
+            facts.iter_mut().filter(|f| f.start < to && f.end > from).for_each(|f| f.odd = true);
         }
     }
 
@@ -2652,17 +2672,25 @@ impl<'a> Reader<'a> {
     }
 
     /// واحد ثلاثين ألف: nobody says ones and tens without their "and". It is 31,000 with a lost و, or "one: 30,000". Not behind
-    /// كل واحد, "each one", which is a fact of its own.
+    /// كل واحد, "each one", which is a fact of its own. And قیمت one fifty rupees is 150 in English, no 50.
     fn lost_and(&self, facts: &mut [Fact]) {
-        if self.lang != "ar" {
-            return;
-        }
+        let english = |n: usize| self.b.en.value.get(self.word(n)).copied().filter(|_| self.toks[n].latin);
+        let hundreds = |at: usize| {
+            let (Some(a), Some(b)) = (english(at - 1), english(at)) else { return false };
+            // "ten fifteen minutes" is a range, "twelve fifty" none
+            (10.0..=90.0).contains(&b) && ((1.0..=9.0).contains(&a) || (10.0..=19.0).contains(&a) && b > 2.0 * a)
+        };
         let number = |n: usize, low: f64, high: f64| self.look(n).is_some_and(|k| k.kind == K::Value && !k.and && !k.own && is_int(k.v) && (low..=high).contains(&k.v));
         for n in 0..facts.len() {
             let Some(at) = self.token_at(facts[n].start).filter(|at| *at > 0 && strip(&self.toks[*at].gap).is_empty()) else { continue };
             let before = n.checked_sub(1).filter(|p| self.token_at(facts[*p].end - 1) == Some(at - 1));
             let counted = matches!(facts[n].kind.as_str(), "amount" | "percent" | "number" | "duration");
-            if counted && number(at, 20.0, 90.0) && number(at - 1, 1.0, 9.0) && before.is_none_or(|p| facts[p].kind != "per") {
+            let two = match self.lang {
+                "ar" => number(at, 20.0, 90.0) && number(at - 1, 1.0, 9.0),
+                "ur" | "ur-Latn" => hundreds(at),
+                _ => false,
+            };
+            if counted && two && before.is_none_or(|p| facts[p].kind != "per") {
                 facts[n].odd = true;
                 before.into_iter().for_each(|p| facts[p].odd = true);
                 // أربعة آلاف خمسة خمسين: the thousand in front of them too
@@ -3162,7 +3190,6 @@ impl<'a> Reader<'a> {
     fn part_of_hour(&self, i: usize) -> Option<(f64, bool)> {
         let [half, quarter, past, to] = &self.b.parts;
         let (part, side) = (self.word(i), self.word(i + 1));
-        let part = part.strip_prefix('و').filter(|own| self.lang == "ar" && half.union(quarter).any(|w| w == own)).unwrap_or(part); // 5 وهاف باست 6
         let (cut_half, cut_past) = (self.b.perhaps[9].contains(part), self.b.perhaps[10].contains(side));
         let part = if half.contains(part) || cut_half { 0.5 } else { quarter.contains(part).then_some(0.25)? };
         if past.contains(side) || cut_past { Some((part, !cut_half && !cut_past)) } else { to.contains(side).then_some((-part, !cut_half)) }
@@ -3763,7 +3790,11 @@ impl<'a> Reader<'a> {
         if let Some((day, after)) = self.ordinal(i) {
             return self.ordinal_fact(i, day, after);
         }
-        let Some(n) = self.number(i) else { return self.one_unit(i) };
+        let Some(n) = self.number(i) else {
+            // ثمن دولارات ونص is eight and a half, and ثمن is no number for us: the one and a half stays, and is never clear
+            let more = self.b.never_one.contains(self.word(i + usize::from(small_word(self.word(i)))));
+            return self.one_unit(i).map(|got| { let odd = more && got.0.as_ref().is_some_and(|f| !f.weak); never_clear(got, odd) });
+        };
         let (mut value, mut j, mut also, size, mut range, bare) = (n.value, n.next, n.also, n.size, n.range, n.bare);
         let single = j == i + 1;
         // what the number says as an hour
@@ -4274,9 +4305,6 @@ impl<'a> Reader<'a> {
         let j = if a { i + 1 } else { i };
         if j >= t.len() {
             return None;
-        }
-        if self.b.never_one.contains(self.word(j)) {
-            return None; // ثمن دولارات ونص: eight and a half, and ثمن is no number for us
         }
         let a_half = |n: usize| ["and", "a", "half"].iter().enumerate().all(|(k, w)| self.word(n + k) == *w);
         if let Some((unit, hn)) = self.b.currency.at(t, j, false) {
