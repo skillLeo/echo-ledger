@@ -1,3 +1,1 @@
-ci/madad-59
-only: none
-calls: full
+ci/madad-39
