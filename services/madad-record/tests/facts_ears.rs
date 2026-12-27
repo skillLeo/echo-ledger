@@ -1207,7 +1207,7 @@ fn two_facts_of_one_word_do_not_share_an_id() {
     let names = NameList::new(&[one("david", ["David", "ديفيد"]), one("omar", ["Omar", "عمر"])]);
     let first = "سوي كول مع عمر موديفيد.";
     let job = job(first, "ar", words(first, &[]), &names);
-    assert!(job.facts.iter().any(|f| f.kind == "not"), "the line has its not: {:?}", job.facts);
+    assert!(job.facts.iter().any(|f| f.kind == "not"), "the line has its not");
     let mut both = 0;
     for second in ["سوي كول مع عمر مديفيد.", "سوي كول مع عمر مو ديفيد.", "سوي كول مع عمر موديفيد.", "سوي كول مع عمر.", "سوي كول مع عمر مو سارة."] {
         for settled in [with_ear2(&job, &ear2(second), &names), with_late_ear2(&job, &ear2(second), &names)] {
