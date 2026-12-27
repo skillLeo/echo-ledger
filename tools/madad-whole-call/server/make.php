@@ -97,7 +97,8 @@ if ($file !== null || ($asked['model'] ?? false)) {
     // while the web is off in the relay, but without it the window hides "Say it another way" and "What did I miss?".
     $companies->saveKey('anthropic', 'pretend-anthropic-key-for-calls', null);
     $steps = app(AiSteps::class);
-    $kinds = ['first_look', 'translation', 'answer', 'missed', 'keep_warm'];
+    // MADAD_ALL_ON: the owner's own trial, with everything that is not good enough for customers too.
+    $kinds = ['first_look', 'translation', 'answer', 'missed', 'keep_warm', ...(getenv('MADAD_ALL_ON') === '1' ? ['sentence', 'short_reply', 'after_call'] : [])];
     foreach ($kinds as $kind) {
         ['timeout_ms' => $time, 'most_asks' => $asks, 'most_cents' => $cents] = $steps->usual($kind);
         foreach ($steps->row($kind)['models'] as $model) {

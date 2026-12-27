@@ -30,8 +30,8 @@ export interface StripActions {
 
 /** Whether the button "Help me answer" is there. It wants any good answer to their newest line, and 1 of 15 came (27 December 2026): after
  *  the other presses nothing happened. The relay has the same switch (HELP_ME, services/assist-relay/src/checks/run.rs). The sentences at
- *  cards, "What did I miss?" and what our user writes do not go by it. */
-export const HELP_ME: boolean = false;
+ *  cards, "What did I miss?" and what our user writes do not go by it. Only a build with VITE_MADAD_ALL_ON has it: the owner's own trial. */
+export const HELP_ME: boolean = import.meta.env.VITE_MADAD_ALL_ON === "1";
 
 export const NO_ACTIONS: StripActions = { onNotImportant: null, onWrong: null, onPick: null, onDay: null, onHearAgain: null, onHear: null, onOpen: null, onAnother: null, onCopy: null, onAsk: null, onMissed: null };
 

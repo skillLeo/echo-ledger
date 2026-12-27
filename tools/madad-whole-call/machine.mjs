@@ -306,7 +306,7 @@ export class Machine {
       // Where a machine stands, a person may speak: AssemblyAI hears nothing there unless somebody has said who speaks.
       ...(this.stands?.speaks && this.real?.keys.assemblyai && { MADAD_ASSEMBLYAI_MAY_HEAR: '1' }),
       // Only for a trial on this machine: how much of Groq's day its calls may take, or no second ear at all (server/start.php).
-      ...(this.stands && Object.fromEntries(['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY'].filter((name) => process.env[name]).map((name) => [name, process.env[name]]))),
+      ...(this.stands && Object.fromEntries(['MADAD_GROQ_ROOM', 'MADAD_EARS_AS_TODAY', 'MADAD_ALL_ON', 'MADAD_PAPERS'].filter((name) => process.env[name]).map((name) => [name, process.env[name]]))),
     };
     const names = call.names.map(({ forms }) => forms[0]);
     this.paired = await this.#php('make.php', { relay_secret: this.secrets.relay, project: call.project, names, ears: this.real ? this.#ears() : call.ears, file: call.file ?? null, model: Boolean(this.real?.keys.anthropic), password: this.stands?.password ?? null });
