@@ -1377,6 +1377,90 @@ mod voice_off_tests {
     }
 
     #[test]
+    fn sound_that_comes_late_in_small_bits_gives_nothing_away_either() {
+        // Off from 10 s to 12.5 s, a word at 12.0 s and, on again, one at 14.0 s. Both sides are late, and it does not come at once:
+        // one packet of each comes at `bit`, or both become late little by little and stay so.
+        let word = |ms: u64| match ms {
+            12_000..12_400 => OFF,
+            14_000..14_400 => ME,
+            _ => NOTHING,
+        };
+        #[derive(Clone, Copy, Debug)]
+        enum Late {
+            LittleByLittle(u64),
+            OneBitAt(u64),
+        }
+        let comes = |late: Late, ms: u64| match late {
+            Late::LittleByLittle(most) => ms + (ms.saturating_sub(11_000) / 2).min(most),
+            Late::OneBitAt(bit) if ms == 11_500 => bit,
+            Late::OneBitAt(_) if (11_500..12_900).contains(&ms) => 12_900,
+            Late::OneBitAt(_) => ms,
+        };
+        let ways = [Late::LittleByLittle(200), Late::LittleByLittle(300), Late::LittleByLittle(500), Late::LittleByLittle(750), Late::OneBitAt(12_300), Late::OneBitAt(12_450)];
+        for side in [Channel::Mic, Channel::System] {
+            for late in ways {
+                let (mut recorder, clock, ears, _dir) = by_hand();
+                let mut next = 0;
+                for now in (0..17_000).step_by(10) {
+                    clock.0.store((now + 10) * 1_000_000, Ordering::SeqCst);
+                    if now == 10_000 || now == 12_500 {
+                        recorder.set_quiet(side, now == 10_000);
+                    }
+                    recorder.look();
+                    while next <= now && comes(late, next) <= now {
+                        for channel in [Channel::Mic, Channel::System] {
+                            recorder.push(packet(channel, next, if channel == side { word(next) } else { NOTHING })).unwrap();
+                        }
+                        next += 10;
+                    }
+                }
+                drop(recorder);
+                let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+                assert_eq!((got(&ears, side, OFF), got(&ears, side, ME)), ([0; 2], [SECOND * 4 / 10; 2]), "{side:?}, {late:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pause_after_the_press_silences_nothing_that_is_said_when_it_goes_on() {
+        // Windows, no microphone: their voice is off from 1 s, they are quiet from 2 s, it is on again at 20 s, and there is a
+        // pause at 21 s. The file goes on where their last sound ended.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..25_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            match ms {
+                1_000 | 20_000 => recorder.set_quiet(Channel::System, ms == 1_000),
+                21_000 => recorder.mark_resume().unwrap(),
+                _ => {}
+            }
+            recorder.look();
+            if !(2_000..22_000).contains(&ms) {
+                recorder.push(packet(Channel::System, ms, if ms < 2_000 { OFF } else { THEM })).unwrap();
+            }
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::System, THEM), [3 * SECOND; 2]);
+    }
+
+    #[test]
+    fn one_packet_with_a_wrong_time_does_not_move_the_presses_that_follow() {
+        // One packet of the other side says that it is 0.9 s younger than it is. Five seconds later our voice is switched on.
+        let (mut recorder, clock, ears, _dir) = by_hand();
+        for ms in (0..12_000).step_by(10) {
+            clock.0.store((ms + 10) * 1_000_000, Ordering::SeqCst);
+            if ms == 8_000 || ms == 10_000 {
+                recorder.set_quiet(Channel::Mic, ms == 8_000);
+            }
+            recorder.push(packet(Channel::Mic, ms, if ms >= 10_000 { ME } else { NOTHING })).unwrap();
+            recorder.push(packet(Channel::System, if ms == 5_000 { 5_900 } else { ms }, NOTHING)).unwrap();
+        }
+        drop(recorder);
+        let ears: Vec<Got> = ears.into_iter().map(Ears::all).collect();
+        assert_eq!(got(&ears, Channel::Mic, ME), [2 * SECOND; 2]);
+    }
+
+    #[test]
     fn their_late_words_do_not_come_in_through_our_microphone_either() {
         // Their voice is off until 5 s, and they speak from 4 s to 4.5 s. The room has it 30 ms later. All of it comes a second
         // late, when their voice is on again.
