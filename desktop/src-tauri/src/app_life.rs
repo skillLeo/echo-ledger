@@ -119,6 +119,16 @@ fn being_stopped(state: &crate::AppState) -> Option<String> {
     state.recording_sign_ins.of(&stopped).map(|_| stopped)
 }
 
+tokio::task_local! {
+    /// The stop that runs here is a quit's own ([`keep`]).
+    static BY_QUIT: ();
+}
+
+/// Whether a quit stops the recording here, and not the person or the end of its call.
+pub fn by_quit() -> bool {
+    BY_QUIT.try_with(|()| ()).is_ok()
+}
+
 /// How often a quit looks whether a stopped recording is stored, and how long it may take once its files are finished.
 const STORED_POLL: Duration = Duration::from_millis(50);
 const STORED_WITHIN: Duration = Duration::from_secs(3);
@@ -137,8 +147,19 @@ pub async fn keep(app: &tauri::AppHandle) {
     let runs = state.capture.info().map(|info| info.client_ref);
     // Somebody stopped it already, and its last words may still be waited for.
     let stopped = being_stopped(&state).or_else(|| runs.clone().filter(|runs| state.stream.ended(runs)));
-    crate::actions::save_before_quit(app).await;
+    let still_runs = || runs.is_some() && state.capture.info().map(|info| info.client_ref) == runs;
+    BY_QUIT.scope((), keep_also(quit_save(), still_runs, || crate::actions::save_before_quit(app))).await;
     rest(&state, stopped, runs).await;
+}
+
+/// `save` keeps as the first quit, or waits for the keeping that runs. That one may have begun before the recording which this
+/// quit has to keep, and leaves it running (`still_runs`): then once more.
+async fn keep_also<F: Future<Output = ()>>(quits: &QuitSave, still_runs: impl Fn() -> bool, save: impl Fn() -> F) {
+    save().await;
+    if still_runs() {
+        quits.again();
+        save().await;
+    }
 }
 
 /// The recordings that are not stored yet once the quit's own stop is through: `stopped`, which somebody else had stopped before,
@@ -175,12 +196,20 @@ async fn stored(state: &crate::AppState, stopped: &str) {
 
 /// Since when a question or an end of Windows is waited for, now (pure). Both share one [`SAVE_LIMIT`], also when the question's
 /// ran out and its keeping goes on (`keeping`) or gave up a moment ago: Restart Manager ends an app by force 30 s after it asked.
-/// `before`: since when the last one was, unless it was called off.
+/// `before`: since when the last one was, and for which recording, unless it was called off. A recording that began since
+/// (`runs`) has a limit of its own: nothing of it is kept yet.
 #[cfg(any(windows, test))]
-fn waited_since(before: Option<Instant>, keeping: bool, now: Instant) -> Instant {
+fn waited_since(before: Option<Waited>, runs: Option<String>, keeping: bool, now: Instant) -> Waited {
     const ONE_ASK: Duration = Duration::from_secs(30);
-    before.filter(|before| keeping || now.saturating_duration_since(*before) < ONE_ASK).unwrap_or(now)
+    before
+        .filter(|(since, _)| keeping || now.saturating_duration_since(*since) < ONE_ASK)
+        .filter(|(_, recording)| runs.is_none() || runs == *recording)
+        .unwrap_or((now, runs))
 }
+
+/// Since when, and the recording that ran then.
+#[cfg(any(windows, test))]
+type Waited = (Instant, Option<String>);
 
 /// The question before a quit while recording (FIX-11): its words and buttons.
 pub const QUIT_WHILE_RECORDING: (&str, &str, &str, &str) = (
@@ -290,7 +319,7 @@ pub fn quit_answer(pressed: i32) -> bool {
 /// the question hears it, and the recording that the question stopped goes on ([`super::goes_on`]).
 #[cfg(windows)]
 pub mod win {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::sync::OnceLock;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -315,7 +344,7 @@ pub mod win {
         /// This thread's hook and the two buttons' names while its question comes up.
         static PENDING: RefCell<Option<(HHOOK, HSTRING, HSTRING)>> = const { RefCell::new(None) };
         /// Since when this thread waits for the keeping that runs: the question and the end share one [`SAVE_LIMIT`].
-        static KEEPING_SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
+        static KEEPING_SINCE: RefCell<Option<super::Waited>> = const { RefCell::new(None) };
     }
 
     unsafe extern "system" fn activating(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -485,8 +514,9 @@ pub mod win {
         }
         // The end after a question that was not waited for to its end: only what is left. Restart Manager ends the app by
         // force 30 s after it asked.
-        let since = super::waited_since(KEEPING_SINCE.get(), super::goes_on::keeping(), Instant::now());
-        KEEPING_SINCE.set(Some(since));
+        let runs = state.as_ref().and_then(|state| state.capture.info()).map(|info| info.client_ref);
+        let (since, recording) = super::waited_since(KEEPING_SINCE.take(), runs, super::goes_on::keeping(), Instant::now());
+        KEEPING_SINCE.set(Some((since, recording)));
         let reason = HSTRING::from(crate::words::tr(SAVING_REASON));
         // SAFETY: this thread's own top-level window; the system copies the reason.
         let blocked = unsafe { ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr())) }.is_ok();
@@ -495,9 +525,11 @@ pub mod win {
         let asked = super::goes_on::asked();
         tauri::async_runtime::spawn(async move {
             asked.remember(&app);
+            let following = tauri::async_runtime::spawn(super::goes_on::follow(app.clone()));
             // A task of its own: a panic in the keeping ends it like a finish.
             let keeping = tauri::async_runtime::spawn(async move { super::keep(&app).await });
             let _ = keeping.await;
+            following.abort();
             drop(asked);
             let _ = done.send(());
         });
@@ -812,10 +844,10 @@ mod tests {
         let keep = &keep[..keep.find("\n    }\n").unwrap()];
         assert!(keep.contains("terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now"));
         // What records is remembered before it is stopped, and whoever hears of a log-out called off waits until it is kept.
-        let order = ["== TerminatePlan::Now {", "if recording {\n            super::quit_save().again();", "let asked = super::goes_on::asked();", "asked.remember(&app);", "super::keep(&app)", "keeping.await;", "drop(asked);"];
+        let order = ["== TerminatePlan::Now {", "if recording {\n            super::quit_save().again();", "let asked = super::goes_on::asked();", "asked.remember(&app);", "spawn(super::goes_on::follow(app.clone()))", "super::keep(&app)", "keeping.await;", "following.abort();", "drop(asked);"];
         let at: Vec<usize> = order.iter().map(|step| keep.find(step).unwrap_or_else(|| panic!("{step}: {keep}"))).collect();
         assert!(at.is_sorted(), "{keep}");
-        assert!(keep.contains("super::waited_since(KEEPING_SINCE.get(), super::goes_on::keeping(), Instant::now())"), "one limit for the question and the end");
+        assert!(keep.contains("super::waited_since(KEEPING_SINCE.take(), runs, super::goes_on::keeping(), Instant::now())"), "one limit for the question and the end");
         let reason = keep.find("ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr()))").expect("a reason first");
         let saved = keep.find("super::keep(&app).await").expect("the keeping Quit uses");
         let waited = keep.find("wait_running_messages(SAVE_LIMIT.saturating_sub(since.elapsed()), &ended)").expect("within the quit's limit, the messages running");
@@ -849,27 +881,28 @@ mod tests {
             rest(state, stopped.map(str::to_owned), runs.map(str::to_owned)).await;
             since.elapsed()
         };
+        let quit_stops = || BY_QUIT.sync_scope((), || link().begin_stop());
         let at_once = Duration::from_millis(100);
         // A full disk: the quit's own stop comes back with an error, and leaves both marks behind.
         begins("rec-1");
-        link().begin_stop();
+        quit_stops();
         let waited = took(None, Some("rec-1")).await;
         assert!(waited < at_once, "nobody finishes it any more: {waited:?}");
         assert_eq!(being_stopped(state), None, "the end after the question finds nothing to keep either");
         // Stored by the quit: nothing to wait for.
         begins("rec-2");
-        link().begin_stop();
+        quit_stops();
         link().end_stop("rec-2");
         state.recording_sign_ins.forget("rec-2");
         assert!(took(None, Some("rec-2")).await < at_once);
-        // Somebody pressed Stop as well, before the quit or while it stopped: one of the two has the files, so it is waited for.
-        for before in [true, false] {
-            let recording = if before { "rec-3" } else { "rec-4" };
+        // Somebody pressed Stop as well: before the quit, while it stopped, or in the moment between its first look and its own
+        // stop, which then found nothing to stop. Whoever has the files, they are waited for.
+        for (recording, before, quit_too) in [("rec-3", true, false), ("rec-4", false, true), ("rec-5", false, false)] {
             begins(recording);
-            link().begin_stop();
-            if !before {
-                link().begin_stop();
+            if quit_too {
+                quit_stops();
             }
+            link().begin_stop();
             let (waited, ()) = tokio::join!(took(before.then_some(recording), (!before).then_some(recording)), async {
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 link().end_stop(recording);
@@ -883,7 +916,7 @@ mod tests {
         link().end_stop("note");
         state.recording_sign_ins.forget("note");
         begins("call");
-        link().begin_stop();
+        quit_stops();
         assert!(took(Some("note"), Some("call")).await < at_once);
         assert_eq!(being_stopped(state), None);
     }
@@ -892,11 +925,60 @@ mod tests {
     fn the_question_and_the_end_of_windows_share_one_limit() {
         let asked = Instant::now();
         let after = |seconds: u64| asked + Duration::from_secs(seconds);
+        // Nothing records at the end: the question has stopped it.
+        let waited_since = |before: Option<Instant>, keeping, now| super::waited_since(before.map(|before| (before, Some("rec-1".into()))), None, keeping, now).0;
         assert_eq!(waited_since(None, false, after(1)), after(1), "the first question");
         assert_eq!(waited_since(Some(asked), true, after(21)), asked, "the question's time ran out, and its keeping goes on");
         assert_eq!(waited_since(Some(asked), false, after(23)), asked, "it gave up: the end waits no second time");
         assert_eq!(waited_since(Some(asked), true, after(40)), asked, "however long it goes on");
         assert_eq!(waited_since(Some(asked), false, after(60)), after(60), "another log-out");
+    }
+
+    #[test]
+    fn a_recording_that_begins_between_the_question_and_the_end_gets_a_time_of_its_own() {
+        let asked = Instant::now();
+        let end = asked + Duration::from_secs(25);
+        let named = |recording: &str| Some(recording.to_string());
+        for keeping in [false, true] {
+            assert_eq!(waited_since(Some((asked, named("rec-1"))), named("rec-2"), keeping, end), (end, named("rec-2")), "nothing of it is kept yet");
+            assert_eq!(waited_since(Some((asked, None)), named("rec-2"), keeping, end), (end, named("rec-2")), "the question had kept a voice note");
+            assert_eq!(waited_since(Some((asked, named("rec-1"))), named("rec-1"), keeping, end), (asked, named("rec-1")), "the same one: its last words are waited for");
+        }
+        // And that one shares its own limit from there on.
+        let later = end + Duration::from_secs(5);
+        assert_eq!(waited_since(Some((end, named("rec-2"))), None, true, later), (end, named("rec-2")));
+    }
+
+    #[tokio::test]
+    async fn a_recording_that_begins_while_the_one_before_is_kept_is_kept_as_well() {
+        use std::cell::{Cell, RefCell};
+        let quits = &QuitSave::default();
+        let records = &Cell::new(Some("rec-1"));
+        let kept = &RefCell::new(Vec::new());
+        // `actions::save_before_quit`: what records is stopped at once, and its files take their time.
+        let save = || {
+            quits.run(|| async {
+                assert!(by_quit(), "whoever keeps, it is a quit's own stop");
+                let stopped = records.take();
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                kept.borrow_mut().extend(stopped);
+            })
+        };
+        let quit = |of: &'static str| BY_QUIT.scope((), keep_also(quits, move || records.get() == Some(of), save));
+        tokio::join!(quit("rec-1"), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            records.set(Some("rec-2"));
+            quit("rec-2").await;
+            assert_eq!(*kept.borrow(), ["rec-1", "rec-2"], "the app ends right after this");
+        });
+        // The question that stopped the first one leaves the next one alone: its log-out may still be called off.
+        records.set(Some("rec-3"));
+        quits.again();
+        tokio::join!(quit("rec-3"), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            records.set(Some("rec-4"));
+        });
+        assert_eq!((kept.borrow().last(), records.get()), (Some(&"rec-3"), Some("rec-4")));
     }
 
     #[tokio::test]
@@ -1066,7 +1148,7 @@ mod tests {
         // Still starting: only a keeping that runs already is waited for.
         let (starting, keep) = keep.split_once("\n    };\n").expect("no state yet");
         assert!(starting.contains("app.try_state::<crate::AppState>() else {\n        if quit_save().saving() {\n            crate::actions::save_before_quit(app).await;"), "{starting}");
-        let order = ["state.capture.info()", "being_stopped(&state).or_else(|| runs.clone().filter(|runs| state.stream.ended(runs)))", "crate::actions::save_before_quit(app).await;", "rest(&state, stopped, runs).await;"];
+        let order = ["state.capture.info()", "being_stopped(&state).or_else(|| runs.clone().filter(|runs| state.stream.ended(runs)))", "let still_runs = || runs.is_some() && state.capture.info().map(|info| info.client_ref) == runs;", "BY_QUIT.scope((), keep_also(quit_save(), still_runs, || crate::actions::save_before_quit(app))).await;", "rest(&state, stopped, runs).await;"];
         let at: Vec<usize> = order.iter().map(|step| keep.find(step).unwrap_or_else(|| panic!("{step}: {keep}"))).collect();
         assert!(at.is_sorted(), "{keep}");
         assert!(!starting.contains("app.state::") && !keep.contains("app.state::"), "a log-out while the app starts must not panic: {keep}");
