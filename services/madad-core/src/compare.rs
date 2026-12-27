@@ -1517,9 +1517,20 @@ fn said_parts(v: f64, lang: &str, out: &mut Vec<Part>) {
     }
 }
 
+/// ساڑھے پانچ ہزار, ثلاثة آلاف ونص, سوا دو لاکھ: a value that is said with a half or a quarter. That short word is what an ear loses, and two of
+/// them lose it in the same way: 5,500 becomes a plain 5,000. Hundreds have such words only in Urdu.
+fn has_a_half_or_quarter(v: f64, lang: &str) -> bool {
+    let urdu = lang.starts_with("ur");
+    let scales: &[f64] = if urdu { &[1e9, 1e7, 1e5, 1e3, 1e2] } else { &[1e9, 1e6, 1e3] };
+    let v = v.abs();
+    let Some(s) = scales.iter().find(|s| v >= **s) else { return false };
+    let rest = py_mod(v, *s);
+    [0.25, 0.5, 0.75].contains(&(rest / s)) || has_a_half_or_quarter(rest, lang)
+}
+
 /// Seven and nine, fifteen and fifty: ask the second engine even when the first one is sure. Every number that is said
 /// inside a price, an hour, a date or a code counts. Inside "twenty-one" a twenty sounds only like another ten, never
-/// like twelve.
+/// like twelve. A half or a quarter of a thousand counts too: without its short word it is another number.
 pub fn sounds_like_another(fact: &Fact, lang: &str) -> bool {
     let lang = language(lang);
     let l = lists();
@@ -1546,6 +1557,9 @@ pub fn sounds_like_another(fact: &Fact, lang: &str) -> bool {
         "code" => parts.extend(fact.value.py_str().chars().filter_map(|c| c.to_digit(10)).map(|d| Part { v: f64::from(d), inside: false })),
         _ => {
             let Some(v) = fact.value.num() else { return false };
+            if has_a_half_or_quarter(v, lang) {
+                return true;
+            }
             said_parts(v, lang, &mut parts);
         }
     }

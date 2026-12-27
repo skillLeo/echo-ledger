@@ -476,7 +476,8 @@ impl Reader<'_> {
         let the_one = ar && to > from && counts(f) && list.the_one.contains(self.word(from)) && self.look(from + 1).is_some_and(|k| k.and && k.kind == K::Value && k.v >= 20.0);
         let priced = || facts[..n].iter().any(|g| matches!(g.kind.as_str(), "amount" | "number"));
         if the_one && (self.word(from).starts_with("ال") && priced() || f.kind == "duration" && b.duration.at(&self.toks, before, false).is_some()) {
-            hit(odd, None);
+            // خمسين ريال في اليوم الواحد وعشرين للتوصيل: "today" hangs on the same word, and is "a day" when the twenty stands alone
+            hit(odd, over_word(before).filter(|m| facts[*m].kind == "day"));
         }
         if !self.near(from) {
             return;

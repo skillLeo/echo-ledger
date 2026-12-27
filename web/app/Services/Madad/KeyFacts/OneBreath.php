@@ -489,7 +489,8 @@ trait OneBreath
             $priced = fn (): bool => array_any(array_slice($facts, 0, $n), static fn (Fact $g): bool => in_array($g->kind, ['amount', 'number'], true));
             if ($tens !== null && $tens[0] === 'value' && $tens[2] && $tens[1] >= 20
                 && ((str_starts_with($this->word($from), 'ال') && $priced()) || ($f->kind === 'duration' && $this->at('duration', $before) !== null))) {
-                $odd[] = $n;
+                // خمسين ريال في اليوم الواحد وعشرين للتوصيل: "today" hangs on the same word, and is "a day" when the twenty stands alone
+                array_push($odd, $n, $kind($before) === 'day' ? $over[$before] : null);
             }
         }
         if (! $this->joined($from)) {
