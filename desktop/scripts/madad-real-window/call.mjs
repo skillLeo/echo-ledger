@@ -6,7 +6,7 @@
 //
 // - second   beside headset, on a Mac and only when it is asked for: the microphone is another sound card than the loudspeaker, and
 //            it is changed twice during the recording
-// - full     test 12, on Windows and only when it is asked for: a steady tone is recorded, first with the computer free and then for
+// - full     test 12, and only when it is asked for: a steady tone is recorded, first with the computer free and then for
 //            two minutes with every processor full, and what is missing in it is counted on each side
 // - headset  test 3: the microphone is pulled out for 20 s in the middle of a sentence, and plugged in again
 // - held     test 5, in part: the app and its page stand still for a minute and go on. That is NOT a closed laptop.
@@ -88,7 +88,10 @@ const mark = (name, recording) => {
   const times = cpus().reduce((sum, { times }) => ({ idle: sum.idle + times.idle, all: sum.all + Object.values(times).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
   load.marks[name] = { at: Date.now(), bytes: readFileSync(join(recording, "mic.wav")).length, ...times };
 };
-const sound = (file) => { const bytes = readFileSync(file); return new Int16Array(bytes.buffer.slice(bytes.byteOffset + 44, bytes.byteOffset + bytes.length - (bytes.length % 2))); };
+/** The samples of a WAV file, from behind the word "data" and its length on: a Mac's own recorder writes more before it than the app. */
+const sound = (file) => { const bytes = readFileSync(file); const from = bytes.indexOf("data", 12, "latin1") + 8; return new Int16Array(bytes.buffer.slice(bytes.byteOffset + from, bytes.byteOffset + bytes.length - ((bytes.length - from) % 2))); };
+/** A program of ours goes before the others; on a Mac only the computer's keeper may give that. */
+const ahead = (pid) => (mac ? run("sudo", ["-n", "renice", "-n", "-14", "-p", String(pid)]) : setPriority(pid, constants.priority.PRIORITY_HIGH));
 
 /** The three moments as places in the sound of the app's files, and of the recorder beside it. */
 async function measured() {
@@ -106,7 +109,7 @@ async function measured() {
   } catch (error) { console.log(`  the recorder beside it: ${load.said.trim().slice(0, 300) || error.message}`); }
   let windowsSays = await load.windows;
   try { windowsSays = JSON.parse(windowsSays); } catch { /* It stays as it was said. */ }
-  console.log(`  Windows says: ${JSON.stringify(windowsSays)}`);
+  if (windowsSays) console.log(`  Windows says: ${JSON.stringify(windowsSays)}`);
   const late = { free: arrival(load.grown.free, load.born), full: arrival(load.grown.full, load.born) };
   // What the app itself says when Windows refuses it the priority or the room for the sound.
   const log = readFileSync(join(out, "full", "app-err.txt"), "utf8").split("\n").filter((line) => /smallest buffer|priority/.test(line)).map((line) => line.trim());
@@ -122,12 +125,15 @@ const tests = {
     minutes: 4,
     steady: true,
     signedIn: () => {
-      if (mac) throw new Error("only on Windows");
-      const child = spawn("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), "-Reference", REFERENCE, "-Seconds", "225"], { stdio: ["ignore", "pipe", "pipe"] });
+      const recorder = join(out, "recorder");
+      if (mac) run("swiftc", [join(here, "recorder-mac.swift"), "-o", recorder]);
+      const child = mac ? spawn(recorder, [REFERENCE, "225"], { stdio: ["ignore", "pipe", "pipe"] })
+        : spawn("pwsh", ["-NoProfile", "-File", join(here, "computer-windows.ps1"), "-Reference", REFERENCE, "-Seconds", "225"], { stdio: ["ignore", "pipe", "pipe"] });
+      if (mac) ahead(child.pid);
       for (const some of [child.stdout, child.stderr]) some.setEncoding("utf8").on("data", (text) => (load.said += text));
       load.reference = { ended: new Promise((end) => child.on("close", end)) };
       // What is done at each moment is done in time, also when every processor is full.
-      setPriority(constants.priority.PRIORITY_HIGH);
+      ahead(process.pid);
     },
     events: [
       [60, "looked at with the computer free", ({ recording }) => { mark("free", recording); growing(recording, "free"); }],
@@ -230,7 +236,7 @@ async function record(name, built = NEW, kept = name) {
   const test = tests[name];
   const folder = join(out, kept);
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : [])])
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : [])])
     : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : []), ...(test.steady ? ["-Steady", "-AppPriority", load.app] : [])]);
   const seen = [];
   const done = [];

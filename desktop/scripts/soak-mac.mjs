@@ -21,6 +21,8 @@
 // --calls 50: 49 short calls (--call-seconds, 20) come first, one after the other in the same run of the app. Each has to start,
 // end and be sent, and what the app and its windows hold every fifth call is measured with the same bounds.
 //   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
+// --steady yes: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
+// hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -276,10 +278,12 @@ try {
 
   // ---- The call, played over and over -----------------------------------------------------------------------------------
   const call = join(work, "call.wav");
-  run(process.execPath, [join(here, "soak-audio.mjs"), call]);
+  if (options.steady === "yes") run(process.execPath, [join(here, "madad-real-window", "steady.mjs"), call, String((minutes + 8) * 60)]);
+  else run(process.execPath, [join(here, "soak-audio.mjs"), call]);
   player = spawn("sh", ["-c", 'while :; do afplay "$1" || exit 1; done', "sh", call], { stdio: "ignore", detached: true });
   await sleep(2000);
   if (player.exitCode !== null) throw new Error("The call sound stopped playing at once.");
+  if (options.steady === "yes") run("sudo", ["-n", "renice", "-n", "-20", "-p", run("pgrep", ["-x", "afplay"]).trim()]);
 
   // ---- The app (opened as a person opens it, so the permissions are its own), and the recording ---------------------------
   run("open", ["-n", "--stdout", appOut, "--stderr", appErr, app]);
