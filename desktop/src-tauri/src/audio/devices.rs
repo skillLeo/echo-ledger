@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::sound_stops::{Renewal, Step};
+use super::sound_stops::{Renewal, Step, Why};
 use super::types::Channel;
 
 /// The first wait before opening again, and the longest one.
@@ -302,7 +302,7 @@ pub trait CaptureHost {
     fn begin_beside(&mut self, _route: &Route, _running: &Self::Stream) {}
     /// How the second stream does.
     fn beside(&mut self, _running: &Self::Stream, _now: Instant) -> Step {
-        Step::Failed("this computer has no second stream")
+        Step::Failed(Why::NotOpen)
     }
     /// After [`Step::TakeOver`]: closes `old`, all it took is with the recorder, and gives the second stream, which now
     /// hands on what it took meanwhile.
@@ -393,11 +393,23 @@ impl<S> Supervisor<S> {
                 (self.last_packets, self.last_packet_at) = (0, now);
             }
             Step::Stay => eprintln!("[echoledger] capture: the sound had stood still, and the other side is whole: the stream stays"),
-            Step::Failed(why) => eprintln!("[echoledger] capture: the sound had stood still, and the second stream was no good ({why}): the stream stays, another try follows"),
+            Step::Failed(why) => eprintln!("[echoledger] capture: the sound had stood still, and the second stream was no good ({}): the stream stays, another try follows", why.says()),
         }
         self.beside = false;
         host.drop_beside();
         self.renewal.tried(how, now);
+        if self.renewal.never_beside() {
+            // The old way: nothing is recorded while one closes and the other opens, so it is the last one.
+            eprintln!("[echoledger] capture: no second stream runs beside the first one here; opening the stream again");
+            self.close(host);
+            match host.open(&self.route) {
+                Ok(stream) => {
+                    self.stream = Some(stream);
+                    (self.last_packets, self.last_packet_at) = (0, now);
+                }
+                Err(_) => self.next_try = Some(now),
+            }
+        }
         matches!(how, Step::TakeOver { .. })
     }
 
@@ -999,7 +1011,7 @@ mod tests {
             self.did.push(format!("beside {running}"));
         }
         fn beside(&mut self, _running: &u32, _now: Instant) -> Step {
-            self.second.unwrap_or(Step::Failed("none here"))
+            self.second.unwrap_or(Step::Failed(Why::NotOpen))
         }
         fn take_over(&mut self, old: u32, _now: Instant) -> u32 {
             self.did.push(format!("for {old}"));
@@ -1061,7 +1073,7 @@ mod tests {
         let t0 = Instant::now();
         let mut host = FakeHost::new(Some("mic"), Some("speakers"));
         let mut s = start(&host, t0);
-        (host.stops, host.second) = (1, Some(Step::Failed("no")));
+        (host.stops, host.second) = (1, Some(Step::Failed(Why::OtherSideLess)));
         assert!((0..20).all(|n| !s.renew(&mut host, tenth(t0, n))));
         assert_eq!((host.did.join(", ").as_str(), host.closed, s.is_open()), ("beside 0, gone", 0, true), "the recording goes on");
         host.second = Some(TAKEN);
@@ -1083,6 +1095,23 @@ mod tests {
         assert!((5..30).any(|n| s.renew(&mut host, tenth(t0, n))), "the new one may be broken too: another one");
         assert!((30..900).all(|n| !s.renew(&mut host, tenth(t0, n))));
         assert_eq!(host.did.join(", "), "beside 0, for 0, gone, beside 100, for 100, gone");
+    }
+
+    #[test]
+    fn a_computer_that_lets_no_second_stream_run_beside_the_first_one_opens_it_anew_the_old_way() {
+        for (why, closed) in [(Why::BroughtNothing, 1), (Why::NotOpen, 0), (Why::MicrophoneLess, 0)] {
+            let t0 = Instant::now();
+            let mut host = FakeHost::new(Some("mic"), Some("speakers"));
+            let mut s = start(&host, t0);
+            (host.stops, host.second) = (1, Some(Step::Failed(why)));
+            for n in 0..600 {
+                s.renew(&mut host, tenth(t0, n));
+                if host.closed > 0 {
+                    host.stops = 0; // the new stream went through no stop
+                }
+            }
+            assert_eq!((host.closed, host.opened.len() as u32, s.is_open()), (closed, closed, true), "{why:?}");
+        }
     }
 
     #[test]
