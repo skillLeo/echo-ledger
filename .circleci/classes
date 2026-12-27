@@ -1,0 +1,8 @@
+com.echoledger.mobile.net.ApiClientEndpointsTest
+com.echoledger.mobile.net.ApiClientErrorHandlingTest
+com.echoledger.mobile.net.UsageAndCaptionsTest
+com.echoledger.mobile.net.ServerContractTest
+com.echoledger.mobile.assist.PracticeMicTest
+com.echoledger.mobile.madad.ear.*
+com.echoledger.mobile.madad.call.*
+com.echoledger.mobile.madad.sound.*
