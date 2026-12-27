@@ -3371,6 +3371,12 @@
       "ar": "لا يُسجَّل إلا ميكروفونك، وليس الشخص الآخر.",
       "ur": "صرف آپ کا مائیکروفون ریکارڈ ہو رہا ہے، دوسرا شخص نہیں۔",
       "note": "New text, not in the design: the same, when the computer does not let the app record its sound"
+    },
+    "voice.nothing": {
+      "en": "Nothing is recorded now. The microphone is off for EchoLedger.",
+      "ar": "لا يُسجَّل شيء الآن. الميكروفون غير مسموح به لـ EchoLedger.",
+      "ur": "ابھی کچھ ریکارڈ نہیں ہو رہا۔ EchoLedger کے لیے مائیکروفون بند ہے۔",
+      "note": "New text, not in the design: the same, when the microphone is not allowed either"
     }
   }
 }

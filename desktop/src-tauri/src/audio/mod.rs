@@ -289,6 +289,11 @@ struct Active {
     waits_for_system: bool,
     /// From when on the other side is recorded, once it has joined; it stays none until its first sound is written.
     joined: Joined,
+    /// The frames of the other side at the last look, and the recorded time when they last grew.
+    system_seen: (u64, u64),
+    /// The other side was there, and is missing from this recorded time on, with so many frames: the devices changed, and the computer
+    /// has not opened its sound again.
+    missing_from: Option<(u64, u64)>,
     /// What went wrong with the capture, each said once (`note`).
     capture_notes: Vec<String>,
 }
@@ -318,6 +323,13 @@ pub enum Joined {
 fn joined_note(from_ms: u64) -> String {
     let seconds = from_ms / 1_000;
     format!("The other side is recorded from {}:{:02} on; before that only the microphone is", seconds / 60, seconds % 60)
+}
+
+/// The note of a recording whose other side was away for a while, after it was there; without `to_ms` until the end.
+fn missing_note(from_ms: u64, to_ms: Option<u64>) -> String {
+    let at = |ms: u64| format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60);
+    let to = to_ms.map_or_else(|| "the end".to_owned(), at);
+    format!("The other side is missing from {} to {to}: this computer had not opened its sound", at(from_ms))
 }
 
 /// What opens the devices for a start or a resume, one at a time. Nobody else waits for it.
@@ -370,6 +382,11 @@ impl CaptureController {
 
     pub fn is_recording(&self) -> bool {
         self.lock().is_some()
+    }
+
+    /// Whether a start or a resume opens the devices now: nothing may record yet, and it needs no other start.
+    pub fn is_opening(&self) -> bool {
+        *self.opens.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Whether the running recording's writer has stopped by itself (a write failed or it panicked): the recording still
@@ -448,18 +465,30 @@ impl CaptureController {
         let active = guard.as_mut().filter(|a| a.info.mode == RecordingMode::Call)?;
         let failure = active.backend.as_ref()?.system_failure();
         let waits = failure.as_deref() == Some(types::NOT_YET);
-        if waits && active.joined == Joined::InTime {
+        let (recorded_ms, frames) = (active.clock.elapsed_ms(self.sleep_clock.read()), active.link.system_frames.load(Ordering::Relaxed));
+        if frames > active.system_seen.0 {
+            active.system_seen = (frames, recorded_ms);
+        }
+        if waits && frames == 0 {
             active.joined = Joined::NotYet;
+        } else if waits && active.joined != Joined::NotYet {
+            // It was there before: the call has both sides, with a hole in one.
+            // What the recorder still writes meanwhile is from before.
+            active.missing_from = Some((active.missing_from.map_or(active.system_seen.1, |(from_ms, _)| from_ms), frames));
         }
         if std::mem::replace(&mut active.waits_for_system, waits) && failure.is_none() {
             // It joins now: its silence counts from here, not from the start.
             active.look_at_system_from(Instant::now());
         }
         let written = active.link.system_frames.load(Ordering::Relaxed).saturating_sub(active.system_frames_before);
-        if active.joined == Joined::NotYet && !waits && written > 0 {
-            let from_ms = active.clock.elapsed_ms(self.sleep_clock.read()).saturating_sub(written * 1_000 / u64::from(types::TARGET_RATE));
-            active.joined = Joined::From(from_ms);
-            active.capture_notes.push(joined_note(from_ms));
+        // Where the first of so many frames, the newest ones, stands.
+        let began_ms = |frames: u64| recorded_ms.saturating_sub(frames * 1_000 / u64::from(types::TARGET_RATE));
+        if active.joined == Joined::NotYet && !waits && frames > 0 {
+            active.joined = Joined::From(began_ms(frames));
+            active.capture_notes.push(joined_note(began_ms(frames)));
+        }
+        if !waits && let Some((from_ms, then)) = active.missing_from.take_if(|(_, then)| frames > *then) {
+            active.capture_notes.push(missing_note(from_ms, Some(began_ms(frames - then))));
         }
         let backend = active.backend.as_ref()?;
         let since = active.system_since;
@@ -519,9 +548,17 @@ impl CaptureController {
         }
     }
 
-    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>) -> AppResult<RecordingInfo> {
-        let ends = self.ends.load(Ordering::SeqCst);
-        self.start_on(root, mode, source_app, client_id, |streams, tx| platform::start_while(streams, tx, &|| self.ends.load(Ordering::SeqCst) == ends))
+    /// Starts a recording. None when one runs already that somebody else began while this start waited: whoever began it does all
+    /// that belongs to a beginning, once. While a question of the computer stands, it goes on for `waits`, none: until it is ended.
+    pub fn start(&self, root: &Path, mode: RecordingMode, source_app: &str, client_id: Option<String>, waits: Option<Duration>) -> AppResult<Option<RecordingInfo>> {
+        let goes_on = self.goes_on(waits);
+        self.begin_on(root, mode, source_app, client_id, |streams, tx| platform::start_while(streams, tx, &goes_on)).map(|(info, is_new)| is_new.then_some(info))
+    }
+
+    /// Whether what opens the devices from now on is still wanted.
+    fn goes_on(&self, waits: Option<Duration>) -> impl Fn() -> bool + '_ {
+        let (ends, since) = (self.ends.load(Ordering::SeqCst), Instant::now());
+        move || self.ends.load(Ordering::SeqCst) == ends && waits.is_none_or(|most| since.elapsed() < most)
     }
 
     /// The smoke test's recording: a call of a made-up tone, written as every recording is. No device is opened.
@@ -532,7 +569,7 @@ impl CaptureController {
         })
     }
 
-    /// [`CaptureController::start`] on the backend `open` gives: the platform's, or a test's own.
+    /// [`CaptureController::begin_on`] for whoever is alone with it: the recording that runs then.
     fn start_on(
         &self,
         root: &Path,
@@ -541,13 +578,26 @@ impl CaptureController {
         client_id: Option<String>,
         open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
     ) -> AppResult<RecordingInfo> {
+        self.begin_on(root, mode, source_app, client_id, open).map(|(info, _)| info)
+    }
+
+    /// [`CaptureController::start`] on the backend `open` gives: the platform's, or a test's own. The recording that runs then, and
+    /// whether this start began it.
+    fn begin_on(
+        &self,
+        root: &Path,
+        mode: RecordingMode,
+        source_app: &str,
+        client_id: Option<String>,
+        open: impl FnOnce(Streams, Sender<AudioChunk>) -> Result<Box<dyn CaptureBackend>, types::CaptureError>,
+    ) -> AppResult<(RecordingInfo, bool)> {
         let ends = self.ends.load(Ordering::SeqCst);
         let turn = self.turn();
         if let Some(info) = self.info() {
-            return Ok(info);
+            return Ok((info, false));
         }
-        // The press before this one still waits for the computer.
-        let Some(_turn) = turn else { return Err(refused(types::CaptureError::NoAnswer)) };
+        // The start before this one still waits for the computer, and records by itself when that answers.
+        let Some(_turn) = turn else { return Err(AppError::Message(crate::words::tr(crate::permissions::STILL_OPENS))) };
         let client_ref = uuid::Uuid::new_v4().to_string();
         let dir = root.join(&client_ref);
         let (tx, rx) = channel::<AudioChunk>();
@@ -593,9 +643,11 @@ impl CaptureController {
             system_empty_before: 0,
             waits_for_system: false,
             joined: Joined::default(),
+            system_seen: (0, 0),
+            missing_from: None,
             capture_notes: Vec::new(),
         });
-        Ok(info)
+        Ok((info, true))
     }
 
     /// Pauses the recording: the backend stops (devices released, OS microphone indicator off) and the recorder is
@@ -750,7 +802,8 @@ impl CaptureController {
             self.end_opening(); // a start or a resume that still opens the devices ends with it
             guard.take()?
         };
-        let Active { info, backend, keepalive, thread, notes, capture_notes, joined, .. } = active;
+        let Active { info, backend, keepalive, thread, notes, mut capture_notes, joined, missing_from, .. } = active;
+        capture_notes.extend(missing_from.map(|(from_ms, _)| missing_note(from_ms, None)));
         if let Some(mut backend) = backend {
             backend.stop(); // every captured packet is in the channel now
         }

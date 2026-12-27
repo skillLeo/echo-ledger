@@ -368,6 +368,10 @@ pub const SYSTEM_NOT_RECORDED: &str = "The other side isn't being recorded. Allo
 pub const SYSTEM_NO_SOUND: &str = "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.";
 /// The sentence of a call recording whose other side is not there yet (`audio::health::SystemProblem::NotYet`).
 pub const SYSTEM_NOT_YET: &str = "Only your microphone is recorded. The other person is not recorded yet.";
+/// The same while the microphone is not allowed either: nothing is recorded.
+pub const SYSTEM_NOT_YET_NO_MIC: &str = "Nothing is recorded now. The microphone is off for EchoLedger, and this computer has not opened its sound yet.";
+/// Said to a second press while the start before it still waits for the computer.
+pub const STILL_OPENS: &str = "The recording still waits for this computer. If a question stands on the screen, answer it: the recording then begins by itself.";
 /// Why a recording did not begin: the computer did not open its sound in time (`audio::in_time`).
 pub const NOTHING_OPENED: &str = "Nothing is recorded: this computer did not open its sound. A question from it may be waiting, perhaps behind another window or for another app. Answer it, then start again.";
 /// The same once trying again did not help: macOS applies it when EchoLedger opens again.
@@ -378,10 +382,12 @@ pub const SYSTEM_NOT_RECORDED_REOPEN: &str = "The other side still isn't being r
 pub fn missing_with(mode: RecordingMode, permissions: &Permissions, warning: Option<(OtherSide, &str)>) -> Vec<Missing> {
     let mut out = missing_during(mode, permissions);
     let Some((found, sentence)) = warning.filter(|_| mode == RecordingMode::Call) else { return out };
-    // Both sides off already says nothing is recorded.
-    if out.iter().any(|m| m.kind == Kind::Microphone) {
+    let no_microphone = out.iter().any(|m| m.kind == Kind::Microphone);
+    // Both sides off already says nothing is recorded. An other side that was only silent so far is recorded.
+    if no_microphone && (found == OtherSide::NoSound || out.iter().any(|m| m.kind == Kind::SystemAudio)) {
         return out;
     }
+    let sentence = if no_microphone && found == OtherSide::NotYet { SYSTEM_NOT_YET_NO_MIC } else { sentence };
     out.retain(|m| m.kind != Kind::SystemAudio);
     out.push(Missing { kind: Kind::SystemAudio, sentence: sentence.to_string(), other_side: Some(found) });
     out
@@ -524,6 +530,22 @@ mod tests {
         let working = memory.with_system_audio(Some(Ok(())));
         assert_eq!(working.overlay(ON), ON);
         assert!(!working.verify_system_audio);
+    }
+
+    #[test]
+    fn without_the_microphone_a_missing_other_side_is_said_too() {
+        // "No microphone: recording the other side" and "Recording continues" would both be wrong: nothing is recorded.
+        let no_microphone = Permissions { microphone: Access::Denied, ..ON };
+        let said = |permissions: &Permissions, found, sentence| {
+            missing_with(RecordingMode::Call, permissions, Some((found, sentence))).into_iter().map(|m| (m.kind, m.sentence, m.other_side)).collect::<Vec<_>>()
+        };
+        let microphone = (Kind::Microphone, NO_MICROPHONE.to_owned(), None);
+        assert_eq!(said(&no_microphone, OtherSide::NotYet, SYSTEM_NOT_YET), [microphone.clone(), (Kind::SystemAudio, SYSTEM_NOT_YET_NO_MIC.to_owned(), Some(OtherSide::NotYet))]);
+        assert_eq!(said(&no_microphone, OtherSide::Permission, SYSTEM_NOT_RECORDED), [microphone.clone(), (Kind::SystemAudio, SYSTEM_NOT_RECORDED.to_owned(), Some(OtherSide::Permission))]);
+        // One that was only silent so far is recorded.
+        assert_eq!(said(&no_microphone, OtherSide::NoSound, SYSTEM_NO_SOUND), [microphone]);
+        // With the microphone it is as before.
+        assert_eq!(said(&ON, OtherSide::NotYet, SYSTEM_NOT_YET), [(Kind::SystemAudio, SYSTEM_NOT_YET.to_owned(), Some(OtherSide::NotYet))]);
     }
 
     #[test]

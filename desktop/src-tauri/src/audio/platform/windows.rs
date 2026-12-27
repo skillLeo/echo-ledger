@@ -142,6 +142,8 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, way
         });
         match result {
             Ok(()) => break, // stopped normally
+            // Its stop is over: what it finds now says nothing about the recording that runs.
+            Err(_) if stop.load(Ordering::SeqCst) => break,
             // Moved to the device the call app plays on: opened there at once, no failure and no wait.
             Err(err) if err == FOLLOWING_THE_CALL => continue,
             Err(err) => {
