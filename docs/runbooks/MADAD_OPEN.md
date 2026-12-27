@@ -22,16 +22,18 @@ the door is open (section 4), Admin › Engines for calls shows them under each 
 | Groq | second ear | a higher limit, asked for in writing. Its paid plan hears 10 lines a minute and 100 a day, which one call of ten minutes uses up. Then the new numbers go into `MA-14a.limits`, and its line goes | `to_do`, `groq` |
 | Microsoft (`mai-2.5`, the first in the relay's list) | second ear | nobody has written down yet whether it trains on what it gets (`trains` is empty in its own print), so its row is not complete. Then a key for calls with its place | `web/resources/madad/engines.jsonl` |
 | Soniox | the translated captions, and it can hear a finished recording | its data processing terms have to be accepted in its console. **The translated captions do not wait for this line:** they run without it as soon as they are switched on (`FirstEar`). So accept the terms before section 4 | `to_do`, `soniox` |
-| AssemblyAI, OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed` | `engines_not_allowed` |
+| AssemblyAI | second ear, asked before Groq | nothing in these settings any more. It still hears nothing until its key, the day training was switched off and its row stand in Admin (below, step 4) | none |
+| OpenAI, Gemini, ElevenLabs, EchoNova, Munsit | second ear | closed until everything in their `to_do` is done; then also out of `MA-04d.engines_not_allowed` | `engines_not_allowed` |
 
-**AssemblyAI as the second ear** is built in and shut: the relay asks it before Groq, and the two rights name it. It opens for
-everybody at once, so only in this order:
+**AssemblyAI as the second ear.** The relay asks it before Groq, and the two rights name it. It opens for everybody at once, so
+only in this order:
 
-1. The account is paid, and training is switched off there.
-2. One release: the privacy page gets its sentence under "How long these companies keep it" (the text is agreed, and true only
-   from step 1 on), and "Live audio" no longer sends the reader to its own training rules. In the same release its two points in
-   `to_do` and its name in `engines_not_allowed` go.
-3. The relay's settings file is a copy (section 4, step 1), and a copy from before this version does not name AssemblyAI in
+1. The account is paid, and training is switched off there. **This version must not go live before that day:** its privacy page
+   says that AssemblyAI keeps no live sound and trains on none.
+2. This version goes live: its commit is picked alone, the page's date is set to that day, and then somebody looks that the sentence
+   is on `/privacy`. The page has the sentence under "How long these companies keep it", "Live audio" no longer sends the
+   reader to AssemblyAI's own training rules, and in the settings nothing keeps it shut.
+3. The relay's settings file is a copy (section 4, step 1), and a copy from before AssemblyAI came in does not name it in
    `[ears.row]`: then everything is on, and it still hears nothing. Make the copy again and restart the relay in a quiet minute.
 4. Its key in Keys for calls (a key of its own), and in Admin › Engines for calls the day training was switched off and its row on.
 
@@ -39,7 +41,8 @@ Taking back that day shuts it: the relay asks every 15 seconds, and when the web
 
 What follows from it, for the person Madad is open for:
 
-- **No second ear is open, so there is no red line.** No number of the call is compared with a second hearing.
+- **Until step 4 is done no second ear is open, so there is no red line.** No number of the call is compared with a second hearing.
+  One ear alone is never enough, so no price, date, name or "not" is sure then, and no card that needs one comes.
 - Checks and What to say need Anthropic's key in Keys for calls and one of its models switched on. Also the checks that ask no
   model need it, because the ticket of a call has no `checks` in it without one (`CallRights::withEngine`). With no engine
   and no model open a call gets no ticket at all (`503`, "not set up"), and only the translated captions are left.
@@ -114,6 +117,11 @@ The app: the released EchoLedger 2.3.0 has nothing of Madad in it. It needs the 
 Not the same as section 4 with "everyone". Before it, all of this is true:
 
 - One second ear is open (section 1).
+- The privacy page says what happens to the sound of such a call: it goes to our own server too, which keeps the last 90 seconds of
+  each side in memory. From there everything the other people say, and what our user says with a number, a date, a name, a yes or a
+  "not" in it, goes to the company of the second ear, piece by piece, with the names of the call. Today "Live audio" says that sound
+  goes straight from the app to the companies, and the row of our own server says that it gets text and pictures, and keeps nothing.
+  Without a second ear no sound comes to our server.
 - Soniox gives the account more streams, and `MA-14a.limits.soniox.streams` and `MA-06a.open_streams` are raised together.
   With today's numbers the third call at the same moment gets no translation.
 - The company of the second ear allows more than 10 lines a minute and 100 a day.
