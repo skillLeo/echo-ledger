@@ -777,6 +777,8 @@ pub struct SessionLink {
     recording: Option<String>,
     session: Option<String>,
     stopping: Option<String>,
+    /// How often [`Self::begin_stop`] was asked for that one.
+    stops: u32,
     late: HashMap<String, String>,
     /// The session each recording had as its stop began, until its outcome is decided.
     had: HashMap<String, String>,
@@ -824,12 +826,31 @@ impl SessionLink {
 
     /// Stop begins: returns the recording's session; a session that arrives from now on is deferred.
     pub fn begin_stop(&mut self) -> Option<String> {
-        self.stopping = self.recording.take();
+        // Nothing records: whoever stops once more (a quit during a stop) leaves the one that is being stopped as it is.
+        match self.recording.take() {
+            Some(running) => (self.stopping, self.stops) = (Some(running), 1),
+            None => self.stops += 1,
+        }
         let session = self.session.take();
         if let (Some(client_ref), Some(session)) = (&self.stopping, &session) {
             self.had.insert(client_ref.clone(), session.clone());
         }
         session
+    }
+
+    /// The recording that is being stopped: its files are being finished, and nothing is decided about it yet.
+    pub fn being_stopped(&self) -> Option<&str> {
+        self.stopping.as_deref()
+    }
+
+    /// A quit stopped `client_ref`, and that stop is through. True when it failed: nobody else stops that recording, so nobody
+    /// finishes it any more, and it no longer counts as being stopped. The next start brings back what was written.
+    pub fn quit_failed(&mut self, client_ref: &str) -> bool {
+        let failed = self.stops == 1 && self.being_stopped() == Some(client_ref);
+        if failed {
+            self.stopping = None;
+        }
+        failed
     }
 
     /// Stop decided the outcome of `client_ref`: returns a session that arrived meanwhile.

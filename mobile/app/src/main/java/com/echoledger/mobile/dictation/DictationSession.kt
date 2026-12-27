@@ -525,10 +525,14 @@ class DictationSession(
         }
         val why = when {
             closed -> null
+
             last.unheard -> last.message ?: if (busy) DictationTokens.BUSY else DictationTokens.UNAVAILABLE
+
             // It never said that all words had come: the last ones may be missing.
             tellsEnd && finished != set -> DictationTokens.UNAVAILABLE
+
             text.isNotBlank() -> null
+
             else -> last.message
         }
         if (why != null) return fail(why)
