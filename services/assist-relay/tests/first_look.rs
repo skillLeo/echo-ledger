@@ -284,7 +284,7 @@ fn price(n: u32, riyals: u32) -> Line {
 
 /// The answer for a line with one number: it is the whole value of this topic.
 fn total_of(topic: &str) -> Value {
-    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [],
+    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "stance": "fixed", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [],
            "asks_me": false, "answer_from": "none"})
 }
 
@@ -552,7 +552,7 @@ fn by_hand(id: &str, call: &Value) -> Value {
     let (price, number, percent) = (of_kind(&["amount"]), of_kind(&["number"]), of_kind(&["percent"]));
     let money = if price.is_empty() { number.clone() } else { price };
     let share = if percent.is_empty() { number } else { percent };
-    let entry = |f: &Value, topic: &str, is: &str| json!({"f": f, "topic": topic, "is": is, "use": "now", "better": "unknown", "covers": []});
+    let entry = |f: &Value, topic: &str, is: &str| json!({"f": f, "topic": topic, "is": is, "use": "now", "stance": "fixed", "better": "unknown", "covers": []});
     let each = |facts: &[Value], topic: &str, is: &str| facts.iter().map(|f| entry(f, topic, is)).collect::<Vec<_>>();
     let (act, facts, asks_me, from) = match id {
         "them-5" => {

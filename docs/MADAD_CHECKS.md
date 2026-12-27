@@ -1,6 +1,6 @@
 # The checks
 
-Version 1.10. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
+Version 1.11. How code decides during a call whether a card is right: a price that is not the agreed one, something else than a few minutes ago, extra work inside a price.
 Crate `services/madad-checks`. It stands on three things: the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md)), the call pack with the first look and the comparison
 ([MADAD_PACK.md](MADAD_PACK.md)), and the number reader (`services/madad-core`).
 
@@ -55,6 +55,8 @@ It needs the first look when one of these is true. Everything else is `Quiet`, a
 3. their side says a word of a topic that has a price of its own or is not included (`apart`): "and you do the app too, right?"
 4. their side asks something: a sentence of at least three words that ends with a question mark (`?`, `؟`) or begins with a question word ("how", "when", "كيف", "متى", "کب", "kab"). "How do we do the payment?" holds
    no number, and still the answer stands in the file. "Right?" and "You know?" alone are no question. The checks of sections 4 to 6 make no card from this reason alone: it is there for `asks_me` and `answer_from`.
+
+5. our side answers, and in the last six lines they asked for a number that has no card because it was only asked for (section 8, point 7). Not when it is only a "hmm", and not when our lists know it as a yes already.
 
 A word that belongs to a fact in doubt does not count as a word of a topic.
 
@@ -167,9 +169,12 @@ in the order of speech, and the lines behind it are checked once more. What it s
    - at once when a question only hangs on ("so it is 4,000, right?", and any other three words or fewer behind the last comma), or when it is about what was said ("wasn't it 4,000?", "you said it could be 4,000, didn't you?": a "can" or an "if" in it changes nothing), or about how it stands ("is the website 4,000?", but not "is it possible for 4,000?"). A question that began with a question word does not hang on ("what do I get for 4,000, only the website?");
    - at once when it is no question at all, although the first look calls it one: a sentence with a full stop that tells what was said or written ("you wrote 4,000 for the website", list `tells`) and has no asking word. A full stop alone proves nothing, because the ear loses question marks;
    - when our side answers with a yes (section 9) within two lines, and later when the yes names the number again. It is a yes to their newest number only, and behind another question of theirs it answers that one;
-     what only the first look calls a yes is none here: it says yes to something, and nobody knows to what;
+     that the first look calls the line a yes is not enough: it says yes to something, and nobody knows to what;
+   - when the first look says that a line of ours, up to six lines later, agrees to this very number (`yes_to`, docs/MADAD_PACK.md, section 4). It was given the numbers they asked for, so a yes to another thing they asked for
+     has none of them. It is no yes all the same when the line is a refusal or names another value for the same thing, when their line was heard again with another number, and when he takes it back in the same breath;
    - when "Agreed in the call" makes the value the deal, also when nobody heard our yes.
 
+   A wish needs no question mark: "make it 4,000 for me" is only asked for as well, when the first look says so (`stance`). And "so 4,000 does not work for you?" asks for nothing: our "right" is no yes to it (`not_wished`).
    What was said must be said, of this number and to us. "What if you gave us the website for 4,000?" and "I wish you offered it" only suppose it, and in "you said the website is nice, but could it be 4,000?" something new is asked behind it. "We never agreed on 4,000" says the opposite, "did we not agree on 4,000?" says it.
    The few phrases of the list `asks_what_was_given` ("you gave us", "did you write", «عطيتني», "likhe thay") also fit other things and other people ("you gave me a good offer", "you gave my friend the website for 4,000"). They count only when every word of the part is known: the number, the topic, small words. A name or "my friend" is not, and then it stays quiet.
    A card that our own yes raised stays when that yes becomes the new deal, because our user has to see what it changed. It goes when they say the old price again or another one.
@@ -238,6 +243,7 @@ The words stand in `data/day_words.json` (`god_willing`, `soft_yes`, `we_will_se
 
 | Version | Date | Why |
 |---|---|---|
+| 1.11 | 2026-12-27 | Our own yes is read, not only looked up: the question about our line holds what they asked for (`wishes`), and the first look says which of it our user agrees to (`yes_to`), up to six lines later (section 8, point 7) · a wish without a question mark is a wish (`stance`) · "so 4,000 does not work for you?" is none (`not_wished`) · a cousin in another sentence does not make it the cousin's price · "ten hours" is compared with an agreed 8 when the file calls it hours · "ولا تقول لأحد" behind a price takes nothing away · our user's own rules: his offer counts in the form of a question too, his limit also behind a "not", "around" counts, a day without a year lies in the year of the day that was said, and what several cost says nothing about a rule for one |
 | 1.10 | 2026-12-27 | More of what is really said is found, and no old row changed its cards. An answer of the first look counts until 5 seconds, no longer 3.5: that brought 23 more of 140 cards (section 7) · the first look is not told any more to say nothing when it is not sure, the checks decide what counts · a late answer brings no card behind "forget it" or "leave it as we agreed" · the agreed price said again hides no extra work · the cards of check 3 are switched off (section 6) · "four" for 4,000, and which words belong to which number (section 3) · days and counts that change in the same call (section 5) · promises: the first look may say that a thing is still to come (`open`), in words that no list knows; what was kept, what our user promised and says himself, and our own question stay quiet · our user tells his own least aloud (`limit`): the private card of his rule · `better` keeps a card away when sooner, later, more or less is good for our user |
 | 1.9 | 2026-12-27 | A sentence that tells what was written is no question, and what is only supposed or was given for something else is no claim (section 8, point 7) · our own yes may be built of more phrases (section 9) · "you offered me 4,000" is about our price, "a company offered me 4,000" is not · a year ago is no slip of ours · promises: who asks for it has not got it, "is still open", "to be paid" is not paid, but "is not unpaid", "the photos are outstanding", "hum photos bhejenge" (we will send them) and "you said we'd have them by now, and we do" open nothing · a rule `never` speaks when they ask to get the thing |
 | 1.8 | 2026-12-26 | The newest number wins, read or not, and a card that had to go for it stands again as the same one (section 7) · a number they refuse is no price · a price for one piece counts when the file has a price for one piece |

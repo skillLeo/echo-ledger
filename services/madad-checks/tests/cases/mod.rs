@@ -275,7 +275,7 @@ pub fn describe(card: &Value) -> String {
 }
 
 /// The answer of the first look. `"offer website"`: the act, and the topic of every number. `{"act", "facts": [[number, topic, is, use,
-/// covers, better]], "includes", "use", "yes_to", "new"}`: everything it can say; `new` is the name of a new topic, `kind` its kind when it is no price, and `new` stands for it as a topic.
+/// covers, better, stance]], "includes", "use", "yes_to", "new"}`: everything it can say; `new` is the name of a new topic, `kind` its kind when it is no price, and `new` stands for it as a topic.
 fn answer(line: &Line, look: &Value) -> Value {
     let numbers: Vec<&str> = line.facts.iter().filter(|fact| is_number(&fact.kind)).map(|fact| fact.id.rsplit('/').next().unwrap_or_default()).collect();
     answer_for(&numbers, &line.shown.text, look)
@@ -293,7 +293,11 @@ pub fn answer_for(numbers: &[&str], said: &str, look: &Value) -> Value {
     let facts = look["facts"].as_array().into_iter().flatten().map(|fact| {
         let number = fact[0].as_u64().and_then(|n| numbers.get(n as usize)).unwrap_or_else(|| panic!("no number {} in {said:?}", fact[0]));
         let word = |at: usize, or: &str| fact[at].as_str().unwrap_or(or).to_string();
-        json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "covers": fact.get(4).cloned().unwrap_or(json!([])), "better": word(5, "unknown")})
+        let mut said = json!({"f": number, "topic": word(1, "none"), "is": word(2, "total"), "use": word(3, "now"), "covers": fact.get(4).cloned().unwrap_or(json!([])), "better": word(5, "unknown")});
+        if fact[6].is_string() {
+            said["stance"] = fact[6].clone();
+        }
+        said
     });
     let facts: Vec<Value> = facts.collect();
     let list = |field: &str| look.get(field).cloned().unwrap_or(json!([]));

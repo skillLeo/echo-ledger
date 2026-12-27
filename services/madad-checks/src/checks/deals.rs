@@ -13,7 +13,7 @@ use super::{Case, Found, Open};
 use crate::card::{Finding, Proofs, What};
 use crate::known::{Known, Named};
 use crate::line::Seen;
-use crate::look::{Act, Answer, Is, Looked, Pointed, Use};
+use crate::look::{Act, Answer, Is, Looked, Pointed, Stance, Use};
 use crate::pack::{Deal, FileKind, Topic, TopicKind};
 use crate::quiet;
 use crate::said::{self, Counted};
@@ -150,6 +150,16 @@ impl<'a> Price<'a> {
         if found.stays_quiet("somebody_elses_price", !is_ours && self.is_somebody_elses(act) && !seen.holds(List::Agreed)) {
             return false;
         }
+        // "So 4,000 does not work for you?" · "Right.": they ask, but not for this price, and our yes gives them nothing. "So it is 4,000, right?" only
+        // looks like it: that question hangs on, and says the price.
+        let is_no_wish = || match seen.stance(self.number.fact) {
+            Some(Stance::Against) => true,
+            Some(Stance::Other) => self.is_asked(act),
+            _ => false,
+        };
+        if found.stays_quiet("not_wished", !is_ours && is_no_wish()) {
+            return false;
+        }
         let is_more = stands == Stands::More;
         if found.stays_quiet("more_for_more", is_more && self.topics.len() > self.deals.len()) || found.stays_quiet("tax", is_more && seen.holds(List::Tax)) {
             return false;
@@ -223,7 +233,11 @@ impl<'a> Price<'a> {
         let is_here = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
         let asks_for_it = || words::places(&[List::AsksFor, List::AsksFirst], &seen.words, seen.lang).any(|at| clause.contains(&at.start));
         let is_asked_of_us = || act == Act::Offer && asks_for_it() && seen.sentence_of(clause.start).is_some_and(|sentence| sentence.has_question_mark());
-        quiet::is_elsewhere(seen) && (!is_asked_of_us() || is_here())
+        // "Can the website be 4,000? And can my cousin join us tomorrow?": the first look says that they wish for it, and the cousin has a sentence of his own.
+        let sentence = seen.sentence_of(clause.start).map(|sentence| sentence.words.clone()).unwrap_or(clause.clone());
+        let is_beside = || words::places(&[List::Elsewhere], &seen.words, seen.lang).any(|at| sentence.contains(&at.start));
+        let is_wished = || seen.stance(self.number.fact) == Some(Stance::Wish) && !is_beside();
+        quiet::is_elsewhere(seen) && !is_wished() && (!is_asked_of_us() || is_here())
     }
 
     // ---- check 2

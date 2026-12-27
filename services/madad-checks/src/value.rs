@@ -6,7 +6,7 @@ use madad_core::key_facts::{Fact as Core, same as core_same};
 use madad_core::value::{Value as Raw, tidy};
 use madad_days::date::Date;
 use madad_record::record::{Fact, Names, Worth};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::known::Known;
 
@@ -95,7 +95,7 @@ pub(crate) fn compare(known: &Known, limit: &Worth, said: &Worth) -> Option<Orde
         }
         "date" | "month" if same(limit, said) => Some(Ordering::Equal),
         // Without a year nobody knows which of two days comes first.
-        "date" => Some(day(said)?.cmp(&day(limit)?)),
+        "date" => Some(day_of(said)?.cmp(&day_of(limit)?)),
         _ => None,
     }
 }
@@ -128,7 +128,7 @@ pub(crate) fn distance(known: &Known, a: &Worth, b: &Worth) -> Option<f64> {
         return None;
     }
     if a.kind == "date" {
-        let date = |worth: &Worth| day(worth).and_then(|[year, month, day]| Date::new(year.try_into().ok()?, month.try_into().ok()?, day.try_into().ok()?));
+        let date = |worth: &Worth| day_of(worth).and_then(|[year, month, day]| Date::new(year.try_into().ok()?, month.try_into().ok()?, day.try_into().ok()?));
         return Some(f64::from(date(a)?.since(date(b)?).abs()));
     }
     sizes(known, a, b).map(|(a, b)| (a - b).abs())
@@ -177,9 +177,18 @@ fn minutes(unit: &str) -> Option<f64> {
 }
 
 /// Year, month and day, when all three are known as numbers.
-fn day(date: &Worth) -> Option<[i64; 3]> {
+fn day_of(date: &Worth) -> Option<[i64; 3]> {
     let part = |name: &str| date.value.as_ref()?.get(name)?.as_i64();
     Some([part("year")?, part("month")?, part("day")?])
+}
+
+/// A day without a year ("not after 27 January") in the year in which it lies nearest to the day that was said.
+pub(crate) fn in_the_year_of(limit: &Worth, said: &Worth) -> Worth {
+    let part = |name: &str| limit.value.as_ref()?.get(name)?.as_i64();
+    let ([Some(day), Some(month), None], Some([year, ..])) = ([part("day"), part("month"), part("year")], day_of(said)) else { return limit.clone() };
+    let in_year = |year: i64| Worth { value: Some(json!({"day": day, "month": month, "year": year})), ..limit.clone() };
+    let far = |worth: &Worth| day_of(worth).zip(day_of(said)).map_or(i64::MAX, |(a, b)| ((a[0] * 372 + a[1] * 31 + a[2]) - (b[0] * 372 + b[1] * 31 + b[2])).abs());
+    [year - 1, year, year + 1].map(in_year).into_iter().min_by_key(far).unwrap_or_else(|| limit.clone())
 }
 
 /// Between two prices of the same money and the same time.

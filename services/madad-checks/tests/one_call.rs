@@ -88,7 +88,43 @@ fn what_matters_is_asked_once() {
     // Without a number: a topic beside "included", and their word for the app, which has a price of its own.
     assert!(checks.line(&line("me-2", 5_000, "The website is included.")).0 != Step::Quiet);
     assert!(checks.line(&line("them-2", 7_000, "And you do the app too, right?")).0 != Step::Quiet);
-    assert!(checks.line(&line("me-3", 9_000, "And we do the app too.")).0 == Step::Quiet);
+    // They asked for 4,000, so whatever our user says next may be his yes to it. Before anybody asked for anything nobody needs to know.
+    assert!(checks.line(&line("me-3", 9_000, "And we do the app too.")).0 != Step::Quiet);
+    assert!(open_call().line(&line("me-1", 0, "And we do the app too.")).0 == Step::Quiet);
+}
+
+/// The question about our own line holds what they asked for, and nothing else says which of it our user agreed to.
+#[test]
+fn our_line_is_read_together_with_what_they_asked_for() {
+    let wish = |checks: &mut Checks| say(checks, &line("them-1", 0, "Can the website be 4,000 riyals? And can you call me tonight?"), answer("question", &[("f1", "t-website")]));
+    let ours = line("me-1", 4_000, "For you I would do anything.");
+    let mut checks = open_call();
+    assert!(cards_of(&wish(&mut checks)).is_empty(), "they only ask");
+    let id = asked(checks.line(&ours).0);
+    let (_, rest) = question(&checks, &id);
+    assert_eq!(rest["wishes"], json!([{"w": "w1", "text": "4,000 riyals"}]));
+    let read = |yes_to: Value| {
+        let mut look = answer("accept", &[]);
+        look["yes_to"] = yes_to;
+        look
+    };
+    assert_eq!(cards_of(&json_of(checks.look(&id, Look::new(read(json!(["w1"])))))).len(), 1, "our yes to the 4,000");
+    // A yes to the call, and an answer about something that nobody asked for: that one is thrown away as a whole.
+    for (yes_to, answers) in [(json!([]), 2), (json!(["w2"]), 1), (json!(["w1", "w2"]), 1), (json!(["website"]), 1)] {
+        let mut checks = open_call();
+        wish(&mut checks);
+        let id = asked(checks.line(&ours).0);
+        assert!(cards_of(&json_of(checks.look(&id, Look::new(read(yes_to.clone()))))).is_empty(), "{yes_to}");
+        assert_eq!(checks.counts().answers, answers, "{yes_to}");
+    }
+    // Heard again, they asked for 4,500: nobody said yes to that.
+    let mut checks = open_call();
+    wish(&mut checks);
+    let id = asked(checks.line(&ours).0);
+    let again = line("them-1", 0, "Can the website be 4,500 riyals? And can you call me tonight?");
+    let second = asked(checks.line(&Line { rev: 2, ..again }).0);
+    checks.look(&second, Look::new(answer("question", &[("f1", "t-website")])));
+    assert!(cards_of(&json_of(checks.look(&id, Look::new(read(json!(["w1"])))))).is_empty(), "a yes to 4,000 is none to 4,500");
 }
 
 /// A model keeps the long part, so not a letter of it may change while the file is open.

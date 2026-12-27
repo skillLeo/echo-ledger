@@ -364,7 +364,9 @@ impl Seen {
                     // «خمسة أيام، فلا تعزمون أحد»: a new part begins, and the "not" belongs to its verb. «قبل لا نبدأ» is "before we begin".
                     let is_of_a_verb = |i: usize| place.end < self.words.len() && !self.begins_a_part(place.end) && sign(self.places[i].end, place.start, &[&COMMAS, &ENDS]);
                     let is_before = place.start > 0 && self.words[place.start - 1].word == "قبل";
-                    do_not.or(before.filter(|(i, _)| !is_of_a_verb(*i) && !is_before))
+                    // «بسبعة عشر ألف ولا تقول لأحد» is "and don't tell anybody", without a comma. Before a number «ولا» is an "or".
+                    let is_and_not = matches!(self.words[place.start].word.as_str(), "ولا" | "فلا") && place.end < self.words.len() && !self.begins_a_part(place.end) && !self.places.iter().any(|at| at.start == place.end);
+                    do_not.or(before.filter(|(i, _)| !is_of_a_verb(*i) && !is_before && !is_and_not))
                 }
                 Some(_) => before,
                 None => after.filter(|(i, _)| self.places[*i].start == place.end),

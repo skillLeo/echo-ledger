@@ -69,7 +69,7 @@ pub(crate) fn counted(known: &Known, at: usize) -> (Vec<Counted<'_>>, Vec<&'stat
 }
 
 /// The same with the words that say on which side of a number the value lies: "more than", "at most". Such a number is no price,
-/// but a limit, and for the caller neither these words nor a "not" keep it back.
+/// but a limit, and for the caller neither these words nor a "not" nor an "around" keep it back.
 pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usize) -> Option<Range<usize>>) -> (Vec<Counted<'a>>, Vec<&'static str>) {
     let seen = &known.lines[at];
     let Some(answer) = seen.answer() else { return Default::default() };
@@ -116,7 +116,8 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
             ("percent_of_a_price", fact.kind == "percent" && !is_a_share(known, at, topic)),
             ("day_in_the_past", fact.kind == "date" && *is_of_the_past),
         ];
-        let mut rules = rules.into_iter().chain(unclear(fact)).chain(no_price(known, at, &named, pointed.fact, topic, side(pointed.fact)));
+        let is_rough = |rule: &(&str, bool)| rule.0 != "roughly" || side(pointed.fact).is_none();
+        let mut rules = rules.into_iter().chain(unclear(fact).into_iter().filter(is_rough)).chain(no_price(known, at, &named, pointed.fact, topic, side(pointed.fact)));
         if let Some((rule, _)) = rules.find(|(rule, holds)| quiet_when(rule, *holds)) {
             kept_back.push(rule);
             if UNCLEAR.contains(&rule) {
@@ -430,6 +431,11 @@ pub(crate) fn stands_for(known: &Known, at: usize, fact: usize, topic: &Topic) -
     }
     if fact.kind == "date" {
         return Some(with_its_year(known, seen, said));
+    }
+    // "Ten hours", when the file says 8 and calls it "Hours of photography": the word behind the number is the name of what is counted.
+    let is_its_unit = |unit: &str| topic.names_as_written.get("en").is_some_and(|name| tokens(name, "en").iter().any(|word| word.word.strip_suffix('s').unwrap_or(&word.word) == unit));
+    if fact.kind == "duration" && deal.is_some_and(|deal| deal.kind == "number") && fact.unit.as_deref().is_some_and(is_its_unit) {
+        return Some(Worth { kind: "number".into(), unit: None, ..said });
     }
     if fact.kind != "number" {
         return value::of(&said).is_some().then_some(said);
