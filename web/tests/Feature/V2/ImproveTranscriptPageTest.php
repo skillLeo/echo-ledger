@@ -43,6 +43,7 @@ beforeEach(function () {
     foreach (['groq', 'assemblyai', 'elevenlabs'] as $engine) {
         app(CredentialVault::class)->put($engine, 'api_key', $engine.'_test_key_1234567890');
     }
+    elevenLabsHearsCustomers();
     $this->owner = Fx::user();
     $this->call = improvePageCall($this->owner);
 });

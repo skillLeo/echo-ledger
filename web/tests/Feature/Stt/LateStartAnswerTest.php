@@ -37,6 +37,7 @@ beforeEach(function () {
     }
     app(CredentialVault::class)->put('elevenlabs', 'webhook_secret', LATE_ANSWER_SECRET);
     app(CredentialVault::class)->put('elevenlabs', 'webhook_id', 'wh_1');
+    elevenLabsHearsCustomers();
     [$device] = $this->enroll();
     $session = $this->makeReadySession($device, Fixtures::audio(4000), ['language' => 'en', 'final_provider' => 'elevenlabs']);
     $this->transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'elevenlabs', 'status' => TranscriptStatus::Pending, 'language' => 'en']);

@@ -52,7 +52,7 @@ beforeEach(function () {
     foreach (['elevenlabs' => 'el-test-key-1234567890', 'groq' => 'gsk_test_key_1234567890', 'soniox' => 'soniox-test-key-123456'] as $engine => $key) {
         app(CredentialVault::class)->put($engine, 'api_key', $key);
     }
-    app(SettingsRepository::class)->set('routing.final', LanguageRouter::DEFAULT_FINAL_ROUTES);
+    elevenLabsHearsCustomers();
 });
 
 /** The plans whose Arabic goes to ElevenLabs: the plan of the workspace, and the languages the console opens. */

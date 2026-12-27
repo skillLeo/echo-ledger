@@ -45,6 +45,8 @@ beforeEach(function () {
     foreach (['groq' => 'gsk_test_key_1234567890', 'soniox' => 'soniox-test-key-123456', 'assemblyai' => 'aai-test-key-1234567890'] as $p => $k) {
         app(CredentialVault::class)->put($p, 'api_key', $k);
     }
+    // ElevenLabs is on, first for Arabic; its key comes in the tests that need it.
+    elevenLabsHearsCustomers();
 });
 
 function arabicResult(string $word = 'أفحم'): NormalizedTranscript

@@ -36,7 +36,7 @@ use App\Models\User;
 use App\Models\UserAddon;
 use App\Models\Workspace;
 use App\Services\Assist\AssistStats;
-use App\Services\Assist\SuggestionEngine;
+use App\Services\Assist\Http\SuggestionEngine;
 use App\Services\Madad\TryNumbers;
 use App\Services\Screens\ScreenUsage;
 use App\Services\Storage\StorageReport;
@@ -76,7 +76,7 @@ beforeEach(function (): void {
     ($this->flag)();
     $this->both = fn (callable $make): array => array_map(fn (Device $d): mixed => unscoped(fn (): mixed => $make($d)), [$this->customer, $this->tester]);
     $this->range = [now()->startOfMonth(), now()->addDay()];
-    $this->spend = fn (Device $d, array $more = []): UsageLedgerEntry => UsageLedgerEntry::query()->create(['workspace_id' => $d->workspace_id, 'user_id' => $d->user_id, 'source' => 'server',
+    $this->spend = fn (Device $d, array $more = []): UsageLedgerEntry => UsageLedgerEntry::query()->create(['workspace_id' => $d->workspace_id, 'user_id' => $d->user_id, 'source' => 'server', 'report_id' => (string) Str::uuid(),
         'use_case' => 'final_transcript', 'provider' => 'groq', 'duration_ms' => 600_000, 'channels' => 1, 'billed_ms' => 600_000, 'unit_price_usd' => 0.1, 'cost_usd' => 0.5,
         'billable' => true, 'occurred_at' => now()->subHour(), ...$more]);
 });

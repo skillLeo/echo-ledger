@@ -145,9 +145,6 @@ final class Features
         return app(LanguageRouter::class)->premiumOn() === [] ? [...$hidden, 'premium_engines'] : $hidden;
     }
 
-    /** What the premium engines are called in a plan's own sentence, where staff wrote their names. */
-    private const PREMIUM_NAMES = ['elevenlabs' => 'ElevenLabs', 'gemini' => 'Gemini'];
-
     /**
      * A plan's own sentence (Admin › Plans) as people may read it: it speaks of premium engines only while one is on, and
      * names only those that are on. While none is, the words go with their bracket ("…, premium engines (…), Live Translate"
@@ -158,8 +155,9 @@ final class Features
         if (blank($text)) {
             return null;
         }
-        $on = array_map(fn (SttProviderKey $e): string => $e->value, app(LanguageRouter::class)->premiumOn());
-        $off = array_diff_key(self::PREMIUM_NAMES, array_flip($on));
+        $on = app(LanguageRouter::class)->premiumOn();
+        // Their companies' names, as staff write them: an engine's own key, in any capitals.
+        $off = array_values(array_diff(self::PREMIUM_ENGINES, array_map(fn (SttProviderKey $e): string => $e->value, $on)));
         $words = 'premium engines?(?:\s*\([^)]*\))?';
         if ($on === []) {
             $text = (string) preg_replace([
@@ -176,7 +174,7 @@ final class Features
                 return $names === [] ? $m[1] : $m[1].' ('.implode(', ', $names).')';
             }, (string) $text);
         }
-        $never = [...array_values($off), ...($on === [] ? ['premium engine', 'پریمیم انجن'] : [])];
+        $never = [...$off, ...($on === [] ? ['premium engine', 'پریمیم انجن'] : [])];
 
         return array_filter($never, fn (string $word): bool => mb_stripos($text, $word) !== false) === [] ? $text : null;
     }

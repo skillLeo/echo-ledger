@@ -143,6 +143,7 @@ it('finds a vendor name and lets the Free plan\'s own Groq key be', function () 
 });
 
 it('names and describes every feature in plain words, under the keys the apps know', function () {
+    premiumEngineOn();
     expect(Features::keys())->toBe(['record', 'organise', 'search', 'share_links', 'export', 'ready_check', 'platform_transcription', 'views',
         'double_check', 'screen_moments', 'connector', 'team', 'premium_engines', 'live_translate', 'ai_notes']);
     foreach (Features::all() as $key => $feature) {
@@ -175,6 +176,7 @@ it('shows every Settings row and help answer in plain words', function () {
 });
 
 it('sends every feature and every plan on offer without a vendor name, on every plan', function (string $plan) {
+    premiumEngineOn();
     $device = Fx::device();
     Workspace::query()->whereKey($device->workspace_id)->update(['plan_id' => Plan::query()->where('key', $plan)->value('id')]);
 

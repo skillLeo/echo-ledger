@@ -6,6 +6,7 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\User;
+use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
@@ -220,4 +221,10 @@ function elevenLabsHearsCustomers(bool $lists = true): void
             'auto' => ['groq', 'soniox', 'assemblyai', 'elevenlabs'],
         ]);
     }
+}
+
+/** A premium engine is on here (MX-70): the plans speak of premium engines, as they always did before. */
+function premiumEngineOn(): void
+{
+    app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
 }

@@ -329,6 +329,7 @@ describe('a run after another', function () {
 
 describe('the minutes of the person', function () {
     it('takes them once for a transcript, and again for an Improve, on every engine', function (SttProviderKey $engine, ?string $job) {
+        elevenLabsHearsCustomers(lists: false);
         $paid = UsageLedger::isBillable($engine);
         $result = fn (string $text): NormalizedTranscript => new NormalizedTranscript($text, [new Segment(1, 'Me', 0, 1000, $text)], 'ur',
             ['audio_duration_s' => 60, 'billed_audio_ms' => 60_000, 'audio_channels' => 1]);

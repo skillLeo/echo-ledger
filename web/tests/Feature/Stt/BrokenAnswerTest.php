@@ -131,6 +131,7 @@ function transcribedBy(object $test, string ...$engines): Transcript
     foreach ($engines as $engine) {
         app(CredentialVault::class)->put(BROKEN_KEYS[$engine], 'api_key', 'test-key-for-'.$engine);
     }
+    elevenLabsHearsCustomers(lists: false);
     app(SettingsRepository::class)->set('routing.final', ['en' => $engines]);
     /** @var CaptureSession $session */
     $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['language' => 'en', 'final_provider' => $engines[0]], ['channels' => 1, 'mime' => 'audio/wav', 'duration_ms' => 60_000]);

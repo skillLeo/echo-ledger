@@ -90,8 +90,8 @@ final class DoubleCheck
         return $session instanceof CaptureSession && app(PlanLimits::class)->allows($session->workspace_id, 'double_check', $session->user_id);
     }
 
-    /** Who listens again, in order: Whisper on Groq, else Soniox (when Whisper wrote the transcript, or Groq has no key). */
-    public const CHECKERS = [SttProviderKey::Groq, SttProviderKey::Soniox];
+    /** Who listens again, in order: Whisper on Groq, else Soniox (when Whisper wrote the transcript, or Groq has no key), else ElevenLabs while it may hear customers. */
+    public const CHECKERS = [SttProviderKey::Groq, SttProviderKey::Soniox, SttProviderKey::ElevenLabs];
 
     /** The engine that listens again: the first of CHECKERS with a key that did not write the transcript; null without one. */
     public function checkerFor(Transcript $transcript): ?SttProviderKey

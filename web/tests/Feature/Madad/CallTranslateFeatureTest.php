@@ -31,6 +31,8 @@ beforeEach(function () {
     Fx::fakeRecordingsDisk();
     // Each test starts with the flag off, whichever flags the run itself turned on (TEST_FLAGS_ON).
     translatedCaptionsFlag(false);
+    // Nothing else is hidden here: a premium engine is on.
+    premiumEngineOn();
 });
 
 afterEach(fn () => Fx::cleanupDisks());
