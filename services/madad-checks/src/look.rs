@@ -108,6 +108,9 @@ struct CallPart {
     /// The lines before it, the oldest first.
     lines: Vec<AskedLine>,
     line: NewLine,
+    /// What they asked for a moment ago, when the line is ours.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    wishes: Vec<AskedWish>,
 }
 
 #[derive(Serialize)]
@@ -152,6 +155,27 @@ struct AskedFact {
     text: String,
 }
 
+#[derive(Serialize)]
+struct AskedWish {
+    w: String,
+    text: String,
+}
+
+/// A value that they asked for a moment ago, as it stood when our line behind it was asked about. The first look says whether our line
+/// agrees to this very one: that it is a yes to something was not enough, because people ask for two things at once.
+#[derive(Clone)]
+pub(crate) struct Wish {
+    pub fact_id: String,
+    /// Their line may be heard again and say something else: then nobody has agreed to that.
+    pub value: Option<Value>,
+    pub text: String,
+}
+
+/// The id of a wish in the question and in its answer.
+fn wish_id(at: usize) -> String {
+    format!("w{}", at + 1)
+}
+
 const LINES_BEFORE: usize = 40;
 
 pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
@@ -176,6 +200,7 @@ pub(crate) fn question(known: &Known, at: usize) -> Option<LookQuestion> {
             in_this_call: changed.chain(new).collect(),
             lines,
             line: NewLine { side: seen.line.side, lang: seen.lang.into(), text: seen.line.shown.text.clone(), facts: facts.collect() },
+            wishes: seen.wishes.iter().enumerate().map(|(at, wish)| AskedWish { w: wish_id(at), text: wish.text.clone() }).collect(),
         },
     })
 }
@@ -225,6 +250,12 @@ one_of!(
     Is { "total" => Total, "part" => Part, "change" => Change, "tax" => Tax, "unit" => Unit, "limit" => Limit, "other" => Other }
 );
 
+one_of!(
+    /// What the speaker does with a number. `Wish`: they ask for it, with a question mark or without one, and our user can still say no.
+    /// `Gives`: the speaker offers it, agrees to it or lets the other one have it. `Fixed`: it is said as what holds. `Against`: it is refused.
+    Stance { "wish" => Wish, "gives" => Gives, "fixed" => Fixed, "against" => Against, "other" => Other }
+);
+
 pub(crate) struct Answer {
     pub act: Act,
     /// For the whole line.
@@ -234,6 +265,8 @@ pub(crate) struct Answer {
     pub includes: Vec<String>,
     /// Topics whose thing was promised and is still to come, by what the line says.
     pub open: Vec<String>,
+    /// The wishes of its line that our user agrees to with it: their places in `Seen::wishes`.
+    pub yes_to: Vec<usize>,
 }
 
 pub(crate) struct Pointed {
@@ -242,6 +275,8 @@ pub(crate) struct Pointed {
     pub topic: Option<String>,
     pub is: Is,
     pub when: Use,
+    /// `None`: it was not said.
+    pub stance: Option<Stance>,
     /// It is better for our user than the value before. It only ever keeps a card away.
     pub is_better: bool,
     /// The topics this one number pays for.
@@ -283,6 +318,10 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
             topic: if fact.get("topic")?.as_str()? == "none" { None } else { Some(topic(fact.get("topic")?)?) },
             is: Is::read(fact.get("is")?)?,
             when: Use::read(fact.get("use")?)?,
+            stance: match fact.get("stance") {
+                Some(stance) => Some(Stance::read(stance)?),
+                None => None,
+            },
             is_better: match fact.get("better").map(Value::as_str) {
                 None | Some(Some("no" | "unknown")) => false,
                 Some(Some("yes")) => true,
@@ -300,6 +339,7 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
         facts,
         includes: topics(answer, "includes")?,
         open: topics(answer, "open")?,
+        yes_to: wishes(answer, seen)?,
     };
     (is_flag && is_source).then_some(Fitting { answer, new_topics })
 }
@@ -307,6 +347,12 @@ pub(crate) fn read(look: &Look, known: &Known, seen: &Seen) -> Option<Fitting> {
 /// A list that is missing is empty; anything else in its place is a lie.
 fn list<'a>(part: &'a Map<String, Value>, field: &str) -> Option<&'a [Value]> {
     part.get(field).map_or(Some(&[]), |value| value.as_array().map(Vec::as_slice))
+}
+
+/// `None`: one that it was not given.
+fn wishes(answer: &Map<String, Value>, seen: &Seen) -> Option<Vec<usize>> {
+    let place = |id: &Value| (0..seen.wishes.len()).find(|at| id.as_str() == Some(wish_id(*at).as_str()));
+    list(answer, "yes_to")?.iter().map(place).collect()
 }
 
 fn new_topic(topic: &Value, seen: &Seen) -> Option<NewTopic> {
@@ -350,7 +396,7 @@ impl Fitting {
     pub fn bytes(&self) -> usize {
         let names = |names: &[String]| names.iter().map(|name| size_of::<String>() + name.len()).sum::<usize>();
         let facts = self.answer.facts.iter().map(|fact| size_of::<Pointed>() + fact.topic.as_ref().map_or(0, String::len) + names(&fact.covers));
-        size_of::<Self>() + facts.sum::<usize>() + names(&self.answer.includes) + names(&self.answer.open)
+        size_of::<Self>() + facts.sum::<usize>() + names(&self.answer.includes) + names(&self.answer.open) + self.answer.yes_to.len() * size_of::<usize>()
     }
 
     /// The answer with the ids of this call in place of the keys. A topic without a name counts as none.

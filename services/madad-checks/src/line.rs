@@ -9,7 +9,7 @@ use madad_core::text::{Token, tokens};
 use madad_record::record::{Fact, Line, Proof, Side, State};
 use serde_json::Value;
 
-use crate::look::{Act, Answer, Looked, Use};
+use crate::look::{Act, Answer, Looked, Stance, Use, Wish};
 use crate::said::Said;
 use crate::soft_yes::NoDay;
 use crate::value::{self, is_day, is_number};
@@ -28,6 +28,8 @@ pub(crate) struct Seen {
     /// Of its text and the values of its facts. A question to the first look belongs to these words, whatever the states are.
     pub hash: u64,
     pub look: Looked,
+    /// What they had asked for when the first look was asked about this line of ours.
+    pub wishes: Vec<Wish>,
     /// The pack of its file came later, so the first look sees it once more.
     pub again: bool,
     /// The answer of the first look came when the line had gone the way without it already.
@@ -147,6 +149,7 @@ impl Seen {
             words,
             line,
             look: Looked::NotAsked,
+            wishes: Vec::new(),
             again: false,
             is_late: false,
             closed: Vec::new(),
@@ -226,13 +229,18 @@ impl Seen {
         if let Looked::Answer(answer) = &self.look { Some(answer) } else { None }
     }
 
-    /// What the line does, as soon as somebody has read it: its topics may still be without their ids.
-    pub fn act(&self) -> Option<(Act, Use)> {
+    /// What the first look says, as soon as somebody has read the line: its topics may still be without their ids.
+    pub fn reading(&self) -> Option<&Answer> {
         match &self.look {
-            Looked::Answer(answer) => Some((answer.act, answer.when)),
-            Looked::Fits(fitting) => Some((fitting.answer.act, fitting.answer.when)),
+            Looked::Answer(answer) => Some(answer),
+            Looked::Fits(fitting) => Some(&fitting.answer),
             _ => None,
         }
+    }
+
+    /// What the line does.
+    pub fn act(&self) -> Option<(Act, Use)> {
+        self.reading().map(|answer| (answer.act, answer.when))
     }
 
     /// `f1` for `them-5/f1`.
@@ -380,6 +388,17 @@ impl Seen {
         let is_tag = |at: &Range<usize>| at.end == sentence.words.end && at.start > words.start && !judges.contains(&at.start);
         let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| is_tag(at));
         !tag.is_some_and(|(at, _)| at.start >= words.end)
+    }
+
+    /// Whether this number is only asked for: by the signs and words of the line, or because the first look says that it is only a wish. People
+    /// wish without a question mark: "the shop, make it 5,000 for me. And could Urdu come first?".
+    pub fn is_wanted(&self, fact: usize, is_question: bool) -> bool {
+        self.is_asked(&self.places[fact], is_question) || self.stance(fact) == Some(Stance::Wish)
+    }
+
+    /// What the speaker does with this number, by the first look.
+    pub fn stance(&self, fact: usize) -> Option<Stance> {
+        self.reading()?.facts.iter().find(|pointed| pointed.fact == fact)?.stance
     }
 
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.

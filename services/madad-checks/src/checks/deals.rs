@@ -108,7 +108,7 @@ impl<'a> Price<'a> {
     }
 
     fn is_asked(&self, act: Act) -> bool {
-        self.case.seen.is_asked(&self.case.seen.places[self.number.fact], act == Act::Question)
+        self.case.seen.is_wanted(self.number.fact, act == Act::Question)
     }
 
     /// The open cards about its topic from checks 1 to 3, but for those of a later line.

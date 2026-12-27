@@ -10,17 +10,24 @@ use std::ops::Range;
 use madad_core::text::Token;
 use madad_record::input::Reason;
 use madad_record::record::{Fact, Side, Worth};
+use serde_json::Value;
 
 use crate::card::{Finding, What};
 use crate::checks::Tap;
 use crate::known::Known;
 use crate::line::{Seen, Sentence};
-use crate::look::Act;
+use crate::look::{Act, Is, Stance, Use, Wish};
 use crate::value;
 use crate::words::{self, List};
 
 /// So many lines of talk behind a question, and one of them is its answer, when that is a yes alone.
 const ANSWERED_WITHIN: usize = 2;
+
+/// So many when the first look has read which of their wishes our line agrees to: then nobody has to guess it from the distance.
+const READ_WITHIN: usize = 6;
+
+/// More wishes than this no question holds. Nobody asks for so much at once.
+const MOST_WISHES: usize = 6;
 
 /// Whoever goes on so soon is still in the same breath.
 const GOES_ON_WITHIN_MS: u64 = 4_000;
@@ -135,7 +142,7 @@ pub(crate) fn is_asked_for(known: &Known, seen: &Seen, finding: &Finding) -> boo
     let Some(fact) = seen.line.facts.iter().position(|fact| Some(&fact.id) == finding.fact_id.as_ref()).filter(|_| is_value) else { return false };
     let number = &seen.places[fact];
     let is_question = seen.answer().is_some_and(|answer| answer.act == Act::Question) && !is_told(seen, number);
-    seen.is_asked(number, is_question) && !is_about_what_was_said(seen, fact) && !was_given(known, seen, fact)
+    (seen.is_asked(number, is_question) || seen.stance(fact) == Some(Stance::Wish)) && !is_about_what_was_said(seen, fact) && !was_given(known, seen, fact)
 }
 
 /// "Your email says 4,000 for the website." The first look may call it a question, but the ear wrote a full stop behind it, a word in
@@ -272,12 +279,16 @@ fn hangs_on(seen: &Seen, sentence: &Sentence, number: &Range<usize>) -> bool {
 /// Our side says yes to it within two lines, or later when it names the number again. Their next number ends it, because a yes is one
 /// to the newest number only, and behind another question of theirs a plain yes is an answer to that.
 fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
+    let mut near = known.lines[at + 1..].iter().filter(|line| line.is_spoken()).take(READ_WITHIN);
+    if near.any(|seen| is_read_as_a_yes_to(known, seen, finding) && !is_taken_back(known, seen, finding)) {
+        return true;
+    }
     let mut is_near = true;
     for (n, seen) in known.lines[at + 1..].iter().filter(|line| line.is_spoken()).enumerate() {
         is_near &= n < ANSWERED_WITHIN;
         let has_number = seen.numbers().next().is_some();
         if seen.line.side == Side::Me {
-            if (is_near || has_number) && is_a_yes_to(known, seen, finding) && !is_taken_back(known, seen, finding) {
+            if (is_near || has_number) && is_our_yes(known, seen, finding) && !is_taken_back(known, seen, finding) {
                 return true;
             }
         } else if has_number {
@@ -289,10 +300,59 @@ fn has_our_yes(known: &Known, at: usize, finding: &Finding) -> bool {
     false
 }
 
-/// Our line says yes to the value of this card, in the words of our lists. What only the first look calls a yes is none: it says yes to
-/// something, and nobody knows to what ("send me the contract. And can it be 4,000?" · "Sure, I will send it today").
+/// Our line says yes to the value of this card: in the words of our lists, or because the first look has read that it agrees to this very
+/// value. That it calls the line an `accept` is not enough: a yes is one to something, and nobody knows to what ("send me the contract. And
+/// can it be 4,000?" · "Sure, I will send it today").
 pub(crate) fn is_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
-    seen.line.side == Side::Me && is_our_yes(known, seen, finding)
+    seen.line.side == Side::Me && (is_our_yes(known, seen, finding) || is_read_as_a_yes_to(known, seen, finding))
+}
+
+/// The first look was given this number as something that they asked for, and says that our line agrees to it. Not when their line was
+/// heard again and says another number now, when ours names another value for the same thing, or when it is a refusal all the same.
+fn is_read_as_a_yes_to(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    let Some(answer) = seen.reading().filter(|answer| !answer.yes_to.is_empty()) else { return false };
+    let is_it = |wish: &Wish| Some(&wish.fact_id) == finding.fact_id.as_ref() && known.fact(&wish.fact_id).is_some_and(|(theirs, fact)| theirs.line.facts[fact].value == wish.value);
+    let now = values(finding).1;
+    let is_another = |fact: usize| !now.is_some_and(|now| is_the_number(&seen.line.facts[fact], now));
+    let names_another = answer.facts.iter().any(|pointed| {
+        let is_a_value = matches!(pointed.is, Is::Total | Is::Unit | Is::Limit) && pointed.when == Use::Now;
+        is_a_value && pointed.topic.as_ref().is_some_and(|topic| finding.is_about(topic)) && is_another(pointed.fact)
+    });
+    seen.counts() && answer.act != Act::Refuse && answer.yes_to.iter().any(|at| is_it(&seen.wishes[*at])) && !names_another
+}
+
+/// The values that they asked for in the last few lines, when line `at` is ours and may be the answer. Of a line that was read already
+/// only those that no card has come of because they are only asked for (`only_asked`): nothing else waits for our yes. Before that a
+/// question with a number in it is enough.
+pub(crate) fn wishes(known: &Known, at: usize, only_asked: &'static str) -> Vec<Wish> {
+    if known.lines[at].line.side != Side::Me {
+        return Vec::new();
+    }
+    let before: Vec<&Seen> = known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(READ_WITHIN).collect();
+    let asked = |theirs: &Seen, fact: usize| match theirs.answer() {
+        Some(answer) => theirs.kept_quiet.contains(&only_asked) && answer.facts.iter().any(|pointed| pointed.fact == fact && pointed.when == Use::Now && matches!(pointed.is, Is::Total | Is::Unit)),
+        None => theirs.is_asked(&theirs.places[fact], false) || theirs.holds_a_question(),
+    };
+    let of_line = |theirs: &Seen| -> Vec<Wish> {
+        let wanted = theirs.numbers().filter(|(fact, _)| !theirs.places[*fact].is_empty() && asked(theirs, *fact));
+        wanted.map(|(at, fact)| Wish { fact_id: fact.id.clone(), value: fact.value.clone(), text: theirs.written(&theirs.places[at]) }).collect()
+    };
+    let mut wishes: Vec<Wish> = before.into_iter().rev().filter(|line| line.line.side == Side::Them).flat_map(of_line).collect();
+    // The newest ones are what our line answers.
+    wishes.drain(..wishes.len().saturating_sub(MOST_WISHES));
+    wishes
+}
+
+/// Whether the first look has to read this line of ours only because of what they asked for: it says something, and our lists do not know
+/// it as a yes already.
+pub(crate) fn may_answer(known: &Known, at: usize, wishes: &[Wish]) -> bool {
+    let seen = &known.lines[at];
+    let is_wished = |fact: &Fact| wishes.iter().any(|wish| wish.value == fact.value);
+    let named_before = |topic: &str| known.lines[..at].iter().rev().filter(|line| line.is_spoken()).take(READ_WITHIN).any(|line| known.named(line).iter().any(|named| named.topic.id == topic));
+    let is_known = || is_yes_in_words(known, seen, seen.numbers().all(|(_, fact)| is_wished(fact)), named_before);
+    // "Hmm", "my friend": nothing is said yet.
+    let says_something = || !words::are_all_in(0..seen.words.len(), &words::places(&[List::Filler, List::CallsYou], &seen.words, seen.lang).collect::<Vec<_>>());
+    !wishes.is_empty() && seen.counts() && says_something() && !is_known()
 }
 
 /// "Forget it", "leave it as we agreed", "sorry, I meant the app": they go back on what they said, and name no number. A card that is not
@@ -306,8 +366,17 @@ pub(crate) fn goes_back(seen: &Seen) -> bool {
 /// It holds no number but the one that was asked for, whole or as people shorten it: "seventeen" for 17,000.
 fn names_no_other(seen: &Seen, finding: &Finding) -> bool {
     let now = values(finding).1;
-    let is_it = |fact: &Fact, now: &Worth| fact.value == now.value || (fact.kind == "number" && now.kind == "amount" && value::is_short_for(fact.value.as_ref(), now));
-    seen.numbers().all(|(_, fact)| now.is_some_and(|now| is_it(fact, now)))
+    seen.numbers().all(|(_, fact)| now.is_some_and(|now| is_the_number(fact, now)))
+}
+
+/// The number of this fact is this value. A day may leave its month and its year away: "the 15th" behind "the 15th of February".
+fn is_the_number(fact: &Fact, now: &Worth) -> bool {
+    let is_short = || fact.kind == "number" && now.kind == "amount" && value::is_short_for(fact.value.as_ref(), now);
+    let is_the_day = || match (fact.value.as_ref().and_then(Value::as_object), now.value.as_ref().and_then(Value::as_object)) {
+        (Some(said), Some(whole)) => fact.kind == now.kind && !said.is_empty() && said.iter().all(|(part, value)| whole.get(part) == Some(value)),
+        _ => false,
+    };
+    fact.value == now.value || is_short() || is_the_day()
 }
 
 /// "Okay." · "I will ask my boss.": who goes on like this at once has not said yes.
@@ -321,6 +390,11 @@ fn is_taken_back(known: &Known, yes: &Seen, finding: &Finding) -> bool {
 /// "Okay, fine", also "okay, six weeks": a yes, and every word of the answer belongs to it. "Okay, I will ask my boss" is none, and
 /// no list can name all that may stand behind an "okay".
 fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
+    is_yes_in_words(known, seen, names_no_other(seen, finding), |topic| finding.is_about(topic))
+}
+
+/// `names_no_other`: every number in it is the one that was asked for. `is_about`: a yes may name these topics.
+fn is_yes_in_words(known: &Known, seen: &Seen, names_no_other: bool, is_about: impl Fn(&str) -> bool) -> bool {
     const YES: [List; 4] = [List::YesWeak, List::YesStrong, List::YesToAWish, List::OurYes];
     const BESIDE: [List; 5] = [List::WithYes, List::BesideAYes, List::BesideOurYes, List::Plain, List::CallsYou];
     // "Okay, can you give me that": the ear lost its question mark.
@@ -348,7 +422,7 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
     let phrases: Vec<Range<usize>> = words::places(&BESIDE, &seen.words, seen.lang).filter(|at| at.len() > 1).collect();
     let is_open_price = |at: Range<usize>| !phrases.iter().any(|phrase| phrase.start <= at.start && at.end <= phrase.end);
     let is_a_price = seen.numbers().next().is_none() && words::places(&[List::Fee], &seen.words, seen.lang).any(is_open_price);
-    if !seen.counts() || is_asking || !names_no_other(seen, finding) || is_never || is_a_price {
+    if !seen.counts() || is_asking || !names_no_other || is_never || is_a_price {
         return false;
     }
     let is_yes = |fact: &Fact| fact.kind == "yesno" && fact.value.as_ref().and_then(|value| value.as_str()) == Some("yes");
@@ -362,7 +436,7 @@ fn is_our_yes(known: &Known, seen: &Seen, finding: &Finding) -> bool {
         places.extend(words::places(&[List::BesideOurNumber], &seen.words, seen.lang));
     }
     places.extend(seen.numbers().map(|(fact, _)| seen.places[fact].clone()));
-    places.extend(known.named(seen).into_iter().filter(|named| finding.is_about(&named.topic.id)).map(|named| named.words));
+    places.extend(known.named(seen).into_iter().filter(|named| is_about(&named.topic.id)).map(|named| named.words));
     places.extend(with_its_object(seen, &[&YES[..], &BESIDE[..]].concat()));
     has_a_yes && words::are_all_in(0..seen.words.len(), &places)
 }

@@ -17,7 +17,7 @@ use crate::card::{Finding, What};
 use crate::checks::{Case, Found};
 use crate::known::Known;
 use crate::line::Seen;
-use crate::look::{Act, Is, Use};
+use crate::look::{Act, Is, Stance, Use};
 use crate::pack::{self, Topic, TopicKind, text, topic_kind};
 use crate::promises;
 use crate::said::{self, Counted};
@@ -152,9 +152,9 @@ impl Rule {
         let order = value::compare(case.known, limit, &number.value)?;
         let bound = Bound::of(case.seen, number.fact);
         match (self.op, order) {
-            (_, _) if bound == Bound::Denied => None,
-            // "5,850 is the lowest I can go": now they know it.
+            // "5,850 is the lowest I can go", "I can't go below 5,850": now they know it. The "not" denies going there, not the number.
             (_, Ordering::Equal) | ("at_least", Ordering::Less) | ("at_most", Ordering::Greater) if tells_his_limit(case, number.fact) => Some(true),
+            (_, _) if bound == Bound::Denied => None,
             // Less than the least price for one of two things is too little for both, with or without a tax in it.
             ("at_least", Ordering::Less) => (bound != Bound::AtLeast).then_some(true),
             // Whether more for two things is too much for one of them, nobody knows. The same with a tax in it.
@@ -204,9 +204,14 @@ fn is_offered(case: &Case, fact: Option<usize>) -> bool {
     let seen = case.seen;
     let Some(answer) = seen.answer() else { return false };
     let asks = || fact.is_some_and(|fact| seen.is_asked(&seen.places[fact], false));
-    match seen.line.side {
+    let stance = fact.and_then(|fact| seen.stance(fact));
+    match (seen.line.side, stance) {
+        // "What if we paid you 1,600?", "I'll give you sixty for a bag, what do you say?": he offers it, and only asks for their yes. The first
+        // look has read that it is his own offer; "four thousand?" is none.
+        (Side::Me, Some(Stance::Gives | Stance::Wish)) => true,
+        (_, Some(Stance::Against)) if !matches!(fact.map(|fact| Bound::of(seen, fact)), Some(Bound::AtMost | Bound::AtLeast)) => fact.is_some_and(|fact| tells_his_limit(case, fact)),
         // "We don't need 35 pages" is no offer. "No, we can't pay more than 3,000" is one.
-        Side::Them => answer.act != Act::SmallTalk && (answer.act != Act::Refuse || fact.is_some_and(|fact| matches!(Bound::of(seen, fact), Bound::AtMost | Bound::AtLeast))),
+        (Side::Them, _) => answer.act != Act::SmallTalk && (answer.act != Act::Refuse || fact.is_some_and(|fact| matches!(Bound::of(seen, fact), Bound::AtMost | Bound::AtLeast))),
         _ => (matches!(answer.act, Act::Offer | Act::Accept | Act::Promise | Act::Condition) || (answer.act != Act::SmallTalk && fact.is_some_and(|fact| tells_his_limit(case, fact)))) && !asks(),
     }
 }

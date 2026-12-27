@@ -100,7 +100,10 @@ pub(crate) fn counted_beside<'a>(known: &'a Known, at: usize, side: &dyn Fn(usiz
         others.sort_unstable();
         others.dedup();
         // "How long for the photos? You said two weeks after the event": a time is no price of the event.
-        let could_be_its = |id: &&str| known.topic(id).and_then(|topic| known.deal(topic, at)).is_none_or(|deal| deal.value.kind == fact.kind || matches!(fact.kind.as_str(), "number" | "percent"));
+        // "Can we put up 44 panels for the same money?": the word is the name of the panels and of their price, and a bare number that counts
+        // them is none of the two prices.
+        let is_a_count = topic.kind == TopicKind::Quantity && fact.kind == "number";
+        let could_be_its = |id: &&str| known.topic(id).is_none_or(|other| known.deal(other, at).is_none_or(|deal| deal.value.kind == fact.kind || matches!(fact.kind.as_str(), "number" | "percent")) && !(is_a_count && other.kind == TopicKind::Price));
         others.retain(could_be_its);
         let is_other_topic = others.len() == 1 && !named.iter().any(|named| is_chosen(named.topic));
         let rules = [
@@ -486,7 +489,7 @@ pub(crate) fn said(known: &Known, at: usize, numbers: &[Counted]) -> Vec<Said> {
         speaker: seen.line.speaker.clone(),
         topic: topic.label(),
         value,
-        asked: seen.is_asked(words, is_question),
+        asked: fact.map_or_else(|| seen.is_asked(words, is_question), |fact| seen.is_wanted(fact, is_question)),
         act: Some(answer.act.word().to_owned()),
     };
     let mut all: Vec<Said> = numbers.iter().map(|number| say(number.topic, Some(number.fact), number.value.clone(), &seen.places[number.fact])).collect();

@@ -387,6 +387,7 @@ impl Checks {
         if is_same {
             // An answer belongs to words. It is still good when only a state changed or a translation came.
             seen.look = std::mem::replace(&mut old.look, Looked::NotAsked);
+            seen.wishes = std::mem::take(&mut old.wishes);
             seen.again = old.again;
             seen.is_late = old.is_late;
             seen.closed = std::mem::take(&mut old.closed);
@@ -440,12 +441,17 @@ impl Checks {
     fn ask(&mut self, at: usize) -> Step {
         let seen = &self.known.lines[at];
         let is_new = matches!(seen.look, Looked::NotAsked) && seen.may_be_asked() && !self.known.is_off();
-        if !is_new || !(said::matters(&self.known, seen) || self.days.asks(&self.known, seen) || self.promises.asks(&self.known, seen)) {
+        if !is_new {
+            return Step::Quiet;
+        }
+        // Our line may be the yes to something that they only asked for.
+        let wishes = quiet::wishes(&self.known, at, ONLY_ASKED);
+        if !(said::matters(&self.known, seen) || self.days.asks(&self.known, seen) || self.promises.asks(&self.known, seen) || quiet::may_answer(&self.known, at, &wishes)) {
             return Step::Quiet;
         }
         self.counts.looks += 1;
         let seen = &mut self.known.lines[at];
-        seen.look = Looked::Waiting;
+        (seen.look, seen.wishes) = (Looked::Waiting, wishes);
         Step::Look(LookId { line_id: seen.line.id.clone(), words: seen.hash, pick: self.pick, again: seen.again })
     }
 
@@ -483,6 +489,10 @@ impl Checks {
             if is_late && matches!(seen.look, Looked::Fits(_)) {
                 (seen.is_late, seen.is_checked) = (true, false);
                 self.known.check_all_after(at);
+            }
+            // It may be our yes to what they asked for.
+            if !self.known.lines[at].wishes.is_empty() {
+                self.check_the_question_before(at);
             }
             self.go_on(&mut out);
         }

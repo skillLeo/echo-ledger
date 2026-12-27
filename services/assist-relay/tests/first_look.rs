@@ -284,7 +284,7 @@ fn price(n: u32, riyals: u32) -> Line {
 
 /// The answer for a line with one number: it is the whole value of this topic.
 fn total_of(topic: &str) -> Value {
-    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [], "new_topics": [],
+    json!({"act": "offer", "use": "now", "facts": [{"f": "f1", "topic": topic, "is": "total", "use": "now", "better": "unknown", "covers": []}], "includes": [], "open": [], "yes_to": [], "new_topics": [],
            "asks_me": false, "answer_from": "none"})
 }
 
@@ -572,7 +572,7 @@ fn by_hand(id: &str, call: &Value) -> Value {
         "me-9" => ("statement", [each(&money, "t-website", "total"), each(&of_kind(&["percent"]), "t-first-payment", "total")].concat(), false, "none"),
         _ => ("statement", Vec::new(), false, "none"),
     };
-    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "new_topics": [], "asks_me": asks_me, "answer_from": from})
+    json!({"act": act, "use": "now", "facts": facts, "includes": [], "open": [], "yes_to": [], "new_topics": [], "asks_me": asks_me, "answer_from": from})
 }
 
 struct Story {
