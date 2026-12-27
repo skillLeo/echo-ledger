@@ -423,6 +423,28 @@ it('asks once where it is not sure, and takes a button, what they write, or noth
     'neither' => ['stay:p0', [], 'Madad found no change in your words'],
 ]);
 
+it('takes a change back by a button when they say that it stays as the page has it', function (string $press, bool $isBack): void {
+    voiceOn('Honestly the price should be 5,000 after all.', points: [voiceAt('0', 'the price should be 5,000')]);
+    $token = pageLink($w = pageWorld());
+    $list = pageTap($token, pageTap($token, pageTap($token, pageGet($token), 'step', 'change'), 'do', 'line:0'), 'do', 'put:0', ['f[money]' => '4500', 'f[why]' => 'want'])->assertOk();
+    $page = pageTap($token, $list, 'do', 'say:');
+    $asks = voiceHear($token, $page, voiceUp($token, $page)->json('id'))->assertOk();
+    expect(pageText($asks))->toContain('5,000 SAR')->toContain('Leave it as it is')->and(pageHas($asks, 'answer', 'changes'))->toBeFalse();
+
+    $next = pageTap($token, $asks, 'do', $press)->assertOk();
+    expect(pageHas($next, 'answer', 'changes'))->toBe(! $isBack)->and(pagePresses($w))->toBe(['sent']);
+})->with(['the button' => ['pick:p0:a', true], 'neither' => ['stay:p0', false]]);
+
+it('asks them to write it when they want less or more by an amount, and shows what is in no change', function (): void {
+    voiceOn('Reduce the price by 3,000 per month.', points: [voiceAt('0', 'Reduce the price by 3,000')]);
+    $token = pageLink($w = pageWorld());
+    $asks = voiceSpoken($token)->assertOk();
+    expect(pageHas($asks, 'do', 'pick:p0:a'))->toBeFalse()->and(pageHas($asks, 'do', 'own:p0'))->toBeTrue()->and(pageHas($asks, 'do', 'stay:p0'))->toBeTrue()->and(pageHas($asks, 'answer', 'changes'))->toBeFalse();
+
+    $next = pageTap($token, $asks, 'do', 'own:p0', ['f[money]' => '4,300'])->assertOk();
+    expect(pageText($next))->toContain('4,300 SAR')->toContain('What Madad left out')->toContain('per month')->and(pageHas($next, 'answer', 'changes'))->toBeTrue()->and(pagePresses($w))->toBe(['sent']);
+});
+
 it('says what is wrong with what they wrote, and asks again', function (): void {
     voiceOn(VOICE_LOWER, 'The price should be 4,050.', [voiceAt('0', 'The price should be 4,500')]);
     $token = pageLink(pageWorld());

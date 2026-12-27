@@ -201,3 +201,119 @@ it('is never wrong about a number that the two ears heard in two ways', function
     }
     expect($wrong)->toBe([]);
 });
+
+it('asks before it takes a value beside a word that nobody knows to be harmless, in what either of them heard', function (string $line, string $words, string $first, ?string $second): void {
+    foreach (array_unique([[$first, $second ?? $first], [$second ?? $first, $first]], SORT_REGULAR) as [$one, $other]) {
+        $said = voiceSaid(voiceHeard(sprintf($words, $one), [voicePoint($line, mb_trim(sprintf($words, $one), '.۔'))], sprintf($words, $other)));
+        expect(voiceList($said->list))->toBe([])->and($said->asks)->toHaveCount(1);
+    }
+})->with([
+    'now or not' => ['0', 'The price is %s 4,500.', 'now', 'not'],
+    'can or can not' => ['0', 'I %s pay 4,500.', 'can', 'can not'],
+    'a day, now or not' => ['2', 'Go live should %s be on Monday the 18th.', 'now', 'not'],
+    'a percent, now or not' => ['1', 'The first payment should %s be 40%%.', 'now', 'not'],
+    'Arabic, became or not' => ['0', 'السعر %s 4500 ريال.', 'صار', 'مو'],
+    'Urdu, a not at the end' => ['0', 'قیمت 4500 ریال ہونی چاہیے%s۔', '', ' نہیں'],
+    'somebody else wants it' => ['0', '%s want 4,500.', 'They', null],
+    'an if that one of them lost' => ['0', 'The price should be 4,500%s.', '', ' if you start tomorrow'],
+    'another line that one of them heard' => ['0', 'The %s should be 4,500.', 'price', 'first payment'],
+    'a month' => ['0', 'The price should be 4,500 %s.', 'per month', null],
+    'a month, one word' => ['0', 'The price should be 4,500%s.', '/month', null],
+    'at least' => ['0', 'The price should be %s 4,500.', 'at least', null],
+    'a sign' => ['0', 'The price should be 4,500%s', '+', null],
+    'with a tax' => ['0', 'The price should be 4,500 %s.', 'plus VAT', null],
+    'Arabic, a month' => ['0', 'السعر لازم يكون 4500 ريال %s.', 'في الشهر', null],
+    'Urdu, a month' => ['0', 'قیمت 4500 ریال %s ہونی چاہیے۔', 'ماہانہ', null],
+    'until a day' => ['2', 'Go live %s Monday the 18th.', 'before', null],
+    'Urdu, until a day' => ['2', 'ویب سائٹ 18 جنوری %s چاہیے۔', 'تک', null],
+    'the price of something else' => ['0', 'The price for the %s should be 4,500.', 'logo', null],
+    'each day' => ['0', 'The price should be 4,500 %s.', 'a day', null],
+    'a part of it' => ['0', 'I pay 4,500 %s.', 'of it', null],
+    'a part of the old one' => ['0', 'I pay 4,500 %s 5,000.', 'of the', null],
+    'Arabic, each day' => ['0', 'السعر يكون 4500 ريال %s.', 'في اليوم', null],
+    'Arabic, today' => ['0', 'السعر يكون 4500 ريال %s.', 'اليوم', null],
+    'Urdu, each day' => ['0', 'قیمت 4500 ریال %s ہونی چاہیے۔', 'فی دن', null],
+    'Urdu, in the price' => ['0', 'قیمت %s 4500 ریال کر دیں۔', 'میں', null],
+    'a day beside a price' => ['0', 'The price should be 4,500 %s.', 'on Monday', null],
+    'an amount beside it that stands on the page' => ['0', 'The price should be 4,500 %s 800.', 'and', null],
+]);
+
+it('gives no button for an amount that he wants less or more by', function (string $words, string $line = '0'): void {
+    $said = voiceSaid(voiceHeard($words, [voicePoint($line, mb_trim($words, '.۔'))]));
+
+    expect(voiceList($said->list))->toBe([])->and($said->asks)->toHaveCount(1)->and($said->asks[0]->choices)->toBe([])
+        ->and($said->asks[0]->fields[$line === '0' ? 'money' : 'percent'])->toBe($line === '0' ? '5,000' : '50');
+})->with([
+    ['The price should be 3,000 less.'], ['Reduce the price by 3,000.'], ['The price should be 4,000 more.'], ['Take 3,000 off the price.'], ['The first payment should be 30% less.', '1'],
+    ['قیمت 3000 ریال کم کر دیں۔'], ['نقص السعر 3000 ريال.'], ['Price 3,000 riyal kam kar dein.'],
+]);
+
+it('gives the button when he says to which amount, and shows the words that are in no change', function (): void {
+    $message = voiceHeard('Please reduce the price to 4,500 per month.', [voicePoint('0', 'reduce the price to 4,500')]);
+    $said = voiceSaid($message);
+    expect(voiceList($said->list))->toBe([])->and(array_column($said->asks[0]->choices, 'says'))->toBe(['4,500 SAR']);
+
+    $picked = voiceSaid($message, ['p0' => $said->asks[0]->choices['a']['typed']]);
+    expect(voiceList($picked->list))->toBe(['price' => '4500 SAR'])->and(implode("\n", $picked->left))->toContain('per month');
+});
+
+it('takes what is said plainly without a question', function (string $line, string $words, string $want, ?string $second = null): void {
+    $said = voiceSaid(voiceHeard($words, [voicePoint($line, mb_trim($words, '.۔'))], $second));
+
+    expect(array_values(voiceList($said->list)))->toBe([$want])->and([$said->asks, $said->left])->toBe([[], []]);
+})->with([
+    ['0', 'The price should be 4,500 riyals, not 5,000.', '4500 SAR'], ['0', 'Please change the price of the website to 4,500.', '4500 SAR'], ['0', 'We agreed on 4,500 for the website.', '4500 SAR'], ['0', 'I want to pay 4,500 riyals.', '4500 SAR'],
+    ['0', 'The price should be 4,500.', '4500 SAR', 'The price shall be four thousand five hundred'], ['1', 'The first payment is 40%.', '40%'], ['2', 'The website should go live on Monday the 18th.', '2027-01-18'],
+    ['0', 'السعر يكون 4500 ريال لو سمحت.', '4500 SAR'], ['1', 'الدفعة الأولى تكون 40%.', '40%'], ['2', 'الإطلاق يوم الاثنين 18 يناير.', '2027-01-18'],
+    ['0', 'ویب سائٹ کی قیمت 4500 ریال ہونی چاہیے۔', '4500 SAR'], ['2', 'ویب سائٹ پیر 18 جنوری کو چاہیے۔', '2027-01-18'], ['0', 'Qeemat 4,500 riyal honi chahiye.', '4500 SAR'],
+]);
+
+it('is asked in Urdu which of the two is meant by a not between them', function (): void {
+    $said = voiceSaid(voiceHeard('پہلی ادائیگی چالیس فیصد نہیں پچاس۔', [voicePoint('1', 'پہلی ادائیگی چالیس فیصد')]));
+
+    expect(voiceList($said->list))->toBe([])->and($said->asks)->toHaveCount(1);
+});
+
+it('keeps every letter of his words', function (string $first, string $second, array $says): void {
+    $said = voiceSaid(voiceHeard($first, [voicePoint('4', mb_trim($first, '.۔'))], $second), lang: 'ar');
+
+    expect(array_column($said->asks[0]->choices, 'says'))->toBe($says);
+})->with([
+    'an end in Urdu' => ['ٹیکس کی تصدیق خط سے بتائے گی۔', 'ٹیکس کی تصدیق خود سے بتائے گی۔', ['ٹیکس کی تصدیق خط سے بتائے گی', 'ٹیکس کی تصدیق خود سے بتائے گی']],
+    'a beginning in Arabic' => ['تأكيد الضريبة بالبريد.', 'تأكيد الضريبة بالبرق.', ['تأكيد الضريبة بالبريد', 'تأكيد الضريبة بالبرق']],
+]);
+
+it('knows no yes by voice, wherever the model points with it', function (string $words, string $line): void {
+    $said = voiceSaid(voiceHeard($words, [voicePoint($line, mb_trim($words, '.۔'))]));
+
+    expect(voiceList($said->list))->toBe([])->and($said->asks)->toBe([])->and($said->left)->toBe([$words]);
+})->with(['Tell him I said yes.', 'I agree to everything.', 'قل له إني موافق.', 'ان سے کہہ دیں میں نے ہاں کر دی۔'])->with(['4', '6']);
+
+it('takes his own change back when he says that it stays as the page has it', function (): void {
+    $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR']])->with(['kind' => 'change', 'why' => 'want', 'line' => 'live', 'value' => ['date' => '2027-01-20']]);
+    $plain = voiceSaid(voiceHeard('The price should be 5,000.', [voicePoint('0', 'The price should be 5,000')]), list: $before);
+    expect(voiceList($plain->list))->toBe(['live' => '2027-01-20'])->and($plain->asks)->toBe([]);
+
+    $message = voiceHeard('Honestly the price should be 5,000 after all.', [voicePoint('0', 'the price should be 5,000')]);
+    $asked = voiceSaid($message, list: $before);
+    expect(voiceList($asked->list))->toBe(['live' => '2027-01-20', 'price' => '4500 SAR'])->and(array_column($asked->asks[0]->choices, 'says'))->toBe(['5,000 SAR']);
+    expect(voiceList(voiceSaid($message, ['p0' => $asked->asks[0]->choices['a']['typed']], $before)->list))->toBe(['live' => '2027-01-20'])
+        ->and(voiceList(voiceSaid($message, ['p0' => SaidChanges::STAYS], $before)->list))->toBe(['live' => '2027-01-20', 'price' => '4500 SAR']);
+});
+
+it('asks before it takes a change back that another one was only for', function (): void {
+    $before = PageChanges::none(voicePage())->with(['kind' => 'change', 'why' => 'want', 'line' => 'price', 'value' => ['money' => 450000, 'unit' => 'SAR']]);
+    $before = $before->with(['kind' => 'change', 'why' => 'want', 'line' => 'live', 'value' => ['date' => '2027-01-20'], 'only_if' => [$before->changes[0]['id']]]);
+    $said = voiceSaid(voiceHeard('The price should be 5,000.', [voicePoint('0', 'The price should be 5,000')]), list: $before);
+
+    expect(voiceList($said->list))->toBe(['live' => '2027-01-20', 'price' => '4500 SAR'])->and($said->asks)->toHaveCount(1);
+});
+
+it('asks about a value with an "if" in the next sentence, and shows it when he takes the value', function (): void {
+    $message = voiceHeard('The price should be 4,500. But only if you start on time.', [voicePoint('0', 'The price should be 4,500')]);
+    $said = voiceSaid($message);
+    expect(voiceList($said->list))->toBe([])->and(array_column($said->asks[0]->choices, 'says'))->toBe(['4,500 SAR']);
+
+    $picked = voiceSaid($message, ['p0' => ['money' => '4500']]);
+    expect(voiceList($picked->list))->toBe(['price' => '4500 SAR'])->and($picked->left)->toBe(['But only if you start on time.']);
+});
