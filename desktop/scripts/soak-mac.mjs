@@ -23,6 +23,8 @@
 //   node desktop/scripts/soak-mac.mjs --app EchoLedger.app [--minutes 60] [--calls 1] [--out dir] [--identifier com.echoledger.desktop]
 // --steady yes: one tone without a pause instead of the two voices, from a player that goes before the other programs, so that a
 // hole in the recording is no hole of the sound (madad-real-window/call.mjs, "full").
+// --light yes: nothing looks into the app while it records, neither vmmap nor lsof: both can hold it still for a moment. Its memory is then
+// what ps says of it.
 // --app-env NAME=VALUE: the app starts with it (a pretended fault that only EchoLedger Test knows).
 // Plain Node, no packages.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -112,7 +114,7 @@ function level(path, secs = 10) {
 /** Bytes from vmmap's "Physical footprint:" (e.g. 45.6M), or null when the process can't be read. vmmap holds the process still while it
  *  looks: 4 s on a Mac whose processors are all full, and what is said then is missing. So never where the holes are counted. */
 function footprint(pid) {
-  if (options.steady === "yes") return null;
+  if (options.steady === "yes" || options.light === "yes") return null;
   const text = tryRun("sudo", ["-n", "vmmap", "--summary", String(pid)]);
   const m = text.match(/Physical footprint:\s+([\d.]+)([KMG])/);
   return m ? Number(m[1]) * { K: 1024, M: 1048576, G: 1073741824 }[m[2]] : null;
@@ -160,8 +162,8 @@ function sample(minute, phase, folder) {
     minute, phase, at_utc: new Date(now).toISOString().slice(0, 19) + "Z",
     app_footprint_mb: appFootprint === null ? "" : mb(appFootprint),
     app_resident_mb: me ? mb(me.rss) : "",
-    app_open_files: me ? openFiles(appPid) : "",
-    app_threads: me ? threads(appPid) : "",
+    app_open_files: me && options.light !== "yes" ? openFiles(appPid) : "",
+    app_threads: me && options.light !== "yes" ? threads(appPid) : "",
     app_cpu_pct: wall > 0 ? Math.round(((appCpu - last.appCpu) / wall) * 1000) / 10 : "",
     webview_processes: webkit.length,
     webview_footprint_mb: mb(webkitFootprint),
@@ -414,7 +416,7 @@ try {
       { name: "app open files", column: "app_open_files", bound: bounds.files, unit: "" },
       { name: "app threads", column: "app_threads", bound: null, unit: "" },
     ];
-    for (const m of measures) {
+    for (const m of measures.filter(({ column }) => first[column] !== "")) {
       const change = Math.round((Number(end[m.column]) - Number(first[m.column])) * 10) / 10;
       const trend = slope(settled.map((r) => ({ x: r.minute, y: Number(r[m.column]) })));
       const peak = Math.max(...recorded.map((r) => Number(r[m.column]) || 0));

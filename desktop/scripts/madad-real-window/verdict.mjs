@@ -602,13 +602,16 @@ function alongside(letters, who) {
  * A recording of `minutes` in which both sides hear the same voice (`letters`, from `bothSides`): what one of them has not. A side that
  * is away for longer than the app may need to bring it back is a failure. `beside`: what a second program with a tap of its own had, as
  * `{ jumps: [[second, ms]], heard: [[second, letter]] }`: was there a stop of the sound, and would a second tap have heard the voice?
+ * `load`: how busy the whole computer was, as [[second, percent]].
  */
-export function oneSided(letters, { minutes, beside = null }) {
+export function oneSided(letters, { minutes, beside = null, load = [] }) {
   const seconds = letters.length / 10;
+  const most = (some) => Math.round(some.reduce((max, [, percent]) => Math.max(max, percent), 0));
   if (seconds < minutes * 60 * 0.95) return unmeasured(`only ${Math.round(seconds)} s of both files were compared`);
   if (letters.replace(/[^a]/g, "").length < letters.length / 10) return unmeasured("both sides hardly ever had the same voice");
   const how = ({ at, long: lasts }) => {
-    const place = `${(at / 60).toFixed(1)} min: ${lasts.toFixed(1)} s`;
+    const then = load.filter(([second]) => second > at - 2 && second < at + lasts);
+    const place = `${(at / 60).toFixed(1)} min: ${lasts.toFixed(1)} s${then.length ? ` (the computer at most ${most(then)}% busy)` : ""}`;
     if (!beside) return place;
     const stop = beside.jumps.filter(([second]) => second > at - 3 && second < at + 1).at(-1);
     const heard = beside.heard.filter(([second, one]) => second > at + 0.5 && second < at + lasts && one !== ".");
@@ -618,7 +621,7 @@ export function oneSided(letters, { minutes, beside = null }) {
   const sides = [["the other side", "m"], ["the microphone", "s"]].map(([name, who]) => ({ name, holes: alongside(letters, who) }));
   const words = `${Math.round(seconds)} s of both files compared: ${sides.map(({ name, holes: some }) => (some.length
     ? `${name} was missing ${some.length} times, together ${some.reduce((sum, one) => sum + one.long, 0).toFixed(1)} s, at ${some.slice(0, 20).map(how).join("; ")}${some.length > 20 ? " and later" : ""}`
-    : `${name} was never missing`)).join("; ")}${beside ? `; beside it the sound jumped ${beside.jumps.length} times` : ""}`;
+    : `${name} was never missing`)).join("; ")}${beside ? `; beside it the sound jumped ${beside.jumps.length} times` : ""}${load.length ? `; the computer was ${Math.round(load.reduce((sum, [, percent]) => sum + percent, 0) / load.length)}% busy, at most ${most(load)}%` : ""}`;
   return sides.some(({ holes: some }) => some.some((one) => one.long * 1000 > BACK_MS)) ? failed(words) : passed(words);
 }
 

@@ -342,6 +342,12 @@ test("a long recording: what only one of its two files has is missing in the oth
 
 test("witness: whether the sound had stood still before a hole, and whether a second tap had the voice", () => {
   const heard = (one) => Array.from({ length: 240 }, (_, i) => [i / 4, i % 4 === 3 ? "." : one]);
+  // How busy the whole computer was: each hole says it, from two seconds before it on.
+  const busy = Array.from({ length: 60 }, (_, second) => [second + 0.5, second === 19 ? 97 : 12]);
+  const loaded = oneSided(bothSides(voice(60), voice(60, [[20, 14]])), { minutes: 1, load: busy }).words;
+  assert.match(loaded, /0\.3 min: \d+\.\d s \(the computer at most 97% busy\)/);
+  assert.match(loaded, /the computer was 13% busy, at most 97%/);
+  assert.doesNotMatch(oneSided(bothSides(voice(60), voice(60, [[20, 14]])), { minutes: 1 }).words, /busy/);
   const said = (beside) => oneSided(bothSides(voice(60), voice(60, [[20, 14]])), { minutes: 1, beside }).words;
   assert.match(said({ jumps: [[5, 90], [19.6, 31]], heard: heard("a") }), /0\.3 min: 13\.6 s \(the sound had jumped by 31 ms; a second tap had the voice (\d+) of \1 times\); the microphone was never missing; beside it the sound jumped 2 times$/);
   assert.match(said({ jumps: [[5, 90]], heard: heard("m") }), /\(WITHOUT a stop of the sound; a second tap had the voice 0 of \d+ times\)/);

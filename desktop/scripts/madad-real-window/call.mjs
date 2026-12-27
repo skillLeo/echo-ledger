@@ -24,6 +24,8 @@
 // - server   test 6: nobody answers for two minutes, with captions: every sentence before and after it stands in the call once
 // - long     test 10: nothing is done, for --minutes (180), with captions; the memory of the app and of its page every minute. Both
 //            sides hear the same voice, so whatever only one of the two files has is missing in the other
+// - clean    the same, and this test does not look into the app: its memory was measured every minute, which holds it still for a moment,
+//            and in the three hours of 27 December 2026 12 of the 20 stops that the app listed came just then
 // - witness  the same on a Mac, and a program of its own listens beside the app with a tap of its own: it says for each hole whether
 //            the sound had stood still, and whether a second tap had the voice
 // - fifty    --calls (50) calls in one run of the app, with captions: 49 of 20 s, and one of three minutes that is looked at like
@@ -277,7 +279,7 @@ async function halted(name, summary) {
 }
 
 /** Both files of a long recording, compared as they grow, and what TapLook had beside the app. */
-const both = { first: null, letters: "", beside: null, said: "" };
+const both = { first: null, letters: "", beside: null, said: "", load: [], look: null };
 const PIECE = 3_200;
 function compare(recording) {
   const files = ["mic.wav", "system.wav"].map((name) => join(recording, name));
@@ -309,23 +311,36 @@ function compared(name) {
   const lines = halts.lines.map(({ at, line }) => [second(at), line]);
   console.log(`  the app's lines, [second, line]: ${JSON.stringify(lines)}`);
   if (both.beside) console.log(`  the program beside it: ${both.said.trim() || "said nothing"}; its jumps, [second, ms]: ${JSON.stringify(jumps)}`);
-  writeFileSync(join(out, `${name}-both.json`), JSON.stringify({ letters: both.letters, lines, jumps, heard }));
-  const found = oneSided(both.letters, { minutes: tests[name].minutes, beside: heard?.length ? { jumps, heard } : null });
+  const load = both.load.map(([at, percent]) => [second(at), percent]);
+  writeFileSync(join(out, `${name}-both.json`), JSON.stringify({ letters: both.letters, lines, jumps, heard, load }));
+  const found = oneSided(both.letters, { minutes: tests[name].minutes, beside: heard?.length ? { jumps, heard } : null, load });
   return { ...found, words: `${found.words}${both.beside && !heard.length ? "; the program beside it heard nothing at all" : ""}; the app opened its sound anew ${lines.filter(([, line]) => line.includes("opened anew")).length} times` };
 }
-const hours = (beside) => ({
+/** How busy the whole computer was in each second. */
+function watchLoad() {
+  const times = () => cpus().reduce((sum, { times: one }) => ({ idle: sum.idle + one.idle, all: sum.all + Object.values(one).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
+  let last = times();
+  both.look = setInterval(() => {
+    const next = times();
+    if (next.all > last.all) both.load.push([Date.now(), Math.round(100 * (1 - (next.idle - last.idle) / (next.all - last.all)))]);
+    last = next;
+  }, 1_000);
+}
+const hours = (beside, light = false) => ({
+  light,
   before: () => { if (beside) halts.look = makeTapLook(out, { allowed: true }).app; },
   minutes: Number(options.minutes),
   words: `${options.minutes} minutes recorded: the app's memory and its page's stayed within their bounds`,
   captions: true,
   both: true,
   signedIn: () => {
-    Object.assign(both, { first: null, letters: "", beside: null, said: "" });
+    Object.assign(both, { first: null, letters: "", beside: null, said: "", load: [] });
+    watchLoad();
     halts.lines = [];
     if (beside) listenBeside(Number(options.minutes) * 60 + 60);
   },
   events: Array.from({ length: Number(options.minutes) }, (_, i) => [i * 60 + 55, "both files were compared", ({ recording }) => compare(recording)]),
-  over: () => both.beside?.child.end()
+  over: () => { clearInterval(both.look); both.beside?.child.end(); }
 });
 
 /** Two sound cards, and the stops. `listener`: how the app's second tap is held up, which only EchoLedger Test can do. */
@@ -475,6 +490,7 @@ const tests = {
     ]
   },
   long: hours(false),
+  clean: hours(false, true),
   witness: hours(true),
   fifty: { minutes: 3, calls: Number(options.calls), captions: true, events: [] },
   processor: { minutes: 6, captions: true, events: [] }
@@ -512,7 +528,7 @@ async function record(name, built = NEW, kept = name) {
   // What takes a while is done before anything runs.
   test.before?.();
   const child = mac
-    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : [])])
+    ? spawn(process.execPath, [join(here, "..", "soak-mac.mjs"), "--app", built.path, "--minutes", String(test.minutes), "--out", folder, "--identifier", built.identifier, "--calls", String(test.calls ?? 1), ...(test.captions ? ["--captions", "yes"] : []), ...(test.steady ? ["--steady", "yes"] : []), ...(test.light ? ["--light", "yes"] : []), ...(test.listener ? ["--app-env", `ECHOLEDGER_TEST_LISTENER=${test.listener}`] : [])])
     : spawn("pwsh", ["-NoProfile", "-File", join(here, "..", "soak-windows.ps1"), "-Exe", built.path, "-Minutes", String(test.minutes), "-Out", folder, "-Identifier", built.identifier, "-Calls", String(test.calls ?? 1), ...(test.captions ? ["-Captions"] : []), ...(test.steady ? ["-Steady", "-AppPriority", load.app] : [])]);
   const seen = [];
   const done = [];
@@ -557,7 +573,8 @@ async function record(name, built = NEW, kept = name) {
   ended.then(() => { running = false; endedAt ||= now(); clearInterval(lines); });
   const look = (pid) => {
     // To list the windows takes this script many seconds on a full computer, and the next moment would come too late.
-    if (test.steady) return;
+    // One look a minute is enough where nothing may disturb the recording.
+    if (test.steady || (test.light && seen.length && now() < seen.at(-1).at + 58_000)) return;
     try { seen.push({ at: now(), windows: windows(pid) }); } catch (error) { notes.push(`the windows could not be listed: ${error.message}`); }
   };
   let app = 0;
