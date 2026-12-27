@@ -6,7 +6,7 @@ declare(strict_types=1);
 | Makes the database of a pretend call: one person on the Pro plan with a paired computer, a project with its names, every
 | switch a translated and checked call needs, and the keys. Reads a JSON object on standard input ({"relay_secret", "project",
 | "names", "ears", "file", "model", "password"}) and prints one: what the app knows after it was paired. With a "file" the
-| project knows what an earlier call agreed on. With a file, or with "model", a model checks, translates and writes sentences.
+| project knows what an earlier call agreed on. With a file, or with "model", a model checks and translates; the sentences at cards are our own.
 | "ears" are the engines that hear a line again. With a "password" the person can sign in from an app. All of it is invented.
 */
 
@@ -90,11 +90,12 @@ $project->keyterms()->createMany(array_map(static fn (string $name): array => ['
 
 $file = $asked['file'] ?? null;
 if ($file !== null || ($asked['model'] ?? false)) {
-    // What a call asks a model for, each with the models and the numbers that its row begins with (config/madad.php). The
-    // fast way is on where there is one, and the file is kept warm: so it is set for real calls too.
+    // What a call asks a model for, each with the models and the numbers that its row begins with (config/madad.php), as it is
+    // set for real calls (docs/runbooks/MADAD_OPEN.md, section 4). No model writes the sentence at a card. "answer" asks nobody
+    // while the web is off in the relay, but without it the window hides "Say it another way" and "What did I miss?".
     $companies->saveKey('anthropic', 'pretend-anthropic-key-for-calls', null);
     $steps = app(AiSteps::class);
-    $kinds = ['first_look', 'translation', 'sentence', 'keep_warm'];
+    $kinds = ['first_look', 'translation', 'answer', 'missed', 'keep_warm'];
     foreach ($kinds as $kind) {
         ['timeout_ms' => $time, 'most_asks' => $asks, 'most_cents' => $cents] = $steps->usual($kind);
         foreach ($steps->row($kind)['models'] as $model) {
@@ -103,7 +104,7 @@ if ($file !== null || ($asked['model'] ?? false)) {
         $steps->set($kind, true, $time, $asks, $cents, $user->id, in_array($kind, AiSteps::FAST, true));
     }
     $missing = array_filter(array_combine($kinds, array_map($steps->missing(...), $kinds)));
-    $slow = array_filter(AiSteps::FAST, static fn (string $kind): bool => ! $steps->row($kind)['fast']);
+    $slow = array_filter(array_intersect(AiSteps::FAST, $kinds), static fn (string $kind): bool => ! $steps->row($kind)['fast']);
     if ($missing || $slow) {
         fwrite(STDERR, 'a model cannot be asked as in a real call: '.json_encode(['missing' => $missing, 'slow' => $slow]));
         exit(1);
