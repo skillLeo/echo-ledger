@@ -27,11 +27,13 @@ pub struct Waiting {
     since: Mutex<Option<Instant>>,
     /// Should its engine refuse it, another one is asked for.
     moves_on: AtomicBool,
+    /// The person has finished, and its last words are waited for.
+    finishing: AtomicBool,
 }
 
 impl Default for Waiting {
     fn default() -> Self {
-        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default(), moves_on: AtomicBool::new(false) }
+        Self { wanted: Arc::new(AtomicBool::new(true)), cancelled: watch::channel(false).0, since: Mutex::default(), moves_on: AtomicBool::new(false), finishing: AtomicBool::new(false) }
     }
 }
 
@@ -48,6 +50,17 @@ impl Waiting {
     /// Its stream asks for another engine should this one have no room.
     pub fn moves_on(&self) {
         self.moves_on.store(true, Ordering::SeqCst);
+    }
+
+    /// The person has finished. One whose stream may move on to another engine holds its place until its words are there.
+    pub fn finish(&self) {
+        self.finishing.store(self.moves_on.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+
+    /// Its words are still to come: no other dictation starts meanwhile, or the words of one would go where the other's
+    /// belong.
+    pub fn holds_its_place(&self) -> bool {
+        self.wanted() && (self.waited() || self.finishing.load(Ordering::SeqCst))
     }
 
     /// The person has finished and no word has come: its engine may still refuse it, and its words come later then.
@@ -95,8 +108,8 @@ impl Waiting {
 }
 
 /// Whether words that came `after` the person had finished are typed where they are now, or copied for them.
-pub fn typed_there(waited: bool, after: Duration) -> bool {
-    !waited || after <= TYPED_WITHIN
+pub fn typed_there(after: Duration) -> bool {
+    after <= TYPED_WITHIN
 }
 
 #[cfg(test)]
@@ -163,8 +176,21 @@ mod tests {
 
     #[test]
     fn words_that_come_long_after_the_person_finished_are_copied_never_typed_into_another_window() {
-        assert!(typed_there(true, Duration::from_secs(5)));
-        assert!(!typed_there(true, Duration::from_secs(6)));
-        assert!(typed_there(false, Duration::from_secs(60)), "one that had its engine is typed as always");
+        assert!(typed_there(Duration::from_millis(900)), "one that had its engine is typed as always");
+        assert!(typed_there(Duration::from_secs(5)));
+        assert!(!typed_there(Duration::from_secs(6)));
+    }
+
+    #[test]
+    fn a_finished_dictation_holds_its_place_until_it_is_done_so_no_other_one_gets_its_words() {
+        let waiting = Waiting::default();
+        waiting.finish();
+        assert!(!waiting.holds_its_place(), "nobody asks another engine for it: as always");
+        waiting.moves_on();
+        assert!(!waiting.holds_its_place(), "it runs, and its microphone holds the place");
+        waiting.finish();
+        assert!(waiting.holds_its_place(), "refused or not: that is not known yet");
+        waiting.cancel();
+        assert!(!waiting.holds_its_place(), "done, or cancelled: the next one may start");
     }
 }

@@ -2913,7 +2913,7 @@ fn dictation_on_a_full_engine(full: u16, next: Option<Grant>, after: Duration) -
 }
 
 /// Loud sound, so that no piece of it counts as silence that may be left out.
-fn speech(pieces: usize) -> Vec<Vec<u8>> {
+fn loud_speech(pieces: usize) -> Vec<Vec<u8>> {
     (0..pieces).map(|n| (0..1_600u32).flat_map(|i| (((i * 37 + n as u32 * 101) % 12_000) as i16 + 3_000).to_le_bytes()).collect()).collect()
 }
 
@@ -2923,7 +2923,7 @@ async fn a_dictation_on_a_full_engine_goes_on_at_another_one_with_every_piece_of
     let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
     let (other, server) = serve({ let log = heard.clone(); move |ws| assemblyai_server(ws, log, Duration::from_millis(50), true, vec![]) }).await;
     let client = dictation_on_a_full_engine(full, Some(grant("assemblyai_v3", other, 50, vec![])), Duration::from_millis(300));
-    let said = speech(12);
+    let said = loud_speech(12);
     for piece in &said {
         client.pcm.send(piece.clone()).unwrap();
         tokio::time::sleep(Duration::from_millis(40)).await;
@@ -2942,7 +2942,7 @@ async fn a_dictation_that_is_over_before_another_engine_came_is_still_heard_whol
     let turn = r#"{"type":"Turn","turn_order":0,"end_of_turn":true,"turn_is_formatted":true,"transcript":"Hello there.","words":[]}"#;
     let (other, server) = serve({ let log = heard.clone(); move |ws| assemblyai_server(ws, log, Duration::from_millis(50), true, vec![turn.into()]) }).await;
     let client = dictation_on_a_full_engine(full, Some(grant("assemblyai_v3", other, 50, vec![])), Duration::from_millis(700));
-    let said = speech(6);
+    let said = loud_speech(6);
     for piece in &said {
         client.pcm.send(piece.clone()).unwrap();
     }
@@ -2960,7 +2960,7 @@ async fn a_dictation_no_engine_has_room_for_ends_with_the_refusal_never_in_silen
     let refused: Log = Default::default();
     let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
     let client = dictation_on_a_full_engine(full, None, Duration::from_millis(50));
-    client.pcm.send(speech(1).concat()).unwrap();
+    client.pcm.send(loud_speech(1).concat()).unwrap();
     let end = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap();
     assert_eq!(classify(&end.unwrap_err()), Ended::TooManySessions);
 }
@@ -2980,7 +2980,7 @@ async fn a_dictation_whose_server_has_no_engine_yet_waits_with_its_sound() {
         })
     });
     let task = tokio::spawn(async move { run_session_into(Grant::default(), pcm_rx, stop_rx, |_| (), SessionOptions::DICTATION.with_another(another), &mut SessionUsage::default()).await });
-    let said = speech(5);
+    let said = loud_speech(5);
     said.iter().for_each(|piece| pcm.send(piece.clone()).unwrap());
     wait_for("the engine", Duration::from_secs(5), || !binaries(&heard).is_empty()).await;
     stop.send(true).unwrap();
@@ -2995,7 +2995,7 @@ async fn captions_keep_their_own_way_a_full_engine_ends_their_session() {
     let refused: Log = Default::default();
     let (full, _) = serve({ let log = refused.clone(); move |ws| full_soniox(ws, log) }).await;
     let client = start_client(grant("soniox_rt_header", full, 60, vec![json!({"model": "stt-rt-v6"})]));
-    client.pcm.send(speech(1).concat()).unwrap();
+    client.pcm.send(loud_speech(1).concat()).unwrap();
     let end = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap();
     assert_eq!(classify(&end.unwrap_err()), Ended::TooManySessions);
 }
@@ -3021,7 +3021,7 @@ async fn a_dictation_cancelled_while_it_waits_sends_nothing_to_the_next_engine_a
     let (_stop, stop_rx) = watch::channel(false);
     let options = SessionOptions::DICTATION.with_audio_gate(gate).with_another(another);
     let task = tokio::spawn(async move { run_session_into(grant("soniox_rt_header", full, 60, vec![json!({"model": "stt-rt-v6"})]), pcm_rx, stop_rx, |_| (), options, &mut SessionUsage::default()).await });
-    speech(4).into_iter().for_each(|piece| pcm.send(piece).unwrap());
+    loud_speech(4).into_iter().for_each(|piece| pcm.send(piece).unwrap());
     let _ = tokio::time::timeout(Duration::from_secs(6), task).await.expect("it ends by itself, soon").unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(6), server).await;
     assert_eq!(binaries(&heard).concat(), Vec::<u8>::new(), "what was said before the cancel stays on this computer");

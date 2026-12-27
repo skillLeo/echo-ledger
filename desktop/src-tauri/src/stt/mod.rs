@@ -402,6 +402,19 @@ pub struct LiveCaptions {
     waiting: Mutex<Option<Arc<Waiting>>>,
 }
 
+/// A dictation its person has finished ([`LiveCaptions::finish`]): its own wait and its own sockets.
+pub struct Finishing {
+    waiting: Option<Arc<Waiting>>,
+    closing: Option<Closing>,
+}
+
+impl Finishing {
+    /// No other one could start since it was finished, unless it was cancelled.
+    pub fn held_its_place(&self) -> bool {
+        self.waiting.as_ref().is_some_and(|waiting| waiting.holds_its_place())
+    }
+}
+
 /// A call's kept sound, and the senders the capture gives it to for the whole recording.
 struct KeptCall {
     kept: Arc<kept::Kept>,
@@ -1222,26 +1235,37 @@ impl LiveCaptions {
     /// for an engine, so its words were still to come.
     pub fn cancel(&self) -> bool {
         let waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).take();
-        if let Some(waiting) = &waiting {
+        let to_come = waiting.as_ref().is_some_and(|waiting| waiting.holds_its_place());
+        if let Some(waiting) = waiting {
             waiting.cancel();
         }
         self.stop();
-        waiting.is_some_and(|waiting| waiting.waited())
+        to_come
     }
 
-    /// A dictation waits, or waited, for an engine with room, and is not done: no other one starts meanwhile, or the
-    /// words of both would mix.
+    /// The words of a dictation are still to come ([`Waiting::holds_its_place`]): no other one starts meanwhile.
     pub fn words_to_come(&self) -> bool {
-        self.waiting.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|waiting| waiting.waited())
+        self.waiting.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|waiting| waiting.holds_its_place())
     }
 
-    /// After a dictation's stop: whether it had to wait for an engine. Then its last words are waited for here, however
-    /// long all of its sound takes. `heard`: words of it have come; one without any may still be refused now.
-    pub async fn late_words(&self, heard: bool) -> bool {
-        let Some(waiting) = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clone() else { return false };
-        if waiting.may_still_wait(heard) {
+    /// The person has finished their dictation: it stops. What is returned is this one's own, whatever starts after it.
+    pub fn finish(&self) -> Finishing {
+        let waiting = self.waiting.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(waiting) = &waiting {
+            waiting.finish();
+        }
+        Finishing { waiting, closing: self.stop_run() }
+    }
+
+    /// Whether the dictation that `ends` had to wait for an engine. Then its last words are waited for here, however long
+    /// all of its sound takes. `heard`: words of it have come; one without any may still be refused now.
+    pub async fn late_words(&self, ends: Finishing, heard: bool) -> bool {
+        let Some(waiting) = ends.waiting else { return false };
+        if waiting.may_still_wait(heard)
+            && let Some(closing) = &ends.closing
+        {
             tokio::select! {
-                () = self.wait_closed(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
+                () = closing.wait(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
                 _ = waiting.pause(sounds::UNHEARD_MAX + stream::LATE_WORDS) => {}
             }
         }

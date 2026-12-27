@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Admin\Pages\Settings;
 use App\Models\Device;
 use App\Models\SttGrant;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use App\Services\Usage\EngineRoom;
 use App\Services\Usage\SttGrants;
@@ -170,15 +171,18 @@ it('lets the start go on as today when the count itself cannot be asked', functi
     }
 });
 
-it('takes the numbers from the Admin page, and an empty one for AssemblyAI means no such limit', function () {
+it('takes the numbers from the Admin page, once the admin has confirmed who they are, and an empty one for AssemblyAI means no such limit', function () {
     $this->signInAsAdmin();
     app(SettingsRepository::class)->set(EngineRoom::SETTING, false);
-    Livewire::test(Settings::class)
+    $page = Livewire::test(Settings::class)
         ->assertSet('data.count_open_streams', false)->assertSet('data.open_streams_soniox', 10)
         ->assertSet('data.open_streams_assemblyai', null)->assertSet('data.open_streams_reserve', 2)
         ->set('data.count_open_streams', true)->set('data.open_streams_soniox', 100)->set('data.open_streams_reserve', 4)
-        ->call('save')->assertHasNoErrors();
-
+        ->call('save');
     $room = app(EngineRoom::class);
+    expect($room->on())->toBeFalse()->and($room->limit('soniox'))->toBe(10);
+
+    WebProof::remember();
+    $page->call('save')->assertHasNoErrors();
     expect($room->on())->toBeTrue()->and($room->limit('soniox'))->toBe(100)->and($room->limit('assemblyai'))->toBeNull()->and($room->reserve())->toBe(4);
 });

@@ -285,19 +285,20 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
         mic.stop();
     }
     let finished = std::time::Instant::now();
-    state.dictation_live.stop();
+    let ends = state.dictation_live.finish();
     tokio::time::sleep(Duration::from_millis(900)).await; // let the provider flush the last turn
     // It had to wait for an engine with room: its words are still on their way, and the box says so.
     let heard = !state.dictation_text.lock().unwrap().is_empty();
-    let waited = state.dictation_live.late_words(heard).await;
-    if waited && state.dictation_cancels.since(seen) {
+    let held_its_place = ends.held_its_place();
+    let waited = state.dictation_live.late_words(ends, heard).await;
+    if held_its_place && state.dictation_cancels.since(seen) {
         return Ok(String::new()); // its × or Esc meanwhile: the box is gone, and may be another dictation's by now
     }
-    let typed_there = waiting::typed_there(waited, finished.elapsed());
+    let typed_there = waiting::typed_there(finished.elapsed());
     let turns = state.dictation_text.lock().unwrap().clone();
     let settings = state.settings();
     let text = to_insert(&state.dictation_cancels, seen, &turns, &settings);
-    if !waited || (typed_there && !text.is_empty()) {
+    if (typed_there && !text.is_empty()) || (!waited && text.is_empty()) {
         set_overlay_visible(app, DICTATION, false);
     } else if !text.is_empty() {
         let line = crate::stt::one_stream::DICTATION_COPIED.to_string();
